@@ -42,6 +42,11 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::remote_window_stream::{
+    stream_enabled_ops_chips, stream_legacy_phase_chips, stream_transition_chips,
+    LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
+    DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY,
+};
 use zterm_network::remote_window_policy::{
     group_member_sync_chips, group_members_changed_chips, group_prompt_order_chips,
     host_stream_capability_chips, host_stream_catalog_chips, GroupMemberSyncRequest,
@@ -669,6 +674,21 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_group_members_changed" => {
             let r: GroupMembersChangedRequest = parse(req)?;
             let out = group_members_changed_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_stream_enabled_ops" => {
+            let r: StreamEnabledOpsRequest = parse(req)?;
+            let out = stream_enabled_ops_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_stream_transition" => {
+            let r: StreamTransitionRequest = parse(req)?;
+            let out = stream_transition_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_stream_legacy_phase" => {
+            let r: LegacyPhaseRequest = parse(req)?;
+            let out = stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
             to_json(&out)
         }
         "window_group_member_sync" => {
