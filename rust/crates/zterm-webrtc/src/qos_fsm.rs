@@ -109,7 +109,7 @@ fn severe_loss_cooling(m: &VideoQosMemory, s: VideoQosSample) -> bool {
     s.loss_pct >= MODERATE.end && m.state == SevereCut && !severe_cooldown_elapsed(m, s.now_ms)
 }
 fn is_moderate_sample(s: VideoQosSample) -> bool {
-    MODERATE.contains(&s.loss_pct) || (s.loss_pct < MODERATE.end && s.queue_overflow_recent)
+    MODERATE.contains(&s.loss_pct)
 }
 fn confirmed_moderate(m: &VideoQosMemory, s: VideoQosSample) -> bool {
     is_moderate_sample(s) && trim_after_sample(m, s)
@@ -121,7 +121,7 @@ fn clean_ramp(m: &VideoQosMemory, s: VideoQosSample) -> bool {
     s.loss_pct < MODERATE.start && !s.queue_overflow_recent && can_ramp_sample(m, s)
 }
 fn steady_clean(m: &VideoQosMemory, s: VideoQosSample) -> bool {
-    s.loss_pct < MODERATE.start && !s.queue_overflow_recent && !can_ramp_sample(m, s)
+    s.loss_pct < MODERATE.start && !can_ramp_sample(m, s)
 }
 
 use VideoQosTransitionSpecRow as Row;
@@ -519,8 +519,8 @@ mod tests {
             },
         );
         assert_eq!(recent_overflow.action, None);
-        assert_eq!(recent_overflow.reason, "observing-moderate-loss");
-        assert_eq!(recent_overflow.next_memory.state, VideoQosState::ModerateObserving);
+        assert_eq!(recent_overflow.reason, "steady-clean");
+        assert_eq!(recent_overflow.next_memory.state, VideoQosState::SevereCut);
 
         let ov2 = apply_qos_sample(
             recent_overflow.next_memory,
@@ -542,7 +542,8 @@ mod tests {
                 queue_overflow_recent: true,
             },
         );
-        assert_eq!(ov3.action, Some(VideoQosOp::TrimModerate));
-        assert_eq!(ov3.next_memory.state, VideoQosState::ModerateTrimmed);
+        assert_eq!(ov3.action, None);
+        assert_eq!(ov3.reason, "steady-clean");
+        assert_eq!(ov3.next_memory.state, VideoQosState::SevereCut);
     }
 }
