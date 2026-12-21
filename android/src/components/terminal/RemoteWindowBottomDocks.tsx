@@ -49,6 +49,7 @@ import {
   parseRemoteWindowQuickPhraseSequence,
   remoteWindowPcKeyboardStateSignalChannel,
   remoteWindowQuickInputCommandChannel,
+  resolveRemoteWindowHostClipboardShortcuts,
   resolveRemoteWindowInputTriggerPresentation,
   type PcKeyboardModifiers,
   type PcKeyboardOverlayEvent,
@@ -1203,12 +1204,19 @@ export function RemoteWindowBottomDocks({
   const visibleQuickTransfers = REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE.filter((item) =>
     item.commandKind === 'pick-image' ? canQuickImagePaste : canQuickFileAttach,
   );
+  const hostClipboardShortcuts = resolveRemoteWindowHostClipboardShortcuts({
+    coordinateSpace: activeTarget.capture.coordinateSpace,
+    preferredShortcut: pasteShortcut,
+  });
   const showBottomQuickStrip = !suppressCornerTriggers
     && !imeOpen
     && !landscapeFloating
     && openCorner == null
     && !showInputCard
-    && (visibleQuickTransfers.length > 0 || (quickPhraseActions.length > 0 && Boolean(sendInput)));
+    && (
+      visibleQuickTransfers.length > 0
+      || (Boolean(sendInput) && (hostClipboardShortcuts.length > 0 || quickPhraseActions.length > 0))
+    );
 
   const windowButtons = quickSlots.map((slot) => {
     const target = slot.targets[0];
@@ -1512,6 +1520,61 @@ export function RemoteWindowBottomDocks({
               <span>{item.label}</span>
             </button>
           ))}
+          {sendInput ? hostClipboardShortcuts.map((item) => (
+            <button
+              key={item.actionId}
+              type="button"
+              data-testid={`remote-window-quick-clipboard-${item.actionId}`}
+              aria-label={item.label}
+              title={item.title}
+              onClick={() => {
+                if (!activeSessionId || !streamId) return;
+                sendInput(activeSessionId, {
+                  streamId,
+                  targetId: activeTarget.streamTargetId,
+                  event: {
+                    kind: 'key',
+                    phase: 'down',
+                    key: item.key,
+                    code: item.code,
+                    ctrlKey: item.ctrlKey,
+                    shiftKey: false,
+                    altKey: false,
+                    metaKey: item.metaKey,
+                  },
+                });
+                sendInput(activeSessionId, {
+                  streamId,
+                  targetId: activeTarget.streamTargetId,
+                  event: {
+                    kind: 'key',
+                    phase: 'up',
+                    key: item.key,
+                    code: item.code,
+                    ctrlKey: item.ctrlKey,
+                    shiftKey: false,
+                    altKey: false,
+                    metaKey: item.metaKey,
+                  },
+                });
+              }}
+              style={{
+                minHeight: 30,
+                padding: '0 10px',
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 650,
+                whiteSpace: 'nowrap',
+                border: '1px solid var(--zterm-panel-border)',
+                background: 'transparent',
+                color: 'var(--zterm-panel-text)',
+                flexShrink: 0,
+                cursor: 'pointer',
+              }}
+            >
+              {item.label}
+            </button>
+          )) : null}
           {sendInput ? quickPhraseActions.map((action) => (
             <button
               key={action.id}

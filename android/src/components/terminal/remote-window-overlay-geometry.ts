@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import {
   createStorageSchemaTable,
   isDesktopDisplayTarget,
+  l0TableDecide,
   resolveAspectRect,
   resolveRemoteWindowSourceRect,
   type EnabledViewportZoomPanOp,
@@ -246,6 +247,30 @@ function resolveVisibleFullscreenViewportRect(
   return resolveFullscreenViewportRect(surface, source, displayMode, verticalAlign);
 }
 
+// @table:decisions module=remote_window_overlay_geometry object=RemoteWindowStream
+export const FULLSCREEN_MANUAL_LIFT_POLICY_TABLE = Object.freeze([
+  { hasSurface: false, widthFit: undefined, lockFullscreenViewport: undefined, allowLift: false },
+  { hasSurface: true, widthFit: true, lockFullscreenViewport: undefined, allowLift: false },
+  { hasSurface: true, widthFit: false, lockFullscreenViewport: true, allowLift: false },
+  { hasSurface: true, widthFit: false, lockFullscreenViewport: false, allowLift: true },
+]);
+
+export function resolveFullscreenManualUpwardLiftAllowancePx(
+  surface: SurfaceSize | null,
+  options: { widthFit: boolean; lockFullscreenViewport: boolean },
+): number {
+  const hasSurface = Boolean(surface && surface.height > 0);
+  const allowLift = l0TableDecide(FULLSCREEN_MANUAL_LIFT_POLICY_TABLE, {
+    hasSurface,
+    widthFit: options.widthFit,
+    lockFullscreenViewport: options.lockFullscreenViewport,
+  }).allowLift;
+  if (!allowLift || !surface) {
+    return 0;
+  }
+  return Math.round(clampNumber(surface.height * 0.45, 220, 420));
+}
+
 export function clampFullscreenViewport(
   viewport: FullscreenViewportState,
   surface: SurfaceSize | null,
@@ -253,6 +278,7 @@ export function clampFullscreenViewport(
   displayMode: FullscreenDisplayMode = initialFullscreenDisplayMode,
   keyboardPanAllowancePx = 0,
   verticalAlign: RemoteWindowVerticalAlign = 'center',
+  upwardLiftAllowancePx = 0,
 ): FullscreenViewportState {
   const scale = clampNumber(
     Number.isFinite(viewport.scale) ? viewport.scale : 1,
@@ -270,10 +296,11 @@ export function clampFullscreenViewport(
   const maxPanY = Math.max(0, (base.height * scale - viewportRect.height) / 2)
     + Math.max(0, keyboardPanAllowancePx);
   const overflow = surface.height - (surface.clipHeight ?? surface.height);
+  const upwardLift = Math.max(0, upwardLiftAllowancePx);
   return {
     scale,
     panX: clampNumber(viewport.panX, -maxPanX, maxPanX),
-    panY: clampNumber(viewport.panY, 0 - maxPanY - overflow, maxPanY),
+    panY: clampNumber(viewport.panY, 0 - maxPanY - overflow - upwardLift, maxPanY),
   };
 }
 

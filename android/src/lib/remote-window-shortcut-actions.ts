@@ -44,10 +44,13 @@ const BUILT_IN_REMOTE_WINDOW_SHORTCUTS: RemoteWindowShortcutAction[] = [
   { id: 'rw-preset-bksp', label: 'Bksp', keyInput: { key: 'Backspace', code: 'Backspace' }, order: 10, builtIn: true },
   { id: 'rw-preset-space', label: 'Space', keyInput: { key: ' ', code: 'Space' }, order: 11, builtIn: true },
   { id: 'rw-preset-continue', label: '继续执行', sequence: '继续执行\r', order: 12, builtIn: true },
-  { id: 'rw-preset-agree', label: '同意', sequence: '同意\r', order: 13, builtIn: true },
-  { id: 'rw-preset-approve', label: '批准', sequence: '批准\r', order: 14, builtIn: true },
-  { id: 'rw-preset-explain-zh', label: '用中文解释', sequence: '用中文解释你的做法\r', order: 15, builtIn: true },
+  { id: 'rw-preset-approve', label: '批准', sequence: '批准\r', order: 13, builtIn: true },
 ];
+
+const RETIRED_BUILT_IN_REMOTE_WINDOW_PHRASE_IDS = new Set([
+  'rw-preset-agree',
+  'rw-preset-explain-zh',
+]);
 
 const BUILT_IN_REMOTE_WINDOW_SHORTCUT_IDS = new Set(
   BUILT_IN_REMOTE_WINDOW_SHORTCUTS.map((action) => action.id),
@@ -104,9 +107,7 @@ export const REMOTE_WINDOW_COMMON_PRESETS: RemoteWindowCommonPreset[] = [
   { label: 'S-Tab', keyInput: { key: 'Tab', code: 'Tab', shiftKey: true } },
   { label: 'S-Enter', keyInput: { key: 'Enter', code: 'Enter', shiftKey: true } },
   { label: '继续执行', sequence: '继续执行\r' },
-  { label: '同意', sequence: '同意\r' },
   { label: '批准', sequence: '批准\r' },
-  { label: '用中文解释', sequence: '用中文解释你的做法\r' },
 ];
 
 const CHAR_CODE_MAP: Record<string, string> = {
@@ -211,9 +212,13 @@ export function normalizeRemoteWindowShortcutActions(
   if (filtered.length === 0) {
     return createDefaultRemoteWindowShortcutActions();
   }
-  // Ensure newly added default phrase presets (e.g. 用中文解释) appear for existing users.
-  const existingIds = new Set(filtered.map((a) => a.id));
-  const merged = filtered.map((a) =>
+  // Retire replaced default phrase presets and ensure current defaults exist.
+  const withoutRetired = filtered.filter((a) => !RETIRED_BUILT_IN_REMOTE_WINDOW_PHRASE_IDS.has(a.id));
+  if (withoutRetired.length === 0) {
+    return createDefaultRemoteWindowShortcutActions();
+  }
+  const existingIds = new Set(withoutRetired.map((a) => a.id));
+  const merged = withoutRetired.map((a) =>
     a.id === 'rw-preset-continue' && a.label === '继续' ? { ...a, label: '继续执行' } : a,
   );
   for (const preset of BUILT_IN_REMOTE_WINDOW_SHORTCUTS) {

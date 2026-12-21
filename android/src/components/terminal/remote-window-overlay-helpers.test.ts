@@ -355,6 +355,10 @@ describe('remote-window-overlay-helpers', () => {
 
     const lifted = clampFullscreenViewport({ scale: 1, panX: 0, panY: -92 }, surface, source, 'fit', 120, 'top');
     expect(lifted.panY).toBe(-92);
+    const manualLifted = clampFullscreenViewport({ scale: 1, panX: 0, panY: -260 }, surface, source, 'fit', 0, 'center', 280);
+    expect(manualLifted.panY).toBe(-260);
+    const clampedTop = clampFullscreenViewport({ scale: 1, panX: 0, panY: 120 }, surface, source, 'fit', 0, 'center', 280);
+    expect(clampedTop.panY).toBe(0);
     const zoomed = clampFullscreenViewport({ scale: 2, panX: 0, panY: 999 }, surface, source, 'fit', 0, 'top');
     const zoomedRect = resolveZoomedContentRect(surface, source, zoomed, 'fit', 'top').content;
     expect(zoomedRect.top).toBeCloseTo(0, 4);

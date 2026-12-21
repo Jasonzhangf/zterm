@@ -404,4 +404,50 @@ describe('useRemoteWindowViewport geometry owner', () => {
     act(() => window.dispatchEvent(new Event('resize')));
     await waitFor(() => expect(result.current.verticalAlign).toBe('center'));
   });
+
+  it('preserves manual upward lift across rerenders/docks and resets cleanly via resetFullscreenViewport', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 800);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 400, 800);
+    const options = {
+      state: lockedState(true),
+      receiverFrameSize: { width: 800, height: 600 },
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 0,
+      bottomInsetPx: 0,
+      onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook((height: number) =>
+      useRemoteWindowViewport({ ...options, extraBottomDockHeightPx: height }), { initialProps: 0 });
+    await waitFor(() => expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 800 }));
+    expect(result.current.manualLiftPx).toBe(0);
+
+    act(() => {
+      result.current.liftFullscreenViewportBy(-140);
+      result.current.commitFullscreenViewport();
+    });
+    expect(result.current.fullscreenViewport.panY).toBe(-140);
+    expect(result.current.manualLiftPx).toBe(140);
+
+    // Rerendering with dock height changes does not snap manual lift back to 0.
+    rerender(80);
+    rerender(0);
+    expect(result.current.fullscreenViewport.panY).toBe(-140);
+    expect(result.current.manualLiftPx).toBe(140);
+
+    act(() => result.current.toggleFullscreenManualLift());
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+    expect(result.current.manualLiftPx).toBe(0);
+
+    act(() => result.current.toggleFullscreenManualLift());
+    expect(result.current.fullscreenViewport.panY).toBe(-220);
+    expect(result.current.manualLiftPx).toBe(220);
+
+    act(() => result.current.resetFullscreenViewport());
+    expect(result.current.fullscreenViewport).toEqual({ scale: 1, panX: 0, panY: 0 });
+    expect(result.current.manualLiftPx).toBe(0);
+  });
 });

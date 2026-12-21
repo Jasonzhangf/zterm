@@ -7,7 +7,11 @@ import {
   VIRTUAL_MOUSE_IDLE_SHRINK_MS,
   remoteVirtualControlsCommandChannel,
 } from '@zterm/shared';
-import { RemoteWindowVirtualControlsOverlay, useVirtualControlsNeedsCursor } from './RemoteWindowVirtualControlsOverlay';
+import {
+  RemoteWindowVirtualControlsOverlay,
+  RemoteWindowZoomResetPill,
+  useVirtualControlsNeedsCursor,
+} from './RemoteWindowVirtualControlsOverlay';
 import { resolveVirtualMouseAbsoluteCoords } from './remote-window-virtual-mouse';
 import type { RemoteWindowTouchSurfaceGeometry } from '../../lib/remote-window-touch-action-runtime';
 
@@ -699,5 +703,97 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
     } finally {
       rectSpy.mockRestore();
     }
+  });
+
+  it('lifts the canvas upward when dragging expanded virtual mouse past the bottom edge and via the lift button', () => {
+    window.localStorage.setItem(
+      VIRTUAL_CONTROLS_STORAGE_KEY,
+      JSON.stringify({
+        visible: true,
+        profileId: 'minimal-touch',
+        opacityMode: 'standard',
+        widgets: [
+          {
+            id: 'virtual-mouse',
+            kind: 'virtual-mouse',
+            label: '虚拟鼠标',
+            xPct: 0.5,
+            yPct: 0.88,
+            collapsed: false,
+          },
+        ],
+      }),
+    );
+
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 800,
+      width: 400,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const onLiftCanvasBy = vi.fn();
+    const onCommitCanvasLift = vi.fn();
+    const onToggleCanvasLift = vi.fn();
+    const posRef = { current: { normX: 0.5, normY: 0.5 } };
+
+    try {
+      render(
+        <RemoteWindowVirtualControlsOverlay
+          virtualMousePosRef={posRef}
+          setVirtualMousePos={vi.fn()}
+          resolveSurfaceInputGeometry={() => GEOMETRY}
+          emitRemoteWindowActionInput={vi.fn()}
+          publishRemoteWindowInputContext={vi.fn()}
+          canvasLiftPx={0}
+          onLiftCanvasBy={onLiftCanvasBy}
+          onCommitCanvasLift={onCommitCanvasLift}
+          onToggleCanvasLift={onToggleCanvasLift}
+        />,
+      );
+
+      // Tap lift button to toggle manual upward lift.
+      const liftBtn = screen.getByTestId('virtual-mouse-lift-screen-button');
+      expect(liftBtn.textContent).toBe('↑ 上抬');
+      fireEvent.click(liftBtn);
+      expect(onToggleCanvasLift).toHaveBeenCalledTimes(1);
+
+      // Vertically drag lift button upward (deltaY < 0) to lift canvas incrementally.
+      fireEvent.pointerDown(liftBtn, { pointerId: 22, clientX: 200, clientY: 600 });
+      fireEvent.pointerMove(liftBtn, { pointerId: 22, clientX: 200, clientY: 540 });
+      fireEvent.pointerUp(liftBtn, { pointerId: 22, clientX: 200, clientY: 540 });
+      expect(onLiftCanvasBy).toHaveBeenCalledWith(-60);
+      expect(onCommitCanvasLift).toHaveBeenCalledTimes(1);
+
+      // Drag expanded virtual mouse downward past yPct=0.90 to lift canvas upward.
+      onLiftCanvasBy.mockClear();
+      onCommitCanvasLift.mockClear();
+      const wrapper = screen.getByTestId('virtual-widget-virtual-mouse');
+      fireEvent.pointerDown(wrapper, { pointerId: 21, clientX: 200, clientY: 704 });
+      fireEvent.pointerMove(wrapper, { pointerId: 21, clientX: 200, clientY: 744 });
+      fireEvent.pointerUp(wrapper, { pointerId: 21, clientX: 200, clientY: 744 });
+      expect(onLiftCanvasBy).toHaveBeenCalled();
+      expect(onLiftCanvasBy.mock.calls.some(([dy]) => dy < 0)).toBe(true);
+      expect(onCommitCanvasLift).toHaveBeenCalled();
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it('shows zoom/lift reset pill when manually lifted at scale 1 and calls onReset', () => {
+    const onReset = vi.fn();
+    const { rerender } = render(<RemoteWindowZoomResetPill scale={1} manualLiftPx={0} onReset={onReset} />);
+    expect(screen.queryByTestId('remote-window-zoom-reset-pill')).toBeNull();
+
+    rerender(<RemoteWindowZoomResetPill scale={1} manualLiftPx={120} onReset={onReset} />);
+    const pill = screen.getByTestId('remote-window-zoom-reset-pill');
+    expect(pill.textContent).toBe('画面已上抬 · 复位');
+    fireEvent.click(pill);
+    expect(onReset).toHaveBeenCalledTimes(1);
   });
 });

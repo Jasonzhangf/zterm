@@ -1274,20 +1274,74 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     view.unmount();
   });
 
-  it('renders quick phrases (继续执行/同意/批准) in the bottom center gap and dispatches text + enter', () => {
+  it('renders quick phrases (继续执行/批准) and host-OS-aware Copy/Paste in the bottom center gap', () => {
     const sendInput = vi.fn().mockReturnValue(true);
-    const props = createProps({ sendInput });
+    const props = createProps({ sendInput, pasteShortcut: 'cmd+v' });
     const view = render(<RemoteWindowBottomDocks {...props} />);
     expect(screen.getByTestId('remote-window-bottom-quick-phrases')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-quick-phrase-rw-preset-agree')).toBeNull();
+    expect(screen.queryByTestId('remote-window-quick-phrase-rw-preset-explain-zh')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('remote-window-quick-phrase-rw-preset-agree'));
-    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text ?? input.event.key]))
-      .toEqual([['down', '同意'], ['down', 'Enter'], ['up', 'Enter']]);
+    const copyBtn = screen.getByTestId('remote-window-quick-clipboard-copy');
+    const pasteBtn = screen.getByTestId('remote-window-quick-clipboard-paste');
+    expect(copyBtn.textContent).toBe('拷贝 ⌘C');
+    expect(pasteBtn.textContent).toBe('粘贴 ⌘V');
+
+    fireEvent.click(copyBtn);
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.key, input.event.code, input.event.metaKey, input.event.ctrlKey]))
+      .toEqual([
+        ['down', 'c', 'KeyC', true, false],
+        ['up', 'c', 'KeyC', true, false],
+      ]);
+
+    sendInput.mockClear();
+    fireEvent.click(pasteBtn);
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.key, input.event.code, input.event.metaKey, input.event.ctrlKey]))
+      .toEqual([
+        ['down', 'v', 'KeyV', true, false],
+        ['up', 'v', 'KeyV', true, false],
+      ]);
 
     sendInput.mockClear();
     fireEvent.click(screen.getByTestId('remote-window-quick-phrase-rw-preset-approve'));
     expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text ?? input.event.key]))
       .toEqual([['down', '批准'], ['down', 'Enter'], ['up', 'Enter']]);
+
+    // Windows host switches Copy/Paste to Ctrl+C / Ctrl+V automatically.
+    sendInput.mockClear();
+    view.rerender(
+      <RemoteWindowBottomDocks
+        {...props}
+        activeTarget={{
+          ...props.activeTarget,
+          capture: {
+            ...props.activeTarget.capture,
+            coordinateSpace: 'windows-top-left-px' as unknown as typeof props.activeTarget.capture.coordinateSpace,
+          },
+        }}
+      />,
+    );
+    expect(screen.getByTestId('remote-window-quick-clipboard-copy').textContent).toBe('拷贝 Ctrl+C');
+    expect(screen.getByTestId('remote-window-quick-clipboard-paste').textContent).toBe('粘贴 Ctrl+V');
+    fireEvent.click(screen.getByTestId('remote-window-quick-clipboard-copy'));
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.key, input.event.metaKey, input.event.ctrlKey]))
+      .toEqual([
+        ['down', 'c', false, true],
+        ['up', 'c', false, true],
+      ]);
+
+    // Linux host also switches Copy/Paste to Ctrl+C / Ctrl+V automatically.
+    view.rerender(
+      <RemoteWindowBottomDocks
+        {...props}
+        activeTarget={{
+          ...props.activeTarget,
+          capture: { ...props.activeTarget.capture, coordinateSpace: 'x11-root-px' },
+        }}
+      />,
+    );
+    expect(screen.getByTestId('remote-window-quick-clipboard-copy').textContent).toBe('拷贝 Ctrl+C');
+    expect(screen.getByTestId('remote-window-quick-clipboard-paste').textContent).toBe('粘贴 Ctrl+V');
     view.unmount();
   });
 
