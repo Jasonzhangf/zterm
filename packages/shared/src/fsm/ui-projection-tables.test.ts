@@ -5,10 +5,15 @@ import { applyRemoteWindowStreamEvent, createInitialRemoteWindowStreamMemory, en
 import { applyViewportZoomPanEvent, createInitialViewportZoomPanMemory, enabledViewportZoomPanOperations } from './viewport-zoom-pan-fsm';
 import { applyNetworkRouteEvent, createInitialNetworkRouteMemory } from '../remote-window/network-route-fsm';
 import {
+  canSessionSendConnectedControl,
+  canSessionSyncBufferOverTransport,
+  isSessionOpenRuntimeEntry,
   projectFileTransferView,
   projectNetworkRouteView,
   projectOtaButtonView,
   projectStreamLifecycleView,
+  projectTransportSessionStatusView,
+  projectTuiRuntimeConnectionState,
   projectViewportZoomView,
 } from './ui-projection-tables';
 
@@ -63,5 +68,14 @@ describe('declarative UI projection tables', () => {
     tx = applyFileTransferEvent(tx, { type: 'PAUSE' }, { nowMs: 300 }).memory;
     const txView = projectFileTransferView(tx, enabledFileTransferOperations(tx));
     expect(txView).toMatchObject({ statusLabel: '已暂停', canResume: true, canRetry: false });
+  });
+
+  it('projects transport status and session runtime capabilities through WASM chips', () => {
+    expect(projectTransportSessionStatusView('connected')).toEqual({ label: 'connected', tone: 'success' });
+    expect(canSessionSyncBufferOverTransport({ state: 'connected' })).toBe(true);
+    expect(isSessionOpenRuntimeEntry({ state: 'closed' })).toBe(false);
+    expect(canSessionSendConnectedControl({ state: 'connecting' })).toBe(false);
+    expect(projectTuiRuntimeConnectionState({ state: 'reconnecting' })).toBe('disconnected');
+    expect(projectTuiRuntimeConnectionState(null)).toBe('disconnected');
   });
 });
