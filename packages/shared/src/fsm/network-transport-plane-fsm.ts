@@ -105,18 +105,29 @@ export const NETWORK_TRANSPORT_PLANE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow
   },
 ];
 
+interface TransportPlaneStateRule {
+  readonly matches: (m: NetworkTransportPlaneMemory) => boolean;
+  readonly derive: (m: NetworkTransportPlaneMemory) => NetworkTransportPlaneState;
+}
+
+/** Order-sensitive derivation table: first matching rule wins. */
+const NETWORK_TRANSPORT_PLANE_STATE_RULES: readonly TransportPlaneStateRule[] = [
+  {
+    matches: (m) => m.fastDataChannelOpen || m.reliableDataChannelOpen,
+    derive: (m) => (m.bufferedBytes >= m.highWaterBytes ? 'FAST_DATACHANNEL_BACKPRESSURED' : 'FAST_DATACHANNEL_OPEN'),
+  },
+  {
+    matches: (m) => m.controlWsOpen,
+    derive: (m) => (m.lastTransitionReason?.includes('DataChannel') ? 'DEGRADED_WS_FALLBACK' : 'CONTROL_WS_ONLY'),
+  },
+  {
+    matches: () => true,
+    derive: () => 'DISCONNECTED',
+  },
+];
+
 function deriveTransportPlaneState(m: NetworkTransportPlaneMemory): NetworkTransportPlaneState {
-  if (m.fastDataChannelOpen || m.reliableDataChannelOpen) {
-    return m.bufferedBytes >= m.highWaterBytes
-      ? 'FAST_DATACHANNEL_BACKPRESSURED'
-      : 'FAST_DATACHANNEL_OPEN';
-  }
-  if (m.controlWsOpen) {
-    return m.lastTransitionReason?.includes('DataChannel')
-      ? 'DEGRADED_WS_FALLBACK'
-      : 'CONTROL_WS_ONLY';
-  }
-  return 'DISCONNECTED';
+  return NETWORK_TRANSPORT_PLANE_STATE_RULES.find((rule) => rule.matches(m))?.derive(m) ?? 'DISCONNECTED';
 }
 
 function finalizePlaneMemory(
@@ -130,6 +141,13 @@ function finalizePlaneMemory(
     state: nextState,
     enteredStateAtMs: nextState !== prev.state ? nowMs : prev.enteredStateAtMs,
   };
+}
+
+function bufferedBytesAfterUpdate(
+  m: NetworkTransportPlaneMemory,
+  event: NetworkTransportPlaneEvent,
+): number {
+  return 'bufferedBytes' in event ? Math.max(0, Math.round(event.bufferedBytes)) : m.bufferedBytes;
 }
 
 export const NETWORK_TRANSPORT_PLANE_TRANSITION_TABLE: readonly FsmTransitionRow<
@@ -173,7 +191,7 @@ export const NETWORK_TRANSPORT_PLANE_TRANSITION_TABLE: readonly FsmTransitionRow
     from: '*',
     on: 'BUFFERED_BYTES_UPDATED',
     reduce: (m, e, nowMs) => {
-      const bytes = e.type === 'BUFFERED_BYTES_UPDATED' ? Math.max(0, Math.round(e.bufferedBytes)) : m.bufferedBytes;
+      const bytes = bufferedBytesAfterUpdate(m, e);
       return finalizePlaneMemory(m, {
         ...m,
         bufferedBytes: bytes,
@@ -194,16 +212,26 @@ export function enabledNetworkTransportPlaneOperations(
   return evaluateEnabledOpsTable(NETWORK_TRANSPORT_PLANE_ENABLED_OPS_TABLE, memory, undefined);
 }
 
+type ActivePlaneLane = 'fast-dc' | 'reliable-dc' | 'control-ws' | 'none';
+
+interface ActiveLaneRule {
+  readonly matches: (m: NetworkTransportPlaneMemory) => boolean;
+  readonly lane: ActivePlaneLane;
+}
+
+const NETWORK_TRANSPORT_PLANE_ACTIVE_LANE_RULES: readonly ActiveLaneRule[] = [
+  { matches: (m) => m.state === 'FAST_DATACHANNEL_OPEN' && m.fastDataChannelOpen, lane: 'fast-dc' },
+  { matches: (m) => m.state === 'FAST_DATACHANNEL_OPEN' && m.reliableDataChannelOpen, lane: 'reliable-dc' },
+  { matches: (m) => m.controlWsOpen, lane: 'control-ws' },
+  { matches: () => true, lane: 'none' },
+];
+
 export function applyNetworkTransportPlaneEvent(
   memory: NetworkTransportPlaneMemory,
   event: NetworkTransportPlaneEvent,
   nowMs = Date.now(),
-): { memory: NetworkTransportPlaneMemory; activeLane: 'fast-dc' | 'reliable-dc' | 'control-ws' | 'none' } {
+): { memory: NetworkTransportPlaneMemory; activeLane: ActivePlaneLane } {
   const { memory: next } = evaluateFsmTable(NETWORK_TRANSPORT_PLANE_TRANSITION_TABLE, memory, event, nowMs);
-  const activeLane = next.state === 'FAST_DATACHANNEL_OPEN'
-    ? (next.fastDataChannelOpen ? 'fast-dc' : 'reliable-dc')
-    : next.controlWsOpen
-      ? 'control-ws'
-      : 'none';
+  const activeLane = NETWORK_TRANSPORT_PLANE_ACTIVE_LANE_RULES.find((rule) => rule.matches(next))?.lane ?? 'none';
   return { memory: next, activeLane };
 }

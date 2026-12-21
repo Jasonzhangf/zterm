@@ -3,9 +3,9 @@
 //!
 //! Global reference sample project for AppSDK `pipeline_runtime::operators`:
 //! zero dependency on `webrtc`, `tokio`, OS APIs, or UI shells, and zero handwritten
-//! `if` / `match` branches in the 9 pure policy circuit modules (`scenario`, `route_fsm`,
+//! `if` / `match` branches in the 11 pure policy circuit modules (`scenario`, `route_fsm`,
 //! `ice_policy`, `pacer_policy`, `qos_tables`, `qos_fsm`, `qos_circuit`,
-//! `client_route`, `client_abr`).
+//! `client_route`, `client_abr`, `path_prober`, `relay_directory`).
 
 pub mod client_abr;
 pub mod client_route;
@@ -13,9 +13,11 @@ pub mod config;
 pub mod debug_audit;
 pub mod ice_policy;
 pub mod pacer_policy;
+pub mod path_prober;
 pub mod qos_circuit;
 pub mod qos_fsm;
 pub mod qos_tables;
+pub mod relay_directory;
 pub mod route_fsm;
 pub mod scenario;
 
@@ -115,9 +117,9 @@ pub const NETWORK_CHIP_WIRING_TABLE: &[NetworkChipWiringEdge] = &[
         circuit_id: "net.ice.schedule",
     },
     NetworkChipWiringEdge {
-        from_chip: "route_transition_request",
+        from_chip: "classify_route_transition_request",
         to_chip: "evaluate_route_transition",
-        port: "route_transition_decision",
+        port: "route_transition_facts",
         circuit_id: "net.route.transition",
     },
     NetworkChipWiringEdge {
@@ -228,6 +230,60 @@ pub const NETWORK_CHIP_WIRING_TABLE: &[NetworkChipWiringEdge] = &[
         port: "classified_abr_step_phase_facts",
         circuit_id: "net.client_abr.step",
     },
+    NetworkChipWiringEdge {
+        from_chip: "classify_probe_record",
+        to_chip: "apply_probe_record",
+        port: "probe_record_facts",
+        circuit_id: "net.prober.record_result",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_rollback_penalty",
+        to_chip: "apply_rollback_penalty",
+        port: "prober_rollback_facts",
+        circuit_id: "net.prober.rollback_penalty",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_prober_select_facts",
+        to_chip: "decide_prober_selection",
+        port: "prober_select_facts",
+        circuit_id: "net.prober.select_path",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_relay_update",
+        to_chip: "decide_relay_update",
+        port: "relay_update_facts",
+        circuit_id: "net.relay_dir.validate_update",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_relay_endpoints",
+        to_chip: "project_relay_endpoints",
+        port: "relay_endpoint_facts",
+        circuit_id: "net.relay_dir.normalize_endpoints",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_relay_sessions",
+        to_chip: "project_relay_sessions",
+        port: "relay_session_facts",
+        circuit_id: "net.relay_dir.normalize_sessions",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_relay_apps",
+        to_chip: "project_relay_apps",
+        port: "relay_app_facts",
+        circuit_id: "net.relay_dir.normalize_apps",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_relay_filter",
+        to_chip: "project_relay_filter",
+        port: "relay_filter_facts",
+        circuit_id: "net.relay_dir.filter_by_app_id",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_post_switch_health",
+        to_chip: "decide_post_switch_verdict",
+        port: "post_switch_facts",
+        circuit_id: "net.prober.evaluate_post_switch",
+    },
 ];
 
 pub fn chip_wiring_json() -> serde_json::Value {
@@ -327,6 +383,8 @@ mod zero_branch_tests {
             ("qos_circuit.rs", include_str!("qos_circuit.rs")),
             ("client_route.rs", include_str!("client_route.rs")),
             ("client_abr.rs", include_str!("client_abr.rs")),
+            ("path_prober.rs", include_str!("path_prober.rs")),
+            ("relay_directory.rs", include_str!("relay_directory.rs")),
         ];
         for (name, raw) in files {
             assert!(
