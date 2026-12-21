@@ -1027,7 +1027,7 @@ impl WebRtcStreamSession {
         let video_paused_for_pump = Arc::clone(&video_paused);
         let overflow_for_pump = Arc::clone(&last_overflow_ms);
         let lan_direct_for_pump = Arc::clone(&is_lan_direct);
-        let event_tx_for_pump = event_tx.clone();
+        let _event_tx_for_pump = event_tx.clone();
         let rt_handle = tokio::runtime::Handle::current();
         std::thread::Builder::new()
             .name("zterm-webrtc-pump".to_string())
@@ -1146,15 +1146,11 @@ impl WebRtcStreamSession {
                         }
                         Err(_) => {
                             consecutive_write_timeouts = consecutive_write_timeouts.saturating_add(1);
-                            tracing::warn!(
-                                consecutive_write_timeouts,
-                                "webrtc write_sample timed out after 4s"
-                            );
-                            if consecutive_write_timeouts >= 3 {
-                                tracing::error!("webrtc write_sample stalled 3 consecutive times; terminating wedged stream");
-                                current_slot.close();
-                                let _ = event_tx_for_pump.send(WebRtcEvent::StateChanged(RTCPeerConnectionState::Failed));
-                                return;
+                            if consecutive_write_timeouts == 1 || consecutive_write_timeouts % 5 == 0 {
+                                tracing::warn!(
+                                    consecutive_write_timeouts,
+                                    "webrtc write_sample timed out after 4s; dropping frame without closing channel"
+                                );
                             }
                         }
                     }

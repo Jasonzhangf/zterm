@@ -340,6 +340,8 @@ export interface RemoteWindowVideoProfile {
   videoPaused?: boolean;
   /** High-FPS ultra-low-latency game streaming mode. */
   gameMode?: boolean;
+  /** True when the user explicitly clicked a quality control, granting this route leader priority. */
+  userInitiated?: boolean;
 }
 
 export interface RemoteWindowStreamGroupBudget {
@@ -393,6 +395,8 @@ export interface RemoteWindowStreamStartRequestV2Payload {
   iceTransportPolicy?: 'all' | 'relay';
   evictStreamId?: string;
   joinGroupId?: string;
+  networkPathHint?: 'lan' | 'wan';
+  networkPriorityPreference?: 'lan' | 'wan';
   videoProfile: RemoteWindowVideoProfile;
 }
 

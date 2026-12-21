@@ -143,6 +143,8 @@ export type BridgeClientMessage =
   | { type: 'remote-window-unlock-status-request'; payload: RemoteWindowUnlockStatusRequestPayload }
   | { type: 'remote-window-unlock-request'; payload: RemoteWindowUnlockRequestPayload }
   | { type: 'remote-window-stream-quality-request'; payload: RemoteWindowStreamQualityRequestPayload }
+  | { type: 'remote-window-encoder-priority-request'; payload: { streamId: string; primaryNetwork: 'lan' | 'wan' } }
+  | { type: 'remote-window-stream-heartbeat'; payload: { streamId: string; ts?: number } }
   | {
       type: 'remote-window-input';
       control: RemoteWindowInputDeliveryControl;
@@ -236,6 +238,8 @@ export type BridgeServerControlMessage =
       switched: boolean; reason: string;
     } }
   | { type: 'remote-window-stream-quality-result'; payload: RemoteWindowStreamQualityResultPayload }
+  | { type: 'remote-window-encoder-priority-result'; payload: { streamId: string; ok: boolean; primaryNetwork: 'lan' | 'wan'; reason?: string } }
+  | { type: 'remote-window-stream-heartbeat-ack'; payload: { streamId: string; ts: number } }
   | {
       type: 'remote-window-input-ack';
       control: RemoteWindowInputAckControl;
@@ -447,6 +451,8 @@ export const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES = [
   'remote-window-unlock-status-request',
   'remote-window-unlock-request',
   'remote-window-stream-quality-request',
+  'remote-window-encoder-priority-request',
+  'remote-window-stream-heartbeat',
   'remote-window-input',
   'file-list-request',
   'file-create-directory-request',

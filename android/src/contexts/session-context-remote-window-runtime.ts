@@ -495,6 +495,8 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   workspacePreparation?: WorkspacePreparation;
   evictStreamId?: string;
   joinGroupId?: string;
+  networkPathHint?: 'lan' | 'wan';
+  networkPriorityPreference?: 'lan' | 'wan';
   takeover?: boolean;
   purpose?: RemoteWindowStreamPurpose;
   target: RemoteWindowStreamTargetManifest;
@@ -622,6 +624,8 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       videoProfile: options.videoProfile,
       evictStreamId: options.evictStreamId,
       joinGroupId: options.joinGroupId,
+      networkPathHint: options.networkPathHint,
+      networkPriorityPreference: options.networkPriorityPreference,
       sendSocketPayload: sendTargetPayload,
     }),
     sendAnswer: (answer) => {

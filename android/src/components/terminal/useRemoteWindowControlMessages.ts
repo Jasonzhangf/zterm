@@ -95,6 +95,14 @@ export interface UseRemoteWindowControlMessagesOptions {
   setRemoteTextInputBlurNonce?: Dispatch<SetStateAction<number>>;
   setInputError?: Dispatch<SetStateAction<string | null>>;
   onUnlockRequired?: (prompt: Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'>) => void;
+  onNetworkPriorityPrompt?: (prompt: {
+    streamId: string;
+    existingNetworkClass: 'lan' | 'wan';
+    incomingNetworkClass: 'lan' | 'wan';
+    targetKind?: string;
+    message: string;
+  }) => void;
+  onBackgroundReconnect?: (streamId: string, message: string) => void;
   onSharedGroupMembersChanged?: (members: readonly RemoteWindowActiveEncoderGroupMember[]) => void;
 }
 
@@ -117,7 +125,7 @@ type StoppedStatusRule =
   | {
       readonly scope: 'fail';
       readonly detailKind: StoppedStatusDetailKind;
-      readonly action: 'fail';
+      readonly action: 'fail' | 'background-reconnect';
       readonly fixedMessage: string | null;
     };
 
@@ -140,8 +148,8 @@ const REMOTE_WINDOW_STOPPED_STATUS_RULES: ReadonlyArray<StoppedStatusRule> = [
   {
     scope: 'fail',
     detailKind: 'stream-disconnected',
-    action: 'fail',
-    fixedMessage: '远程画面连接已断开，正在重连',
+    action: 'background-reconnect',
+    fixedMessage: '网络重连中…',
   },
   {
     scope: 'fail',
@@ -152,14 +160,15 @@ const REMOTE_WINDOW_STOPPED_STATUS_RULES: ReadonlyArray<StoppedStatusRule> = [
   {
     scope: 'fail',
     detailKind: 'empty',
-    action: 'fail',
-    fixedMessage: '远程画面已停止，正在重连',
+    action: 'background-reconnect',
+    fixedMessage: '网络重连中…',
   },
 ];
 
 export type RemoteWindowStoppedStatusDisposition =
   | { action: 'mark-handoff-invalidated' }
   | { action: 'ignore-stop-ack' }
+  | { action: 'background-reconnect'; message: string }
   | { action: 'fail'; message: string };
 
 export function resolveRemoteWindowStoppedStatusDisposition(input: {
@@ -178,7 +187,7 @@ export function resolveRemoteWindowStoppedStatusDisposition(input: {
     ? 'takeover'
     : rawDetail.includes('remote_window_source_unavailable')
       ? 'source-unavailable'
-      : rawDetail.includes('stream_disconnected')
+      : rawDetail.includes('stream_disconnected') || rawDetail.includes('heartbeat_expired')
         ? 'stream-disconnected'
         : rawDetail.length > 0
           ? 'custom'
@@ -192,6 +201,9 @@ export function resolveRemoteWindowStoppedStatusDisposition(input: {
   }
   if (row.action === 'ignore-stop-ack') {
     return { action: 'ignore-stop-ack' };
+  }
+  if (row.action === 'background-reconnect') {
+    return { action: 'background-reconnect', message: row.fixedMessage ?? '网络重连中…' };
   }
   return {
     action: 'fail',
@@ -234,6 +246,8 @@ export function useRemoteWindowControlMessages({
   setRemoteTextInputBlurNonce,
   setInputError,
   onUnlockRequired,
+  onNetworkPriorityPrompt,
+  onBackgroundReconnect,
   onSharedGroupMembersChanged,
 }: UseRemoteWindowControlMessagesOptions): void {
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
@@ -253,6 +267,23 @@ export function useRemoteWindowControlMessages({
         return;
       }
       if (msg.type === 'remote-window-error') {
+        if (msg.payload?.code === 'LAN_WAN_PRIORITY_CONFLICT') {
+          const p = msg.payload as {
+            streamId?: string;
+            existingNetworkClass?: string;
+            incomingNetworkClass?: string;
+            targetKind?: string;
+            message?: string;
+          };
+          onNetworkPriorityPrompt?.({
+            streamId: String(p.streamId || activeStreamIdRef.current || ''),
+            existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
+            incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
+            targetKind: p.targetKind,
+            message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
+          });
+          return;
+        }
         if (msg.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') {
           onUnlockRequired?.({
             supported: msg.payload.unlockSupported !== false,
@@ -361,6 +392,22 @@ export function useRemoteWindowControlMessages({
         if (msg.payload.streamId !== activeStreamIdRef.current) {
           return;
         }
+        const statusStage = (msg.payload as { stage?: string }).stage;
+        if (statusStage === 'network-priority-prompt') {
+          const p = msg.payload as {
+            streamId: string;
+            existingNetworkClass?: string;
+            incomingNetworkClass?: string;
+            message?: string;
+          };
+          onNetworkPriorityPrompt?.({
+            streamId: p.streamId,
+            existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
+            incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
+            message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
+          });
+          return;
+        }
         if (msg.payload.phase === 'stopped') {
           const stoppedStreamId = activeStreamIdRef.current;
           if (!stoppedStreamId) {
@@ -381,6 +428,10 @@ export function useRemoteWindowControlMessages({
             return;
           }
           if (disposition.action === 'ignore-stop-ack') {
+            return;
+          }
+          if (disposition.action === 'background-reconnect' && onBackgroundReconnect) {
+            onBackgroundReconnect(stoppedStreamId, disposition.message);
             return;
           }
           atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
@@ -503,6 +554,8 @@ export function useRemoteWindowControlMessages({
     setInputError,
     setState,
     setStreamCapability,
+    onNetworkPriorityPrompt,
+    onBackgroundReconnect,
     onSharedGroupMembersChanged,
   ]);
 }

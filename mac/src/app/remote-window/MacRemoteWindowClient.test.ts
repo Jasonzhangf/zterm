@@ -1035,9 +1035,14 @@ describe('MacRemoteWindowClient', () => {
       expect(dcSent).toContain('zterm-media-v1:keyframe');
 
       const startCountBefore = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length;
-      await vi.advanceTimersByTimeAsync(1100);
-      await client.getNetworkStats();
-      await vi.advanceTimersByTimeAsync(1100);
+      // Under the 10s L2 congestion gate, ticks through ~8.2s keep requesting keyframes without killing the stream.
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(2000);
+        await client.getNetworkStats();
+      }
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length).toBe(startCountBefore);
+      // At >= 10s stall duration, escalate once via background Make-Before-Break takeover reconnect.
+      await vi.advanceTimersByTimeAsync(2000);
       await client.getNetworkStats();
       const startReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
       expect(startReqs.length).toBeGreaterThan(startCountBefore);
@@ -1397,7 +1402,7 @@ describe('MacRemoteWindowClient', () => {
       const joinStart = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
       expect(joinStart?.payload?.joinGroupId).toBe(activeGroup.groupId);
 
-      // Shared group member change broadcast updates selectedTargets and activeTarget in-place.
+      // Shared group member change broadcast drops removed appA, keeps appC, and does NOT inject newly added appB.
       const nextStreamId = client.getSnapshot().streamId!;
       await receive({
         type: 'remote-window-atlas-layout',
@@ -1414,10 +1419,9 @@ describe('MacRemoteWindowClient', () => {
         },
       } as unknown as BridgeServerMessage);
       expect(client.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual([
-        appB.streamTargetId,
         appC.streamTargetId,
       ]);
-      expect(client.getSnapshot().activeTarget?.streamTargetId).toBe(appB.streamTargetId);
+      expect(client.getSnapshot().activeTarget?.streamTargetId).toBe(appC.streamTargetId);
 
       // Suggested group omits joinGroupId so the client creates the supported 1+4 atlas.
       sent.length = 0;

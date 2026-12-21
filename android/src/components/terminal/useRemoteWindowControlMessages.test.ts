@@ -43,14 +43,25 @@ describe('resolveRemoteWindowStoppedStatusDisposition', () => {
     });
   });
 
-  it('maps stream_disconnected to a reconnect-aware Chinese message', () => {
+  it('maps stream_disconnected to background-reconnect without black-screen failure', () => {
     expect(resolveRemoteWindowStoppedStatusDisposition({
       isHandoffPrevious: false,
       hasCleanupAck: false,
       message: 'stream_disconnected',
     })).toEqual({
-      action: 'fail',
-      message: '远程画面连接已断开，正在重连',
+      action: 'background-reconnect',
+      message: '网络重连中…',
+    });
+  });
+
+  it('maps heartbeat_expired to background-reconnect without black-screen failure', () => {
+    expect(resolveRemoteWindowStoppedStatusDisposition({
+      isHandoffPrevious: false,
+      hasCleanupAck: false,
+      message: 'heartbeat_expired',
+    })).toEqual({
+      action: 'background-reconnect',
+      message: '网络重连中…',
     });
   });
 
@@ -65,13 +76,13 @@ describe('resolveRemoteWindowStoppedStatusDisposition', () => {
     });
   });
 
-  it('falls back to a Chinese reconnect prompt when both message and reason are empty', () => {
+  it('falls back to background-reconnect when both message and reason are empty', () => {
     expect(resolveRemoteWindowStoppedStatusDisposition({
       isHandoffPrevious: false,
       hasCleanupAck: false,
     })).toEqual({
-      action: 'fail',
-      message: '远程画面已停止，正在重连',
+      action: 'background-reconnect',
+      message: '网络重连中…',
     });
   });
 });

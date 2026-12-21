@@ -129,6 +129,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   handoffPreviousInvalidatedRef: MutableRefObject<string | null>;
   ephemeralRecoverySmoothRef: MutableRefObject<boolean>;
   pendingIceTransportPolicyRef?: MutableRefObject<'all' | 'relay' | undefined>;
+  pendingNetworkPriorityPreferenceRef?: MutableRefObject<'lan' | 'wan' | null>;
   collectStreamStatsRef: MutableRefObject<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>;
   readMediaActivityRef?: MutableRefObject<(() => Promise<RemoteWindowMediaActivitySample | null>) | null>;
   setPlayoutPresetRef: MutableRefObject<((preset: RemoteWindowQualityPreset) => void) | null>;
@@ -141,6 +142,8 @@ export interface UseRemoteWindowStreamStarterOptions {
       purpose?: RemoteWindowStreamPurpose;
       takeover?: boolean;
       iceTransportPolicy?: 'all' | 'relay';
+      networkPathHint?: 'lan' | 'wan';
+      networkPriorityPreference?: 'lan' | 'wan';
       workspaceSlotId?: string;
       evictStreamId?: string;
       joinGroupId?: string;
@@ -213,6 +216,7 @@ export function useRemoteWindowStreamStarter({
   handoffPreviousInvalidatedRef,
   ephemeralRecoverySmoothRef,
   pendingIceTransportPolicyRef,
+  pendingNetworkPriorityPreferenceRef,
   collectStreamStatsRef,
   readMediaActivityRef,
   setPlayoutPresetRef,
@@ -529,6 +533,10 @@ export function useRemoteWindowStreamStarter({
       ...(requestedIceTransportPolicy ? { iceTransportPolicy: requestedIceTransportPolicy } : {}),
       ...(evictStreamId ? { evictStreamId } : {}),
       ...(joinGroupId ? { joinGroupId } : {}),
+      networkPathHint: requestedIceTransportPolicy === 'relay' ? 'wan' : 'lan',
+      ...(pendingNetworkPriorityPreferenceRef?.current
+        ? { networkPriorityPreference: pendingNetworkPriorityPreferenceRef.current }
+        : {}),
     })
       .then((focusResult) => {
         const committedResult = focusResult;
@@ -596,9 +604,11 @@ export function useRemoteWindowStreamStarter({
               atlas: Boolean(workspaceAtlasTargetIds), receiverAttached: Boolean(committedResult.mediaStream),
             }));
           }
-          // 同一批次同步隐藏 video：srcObject 切换瞬间 video 内容会清空，
-          // 不等 useEffect 再隐藏（否则有一帧 video 空白露出来 = 黑屏闪一下）
-          updateReceiverVideoVisibility(false);
+          // Only hide video when switching without a retained frame; during Make-Before-Break
+          // handoff keep the last frozen frame visible until the new stream decodes frame #1.
+          if (!handoff) {
+            updateReceiverVideoVisibility(false);
+          }
           setReceiverMediaStream(committedResult.mediaStream || null);
           setOverviewMediaStream(committedResult.overviewMediaStream || null);
           const playbackBindings = Array.isArray(committedResult.bindings) ? committedResult.bindings : [];

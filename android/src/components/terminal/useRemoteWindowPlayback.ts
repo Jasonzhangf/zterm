@@ -679,9 +679,9 @@ export function useRemoteWindowPlayback({
       }
       window.clearInterval(pollTimer);
       window.clearTimeout(stopTimer);
-      if (video.srcObject === receiverMediaStream) {
-        video.srcObject = null;
-      }
+      // Do NOT clear video.srcObject during transient swap/recovery cleanup so the
+      // visible <video> element stays frozen on the last decoded frame until replaced
+      // or explicitly cleared when receiverMediaStream becomes null.
     };
   }, [cancelPlaybackFrameCallback, publishDebugSnapshot, receiverMediaStream, rearmBoundPlayback, requestPlayback, updateVisibility, videoElementRef]);
 

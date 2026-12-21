@@ -854,6 +854,8 @@ export function createRemoteWindowMessageRuntime(input?: {
         iceTransportPolicy?: 'all' | 'relay';
         evictStreamId?: string;
         joinGroupId?: string;
+        networkPathHint?: 'lan' | 'wan';
+        networkPriorityPreference?: 'lan' | 'wan';
         videoProfile: RemoteWindowVideoProfile;
         sendSocketPayload: (
           sessionId: string,
@@ -939,6 +941,8 @@ export function createRemoteWindowMessageRuntime(input?: {
                 : {}),
               ...(evictStreamId ? { evictStreamId } : {}),
               ...(joinGroupId ? { joinGroupId } : {}),
+              ...(options.networkPathHint ? { networkPathHint: options.networkPathHint } : {}),
+              ...(options.networkPriorityPreference ? { networkPriorityPreference: options.networkPriorityPreference } : {}),
               videoProfile: options.videoProfile,
             } satisfies RemoteWindowStreamStartRequestV2Payload,
           });

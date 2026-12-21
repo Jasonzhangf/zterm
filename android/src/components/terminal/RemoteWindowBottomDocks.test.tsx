@@ -938,20 +938,27 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(show).not.toHaveBeenCalled();
   });
 
-  it('keeps workspace composer editable while disconnected, persists drafts across remounts, and auto-sends with the same idempotency key on reconnect', () => {
+  it('keeps workspace composer editable while disconnected, enqueues multiple offline sends in FIFO order, and flushes them on reconnect', () => {
+    const onInputExpandedChange = vi.fn();
     const props = createProps({ sendInput: undefined, streamId: null });
     const view = render(
-      <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={vi.fn()} />,
+      <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={onInputExpandedChange} />,
     );
     const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
     expect(input.readOnly).toBe(false);
 
-    fireEvent.change(input, { target: { value: 'offline workspace draft' } });
+    fireEvent.change(input, { target: { value: 'first offline message' } });
     fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
-    expect(input.value).toBe('offline workspace draft');
-    expect(screen.getByText('连接恢复后自动发送（草稿已保存）')).toBeTruthy();
+    expect(input.value).toBe('');
+    expect(screen.getByText('已排队待发送 (1)')).toBeTruthy();
 
-    // Reconnect on the same session/target flushes automatically with the preserved idempotency key.
+    fireEvent.change(input, { target: { value: 'second offline message' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    expect(input.value).toBe('');
+    expect(screen.getByText('已排队待发送 (2)')).toBeTruthy();
+    expect(onInputExpandedChange).not.toHaveBeenCalledWith(false);
+
+    // Reconnect on the same session/target flushes queued messages in strict FIFO order.
     const sendInput = vi.fn().mockReturnValue(true);
     view.rerender(
       <RemoteWindowBottomDocks
@@ -960,41 +967,22 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
         sendInput={sendInput}
         workspace
         openCorner="input"
-        onInputExpandedChange={vi.fn()}
+        onInputExpandedChange={onInputExpandedChange}
       />,
     );
-    expect(sendInput).toHaveBeenCalledTimes(1);
-    const payload = sendInput.mock.calls[0]?.[1] as { streamId?: string; requestId?: string };
-    expect(payload.streamId).toBe('stream-reconnected');
-    expect(payload.requestId).toBeTruthy();
+    expect(sendInput).toHaveBeenCalledTimes(2);
+    const firstPayload = sendInput.mock.calls[0]?.[1] as { streamId?: string; requestId?: string; event?: { text?: string } };
+    const secondPayload = sendInput.mock.calls[1]?.[1] as { streamId?: string; requestId?: string; event?: { text?: string } };
+    expect(firstPayload.streamId).toBe('stream-reconnected');
+    expect(firstPayload.requestId).toBeTruthy();
+    expect(firstPayload.event?.text).toBe('first offline message');
+    expect(secondPayload.streamId).toBe('stream-reconnected');
+    expect(secondPayload.requestId).toBeTruthy();
+    expect(secondPayload.event?.text).toBe('second offline message');
+    expect(screen.queryByText(/已排队待发送/)).toBeNull();
+    expect(onInputExpandedChange).not.toHaveBeenCalledWith(false);
 
-    // Verify workspace drafts persist across unmount/remount until ACK clears them.
     view.unmount();
-    const view2 = render(
-      <RemoteWindowBottomDocks
-        {...props}
-        streamId="stream-reconnected"
-        sendInput={sendInput}
-        workspace
-        openCorner="input"
-        onInputExpandedChange={vi.fn()}
-      />,
-    );
-    const restored = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
-    expect(restored.value).toBe('offline workspace draft');
-    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
-    const resendPayload = sendInput.mock.calls.at(-1)?.[1] as { requestId?: string };
-
-    act(() => {
-      remoteWindowInputAckSignalChannel.publish({
-        sequence: resendPayload.requestId!,
-        streamId: 'stream-reconnected',
-        targetId: activeTarget.streamTargetId,
-        duplicate: false,
-      });
-    });
-    expect(restored.value).toBe('');
-    view2.unmount();
   });
 
   it('calls HarmonyOS show on composer focus and hide when input corner closes', () => {
@@ -1115,8 +1103,8 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
 
     expect(onInputExpandedChange).not.toHaveBeenCalledWith(false);
-    expect(screen.getByText('连接恢复后自动发送（草稿已保存）')).toBeTruthy();
-    expect(input.value).toBe('must not disappear');
+    expect(screen.getByText('已排队待发送 (1)')).toBeTruthy();
+    expect(input.value).toBe('');
     view.unmount();
   });
 

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Host } from './types';
-import { replaceHostGroupInWorkspaceLayout, workspaceComposition } from './workspace-composition';
+import { replaceHostGroupInWorkspaceLayout, syncHostGroupRemovalInWorkspaceLayout, workspaceComposition } from './workspace-composition';
 
 function pane(id: string, targetRef?: string, connectionRef = 'mac', kind: 'stream' | 'host-browser' = 'stream'): AndroidWorkspacePane {
   return { id, size: 0.25, activeTabId: id, tabs: [{ id, sessionId: id,
@@ -286,4 +286,41 @@ it('replaces a conflicting host group with the accepted supported members while 
     'app-window:9:9',
   ]);
   expect(next.activePaneId).toBe('p1');
+});
+
+it('syncHostGroupRemovalInWorkspaceLayout drops removed pane, advances focus to next, and leaves additions untouched', () => {
+  const layoutState: AndroidWorkspaceState = {
+    activePaneId: 'p2',
+    panes: [
+      pane('tui-1'),
+      pane('p1', 'app-window:1:1', 'mac'),
+      pane('p2', 'app-window:2:2', 'mac'),
+      pane('p3', 'app-window:3:3', 'mac'),
+      pane('other-1', 'app-window:9:9', 'win'),
+    ],
+  };
+  const removed = syncHostGroupRemovalInWorkspaceLayout(
+    layoutState,
+    'mac',
+    undefined,
+    [
+      { targetId: 'app-window:1:1', pid: 1, windowId: '1', title: 'Chrome' },
+      { targetId: 'app-window:3:3', pid: 3, windowId: '3', title: 'Finder' },
+    ],
+  );
+  expect(removed.panes.map((p) => p.id)).toEqual(['tui-1', 'p1', 'p3', 'other-1']);
+  expect(removed.activePaneId).toBe('p3');
+
+  const added = syncHostGroupRemovalInWorkspaceLayout(
+    layoutState,
+    'mac',
+    undefined,
+    [
+      { targetId: 'app-window:1:1', pid: 1, windowId: '1', title: 'Chrome' },
+      { targetId: 'app-window:2:2', pid: 2, windowId: '2', title: 'iTerm2' },
+      { targetId: 'app-window:3:3', pid: 3, windowId: '3', title: 'Finder' },
+      { targetId: 'app-window:4:4', pid: 4, windowId: '4', title: 'Notes' },
+    ],
+  );
+  expect(added).toBe(layoutState);
 });

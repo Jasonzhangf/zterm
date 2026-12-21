@@ -1,4 +1,5 @@
 import {
+  decideRow,
   remoteWindowDirectImeSignalChannel,
   remoteWindowFavoritesSignalChannel,
   remoteWindowInputAckSignalChannel,
@@ -206,6 +207,27 @@ const pillBaseStyle = {
   fontSize: 13,
   fontWeight: 600,
 };
+
+interface QueuedOfflineSendItem {
+  readonly draftKey: string | null;
+  readonly text: string;
+  readonly sequence: string;
+  readonly targetId: string;
+  readonly appendEnter?: boolean;
+}
+
+// @table:decisions object=RemoteWindowStream module=remote_window_bottom_docks
+const OFFLINE_INPUT_DISPATCH_RULES = Object.freeze([
+  { transportReady: true, action: 'send-now' as const },
+  { transportReady: false, action: 'enqueue-fifo' as const },
+]);
+
+function decideOfflineInputDispatch(transportReady: boolean): 'send-now' | 'enqueue-fifo' {
+  return decideRow(
+    OFFLINE_INPUT_DISPATCH_RULES,
+    (r) => r.transportReady === transportReady,
+  ).action;
+}
 
 export function RemoteWindowBottomDocks({
   workspace = false,
@@ -460,12 +482,7 @@ export function RemoteWindowBottomDocks({
     attempts: number;
     retryTimerId: number | null;
   } | null>(null);
-  const queuedOfflineSendRef = useRef<{
-    draftKey: string | null;
-    text: string;
-    sequence: string;
-    targetId: string;
-  } | null>(null);
+  const queuedOfflineSendsRef = useRef<QueuedOfflineSendItem[]>([]);
   const [dialogUploadPreviews, setDialogUploadPreviews] = useState<Array<{
     id: string;
     url: string;
@@ -514,7 +531,6 @@ export function RemoteWindowBottomDocks({
         pending.retryTimerId = null;
       }
       pendingDraftSendRef.current = null;
-      queuedOfflineSendRef.current = null;
       return;
     }
     if (!streamId || !sendInput) {
@@ -522,14 +538,16 @@ export function RemoteWindowBottomDocks({
         window.clearTimeout(pending.retryTimerId);
         pending.retryTimerId = null;
       }
-      queuedOfflineSendRef.current = {
-        draftKey,
-        text: pending.text,
-        sequence: pending.sequence,
-        targetId: pending.targetId,
-      };
+      if (!queuedOfflineSendsRef.current.some((item) => item.sequence === pending.sequence)) {
+        queuedOfflineSendsRef.current.push({
+          draftKey,
+          text: pending.text,
+          sequence: pending.sequence,
+          targetId: pending.targetId,
+        });
+      }
       pendingDraftSendRef.current = null;
-      setDialogTransferStatus('连接恢复后自动发送（草稿已保存）');
+      setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
     }
   }, [draftKey, inputBlocked, streamId, Boolean(sendInput)]);
 
@@ -578,8 +596,18 @@ export function RemoteWindowBottomDocks({
           setInputDockDraft(next);
           return;
         }
-        if (!activeSessionId || !streamId || !sendInput) {
-          setDialogTransferStatus('输入连接未就绪，消息未发送');
+        if (decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo') {
+          const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
+          if (body) {
+            queuedOfflineSendsRef.current.push({
+              draftKey,
+              text: body,
+              sequence: `ime-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              targetId,
+              appendEnter: textKind === 'text-with-trailing-enter',
+            });
+            setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
+          }
           return;
         }
         if (route === 'direct-enter') {
@@ -780,22 +808,28 @@ export function RemoteWindowBottomDocks({
   });
   const { quickSlots, currentAppGroup } = resolveRemoteWindowFavoriteQuickSlots(targets, activeTarget, favoriteApps);
 
-  const dispatchTextWithRetry = useCallback((text: string, targetId: string, sequenceKey: string) => {
-    const dispatchedSeq = dispatchRemoteWindowStandaloneText({
-      activeSessionId,
-      streamId,
-      targetId,
-      text,
-      idempotencyKey: sequenceKey,
-      sendInput,
-    });
+  const dispatchTextWithRetry = useCallback((text: string, targetId: string, sequenceKey: string, appendEnter = false) => {
+    const ready = Boolean(activeSessionId && streamId && sendInput);
+    const dispatchedSeq = decideOfflineInputDispatch(ready) === 'send-now'
+      ? dispatchRemoteWindowStandaloneText({
+          activeSessionId,
+          streamId,
+          targetId,
+          text,
+          idempotencyKey: sequenceKey,
+          sendInput,
+        })
+      : null;
     if (!dispatchedSeq) {
-      queuedOfflineSendRef.current = { draftKey, text, sequence: sequenceKey, targetId };
-      setDialogTransferStatus('连接恢复后自动发送（草稿已保存）');
+      if (!queuedOfflineSendsRef.current.some((item) => item.sequence === sequenceKey)) {
+        queuedOfflineSendsRef.current.push({ draftKey, text, sequence: sequenceKey, targetId, appendEnter });
+      }
+      setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
       return false;
     }
-
-    queuedOfflineSendRef.current = null;
+    if (appendEnter && activeSessionId && streamId && sendInput) {
+      dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+    }
     const MAX_IDEMPOTENT_ATTEMPTS = 6;
     const RETRY_INTERVAL_MS = 2500;
     const record = {
@@ -837,7 +871,6 @@ export function RemoteWindowBottomDocks({
   }, [activeSessionId, draftKey, sendInput, streamId]);
 
   const submitStandaloneText = () => {
-    if (inputBlocked) return;
     const text = inputDockDraft;
     if (!text.trim()) return;
     setLastSentDraft(text);
@@ -848,16 +881,19 @@ export function RemoteWindowBottomDocks({
     if (prevPending?.retryTimerId != null) {
       window.clearTimeout(prevPending.retryTimerId);
     }
-    const prevQueued = queuedOfflineSendRef.current;
     const targetId = activeTarget.streamTargetId;
     const idempotencyKey = prevPending && prevPending.text === text
       ? prevPending.sequence
-      : prevQueued && prevQueued.draftKey === draftKey && prevQueued.targetId === targetId && prevQueued.text === text
-        ? prevQueued.sequence
-        : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     const dispatched = dispatchTextWithRetry(text, targetId, idempotencyKey);
 
+    if (!dispatched) {
+      // Keep the input box and IME open so the user can keep typing continuously during reconnect.
+      inputDockDraftRef.current = '';
+      setInputDockDraft('');
+      return;
+    }
     if (dispatched && autoCollapseAfterSend) {
       hideKeyboardOnInputCollapse();
       const standaloneTextarea = composerRef.current;
@@ -923,21 +959,46 @@ export function RemoteWindowBottomDocks({
   }, [inputBlocked, inputDockExpanded]);
 
   useEffect(() => {
-    const queued = queuedOfflineSendRef.current;
-    if (
-      !queued
-      || inputBlocked
-      || !activeSessionId
-      || !streamId
-      || !sendInput
-      || queued.draftKey !== draftKey
-      || queued.targetId !== activeTarget.streamTargetId
-      || inputDockDraftRef.current !== queued.text
-    ) {
+    if (inputBlocked || !activeSessionId || !streamId || !sendInput) {
       return;
     }
-    dispatchTextWithRetry(queued.text, queued.targetId, queued.sequence);
-  }, [activeSessionId, activeTarget.streamTargetId, dispatchTextWithRetry, draftKey, inputBlocked, sendInput, streamId]);
+    const pendingQueue = queuedOfflineSendsRef.current;
+    if (pendingQueue.length === 0) {
+      return;
+    }
+    const matching: QueuedOfflineSendItem[] = [];
+    const remaining: QueuedOfflineSendItem[] = [];
+    for (const item of pendingQueue) {
+      if (item.draftKey === draftKey && item.targetId === activeTarget.streamTargetId) {
+        matching.push(item);
+      } else {
+        remaining.push(item);
+      }
+    }
+    if (matching.length === 0) {
+      return;
+    }
+    queuedOfflineSendsRef.current = remaining;
+    for (const item of matching) {
+      const sentSeq = dispatchRemoteWindowStandaloneText({
+        activeSessionId,
+        streamId,
+        targetId: item.targetId,
+        text: item.text,
+        idempotencyKey: item.sequence,
+        sendInput,
+      });
+      if (!sentSeq) {
+        queuedOfflineSendsRef.current = [item, ...matching.slice(matching.indexOf(item) + 1), ...remaining];
+        setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
+        return;
+      }
+      if (item.appendEnter) {
+        dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId: item.targetId, sendInput });
+      }
+    }
+    setDialogTransferStatus((cur) => (cur?.startsWith('已排队待发送') ? null : cur));
+  }, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, sendInput, streamId]);
 
   const handleTrackedImagePaste = async (
     sid: string,

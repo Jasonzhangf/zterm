@@ -57,6 +57,7 @@ import {
   isRemoteWindowBrowserTarget,
   HOST_MAX_ATLAS_SLOTS,
   haveGroupMembersChanged,
+  syncSharedGroupMemberSelection,
   resolveAdaptiveAbrCeilingPolicy,
   resolveCanonicalAppTarget,
   resolveStreamTargetSelectionDecision,
@@ -309,8 +310,16 @@ export interface MacRemoteWindowEncoderConflictState {
   activeGroups?: RemoteWindowActiveEncoderGroup[];
   message: string;
 }
+export interface MacRemoteWindowNetworkPriorityPrompt {
+  streamId: string;
+  existingNetworkClass: 'lan' | 'wan';
+  incomingNetworkClass: 'lan' | 'wan';
+  targetKind?: string;
+  message: string;
+}
 export interface MacRemoteWindowSessionSnapshot {
   phase: 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error';
+  reconnecting?: boolean;
   targets: RemoteWindowStreamTargetManifest[];
   activeGroups: RemoteWindowActiveEncoderGroup[];
   activeTarget: RemoteWindowStreamTargetManifest | null;
@@ -341,6 +350,7 @@ export interface MacRemoteWindowSessionSnapshot {
   error: string;
   hostUnlock: MacRemoteWindowHostUnlockState | null;
   encoderConflict: MacRemoteWindowEncoderConflictState | null;
+  networkPriorityPrompt?: MacRemoteWindowNetworkPriorityPrompt | null;
   hostCapabilities?: readonly string[];
 }
 export interface MacRemoteWindowTransportPort {
@@ -469,6 +479,8 @@ export class MacRemoteWindowClient {
     },
   });
   private retryTimer: number | null = null;
+  private heartbeatTimer: number | null = null;
+  private standbyPc: RTCPeerConnection | null = null;
   private lastSurfaceSize: { width: number; height: number } = { width: 1920, height: 1080 };
   /** Shared receiver engine: stats folding + decode-stall recovery decisions. */
   private readonly statsTracker = createReceiverStatsTracker();
@@ -546,6 +558,8 @@ export class MacRemoteWindowClient {
       error: '',
       hostUnlock: null,
       encoderConflict: null,
+      reconnecting: false,
+      networkPriorityPrompt: null,
     };
   })();
   private streamSourceKind: MacRemoteStreamSourceKind;
@@ -625,9 +639,33 @@ export class MacRemoteWindowClient {
   private clearRecoveryTimers() {
     this.clearWatchdogTimers();
     if (this.retryTimer !== null) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    this.stopHeartbeatLoop();
+  }
+  private startHeartbeatLoop(streamId: string) {
+    this.stopHeartbeatLoop();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.userStopped || this.snapshot.streamId !== streamId) {
+        this.stopHeartbeatLoop();
+        return;
+      }
+      this.transport.sendRawJson({
+        type: 'remote-window-stream-heartbeat',
+        payload: { streamId, ts: Date.now() },
+      });
+    }, 30_000) as unknown as number;
+  }
+  private stopHeartbeatLoop() {
+    if (this.heartbeatTimer !== null) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
   }
   private resetPendingStreamSnapshot(phase: MacRemoteWindowSessionSnapshot['phase']) {
-    this.setSnapshot({ phase, streamId: null, mediaStream: null, occupied: false, error: '', encoderConflict: null });
+    if (this.snapshot.mediaStream && !this.userStopped) {
+      this.setSnapshot({ reconnecting: true, occupied: false, error: '', encoderConflict: null });
+      return;
+    }
+    this.setSnapshot({ phase, reconnecting: false, streamId: null, mediaStream: null, occupied: false, error: '', encoderConflict: null });
   }
 
   private startGamepadPolling() {
@@ -1013,6 +1051,7 @@ export class MacRemoteWindowClient {
       preserveAutoRouteOverride?: boolean;
       evictStreamId?: string;
       joinGroupId?: string;
+      networkPriorityPreference?: 'lan' | 'wan';
     },
   ) {
     const startOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs: Date.now(), hasTarget: true });
@@ -1127,21 +1166,27 @@ export class MacRemoteWindowClient {
     const requestTarget = useWorkspaceAtlas
       ? { ...target, geometryPolicy: 'preserve' as const }
       : target;
+    const preserveFrozenFrame = Boolean(options?.retry && this.snapshot.mediaStream && !this.userStopped);
     this.setSnapshot({
-      phase: 'connecting',
+      phase: preserveFrozenFrame ? 'streaming' : 'connecting',
+      reconnecting: preserveFrozenFrame,
       activeTarget: target,
       selectedTargets: nextSelectedTargets,
-      tiledLayout: null,
-      atlasLayoutRev: 0,
+      tiledLayout: preserveFrozenFrame ? this.snapshot.tiledLayout : null,
+      atlasLayoutRev: preserveFrozenFrame ? this.snapshot.atlasLayoutRev : 0,
       atlasExpanding: false,
       streamId,
-      mediaStream: null,
+      mediaStream: preserveFrozenFrame ? this.snapshot.mediaStream : null,
       occupied: false,
       error: '',
       encoderConflict: null,
+      networkPriorityPrompt: null,
     });
     const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
     const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
+    const networkPathHint: 'lan' | 'wan' = iceTransportPolicy === 'relay'
+      ? 'wan'
+      : this.snapshot.preferredLocalIp ? 'lan' : 'wan';
     const payload: RemoteWindowStreamStartRequestV2Payload = {
       requestId,
       streamId,
@@ -1149,6 +1194,8 @@ export class MacRemoteWindowClient {
       ...(options?.takeover ? { takeover: true } : {}),
       ...(options?.evictStreamId ? { evictStreamId: options.evictStreamId } : {}),
       ...(options?.joinGroupId ? { joinGroupId: options.joinGroupId } : {}),
+      networkPathHint,
+      ...(options?.networkPriorityPreference ? { networkPriorityPreference: options.networkPriorityPreference } : {}),
       purpose: 'focus',
       mediaPlan: 'single-focus',
       mediaPlanVersion: 2,
@@ -1291,6 +1338,27 @@ export class MacRemoteWindowClient {
     );
     this.startStream(target, surfaceSize, { selectedTargets: [], fullscreenApp: !exists });
   }
+  chooseEncoderNetworkPriority(
+    primaryNetwork: 'lan' | 'wan',
+    surfaceSize: { width: number; height: number },
+  ) {
+    const prompt = this.snapshot.networkPriorityPrompt;
+    this.setSnapshot({ networkPriorityPrompt: null });
+    if (prompt?.streamId && this.snapshot.streamId === prompt.streamId && this.snapshot.phase === 'streaming') {
+      this.transport.sendRawJson({
+        type: 'remote-window-encoder-priority-request',
+        payload: { streamId: prompt.streamId, primaryNetwork },
+      });
+      this.recordHistory('mode', primaryNetwork === 'lan' ? '已选择以局域网为主' : '已选择以广域网为主');
+      return;
+    }
+    if (this.snapshot.activeTarget) {
+      this.startStream(this.snapshot.activeTarget, surfaceSize, {
+        networkPriorityPreference: primaryNetwork,
+        selectedTargets: this.snapshot.selectedTargets.length > 0 ? this.snapshot.selectedTargets : undefined,
+      });
+    }
+  }
   setQualityPreset(
     preset: RemoteWindowQualityPreset,
     surfaceSize: { width: number; height: number },
@@ -1336,7 +1404,7 @@ export class MacRemoteWindowClient {
     if (!streamId || !activeTarget) {
       return;
     }
-    const nextProfile = this.buildProfile(surfaceSize);
+    const nextProfile = { ...this.buildProfile(surfaceSize), userInitiated: true };
     this.transport.sendRawJson({
       type: 'remote-window-stream-quality-request',
       payload: {
@@ -1977,7 +2045,14 @@ export class MacRemoteWindowClient {
         }
         this.setSnapshot({ tiledLayout });
         try {
-          this.closePeerTransport();
+          if (this.standbyPc) {
+            try { this.standbyPc.close(); } catch {}
+            this.standbyPc = null;
+          }
+          const makeBeforeBreak = Boolean(this.snapshot.reconnecting && this.snapshot.mediaStream && this.pc);
+          if (!makeBeforeBreak) {
+            this.closePeerTransport();
+          }
           const routePolicy = this.effectiveRoutePolicy();
           const iceServers = this.transport.getIceServers?.(routePolicy) ?? [];
           const rtcConfig: RTCConfiguration = {
@@ -1985,7 +2060,11 @@ export class MacRemoteWindowClient {
             ...(routePolicy === 'relay-only' ? { iceTransportPolicy: 'relay' } : {}),
           };
           const pc = new RTCPeerConnection(Object.keys(rtcConfig).length > 0 ? rtcConfig : undefined);
-          this.pc = pc;
+          if (makeBeforeBreak) {
+            this.standbyPc = pc;
+          } else {
+            this.pc = pc;
+          }
           const iceTrickle = createLocalIceTrickleGate({ readIceConnectionState: () => pc.iceConnectionState });
           this.iceTrickle = iceTrickle;
           const peerLifecycle = createReceiverPeerLifecycleMonitor({
@@ -2045,7 +2124,17 @@ export class MacRemoteWindowClient {
             }, { staggered: policy === 'auto', preferredHostIp: this.resolveConnectedHostIp() });
           };
           pc.ontrack = (ev) => {
-            if (this.pc !== pc || this.snapshot.streamId !== streamId) return;
+            const isActivePeer = this.pc === pc;
+            const isStandbyPeer = this.standbyPc === pc;
+            if ((!isActivePeer && !isStandbyPeer) || this.snapshot.streamId !== streamId) return;
+            if (isStandbyPeer) {
+              const prevPc = this.pc;
+              this.pc = pc;
+              this.standbyPc = null;
+              if (prevPc && prevPc !== pc) {
+                try { prevPc.close(); } catch {}
+              }
+            }
             iceTrickle.clear();
             this.playout.applyToReceiver(ev.receiver);
             const stream = ev.streams[0] ?? new MediaStream([ev.track]);
@@ -2053,7 +2142,8 @@ export class MacRemoteWindowClient {
             this.dispatchRouteEvent({ type: 'ICE_CONNECTED', path: { kind: classifyPathKindFromLabel(pathLabel), label: pathLabel } });
             if (this.retryTimer !== null) { clearTimeout(this.retryTimer); this.retryTimer = null; }
             this.clearWatchdogTimers();
-            this.setSnapshot({ phase: 'streaming', mediaStream: stream, occupied: false, error: '', encoderConflict: null });
+            this.setSnapshot({ phase: 'streaming', reconnecting: false, mediaStream: stream, occupied: false, error: '', encoderConflict: null });
+            this.startHeartbeatLoop(streamId);
             this.startGamepadPolling();
           };
           pc.oniceconnectionstatechange = () => {
@@ -2116,18 +2206,28 @@ export class MacRemoteWindowClient {
               rawMembers,
             )
           ) {
-            const nextSelected = this.resolveGroupMemberTargets(rawMembers);
-            const nextActive = nextSelected.find(
-              (t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId,
-            ) ?? nextSelected[0] ?? this.snapshot.activeTarget;
-            this.setSnapshot({
-              tiledLayout: nextTiledLayout,
-              atlasLayoutRev: nextRev,
-              atlasExpanding: false,
-              selectedTargets: nextSelected,
-              activeTarget: nextActive,
+            const currentIds = this.snapshot.selectedTargets.map((t) => t.streamTargetId);
+            const synced = syncSharedGroupMemberSelection({
+              currentIds,
+              activeId: this.snapshot.activeTarget?.streamTargetId ?? null,
+              incomingMemberIds: rawMembers.map((m) => m.targetId),
+              mode: 'live-sync',
             });
-            return;
+            if (synced.changed) {
+              const survivingSet = new Set(synced.memberIds);
+              const nextSelected = this.snapshot.selectedTargets.filter((t) => survivingSet.has(t.streamTargetId));
+              const nextActive = nextSelected.find((t) => t.streamTargetId === synced.nextActiveId)
+                ?? nextSelected[0]
+                ?? this.snapshot.activeTarget;
+              this.setSnapshot({
+                tiledLayout: nextTiledLayout,
+                atlasLayoutRev: nextRev,
+                atlasExpanding: false,
+                selectedTargets: nextSelected,
+                activeTarget: nextActive,
+              });
+              return;
+            }
           }
           this.setSnapshot({ tiledLayout: nextTiledLayout, atlasLayoutRev: nextRev, atlasExpanding: false });
         }
@@ -2137,7 +2237,25 @@ export class MacRemoteWindowClient {
       on: 'remote-window-stream-status',
       handle: (typed) => {
         const streamId = String(typed.payload?.streamId || '');
-        if (!streamId || streamId !== this.snapshot.streamId || String(typed.payload?.phase || '') !== 'stopped') return;
+        if (!streamId || streamId !== this.snapshot.streamId) return;
+        const statusStage = String((typed.payload as { stage?: string } | undefined)?.stage || '');
+        if (statusStage === 'network-priority-prompt') {
+          const p = typed.payload as {
+            existingNetworkClass?: string;
+            incomingNetworkClass?: string;
+            message?: string;
+          };
+          this.setSnapshot({
+            networkPriorityPrompt: {
+              streamId,
+              existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
+              incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
+              message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
+            },
+          });
+          return;
+        }
+        if (String(typed.payload?.phase || '') !== 'stopped') return;
         const reason = String(typed.payload?.reason || '');
         if (reason === 'subsumed_by_group') {
           this.userStopped = true;
@@ -2282,6 +2400,28 @@ export class MacRemoteWindowClient {
             },
           });
           this.recordHistory('error', message);
+          return;
+        }
+        if (typed.payload?.code === 'LAN_WAN_PRIORITY_CONFLICT') {
+          const p = typed.payload as {
+            streamId?: string;
+            existingNetworkClass?: string;
+            incomingNetworkClass?: string;
+            targetKind?: string;
+            message?: string;
+          };
+          this.clearRecoveryTimers();
+          this.setSnapshot({
+            reconnecting: false,
+            networkPriorityPrompt: {
+              streamId: String(p.streamId || this.snapshot.streamId || ''),
+              existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
+              incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
+              targetKind: p.targetKind,
+              message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
+            },
+          });
+          this.recordHistory('mode', message);
           return;
         }
         if (typed.payload?.code === 'remote_window_codec_fallback_h264') {
@@ -2502,7 +2642,9 @@ export class MacRemoteWindowClient {
     this.startRequestId = null;
     this.ensureTransportRecoveryListener();
     this.clearWatchdogTimers();
-    this.closePeerTransport();
+    if (!this.snapshot.mediaStream) {
+      this.closePeerTransport();
+    }
     const target = this.snapshot.activeTarget;
     const connStatus = this.transport.getState?.().connection.status;
     const controlDisconnected = Boolean(connStatus && connStatus !== 'connected');
@@ -2546,6 +2688,7 @@ export class MacRemoteWindowClient {
         }
         this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
           takeover: true,
+          retry: true,
           preserveAutoRouteOverride: true,
         });
       }, decision.retryDelayMs) as unknown as number;

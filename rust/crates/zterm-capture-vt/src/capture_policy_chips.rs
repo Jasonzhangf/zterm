@@ -48,11 +48,11 @@ pub struct VtRateControlColdPolicy {
 pub const DEFAULT_VT_RATE_CONTROL_COLD_POLICY: VtRateControlColdPolicy = VtRateControlColdPolicy {
     rules: VT_RATE_CONTROL_RULES,
     window_divisor_lan: 4, // 250ms averaging window for LAN crispness
-    window_divisor_wan: 7, // ~143ms anti-burst averaging window for WAN/Relay
+    window_divisor_wan: 10, // 100ms anti-burst averaging window for WAN/Relay
     min_floor_lan_standard: 64_000,
     min_floor_lan_atlas: 96_000,
-    min_floor_wan_standard: 24_000,
-    min_floor_wan_atlas: 36_000,
+    min_floor_wan_standard: 12_000,
+    min_floor_wan_atlas: 18_000,
     atlas_multiplier_pct: 120,
     atlas_cap_bytes: 4_500_000,
 };
@@ -918,7 +918,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(wan_floor.max_qp, 51);
-        assert_eq!(wan_floor.burst_bytes, 36_000);
+        assert_eq!(wan_floor.burst_bytes, 18_000);
 
         // Cold override: tighten atlas floor and cap
         let custom = VtRateControlColdPolicy {

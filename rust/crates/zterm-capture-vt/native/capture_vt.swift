@@ -1321,7 +1321,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lastAppliedVtFps = fps
         lastAppliedVtGop = keyframeIntervalSec
         lastAppliedVtLanDirect = isLan
-        let windowSec = isLan ? 0.25 : 0.15
+        let windowSec = isLan ? 0.25 : 0.10
         let effectiveAvgBitrate = zterm_vt_effective_average_bitrate_bps(bitrateBps, fps, self.captureCeilingFps)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: effectiveAvgBitrate))
         var burstBytes: UInt32 = 0

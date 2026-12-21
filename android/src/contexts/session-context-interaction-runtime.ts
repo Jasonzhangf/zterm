@@ -280,6 +280,8 @@ export function createSessionInteractionRuntime(options: {
       workspacePreparation?: WorkspacePreparation;
       evictStreamId?: string;
       joinGroupId?: string;
+      networkPathHint?: 'lan' | 'wan';
+      networkPriorityPreference?: 'lan' | 'wan';
     },
   ) => {
     if (isDagpipeNativeCapable()) {
@@ -322,6 +324,8 @@ export function createSessionInteractionRuntime(options: {
       ...(startOptions.selectedTargets ? { selectedTargets: startOptions.selectedTargets, workspaceAtlasSlots: startOptions.workspaceAtlasSlots } : {}),
       ...(startOptions.evictStreamId ? { evictStreamId: startOptions.evictStreamId } : {}),
       ...(startOptions.joinGroupId ? { joinGroupId: startOptions.joinGroupId } : {}),
+      ...(startOptions.networkPathHint ? { networkPathHint: startOptions.networkPathHint } : {}),
+      ...(startOptions.networkPriorityPreference ? { networkPriorityPreference: startOptions.networkPriorityPreference } : {}),
       purpose: startOptions.purpose,
       target,
       videoProfile: startOptions.videoProfile,

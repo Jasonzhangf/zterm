@@ -166,7 +166,7 @@ export interface TerminalPageProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; workspaceSlotId?: string; evictStreamId?: string; joinGroupId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; workspacePreparation?: WorkspacePreparation },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; networkPathHint?: 'lan' | 'wan'; networkPriorityPreference?: 'lan' | 'wan'; workspaceSlotId?: string; evictStreamId?: string; joinGroupId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; workspacePreparation?: WorkspacePreparation },
   ) => Promise<RemoteWindowReceiverStartResult>;
   onUpdateRemoteWindowStreamQuality?: (
     sessionId: string,
@@ -202,6 +202,8 @@ export interface TerminalPageProps {
       | 'remote-window-stage-relayout-request'
       | 'remote-window-stage-font-scale-request'
       | 'remote-window-move-app-to-display-request'
+      | 'remote-window-stream-heartbeat'
+      | 'remote-window-encoder-priority-request'
       | 'remote-audio-start'
       | 'remote-audio-stop',
     payload: Record<string, unknown>,

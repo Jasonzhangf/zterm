@@ -80,6 +80,8 @@ pub struct RemoteWindowVideoProfile {
     pub video_paused: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_mode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_initiated: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -139,6 +141,10 @@ pub struct RemoteWindowStreamStartRequestV2Payload {
     pub join_group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_path_hint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_priority_preference: Option<String>,
     pub video_profile: RemoteWindowVideoProfile,
 }
 

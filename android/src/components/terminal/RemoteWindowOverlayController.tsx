@@ -15,6 +15,7 @@ import { useRemoteWindowControlMessages, useRemoteWindowInputFeedback, type Remo
 import { useRemoteWindowStreamStarter, type UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
 import { useRemoteWindowLifecycleEffects } from './useRemoteWindowLifecycleEffects';
 import { RemoteWindowConnectingOverlay, RemoteWindowFloatingEntryButtons } from './RemoteWindowFloatingEntryButtons';
+import { RemoteWindowRuntimeStatusOverlays, useRemoteWindowRuntimeStatus } from './RemoteWindowRuntimeStatusOverlays';
 import { RemoteWindowLockedVideoStage } from './RemoteWindowLockedVideoStage';
 import type {
   RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry, RemoteWindowInputEventPayload,
@@ -157,7 +158,14 @@ export interface RemoteWindowOverlayProps extends
   resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => string;
   sendStageControl?: (
     sessionId: string,
-    type: 'remote-window-stage-relayout-request' | 'remote-window-stage-font-scale-request' | 'remote-window-move-app-to-display-request' | 'remote-audio-start' | 'remote-audio-stop',
+    type:
+      | 'remote-window-stage-relayout-request'
+      | 'remote-window-stage-font-scale-request'
+      | 'remote-window-move-app-to-display-request'
+      | 'remote-window-stream-heartbeat'
+      | 'remote-window-encoder-priority-request'
+      | 'remote-audio-start'
+      | 'remote-audio-stop',
     payload: Record<string, unknown>,
   ) => boolean | void;
   onInputDebug?: (event: RemoteWindowTouchInputDebugEvent) => void;
@@ -229,8 +237,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const virtualControlsCursorActive = useVirtualControlsNeedsCursor();
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
   const [remoteTextInputBlurNonce, setRemoteTextInputBlurNonce] = useState(0);
+  const [userQualityEpoch, setUserQualityEpoch] = useState(0);
+  const pendingNetworkPriorityPreferenceRef = useRef<'lan' | 'wan' | null>(null);
   const pipActive = useRemoteWindowPipSync();
-  const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
+  const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings: commitQualitySettingsBase } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
+  const commitQualitySettings = useCallback((settings: Parameters<typeof commitQualitySettingsBase>[0]) => {
+    setUserQualityEpoch((n) => n + 1);
+    commitQualitySettingsBase(settings);
+  }, [commitQualitySettingsBase]);
   const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const virtualMousePosRef = useRef<VirtualMousePosition>(virtualMousePos);
   const virtualMouseGestureRef = useRef<VirtualMouseTouchGesture | null>(null);
@@ -489,7 +503,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     session: activeSessionId, state, focus: dualStreamSwitch, atlas: workspaceAtlasTargetIds, requested: workspaceAtlasFocus, slot: focusedWindowSlot?.windowId, transportReady: sessionTransportReady, appForegroundActive,
     onRecoverStream: (deadId, target) => {
       if (recoveredFocusStreamRef.current === deadId || state.phase !== 'targetLocked' || state.streamId !== deadId || state.streamHandoff !== null) return false;
-      recoveredFocusStreamRef.current = deadId; startSelectedTargetRef.current?.(target, state.targets, streamRequestEpochRef.current, 'direct-launch'); return true;
+      recoveredFocusStreamRef.current = deadId;
+      runtimeStatus.setBackgroundReconnectMessage('网络重连中…');
+      // Always use background Make-Before-Break handoff (never 'direct-launch') so last frame stays frozen.
+      startSelectedTargetRef.current?.(target, state.targets, streamRequestEpochRef.current);
+      return true;
     },
   });
   const focusPending = authority.pending;
@@ -557,6 +575,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     maxFrameRateFps: qualitySettings.maxFrameRateFps,
     audioEnabled,
     visibilityPolicy,
+    userQualityEpoch,
     zoomScale: lockedSlice.isLocked && !gameMode ? fullscreenViewportRef.current.scale : 1,
     target: lockedSlice.target,
     updateStreamQuality,
@@ -927,6 +946,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   latestTargetsRef.current = state.phase === 'targetLocked' || state.phase === 'pickerOpen' ? state.targets : [];
   const handleSharedGroupMembersChanged = useCallback((members: readonly RemoteWindowActiveEncoderGroupMember[]) => { onSharedGroupMembersChanged?.(members, latestTargetsRef.current); }, [onSharedGroupMembersChanged]);
 
+  const runtimeStatus = useRemoteWindowRuntimeStatus({
+    activeSessionId, state, hasDecodedFrame, sendStageControl,
+    startSelectedTargetRef, streamRequestEpochRef, pendingNetworkPriorityPreferenceRef,
+  });
+
   useRemoteWindowControlMessages({
     inputActive: authority.input,
     workspaceAtlasTargetIds,
@@ -957,6 +981,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setRemoteTextInputBlurNonce,
     setInputError,
     onUnlockRequired: handleUnlockRequired,
+    onNetworkPriorityPrompt: runtimeStatus.setNetworkPriorityPrompt,
+    onBackgroundReconnect: runtimeStatus.handleBackgroundReconnect,
     onSharedGroupMembersChanged: onSharedGroupMembersChanged ? handleSharedGroupMembersChanged : undefined,
   });
 
@@ -991,6 +1017,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     handoffPreviousInvalidatedRef,
     ephemeralRecoverySmoothRef,
     pendingIceTransportPolicyRef,
+    pendingNetworkPriorityPreferenceRef,
     collectStreamStatsRef, readMediaActivityRef,
     setPlayoutPresetRef,
     startStream,
@@ -1472,43 +1499,26 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   return (
     <>
       {startRefusedReason ? <div role="alert" data-testid="remote-window-start-refused" style={{ position: 'fixed', top: 60, left: 16, right: 16, zIndex: 10000, background: '#182230', color: '#fff', padding: 12 }}>{startRefusedReason}</div> : null}
+      <RemoteWindowRuntimeStatusOverlays
+        backgroundReconnectMessage={runtimeStatus.backgroundReconnectMessage}
+        showReconnectingBadge={state.phase === 'targetLocked'}
+        networkPriorityPrompt={runtimeStatus.networkPriorityPrompt}
+        onChooseNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
+      />
       <RemoteWindowFloatingEntryButtons
-        embedded={embedded || workspacePane}
-        browserEntryEnabled={browserEntryEnabled}
-        phase={state.phase}
-        bottomInsetPx={bottomInsetPx}
-        entryButtonRef={entryButtonRef}
-        entryDragHandlers={entryDragHandlers}
-        entryOffset={entryOffset}
-        suppressEntryClickRef={suppressEntryClickRef}
-        browserEntryButtonRef={browserEntryButtonRef}
-        browserEntryDragHandlers={browserEntryDragHandlers}
-        browserEntryOffset={browserEntryOffset}
-        suppressBrowserEntryClickRef={suppressBrowserEntryClickRef}
-        onOpenStreamEntry={() => handleResourceEntry('stream', handleOpenEmbeddedPicker)}
-        onOpenBrowserEntry={() => handleResourceEntry('web', handleOpenBrowserPicker)}
-        onExplicitClose={handleExplicitClose}
+        embedded={embedded || workspacePane} browserEntryEnabled={browserEntryEnabled} phase={state.phase} bottomInsetPx={bottomInsetPx}
+        entryButtonRef={entryButtonRef} entryDragHandlers={entryDragHandlers} entryOffset={entryOffset} suppressEntryClickRef={suppressEntryClickRef}
+        browserEntryButtonRef={browserEntryButtonRef} browserEntryDragHandlers={browserEntryDragHandlers} browserEntryOffset={browserEntryOffset} suppressBrowserEntryClickRef={suppressBrowserEntryClickRef}
+        onOpenStreamEntry={() => handleResourceEntry('stream', handleOpenEmbeddedPicker)} onOpenBrowserEntry={() => handleResourceEntry('web', handleOpenBrowserPicker)} onExplicitClose={handleExplicitClose}
       />
       {(state.phase === 'targetEnumerating' || state.phase === 'pickerOpen') && (
         state.phase === 'pickerOpen' && !state.errorMessage && state.targets.length > 0 && (hostId || !state.targets.some(isDesktopDisplayTarget)) ? (
-          <RemoteWindowTargetPicker
-            phase={state.phase} targets={state.targets} errors={state.errors} errorMessage={state.errorMessage ?? null}
-            catalogRefreshing={catalogRefreshing} itermPaneTargetsExpanded={itermPaneTargetsExpanded}
-            onToggleItermPaneTargets={() => setItermPaneTargetsExpanded((current) => !current)}
-            onSelectTarget={browserSafeSelectTarget} onRefresh={handleOpenPicker} onClose={handleExplicitClose}
-            browserOnly={browserOnly || browserPickerOpen} embedded={embedded} />
+          <RemoteWindowTargetPicker phase={state.phase} targets={state.targets} errors={state.errors} errorMessage={state.errorMessage ?? null} catalogRefreshing={catalogRefreshing} itermPaneTargetsExpanded={itermPaneTargetsExpanded} onToggleItermPaneTargets={() => setItermPaneTargetsExpanded((current) => !current)} onSelectTarget={browserSafeSelectTarget} onRefresh={handleOpenPicker} onClose={handleExplicitClose} browserOnly={browserOnly || browserPickerOpen} embedded={embedded} />
         ) : (
-          <RemoteWindowConnectingOverlay phase={state.phase} errorMessage={state.phase === 'pickerOpen' ? state.errorMessage : null}
-            {...(state.phase === 'pickerOpen' ? unlockOverlayProps : {})} onRetry={handleOpenPicker} onClose={handleExplicitClose} />
+          <RemoteWindowConnectingOverlay phase={state.phase} errorMessage={state.phase === 'pickerOpen' ? state.errorMessage : null} {...(state.phase === 'pickerOpen' ? unlockOverlayProps : {})} onRetry={handleOpenPicker} onClose={handleExplicitClose} />
         )
       )}
-      {embedded && state.phase === 'targetLocked' ? (
-        <div
-          ref={embeddedLockedPortalAnchorRef}
-          data-testid="remote-window-locked-portal-anchor"
-          style={{ width: '100%', height: '100%', minHeight: 0 }}
-        />
-      ) : null}
+      {embedded && state.phase === 'targetLocked' ? <div ref={embeddedLockedPortalAnchorRef} data-testid="remote-window-locked-portal-anchor" style={{ width: '100%', height: '100%', minHeight: 0 }} /> : null}
       {lockedContentProjection}
       <ZtermDialog open={remoteCloseDialog.open} tone={remoteCloseDialog.tone} title={remoteCloseDialog.title} message={remoteCloseDialog.message} confirmLabel={remoteCloseDialog.confirmLabel} cancelLabel={remoteCloseDialog.cancelLabel} busy={remoteCloseDialog.busy} showCancel={remoteCloseDialog.showCancel} onCancel={remoteCloseDialog.onCancel} onConfirm={remoteCloseDialog.onConfirm} />
       <RemoteWindowEncoderEvictDialog
