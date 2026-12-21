@@ -42,6 +42,10 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::stream_recovery::{
+    stream_recovery_chips, StreamIntentRecoveryFacts,
+    DEFAULT_STREAM_RECOVERY_COLD_POLICY,
+};
 use zterm_network::file_transfer::{
     file_transfer_enabled_ops_chips, file_transfer_transition_chips,
     FileTransferEnabledOpsRequest, FileTransferTransitionRequest,
@@ -699,6 +703,12 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "stream_recovery_decide" => {
+            let facts: StreamIntentRecoveryFacts = parse(req)?;
+            let out = stream_recovery_chips()
+                .run(&DEFAULT_STREAM_RECOVERY_COLD_POLICY, facts)?;
             to_json(&out)
         }
         "window_stream_capability" => {

@@ -25,6 +25,7 @@ pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
 pub mod hub_policy;
 pub mod remote_window_stream;
+pub mod stream_recovery;
 pub mod route_fsm;
 pub mod scenario;
 

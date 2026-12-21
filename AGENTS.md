@@ -21,6 +21,7 @@
 - `android/docs/decisions/2026-12-21-transfer-paste-policy-chips-truth.md`：daemon transfer paste-image 目标分类与决策表纯策略（`packages/daemon-lite` `transfer/paste_policy.rs`）边界
 - `android/docs/decisions/2026-12-21-mux-protocol-policy-chips-truth.md`：daemon mux 帧路由/adaptive-width/channel-open 纯策略（`packages/daemon-lite` `skeleton/mux_protocol_policy.rs`）与 `protocol.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-file-transfer-fsm-chips-truth.md`：可续传文件传输生命周期 FSM 芯片（`zterm-network` `file_transfer.rs`）与 `packages/shared/src/fsm/file-transfer-fsm.ts` WASM 薄壳边界
+- `android/docs/decisions/2026-12-21-stream-recovery-policy-chips-truth.md`：串流意图恢复/重入决策表芯片（`zterm-network` `stream_recovery.rs`）与 `packages/shared/src/fsm/stream-recovery-table.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-media-stage-pack-chips-truth.md`：桌面舞台非重叠排布纯策略（`zterm-media-rs` `stage_pack_chips.rs`）与 `virtual_stage.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-media-atlas-geometry-chips-truth.md`：Workspace Atlas 瓦片几何纯策略（`zterm-media-rs` `workspace_atlas_chips.rs`）与 `workspace_atlas.rs` 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源
