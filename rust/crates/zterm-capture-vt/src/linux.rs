@@ -608,8 +608,16 @@ impl CaptureVtSession {
         self.inner.lan_subscribers.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    pub fn tiles(&self) -> &[[u32; 6]] {
-        &[]
+    pub fn tiles(&self) -> Vec<[u32; 6]> {
+        Vec::new()
+    }
+
+    pub fn update_atlas_tiles(&self, _new_tiles: &[[u32; 6]]) -> bool {
+        false
+    }
+
+    pub fn is_fullscreen_display(&self) -> bool {
+        self.inner.cfg.target_window_id == 0
     }
 
     pub fn tiles_cover_window_pairs(tiles: &[[u32; 6]], windows: &[(i32, u32)]) -> bool {

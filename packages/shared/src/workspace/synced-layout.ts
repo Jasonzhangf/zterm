@@ -15,7 +15,7 @@ export const SYNCED_LAYOUT_MAX_ITEMS = 16;
 export const SYNCED_LAYOUT_MAX_NAME_LENGTH = 80;
 export const SYNCED_LAYOUT_MAX_CLOUD_COUNT = 64;
 export const PHONE_MAX_ACTIVE_STREAM_POOL = 4;
-export const HOST_MAX_ATLAS_SLOTS = 8;
+export const HOST_MAX_ATLAS_SLOTS = 5;
 
 export interface WorkspaceAtlasGridRow {
   readonly minSlot: number;
@@ -27,8 +27,7 @@ export interface WorkspaceAtlasGridRow {
 // @table:decisions object=SyncedWindowGroupSync module=zterm_shared
 export const WORKSPACE_ATLAS_GRID_RULES: readonly WorkspaceAtlasGridRow[] = [
   { minSlot: 1, maxSlot: 4, cols: 2, rows: 2 },
-  { minSlot: 5, maxSlot: 6, cols: 3, rows: 2 },
-  { minSlot: 7, maxSlot: 8, cols: 4, rows: 2 },
+  { minSlot: 5, maxSlot: 5, cols: 3, rows: 2 },
 ];
 
 export function resolveWorkspaceAtlasGrid(maxSlot: number): { cols: number; rows: number } | null {

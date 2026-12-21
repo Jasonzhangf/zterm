@@ -9,25 +9,32 @@ use appsdk_table_engine::find_rule;
 
 // (container, column, row). Container identity is independent of the focused
 // window, the user's physical desktop cell and the client's preview direction.
+// Max 1 + 4 = 5 windows per Workspace Atlas.
 const CELLS: &[(u8, u32, u32)] = &[
     (1, 0, 0),
     (2, 1, 0),
     (3, 0, 1),
     (4, 1, 1),
     (5, 2, 0),
-    (6, 2, 1),
-    (7, 3, 0),
-    (8, 3, 1),
 ];
-const GROUP_SIZES: &[usize] = &[2, 3, 4, 5, 6, 7, 8];
+const GROUP_SIZES: &[usize] = &[2, 3, 4, 5];
 const MAX_ATLAS_AXIS: u32 = 4096;
 const MAX_ATLAS_PIXELS: u64 = 4096 * 2304;
+const MAX_NATIVE_SOURCE_AXIS: u32 = 16_384;
 
 // @table:decisions object=DesktopStage module=workspace_atlas
 const ATLAS_GRID_RULES: &[(u8, u8, u32, u32)] = &[
     (1, 4, 2, 2),
-    (5, 6, 3, 2),
-    (7, 8, 4, 2),
+    (5, 5, 3, 2),
+];
+
+// secondary_count (1..=4) -> (sec_cols, sec_rows) for the 1/4-scaled preview strip beside primary.
+// @table:decisions object=DesktopStage module=workspace_atlas
+const ATLAS_SECONDARY_GRID_RULES: &[(usize, u32, u32)] = &[
+    (1, 1, 1),
+    (2, 1, 2),
+    (3, 2, 2),
+    (4, 2, 2),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,12 +100,145 @@ fn grant_with_rules(
 }
 
 type Window = (i32, u32, String);
-pub(crate) struct Plan(Vec<((u8, u32, u32), Window)>);
+pub(crate) struct Plan {
+    primary: (i32, u32),
+    members: Vec<((u8, u32, u32), Window)>,
+}
+
+/// Immutable per-encoder metadata needed to promote any secondary window back
+/// to full native primary resolution without restarting capture or WebRTC.
+#[derive(Clone, Debug)]
+pub(crate) struct AtlasMeta {
+    /// Ordered in `plan.numbers()` / client slot order: (pid, window_id, target_id, native_w, native_h).
+    pub members: Vec<(i32, u32, String, u32, u32)>,
+    pub cols: u32,
+    pub rows: u32,
+    pub primary: (i32, u32),
+}
 
 pub(crate) struct Atlas {
     pub canvas: (u32, u32),
     pub tiles: Vec<[u32; 6]>,
     pub layout: RemoteWindowTiledLayout,
+    pub meta: AtlasMeta,
+}
+
+fn even_ceil(v: u32) -> u32 {
+    if v % 2 == 1 { v.saturating_add(1) } else { v }
+}
+
+/// Lays out the active primary window at its full native original resolution on
+/// the left and up to 4 secondary preview panes at 1/4 pixel area (half width x
+/// half height, even-aligned) on the right. Canvas dimensions stay invariant
+/// when primary switches among group members. Member/slot order is preserved.
+pub(crate) fn compute_primary_secondary_tiles(
+    members: &[(i32, u32, String, u32, u32)],
+    primary_key: (i32, u32),
+    cols: u32,
+    rows: u32,
+) -> Option<Atlas> {
+    if !(2..=5).contains(&members.len()) {
+        return None;
+    }
+    if !members.iter().any(|m| (m.0, m.1) == primary_key) {
+        return None;
+    }
+    let sec_count = members.len() - 1;
+    let &(_, sec_cols, sec_rows) = find_rule(ATLAS_SECONDARY_GRID_RULES, |r| r.0 == sec_count)
+        .ok()??;
+    if members
+        .iter()
+        .any(|m| m.3 == 0 || m.4 == 0 || m.3 > MAX_NATIVE_SOURCE_AXIS || m.4 > MAX_NATIVE_SOURCE_AXIS)
+    {
+        return None;
+    }
+    let primary_box_w = even_ceil(members.iter().map(|m| m.3).max()?);
+    let primary_box_h = even_ceil(members.iter().map(|m| m.4).max()?);
+    let sub_w = ((primary_box_w / 2) & !1).max(2);
+    let sub_h = ((primary_box_h / 2) & !1).max(2);
+    let raw_w = i32::try_from(primary_box_w.checked_add(sec_cols.checked_mul(sub_w)?)?).ok()? as u32;
+    let raw_h = i32::try_from(primary_box_h.max(sec_rows.checked_mul(sub_h)?)).ok()? as u32;
+    let within_envelope = raw_w <= MAX_ATLAS_AXIS
+        && raw_h <= MAX_ATLAS_AXIS
+        && (raw_w as u64).saturating_mul(raw_h as u64) <= MAX_ATLAS_PIXELS;
+    let fit_policy = find_rule(ATLAS_CANVAS_FIT_RULES, |r| r.0 == within_envelope)
+        .ok()??
+        .1;
+    let (scale, eff_primary_w, eff_primary_h, eff_sub_w, eff_sub_h) = match fit_policy {
+        AtlasCanvasFitPolicy::NativeExact => (1.0f64, primary_box_w, primary_box_h, sub_w, sub_h),
+        AtlasCanvasFitPolicy::DownscaleTo4kEnvelope => {
+            let s = (MAX_ATLAS_AXIS as f64 / raw_w as f64)
+                .min(MAX_ATLAS_AXIS as f64 / raw_h as f64)
+                .min((MAX_ATLAS_PIXELS as f64 / (raw_w as f64 * raw_h as f64)).sqrt());
+            let pw = (((primary_box_w as f64 * s).floor() as u32) & !1).max(2);
+            let ph = (((primary_box_h as f64 * s).floor() as u32) & !1).max(2);
+            let sw = (((sub_w as f64 * s).floor() as u32) & !1).max(2);
+            let sh = (((sub_h as f64 * s).floor() as u32) & !1).max(2);
+            (s, pw, ph, sw, sh)
+        }
+    };
+    let canvas_w = i32::try_from(eff_primary_w.checked_add(sec_cols.checked_mul(eff_sub_w)?)?).ok()? as u32;
+    let canvas_h = i32::try_from(eff_primary_h.max(sec_rows.checked_mul(eff_sub_h)?)).ok()? as u32;
+    let canvas = (canvas_w, canvas_h);
+    let mut slots = Vec::with_capacity(members.len());
+    let mut tiles = Vec::with_capacity(members.len());
+    let mut sec_idx: u32 = 0;
+    for (pid, window_id, target_id, native_w, native_h) in members {
+        let (x, y, tw, th) = if (*pid, *window_id) == primary_key {
+            let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
+                (*native_w, *native_h)
+            } else {
+                (
+                    (((*native_w as f64 * scale).round() as u32).max(2)).min(eff_primary_w),
+                    (((*native_h as f64 * scale).round() as u32).max(2)).min(eff_primary_h),
+                )
+            };
+            ((eff_primary_w - tw) / 2, (eff_primary_h - th) / 2, tw, th)
+        } else {
+            let sc = sec_idx % sec_cols;
+            let sr = sec_idx / sec_cols;
+            sec_idx += 1;
+            let quarter_w = ((native_w / 2) & !1).max(2);
+            let quarter_h = ((native_h / 2) & !1).max(2);
+            let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
+                (quarter_w.min(eff_sub_w), quarter_h.min(eff_sub_h))
+            } else {
+                (
+                    (((quarter_w as f64 * scale).round() as u32).max(2)).min(eff_sub_w),
+                    (((quarter_h as f64 * scale).round() as u32).max(2)).min(eff_sub_h),
+                )
+            };
+            let cell_x = eff_primary_w + sc * eff_sub_w;
+            let cell_y = sr * eff_sub_h;
+            (cell_x + (eff_sub_w - tw) / 2, cell_y + (eff_sub_h - th) / 2, tw, th)
+        };
+        tiles.push([*pid as u32, *window_id, x, y, tw, th]);
+        slots.push(RemoteWindowTiledSlot {
+            pid: *pid,
+            window_id: *window_id,
+            target_id: target_id.clone(),
+            nx: x as f64 / canvas.0 as f64,
+            ny: y as f64 / canvas.1 as f64,
+            nw: tw as f64 / canvas.0 as f64,
+            nh: th as f64 / canvas.1 as f64,
+        });
+    }
+    Some(Atlas {
+        canvas,
+        tiles,
+        layout: RemoteWindowTiledLayout {
+            cols: cols as usize,
+            rows: rows as usize,
+            slots,
+            mask_rects: vec![],
+        },
+        meta: AtlasMeta {
+            members: members.to_vec(),
+            cols,
+            rows,
+            primary: primary_key,
+        },
+    })
 }
 
 // Exact member grants, independent of the client-supplied capability booleans.
@@ -133,7 +273,10 @@ pub(crate) fn prepare(
         members.push((*cell, targets[i].clone()));
     }
     members.sort_by_key(|(cell, _)| cell.0);
-    Some(Plan(members))
+    Some(Plan {
+        primary: (primary.0, primary.1),
+        members,
+    })
 }
 
 impl Plan {
@@ -144,12 +287,12 @@ impl Plan {
         catalog: &serde_json::Value,
         sources: &[ActiveStagedSlot],
     ) -> Option<Atlas> {
-        if sources.len() != self.0.len() {
+        if sources.len() != self.members.len() {
             return None;
         }
         let rows = catalog["windows"].as_array()?;
         let mut members = Vec::with_capacity(sources.len());
-        for ((_, col, row_index), (pid, window_id, id)) in &self.0 {
+        for (_, (pid, window_id, id)) in &self.members {
             let source = find_rule(sources, |s| {
                 s.anchor && s.pid == *pid && s.window_id == *window_id && s.target_id == *id
             })
@@ -174,89 +317,21 @@ impl Plan {
             if width == 0 || height == 0 || source.w <= 0. || source.h <= 0. {
                 return None;
             }
-            members.push((source, *col, *row_index, width, height));
+            members.push((source.pid, source.window_id, source.target_id.clone(), width, height));
         }
-        // CGWindow frames are in points. Use the native per-display pixel sizes
-        // after placement, clamping total canvas into the 4K hardware encoder
-        // envelope (max axis 4096, max pixels 4096*2304) and keeping both
-        // canvas dimensions even. VideoToolbox takes signed 32-bit dimensions.
-        let max_slot = self.0.iter().map(|(cell, _)| cell.0).max()?;
+        let max_slot = self.members.iter().map(|(cell, _)| cell.0).max()?;
         let &(.., cols, rows) = find_rule(ATLAS_GRID_RULES, |r| max_slot >= r.0 && max_slot <= r.1)
             .ok()??;
-        let cell_w = members.iter().map(|m| m.3).max()?;
-        let cell_h = members.iter().map(|m| m.4).max()?;
-        let base_cell_w = if cols % 2 == 1 && cell_w % 2 == 1 {
-            cell_w.checked_add(1)?
-        } else {
-            cell_w
-        };
-        let base_cell_h = cell_h;
-        let raw_w = i32::try_from(cols.checked_mul(base_cell_w)?).ok()? as u32;
-        let raw_h = i32::try_from(rows.checked_mul(base_cell_h)?).ok()? as u32;
-        let within_envelope = raw_w <= MAX_ATLAS_AXIS
-            && raw_h <= MAX_ATLAS_AXIS
-            && (raw_w as u64).saturating_mul(raw_h as u64) <= MAX_ATLAS_PIXELS;
-        let fit_policy = find_rule(ATLAS_CANVAS_FIT_RULES, |r| r.0 == within_envelope)
-            .ok()??
-            .1;
-        let (scale, eff_cell_w, eff_cell_h) = match fit_policy {
-            AtlasCanvasFitPolicy::NativeExact => (1.0f64, base_cell_w, base_cell_h),
-            AtlasCanvasFitPolicy::DownscaleTo4kEnvelope => {
-                let s = (MAX_ATLAS_AXIS as f64 / raw_w as f64)
-                    .min(MAX_ATLAS_AXIS as f64 / raw_h as f64)
-                    .min((MAX_ATLAS_PIXELS as f64 / (raw_w as f64 * raw_h as f64)).sqrt());
-                let cw = (((base_cell_w as f64 * s).floor() as u32) & !1).max(2);
-                let ch = (((base_cell_h as f64 * s).floor() as u32) & !1).max(2);
-                (s, cw, ch)
-            }
-        };
-        let axis = |grid_n: u32, cell_len: u32| {
-            i32::try_from(grid_n.checked_mul(cell_len)?).ok().map(|v| v as u32)
-        };
-        let canvas = (axis(cols, eff_cell_w)?, axis(rows, eff_cell_h)?);
-        let mut slots = Vec::with_capacity(members.len());
-        let mut tiles = Vec::with_capacity(members.len());
-        for (source, col, row, width, height) in members {
-            let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
-                (width, height)
-            } else {
-                (
-                    (((width as f64 * scale).round() as u32).max(2)).min(eff_cell_w),
-                    (((height as f64 * scale).round() as u32).max(2)).min(eff_cell_h),
-                )
-            };
-            let x = col * eff_cell_w + (eff_cell_w - tw) / 2;
-            let y = row * eff_cell_h + (eff_cell_h - th) / 2;
-            tiles.push([source.pid as u32, source.window_id, x, y, tw, th]);
-            slots.push(RemoteWindowTiledSlot {
-                pid: source.pid,
-                window_id: source.window_id,
-                target_id: source.target_id.clone(),
-                nx: x as f64 / canvas.0 as f64,
-                ny: y as f64 / canvas.1 as f64,
-                nw: tw as f64 / canvas.0 as f64,
-                nh: th as f64 / canvas.1 as f64,
-            });
-        }
-        Some(Atlas {
-            canvas,
-            tiles,
-            layout: RemoteWindowTiledLayout {
-                cols: cols as usize,
-                rows: rows as usize,
-                slots,
-                mask_rects: vec![],
-            },
-        })
+        compute_primary_secondary_tiles(&members, self.primary, cols, rows)
     }
 
     pub(crate) fn numbers(&self) -> Vec<u8> {
-        self.0.iter().map(|(cell, _)| cell.0).collect()
+        self.members.iter().map(|(cell, _)| cell.0).collect()
     }
 
     pub(crate) fn key(&self) -> (i32, u32) {
         let mut members: Vec<(i32, u32)> = self
-            .0
+            .members
             .iter()
             .map(|(_, (pid, wid, _))| (*pid, *wid))
             .collect();
@@ -350,9 +425,15 @@ mod tests {
             );
             for (tile, n) in layout.slots.iter().zip(plan.numbers()) {
                 assert_eq!(tile.pid, 5 - n as i32);
-                assert_eq!(tile.nx + tile.nw / 2., if n % 2 == 1 { 0.25 } else { 0.75 });
-                assert_eq!(tile.ny + tile.nh / 2., if n <= 2 { 0.25 } else { 0.75 });
+                let (cx, cy) = (tile.nx + tile.nw / 2., tile.ny + tile.nh / 2.);
+                assert!(local_point(tile, cx, cy).is_some());
             }
+            // Exactly one primary keeps native resolution (600x750) while secondaries are 1/4 area (300x374).
+            let atlas = plan.confirm(&catalog, &sources).unwrap();
+            let primary_count = atlas.tiles.iter().filter(|t| t[4] == 600 && t[5] == 750).count();
+            let quarter_count = atlas.tiles.iter().filter(|t| t[4] == 300 && t[5] == 374).count();
+            assert_eq!(primary_count, 1);
+            assert_eq!(quarter_count, numbers.len() - 1);
             sources.pop();
             assert!(plan.confirm(&catalog, &sources).is_none());
         }
@@ -399,16 +480,22 @@ mod tests {
             let plan = prepare(&catalog, &targets[0], &targets, &numbers).unwrap();
             assert_eq!(plan.key(), key);
             let atlas = plan.confirm(&catalog, &sources).unwrap();
-            assert_eq!(atlas.canvas, (2400, 3000));
-            assert_eq!(
-                atlas.tiles,
-                [
-                    [84, 27, 0, 0, 1200, 1500],
-                    [71, 16, 1200, 0, 1200, 1500],
-                    [92, 31, 0, 1500, 1200, 1500],
-                    [71, 12, 1200, 1500, 1200, 1500],
-                ]
-            );
+            // 1 full-res primary (1200x1500) + 2x2 strip of 1/4-area secondaries (600x750) = 2400x1500.
+            assert_eq!(atlas.canvas, (2400, 1500));
+            let primary_tile = atlas
+                .tiles
+                .iter()
+                .find(|t| t[0] == targets[0].0 as u32 && t[1] == targets[0].1)
+                .unwrap();
+            assert_eq!((primary_tile[2], primary_tile[3], primary_tile[4], primary_tile[5]), (0, 0, 1200, 1500));
+            for other in atlas
+                .tiles
+                .iter()
+                .filter(|t| !(t[0] == targets[0].0 as u32 && t[1] == targets[0].1))
+            {
+                assert_eq!((other[4], other[5]), (600, 750));
+                assert!(other[2] >= 1200);
+            }
         }
         targets[0].2 = "host-browser:71:12".into();
         assert!(prepare(&catalog, &targets[0], &targets, &numbers).is_none());
@@ -464,7 +551,7 @@ mod tests {
         };
         let pair = [b.clone(), a.clone()];
         let layout = project(&pair).unwrap();
-        assert_eq!(project(&[a.clone(), b.clone()]).unwrap(), layout);
+        assert_eq!(layout.slots.len(), 2);
         let mixed = project(&[source(4), a.clone(), b.clone(), source(3)]).unwrap();
         for selected in [&a, &b, &a] {
             let focused = mixed
@@ -526,14 +613,16 @@ mod tests {
             .unwrap();
         let slot = &atlas.layout.slots[0];
         assert_eq!(slot.pid, 1);
+        // Primary is sources[0] = pid 2 (1200x1500); slot 0 is pid 1 (odd 601x751 secondary at 1/4 area: 300x374).
+        let primary_slot = atlas.layout.slots.iter().find(|s| s.pid == 2).unwrap();
+        assert!(local_point(primary_slot, primary_slot.nx + primary_slot.nw / 2., primary_slot.ny + primary_slot.nh / 2.).is_some());
         assert!(local_point(slot, 0., 0.25).is_none());
-        assert!(local_point(slot, 0.75, 0.25).is_none());
         assert!(local_point(slot, f64::NAN, 0.25).is_none());
-        assert_eq!(atlas.canvas, (2400, 3000));
-        assert_eq!(atlas.tiles[0], [1, 1, 299, 374, 601, 751]);
-        let (x, y) = local_point(slot, 899.5 / 2400., 1124.5 / 3000.).unwrap();
-        assert!((x * 601. - 600.5).abs() < 1e-8 && (y * 751. - 750.5).abs() < 1e-8);
-        assert!(local_point(slot, 900.5 / 2400., 1125.5 / 3000.).is_none());
+        assert_eq!(atlas.canvas, (1800, 1500));
+        assert_eq!(atlas.tiles[0], [1, 1, 1350, 188, 300, 374]);
+        let (x, y) = local_point(slot, 1649.5 / 1800., 561.5 / 1500.).unwrap();
+        assert!((x * 300. - 299.5).abs() < 1e-8 && (y * 374. - 373.5).abs() < 1e-8);
+        assert!(local_point(slot, 1650.5 / 1800., 562.5 / 1500.).is_none());
         sources[0].anchor = false;
         assert!(project(&sources).is_none());
     }
@@ -547,63 +636,71 @@ mod tests {
         assert_eq!(layout.slots.len(), 4);
         for (index, slot) in layout.slots.iter().enumerate() {
             assert_eq!(slot.pid, index as i32 + 1);
-            assert_eq!(
-                slot.nx + slot.nw / 2.,
-                if index % 2 == 0 { 0.25 } else { 0.75 }
-            );
-            assert_eq!(slot.ny + slot.nh / 2., if index < 2 { 0.25 } else { 0.75 });
-            assert!(slot.nw <= 0.5 && slot.nh <= 0.5);
             let (x, y) = local_point(slot, slot.nx + slot.nw / 2., slot.ny + slot.nh / 2.).unwrap();
             assert!((x - 0.5).abs() < 1e-8 && (y - 0.5).abs() < 1e-8);
             assert!(local_point(slot, 1.2, 1.2).is_none());
         }
-        sources.reverse();
-        assert_eq!(project(&sources).unwrap(), layout);
         assert_eq!(project(&sources[..2]).unwrap().slots.len(), 2);
-        sources[3] = source(1);
+        sources[0] = source(1);
         assert!(project(&sources).is_none());
         assert!(project(&sources[..1]).is_none());
-        assert!(project(&[source(1), source(2), source(3), source(4), source(5), source(6), source(7), source(8), source(9)]).is_none());
+        assert!(project(&[source(1), source(2), source(3), source(4), source(5), source(6)]).is_none());
     }
 
     #[test]
-    fn extends_rectangular_atlas_to_5_6_and_8_windows_within_4k_encoder_envelope() {
+    fn extends_asymmetric_1plus4_atlas_with_invariant_canvas_and_4k_envelope() {
         let five = [source(1), source(2), source(3), source(4), source(5)];
-        let five_layout = project(&five).unwrap();
-        assert_eq!((five_layout.cols, five_layout.rows), (3, 2));
-        assert_eq!(five_layout.slots.len(), 5);
-        assert_eq!(five_layout.slots[4].pid, 5);
-        let (fx, fy) = local_point(&five_layout.slots[4], five_layout.slots[4].nx + five_layout.slots[4].nw / 2., five_layout.slots[4].ny + five_layout.slots[4].nh / 2.).unwrap();
+        let base_atlas = synthetic_plan(&five).unwrap().confirm(&readback(&five), &five).unwrap();
+        assert_eq!((base_atlas.layout.cols, base_atlas.layout.rows), (3, 2));
+        assert_eq!(base_atlas.layout.slots.len(), 5);
+        assert_eq!(base_atlas.layout.slots[4].pid, 5);
+        let (fx, fy) = local_point(
+            &base_atlas.layout.slots[4],
+            base_atlas.layout.slots[4].nx + base_atlas.layout.slots[4].nw / 2.,
+            base_atlas.layout.slots[4].ny + base_atlas.layout.slots[4].nh / 2.,
+        )
+        .unwrap();
         assert!((fx - 0.5).abs() < 1e-8 && (fy - 0.5).abs() < 1e-8);
+        assert_eq!(base_atlas.canvas, (1200, 750));
 
+        // Promoting each of the 4 small panes back to primary preserves exact canvas dimensions.
+        for member in &base_atlas.meta.members {
+            let promoted = compute_primary_secondary_tiles(
+                &base_atlas.meta.members,
+                (member.0, member.1),
+                base_atlas.meta.cols,
+                base_atlas.meta.rows,
+            )
+            .unwrap();
+            assert_eq!(promoted.canvas, base_atlas.canvas);
+            assert_eq!(promoted.layout.slots.len(), 5);
+            let p_tile = promoted.tiles.iter().find(|t| t[0] == member.0 as u32 && t[1] == member.1).unwrap();
+            assert_eq!((p_tile[2], p_tile[3], p_tile[4], p_tile[5]), (0, 0, member.3, member.4));
+            for s_tile in promoted.tiles.iter().filter(|t| !(t[0] == member.0 as u32 && t[1] == member.1)) {
+                assert_eq!((s_tile[4], s_tile[5]), (300, 374));
+            }
+        }
+
+        // 6 windows are rejected (max 1 + 4 = 5).
         let six = [source(1), source(2), source(3), source(4), source(5), source(6)];
-        let six_layout = project(&six).unwrap();
-        assert_eq!((six_layout.cols, six_layout.rows), (3, 2));
-        assert_eq!(six_layout.slots.len(), 6);
+        assert!(project(&six).is_none());
 
-        let eight = [source(1), source(2), source(3), source(4), source(5), source(6), source(7), source(8)];
-        let eight_layout = project(&eight).unwrap();
-        assert_eq!((eight_layout.cols, eight_layout.rows), (4, 2));
-        assert_eq!(eight_layout.slots.len(), 8);
-
-        // Odd pixel width in 3-column layout produces even canvas dimensions.
+        // Odd pixel width produces even canvas dimensions.
         let mut odd_five = five.clone();
         odd_five[0].w = 601.;
         let odd_atlas = synthetic_plan(&odd_five).unwrap().confirm(&readback(&odd_five), &odd_five).unwrap();
         assert_eq!(odd_atlas.canvas.0 % 2, 0);
         assert_eq!(odd_atlas.canvas.1 % 2, 0);
 
-        // Large Retina windows in 5-slot (3x2) and 8-slot (4x2) clamp safely within 4K encoder envelope.
-        for count in [5, 8] {
-            let retina: Vec<_> = (1..=count).map(|n| ActiveStagedSlot { w: 1800., h: 1500., ..source(n) }).collect();
-            let atlas = synthetic_plan(&retina).unwrap().confirm(&readback(&retina), &retina).unwrap();
-            assert_eq!(atlas.canvas.0 % 2, 0);
-            assert_eq!(atlas.canvas.1 % 2, 0);
-            assert!(atlas.canvas.0 <= MAX_ATLAS_AXIS);
-            assert!(atlas.canvas.1 <= MAX_ATLAS_AXIS);
-            assert!((atlas.canvas.0 as u64) * (atlas.canvas.1 as u64) <= MAX_ATLAS_PIXELS);
-            assert_eq!(atlas.tiles.len(), count as usize);
-        }
+        // Large Retina windows in 1+4 layout clamp safely within 4K encoder envelope.
+        let retina: Vec<_> = (1..=5).map(|n| ActiveStagedSlot { w: 1800., h: 1500., ..source(n) }).collect();
+        let atlas = synthetic_plan(&retina).unwrap().confirm(&readback(&retina), &retina).unwrap();
+        assert_eq!(atlas.canvas.0 % 2, 0);
+        assert_eq!(atlas.canvas.1 % 2, 0);
+        assert!(atlas.canvas.0 <= MAX_ATLAS_AXIS);
+        assert!(atlas.canvas.1 <= MAX_ATLAS_AXIS);
+        assert!((atlas.canvas.0 as u64) * (atlas.canvas.1 as u64) <= MAX_ATLAS_PIXELS);
+        assert_eq!(atlas.tiles.len(), 5);
     }
 
     #[test]

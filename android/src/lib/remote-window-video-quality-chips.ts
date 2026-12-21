@@ -154,12 +154,16 @@ export interface VideoDegradationRow {
 }
 
 export const VIDEO_PRESSURE_DEGRADATION_TABLE: readonly VideoDegradationRow[] = [
-  { level: 4, latencyOnly: true, resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 3, latencyOnly: true, resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 4, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 4, latencyOnly: true, preference: 'quality', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, preference: 'quality', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
   { level: 2, latencyOnly: true, resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_500_000 : 4_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 120 : 160), overviewCapBps: 120_000, clampOverviewToBase: true, overviewFps: 1 },
   { level: 1, latencyOnly: true, resolveBitrateBps: (b) => b, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 90 : 140), overviewCapBps: 150_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 4, resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 3, resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_000_000 : 2_200_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 4, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 4, preference: 'quality', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 3, preference: 'smooth', resolveBitrateBps: () => 1_000_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 3, preference: 'quality', resolveBitrateBps: () => 2_200_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
   { level: 2, preference: 'smooth', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 120_000, overviewFps: 1 },
   { level: 1, preference: 'smooth', resolveBitrateBps: () => 2_500_000, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (c) => (c === 'network' ? 100 : 90), overviewCapBps: 150_000, overviewFps: 1 },
   { level: 2, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 4_000_000 : 5_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 150_000, overviewFps: 1 },

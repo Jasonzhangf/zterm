@@ -1961,6 +1961,15 @@ impl CaptureVtSession {
         true
     }
 
+    pub fn update_atlas_tiles(&self, _new_tiles: &[[u32; 6]]) -> bool {
+        false
+    }
+
+    pub fn is_fullscreen_display(&self) -> bool {
+        self.inner.tiles.is_empty()
+            && self.inner.cfg.lock().ok().is_some_and(|c| c.target_window_id == 0)
+    }
+
     pub fn wait_for_startup(&self, timeout_milliseconds: u32) -> anyhow::Result<()> {
         let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_milliseconds));
         while Instant::now() < deadline {

@@ -784,8 +784,8 @@ describe('remote-window-video-quality', () => {
     expect({ w: l0.maxCaptureWidth, h: l0.maxCaptureHeight, fps: l0.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 60 });
     expect({ w: l1.maxCaptureWidth, h: l1.maxCaptureHeight, fps: l1.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 30 });
     expect({ w: l2.maxCaptureWidth, h: l2.maxCaptureHeight, fps: l2.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 15 });
-    expect({ w: l3.maxCaptureWidth, h: l3.maxCaptureHeight, fps: l3.maxFrameRateFps }).toEqual({ w: 2880, h: 1620, fps: 15 });
-    expect({ w: l4.maxCaptureWidth, h: l4.maxCaptureHeight, fps: l4.maxFrameRateFps }).toEqual({ w: 1920, h: 1080, fps: 10 });
+    expect({ w: l3.maxCaptureWidth, h: l3.maxCaptureHeight, fps: l3.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 15 });
+    expect({ w: l4.maxCaptureWidth, h: l4.maxCaptureHeight, fps: l4.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 10 });
     expect(l4.maxBitrateBps).toBeLessThan(l3.maxBitrateBps);
     expect(smoothL3).toMatchObject({ maxCaptureWidth: 2880, maxCaptureHeight: 1620, maxFrameRateFps: 15 });
     expect(smoothL4).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxFrameRateFps: 10 });

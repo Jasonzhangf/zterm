@@ -2,6 +2,7 @@ import {
   computePixelBudgetBitrateBps,
   computeResolutionScaledBitrateBps,
   createStorageSchemaTable,
+  isDesktopDisplayTarget,
   resolveDefaultBrowserStorage,
   resolveRemoteWindowResolutionDimensions,
   updateBaselineRttMs,
@@ -483,14 +484,16 @@ export function buildRemoteWindowVideoProfile(
   };
   if (level === 0 || cause === 'none') return base;
   const row = findDegradationRow(preference, cause, level as 1 | 2 | 3 | 4);
+  const lockFullResolution = preference !== 'smooth' || Boolean(options.target && isDesktopDisplayTarget(options.target));
+  const effectiveResolutionScale = lockFullResolution ? 1 : row.resolutionScale;
   const rawBitrate = row.resolveBitrateBps(base.maxBitrateBps, cause, preference);
   return {
     ...base,
     maxBitrateBps: rawBitrate === base.maxBitrateBps ? base.maxBitrateBps : capBitrate(rawBitrate),
     maxFrameRateFps:
       options.workspace && cause === 'network' ? (row.workspaceNetworkFps ?? row.fps) : row.fps,
-    maxCaptureWidth: scaleCaptureDimension(base.maxCaptureWidth, row.resolutionScale, 480),
-    maxCaptureHeight: scaleCaptureDimension(base.maxCaptureHeight, row.resolutionScale, 320),
+    maxCaptureWidth: scaleCaptureDimension(base.maxCaptureWidth, effectiveResolutionScale, 480),
+    maxCaptureHeight: scaleCaptureDimension(base.maxCaptureHeight, effectiveResolutionScale, 320),
     maxFrameAgeMs: row.resolveFrameAgeMs(cause, preference),
     overviewMaxBitrateBps: row.clampOverviewToBase
       ? Math.min(base.overviewMaxBitrateBps, row.overviewCapBps)
@@ -564,21 +567,20 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       budgetMultiplier: options.budgetMultiplier,
       maxBitrateCapBps: capBps,
     });
+    const effectivePreference = workspace?.preference ?? options.preference;
     const degradationRow = level === 0 || cause === 'none'
       ? null
-      : findDegradationRow(workspace?.preference ?? options.preference, cause, level as 1 | 2 | 3 | 4);
+      : findDegradationRow(effectivePreference, cause, level as 1 | 2 | 3 | 4);
+    const lockFullResolution = effectivePreference !== 'smooth' || Boolean(options.target && isDesktopDisplayTarget(options.target));
+    const effectiveResolutionScale = lockFullResolution || !degradationRow ? 1 : degradationRow.resolutionScale;
     const desired = !workspace
       ? profile
       : level === 0
         ? workspace
         : {
             ...profile,
-            maxCaptureWidth: degradationRow
-              ? scaleCaptureDimension(workspace.maxCaptureWidth, degradationRow.resolutionScale, 480)
-              : workspace.maxCaptureWidth,
-            maxCaptureHeight: degradationRow
-              ? scaleCaptureDimension(workspace.maxCaptureHeight, degradationRow.resolutionScale, 320)
-              : workspace.maxCaptureHeight,
+            maxCaptureWidth: scaleCaptureDimension(workspace.maxCaptureWidth, effectiveResolutionScale, 480),
+            maxCaptureHeight: scaleCaptureDimension(workspace.maxCaptureHeight, effectiveResolutionScale, 320),
             maxFrameRateFps: Math.max(10, Math.min(workspace.maxFrameRateFps, profile.maxFrameRateFps)),
           };
     return capBps === null ? desired : applyRemoteWindowVideoTotalCap(desired, capBps);

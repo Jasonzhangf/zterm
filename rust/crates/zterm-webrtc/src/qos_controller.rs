@@ -37,6 +37,7 @@ pub(crate) struct VideoQosController {
     probed_ceiling_fps: u32,
     high_res_4k: bool,
     is_atlas: bool,
+    lock_full_resolution: bool,
     clean_at_ceiling_streak: u8,
 }
 
@@ -94,6 +95,7 @@ impl VideoQosController {
             probed_ceiling_fps: 0,
             high_res_4k: false,
             is_atlas: false,
+            lock_full_resolution: false,
             clean_at_ceiling_streak: 0,
         }
     }
@@ -110,6 +112,13 @@ impl VideoQosController {
         self.is_atlas = is_atlas;
     }
 
+    pub(crate) fn set_lock_full_resolution(&mut self, lock: bool) {
+        self.lock_full_resolution = lock;
+        if lock {
+            self.sampling_scale_pct = 100;
+        }
+    }
+
     pub(crate) fn set_path_class(&mut self, path_class: NetworkPathClass) {
         self.path_class = path_class;
     }
@@ -121,7 +130,11 @@ impl VideoQosController {
     pub(crate) fn apply_wan_initial_cap_with_scale(&mut self, cap_bps: u32, cap_fps: u32, scale_pct: u32) {
         self.current_bitrate_bps = self.current_bitrate_bps.min(cap_bps).max(Self::FLOOR_BPS);
         self.current_fps = self.current_fps.min(cap_fps).clamp(Self::FPS_LADDER[0], 144);
-        self.sampling_scale_pct = scale_pct.clamp(Self::SAMPLING_LADDER[0], 100);
+        self.sampling_scale_pct = if self.lock_full_resolution || self.preference != VideoQualityPreference::Smooth {
+            100
+        } else {
+            scale_pct.clamp(Self::SAMPLING_LADDER[0], 100)
+        };
     }
 
     pub(crate) fn current_bitrate_bps(&self) -> u32 {
@@ -212,17 +225,6 @@ impl VideoQosController {
     fn set_75(_cur: u32) -> u32 { 75 }
     fn set_50(_cur: u32) -> u32 { 50 }
     fn always_scale_match(_cur: u32, _next_fps: u32, _next_bps: u32, _loss: u8, _sev: bool, _cur_fps: u32) -> bool { true }
-    fn balanced_to_75(cur: u32, next_fps: u32, _next_bps: u32, _loss: u8, sev: bool, cur_fps: u32) -> bool {
-        (sev && cur > 75 && next_fps <= 15) || (!sev && cur_fps <= 15 && cur > 75)
-    }
-    fn balanced_to_50(cur: u32, next_fps: u32, next_bps: u32, _loss: u8, sev: bool, cur_fps: u32) -> bool {
-        (sev && cur <= 75 && cur > 50 && next_fps <= 15 && next_bps <= 1_200_000)
-            || (!sev && cur_fps <= 15 && cur <= 75 && next_bps <= 1_200_000)
-    }
-    fn balanced_hold(cur: u32, next_fps: u32, next_bps: u32, loss: u8, sev: bool, cur_fps: u32) -> bool {
-        !Self::balanced_to_75(cur, next_fps, next_bps, loss, sev, cur_fps)
-            && !Self::balanced_to_50(cur, next_fps, next_bps, loss, sev, cur_fps)
-    }
     fn smooth_to_75(cur: u32, next_fps: u32, _next_bps: u32, loss: u8, sev: bool, _cur_fps: u32) -> bool {
         cur > 75 && ((sev && loss >= 8) || next_fps <= 24)
     }
@@ -243,6 +245,9 @@ impl VideoQosController {
         loss_pct: u8,
         is_severe: bool,
     ) -> u32 {
+        if self.lock_full_resolution {
+            return 100;
+        }
         #[derive(Clone, Copy)]
         struct SamplingScaleRule {
             lan_direct: Option<bool>,
@@ -250,7 +255,8 @@ impl VideoQosController {
             when: fn(u32, u32, u32, u8, bool, u32) -> bool,
             resolve: fn(u32) -> u32,
         }
-        // LAN and WAN Quality (原画) NEVER auto-downscale sampling resolution.
+        // LAN, WAN Quality (原画), and WAN Balanced NEVER auto-downscale sampling resolution.
+        // ONLY non-fullscreen Smooth mode may downscale sampling resolution under congestion.
         // @table:decisions object=VideoQos module=zterm_webrtc
         const SAMPLING_SCALE_DECISION_RULES: &[SamplingScaleRule] = &[
             SamplingScaleRule {
@@ -268,20 +274,8 @@ impl VideoQosController {
             SamplingScaleRule {
                 lan_direct: Some(false),
                 preference: Some(VideoQualityPreference::Balanced),
-                when: VideoQosController::balanced_to_75,
-                resolve: VideoQosController::set_75,
-            },
-            SamplingScaleRule {
-                lan_direct: Some(false),
-                preference: Some(VideoQualityPreference::Balanced),
-                when: VideoQosController::balanced_to_50,
-                resolve: VideoQosController::set_50,
-            },
-            SamplingScaleRule {
-                lan_direct: Some(false),
-                preference: Some(VideoQualityPreference::Balanced),
-                when: VideoQosController::balanced_hold,
-                resolve: VideoQosController::keep_cur,
+                when: VideoQosController::always_scale_match,
+                resolve: VideoQosController::keep_100,
             },
             SamplingScaleRule {
                 lan_direct: Some(false),
@@ -462,7 +456,7 @@ impl VideoQosController {
                 } else {
                     self.current_fps.max(fps_floor)
                 };
-                let next_scale = if pref_priority.preserve_full_resolution {
+                let next_scale = if self.lock_full_resolution || pref_priority.preserve_full_resolution {
                     100
                 } else {
                     self.resolve_target_sampling_scale(next_fps, next_bps, loss_pct, true)
@@ -474,7 +468,11 @@ impl VideoQosController {
                 if pref_priority.congestion_shed_bitrate_before_fps && self.current_bitrate_bps > floor {
                     let next_bps = ((self.current_bitrate_bps as u64 * 85) / 100)
                         .max(floor as u64) as u32;
-                    let next_scale = self.resolve_target_sampling_scale(self.current_fps, next_bps, loss_pct, false);
+                    let next_scale = if self.lock_full_resolution || pref_priority.preserve_full_resolution {
+                        100
+                    } else {
+                        self.resolve_target_sampling_scale(self.current_fps, next_bps, loss_pct, false)
+                    };
                     (next_bps, self.current_fps, next_scale)
                 } else {
                     let stage = resolve_qos_degradation_stage(
@@ -487,7 +485,11 @@ impl VideoQosController {
                             let keep_pct = if self.current_fps > 60 { 94 } else { 85 };
                             ((self.current_bitrate_bps as u64 * keep_pct) / 100).max(floor as u64) as u32
                         }
-                        // Above 15fps on moderate loss: shed FPS first while preserving encoding quality.
+                        // On non-LAN moderate loss (or sender queue overflow), actively shed 15% bitrate
+                        // alongside FPS so insufficient link capacity never stays wedged at high Mbps.
+                        QosDegradeBitrateOp::HoldOnModerateCutOnSevere if !self.is_lan_direct() => {
+                            ((self.current_bitrate_bps as u64 * 85) / 100).max(floor as u64) as u32
+                        }
                         QosDegradeBitrateOp::HoldOnModerateCutOnSevere => self.current_bitrate_bps,
                     };
                     let next_fps = if stage.step_fps {
@@ -495,7 +497,7 @@ impl VideoQosController {
                     } else {
                         self.current_fps.max(fps_floor)
                     };
-                    let next_scale = if pref_priority.preserve_full_resolution {
+                    let next_scale = if self.lock_full_resolution || pref_priority.preserve_full_resolution {
                         100
                     } else {
                         self.resolve_target_sampling_scale(next_fps, next_bps, loss_pct, false)
@@ -608,7 +610,7 @@ mod qos_tests {
         assert_eq!((qos.fsm_memory, qos.current_bitrate_bps, qos.current_fps), (before, 4_000_000, 30));
         rows.pop();
         rows.reverse();
-        assert_eq!(qos.apply_rtcp(&rows, 25, 5, 4_000_000, 30, now, false), Ok(Some((4_000_000, 24, "changed-by-table"))));
+        assert_eq!(qos.apply_rtcp(&rows, 25, 5, 4_000_000, 30, now, false), Ok(Some((3_400_000, 24, "changed-by-table"))));
         assert_eq!(qos.fsm_memory.state, qos_fsm::VideoQosState::ModerateTrimmed);
     }
 
@@ -619,7 +621,7 @@ mod qos_tests {
         assert_eq!(qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0), None);
         assert_eq!(qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0 + Duration::from_secs(1)), None);
         let res = qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0 + Duration::from_secs(2));
-        assert_eq!(res, Some((4_000_000, 24, "confirmed-moderate-loss")));
+        assert_eq!(res, Some((3_400_000, 24, "confirmed-moderate-loss")));
     }
 
     #[test]
@@ -893,7 +895,7 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(srflx.1, 50);
+        assert_eq!(srflx.1, 0);
         assert!(srflx.0.contains(" 1960000000 120.229.5.169 "));
 
         let ts = prioritize_and_classify_ice_candidate(
@@ -901,7 +903,7 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(ts.1, 0);
+        assert_eq!(ts.1, 800);
         assert!(ts.0.contains(" 1850000000 100.86.84.63 "));
 
         let ts_wan = prioritize_and_classify_ice_candidate(
@@ -909,7 +911,7 @@ mod qos_tests {
             &HashSet::new(),
             false,
         );
-        assert_eq!(ts_wan.1, 0);
+        assert_eq!(ts_wan.1, 800);
         assert!(ts_wan.0.contains(" 1850000000 100.86.84.63 "));
 
         let relay = prioritize_and_classify_ice_candidate(
@@ -917,8 +919,8 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(relay.1, 900);
-        assert!(ts.1 + 500 < relay.1);
+        assert_eq!(relay.1, 1400);
+        assert!(srflx.1 < ts.1 && ts.1 + 500 < relay.1);
 
         assert!(is_lan_direct_pair_str("(local) udp host 192.168.99.120:62129 <-> (remote) udp host 192.168.99.214:53624"));
         assert!(!is_lan_direct_pair_str("(local) udp host 100.75.122.121:62127 <-> (remote) udp host 100.86.84.63:52272"));
@@ -947,9 +949,9 @@ mod qos_tests {
         assert_eq!(relay_policy.cap_bps, RELAY_PACER_MAX_BPS);
 
         // When QoS drops bitrate to 787 kbps on Relay or 1.2 Mbps on Tailscale/5G, pacer MUST drop with it.
-        assert!(compute_stream_pacer_bps(1_200_000, false, false) <= 2_000_000);
-        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_620_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 675_000);
+        assert!(compute_stream_pacer_bps(1_200_000, false, false) <= 1_500_000);
+        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_380_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 650_000);
         assert!(compute_stream_pacer_bps(20_000_000, false, true) >= 36_000_000);
     }
 
@@ -957,51 +959,51 @@ mod qos_tests {
     fn wan_initial_encode_cap_rules_clamp_non_lan_and_preserve_lan() {
         assert_eq!(
             resolve_initial_encode_cap(true, false, false, false, VideoQualityPreference::Smooth),
-            Some((1_200_000, 24, 75))
+            Some((800_000, 24, 75))
         );
         assert_eq!(
             resolve_initial_encode_cap(true, false, true, false, VideoQualityPreference::Balanced),
-            Some((2_500_000, 24, 75))
+            Some((1_200_000, 24, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(true, false, true, false, VideoQualityPreference::Quality),
-            Some((3_500_000, 24, 100))
+            Some((1_800_000, 24, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Balanced),
-            Some((4_000_000, 30, 100))
+            Some((1_800_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Balanced),
-            Some((5_500_000, 30, 100))
+            Some((1_800_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Quality),
-            Some((8_000_000, 30, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Quality),
-            Some((5_500_000, 30, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Smooth),
-            Some((2_000_000, 30, 75))
+            Some((1_200_000, 30, 75))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Smooth),
-            Some((1_600_000, 30, 75))
+            Some((1_200_000, 30, 75))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, true, VideoQualityPreference::Smooth),
-            Some((4_000_000, 60, 100))
+            Some((1_500_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, true, VideoQualityPreference::Balanced),
-            Some((8_000_000, 60, 100))
+            Some((2_200_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, true, VideoQualityPreference::Quality),
-            Some((12_000_000, 60, 100))
+            Some((3_000_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, true, true, false, VideoQualityPreference::Quality),
@@ -1031,24 +1033,46 @@ mod qos_tests {
         assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(10_000)), Some((500_000, 10, "severe-loss-cut")));
         assert_eq!(smooth_qos.current_bitrate_bps(), 500_000);
 
-        // Balanced WAN preserves text legibility with an 800 kbps floor and steps FPS to 15 before scaling down.
+        // Balanced WAN preserves full resolution (100%) and lowers FPS + bitrate down to 800 kbps floor.
         let mut bal_qos = VideoQosController::new(16_000_000, 60);
         assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0), Some((8_000_000, 30, "severe-loss-cut")));
         assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
         assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(2_500)), Some((4_000_000, 20, "severe-loss-cut")));
         assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
         assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(5_000)), Some((2_000_000, 10, "severe-loss-cut")));
-        assert_eq!(bal_qos.current_sampling_scale_pct(), 75);
+        assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
         assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(7_500)), Some((1_000_000, 10, "severe-loss-cut")));
-        assert_eq!(bal_qos.current_sampling_scale_pct(), 50);
+        assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
         assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(10_000)), Some((800_000, 10, "severe-loss-cut")));
         assert_eq!(bal_qos.current_bitrate_bps(), 800_000);
+        assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
+
+        // Fullscreen display locks resolution at 100% even in Smooth mode under severe loss.
+        let mut fs_smooth = VideoQosController::with_route_and_preference(
+            16_000_000,
+            60,
+            false,
+            VideoQualityPreference::Smooth,
+        );
+        fs_smooth.set_lock_full_resolution(true);
+        for i in 0..5 {
+            let _ = fs_smooth.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(i * 2_500));
+            assert_eq!(fs_smooth.current_sampling_scale_pct(), 100);
+        }
+        assert_eq!(fs_smooth.current_fps(), 10);
+        assert_eq!(fs_smooth.current_bitrate_bps(), 500_000);
     }
 
     #[test]
     fn degrades_fps_down_to_15_then_sampling_and_quality_down_to_10fps_and_recovers_in_reverse() {
         let ceiling_bps = 4_000_000;
-        let mut qos = VideoQosController::new(ceiling_bps, 30);
+        // Only non-fullscreen Smooth downscales sampling resolution under congestion.
+        let mut qos = VideoQosController::with_route_and_preference(
+            ceiling_bps,
+            30,
+            false,
+            VideoQualityPreference::Smooth,
+        );
         let mut t = Instant::now();
 
         let feed_moderate_trim = |qos: &mut VideoQosController, t: &mut Instant| {
@@ -1060,32 +1084,22 @@ mod qos_tests {
             out
         };
 
-        // Stage 1: shed FPS down to 15fps while preserving encoding quality and 100% sampling.
-        for expected_fps in [24_u32, 20, 15] {
-            let step = feed_moderate_trim(&mut qos, &mut t);
-            assert_eq!(step, Some((ceiling_bps, expected_fps, "confirmed-moderate-loss")));
-            assert_eq!(qos.current_sampling_scale_pct(), 100);
-            t += Duration::from_secs(5);
-        }
-
-        // Stage 2: at 15fps on WAN Balanced, drops to 75% first, then 50% only once bitrate reaches <= 1.2M.
-        assert_eq!(feed_moderate_trim(&mut qos, &mut t), Some((3_400_000, 15, "confirmed-moderate-loss")));
-        assert_eq!(qos.current_sampling_scale_pct(), 75);
-        t += Duration::from_secs(5);
-
-        for _ in 0..12 {
+        // Smooth sheds bitrate first on moderate loss (down to 75%) and steps down to 50%
+        // once severe loss drops FPS <= 20 and bitrate <= 1.5 Mbps.
+        for _ in 0..14 {
             let _ = feed_moderate_trim(&mut qos, &mut t);
             t += Duration::from_secs(5);
         }
-        assert_eq!(qos.current_fps, 10);
+        assert_eq!(qos.current_sampling_scale_pct(), 75);
+        let _ = qos.on_rtcp_sample(200, 100, ceiling_bps, 30, t);
+        t += Duration::from_secs(5);
         assert_eq!(qos.current_sampling_scale_pct(), 50);
         assert!(qos.current_bitrate_bps() < VideoQosController::QUALITY_RECOVERY_GATE_BPS);
 
-        // Recovery reverse order: first bitrate >= quality gate at 50% / 10fps, then sampling 50 -> 75 -> 100, then FPS.
+        // Recovery reverse order: first bitrate >= quality gate at 50%, then sampling 50 -> 75 -> 100, then FPS.
         while qos.current_bitrate_bps() < VideoQosController::QUALITY_RECOVERY_GATE_BPS {
             let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 30, t);
             assert_eq!(qos.current_sampling_scale_pct(), 50);
-            assert_eq!(qos.current_fps, 10);
             t += Duration::from_secs(4);
         }
         while qos.current_sampling_scale_pct() < 75 {
@@ -1093,13 +1107,11 @@ mod qos_tests {
             t += Duration::from_secs(4);
         }
         assert_eq!(qos.current_sampling_scale_pct(), 75);
-        assert_eq!(qos.current_fps, 10);
         while qos.current_sampling_scale_pct() < 100 {
             let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 30, t);
             t += Duration::from_secs(4);
         }
         assert_eq!(qos.current_sampling_scale_pct(), 100);
-        assert_eq!(qos.current_fps, 10);
 
         for _ in 0..45 {
             let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 30, t);
@@ -1201,7 +1213,7 @@ mod qos_tests {
         );
         assert_eq!(
             resolve_subscriber_qos_apply_mode(false, false, false, false),
-            SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
+            SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
         assert_eq!(
             resolve_subscriber_qos_apply_mode(false, false, false, true),
@@ -1269,9 +1281,19 @@ mod qos_tests {
             qos.on_rtcp_sample_with_overflow(0, 300, 10_000_000, 30, t0 + Duration::from_secs(5), false),
             None
         );
+        // Sustained sender queue overflow without RTCP loss actively trims bitrate on WAN.
+        let mut ov_qos = VideoQosController::new(10_000_000, 30);
         assert_eq!(
-            qos.on_rtcp_sample_with_overflow(0, 5, 10_000_000, 30, t0 + Duration::from_secs(5), true),
+            ov_qos.on_rtcp_sample_with_overflow(0, 5, 10_000_000, 30, t0, true),
             None
+        );
+        assert_eq!(
+            ov_qos.on_rtcp_sample_with_overflow(0, 5, 10_000_000, 30, t0 + Duration::from_secs(1), true),
+            None
+        );
+        assert_eq!(
+            ov_qos.on_rtcp_sample_with_overflow(0, 5, 10_000_000, 30, t0 + Duration::from_secs(4), true),
+            Some((8_500_000, 24, "confirmed-moderate-loss"))
         );
     }
 

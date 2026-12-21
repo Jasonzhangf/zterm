@@ -43,10 +43,10 @@ pub struct VtRateControlColdPolicy {
 
 pub const DEFAULT_VT_RATE_CONTROL_COLD_POLICY: VtRateControlColdPolicy = VtRateControlColdPolicy {
     rules: VT_RATE_CONTROL_RULES,
-    min_floor_standard: 64_000,
-    min_floor_atlas: 96_000,
-    atlas_multiplier_pct: 120,
-    atlas_cap_bytes: 4_500_000,
+    min_floor_standard: 16_000,
+    min_floor_atlas: 20_000,
+    atlas_multiplier_pct: 100,
+    atlas_cap_bytes: 1_200_000,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -109,12 +109,13 @@ fn chip_compute_vt_rate_window(
     } else {
         tier.max_burst_bytes as u64
     };
+    // 100ms (0.10s) tight CBR-like averaging window keeps encoded frame sizes flat with no spikes.
     let mut raw_window_bytes =
-        (tier.bitrate_bps as u64) * (tier.burst_multiplier_pct as u64) / 100 / 8 / 4;
+        (tier.bitrate_bps as u64) * (tier.burst_multiplier_pct as u64) / 100 / 8 / 10;
     if tier.is_atlas {
         raw_window_bytes = raw_window_bytes * cold.atlas_multiplier_pct / 100;
     }
-    let burst_bytes = raw_window_bytes.clamp(min_floor, cap_bytes) as u32;
+    let burst_bytes = raw_window_bytes.clamp(min_floor.min(cap_bytes), cap_bytes) as u32;
     Ok(VtRateControlPlan {
         burst_bytes,
         max_qp: tier.max_qp,
@@ -422,12 +423,14 @@ pub fn atlas_budget_roi_chips() -> impl CompositeChip<
 // =============================================================================================
 
 // Weak path, focused member -> [capture FPS ceiling, preview divisor].
+// Secondary small preview panes always run at low FPS (4 on clean/LAN, 2 + 2x downscale on weak/WAN)
+// while the focused primary pane runs at full FPS and full resolution (ROI).
 pub type AtlasQualityRule = (bool, bool, [u32; 2]);
 // @table:decisions object=AtlasQuality module=zterm-capture-vt
 pub const ATLAS_QUALITY_RULES: &[AtlasQualityRule] = &[
-    (false, false, [u32::MAX, 1]),
+    (false, false, [4, 1]),
     (false, true, [u32::MAX, 1]),
-    (true, false, [3, 1]),
+    (true, false, [2, 2]),
     (true, true, [u32::MAX, 1]),
 ];
 
@@ -853,8 +856,8 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(std_mid.max_qp, 36);
-        assert_eq!(std_mid.burst_bytes, 421_875);
+        assert_eq!(std_mid.max_qp, 48);
+        assert_eq!(std_mid.burst_bytes, 131_250);
 
         let atlas_game = vt_rate_control_chips()
             .run(
@@ -866,8 +869,8 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(atlas_game.max_qp, 30);
-        assert_eq!(atlas_game.burst_bytes, 2_400_000);
+        assert_eq!(atlas_game.max_qp, 48);
+        assert_eq!(atlas_game.burst_bytes, 550_000);
 
         let floor = vt_rate_control_chips()
             .run(
@@ -879,13 +882,13 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(floor.max_qp, 46);
-        assert_eq!(floor.burst_bytes, 96_000);
+        assert_eq!(floor.max_qp, 50);
+        assert_eq!(floor.burst_bytes, 20_000);
 
         // Cold override: tighten atlas floor and cap
         let custom = VtRateControlColdPolicy {
-            min_floor_atlas: 120_000,
-            atlas_cap_bytes: 2_000_000,
+            min_floor_atlas: 24_000,
+            atlas_cap_bytes: 400_000,
             ..DEFAULT_VT_RATE_CONTROL_COLD_POLICY
         };
         assert_eq!(
@@ -900,7 +903,7 @@ mod tests {
                 )
                 .unwrap()
                 .burst_bytes,
-            120_000
+            24_000
         );
         assert_eq!(
             vt_rate_control_chips()
@@ -914,7 +917,7 @@ mod tests {
                 )
                 .unwrap()
                 .burst_bytes,
-            2_000_000
+            400_000
         );
         // Empty rules fail closed
         let empty = VtRateControlColdPolicy {
@@ -1080,7 +1083,19 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(background, AtlasQualityPlan { fps_ceiling: 3, preview_divisor: 1 });
+        assert_eq!(background, AtlasQualityPlan { fps_ceiling: 2, preview_divisor: 2 });
+
+        let lan_bg = atlas_quality_chips()
+            .run(
+                &DEFAULT_ATLAS_QUALITY_COLD_POLICY,
+                AtlasQualityHotInput {
+                    tile_window_id: 12,
+                    focus_window_id: 11,
+                    weak_network: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(lan_bg, AtlasQualityPlan { fps_ceiling: 4, preview_divisor: 1 });
 
         const DUP: &[AtlasQualityRule] = &[(false, false, [u32::MAX, 1]), (false, false, [3, 1])];
         let dup_cold = AtlasQualityColdPolicy { rules: DUP };

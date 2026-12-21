@@ -218,6 +218,7 @@ pub(crate) fn fit_capture_resolution_for_host(
     display_bounds: Option<(f64, f64, f64, f64)>,
     is_smooth: bool,
     relay_only: bool,
+    is_fullscreen_display: bool,
 ) -> (u32, u32) {
     let clamped_w = raw_w.clamp(320, 3840) & !1;
     let clamped_h = raw_h.clamp(240, 2160) & !1;
@@ -232,6 +233,10 @@ pub(crate) fn fit_capture_resolution_for_host(
         _ => (clamped_w, clamped_h),
     };
     let is_linux = cfg!(target_os = "linux");
+    // Fullscreen display capture on macOS/Windows never auto-changes resolution (4K stays 4K).
+    if is_fullscreen_display && !is_linux {
+        return (eff_w, eff_h);
+    }
     let wan_or_smooth = if is_linux { is_smooth || relay_only } else { is_smooth };
     let explicit_high_res = clamped_w > 1920 || clamped_h > 1080;
     let cap_box = appsdk_table_engine::find_rule(STREAM_CAPTURE_BOX_CAP_RULES, |r| {
@@ -1861,6 +1866,7 @@ pub(crate) async fn handle_start_v2(
                         encoder_key,
                         false,
                         relay_only,
+                        None,
                         Arc::clone(state),
                         out_tx.clone(),
                         webrtc,
@@ -2437,6 +2443,7 @@ pub(crate) async fn handle_start_v2(
         display_bounds,
         is_smooth,
         relay_only,
+        target_display_id != 0 || (target_window_id == 0 && !workspace),
     );
     let pixels = (capture_width as u64) * (capture_height as u64);
     let effective_bitrate_bps = initial_bitrate(workspace, pixels, req.video_profile.max_bitrate_bps, max_allowed_bps);
@@ -2489,11 +2496,15 @@ pub(crate) async fn handle_start_v2(
             .collect();
         let superset_key = {
             let encoders = state.shared_encoders.lock().await;
-            let entries: Vec<(EncoderKey, &[[u32; 6]], bool, bool)> = encoders
+            let owned_entries: Vec<(EncoderKey, Vec<[u32; 6]>, bool, bool)> = encoders
                 .iter()
                 .map(|(k, cap)| {
                     (*k, cap.tiles(), cap.subscriber_count() > 0, cap.is_encoder_wedged())
                 })
+                .collect();
+            let entries: Vec<(EncoderKey, &[[u32; 6]], bool, bool)> = owned_entries
+                .iter()
+                .map(|(k, tiles, active, wedged)| (*k, tiles.as_slice(), *active, *wedged))
                 .collect();
             find_reusable_superset_atlas_key(&entries, encoder_key.codec_id, &requested_pairs)
         };
@@ -2537,8 +2548,10 @@ pub(crate) async fn handle_start_v2(
         }
         if !stale_keys.is_empty() {
             let mut applied = state.shared_encoder_applied.lock().await;
+            let mut metas = state.atlas_metas.lock().await;
             for k in &stale_keys {
                 applied.remove(k);
+                metas.remove(k);
             }
         }
         let replacing_exclusive_key: Option<EncoderKey> = {
@@ -2662,6 +2675,7 @@ pub(crate) async fn handle_start_v2(
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
     let mut atlas_capture = None;
+    let mut atlas_meta: Option<crate::workspace_atlas::AtlasMeta> = None;
     let mut direct_window_capture = independent_candidate;
     let crop_rect: Option<(f64, f64, f64, f64)> = if target_display_id == 0 && use_stage {
         if effective_stage_targets.is_empty() {
@@ -2773,6 +2787,7 @@ pub(crate) async fn handle_start_v2(
                         return;
                     };
                     tiled_layout = Some(atlas.layout);
+                    atlas_meta = Some(atlas.meta);
                     atlas_capture = Some((atlas.canvas, atlas.tiles));
                     None
                 } else {
@@ -2905,6 +2920,7 @@ pub(crate) async fn handle_start_v2(
                             return;
                         };
                         tiled_layout = Some(atlas.layout);
+                        atlas_meta = Some(atlas.meta);
                         atlas_capture = Some((atlas.canvas, atlas.tiles));
                         None
                     }
@@ -3097,12 +3113,22 @@ pub(crate) async fn handle_start_v2(
         .is_some_and(|c| !workspace || c.covers_all_windows(&tiles));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let existing_workspace_matches = existing_capture.is_some();
+    let existing_has_lan = existing_capture
+        .as_ref()
+        .is_some_and(|c| c.lan_subscriber_count() > 0);
+    let route_compatible = !existing_has_lan
+        || (!relay_only
+            && !is_smooth
+            && existing_capture
+                .as_ref()
+                .is_none_or(|c| c.max_bitrate_bps() <= effective_bitrate_bps.saturating_mul(150) / 100));
     let reuse_decision = crate::ontology::decide_server_encoder_reuse(
         crate::ontology::ServerEncoderReuseFacts {
             has_existing_encoder: existing_capture.is_some(),
             subscriber_count_zero: existing_subscriber_zero,
             encoder_wedged: existing_encoder_wedged,
             workspace_matches: existing_workspace_matches,
+            route_compatible,
         },
     );
     let publish_workspace = publish_workspace
@@ -3115,7 +3141,7 @@ pub(crate) async fn handle_start_v2(
             if workspace && (existing.dimensions() != capture_budget || !existing.matches_tiles(&tiles)) {
                 tiled_layout = project_existing_atlas_layout(
                     existing.dimensions(),
-                    existing.tiles(),
+                    &existing.tiles(),
                     tiled_layout.as_ref(),
                 )
                 .or(tiled_layout);
@@ -3219,6 +3245,9 @@ pub(crate) async fn handle_start_v2(
                     .lock()
                     .await
                     .insert(encoder_key, initial_demand);
+                if let Some(ref meta) = atlas_meta {
+                    state.atlas_metas.lock().await.insert(encoder_key, meta.clone());
+                }
                 arc_cap
             }
         }
@@ -3237,6 +3266,7 @@ pub(crate) async fn handle_start_v2(
                     evicted.push(old_cap);
                 }
                 state.shared_encoder_applied.lock().await.remove(&encoder_key);
+                state.atlas_metas.lock().await.remove(&encoder_key);
                 if let Some(existing_cap) = existing_capture {
                     evicted.push(existing_cap);
                 }
@@ -3313,6 +3343,9 @@ pub(crate) async fn handle_start_v2(
                             .lock()
                             .await
                             .insert(encoder_key, initial_demand);
+                        if let Some(ref meta) = atlas_meta {
+                            state.atlas_metas.lock().await.insert(encoder_key, meta.clone());
+                        }
                         Arc::clone(&arc_cap)
                     }
                 };
@@ -3377,6 +3410,9 @@ pub(crate) async fn handle_start_v2(
             let mut applied = state.shared_encoder_applied.lock().await;
             let prev = encoders.insert(encoder_key, Arc::clone(&shared_capture));
             applied.insert(encoder_key, initial_demand);
+            if let Some(ref meta) = atlas_meta {
+                state.atlas_metas.lock().await.insert(encoder_key, meta.clone());
+            }
             prev
         };
         if let Some(old_cap) = replaced {
@@ -3547,6 +3583,10 @@ pub(crate) async fn handle_start_v2(
     }
     let _ = out_tx.send(offer);
 
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let isolation_ctx = Some((capture_cfg.clone(), capture_budget, tiles.clone(), quality_preference));
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let isolation_ctx: Option<(CaptureConfig, (u32, u32), Vec<[u32; 6]>, VideoQualityPreference)> = None;
     spawn_webrtc_event_loop(
         conn_id,
         epoch,
@@ -3554,6 +3594,7 @@ pub(crate) async fn handle_start_v2(
         encoder_key,
         candidate,
         relay_only,
+        isolation_ctx,
         Arc::clone(state),
         out_tx.clone(),
         webrtc,
@@ -3567,9 +3608,10 @@ fn spawn_webrtc_event_loop(
     conn_id: u64,
     epoch: u64,
     stream_id: String,
-    encoder_key: EncoderKey,
+    mut encoder_key: EncoderKey,
     candidate: bool,
     relay_only: bool,
+    isolation_ctx: Option<(CaptureConfig, (u32, u32), Vec<[u32; 6]>, VideoQualityPreference)>,
     state_clone: Arc<AppState>,
     out_clone: crate::encoder_pool::OutboundWsTx,
     webrtc: Arc<WebRtcStreamSession>,
@@ -3685,6 +3727,132 @@ fn spawn_webrtc_event_loop(
                             }
                         }
                         reconcile_shared_encoder(encoder_key, &state_clone).await;
+                        // If ICE resolved to a non-LAN pair (Relay or WAN) while sharing an active
+                        // LAN encoder, immediately split this subscriber onto its own isolated
+                        // hardware encoder so LAN stays at full bitrate and WAN adapts low-to-high.
+                        if !is_lan {
+                            let should_isolate = {
+                                let encoders = state_clone.shared_encoders.lock().await;
+                                encoders.get(&encoder_key).is_some_and(|cap| {
+                                    cap.lan_subscriber_count() > 0 && cap.subscriber_count() > 1
+                                }) && encoders.len() < host_max_encoders()
+                            };
+                            if should_isolate {
+                                if let Some((iso_cfg, iso_budget, iso_tiles, iso_pref)) = isolation_ctx.clone() {
+                                    let high_res_4k = (iso_cfg.width as u64).saturating_mul(iso_cfg.height as u64) >= 6_000_000;
+                                    let (start_bps, start_fps, start_scale) = zterm_webrtc::resolve_initial_encode_cap(
+                                        is_relay || relay_only,
+                                        false,
+                                        high_res_4k,
+                                        iso_cfg.fps > 60,
+                                        iso_pref,
+                                    )
+                                    .unwrap_or((1_800_000, iso_cfg.fps.min(30), 100));
+                                    let start_bps = iso_cfg.bitrate_bps.min(start_bps).max(600_000);
+                                    let start_fps = iso_cfg.fps.min(start_fps).clamp(5, 144);
+                                    let start_scale = if (iso_cfg.target_window_id == 0 && iso_tiles.is_empty())
+                                        || iso_pref != VideoQualityPreference::Smooth
+                                    {
+                                        100
+                                    } else {
+                                        start_scale
+                                    };
+                                    let mut new_key = encoder_key;
+                                    {
+                                        let encoders = state_clone.shared_encoders.lock().await;
+                                        let mut next_wid = new_key.target_window_id;
+                                        loop {
+                                            next_wid = next_wid.wrapping_add(1) | 0x8000_0000;
+                                            let cand = EncoderKey { target_window_id: next_wid, ..new_key };
+                                            if !encoders.contains_key(&cand) {
+                                                new_key = cand;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    let started = {
+                                        #[cfg(any(target_os = "macos", target_os = "windows"))]
+                                        {
+                                            CaptureVtSession::start_with_tiles(iso_cfg.clone(), iso_budget, &iso_tiles)
+                                        }
+                                        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                                        {
+                                            CaptureVtSession::start(iso_cfg.clone())
+                                        }
+                                    };
+                                    match started {
+                                        Ok((new_cap, new_slot)) => {
+                                            let arc_new = Arc::new(new_cap);
+                                            let old_key = encoder_key;
+                                            let startup_ok = {
+                                                #[cfg(any(target_os = "macos", target_os = "windows"))]
+                                                {
+                                                    let cap_wait = Arc::clone(&arc_new);
+                                                    let timeout_ms = if iso_tiles.is_empty() { 5000 } else { 8000 };
+                                                    tokio::task::spawn_blocking(move || cap_wait.wait_for_startup(timeout_ms))
+                                                        .await
+                                                        .map_err(anyhow::Error::from)
+                                                        .and_then(|r| r)
+                                                        .is_ok()
+                                                }
+                                                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                                                { true }
+                                            };
+                                            if startup_ok {
+                                                {
+                                                    let mut encoders = state_clone.shared_encoders.lock().await;
+                                                    encoders.insert(new_key, Arc::clone(&arc_new));
+                                                }
+                                                if let Some(meta) = state_clone.atlas_metas.lock().await.get(&old_key).cloned() {
+                                                    state_clone.atlas_metas.lock().await.insert(new_key, meta);
+                                                }
+                                                state_clone.shared_encoder_applied.lock().await.insert(
+                                                    new_key,
+                                                    EncodingDemand {
+                                                        bitrate_bps: start_bps,
+                                                        fps: start_fps,
+                                                        gop: iso_cfg.keyframe_interval_sec,
+                                                        shows_cursor: iso_cfg.shows_cursor,
+                                                        game_mode: iso_cfg.game_mode,
+                                                    },
+                                                );
+                                                arc_new.apply_congestion_encoding_with_scale(start_bps, start_fps, start_scale);
+                                                webrtc.swap_capture(Arc::clone(&arc_new), new_slot, start_bps, start_fps, start_scale).await;
+                                                encoder_key = new_key;
+                                                {
+                                                    let mut guard = state_clone.active_streams.lock().await;
+                                                    if let Some(active) = guard.get_mut(&stream_id).filter(|a| a.epoch == epoch) {
+                                                        active.encoder_key = new_key;
+                                                        #[cfg(target_os = "macos")]
+                                                        {
+                                                            active.source_slot = arc_new.source_slot();
+                                                        }
+                                                    }
+                                                }
+                                                reconcile_shared_encoder(old_key, &state_clone).await;
+                                                reconcile_shared_encoder(new_key, &state_clone).await;
+                                                tracing::info!(
+                                                    stream_id = %stream_id,
+                                                    ?old_key,
+                                                    ?new_key,
+                                                    start_kbps = start_bps / 1000,
+                                                    start_fps,
+                                                    start_scale,
+                                                    relay_pair = is_relay || relay_only,
+                                                    "isolated non-LAN subscriber from shared LAN encoder onto distinct hardware encoder"
+                                                );
+                                            } else {
+                                                crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
+                                                tracing::warn!(stream_id = %stream_id, "failed to start isolated non-LAN encoder; keeping shared encoder");
+                                            }
+                                        }
+                                        Err(err) => {
+                                            tracing::warn!(stream_id = %stream_id, %err, "failed to allocate isolated non-LAN encoder");
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         let webrtc_delayed = Arc::clone(&webrtc);
                         tokio::spawn(async move {
                             tokio::time::sleep(std::time::Duration::from_millis(200)).await;

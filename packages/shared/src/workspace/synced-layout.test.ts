@@ -108,16 +108,13 @@ describe('synced-layout shared contract and operators', () => {
     const poolEnd = selectActivePhoneWindowPool(tenItems, 'w10', 4);
     expect(poolEnd.map(item => item.id)).toEqual(['w7', 'w8', 'w9', 'w10']);
 
-    expect(HOST_MAX_ATLAS_SLOTS).toBe(8);
-    expect(WORKSPACE_ATLAS_GRID_RULES).toHaveLength(3);
+    expect(HOST_MAX_ATLAS_SLOTS).toBe(5);
+    expect(WORKSPACE_ATLAS_GRID_RULES).toHaveLength(2);
     expect(resolveWorkspaceAtlasGrid(1)).toEqual({ cols: 2, rows: 2 });
     expect(resolveWorkspaceAtlasGrid(4)).toEqual({ cols: 2, rows: 2 });
     expect(resolveWorkspaceAtlasGrid(5)).toEqual({ cols: 3, rows: 2 });
-    expect(resolveWorkspaceAtlasGrid(6)).toEqual({ cols: 3, rows: 2 });
-    expect(resolveWorkspaceAtlasGrid(7)).toEqual({ cols: 4, rows: 2 });
-    expect(resolveWorkspaceAtlasGrid(8)).toEqual({ cols: 4, rows: 2 });
     expect(resolveWorkspaceAtlasGrid(0)).toBeNull();
-    expect(resolveWorkspaceAtlasGrid(9)).toBeNull();
+    expect(resolveWorkspaceAtlasGrid(6)).toBeNull();
   });
 
   it('resolves local host by daemonHostId, deviceId, then case-insensitive hostname', () => {

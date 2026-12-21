@@ -501,6 +501,7 @@ pub struct ServerEncoderReuseFacts {
     pub subscriber_count_zero: bool,
     pub encoder_wedged: bool,
     pub workspace_matches: bool,
+    pub route_compatible: bool,
 }
 
 pub struct ServerEncoderReuseRule {
@@ -524,6 +525,7 @@ pub const SERVER_ENCODER_REUSE_RULES: &[ServerEncoderReuseRule] = &[
                 && !f.subscriber_count_zero
                 && !f.encoder_wedged
                 && f.workspace_matches
+                && f.route_compatible
         },
         op: ServerEncoderReuseDecision::ReuseExisting,
     },
@@ -532,7 +534,7 @@ pub const SERVER_ENCODER_REUSE_RULES: &[ServerEncoderReuseRule] = &[
             f.has_existing_encoder
                 && !f.subscriber_count_zero
                 && !f.encoder_wedged
-                && !f.workspace_matches
+                && (!f.workspace_matches || !f.route_compatible)
         },
         op: ServerEncoderReuseDecision::CreateDistinctEncoder,
     },
@@ -884,30 +886,45 @@ mod tests {
             for subscriber_count_zero in [false, true] {
                 for encoder_wedged in [false, true] {
                     for workspace_matches in [false, true] {
-                        let decision = decide_server_encoder_reuse(ServerEncoderReuseFacts {
-                            has_existing_encoder,
-                            subscriber_count_zero,
-                            encoder_wedged,
-                            workspace_matches,
-                        });
-                        seen += 1;
-                        if has_existing_encoder && !subscriber_count_zero && encoder_wedged {
-                            assert_eq!(
-                                decision,
-                                ServerEncoderReuseDecision::EvictStaleAndCreateFresh
-                            );
-                        }
-                        if has_existing_encoder && !subscriber_count_zero && !encoder_wedged && !workspace_matches {
-                            assert_eq!(
-                                decision,
-                                ServerEncoderReuseDecision::CreateDistinctEncoder
-                            );
+                        for route_compatible in [false, true] {
+                            let decision = decide_server_encoder_reuse(ServerEncoderReuseFacts {
+                                has_existing_encoder,
+                                subscriber_count_zero,
+                                encoder_wedged,
+                                workspace_matches,
+                                route_compatible,
+                            });
+                            seen += 1;
+                            if has_existing_encoder && !subscriber_count_zero && encoder_wedged {
+                                assert_eq!(
+                                    decision,
+                                    ServerEncoderReuseDecision::EvictStaleAndCreateFresh
+                                );
+                            }
+                            if has_existing_encoder
+                                && !subscriber_count_zero
+                                && !encoder_wedged
+                                && (!workspace_matches || !route_compatible)
+                            {
+                                assert_eq!(
+                                    decision,
+                                    ServerEncoderReuseDecision::CreateDistinctEncoder
+                                );
+                            }
+                            if has_existing_encoder
+                                && !subscriber_count_zero
+                                && !encoder_wedged
+                                && workspace_matches
+                                && route_compatible
+                            {
+                                assert_eq!(decision, ServerEncoderReuseDecision::ReuseExisting);
+                            }
                         }
                     }
                 }
             }
         }
-        assert_eq!(seen, 16);
+        assert_eq!(seen, 32);
     }
 
     #[test]

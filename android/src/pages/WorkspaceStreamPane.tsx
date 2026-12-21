@@ -68,7 +68,7 @@ type MemberFacts = {
 };
 // @table:decisions object=WorkspaceStreamSelection module=workspace-stream-pane
 const MEMBER_CHECKS = [
-  { issue: '分区仅支持同主机的 2 至 8 个窗口', pass: (f: MemberFacts) => (f.kind === 'stream' || f.kind === 'host-browser') && f.count >= 2 && f.count <= HOST_MAX_ATLAS_SLOTS },
+  { issue: '分区仅支持同主机的 2 至 5 个窗口', pass: (f: MemberFacts) => (f.kind === 'stream' || f.kind === 'host-browser') && f.count >= 2 && f.count <= HOST_MAX_ATLAS_SLOTS },
   { issue: '位置无效或重复，请重新选择', pass: (f: MemberFacts) => f.slots.length === f.count
     && Number.isInteger(f.slots[f.index])
     && f.slots[f.index] >= 1

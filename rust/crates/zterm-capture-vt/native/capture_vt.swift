@@ -479,6 +479,11 @@ private final class MetalNv12AtlasCompositor {
         encoder.dispatchThreads(threadsPerGrid, threadsPerThreadgroup: threadsPerThreadgroup)
     }
 
+    func invalidateLayout() {
+        backingInitialized = false
+        lastTileStates.removeAll()
+    }
+
     func compose(
         tiles: [AtlasTile],
         frames: [Int: CVPixelBuffer],
@@ -822,6 +827,33 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         if changed { enqueueConfigurationLocked() }
         lock.unlock()
         sampleQueue.async { [weak self] in self?.renderAtlas() }
+        return true
+    }
+
+    func updateAtlasTiles(_ newTiles: [AtlasTile]) -> Bool {
+        lock.lock()
+        guard !stopped, !tiles.isEmpty, newTiles.count == tiles.count else {
+            lock.unlock()
+            return false
+        }
+        var reordered = [AtlasTile]()
+        reordered.reserveCapacity(tiles.count)
+        for existing in tiles {
+            guard let updated = newTiles.first(where: { $0.pid == existing.pid && $0.windowID == existing.windowID }) else {
+                lock.unlock()
+                return false
+            }
+            reordered.append(updated)
+        }
+        tiles = reordered
+        forceNextKeyframe = true
+        enqueueConfigurationLocked()
+        lock.unlock()
+        sampleQueue.async { [weak self] in
+            self?.metalAtlasCompositor?.invalidateLayout()
+            self?.previews.removeAll()
+            self?.renderAtlas()
+        }
         return true
     }
 
@@ -1278,12 +1310,11 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lastAppliedVtBitrate = bitrateBps
         lastAppliedVtFps = fps
         lastAppliedVtGop = keyframeIntervalSec
-        // Smooth short burst window (0.25s) keeps IDRs compact for Tailscale/WAN UDP while
-        // allowing subsequent P-frames to reflow crisp UI details cleanly.
+        // Tight 0.10s averaging window keeps encoded frame sizes flat and spike-free.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        let windowSec = 0.25
+        let windowSec = 0.10
         var burstBytes: UInt32 = 0
-        var maxQp: UInt32 = 38
+        var maxQp: UInt32 = 48
         zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, &burstBytes, &maxQp)
         let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
@@ -2258,11 +2289,11 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
         if let compactBps {
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactBps))
-            let compactWindowSec = 0.20
-            let compactWindowBytes = min(180_000, max(48_000, Int64(Double(compactBps) * 1.15 / 8.0 * compactWindowSec)))
+            let compactWindowSec = 0.10
+            let compactWindowBytes = min(96_000, max(20_000, Int64(Double(compactBps) * 1.05 / 8.0 * compactWindowSec)))
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
             if #available(macOS 12.0, *) {
-                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 46))
+                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 48))
             }
         } else if shouldRestoreRate {
             applyDynamicRateProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop, forceApply: true)
@@ -2550,6 +2581,29 @@ public func zterm_vt_set_atlas_focus(_ handle: UnsafeMutableRawPointer?, _ windo
         quality[tile.windowID] = AtlasQuality(maximumFPS: rows[2 * i], divisor: rows[2 * i + 1])
     }
     return context.setAtlasFocus(window, quality: quality)
+}
+
+@_cdecl("zterm_vt_update_atlas_tiles")
+public func zterm_vt_update_atlas_tiles(_ handle: UnsafeMutableRawPointer?,
+                                        _ atlas: UnsafePointer<UInt32>?,
+                                        _ tileCount: UInt32) -> Bool {
+    guard let handle = handle, let atlas = atlas else { return false }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    guard Int(tileCount) == context.tiles.count, (2...8).contains(tileCount) else { return false }
+    let canvasW = Int(context.width)
+    let canvasH = Int(context.height)
+    var updated = [AtlasTile]()
+    updated.reserveCapacity(Int(tileCount))
+    for i in 0..<Int(tileCount) {
+        let row = atlas.advanced(by: i * 6)
+        let rect = CGRect(x: Int(row[2]), y: canvasH - Int(row[3]) - Int(row[5]),
+                          width: Int(row[4]), height: Int(row[5]))
+        guard !rect.isEmpty, CGRect(x: 0, y: 0, width: canvasW, height: canvasH).contains(rect) else {
+            return false
+        }
+        updated.append(AtlasTile(pid: Int32(bitPattern: row[0]), windowID: row[1], rect: rect))
+    }
+    return context.updateAtlasTiles(updated)
 }
 
 @_cdecl("zterm_vt_wait_for_startup")
