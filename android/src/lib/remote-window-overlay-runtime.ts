@@ -252,7 +252,7 @@ export function createRemoteWindowAtlasViewTracker() {
             canvasLayout: projectTiledLayoutToCanvasLayout(memory.atlasLayout, {
               layoutGeneration: memory.layoutRev,
               atlasBounds,
-              focusTargetId: memory.activeTargetId ?? pageScope?.focusTargetId ?? null,
+              focusTargetId: pageScope?.focusTargetId ?? memory.activeTargetId ?? null,
               activePid: pageScope?.activePid ?? null,
               allowedTargetIds: pageScope?.allowedTargetIds,
             }),

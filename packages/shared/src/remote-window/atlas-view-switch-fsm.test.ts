@@ -121,4 +121,36 @@ describe('atlas-view-switch-fsm & near-square packing', () => {
     expect(pt.sx).toBeCloseTo(1600);
     expect(pt.sy).toBeCloseTo(640);
   });
+
+  it('accepts ATLAS_LAYOUT_COMMITTED from Unbound and emits commit-layout-crop', () => {
+    const mem = createInitialAtlasViewMemory();
+    expect(mem.state).toBe('Unbound');
+    const committed = applyAtlasViewSwitchEvent(mem, {
+      type: 'ATLAS_LAYOUT_COMMITTED',
+      layout: FOUR_SLOT_LAYOUT,
+      layoutRev: 2,
+    });
+    expect(committed.refusedReason).toBeUndefined();
+    expect(committed.memory.state).toBe('FullAtlasGridView');
+    expect(committed.memory.layoutRev).toBe(2);
+    expect(committed.memory.atlasLayout).toBe(FOUR_SLOT_LAYOUT);
+    expect(committed.actions).toEqual([
+      { kind: 'commit-layout-crop', layoutRev: 2, targetId: null },
+    ]);
+  });
+
+  it('accepts ATLAS_EXPANDING from Unbound and emits hold-primary-frame', () => {
+    const mem = createInitialAtlasViewMemory();
+    const expanding = applyAtlasViewSwitchEvent(mem, {
+      type: 'ATLAS_EXPANDING',
+      nextLayoutRev: 2,
+    });
+    expect(expanding.refusedReason).toBeUndefined();
+    expect(expanding.memory.state).toBe('ReauthorizingPrimary');
+    expect(expanding.memory.pendingLayoutRev).toBe(2);
+    expect(expanding.memory.inputProjectionPaused).toBe(true);
+    expect(expanding.actions).toEqual([
+      { kind: 'hold-primary-frame', nextLayoutRev: 2 },
+    ]);
+  });
 });
