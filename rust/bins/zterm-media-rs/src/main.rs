@@ -190,6 +190,7 @@ async fn main() -> anyhow::Result<()> {
         ipc_token,
         active_streams: Mutex::new(HashMap::new()),
         shared_encoders: Mutex::new(HashMap::new()),
+        atlas_metas: Mutex::new(HashMap::new()),
         encoder_starts: Default::default(),
         shared_encoder_applied: Mutex::new(HashMap::new()),
         original_window_bounds: Mutex::new(HashMap::new()),
@@ -962,6 +963,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 active.display_bounds,
                                 is_smooth,
                                 active.relay_only,
+                                active.encoder_key.target_display_id != 0 || active.focused_window_id == 0,
                             );
                             let req_dims_valid = q.video_profile.max_capture_width >= 320
                                 && q.video_profile.max_capture_height >= 240;
@@ -1274,11 +1276,88 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             drop(guard);
                             reconcile_shared_encoder(old_key, &state).await;
                             // The client already has every workspace tile in the same frame.
-                            if old_key.target_pid != workspace_atlas::ATLAS_PID {
-                                if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
-                                    cap.refresh_capture_region();
-                                    cap.force_keyframe();
+                            // For 1+4 Workspace Atlas, promote the newly focused pane back to its
+                            // full native original resolution (and demote the old primary to 1/4 scale)
+                            // when all unpaused subscribers agree on this focus window.
+                            if old_key.target_pid == workspace_atlas::ATLAS_PID {
+                                let exclusive_focus = {
+                                    let guard = state.active_streams.lock().await;
+                                    let mut wins = guard
+                                        .values()
+                                        .filter(|s| s.encoder_key == old_key && !s.video_paused)
+                                        .map(|s| (s.focused_pid, s.focused_window_id));
+                                    match wins.next() {
+                                        Some(first) if wins.all(|w| w == first) => Some(first),
+                                        _ => None,
+                                    }
+                                };
+                                if let Some(primary_key) = exclusive_focus {
+                                    let promoted = {
+                                        let mut metas = state.atlas_metas.lock().await;
+                                        if let Some(meta) = metas.get_mut(&old_key) {
+                                            if meta.primary != primary_key {
+                                                if let Some(atlas) = workspace_atlas::compute_primary_secondary_tiles(
+                                                    &meta.members,
+                                                    primary_key,
+                                                    meta.cols,
+                                                    meta.rows,
+                                                ) {
+                                                    meta.primary = primary_key;
+                                                    Some(atlas)
+                                                } else {
+                                                    None
+                                                }
+                                            } else {
+                                                None
+                                            }
+                                        } else {
+                                            None
+                                        }
+                                    };
+                                    if let Some(atlas) = promoted {
+                                        let updated_ok = {
+                                            let cap_opt = state.shared_encoders.lock().await.get(&old_key).cloned();
+                                            cap_opt.is_some_and(|cap| cap.update_atlas_tiles(&atlas.tiles))
+                                        };
+                                        if updated_ok {
+                                            reconcile_shared_encoder(old_key, &state).await;
+                                            let subs: Vec<(String, encoder_pool::OutboundWsTx)> = {
+                                                let mut guard = state.active_streams.lock().await;
+                                                let mut out = Vec::new();
+                                                for (sid, active) in guard.iter_mut() {
+                                                    if active.encoder_key == old_key {
+                                                        active.workspace_atlas = Some(atlas.layout.clone());
+                                                        out.push((sid.clone(), active.out_tx.clone()));
+                                                    }
+                                                }
+                                                out
+                                            };
+                                            let rev = state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                                            for (sid, tx) in subs {
+                                                let _ = tx.send(json!({
+                                                    "type": "remote-window-atlas-layout",
+                                                    "payload": {
+                                                        "streamId": sid,
+                                                        "layoutRev": rev,
+                                                        "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
+                                                        "tiledLayout": atlas.layout,
+                                                    }
+                                                }));
+                                            }
+                                            tracing::info!(
+                                                ?old_key,
+                                                primary_pid = primary_key.0,
+                                                primary_wid = primary_key.1,
+                                                canvas_w = atlas.canvas.0,
+                                                canvas_h = atlas.canvas.1,
+                                                "promoted focused atlas pane to native full resolution"
+                                            );
+                                        }
+                                    }
                                 }
+                            } else if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
+                                cap.refresh_capture_region();
+                                cap.force_keyframe();
                             }
                             switched = true;
                             reason = if native_focus_confirmed {

@@ -106,90 +106,90 @@ pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
         min_bitrate_bps: 30_000_000,
         max_bitrate_bps: None,
         game_mode: Some(true),
-        burst_multiplier_pct: 160,
-        max_qp: 30,
-        max_burst_bytes: 4_000_000,
+        burst_multiplier_pct: 110,
+        max_qp: 48,
+        max_burst_bytes: 1_200_000,
         op: "vt_rate_ultra_game",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 30_000_000,
         max_bitrate_bps: None,
         game_mode: Some(false),
-        burst_multiplier_pct: 150,
-        max_qp: 30,
-        max_burst_bytes: 4_000_000,
+        burst_multiplier_pct: 105,
+        max_qp: 48,
+        max_burst_bytes: 1_200_000,
         op: "vt_rate_ultra_standard",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 15_000_000,
         max_bitrate_bps: Some(30_000_000),
         game_mode: Some(true),
-        burst_multiplier_pct: 150,
-        max_qp: 34,
-        max_burst_bytes: 2_000_000,
+        burst_multiplier_pct: 110,
+        max_qp: 48,
+        max_burst_bytes: 500_000,
         op: "vt_rate_high_game",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 15_000_000,
         max_bitrate_bps: Some(30_000_000),
         game_mode: Some(false),
-        burst_multiplier_pct: 140,
-        max_qp: 34,
-        max_burst_bytes: 2_000_000,
+        burst_multiplier_pct: 105,
+        max_qp: 48,
+        max_burst_bytes: 500_000,
         op: "vt_rate_high_standard",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 8_000_000,
         max_bitrate_bps: Some(15_000_000),
         game_mode: Some(true),
-        burst_multiplier_pct: 145,
-        max_qp: 36,
-        max_burst_bytes: 1_000_000,
+        burst_multiplier_pct: 110,
+        max_qp: 48,
+        max_burst_bytes: 250_000,
         op: "vt_rate_mid_high_game",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 8_000_000,
         max_bitrate_bps: Some(15_000_000),
         game_mode: Some(false),
-        burst_multiplier_pct: 135,
-        max_qp: 36,
-        max_burst_bytes: 1_000_000,
+        burst_multiplier_pct: 105,
+        max_qp: 48,
+        max_burst_bytes: 250_000,
         op: "vt_rate_mid_high_standard",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 3_500_000,
         max_bitrate_bps: Some(8_000_000),
         game_mode: Some(true),
-        burst_multiplier_pct: 135,
-        max_qp: 40,
-        max_burst_bytes: 550_000,
+        burst_multiplier_pct: 110,
+        max_qp: 48,
+        max_burst_bytes: 130_000,
         op: "vt_rate_mid_game",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 3_500_000,
         max_bitrate_bps: Some(8_000_000),
         game_mode: Some(false),
-        burst_multiplier_pct: 125,
-        max_qp: 40,
-        max_burst_bytes: 550_000,
+        burst_multiplier_pct: 105,
+        max_qp: 48,
+        max_burst_bytes: 130_000,
         op: "vt_rate_mid_standard",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 1_500_000,
         max_bitrate_bps: Some(3_500_000),
         game_mode: None,
-        burst_multiplier_pct: 125,
-        max_qp: 42,
-        max_burst_bytes: 350_000,
+        burst_multiplier_pct: 105,
+        max_qp: 50,
+        max_burst_bytes: 60_000,
         op: "vt_rate_low",
     },
     VtRateControlRuleRow {
         min_bitrate_bps: 0,
         max_bitrate_bps: Some(1_500_000),
         game_mode: None,
-        burst_multiplier_pct: 125,
-        max_qp: 46,
-        max_burst_bytes: 200_000,
+        burst_multiplier_pct: 105,
+        max_qp: 50,
+        max_burst_bytes: 30_000,
         op: "vt_rate_floor",
     },
 ];
@@ -842,11 +842,12 @@ fn atlas_quality(rules: &'static [AtlasQualityRule], tiles: &[[u32; 6]], window:
 fn atlas_quality_preserves_source_geometry_and_follows_focus() {
     let tiles = [[9, 11, 0, 0, 801, 1199], [9, 12, 802, 0, 1280, 720]];
     let full = [u32::MAX, 1];
-    let background = [3, 1];
-    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, false).unwrap(), vec![full, full]);
-    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, true).unwrap(), vec![full, background]);
-    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, true).unwrap(), vec![background, full]);
-    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, false).unwrap(), vec![full, full]);
+    let lan_bg = [4, 1];
+    let wan_bg = [2, 2];
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, false).unwrap(), vec![full, lan_bg]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, true).unwrap(), vec![full, wan_bg]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, true).unwrap(), vec![wan_bg, full]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, false).unwrap(), vec![lan_bg, full]);
     assert!(atlas_quality(ATLAS_QUALITY, &tiles, 99, true).is_err());
     assert!(atlas_quality(ATLAS_QUALITY, &[], 11, false).is_err());
     const DUP_RULES: &[AtlasQualityRule] = &[
@@ -898,6 +899,9 @@ extern "C" {
     fn zterm_vt_request_recovery_keyframe(handle: *mut c_void, recovery_bitrate_bps: u32);
     fn zterm_vt_set_atlas_focus(
         handle: *mut c_void, window: u32, quality: *const u32, count: u32,
+    ) -> bool;
+    fn zterm_vt_update_atlas_tiles(
+        handle: *mut c_void, atlas: *const u32, tile_count: u32,
     ) -> bool;
     fn zterm_vt_set_source_rect(
         handle: *mut c_void, x: f64, y: f64, w: f64, h: f64, width: u32, height: u32,
@@ -1116,6 +1120,8 @@ extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char, source_s
 
 pub struct CaptureVtSession {
     tiles: Vec<[u32; 6]>,
+    live_tiles: Mutex<Vec<[u32; 6]>>,
+    is_fullscreen_display: bool,
     atlas_budget: Mutex<atlas_budget::AtlasBudget>,
     handle: *mut c_void,
     state: Box<CallbackState>,
@@ -1150,11 +1156,24 @@ impl CaptureVtSession {
     }
 
     pub fn matches_tiles(&self, tiles: &[[u32; 6]]) -> bool {
-        self.tiles == tiles
+        *self.live_tiles.lock().unwrap() == tiles
     }
 
-    pub fn tiles(&self) -> &[[u32; 6]] {
-        &self.tiles
+    pub fn tiles(&self) -> Vec<[u32; 6]> {
+        self.live_tiles.lock().unwrap().clone()
+    }
+
+    pub fn update_atlas_tiles(&self, new_tiles: &[[u32; 6]]) -> bool {
+        if self.tiles.is_empty() || new_tiles.len() != self.tiles.len() {
+            return false;
+        }
+        let ok = unsafe {
+            zterm_vt_update_atlas_tiles(self.handle, new_tiles.as_ptr().cast(), new_tiles.len() as u32)
+        };
+        if ok {
+            *self.live_tiles.lock().unwrap() = new_tiles.to_vec();
+        }
+        ok
     }
 
     pub fn covers_same_windows(&self, tiles: &[[u32; 6]]) -> bool {
@@ -1236,6 +1255,8 @@ impl CaptureVtSession {
         Ok((
             Self {
                 tiles: tiles.to_vec(),
+                live_tiles: Mutex::new(tiles.to_vec()),
+                is_fullscreen_display: cfg.target_window_id == 0 && tiles.is_empty(),
                 atlas_budget: Mutex::new(atlas_budget::AtlasBudget::new(cfg.bitrate_bps, cfg.fps)),
                 handle,
                 state,
@@ -1370,6 +1391,10 @@ impl CaptureVtSession {
 
     pub fn is_atlas(&self) -> bool {
         self.tiles.len() > 1
+    }
+
+    pub fn is_fullscreen_display(&self) -> bool {
+        self.is_fullscreen_display
     }
 
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
@@ -2093,26 +2118,26 @@ mod tests {
     }
 
     #[test]
-    fn vt_rate_control_plan_scales_burst_and_qp_without_14mbps_cap() {
+    fn vt_rate_control_plan_keeps_flat_100ms_window_and_allows_qp_headroom() {
         let (burst_1m, qp_1m) = resolve_vt_rate_control_plan(1_000_000, false, false);
-        assert_eq!(qp_1m, 46);
-        assert!(burst_1m >= 64_000 && burst_1m <= 200_000);
+        assert_eq!(qp_1m, 50);
+        assert!(burst_1m >= 16_000 && burst_1m <= 30_000);
 
         let (burst_10m, qp_10m) = resolve_vt_rate_control_plan(10_000_000, false, false);
-        assert_eq!(qp_10m, 36);
-        assert!(burst_10m > 400_000 && burst_10m <= 1_000_000);
+        assert_eq!(qp_10m, 48);
+        assert!(burst_10m > 125_000 && burst_10m <= 250_000);
 
         let (burst_40m_std, qp_40m_std) = resolve_vt_rate_control_plan(40_000_000, false, false);
         let (burst_40m_game, qp_40m_game) = resolve_vt_rate_control_plan(40_000_000, false, true);
-        assert_eq!(qp_40m_std, 30);
-        assert_eq!(qp_40m_game, 30);
-        assert!(burst_40m_std > 1_500_000);
+        assert_eq!(qp_40m_std, 48);
+        assert_eq!(qp_40m_game, 48);
+        assert!(burst_40m_std <= 600_000);
         assert!(burst_40m_game > burst_40m_std);
 
         let (burst_80m, qp_80m) = resolve_vt_rate_control_plan(80_000_000, false, true);
         let (burst_80m_atlas, _) = resolve_vt_rate_control_plan(80_000_000, true, true);
-        assert_eq!(qp_80m, 30);
-        assert_eq!(burst_80m, 4_000_000);
-        assert_eq!(burst_80m_atlas, 4_500_000);
+        assert_eq!(qp_80m, 48);
+        assert_eq!(burst_80m, 1_100_000);
+        assert_eq!(burst_80m_atlas, 1_100_000);
     }
 }

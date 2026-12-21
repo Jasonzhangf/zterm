@@ -454,6 +454,7 @@ pub(crate) struct AppState {
     pub ipc_token: Option<String>,
     pub active_streams: Mutex<HashMap<String, ActiveStreamOwner>>,
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,
+    pub atlas_metas: Mutex<HashMap<EncoderKey, crate::workspace_atlas::AtlasMeta>>,
     pub encoder_starts: std::sync::Mutex<EncoderStarts>,
     pub shared_encoder_applied: Mutex<HashMap<EncoderKey, EncodingDemand>>,
     /// Original (width, height) of an app window before remote auto-resize,

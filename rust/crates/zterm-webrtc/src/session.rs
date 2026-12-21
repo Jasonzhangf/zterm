@@ -91,7 +91,10 @@ pub struct WebRtcStreamSession {
     audio_tx: mpsc::Sender<Bytes>,
     capture: Mutex<Option<Arc<CaptureVtSession>>>,
     lan_capture: StdMutex<Option<std::sync::Weak<CaptureVtSession>>>,
-    slot: Arc<LatestFrameSlot>,
+    active_cap: Arc<StdMutex<Option<std::sync::Weak<CaptureVtSession>>>>,
+    active_slot: Arc<StdMutex<Arc<LatestFrameSlot>>>,
+    slot_swap: Arc<StdMutex<Option<Arc<LatestFrameSlot>>>>,
+    wan_init_override: Arc<StdMutex<Option<(u32, u32, u32)>>>,
     sent: Arc<AtomicU64>,
     pacer_bps: Arc<AtomicU64>,
     relay_only: bool,
@@ -288,6 +291,11 @@ impl WebRtcStreamSession {
         let session_epoch = Instant::now();
         let last_overflow_ms = Arc::new(AtomicU64::new(0));
         let sent = Arc::new(AtomicU64::new(0));
+        let active_cap = Arc::new(StdMutex::new(
+            shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::downgrade),
+        ));
+        let active_slot = Arc::new(StdMutex::new(Arc::clone(&slot)));
+        let slot_swap: Arc<StdMutex<Option<Arc<LatestFrameSlot>>>> = Arc::new(StdMutex::new(None));
         if let Some(cap) = shared_capture.as_ref().or(owned_capture.as_ref()) {
             let initial_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
             let (cap_w_init, cap_h_init) = cap.dimensions();
@@ -301,10 +309,10 @@ impl WebRtcStreamSession {
             } else {
                 ceiling_fps_init
             };
-            let cap_weak_rtcp = Arc::downgrade(cap);
+            let active_cap_rtcp = Arc::clone(&active_cap);
+            let active_slot_rtcp = Arc::clone(&active_slot);
             let pacer_for_rtcp = Arc::clone(&pacer_bps);
             let wan_init_for_rtcp = Arc::clone(&wan_init_override);
-            let slot_for_rtcp = Arc::clone(&slot);
             let overflow_for_rtcp = Arc::clone(&last_overflow_ms);
             let lan_direct_for_rtcp = Arc::clone(&is_lan_direct);
             let relay_pair_for_rtcp = Arc::clone(&is_relay_pair);
@@ -325,13 +333,23 @@ impl WebRtcStreamSession {
                 pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only, false), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
-                    let Some(cap_for_rtcp) = cap_weak_rtcp.upgrade() else {
+                    let Some(cap_for_rtcp) = active_cap_rtcp
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.as_ref().and_then(|w| w.upgrade()))
+                    else {
                         break;
                     };
+                    let slot_for_rtcp = active_slot_rtcp
+                        .lock()
+                        .ok()
+                        .map(|g| Arc::clone(&*g))
+                        .unwrap_or_else(LatestFrameSlot::new);
                     let lan_direct_now = lan_direct_for_rtcp.load(Ordering::Acquire);
                     let effective_relay = relay_only || relay_pair_for_rtcp.load(Ordering::Acquire);
                     let path_class = classify_network_path(effective_relay, lan_direct_now);
                     qos.set_path_class(path_class);
+                    qos.set_lock_full_resolution(cap_for_rtcp.is_fullscreen_display());
                     if let Some((start_bps, start_fps, start_scale)) = wan_init_for_rtcp
                         .lock()
                         .ok()
@@ -372,7 +390,9 @@ impl WebRtcStreamSession {
                         }
                         let shared_subs = cap_for_rtcp.subscriber_count();
                         let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
-                        let queue_overflow_recent = ov > 0 && now_ms.saturating_sub(ov) < 6_000 && (loss_pct_now > 0 || jitter_ms >= 80);
+                        let queue_overflow_recent = ov > 0
+                            && now_ms.saturating_sub(ov) < 6_000
+                            && (!lan_direct_now || loss_pct_now > 0 || jitter_ms >= 80);
                         if let Some((next_bps, next_fps, reason)) = qos.on_rtcp_sample_with_overflow(
                             frac,
                             jitter_ms,
@@ -702,8 +722,8 @@ impl WebRtcStreamSession {
         }));
 
         let state_tx = event_tx.clone();
-        let cap_for_state = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::downgrade);
-        let slot_for_state = Arc::clone(&slot);
+        let active_cap_for_state = Arc::clone(&active_cap);
+        let active_slot_for_state = Arc::clone(&active_slot);
         let pc_for_state = Arc::downgrade(&pc);
         let connected_for_state = Arc::clone(&is_connected);
         let lan_direct_for_state = Arc::clone(&is_lan_direct);
@@ -713,8 +733,8 @@ impl WebRtcStreamSession {
         let reg_lan_for_state = Arc::clone(&registered_lan_sub);
         pc.on_peer_connection_state_change(Box::new(move |s| {
             let tx = state_tx.clone();
-            let cap_connected = cap_for_state.clone();
-            let slot_connected = Arc::clone(&slot_for_state);
+            let active_cap_connected = Arc::clone(&active_cap_for_state);
+            let active_slot_connected = Arc::clone(&active_slot_for_state);
             let pc_weak = pc_for_state.clone();
             let connected_flag = Arc::clone(&connected_for_state);
             let lan_direct_flag = Arc::clone(&lan_direct_for_state);
@@ -743,7 +763,15 @@ impl WebRtcStreamSession {
                         }
                     }
                     let effective_relay = relay_only || relay_pair;
-                    if let Some(cap) = cap_connected.as_ref().and_then(|w| w.upgrade()) {
+                    let cap_opt = active_cap_connected
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.as_ref().and_then(|w| w.upgrade()));
+                    let slot_connected = active_slot_connected
+                        .lock()
+                        .ok()
+                        .map(|g| Arc::clone(&*g));
+                    if let (Some(cap), Some(slot_connected)) = (cap_opt, slot_connected) {
                         if lan_direct && !reg_lan_flag.swap(true, Ordering::AcqRel) {
                             cap.inc_lan_subscribers();
                         }
@@ -751,6 +779,7 @@ impl WebRtcStreamSession {
                         let high_res_4k = (cap_w as u64).saturating_mul(cap_h as u64) >= 6_000_000;
                         let ceiling_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
                         let ceiling_fps = cap.max_fps().clamp(5, 144);
+                        let mut applied_wan_initial_cap: Option<u32> = None;
                         if lan_direct {
                             let target_fps = if high_res_4k { ceiling_fps.min(90) } else { ceiling_fps.min(120) };
                             let (applied_bps, applied_fps, applied_scale) = cap.applied_encoding();
@@ -782,21 +811,27 @@ impl WebRtcStreamSession {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
                                     let start_bps = cap.max_bitrate_bps().min(cap_bps).max(VideoQosController::FLOOR_BPS);
                                     let start_fps = cap.max_fps().clamp(5, 144).min(cap_fps);
+                                    let effective_scale = if cap.is_fullscreen_display() || preference != VideoQualityPreference::Smooth {
+                                        100
+                                    } else {
+                                        cap_scale
+                                    };
                                     let (applied_bps, applied_fps, _applied_scale) = cap.applied_encoding();
                                     let should_apply_encoder = cap.supports_live_bitrate_reconfigure()
                                         || applied_bps > start_bps.saturating_mul(130) / 100
                                         || applied_fps > start_fps.saturating_mul(130) / 100;
                                     if should_apply_encoder {
-                                        cap.apply_congestion_encoding_with_scale(start_bps, start_fps, cap_scale);
+                                        cap.apply_congestion_encoding_with_scale(start_bps, start_fps, effective_scale);
                                     }
                                     pacer_flag.store(compute_stream_pacer_bps(start_bps, effective_relay, lan_direct), Ordering::Relaxed);
                                     if let Ok(mut guard) = wan_init_flag.lock() {
-                                        *guard = Some((start_bps, start_fps, cap_scale));
+                                        *guard = Some((start_bps, start_fps, effective_scale));
                                     }
+                                    applied_wan_initial_cap = Some(start_bps);
                                     tracing::info!(
                                         wan_initial_cap_kbps = start_bps / 1000,
                                         wan_initial_cap_fps = start_fps,
-                                        wan_initial_scale_pct = cap_scale,
+                                        wan_initial_scale_pct = effective_scale,
                                         preference = ?preference,
                                         lan_direct,
                                         relay_only,
@@ -821,8 +856,14 @@ impl WebRtcStreamSession {
                             }
                         }
                         if !slot_connected.has_pending_keyframe() {
-                            cap.push_cached_keyframe_or_force(&slot_connected);
-                            tracing::info!("webrtc connected: delivered cached IDR or forced keyframe");
+                            if let Some(start_bps) = applied_wan_initial_cap {
+                                // Never replay a stale high-bitrate cached LAN IDR on a fresh non-LAN link.
+                                cap.force_recovery_keyframe(start_bps);
+                                tracing::info!(start_kbps = start_bps / 1000, "webrtc connected: forced compact recovery keyframe for non-LAN initial cap");
+                            } else {
+                                cap.push_cached_keyframe_or_force(&slot_connected);
+                                tracing::info!("webrtc connected: delivered cached IDR or forced keyframe");
+                            }
                         }
                     }
                 }
@@ -844,7 +885,10 @@ impl WebRtcStreamSession {
             audio_tx,
             capture: Mutex::new(shared_capture.or(owned_capture)),
             lan_capture: StdMutex::new(lan_cap_weak),
-            slot: Arc::clone(&slot),
+            active_cap: Arc::clone(&active_cap),
+            active_slot: Arc::clone(&active_slot),
+            slot_swap: Arc::clone(&slot_swap),
+            wan_init_override: Arc::clone(&wan_init_override),
             sent: Arc::clone(&sent),
             pacer_bps,
             relay_only,
@@ -862,9 +906,11 @@ impl WebRtcStreamSession {
         // Dedicated blocking frame-pump thread: reads reference-integrity encoded NALUs
         // (never drops an IDR or emits orphaned P-frames) and feeds RTP directly.
         let track_clone = Arc::clone(&video_track);
-        let slot_clone = Arc::clone(&slot);
-        let cap_for_pump = session.capture.lock().await.as_ref().map(Arc::downgrade);
+        let mut current_slot = Arc::clone(&slot);
+        let active_cap_for_pump = Arc::clone(&active_cap);
+        let slot_swap_for_pump = Arc::clone(&slot_swap);
         let connected_for_pump = Arc::clone(&is_connected);
+        let closed_for_pump = Arc::clone(&is_closed);
         let video_paused_for_pump = Arc::clone(&video_paused);
         let overflow_for_pump = Arc::clone(&last_overflow_ms);
         let lan_direct_for_pump = Arc::clone(&is_lan_direct);
@@ -878,13 +924,18 @@ impl WebRtcStreamSession {
                 let mut sent_frames: u64 = 0;
                 let mut last_overflow_kf = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_write_timeouts: u32 = 0;
-                while let Some(frame) = slot_clone.take_blocking(|| {
+                loop {
+                while let Some(frame) = current_slot.take_blocking(|| {
                     overflow_for_pump.store(session_epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
                     if connected_for_pump.load(Ordering::Acquire)
                         && !video_paused_for_pump.load(Ordering::Acquire)
                         && last_overflow_kf.elapsed() >= Duration::from_millis(5_000)
                     {
-                        if let Some(cap) = cap_for_pump.as_ref().and_then(|w| w.upgrade()) {
+                        let cap_opt = active_cap_for_pump
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.as_ref().and_then(|w| w.upgrade()));
+                        if let Some(cap) = cap_opt {
                             last_overflow_kf = Instant::now();
                             let shared_subs = cap.subscriber_count();
                             let lan_direct_now = lan_direct_for_pump.load(Ordering::Acquire);
@@ -965,12 +1016,23 @@ impl WebRtcStreamSession {
                             );
                             if consecutive_write_timeouts >= 3 {
                                 tracing::error!("webrtc write_sample stalled 3 consecutive times; terminating wedged stream");
-                                slot_clone.close();
+                                current_slot.close();
                                 let _ = event_tx_for_pump.send(WebRtcEvent::StateChanged(RTCPeerConnectionState::Failed));
-                                break;
+                                return;
                             }
                         }
                     }
+                }
+                if !closed_for_pump.load(Ordering::Acquire) {
+                    let next_slot = slot_swap_for_pump.lock().ok().and_then(|mut g| g.take());
+                    if let Some(swapped) = next_slot {
+                        current_slot = swapped;
+                        last_pts_us = None;
+                        consecutive_write_timeouts = 0;
+                        continue;
+                    }
+                }
+                break;
                 }
             })?;
 
@@ -1095,9 +1157,56 @@ impl WebRtcStreamSession {
     }
 
     pub async fn replay_keyframe_and_force(&self) {
-        if let Some(cap) = self.capture.lock().await.as_ref() {
-            cap.replay_last_keyframe_to(&self.slot);
+        let slot = self.active_slot.lock().ok().map(|g| Arc::clone(&*g));
+        if let (Some(cap), Some(slot)) = (self.capture.lock().await.as_ref(), slot) {
+            cap.replay_last_keyframe_to(&slot);
         }
+    }
+
+    /// Seamlessly migrates this subscriber from a shared encoder onto an isolated hardware
+    /// encoder (e.g. when ICE resolves to Relay/WAN while sharing a high-bitrate LAN encoder).
+    pub async fn swap_capture(
+        &self,
+        new_cap: Arc<CaptureVtSession>,
+        new_slot: Arc<LatestFrameSlot>,
+        start_bps: u32,
+        start_fps: u32,
+        start_scale: u32,
+    ) {
+        let old_cap = self.capture.lock().await.replace(Arc::clone(&new_cap));
+        if let Ok(mut guard) = self.active_cap.lock() {
+            *guard = Some(Arc::downgrade(&new_cap));
+        }
+        if self.registered_lan_sub.swap(false, Ordering::AcqRel) {
+            if let Ok(mut guard) = self.lan_capture.lock() {
+                if let Some(cap) = guard.take().and_then(|w| w.upgrade()) {
+                    cap.dec_lan_subscribers();
+                }
+            }
+        }
+        if let Ok(mut guard) = self.lan_capture.lock() {
+            *guard = Some(Arc::downgrade(&new_cap));
+        }
+        let old_slot = if let Ok(mut guard) = self.active_slot.lock() {
+            Some(std::mem::replace(&mut *guard, Arc::clone(&new_slot)))
+        } else {
+            None
+        };
+        if let Ok(mut guard) = self.slot_swap.lock() {
+            *guard = Some(Arc::clone(&new_slot));
+        }
+        if let Ok(mut guard) = self.wan_init_override.lock() {
+            *guard = Some((start_bps, start_fps, start_scale));
+        }
+        let effective_relay = self.relay_only || self.is_relay_pair.load(Ordering::Acquire);
+        self.pacer_bps.store(
+            compute_stream_pacer_bps(start_bps, effective_relay, false),
+            Ordering::Relaxed,
+        );
+        if let (Some(prev_cap), Some(prev_slot)) = (old_cap, old_slot) {
+            prev_cap.unsubscribe(&prev_slot);
+        }
+        new_cap.force_recovery_keyframe(start_bps);
     }
 
     pub fn set_video_paused(&self, paused: bool) -> bool {
@@ -1110,7 +1219,11 @@ impl WebRtcStreamSession {
     }
 
     pub fn dropped_frames(&self) -> u64 {
-        self.slot.dropped_count()
+        self.active_slot
+            .lock()
+            .ok()
+            .map(|s| s.dropped_count())
+            .unwrap_or(0)
     }
 
     pub fn sent_frames(&self) -> u64 {
@@ -1192,10 +1305,13 @@ impl WebRtcStreamSession {
                 }
             }
         }
+        let current_slot = self.active_slot.lock().ok().map(|g| Arc::clone(&*g));
         if let Some(cap) = self.capture.lock().await.take() {
-            cap.unsubscribe(&self.slot);
-        } else {
-            self.slot.close();
+            if let Some(slot) = current_slot {
+                cap.unsubscribe(&slot);
+            }
+        } else if let Some(slot) = current_slot {
+            slot.close();
         }
         let _ = self.audio_dc.close().await;
         let _ = self.pc.close().await;

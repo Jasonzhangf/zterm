@@ -23,6 +23,7 @@ use webrtc::ice::url::{ProtoType, SchemeType, Url};
 pub use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 
+pub use qos_chips::resolve_initial_encode_cap;
 pub use session::{
     parse_virtual_mic_pcm_frame, WebRtcStreamSession, VIRTUAL_MIC_FRAME_MAGIC,
 };

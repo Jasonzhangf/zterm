@@ -12,7 +12,8 @@ pub(crate) struct WanInitialEncodeCapRule {
     pub(crate) cap: Option<(u32, u32, u32)>,
 }
 
-// (path_class, high_res_4k, high_fps, preference) -> safe non-LAN initial (bitrate_bps, fps, sampling_scale_pct)
+// (path_class, high_res_4k, high_fps, preference) -> conservative non-LAN initial (bitrate_bps, fps, sampling_scale_pct)
+// All non-LAN paths start low and adapt upward via AIMD + adaptive ceiling probing.
 // @table:decisions object=VideoQos module=zterm_webrtc
 pub(crate) const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
     WanInitialEncodeCapRule {
@@ -20,98 +21,98 @@ pub(crate) const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         high_res_4k: Some(true),
         high_fps: None,
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_500_000, 24, 75)),
+        cap: Some((800_000, 24, 75)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::Relay,
         high_res_4k: Some(false),
         high_fps: None,
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_200_000, 24, 75)),
+        cap: Some((800_000, 24, 75)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::Relay,
         high_res_4k: Some(true),
         high_fps: None,
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((2_500_000, 24, 75)),
+        cap: Some((1_200_000, 24, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::Relay,
         high_res_4k: Some(false),
         high_fps: None,
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((2_500_000, 24, 100)),
+        cap: Some((1_200_000, 24, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::Relay,
         high_res_4k: None,
         high_fps: None,
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((3_500_000, 24, 100)),
-    },
-    WanInitialEncodeCapRule {
-        path_class: NetworkPathClass::WanDirect,
-        high_res_4k: None,
-        high_fps: Some(true),
-        preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((4_000_000, 60, 100)),
+        cap: Some((1_800_000, 24, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: None,
         high_fps: Some(true),
+        preference: Some(VideoQualityPreference::Smooth),
+        cap: Some((1_500_000, 60, 100)),
+    },
+    WanInitialEncodeCapRule {
+        path_class: NetworkPathClass::WanDirect,
+        high_res_4k: None,
+        high_fps: Some(true),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((8_000_000, 60, 100)),
+        cap: Some((2_200_000, 60, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: None,
         high_fps: Some(true),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((12_000_000, 60, 100)),
+        cap: Some((3_000_000, 60, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(true),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((2_000_000, 30, 75)),
+        cap: Some((1_200_000, 30, 75)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(false),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_600_000, 30, 75)),
+        cap: Some((1_200_000, 30, 75)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(true),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((5_500_000, 30, 100)),
+        cap: Some((1_800_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(false),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((4_000_000, 30, 100)),
+        cap: Some((1_800_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(true),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((8_000_000, 30, 100)),
+        cap: Some((2_500_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(false),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((5_500_000, 30, 100)),
+        cap: Some((2_500_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::LanDirect,
@@ -385,7 +386,7 @@ pub(crate) const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &
     QosPreferencePriorityRule {
         preference: VideoQualityPreference::Balanced,
         policy: QosPreferencePriorityPolicy {
-            preserve_full_resolution: false,
+            preserve_full_resolution: true,
             probe_fps_first: false,
             congestion_shed_bitrate_before_fps: false,
             fps_probe_min_bps: 2_500_000,
@@ -467,7 +468,7 @@ pub(crate) const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
         is_lan_direct: Some(false),
         has_lan_subscriber: Some(false),
         severe_congestion: Some(false),
-        mode: SubscriberQosApplyMode::MatchSharedEncoderPacerOnly,
+        mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
     },
 ];
 
@@ -772,7 +773,7 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         path_class: NetworkPathClass::WanDirect,
         preference: VideoQualityPreference::Balanced,
         policy: QosRoutePreferencePolicy {
-            sampling_floor: 50,
+            sampling_floor: 100,
             learned_ceiling_hold_secs: 8,
             ramp_num: 130,
             ramp_add_bps: 450_000,
@@ -814,7 +815,7 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         path_class: NetworkPathClass::Relay,
         preference: VideoQualityPreference::Balanced,
         policy: QosRoutePreferencePolicy {
-            sampling_floor: 50,
+            sampling_floor: 100,
             learned_ceiling_hold_secs: 14,
             ramp_num: 118,
             ramp_add_bps: 200_000,

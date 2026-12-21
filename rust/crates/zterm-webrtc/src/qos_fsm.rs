@@ -108,17 +108,20 @@ fn severe_loss_ready(m: &VideoQosMemory, s: VideoQosSample) -> bool {
 fn severe_loss_cooling(m: &VideoQosMemory, s: VideoQosSample) -> bool {
     s.loss_pct >= MODERATE.end && m.state == SevereCut && !severe_cooldown_elapsed(m, s.now_ms)
 }
+fn is_moderate_sample(s: VideoQosSample) -> bool {
+    MODERATE.contains(&s.loss_pct) || (s.loss_pct < MODERATE.end && s.queue_overflow_recent)
+}
 fn confirmed_moderate(m: &VideoQosMemory, s: VideoQosSample) -> bool {
-    MODERATE.contains(&s.loss_pct) && trim_after_sample(m, s)
+    is_moderate_sample(s) && trim_after_sample(m, s)
 }
 fn observing_moderate(m: &VideoQosMemory, s: VideoQosSample) -> bool {
-    MODERATE.contains(&s.loss_pct) && !trim_after_sample(m, s)
+    is_moderate_sample(s) && !trim_after_sample(m, s)
 }
 fn clean_ramp(m: &VideoQosMemory, s: VideoQosSample) -> bool {
-    s.loss_pct < MODERATE.start && can_ramp_sample(m, s)
+    s.loss_pct < MODERATE.start && !s.queue_overflow_recent && can_ramp_sample(m, s)
 }
 fn steady_clean(m: &VideoQosMemory, s: VideoQosSample) -> bool {
-    s.loss_pct < MODERATE.start && !can_ramp_sample(m, s)
+    s.loss_pct < MODERATE.start && !s.queue_overflow_recent && !can_ramp_sample(m, s)
 }
 
 use VideoQosTransitionSpecRow as Row;
@@ -516,6 +519,30 @@ mod tests {
             },
         );
         assert_eq!(recent_overflow.action, None);
-        assert_eq!(recent_overflow.reason, "steady-clean");
+        assert_eq!(recent_overflow.reason, "observing-moderate-loss");
+        assert_eq!(recent_overflow.next_memory.state, VideoQosState::ModerateObserving);
+
+        let ov2 = apply_qos_sample(
+            recent_overflow.next_memory,
+            VideoQosSample {
+                loss_pct: 0,
+                jitter_ms: 10,
+                now_ms: 5_500,
+                below_ceiling: true,
+                queue_overflow_recent: true,
+            },
+        );
+        let ov3 = apply_qos_sample(
+            ov2.next_memory,
+            VideoQosSample {
+                loss_pct: 0,
+                jitter_ms: 10,
+                now_ms: 6_000,
+                below_ceiling: true,
+                queue_overflow_recent: true,
+            },
+        );
+        assert_eq!(ov3.action, Some(VideoQosOp::TrimModerate));
+        assert_eq!(ov3.next_memory.state, VideoQosState::ModerateTrimmed);
     }
 }
