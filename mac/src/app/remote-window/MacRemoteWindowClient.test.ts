@@ -1272,4 +1272,41 @@ describe('MacRemoteWindowClient', () => {
       (globalThis as { window?: unknown }).window = origWindow;
     }
   });
+
+  it('never applies global weak-net-stable cap to private RFC1918 LAN hosts and excludes Tailscale CGNAT', () => {
+    window.localStorage.setItem('zterm:remote-window:network-policy-v1', 'weak-net-stable');
+    const makeCapturedStartProfile = (ip: string) => {
+      const sent: Array<{ type: string; payload?: { videoProfile?: { maxBitrateBps: number; maxFrameRateFps: number; preference: string } } }> = [];
+      const client = new MacRemoteWindowClient({
+        sendRawJson: (msg) => {
+          sent.push(msg as typeof sent[number]);
+          return true;
+        },
+        onServerMessage: () => () => {},
+        getState: () => ({ connection: { status: 'connected' } }),
+        getConnectedHostIp: () => ip,
+      });
+      try {
+        client.startStream({
+          streamTargetId: 'display:0',
+          capture: { displayId: 0 },
+          videoTarget: { kind: 'desktop', pid: 0, windowId: '0', title: 'Main Display' },
+          inputTarget: { kind: 'desktop-display' },
+        } as any, { width: 1920, height: 1080 });
+        return sent.find((m) => m.type === 'remote-window-stream-start-v2-request')?.payload?.videoProfile;
+      } finally {
+        client.dispose();
+      }
+    };
+
+    const lanProfile = makeCapturedStartProfile('192.168.99.120');
+    const tsProfile = makeCapturedStartProfile('100.86.84.63');
+    expect(lanProfile).toBeDefined();
+    expect(tsProfile).toBeDefined();
+    expect(lanProfile!.maxBitrateBps).toBeGreaterThan(2_500_000);
+    expect(lanProfile!.maxFrameRateFps).toBeGreaterThan(15);
+    expect(tsProfile!.maxBitrateBps).toBeLessThanOrEqual(2_500_000);
+    expect(tsProfile!.maxFrameRateFps).toBeLessThanOrEqual(15);
+    expect(tsProfile!.preference).toBe('smooth');
+  });
 });

@@ -1137,6 +1137,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var lastAppliedVtBitrate: UInt32 = 0
     private var lastAppliedVtFps: UInt32 = 0
     private var lastAppliedVtGop: UInt32 = 0
+    private var isLanDirect: Bool = true
     var stopped = false
 
     var stream: SCStream?
@@ -1310,12 +1311,12 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lastAppliedVtBitrate = bitrateBps
         lastAppliedVtFps = fps
         lastAppliedVtGop = keyframeIntervalSec
-        // Tight 0.10s averaging window keeps encoded frame sizes flat and spike-free.
+        let isLan = self.isLanDirect
+        let windowSec = isLan ? 0.25 : 0.15
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        let windowSec = 0.10
         var burstBytes: UInt32 = 0
-        var maxQp: UInt32 = 48
-        zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, &burstBytes, &maxQp)
+        var maxQp: UInt32 = isLan ? 36 : 44
+        zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, isLan, &burstBytes, &maxQp)
         let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
@@ -1567,6 +1568,23 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             enqueueConfigurationLocked()
         }
         lock.unlock()
+    }
+
+    func setLanDirect(_ lanDirect: Bool) {
+        lock.lock()
+        let changed = lanDirect != self.isLanDirect
+        self.isLanDirect = lanDirect
+        let isStopped = self.stopped
+        let vt = isStopped ? nil : self.session
+        let b = self.bitrateBps
+        let f = self.fps
+        let g = self.keyframeIntervalSec
+        lock.unlock()
+        if changed && !isStopped, let vt {
+            sampleQueue.async { [weak self] in
+                self?.applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g, forceApply: true)
+            }
+        }
     }
 
     func setGameMode(_ enabled: Bool) {
@@ -2289,11 +2307,11 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
         if let compactBps {
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactBps))
-            let compactWindowSec = 0.10
-            let compactWindowBytes = min(96_000, max(20_000, Int64(Double(compactBps) * 1.05 / 8.0 * compactWindowSec)))
+            let compactWindowSec = 0.15
+            let compactWindowBytes = min(140_000, max(32_000, Int64(Double(compactBps) * 1.15 / 8.0 * compactWindowSec)))
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
             if #available(macOS 12.0, *) {
-                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 48))
+                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 44))
             }
         } else if shouldRestoreRate {
             applyDynamicRateProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop, forceApply: true)
@@ -2643,6 +2661,16 @@ public func zterm_vt_set_game_mode(
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
     context.setGameMode(gameMode)
+}
+
+@_cdecl("zterm_vt_set_lan_direct")
+public func zterm_vt_set_lan_direct(
+    handle: UnsafeMutableRawPointer?,
+    isLanDirect: Bool
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.setLanDirect(isLanDirect)
 }
 
 @_cdecl("zterm_vt_set_audio_capture_enabled")

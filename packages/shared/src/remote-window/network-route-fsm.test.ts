@@ -293,4 +293,54 @@ describe('network-route-fsm operator', () => {
     expect(reset.memory.attemptInPhase).toBe(0);
     expect(reset.memory.relayRecoveryCooldownUntilMs).toBe(0);
   });
+
+  it('recovers LAN host and degraded Relay with prior direct path back to RECOVERY_PROBING without stalling to zero bps', () => {
+    let lanMem = createInitialNetworkRouteMemory('auto', 1_000);
+    lanMem = applyNetworkRouteEvent(lanMem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+    lanMem = applyNetworkRouteEvent(
+      lanMem,
+      { type: 'ICE_CONNECTED', path: { kind: 'relay', label: 'Relay (TURN)', rttMs: 20 } },
+      { nowMs: 2_000 },
+    ).memory;
+    expect(lanMem.state).toBe('FALLBACK_RELAY');
+
+    // LAN host still trickling bytes on Relay MUST probe back to LAN once cooldown elapses
+    const lanProbe = applyNetworkRouteEvent(
+      lanMem,
+      { type: 'TELEMETRY_SAMPLE', rttMs: 20, lossPct: 0, bandwidthBps: 500_000, routeDegraded: false },
+      { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS, hostIsLan: true },
+    );
+    expect(lanProbe.plan?.nextState).toBe('RECOVERY_PROBING');
+    expect(lanProbe.plan?.iceTransportPolicy).toBe('all');
+    expect(lanProbe.plan?.restartStream).toBe(true);
+
+    // Non-LAN host with prior Tailscale path experiencing loss >= 5% on Relay probes recovery
+    let wanMem = createInitialNetworkRouteMemory('auto', 1_000);
+    wanMem = applyNetworkRouteEvent(wanMem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+    wanMem = applyNetworkRouteEvent(
+      wanMem,
+      { type: 'ICE_CONNECTED', path: { kind: 'tailscale', label: 'Tailscale 100.86.84.63', rttMs: 25 } },
+      { nowMs: 1_500 },
+    ).memory;
+    wanMem = applyNetworkRouteEvent(wanMem, { type: 'ICE_FAILED' }, { nowMs: 2_000 }).memory;
+    expect(wanMem.state).toBe('FALLBACK_RELAY');
+
+    // Healthy Relay stays put
+    const healthyRelay = applyNetworkRouteEvent(
+      wanMem,
+      { type: 'TELEMETRY_SAMPLE', rttMs: 25, lossPct: 1, bandwidthBps: 2_000_000, routeDegraded: false },
+      { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS, hostIsLan: false },
+    );
+    expect(healthyRelay.plan?.nextState).toBe('FALLBACK_RELAY');
+    expect(healthyRelay.plan?.restartStream).toBe(false);
+
+    // Degraded/lossy Relay with prior direct path probes recovery
+    const lossyRelay = applyNetworkRouteEvent(
+      healthyRelay.memory,
+      { type: 'TELEMETRY_SAMPLE', rttMs: 25, lossPct: 12, bandwidthBps: 500_000, routeDegraded: false },
+      { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS + 1_000, hostIsLan: false },
+    );
+    expect(lossyRelay.plan?.nextState).toBe('RECOVERY_PROBING');
+    expect(lossyRelay.plan?.restartStream).toBe(true);
+  });
 });

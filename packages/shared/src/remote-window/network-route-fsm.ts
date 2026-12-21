@@ -111,6 +111,8 @@ export interface NetworkRouteEvalContext {
   diagnosticsProvedDirectDead?: boolean;
   /** True when Relay TURN is available as a fallback. Defaults to true. */
   relayAvailable?: boolean;
+  /** True when the remote host address is on a private RFC1918 LAN subnet. */
+  hostIsLan?: boolean;
 }
 
 export type NetworkRouteEvent =
@@ -928,16 +930,25 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     },
     actions: [{ reason: '切后质量观察中' }],
   },
-  // TELEMETRY_SAMPLE: FALLBACK_RELAY keep-alive first — never tear down a live moving
-  // or static VFR Relay stream unless media genuinely stalled with zero throughput.
+  // TELEMETRY_SAMPLE: FALLBACK_RELAY recovery probe.
+  // - Always probe direct return when Relay media stalled with zero throughput.
+  // - Always probe back to LAN when the host is on a private LAN (never stay trapped on TURN).
+  // - Probe direct return when Relay is losing packets/degraded and a prior direct path existed
+  //   (POST_SWITCH_VERIFY automatically rolls back if direct is worse).
+  // Healthy non-LAN Relay streams continue without thrashing.
   {
     from: 'FALLBACK_RELAY',
     on: 'TELEMETRY_SAMPLE',
     guard: (m, e, ctx) => {
       const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
-      return ev.mediaStalled === true
-        && ev.bandwidthBps <= 0
-        && isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'autoRecoverToDirect').enabled;
+      if (!isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'autoRecoverToDirect').enabled) {
+        return false;
+      }
+      const stalled = ev.mediaStalled === true && ev.bandwidthBps <= 0;
+      const lanHost = ctx.hostIsLan === true || m.pathScores.lan !== undefined;
+      const degradedWithPriorDirect = (ev.lossPct >= 5 || ev.routeDegraded)
+        && (m.pathScores.p2p !== undefined || m.pathScores.tailscale !== undefined);
+      return stalled || lanHost || degradedWithPriorDirect;
     },
     to: 'RECOVERY_PROBING',
     reduce: (m, e, ctx) => {
@@ -959,10 +970,18 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
         }),
       };
     },
-    actions: [{
-      restartStream: true,
-      reason: 'Relay 媒体停流且已满 30s，尝试回切局域网/直连保活',
-    }],
+    actions: (_next, e, ctx) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      const reason = ctx.hostIsLan === true
+        ? '局域网主机停留在 Relay，尝试回切局域网直连'
+        : ev.mediaStalled === true && ev.bandwidthBps <= 0
+          ? 'Relay 媒体停流且已满冷却，尝试回切直连保活'
+          : 'Relay 链路丢包/劣化，尝试回切更优直连路径';
+      return [{
+        restartStream: true,
+        reason,
+      }];
+    },
   },
   // TELEMETRY_SAMPLE: FALLBACK_RELAY alive -> keep alive without disconnecting
   {

@@ -28,4 +28,4 @@ void zterm_vt_frame_buf_commit(void *ctx, void *buf_handle, size_t len,
     int64_t pts_us, bool is_keyframe, uint32_t width, uint32_t height);
 
 void zterm_vt_rate_control_plan(uint32_t bitrate_bps, bool is_atlas,
-    bool game_mode, uint32_t *out_burst_bytes, uint32_t *out_max_qp);
+    bool game_mode, bool is_lan_direct, uint32_t *out_burst_bytes, uint32_t *out_max_qp);
