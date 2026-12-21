@@ -317,6 +317,11 @@ fn classify_host_flags(trimmed: &str, cold: &RouteAuthColdPolicy) -> HostFlags {
     }
 }
 
+pub(crate) fn endpoint_is_private_lan_or_loopback(raw: &str) -> bool {
+    let flags = classify_host_flags(raw.trim(), &DEFAULT_ROUTE_AUTH_COLD_POLICY);
+    logic::or(flags.is_private_lan, flags.is_loopback)
+}
+
 fn auth_reason_matches(cold: &RouteAuthColdPolicy, lower_reason: &str) -> bool {
     let substring_hit = cold
         .error_substrings
