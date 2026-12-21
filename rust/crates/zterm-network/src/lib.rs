@@ -28,6 +28,7 @@ pub mod relay_directory;
 pub mod file_browser;
 pub mod route_auth;
 pub mod recovery_policy;
+pub mod endpoint_host;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
@@ -408,6 +409,7 @@ mod zero_branch_tests {
             ("file_browser.rs", include_str!("file_browser.rs")),
             ("route_auth.rs", include_str!("route_auth.rs")),
             ("recovery_policy.rs", include_str!("recovery_policy.rs")),
+            ("endpoint_host.rs", include_str!("endpoint_host.rs")),
         ];
         for (name, raw) in files {
             assert!(

@@ -34,6 +34,7 @@
 - `android/docs/decisions/2026-12-21-file-browser-chips-truth.md`：文件浏览器路径归一化/父子路径/扩展名/预览判定芯片（`zterm-network` `file_browser.rs`）与 `packages/shared/src/files/file-browser-core.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-route-auth-chips-truth.md`：bridge 认证失败判定与直连主机/路由分类芯片（`zterm-network` `route_auth.rs`）与 `packages/shared/src/connection/bridge-route-auth-table.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-recovery-policy-chips-truth.md`：连接恢复 preflight 超时/端点过滤/winner 决策芯片（`zterm-network` `recovery_policy.rs`）与 `packages/shared/src/connection/traversal/recovery-coordinator.ts` 异步薄壳边界
+- `android/docs/decisions/2026-12-21-endpoint-host-chips-truth.md`：连接遍历 endpoint 主机解析/私网 IPv4/loopback 分类芯片（`zterm-network` `endpoint_host.rs`）与 `packages/shared/src/connection/traversal/endpoint-host.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-media-stage-pack-chips-truth.md`：桌面舞台非重叠排布纯策略（`zterm-media-rs` `stage_pack_chips.rs`）与 `virtual_stage.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-media-atlas-geometry-chips-truth.md`：Workspace Atlas 瓦片几何纯策略（`zterm-media-rs` `workspace_atlas_chips.rs`）与 `workspace_atlas.rs` 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源
