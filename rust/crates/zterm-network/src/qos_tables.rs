@@ -1,12 +1,13 @@
+// @chip:circuit-pure
 //! Frozen `@table:decisions` VideoQoS cold policy tables and branchless resolvers.
 //!
 //! Zero handwritten `if` / `match`: every resolver evaluates through the shared
-//! `pipeline_runtime::ontology::operators` base operator library (`lut`, `logic`,
+//! `pipeline_runtime::operators` base operator library (`lut`, `logic`,
 //! `mux`, `cmp`, `arith`).
 
 use crate::config::active_network_policy;
 use crate::scenario::NetworkPathClass;
-use pipeline_runtime::ontology::operators::{arith, cmp, logic, lut, mux};
+use pipeline_runtime::operators::{arith, cmp, logic, lut, mux};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

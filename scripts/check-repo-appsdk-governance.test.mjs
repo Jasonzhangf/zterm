@@ -59,7 +59,7 @@ function buildMinimalSyntheticRepo() {
     writeFixture(
       root,
       rsRel,
-      "use pipeline_runtime::ontology::operators::{logic, mux};\n#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n",
+      "// @chip:circuit-pure\nuse pipeline_runtime::operators::{logic, mux};\n#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n",
     );
   }
 
@@ -101,7 +101,7 @@ test("full-repo gate rejects runtime FixedChips regressions and forbidden layer 
     writeFixture(
       fixture,
       "rust/crates/zterm-network/src/qos_tables.rs",
-      "use pipeline_runtime::ontology::operators::logic;\nfn bad(x: bool) -> u32 { if x { 1 } else { 2 } }\n",
+      "// @chip:circuit-pure\nuse pipeline_runtime::operators::logic;\nfn bad(x: bool) -> u32 { if x { 1 } else { 2 } }\n",
     );
     const broken = checkRepoAppsdkGovernance(fixture, { runExternalTools: false });
     assert.equal(broken.ok, false);

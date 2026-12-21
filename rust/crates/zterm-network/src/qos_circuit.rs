@@ -1,3 +1,4 @@
+// @chip:circuit-pure
 //! Zero-IO, zero-branch, gate-level + PLA truth-table + register-tick QoS circuits.
 //!
 //! Circuits:
@@ -8,7 +9,7 @@
 //!
 //! Zero handwritten `if` / `match`: every condition, multiplexer, clamp, EMA,
 //! latch, streak counter, ladder step, and PLA lookup runs through
-//! `pipeline_runtime::ontology::operators` (`logic`, `mux`, `cmp`, `arith`, `lut`).
+//! `pipeline_runtime::operators` (`logic`, `mux`, `cmp`, `arith`, `lut`).
 
 use crate::config::{active_network_policy, ProbePolicyConfig};
 use crate::qos_fsm::{
@@ -33,7 +34,7 @@ use crate::scenario::{
 };
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
-use pipeline_runtime::ontology::operators::{arith, cmp, logic, mux};
+use pipeline_runtime::operators::{arith, cmp, logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 
 pub const QOS_FLOOR_BPS: u32 = 500_000;

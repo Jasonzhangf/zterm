@@ -1,3 +1,4 @@
+// @chip:circuit-pure
 //! Table-driven RTP pacer policy circuit (`net.pacer.policy`) and sleep quantum math.
 //! Reads configurable floors/bursts/multipliers/caps/sleep from `active_network_policy().profile.pacer`.
 
@@ -8,7 +9,7 @@ use crate::scenario::{
 };
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
-use pipeline_runtime::ontology::operators::{cmp, logic, mux};
+use pipeline_runtime::operators::{cmp, logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use std::time::Duration;
 

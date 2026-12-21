@@ -1,9 +1,10 @@
+// @chip:circuit-pure
 //! Pure zero-IO gate-level + table-driven FSM operator for VideoQoS congestion & recovery.
 //! Zero handwritten `if` / `match`: every guard and register update uses
-//! `pipeline_runtime::ontology::operators` (`logic`, `cmp`, `mux`, `arith`).
+//! `pipeline_runtime::operators` (`logic`, `cmp`, `mux`, `arith`).
 
 use appsdk_table_engine::{authorize, find_rule};
-use pipeline_runtime::ontology::operators::{arith, cmp, logic, mux};
+use pipeline_runtime::operators::{arith, cmp, logic, mux};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VideoQosState {

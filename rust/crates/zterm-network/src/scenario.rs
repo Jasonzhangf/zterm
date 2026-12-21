@@ -1,3 +1,4 @@
+// @chip:circuit-pure
 //! Table-driven Scenario FSM & Policy-Selection wired operator (`net.scenario.fsm_select`).
 //!
 //! Zero handwritten policy branching:
@@ -12,7 +13,7 @@
 use crate::config::{active_network_policy, CompactIdrPlan, NetworkPolicyPayload};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
-use pipeline_runtime::ontology::operators::{cmp, mux};
+use pipeline_runtime::operators::{cmp, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use serde::{Deserialize, Serialize};
 

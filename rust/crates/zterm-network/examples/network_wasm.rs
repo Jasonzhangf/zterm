@@ -1,0 +1,516 @@
+//! Zero-import synchronous `wasm32-unknown-unknown` ABI bridge for `zterm-network`.
+//!
+//! Exposes a tiny C-ABI surface (`abi_version`, `alloc`, `dealloc`, `result_ptr`,
+//! `result_len`, `eval_json`) with ZERO host imports and no `i64`/`u64` return types
+//! (safe across Node, Electron, Android WebView, HarmonyOS WebView, and browsers).
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::slice;
+use zterm_network::client_abr::{
+    apply_bitrate_to_resolution, classify_loss_attribution_full, decide_profile_apply_action,
+    eval_auto_route_switch, eval_client_codec_negotiation, eval_loss_attribution,
+    eval_smooth_bitrate_scale, eval_step_phase_action, evaluate_client_link_telemetry,
+    is_baseline_relative_rtt_healthy, is_baseline_relative_rtt_spike,
+    resolve_adaptive_abr_ceiling_policy, resolve_preferred_codec_order,
+    resolve_resolution_dimensions, resolve_slow_start_bitrate_bps, resolve_stream_resolution,
+    step_down_smooth_resolution_gradient, step_remote_window_abr, update_baseline_rtt_ms,
+    AbrAutoRouteSwitchInput, AbrAutoRouteSwitchThresholds, AbrLossAttribution,
+    AbrLossAttributionInput, AbrLossAttributionRow, AbrLossAttributionThresholds, AbrPathKind,
+    AbrPreference, AbrStepPhaseActionInput, AbrStepPhaseActionRow, AbrStepPhaseThresholds,
+    AutoRouteSwitchTableRow, AutoRouteSwitchTarget, ClientCodecNegotiationInput,
+    ClientCodecNegotiationRow, ClientLinkTelemetryInput, ClientLinkTelemetryState, Dimensions,
+    ProfileShape, RemoteWindowAbrState, RemoteWindowAbrStepInput, ResolutionMode,
+    ResolutionPreset, SmoothBitrateScaleInput, SmoothBitrateScaleRow,
+};
+use zterm_network::client_route::{
+    classify_client_path_label, derive_client_effective_route_policy,
+    derive_client_ice_transport_policy, enabled_client_route_operations,
+    eval_client_ice_policy, evaluate_client_media_stall_recovery,
+    evaluate_client_route_transition, project_client_transition_plan,
+    rank_client_traversal_indices, select_best_client_route_candidate, CandidateSelectionRequest,
+    ClientIcePolicyInput, ClientIcePolicyRow, ClientNetworkRouteEvent, ClientPathClassifyRow,
+    ClientTransitionPlanInput, ClientTransitionPlanRow, MediaStallRecoveryInput,
+    NetworkRouteEvalContext, NetworkRouteMemory, RankableTraversalCandidate,
+};
+use zterm_network::config::active_network_policy;
+
+thread_local! {
+    static LAST_RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+#[no_mangle]
+pub extern "C" fn abi_version() -> u32 {
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn alloc(len: usize) -> *mut u8 {
+    let mut buf = Vec::<u8>::with_capacity(len.max(1));
+    let ptr = buf.as_mut_ptr();
+    std::mem::forget(buf);
+    ptr
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        let _ = Vec::from_raw_parts(ptr, 0, len.max(1));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn result_ptr() -> *const u8 {
+    LAST_RESULT.with(|cell| cell.borrow().as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn result_len() -> usize {
+    LAST_RESULT.with(|cell| cell.borrow().len())
+}
+
+fn store_result(bytes: Vec<u8>) {
+    LAST_RESULT.with(|cell| {
+        *cell.borrow_mut() = bytes;
+    });
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(raw: &[u8]) -> Result<T, String> {
+    serde_json::from_slice(raw).map_err(|e| format!("invalid request JSON: {e}"))
+}
+
+fn to_json<T: serde::Serialize>(val: &T) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(val).map_err(|e| format!("serialize failed: {e}"))
+}
+
+fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
+    match op {
+        "policy_info" => {
+            let p = active_network_policy();
+            to_json(&json!({
+                "schemaVersion": p.schema_version,
+                "policyVersion": p.policy_version,
+                "baselineCommit": p.baseline_commit,
+                "lockStatus": p.lock_status,
+                "baselineSha256": p.baseline_sha256,
+                "activeSha256": p.active_sha256,
+            }))
+        }
+        "route_ice_policy" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(flatten)]
+                input: ClientIcePolicyInput,
+                #[serde(default)]
+                rules: Option<Vec<ClientIcePolicyRow>>,
+            }
+            let r: Req = parse(req)?;
+            let out = eval_client_ice_policy(r.input, r.rules.as_deref())?;
+            to_json(&out)
+        }
+        "route_derive_ice_transport" => {
+            let mem: NetworkRouteMemory = parse(req)?;
+            to_json(&derive_client_ice_transport_policy(&mem))
+        }
+        "route_derive_effective_policy" => {
+            let mem: NetworkRouteMemory = parse(req)?;
+            to_json(&derive_client_effective_route_policy(&mem))
+        }
+        "route_path_classify" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(default)]
+                label: Option<String>,
+                #[serde(default)]
+                rules: Option<Vec<ClientPathClassifyRow>>,
+            }
+            let r: Req = parse(req)?;
+            let out = classify_client_path_label(r.label.as_deref(), r.rules.as_deref())?;
+            to_json(&out)
+        }
+        "route_enabled_ops" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                memory: NetworkRouteMemory,
+                ctx: NetworkRouteEvalContext,
+            }
+            let r: Req = parse(req)?;
+            to_json(&enabled_client_route_operations(&r.memory, r.ctx))
+        }
+        "route_transition_plan" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(flatten)]
+                input: ClientTransitionPlanInput,
+                #[serde(default)]
+                plan_rules: Option<Vec<ClientTransitionPlanRow>>,
+                #[serde(default)]
+                ice_rules: Option<Vec<ClientIcePolicyRow>>,
+            }
+            let r: Req = parse(req)?;
+            let out = project_client_transition_plan(
+                r.input,
+                r.plan_rules.as_deref(),
+                r.ice_rules.as_deref(),
+            )?;
+            to_json(&out)
+        }
+        "route_evaluate_transition" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                memory: NetworkRouteMemory,
+                event: ClientNetworkRouteEvent,
+                ctx: NetworkRouteEvalContext,
+            }
+            let r: Req = parse(req)?;
+            let out = evaluate_client_route_transition(&r.memory, &r.event, r.ctx)?;
+            to_json(&out)
+        }
+        "route_select_best_candidate" => {
+            let r: CandidateSelectionRequest = parse(req)?;
+            let out = select_best_client_route_candidate(&r)?;
+            to_json(&out)
+        }
+        "route_rank_traversal_candidates" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                candidates: Vec<RankableTraversalCandidate>,
+            }
+            let r: Req = parse(req)?;
+            to_json(&rank_client_traversal_indices(&r.candidates))
+        }
+        "route_media_stall_recovery" => {
+            let r: MediaStallRecoveryInput = parse(req)?;
+            let out = evaluate_client_media_stall_recovery(r)?;
+            to_json(&out)
+        }
+        "abr_resolution_dimensions" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                source: Dimensions,
+                mode: ResolutionMode,
+            }
+            let r: Req = parse(req)?;
+            let out = resolve_resolution_dimensions(r.source, r.mode)?;
+            to_json(&out)
+        }
+        "abr_stream_resolution" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                source_size: Dimensions,
+                quality_preset: ResolutionPreset,
+                resolution_mode: ResolutionMode,
+            }
+            let r: Req = parse(req)?;
+            let out = resolve_stream_resolution(r.source_size, r.quality_preset, r.resolution_mode)?;
+            to_json(&out)
+        }
+        "abr_profile_apply_action" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                prev: ProfileShape,
+                next: ProfileShape,
+            }
+            let r: Req = parse(req)?;
+            let out = decide_profile_apply_action(&r.prev, &r.next)?;
+            to_json(&out)
+        }
+        "abr_step_down_smooth_scale" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                current_scale: f64,
+            }
+            let r: Req = parse(req)?;
+            to_json(&step_down_smooth_resolution_gradient(r.current_scale))
+        }
+        "abr_smooth_scale" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(flatten)]
+                input: SmoothBitrateScaleInput,
+                #[serde(default)]
+                rules: Option<Vec<SmoothBitrateScaleRow>>,
+            }
+            let r: Req = parse(req)?;
+            let out = eval_smooth_bitrate_scale(r.input, r.rules.as_deref())?;
+            to_json(&out)
+        }
+        "abr_apply_bitrate_to_resolution" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                base_width: f64,
+                base_height: f64,
+                bitrate_bps: f64,
+                #[serde(default)]
+                preference: Option<AbrPreference>,
+                #[serde(default)]
+                at_final_stage: Option<bool>,
+                #[serde(default)]
+                current_scale: Option<f64>,
+            }
+            let r: Req = parse(req)?;
+            let out = apply_bitrate_to_resolution(
+                r.base_width,
+                r.base_height,
+                r.bitrate_bps,
+                r.preference.unwrap_or(AbrPreference::Balanced),
+                r.at_final_stage,
+                r.current_scale,
+            )?;
+            to_json(&out)
+        }
+        "abr_auto_route_switch" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(flatten)]
+                input: AbrAutoRouteSwitchInput,
+                #[serde(default)]
+                table: Option<Vec<AutoRouteSwitchTableRow>>,
+                #[serde(default)]
+                thresholds: Option<AbrAutoRouteSwitchThresholds>,
+            }
+            let r: Req = parse(req)?;
+            let out = eval_auto_route_switch(r.input, r.table.as_deref(), r.thresholds)?;
+            to_json(&out)
+        }
+        "abr_resolve_auto_route" => {
+            let input: AbrAutoRouteSwitchInput = parse(req)?;
+            let out = eval_auto_route_switch(input, None, None)?;
+            match out.switch_to {
+                Some(AutoRouteSwitchTarget::RelayOnly) => to_json(&json!({
+                    "switchTo": "relay-only",
+                    "reason": format!(
+                        "当前路由高延迟抖动 ({}ms)，Auto 自动切换至 Relay TURN ({}ms)",
+                        out.current_observed_rtt_ms,
+                        out.relay_probe_rtt_ms.map(|v| v.to_string()).unwrap_or_else(|| "null".to_string())
+                    )
+                })),
+                None => to_json(&json!({ "switchTo": Value::Null, "reason": Value::Null })),
+            }
+        }
+        "abr_slow_start_bitrate" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                target_bitrate_bps: f64,
+                #[serde(default)]
+                user_locked_bitrate: bool,
+                #[serde(default)]
+                bypass_slow_start: bool,
+            }
+            let r: Req = parse(req)?;
+            to_json(&resolve_slow_start_bitrate_bps(
+                r.target_bitrate_bps,
+                r.user_locked_bitrate,
+                r.bypass_slow_start,
+            ))
+        }
+        "abr_baseline_rtt_update" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(default)]
+                previous_baseline_ms: Option<f64>,
+                #[serde(default)]
+                sample_rtt_ms: Option<f64>,
+            }
+            let r: Req = parse(req)?;
+            to_json(&update_baseline_rtt_ms(r.previous_baseline_ms, r.sample_rtt_ms))
+        }
+        "abr_baseline_rtt_spike" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(default)]
+                rtt_ms: Option<f64>,
+                #[serde(default)]
+                baseline_rtt_ms: Option<f64>,
+            }
+            let r: Req = parse(req)?;
+            to_json(&is_baseline_relative_rtt_spike(r.rtt_ms, r.baseline_rtt_ms))
+        }
+        "abr_baseline_rtt_healthy" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(default)]
+                rtt_ms: Option<f64>,
+                #[serde(default)]
+                baseline_rtt_ms: Option<f64>,
+            }
+            let r: Req = parse(req)?;
+            to_json(&is_baseline_relative_rtt_healthy(r.rtt_ms, r.baseline_rtt_ms))
+        }
+        "abr_preferred_codec_order" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(default)]
+                pref: Option<String>,
+            }
+            let r: Req = parse(req)?;
+            to_json(&resolve_preferred_codec_order(r.pref.as_deref()))
+        }
+        "abr_codec_negotiation" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(flatten)]
+                input: ClientCodecNegotiationInput,
+                #[serde(default)]
+                rules: Option<Vec<ClientCodecNegotiationRow>>,
+            }
+            let r: Req = parse(req)?;
+            let out = eval_client_codec_negotiation(r.input, r.rules.as_deref())?;
+            to_json(&out)
+        }
+        "abr_loss_attribution" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(flatten)]
+                input: AbrLossAttributionInput,
+                #[serde(default)]
+                table: Option<Vec<AbrLossAttributionRow>>,
+                #[serde(default)]
+                thresholds: Option<AbrLossAttributionThresholds>,
+            }
+            let r: Req = parse(req)?;
+            let out = eval_loss_attribution(r.input, r.table.as_deref(), r.thresholds)?;
+            to_json(&out)
+        }
+        "abr_classify_loss_attribution" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                current_bitrate_bps: f64,
+                #[serde(default)]
+                estimated_ceiling_bps: Option<f64>,
+                ewma_loss_pct: f64,
+                clamped_loss: f64,
+                #[serde(default)]
+                rtt_ms: Option<f64>,
+                #[serde(default)]
+                baseline_rtt_ms: Option<f64>,
+                rtt_congested: bool,
+                congested: bool,
+                #[serde(default)]
+                playback_stalled: bool,
+            }
+            let r: Req = parse(req)?;
+            let (attribution, diagnosis): (AbrLossAttribution, String) =
+                classify_loss_attribution_full(
+                    r.current_bitrate_bps,
+                    r.estimated_ceiling_bps,
+                    r.ewma_loss_pct,
+                    r.clamped_loss,
+                    r.rtt_ms,
+                    r.baseline_rtt_ms,
+                    r.rtt_congested,
+                    r.congested,
+                    r.playback_stalled,
+                )?;
+            to_json(&json!({ "attribution": attribution, "diagnosis": diagnosis }))
+        }
+        "abr_step_phase_action" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                #[serde(flatten)]
+                input: AbrStepPhaseActionInput,
+                #[serde(default)]
+                table: Option<Vec<AbrStepPhaseActionRow>>,
+                #[serde(default)]
+                thresholds: Option<AbrStepPhaseThresholds>,
+            }
+            let r: Req = parse(req)?;
+            let out = eval_step_phase_action(r.input, r.table.as_deref(), r.thresholds)?;
+            to_json(&out)
+        }
+        "abr_step" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                prev: RemoteWindowAbrState,
+                input: RemoteWindowAbrStepInput,
+            }
+            let r: Req = parse(req)?;
+            let out = step_remote_window_abr(&r.prev, &r.input)?;
+            to_json(&out)
+        }
+        "abr_adaptive_ceiling" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                path_kind: AbrPathKind,
+                high_res_4k: bool,
+                game_mode: bool,
+            }
+            let r: Req = parse(req)?;
+            let out = resolve_adaptive_abr_ceiling_policy(r.path_kind, r.high_res_4k, r.game_mode)?;
+            to_json(&out)
+        }
+        "abr_link_telemetry" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                prev: ClientLinkTelemetryState,
+                input: ClientLinkTelemetryInput,
+            }
+            let r: Req = parse(req)?;
+            let out = evaluate_client_link_telemetry(&r.prev, r.input)?;
+            to_json(&out)
+        }
+        other => Err(format!("unknown zterm-network wasm op: {other}")),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn eval_json(
+    op_ptr: *const u8,
+    op_len: usize,
+    req_ptr: *const u8,
+    req_len: usize,
+) -> i32 {
+    let op_bytes = if op_ptr.is_null() || op_len == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(op_ptr, op_len)
+    };
+    let req_bytes = if req_ptr.is_null() || req_len == 0 {
+        &[]
+    } else {
+        slice::from_raw_parts(req_ptr, req_len)
+    };
+    let Ok(op) = std::str::from_utf8(op_bytes) else {
+        store_result(b"invalid utf-8 op".to_vec());
+        return -1;
+    };
+    match dispatch(op, req_bytes) {
+        Ok(bytes) => {
+            store_result(bytes);
+            0
+        }
+        Err(msg) => {
+            store_result(msg.into_bytes());
+            -1
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn main() {}
