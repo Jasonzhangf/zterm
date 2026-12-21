@@ -70,6 +70,8 @@ pub struct RemoteWindowVideoProfile {
     pub overview_max_frame_rate_fps: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preferred_codec: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported_codecs: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keyframe_interval_sec: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]

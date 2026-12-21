@@ -16,7 +16,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell, sanitizeRestoredAppTabs } from './MacAppShell';
-import { openConnectionInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
+import { createRemoteStreamTab, openConnectionInWorkbench, splitActivePaneRight, splitPaneInDirection, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
 import { buildBridgeServerPresetIdentityId } from '@zterm/shared';
 import {
   LEGACY_SHELL_WORKSPACE_STORAGE_KEY,
@@ -68,6 +68,18 @@ vi.mock('./server-directory/MacServerDirectory', async () => {
   return {
     ...actual,
     fetchMacServerDirectoryLiveSessionSnapshot: fetchLiveSnapshotMock,
+  };
+});
+vi.mock('@zterm/shared', async () => {
+  const actual = await vi.importActual<typeof import('@zterm/shared')>('@zterm/shared');
+  return {
+    ...actual,
+    fetchHostRemoteWindowSharedGroup: vi.fn(async () => ({
+      status: 'none' as const,
+      subscriberCount: 0,
+      members: [],
+      checkedAt: 0,
+    })),
   };
 });
 import type { EditableHost, Host, BridgeSettings } from '@zterm/shared';
@@ -610,5 +622,38 @@ describe('MacAppShell layout (red baseline)', () => {
       kind: 'remote',
       runtimeKey: 'remote:saved-beta:beta',
     }), { connect: true }));
+  });
+
+  it('decouples TUI terminal runtime key from remote-stream control-only runtime key on the same host', () => {
+    const host = makeHost('studio', 'main');
+    const target = makeTarget('main');
+    let state = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, target, { persistedHostId: host.id, append: false });
+    const streamTab = createRemoteStreamTab(target, host.id, { sourceKind: 'fullscreen' });
+    state = splitPaneInDirection(state, state.workspace.activePaneId, 'right', streamTab);
+    ensureRuntimeMock.mockClear();
+
+    render(
+      <MacAppShell
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+        __initialWorkbench={state}
+      />,
+    );
+
+    expect(ensureRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'remote',
+      runtimeKey: 'remote:studio:main',
+      connectionPlane: 'terminal',
+    }), expect.anything());
+    expect(ensureRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'remote',
+      runtimeKey: 'remote-control:studio',
+      connectionPlane: 'control-only',
+    }), expect.anything());
   });
 });

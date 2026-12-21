@@ -33,8 +33,11 @@ import {
   MAC_WORKSPACE_TREE_UPGRADE_TABLE,
 } from '../../operators/mac-workspace-store-chips';
 
+import type { MacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
+
 export type MacRuntimeKey =
   | `remote:${string}:${string}`
+  | `remote-control:${string}`
   | `local-tmux:${string}`;
 
 export type MacWorkspaceTabKind = 'empty' | 'remote' | 'local-tmux' | 'remote-stream' | 'web';
@@ -74,6 +77,7 @@ export interface MacTabRecord extends WorkspaceTab {
   webUrl?: string;
   preferredTargetKind?: 'browser' | 'any';
   remoteStreamSourceKey?: string;
+  remoteStreamSourceKind?: MacRemoteStreamSourceKind;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
   remoteStreamAppName?: string;
@@ -219,6 +223,10 @@ export function buildRemoteMacRuntimeKey(serverId: string, sessionName: string):
   return `remote:${serverId}:${sessionName}`;
 }
 
+export function buildRemoteControlMacRuntimeKey(serverId: string): MacRuntimeKey {
+  return `remote-control:${serverId.trim()}`;
+}
+
 export function buildLocalTmuxMacRuntimeKey(sessionName: string): MacRuntimeKey {
   return `local-tmux:${sessionName}`;
 }
@@ -239,6 +247,7 @@ export function createRemoteMacTab(options: {
   sessionName: string;
   preferredTargetKind?: 'browser' | 'any';
   remoteStreamSourceKey?: string;
+  remoteStreamSourceKind?: MacRemoteStreamSourceKind;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
   remoteStreamAppName?: string;
@@ -274,9 +283,12 @@ export function createRemoteMacTab(options: {
     title: resolvedTitle,
     serverId,
     sessionName,
-    runtimeKey: buildRemoteMacRuntimeKey(serverId, sessionName),
+    runtimeKey: plan.resolvedKind === 'remote-stream'
+      ? buildRemoteControlMacRuntimeKey(serverId)
+      : buildRemoteMacRuntimeKey(serverId, sessionName),
     ...(options.preferredTargetKind ? { preferredTargetKind: options.preferredTargetKind } : {}),
     ...(options.remoteStreamSourceKey ? { remoteStreamSourceKey: options.remoteStreamSourceKey } : {}),
+    ...(options.remoteStreamSourceKind ? { remoteStreamSourceKind: options.remoteStreamSourceKind } : {}),
     ...(options.remoteStreamMode ? { remoteStreamMode: options.remoteStreamMode } : {}),
     ...(options.remoteStreamTargetId ? { remoteStreamTargetId: options.remoteStreamTargetId } : {}),
     ...(options.remoteStreamAppName ? { remoteStreamAppName: options.remoteStreamAppName } : {}),

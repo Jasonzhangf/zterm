@@ -660,3 +660,179 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
     ),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// 5. Client-Initiated Video Codec Negotiation Policy
+//    H.265/HEVC MUST be explicitly initiated by the client; `auto` and legacy
+//    clients (e.g. HarmonyOS before LAN upgrade) always negotiate H.264.
+// ---------------------------------------------------------------------------
+
+export type ClientCodecRequestKind = 'explicit-hevc' | 'explicit-h264' | 'explicit-other' | 'auto';
+export type ClientNegotiatedCodec = 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1';
+
+export interface ClientCodecNegotiationRow {
+  readonly requestKind: ClientCodecRequestKind;
+  readonly runtimeSupportsHevc: boolean | undefined;
+  readonly hostSupportsHevc: boolean | undefined;
+  readonly preferredCodec: ClientNegotiatedCodec | 'other';
+  readonly initiateHevc: boolean;
+  readonly includeH264Fallback: boolean;
+}
+
+// @table:decisions module=remote_window_abr_chips object=RemoteWindowStream
+export const CLIENT_CODEC_NEGOTIATION_TABLE: readonly ClientCodecNegotiationRow[] = Object.freeze([
+  {
+    requestKind: 'explicit-hevc',
+    runtimeSupportsHevc: true,
+    hostSupportsHevc: true,
+    preferredCodec: 'hevc',
+    initiateHevc: true,
+    includeH264Fallback: true,
+  },
+  {
+    requestKind: 'explicit-hevc',
+    runtimeSupportsHevc: true,
+    hostSupportsHevc: false,
+    preferredCodec: 'h264',
+    initiateHevc: false,
+    includeH264Fallback: false,
+  },
+  {
+    requestKind: 'explicit-hevc',
+    runtimeSupportsHevc: false,
+    hostSupportsHevc: undefined,
+    preferredCodec: 'h264',
+    initiateHevc: false,
+    includeH264Fallback: false,
+  },
+  {
+    requestKind: 'explicit-h264',
+    runtimeSupportsHevc: undefined,
+    hostSupportsHevc: undefined,
+    preferredCodec: 'h264',
+    initiateHevc: false,
+    includeH264Fallback: false,
+  },
+  {
+    requestKind: 'auto',
+    runtimeSupportsHevc: undefined,
+    hostSupportsHevc: undefined,
+    preferredCodec: 'h264',
+    initiateHevc: false,
+    includeH264Fallback: false,
+  },
+  {
+    requestKind: 'explicit-other',
+    runtimeSupportsHevc: undefined,
+    hostSupportsHevc: undefined,
+    preferredCodec: 'other',
+    initiateHevc: false,
+    includeH264Fallback: true,
+  },
+]);
+
+export interface ClientCodecNegotiationHotInput {
+  readonly requestedPref: string | null | undefined;
+  readonly runtimeSupportsHevc: boolean;
+  readonly hostSupportsHevc?: boolean;
+}
+
+interface ClassifiedClientCodecRequest {
+  readonly requestKind: ClientCodecRequestKind;
+  readonly runtimeSupportsHevc: boolean;
+  readonly hostSupportsHevc: boolean;
+  readonly otherCodec: 'vp9' | 'vp8' | 'av1' | null;
+}
+
+export interface ClientCodecNegotiationOutput {
+  readonly preferredCodec: ClientNegotiatedCodec;
+  readonly supportedCodecs: readonly string[];
+  readonly initiateHevc: boolean;
+}
+
+export const CLIENT_CODEC_NEGOTIATION_CHIPS: CompositeChip<
+  readonly ClientCodecNegotiationRow[],
+  ClientCodecNegotiationHotInput,
+  ClientCodecNegotiationOutput
+> = bindTypedChips(
+  'remote_window_abr.client_codec_negotiation.chips',
+  'client_codec_request',
+  'client_codec_negotiation',
+  [
+    chip<
+      readonly ClientCodecNegotiationRow[],
+      ClientCodecNegotiationHotInput,
+      ClassifiedClientCodecRequest
+    >(
+      'classify_client_codec_request',
+      'client_codec_request',
+      'classified_client_codec_request',
+      'Pure',
+      (table, input) => {
+        if (table.length === 0) {
+          throw new Error('CLIENT_CODEC_NEGOTIATION_EMPTY_COLD_TABLE');
+        }
+        const normalized = (input.requestedPref ?? 'auto').trim().toLowerCase();
+        const hostSupportsHevc = input.hostSupportsHevc ?? true;
+        if (normalized === 'hevc' || normalized === 'h265') {
+          return {
+            requestKind: 'explicit-hevc',
+            runtimeSupportsHevc: Boolean(input.runtimeSupportsHevc),
+            hostSupportsHevc,
+            otherCodec: null,
+          };
+        }
+        if (normalized === 'h264') {
+          return {
+            requestKind: 'explicit-h264',
+            runtimeSupportsHevc: Boolean(input.runtimeSupportsHevc),
+            hostSupportsHevc,
+            otherCodec: null,
+          };
+        }
+        if (normalized === 'vp9' || normalized === 'vp8' || normalized === 'av1') {
+          return {
+            requestKind: 'explicit-other',
+            runtimeSupportsHevc: Boolean(input.runtimeSupportsHevc),
+            hostSupportsHevc,
+            otherCodec: normalized,
+          };
+        }
+        return {
+          requestKind: 'auto',
+          runtimeSupportsHevc: Boolean(input.runtimeSupportsHevc),
+          hostSupportsHevc,
+          otherCodec: null,
+        };
+      },
+    ),
+    chip<
+      readonly ClientCodecNegotiationRow[],
+      ClassifiedClientCodecRequest,
+      ClientCodecNegotiationOutput
+    >(
+      'decide_client_codec_negotiation',
+      'classified_client_codec_request',
+      'client_codec_negotiation',
+      'Pure',
+      (table, facts) => {
+        const row = decideRow(table, (r) => (
+          r.requestKind === facts.requestKind
+          && (r.runtimeSupportsHevc === undefined || r.runtimeSupportsHevc === facts.runtimeSupportsHevc)
+          && (r.hostSupportsHevc === undefined || r.hostSupportsHevc === facts.hostSupportsHevc)
+        ));
+        const preferredCodec: ClientNegotiatedCodec = row.preferredCodec === 'other'
+          ? (facts.otherCodec ?? 'h264')
+          : row.preferredCodec;
+        const supportedCodecs: readonly string[] = row.includeH264Fallback && preferredCodec !== 'h264'
+          ? Object.freeze([preferredCodec, 'h264'])
+          : Object.freeze([preferredCodec]);
+        return {
+          preferredCodec,
+          supportedCodecs,
+          initiateHevc: row.initiateHevc,
+        };
+      },
+    ),
+  ],
+);

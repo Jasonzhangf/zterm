@@ -50,6 +50,38 @@ use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 
 const MIME_TYPE_H265: &str = "video/H265";
 
+fn register_h264_video_codecs(m: &mut MediaEngine) -> anyhow::Result<()> {
+    let feedback = vec![
+        RTCPFeedback { typ: "goog-remb".to_owned(), parameter: "".to_owned() },
+        RTCPFeedback { typ: "ccm".to_owned(), parameter: "fir".to_owned() },
+        RTCPFeedback { typ: "nack".to_owned(), parameter: "".to_owned() },
+        RTCPFeedback { typ: "nack".to_owned(), parameter: "pli".to_owned() },
+    ];
+    for (payload_type, fmtp) in [
+        (102u8, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"),
+        (127u8, "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f"),
+        (125u8, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"),
+        (108u8, "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f"),
+        (123u8, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032"),
+    ] {
+        m.register_codec(
+            RTCRtpCodecParameters {
+                capability: RTCRtpCodecCapability {
+                    mime_type: MIME_TYPE_H264.to_owned(),
+                    clock_rate: 90000,
+                    channels: 0,
+                    sdp_fmtp_line: fmtp.to_owned(),
+                    rtcp_feedback: feedback.clone(),
+                },
+                payload_type,
+                ..Default::default()
+            },
+            RTPCodecType::Video,
+        )?;
+    }
+    Ok(())
+}
+
 fn register_h265_codec(m: &mut MediaEngine) -> anyhow::Result<()> {
     let feedback = vec![
         RTCPFeedback { typ: "goog-remb".to_owned(), parameter: "".to_owned() },
@@ -63,7 +95,7 @@ fn register_h265_codec(m: &mut MediaEngine) -> anyhow::Result<()> {
                 mime_type: MIME_TYPE_H265.to_owned(),
                 clock_rate: 90000,
                 channels: 0,
-                sdp_fmtp_line: "profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST".to_owned(),
+                sdp_fmtp_line: String::new(),
                 rtcp_feedback: feedback,
             },
             payload_type: 118,
@@ -248,8 +280,12 @@ impl WebRtcStreamSession {
         let wan_init_override: Arc<StdMutex<Option<(u32, u32, u32)>>> = Arc::new(StdMutex::new(None));
         let local_lan_prefixes = Arc::new(StdMutex::new(HashSet::new()));
         let mut m = MediaEngine::default();
-        m.register_default_codecs()?;
-        register_h265_codec(&mut m)?;
+        if codec == VideoCodec::Hevc {
+            m.register_default_codecs()?;
+            register_h265_codec(&mut m)?;
+        } else {
+            register_h264_video_codecs(&mut m)?;
+        }
         let mut registry = Registry::new();
         registry = register_default_interceptors(registry, &mut m)?;
         registry.add(Box::new(RtpPacerBuilder {
@@ -316,7 +352,7 @@ impl WebRtcStreamSession {
                     RTCRtpCodecCapability {
                         mime_type: MIME_TYPE_H265.to_owned(),
                         clock_rate: 90000,
-                        sdp_fmtp_line: "profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST".to_owned(),
+                        sdp_fmtp_line: String::new(),
                         ..Default::default()
                     },
                     "video".to_string(),
@@ -1555,19 +1591,90 @@ mod pause_tests {
     #[tokio::test]
     async fn h265_media_engine_negotiates_offer_and_accepts_chromium_answer() {
         use super::*;
+        for answer_fmtp in ["profile-id=1;tier-flag=0;level-id=93;tx-mode=SRST", ""] {
+            let mut offer_m = MediaEngine::default();
+            offer_m.register_default_codecs().unwrap();
+            register_h265_codec(&mut offer_m).unwrap();
+            let offer_api = APIBuilder::new().with_media_engine(offer_m).build();
+            let offer_pc = offer_api
+                .new_peer_connection(RTCConfiguration::default())
+                .await
+                .unwrap();
+            let track = Arc::new(TrackLocalStaticRTP::new(
+                RTCRtpCodecCapability {
+                    mime_type: MIME_TYPE_H265.to_owned(),
+                    clock_rate: 90000,
+                    sdp_fmtp_line: String::new(),
+                    ..Default::default()
+                },
+                "video".to_string(),
+                "zterm-remote-window".to_string(),
+            ));
+            offer_pc
+                .add_track(track as Arc<dyn TrackLocal + Send + Sync>)
+                .await
+                .unwrap();
+            let offer = offer_pc.create_offer(None).await.unwrap();
+            assert!(
+                offer.sdp.contains("a=rtpmap:118 H265/90000"),
+                "expected H265/90000 in offer SDP:\n{}",
+                offer.sdp
+            );
+            offer_pc.set_local_description(offer.clone()).await.unwrap();
+
+            let mut answer_m = MediaEngine::default();
+            answer_m
+                .register_codec(
+                    RTCRtpCodecParameters {
+                        capability: RTCRtpCodecCapability {
+                            mime_type: MIME_TYPE_H265.to_owned(),
+                            clock_rate: 90000,
+                            channels: 0,
+                            sdp_fmtp_line: answer_fmtp.to_owned(),
+                            rtcp_feedback: vec![
+                                RTCPFeedback { typ: "nack".to_owned(), parameter: "".to_owned() },
+                                RTCPFeedback { typ: "nack".to_owned(), parameter: "pli".to_owned() },
+                            ],
+                        },
+                        payload_type: 118,
+                        ..Default::default()
+                    },
+                    RTPCodecType::Video,
+                )
+                .unwrap();
+            let answer_api = APIBuilder::new().with_media_engine(answer_m).build();
+            let answer_pc = answer_api
+                .new_peer_connection(RTCConfiguration::default())
+                .await
+                .unwrap();
+            answer_pc.set_remote_description(offer.clone()).await.unwrap();
+            let answer = answer_pc.create_answer(None).await.unwrap();
+            assert!(
+                answer.sdp.contains("H265/90000"),
+                "expected H265/90000 in answer SDP (fmtp={answer_fmtp:?}):\n{}\nOFFER:\n{}",
+                answer.sdp,
+                offer.sdp
+            );
+            offer_pc.set_remote_description(answer).await.unwrap();
+
+            let _ = offer_pc.close().await;
+            let _ = answer_pc.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn h264_media_engine_never_advertises_h265_in_offer() {
+        use super::*;
         let mut offer_m = MediaEngine::default();
-        offer_m.register_default_codecs().unwrap();
-        register_h265_codec(&mut offer_m).unwrap();
+        register_h264_video_codecs(&mut offer_m).unwrap();
         let offer_api = APIBuilder::new().with_media_engine(offer_m).build();
         let offer_pc = offer_api
             .new_peer_connection(RTCConfiguration::default())
             .await
             .unwrap();
-        let track = Arc::new(TrackLocalStaticRTP::new(
+        let track = Arc::new(TrackLocalStaticSample::new(
             RTCRtpCodecCapability {
-                mime_type: MIME_TYPE_H265.to_owned(),
-                clock_rate: 90000,
-                sdp_fmtp_line: "profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST".to_owned(),
+                mime_type: MIME_TYPE_H264.to_owned(),
                 ..Default::default()
             },
             "video".to_string(),
@@ -1579,30 +1686,15 @@ mod pause_tests {
             .unwrap();
         let offer = offer_pc.create_offer(None).await.unwrap();
         assert!(
-            offer.sdp.contains("a=rtpmap:118 H265/90000"),
-            "expected H265/90000 in offer SDP:\n{}",
+            offer.sdp.contains("H264/90000"),
+            "expected H264/90000 in offer SDP:\n{}",
             offer.sdp
         );
-        offer_pc.set_local_description(offer.clone()).await.unwrap();
-
-        let mut answer_m = MediaEngine::default();
-        register_h265_codec(&mut answer_m).unwrap();
-        let answer_api = APIBuilder::new().with_media_engine(answer_m).build();
-        let answer_pc = answer_api
-            .new_peer_connection(RTCConfiguration::default())
-            .await
-            .unwrap();
-        answer_pc.set_remote_description(offer.clone()).await.unwrap();
-        let answer = answer_pc.create_answer(None).await.unwrap();
         assert!(
-            answer.sdp.contains("H265/90000"),
-            "expected H265/90000 in answer SDP:\n{}\nOFFER:\n{}",
-            answer.sdp,
+            !offer.sdp.contains("H265/90000") && !offer.sdp.contains("HEVC/90000"),
+            "H.264 offer must NEVER advertise H265/HEVC:\n{}",
             offer.sdp
         );
-        offer_pc.set_remote_description(answer).await.unwrap();
-
         let _ = offer_pc.close().await;
-        let _ = answer_pc.close().await;
     }
 }

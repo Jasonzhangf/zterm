@@ -17,7 +17,10 @@ import {
   ABR_SMOOTH_BITRATE_SCALE_TABLE,
   ABR_STEP_PHASE_ACTION_CHIPS,
   ABR_STEP_PHASE_ACTION_COLD_SLOT,
+  CLIENT_CODEC_NEGOTIATION_CHIPS,
+  CLIENT_CODEC_NEGOTIATION_TABLE,
   type AbrLossDiagnosisTemplate,
+  type ClientCodecNegotiationOutput,
 } from './remote-window-abr-chips';
 
 export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 45, 60, 75, 90, 120, 144] as const;
@@ -341,7 +344,7 @@ export function isBaselineRelativeRttHealthy(
 }
 
 const H265_FIRST_ORDER = Object.freeze(['H265', 'HEVC', 'H264', 'VP8'] as const);
-const DEFAULT_CODEC_ORDER = Object.freeze(['H265', 'HEVC', 'VP9', 'AV1', 'H264', 'VP8'] as const);
+const DEFAULT_CODEC_ORDER = Object.freeze(['H264', 'H265', 'HEVC', 'VP9', 'AV1', 'VP8'] as const);
 
 export const PREFERRED_VIDEO_CODEC_ORDER_TABLE: Readonly<Record<string, readonly string[]>> = Object.freeze({
   h265: H265_FIRST_ORDER,
@@ -361,26 +364,38 @@ export function resolvePreferredVideoCodecOrder(
     : DEFAULT_CODEC_ORDER;
 }
 
-export function resolveRuntimePreferredVideoCodec(
+export function resolveClientCodecNegotiation(
   pref: RemoteWindowPreferredCodec | string | null | undefined,
   receiverCodecs?: ReadonlyArray<{ mimeType?: string | null }> | null,
-): 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1' {
-  const normalized = (pref ?? 'auto').trim().toLowerCase();
-  if (normalized === 'h264' || normalized === 'vp9' || normalized === 'vp8' || normalized === 'av1') {
-    return normalized;
-  }
+  hostCapabilities?: readonly string[] | null,
+): ClientCodecNegotiationOutput {
   const codecs =
     receiverCodecs
     ?? (typeof RTCRtpReceiver !== 'undefined' && typeof RTCRtpReceiver.getCapabilities === 'function'
       ? RTCRtpReceiver.getCapabilities('video')?.codecs
       : undefined);
-  const supportsHevc = Boolean(
+  const runtimeSupportsHevc = Boolean(
     codecs?.some((c) => {
       const upper = (c?.mimeType ?? '').toUpperCase();
       return upper.includes('/H265') || upper.includes('/HEVC');
     }),
   );
-  return supportsHevc ? 'hevc' : 'h264';
+  const hostSupportsHevc = hostCapabilities === undefined
+    ? true
+    : Boolean(hostCapabilities?.some((cap) => cap.trim().toLowerCase() === 'codec:hevc'));
+  return CLIENT_CODEC_NEGOTIATION_CHIPS.run(CLIENT_CODEC_NEGOTIATION_TABLE, {
+    requestedPref: pref,
+    runtimeSupportsHevc,
+    hostSupportsHevc,
+  });
+}
+
+export function resolveRuntimePreferredVideoCodec(
+  pref: RemoteWindowPreferredCodec | string | null | undefined,
+  receiverCodecs?: ReadonlyArray<{ mimeType?: string | null }> | null,
+  hostCapabilities?: readonly string[] | null,
+): 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1' {
+  return resolveClientCodecNegotiation(pref, receiverCodecs, hostCapabilities).preferredCodec;
 }
 
 export function applyPreferredVideoCodecOrder(
@@ -401,7 +416,7 @@ export function applyPreferredVideoCodecOrder(
     const isAuto = !pref || String(pref).trim().toLowerCase() === 'auto';
     const order =
       isAuto && options?.hardwareFirst
-        ? ['H265', 'HEVC', 'H264', 'VP8', 'VP9', 'AV1']
+        ? ['H264', 'H265', 'HEVC', 'VP8', 'VP9', 'AV1']
         : resolvePreferredVideoCodecOrder(pref);
     const rank = (mimeType: string) => {
       const upper = mimeType.toUpperCase();
@@ -433,8 +448,14 @@ export async function negotiateRemoteWindowReceiverOffer(
   },
 ): Promise<RTCSessionDescriptionInit> {
   await peerConnection.setRemoteDescription(offer);
-  applyPreferredVideoCodecOrder(peerConnection, options?.preferredCodec, {
-    hardwareFirst: options?.hardwareFirst,
+  const offerSdp = String(offer.sdp ?? '').toUpperCase();
+  const offerHasHevc = offerSdp.includes('H265/90000') || offerSdp.includes('HEVC/90000');
+  const requestedPref = (options?.preferredCodec ?? 'auto').trim().toLowerCase();
+  const effectivePref = !offerHasHevc && (requestedPref === 'hevc' || requestedPref === 'h265')
+    ? 'h264'
+    : options?.preferredCodec;
+  applyPreferredVideoCodecOrder(peerConnection, effectivePref, {
+    hardwareFirst: offerHasHevc ? options?.hardwareFirst : false,
   });
   const pending = options?.pendingRemoteIceCandidates;
   if (pending && pending.length > 0) {

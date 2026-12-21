@@ -336,13 +336,20 @@ export function openDedicatedRemoteStreamTab(
   if (existingState) return existingState;
 
   const hostLabel = target.name || target.bridgeHost;
+  const sourceKind = options.mode === 'desktop' ? 'fullscreen' : 'standalone';
   const tabTitle = options.mode === 'desktop'
     ? `🖥 ${hostLabel} · 全屏桌面`
     : `🗖 ${options.appTitle || 'App'} (16:9)`;
   const streamTab: MacWorkbenchTab = {
-    ...createRemoteStreamTab(target, options.persistedHostId),
+    ...createRemoteStreamTab(target, options.persistedHostId, {
+      sourceKind,
+      targetId: options.targetId,
+      appTitle: options.appTitle,
+    }),
     title: tabTitle,
     remoteStreamMode: options.mode,
+    remoteStreamSourceKind: sourceKind,
+    remoteStreamIsolation: 'standalone',
     ...(options.targetId ? { remoteStreamTargetId: options.targetId } : {}),
   };
   return appendStandaloneAppTab(state, streamTab, tabTitle, 'pane-stream', 'app-tab-stream');

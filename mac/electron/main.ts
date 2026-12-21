@@ -81,8 +81,11 @@ const alphaSmokeMode = process.argv.includes('--zterm-alpha-smoke');
 const screenshotHelperOnlyMode = process.argv.includes('--screenshot-helper');
 // Advertise Tailscale/VPN 100.x host IPs in WebRTC ICE instead of masking them behind .local mDNS.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
-// Enable hardware-accelerated H.265/HEVC WebRTC decoding on macOS/Windows (VideoToolbox/DXVA).
-app.commandLine.appendSwitch('enable-features', 'WebRtcAllowH265Receive,WebRtcAllowH265Send,PlatformHEVCDecoderSupport');
+// Gate experimental Chromium 126 H.265 WebRTC flags behind explicit opt-in so H.264/Windows
+// and legacy H.265 negotiation stay rock-solid by default.
+if (process.env.ZTERM_ENABLE_EXPERIMENTAL_H265 === '1') {
+  app.commandLine.appendSwitch('enable-features', 'WebRtcAllowH265Receive,WebRtcAllowH265Send,PlatformHEVCDecoderSupport');
+}
 const remoteDebugArg = process.argv.find((arg) => arg.startsWith('--remote-debugging-port='));
 if (remoteDebugArg) {
   const port = remoteDebugArg.split('=')[1];

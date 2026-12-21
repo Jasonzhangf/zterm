@@ -177,6 +177,11 @@ import {
   type FloatingContentOrientation,
 } from '../operators/mac-floating-window-policy';
 import {
+  normalizeBindPaneHostMode,
+  resolveMacRemoteStreamSourceKind,
+  type MacBindPaneHostMode,
+} from '../operators/mac-source-policy';
+import {
   materializeMultiPaneBatchInWorkbench,
   type MacNewTabBatchItem,
   type MacNewTabBatchPreset,
@@ -219,6 +224,7 @@ function toEditableHost(host: Host): EditableHost {
     ipv4Host: host.ipv4Host,
     signalUrl: host.signalUrl,
     transportMode: host.transportMode,
+    hostCapabilities: host.hostCapabilities,
   };
 }
 function resolveTabRuntimeEnsureTarget(
@@ -335,18 +341,33 @@ export function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['
     );
     const sanitizeTab = (tab: MacWorkbenchTab): MacWorkbenchTab => {
       if (tab.kind !== 'remote-stream') return tab;
+      const sourceKind = resolveMacRemoteStreamSourceKind(tab);
+      const isNonGroup = sourceKind !== 'group';
       const keepSourceKey = Boolean(
-        tab.remoteStreamSourceKey
+        !isNonGroup
+        && tab.remoteStreamSourceKey
         && tab.remoteStreamIsolation !== 'standalone'
         && validPrimaryTabIds.has(tab.remoteStreamSourceKey),
       );
+      const preserveSingleSelection = sourceKind === 'standalone'
+        && (tab.remoteStreamSelectedTargetIds?.length ?? 0) === 1;
+      const preserveSingleApps = sourceKind === 'standalone'
+        && (tab.remoteStreamSelectedApps?.length ?? 0) === 1;
       return {
         ...tab,
+        remoteStreamSourceKind: sourceKind,
         remoteStreamSlot: undefined,
         remoteStreamSourceKey: keepSourceKey ? tab.remoteStreamSourceKey : undefined,
-        remoteStreamSelectedTargetIds: keepSourceKey ? undefined : tab.remoteStreamSelectedTargetIds,
-        remoteStreamSelectedApps: keepSourceKey ? undefined : tab.remoteStreamSelectedApps,
-        remoteStreamMode: tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode,
+        remoteStreamSelectedTargetIds: preserveSingleSelection
+          ? tab.remoteStreamSelectedTargetIds
+          : (isNonGroup || keepSourceKey) ? undefined : tab.remoteStreamSelectedTargetIds,
+        remoteStreamSelectedApps: preserveSingleApps
+          ? tab.remoteStreamSelectedApps
+          : (isNonGroup || keepSourceKey) ? undefined : tab.remoteStreamSelectedApps,
+        remoteStreamIsolation: isNonGroup ? 'standalone' : tab.remoteStreamIsolation,
+        remoteStreamMode: sourceKind === 'fullscreen'
+          ? 'desktop'
+          : (tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode),
       };
     };
     const sanitizeTree = (node?: MacWorkbenchState['paneTreeRoot']): MacWorkbenchState['paneTreeRoot'] => {
@@ -1012,15 +1033,19 @@ export function MacAppShell(props: MacAppShellProps) {
   const openUnifiedRemoteStream = (target: EditableHost, persistedHostId?: string) => {
     setWorkbench((current) => openRemoteStreamAsAppTab(current, target, hosts, persistedHostId));
   };
-  const handleBindPaneHost = (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => {
+  const handleBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
     const target = toEditableHost(host);
     const persisted = rememberTarget(target);
     if (persisted?.ok === false) throw persisted.error;
-    if (mode === 'remote-stream' || mode === 'web') {
+    const normalized = normalizeBindPaneHostMode(mode);
+    if (normalized !== 'tui') {
       setWorkbench((current) => setPaneContentTab(
         current,
         paneId,
-        createRemoteStreamTab(target, host.id, mode === 'web' ? { preferredTargetKind: 'browser' } : undefined),
+        createRemoteStreamTab(target, host.id, {
+          sourceKind: normalized,
+          ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
+        }),
       ));
       return;
     }
@@ -1207,28 +1232,57 @@ export function MacAppShell(props: MacAppShellProps) {
     });
   };
 
-  const probeAllHostSharedGroups = useCallback(() => {
-    const targets = hosts.filter(
-      (host) => supportsRemoteWindowHost(host) && Boolean(host.bridgeHost?.trim()),
-    );
+  const probeAllHostSharedGroups = useCallback((manual = false) => {
+    const reachability = macDiagnosticsStore.getReachabilityByHost();
+    const resolveProbeHost = (host: Host): string | null => {
+      const candidates = [host.tailscaleHost?.trim(), host.bridgeHost?.trim()].filter(
+        (v): v is string => Boolean(v),
+      );
+      if (candidates.length === 0) return null;
+      const reachable = candidates.find((ip) => reachability.get(ip.toLowerCase())?.ok === true);
+      if (reachable) return reachable;
+      if (host.tailscaleHost?.trim()) return host.tailscaleHost.trim();
+      const first = candidates[0]!;
+      const obs = reachability.get(first.toLowerCase());
+      if (!manual && obs && !obs.ok) return null;
+      return first;
+    };
+    const isLocalOrTailscale = (ip: string) =>
+      ip === '127.0.0.1' || ip === 'localhost' || ip.startsWith('100.');
+    const targets = hosts
+      .filter((host) => supportsRemoteWindowHost(host))
+      .map((host) => {
+        const probeHost = resolveProbeHost(host);
+        const dirOnline = Boolean(
+          serverDirectoryProjection.servers.find(
+            (s) => s.primaryHostId === host.id || s.id === host.id,
+          )?.isOnline,
+        );
+        return { host, probeHost, dirOnline };
+      })
+      .filter(({ probeHost, dirOnline }) => {
+        if (!probeHost) return false;
+        if (manual) return true;
+        return dirOnline || isLocalOrTailscale(probeHost);
+      });
     if (targets.length === 0) return;
     setHostSharedGroups((prev) => {
       const next = { ...prev };
-      for (const host of targets) {
+      for (const { host } of targets) {
         if (!next[host.id]) {
           next[host.id] = { status: 'loading', subscriberCount: 0, members: [], checkedAt: Date.now() };
         }
       }
       return next;
     });
-    for (const host of targets) {
+    for (const { host, probeHost } of targets) {
       void fetchHostRemoteWindowSharedGroup(
         {
-          bridgeHost: host.bridgeHost,
+          bridgeHost: probeHost!,
           bridgePort: host.bridgePort || DEFAULT_BRIDGE_PORT,
           authToken: host.authToken,
         },
-        3500,
+        2000,
       )
         .then((summary) => {
           setHostSharedGroups((prev) => ({ ...prev, [host.id]: summary }));
@@ -1240,7 +1294,7 @@ export function MacAppShell(props: MacAppShellProps) {
           }));
         });
     }
-  }, [hosts]);
+  }, [hosts, serverDirectoryProjection.servers]);
 
   const hasEmptyHomePane = useMemo(
     () => workbench.workspace.panes.some((pane) => pane.tabs.every((t) => t.kind === 'empty') || pane.tabs.find((t) => t.id === pane.activeTabId)?.kind === 'empty'),
@@ -1249,7 +1303,7 @@ export function MacAppShell(props: MacAppShellProps) {
 
   useEffect(() => {
     if (!hasEmptyHomePane) return;
-    probeAllHostSharedGroups();
+    probeAllHostSharedGroups(false);
   }, [hasEmptyHomePane, probeAllHostSharedGroups]);
 
   const handleRefreshCloudLayouts = async () => {
@@ -2339,7 +2393,7 @@ export function MacAppShell(props: MacAppShellProps) {
             relayUsername={relayAccount?.username ?? null}
             layoutSyncBusy={layoutSyncBusy}
             onRefreshCloudLayouts={() => { void handleRefreshCloudLayouts(); }}
-            onRefreshHostSharedGroups={probeAllHostSharedGroups}
+            onRefreshHostSharedGroups={() => probeAllHostSharedGroups(true)}
             onOpenCloudLayout={handleOpenCloudLayoutInCurrentTab}
             onOpenLocalProfile={handleRestoreLayoutProfile}
             onOpenRelayLogin={() => setRelayLoginOpen(true)}

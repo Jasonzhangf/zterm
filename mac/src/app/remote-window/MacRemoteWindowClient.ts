@@ -54,6 +54,7 @@ import {
   selectBestRouteCandidate,
   isDesktopDisplayTarget,
   isFsmOpEnabled,
+  isRemoteWindowBrowserTarget,
   HOST_MAX_ATLAS_SLOTS,
   haveGroupMembersChanged,
   resolveAdaptiveAbrCeilingPolicy,
@@ -92,8 +93,8 @@ import {
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
   resolveDefaultRemoteWindowTarget,
+  resolveClientCodecNegotiation,
   resolveRemoteWindowVideoProfile,
-  resolveRuntimePreferredVideoCodec,
   type RemoteWindowResolutionMode,
   stepRemoteWindowAbr,
   workspaceWindowPixelSize,
@@ -111,6 +112,12 @@ import {
   type RemoteWindowStreamTargetManifest,
   type RemoteWindowTiledLayout,
 } from '@zterm/shared';
+
+import {
+  isMacRemoteStreamSourceKind,
+  resolveMacStreamSourceBehavior,
+  type MacRemoteStreamSourceKind,
+} from '../../operators/mac-source-policy';
 
 interface MacNetworkPolicyProfileRule {
   readonly policy: ReturnType<typeof readMacNetworkPolicy>;
@@ -334,6 +341,7 @@ export interface MacRemoteWindowSessionSnapshot {
   error: string;
   hostUnlock: MacRemoteWindowHostUnlockState | null;
   encoderConflict: MacRemoteWindowEncoderConflictState | null;
+  hostCapabilities?: readonly string[];
 }
 export interface MacRemoteWindowTransportPort {
   sendRawJson: (message: unknown) => boolean;
@@ -350,6 +358,7 @@ export interface MacRemoteWindowTransportPort {
   subscribe?: (listener: () => void) => () => void;
   getIceServers?: (routePolicy: MacRemoteWindowRoutePolicy) => RTCIceServer[];
   getConnectedHostIp?: () => string | null;
+  getHostCapabilities?: () => readonly string[] | undefined;
   reconnect?: () => void;
 }
 export function computeImeReflowDelta(
@@ -539,6 +548,8 @@ export class MacRemoteWindowClient {
       encoderConflict: null,
     };
   })();
+  private streamSourceKind: MacRemoteStreamSourceKind;
+  private hostCapabilities: readonly string[];
   constructor(
     transport: MacRemoteWindowTransportPort,
     private readonly autoStartDefaultTarget = true,
@@ -547,9 +558,17 @@ export class MacRemoteWindowClient {
     preferredSelectedTargetIds?: readonly string[],
     preferredApp?: CanonicalAppQuery,
     preferredSelectedApps?: readonly CanonicalAppQuery[],
-    private readonly preferSharedGroupRestore = false,
+    preferSharedGroupRestoreOrSourceKind: boolean | MacRemoteStreamSourceKind = false,
+    hostCapabilities?: readonly string[],
   ) {
     this.transport = transport;
+    this.streamSourceKind = isMacRemoteStreamSourceKind(preferSharedGroupRestoreOrSourceKind)
+      ? preferSharedGroupRestoreOrSourceKind
+      : (preferSharedGroupRestoreOrSourceKind ? 'group' : 'standalone');
+    this.hostCapabilities = hostCapabilities
+      ?? transport.getHostCapabilities?.()
+      ?? [];
+    this.snapshot = { ...this.snapshot, hostCapabilities: this.hostCapabilities };
     this.preferredTargetId = preferredTargetId?.trim() || undefined;
     this.preferredSelectedTargetIds = preferredSelectedTargetIds ? [...preferredSelectedTargetIds] : [];
     this.preferredApp = preferredApp;
@@ -558,6 +577,20 @@ export class MacRemoteWindowClient {
     this.unsubscribeTransport = transport.onServerMessage?.((msg) => {
       void this.handleServerMessage(msg);
     }) ?? null;
+  }
+
+  setStreamSourceKind(kind: MacRemoteStreamSourceKind) {
+    this.streamSourceKind = kind;
+  }
+
+  getStreamSourceKind(): MacRemoteStreamSourceKind {
+    return this.streamSourceKind;
+  }
+
+  setHostCapabilities(capabilities?: readonly string[] | null) {
+    const next = capabilities ? [...capabilities] : [];
+    this.hostCapabilities = next;
+    this.setSnapshot({ hostCapabilities: next });
   }
 
   setPreferredTarget(
@@ -822,6 +855,12 @@ export class MacRemoteWindowClient {
         };
       }
     }
+    const liveHostCaps = this.transport.getHostCapabilities?.() ?? this.hostCapabilities;
+    const codecNegotiation = resolveClientCodecNegotiation(
+      this.snapshot.preferredCodec,
+      undefined,
+      liveHostCaps,
+    );
     const base = resolveRemoteWindowVideoProfile(this.snapshot.qualityPreset, surfaceSize, {
       devicePixelRatio: dpr,
       captureResolution,
@@ -829,10 +868,11 @@ export class MacRemoteWindowClient {
       maxFrameRateFps: this.snapshot.maxFrameRateFps,
       ...(this.snapshot.maxBitrateBps ? { maxBitrateBps: this.snapshot.maxBitrateBps } : {}),
       ...(this.snapshot.keyframeIntervalSec ? { keyframeIntervalSec: this.snapshot.keyframeIntervalSec } : {}),
-      preferredCodec: resolveRuntimePreferredVideoCodec(this.snapshot.preferredCodec),
+      preferredCodec: codecNegotiation.preferredCodec,
       cursorMode: this.snapshot.cursorMode,
       gameMode: this.snapshot.gameMode,
     });
+    base.supportedCodecs = [...codecNegotiation.supportedCodecs];
     const policy = readMacNetworkPolicy();
     const isLanHost = isPrivateLanHostIp(this.transport.getConnectedHostIp?.());
     const sharpPreset = this.snapshot.qualityPreset === 'sharp';
@@ -1811,7 +1851,9 @@ export class MacRemoteWindowClient {
             }
           }
         }
-        const hasLocalMultiPreference = this.preferredSelectedApps.length >= 2 || this.preferredSelectedTargetIds.length >= 2;
+        const sourceBehavior = resolveMacStreamSourceBehavior(this.streamSourceKind);
+        const allowGroupRestore = sourceBehavior.allowAutoJoinSharedGroup;
+        const hasLocalMultiPreference = allowGroupRestore && (this.preferredSelectedApps.length >= 2 || this.preferredSelectedTargetIds.length >= 2);
         const hasExplicitSingleTarget = Boolean(this.preferredTargetId || this.preferredApp);
         // @table:decisions object=MacRemoteWindowTargetsCatalogPolicy module=MacRemoteWindowClient
         const initialGroupSourceRules: readonly {
@@ -1826,9 +1868,9 @@ export class MacRemoteWindowClient {
           { liveGroupReady: false, savedGroupReady: false, localMultiReady: false, source: 'none' },
         ];
         const initialGroupSource = decideRow(initialGroupSourceRules, (row) => {
-          const liveGroupReady = liveServerGroupTargets.length >= 2 && (this.preferSharedGroupRestore || hasLocalMultiPreference);
-          const savedGroupReady = savedServerGroupTargets.length >= 2 && this.preferSharedGroupRestore && !hasExplicitSingleTarget;
-          const localMultiReady = preferredSelected.length >= 2;
+          const liveGroupReady = allowGroupRestore && !hasExplicitSingleTarget && liveServerGroupTargets.length >= 2 && (allowGroupRestore || hasLocalMultiPreference);
+          const savedGroupReady = allowGroupRestore && !hasExplicitSingleTarget && savedServerGroupTargets.length >= 2;
+          const localMultiReady = allowGroupRestore && preferredSelected.length >= 2;
           return (row.liveGroupReady === undefined || row.liveGroupReady === liveGroupReady)
             && (row.savedGroupReady === undefined || row.savedGroupReady === savedGroupReady)
             && (row.localMultiReady === undefined || row.localMultiReady === localMultiReady);
@@ -1854,15 +1896,29 @@ export class MacRemoteWindowClient {
               targets,
             })
           : null;
+        const displayMatch = !streamId && sourceBehavior.preferDisplayTarget
+          ? (targets.find((t) => isDesktopDisplayTarget(t) && this.preferredTargetId && t.streamTargetId === this.preferredTargetId)
+            ?? targets.find((t) => isDesktopDisplayTarget(t))
+            ?? null)
+          : null;
+        const browserMatch = !streamId && sourceBehavior.preferBrowserTarget
+          ? (targets.find((t) => isRemoteWindowBrowserTarget(t) && this.preferredTargetId && t.streamTargetId === this.preferredTargetId)
+            ?? targets.find((t) => isRemoteWindowBrowserTarget(t))
+            ?? null)
+          : null;
         const nextTarget = !streamId && targets.length > 0
-          ? ((chosenGroupTargets.length >= 2 ? chosenGroupTargets[0]! : null)
+          ? (displayMatch
+            ?? browserMatch
+            ?? (chosenGroupTargets.length >= 2 ? chosenGroupTargets[0]! : null)
             ?? resolveStreamTargetSelectionDecision({
               targets,
               activeTargetId: activeTarget?.streamTargetId
                 ?? preferredAppMatch?.streamTargetId
                 ?? this.preferredTargetId
                 ?? null,
-              remembered: readRememberedStreamTarget(this.hostStorageKey),
+              remembered: sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
+                ? null
+                : readRememberedStreamTarget(this.hostStorageKey),
               explicitlyStopped,
               allowDefaultFallback: this.autoStartDefaultTarget || seenDisplayKeys.size === 1,
               pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
@@ -2219,6 +2275,19 @@ export class MacRemoteWindowClient {
             },
           });
           this.recordHistory('error', message);
+          return;
+        }
+        if (typed.payload?.code === 'remote_window_codec_fallback_h264') {
+          if (
+            typed.payload.streamId &&
+            this.snapshot.streamId &&
+            typed.payload.streamId !== this.snapshot.streamId
+          ) {
+            return;
+          }
+          this.recordHistory('mode', message);
+          this.setSnapshot({ preferredCodec: 'h264' });
+          this.scheduleSilentRecovery(message);
           return;
         }
         if (typed.payload?.code === 'remote_window_source_unavailable') {

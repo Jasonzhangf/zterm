@@ -247,7 +247,7 @@ async fn build_directory_update(
             version: env!("CARGO_PKG_VERSION").to_string(),
             protocol_version: 1,
             status: "online".to_string(),
-            capabilities: vec!["remote-window-stream".to_string()],
+            capabilities: build_media_app_capabilities(std::env::consts::OS),
             metadata: None,
             updated_at: now_iso.clone(),
         });
@@ -265,6 +265,24 @@ async fn build_directory_update(
         "type": "directory-update",
         "directory": directory
     })
+}
+
+fn build_media_app_capabilities(os: &str) -> Vec<String> {
+    let base: &[&str] = match os {
+        "macos" => &[
+            "remote-window-stream",
+            "codec:h264",
+            "codec:hevc",
+            "codec-negotiation:v1",
+            "atlas:uniform-native",
+        ],
+        _ => &[
+            "remote-window-stream",
+            "codec:h264",
+            "codec-negotiation:v1",
+        ],
+    };
+    base.iter().map(|s| (*s).to_string()).collect()
 }
 
 fn current_platform_name() -> &'static str {
@@ -530,5 +548,21 @@ mod tests {
         assert_eq!(resolve_relay_reconnect_delay_ms(2), 2_000);
         assert_eq!(resolve_relay_reconnect_delay_ms(3), 3_000);
         assert_eq!(resolve_relay_reconnect_delay_ms(10), 3_000);
+    }
+
+    #[test]
+    fn media_app_capabilities_advertise_hevc_only_on_macos() {
+        let mac_caps = build_media_app_capabilities("macos");
+        assert!(mac_caps.contains(&"remote-window-stream".to_string()));
+        assert!(mac_caps.contains(&"codec:h264".to_string()));
+        assert!(mac_caps.contains(&"codec:hevc".to_string()));
+        assert!(mac_caps.contains(&"codec-negotiation:v1".to_string()));
+
+        for other in ["windows", "linux"] {
+            let caps = build_media_app_capabilities(other);
+            assert!(caps.contains(&"codec:h264".to_string()));
+            assert!(caps.contains(&"codec-negotiation:v1".to_string()));
+            assert!(!caps.contains(&"codec:hevc".to_string()), "{other} must not advertise codec:hevc");
+        }
     }
 }

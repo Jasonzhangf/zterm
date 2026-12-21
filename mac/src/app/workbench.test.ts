@@ -16,6 +16,7 @@ import {
   openLocalTmuxInWorkbench,
   setLauncherOpen,
   splitActivePaneRight,
+  splitPaneInDirection,
   resolveActiveTab,
   moveTabToPane,
   beginPendingSessionReplacement,
@@ -455,5 +456,48 @@ describe('Mac workbench pane state', () => {
       { targetId: 'app-window:443:51', appName: 'Antigravity', appBundleId: 'com.google.antigravity', title: 'zterm' },
       { targetId: 'app-window:882:19', appName: 'Gemini Desktop', appBundleId: 'com.gemini.desktop', title: 'Gemini' },
     ]);
+  });
+
+  it('clears stale group fields and closes follower panes when switching a group tab to fullscreen', () => {
+    const host = makeTarget('studio');
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, host, { kind: 'remote-stream', persistedHostId: host.id });
+    const primaryPane = state.workspace.panes[0]!;
+    const primaryTab = primaryPane.tabs[0]!;
+    state = updateRemoteStreamTabTarget(state, primaryPane.id, primaryTab.id, {
+      targetId: 'app-window:1:1',
+      sourceKind: 'group',
+      isolation: 'merged',
+      selectedTargetIds: ['app-window:1:1', 'app-window:2:2'],
+      selectedApps: [
+        { targetId: 'app-window:1:1', appName: 'Safari', title: 'Safari' },
+        { targetId: 'app-window:2:2', appName: 'iTerm2', title: 'iTerm2' },
+      ],
+    });
+    state = splitPaneInDirection(state, primaryPane.id, 'right', {
+      id: 'follower-1',
+      kind: 'remote-stream',
+      title: 'iTerm2',
+      runtimeKey: primaryTab.runtimeKey,
+      persistedHostId: host.id,
+      draftTarget: host,
+      remoteStreamSourceKey: primaryTab.id,
+      remoteStreamSourceKind: 'group',
+    });
+    expect(state.workspace.panes).toHaveLength(2);
+
+    state = updateRemoteStreamTabTarget(state, primaryPane.id, primaryTab.id, {
+      targetId: 'display:1',
+      sourceKind: 'fullscreen',
+      mode: 'desktop',
+      isolation: 'standalone',
+    });
+    expect(state.workspace.panes).toHaveLength(1);
+    const updatedTab = state.workspace.panes[0]!.tabs[0]!;
+    expect(updatedTab.remoteStreamSourceKind).toBe('fullscreen');
+    expect(updatedTab.remoteStreamMode).toBe('desktop');
+    expect(updatedTab.remoteStreamIsolation).toBe('standalone');
+    expect(updatedTab.remoteStreamSelectedTargetIds).toBeUndefined();
+    expect(updatedTab.remoteStreamSelectedApps).toBeUndefined();
   });
 });

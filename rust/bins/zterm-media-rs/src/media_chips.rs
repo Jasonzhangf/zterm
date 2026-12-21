@@ -1611,6 +1611,132 @@ pub fn inspect_all_media_chips() -> [Inspection; 11] {
         clipboard_read_echo_chips().inspect(),
     ]
 }
+// ---------------------------------------------------------------------------
+// Client-Initiated Video Codec Negotiation Policy
+// H.265/HEVC MUST be explicitly initiated by the client; legacy clients (e.g.
+// HarmonyOS before LAN upgrade) always stay on H.264, and shared-encoder codec
+// conflicts downgrade the group back to H.264 instead of refusing the joiner.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExistingGroupCodec {
+    None,
+    H264,
+    Hevc,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodecNegotiationAction {
+    StartFreshH264,
+    StartFreshHevc,
+    ReuseExistingH264,
+    ReuseExistingHevc,
+    FallbackSharedGroupToH264,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CodecNegotiationRule {
+    pub existing: ExistingGroupCodec,
+    pub host_supports_hevc: Option<bool>,
+    pub client_initiated_hevc: Option<bool>,
+    pub client_supports_hevc: Option<bool>,
+    pub action: CodecNegotiationAction,
+}
+
+// @table:decisions object=HardwareEncoder module=media_chips
+pub const CODEC_NEGOTIATION_TABLE: &[CodecNegotiationRule] = &[
+    CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(true), client_initiated_hevc: Some(true), client_supports_hevc: None, action: CodecNegotiationAction::StartFreshHevc },
+    CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(true), client_initiated_hevc: Some(false), client_supports_hevc: None, action: CodecNegotiationAction::StartFreshH264 },
+    CodecNegotiationRule { existing: ExistingGroupCodec::None, host_supports_hevc: Some(false), client_initiated_hevc: None, client_supports_hevc: None, action: CodecNegotiationAction::StartFreshH264 },
+    CodecNegotiationRule { existing: ExistingGroupCodec::H264, host_supports_hevc: None, client_initiated_hevc: None, client_supports_hevc: None, action: CodecNegotiationAction::ReuseExistingH264 },
+    CodecNegotiationRule { existing: ExistingGroupCodec::Hevc, host_supports_hevc: None, client_initiated_hevc: None, client_supports_hevc: Some(true), action: CodecNegotiationAction::ReuseExistingHevc },
+    CodecNegotiationRule { existing: ExistingGroupCodec::Hevc, host_supports_hevc: None, client_initiated_hevc: None, client_supports_hevc: Some(false), action: CodecNegotiationAction::FallbackSharedGroupToH264 },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct CodecNegotiationColdPolicy {
+    pub rules: &'static [CodecNegotiationRule],
+}
+
+pub const DEFAULT_CODEC_NEGOTIATION_COLD_POLICY: CodecNegotiationColdPolicy =
+    CodecNegotiationColdPolicy { rules: CODEC_NEGOTIATION_TABLE };
+
+#[derive(Debug, Clone, Copy)]
+pub struct CodecNegotiationHotInput {
+    pub host_supports_hevc: bool,
+    pub client_initiated_hevc: bool,
+    pub client_supports_hevc: bool,
+    pub existing_group_codec: ExistingGroupCodec,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CodecNegotiationFacts {
+    pub existing: ExistingGroupCodec,
+    pub host_supports_hevc: bool,
+    pub client_initiated_hevc: bool,
+    pub client_supports_hevc: bool,
+}
+
+fn chip_classify_codec_negotiation(
+    _cold: &CodecNegotiationColdPolicy,
+    hot: CodecNegotiationHotInput,
+) -> Result<CodecNegotiationFacts, String> {
+    Ok(CodecNegotiationFacts {
+        existing: hot.existing_group_codec,
+        host_supports_hevc: hot.host_supports_hevc,
+        client_initiated_hevc: hot.client_initiated_hevc,
+        client_supports_hevc: hot.client_supports_hevc || hot.client_initiated_hevc,
+    })
+}
+
+fn chip_decide_codec_negotiation(
+    cold: &CodecNegotiationColdPolicy,
+    facts: CodecNegotiationFacts,
+) -> Result<CodecNegotiationAction, String> {
+    let row = table_engine::find_rule(cold.rules, |r| {
+        r.existing == facts.existing
+            && r.host_supports_hevc.is_none_or(|v| v == facts.host_supports_hevc)
+            && r.client_initiated_hevc.is_none_or(|v| v == facts.client_initiated_hevc)
+            && r.client_supports_hevc.is_none_or(|v| v == facts.client_supports_hevc)
+    })
+    .map_err(str::to_string)?
+    .ok_or_else(|| "CODEC_NEGOTIATION_NO_MATCH".to_string())?;
+    Ok(row.action)
+}
+
+#[compile_chips(typed)]
+pub fn codec_negotiation_chips() -> impl CompositeChip<
+    CodecNegotiationColdPolicy,
+    CodecNegotiationHotInput,
+    CodecNegotiationAction,
+> {
+    StaticChain::bind_chips(
+        "media.stream_start.codec_negotiation",
+        "codec_negotiation_hot",
+        "codec_negotiation_action",
+        [
+            Chip::new("classify_codec_negotiation", "codec_negotiation_hot", "codec_negotiation_facts", Effect::Pure, chip_classify_codec_negotiation),
+            Chip::new("decide_codec_negotiation", "codec_negotiation_facts", "codec_negotiation_action", Effect::Pure, chip_decide_codec_negotiation),
+        ],
+    )
+}
+
+/// Pure helper classifying legacy and capability-declaring client video profiles.
+/// Clients that omit `supported_codecs` and do not explicitly request `hevc`/`h265`
+/// (e.g. HarmonyOS prior to LAN upgrade) ALWAYS classify as `(false, false)`.
+pub fn classify_client_codec_capabilities(
+    preferred_codec: Option<&str>,
+    supported_codecs: Option<&[String]>,
+) -> (bool, bool) {
+    let is_hevc_token = |raw: &str| {
+        matches!(raw.trim().to_ascii_lowercase().as_str(), "hevc" | "h265")
+    };
+    let client_initiated_hevc = preferred_codec.is_some_and(is_hevc_token);
+    let client_supports_hevc = client_initiated_hevc
+        || supported_codecs.is_some_and(|list| list.iter().any(|c| is_hevc_token(c)));
+    (client_initiated_hevc, client_supports_hevc)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1870,6 +1996,62 @@ mod tests {
         assert_eq!(
             stage_fallback_chips().run(&FlagRowPolicy { rules: NO_ATLAS_FALLBACK_RULES }, fb_hot).unwrap().value,
             StageFallbackAction::RejectUnavailable
+        );
+    }
+
+    #[test]
+    fn codec_negotiation_chips_exhaustive_truth_table() {
+        let mut count = 0;
+        for existing in [ExistingGroupCodec::None, ExistingGroupCodec::H264, ExistingGroupCodec::Hevc] {
+            for host_supports_hevc in [false, true] {
+                for client_initiated_hevc in [false, true] {
+                    for client_supports_hevc in [false, true] {
+                        let action = codec_negotiation_chips()
+                            .run(
+                                &DEFAULT_CODEC_NEGOTIATION_COLD_POLICY,
+                                CodecNegotiationHotInput {
+                                    host_supports_hevc,
+                                    client_initiated_hevc,
+                                    client_supports_hevc,
+                                    existing_group_codec: existing,
+                                },
+                            )
+                            .unwrap();
+                        count += 1;
+                        let effective_supports = client_supports_hevc || client_initiated_hevc;
+                        match existing {
+                            ExistingGroupCodec::None => {
+                                if host_supports_hevc && client_initiated_hevc {
+                                    assert_eq!(action, CodecNegotiationAction::StartFreshHevc);
+                                } else {
+                                    assert_eq!(action, CodecNegotiationAction::StartFreshH264);
+                                }
+                            }
+                            ExistingGroupCodec::H264 => {
+                                // Never upgrade an active H.264 shared group to HEVC.
+                                assert_eq!(action, CodecNegotiationAction::ReuseExistingH264);
+                            }
+                            ExistingGroupCodec::Hevc => {
+                                if effective_supports {
+                                    assert_eq!(action, CodecNegotiationAction::ReuseExistingHevc);
+                                } else {
+                                    // Shared conflict with non-H265 / legacy HarmonyOS client -> fall back to H.264.
+                                    assert_eq!(action, CodecNegotiationAction::FallbackSharedGroupToH264);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(count, 24);
+        assert_eq!(classify_client_codec_capabilities(None, None), (false, false));
+        assert_eq!(classify_client_codec_capabilities(Some("auto"), None), (false, false));
+        assert_eq!(classify_client_codec_capabilities(Some("h264"), None), (false, false));
+        assert_eq!(classify_client_codec_capabilities(Some("hevc"), None), (true, true));
+        assert_eq!(
+            classify_client_codec_capabilities(Some("h264"), Some(&["hevc".to_string(), "h264".to_string()])),
+            (false, true)
         );
     }
 }

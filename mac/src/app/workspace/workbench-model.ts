@@ -23,6 +23,7 @@ import type { EditableHost, Host } from '@zterm/shared';
 import { selectWorkspaceFocus } from '@zterm/shared/workspace/workspace-focus';
 import {
   buildLocalTmuxMacRuntimeKey,
+  buildRemoteControlMacRuntimeKey,
   buildRemoteMacRuntimeKey,
   createEmptyMacTab,
   createLocalTmuxMacTab,
@@ -61,6 +62,12 @@ import {
   type MacSharedGroupLayoutRecord,
   type SharedGroupLeafCandidate,
 } from './shared-group-layout-memory';
+import {
+  resolveMacRemoteStreamSourceKind,
+  resolveMacStreamSourceBehavior,
+  type MacRemoteStreamSourceKind,
+} from '../../operators/mac-source-policy';
+export type { MacRemoteStreamSourceKind };
 export interface MacRemoteStreamSlotMeta {
   targetId: string;
   pid: number;
@@ -85,6 +92,7 @@ export interface MacWorkbenchTab extends WorkspaceTab {
   webUrl?: string;
   preferredTargetKind?: 'browser' | 'any';
   remoteStreamSourceKey?: string;
+  remoteStreamSourceKind?: MacRemoteStreamSourceKind;
   remoteStreamSlot?: MacRemoteStreamSlotMeta;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
@@ -246,6 +254,11 @@ function buildConnectionRuntimeKey(target: EditableHost, persistedHostId?: strin
   const sessionName = target.sessionName.trim();
   return buildRemoteMacRuntimeKey(serverId, sessionName);
 }
+function buildRemoteControlRuntimeKey(target: EditableHost, persistedHostId?: string): MacRuntimeKey {
+  const serverId = persistedHostId?.trim()
+    || `${target.bridgeHost.trim()}:${Math.max(1, Math.floor(target.bridgePort || DEFAULT_BRIDGE_PORT))}`;
+  return buildRemoteControlMacRuntimeKey(serverId);
+}
 export function createEmptyTab(): MacWorkbenchTab {
   return {
     id: createId('tab'),
@@ -254,30 +267,52 @@ export function createEmptyTab(): MacWorkbenchTab {
   };
 }
 export function createConnectionTab(target: EditableHost, persistedHostId?: string, kind: 'connection' | 'remote-stream' = 'connection'): MacWorkbenchTab {
+  if (kind === 'remote-stream') {
+    return createRemoteStreamTab(target, persistedHostId);
+  }
   return {
     id: createId('tab'),
     kind,
-    title: kind === 'remote-stream' ? `Stream · ${target.name || target.bridgeHost}` : buildConnectionTitle(target),
+    title: buildConnectionTitle(target),
     runtimeKey: buildConnectionRuntimeKey(target, persistedHostId),
     persistedHostId,
     sessionName: target.sessionName,
     draftTarget: { ...target },
   };
 }
+const STREAM_SOURCE_TITLE_SUFFIX_TABLE: Readonly<Record<MacRemoteStreamSourceKind, string>> = Object.freeze({
+  group: '共享组合',
+  standalone: '独立应用',
+  fullscreen: '独立全屏',
+  browser: '浏览器',
+});
 export function createRemoteStreamTab(
   target: EditableHost,
   persistedHostId?: string,
-  options?: { preferredTargetKind?: 'browser' | 'any' },
+  options?: {
+    sourceKind?: MacRemoteStreamSourceKind;
+    preferredTargetKind?: 'browser' | 'any';
+    targetId?: string;
+    appTitle?: string;
+  },
 ): MacWorkbenchTab {
   const hostLabel = target.name.trim() || target.bridgeHost.trim() || 'Desktop';
+  const sourceKind: MacRemoteStreamSourceKind = options?.sourceKind
+    ?? (options?.preferredTargetKind === 'browser' ? 'browser' : 'group');
+  const behavior = resolveMacStreamSourceBehavior(sourceKind);
+  const titleSuffix = options?.appTitle?.trim() || STREAM_SOURCE_TITLE_SUFFIX_TABLE[sourceKind];
   return {
     id: createId('tab'),
     kind: 'remote-stream',
-    title: options?.preferredTargetKind === 'browser' ? `${hostLabel} · 浏览器` : `串流 · ${hostLabel}`,
-    runtimeKey: buildConnectionRuntimeKey(target, persistedHostId),
+    title: `${hostLabel} · ${titleSuffix}`,
+    runtimeKey: buildRemoteControlRuntimeKey(target, persistedHostId),
     persistedHostId,
     draftTarget: { ...target },
-    ...(options?.preferredTargetKind ? { preferredTargetKind: options.preferredTargetKind } : {}),
+    remoteStreamSourceKind: sourceKind,
+    remoteStreamIsolation: behavior.isolation,
+    ...(behavior.defaultMode ? { remoteStreamMode: behavior.defaultMode } : {}),
+    ...(behavior.preferBrowserTarget ? { preferredTargetKind: 'browser' as const } : (options?.preferredTargetKind ? { preferredTargetKind: options.preferredTargetKind } : {})),
+    ...(options?.targetId ? { remoteStreamTargetId: options.targetId } : {}),
   };
 }
 export function createWebTab(url = 'https://www.google.com', title?: string): MacWorkbenchTab {
@@ -1197,6 +1232,7 @@ export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts:
       ipv4Host: persisted.ipv4Host,
       signalUrl: persisted.signalUrl,
       transportMode: persisted.transportMode,
+      hostCapabilities: persisted.hostCapabilities,
     } satisfies EditableHost;
   }
   if (source === 'resolve-from-draft-target' && tab?.draftTarget) {
@@ -1218,24 +1254,40 @@ function hydrateRemoteTabFromRecord(
   hosts: Host[],
 ): MacWorkbenchTab {
   const persistedHost = tab.serverId ? hosts.find((host) => host.id === tab.serverId) : undefined;
+  const resolvedRuntimeKey = kind === 'remote-stream'
+    ? (tab.runtimeKey?.startsWith('remote-control:')
+      ? tab.runtimeKey
+      : (tab.serverId ? buildRemoteControlMacRuntimeKey(tab.serverId) : tab.runtimeKey))
+    : tab.runtimeKey;
+  const resolvedSourceKind = kind === 'remote-stream'
+    ? resolveMacRemoteStreamSourceKind(tab)
+    : undefined;
+  const isNonGroupStream = kind === 'remote-stream' && resolvedSourceKind !== 'group';
   return {
     id: tab.id,
     kind,
     title: tab.title,
-    runtimeKey: tab.runtimeKey,
+    runtimeKey: resolvedRuntimeKey,
     persistedHostId: tab.serverId,
     sessionName: tab.sessionName,
     ...(tab.preferredTargetKind ? { preferredTargetKind: tab.preferredTargetKind } : {}),
-    ...(tab.remoteStreamSourceKey ? { remoteStreamSourceKey: tab.remoteStreamSourceKey } : {}),
-    ...(tab.remoteStreamMode ? { remoteStreamMode: tab.remoteStreamMode } : {}),
+    ...(resolvedSourceKind ? { remoteStreamSourceKind: resolvedSourceKind } : {}),
+    ...(!isNonGroupStream && tab.remoteStreamSourceKey ? { remoteStreamSourceKey: tab.remoteStreamSourceKey } : {}),
+    ...(resolvedSourceKind === 'fullscreen'
+      ? { remoteStreamMode: 'desktop' as const }
+      : (tab.remoteStreamMode ? { remoteStreamMode: tab.remoteStreamMode } : {})),
     ...(tab.remoteStreamTargetId ? { remoteStreamTargetId: tab.remoteStreamTargetId } : {}),
     ...(tab.remoteStreamAppName ? { remoteStreamAppName: tab.remoteStreamAppName } : {}),
     ...(tab.remoteStreamAppBundleId ? { remoteStreamAppBundleId: tab.remoteStreamAppBundleId } : {}),
-    ...(tab.remoteStreamIsolation ? { remoteStreamIsolation: tab.remoteStreamIsolation } : {}),
-    ...(tab.remoteStreamSelectedTargetIds && tab.remoteStreamSelectedTargetIds.length > 0
+    ...(isNonGroupStream
+      ? { remoteStreamIsolation: 'standalone' as const }
+      : (tab.remoteStreamIsolation ? { remoteStreamIsolation: tab.remoteStreamIsolation } : {})),
+    ...((!isNonGroupStream || (resolvedSourceKind === 'standalone' && tab.remoteStreamSelectedTargetIds?.length === 1))
+      && tab.remoteStreamSelectedTargetIds && tab.remoteStreamSelectedTargetIds.length > 0
       ? { remoteStreamSelectedTargetIds: [...tab.remoteStreamSelectedTargetIds] }
       : {}),
-    ...(tab.remoteStreamSelectedApps && tab.remoteStreamSelectedApps.length > 0
+    ...((!isNonGroupStream || (resolvedSourceKind === 'standalone' && tab.remoteStreamSelectedApps?.length === 1))
+      && tab.remoteStreamSelectedApps && tab.remoteStreamSelectedApps.length > 0
       ? { remoteStreamSelectedApps: tab.remoteStreamSelectedApps.map((app) => ({ ...app })) }
       : {}),
     draftTarget: persistedHost ? {
@@ -1251,6 +1303,16 @@ function hydrateRemoteTabFromRecord(
       pinned: persistedHost.pinned,
       lastConnected: persistedHost.lastConnected,
       autoCommand: persistedHost.autoCommand,
+      relayHostId: persistedHost.relayHostId,
+      daemonHostId: persistedHost.daemonHostId,
+      relayDeviceId: persistedHost.relayDeviceId,
+      relayEndpointCandidates: persistedHost.relayEndpointCandidates,
+      tailscaleHost: persistedHost.tailscaleHost,
+      ipv6Host: persistedHost.ipv6Host,
+      ipv4Host: persistedHost.ipv4Host,
+      signalUrl: persistedHost.signalUrl,
+      transportMode: persistedHost.transportMode,
+      hostCapabilities: persistedHost.hostCapabilities,
     } : undefined,
   };
 }
@@ -1270,6 +1332,7 @@ function serializeRemoteTabToRecord(
     sessionName,
     preferredTargetKind: tab.preferredTargetKind,
     remoteStreamSourceKey: tab.remoteStreamSourceKey,
+    remoteStreamSourceKind: tab.remoteStreamSourceKind,
     remoteStreamMode: tab.remoteStreamMode,
     remoteStreamTargetId: tab.remoteStreamTargetId,
     remoteStreamAppName: tab.remoteStreamAppName,
@@ -1303,6 +1366,8 @@ export function updateRemoteStreamTabTarget(
     targetId?: string;
     appName?: string;
     appBundleId?: string;
+    sourceKind?: MacRemoteStreamSourceKind;
+    mode?: 'desktop' | 'multi-app' | 'fullscreen-app' | null;
     isolation?: 'merged' | 'standalone';
     selectedTargetIds?: string[];
     selectedApps?: MacRemoteStreamAppDescriptor[];
@@ -1311,29 +1376,41 @@ export function updateRemoteStreamTabTarget(
   },
 ): MacWorkbenchState {
   let changed = false;
+  let closeStaleFollowers = false;
   const nextWs = updateWorkspacePane(state.workspace, paneId, (pane) => ({
     ...pane,
     tabs: pane.tabs.map((tab) => {
       if (tab.id !== tabId) return tab;
+      const nextSourceKind = patch.sourceKind !== undefined ? patch.sourceKind : tab.remoteStreamSourceKind;
+      const switchingToNonGroup = nextSourceKind !== undefined && nextSourceKind !== 'group';
       const nextTargetId = patch.targetId !== undefined ? patch.targetId : tab.remoteStreamTargetId;
       const nextAppName = patch.appName !== undefined ? patch.appName : tab.remoteStreamAppName;
       const nextAppBundleId = patch.appBundleId !== undefined ? patch.appBundleId : tab.remoteStreamAppBundleId;
-      const nextIsolation = patch.isolation !== undefined ? patch.isolation : tab.remoteStreamIsolation;
-      const nextSelectedIds = patch.selectedTargetIds !== undefined
-        ? patch.selectedTargetIds
-        : tab.remoteStreamSelectedTargetIds;
-      const nextSelectedApps = patch.selectedApps !== undefined
-        ? patch.selectedApps
-        : tab.remoteStreamSelectedApps;
+      const nextIsolation = switchingToNonGroup
+        ? 'standalone'
+        : (patch.isolation !== undefined ? patch.isolation : tab.remoteStreamIsolation);
+      const nextMode = patch.mode !== undefined
+        ? (patch.mode ?? undefined)
+        : (switchingToNonGroup
+          ? (nextSourceKind === 'fullscreen' ? 'desktop' : undefined)
+          : tab.remoteStreamMode);
+      const nextSelectedIds = switchingToNonGroup
+        ? (nextSourceKind === 'standalone' && patch.selectedTargetIds?.length === 1 ? patch.selectedTargetIds : undefined)
+        : (patch.selectedTargetIds !== undefined ? patch.selectedTargetIds : tab.remoteStreamSelectedTargetIds);
+      const nextSelectedApps = switchingToNonGroup
+        ? (nextSourceKind === 'standalone' && patch.selectedApps?.length === 1 ? patch.selectedApps : undefined)
+        : (patch.selectedApps !== undefined ? patch.selectedApps : tab.remoteStreamSelectedApps);
       const nextTitle = patch.title && patch.title.trim() ? patch.title.trim() : tab.title;
-      const nextSourceKey = patch.detachSource ? undefined : tab.remoteStreamSourceKey;
-      const nextSlot = patch.detachSource ? undefined : tab.remoteStreamSlot;
+      const nextSourceKey = (patch.detachSource || switchingToNonGroup) ? undefined : tab.remoteStreamSourceKey;
+      const nextSlot = (patch.detachSource || switchingToNonGroup) ? undefined : tab.remoteStreamSlot;
       const sameSelected = (nextSelectedIds?.length ?? 0) === (tab.remoteStreamSelectedTargetIds?.length ?? 0)
         && (nextSelectedIds ?? []).every((id, i) => id === tab.remoteStreamSelectedTargetIds?.[i]);
       if (
         nextTargetId === tab.remoteStreamTargetId
         && nextAppName === tab.remoteStreamAppName
         && nextAppBundleId === tab.remoteStreamAppBundleId
+        && nextSourceKind === tab.remoteStreamSourceKind
+        && nextMode === tab.remoteStreamMode
         && nextIsolation === tab.remoteStreamIsolation
         && sameSelected
         && sameRemoteStreamSelectedApps(nextSelectedApps, tab.remoteStreamSelectedApps)
@@ -1344,12 +1421,17 @@ export function updateRemoteStreamTabTarget(
         return tab;
       }
       changed = true;
+      if (switchingToNonGroup) {
+        closeStaleFollowers = true;
+      }
       return {
         ...tab,
         title: nextTitle,
         remoteStreamTargetId: nextTargetId,
         remoteStreamAppName: nextAppName,
         remoteStreamAppBundleId: nextAppBundleId,
+        remoteStreamSourceKind: nextSourceKind,
+        remoteStreamMode: nextMode,
         remoteStreamIsolation: nextIsolation,
         remoteStreamSelectedTargetIds: nextSelectedIds,
         remoteStreamSelectedApps: nextSelectedApps,
@@ -1358,7 +1440,22 @@ export function updateRemoteStreamTabTarget(
       };
     }),
   }));
-  return changed ? withWorkspaceProjection(state, nextWs) : state;
+  if (!changed) return state;
+  let result = withWorkspaceProjection(state, nextWs);
+  if (closeStaleFollowers) {
+    const followerIds: string[] = [];
+    for (const p of result.workspace.panes) {
+      for (const t of p.tabs) {
+        if (t.remoteStreamSourceKey === tabId) {
+          followerIds.push(t.id);
+        }
+      }
+    }
+    for (const id of followerIds) {
+      result = closeTab(result, id);
+    }
+  }
+  return result;
 }
 
 export function openStandaloneAppPanels(
@@ -1379,6 +1476,7 @@ export function openStandaloneAppPanels(
   const firstCanonicalName = firstApp.appName || extractCanonicalAppName(firstApp.title, firstApp.appBundleId) || undefined;
   let next = updateRemoteStreamTabTarget(state, sourcePaneId, sourceTabId, {
     targetId: firstApp.targetId,
+    sourceKind: 'standalone',
     ...(firstCanonicalName ? { appName: firstCanonicalName } : {}),
     ...(firstApp.appBundleId ? { appBundleId: firstApp.appBundleId } : {}),
     isolation: 'standalone',
@@ -1419,6 +1517,7 @@ export function openStandaloneAppPanels(
       draftTarget: sourceTab.draftTarget,
       preferredTargetKind: sourceTab.preferredTargetKind,
       remoteStreamTargetId: app.targetId,
+      remoteStreamSourceKind: 'standalone',
       ...(canonicalAppName ? { remoteStreamAppName: canonicalAppName } : {}),
       ...(app.appBundleId ? { remoteStreamAppBundleId: app.appBundleId } : {}),
       remoteStreamIsolation: 'standalone',
@@ -1484,7 +1583,7 @@ export const WORKBENCH_TAB_KIND_CODEC_TABLE: Readonly<Record<MacWorkbenchTab['ki
   'remote-stream': {
     resolveRuntimeKey: (tab, hosts) => {
       const target = resolveTabTarget(tab, hosts);
-      return target ? buildConnectionRuntimeKey(target, tab.persistedHostId) : null;
+      return target ? buildRemoteControlRuntimeKey(target, tab.persistedHostId) : null;
     },
     fromRecord: (tab, hosts) => hydrateRemoteTabFromRecord('remote-stream', tab, hosts),
     toRecord: (tab, hosts) => serializeRemoteTabToRecord('remote-stream', tab, hosts),
@@ -1499,6 +1598,10 @@ const RECORD_KIND_TO_WORKBENCH_KIND_TABLE: Readonly<Record<MacTabRecord['kind'],
 };
 export function resolveTabRuntimeKey(tab: MacWorkbenchTab | null | undefined, hosts: Host[]): MacRuntimeKey | null {
   if (!tab || tab.kind === 'empty') return null;
+  if (tab.kind === 'remote-stream' && (!tab.runtimeKey || !tab.runtimeKey.startsWith('remote-control:'))) {
+    return WORKBENCH_TAB_KIND_CODEC_TABLE['remote-stream'].resolveRuntimeKey(tab, hosts)
+      ?? (tab.persistedHostId ? buildRemoteControlMacRuntimeKey(tab.persistedHostId) : tab.runtimeKey ?? null);
+  }
   return tab.runtimeKey ?? WORKBENCH_TAB_KIND_CODEC_TABLE[tab.kind].resolveRuntimeKey(tab, hosts);
 }
 export function listWorkbenchRuntimeKeys(state: MacWorkbenchState, hosts: Host[]): MacRuntimeKey[] {

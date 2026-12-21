@@ -752,6 +752,7 @@ mod source_tests {
                 audio_enabled: None,
                 video_profile: zterm_protocol::RemoteWindowVideoProfile {
                     preferred_codec: None,
+                    supported_codecs: None,
                     preference: "balanced".into(),
                     max_capture_width: 1920,
                     max_capture_height: 1080,
@@ -1769,6 +1770,423 @@ async fn current_catalog() -> Option<Value> {
     }).await.ok()?.ok()
 }
 
+fn decide_codec_negotiation(
+    profile: &zterm_protocol::RemoteWindowVideoProfile,
+    existing_group_codec: crate::media_chips::ExistingGroupCodec,
+) -> crate::media_chips::CodecNegotiationAction {
+    use crate::media_chips::{
+        classify_client_codec_capabilities, codec_negotiation_chips, CodecNegotiationHotInput,
+        DEFAULT_CODEC_NEGOTIATION_COLD_POLICY,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
+    let (client_initiated_hevc, client_supports_hevc) = classify_client_codec_capabilities(
+        profile.preferred_codec.as_deref(),
+        profile.supported_codecs.as_deref(),
+    );
+    codec_negotiation_chips()
+        .run(
+            &DEFAULT_CODEC_NEGOTIATION_COLD_POLICY,
+            CodecNegotiationHotInput {
+                host_supports_hevc: cfg!(target_os = "macos"),
+                client_initiated_hevc,
+                client_supports_hevc,
+                existing_group_codec,
+            },
+        )
+        .expect("complete codec negotiation rules")
+}
+
+/// Downgrades a shared HEVC encoder group back to H.264 when a joining/sharing
+/// client does not support H.265 (e.g. legacy HarmonyOS or non-HEVC client).
+#[allow(clippy::too_many_arguments)]
+async fn downgrade_shared_group_to_h264(
+    state: &Arc<AppState>,
+    hevc_key: EncoderKey,
+    target_pid: i32,
+    target_window_id: u32,
+    target_display_id: u32,
+    crop_rect: Option<(f64, f64, f64, f64)>,
+    fallback_demand: EncodingDemand,
+    audio_enabled: bool,
+) -> Option<(EncoderKey, Arc<CaptureVtSession>)> {
+    let h264_key = EncoderKey {
+        codec_id: 0,
+        ..hevc_key
+    };
+    if let Some(existing_h264) = state
+        .shared_encoders
+        .lock()
+        .await
+        .get(&h264_key)
+        .filter(|c| !c.is_encoder_wedged())
+        .cloned()
+    {
+        return Some((h264_key, existing_h264));
+    }
+    let old_hevc = state.shared_encoders.lock().await.get(&hevc_key).cloned()?;
+    let (dims_w, dims_h) = old_hevc.dimensions();
+    let tiles = old_hevc.tiles();
+    let is_atlas = !tiles.is_empty() || hevc_key.target_pid == crate::workspace_atlas::ATLAS_PID;
+    let applied_demand = state
+        .shared_encoder_applied
+        .lock()
+        .await
+        .get(&hevc_key)
+        .copied()
+        .unwrap_or(fallback_demand);
+    let capture_cfg = CaptureConfig {
+        codec: VideoCodec::H264,
+        width: dims_w.max(320),
+        height: dims_h.max(240),
+        fps: applied_demand.fps.clamp(10, 144),
+        bitrate_bps: applied_demand.bitrate_bps.max(500_000),
+        keyframe_interval_sec: applied_demand.gop.clamp(1, 30),
+        target_pid: if is_atlas { crate::workspace_atlas::ATLAS_PID } else { target_pid },
+        target_window_id: if is_atlas { hevc_key.target_window_id } else { target_window_id },
+        target_display_id,
+        crop_x: if is_atlas { 0.0 } else { crop_rect.map(|r| r.0).unwrap_or(0.0) },
+        crop_y: if is_atlas { 0.0 } else { crop_rect.map(|r| r.1).unwrap_or(0.0) },
+        crop_w: if is_atlas { 0.0 } else { crop_rect.map(|r| r.2).unwrap_or(0.0) },
+        crop_h: if is_atlas { 0.0 } else { crop_rect.map(|r| r.3).unwrap_or(0.0) },
+        shows_cursor: applied_demand.shows_cursor,
+        game_mode: applied_demand.game_mode,
+        audio_enabled,
+        is_lan_direct: false,
+        on_audio: Some(Arc::new({
+            let audio_registry = Arc::clone(&state.audio_subscribers);
+            move |pcm: &[i16], sample_rate: u32| {
+                publish_audio_pcm_to_subscribers(&audio_registry, pcm, sample_rate);
+            }
+        })),
+    };
+    let started = {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            if is_atlas && !tiles.is_empty() {
+                CaptureVtSession::start_with_tiles(capture_cfg, (dims_w, dims_h), &tiles)
+            } else {
+                CaptureVtSession::start(capture_cfg)
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            CaptureVtSession::start(capture_cfg)
+        }
+    };
+    let (new_cap, _primary_slot) = match started {
+        Ok(res) => res,
+        Err(err) => {
+            tracing::warn!(?hevc_key, %err, "failed to start H.264 fallback capture for shared HEVC group");
+            return None;
+        }
+    };
+    let arc_new = Arc::new(new_cap);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        let cap_wait = Arc::clone(&arc_new);
+        let startup_ok = tokio::task::spawn_blocking(move || cap_wait.wait_for_startup(8000))
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|r| r)
+            .is_ok();
+        if !startup_ok {
+            crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
+            tracing::warn!(?hevc_key, "H.264 fallback capture timed out during shared HEVC downgrade");
+            return None;
+        }
+    }
+    tracing::info!(
+        ?hevc_key,
+        ?h264_key,
+        "downgrading shared HEVC encoder group to H.264 for non-HEVC client compatibility"
+    );
+    {
+        let mut encoders = state.shared_encoders.lock().await;
+        encoders.insert(h264_key, Arc::clone(&arc_new));
+        encoders.remove(&hevc_key);
+    }
+    {
+        let mut applied = state.shared_encoder_applied.lock().await;
+        applied.insert(h264_key, applied_demand);
+        applied.remove(&hevc_key);
+    }
+    {
+        let mut metas = state.atlas_metas.lock().await;
+        if let Some(meta) = metas.remove(&hevc_key) {
+            metas.insert(h264_key, meta);
+        }
+    }
+    let evicted: Vec<(String, ActiveStreamOwner)> = {
+        let mut guard = state.active_streams.lock().await;
+        let ids: Vec<String> = guard
+            .iter()
+            .filter(|(_, s)| s.encoder_key == hevc_key)
+            .map(|(sid, _)| sid.clone())
+            .collect();
+        ids.into_iter()
+            .filter_map(|sid| guard.remove(&sid).map(|owner| (sid, owner)))
+            .collect()
+    };
+    for (sid, owner) in evicted {
+        let _ = owner.out_tx.send(json!({
+            "type": "remote-window-error",
+            "payload": {
+                "streamId": sid,
+                "code": "remote_window_codec_fallback_h264",
+                "message": "共享组合已为兼容客户端回退至 H.264，正在自动重连",
+            }
+        }));
+        release_stream_owner(owner, state).await;
+    }
+    crate::encoder_pool::drop_captures_blocking(vec![old_hevc]).await;
+    Some((h264_key, arc_new))
+}
+
+pub(crate) async fn reconcile_atlas_packing_mode(
+    encoder_key: EncoderKey,
+    state: &Arc<AppState>,
+) {
+    if encoder_key.target_pid != crate::workspace_atlas::ATLAS_PID {
+        return;
+    }
+    let snapshot = {
+        let guard = state.active_streams.lock().await;
+        let mut has_any = false;
+        let mut has_mobile = false;
+        let mut bw_ok = true;
+        let mut is_lan_direct = false;
+        let mut audio_enabled = false;
+        let mut max_bps = 0u32;
+        let mut max_fps = 0u32;
+        let mut min_gop = 20u32;
+        let mut shows_cursor = false;
+        let mut game_mode = false;
+        for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
+            has_any = true;
+            if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
+                has_mobile = true;
+            }
+            if active.relay_only
+                || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
+                || active.quality_lane == EncoderQualityLane::Smooth
+            {
+                bw_ok = false;
+            }
+            if active.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect {
+                is_lan_direct = true;
+            }
+            if active.remote_audio_enabled.load(Ordering::Relaxed) {
+                audio_enabled = true;
+            }
+            max_bps = max_bps.max(active.demand.bitrate_bps);
+            max_fps = max_fps.max(active.demand.fps);
+            min_gop = min_gop.min(active.demand.gop);
+            shows_cursor |= active.demand.shows_cursor;
+            game_mode |= active.demand.game_mode;
+        }
+        has_any.then_some((
+            crate::workspace_atlas::decide_atlas_packing_mode(has_mobile, bw_ok),
+            is_lan_direct,
+            audio_enabled,
+            EncodingDemand {
+                bitrate_bps: max_bps.max(1_500_000),
+                fps: max_fps.clamp(10, 144),
+                gop: min_gop.clamp(1, 30),
+                shows_cursor,
+                game_mode,
+            },
+        ))
+    };
+    let Some((desired_mode, is_lan_direct, audio_enabled, fallback_demand)) = snapshot else {
+        return;
+    };
+    let meta = {
+        let metas = state.atlas_metas.lock().await;
+        metas.get(&encoder_key).cloned()
+    };
+    let Some(meta) = meta else {
+        return;
+    };
+    if meta.mode == desired_mode {
+        return;
+    }
+    let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles(
+        &meta.members,
+        meta.primary,
+        meta.cols,
+        meta.rows,
+        desired_mode,
+    ) else {
+        return;
+    };
+    let applied_demand = state
+        .shared_encoder_applied
+        .lock()
+        .await
+        .get(&encoder_key)
+        .copied()
+        .unwrap_or(fallback_demand);
+    let capture_cfg = CaptureConfig {
+        codec: if encoder_key.codec_id == 1 { VideoCodec::Hevc } else { VideoCodec::H264 },
+        width: atlas.canvas.0,
+        height: atlas.canvas.1,
+        fps: applied_demand.fps.clamp(10, 144),
+        bitrate_bps: applied_demand.bitrate_bps.max(500_000),
+        keyframe_interval_sec: applied_demand.gop.clamp(1, 30),
+        target_pid: crate::workspace_atlas::ATLAS_PID,
+        target_window_id: encoder_key.target_window_id,
+        target_display_id: encoder_key.target_display_id,
+        crop_x: 0.0,
+        crop_y: 0.0,
+        crop_w: 0.0,
+        crop_h: 0.0,
+        shows_cursor: applied_demand.shows_cursor,
+        game_mode: applied_demand.game_mode,
+        audio_enabled,
+        is_lan_direct,
+        on_audio: Some(Arc::new({
+            let audio_registry = Arc::clone(&state.audio_subscribers);
+            move |pcm: &[i16], sample_rate: u32| {
+                publish_audio_pcm_to_subscribers(&audio_registry, pcm, sample_rate);
+            }
+        })),
+    };
+    let started = {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            CaptureVtSession::start_with_tiles(capture_cfg, atlas.canvas, &atlas.tiles)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            CaptureVtSession::start(capture_cfg)
+        }
+    };
+    let Ok((new_cap, _primary_slot)) = started else {
+        tracing::warn!(?encoder_key, ?desired_mode, "failed to start replacement capture for atlas packing mode change");
+        return;
+    };
+    let arc_new = Arc::new(new_cap);
+    let startup_ok = {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            let cap_wait = Arc::clone(&arc_new);
+            tokio::task::spawn_blocking(move || cap_wait.wait_for_startup(8000))
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|r| r)
+                .is_ok()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            true
+        }
+    };
+    if !startup_ok {
+        crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
+        tracing::warn!(?encoder_key, ?desired_mode, "replacement atlas capture timed out during mode switch");
+        return;
+    }
+    let still_desired = {
+        let metas = state.atlas_metas.lock().await;
+        let Some(cur_meta) = metas.get(&encoder_key) else {
+            crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
+            return;
+        };
+        if cur_meta.mode == desired_mode {
+            false
+        } else {
+            let guard = state.active_streams.lock().await;
+            let mut has_any = false;
+            let mut has_mobile = false;
+            let mut bw_ok = true;
+            for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
+                has_any = true;
+                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
+                    has_mobile = true;
+                }
+                if active.relay_only
+                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
+                    || active.quality_lane == EncoderQualityLane::Smooth
+                {
+                    bw_ok = false;
+                }
+            }
+            has_any && crate::workspace_atlas::decide_atlas_packing_mode(has_mobile, bw_ok) == desired_mode
+        }
+    };
+    if !still_desired {
+        crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
+        return;
+    }
+    let subs: Vec<(String, Arc<WebRtcStreamSession>, crate::encoder_pool::OutboundWsTx, Vec<(i32, u32, String)>)> = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .iter()
+            .filter(|(_, a)| a.encoder_key == encoder_key)
+            .map(|(sid, a)| (sid.clone(), Arc::clone(&a.webrtc), a.out_tx.clone(), a.requested_windows.clone()))
+            .collect()
+    };
+    for (_, webrtc, _, _) in &subs {
+        let slot = arc_new.subscribe();
+        webrtc.swap_shared_group_capture(Arc::clone(&arc_new), slot).await;
+    }
+    let old_cap = state
+        .shared_encoders
+        .lock()
+        .await
+        .insert(encoder_key, Arc::clone(&arc_new));
+    {
+        let mut metas = state.atlas_metas.lock().await;
+        if let Some(m) = metas.get_mut(&encoder_key) {
+            m.mode = desired_mode;
+        }
+    }
+    {
+        let mut guard = state.active_streams.lock().await;
+        for active in guard.values_mut().filter(|a| a.encoder_key == encoder_key) {
+            #[cfg(target_os = "macos")]
+            {
+                active.source_slot = arc_new.source_slot();
+            }
+            active.workspace_atlas = Some(atlas.layout.clone());
+            active.canvas_width = atlas.canvas.0;
+            active.canvas_height = atlas.canvas.1;
+        }
+    }
+    if let Some(prev) = old_cap {
+        crate::encoder_pool::drop_captures_blocking(vec![prev]).await;
+    }
+    let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
+        guard
+            .as_ref()
+            .and_then(|(_, val)| val.get("windows").and_then(Value::as_array).cloned())
+    });
+    let group_id = build_active_group_id(encoder_key);
+    let rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
+    for (sid, _, tx, req_windows) in &subs {
+        let members_json = build_members_json(cached_windows.as_deref(), req_windows);
+        let _ = tx.send(json!({
+            "type": "remote-window-atlas-layout",
+            "payload": {
+                "streamId": sid,
+                "layoutRev": rev,
+                "groupId": group_id,
+                "members": members_json,
+                "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
+                "tiledLayout": atlas.layout,
+            }
+        }));
+    }
+    tracing::info!(
+        ?encoder_key,
+        ?desired_mode,
+        canvas_w = atlas.canvas.0,
+        canvas_h = atlas.canvas.1,
+        subscribers = subs.len(),
+        "switched shared atlas packing mode in-place"
+    );
+}
+
 pub(crate) async fn handle_start_v2(
     conn_id: u64,
     mut req: RemoteWindowStreamStartRequestV2Payload,
@@ -1843,7 +2261,7 @@ pub(crate) async fn handle_start_v2(
                 })
             };
             if let Some((
-                encoder_key,
+                mut encoder_key,
                 tiled_layout,
                 staged_slots,
                 requested_windows,
@@ -1858,13 +2276,51 @@ pub(crate) async fn handle_start_v2(
                 demand,
             )) = joined
             {
-                let shared_capture = state.shared_encoders.lock().await.get(&encoder_key).cloned();
-                if let Some(shared_capture) = shared_capture.filter(|c| !c.is_encoder_wedged()) {
-                    let codec = if encoder_key.codec_id == 1 {
-                        VideoCodec::Hevc
-                    } else {
-                        VideoCodec::H264
-                    };
+                let audio_default = req.audio_enabled.unwrap_or(false);
+                let existing_group_codec = if encoder_key.codec_id == 1 {
+                    crate::media_chips::ExistingGroupCodec::Hevc
+                } else {
+                    crate::media_chips::ExistingGroupCodec::H264
+                };
+                let codec_action = decide_codec_negotiation(&req.video_profile, existing_group_codec);
+                let resolved_join = match codec_action {
+                    crate::media_chips::CodecNegotiationAction::FallbackSharedGroupToH264 => {
+                        downgrade_shared_group_to_h264(
+                            state,
+                            encoder_key,
+                            focused_pid,
+                            focused_window_id,
+                            encoder_key.target_display_id,
+                            crop_rect,
+                            demand,
+                            audio_default,
+                        )
+                        .await
+                        .map(|(h264_key, cap)| (h264_key, cap, VideoCodec::H264))
+                    }
+                    crate::media_chips::CodecNegotiationAction::ReuseExistingHevc => {
+                        state
+                            .shared_encoders
+                            .lock()
+                            .await
+                            .get(&encoder_key)
+                            .filter(|c| !c.is_encoder_wedged())
+                            .cloned()
+                            .map(|cap| (encoder_key, cap, VideoCodec::Hevc))
+                    }
+                    _ => {
+                        state
+                            .shared_encoders
+                            .lock()
+                            .await
+                            .get(&encoder_key)
+                            .filter(|c| !c.is_encoder_wedged())
+                            .cloned()
+                            .map(|cap| (encoder_key, cap, VideoCodec::H264))
+                    }
+                };
+                if let Some((joined_key, shared_capture, codec)) = resolved_join {
+                    encoder_key = joined_key;
                     let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
                     let lane = classify_encoder_quality_lane(relay_only, is_smooth, demand.bitrate_bps);
                     let quality_preference = match lane {
@@ -1872,7 +2328,6 @@ pub(crate) async fn handle_start_v2(
                         EncoderQualityLane::Balanced => VideoQualityPreference::Balanced,
                         EncoderQualityLane::Smooth => VideoQualityPreference::Smooth,
                     };
-                    let audio_default = req.audio_enabled.unwrap_or(false);
                     if audio_default {
                         shared_capture.set_audio_capture_enabled(true);
                     }
@@ -2014,6 +2469,10 @@ pub(crate) async fn handle_start_v2(
                                 relay_only,
                                 network_tier: initial_network_tier,
                                 quality_lane: lane,
+                                client_class: crate::encoder_pool::classify_subscriber_client_class(
+                                    req.client_instance_id.as_deref(),
+                                    if adapt_geometry { Some("adapt") } else { Some("preserve") },
+                                ),
                                 requested_virtual_size: None,
                                 last_active_ms: if claim { now_ms } else { 0 },
                                 canvas_width: final_w,
@@ -2031,6 +2490,7 @@ pub(crate) async fn handle_start_v2(
                         );
                     }
                     reconcile_shared_encoder(encoder_key, state).await;
+                    reconcile_atlas_packing_mode(encoder_key, state).await;
                     let lane_role = match req.purpose.as_deref() {
                         Some("overview") => "overview".to_string(),
                         _ => "focus".to_string(),
@@ -2687,8 +3147,12 @@ pub(crate) async fn handle_start_v2(
         }
     }
 
-    let mut codec = match req.video_profile.preferred_codec.as_deref() {
-        Some("hevc") | Some("h265") if cfg!(target_os = "macos") => VideoCodec::Hevc,
+    // Client-initiated codec negotiation (H.265 MUST be initiated by client; legacy clients stay on H.264).
+    let mut codec = match decide_codec_negotiation(
+        &req.video_profile,
+        crate::media_chips::ExistingGroupCodec::None,
+    ) {
+        crate::media_chips::CodecNegotiationAction::StartFreshHevc => VideoCodec::Hevc,
         _ => VideoCodec::H264,
     };
     let game_mode = req.video_profile.game_mode.unwrap_or(false);
@@ -2747,13 +3211,22 @@ pub(crate) async fn handle_start_v2(
         target_display_id: enc_display_id,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
     };
-    if workspace && !effective_stage_targets.is_empty() {
-        let requested_pairs: Vec<(i32, u32)> = effective_stage_targets
-            .iter()
-            .map(|&(p, w, _)| (p, w))
-            .collect();
-        let superset_key = {
-            let encoders = state.shared_encoders.lock().await;
+    // Reconcile against any active encoder already serving this exact target (or superset atlas)
+    // across H.264 (0) and HEVC (1) so legacy clients never collide with or upgrade H.264 groups,
+    // and non-HEVC joiners cleanly downgrade conflicting HEVC groups back to H.264.
+    let matched_existing_key: Option<EncoderKey> = {
+        let encoders = state.shared_encoders.lock().await;
+        let h264_exact = EncoderKey { codec_id: 0, ..encoder_key };
+        let hevc_exact = EncoderKey { codec_id: 1, ..encoder_key };
+        if encoders.get(&h264_exact).is_some_and(|c| c.subscriber_count() > 0 && !c.is_encoder_wedged()) {
+            Some(h264_exact)
+        } else if encoders.get(&hevc_exact).is_some_and(|c| c.subscriber_count() > 0 && !c.is_encoder_wedged()) {
+            Some(hevc_exact)
+        } else if workspace && !effective_stage_targets.is_empty() {
+            let requested_pairs: Vec<(i32, u32)> = effective_stage_targets
+                .iter()
+                .map(|&(p, w, _)| (p, w))
+                .collect();
             let owned_entries: Vec<(EncoderKey, Vec<[u32; 6]>, bool, bool)> = encoders
                 .iter()
                 .map(|(k, cap)| {
@@ -2764,25 +3237,59 @@ pub(crate) async fn handle_start_v2(
                 .iter()
                 .map(|(k, tiles, active, wedged)| (*k, tiles.as_slice(), *active, *wedged))
                 .collect();
-            find_reusable_superset_atlas_key(&entries, encoder_key.codec_id, &requested_pairs)
+            find_reusable_superset_atlas_key(&entries, 0, &requested_pairs)
+                .or_else(|| find_reusable_superset_atlas_key(&entries, 1, &requested_pairs))
+        } else {
+            None
+        }
+    };
+    if let Some(matched_key) = matched_existing_key {
+        let existing_codec = if matched_key.codec_id == 1 {
+            crate::media_chips::ExistingGroupCodec::Hevc
+        } else {
+            crate::media_chips::ExistingGroupCodec::H264
         };
-        if let Some(matched_key) = superset_key {
-            if matched_key != encoder_key {
-                tracing::info!(
-                    requested_key = ?encoder_key,
-                    superset_key = ?matched_key,
-                    windows = ?requested_pairs,
-                    "reusing active superset atlas encoder for subset request"
-                );
-                if matched_key.codec_id != encoder_key.codec_id {
-                    codec = if matched_key.codec_id == 1 {
-                        VideoCodec::Hevc
-                    } else {
-                        VideoCodec::H264
-                    };
+        let negotiated = decide_codec_negotiation(&req.video_profile, existing_codec);
+        match negotiated {
+            crate::media_chips::CodecNegotiationAction::FallbackSharedGroupToH264 => {
+                let fallback_demand = EncodingDemand {
+                    bitrate_bps: effective_bitrate_bps,
+                    fps: req.video_profile.max_frame_rate_fps.clamp(10, 144),
+                    gop: req.video_profile.keyframe_interval_sec.unwrap_or(20).clamp(1, 30),
+                    shows_cursor: matches!(
+                        req.video_profile.cursor_mode.as_deref(),
+                        Some("both") | Some("remote-only")
+                    ),
+                    game_mode,
+                };
+                if let Some((h264_key, _)) = downgrade_shared_group_to_h264(
+                    state,
+                    matched_key,
+                    target_pid,
+                    target_window_id,
+                    target_display_id,
+                    None,
+                    fallback_demand,
+                    req.audio_enabled.unwrap_or(false),
+                )
+                .await
+                {
+                    codec = VideoCodec::H264;
+                    encoder_key = h264_key;
+                } else {
+                    codec = VideoCodec::H264;
+                    encoder_key = EncoderKey { codec_id: 0, ..matched_key };
                 }
+            }
+            crate::media_chips::CodecNegotiationAction::ReuseExistingH264 => {
+                codec = VideoCodec::H264;
                 encoder_key = matched_key;
             }
+            crate::media_chips::CodecNegotiationAction::ReuseExistingHevc => {
+                codec = VideoCodec::Hevc;
+                encoder_key = matched_key;
+            }
+            _ => {}
         }
     }
 
@@ -3141,7 +3648,37 @@ pub(crate) async fn handle_start_v2(
                                 }
                             }
                         }
-                        let confirmed = catalog.as_ref().and_then(|cat| plan.confirm(cat, &staged_slots));
+                        let starting_client_class = crate::encoder_pool::classify_subscriber_client_class(
+                            req.client_instance_id.as_deref(),
+                            if adapt_geometry { Some("adapt") } else { Some("preserve") },
+                        );
+                        let (siblings_have_mobile, siblings_bw_ok) = if let Some(src_key) = shared_group_source_key {
+                            let guard = state.active_streams.lock().await;
+                            let mut has_mobile = false;
+                            let mut bw_ok = true;
+                            for active in guard.values().filter(|a| !a.overview && a.encoder_key == src_key) {
+                                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
+                                    has_mobile = true;
+                                }
+                                if active.relay_only
+                                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
+                                    || active.quality_lane == EncoderQualityLane::Smooth
+                                {
+                                    bw_ok = false;
+                                }
+                            }
+                            (has_mobile, bw_ok)
+                        } else {
+                            (false, true)
+                        };
+                        let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode(
+                            starting_client_class == crate::encoder_pool::SubscriberClientClass::Mobile
+                                || siblings_have_mobile,
+                            !relay_only && lane != EncoderQualityLane::Smooth && siblings_bw_ok,
+                        );
+                        let confirmed = catalog
+                            .as_ref()
+                            .and_then(|cat| plan.confirm_with_mode(cat, &staged_slots, initial_packing_mode));
                         let Some(atlas) = confirmed else {
                             let catalog_rows = catalog
                                 .as_ref()
@@ -3362,7 +3899,8 @@ pub(crate) async fn handle_start_v2(
         game_mode: capture_cfg.game_mode,
     };
     let existing_capture = state.shared_encoders.lock().await.get(&encoder_key).cloned();
-    let publish_workspace = (workspace || candidate) && existing_capture.is_none();
+    let had_existing_capture = existing_capture.is_some();
+    let publish_workspace = (workspace || candidate) && !had_existing_capture;
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let (capture_budget, tiles) = atlas_capture.unwrap_or(((capture_width, capture_height), Vec::new()));
     let existing_subscriber_zero = existing_capture
@@ -3789,6 +4327,10 @@ pub(crate) async fn handle_start_v2(
                 relay_only,
                 network_tier: initial_network_tier,
                 quality_lane: lane,
+                client_class: crate::encoder_pool::classify_subscriber_client_class(
+                    req.client_instance_id.as_deref(),
+                    if adapt_geometry { Some("adapt") } else { Some("preserve") },
+                ),
                 requested_virtual_size,
                 last_active_ms: if claim { now_ms } else { 0 },
                 canvas_width: canvas_w,
@@ -3905,6 +4447,9 @@ pub(crate) async fn handle_start_v2(
         }
     }
     reconcile_shared_encoder(encoder_key, state).await;
+    if workspace && !candidate && !overview && had_existing_capture {
+        reconcile_atlas_packing_mode(encoder_key, state).await;
+    }
     if workspace && !candidate && !overview && requested_windows_for_migration.len() >= 2 {
         if let Some(path) = crate::workspace_atlas::shared_group_store_path() {
             let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
@@ -4120,6 +4665,7 @@ fn spawn_webrtc_event_loop(
                             }
                         }
                         reconcile_shared_encoder(encoder_key, &state_clone).await;
+                        reconcile_atlas_packing_mode(encoder_key, &state_clone).await;
                         // If ICE resolved to a non-LAN pair (Relay or WAN) while sharing an active
                         // LAN encoder, immediately split this subscriber onto its own isolated
                         // hardware encoder so LAN stays at full bitrate and WAN adapts low-to-high.

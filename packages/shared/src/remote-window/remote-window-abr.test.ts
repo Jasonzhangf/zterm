@@ -11,6 +11,7 @@ import {
   REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS,
   resolveAdaptiveAbrCeilingPolicy,
   resolveAutoRouteRecommendation,
+  resolveClientCodecNegotiation,
   resolvePreferredVideoCodecOrder,
   resolveRuntimePreferredVideoCodec,
   resolveSlowStartBitrateBps,
@@ -229,11 +230,55 @@ describe('remote-window-abr shared operators', () => {
   it('resolves preferred video codec ordering consistently across platforms', () => {
     expect(resolvePreferredVideoCodecOrder('h264')[0]).toBe('H264');
     expect(resolvePreferredVideoCodecOrder('hevc')[0]).toBe('H265');
-    expect(resolvePreferredVideoCodecOrder('auto')).toEqual(['H265', 'HEVC', 'VP9', 'AV1', 'H264', 'VP8']);
-    expect(resolveRuntimePreferredVideoCodec('auto', [{ mimeType: 'video/H264' }, { mimeType: 'video/H265' }])).toBe('hevc');
+    expect(resolvePreferredVideoCodecOrder('auto')).toEqual(['H264', 'H265', 'HEVC', 'VP9', 'AV1', 'VP8']);
+    expect(resolveRuntimePreferredVideoCodec('auto', [{ mimeType: 'video/H264' }, { mimeType: 'video/H265' }])).toBe('h264');
     expect(resolveRuntimePreferredVideoCodec(null, [{ mimeType: 'video/H264' }])).toBe('h264');
     expect(resolveRuntimePreferredVideoCodec('h264', [{ mimeType: 'video/H265' }])).toBe('h264');
     expect(resolveRuntimePreferredVideoCodec('hevc', [{ mimeType: 'video/H265' }])).toBe('hevc');
+    expect(resolveRuntimePreferredVideoCodec('h265', [{ mimeType: 'video/H265' }])).toBe('hevc');
+    expect(resolveRuntimePreferredVideoCodec('hevc', [{ mimeType: 'video/H264' }])).toBe('h264');
+    expect(resolveClientCodecNegotiation('auto', [{ mimeType: 'video/H264' }, { mimeType: 'video/H265' }])).toEqual({
+      preferredCodec: 'h264',
+      supportedCodecs: ['h264'],
+      initiateHevc: false,
+    });
+    expect(resolveClientCodecNegotiation('hevc', [{ mimeType: 'video/H264' }, { mimeType: 'video/H265' }])).toEqual({
+      preferredCodec: 'hevc',
+      supportedCodecs: ['hevc', 'h264'],
+      initiateHevc: true,
+    });
+    expect(resolveClientCodecNegotiation('hevc', [{ mimeType: 'video/H264' }])).toEqual({
+      preferredCodec: 'h264',
+      supportedCodecs: ['h264'],
+      initiateHevc: false,
+    });
+    expect(resolveClientCodecNegotiation('vp9', [{ mimeType: 'video/VP9' }])).toEqual({
+      preferredCodec: 'vp9',
+      supportedCodecs: ['vp9', 'h264'],
+      initiateHevc: false,
+    });
+    // Host capability gating: legacy / Windows hosts without `codec:hevc` always negotiate H.264.
+    expect(resolveClientCodecNegotiation('hevc', [{ mimeType: 'video/H265' }], ['codec:h264'])).toEqual({
+      preferredCodec: 'h264',
+      supportedCodecs: ['h264'],
+      initiateHevc: false,
+    });
+    expect(resolveClientCodecNegotiation('hevc', [{ mimeType: 'video/H265' }], [])).toEqual({
+      preferredCodec: 'h264',
+      supportedCodecs: ['h264'],
+      initiateHevc: false,
+    });
+    expect(resolveClientCodecNegotiation('hevc', [{ mimeType: 'video/H265' }], ['codec:h264', 'codec:hevc'])).toEqual({
+      preferredCodec: 'hevc',
+      supportedCodecs: ['hevc', 'h264'],
+      initiateHevc: true,
+    });
+    // `auto` remains H.264 even when both host and client support HEVC (explicit client opt-in required).
+    expect(resolveClientCodecNegotiation('auto', [{ mimeType: 'video/H265' }], ['codec:h264', 'codec:hevc'])).toEqual({
+      preferredCodec: 'h264',
+      supportedCodecs: ['h264'],
+      initiateHevc: false,
+    });
   });
 
   it('locks capture resolution in balanced/quality and only downscales in smooth mode', () => {

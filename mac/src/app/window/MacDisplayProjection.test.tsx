@@ -2,6 +2,19 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildBridgeServerPresetIdentityId, type BridgeSettings, type Host } from '@zterm/shared';
+
+vi.mock('@zterm/shared', async () => {
+  const actual = await vi.importActual<typeof import('@zterm/shared')>('@zterm/shared');
+  return {
+    ...actual,
+    fetchHostRemoteWindowSharedGroup: vi.fn(async () => ({
+      status: 'none' as const,
+      subscriberCount: 0,
+      members: [],
+      checkedAt: 0,
+    })),
+  };
+});
 import { MacAppShell } from '../MacAppShell';
 import { createInitialWorkbenchState, type MacWorkbenchState } from '../workbench';
 

@@ -240,6 +240,14 @@ export function projectRelayDirectoryToHosts(
       || daemon.endpoints.find((candidate) => candidate.authToken)?.authToken
       || '';
     const tailscaleHost = daemon.endpoints.find((candidate) => candidate.kind === 'tailscale' && candidate.host)?.host || undefined;
+    const hostCapabilities = Array.from(
+      new Set(
+        (daemon.apps ?? [])
+          .flatMap((app) => (Array.isArray(app.capabilities) ? app.capabilities : []))
+          .map((cap) => String(cap || '').trim())
+          .filter(Boolean),
+      ),
+    );
     results.push({
       name: device.deviceName || daemon.hostId,
       bridgeHost: endpoint.host || '',
@@ -256,6 +264,7 @@ export function projectRelayDirectoryToHosts(
       relayEndpointCandidates: daemon.endpoints,
       hostPlatform: device.platform,
       hostAppVersion: device.appVersion,
+      ...(hostCapabilities.length > 0 ? { hostCapabilities } : {}),
       tags: ['relay', isOnline ? 'online' : 'offline', ...(isLite ? ['lite'] : [])],
     });
   }
