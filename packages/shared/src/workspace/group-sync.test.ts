@@ -5,6 +5,7 @@ import {
   haveGroupMembersChanged,
   orderSupportedGroupsForPrompt,
   pickPrimarySupportedGroup,
+  syncSharedGroupMemberSelection,
 } from './group-sync';
 
 function makeGroup(
@@ -67,5 +68,46 @@ describe('group-sync operators', () => {
     expect(haveGroupMembersChanged(['app-window:20:2', 'app-window:10:1'], members)).toBe(false);
     expect(haveGroupMembersChanged(['app-window:10:1', 'app-window:30:3'], members)).toBe(true);
     expect(haveGroupMembersChanged(['app-window:10:1'], members)).toBe(true);
+  });
+
+  it('syncSharedGroupMemberSelection drops removed members, advances focus to next, and preserves existing on add', () => {
+    const removed = syncSharedGroupMemberSelection({
+      currentIds: ['app-window:10:1', 'app-window:20:2', 'app-window:30:3'],
+      activeId: 'app-window:20:2',
+      incomingMemberIds: ['app-window:10:1', 'app-window:30:3'],
+      mode: 'live-sync',
+    });
+    expect(removed).toEqual({
+      memberIds: ['app-window:10:1', 'app-window:30:3'],
+      nextActiveId: 'app-window:30:3',
+      removedIds: ['app-window:20:2'],
+      changed: true,
+    });
+
+    const added = syncSharedGroupMemberSelection({
+      currentIds: ['app-window:10:1', 'app-window:20:2'],
+      activeId: 'app-window:10:1',
+      incomingMemberIds: ['app-window:10:1', 'app-window:20:2', 'app-window:40:4'],
+      mode: 'live-sync',
+    });
+    expect(added).toEqual({
+      memberIds: ['app-window:10:1', 'app-window:20:2'],
+      nextActiveId: 'app-window:10:1',
+      removedIds: [],
+      changed: false,
+    });
+
+    const accepted = syncSharedGroupMemberSelection({
+      currentIds: ['app-window:10:1'],
+      activeId: 'app-window:10:1',
+      incomingMemberIds: ['app-window:20:2', 'app-window:30:3'],
+      mode: 'accept-supported-group',
+    });
+    expect(accepted).toEqual({
+      memberIds: ['app-window:20:2', 'app-window:30:3'],
+      nextActiveId: 'app-window:20:2',
+      removedIds: ['app-window:10:1'],
+      changed: true,
+    });
   });
 });

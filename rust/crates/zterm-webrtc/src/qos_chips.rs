@@ -10,8 +10,8 @@
 //! Cold slots are typed `&...ColdPolicy` tables (never `()`); every decision is a table row
 //! evaluated by `appsdk_table_engine::find_rule`. Chips only fold facts or do continuous math.
 use crate::qos_policy::{
-    QosAdaptiveCeilingProbeRule, QosPreferencePriorityRule, WanInitialEncodeCapRule,
-    QOS_ADAPTIVE_CEILING_PROBE_RULES, QOS_PREFERENCE_PRIORITY_RULES,
+    resolve_wan_fps_plus_gate, QosAdaptiveCeilingProbeRule, QosPreferencePriorityRule,
+    WanInitialEncodeCapRule, QOS_ADAPTIVE_CEILING_PROBE_RULES, QOS_PREFERENCE_PRIORITY_RULES,
     WAN_INITIAL_ENCODE_CAP_RULES,
 };
 use crate::VideoQualityPreference;
@@ -321,6 +321,7 @@ pub(crate) struct QosProbeHotInput {
     pub(crate) current_fps: u32,
     pub(crate) base_ceiling_bps: u32,
     pub(crate) base_fps_cap: u32,
+    pub(crate) sampling_full: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -390,23 +391,38 @@ fn chip_classify_probe_facts(cold: &QosProbeColdPolicy, hot: QosProbeHotInput) -
     let base_ceiling = hot.base_ceiling_bps;
     let base_fps_cap = hot.base_fps_cap;
     let link_clean = hot.loss_pct == 0 && !hot.queue_overflow_recent;
+    let is_lan_direct = hot.path_class == NetworkPathClass::LanDirect;
+    let (fps_plus_min_bps, fps_plus_max_jitter_ms) =
+        resolve_wan_fps_plus_gate(is_lan_direct, hot.preference, hot.high_res_4k);
     let bps_headroom = base_ceiling < probe.max_probe_bps;
-    let fps_headroom = base_fps_cap < probe.max_probe_fps;
+    let fps_plus_unlocked = is_lan_direct
+        || base_fps_cap < 30
+        || (hot.sampling_full
+            && base_ceiling >= fps_plus_min_bps
+            && hot.jitter_ms <= fps_plus_max_jitter_ms);
+    let fps_headroom = base_fps_cap < probe.max_probe_fps && fps_plus_unlocked;
     let eligible = hot.probe_enabled
         && hot.jitter_ms <= probe.max_probe_jitter_ms
         && !hot.has_learned_ceiling
         && (hot.current_bps >= base_ceiling || hot.current_fps >= base_fps_cap)
         && (bps_headroom || fps_headroom);
     let incremented_streak = hot.clean_streak.saturating_add(1);
+    let effective_fps_first = priority.probe_fps_first && is_lan_direct;
     Ok(QosProbeFacts {
         link_clean,
         eligible,
         streak_reached: incremented_streak >= probe.clean_ticks_required,
-        fps_first: priority.probe_fps_first,
+        fps_first: effective_fps_first,
         bps_headroom,
         fps_headroom,
         fps_gate_met: base_fps_cap >= priority.bps_probe_min_fps.min(probe.max_probe_fps),
-        bps_gate_met: base_ceiling >= priority.fps_probe_min_bps,
+        bps_gate_met: if is_lan_direct {
+            base_ceiling >= priority.fps_probe_min_bps
+        } else if base_fps_cap < 30 {
+            true
+        } else {
+            base_ceiling >= fps_plus_min_bps
+        },
         clean_streak: hot.clean_streak,
         incremented_streak,
         base_ceiling_bps: base_ceiling,
@@ -565,6 +581,7 @@ mod tests {
             current_fps: base_fps_cap,
             base_ceiling_bps,
             base_fps_cap,
+            sampling_full: true,
         }
     }
 

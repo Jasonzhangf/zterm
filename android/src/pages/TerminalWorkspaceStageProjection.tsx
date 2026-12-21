@@ -17,6 +17,7 @@ import type {
 import {
   resolveCanonicalMachineGroupKey,
   replaceHostGroupInWorkspaceLayout,
+  syncHostGroupRemovalInWorkspaceLayout,
   workspaceComposition,
 } from '../lib/workspace-composition';
 import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
@@ -596,14 +597,13 @@ export function useTerminalWorkspaceStageProjection({
                   }
                   onSharedGroupMembersChanged={
                     !workspaceCandidate && onWorkspaceLayoutChange
-                      ? (members, catalogTargets) => {
+                      ? (members) => {
                           onWorkspaceLayoutChange(
-                            replaceHostGroupInWorkspaceLayout(
+                            syncHostGroupRemovalInWorkspaceLayout(
                               workspace,
                               stream.connectionRef,
                               workspaceHosts,
                               members,
-                              catalogTargets,
                             ),
                           );
                         }

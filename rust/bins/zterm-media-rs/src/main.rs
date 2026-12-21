@@ -192,6 +192,7 @@ async fn main() -> anyhow::Result<()> {
         shared_encoders: Mutex::new(HashMap::new()),
         atlas_metas: Mutex::new(HashMap::new()),
         encoder_starts: Default::default(),
+        encoder_priority: Mutex::new(HashMap::new()),
         shared_encoder_applied: Mutex::new(HashMap::new()),
         original_window_bounds: Mutex::new(HashMap::new()),
         desktop_stage: Arc::new(std::sync::Mutex::new(DesktopStageManager::new())),
@@ -886,6 +887,65 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     }
                 }
             }
+            "remote-window-stream-heartbeat" => {
+                let sid = payload
+                    .get("streamId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let now_ms = encoder_pool::current_epoch_ms();
+                if !sid.is_empty() {
+                    let guard = state.active_streams.lock().await;
+                    if let Some(active) = guard.get(&sid).filter(|s| s.owner_conn_id == conn_id) {
+                        active.last_heartbeat_at_ms.store(now_ms, Ordering::Relaxed);
+                        let _ = out_tx.send(json!({
+                            "type": "remote-window-stream-heartbeat-ack",
+                            "payload": {
+                                "streamId": sid,
+                                "ts": now_ms,
+                            }
+                        }));
+                    }
+                }
+            }
+            "remote-window-encoder-priority-request" => {
+                let sid = payload
+                    .get("streamId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let primary_raw = payload
+                    .get("primaryNetwork")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let parsed = encoder_pool::EncoderNetworkClass::from_wire(primary_raw);
+                let mut applied_key: Option<encoder_pool::EncoderKey> = None;
+                if let Some(primary_net) = parsed {
+                    let guard = state.active_streams.lock().await;
+                    if let Some(active) = guard.get(&sid).filter(|s| s.owner_conn_id == conn_id) {
+                        active.last_heartbeat_at_ms.store(encoder_pool::current_epoch_ms(), Ordering::Relaxed);
+                        applied_key = Some(active.encoder_key);
+                    }
+                    drop(guard);
+                    if let Some(key) = applied_key {
+                        {
+                            let mut prio = state.encoder_priority.lock().await;
+                            let entry = prio.entry(key).or_default();
+                            entry.primary_network = Some(primary_net);
+                            entry.user_quality_leader_stream_id = None;
+                        }
+                        reconcile_shared_encoder(key, &state).await;
+                    }
+                }
+                let _ = out_tx.send(json!({
+                    "type": "remote-window-encoder-priority-result",
+                    "payload": {
+                        "streamId": sid,
+                        "ok": applied_key.is_some() && parsed.is_some(),
+                        "primaryNetwork": parsed.map(|p| p.as_str()).unwrap_or(primary_raw),
+                    }
+                }));
+            }
             "remote-window-stream-quality-request" => {
                 if payload.get("workspaceAction").is_some() {
                     let ack = workspace_attempt::resolve(&state, conn_id, &payload).await;
@@ -1002,8 +1062,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 game_mode,
                             };
                             let prev_paused = active.video_paused;
+                            let user_initiated = q.video_profile.user_initiated.unwrap_or(false);
                             active.demand = demand;
                             active.video_paused = paused;
+                            active.last_heartbeat_at_ms.store(encoder_pool::current_epoch_ms(), Ordering::Relaxed);
                             active.quality_lane = encoder_pool::classify_encoder_quality_lane(
                                 active.relay_only,
                                 is_smooth,
@@ -1011,10 +1073,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             );
                             resumed_stream = active.webrtc.set_video_paused(paused);
                             if resumed_stream || (prev_paused && !paused) {
-                                active.last_active_ms = std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .map(|d| d.as_millis() as u64)
-                                    .unwrap_or(0);
+                                active.last_active_ms = encoder_pool::current_epoch_ms();
                             }
                             keyframe_op = resolve_quality_keyframe_op(
                                 resumed_stream,
@@ -1024,11 +1083,23 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 demand.fps,
                                 paused,
                             );
-                            Some(active.encoder_key)
+                            Some((active.encoder_key, user_initiated))
                         } else {
                             None
                         }
                     };
+                    let (encoder_key, user_initiated_quality) = match encoder_key {
+                        Some((k, ui)) => (Some(k), ui),
+                        None => (None, false),
+                    };
+                    if user_initiated_quality {
+                        if let Some(key) = encoder_key {
+                            let mut prio = state.encoder_priority.lock().await;
+                            let entry = prio.entry(key).or_default();
+                            entry.user_quality_leader_stream_id = Some(q.stream_id.clone());
+                            entry.user_quality_leader_seq = entry.user_quality_leader_seq.wrapping_add(1);
+                        }
+                    }
                     if let Some((key, req_w, req_h)) = live_resize_info {
                         let cap_opt = state.shared_encoders.lock().await.get(&key).cloned();
                         let exclusive = cap_opt.as_ref().is_some_and(|c| c.subscriber_count() <= 1);

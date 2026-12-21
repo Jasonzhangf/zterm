@@ -172,7 +172,7 @@ export const RECEIVER_DECODE_STALL_POLICY_TABLE: readonly ReceiverDecodeStallPol
   { id: 'decode-unknown-resets', evidence: 'decode-unknown', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
   { id: 'decode-idle-static-vfr', evidence: 'decode-idle', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
   { id: 'stall-after-escalation-observes', evidence: 'decode-stalled', alreadyEscalated: true, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: true },
-  { id: 'stall-confirmed-escalates', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 4, minStallDurationMs: 4_000, action: 'escalate', mediaStalled: true },
+  { id: 'stall-confirmed-escalates', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 6, minStallDurationMs: 10_000, action: 'escalate', mediaStalled: true },
   { id: 'stall-repeated-requests-keyframe', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 2, minStallDurationMs: 0, action: 'request-keyframe', mediaStalled: true },
   { id: 'stall-first-tick-observes', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: false },
 ]);

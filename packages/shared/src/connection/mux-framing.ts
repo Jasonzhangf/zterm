@@ -25,6 +25,8 @@ export const STREAM_SIGNALING_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'remote-window-stream-answer-v2',
   'remote-window-stream-ice-candidate',
   'remote-window-stream-quality-request',
+  'remote-window-encoder-priority-request',
+  'remote-window-stream-heartbeat',
   'remote-window-stream-update-focus',
   'remote-window-stream-switch-target',
   'remote-window-stream-stop-request',

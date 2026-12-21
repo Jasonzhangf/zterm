@@ -1003,6 +1003,7 @@ async fn dispatch_input(
                                     active.is_focused = is_target;
                                     if is_target {
                                         active.last_active_ms = now_ms;
+                                        active.last_heartbeat_at_ms.store(now_ms, std::sync::atomic::Ordering::Relaxed);
                                         focused_key = Some(active.encoder_key);
                                     }
                                 }

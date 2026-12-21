@@ -9,14 +9,14 @@ use zterm_input::InputExecutor;
 use zterm_virtual_mic::VirtualMicManager;
 use zterm_webrtc::WebRtcStreamSession;
 
-pub(crate) const RELAY_MAX_BITRATE_BPS: u32 = 8_000_000;
+pub(crate) const RELAY_MAX_BITRATE_BPS: u32 = 150_000_000;
 pub(crate) const MIN_ENCODER_BITRATE_BPS: u32 = 500_000;
 /// Sentinel `target_pid` for the unified rectangular multi-APP / multi-window Stage Atlas encoder.
 pub(crate) const STAGE_ATLAS_PID: i32 = -1;
 /// Sentinel `target_pid` for the shared virtual stage display encoder so live virtual display
 /// resolution swaps (`make-before-break` new `display_id`) never break encoder sharing identity.
 pub(crate) const VIRTUAL_DISPLAY_ENCODER_PID: i32 = -12;
-const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 100;
+const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 200;
 /// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 7x distinct APPs on macOS/Windows).
 /// Clients watching the SAME target/APP ALWAYS share 1 push encoder (unlimited subscribers).
 #[cfg(target_os = "linux")]
@@ -187,6 +187,94 @@ pub(crate) enum SubscriberNetworkTier {
     LanDirect,
     WanDirect,
     Relay,
+}
+
+impl SubscriberNetworkTier {
+    pub(crate) fn is_lan(self) -> bool {
+        matches!(self, SubscriberNetworkTier::LanDirect)
+    }
+
+    pub(crate) fn network_class(self) -> EncoderNetworkClass {
+        if self.is_lan() {
+            EncoderNetworkClass::Lan
+        } else {
+            EncoderNetworkClass::Wan
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum EncoderNetworkClass {
+    Lan,
+    Wan,
+}
+
+impl EncoderNetworkClass {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            EncoderNetworkClass::Lan => "lan",
+            EncoderNetworkClass::Wan => "wan",
+        }
+    }
+
+    pub(crate) fn from_wire(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "lan" => Some(EncoderNetworkClass::Lan),
+            "wan" | "relay" => Some(EncoderNetworkClass::Wan),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EncoderPriorityPolicy {
+    pub(crate) primary_network: Option<EncoderNetworkClass>,
+    pub(crate) user_quality_leader_stream_id: Option<String>,
+    pub(crate) user_quality_leader_seq: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SharedEncoderLeaderMode {
+    UserQualityLeader,
+    WanPrimary,
+    LanPrimary,
+    DefaultCohort,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SharedEncoderLeaderRule {
+    has_active_user_leader: Option<bool>,
+    primary_network: Option<EncoderNetworkClass>,
+    has_explicit_primary: Option<bool>,
+    mode: SharedEncoderLeaderMode,
+}
+
+// (has_active_user_leader, has_explicit_primary, primary_network) -> shared encoder leader mode
+// User's explicit quality selection always wins ("用户的操作为主").
+// @table:decisions object=HardwareEncoder module=encoder_pool
+const SHARED_ENCODER_PRIORITY_LEADER_RULES: &[SharedEncoderLeaderRule] = &[
+    SharedEncoderLeaderRule { has_active_user_leader: Some(true), has_explicit_primary: None, primary_network: None, mode: SharedEncoderLeaderMode::UserQualityLeader },
+    SharedEncoderLeaderRule { has_active_user_leader: Some(false), has_explicit_primary: Some(true), primary_network: Some(EncoderNetworkClass::Wan), mode: SharedEncoderLeaderMode::WanPrimary },
+    SharedEncoderLeaderRule { has_active_user_leader: Some(false), has_explicit_primary: Some(true), primary_network: Some(EncoderNetworkClass::Lan), mode: SharedEncoderLeaderMode::LanPrimary },
+    SharedEncoderLeaderRule { has_active_user_leader: Some(false), has_explicit_primary: Some(false), primary_network: None, mode: SharedEncoderLeaderMode::DefaultCohort },
+];
+
+pub(crate) fn resolve_shared_encoder_leader_mode(
+    has_active_user_leader: bool,
+    primary_network: Option<EncoderNetworkClass>,
+) -> SharedEncoderLeaderMode {
+    let has_explicit_primary = primary_network.is_some();
+    appsdk_table_engine::decide(
+        SHARED_ENCODER_PRIORITY_LEADER_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.has_active_user_leader.is_none_or(|v| v == has_active_user_leader)
+                && row.has_explicit_primary.is_none_or(|v| v == has_explicit_primary)
+                && row.primary_network.is_none_or(|v| Some(v) == primary_network)
+        },
+        |row| Ok(row.mode),
+    )
+    .expect("complete disjoint SHARED_ENCODER_PRIORITY_LEADER_RULES")[0]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -483,6 +571,7 @@ pub(crate) struct ActiveStreamOwner {
     pub client_class: SubscriberClientClass,
     pub requested_virtual_size: Option<(u32, u32)>,
     pub last_active_ms: u64,
+    pub last_heartbeat_at_ms: Arc<AtomicU64>,
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub is_focused: bool,
@@ -513,6 +602,7 @@ pub(crate) struct AppState {
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,
     pub atlas_metas: Mutex<HashMap<EncoderKey, crate::workspace_atlas::AtlasMeta>>,
     pub encoder_starts: std::sync::Mutex<EncoderStarts>,
+    pub encoder_priority: Mutex<HashMap<EncoderKey, EncoderPriorityPolicy>>,
     pub shared_encoder_applied: Mutex<HashMap<EncoderKey, EncodingDemand>>,
     /// Original (width, height) of an app window before remote auto-resize,
     /// keyed by (pid, window_id). Restored when the last subscriber leaves.
@@ -599,6 +689,13 @@ fn is_stream_network_constrained(
         |row| Ok(row.3),
     )
     .map(|plan| plan[0])
+}
+
+pub(crate) fn current_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -777,9 +874,54 @@ pub(crate) fn effective_subscriber_demand(
 
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
     let max_uplink_bps = host_max_uplink_bps();
+    let priority_map = state.encoder_priority.lock().await.clone();
     let planned = {
         let guard = state.active_streams.lock().await;
-        let streams = guard.values().map(|s| SubscriberProfileInput {
+        let mut override_demands: HashMap<EncoderKey, EncodingDemand> = HashMap::new();
+        let mut override_lan_meta: HashMap<EncoderKey, (usize, bool)> = HashMap::new();
+        let mut leader_override_keys: std::collections::HashSet<EncoderKey> = std::collections::HashSet::new();
+
+        let mut streams_by_key: HashMap<EncoderKey, Vec<(&String, &ActiveStreamOwner)>> = HashMap::new();
+        for (sid, s) in guard.iter() {
+            streams_by_key.entry(s.encoder_key).or_default().push((sid, s));
+        }
+        for (key, members) in &streams_by_key {
+            let policy = priority_map.get(key);
+            let active_user_leader = policy
+                .and_then(|p| p.user_quality_leader_stream_id.as_deref())
+                .and_then(|lid| members.iter().find(|(sid, s)| sid.as_str() == lid && !s.video_paused).copied());
+            let leader_mode = resolve_shared_encoder_leader_mode(
+                active_user_leader.is_some(),
+                policy.and_then(|p| p.primary_network),
+            );
+            match leader_mode {
+                SharedEncoderLeaderMode::UserQualityLeader => {
+                    if let Some((_sid, leader)) = active_user_leader {
+                        override_demands.insert(*key, leader.demand);
+                        override_lan_meta.insert(
+                            *key,
+                            (usize::from(leader.network_tier.is_lan()), !leader.network_tier.is_lan()),
+                        );
+                        leader_override_keys.insert(*key);
+                    }
+                }
+                SharedEncoderLeaderMode::WanPrimary => {
+                    let wan_demands: Vec<EncodingDemand> = members
+                        .iter()
+                        .filter(|(_, s)| !s.video_paused && !s.network_tier.is_lan())
+                        .map(|(_, s)| s.demand)
+                        .collect();
+                    if let Some(agg) = aggregate_encoding_demands(&wan_demands) {
+                        override_demands.insert(*key, agg);
+                        override_lan_meta.insert(*key, (0, true));
+                        leader_override_keys.insert(*key);
+                    }
+                }
+                SharedEncoderLeaderMode::LanPrimary | SharedEncoderLeaderMode::DefaultCohort => {}
+            }
+        }
+
+        let streams = guard.values().filter(|s| !leader_override_keys.contains(&s.encoder_key)).map(|s| SubscriberProfileInput {
             owner_conn_id: s.owner_conn_id,
             encoder_key: s.encoder_key,
             demand: s.demand,
@@ -789,6 +931,15 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
             quality_lane: s.quality_lane,
         });
         plan_demands_with_focus(crate::encoder_fsm::ENCODER_TRANSITIONS, streams, max_uplink_bps)
+            .map(|(mut demands, mut meta)| {
+                for (k, d) in override_demands {
+                    demands.insert(k, d);
+                }
+                for (k, m) in override_lan_meta {
+                    meta.insert(k, m);
+                }
+                (demands, meta)
+            })
     };
     let (raw_by_key, lan_meta_by_key) = match planned {
         Ok(res) => res,
@@ -956,6 +1107,18 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
                     .lock()
                     .await
                     .remove(&removed.encoder_key);
+                state
+                    .encoder_priority
+                    .lock()
+                    .await
+                    .remove(&removed.encoder_key);
+            } else {
+                let mut prio = state.encoder_priority.lock().await;
+                if let Some(entry) = prio.get_mut(&removed.encoder_key) {
+                    if entry.user_quality_leader_stream_id.as_deref() == Some(removed._audio_subscription.stream_id.as_str()) {
+                        entry.user_quality_leader_stream_id = None;
+                    }
+                }
             }
             decision
         } else {
@@ -1039,6 +1202,34 @@ pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppStat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_encoder_priority_leader_table_prioritizes_user_then_explicit_primary() {
+        assert_eq!(
+            resolve_shared_encoder_leader_mode(true, Some(EncoderNetworkClass::Lan)),
+            SharedEncoderLeaderMode::UserQualityLeader
+        );
+        assert_eq!(
+            resolve_shared_encoder_leader_mode(true, Some(EncoderNetworkClass::Wan)),
+            SharedEncoderLeaderMode::UserQualityLeader
+        );
+        assert_eq!(
+            resolve_shared_encoder_leader_mode(true, None),
+            SharedEncoderLeaderMode::UserQualityLeader
+        );
+        assert_eq!(
+            resolve_shared_encoder_leader_mode(false, Some(EncoderNetworkClass::Wan)),
+            SharedEncoderLeaderMode::WanPrimary
+        );
+        assert_eq!(
+            resolve_shared_encoder_leader_mode(false, Some(EncoderNetworkClass::Lan)),
+            SharedEncoderLeaderMode::LanPrimary
+        );
+        assert_eq!(
+            resolve_shared_encoder_leader_mode(false, None),
+            SharedEncoderLeaderMode::DefaultCohort
+        );
+    }
 
     #[test]
     fn counts_pending_displays_and_coalesces_simultaneous_opens_of_one_display() {

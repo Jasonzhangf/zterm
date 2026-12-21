@@ -3360,6 +3360,87 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               </div>
             );
           }
+          if (snapshot.networkPriorityPrompt) {
+            return (
+              <div
+                data-testid="mac-network-priority-prompt"
+                onPointerDown={(e) => e.stopPropagation()}
+                style={{
+                  position: 'absolute',
+                  top: 16,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 40,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  background: 'rgba(15, 23, 42, 0.92)',
+                  color: '#f8fafc',
+                  pointerEvents: 'auto',
+                  maxWidth: '90%',
+                }}
+              >
+                <div style={{ fontSize: 12 }}>
+                  {snapshot.networkPriorityPrompt.message}
+                </div>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    data-testid="mac-priority-choose-lan"
+                    className="mac-primary-button"
+                    onClick={() => {
+                      const rect = videoRef.current?.getBoundingClientRect();
+                      clientRef.current?.chooseEncoderNetworkPriority('lan', {
+                        width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+                        height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+                      });
+                    }}
+                  >
+                    以局域网为主
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mac-priority-choose-wan"
+                    className="mac-secondary-button"
+                    onClick={() => {
+                      const rect = videoRef.current?.getBoundingClientRect();
+                      clientRef.current?.chooseEncoderNetworkPriority('wan', {
+                        width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+                        height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+                      });
+                    }}
+                  >
+                    以广域网为主
+                  </button>
+                </div>
+              </div>
+            );
+          }
+          if (snapshot.reconnecting && snapshot.phase === 'streaming') {
+            return (
+              <div
+                data-testid="mac-reconnecting-corner-badge"
+                style={{
+                  position: 'absolute',
+                  top: 12,
+                  right: 12,
+                  zIndex: 35,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  background: 'rgba(15, 23, 42, 0.78)',
+                  color: '#fde68a',
+                  border: '1px solid rgba(251, 191, 36, 0.45)',
+                  pointerEvents: 'none',
+                }}
+              >
+                网络重连中…
+              </div>
+            );
+          }
           if (!snapshot.hostUnlock?.required && !snapshot.encoderConflict && (snapshot.phase === 'streaming' || !recoveryOverlayReady)) return null;
           return (
           <div

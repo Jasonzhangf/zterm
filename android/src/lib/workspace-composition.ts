@@ -4,6 +4,7 @@ import {
   decideRow,
   generateWorkspaceId,
   selectActivePhoneWindowPool,
+  syncSharedGroupMemberSelection,
   type RemoteWindowActiveEncoderGroupMember,
 } from '@zterm/shared';
 import type {
@@ -316,6 +317,63 @@ export function replaceHostGroupInWorkspaceLayout(
   return reconcileWorkspaceSplitTree({
     ...layout,
     activePaneId,
+    panes: nextPanes,
+  });
+}
+
+/**
+ * Applies a live shared-group membership update from the host:
+ * - Removes locally configured panes whose target left the shared group and
+ *   advances `activePaneId` to the NEXT surviving pane if the active pane was removed.
+ * - Preserves the preceding client's existing local panes and split layout untouched
+ *   when new members are added by another client.
+ * - Never touches TUI panes or panes belonging to other hosts.
+ */
+export function syncHostGroupRemovalInWorkspaceLayout(
+  layout: AndroidWorkspaceState,
+  connectionRef: string,
+  workspaceHosts: readonly Host[] | undefined,
+  incomingMembers: readonly RemoteWindowActiveEncoderGroupMember[],
+): AndroidWorkspaceState {
+  const targetHostKey = resolveCanonicalMachineGroupKey(connectionRef, workspaceHosts);
+  const hostPanes: Array<{ paneId: string; targetId: string }> = [];
+  for (const pane of layout.panes) {
+    const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId);
+    const content = activeTab?.content;
+    if (
+      content
+      && (content.kind === 'stream' || content.kind === 'host-browser')
+      && !isDisplayTargetRef(content.targetRef)
+      && resolveCanonicalMachineGroupKey(content.connectionRef, workspaceHosts) === targetHostKey
+    ) {
+      hostPanes.push({ paneId: pane.id, targetId: content.targetRef });
+    }
+  }
+  if (hostPanes.length === 0) return layout;
+
+  const activeHostPane = hostPanes.find((item) => item.paneId === layout.activePaneId);
+  const synced = syncSharedGroupMemberSelection({
+    currentIds: hostPanes.map((item) => item.targetId),
+    activeId: activeHostPane?.targetId ?? null,
+    incomingMemberIds: incomingMembers.map((member) => member.targetId),
+    mode: 'live-sync',
+  });
+  if (!synced.changed) return layout;
+
+  const removedTargetSet = new Set(synced.removedIds);
+  const removedPaneIdSet = new Set(
+    hostPanes.filter((item) => removedTargetSet.has(item.targetId)).map((item) => item.paneId),
+  );
+  const nextPanes = layout.panes.filter((pane) => !removedPaneIdSet.has(pane.id));
+  if (nextPanes.length === 0) return layout;
+
+  const nextActivePaneId = layout.activePaneId && !removedPaneIdSet.has(layout.activePaneId)
+    ? layout.activePaneId
+    : (hostPanes.find((item) => item.targetId === synced.nextActiveId && !removedPaneIdSet.has(item.paneId))?.paneId
+      ?? nextPanes[0]!.id);
+  return reconcileWorkspaceSplitTree({
+    ...layout,
+    activePaneId: nextActivePaneId,
     panes: nextPanes,
   });
 }

@@ -87,3 +87,75 @@ export function haveGroupMembersChanged(
   }
   return false;
 }
+
+export type SharedGroupSyncMode = 'accept-supported-group' | 'live-sync';
+
+interface SharedGroupSyncPolicyRow {
+  readonly mode: SharedGroupSyncMode;
+  readonly replaceWithIncoming: boolean;
+  readonly dropRemoved: boolean;
+  readonly preserveExistingOnAdd: boolean;
+}
+
+// @table:decisions object=SyncedWindowGroupSync module=zterm_shared
+export const SHARED_GROUP_MEMBER_SYNC_RULES: readonly SharedGroupSyncPolicyRow[] = [
+  { mode: 'accept-supported-group', replaceWithIncoming: true, dropRemoved: true, preserveExistingOnAdd: false },
+  { mode: 'live-sync', replaceWithIncoming: false, dropRemoved: true, preserveExistingOnAdd: true },
+];
+
+export function syncSharedGroupMemberSelection(input: {
+  readonly currentIds: readonly string[];
+  readonly activeId: string | null;
+  readonly incomingMemberIds: readonly string[];
+  readonly mode: SharedGroupSyncMode;
+}): {
+  readonly memberIds: string[];
+  readonly nextActiveId: string | null;
+  readonly removedIds: string[];
+  readonly changed: boolean;
+} {
+  const rule = decideRow(SHARED_GROUP_MEMBER_SYNC_RULES, (row) => row.mode === input.mode);
+  const cleanCurrent = input.currentIds.map((id) => id.trim()).filter(Boolean);
+  const cleanIncoming = input.incomingMemberIds.map((id) => id.trim()).filter(Boolean);
+  const incomingSet = new Set(cleanIncoming);
+
+  if (rule.replaceWithIncoming) {
+    const removedIds = cleanCurrent.filter((id) => !incomingSet.has(id));
+    const nextActiveId = input.activeId && incomingSet.has(input.activeId)
+      ? input.activeId
+      : (cleanIncoming[0] ?? null);
+    const changed = cleanCurrent.length !== cleanIncoming.length
+      || cleanCurrent.some((id, idx) => id !== cleanIncoming[idx]);
+    return { memberIds: cleanIncoming, nextActiveId, removedIds, changed };
+  }
+
+  // live-sync: drop removed members, advance focus to the NEXT surviving member if active was removed,
+  // and preserve the preceding client's existing local selection untouched when members are added.
+  const removedIds = rule.dropRemoved
+    ? cleanCurrent.filter((id) => !incomingSet.has(id))
+    : [];
+  const memberIds = rule.dropRemoved
+    ? cleanCurrent.filter((id) => incomingSet.has(id))
+    : cleanCurrent.slice();
+
+  let nextActiveId = input.activeId;
+  if (input.activeId && removedIds.includes(input.activeId)) {
+    const oldIdx = cleanCurrent.indexOf(input.activeId);
+    let picked: string | null = null;
+    for (let i = oldIdx + 1; i < cleanCurrent.length; i++) {
+      if (incomingSet.has(cleanCurrent[i]!)) {
+        picked = cleanCurrent[i]!;
+        break;
+      }
+    }
+    nextActiveId = picked ?? memberIds[0] ?? null;
+  } else if (!nextActiveId || (rule.dropRemoved && !incomingSet.has(nextActiveId))) {
+    nextActiveId = memberIds[0] ?? null;
+  }
+  return {
+    memberIds,
+    nextActiveId,
+    removedIds,
+    changed: removedIds.length > 0,
+  };
+}

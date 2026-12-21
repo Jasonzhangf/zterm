@@ -22,16 +22,17 @@ type InterceptorResult<T> = std::result::Result<T, InterceptorError>;
 /// isolated bucket and rate ceiling so concurrent streams never starve each other
 /// and large Retina IDR keyframes drain smoothly without bursting UDP/TURN queues.
 /// Same-LAN direct streams bypass pacing sleep completely for zero-queue LAN delivery.
-pub(crate) const PACER_MAX_BURST_BYTES: f64 = 12_000.0;
-pub(crate) const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 14_000.0;
+pub(crate) const PACER_MAX_BURST_BYTES: f64 = 4_500.0;
+pub(crate) const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 6_000.0;
 pub(crate) const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 96_000.0;
-const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
-pub(crate) const RELAY_PACER_MAX_BPS: u64 = 12_000_000;
-pub(crate) const WAN_DIRECT_PACER_MAX_BPS: u64 = 35_000_000;
-pub(crate) const RELAY_PACER_FLOOR_BPS: u64 = 2_400_000;
-pub(crate) const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 2_800_000;
+const DEFAULT_PACER_MAX_MBPS: f64 = 200.0;
+pub(crate) const RELAY_PACER_MAX_BPS: u64 = 200_000_000;
+pub(crate) const WAN_DIRECT_PACER_MAX_BPS: u64 = 200_000_000;
+pub(crate) const RELAY_PACER_FLOOR_BPS: u64 = 500_000;
+pub(crate) const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 600_000;
 pub(crate) const LAN_DIRECT_PACER_FLOOR_BPS: u64 = 16_000_000;
-const PACER_MAX_SLEEP_MS: u64 = 15;
+const RELAY_PACER_MAX_SLEEP_MS: u64 = 30;
+const WAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 25;
 const LAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,10 +59,10 @@ pub(crate) const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
         policy: PacerPolicy {
             bypass: false,
             burst_bytes: PACER_MAX_BURST_BYTES,
-            multiplier: 1.6,
+            multiplier: 1.15,
             floor_bps: RELAY_PACER_FLOOR_BPS,
             cap_bps: RELAY_PACER_MAX_BPS,
-            max_sleep_ms: PACER_MAX_SLEEP_MS,
+            max_sleep_ms: RELAY_PACER_MAX_SLEEP_MS,
         },
     },
     PacerPolicyRule {
@@ -69,10 +70,10 @@ pub(crate) const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
         policy: PacerPolicy {
             bypass: false,
             burst_bytes: WAN_DIRECT_PACER_MAX_BURST_BYTES,
-            multiplier: 1.8,
+            multiplier: 1.25,
             floor_bps: WAN_DIRECT_PACER_FLOOR_BPS,
             cap_bps: WAN_DIRECT_PACER_MAX_BPS,
-            max_sleep_ms: PACER_MAX_SLEEP_MS,
+            max_sleep_ms: WAN_DIRECT_PACER_MAX_SLEEP_MS,
         },
     },
     PacerPolicyRule {
@@ -143,7 +144,7 @@ fn chip_select_pacer_policy(
 
 fn chip_compute_pacer_bps(_cold: &PacerColdPolicy, selected: SelectedPacerPolicy) -> Result<PacerPlan, String> {
     let policy = selected.policy;
-    let pacer_bps = (((selected.encoder_bitrate_bps as f64) * policy.multiplier) as u64)
+    let pacer_bps = (((selected.encoder_bitrate_bps as f64) * policy.multiplier).round() as u64)
         .max(policy.floor_bps)
         .min(policy.cap_bps);
     Ok(PacerPlan { policy, pacer_bps })
@@ -353,7 +354,7 @@ mod tests {
     fn pacer_policy_row_override_changes_wan_pacer_rate() {
         let hot = PacerHotInput { encoder_bitrate_bps: 4_000_000, effective_relay: false, lan_direct: false };
         let default_plan = pacer_policy_chips().run(&DEFAULT_PACER_COLD_POLICY, hot).unwrap();
-        assert_eq!(default_plan.pacer_bps, 7_200_000);
+        assert_eq!(default_plan.pacer_bps, 5_000_000);
         assert!(!default_plan.policy.bypass);
         // Override: WAN direct gets LAN-style bypass with a 3x multiplier.
         static WAN_BYPASS_RULES: &[PacerPolicyRule] = &[PacerPolicyRule {
@@ -388,5 +389,14 @@ mod tests {
             assert_eq!(plan.policy.bypass, !relay && lan);
         }
         assert_eq!(inspect_pacer_chips().graph.id, "webrtc.pacer.policy");
+    }
+
+    #[test]
+    fn pacer_tracks_low_floors_and_scales_past_old_static_caps() {
+        assert_eq!(compute_stream_pacer_bps(500_000, false, false), 625_000);
+        assert_eq!(compute_stream_pacer_bps(300_000, false, false), 600_000);
+        assert_eq!(compute_stream_pacer_bps(400_000, true, false), 500_000);
+        assert_eq!(compute_stream_pacer_bps(60_000_000, false, false), 75_000_000);
+        assert_eq!(compute_stream_pacer_bps(60_000_000, true, false), 69_000_000);
     }
 }

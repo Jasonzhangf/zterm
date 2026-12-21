@@ -85,6 +85,8 @@ export interface UseRemoteWindowQualityOptions {
   target?: RemoteWindowStreamTargetManifest | null;
   workspaceAtlasTargets?: readonly RemoteWindowStreamTargetManifest[];
   updateStreamQuality?: RemoteWindowQualityUpdater;
+  /** Bumped only when the user explicitly selects a quality option; never set on initial mount. */
+  userQualityEpoch?: number;
   collectStatsRef: RefObject<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>;
 }
 
@@ -100,6 +102,7 @@ interface RemoteWindowQueuedQuality {
    * queues or overwrites a pending manual intent. Never sent on the wire.
    */
   origin: 'manual' | 'adaptive';
+  userInitiated?: boolean;
   /**
    * Adaptive requests only: the candidate state returned by the same pure
    * policy call. It is carried inside this request closure and committed only
@@ -157,6 +160,7 @@ export function useRemoteWindowQuality({
   zoomScale,
   target,
   updateStreamQuality,
+  userQualityEpoch = 0,
   collectStatsRef,
 }: UseRemoteWindowQualityOptions) {
   const [networkQuality, setNetworkQuality] = useState<RemoteWindowNetworkQualityInput | null>(
@@ -508,7 +512,9 @@ export function useRemoteWindowQuality({
       mediaPlanVersion: 2,
       revision: pending.revision,
       targetId: options.targetId,
-      videoProfile: options.videoProfile,
+      videoProfile: options.userInitiated
+        ? { ...options.videoProfile, userInitiated: true }
+        : options.videoProfile,
       ...(typeof audioEnabled === 'boolean' ? { audioEnabled } : {}),
     }).then((result) => {
       if (settled || !mountedRef.current || requestGenerationRef.current !== generation) {
@@ -600,9 +606,14 @@ export function useRemoteWindowQuality({
     };
   }, []);
 
+  const lastAppliedUserQualityEpochRef = useRef(0);
   useEffect(() => {
     if (!streamReady || !qualityStreamActive || !activeSessionId || !streamId || !targetId) {
       return;
+    }
+    const userInitiated = userQualityEpoch > 0 && userQualityEpoch !== lastAppliedUserQualityEpochRef.current;
+    if (userInitiated) {
+      lastAppliedUserQualityEpochRef.current = userQualityEpoch;
     }
     requestAcknowledgedQuality({
       sessionId: activeSessionId,
@@ -611,8 +622,9 @@ export function useRemoteWindowQuality({
       qualityKey: `${buildQualityKey({ sessionId: activeSessionId, streamId, targetId, videoProfile: desiredProfile })}:audio=${Boolean(audioEnabled)}`,
       videoProfile: desiredProfile,
       origin: 'manual',
+      userInitiated,
     });
-  }, [activeSessionId, audioEnabled, desiredProfile, qualityStreamActive, requestAcknowledgedQuality, streamId, streamReady, targetId]);
+  }, [activeSessionId, audioEnabled, desiredProfile, qualityStreamActive, requestAcknowledgedQuality, streamId, streamReady, targetId, userQualityEpoch]);
 
   useEffect(() => {
     if (!streamReady || !qualityStreamActive || !activeSessionId || !streamId || !targetId) {

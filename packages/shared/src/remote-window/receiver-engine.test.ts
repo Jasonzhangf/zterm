@@ -82,9 +82,9 @@ describe('receiver engine stats folding', () => {
 });
 
 describe('receiver engine decode-stall recovery policy', () => {
-  it('observes, requests keyframes, then escalates exactly once per stall episode', () => {
+  it('observes and requests keyframes across transient congestion without escalating before 10s', () => {
     expect(runStallSequence(RECEIVER_DECODE_STALL_POLICY_TABLE)).toEqual([
-      'reset', 'reset', 'observe', 'request-keyframe', 'request-keyframe', 'escalate', 'observe',
+      'reset', 'reset', 'observe', 'request-keyframe', 'request-keyframe', 'request-keyframe', 'request-keyframe',
     ]);
   });
 

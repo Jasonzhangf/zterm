@@ -170,12 +170,12 @@ struct StreamBitrateCapRule {
 
 // @table:decisions object=InitialEncoderBudget module=stream_start
 const STREAM_MAX_BITRATE_CAP_RULES: &[StreamBitrateCapRule] = &[
-    StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(true), high_fps_or_game: None, max_bps: 4_000_000 },
+    StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(true), high_fps_or_game: None, max_bps: RELAY_MAX_BITRATE_BPS },
     StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(false), high_fps_or_game: None, max_bps: RELAY_MAX_BITRATE_BPS },
-    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(true), max_bps: 45_000_000 },
-    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(false), max_bps: 12_000_000 },
-    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(true), max_bps: 80_000_000 },
-    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(false), max_bps: 30_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(true), max_bps: 150_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(false), max_bps: 150_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(true), max_bps: 150_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(false), max_bps: 150_000_000 },
 ];
 
 pub(crate) fn resolve_stream_max_bitrate_cap(relay_only: bool, is_smooth: bool, high_fps_or_game: bool) -> u32 {
@@ -748,6 +748,8 @@ mod source_tests {
                 evict_stream_id: None,
                 join_group_id: None,
                 audio_enabled: None,
+                network_path_hint: None,
+                network_priority_preference: None,
                 video_profile: zterm_protocol::RemoteWindowVideoProfile {
                     preferred_codec: None,
                     supported_codecs: None,
@@ -764,6 +766,7 @@ mod source_tests {
                     cursor_mode: None,
                     game_mode: None,
                     video_paused: None,
+                    user_initiated: None,
                 },
             }
         };
@@ -974,49 +977,51 @@ mod source_tests {
     }
 }
 
+pub(crate) const STREAM_HEARTBEAT_INTERVAL_SECS: u64 = 45;
+pub(crate) const STREAM_MAX_MISSED_HEARTBEATS: u32 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamHeartbeatAction {
+    KeepAlive,
+    CloseExpired,
+}
+
 #[derive(Debug, Clone, Copy)]
-struct DisconnectedWatchdogRule {
-    tier: crate::encoder_pool::SubscriberNetworkTier,
-    timeout_ms: u64,
+struct StreamHeartbeatRule {
+    expired: bool,
+    action: StreamHeartbeatAction,
 }
 
 // @table:decisions object=StreamSubscription module=zterm_media_rs
-const DISCONNECTED_WATCHDOG_RULES: &[DisconnectedWatchdogRule] = &[
-    DisconnectedWatchdogRule {
-        tier: crate::encoder_pool::SubscriberNetworkTier::LanDirect,
-        timeout_ms: 3_000,
-    },
-    DisconnectedWatchdogRule {
-        tier: crate::encoder_pool::SubscriberNetworkTier::WanDirect,
-        timeout_ms: 5_000,
-    },
-    DisconnectedWatchdogRule {
-        tier: crate::encoder_pool::SubscriberNetworkTier::Relay,
-        timeout_ms: 6_000,
-    },
+const STREAM_HEARTBEAT_LIVENESS_RULES: &[StreamHeartbeatRule] = &[
+    StreamHeartbeatRule { expired: false, action: StreamHeartbeatAction::KeepAlive },
+    StreamHeartbeatRule { expired: true, action: StreamHeartbeatAction::CloseExpired },
 ];
 
-fn resolve_disconnected_watchdog_ms(tier: crate::encoder_pool::SubscriberNetworkTier) -> u64 {
+pub(crate) fn resolve_stream_heartbeat_action(missed_heartbeats: u32) -> StreamHeartbeatAction {
+    let expired = missed_heartbeats >= STREAM_MAX_MISSED_HEARTBEATS;
     appsdk_table_engine::decide(
-        DISCONNECTED_WATCHDOG_RULES,
+        STREAM_HEARTBEAT_LIVENESS_RULES,
         appsdk_table_engine::Mode::Unique,
-        |row| row.tier == tier,
-        |row| Ok(row.timeout_ms),
+        |row| row.expired == expired,
+        |row| Ok(row.action),
     )
-    .map(|plan| plan[0])
-    .unwrap_or(6_000)
+    .expect("complete disjoint STREAM_HEARTBEAT_LIVENESS_RULES")[0]
 }
 
 #[cfg(test)]
 mod watchdog_tests {
     use super::*;
-    use crate::encoder_pool::SubscriberNetworkTier;
 
     #[test]
-    fn disconnected_watchdog_matches_network_tier() {
-        assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::LanDirect), 3_000);
-        assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::WanDirect), 5_000);
-        assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::Relay), 6_000);
+    fn heartbeat_liveness_closes_only_after_three_consecutive_misses() {
+        assert!((30..=60).contains(&STREAM_HEARTBEAT_INTERVAL_SECS));
+        assert_eq!(STREAM_MAX_MISSED_HEARTBEATS, 3);
+        assert_eq!(resolve_stream_heartbeat_action(0), StreamHeartbeatAction::KeepAlive);
+        assert_eq!(resolve_stream_heartbeat_action(1), StreamHeartbeatAction::KeepAlive);
+        assert_eq!(resolve_stream_heartbeat_action(2), StreamHeartbeatAction::KeepAlive);
+        assert_eq!(resolve_stream_heartbeat_action(3), StreamHeartbeatAction::CloseExpired);
+        assert_eq!(resolve_stream_heartbeat_action(4), StreamHeartbeatAction::CloseExpired);
     }
 
     #[test]
@@ -2597,6 +2602,62 @@ pub(crate) async fn handle_start_v2(
                         || (encoder_key.target_pid == 0 && encoder_key.target_window_id == 0)
                         || encoder_key.target_pid == crate::encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID;
                     let overview = req.purpose.as_deref() == Some("overview");
+                    let incoming_hint_class = if relay_only {
+                        Some(crate::encoder_pool::EncoderNetworkClass::Wan)
+                    } else {
+                        req.network_path_hint
+                            .as_deref()
+                            .and_then(crate::encoder_pool::EncoderNetworkClass::from_wire)
+                    };
+                    let requested_priority = req
+                        .network_priority_preference
+                        .as_deref()
+                        .and_then(crate::encoder_pool::EncoderNetworkClass::from_wire);
+                    if let Some(pref) = requested_priority {
+                        let mut prio = state.encoder_priority.lock().await;
+                        prio.entry(encoder_key).or_default().primary_network = Some(pref);
+                    } else if !overview {
+                        if let Some(incoming_class) = incoming_hint_class {
+                            let existing_primary = state
+                                .encoder_priority
+                                .lock()
+                                .await
+                                .get(&encoder_key)
+                                .and_then(|p| p.primary_network);
+                            if existing_primary.is_none() {
+                                let opposite_existing = {
+                                    let guard = state.active_streams.lock().await;
+                                    guard.values().find_map(|s| {
+                                        if s.encoder_key == encoder_key
+                                            && s.owner_conn_id != conn_id
+                                            && !s.video_paused
+                                            && s.network_tier.network_class() != incoming_class
+                                        {
+                                            Some(s.network_tier.network_class())
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                };
+                                if let Some(existing_class) = opposite_existing {
+                                    let _ = out_tx.send(json!({
+                                        "type": "remote-window-error",
+                                        "payload": {
+                                            "requestId": req.request_id,
+                                            "streamId": req.stream_id,
+                                            "code": "LAN_WAN_PRIORITY_CONFLICT",
+                                            "existingNetworkClass": existing_class.as_str(),
+                                            "incomingNetworkClass": incoming_class.as_str(),
+                                            "targetKind": if is_display { "display" } else { "app" },
+                                            "message": "当前目标同时存在局域网与广域网连接，请选择以哪路为主",
+                                        }
+                                    }));
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(crate::encoder_pool::current_epoch_ms()));
                     {
                         let mut guard = state.active_streams.lock().await;
                         let has_other_focused_slot = guard
@@ -2623,6 +2684,8 @@ pub(crate) async fn handle_start_v2(
                             .unwrap_or(0);
                         let initial_network_tier = if relay_only {
                             crate::encoder_pool::SubscriberNetworkTier::Relay
+                        } else if req.network_path_hint.as_deref().is_some_and(|h| h.eq_ignore_ascii_case("lan")) {
+                            crate::encoder_pool::SubscriberNetworkTier::LanDirect
                         } else {
                             crate::encoder_pool::SubscriberNetworkTier::WanDirect
                         };
@@ -2657,6 +2720,7 @@ pub(crate) async fn handle_start_v2(
                                 ),
                                 requested_virtual_size: None,
                                 last_active_ms: if claim { now_ms } else { 0 },
+                                last_heartbeat_at_ms: Arc::clone(&last_heartbeat_at_ms),
                                 canvas_width: final_w,
                                 canvas_height: final_h,
                                 is_focused: claim,
@@ -4503,11 +4567,21 @@ pub(crate) async fn handle_start_v2(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
+        if let Some(pref) = req
+            .network_priority_preference
+            .as_deref()
+            .and_then(crate::encoder_pool::EncoderNetworkClass::from_wire)
+        {
+            state.encoder_priority.lock().await.entry(encoder_key).or_default().primary_network = Some(pref);
+        }
         let initial_network_tier = if relay_only {
             crate::encoder_pool::SubscriberNetworkTier::Relay
+        } else if req.network_path_hint.as_deref().is_some_and(|h| h.eq_ignore_ascii_case("lan")) {
+            crate::encoder_pool::SubscriberNetworkTier::LanDirect
         } else {
             crate::encoder_pool::SubscriberNetworkTier::WanDirect
         };
+        let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(crate::encoder_pool::current_epoch_ms()));
         guard.insert(
             req.stream_id.clone(),
             ActiveStreamOwner {
@@ -4540,6 +4614,7 @@ pub(crate) async fn handle_start_v2(
                 ),
                 requested_virtual_size,
                 last_active_ms: if claim { now_ms } else { 0 },
+                last_heartbeat_at_ms: Arc::clone(&last_heartbeat_at_ms),
                 canvas_width: canvas_w,
                 canvas_height: canvas_h,
                 is_focused: claim,
@@ -4786,8 +4861,61 @@ fn spawn_webrtc_event_loop(
             }
         });
     }
-    let initial_encoder_key = encoder_key;
+    let _initial_encoder_key = encoder_key;
     let disconnect_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let hb_state = Arc::clone(&state_clone);
+    let hb_stream_id = stream_id.clone();
+    tokio::spawn(async move {
+        let mut missed_heartbeats: u32 = 0;
+        let interval = std::time::Duration::from_secs(STREAM_HEARTBEAT_INTERVAL_SECS);
+        loop {
+            tokio::time::sleep(interval).await;
+            let hb_ref = {
+                let guard = hb_state.active_streams.lock().await;
+                guard
+                    .get(&hb_stream_id)
+                    .filter(|a| a.epoch == epoch)
+                    .map(|a| Arc::clone(&a.last_heartbeat_at_ms))
+            };
+            let Some(hb_ref) = hb_ref else {
+                break;
+            };
+            let elapsed_ms = crate::encoder_pool::current_epoch_ms().saturating_sub(hb_ref.load(Ordering::Relaxed));
+            if elapsed_ms < STREAM_HEARTBEAT_INTERVAL_SECS * 1_000 {
+                missed_heartbeats = 0;
+            } else {
+                missed_heartbeats = missed_heartbeats.saturating_add(1);
+            }
+            if resolve_stream_heartbeat_action(missed_heartbeats) == StreamHeartbeatAction::CloseExpired {
+                let removed = {
+                    let mut guard = hb_state.active_streams.lock().await;
+                    if guard.get(&hb_stream_id).is_some_and(|a| a.epoch == epoch) {
+                        guard.remove(&hb_stream_id)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(removed) = removed {
+                    tracing::warn!(
+                        stream_id = %hb_stream_id,
+                        missed_heartbeats,
+                        elapsed_ms,
+                        "releasing stream after 3 consecutive missed heartbeats"
+                    );
+                    let _ = removed.out_tx.send(json!({
+                        "type": "remote-window-stream-status",
+                        "payload": {
+                            "streamId": hb_stream_id,
+                            "phase": "stopped",
+                            "message": "heartbeat_expired",
+                        }
+                    }));
+                    release_stream_owner(removed, &hb_state).await;
+                }
+                break;
+            }
+        }
+    });
     tokio::spawn(async move {
         while let Some(ev) = ev_rx.recv().await {
             match ev {
@@ -4877,161 +5005,55 @@ fn spawn_webrtc_event_loop(
                         } else {
                             crate::encoder_pool::SubscriberNetworkTier::WanDirect
                         };
+                        let hb_now = crate::encoder_pool::current_epoch_ms();
                         {
                             let mut guard = state_clone.active_streams.lock().await;
                             if let Some(active) = guard.get_mut(&stream_id).filter(|a| a.epoch == epoch) {
                                 active.network_tier = tier;
+                                active.last_heartbeat_at_ms.store(hb_now, Ordering::Relaxed);
                                 encoder_key = active.encoder_key;
                             }
                         }
                         reconcile_shared_encoder(encoder_key, &state_clone).await;
                         reconcile_atlas_packing_mode(encoder_key, &state_clone, None).await;
-                        // If ICE resolved to a non-LAN pair (Relay or WAN) while sharing an active
-                        // LAN encoder, immediately split this subscriber onto its own isolated
-                        // hardware encoder so LAN stays at full bitrate and WAN adapts low-to-high.
-                        if !is_lan {
-                            let (should_isolate, live_tiles_and_dims) = {
-                                let encoders = state_clone.shared_encoders.lock().await;
-                                match encoders.get(&encoder_key) {
-                                    Some(cap)
-                                        if cap.lan_subscriber_count() > 0
-                                            && cap.subscriber_count() > 1
-                                            && encoders.len() < host_max_encoders() =>
+                        // Fullscreen always shares ONE hardware encoder (never silently split LAN/WAN).
+                        // If ICE resolved to a network class opposing an existing subscriber on the same
+                        // encoder and no primary network has been chosen yet, emit a non-destructive
+                        // priority prompt without disconnecting either stream.
+                        let _ = &isolation_ctx;
+                        let existing_primary = state_clone
+                            .encoder_priority
+                            .lock()
+                            .await
+                            .get(&encoder_key)
+                            .and_then(|p| p.primary_network);
+                        if existing_primary.is_none() {
+                            let my_class = tier.network_class();
+                            let opposite_class = {
+                                let guard = state_clone.active_streams.lock().await;
+                                guard.values().find_map(|a| {
+                                    if a.encoder_key == encoder_key
+                                        && a.owner_conn_id != conn_id
+                                        && !a.video_paused
+                                        && a.network_tier.network_class() != my_class
                                     {
-                                        (true, Some((cap.tiles(), cap.dimensions())))
-                                    }
-                                    _ => (false, None),
-                                }
-                            };
-                            if should_isolate {
-                                if let Some((mut iso_cfg, mut iso_budget, mut iso_tiles, iso_pref)) = isolation_ctx.clone() {
-                                    if let Some((cur_tiles, cur_dims)) = live_tiles_and_dims {
-                                        if !cur_tiles.is_empty() {
-                                            iso_tiles = cur_tiles;
-                                        }
-                                        if cur_dims.0 > 0 && cur_dims.1 > 0 {
-                                            iso_budget = cur_dims;
-                                            iso_cfg.width = cur_dims.0;
-                                            iso_cfg.height = cur_dims.1;
-                                        }
-                                    }
-                                    let high_res_4k = (iso_cfg.width as u64).saturating_mul(iso_cfg.height as u64) >= 6_000_000;
-                                    let (start_bps, start_fps, start_scale) = zterm_webrtc::resolve_initial_encode_cap(
-                                        is_relay || relay_only,
-                                        false,
-                                        high_res_4k,
-                                        iso_cfg.fps > 60,
-                                        iso_pref,
-                                    )
-                                    .unwrap_or((1_800_000, iso_cfg.fps.min(30), 100));
-                                    let start_bps = iso_cfg.bitrate_bps.min(start_bps).max(600_000);
-                                    let start_fps = iso_cfg.fps.min(start_fps).clamp(5, 144);
-                                    let start_scale = if (iso_cfg.target_window_id == 0 && iso_tiles.is_empty())
-                                        || iso_pref != VideoQualityPreference::Smooth
-                                    {
-                                        100
+                                        Some(a.network_tier.network_class())
                                     } else {
-                                        start_scale
-                                    };
-                                    iso_cfg.bitrate_bps = start_bps;
-                                    iso_cfg.fps = start_fps;
-                                    iso_cfg.is_lan_direct = false;
-                                    let mut new_key = encoder_key;
-                                    {
-                                        let encoders = state_clone.shared_encoders.lock().await;
-                                        let mut next_wid = new_key.target_window_id;
-                                        loop {
-                                            next_wid = next_wid.wrapping_add(1) | 0x8000_0000;
-                                            let cand = EncoderKey { target_window_id: next_wid, ..new_key };
-                                            if !encoders.contains_key(&cand) {
-                                                new_key = cand;
-                                                break;
-                                            }
-                                        }
+                                        None
                                     }
-                                    let started = {
-                                        #[cfg(any(target_os = "macos", target_os = "windows"))]
-                                        {
-                                            CaptureVtSession::start_with_tiles(iso_cfg.clone(), iso_budget, &iso_tiles)
-                                        }
-                                        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-                                        {
-                                            CaptureVtSession::start(iso_cfg.clone())
-                                        }
-                                    };
-                                    match started {
-                                        Ok((new_cap, _primary_slot)) => {
-                                            let arc_new = Arc::new(new_cap);
-                                            let new_slot = arc_new.subscribe();
-                                            let old_key = encoder_key;
-                                            let startup_ok = {
-                                                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                                                {
-                                                    let cap_wait = Arc::clone(&arc_new);
-                                                    let timeout_ms = if iso_tiles.is_empty() { 5000 } else { 8000 };
-                                                    tokio::task::spawn_blocking(move || cap_wait.wait_for_startup(timeout_ms))
-                                                        .await
-                                                        .map_err(anyhow::Error::from)
-                                                        .and_then(|r| r)
-                                                        .is_ok()
-                                                }
-                                                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-                                                { true }
-                                            };
-                                            if startup_ok {
-                                                {
-                                                    let mut encoders = state_clone.shared_encoders.lock().await;
-                                                    encoders.insert(new_key, Arc::clone(&arc_new));
-                                                }
-                                                let _ = clone_atlas_meta_to_key(&state_clone.atlas_metas, old_key, new_key).await;
-                                                let active_demand = {
-                                                    let mut guard = state_clone.active_streams.lock().await;
-                                                    if let Some(active) = guard.get_mut(&stream_id).filter(|a| a.epoch == epoch) {
-                                                        active.encoder_key = new_key;
-                                                        #[cfg(target_os = "macos")]
-                                                        {
-                                                            active.source_slot = arc_new.source_slot();
-                                                        }
-                                                        active.demand
-                                                    } else {
-                                                        EncodingDemand {
-                                                            bitrate_bps: start_bps,
-                                                            fps: start_fps,
-                                                            gop: iso_cfg.keyframe_interval_sec,
-                                                            shows_cursor: iso_cfg.shows_cursor,
-                                                            game_mode: iso_cfg.game_mode,
-                                                        }
-                                                    }
-                                                };
-                                                state_clone.shared_encoder_applied.lock().await.insert(
-                                                    new_key,
-                                                    active_demand,
-                                                );
-                                                reconcile_shared_encoder(old_key, &state_clone).await;
-                                                arc_new.set_lan_direct(false);
-                                                arc_new.apply_congestion_encoding_with_scale(start_bps, start_fps, start_scale);
-                                                webrtc.swap_capture(Arc::clone(&arc_new), new_slot, start_bps, start_fps, start_scale).await;
-                                                encoder_key = new_key;
-                                                tracing::info!(
-                                                    stream_id = %stream_id,
-                                                    ?old_key,
-                                                    ?new_key,
-                                                    start_kbps = start_bps / 1000,
-                                                    start_fps,
-                                                    start_scale,
-                                                    relay_pair = is_relay || relay_only,
-                                                    "isolated non-LAN subscriber from shared LAN encoder onto distinct hardware encoder"
-                                                );
-                                            } else {
-                                                crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
-                                                tracing::warn!(stream_id = %stream_id, "failed to start isolated non-LAN encoder; keeping shared encoder");
-                                            }
-                                        }
-                                        Err(err) => {
-                                            tracing::warn!(stream_id = %stream_id, %err, "failed to allocate isolated non-LAN encoder");
-                                        }
+                                })
+                            };
+                            if let Some(existing_class) = opposite_class {
+                                let _ = out_clone.send(json!({
+                                    "type": "remote-window-stream-status",
+                                    "payload": {
+                                        "streamId": stream_id,
+                                        "stage": "network-priority-prompt",
+                                        "existingNetworkClass": existing_class.as_str(),
+                                        "incomingNetworkClass": my_class.as_str(),
+                                        "message": "当前目标同时存在局域网与广域网连接，请选择以哪路为主",
                                     }
-                                }
+                                }));
                             }
                         }
                         let webrtc_delayed = Arc::clone(&webrtc);
@@ -5048,52 +5070,18 @@ fn spawn_webrtc_event_loop(
                                 "phase": "streaming",
                             }
                         }));
-                    } else if s == RTCPeerConnectionState::Disconnected {
-                        let seq = disconnect_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                        let seq_ref = Arc::clone(&disconnect_seq);
-                        let watch_state = Arc::clone(&state_clone);
-                        let watch_stream_id = stream_id.clone();
-                        let tier = if webrtc.is_lan_direct() {
-                            crate::encoder_pool::SubscriberNetworkTier::LanDirect
-                        } else if webrtc.is_relay_pair() || relay_only {
-                            crate::encoder_pool::SubscriberNetworkTier::Relay
-                        } else {
-                            crate::encoder_pool::SubscriberNetworkTier::WanDirect
-                        };
-                        let watchdog_ms = resolve_disconnected_watchdog_ms(tier);
-                        tokio::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_millis(watchdog_ms)).await;
-                            if seq_ref.load(Ordering::Relaxed) != seq {
-                                return;
-                            }
-                            let removed = {
-                                let mut guard = watch_state.active_streams.lock().await;
-                                if guard.get(&watch_stream_id).is_some_and(|a| a.epoch == epoch) {
-                                    guard.remove(&watch_stream_id)
-                                } else {
-                                    None
-                                }
-                            };
-                            if let Some(removed) = removed {
-                                tracing::warn!(
-                                    stream_id = %watch_stream_id,
-                                    "releasing stale disconnected stream after watchdog timeout"
-                                );
-                                let _ = removed.out_tx.send(json!({
-                                    "type": "remote-window-stream-status",
-                                    "payload": {
-                                        "streamId": watch_stream_id,
-                                        "phase": "stopped",
-                                        "message": "stream_disconnected",
-                                    }
-                                }));
-                                release_stream_owner(removed, &watch_state).await;
-                            }
-                        });
                     } else if matches!(
                         s,
-                        RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
+                        RTCPeerConnectionState::Disconnected | RTCPeerConnectionState::Failed
                     ) {
+                        // Server only pushes media and tracks 45s x 3 missed heartbeats.
+                        // Never proactively kill the stream channel on transient ICE state changes.
+                        tracing::debug!(
+                            stream_id = %stream_id,
+                            state = ?s,
+                            "ignoring non-closed ICE state transition; waiting for heartbeat or client reconnect"
+                        );
+                    } else if s == RTCPeerConnectionState::Closed {
                         disconnect_seq.fetch_add(1, Ordering::Relaxed);
                         let removed = {
                             let mut guard = state_clone.active_streams.lock().await;
@@ -5104,14 +5092,6 @@ fn spawn_webrtc_event_loop(
                             }
                         };
                         if let Some(removed) = removed {
-                            let _ = removed.out_tx.send(json!({
-                                "type": "remote-window-stream-status",
-                                "payload": {
-                                    "streamId": stream_id,
-                                    "phase": "stopped",
-                                    "message": "stream_disconnected",
-                                }
-                            }));
                             release_stream_owner(removed, &state_clone).await;
                         }
                         break;

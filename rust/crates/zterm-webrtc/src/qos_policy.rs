@@ -326,11 +326,11 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
         is_atlas: Some(true),
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 25_000_000,
+            max_probe_bps: 150_000_000,
             max_probe_fps: 60,
-            max_probe_jitter_ms: 40,
+            max_probe_jitter_ms: 25,
             clean_ticks_required: 5,
-            step_num: 110,
+            step_num: 108,
             step_add_bps: 300_000,
             lan_game_floor_bps: 2_000_000,
         },
@@ -340,11 +340,11 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
         is_atlas: Some(false),
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 25_000_000,
-            max_probe_fps: 90,
-            max_probe_jitter_ms: 40,
+            max_probe_bps: 150_000_000,
+            max_probe_fps: 60,
+            max_probe_jitter_ms: 25,
             clean_ticks_required: 5,
-            step_num: 110,
+            step_num: 108,
             step_add_bps: 300_000,
             lan_game_floor_bps: 2_000_000,
         },
@@ -354,9 +354,9 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
         is_atlas: None,
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 8_000_000,
+            max_probe_bps: 150_000_000,
             max_probe_fps: 60,
-            max_probe_jitter_ms: 45,
+            max_probe_jitter_ms: 30,
             clean_ticks_required: 6,
             step_num: 108,
             step_add_bps: 150_000,
@@ -469,9 +469,16 @@ pub(crate) const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
     SubscriberQosApplyRule {
         exclusive_encoder: Some(false),
         is_lan_direct: Some(true),
-        has_lan_subscriber: None,
+        has_lan_subscriber: Some(true),
         severe_congestion: None,
         mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
+    },
+    SubscriberQosApplyRule {
+        exclusive_encoder: Some(false),
+        is_lan_direct: Some(true),
+        has_lan_subscriber: Some(false),
+        severe_congestion: None,
+        mode: SubscriberQosApplyMode::MatchSharedEncoderPacerOnly,
     },
     SubscriberQosApplyRule {
         exclusive_encoder: Some(false),
@@ -1058,14 +1065,14 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Quality,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 15,
+            learned_ceiling_hold_secs: 35,
             learned_ceiling_relax_num: 108,
             learned_ceiling_relax_add_bps: 150_000,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 112,
-            ramp_add_bps: 200_000,
-            post_cut_clean_required: 3,
-            ramp_clean_interval: 2,
+            ramp_max_jitter_ms: 25,
+            ramp_num: 108,
+            ramp_add_bps: 150_000,
+            post_cut_clean_required: 4,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 1_200_000,
         },
@@ -1075,14 +1082,14 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Balanced,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 15,
+            learned_ceiling_hold_secs: 35,
             learned_ceiling_relax_num: 108,
             learned_ceiling_relax_add_bps: 150_000,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 112,
-            ramp_add_bps: 200_000,
-            post_cut_clean_required: 3,
-            ramp_clean_interval: 2,
+            ramp_max_jitter_ms: 25,
+            ramp_num: 108,
+            ramp_add_bps: 150_000,
+            post_cut_clean_required: 4,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 800_000,
         },
@@ -1092,14 +1099,14 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Smooth,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 50,
-            learned_ceiling_hold_secs: 15,
+            learned_ceiling_hold_secs: 35,
             learned_ceiling_relax_num: 108,
             learned_ceiling_relax_add_bps: 150_000,
-            ramp_max_jitter_ms: 50,
-            ramp_num: 112,
-            ramp_add_bps: 200_000,
-            post_cut_clean_required: 3,
-            ramp_clean_interval: 2,
+            ramp_max_jitter_ms: 25,
+            ramp_num: 108,
+            ramp_add_bps: 150_000,
+            post_cut_clean_required: 4,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 500_000,
         },
@@ -1109,14 +1116,14 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Quality,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 20,
+            learned_ceiling_hold_secs: 45,
             learned_ceiling_relax_num: 108,
             learned_ceiling_relax_add_bps: 100_000,
-            ramp_max_jitter_ms: 50,
+            ramp_max_jitter_ms: 30,
             ramp_num: 108,
-            ramp_add_bps: 120_000,
+            ramp_add_bps: 100_000,
             post_cut_clean_required: 4,
-            ramp_clean_interval: 2,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 1_000_000,
         },
@@ -1126,14 +1133,14 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Balanced,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 20,
+            learned_ceiling_hold_secs: 45,
             learned_ceiling_relax_num: 108,
             learned_ceiling_relax_add_bps: 100_000,
-            ramp_max_jitter_ms: 50,
+            ramp_max_jitter_ms: 30,
             ramp_num: 108,
-            ramp_add_bps: 120_000,
+            ramp_add_bps: 100_000,
             post_cut_clean_required: 4,
-            ramp_clean_interval: 2,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 800_000,
         },
@@ -1143,14 +1150,14 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Smooth,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 50,
-            learned_ceiling_hold_secs: 20,
+            learned_ceiling_hold_secs: 45,
             learned_ceiling_relax_num: 108,
             learned_ceiling_relax_add_bps: 100_000,
-            ramp_max_jitter_ms: 50,
+            ramp_max_jitter_ms: 30,
             ramp_num: 108,
-            ramp_add_bps: 120_000,
+            ramp_add_bps: 100_000,
             post_cut_clean_required: 4,
-            ramp_clean_interval: 2,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 500_000,
         },
@@ -1169,4 +1176,88 @@ pub(crate) fn resolve_qos_route_preference_policy(
     )
     .map(|plan| plan[0])
     .unwrap_or(QOS_ROUTE_PREFERENCE_RULES[4].policy)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WanEarlyBrakeAction {
+    None,
+    HoldBrake,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WanEarlyBrakeRule {
+    pub(crate) is_lan_direct: bool,
+    pub(crate) low_loss_brake: Option<bool>,
+    pub(crate) early_jitter_brake: Option<bool>,
+    pub(crate) action: WanEarlyBrakeAction,
+}
+
+// Anti-sawtooth early brake on non-LAN links: lock learned ceiling at current bitrate when
+// loss is 1-2% or jitter is 25-50ms so QoS never climbs into 40-78% loss walls.
+// @table:decisions object=VideoQos module=zterm_webrtc
+pub(crate) const WAN_EARLY_BRAKE_RULES: &[WanEarlyBrakeRule] = &[
+    WanEarlyBrakeRule { is_lan_direct: true, low_loss_brake: None, early_jitter_brake: None, action: WanEarlyBrakeAction::None },
+    WanEarlyBrakeRule { is_lan_direct: false, low_loss_brake: Some(true), early_jitter_brake: None, action: WanEarlyBrakeAction::HoldBrake },
+    WanEarlyBrakeRule { is_lan_direct: false, low_loss_brake: Some(false), early_jitter_brake: Some(true), action: WanEarlyBrakeAction::HoldBrake },
+    WanEarlyBrakeRule { is_lan_direct: false, low_loss_brake: Some(false), early_jitter_brake: Some(false), action: WanEarlyBrakeAction::None },
+];
+
+pub(crate) fn resolve_wan_early_brake_action(
+    is_lan_direct: bool,
+    loss_pct: u8,
+    jitter_ms: u32,
+) -> WanEarlyBrakeAction {
+    let low_loss_brake = (1..=2).contains(&loss_pct);
+    let early_jitter_brake = loss_pct == 0 && (25..=50).contains(&jitter_ms);
+    appsdk_table_engine::decide(
+        WAN_EARLY_BRAKE_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.is_lan_direct == is_lan_direct
+                && row.low_loss_brake.is_none_or(|v| v == low_loss_brake)
+                && row.early_jitter_brake.is_none_or(|v| v == early_jitter_brake)
+        },
+        |row| Ok(row.action),
+    )
+    .expect("complete disjoint WAN_EARLY_BRAKE_RULES")[0]
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WanFpsPlusGateRule {
+    pub(crate) is_lan_direct: bool,
+    pub(crate) preference: Option<VideoQualityPreference>,
+    pub(crate) high_res_4k: Option<bool>,
+    pub(crate) fps_plus_min_bps: u32,
+    pub(crate) fps_plus_max_jitter_ms: u32,
+}
+
+// 30 fps sweet-spot -> 60 fps Plus gate:
+// On WAN/Relay, hold FPS at 30 until quality has reached saturation bitrate and link stays ultra-clean.
+// @table:decisions object=VideoQosPreferencePolicy module=zterm_webrtc
+pub(crate) const WAN_FPS_PLUS_GATE_RULES: &[WanFpsPlusGateRule] = &[
+    WanFpsPlusGateRule { is_lan_direct: true, preference: None, high_res_4k: None, fps_plus_min_bps: 0, fps_plus_max_jitter_ms: 200 },
+    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Quality), high_res_4k: Some(true), fps_plus_min_bps: 14_000_000, fps_plus_max_jitter_ms: 20 },
+    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Quality), high_res_4k: Some(false), fps_plus_min_bps: 8_000_000, fps_plus_max_jitter_ms: 20 },
+    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Balanced), high_res_4k: Some(true), fps_plus_min_bps: 10_000_000, fps_plus_max_jitter_ms: 20 },
+    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Balanced), high_res_4k: Some(false), fps_plus_min_bps: 6_000_000, fps_plus_max_jitter_ms: 20 },
+    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Smooth), high_res_4k: Some(true), fps_plus_min_bps: 6_000_000, fps_plus_max_jitter_ms: 20 },
+    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Smooth), high_res_4k: Some(false), fps_plus_min_bps: 4_000_000, fps_plus_max_jitter_ms: 20 },
+];
+
+pub(crate) fn resolve_wan_fps_plus_gate(
+    is_lan_direct: bool,
+    preference: VideoQualityPreference,
+    high_res_4k: bool,
+) -> (u32, u32) {
+    appsdk_table_engine::decide(
+        WAN_FPS_PLUS_GATE_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.is_lan_direct == is_lan_direct
+                && row.preference.is_none_or(|v| v == preference)
+                && row.high_res_4k.is_none_or(|v| v == high_res_4k)
+        },
+        |row| Ok((row.fps_plus_min_bps, row.fps_plus_max_jitter_ms)),
+    )
+    .expect("complete disjoint WAN_FPS_PLUS_GATE_RULES")[0]
 }
