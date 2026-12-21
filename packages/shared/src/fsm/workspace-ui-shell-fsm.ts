@@ -1,16 +1,14 @@
 /**
- * Pure zero-IO declarative table-driven FSM operator for mutually exclusive workspace / right-rail UI panels
+ * Pure zero-IO mutually-exclusive workspace/right-rail UI panel FSM operator
  * (Network HUD, Quality/Mode Popover, Control Center, Diagnostics, App Picker, PiP).
- * Eliminates conflicting open booleans across Mac and Android shells.
+ *
+ * Runtime truth is owned by the pure Rust circuit module
+ * `zterm_network::workspace_ui_shell` through zero-import `network_wasm`;
+ * exported tables below are compatibility/audit data only.
  */
 
 import type { FsmEnabledOp } from './index';
-import {
-  evaluateEnabledOpsTable,
-  evaluateFsmTable,
-  type FsmEnabledOpRow,
-  type FsmTransitionRow,
-} from './table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export type WorkspaceUiPanelId =
   | 'NONE'
@@ -45,79 +43,32 @@ export type WorkspaceUiShellEvent =
   | { type: 'ENTER_PIP' }
   | { type: 'EXIT_PIP' };
 
-const NON_PIP_PANELS: readonly WorkspaceUiPanelId[] = [
-  'NONE',
-  'NETWORK_HUD',
-  'QUALITY_MENU',
-  'ROUTE_MENU',
-  'CONTROL_CENTER',
-  'DIAGNOSTICS',
-  'APP_PICKER',
-];
+export const WORKSPACE_UI_SHELL_ENABLED_OPS_TABLE: readonly {
+  readonly op: WorkspaceUiShellOp;
+  readonly allowedStates: readonly WorkspaceUiPanelId[];
+}[] = Object.freeze([
+  { op: 'openPanel', allowedStates: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
+  { op: 'togglePanel', allowedStates: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
+  { op: 'closePanel', allowedStates: ['NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
+  { op: 'enterPip', allowedStates: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'] },
+  { op: 'exitPip', allowedStates: ['PIP_COMPACT'] },
+]);
 
-const OPEN_PANELS: readonly WorkspaceUiPanelId[] = [
-  'NETWORK_HUD',
-  'QUALITY_MENU',
-  'ROUTE_MENU',
-  'CONTROL_CENTER',
-  'DIAGNOSTICS',
-  'APP_PICKER',
-];
-
-export const WORKSPACE_UI_SHELL_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
-  WorkspaceUiPanelId,
-  WorkspaceUiShellMemory,
-  WorkspaceUiShellOp
->[] = [
-  { op: 'openPanel', allowedStates: NON_PIP_PANELS, disabledReason: 'panels disabled in PiP' },
-  { op: 'togglePanel', allowedStates: NON_PIP_PANELS, disabledReason: 'panels disabled in PiP' },
-  { op: 'closePanel', allowedStates: OPEN_PANELS, disabledReason: 'no open panel' },
-  { op: 'enterPip', allowedStates: NON_PIP_PANELS, disabledReason: 'already in PiP' },
-  { op: 'exitPip', allowedStates: ['PIP_COMPACT'], disabledReason: 'not in PiP' },
-];
-
-export const WORKSPACE_UI_SHELL_TRANSITION_TABLE: readonly FsmTransitionRow<
-  WorkspaceUiPanelId,
-  WorkspaceUiShellMemory,
-  WorkspaceUiShellEvent,
-  number
->[] = [
-  { from: 'PIP_COMPACT', on: 'OPEN_PANEL', refuse: 'cannot open panel in PiP' },
-  {
-    from: NON_PIP_PANELS,
-    on: 'OPEN_PANEL',
-    to: (_m, e) => (e.type === 'OPEN_PANEL' ? e.panel : 'NONE'),
-    reduce: (m, _e, nowMs, to) => ({ state: to, activePanel: to, previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
-  },
-  { from: 'PIP_COMPACT', on: 'TOGGLE_PANEL', refuse: 'cannot toggle panel in PiP' },
-  {
-    from: NON_PIP_PANELS,
-    on: 'TOGGLE_PANEL',
-    to: (m, e) => (e.type === 'TOGGLE_PANEL' ? (m.activePanel === e.panel ? 'NONE' : e.panel) : m.activePanel),
-    reduce: (m, _e, nowMs, to) => ({ state: to, activePanel: to, previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
-  },
-  {
-    from: OPEN_PANELS,
-    on: 'CLOSE_PANEL',
-    to: 'NONE',
-    reduce: (m, _e, nowMs) => ({ state: 'NONE', activePanel: 'NONE', previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
-  },
-  { from: ['NONE', 'PIP_COMPACT'], on: 'CLOSE_PANEL', refuse: 'no active panel to close' },
-  {
-    from: NON_PIP_PANELS,
-    on: 'ENTER_PIP',
-    to: 'PIP_COMPACT',
-    reduce: (m, _e, nowMs) => ({ state: 'PIP_COMPACT', activePanel: 'PIP_COMPACT', previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
-  },
-  { from: 'PIP_COMPACT', on: 'ENTER_PIP', refuse: 'already in PiP' },
-  {
-    from: 'PIP_COMPACT',
-    on: 'EXIT_PIP',
-    to: 'NONE',
-    reduce: (_m, _e, nowMs) => ({ state: 'NONE', activePanel: 'NONE', previousPanel: 'PIP_COMPACT', enteredStateAtMs: nowMs }),
-  },
-  { from: NON_PIP_PANELS, on: 'EXIT_PIP', refuse: 'not in PiP' },
-];
+export const WORKSPACE_UI_SHELL_TRANSITION_TABLE: readonly {
+  readonly from: WorkspaceUiPanelId | readonly WorkspaceUiPanelId[] | '*';
+  readonly on: WorkspaceUiShellEvent['type'];
+}[] = Object.freeze([
+  { from: 'PIP_COMPACT', on: 'OPEN_PANEL' },
+  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'OPEN_PANEL' },
+  { from: 'PIP_COMPACT', on: 'TOGGLE_PANEL' },
+  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'TOGGLE_PANEL' },
+  { from: ['NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'CLOSE_PANEL' },
+  { from: ['NONE', 'PIP_COMPACT'], on: 'CLOSE_PANEL' },
+  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'ENTER_PIP' },
+  { from: 'PIP_COMPACT', on: 'ENTER_PIP' },
+  { from: 'PIP_COMPACT', on: 'EXIT_PIP' },
+  { from: ['NONE', 'NETWORK_HUD', 'QUALITY_MENU', 'ROUTE_MENU', 'CONTROL_CENTER', 'DIAGNOSTICS', 'APP_PICKER'], on: 'EXIT_PIP' },
+]);
 
 export function createInitialWorkspaceUiShellMemory(nowMs = Date.now()): WorkspaceUiShellMemory {
   return {
@@ -131,7 +82,11 @@ export function createInitialWorkspaceUiShellMemory(nowMs = Date.now()): Workspa
 export function enabledWorkspaceUiShellOperations(
   memory: WorkspaceUiShellMemory,
 ): EnabledWorkspaceUiShellOp[] {
-  return evaluateEnabledOpsTable(WORKSPACE_UI_SHELL_ENABLED_OPS_TABLE, memory, undefined);
+  const outcome = evalNetworkWasm<
+    { memory: WorkspaceUiShellMemory },
+    { operations: EnabledWorkspaceUiShellOp[] }
+  >('workspace_ui_shell_enabled_ops', { memory });
+  return outcome.operations;
 }
 
 export function applyWorkspaceUiShellEvent(
@@ -139,8 +94,11 @@ export function applyWorkspaceUiShellEvent(
   event: WorkspaceUiShellEvent,
   nowMs = Date.now(),
 ): { memory: WorkspaceUiShellMemory; refusedReason?: string } {
-  const result = evaluateFsmTable(WORKSPACE_UI_SHELL_TRANSITION_TABLE, memory, event, nowMs);
-  return result.refusedReason !== undefined
-    ? { memory: result.memory, refusedReason: result.refusedReason }
-    : { memory: result.memory };
+  const outcome = evalNetworkWasm<
+    { memory: WorkspaceUiShellMemory; event: WorkspaceUiShellEvent; ctx: { nowMs: number } },
+    { memory: WorkspaceUiShellMemory; refusedReason?: string }
+  >('workspace_ui_shell_transition', { memory, event, ctx: { nowMs } });
+  return outcome.refusedReason !== undefined
+    ? { memory: outcome.memory, refusedReason: outcome.refusedReason }
+    : { memory: outcome.memory };
 }
