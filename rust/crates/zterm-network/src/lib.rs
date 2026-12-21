@@ -21,6 +21,7 @@ pub mod qos_tables;
 pub mod relay_directory;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
+pub mod workspace_synced_layout;
 pub mod remote_window_stream;
 pub mod route_fsm;
 pub mod scenario;
