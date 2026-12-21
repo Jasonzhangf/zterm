@@ -23,7 +23,7 @@ use std::process::{Child, Command, Stdio};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -630,6 +630,7 @@ struct WindowsCaptureInner {
     intentional_restart: AtomicBool,
     sampling_scale_pct: AtomicU32,
     lan_subscribers: AtomicUsize,
+    encoder_priority_mode: AtomicU8,
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
     last_restart_at: Mutex<Instant>,
@@ -1902,6 +1903,7 @@ impl CaptureVtSession {
             intentional_restart: AtomicBool::new(false),
             sampling_scale_pct: AtomicU32::new(100),
             lan_subscribers: AtomicUsize::new(0),
+            encoder_priority_mode: AtomicU8::new(0),
             applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
             applied_fps: AtomicU32::new(initial_fps),
             last_restart_at: Mutex::new(Instant::now()),
@@ -2085,6 +2087,14 @@ impl CaptureVtSession {
 
     pub fn set_lan_subscribers(&self, count: usize) {
         self.inner.lan_subscribers.store(count, Ordering::Release);
+    }
+
+    pub fn set_encoder_priority_mode(&self, mode: u8) {
+        self.inner.encoder_priority_mode.store(mode, Ordering::Release);
+    }
+
+    pub fn encoder_priority_mode(&self) -> u8 {
+        self.inner.encoder_priority_mode.load(Ordering::Acquire)
     }
 
     pub fn switch_display(&self, _display_id: u32, _width: u32, _height: u32) {}
