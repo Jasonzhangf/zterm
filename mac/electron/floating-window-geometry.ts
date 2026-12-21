@@ -1,0 +1,165 @@
+import type { Rectangle } from 'electron';
+import { decideRow } from '@zterm/shared/fsm/table-engine';
+
+export const FLOATING_ASPECT_MIN = 0.25;
+export const FLOATING_ASPECT_MAX = 4.0;
+export const DEFAULT_FLOATING_ASPECT = 16 / 10;
+export const DEFAULT_FLOATING_CHROME_HEIGHT = 32;
+export const FLOATING_MIN_SHORT_SIDE = 220;
+export const FLOATING_ASPECT_UPDATE_DEADBAND = 0.015;
+
+export type FloatingContentOrientation = 'portrait' | 'landscape' | 'square';
+
+interface FloatingOrientationRule {
+  readonly orientation: FloatingContentOrientation;
+  readonly matches: (ratio: number) => boolean;
+}
+
+// @table:decisions object=MacDisplayProjection module=floating_window_geometry
+export const FLOATING_ORIENTATION_RULES: readonly FloatingOrientationRule[] = Object.freeze([
+  { orientation: 'portrait', matches: (ratio) => ratio < 0.95 },
+  { orientation: 'landscape', matches: (ratio) => ratio > 1.05 },
+  { orientation: 'square', matches: (ratio) => ratio >= 0.95 && ratio <= 1.05 },
+]);
+
+export function clampFloatingAspectRatio(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return DEFAULT_FLOATING_ASPECT;
+  }
+  return Math.min(FLOATING_ASPECT_MAX, Math.max(FLOATING_ASPECT_MIN, raw));
+}
+
+export function classifyFloatingOrientation(aspectRatio: number): FloatingContentOrientation {
+  const ratio = clampFloatingAspectRatio(aspectRatio);
+  return decideRow(FLOATING_ORIENTATION_RULES, (row) => row.matches(ratio)).orientation;
+}
+
+export function computeFloatingMinSize(
+  aspectRatio: number,
+  chromeHeight: number = DEFAULT_FLOATING_CHROME_HEIGHT,
+  workArea: Rectangle,
+): { minWidth: number; minHeight: number } {
+  const ratio = clampFloatingAspectRatio(aspectRatio);
+  const chrome = Math.max(0, Math.round(chromeHeight));
+  const maxAllowedW = Math.max(180, Math.round(workArea.width * 0.7));
+  const maxAllowedContentH = Math.max(180, Math.round(workArea.height * 0.7) - chrome);
+
+  let contentW: number;
+  let contentH: number;
+  if (ratio < 1) {
+    contentW = FLOATING_MIN_SHORT_SIDE;
+    contentH = Math.round(contentW / ratio);
+  } else {
+    contentH = FLOATING_MIN_SHORT_SIDE;
+    contentW = Math.round(contentH * ratio);
+  }
+
+  if (contentW > maxAllowedW) {
+    contentW = maxAllowedW;
+    contentH = Math.round(contentW / ratio);
+  }
+  if (contentH > maxAllowedContentH) {
+    contentH = maxAllowedContentH;
+    contentW = Math.round(contentH * ratio);
+  }
+
+  return {
+    minWidth: Math.max(160, Math.round(contentW)),
+    minHeight: Math.max(160 + chrome, Math.round(contentH) + chrome),
+  };
+}
+
+function clampRectIntoWorkArea(rect: Rectangle, workArea: Rectangle): Rectangle {
+  const width = Math.min(Math.round(rect.width), Math.max(160, Math.round(workArea.width)));
+  const height = Math.min(Math.round(rect.height), Math.max(160, Math.round(workArea.height)));
+  const minX = Math.round(workArea.x);
+  const minY = Math.round(workArea.y);
+  const maxX = Math.round(workArea.x + Math.max(0, workArea.width - width));
+  const maxY = Math.round(workArea.y + Math.max(0, workArea.height - height));
+  return {
+    x: Math.min(maxX, Math.max(minX, Math.round(rect.x))),
+    y: Math.min(maxY, Math.max(minY, Math.round(rect.y))),
+    width,
+    height,
+  };
+}
+
+export function computeFloatingWindowBounds(options: {
+  workArea: Rectangle;
+  aspectRatio: number;
+  chromeHeight?: number;
+  preferredContentWidth?: number;
+  preferredContentHeight?: number;
+  anchorBounds?: Rectangle;
+}): Rectangle {
+  const ratio = clampFloatingAspectRatio(options.aspectRatio);
+  const chrome = Math.max(0, Math.round(options.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT));
+  const maxContentW = Math.max(200, Math.round(options.workArea.width * 0.82));
+  const maxContentH = Math.max(200, Math.round(options.workArea.height * 0.82) - chrome);
+  const minSize = computeFloatingMinSize(ratio, chrome, options.workArea);
+  const minContentW = minSize.minWidth;
+  const minContentH = Math.max(120, minSize.minHeight - chrome);
+
+  let contentW: number;
+  if (
+    typeof options.preferredContentWidth === 'number'
+    && Number.isFinite(options.preferredContentWidth)
+    && options.preferredContentWidth > 0
+  ) {
+    contentW = options.preferredContentWidth;
+  } else if (
+    typeof options.preferredContentHeight === 'number'
+    && Number.isFinite(options.preferredContentHeight)
+    && options.preferredContentHeight > 0
+  ) {
+    contentW = options.preferredContentHeight * ratio;
+  } else {
+    contentW = ratio < 1 ? 420 : 760;
+  }
+
+  let contentH = contentW / ratio;
+  if (contentW > maxContentW) {
+    contentW = maxContentW;
+    contentH = contentW / ratio;
+  }
+  if (contentH > maxContentH) {
+    contentH = maxContentH;
+    contentW = contentH * ratio;
+  }
+  if (contentW < minContentW) {
+    contentW = minContentW;
+    contentH = contentW / ratio;
+  }
+  if (contentH < minContentH) {
+    contentH = minContentH;
+    contentW = contentH * ratio;
+  }
+
+  const width = Math.round(contentW);
+  const height = Math.round(contentH) + chrome;
+  const anchor = options.anchorBounds ?? options.workArea;
+  const x = anchor.x + (anchor.width - width) / 2;
+  const y = anchor.y + (anchor.height - height) / 2;
+  return clampRectIntoWorkArea({ x, y, width, height }, options.workArea);
+}
+
+export function snapBoundsToAspectRatio(
+  currentBounds: Rectangle,
+  aspectRatio: number,
+  chromeHeight: number = DEFAULT_FLOATING_CHROME_HEIGHT,
+  workArea: Rectangle,
+): Rectangle {
+  const ratio = clampFloatingAspectRatio(aspectRatio);
+  const chrome = Math.max(0, Math.round(chromeHeight));
+  const curContentW = Math.max(120, currentBounds.width);
+  const curContentH = Math.max(120, currentBounds.height - chrome);
+  const targetArea = curContentW * curContentH;
+  const preferredContentWidth = Math.sqrt(Math.max(1, targetArea * ratio));
+  return computeFloatingWindowBounds({
+    workArea,
+    aspectRatio: ratio,
+    chromeHeight: chrome,
+    preferredContentWidth,
+    anchorBounds: currentBounds,
+  });
+}

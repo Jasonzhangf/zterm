@@ -134,7 +134,10 @@ export type MacWindowDisplayAction =
   | 'fit-display'
   | 'toggle-fullscreen'
   | 'enter-fullscreen'
-  | 'exit-fullscreen';
+  | 'exit-fullscreen'
+  | 'toggle-floating'
+  | 'enter-floating'
+  | 'exit-floating';
 
 export interface MacWindowDisplayState {
   readonly windowId: string;
@@ -142,6 +145,9 @@ export interface MacWindowDisplayState {
   readonly displayLabel: string;
   readonly collapsed: boolean;
   readonly fullScreen: boolean;
+  readonly floating?: boolean;
+  readonly aspectRatio?: number | null;
+  readonly chromeHeight?: number;
   readonly physicalWidth?: number;
   readonly physicalHeight?: number;
   readonly recommendedLayout?: MacDisplayPaneLayoutPreset;
@@ -158,7 +164,9 @@ type CanonicalWindowDisplayAction =
   | 'expand'
   | 'fit-display'
   | 'enter-fullscreen'
-  | 'exit-fullscreen';
+  | 'exit-fullscreen'
+  | 'enter-floating'
+  | 'exit-floating';
 
 // @table:decisions object=MacDisplayProjection module=display_projection
 const WINDOW_ACTION_TRANSITION_RULES = Object.freeze([
@@ -186,6 +194,14 @@ const WINDOW_ACTION_TRANSITION_RULES = Object.freeze([
     on: 'exit-fullscreen',
     handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: true }),
   },
+  {
+    on: 'enter-floating',
+    handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: false }),
+  },
+  {
+    on: 'exit-floating',
+    handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: false }),
+  },
 ]) satisfies readonly FrameDispatchRow<
   { type: CanonicalWindowDisplayAction; collapsed: boolean },
   undefined,
@@ -193,7 +209,7 @@ const WINDOW_ACTION_TRANSITION_RULES = Object.freeze([
 >[];
 
 export function resolveMacDisplayWindowAction(
-  current: { collapsed: boolean; fullScreen: boolean },
+  current: { collapsed: boolean; fullScreen: boolean; floating?: boolean },
   action: MacWindowDisplayAction,
 ): MacWindowDisplayTransition {
   const canonical: CanonicalWindowDisplayAction =
@@ -201,7 +217,9 @@ export function resolveMacDisplayWindowAction(
       ? (current.collapsed ? 'expand' : 'collapse')
       : action === 'toggle-fullscreen'
         ? (current.fullScreen ? 'exit-fullscreen' : 'enter-fullscreen')
-        : action;
+        : action === 'toggle-floating'
+          ? (current.floating ? 'exit-floating' : 'enter-floating')
+          : action;
   return (
     evaluateFrameDispatchTable(WINDOW_ACTION_TRANSITION_RULES, {
       type: canonical,

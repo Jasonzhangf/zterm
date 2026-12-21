@@ -4,6 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { decideRow } from '@zterm/shared/fsm/table-engine';
 import { createMainWindowOptions } from './window-options.js';
+import {
+  DEFAULT_FLOATING_ASPECT,
+  DEFAULT_FLOATING_CHROME_HEIGHT,
+  FLOATING_ASPECT_UPDATE_DEADBAND,
+  clampFloatingAspectRatio,
+  computeFloatingMinSize,
+  computeFloatingWindowBounds,
+  snapBoundsToAspectRatio,
+} from './floating-window-geometry.js';
 
 export type MacWindowActionName =
   | 'collapse'
@@ -12,7 +21,18 @@ export type MacWindowActionName =
   | 'fit-display'
   | 'toggle-fullscreen'
   | 'enter-fullscreen'
-  | 'exit-fullscreen';
+  | 'exit-fullscreen'
+  | 'toggle-floating'
+  | 'enter-floating'
+  | 'exit-floating';
+
+export interface MacFloatingWindowBootstrapPayload {
+  tab: unknown;
+  title: string;
+  aspectRatio: number;
+  chromeHeight: number;
+  sourceWindowId?: string;
+}
 
 export interface MacWindowDisplayContext {
   displayId: number | null;
@@ -53,6 +73,9 @@ export interface MacWindowDisplayState {
   displayLabel: string;
   collapsed: boolean;
   fullScreen: boolean;
+  floating?: boolean;
+  aspectRatio?: number | null;
+  chromeHeight?: number;
   physicalWidth?: number;
   physicalHeight?: number;
   recommendedLayout?: string;
@@ -82,6 +105,7 @@ export interface MacManagedWindow {
   maximize(): void;
   unmaximize?(): void;
   setBounds?(bounds: Rectangle): void;
+  setAspectRatio?(aspectRatio: number, extraSize?: { width: number; height: number }): void;
   setAlwaysOnTop?(flag: boolean, level?: 'normal' | 'floating'): void;
   setResizable?(resizable: boolean): void;
   setMinimumSize?(width: number, height: number): void;
@@ -111,6 +135,9 @@ export interface MacWindowRecord {
   lastFocusedAt: number;
   displayId?: number;
   layoutPreset?: string;
+  floating?: boolean;
+  aspectRatio?: number;
+  chromeHeight?: number;
 }
 
 export interface MacDisplayProjectionRequest {
@@ -168,6 +195,25 @@ export interface MacWindowManager {
     title?: string;
     layoutPreset?: string;
   }): { windowId: string; window: MacManagedWindow };
+  createFloatingWindow(request: {
+    title: string;
+    tab: unknown;
+    aspectRatio: number;
+    chromeHeight?: number;
+    preferredContentWidth?: number;
+    preferredContentHeight?: number;
+    sourceWindowId?: string;
+    displayContext: MacWindowDisplayContext;
+  }): { windowId: string; window: MacManagedWindow };
+  getFloatingPayload(windowId: string): MacFloatingWindowBootstrapPayload | null;
+  setFloatingAspectRatio(
+    windowId: string,
+    options: {
+      aspectRatio: number;
+      chromeHeight?: number;
+      displayContext: MacWindowDisplayContext;
+    },
+  ): MacWindowDisplayState | null;
   projectDisplays(targets: MacDisplayProjectionRequest[]): MacDisplayProjectionResult[];
   closeProjectedDisplay(displayId: number): boolean;
   getProjectedDisplayWindowMap(): Record<number, string>;
@@ -181,6 +227,7 @@ export interface MacWindowManager {
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
+    floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
   ): MacWindowDisplayState | null;
   restoreWindows(): Array<{ windowId: string; window: MacManagedWindow }>;
   restoreOrCreateWindow(): { windowId: string; window: MacManagedWindow };
@@ -208,7 +255,7 @@ function createDefaultWindowId() {
 export function appendWindowIdToRendererUrl(
   devServerUrl: string,
   windowId: string,
-  extra?: { displayId?: number; layoutPreset?: string },
+  extra?: { displayId?: number; layoutPreset?: string; floating?: boolean; aspectRatio?: number },
 ) {
   const url = new URL(devServerUrl);
   url.searchParams.set('windowId', windowId);
@@ -217,6 +264,12 @@ export function appendWindowIdToRendererUrl(
   }
   if (extra?.layoutPreset) {
     url.searchParams.set('layout', extra.layoutPreset);
+  }
+  if (extra?.floating) {
+    url.searchParams.set('floating', '1');
+  }
+  if (typeof extra?.aspectRatio === 'number' && Number.isFinite(extra.aspectRatio) && extra.aspectRatio > 0) {
+    url.searchParams.set('aspect', String(Number(extra.aspectRatio.toFixed(4))));
   }
   return url.toString();
 }
@@ -227,6 +280,8 @@ export function buildMacRendererLoadTarget(options: {
   windowId: string;
   displayId?: number;
   layoutPreset?: string;
+  floating?: boolean;
+  aspectRatio?: number;
 }): MacRendererLoadTarget {
   if (options.devServerUrl) {
     return {
@@ -234,10 +289,12 @@ export function buildMacRendererLoadTarget(options: {
       url: appendWindowIdToRendererUrl(options.devServerUrl, options.windowId, {
         displayId: options.displayId,
         layoutPreset: options.layoutPreset,
+        floating: options.floating,
+        aspectRatio: options.aspectRatio,
       }),
     };
   }
-  if (typeof options.displayId === 'number' || options.layoutPreset) {
+  if (typeof options.displayId === 'number' || options.layoutPreset || options.floating || typeof options.aspectRatio === 'number') {
     return {
       kind: 'file',
       filePath: options.rendererIndexPath,
@@ -245,6 +302,10 @@ export function buildMacRendererLoadTarget(options: {
         windowId: options.windowId,
         ...(typeof options.displayId === 'number' ? { displayId: String(options.displayId) } : {}),
         ...(options.layoutPreset ? { layout: options.layoutPreset } : {}),
+        ...(options.floating ? { floating: '1' } : {}),
+        ...(typeof options.aspectRatio === 'number' && Number.isFinite(options.aspectRatio) && options.aspectRatio > 0
+          ? { aspect: String(Number(options.aspectRatio.toFixed(4))) }
+          : {}),
       },
     };
   }
@@ -366,12 +427,14 @@ export function createFileMacWindowRecordStore(filePath: string): MacWindowRecor
 
 // @table:decisions object=MacDisplayProjection module=window_manager
 const MAIN_WINDOW_ACTION_TRANSITIONS = Object.freeze([
-  { action: 'collapse' as const, collapsed: null as boolean | null, nextCollapsed: true, nextFullScreen: false, fitToDisplay: false },
-  { action: 'expand' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, fitToDisplay: true },
-  { action: 'fit-display' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, fitToDisplay: true },
-  { action: 'enter-fullscreen' as const, collapsed: true, nextCollapsed: false, nextFullScreen: true, fitToDisplay: true },
-  { action: 'enter-fullscreen' as const, collapsed: false, nextCollapsed: false, nextFullScreen: true, fitToDisplay: false },
-  { action: 'exit-fullscreen' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, fitToDisplay: true },
+  { action: 'collapse' as const, collapsed: null as boolean | null, nextCollapsed: true, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
+  { action: 'expand' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
+  { action: 'fit-display' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
+  { action: 'enter-fullscreen' as const, collapsed: true, nextCollapsed: false, nextFullScreen: true, nextFloating: false, fitToDisplay: true },
+  { action: 'enter-fullscreen' as const, collapsed: false, nextCollapsed: false, nextFullScreen: true, nextFloating: false, fitToDisplay: false },
+  { action: 'exit-fullscreen' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: true },
+  { action: 'enter-floating' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: true, fitToDisplay: false },
+  { action: 'exit-floating' as const, collapsed: null as boolean | null, nextCollapsed: false, nextFullScreen: false, nextFloating: false, fitToDisplay: false },
 ]);
 
 function computeCollapsedPillRect(workArea: Rectangle): Rectangle {
@@ -393,6 +456,8 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   const windowSummaries = new Map<string, { panes: MacWindowPaneSummary[]; layoutPreset?: string; activeAppTabTitle?: string }>();
   const collapsedWindowIds = new Set<string>();
   const fullScreenWindowIds = new Set<string>();
+  const floatingWindowStates = new Map<string, { aspectRatio: number; chromeHeight: number; restoreBounds?: Rectangle }>();
+  const floatingPayloads = new Map<string, MacFloatingWindowBootstrapPayload>();
   const restorePills = new Map<string, MacRestorePillHandle>();
   let preserveRecordsOnClose = false;
   let lastFocusedWindowId: string | null = null;
@@ -459,12 +524,16 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     },
   ): MacWindowDisplayState {
     const win = windows.get(windowId);
+    const floatingState = floatingWindowStates.get(windowId);
     return {
       windowId,
       displayId: displayMeta.displayId,
       displayLabel: displayMeta.displayLabel,
       collapsed: collapsedWindowIds.has(windowId),
       fullScreen: isWindowFullScreen(windowId, win),
+      floating: Boolean(floatingState),
+      aspectRatio: floatingState ? floatingState.aspectRatio : null,
+      ...(floatingState ? { chromeHeight: floatingState.chromeHeight } : {}),
       ...(typeof displayMeta.physicalWidth === 'number' ? { physicalWidth: displayMeta.physicalWidth } : {}),
       ...(typeof displayMeta.physicalHeight === 'number' ? { physicalHeight: displayMeta.physicalHeight } : {}),
       ...(displayMeta.recommendedLayout ? { recommendedLayout: displayMeta.recommendedLayout } : {}),
@@ -514,6 +583,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     windowId: string,
     action: MacWindowActionName,
     displayContext: MacWindowDisplayContext,
+    floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
   ): MacWindowDisplayState | null {
     const win = windows.get(windowId);
     if (!win || win.isDestroyed()) {
@@ -521,19 +591,105 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     }
     const currentlyCollapsed = collapsedWindowIds.has(windowId);
     const currentlyFullScreen = isWindowFullScreen(windowId, win);
+    const currentlyFloating = floatingWindowStates.has(windowId);
     const canonicalAction =
       action === 'toggle-collapse'
         ? (currentlyCollapsed ? 'expand' : 'collapse')
         : action === 'toggle-fullscreen'
           ? (currentlyFullScreen ? 'exit-fullscreen' : 'enter-fullscreen')
-          : action;
+          : action === 'toggle-floating'
+            ? (currentlyFloating ? 'exit-floating' : 'enter-floating')
+            : action;
     const plan = decideRow(
       MAIN_WINDOW_ACTION_TRANSITIONS,
       (row) => row.action === canonicalAction && (row.collapsed === null || row.collapsed === currentlyCollapsed),
     );
 
+    if (canonicalAction === 'enter-floating') {
+      destroyRestorePill(windowId);
+      if (currentlyFullScreen) {
+        fullScreenWindowIds.delete(windowId);
+        win.setFullScreen?.(false);
+      }
+      if (win.isMinimized?.()) {
+        win.restore?.();
+      }
+      const existingFloat = floatingWindowStates.get(windowId);
+      const restoreBounds = existingFloat?.restoreBounds ?? (!currentlyCollapsed ? win.getBounds() : undefined);
+      const ratio = clampFloatingAspectRatio(
+        floatingOptions?.aspectRatio ?? existingFloat?.aspectRatio ?? DEFAULT_FLOATING_ASPECT,
+      );
+      const chromeHeight = Math.max(
+        0,
+        Math.round(floatingOptions?.chromeHeight ?? existingFloat?.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT),
+      );
+      const minSize = computeFloatingMinSize(ratio, chromeHeight, displayContext.workArea);
+      const floatBounds = existingFloat
+        ? snapBoundsToAspectRatio(win.getBounds(), ratio, chromeHeight, displayContext.workArea)
+        : computeFloatingWindowBounds({
+            workArea: displayContext.workArea,
+            aspectRatio: ratio,
+            chromeHeight,
+            anchorBounds: restoreBounds,
+          });
+      collapsedWindowIds.delete(windowId);
+      fullScreenWindowIds.delete(windowId);
+      win.unmaximize?.();
+      win.setResizable?.(true);
+      win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
+      win.setAlwaysOnTop?.(true, 'floating');
+      win.setVisibleOnAllWorkspaces?.(true);
+      win.setBounds?.(floatBounds);
+      win.setAspectRatio?.(ratio, { width: 0, height: chromeHeight });
+      win.show();
+      win.focus();
+      floatingWindowStates.set(windowId, { aspectRatio: ratio, chromeHeight, restoreBounds });
+      updateRecord(windowId, {
+        bounds: floatBounds,
+        floating: true,
+        aspectRatio: ratio,
+        chromeHeight,
+        ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
+        lastFocusedAt: now(),
+      });
+      const nextState = emitWindowDisplayState(windowId, win, displayContext);
+      broadcastWindowInstances();
+      return nextState;
+    }
+
+    if (canonicalAction === 'exit-floating') {
+      const existingFloat = floatingWindowStates.get(windowId);
+      floatingWindowStates.delete(windowId);
+      win.setAspectRatio?.(0);
+      win.setAlwaysOnTop?.(false, 'normal');
+      win.setVisibleOnAllWorkspaces?.(false);
+      win.setResizable?.(true);
+      win.setMinimumSize?.(640, 420);
+      const nextBounds = existingFloat?.restoreBounds
+        ? { ...existingFloat.restoreBounds }
+        : { ...displayContext.workArea };
+      win.setBounds?.(nextBounds);
+      win.show();
+      win.focus();
+      updateRecord(windowId, {
+        bounds: nextBounds,
+        floating: false,
+        aspectRatio: undefined,
+        chromeHeight: undefined,
+        ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
+        lastFocusedAt: now(),
+      });
+      const nextState = emitWindowDisplayState(windowId, win, displayContext);
+      broadcastWindowInstances();
+      return nextState;
+    }
+
     if (plan.nextCollapsed) {
       destroyRestorePill(windowId);
+      if (currentlyFloating) {
+        floatingWindowStates.delete(windowId);
+        win.setAspectRatio?.(0);
+      }
       if (currentlyFullScreen) {
         fullScreenWindowIds.delete(windowId);
         win.setFullScreen?.(false);
@@ -552,12 +708,17 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
       collapsedWindowIds.add(windowId);
       fullScreenWindowIds.delete(windowId);
       const nextState = emitWindowDisplayState(windowId, win, displayContext);
-    broadcastWindowInstances();
-    return nextState;
+      broadcastWindowInstances();
+      return nextState;
     }
 
     if (plan.fitToDisplay) {
       destroyRestorePill(windowId);
+      if (currentlyFloating) {
+        floatingWindowStates.delete(windowId);
+        win.setAspectRatio?.(0);
+        win.setVisibleOnAllWorkspaces?.(false);
+      }
       if (win.isMinimized?.()) {
         win.restore?.();
       }
@@ -575,6 +736,9 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
       win.focus();
       updateRecord(windowId, {
         bounds: { ...displayContext.workArea },
+        floating: false,
+        aspectRatio: undefined,
+        chromeHeight: undefined,
         ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
         lastFocusedAt: now(),
       });
@@ -582,6 +746,11 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
 
     if (plan.nextFullScreen && !currentlyFullScreen) {
       destroyRestorePill(windowId);
+      if (currentlyFloating) {
+        floatingWindowStates.delete(windowId);
+        win.setAspectRatio?.(0);
+        win.setVisibleOnAllWorkspaces?.(false);
+      }
       if (win.isMinimized?.()) {
         win.restore?.();
       }
@@ -622,7 +791,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   function loadRenderer(
     window: MacManagedWindow,
     windowId: string,
-    extra?: { displayId?: number; layoutPreset?: string },
+    extra?: { displayId?: number; layoutPreset?: string; floating?: boolean; aspectRatio?: number },
   ) {
     const target = buildMacRendererLoadTarget({
       devServerUrl: options.getDevServerUrl(),
@@ -630,6 +799,8 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
       windowId,
       displayId: extra?.displayId,
       layoutPreset: extra?.layoutPreset,
+      floating: extra?.floating,
+      aspectRatio: extra?.aspectRatio,
     });
     if (target.kind === 'url') {
       void window.loadURL(target.url!);
@@ -654,6 +825,26 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   function createWindowWithRecord(restoredRecord?: MacWindowRecord) {
     const windowId = restoredRecord?.windowId || createWindowId();
     const explicitBounds = restoredRecord?.bounds;
+    const isFloating = Boolean(restoredRecord?.floating);
+    const floatingRatio = isFloating
+      ? clampFloatingAspectRatio(restoredRecord?.aspectRatio ?? DEFAULT_FLOATING_ASPECT)
+      : undefined;
+    const floatingChromeHeight = isFloating
+      ? Math.max(0, Math.round(restoredRecord?.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT))
+      : 0;
+    const floatingCtx = isFloating
+      ? options.resolveDisplayContextForWindow?.(
+          { getBounds: () => explicitBounds ?? { x: 0, y: 0, width: 1440, height: 900 } } as MacManagedWindow,
+          restoredRecord,
+        )
+      : undefined;
+    const floatingMin = isFloating && floatingRatio
+      ? computeFloatingMinSize(
+          floatingRatio,
+          floatingChromeHeight,
+          floatingCtx?.workArea ?? { x: 0, y: 0, width: 1440, height: 900 },
+        )
+      : undefined;
     const window = options.createBrowserWindow({
       ...createMainWindowOptions(),
       ...(explicitBounds ? {
@@ -662,12 +853,24 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
         width: explicitBounds.width,
         height: explicitBounds.height,
       } : {}),
+      ...(floatingMin ? {
+        minWidth: floatingMin.minWidth,
+        minHeight: floatingMin.minHeight,
+        alwaysOnTop: true,
+        title: restoredRecord?.title || 'ZTerm',
+      } : {}),
       webPreferences: {
         preload: options.preloadPath,
         webviewTag: true,
       },
     });
     windows.set(windowId, window);
+    if (isFloating && floatingRatio) {
+      floatingWindowStates.set(windowId, {
+        aspectRatio: floatingRatio,
+        chromeHeight: floatingChromeHeight,
+      });
+    }
     records.set(windowId, {
       windowId,
       title: restoredRecord?.title || 'ZTerm',
@@ -681,8 +884,16 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     window.once('ready-to-show', () => {
       if (explicitBounds && window.setBounds) {
         window.setBounds(explicitBounds);
-      } else {
+      } else if (!isFloating) {
         window.maximize();
+      }
+      if (isFloating && floatingRatio) {
+        if (floatingMin) {
+          window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
+        }
+        window.setAlwaysOnTop?.(true, 'floating');
+        window.setVisibleOnAllWorkspaces?.(true);
+        window.setAspectRatio?.(floatingRatio, { width: 0, height: floatingChromeHeight });
       }
       window.show();
       window.focus();
@@ -690,6 +901,9 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
         bounds: window.getBounds(),
         lastFocusedAt: now(),
       });
+      if (isFloating) {
+        emitWindowDisplayState(windowId, window);
+      }
     });
     window.on('focus', () => {
       lastFocusedWindowId = windowId;
@@ -757,6 +971,8 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
       destroyRestorePill(windowId);
       collapsedWindowIds.delete(windowId);
       fullScreenWindowIds.delete(windowId);
+      floatingWindowStates.delete(windowId);
+      floatingPayloads.delete(windowId);
       windowSummaries.delete(windowId);
       windows.delete(windowId);
       if (lastFocusedWindowId === windowId) {
@@ -773,6 +989,8 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
     loadRenderer(window, windowId, {
       displayId: restoredRecord?.displayId,
       layoutPreset: restoredRecord?.layoutPreset,
+      floating: isFloating,
+      aspectRatio: floatingRatio,
     });
     broadcastWindowInstances();
     return { windowId, window };
@@ -780,6 +998,90 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
 
   function createWindow() {
     return createWindowWithRecord();
+  }
+
+  function createFloatingWindow(request: {
+    title: string;
+    tab: unknown;
+    aspectRatio: number;
+    chromeHeight?: number;
+    preferredContentWidth?: number;
+    preferredContentHeight?: number;
+    sourceWindowId?: string;
+    displayContext: MacWindowDisplayContext;
+  }) {
+    const newId = createWindowId();
+    const ratio = clampFloatingAspectRatio(request.aspectRatio);
+    const chromeHeight = Math.max(0, Math.round(request.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT));
+    const bounds = computeFloatingWindowBounds({
+      workArea: request.displayContext.workArea,
+      aspectRatio: ratio,
+      chromeHeight,
+      preferredContentWidth: request.preferredContentWidth,
+      preferredContentHeight: request.preferredContentHeight,
+    });
+    floatingPayloads.set(newId, {
+      tab: request.tab,
+      title: request.title || 'ZTerm Float',
+      aspectRatio: ratio,
+      chromeHeight,
+      ...(request.sourceWindowId ? { sourceWindowId: request.sourceWindowId } : {}),
+    });
+    return createWindowWithRecord({
+      windowId: newId,
+      title: request.title || 'ZTerm Float',
+      bounds,
+      workspaceId: `workspace:${newId}`,
+      lastFocusedAt: now(),
+      displayId: request.displayContext.displayId ?? undefined,
+      floating: true,
+      aspectRatio: ratio,
+      chromeHeight,
+    });
+  }
+
+  function getFloatingPayload(windowId: string): MacFloatingWindowBootstrapPayload | null {
+    return floatingPayloads.get(windowId) ?? null;
+  }
+
+  function setFloatingAspectRatio(
+    windowId: string,
+    opts: {
+      aspectRatio: number;
+      chromeHeight?: number;
+      displayContext: MacWindowDisplayContext;
+    },
+  ): MacWindowDisplayState | null {
+    const win = windows.get(windowId);
+    const existing = floatingWindowStates.get(windowId);
+    if (!win || win.isDestroyed() || !existing) {
+      return null;
+    }
+    const nextRatio = clampFloatingAspectRatio(opts.aspectRatio);
+    const nextChrome = Math.max(0, Math.round(opts.chromeHeight ?? existing.chromeHeight));
+    const ratioChanged = Math.abs(nextRatio - existing.aspectRatio) > FLOATING_ASPECT_UPDATE_DEADBAND;
+    const chromeChanged = nextChrome !== existing.chromeHeight;
+    if (!ratioChanged && !chromeChanged) {
+      return getWindowDisplayState(windowId, opts.displayContext);
+    }
+    const minSize = computeFloatingMinSize(nextRatio, nextChrome, opts.displayContext.workArea);
+    win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
+    win.setAspectRatio?.(nextRatio, { width: 0, height: nextChrome });
+    const nextBounds = snapBoundsToAspectRatio(win.getBounds(), nextRatio, nextChrome, opts.displayContext.workArea);
+    win.setBounds?.(nextBounds);
+    floatingWindowStates.set(windowId, {
+      ...existing,
+      aspectRatio: nextRatio,
+      chromeHeight: nextChrome,
+    });
+    updateRecord(windowId, {
+      bounds: nextBounds,
+      aspectRatio: nextRatio,
+      chromeHeight: nextChrome,
+    });
+    const state = emitWindowDisplayState(windowId, win, opts.displayContext);
+    broadcastWindowInstances();
+    return state;
   }
 
   function createWindowOnDisplay(target: {
@@ -962,6 +1264,9 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   return {
     createWindow,
     createWindowOnDisplay,
+    createFloatingWindow,
+    getFloatingPayload,
+    setFloatingAspectRatio,
     projectDisplays,
     closeProjectedDisplay,
     getProjectedDisplayWindowMap,

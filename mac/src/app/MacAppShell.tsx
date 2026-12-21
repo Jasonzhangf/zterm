@@ -58,6 +58,7 @@ import {
   activateTab,
   appendEmptyAppTab,
   closeAppTab,
+  closeWorkspacePane,
   createInitialWorkbenchState,
   ensureAppTabs,
   listWorkbenchRuntimeKeys,
@@ -165,9 +166,23 @@ import {
   MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS,
   MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE,
 } from '../operators/mac-app-shell-policy';
+import {
+  FLOATING_ASPECT_DEADBAND,
+  FLOATING_CHROME_HEIGHT,
+  prepareTabForFloatingWindow,
+  resolveFloatingContentAspect,
+  type FloatingContentOrientation,
+} from '../operators/mac-floating-window-policy';
+import {
+  materializeMultiPaneBatchInWorkbench,
+  type MacNewTabBatchItem,
+  type MacNewTabBatchPreset,
+} from '../operators/mac-new-tab-home-policy';
 interface MacAppShellProps {
   windowId?: string;
   initialDisplayLayout?: MacDisplayPaneLayoutPreset | null;
+  initialFloating?: boolean;
+  initialAspectRatio?: number | null;
   hosts: Host[];
   isLoaded: boolean;
   bridgeSettings: BridgeSettings;
@@ -425,7 +440,19 @@ export function MacAppShell(props: MacAppShellProps) {
     displayLabel: '当前屏幕',
     collapsed: false,
     fullScreen: false,
+    floating: Boolean(props.initialFloating),
+    aspectRatio: props.initialAspectRatio ?? null,
+    chromeHeight: props.initialFloating ? FLOATING_CHROME_HEIGHT : undefined,
   });
+  const [activeContentAspect, setActiveContentAspect] = useState<{
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+    label: string;
+  } | null>(null);
+  const lastSyncedFloatAspectRef = useRef<number | null>(props.initialAspectRatio ?? null);
+  const terminalStageRef = useRef<HTMLElement | null>(null);
   const refreshLocalDisplays = useCallback(async () => {
     const [dispRes, instRes] = await Promise.all([
       window.ztermMac?.windowManager?.listDisplays?.(),
@@ -529,6 +556,58 @@ export function MacAppShell(props: MacAppShellProps) {
       if (res?.ok && res.state) setWindowDisplayState(res.state);
     });
   }, []);
+  const handleToggleWindowFloating = useCallback((floating?: boolean) => {
+    const rect = terminalStageRef.current?.getBoundingClientRect();
+    const resolved = activeContentAspect ?? resolveFloatingContentAspect({
+      domWidth: rect?.width,
+      domHeight: rect?.height,
+    });
+    void window.ztermMac?.windowManager?.toggleFloating?.({
+      ...(typeof floating === 'boolean' ? { floating } : {}),
+      aspectRatio: resolved.aspectRatio,
+      chromeHeight: FLOATING_CHROME_HEIGHT,
+    }).then((res) => {
+      if (res?.ok && res.state) {
+        lastSyncedFloatAspectRef.current = res.state.aspectRatio ?? resolved.aspectRatio;
+        setWindowDisplayState(res.state);
+      }
+    });
+  }, [activeContentAspect]);
+  const handlePaneContentAspectChange = useCallback((_paneId: string, info: {
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+    label: string;
+  }) => {
+    setActiveContentAspect((prev) => {
+      if (
+        prev
+        && Math.abs(prev.aspectRatio - info.aspectRatio) <= 0.005
+        && prev.contentWidth === info.contentWidth
+        && prev.contentHeight === info.contentHeight
+      ) {
+        return prev;
+      }
+      return info;
+    });
+  }, []);
+  useEffect(() => {
+    if (!windowDisplayState.floating || !activeContentAspect) return;
+    const prev = lastSyncedFloatAspectRef.current;
+    if (prev !== null && Math.abs(prev - activeContentAspect.aspectRatio) <= FLOATING_ASPECT_DEADBAND) {
+      return;
+    }
+    lastSyncedFloatAspectRef.current = activeContentAspect.aspectRatio;
+    void window.ztermMac?.windowManager?.setFloatingAspectRatio?.({
+      aspectRatio: activeContentAspect.aspectRatio,
+      chromeHeight: FLOATING_CHROME_HEIGHT,
+    }).then((res) => {
+      if (res?.ok && res.state) {
+        setWindowDisplayState(res.state);
+      }
+    });
+  }, [activeContentAspect, windowDisplayState.floating]);
   const handleCreateIndependentWindow = useCallback(() => {
     void window.ztermMac?.windowManager?.createWindow?.();
   }, []);
@@ -554,6 +633,12 @@ export function MacAppShell(props: MacAppShellProps) {
     const initial = createInitialWorkbenchForWindow(windowId, hosts, props.__initialWorkbench);
     const base = { ...initial, ...ensureAppTabs(initial) };
     if (props.__initialWorkbench) {
+      initialStartupRef.current = {
+        workbench: base,
+        pausedTabIds: new Set(),
+        startupRestoreItems: [],
+      };
+    } else if (props.initialFloating) {
       initialStartupRef.current = {
         workbench: base,
         pausedTabIds: new Set(),
@@ -753,7 +838,34 @@ export function MacAppShell(props: MacAppShellProps) {
     return () => window.removeEventListener('pointerdown', dismiss);
   }, [appTabMenu]);
   useEffect(() => {
-    if (props.__initialWorkbench) {
+    if (!props.initialFloating) return;
+    const fetchPayload = window.ztermMac?.windowManager?.getFloatingPayload;
+    if (!fetchPayload) return;
+    let active = true;
+    void fetchPayload(windowId).then((res) => {
+      if (!active || !res?.ok || !res.payload?.tab) return;
+      const detachedTab = res.payload.tab as MacWorkbenchTab;
+      if (res.payload.aspectRatio > 0) {
+        const aspect = res.payload.aspectRatio;
+        const orient: FloatingContentOrientation = aspect < 0.95 ? 'portrait' : aspect > 1.05 ? 'landscape' : 'square';
+        setActiveContentAspect((prev) => prev ?? {
+          aspectRatio: aspect,
+          contentWidth: orient === 'portrait' ? 420 : 760,
+          contentHeight: Math.round((orient === 'portrait' ? 420 : 760) / aspect),
+          orientation: orient,
+          label: orient === 'portrait' ? '竖屏' : orient === 'landscape' ? '横屏' : '方屏',
+        });
+      }
+      setWorkbench((current) => {
+        const firstPane = current.workspace.panes[0];
+        if (!firstPane) return current;
+        return setPaneContentTab(current, firstPane.id, detachedTab);
+      });
+    });
+    return () => { active = false; };
+  }, [props.initialFloating, windowId]);
+  useEffect(() => {
+    if (props.__initialWorkbench || props.initialFloating) {
       return;
     }
     const store = workspaceStoreRef.current;
@@ -1110,7 +1222,7 @@ export function MacAppShell(props: MacAppShellProps) {
   };
 
   useEffect(() => {
-    if (!settingsMenuOpen || !relayAccount?.accessToken || !relayAccount?.relayBaseUrl) return;
+    if (!relayAccount?.accessToken || !relayAccount?.relayBaseUrl) return;
     const client = new RelayLayoutSyncClient({
       relayBaseUrl: relayAccount.relayBaseUrl,
       accessToken: relayAccount.accessToken,
@@ -1564,6 +1676,68 @@ export function MacAppShell(props: MacAppShellProps) {
     }
     setWorkbench((current) => setLauncherOpen(current, false));
   };
+  const handleFloatPane = useCallback((paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => {
+    const detach = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
+    if (!detach) return;
+    const preparedTab = prepareTabForFloatingWindow(info.tab);
+    void detach({
+      tab: preparedTab,
+      title: preparedTab.title || 'ZTerm Float',
+      aspectRatio: info.aspectRatio,
+      chromeHeight: FLOATING_CHROME_HEIGHT,
+      preferredContentWidth: info.contentWidth,
+      preferredContentHeight: info.contentHeight,
+    }).then((res) => {
+      if (!res?.ok) return;
+      setWorkbench((current) => (
+        current.workspace.panes.length > 1 ? closeWorkspacePane(current, paneId) : current
+      ));
+    });
+  }, []);
+  const handleCommitMultiPaneBatch = useCallback((
+    items: readonly MacNewTabBatchItem[],
+    preset: MacNewTabBatchPreset,
+    containerIsPortrait: boolean,
+  ) => {
+    setWorkbench((current) => materializeMultiPaneBatchInWorkbench(current, items, {
+      preset,
+      containerIsPortrait,
+    }));
+  }, []);
+  const handleOpenCloudLayoutInCurrentTab = useCallback((cloudId: string) => {
+    const group = cloudLayouts.find((item) => item.id === cloudId);
+    if (!group) return;
+    const profile = syncedGroupToMacLayoutProfile(group, hosts);
+    const targetTab = profile.appTabs[0];
+    if (!targetTab) return;
+    setWorkbench((current) => {
+      const { appTabs, activeAppTabId } = ensureAppTabs(current);
+      const nextAppTabs = appTabs.map((t) => (
+        t.id === activeAppTabId
+          ? { ...t, title: group.name, workspace: targetTab.workspace, paneTreeRoot: targetTab.paneTreeRoot }
+          : t
+      ));
+      return {
+        ...current,
+        appTabs: nextAppTabs,
+        activeAppTabId,
+        workspace: targetTab.workspace,
+        paneTreeRoot: targetTab.paneTreeRoot,
+        launcherOpen: false,
+      };
+    });
+  }, [cloudLayouts, hosts]);
+  const handleOpenHostSession = useCallback((host: Host, sessionName: string) => {
+    const target = { ...toEditableHost(host), sessionName };
+    rememberTarget(target);
+    setWorkbench((current) => openConnectionInWorkbench(current, target, { persistedHostId: host.id, append: false }));
+  }, [hosts]);
   if (!isLoaded) {
     return <div className="mac-shell-loading">Loading workspace…</div>;
   }
@@ -1572,9 +1746,37 @@ export function MacAppShell(props: MacAppShellProps) {
       className="mac-shell-root"
       data-window-id={windowId}
       data-display-collapsed={windowDisplayState.collapsed ? 'true' : 'false'}
+      data-floating={windowDisplayState.floating ? 'true' : 'false'}
       data-highlighted={highlightFlashing ? 'true' : 'false'}
       style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3, boxShadow: 'inset 0 0 0 3px rgba(99, 102, 241, 0.45)' } : undefined}
     >
+      {windowDisplayState.floating && !windowDisplayState.collapsed ? (
+        <div
+          className="mac-floating-window-header"
+          data-testid="mac-floating-window-header"
+        >
+          <div className="mac-floating-window-header__title">
+            <span>{activeTab?.title || 'ZTerm 浮窗'}</span>
+            {activeContentAspect?.label ? (
+              <span className="mac-floating-window-header__ratio" data-testid="mac-floating-window-ratio">
+                {activeContentAspect.label}
+              </span>
+            ) : null}
+          </div>
+          <div className="mac-floating-window-header__actions">
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-floating-unfloat-button"
+              title="退出浮窗并恢复常规窗口尺寸"
+              style={{ minHeight: 22, padding: '0 8px', fontSize: 11 }}
+              onClick={() => handleToggleWindowFloating(false)}
+            >
+              解除浮窗
+            </button>
+          </div>
+        </div>
+      ) : null}
       {windowDisplayState.collapsed ? (
         <div
           data-testid="mac-display-collapsed-pill"
@@ -1630,7 +1832,7 @@ export function MacAppShell(props: MacAppShellProps) {
       <header
         className="mac-shell-header mac-tab-strip"
         data-split-visible={splitVisible ? 'true' : 'false'}
-        style={windowDisplayState.collapsed ? { display: 'none' } : undefined}
+        style={windowDisplayState.collapsed || windowDisplayState.floating ? { display: 'none' } : undefined}
       >
         <div className="mac-topbar-zone mac-topbar-zone--tabs">
           <div
@@ -1963,6 +2165,16 @@ export function MacAppShell(props: MacAppShellProps) {
           <button
             className="mac-secondary-button"
             type="button"
+            data-testid="mac-window-float-button"
+            title={windowDisplayState.floating ? '解除浮窗并恢复常规窗口' : '将此窗口置顶悬浮并锁定当前内容比例缩放'}
+            aria-pressed={Boolean(windowDisplayState.floating)}
+            onClick={() => handleToggleWindowFloating()}
+          >
+            <span className="mac-action-label">{windowDisplayState.floating ? '解浮' : '浮窗'}</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
             data-testid="mac-window-collapse-button"
             title="收起成当前屏幕顶部悬浮小按钮，再次点击即可放大还原"
             onClick={handleToggleWindowCollapse}
@@ -2042,7 +2254,7 @@ export function MacAppShell(props: MacAppShellProps) {
         />
       </div>
       <main className="mac-workspace-main" style={windowDisplayState.collapsed ? { display: 'none' } : undefined}>
-        <section className="mac-terminal-stage">
+        <section className="mac-terminal-stage" ref={terminalStageRef}>
           <MacPaneWorkbench
             workbench={workbench}
             setWorkbench={setWorkbench}
@@ -2069,6 +2281,21 @@ export function MacAppShell(props: MacAppShellProps) {
             connectionHubOpen={connectionHubOpen}
             windowFullScreen={windowDisplayState.fullScreen}
             onSetWindowFullScreen={handleSetWindowFullScreen}
+            onFloatPane={handleFloatPane}
+            onPaneContentAspectChange={handlePaneContentAspectChange}
+            serverDirectoryServers={serverDirectoryProjection.servers}
+            cloudLayouts={cloudLayouts}
+            layoutProfiles={layoutProfiles}
+            relayUsername={relayAccount?.username ?? null}
+            layoutSyncBusy={layoutSyncBusy}
+            onRefreshCloudLayouts={() => { void handleRefreshCloudLayouts(); }}
+            onOpenCloudLayout={handleOpenCloudLayoutInCurrentTab}
+            onOpenLocalProfile={handleRestoreLayoutProfile}
+            onOpenRelayLogin={() => setRelayLoginOpen(true)}
+            onOpenNewTab={() => setWorkbench((current) => appendEmptyAppTab(current))}
+            onOpenNewWindow={handleCreateIndependentWindow}
+            onOpenHostSession={handleOpenHostSession}
+            onCommitMultiPaneBatch={handleCommitMultiPaneBatch}
           />
         </section>
       </main>
