@@ -2,6 +2,7 @@ pub mod ansi;
 pub mod clipboard_hub;
 pub mod delivery;
 pub mod file_hub;
+pub mod file_hub_policy;
 pub mod media_bridge;
 pub mod net_probe;
 pub mod pty;
