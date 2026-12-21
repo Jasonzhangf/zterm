@@ -12,6 +12,7 @@ pub mod client_route;
 pub mod config;
 pub mod debug_audit;
 pub mod ice_policy;
+pub mod last_stream_target;
 pub mod pacer_policy;
 pub mod path_prober;
 pub mod qos_circuit;

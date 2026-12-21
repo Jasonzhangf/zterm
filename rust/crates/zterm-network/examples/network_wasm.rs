@@ -42,6 +42,12 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::last_stream_target::{
+    app_identity_matches_chips, app_name_chips, resolve_canonical_app_target_chips,
+    selection_decision_chips, target_match_chips, AppIdentityMatchesRequest, AppNameRequest,
+    ResolveCanonicalAppTargetRequest, SelectionDecisionRequest, TargetMatchRequest,
+    DEFAULT_LAST_STREAM_TARGET_COLD_POLICY,
+};
 use zterm_network::remote_window_stream::{
     stream_enabled_ops_chips, stream_legacy_phase_chips, stream_transition_chips,
     LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
@@ -689,6 +695,31 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_stream_legacy_phase" => {
             let r: LegacyPhaseRequest = parse(req)?;
             let out = stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_app_name" => {
+            let r: AppNameRequest = parse(req)?;
+            let out = app_name_chips().run(&DEFAULT_LAST_STREAM_TARGET_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_app_identity_matches" => {
+            let r: AppIdentityMatchesRequest = parse(req)?;
+            let out = app_identity_matches_chips().run(&DEFAULT_LAST_STREAM_TARGET_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_app_target_resolve" => {
+            let r: ResolveCanonicalAppTargetRequest = parse(req)?;
+            let out = resolve_canonical_app_target_chips().run(&DEFAULT_LAST_STREAM_TARGET_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_target_match" => {
+            let r: TargetMatchRequest = parse(req)?;
+            let out = target_match_chips().run(&DEFAULT_LAST_STREAM_TARGET_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_selection_decision" => {
+            let r: SelectionDecisionRequest = parse(req)?;
+            let out = selection_decision_chips().run(&DEFAULT_LAST_STREAM_TARGET_COLD_POLICY, r)?;
             to_json(&out)
         }
         "window_group_member_sync" => {
