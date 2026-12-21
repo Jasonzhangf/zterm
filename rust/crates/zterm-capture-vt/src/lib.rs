@@ -528,9 +528,9 @@ pub struct LatestFrameSlot {
 }
 
 impl LatestFrameSlot {
-    // 16-frame buffer absorbs paced WAN/Relay IDR bursts (~300-500ms at 24-30fps)
+    // 24-frame buffer absorbs paced 4K WAN/Relay IDR drain at 24-45fps
     // without falsely overflowing into awaiting_keyframe while keeping host latency bounded.
-    const MAX_QUEUED_FRAMES: usize = 16;
+    const MAX_QUEUED_FRAMES: usize = 24;
 
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -2051,7 +2051,7 @@ mod tests {
             slot.push(make(false, i * 33_000));
         }
         assert_eq!(slot.dropped_count(), 0);
-        for i in (LatestFrameSlot::MAX_QUEUED_FRAMES as i64)..20 {
+        for i in (LatestFrameSlot::MAX_QUEUED_FRAMES as i64)..(LatestFrameSlot::MAX_QUEUED_FRAMES as i64 + 4) {
             slot.push(make(false, i * 33_000));
         }
         assert!(slot.dropped_count() > 0);

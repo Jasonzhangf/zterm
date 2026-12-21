@@ -518,25 +518,9 @@ impl WebRtcStreamSession {
                                     let base_bps = qos.current_bitrate_bps().max(VideoQosController::FLOOR_BPS);
                                     let recovery_bps = ((base_bps as u64 * bitrate_pct as u64) / 100)
                                         .clamp(VideoQosController::FLOOR_BPS as u64, cap_bps as u64) as u32;
-                                    let shared_subs = cap_for_rtcp.subscriber_count();
-                                    let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
-                                    if resolve_subscriber_qos_apply_mode(
-                                        shared_subs <= 1,
-                                        lan_direct_now,
-                                        has_lan_subscriber,
-                                        true,
-                                    ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
-                                    {
-                                        qos.apply_wan_initial_cap_with_scale(
-                                            recovery_bps,
-                                            qos.current_fps(),
-                                            qos.current_sampling_scale_pct(),
-                                        );
-                                        pacer_for_rtcp.store(
-                                            compute_stream_pacer_bps(recovery_bps, effective_relay, lan_direct_now),
-                                            Ordering::Relaxed,
-                                        );
-                                    }
+                                    // Emit a single compact recovery IDR without crushing QoS bitrate or
+                                    // RTP pacer; capture_vt restores normal rate after this IDR, and real
+                                    // congestion is driven solely by RTCP fraction_lost.
                                     tracing::info!(
                                         consecutive_plis,
                                         cooldown_ms = plan.cooldown_ms,
@@ -942,12 +926,23 @@ impl WebRtcStreamSession {
                             let shared_subs = cap.subscriber_count();
                             let lan_direct_now = lan_direct_for_pump.load(Ordering::Acquire);
                             if shared_subs <= 1 {
-                                cap.force_keyframe();
-                                tracing::info!(
-                                    shared_subs,
-                                    lan_direct = lan_direct_now,
-                                    "encoded queue overflow: requested immediate recovery keyframe"
-                                );
+                                if lan_direct_now {
+                                    cap.force_keyframe();
+                                    tracing::info!(
+                                        shared_subs,
+                                        lan_direct = lan_direct_now,
+                                        "encoded queue overflow: requested immediate recovery keyframe"
+                                    );
+                                } else {
+                                    let recovery_bps = cap.applied_encoding().0.clamp(800_000, 2_500_000);
+                                    cap.force_recovery_keyframe(recovery_bps);
+                                    tracing::info!(
+                                        shared_subs,
+                                        lan_direct = lan_direct_now,
+                                        recovery_kbps = recovery_bps / 1000,
+                                        "encoded queue overflow: requested compact recovery keyframe"
+                                    );
+                                }
                             } else {
                                 tracing::info!(
                                     shared_subs,

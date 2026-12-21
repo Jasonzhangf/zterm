@@ -980,10 +980,13 @@ mod qos_tests {
         assert_eq!(relay_policy.floor_bps, RELAY_PACER_FLOOR_BPS);
         assert_eq!(relay_policy.cap_bps, RELAY_PACER_MAX_BPS);
 
-        // When QoS drops bitrate to 787 kbps on Relay or 1.2 Mbps on Tailscale/5G, pacer MUST drop with it.
-        assert!(compute_stream_pacer_bps(1_200_000, false, false) <= 1_500_000);
-        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_380_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 650_000);
+        // IDR-safe floors: WAN stays bounded at 6 Mbps floor (2.2x multiplier, 35 Mbps cap),
+        // Relay at 3 Mbps floor (1.8x multiplier, 12 Mbps cap), never choking 4K keyframes into overflow.
+        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 6_000_000);
+        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 8_800_000);
+        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 3_000_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 3_000_000);
+        assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 5_400_000);
         assert!(compute_stream_pacer_bps(20_000_000, false, true) >= 36_000_000);
     }
 
@@ -1314,7 +1317,8 @@ mod qos_tests {
             qos.on_rtcp_sample_with_overflow(0, 300, 10_000_000, 30, t0 + Duration::from_secs(5), false),
             None
         );
-        // Sustained sender queue overflow without RTCP loss actively trims bitrate on WAN.
+        // Sender queue overflow without RTCP packet loss holds steady (suppresses ramp)
+        // instead of triggering a self-inflicted bitrate/FPS cut spiral.
         let mut ov_qos = VideoQosController::new(10_000_000, 30);
         assert_eq!(
             ov_qos.on_rtcp_sample_with_overflow(0, 5, 10_000_000, 30, t0, true),
@@ -1326,8 +1330,10 @@ mod qos_tests {
         );
         assert_eq!(
             ov_qos.on_rtcp_sample_with_overflow(0, 5, 10_000_000, 30, t0 + Duration::from_secs(4), true),
-            Some((8_500_000, 24, "confirmed-moderate-loss"))
+            None
         );
+        assert_eq!(ov_qos.current_bitrate_bps(), 10_000_000);
+        assert_eq!(ov_qos.current_fps(), 30);
     }
 
     #[test]
