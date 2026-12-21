@@ -76,6 +76,14 @@ export interface RemoteWindowVirtualControlsOverlayProps {
   publishRemoteWindowInputContext: () => void;
   /** Optional key that triggers re-anchoring the expanded virtual mouse tip when zoom/pan/target changes. */
   viewportSyncKey?: string;
+  /** Current manual upward canvas lift offset in px (0 when at rest). */
+  canvasLiftPx?: number;
+  /** Adjusts fullscreen canvas panY incrementally (negative lifts canvas upward). */
+  onLiftCanvasBy?: (deltaPanY: number) => void;
+  /** Commits any queued incremental canvas lift adjustment. */
+  onCommitCanvasLift?: () => void;
+  /** Toggles manual upward canvas lift on/off. */
+  onToggleCanvasLift?: () => void;
   /** Optional portal target; defaults to document.body for independent top-level layering. */
   portalContainer?: HTMLElement | null;
 }
@@ -196,14 +204,63 @@ export function useVirtualControlsNeedsCursor(): boolean {
   return needsCursor;
 }
 
-/** Floating zoom-reset pill shown while fullscreen pinch-zoom is active above 1.01x. */
-export function RemoteWindowZoomResetPill({ scale, onReset }: { scale: number; onReset: () => void }) {
-  if (scale <= 1.01) return null;
+export type VirtualMouseEdgeLiftAction = 'lift-canvas-up' | 'lower-canvas-down' | 'none';
+
+interface VirtualMouseEdgeLiftRow {
+  readonly atBottomEdge: boolean;
+  readonly atTopEdge: boolean;
+  readonly stepDirection: 'down' | 'up' | 'idle';
+  readonly isCanvasLifted: boolean | undefined;
+  readonly action: VirtualMouseEdgeLiftAction;
+}
+
+// @table:decisions module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
+export const VIRTUAL_MOUSE_EDGE_LIFT_TABLE: readonly VirtualMouseEdgeLiftRow[] = Object.freeze([
+  { atBottomEdge: true, atTopEdge: false, stepDirection: 'down', isCanvasLifted: undefined, action: 'lift-canvas-up' },
+  { atBottomEdge: false, atTopEdge: true, stepDirection: 'up', isCanvasLifted: true, action: 'lower-canvas-down' },
+  { atBottomEdge: false, atTopEdge: true, stepDirection: 'up', isCanvasLifted: false, action: 'none' },
+  { atBottomEdge: true, atTopEdge: false, stepDirection: 'up', isCanvasLifted: undefined, action: 'none' },
+  { atBottomEdge: true, atTopEdge: false, stepDirection: 'idle', isCanvasLifted: undefined, action: 'none' },
+  { atBottomEdge: false, atTopEdge: true, stepDirection: 'down', isCanvasLifted: undefined, action: 'none' },
+  { atBottomEdge: false, atTopEdge: true, stepDirection: 'idle', isCanvasLifted: undefined, action: 'none' },
+  { atBottomEdge: false, atTopEdge: false, stepDirection: 'down', isCanvasLifted: undefined, action: 'none' },
+  { atBottomEdge: false, atTopEdge: false, stepDirection: 'up', isCanvasLifted: undefined, action: 'none' },
+  { atBottomEdge: false, atTopEdge: false, stepDirection: 'idle', isCanvasLifted: undefined, action: 'none' },
+]);
+
+export function decideVirtualMouseEdgeLift(input: {
+  readonly atBottomEdge: boolean;
+  readonly atTopEdge: boolean;
+  readonly stepDy: number;
+  readonly isCanvasLifted: boolean;
+}): VirtualMouseEdgeLiftAction {
+  const stepDirection = input.stepDy > 0.5 ? 'down' : input.stepDy < -0.5 ? 'up' : 'idle';
+  return l0TableDecide(VIRTUAL_MOUSE_EDGE_LIFT_TABLE, {
+    atBottomEdge: input.atBottomEdge,
+    atTopEdge: input.atTopEdge,
+    stepDirection,
+    isCanvasLifted: input.isCanvasLifted,
+  }).action;
+}
+
+/** Floating zoom/lift reset pill shown while fullscreen pinch-zoom or manual upward lift is active. */
+export function RemoteWindowZoomResetPill({
+  scale,
+  manualLiftPx = 0,
+  onReset,
+}: {
+  scale: number;
+  manualLiftPx?: number;
+  onReset: () => void;
+}) {
+  const zoomed = scale > 1.01;
+  const lifted = manualLiftPx > 1;
+  if (!zoomed && !lifted) return null;
   return (
     <button
       type="button"
       data-testid="remote-window-zoom-reset-pill"
-      aria-label="重置画面缩放"
+      aria-label={zoomed ? '重置画面缩放' : '复位画面上抬'}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onReset}
       style={{
@@ -223,7 +280,7 @@ export function RemoteWindowZoomResetPill({ scale, onReset }: { scale: number; o
         touchAction: 'manipulation',
       }}
     >
-      {`${scale.toFixed(1)}× · 复位`}
+      {zoomed ? `${scale.toFixed(1)}× · 复位` : '画面已上抬 · 复位'}
     </button>
   );
 }
@@ -236,11 +293,23 @@ export function RemoteWindowVirtualControlsOverlay({
   emitRemoteWindowActionInput,
   publishRemoteWindowInputContext,
   viewportSyncKey,
+  canvasLiftPx = 0,
+  onLiftCanvasBy,
+  onCommitCanvasLift,
+  onToggleCanvasLift,
   portalContainer,
 }: RemoteWindowVirtualControlsOverlayProps) {
   const { state, updateState } = useRemoteWindowVirtualControls();
   const stateRef = useRef(state);
   stateRef.current = state;
+  const canvasLiftPxRef = useRef(canvasLiftPx);
+  canvasLiftPxRef.current = canvasLiftPx;
+  const onLiftCanvasByRef = useRef(onLiftCanvasBy);
+  onLiftCanvasByRef.current = onLiftCanvasBy;
+  const onCommitCanvasLiftRef = useRef(onCommitCanvasLift);
+  onCommitCanvasLiftRef.current = onCommitCanvasLift;
+  const onToggleCanvasLiftRef = useRef(onToggleCanvasLift);
+  onToggleCanvasLiftRef.current = onToggleCanvasLift;
   const [editing, setEditing] = useState(false);
   const [activeDragWidgetId, setActiveDragWidgetId] = useState<string | null>(null);
   const [quickActionWidgetId, setQuickActionWidgetId] = useState<string | null>(null);
@@ -703,8 +772,25 @@ export function RemoteWindowVirtualControlsOverlay({
       g.startCenterY = g.widgetYPct * rect.height;
     }
     const xPct = (g.startCenterX + (clientX - g.startX)) / rect.width;
-    const yPct = (g.startCenterY + (clientY - g.startY)) / rect.height;
-    const nextState = moveVirtualControlWidget(stateRef.current, g.widgetId, xPct, yPct);
+    const rawYPct = (g.startCenterY + (clientY - g.startY)) / rect.height;
+    if (g.syncCursorWithMouse) {
+      const stepDy = clientY - g.lastY;
+      if (rawYPct > 0.90) {
+        g.startCenterY = 0.90 * rect.height - (clientY - g.startY);
+      } else if (rawYPct < 0.10) {
+        g.startCenterY = 0.10 * rect.height - (clientY - g.startY);
+      }
+      const edgeAction = decideVirtualMouseEdgeLift({
+        atBottomEdge: rawYPct >= 0.899,
+        atTopEdge: rawYPct <= 0.101,
+        stepDy,
+        isCanvasLifted: canvasLiftPxRef.current > 1,
+      });
+      if (edgeAction === 'lift-canvas-up' || edgeAction === 'lower-canvas-down') {
+        onLiftCanvasByRef.current?.(-stepDy);
+      }
+    }
+    const nextState = moveVirtualControlWidget(stateRef.current, g.widgetId, xPct, rawYPct);
     stateRef.current = nextState;
     updateState(nextState);
     return nextState.widgets.find((item) => item.id === g.widgetId) ?? null;
@@ -811,9 +897,13 @@ export function RemoteWindowVirtualControlsOverlay({
     const wasDragging = g.dragging;
     const wasCollapsedBallTap = g.isCollapsedMouseBall && !editing && !wasDragging;
     const wasVirtualMouse = g.isVirtualMouse;
+    const shouldCommitCanvasLift = g.syncCursorWithMouse && wasDragging;
     const widgetId = g.widgetId;
     clearWidgetGesture();
     rawEvent?.stopPropagation?.();
+    if (shouldCommitCanvasLift) {
+      onCommitCanvasLiftRef.current?.();
+    }
     if (wasDragging) {
       suppressedTapUntilRef.current.set(widgetId, Date.now() + 400);
       if (wasVirtualMouse) {
@@ -835,7 +925,11 @@ export function RemoteWindowVirtualControlsOverlay({
   const processWidgetPointerCancel = (pointerId: number) => {
     const g = widgetGestureRef.current;
     if (!g || g.pointerId !== pointerId) return;
+    const shouldCommitCanvasLift = g.syncCursorWithMouse && g.dragging;
     clearWidgetGesture();
+    if (shouldCommitCanvasLift) {
+      onCommitCanvasLiftRef.current?.();
+    }
   };
 
   const attachWindowGestureListeners = () => {
@@ -1335,6 +1429,10 @@ export function RemoteWindowVirtualControlsOverlay({
                   onFireMouseClick={fireMouseClick}
                   onToggleMouseDragLock={toggleMouseDragLock}
                   onFireMouseWheel={fireMouseWheel}
+                  canvasLiftPx={canvasLiftPx}
+                  onLiftCanvasBy={onLiftCanvasBy}
+                  onCommitCanvasLift={onCommitCanvasLift}
+                  onToggleCanvasLift={onToggleCanvasLift}
                   onPressVirtualKey={pressVirtualKey}
                   onActivateVirtualWidget={activateVirtualWidget}
                   onToggleCollapsed={(widgetId) => {

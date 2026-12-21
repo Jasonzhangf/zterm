@@ -646,3 +646,77 @@ export function resolveRemoteWindowEffectivePasteShortcut(input: {
     preferredShortcut: input.preferredShortcut,
   }).effectiveShortcut;
 }
+
+export type RemoteWindowHostClipboardActionId = 'copy' | 'paste';
+
+export interface RemoteWindowHostClipboardShortcutRow {
+  readonly actionId: RemoteWindowHostClipboardActionId;
+  readonly effectivePasteShortcut: RemoteWindowPasteShortcutKind;
+  readonly label: string;
+  readonly title: string;
+  readonly key: 'c' | 'v';
+  readonly code: 'KeyC' | 'KeyV';
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+}
+
+// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+export const REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE: readonly RemoteWindowHostClipboardShortcutRow[] = Object.freeze([
+  {
+    actionId: 'copy',
+    effectivePasteShortcut: 'cmd+v',
+    label: '拷贝 ⌘C',
+    title: '发送宿主机拷贝快捷键（⌘C）',
+    key: 'c',
+    code: 'KeyC',
+    metaKey: true,
+    ctrlKey: false,
+  },
+  {
+    actionId: 'copy',
+    effectivePasteShortcut: 'ctrl+v',
+    label: '拷贝 Ctrl+C',
+    title: '发送宿主机拷贝快捷键（Ctrl+C）',
+    key: 'c',
+    code: 'KeyC',
+    metaKey: false,
+    ctrlKey: true,
+  },
+  {
+    actionId: 'paste',
+    effectivePasteShortcut: 'cmd+v',
+    label: '粘贴 ⌘V',
+    title: '发送宿主机粘贴快捷键（⌘V）',
+    key: 'v',
+    code: 'KeyV',
+    metaKey: true,
+    ctrlKey: false,
+  },
+  {
+    actionId: 'paste',
+    effectivePasteShortcut: 'ctrl+v',
+    label: '粘贴 Ctrl+V',
+    title: '发送宿主机粘贴快捷键（Ctrl+V）',
+    key: 'v',
+    code: 'KeyV',
+    metaKey: false,
+    ctrlKey: true,
+  },
+]);
+
+export function resolveRemoteWindowHostClipboardShortcuts(input: {
+  readonly coordinateSpace?: string | null;
+  readonly preferredShortcut: RemoteWindowPasteShortcutKind;
+}): readonly RemoteWindowHostClipboardShortcutRow[] {
+  const effectivePasteShortcut = resolveRemoteWindowEffectivePasteShortcut(input);
+  return [
+    l0TableDecide(REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, {
+      actionId: 'copy',
+      effectivePasteShortcut,
+    }),
+    l0TableDecide(REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, {
+      actionId: 'paste',
+      effectivePasteShortcut,
+    }),
+  ];
+}

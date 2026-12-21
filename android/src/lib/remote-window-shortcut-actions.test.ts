@@ -16,7 +16,25 @@ describe('remote-window-shortcut-actions', () => {
     expect(labels).toContain('Bksp');
     expect(labels).toContain('Space');
     expect(labels).toContain('继续执行');
-    expect(labels).toContain('同意');
+    expect(labels).toContain('批准');
+    expect(labels).not.toContain('同意');
+    expect(labels).not.toContain('用中文解释');
+  });
+
+  it('retires replaced built-in phrases while preserving custom phrases on normalize', () => {
+    const normalized = normalizeRemoteWindowShortcutActions([
+      { id: 'rw-preset-continue', label: '继续', sequence: '继续执行\r', order: 0, builtIn: true },
+      { id: 'rw-preset-agree', label: '同意', sequence: '同意\r', order: 1, builtIn: true },
+      { id: 'rw-preset-explain-zh', label: '用中文解释', sequence: '用中文解释你的做法\r', order: 2, builtIn: true },
+      { id: 'custom-note', label: '发版', sequence: '发布版本\r', order: 3 },
+    ]);
+    const ids = normalized.map((item) => item.id);
+    expect(ids).toContain('rw-preset-continue');
+    expect(ids).toContain('rw-preset-approve');
+    expect(ids).toContain('custom-note');
+    expect(ids).not.toContain('rw-preset-agree');
+    expect(ids).not.toContain('rw-preset-explain-zh');
+    expect(normalized.find((item) => item.id === 'rw-preset-continue')?.label).toBe('继续执行');
   });
 
   it('encodes GUI modifier combinations that TUI VT composer cannot represent', () => {

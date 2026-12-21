@@ -21,9 +21,7 @@ export interface SyncedRemoteWindowShortcutItem {
  */
 export const DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS: readonly SyncedRemoteWindowShortcutItem[] = [
   { id: 'rw-preset-continue', label: '继续执行', sequence: '继续执行\r', order: 12, builtIn: true },
-  { id: 'rw-preset-agree', label: '同意', sequence: '同意\r', order: 13, builtIn: true },
-  { id: 'rw-preset-approve', label: '批准', sequence: '批准\r', order: 14, builtIn: true },
-  { id: 'rw-preset-explain-zh', label: '用中文解释', sequence: '用中文解释你的做法\r', order: 15, builtIn: true },
+  { id: 'rw-preset-approve', label: '批准', sequence: '批准\r', order: 13, builtIn: true },
 ];
 
 export const REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS = 450;

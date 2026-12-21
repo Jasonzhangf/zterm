@@ -8,7 +8,9 @@ import {
   parseRemoteWindowQuickPhraseSequence,
   remoteWindowPcKeyboardStateSignalChannel,
   remoteWindowQuickInputCommandChannel,
+  resolveRemoteWindowHostClipboardShortcuts,
   resolveRemoteWindowInputTriggerPresentation,
+  type RemoteWindowPasteShortcutKind,
 } from './remote-window-bottom-docks-policy';
 import { RemoteWindowIcon } from './remote-window-icons';
 import type { RemoteWindowInputMode, RemoteWindowCorner } from './remote-window-overlay-constants';
@@ -146,6 +148,8 @@ export interface RemoteWindowSideGutterRailsProps {
   readonly streamId?: string | null;
   readonly canImagePaste?: boolean;
   readonly canFileAttach?: boolean;
+  readonly pasteShortcut?: RemoteWindowPasteShortcutKind;
+  readonly coordinateSpace?: string | null;
 }
 
 const RAIL_BASE_STYLE: CSSProperties = {
@@ -249,6 +253,8 @@ export function RemoteWindowSideGutterRails({
   streamId,
   canImagePaste = false,
   canFileAttach = false,
+  pasteShortcut = 'cmd+v',
+  coordinateSpace = null,
 }: RemoteWindowSideGutterRailsProps) {
   const quickPhraseActions = useStoredRemoteWindowQuickPhrases();
   const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
@@ -269,6 +275,10 @@ export function RemoteWindowSideGutterRails({
   const visibleQuickTransfers = REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE.filter((item) =>
     item.commandKind === 'pick-image' ? canImagePaste : canFileAttach,
   );
+  const hostClipboardShortcuts = resolveRemoteWindowHostClipboardShortcuts({
+    coordinateSpace,
+    preferredShortcut: pasteShortcut,
+  });
 
   return (
     <>
@@ -416,13 +426,48 @@ export function RemoteWindowSideGutterRails({
               <span>{item.label}</span>
             </button>
           ))}
-          {onQuickKey && quickPhraseActions.length > 0 ? (
+          {onQuickKey && (hostClipboardShortcuts.length > 0 || quickPhraseActions.length > 0) ? (
             <div
               data-testid="remote-window-right-gutter-quick-phrases"
               style={PHRASE_STACK_STYLE}
               role="group"
               aria-label="快捷用语"
             >
+              {hostClipboardShortcuts.map((item) => (
+                <button
+                  key={item.actionId}
+                  type="button"
+                  data-testid={`remote-window-gutter-clipboard-${item.actionId}`}
+                  style={PHRASE_BTN_STYLE}
+                  title={item.title}
+                  onClick={() => {
+                    onQuickKey([
+                      {
+                        kind: 'key',
+                        phase: 'down',
+                        key: item.key,
+                        code: item.code,
+                        ctrlKey: item.ctrlKey,
+                        shiftKey: false,
+                        altKey: false,
+                        metaKey: item.metaKey,
+                      },
+                      {
+                        kind: 'key',
+                        phase: 'up',
+                        key: item.key,
+                        code: item.code,
+                        ctrlKey: item.ctrlKey,
+                        shiftKey: false,
+                        altKey: false,
+                        metaKey: item.metaKey,
+                      },
+                    ]);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
               {quickPhraseActions.map((action) => (
                 <button
                   key={action.id}

@@ -7,6 +7,7 @@ import {
   initialFullscreenDisplayMode,
   initialFullscreenViewport,
   resolveAspectRect,
+  resolveFullscreenManualUpwardLiftAllowancePx,
   resolveRemoteWindowDisplaySourceSize,
   resolveSplitProjectionSurface,
   type FullscreenDisplayMode,
@@ -54,6 +55,20 @@ const ORIENTATION_DISPLAY_POLICY = [
   { state: 'fullscreen', fact: 'quad-portrait', op: 'fit_primary', mode: 'fit', edgeToEdge: false, verticalAlign: 'top' },
   { state: 'fullscreen', fact: 'quad-landscape', op: 'fit_primary', mode: 'fit', edgeToEdge: true, verticalAlign: 'center' },
 ] as const;
+
+// @table:decisions module=android-remote-window-viewport object=RemoteWindowStream
+const VIEWPORT_AUTO_PAN_RESET_TABLE = Object.freeze([
+  { hasPrevAutoPan: true, matchesPrevAutoPan: true, action: 'reset-pan-y' as const },
+  { hasPrevAutoPan: true, matchesPrevAutoPan: false, action: 'preserve-manual-pan-y' as const },
+  { hasPrevAutoPan: false, matchesPrevAutoPan: undefined, action: 'preserve-manual-pan-y' as const },
+]);
+
+function decideViewportAutoPanReset(input: {
+  hasPrevAutoPan: boolean;
+  matchesPrevAutoPan: boolean;
+}) {
+  return l0TableDecide(VIEWPORT_AUTO_PAN_RESET_TABLE, input).action;
+}
 
 function resolveOrientationProjectionPolicy(workspaceQuad: boolean) {
   const orientation = typeof window !== 'undefined' && window.innerWidth > window.innerHeight
@@ -163,14 +178,24 @@ export function useRemoteWindowViewport({
       : initialFullscreenDisplayMode;
     const clamped = lockFullscreenViewportRef.current
       ? initialFullscreenViewport
-      : clampFullscreenViewport(
-          raw,
-          widthFit ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize) : measuredSurfaceSize,
-          displaySourceSize,
-          displayMode,
-          widthFit ? 0 : bottomInsetPx,
-          verticalAlignRef.current,
-        );
+      : (() => {
+          const effectiveSurface = widthFit
+            ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize)
+            : measuredSurfaceSize;
+          const upwardLiftAllowancePx = resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurface, {
+            widthFit,
+            lockFullscreenViewport: lockFullscreenViewportRef.current,
+          });
+          return clampFullscreenViewport(
+            raw,
+            effectiveSurface,
+            displaySourceSize,
+            displayMode,
+            widthFit ? 0 : bottomInsetPx,
+            verticalAlignRef.current,
+            upwardLiftAllowancePx,
+          );
+        })();
     fullscreenViewportRef.current = clamped;
     pendingViewportRef.current = clamped;
     if (pendingViewportFrameRef.current === null) {
@@ -215,6 +240,38 @@ export function useRemoteWindowViewport({
     }
     resetFullscreenViewport();
   }, [lockFullscreenViewport, resetFullscreenViewport]);
+
+  const liftFullscreenViewportBy = useCallback((deltaPanY: number) => {
+    if (!Number.isFinite(deltaPanY) || deltaPanY === 0) return;
+    lastAutoImePanRef.current = null;
+    setFullscreenViewport((current) => ({
+      ...current,
+      panY: current.panY + deltaPanY,
+    }));
+  }, [setFullscreenViewport]);
+
+  const toggleFullscreenManualLift = useCallback(() => {
+    lastAutoImePanRef.current = null;
+    const measuredSurface = readSurfaceSize();
+    const allowance = resolveFullscreenManualUpwardLiftAllowancePx(measuredSurface, {
+      widthFit,
+      lockFullscreenViewport: lockFullscreenViewportRef.current,
+    });
+    if (allowance <= 0) return;
+    setFullscreenViewport((current) => (
+      current.panY < -10
+        ? {
+            ...current,
+            panX: current.scale <= 1.01 ? 0 : current.panX,
+            panY: 0,
+          }
+        : {
+            ...current,
+            panY: -Math.min(allowance, 220),
+          }
+    ));
+    commitFullscreenViewport();
+  }, [commitFullscreenViewport, readSurfaceSize, setFullscreenViewport, widthFit]);
 
   const handleDoubleTapZoom = useCallback((clientX: number, clientY: number) => {
     if (!readSurfaceSize()) {
@@ -343,13 +400,20 @@ export function useRemoteWindowViewport({
         focusedWindowSlotRef.current,
       );
       const displayMode = currentState.mode === 'fullscreen' ? fullscreenDisplayModeRef.current : initialFullscreenDisplayMode;
+      const resolvedSurface = widthFit
+        ? resolveSplitProjectionSurface(effectiveBaseSurface, displaySourceSize)
+        : effectiveBaseSurface;
       const clamped = clampFullscreenViewport(
         fullscreenViewportRef.current,
-        widthFit ? resolveSplitProjectionSurface(effectiveBaseSurface, displaySourceSize) : effectiveBaseSurface,
+        resolvedSurface,
         displaySourceSize,
         displayMode,
         widthFit ? 0 : bottomInsetPxRef.current,
         verticalAlignRef.current,
+        resolveFullscreenManualUpwardLiftAllowancePx(resolvedSurface, {
+          widthFit,
+          lockFullscreenViewport: lockFullscreenViewportRef.current,
+        }),
       );
       fullscreenViewportRef.current = clamped;
       setFullscreenViewportState((prev) => (
@@ -475,22 +539,31 @@ export function useRemoteWindowViewport({
     if (totalLiftPx <= 0) {
       const prevAutoPan = lastAutoImePanRef.current;
       lastAutoImePanRef.current = null;
-      const shouldResetPanY = (prevAutoPan && Math.abs(fullscreenViewportRef.current.panY - prevAutoPan.panY) <= 1)
-        || fullscreenViewportRef.current.scale <= 1.01;
+      const resetAction = decideViewportAutoPanReset({
+        hasPrevAutoPan: prevAutoPan !== null,
+        matchesPrevAutoPan: prevAutoPan !== null && Math.abs(fullscreenViewportRef.current.panY - prevAutoPan.panY) <= 1,
+      });
+      const shouldResetPanY = resetAction === 'reset-pan-y';
       const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
         state.target,
         receiverFrameSize,
         focusedWindowSlotRef.current,
       );
       const restored = clampFullscreenViewport(
-        shouldResetPanY
-          ? { ...fullscreenViewportRef.current, panX: fullscreenViewportRef.current.scale <= 1.01 ? 0 : fullscreenViewportRef.current.panX, panY: 0 }
-          : fullscreenViewportRef.current,
+        {
+          ...fullscreenViewportRef.current,
+          panX: fullscreenViewportRef.current.scale <= 1.01 ? 0 : fullscreenViewportRef.current.panX,
+          panY: shouldResetPanY ? 0 : fullscreenViewportRef.current.panY,
+        },
         effectiveSurfaceSize,
         displaySourceSize,
         fullscreenDisplayMode,
         0,
         verticalAlign,
+        resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurfaceSize, {
+          widthFit,
+          lockFullscreenViewport: lockFullscreenViewportRef.current,
+        }),
       );
       if (
         restored.panX !== fullscreenViewportRef.current.panX
@@ -538,11 +611,21 @@ export function useRemoteWindowViewport({
       fullscreenDisplayMode,
       effectiveLiftAllowancePx,
       verticalAlign,
+      resolveFullscreenManualUpwardLiftAllowancePx(effectiveSurfaceSize, {
+        widthFit,
+        lockFullscreenViewport: lockFullscreenViewportRef.current,
+      }),
     );
     lastAutoImePanRef.current = { key: `${autoKey}|${verticalAlign}`, panY: clamped.panY };
     fullscreenViewportRef.current = clamped;
     setFullscreenViewportState(clamped);
   }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, quickBarHeightPx, receiverFrameSize, state, surfaceSize, verticalAlign, widthFit]);
+
+  const isAutoImePan = lastAutoImePanRef.current !== null
+    && Math.abs(fullscreenViewport.panY - lastAutoImePanRef.current.panY) <= 1;
+  const manualLiftPx = !isAutoImePan && fullscreenViewport.panY < -1
+    ? Math.round(-fullscreenViewport.panY)
+    : 0;
 
   return {
     commitFullscreenViewport,
@@ -551,9 +634,12 @@ export function useRemoteWindowViewport({
     fullscreenViewport,
     fullscreenViewportRef,
     handleDoubleTapZoom,
+    liftFullscreenViewportBy,
+    manualLiftPx,
     resetFullscreenViewport,
     setFullscreenDisplayMode,
     setFullscreenViewport,
+    toggleFullscreenManualLift,
     baseSurfaceSize: projectionSurface,
     landscapeFullscreen,
     verticalAlign,

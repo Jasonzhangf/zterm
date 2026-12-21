@@ -33,6 +33,10 @@ export interface RemoteWindowVirtualControlWidgetItemProps {
   onFireMouseClick: (button: 'left' | 'right' | 'middle') => void;
   onToggleMouseDragLock: () => void;
   onFireMouseWheel: (deltaY: number) => void;
+  canvasLiftPx?: number;
+  onLiftCanvasBy?: (deltaPanY: number) => void;
+  onCommitCanvasLift?: () => void;
+  onToggleCanvasLift?: () => void;
   onPressVirtualKey: (spec: VirtualControlKeySpec) => void;
   onActivateVirtualWidget?: (widget: VirtualControlWidget) => void;
   onToggleCollapsed: (widgetId: string) => void;
@@ -80,6 +84,10 @@ export function RemoteWindowVirtualControlWidgetItem({
   onFireMouseClick,
   onToggleMouseDragLock,
   onFireMouseWheel,
+  canvasLiftPx = 0,
+  onLiftCanvasBy,
+  onCommitCanvasLift,
+  onToggleCanvasLift,
   onPressVirtualKey,
   onActivateVirtualWidget,
   onToggleCollapsed,
@@ -92,6 +100,13 @@ export function RemoteWindowVirtualControlWidgetItem({
   const wheelDraggedUntilRef = useRef<number>(0);
   const wheelGestureRef = useRef<{
     pointerId: number;
+    lastY: number;
+    moved: boolean;
+  } | null>(null);
+  const liftDraggedUntilRef = useRef<number>(0);
+  const liftGestureRef = useRef<{
+    pointerId: number;
+    startY: number;
     lastY: number;
     moved: boolean;
   } | null>(null);
@@ -441,13 +456,107 @@ export function RemoteWindowVirtualControlWidgetItem({
           style={{
             flex: 1,
             display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
+            flexDirection: 'column',
+            alignItems: 'stretch',
+            justifyContent: 'flex-end',
+            gap: 5,
             padding: '6px 12px 8px',
             cursor: 'grab',
             touchAction: 'none',
           }}
         >
+          {onLiftCanvasBy || onToggleCanvasLift ? (
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <button
+                type="button"
+                data-testid="virtual-mouse-lift-screen-button"
+                data-virtual-scroll-zone="true"
+                aria-label={canvasLiftPx > 1 ? '复位画面上抬（上下拖动可微调）' : '上抬画面（点按上抬，上下拖动可手动调节）'}
+                aria-pressed={canvasLiftPx > 1}
+                title="点按上抬/复位画面，或上下拖动微调"
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  if (editing || dragging) return;
+                  onVirtualMouseActivity?.();
+                  liftGestureRef.current = {
+                    pointerId: event.pointerId,
+                    startY: event.clientY,
+                    lastY: event.clientY,
+                    moved: false,
+                  };
+                  try {
+                    event.currentTarget.setPointerCapture?.(event.pointerId);
+                  } catch {
+                    // ignore capture errors on synthetic events
+                  }
+                }}
+                onPointerMove={(event) => {
+                  event.stopPropagation();
+                  if (editing || dragging) return;
+                  const g = liftGestureRef.current;
+                  if (!g || g.pointerId !== event.pointerId) return;
+                  const totalDy = event.clientY - g.startY;
+                  const stepDy = event.clientY - g.lastY;
+                  if (!g.moved && Math.abs(totalDy) > 4) {
+                    g.moved = true;
+                    onCancelLongPressDrag();
+                  }
+                  if (g.moved && stepDy !== 0) {
+                    g.lastY = event.clientY;
+                    liftDraggedUntilRef.current = Date.now() + 350;
+                    onVirtualMouseActivity?.();
+                    onLiftCanvasBy?.(stepDy);
+                  }
+                }}
+                onPointerUp={(event) => {
+                  event.stopPropagation();
+                  const g = liftGestureRef.current;
+                  liftGestureRef.current = null;
+                  if (g?.moved) {
+                    onCommitCanvasLift?.();
+                  }
+                }}
+                onPointerCancel={(event) => {
+                  event.stopPropagation();
+                  const g = liftGestureRef.current;
+                  liftGestureRef.current = null;
+                  if (g?.moved) {
+                    onCommitCanvasLift?.();
+                  }
+                }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (editing || dragging || isTapSuppressed(widget.id) || Date.now() < liftDraggedUntilRef.current) {
+                    return;
+                  }
+                  onVirtualMouseActivity?.();
+                  onToggleCanvasLift?.();
+                }}
+                style={{
+                  height: 22,
+                  padding: '0 9px',
+                  borderRadius: 999,
+                  border: '1px solid color-mix(in srgb, currentColor 32%, transparent)',
+                  background: canvasLiftPx > 1
+                    ? 'var(--zterm-settings-accent, #60a5fa)'
+                    : 'var(--zterm-panel-bg, #151c28)',
+                  color: canvasLiftPx > 1 ? 'var(--zterm-settings-accent-text, #0f172a)' : 'inherit',
+                  fontSize: 10,
+                  fontWeight: 600,
+                  lineHeight: 1,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'ns-resize',
+                  touchAction: 'none',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {canvasLiftPx > 1 ? '↓ 复位' : '↑ 上抬'}
+              </button>
+            </div>
+          ) : null}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
           <button
             type="button"
             data-testid="virtual-mouse-collapse-button"
@@ -486,6 +595,7 @@ export function RemoteWindowVirtualControlWidgetItem({
           >
             ✥
           </button>
+          </div>
         </div>
       </div>
     );
