@@ -1,9 +1,20 @@
 import type { ReactNode } from 'react';
-import { decideRow, l0TableDecide } from '@zterm/shared';
+import {
+  decideRow,
+  formatSupportedGroupMembers,
+  l0TableDecide,
+  orderSupportedGroupsForPrompt,
+  type RemoteWindowActiveEncoderGroup,
+} from '@zterm/shared';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Host } from '../lib/types';
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { closeQuadPane, MAX_QUAD_PANES } from '../lib/workspace-split-tree';
-import { APPEND_WORKSPACE_PANE_ID, workspaceBackAction, workspacePrimaryAllowed } from '../hooks/useWorkspaceEditor';
+import {
+  APPEND_WORKSPACE_PANE_ID,
+  workspaceBackAction,
+  workspacePrimaryAllowed,
+  type WorkspaceLayoutConflict,
+} from '../hooks/useWorkspaceEditor';
 import { WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
 import './WorkspaceLayoutEditor.css';
 
@@ -22,6 +33,8 @@ interface Props {
   phase?: Parameters<typeof workspaceBackAction>[0];
   notice?: string;
   error?: string;
+  conflict?: WorkspaceLayoutConflict;
+  onAcceptConflictGroup?: (group: RemoteWindowActiveEncoderGroup, conflict: WorkspaceLayoutConflict) => void;
   hostName?: (connectionRef: string) => string | undefined;
   hosts?: readonly Host[];
   relayBaseUrl?: string;
@@ -60,6 +73,14 @@ const SLOT_MERGE_TOGGLE_ROWS = [
 const VISIBLE_SLOTS_POLICY = [
   { quad: true, mode: 'all' as const },
   { quad: false, mode: 'single' as const },
+] as const;
+
+// @table:decisions object=WorkspaceLayoutEditor module=workspace_layout_editor
+const CONFLICT_UI_ROWS = [
+  { hasError: false, hasSupportedGroups: false, showConflictOptions: false, footerMode: 'apply' as const },
+  { hasError: false, hasSupportedGroups: true, showConflictOptions: true, footerMode: 'accept-supported' as const },
+  { hasError: true, hasSupportedGroups: false, showConflictOptions: false, footerMode: 'reapply' as const },
+  { hasError: true, hasSupportedGroups: true, showConflictOptions: true, footerMode: 'accept-supported' as const },
 ] as const;
 
 function getMergeEligibleStreamContent(pane: AndroidWorkspacePane) {
@@ -106,7 +127,7 @@ function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
 }
 
 export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onBack, onExit, onApply, onLoad, picker,
-  editingPaneId, editingMultiSelect = false, phase, notice, error, hostName, hosts, relayBaseUrl, relayAccessToken }: Props) {
+  editingPaneId, editingMultiSelect = false, phase, notice, error, conflict, onAcceptConflictGroup, hostName, hosts, relayBaseUrl, relayAccessToken }: Props) {
   const back = phase && workspaceBackAction(phase);
   const busy = Boolean(phase);
   const allowed = workspacePrimaryAllowed(layout);
@@ -140,6 +161,14 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
   const canAddSlot = count < MAX_QUAD_PANES;
   const apply = decideRow(APPLY_ROWS, row => row.quad === isQuad
     && (row.multiple === null || row.multiple === (count > 1)));
+  const supportedGroups = conflict?.activeGroups?.length
+    ? orderSupportedGroupsForPrompt(conflict.activeGroups)
+    : [];
+  const primarySupportedGroup = supportedGroups[0] ?? null;
+  const conflictUi = l0TableDecide(CONFLICT_UI_ROWS, {
+    hasError: Boolean(error),
+    hasSupportedGroups: Boolean(primarySupportedGroup && onAcceptConflictGroup),
+  });
   const format = (text: string) => text.replace('{slot}', String(primary?.number)).replace('{count}', String(count));
   return <section className="workspace-layout-editor" data-testid="workspace-layout-editor"
     role="dialog" aria-modal="true" aria-label="分区布局" aria-busy={busy}>
@@ -233,12 +262,58 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
         </div>
       </div>
       {error && <p className="wle-error" role="alert">{error}</p>}
+      {conflictUi.showConflictOptions && conflict && onAcceptConflictGroup && (
+        <div
+          className="wle-conflict-panel"
+          data-testid="workspace-layout-conflict-panel"
+          role="region"
+          aria-label="已支持的组合选项"
+        >
+          <p className="wle-conflict-hint">请选择要切换的已支持组合（确认后自动更新本地组合并应用）：</p>
+          <div className="wle-conflict-list">
+            {supportedGroups.map((group) => {
+              const memberNames = formatSupportedGroupMembers(group);
+              const meta = group.suggested
+                ? '主机支持组合'
+                : `${group.width}×${group.height} · ${group.subscriberCount} 端共享`;
+              return (
+                <button
+                  key={group.groupId}
+                  type="button"
+                  className="wle-conflict-option"
+                  data-testid={`workspace-conflict-accept-${group.groupId}`}
+                  disabled={busy}
+                  onClick={() => onAcceptConflictGroup(group, conflict)}
+                >
+                  <span className="wle-conflict-yes">是</span>
+                  <span className="wle-conflict-body">
+                    <span className="wle-conflict-members">{memberNames}</span>
+                    <span className="wle-conflict-meta">{meta}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {back && <p className="wle-note" role={notice ? 'alert' : 'status'}>{notice ?? back.message}</p>}
       <footer className="wle-footer">
         <button type="button" disabled={back?.op === 'inform'} onClick={onCancel}>取消</button>
-        <button type="button" className="wle-apply" disabled={busy || !allowed} onClick={onApply}>
-          {busy ? '应用中…' : error && apply.label === '应用' ? '重新应用' : format(apply.label)}
-        </button>
+        {conflictUi.footerMode === 'accept-supported' && primarySupportedGroup && conflict && onAcceptConflictGroup ? (
+          <button
+            type="button"
+            className="wle-apply"
+            data-testid="workspace-layout-conflict-confirm"
+            disabled={busy}
+            onClick={() => onAcceptConflictGroup(primarySupportedGroup, conflict)}
+          >
+            是，使用已支持组合
+          </button>
+        ) : (
+          <button type="button" className="wle-apply" disabled={busy || !allowed} onClick={onApply}>
+            {busy ? '应用中…' : error && apply.label === '应用' ? '重新应用' : format(apply.label)}
+          </button>
+        )}
       </footer>
     </>}
   </section>;

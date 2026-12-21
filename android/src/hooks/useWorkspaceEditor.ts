@@ -5,7 +5,22 @@ import { MAX_QUAD_PANES, MIN_QUAD_PANES, reconcileWorkspaceSplitTree } from '../
 import { workspaceComposition } from '../lib/workspace-composition';
 import { releaseRecycledWindow, sameApplication } from '../pages/workspace-stream-target';
 
-type Draft = { layout: AndroidWorkspaceState; page: string; newTab?: string; pane?: string; error?: string };
+export interface WorkspaceLayoutConflict {
+  readonly failedStreamId: string;
+  readonly connectionRef: string;
+  readonly maxEncoders: number;
+  readonly message: string;
+  readonly activeGroups?: ReadonlyArray<import('@zterm/shared').RemoteWindowActiveEncoderGroup>;
+  readonly activeStreams?: ReadonlyArray<{
+    streamId: string;
+    targetId: string;
+    title?: string;
+    ownerName?: string;
+  }>;
+  readonly catalogTargets?: readonly import('../lib/types').RemoteWindowStreamTargetManifest[];
+}
+
+type Draft = { layout: AndroidWorkspaceState; page: string; newTab?: string; pane?: string; error?: string; conflict?: WorkspaceLayoutConflict };
 export type WorkspaceControl = { commit: () => Promise<void>; cancel: () => Promise<void> };
 type Attempt = {
   id: string;
@@ -198,7 +213,7 @@ export function useWorkspaceEditor(
     autoApply?: boolean;
     /** Complete target directory for the selected host, before picker filtering. */
     catalog?: readonly StreamContent[];
-    attempt?: string; group?: string; error?: string; page?: WorkspaceBookPage; control?: WorkspaceControl;
+    attempt?: string; group?: string; error?: string; conflict?: WorkspaceLayoutConflict; page?: WorkspaceBookPage; control?: WorkspaceControl;
   } = {}) {
     const prev = current.current;
     const origin = data.page ?? page;
@@ -213,8 +228,8 @@ export function useWorkspaceEditor(
           layout: draftLayout(origin.layout) });
         break;
       }
-      case 'select': update({ ...prev!, pane: data.pane, error: undefined }); break;
-      case 'replace': update({ ...prev!, layout: data.layout!, error: undefined }); break;
+      case 'select': update({ ...prev!, pane: data.pane, error: undefined, conflict: undefined }); break;
+      case 'replace': update({ ...prev!, layout: data.layout!, error: undefined, conflict: undefined }); break;
       case 'load-apply': {
         const nextLayout = { ...draftLayout(data.layout!), quadLayout: data.layout!.quadLayout };
         if (!prev) {
@@ -252,7 +267,7 @@ export function useWorkspaceEditor(
           if (failed) {
             console.warn('布局撤销通知未确认', failed.reason);
           }
-          update({ ...prev!, notice: undefined, attempt: undefined, error: data.error });
+          update({ ...prev!, notice: undefined, attempt: undefined, error: data.error, conflict: data.conflict });
         });
         break;
       }
@@ -263,7 +278,7 @@ export function useWorkspaceEditor(
         if (existing) {
           const tabs = existing.tabs.map(tab => tab.id === existing.activeTabId ? { ...tab, content } : tab);
           const panes = layout.panes.map(p => p === existing ? { ...p, tabs } : p);
-          update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes, activePaneId: existing.id } });
+          update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes, activePaneId: existing.id } });
           break;
         }
         const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
@@ -290,7 +305,7 @@ export function useWorkspaceEditor(
           && occupied.length <= row.maxCount
           && (row.mode === '*' || row.mode === layout.quadLayout));
         const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
-        update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes: normalizedPanes,
+        update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes: normalizedPanes,
           activePaneId: binding.focus === 'selected' ? boundPaneId : layout.activePaneId,
           quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
         break;
@@ -360,6 +375,7 @@ export function useWorkspaceEditor(
         update({
           page: prev!.page,
           newTab: prev!.newTab,
+          conflict: undefined,
           layout: {
             ...layout,
             panes: normalizedPanes,
@@ -402,7 +418,7 @@ export function useWorkspaceEditor(
               break;
             }
             const candidateIds = new Set(groupsToPrepare.map(group => group.id));
-            update({ ...prev!, error: undefined, attempt: {
+            update({ ...prev!, error: undefined, conflict: undefined, attempt: {
               id: generateWorkspaceId('apply'),
               layout,
               pending: new Set(candidateIds),

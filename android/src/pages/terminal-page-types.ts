@@ -73,7 +73,7 @@ export interface TerminalPageProps {
   workspaceGroupRevisions?: Readonly<Record<string, string>>;
   onWorkspaceReady?: (group: string) => void;
   onWorkspacePrepared?: (group: string, control: import('../hooks/useWorkspaceEditor').WorkspaceControl) => void;
-  onWorkspaceFailure?: (error: string) => void;
+  onWorkspaceFailure?: (error: string, conflict?: import('../hooks/useWorkspaceEditor').WorkspaceLayoutConflict) => void;
   onEditWorkspace?: () => void;
   workspaceHosts?: Host[];
   workspaceControls?: Session[];

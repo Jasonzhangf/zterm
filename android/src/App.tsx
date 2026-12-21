@@ -101,7 +101,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
 import { useWorkspaceBook, type WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { resolveWorkspaceHostByConnectionRef, workspaceStreamHost, workspaceStreamSelection } from './lib/workspace-persistence';
-import { resolveCanonicalMachineGroupKey } from './lib/workspace-composition';
+import { replaceHostGroupInWorkspaceLayout, resolveCanonicalMachineGroupKey } from './lib/workspace-composition';
 import { useWorkspaceEditor } from './hooks/useWorkspaceEditor';
 import { dispatchWorkspaceEditorBack, useWorkspaceEditorBack } from './hooks/useWorkspaceEditorBack';
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
@@ -1546,6 +1546,17 @@ export function AppContent({
             onBack={dispatchWorkspaceEditorBack} onExit={exitWorkspaceEditor}
             onCancel={dismissWorkspacePicker} onApply={() => edit('apply')}
             phase={editor.attempt?.phase} notice={editor.notice} error={editor.error}
+            conflict={editor.conflict}
+            onAcceptConflictGroup={(group, conflict) => {
+              const nextLayout = replaceHostGroupInWorkspaceLayout(
+                editor.layout,
+                conflict.connectionRef,
+                homeSavedConnections,
+                group.members,
+                conflict.catalogTargets,
+              );
+              edit('load', { layout: nextLayout });
+            }}
             hostName={id => resolveWorkspaceHostByConnectionRef(homeSavedConnections, id)?.name}
             hosts={homeSavedConnections}
             relayBaseUrl={bridgeSettings.traversalRelay?.relayBaseUrl}
@@ -1611,7 +1622,7 @@ export function AppContent({
             workspaceGroupRevisions={candidate ? undefined : groupRevisions}
             onWorkspacePrepared={candidate ? (group, control) => edit('prepared', { attempt: candidate.id, group, control }) : undefined}
             onWorkspaceReady={candidate ? group => edit('ready', { attempt: candidate.id, group }) : undefined}
-            onWorkspaceFailure={candidate ? error => edit('failed', { attempt: candidate.id, error }) : undefined}
+            onWorkspaceFailure={candidate ? (error, conflict) => edit('failed', { attempt: candidate.id, error, conflict }) : undefined}
             onEditWorkspace={() => edit('edit')}
             workspaceControls={streamControlSessions}
             workspaceHosts={homeSavedConnections}

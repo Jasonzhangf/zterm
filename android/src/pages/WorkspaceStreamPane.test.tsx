@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { cloneElement, useEffect, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { encoderBudgetConflictSignalChannel } from '@zterm/shared';
 import { WORKSPACE_STREAM_SELECTION, WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { RemoteWindowOverlay } from '../components/terminal/RemoteWindowOverlay';
 import { WorkspaceControls, WorkspaceControlsProvider } from '../components/terminal/WorkspaceControls';
@@ -39,7 +40,9 @@ function atlasTestHost(fault?: string) {
       frames.push(() => props.onStreamPlaying?.('ctl', intent.target));
       return <button data-testid="launch" data-nonce={intent.nonce} data-focus={props.workspaceAtlasFocus}
         onDoubleClick={() => props.onStreamPlaying?.('ctl', intent.target)}
-        onClick={() => props.startStream!('ctl', intent.target, 'wire', { videoProfile: {} as never, takeover: true, evictStreamId: 'old' })}>
+        onClick={() => {
+          void props.startStream!('ctl', intent.target, 'wire', { videoProfile: {} as never, takeover: true, evictStreamId: 'old' }).catch(() => {});
+        }}>
         {intent.target.streamTargetId}</button>;
     },
     onRequestRemoteWindowStreamStart: start, select: vi.fn(),
@@ -700,4 +703,47 @@ it('allows launching a 5-window atlas group across slots 1 to 5', async () => {
   expect(start.mock.calls[0][3].workspaceAtlasSlots).toEqual([1, 2, 3, 4, 5]);
   expect(start.mock.calls[0][3].selectedTargets).toHaveLength(5);
   expect(failure).not.toHaveBeenCalled();
+});
+
+it('forwards structured conflict activeGroups and connectionRef when a candidate stream start fails', async () => {
+  const { pane, start, failure } = atlasTestHost();
+  const activeGroup = {
+    groupId: 'app-group:-11:100:0',
+    kind: 'app-group' as const,
+    title: 'App 组合 (2 个窗口)',
+    subscriberCount: 1,
+    streamIds: ['s1'],
+    width: 1800,
+    height: 1000,
+    fps: 30,
+    bitrateBps: 4_000_000,
+    members: [
+      { targetId: 'app-window:10:1', pid: 10, windowId: '1', title: 'Gemini' },
+      { targetId: 'app-window:20:2', pid: 20, windowId: '2', title: 'Antigravity' },
+    ],
+  };
+  const conflictMessage = '当前组合与主机已支持的组合冲突（最多支持 1+4 共 5 个窗口），是否选择已经支持的这个组合？';
+  start.mockImplementation(async (_sessionId: string, _target: unknown, streamId: string) => {
+    encoderBudgetConflictSignalChannel.publish({
+      failedStreamId: streamId,
+      maxEncoders: 2,
+      activeStreams: [],
+      activeGroups: [activeGroup],
+      message: conflictMessage,
+    });
+    throw new Error(conflictMessage);
+  });
+
+  render(pane('app-1', ['app-1', 'app-2'], [1, 2], true));
+  const launch = await screen.findByTestId('launch');
+  await act(async () => {
+    fireEvent.click(launch);
+  });
+  await waitFor(() => expect(failure).toHaveBeenCalledTimes(1));
+  expect(failure.mock.calls[0]?.[0]).toBe(conflictMessage);
+  expect(failure.mock.calls[0]?.[1]).toMatchObject({
+    connectionRef: 'host',
+    activeGroups: [activeGroup],
+    message: conflictMessage,
+  });
 });
