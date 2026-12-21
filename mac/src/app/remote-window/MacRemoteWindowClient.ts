@@ -287,6 +287,7 @@ export interface MacRemoteWindowNetStats {
   measuredCleanBitrateBps?: number | null;
   lossAttribution?: RemoteWindowLossAttribution;
   diagnosis?: string;
+  decoderStalled?: boolean;
 }
 export interface MacConnectionHistoryEntry {
   atMs: number;
@@ -1186,7 +1187,7 @@ export class MacRemoteWindowClient {
     const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
     const networkPathHint: 'lan' | 'wan' = iceTransportPolicy === 'relay'
       ? 'wan'
-      : (this.snapshot.preferredLocalIp || isPrivateLanHostIp(this.transport.getConnectedHostIp?.())) ? 'lan' : 'wan';
+      : isPrivateLanHostIp(this.transport.getConnectedHostIp?.()) ? 'lan' : 'wan';
     const payload: RemoteWindowStreamStartRequestV2Payload = {
       requestId,
       streamId,
@@ -1470,6 +1471,7 @@ export class MacRemoteWindowClient {
         deltas.pliDelta ?? 0,
         downlinkBps,
         tick.mediaStalled,
+        extracted.fps,
       );
       const snapshotStats = {
         downlinkBps,
@@ -1488,6 +1490,7 @@ export class MacRemoteWindowClient {
         measuredCleanBitrateBps: this.abrState.measuredCleanBitrateBps,
         lossAttribution: this.abrState.lastLossAttribution,
         diagnosis: this.abrState.lastDiagnosis,
+        decoderStalled: tick.mediaStalled,
       };
       macDiagnosticsStore.recordStats(snapshotStats, {
         routePolicy: this.snapshot.routePolicy,
@@ -1523,6 +1526,7 @@ export class MacRemoteWindowClient {
     pliDelta = 0,
     receivedBitrateBps: number | null = null,
     decoderStalled = false,
+    decodedFps: number | null = null,
   ) {
     const { streamId, activeTarget } = this.snapshot;
     if (!streamId || !activeTarget || this.snapshot.phase !== 'streaming') {
@@ -1548,6 +1552,8 @@ export class MacRemoteWindowClient {
       receivedBitrateBps,
       freezeDelta,
       pliDelta,
+      decoderStalled,
+      decodedFps,
     });
     this.abrState = result.state;
     const isRelayPath = deriveIceTransportPolicy(this.routeMemory) === 'relay'

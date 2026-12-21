@@ -49,70 +49,70 @@ pub(crate) const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         high_res_4k: None,
         high_fps: None,
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((2_000_000, 24, 100)),
+        cap: Some((1_500_000, 24, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: None,
         high_fps: Some(true),
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_500_000, 60, 100)),
+        cap: Some((2_500_000, 60, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: None,
         high_fps: Some(true),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((2_200_000, 60, 100)),
+        cap: Some((4_000_000, 60, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: None,
         high_fps: Some(true),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((3_000_000, 60, 100)),
+        cap: Some((4_000_000, 60, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(true),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_200_000, 24, 100)),
+        cap: Some((2_500_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(false),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_200_000, 24, 100)),
+        cap: Some((2_500_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(true),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((2_000_000, 30, 100)),
+        cap: Some((4_000_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(false),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((2_000_000, 30, 100)),
+        cap: Some((4_000_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(true),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((2_800_000, 30, 100)),
+        cap: Some((4_000_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::WanDirect,
         high_res_4k: Some(false),
         high_fps: Some(false),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((2_800_000, 30, 100)),
+        cap: Some((4_000_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::LanDirect,
@@ -452,43 +452,52 @@ pub(crate) struct SubscriberQosApplyRule {
     pub(crate) exclusive_encoder: Option<bool>,
     pub(crate) is_lan_direct: Option<bool>,
     pub(crate) has_lan_subscriber: Option<bool>,
-    pub(crate) severe_congestion: Option<bool>,
+    pub(crate) has_wan_subscriber: Option<bool>,
     pub(crate) explicit_lan_primary: Option<bool>,
     pub(crate) mode: SubscriberQosApplyMode,
 }
 
-// (exclusive_encoder, is_lan_direct, has_lan_subscriber, severe_congestion, explicit_lan_primary) -> whether QoS adjusts capture or matches pacer only
+// (exclusive_encoder, is_lan_direct, has_lan_subscriber, has_wan_subscriber, explicit_lan_primary) -> whether QoS adjusts capture or matches pacer only
+// When WAN and LAN share an encoder without explicit LAN primary, WAN ALWAYS leads and LAN yields peacefully.
 // @table:decisions object=VideoQos module=zterm_webrtc
 pub(crate) const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
     SubscriberQosApplyRule {
         exclusive_encoder: Some(true),
         is_lan_direct: None,
         has_lan_subscriber: None,
-        severe_congestion: None,
+        has_wan_subscriber: None,
         explicit_lan_primary: None,
         mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
     },
     SubscriberQosApplyRule {
         exclusive_encoder: Some(false),
         is_lan_direct: Some(true),
-        has_lan_subscriber: Some(true),
-        severe_congestion: None,
+        has_lan_subscriber: None,
+        has_wan_subscriber: Some(false),
         explicit_lan_primary: None,
         mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
     },
     SubscriberQosApplyRule {
         exclusive_encoder: Some(false),
         is_lan_direct: Some(true),
-        has_lan_subscriber: Some(false),
-        severe_congestion: None,
-        explicit_lan_primary: None,
+        has_lan_subscriber: None,
+        has_wan_subscriber: Some(true),
+        explicit_lan_primary: Some(true),
+        mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
+    },
+    SubscriberQosApplyRule {
+        exclusive_encoder: Some(false),
+        is_lan_direct: Some(true),
+        has_lan_subscriber: None,
+        has_wan_subscriber: Some(true),
+        explicit_lan_primary: Some(false),
         mode: SubscriberQosApplyMode::MatchSharedEncoderPacerOnly,
     },
     SubscriberQosApplyRule {
         exclusive_encoder: Some(false),
         is_lan_direct: Some(false),
         has_lan_subscriber: Some(true),
-        severe_congestion: None,
+        has_wan_subscriber: None,
         explicit_lan_primary: Some(true),
         mode: SubscriberQosApplyMode::MatchSharedEncoderPacerOnly,
     },
@@ -496,31 +505,15 @@ pub(crate) const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
         exclusive_encoder: Some(false),
         is_lan_direct: Some(false),
         has_lan_subscriber: Some(true),
-        severe_congestion: Some(true),
+        has_wan_subscriber: None,
         explicit_lan_primary: Some(false),
         mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
     },
     SubscriberQosApplyRule {
         exclusive_encoder: Some(false),
         is_lan_direct: Some(false),
-        has_lan_subscriber: Some(true),
-        severe_congestion: Some(false),
-        explicit_lan_primary: Some(false),
-        mode: SubscriberQosApplyMode::MatchSharedEncoderPacerOnly,
-    },
-    SubscriberQosApplyRule {
-        exclusive_encoder: Some(false),
-        is_lan_direct: Some(false),
         has_lan_subscriber: Some(false),
-        severe_congestion: Some(true),
-        explicit_lan_primary: None,
-        mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
-    },
-    SubscriberQosApplyRule {
-        exclusive_encoder: Some(false),
-        is_lan_direct: Some(false),
-        has_lan_subscriber: Some(false),
-        severe_congestion: Some(false),
+        has_wan_subscriber: None,
         explicit_lan_primary: None,
         mode: SubscriberQosApplyMode::AdjustEncoderAndPacer,
     },
@@ -530,7 +523,7 @@ pub(crate) fn resolve_subscriber_qos_apply_mode(
     exclusive_encoder: bool,
     is_lan_direct: bool,
     has_lan_subscriber: bool,
-    severe_congestion: bool,
+    has_wan_subscriber: bool,
     explicit_lan_primary: bool,
 ) -> SubscriberQosApplyMode {
     appsdk_table_engine::decide(
@@ -540,7 +533,7 @@ pub(crate) fn resolve_subscriber_qos_apply_mode(
             row.exclusive_encoder.is_none_or(|v| v == exclusive_encoder)
                 && row.is_lan_direct.is_none_or(|v| v == is_lan_direct)
                 && row.has_lan_subscriber.is_none_or(|v| v == has_lan_subscriber)
-                && row.severe_congestion.is_none_or(|v| v == severe_congestion)
+                && row.has_wan_subscriber.is_none_or(|v| v == has_wan_subscriber)
                 && row.explicit_lan_primary.is_none_or(|v| v == explicit_lan_primary)
         },
         |row| Ok(row.mode),
@@ -612,25 +605,48 @@ pub(crate) fn should_lock_full_resolution(
 pub(crate) struct DriftRestorePolicyRule {
     pub(crate) exclusive_encoder: bool,
     pub(crate) is_lan_direct: Option<bool>,
+    pub(crate) has_wan_subscriber: Option<bool>,
+    pub(crate) explicit_lan_primary: Option<bool>,
     pub(crate) restore_drifted_encoder: bool,
 }
 
-// (exclusive_encoder, is_lan_direct) -> allow QoS drift-restore reconfiguration
+// (exclusive_encoder, is_lan_direct, has_wan_subscriber, explicit_lan_primary) -> allow QoS drift-restore reconfiguration
+// LAN MUST NOT drift-restore a shared encoder back to 80 Mbps while a WAN subscriber is active unless LAN primary is explicit.
 // @table:decisions object=VideoQos module=zterm_webrtc
 pub(crate) const DRIFT_RESTORE_POLICY_RULES: &[DriftRestorePolicyRule] = &[
     DriftRestorePolicyRule {
         exclusive_encoder: true,
         is_lan_direct: None,
+        has_wan_subscriber: None,
+        explicit_lan_primary: None,
         restore_drifted_encoder: true,
     },
     DriftRestorePolicyRule {
         exclusive_encoder: false,
         is_lan_direct: Some(true),
+        has_wan_subscriber: Some(false),
+        explicit_lan_primary: None,
         restore_drifted_encoder: true,
     },
     DriftRestorePolicyRule {
         exclusive_encoder: false,
+        is_lan_direct: Some(true),
+        has_wan_subscriber: Some(true),
+        explicit_lan_primary: Some(true),
+        restore_drifted_encoder: true,
+    },
+    DriftRestorePolicyRule {
+        exclusive_encoder: false,
+        is_lan_direct: Some(true),
+        has_wan_subscriber: Some(true),
+        explicit_lan_primary: Some(false),
+        restore_drifted_encoder: false,
+    },
+    DriftRestorePolicyRule {
+        exclusive_encoder: false,
         is_lan_direct: Some(false),
+        has_wan_subscriber: None,
+        explicit_lan_primary: None,
         restore_drifted_encoder: false,
     },
 ];
@@ -638,6 +654,8 @@ pub(crate) const DRIFT_RESTORE_POLICY_RULES: &[DriftRestorePolicyRule] = &[
 pub(crate) fn should_restore_drifted_encoder(
     exclusive_encoder: bool,
     is_lan_direct: bool,
+    has_wan_subscriber: bool,
+    explicit_lan_primary: bool,
 ) -> bool {
     appsdk_table_engine::decide(
         DRIFT_RESTORE_POLICY_RULES,
@@ -645,11 +663,13 @@ pub(crate) fn should_restore_drifted_encoder(
         |row| {
             row.exclusive_encoder == exclusive_encoder
                 && row.is_lan_direct.is_none_or(|v| v == is_lan_direct)
+                && row.has_wan_subscriber.is_none_or(|v| v == has_wan_subscriber)
+                && row.explicit_lan_primary.is_none_or(|v| v == explicit_lan_primary)
         },
         |row| Ok(row.restore_drifted_encoder),
     )
     .map(|plan| plan[0])
-    .unwrap_or(exclusive_encoder || is_lan_direct)
+    .unwrap_or(exclusive_encoder || (is_lan_direct && (!has_wan_subscriber || explicit_lan_primary)))
 }
 
 #[derive(Debug, Clone, Copy)]

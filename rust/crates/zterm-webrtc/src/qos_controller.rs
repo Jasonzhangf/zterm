@@ -1076,43 +1076,43 @@ mod qos_tests {
         );
         assert_eq!(
             resolve_initial_encode_cap(true, false, true, false, VideoQualityPreference::Quality),
-            Some((2_000_000, 24, 100))
+            Some((1_500_000, 24, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Balanced),
-            Some((2_000_000, 30, 100))
+            Some((4_000_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Balanced),
-            Some((2_000_000, 30, 100))
+            Some((4_000_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Quality),
-            Some((2_800_000, 30, 100))
+            Some((4_000_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Quality),
-            Some((2_800_000, 30, 100))
+            Some((4_000_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Smooth),
-            Some((1_200_000, 24, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Smooth),
-            Some((1_200_000, 24, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, true, VideoQualityPreference::Smooth),
-            Some((1_500_000, 60, 100))
+            Some((2_500_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, true, VideoQualityPreference::Balanced),
-            Some((2_200_000, 60, 100))
+            Some((4_000_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, true, VideoQualityPreference::Quality),
-            Some((3_000_000, 60, 100))
+            Some((4_000_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, true, true, false, VideoQualityPreference::Quality),
@@ -1324,42 +1324,66 @@ mod qos_tests {
     }
 
     #[test]
-    fn lan_quality_never_downscales_and_wan_subscriber_never_degrades_lan() {
+    fn lan_quality_never_downscales_and_wan_leads_unprioritized_shared_encoder() {
+        // Verify Mode::Unique exhaustiveness over all 32 boolean tuples.
+        for exclusive in [false, true] {
+            for is_lan in [false, true] {
+                for has_lan in [false, true] {
+                    for has_wan in [false, true] {
+                        for explicit_lan in [false, true] {
+                            let res = appsdk_table_engine::decide(
+                                SUBSCRIBER_QOS_APPLY_RULES,
+                                appsdk_table_engine::Mode::Unique,
+                                |row| {
+                                    row.exclusive_encoder.is_none_or(|v| v == exclusive)
+                                        && row.is_lan_direct.is_none_or(|v| v == is_lan)
+                                        && row.has_lan_subscriber.is_none_or(|v| v == has_lan)
+                                        && row.has_wan_subscriber.is_none_or(|v| v == has_wan)
+                                        && row.explicit_lan_primary.is_none_or(|v| v == explicit_lan)
+                                },
+                                |row| Ok(row.mode),
+                            );
+                            assert!(res.is_ok(), "non-unique rule for ({exclusive}, {is_lan}, {has_lan}, {has_wan}, {explicit_lan})");
+                        }
+                    }
+                }
+            }
+        }
+        // Exclusive encoder always adjusts encoder and pacer.
         assert_eq!(
             resolve_subscriber_qos_apply_mode(true, false, false, false, false),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
+        // Shared LAN-only (no WAN subscriber) adjusts encoder freely.
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, true, true, true, false),
+            resolve_subscriber_qos_apply_mode(false, true, true, false, false),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
-        // When user explicitly chooses WAN primary (or WAN quality leader), lan_protect_count==0
-        // so LAN follows the shared encoder via pacer instead of fighting it.
+        // Shared LAN+WAN without explicit LAN primary: LAN yields, WAN controls shared encoder.
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, true, false, false, false),
+            resolve_subscriber_qos_apply_mode(false, true, true, true, false),
             SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
         );
-        // Explicit LAN primary protects shared encoder even under severe WAN congestion.
-        assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, false, true, true, true),
-            SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
-        );
-        // Unprioritized shared encoder (no explicit LAN primary) must NOT keep blasting 22 Mbps
-        // during severe WAN congestion (15-96% loss); yield to congestion protection.
         assert_eq!(
             resolve_subscriber_qos_apply_mode(false, false, true, true, false),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
+        // Shared LAN+WAN with explicit LAN primary: LAN leads, WAN matches pacer only.
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, false, true, false, false),
-            SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
-        );
-        assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, false, false, false, false),
+            resolve_subscriber_qos_apply_mode(false, true, true, true, true),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
         assert_eq!(
+            resolve_subscriber_qos_apply_mode(false, false, true, true, true),
+            SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
+        );
+        // Shared WAN-only adjusts encoder freely.
+        assert_eq!(
             resolve_subscriber_qos_apply_mode(false, false, false, true, false),
+            SubscriberQosApplyMode::AdjustEncoderAndPacer
+        );
+        assert_eq!(
+            resolve_subscriber_qos_apply_mode(false, false, false, true, true),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
 
@@ -1595,10 +1619,34 @@ mod qos_tests {
 
     #[test]
     fn drift_restore_resolution_degrade_and_gradient_tables_are_complete_and_strict() {
-        assert!(should_restore_drifted_encoder(true, false));
-        assert!(should_restore_drifted_encoder(true, true));
-        assert!(should_restore_drifted_encoder(false, true));
-        assert!(!should_restore_drifted_encoder(false, false));
+        for exclusive in [false, true] {
+            for is_lan in [false, true] {
+                for has_wan in [false, true] {
+                    for explicit_lan in [false, true] {
+                        let res = appsdk_table_engine::decide(
+                            DRIFT_RESTORE_POLICY_RULES,
+                            appsdk_table_engine::Mode::Unique,
+                            |row| {
+                                row.exclusive_encoder == exclusive
+                                    && row.is_lan_direct.is_none_or(|v| v == is_lan)
+                                    && row.has_wan_subscriber.is_none_or(|v| v == has_wan)
+                                    && row.explicit_lan_primary.is_none_or(|v| v == explicit_lan)
+                            },
+                            |row| Ok(row.restore_drifted_encoder),
+                        );
+                        assert!(res.is_ok(), "non-unique drift rule for ({exclusive}, {is_lan}, {has_wan}, {explicit_lan})");
+                    }
+                }
+            }
+        }
+        assert!(should_restore_drifted_encoder(true, false, false, false));
+        assert!(should_restore_drifted_encoder(true, true, true, false));
+        assert!(should_restore_drifted_encoder(false, true, false, false));
+        assert!(should_restore_drifted_encoder(false, true, true, true));
+        // Critical regression guard: LAN MUST NOT drift-restore over active WAN without explicit LAN primary.
+        assert!(!should_restore_drifted_encoder(false, true, true, false));
+        assert!(!should_restore_drifted_encoder(false, false, true, false));
+        assert!(!should_restore_drifted_encoder(false, false, true, true));
 
         assert_eq!(
             resolve_resolution_degrade_action(true, VideoQualityPreference::Smooth, false, true, true),

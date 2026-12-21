@@ -273,23 +273,23 @@ const NON_LAN_INITIAL_ENCODER_START_RULES: &[NonLanInitialEncoderStartRule] = &[
     NonLanInitialEncoderStartRule {
         relay_only: true,
         hint_is_wan: None,
-        bitrate_cap_bps: Some(1_200_000),
+        bitrate_cap_bps: Some(1_500_000),
         fps_cap: Some(24),
         is_lan_direct: false,
     },
     NonLanInitialEncoderStartRule {
         relay_only: false,
         hint_is_wan: Some(true),
-        bitrate_cap_bps: Some(2_000_000),
+        bitrate_cap_bps: Some(4_000_000),
         fps_cap: Some(30),
         is_lan_direct: false,
     },
     NonLanInitialEncoderStartRule {
         relay_only: false,
         hint_is_wan: Some(false),
-        bitrate_cap_bps: None,
-        fps_cap: None,
-        is_lan_direct: true,
+        bitrate_cap_bps: Some(4_000_000),
+        fps_cap: Some(30),
+        is_lan_direct: false,
     },
 ];
 
@@ -5107,6 +5107,7 @@ fn spawn_webrtc_event_loop(
                                     "type": "remote-window-stream-status",
                                     "payload": {
                                         "streamId": stream_id,
+                                        "phase": "streaming",
                                         "stage": "network-priority-prompt",
                                         "existingNetworkClass": existing_class.as_str(),
                                         "incomingNetworkClass": my_class.as_str(),

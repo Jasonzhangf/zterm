@@ -534,6 +534,8 @@ export interface RemoteWindowAbrStepInput {
   receivedBitrateBps?: number | null;
   freezeDelta?: number;
   pliDelta?: number;
+  decoderStalled?: boolean;
+  decodedFps?: number | null;
 }
 
 export interface RemoteWindowAbrStepResult {
@@ -658,6 +660,8 @@ export function stepRemoteWindowAbr(
     receivedBitrateBps = null,
     freezeDelta = 0,
     pliDelta = 0,
+    decoderStalled = false,
+    decodedFps = null,
   } = input;
   const effectiveCeilingBitrateBps =
     typeof maxCeilingBitrateBps === 'number' && Number.isFinite(maxCeilingBitrateBps)
@@ -676,16 +680,31 @@ export function stepRemoteWindowAbr(
 
   const rttCongested = isBaselineRelativeRttSpike(rttMs, baselineRttMs);
   const rttHealthy = isBaselineRelativeRttHealthy(rttMs, baselineRttMs);
-  const playbackStalled = freezeDelta > 0 || pliDelta >= 2;
-  const severeCongestion = clampedLoss >= 8.0 || freezeDelta >= 2;
-  const congested = ewmaLossPct >= 3.0 || clampedLoss >= 5.0 || rttCongested || playbackStalled;
   const observedGoodBps =
     typeof receivedBitrateBps === 'number' && Number.isFinite(receivedBitrateBps) && receivedBitrateBps > 200_000
       ? Math.round(receivedBitrateBps)
       : null;
+  const zeroFpsStall =
+    typeof decodedFps === 'number'
+    && Number.isFinite(decodedFps)
+    && decodedFps === 0
+    && ((observedGoodBps ?? 0) > 100_000 || pliDelta > 0);
+  const playbackStalled = freezeDelta > 0 || pliDelta >= 2 || decoderStalled === true || zeroFpsStall;
+  const severeCongestion = clampedLoss >= 8.0 || freezeDelta >= 2;
+  const congested = ewmaLossPct >= 3.0 || clampedLoss >= 5.0 || rttCongested || playbackStalled;
+  const fpsHealthyForCleanSample =
+    decodedFps === null || decodedFps === undefined || !Number.isFinite(decodedFps) || decodedFps >= 5;
   const measuredCleanBitrateBps =
-    !congested && ewmaLossPct < 1.2 && rttHealthy
-      ? Math.max(prev.measuredCleanBitrateBps ?? 0, observedGoodBps ?? currentBitrate)
+    !congested
+    && clampedLoss === 0
+    && ewmaLossPct < 0.5
+    && rttHealthy
+    && !playbackStalled
+    && observedGoodBps !== null
+    && fpsHealthyForCleanSample
+      ? (prev.measuredCleanBitrateBps === null
+          ? observedGoodBps
+          : Math.round(prev.measuredCleanBitrateBps * 0.9 + observedGoodBps * 0.1))
       : prev.measuredCleanBitrateBps;
   let estimatedCeilingBps = prev.estimatedCeilingBps;
   const { attribution: lossAttribution, diagnosis } = classifyLossAttribution({
@@ -811,10 +830,13 @@ export function stepRemoteWindowAbr(
         gopStableTicks: 0,
       });
     case 'apply-congestion-drop': {
+      const dropAnchor = prev.measuredCleanBitrateBps !== null
+        ? Math.min(droppedBitrate, prev.measuredCleanBitrateBps)
+        : droppedBitrate;
       estimatedCeilingBps =
         estimatedCeilingBps === null
-          ? droppedBitrate
-          : Math.min(estimatedCeilingBps, droppedBitrate);
+          ? dropAnchor
+          : Math.min(estimatedCeilingBps, dropAnchor);
       return {
         state: {
           baselineRttMs,
@@ -840,16 +862,20 @@ export function stepRemoteWindowAbr(
         historyMessage: `${diagnosis} → 温和调整 ${lowerFps}fps · ${(droppedBitrate / 1_000_000).toFixed(1)}Mbps · GOP ${droppedGop}s`,
       };
     }
-    case 'reset-streaks-noop':
+    case 'reset-streaks-noop': {
+      const dropAnchor = prev.measuredCleanBitrateBps !== null
+        ? Math.min(droppedBitrate, prev.measuredCleanBitrateBps)
+        : droppedBitrate;
       estimatedCeilingBps =
         estimatedCeilingBps === null
-          ? droppedBitrate
-          : Math.min(estimatedCeilingBps, droppedBitrate);
+          ? dropAnchor
+          : Math.min(estimatedCeilingBps, dropAnchor);
       return buildNoOpResult({
         lossStreak: 0,
         cleanStreak: 0,
         gopStableTicks: 0,
       });
+    }
     case 'apply-recover-or-gop': {
       const bitrateStep = Math.min(
         800_000,
