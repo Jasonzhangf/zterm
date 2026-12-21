@@ -61,6 +61,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "packages/daemon-lite/src/skeleton/public_v1_http.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",
   "rust/bins/zterm-media-rs/src/media_chips.rs",
+  "rust/bins/zterm-media-rs/src/stage_pack_chips.rs",
   "rust/crates/zterm-capture-vt/src/windows_capture_chips.rs",
   "rust/crates/zterm-network/src/scenario.rs",
   "rust/crates/zterm-network/src/route_fsm.rs",

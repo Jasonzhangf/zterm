@@ -7,6 +7,7 @@ mod input_dispatch;
 mod media_chips;
 mod ontology;
 mod stage_fsm;
+mod stage_pack_chips;
 mod stream_start;
 mod virtual_stage;
 mod virtual_display;
