@@ -58,6 +58,11 @@ use zterm_network::remote_window_semantics::{
     PreviewSlotsRequest, SemanticsGroupsRequest, StreamBitrateRequest, TargetSemanticsRequest,
     TiledViewerCropRequest, ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
 };
+use zterm_network::hub_policy::{
+    hub_best_route_chips, hub_clipboard_filter_chips, hub_clipboard_idempotent_sync_chips,
+    hub_storage_selection_chips, BestRouteRequest, ClipboardFilterRequest,
+    ClipboardIdempotentSyncRequest, StorageSelectionRequest, DEFAULT_HUB_COLD_POLICY,
+};
 use zterm_network::workspace_synced_layout::{
     workspace_adaptive_stage_chips, workspace_atlas_grid_chips, workspace_desktop_arrangement_chips,
     workspace_download_action_chips, workspace_host_resolve_chips, workspace_phone_pool_chips,
@@ -712,6 +717,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_stream_legacy_phase" => {
             let r: LegacyPhaseRequest = parse(req)?;
             let out = stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "hub_best_route" => {
+            let r: BestRouteRequest = parse(req)?;
+            let out = hub_best_route_chips().run(&DEFAULT_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "hub_storage_selection" => {
+            let r: StorageSelectionRequest = parse(req)?;
+            let out = hub_storage_selection_chips().run(&DEFAULT_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "hub_clipboard_filter" => {
+            let r: ClipboardFilterRequest = parse(req)?;
+            let out = hub_clipboard_filter_chips().run(&DEFAULT_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "hub_clipboard_idempotent_sync" => {
+            let r: ClipboardIdempotentSyncRequest = parse(req)?;
+            let out = hub_clipboard_idempotent_sync_chips().run(&DEFAULT_HUB_COLD_POLICY, r)?;
             to_json(&out)
         }
         "workspace_atlas_grid" => {
