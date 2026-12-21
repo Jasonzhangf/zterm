@@ -20,6 +20,9 @@
   `FILE_HUB_STORAGE_SELECTION_RULES`、`CLIPBOARD_FILTER_RULES`、
   `CLIPBOARD_IDEMPOTENT_SYNC_RULES` 以 `@table:decisions` 声明并在
   `rust/bins/zterm-media-rs/src/ontology.rs` 注册对象与 ChipRegistryRow）。
+- AppSDK 复用：路由/存储/过滤/幂等动作查表统一改用 `pipeline_runtime::operators::lut::ordered_rule_decide`；
+  Clipboard 幂等内容先经 `ring_dedup::idempotent_marker_classify` 分类（empty/echo/duplicate/new）再裁决动作，
+  移除手写 trim/标记比较链。
 - TS 薄壳：`FILE_HUB_BEST_ROUTE_CHIP.run`、`FILE_HUB_STORAGE_SELECTION_CHIP.run`、
   `CLIPBOARD_FILTER_CHIP.run`、`CLIPBOARD_IDEMPOTENT_SYNC_CHIP.run` 与
   `decideClipboardIdempotentSync` 调用 wasm；导出的 `FILE_HUB_BEST_ROUTE_TABLE`、

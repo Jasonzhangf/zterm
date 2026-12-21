@@ -9,7 +9,7 @@
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::logic;
+use pipeline_runtime::operators::{identity, logic, lut};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -353,10 +353,13 @@ fn atlas_grid(cold: &SyncedLayoutColdPolicy, request: &AtlasGridRequest) -> Opti
     let slot = value as u32;
     valid_integer
         .then(|| {
-            cold.atlas_grids
-                .iter()
-                .find(|rule| logic::and(slot >= rule.min_slot, slot <= rule.max_slot))
-                .map(|rule| (rule.cols, rule.rows))
+            lut::ordered_rule_decide(
+                cold.atlas_grids,
+                |rule| logic::and(slot >= rule.min_slot, slot <= rule.max_slot),
+                |rule| Ok(Some((rule.cols, rule.rows))),
+                None,
+            )
+            .unwrap_or(None)
         })
         .flatten()
 }
@@ -395,7 +398,7 @@ fn host_field_matches(field: &str, ref_value: &Option<String>, host: &HostRef) -
         let target = ref_value.as_deref().unwrap_or("").trim().to_lowercase();
         host.hostname
             .as_deref()
-            .map(|value| !value.is_empty() && value.trim().to_lowercase() == target)
+            .map(|value| !value.is_empty() && identity::key_eq(value, &target))
             .unwrap_or(false)
     }).unwrap_or(false);
     logic::or(logic::or(daemon_match, device_match), hostname_match)
@@ -426,16 +429,18 @@ fn desktop_arrangement(
 ) -> DesktopArrangementOutcome {
     let raw = request.item_count.trunc();
     let count = raw.clamp(1.0, 16.0) as u32;
-    let rule = cold
-        .desktop_arrangements
-        .iter()
-        .find(|candidate| {
+    let matched = lut::ordered_rule_decide(
+        cold.desktop_arrangements,
+        |candidate| {
             logic::and(
                 candidate.preference == request.preference,
                 logic::and(count >= candidate.min_count, count <= candidate.max_count),
             )
-        });
-    let matched = rule.unwrap_or(&DESKTOP_ARRANGEMENT_RULES[5]);
+        },
+        |candidate| Ok(*candidate),
+        DESKTOP_ARRANGEMENT_RULES[5],
+    )
+    .unwrap_or(DESKTOP_ARRANGEMENT_RULES[5]);
     let fixed = matched.geometry == "fixed-1x1";
     let single_row = matched.geometry == "single-row";
     let square = matched.geometry == "square-grid";
@@ -517,9 +522,9 @@ fn sync_status(cold: &SyncedLayoutColdPolicy, request: &SyncStatusRequest) -> St
         .as_ref()
         .map(|cloud| request.local_hash == cloud.content_hash)
         .unwrap_or(false);
-    cold.sync_statuses
-        .iter()
-        .find(|rule| {
+    lut::ordered_rule_decide(
+        cold.sync_statuses,
+        |rule| {
             logic::and(
                 logic::and(
                     wildcard_matches(rule.has_binding, has_binding),
@@ -533,9 +538,11 @@ fn sync_status(cold: &SyncedLayoutColdPolicy, request: &SyncStatusRequest) -> St
                     wildcard_matches(rule.same_content, same_content),
                 ),
             )
-        })
-        .map(|rule| rule.status.to_string())
-        .unwrap_or_else(|| "local-only".to_string())
+        },
+        |rule| Ok(rule.status.to_string()),
+        "local-only".to_string(),
+    )
+    .unwrap_or_else(|_| "local-only".to_string())
 }
 
 fn upload_action(cold: &SyncedLayoutColdPolicy, request: &UploadActionRequest) -> String {
@@ -543,9 +550,9 @@ fn upload_action(cold: &SyncedLayoutColdPolicy, request: &UploadActionRequest) -
         request.status == "behind-cloud",
         request.status == "diverged",
     );
-    cold.upload_actions
-        .iter()
-        .find(|rule| {
+    lut::ordered_rule_decide(
+        cold.upload_actions,
+        |rule| {
             logic::and(
                 logic::and(
                     logic::and(
@@ -559,15 +566,17 @@ fn upload_action(cold: &SyncedLayoutColdPolicy, request: &UploadActionRequest) -
                 ),
                 wildcard_matches(rule.force_overwrite, request.force_overwrite),
             )
-        })
-        .map(|rule| rule.action.to_string())
-        .unwrap_or_else(|| "create-cloud".to_string())
+        },
+        |rule| Ok(rule.action.to_string()),
+        "create-cloud".to_string(),
+    )
+    .unwrap_or_else(|_| "create-cloud".to_string())
 }
 
 fn download_action(cold: &SyncedLayoutColdPolicy, request: &DownloadActionRequest) -> String {
-    cold.download_actions
-        .iter()
-        .find(|rule| {
+    lut::ordered_rule_decide(
+        cold.download_actions,
+        |rule| {
             logic::and(
                 rule.has_local_match == request.has_local_match,
                 logic::and(
@@ -575,9 +584,11 @@ fn download_action(cold: &SyncedLayoutColdPolicy, request: &DownloadActionReques
                     wildcard_matches(rule.force_overwrite, request.force_overwrite),
                 ),
             )
-        })
-        .map(|rule| rule.action.to_string())
-        .unwrap_or_else(|| "create-local".to_string())
+        },
+        |rule| Ok(rule.action.to_string()),
+        "create-local".to_string(),
+    )
+    .unwrap_or_else(|_| "create-local".to_string())
 }
 
 fn adaptive_stage(
@@ -615,10 +626,9 @@ fn adaptive_stage(
         .filter(|layout| logic::or(*layout == "left", *layout == "bottom"));
     let has_quad = saved_quad.is_some();
     let tiled_eligible = logic::and(has_quad, request.pane_count >= 2);
-    let rule = cold
-        .adaptive_stages
-        .iter()
-        .find(|candidate| {
+    let matched = lut::ordered_rule_decide(
+        cold.adaptive_stages,
+        |candidate| {
             logic::and(
                 logic::and(
                     candidate.width_class == width_class,
@@ -626,8 +636,11 @@ fn adaptive_stage(
                 ),
                 candidate.tiled_eligible == tiled_eligible,
             )
-        });
-    let matched = rule.unwrap_or(&ADAPTIVE_STAGE_LAYOUT_RULES[6]);
+        },
+        |candidate| Ok(*candidate),
+        ADAPTIVE_STAGE_LAYOUT_RULES[6],
+    )
+    .unwrap_or(ADAPTIVE_STAGE_LAYOUT_RULES[6]);
     let is_tiled = matched.mode == "tiled-grid";
     let is_quad_left = matched.mode == "quad-left";
     let is_quad_bottom = matched.mode == "quad-bottom";
