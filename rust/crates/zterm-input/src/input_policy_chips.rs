@@ -1192,7 +1192,7 @@ mod tests {
             ((true, false, true, false), WindowsKeyInjectionMode::UnicodeText),
             ((true, false, false, false), WindowsKeyInjectionMode::VirtualKeyWithScancode),
             ((false, false, true, false), WindowsKeyInjectionMode::UnicodeText),
-            ((false, true, true, true), WindowsKeyInjectionMode::VirtualKeyWithScancode),
+            ((false, true, true, true), WindowsKeyInjectionMode::ModifiedChord),
             ((false, false, false, false), WindowsKeyInjectionMode::VirtualKeyWithScancode),
         ];
         for ((hw, m, txt, sc), expected) in cases {

@@ -119,6 +119,7 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_APPWINDOW: u32 = 0x0004_0000;
 const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
 const DWMWA_CLOAKED: u32 = 14;
+const SW_SHOW: i32 = 5;
 const SW_MINIMIZE: i32 = 6;
 const SW_RESTORE: i32 = 9;
 const SWP_NOMOVE: u32 = 0x0002;
@@ -189,7 +190,14 @@ extern "system" {
     fn ShowWindow(hwnd: isize, cmd_show: i32) -> i32;
     fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn SetForegroundWindow(hwnd: isize) -> i32;
+    fn BringWindowToTop(hwnd: isize) -> i32;
+    fn AttachThreadInput(id_attach: u32, id_attach_to: u32, f_attach: i32) -> i32;
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentThreadId() -> u32;
 }
 
 #[link(name = "ole32")]
@@ -246,16 +254,16 @@ unsafe fn visible_window_rect(hwnd: isize) -> Option<Rect> {
         .then_some(rect)
 }
 
-fn send_inputs(inputs: &[Input]) {
+fn send_inputs(inputs: &[Input]) -> u32 {
     if inputs.is_empty() {
-        return;
+        return 0;
     }
     unsafe {
         SendInput(
             inputs.len() as u32,
             inputs.as_ptr(),
             std::mem::size_of::<Input>() as i32,
-        );
+        )
     }
 }
 
@@ -634,6 +642,7 @@ fn foreground_caret_and_focus(target_pid: i32) -> (i32, bool, String) {
 }
 
 pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, screen_y: f64) -> bool {
+    crate::store_last_window_click_point(pid, window_id, screen_x, screen_y, get_window_bounds(window_id));
     let pt = Point {
         x: screen_x.round() as i32,
         y: screen_y.round() as i32,
@@ -777,17 +786,80 @@ pub fn focus_remembered_input_box(pid: i32, window_id: u32) -> bool {
     false
 }
 
+fn is_hwnd_or_pid_foreground(hwnd: isize, expected_pid: i32) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg == 0 {
+            return false;
+        }
+        if fg == hwnd {
+            return true;
+        }
+        if expected_pid > 0 {
+            let mut fg_pid: u32 = 0;
+            GetWindowThreadProcessId(fg, &mut fg_pid);
+            return fg_pid as i32 == expected_pid;
+        }
+        false
+    }
+}
+
+pub fn is_window_already_focused(pid: i32, window_id: u32) -> bool {
+    if window_id > 0 {
+        return is_hwnd_or_pid_foreground(window_id as isize, pid);
+    }
+    if pid > 0 {
+        return frontmost_focused_window().is_some_and(|(fp, _)| fp == pid);
+    }
+    false
+}
+
+fn activate_hwnd(hwnd: isize, expected_pid: i32) -> bool {
+    unsafe {
+        if IsWindow(hwnd) == 0 {
+            return false;
+        }
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        if GetForegroundWindow() == hwnd {
+            return true;
+        }
+        let _ = SetForegroundWindow(hwnd);
+        if is_hwnd_or_pid_foreground(hwnd, expected_pid) {
+            return true;
+        }
+        let fg_hwnd = GetForegroundWindow();
+        let cur_tid = GetCurrentThreadId();
+        let mut fg_pid: u32 = 0;
+        let fg_tid = if fg_hwnd != 0 {
+            GetWindowThreadProcessId(fg_hwnd, &mut fg_pid)
+        } else {
+            0
+        };
+        let mut target_pid_out: u32 = 0;
+        let target_tid = GetWindowThreadProcessId(hwnd, &mut target_pid_out);
+        let attached_fg = fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(cur_tid, fg_tid, 1) != 0;
+        let attached_target =
+            target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid && AttachThreadInput(cur_tid, target_tid, 1) != 0;
+        let _ = BringWindowToTop(hwnd);
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = SetForegroundWindow(hwnd);
+        if attached_target {
+            let _ = AttachThreadInput(cur_tid, target_tid, 0);
+        }
+        if attached_fg {
+            let _ = AttachThreadInput(cur_tid, fg_tid, 0);
+        }
+        is_hwnd_or_pid_foreground(hwnd, expected_pid)
+    }
+}
+
 pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
     if window_id > 0 {
         let hwnd = window_id as isize;
         if unsafe { IsWindow(hwnd) != 0 } {
-            unsafe {
-                if IsIconic(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
-                }
-                SetForegroundWindow(hwnd);
-            }
-            return true;
+            return activate_hwnd(hwnd, pid);
         }
     }
     focus_app_window(pid)
@@ -798,10 +870,7 @@ pub fn focus_app_window(pid: i32) -> bool {
         return false;
     }
     if let Some(hwnd) = find_main_window_for_pid(pid as u32) {
-        unsafe {
-            SetForegroundWindow(hwnd);
-        }
-        return true;
+        return activate_hwnd(hwnd, pid);
     }
     false
 }
@@ -1007,27 +1076,44 @@ fn inject_event(
                         }
                     }
                 }
+                crate::windows_keyboard_table::WindowsKeyInjectionMode::ModifiedChord => {
+                    if is_down {
+                        if let Some((vk, scan, ext)) = mapped {
+                            let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                            let mut mod_downs = Vec::new();
+                            let mut mod_ups = Vec::new();
+                            if ctrl_key.unwrap_or(false) {
+                                mod_downs.push(key_input(0xA2, 0x1D, 0));
+                                mod_ups.push(key_input(0xA2, 0x1D, KEYEVENTF_KEYUP));
+                            }
+                            if alt_key.unwrap_or(false) {
+                                mod_downs.push(key_input(0xA4, 0x38, 0));
+                                mod_ups.push(key_input(0xA4, 0x38, KEYEVENTF_KEYUP));
+                            }
+                            if meta_key.unwrap_or(false) {
+                                mod_downs.push(key_input(0x5B, 0x5B, KEYEVENTF_EXTENDEDKEY));
+                                mod_ups.push(key_input(0x5B, 0x5B, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY));
+                            }
+                            if shift_key.unwrap_or(false) {
+                                mod_downs.push(key_input(0xA0, 0x2A, 0));
+                                mod_ups.push(key_input(0xA0, 0x2A, KEYEVENTF_KEYUP));
+                            }
+                            mod_ups.reverse();
+                            let _ = send_inputs(&mod_downs);
+                            std::thread::sleep(std::time::Duration::from_millis(15));
+                            let _ = send_inputs(&[key_input(vk, scan, ext_flag)]);
+                            std::thread::sleep(std::time::Duration::from_millis(25));
+                            let _ = send_inputs(&[key_input(vk, scan, KEYEVENTF_KEYUP | ext_flag)]);
+                            std::thread::sleep(std::time::Duration::from_millis(15));
+                            let _ = send_inputs(&mod_ups);
+                        }
+                    }
+                }
                 crate::windows_keyboard_table::WindowsKeyInjectionMode::VirtualKeyWithScancode => {
                     if let Some((vk, scan, ext)) = mapped {
                         let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
-                        let mut batch = Vec::new();
-                        if is_down {
-                            if ctrl_key.unwrap_or(false) { batch.push(key_input(0x11, 0x1D, 0)); }
-                            if alt_key.unwrap_or(false) { batch.push(key_input(0x12, 0x38, 0)); }
-                            if meta_key.unwrap_or(false) { batch.push(key_input(0x5B, 0x5B, KEYEVENTF_EXTENDEDKEY)); }
-                            if shift_key.unwrap_or(false) { batch.push(key_input(0x10, 0x2A, 0)); }
-                            batch.push(key_input(vk, scan, ext_flag));
-                            if has_mod {
-                                batch.push(key_input(vk, scan, KEYEVENTF_KEYUP | ext_flag));
-                                if shift_key.unwrap_or(false) { batch.push(key_input(0x10, 0x2A, KEYEVENTF_KEYUP)); }
-                                if meta_key.unwrap_or(false) { batch.push(key_input(0x5B, 0x5B, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY)); }
-                                if alt_key.unwrap_or(false) { batch.push(key_input(0x12, 0x38, KEYEVENTF_KEYUP)); }
-                                if ctrl_key.unwrap_or(false) { batch.push(key_input(0x11, 0x1D, KEYEVENTF_KEYUP)); }
-                            }
-                        } else if !has_mod {
-                            batch.push(key_input(vk, scan, KEYEVENTF_KEYUP | ext_flag));
-                        }
-                        send_inputs(&batch);
+                        let flags = if is_down { ext_flag } else { KEYEVENTF_KEYUP | ext_flag };
+                        let _ = send_inputs(&[key_input(vk, scan, flags)]);
                     }
                 }
             }

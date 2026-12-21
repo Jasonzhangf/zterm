@@ -5,6 +5,7 @@
 pub enum WindowsKeyInjectionMode {
     HardwareScancode,
     UnicodeText,
+    ModifiedChord,
     VirtualKeyWithScancode,
 }
 
@@ -60,7 +61,7 @@ pub const WINDOWS_KEY_INJECTION_RULES: &[WindowsKeyInjectionRule] = &[
         has_modifier: Some(true),
         has_text: None,
         has_scancode: None,
-        mode: WindowsKeyInjectionMode::VirtualKeyWithScancode,
+        mode: WindowsKeyInjectionMode::ModifiedChord,
     },
     WindowsKeyInjectionRule {
         hardware_keycode: Some(false),
@@ -288,6 +289,15 @@ mod tests {
             decide_windows_key_injection(WindowsKeyInjectionFacts {
                 hardware_keycode: false,
                 has_modifier: true,
+                has_text: false,
+                has_scancode: true,
+            }),
+            WindowsKeyInjectionMode::ModifiedChord
+        );
+        assert_eq!(
+            decide_windows_key_injection(WindowsKeyInjectionFacts {
+                hardware_keycode: false,
+                has_modifier: false,
                 has_text: false,
                 has_scancode: true,
             }),
