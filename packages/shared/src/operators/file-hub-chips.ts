@@ -1,5 +1,5 @@
-import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips.js';
-import { l0TableDecide } from './l0-primitives.js';
+import type { CompositeChip } from '../fsm/chips.js';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { RelayDirectoryDevice } from '../connection/relay-directory.js';
 
 export const FILE_HUB_T2S_DIR_NAME = 'zterm-hub';
@@ -136,41 +136,26 @@ export const FILE_HUB_ROUTE_LABELS: Readonly<Record<FileHubSelectedRoute, string
   'direct-relay-fallback': 'Relay 兜底',
 });
 
-export const FILE_HUB_BEST_ROUTE_CHIP: CompositeChip<
+export const FILE_HUB_BEST_ROUTE_CHIP = {
+  run(
+    _table: readonly FileHubBestRouteRow[],
+    facts: FileHubBestRouteInput,
+  ): FileHubRoutePlan {
+    return evalNetworkWasm<FileHubBestRouteInput, FileHubRoutePlan>(
+      'hub_best_route',
+      {
+        preference: facts.preference,
+        targetScope: facts.targetScope,
+        t2sAvailable: facts.t2sAvailable,
+        directPath: facts.directPath,
+      },
+    );
+  },
+} as CompositeChip<
   readonly FileHubBestRouteRow[],
   FileHubBestRouteInput,
   FileHubRoutePlan
-> = bindTypedChips('shared.file_hub.best_route', 'route_facts', 'route_plan', [
-  chip(
-    'decide_best_route',
-    'route_facts',
-    'route_decision',
-    'Pure',
-    (table: readonly FileHubBestRouteRow[], facts: FileHubBestRouteInput): FileHubSelectedRoute =>
-      l0TableDecide(
-        table,
-        {
-          preference: facts.preference,
-          targetScope: facts.targetScope,
-          t2sAvailable: facts.t2sAvailable,
-          directPath: facts.directPath,
-        },
-        'ordered',
-      ).route,
-  ),
-  chip(
-    'project_route_plan',
-    'route_decision',
-    'route_plan',
-    'Pure',
-    (_table: readonly FileHubBestRouteRow[], route: FileHubSelectedRoute): FileHubRoutePlan =>
-      Object.freeze({
-        route,
-        label: FILE_HUB_ROUTE_LABELS[route],
-        usesT2sHub: route === 't2s-shared-hub',
-      }),
-  ),
-]);
+>;
 
 export interface FileHubItem {
   readonly itemId: string;
@@ -326,42 +311,26 @@ export const FILE_HUB_STORAGE_SELECTION_TABLE: readonly FileHubStorageSelectionR
   },
 ]);
 
-export const FILE_HUB_STORAGE_SELECTION_CHIP: CompositeChip<
-  readonly FileHubStorageSelectionRow[],
-  FileHubStorageSelectionInput,
-  FileHubStorageSelectionKind
-> = bindTypedChips('shared.file_hub.storage_selection', 'storage_facts', 'storage_selection', [
-  chip(
-    'normalize_storage_facts',
-    'storage_facts',
-    'normalized_storage_facts',
-    'Pure',
-    (_table: readonly FileHubStorageSelectionRow[], facts: FileHubStorageSelectionInput): FileHubStorageSelectionInput =>
-      Object.freeze({
+export const FILE_HUB_STORAGE_SELECTION_CHIP = {
+  run(
+    _table: readonly FileHubStorageSelectionRow[],
+    facts: FileHubStorageSelectionInput,
+  ): FileHubStorageSelectionKind {
+    return evalNetworkWasm<FileHubStorageSelectionInput, { selection: FileHubStorageSelectionKind }>(
+      'hub_storage_selection',
+      {
         hasExplicitMountOverride: Boolean(facts.hasExplicitMountOverride),
         hasAccountDefaultDevice: Boolean(facts.hasAccountDefaultDevice),
         hasRegisteredStorageDevice: Boolean(facts.hasRegisteredStorageDevice),
         hasLocalMountHint: Boolean(facts.hasLocalMountHint),
-      }),
-  ),
-  chip(
-    'decide_storage_selection',
-    'normalized_storage_facts',
-    'storage_selection',
-    'Pure',
-    (table: readonly FileHubStorageSelectionRow[], facts: FileHubStorageSelectionInput): FileHubStorageSelectionKind =>
-      l0TableDecide(
-        table,
-        {
-          hasExplicitMountOverride: facts.hasExplicitMountOverride,
-          hasAccountDefaultDevice: facts.hasAccountDefaultDevice,
-          hasRegisteredStorageDevice: facts.hasRegisteredStorageDevice,
-          hasLocalMountHint: facts.hasLocalMountHint,
-        },
-        'ordered',
-      ).selection,
-  ),
-]);
+      },
+    ).selection;
+  },
+} as CompositeChip<
+  readonly FileHubStorageSelectionRow[],
+  FileHubStorageSelectionInput,
+  FileHubStorageSelectionKind
+>;
 
 function normalizeShareSegment(shareDirName?: string | null): string {
   const cleaned = (shareDirName ?? '').trim().replace(/^[/\\]+|[/\\]+$/g, '');
