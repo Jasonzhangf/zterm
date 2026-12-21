@@ -473,7 +473,10 @@ export function RemoteWindowBottomDocks({
   const inputDockDraftRef = useRef(inputDockDraft);
   inputDockDraftRef.current = inputDockDraft;
   useEffect(() => {
-    if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(inputDockDraft);
+    if (workspace) return;
+    if (inputDockDraft || queuedOfflineSendsRef.current.length === 0) {
+      REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(inputDockDraft);
+    }
   }, [workspace, inputDockDraft]);
   const pendingDraftSendRef = useRef<{
     text: string;
@@ -998,7 +1001,10 @@ export function RemoteWindowBottomDocks({
       }
     }
     setDialogTransferStatus((cur) => (cur?.startsWith('已排队待发送') ? null : cur));
-  }, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, sendInput, streamId]);
+    if (!workspace && remaining.length === 0 && !inputDockDraftRef.current) {
+      REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
+    }
+  }, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, sendInput, streamId, workspace]);
 
   const handleTrackedImagePaste = async (
     sid: string,

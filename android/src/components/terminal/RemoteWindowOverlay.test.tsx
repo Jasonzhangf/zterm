@@ -2901,8 +2901,9 @@ describe('RemoteWindowOverlay', () => {
     capabilityStatus.publishCapabilityStatus(startStream.mock.calls[0]![2] as string);
     expect(startStream).toHaveBeenCalledWith('session-1', expect.objectContaining({
       streamTargetId: 'app-1',
-    }), expect.stringMatching(/^rw-stream-/), {
+    }), expect.stringMatching(/^rw-stream-/), expect.objectContaining({
       purpose: 'focus',
+      networkPathHint: 'lan',
       videoProfile: expect.objectContaining({
         preference: 'quality',
         maxBitrateBps: 3_000_000,
@@ -2914,7 +2915,7 @@ describe('RemoteWindowOverlay', () => {
         overviewMaxBitrateBps: 150_000,
         overviewMaxFrameRateFps: 1,
       }),
-    });
+    }));
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(1));
   });

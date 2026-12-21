@@ -254,6 +254,10 @@ export function useRemoteWindowControlMessages({
   // Permission changes must not replace the transport listener during a handoff.
   const inputActiveRef = useRef(inputActive);
   useLayoutEffect(() => { inputActiveRef.current = inputActive; }, [inputActive]);
+  const onNetworkPriorityPromptRef = useRef(onNetworkPriorityPrompt);
+  useLayoutEffect(() => { onNetworkPriorityPromptRef.current = onNetworkPriorityPrompt; }, [onNetworkPriorityPrompt]);
+  const onBackgroundReconnectRef = useRef(onBackgroundReconnect);
+  useLayoutEffect(() => { onBackgroundReconnectRef.current = onBackgroundReconnect; }, [onBackgroundReconnect]);
   if (!atlasTrackerRef.current) {
     atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
   }
@@ -275,7 +279,7 @@ export function useRemoteWindowControlMessages({
             targetKind?: string;
             message?: string;
           };
-          onNetworkPriorityPrompt?.({
+          onNetworkPriorityPromptRef.current?.({
             streamId: String(p.streamId || activeStreamIdRef.current || ''),
             existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
             incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
@@ -400,7 +404,7 @@ export function useRemoteWindowControlMessages({
             incomingNetworkClass?: string;
             message?: string;
           };
-          onNetworkPriorityPrompt?.({
+          onNetworkPriorityPromptRef.current?.({
             streamId: p.streamId,
             existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
             incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
@@ -430,8 +434,8 @@ export function useRemoteWindowControlMessages({
           if (disposition.action === 'ignore-stop-ack') {
             return;
           }
-          if (disposition.action === 'background-reconnect' && onBackgroundReconnect) {
-            onBackgroundReconnect(stoppedStreamId, disposition.message);
+          if (disposition.action === 'background-reconnect' && onBackgroundReconnectRef.current) {
+            onBackgroundReconnectRef.current(stoppedStreamId, disposition.message);
             return;
           }
           atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
@@ -554,8 +558,6 @@ export function useRemoteWindowControlMessages({
     setInputError,
     setState,
     setStreamCapability,
-    onNetworkPriorityPrompt,
-    onBackgroundReconnect,
     onSharedGroupMembersChanged,
   ]);
 }
