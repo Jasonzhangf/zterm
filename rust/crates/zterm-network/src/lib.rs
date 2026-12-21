@@ -32,6 +32,7 @@ pub mod hub_policy;
 pub mod remote_window_stream;
 pub mod stream_recovery;
 pub mod viewport_zoom_pan;
+pub mod video_render_pipeline;
 pub mod route_fsm;
 pub mod scenario;
 
