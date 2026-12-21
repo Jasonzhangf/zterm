@@ -1054,13 +1054,13 @@ mod qos_tests {
         assert_eq!(relay_policy.floor_bps, RELAY_PACER_FLOOR_BPS);
         assert_eq!(relay_policy.cap_bps, RELAY_PACER_MAX_BPS);
 
-        // Dynamic low-floor anti-burst pacing: WAN floor 600 kbps (1.25x, uncapped up to 200 Mbps),
-        // Relay floor 500 kbps (1.15x, uncapped up to 200 Mbps).
-        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 1_500_000);
-        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 5_000_000);
-        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_380_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 575_000);
-        assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 3_450_000);
+        // Dynamic anti-burst pacing: WAN floor 2 Mbps (1.50x, uncapped up to 200 Mbps),
+        // Relay floor 1.5 Mbps (1.35x, uncapped up to 200 Mbps).
+        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 2_000_000);
+        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 6_000_000);
+        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_620_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 1_500_000);
+        assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 4_050_000);
         assert!(compute_stream_pacer_bps(20_000_000, false, true) >= 36_000_000);
     }
 

@@ -1043,7 +1043,7 @@ impl WebRtcStreamSession {
                     overflow_for_pump.store(session_epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
                     if connected_for_pump.load(Ordering::Acquire)
                         && !video_paused_for_pump.load(Ordering::Acquire)
-                        && last_overflow_kf.elapsed() >= Duration::from_millis(5_000)
+                        && last_overflow_kf.elapsed() >= Duration::from_millis(2_500)
                     {
                         let cap_opt = active_cap_for_pump
                             .lock()
@@ -1053,29 +1053,21 @@ impl WebRtcStreamSession {
                             last_overflow_kf = Instant::now();
                             let shared_subs = cap.subscriber_count();
                             let lan_direct_now = lan_direct_for_pump.load(Ordering::Acquire);
-                            if shared_subs <= 1 {
-                                if lan_direct_now {
-                                    cap.force_keyframe();
-                                    tracing::info!(
-                                        shared_subs,
-                                        lan_direct = lan_direct_now,
-                                        "encoded queue overflow: requested immediate recovery keyframe"
-                                    );
-                                } else {
-                                    let recovery_bps = cap.applied_encoding().0.clamp(800_000, 2_500_000);
-                                    cap.force_recovery_keyframe(recovery_bps);
-                                    tracing::info!(
-                                        shared_subs,
-                                        lan_direct = lan_direct_now,
-                                        recovery_kbps = recovery_bps / 1000,
-                                        "encoded queue overflow: requested compact recovery keyframe"
-                                    );
-                                }
-                            } else {
+                            if lan_direct_now {
+                                cap.force_keyframe();
                                 tracing::info!(
                                     shared_subs,
                                     lan_direct = lan_direct_now,
-                                    "encoded queue overflow on shared multi-subscriber encoder; deferring IDR to RTCP PLI"
+                                    "encoded queue overflow: requested immediate recovery keyframe"
+                                );
+                            } else {
+                                let recovery_bps = cap.applied_encoding().0.clamp(600_000, 2_500_000);
+                                cap.force_recovery_keyframe(recovery_bps);
+                                tracing::info!(
+                                    shared_subs,
+                                    lan_direct = lan_direct_now,
+                                    recovery_kbps = recovery_bps / 1000,
+                                    "encoded queue overflow: requested compact recovery keyframe"
                                 );
                             }
                         }

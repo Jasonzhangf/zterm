@@ -1047,6 +1047,10 @@ describe('MacRemoteWindowClient', () => {
       const startReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
       expect(startReqs.length).toBeGreaterThan(startCountBefore);
       expect(startReqs.at(-1)?.payload?.takeover).toBe(true);
+      // Zero-blackout Make-Before-Break: last decoded MediaStream stays frozen on screen during recovery.
+      expect(client.getSnapshot().phase).toBe('streaming');
+      expect(client.getSnapshot().reconnecting).toBe(true);
+      expect(client.getSnapshot().mediaStream).not.toBeNull();
     } finally {
       client.dispose();
       vi.useRealTimers();
