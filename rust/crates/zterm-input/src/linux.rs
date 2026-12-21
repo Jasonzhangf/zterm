@@ -154,6 +154,14 @@ pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
     (w >= 10.0 && h >= 10.0).then_some((x, y, w, h))
 }
 
+pub fn is_window_alive(window_id: u32) -> bool {
+    get_window_bounds(window_id).is_some()
+}
+
+pub fn ensure_window_capturable(_pid: i32, window_id: u32) -> Option<(f64, f64, f64, f64)> {
+    get_window_bounds(window_id)
+}
+
 pub fn remember_clicked_input_box(_pid: i32, _window_id: u32, _screen_x: f64, _screen_y: f64) -> bool {
     false
 }

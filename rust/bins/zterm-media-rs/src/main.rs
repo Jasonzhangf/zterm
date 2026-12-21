@@ -1338,7 +1338,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 (true, true)
                             } else {
                                 let still_exists = tokio::task::spawn_blocking(move || {
-                                    zterm_input::get_window_bounds(target_window_id).is_some()
+                                    zterm_input::ensure_window_capturable(target_pid, target_window_id).is_some()
+                                        || zterm_input::is_window_alive(target_window_id)
                                 })
                                 .await
                                 .unwrap_or(false);
@@ -1357,7 +1358,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             }
                         } else {
                             let still_exists = tokio::task::spawn_blocking(move || {
-                                zterm_input::get_window_bounds(target_window_id).is_some()
+                                zterm_input::ensure_window_capturable(target_pid, target_window_id).is_some()
+                                    || zterm_input::is_window_alive(target_window_id)
                             })
                             .await
                             .unwrap_or(false);
@@ -1981,7 +1983,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let mut paste_lease_gen: Option<u64> = None;
                     match resolved_target {
                         ResolvedMediaPasteTarget::AppWindow { pid, window_id, verify_os_window } => {
-                            if verify_os_window && zterm_input::get_window_bounds(window_id).is_none() {
+                            if verify_os_window
+                                && zterm_input::ensure_window_capturable(pid, window_id).is_none()
+                                && !zterm_input::is_window_alive(window_id)
+                            {
                                 emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("remote-window target window {window_id} is no longer open")));
                                 return;
                             }

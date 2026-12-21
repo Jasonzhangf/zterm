@@ -242,7 +242,8 @@ async fn execute(
                     focus_window(pid, wid).await.is_ok()
                 } else {
                     tokio::task::spawn_blocking(move || {
-                        zterm_input::get_window_bounds(wid).is_some()
+                        zterm_input::ensure_window_capturable(pid, wid).is_some()
+                            || zterm_input::is_window_alive(wid)
                     })
                     .await
                     .unwrap_or(false)

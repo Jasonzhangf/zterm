@@ -381,16 +381,7 @@ fn collect_live_window_slots(
         if *pid <= 0 || *wid == 0 {
             return None;
         }
-        let mut bounds = zterm_input::get_window_bounds(*wid);
-        if bounds.is_none() && zterm_input::set_window_minimized(*pid, *wid, false) {
-            for _ in 0..15 {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                bounds = zterm_input::get_window_bounds(*wid);
-                if bounds.is_some() {
-                    break;
-                }
-            }
-        }
+        let bounds = zterm_input::ensure_window_capturable(*pid, *wid);
         let (x, y, w, h) = bounds?;
         if w < 32.0 || h < 32.0 {
             return None;
@@ -4069,6 +4060,56 @@ pub(crate) async fn handle_start_v2(
     } else {
         None
     };
+
+    if target_display_id == 0 && !use_stage && !overview && target_pid > 0 && target_window_id > 0 {
+        let ready = tokio::task::spawn_blocking(move || {
+            let bounds = zterm_input::ensure_window_capturable(target_pid, target_window_id);
+            let alive = bounds.is_some() || zterm_input::is_window_alive(target_window_id);
+            (bounds, alive)
+        })
+        .await;
+        match ready {
+            Ok((Some((x, y, w, h)), _)) => {
+                tracing::info!(
+                    stream_id = %req.stream_id,
+                    pid = target_pid,
+                    wid = target_window_id,
+                    x,
+                    y,
+                    w,
+                    h,
+                    "ensured single-window target is capturable"
+                );
+            }
+            Ok((None, false)) => {
+                tracing::warn!(
+                    stream_id = %req.stream_id,
+                    pid = target_pid,
+                    wid = target_window_id,
+                    "rejecting single-window stream start: target window is closed"
+                );
+                reject_unavailable_source(&req, out_tx, "所选窗口已关闭，请刷新窗口列表。");
+                return;
+            }
+            Ok((None, true)) => {
+                tracing::warn!(
+                    stream_id = %req.stream_id,
+                    pid = target_pid,
+                    wid = target_window_id,
+                    "single-window target is alive but bounds are still unavailable; continuing capture"
+                );
+            }
+            Err(error) => {
+                tracing::warn!(
+                    stream_id = %req.stream_id,
+                    pid = target_pid,
+                    wid = target_window_id,
+                    %error,
+                    "ensure_window_capturable task failed"
+                );
+            }
+        }
+    }
 
     // 3-Phase Smooth Atlas Expansion Handoff (Table 2B):
     // When a newly added APP/window expands the shared StageAtlas bounding rectangle:

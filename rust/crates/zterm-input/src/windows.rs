@@ -119,11 +119,14 @@ const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_APPWINDOW: u32 = 0x0004_0000;
 const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
 const DWMWA_CLOAKED: u32 = 14;
+const SW_SHOWNOACTIVATE: i32 = 4;
 const SW_SHOW: i32 = 5;
 const SW_MINIMIZE: i32 = 6;
 const SW_RESTORE: i32 = 9;
+const SWP_NOSIZE: u32 = 0x0001;
 const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOZORDER: u32 = 0x0004;
+const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_SHOWWINDOW: u32 = 0x0040;
 const HWND_TOP: isize = 0;
 const WM_CLOSE: u32 = 0x0010;
@@ -168,11 +171,27 @@ struct Variant {
     data: [u64; 2],
 }
 
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct MonitorInfo {
+    cb_size: u32,
+    rc_monitor: Rect,
+    rc_work: Rect,
+    dw_flags: u32,
+}
+
 #[link(name = "user32")]
 extern "system" {
     fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn SystemParametersInfoW(ui_action: u32, ui_param: u32, pv_param: *mut Rect, f_win_ini: u32) -> i32;
+    fn EnumDisplayMonitors(
+        hdc: isize,
+        lprc_clip: *const Rect,
+        lpfn_enum: extern "system" fn(isize, isize, *mut Rect, isize) -> i32,
+        dw_data: isize,
+    ) -> i32;
+    fn GetMonitorInfoW(hmonitor: isize, lpmi: *mut MonitorInfo) -> i32;
     fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
     fn IsWindow(hwnd: isize) -> i32;
     fn IsWindowVisible(hwnd: isize) -> i32;
@@ -1271,6 +1290,175 @@ pub fn is_window_minimized(window_id: u32) -> bool {
     }
     let hwnd = window_id as isize;
     unsafe { IsWindow(hwnd) != 0 && IsIconic(hwnd) != 0 }
+}
+
+pub fn is_window_alive(window_id: u32) -> bool {
+    if window_id == 0 {
+        return false;
+    }
+    unsafe { IsWindow(window_id as isize) != 0 }
+}
+
+extern "system" fn enum_monitor_work_area_cb(
+    hmonitor: isize,
+    _hdc: isize,
+    _rect: *mut Rect,
+    lparam: isize,
+) -> i32 {
+    unsafe {
+        let mut info = MonitorInfo {
+            cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmonitor, &mut info) != 0 {
+            let w = info.rc_work.right - info.rc_work.left;
+            let h = info.rc_work.bottom - info.rc_work.top;
+            if w >= 320 && h >= 240 {
+                let out = &mut *(lparam as *mut Vec<(f64, f64, f64, f64)>);
+                out.push((
+                    info.rc_work.left as f64,
+                    info.rc_work.top as f64,
+                    w as f64,
+                    h as f64,
+                ));
+            }
+        }
+        1
+    }
+}
+
+fn enumerate_monitor_work_areas() -> Vec<(f64, f64, f64, f64)> {
+    let mut areas = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            0,
+            std::ptr::null(),
+            enum_monitor_work_area_cb,
+            &mut areas as *mut Vec<(f64, f64, f64, f64)> as isize,
+        );
+    }
+    if areas.is_empty() {
+        if let Some(primary) = main_display_bounds() {
+            areas.push(primary);
+        }
+    }
+    areas
+}
+
+fn clamp_hwnd_onscreen_no_activate(hwnd: isize, work_areas: &[(f64, f64, f64, f64)]) {
+    unsafe {
+        let Some(rect) = visible_window_rect(hwnd) else {
+            return;
+        };
+        let ww = (rect.right - rect.left) as f64;
+        let wh = (rect.bottom - rect.top) as f64;
+        let Some((nx, ny)) = crate::input_policy_chips::compute_clamped_window_origin(
+            rect.left as f64,
+            rect.top as f64,
+            ww,
+            wh,
+            work_areas,
+        ) else {
+            return;
+        };
+        let (adj_x, adj_y, _, _) = compute_adjusted_window_pos(hwnd, nx, ny, ww, wh);
+        let _ = SetWindowPos(
+            hwnd,
+            0,
+            adj_x,
+            adj_y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+pub fn ensure_window_capturable(pid: i32, window_id: u32) -> Option<(f64, f64, f64, f64)> {
+    use crate::input_policy_chips::{
+        window_readiness_chips, WindowReadinessAction, WindowReadinessFacts,
+        DEFAULT_WINDOW_READINESS_COLD_POLICY,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
+
+    if window_id == 0 {
+        return None;
+    }
+    let hwnd = window_id as isize;
+    let window_exists = unsafe { IsWindow(hwnd) != 0 };
+    if window_exists && pid > 0 {
+        let mut owner_pid: u32 = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut owner_pid) };
+        if owner_pid != pid as u32 {
+            return None;
+        }
+    }
+    let is_minimized = window_exists && unsafe { IsIconic(hwnd) != 0 };
+    let work_areas = if window_exists {
+        enumerate_monitor_work_areas()
+    } else {
+        Vec::new()
+    };
+    let offscreen_clipped = if window_exists && !is_minimized {
+        unsafe { visible_window_rect(hwnd) }.is_some_and(|rect| {
+            crate::input_policy_chips::compute_clamped_window_origin(
+                rect.left as f64,
+                rect.top as f64,
+                (rect.right - rect.left) as f64,
+                (rect.bottom - rect.top) as f64,
+                &work_areas,
+            )
+            .is_some()
+        })
+    } else {
+        false
+    };
+    let action = window_readiness_chips()
+        .run(
+            &DEFAULT_WINDOW_READINESS_COLD_POLICY,
+            WindowReadinessFacts {
+                window_exists,
+                is_minimized,
+                allow_restore: true,
+                offscreen_clipped,
+            },
+        )
+        .ok()?;
+    match action {
+        WindowReadinessAction::RejectClosed | WindowReadinessAction::AliveMinimized => None,
+        WindowReadinessAction::RestoreNoActivateAndClamp => {
+            unsafe {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                for _ in 0..10 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    if IsIconic(hwnd) == 0 {
+                        break;
+                    }
+                }
+                if IsIconic(hwnd) != 0 {
+                    let prev_fg = GetForegroundWindow();
+                    ShowWindow(hwnd, SW_RESTORE);
+                    for _ in 0..10 {
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                        if IsIconic(hwnd) == 0 {
+                            break;
+                        }
+                    }
+                    if prev_fg != 0 && prev_fg != hwnd && GetForegroundWindow() == hwnd {
+                        let _ = SetForegroundWindow(prev_fg);
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            clamp_hwnd_onscreen_no_activate(hwnd, &work_areas);
+            get_window_bounds(window_id)
+        }
+        WindowReadinessAction::ClampOnscreenNoActivate => {
+            clamp_hwnd_onscreen_no_activate(hwnd, &work_areas);
+            get_window_bounds(window_id)
+        }
+        WindowReadinessAction::Ready => get_window_bounds(window_id),
+    }
 }
 
 struct VisibleWindowsCtx {
