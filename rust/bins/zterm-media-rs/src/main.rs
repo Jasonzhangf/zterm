@@ -659,7 +659,22 @@ pub(crate) async fn collect_active_encoder_groups(
         ));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    out.into_iter().map(|(_, _, v)| v).collect()
+    let mut groups: Vec<Value> = out.into_iter().map(|(_, _, v)| v).collect();
+    let has_live_app_group = groups
+        .iter()
+        .any(|g| g.get("kind").and_then(Value::as_str) == Some("app-group"));
+    if !has_live_app_group {
+        if let (Some(rows), Some(path)) = (catalog_windows, workspace_atlas::shared_group_store_path()) {
+            if let Some(saved) = workspace_atlas::load_persisted_shared_group(&path) {
+                if let Some(saved_group) =
+                    workspace_atlas::resolve_persisted_shared_group_against_catalog(&saved, rows)
+                {
+                    groups.push(saved_group);
+                }
+            }
+        }
+    }
+    groups
 }
 
 async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {

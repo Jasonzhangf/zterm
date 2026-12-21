@@ -282,4 +282,31 @@ describe('MacPaneWorkbench recursive paneTree rendering (red baseline)', () => {
     // The main pane terminal should still be in DOM (not remounted)
     expect(container.querySelector(`[data-testid="pane-stage-frame"][data-pane-id="${mainPaneId}"] [data-mac-terminal-input]`)).toBeTruthy();
   });
+
+  it('renders closed 1px outer borders and 9px desktop split seams instead of 44px troughs', () => {
+    const { workbench } = buildNestedWorkspaceRecord();
+    const { container } = render(
+      <MacPaneWorkbench
+        workbench={workbench}
+        setWorkbench={vi.fn()}
+        hosts={[]}
+        platform="desktop"
+        splitVisible
+        runtimeRegistry={makeRuntimeRegistryStub()}
+        bridgeSettings={makeBridgeSettings()}
+      />,
+    );
+    const outerSplit = container.querySelector('[data-testid="pane-stage-split"]') as HTMLElement | null;
+    expect(outerSplit).toBeTruthy();
+    expect(outerSplit!.style.border).toContain('1px solid');
+    const dividers = Array.from(container.querySelectorAll('[data-testid="pane-stage-divider"]')) as HTMLElement[];
+    expect(dividers.length).toBeGreaterThanOrEqual(2);
+    for (const divider of dividers) {
+      expect(divider.getAttribute('data-seam-closed')).toBe('true');
+      const thickness = divider.getAttribute('aria-orientation') === 'vertical'
+        ? divider.style.width
+        : divider.style.height;
+      expect(thickness).toBe('9px');
+    }
+  });
 });

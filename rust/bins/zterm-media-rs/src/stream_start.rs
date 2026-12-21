@@ -2398,15 +2398,26 @@ pub(crate) async fn handle_start_v2(
             }
         };
         let shared_source = if workspace && !candidate && !overview {
-            removed_prev.iter().find_map(|old| {
-                if old.encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID
-                    && guard.values().any(|a| !a.overview && a.encoder_key == old.encoder_key)
-                {
-                    Some(old.encoder_key)
-                } else {
-                    None
-                }
-            })
+            removed_prev
+                .iter()
+                .find_map(|old| {
+                    if old.encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID
+                        && guard.values().any(|a| !a.overview && a.encoder_key == old.encoder_key)
+                    {
+                        Some(old.encoder_key)
+                    } else {
+                        None
+                    }
+                })
+                .or_else(|| {
+                    guard
+                        .values()
+                        .find(|a| {
+                            !a.overview
+                                && a.encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID
+                        })
+                        .map(|a| a.encoder_key)
+                })
         } else {
             None
         };
@@ -3893,6 +3904,26 @@ pub(crate) async fn handle_start_v2(
         }
     }
     reconcile_shared_encoder(encoder_key, state).await;
+    if workspace && !candidate && !overview && requested_windows_for_migration.len() >= 2 {
+        if let Some(path) = crate::workspace_atlas::shared_group_store_path() {
+            let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
+                guard
+                    .as_ref()
+                    .and_then(|(_, val)| val.get("windows").and_then(Value::as_array).cloned())
+            });
+            let members_to_save = requested_windows_for_migration.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Err(err) = crate::workspace_atlas::save_persisted_shared_group(
+                    &path,
+                    cached_windows.as_deref(),
+                    &members_to_save,
+                ) {
+                    tracing::warn!(%err, "failed to persist canonical shared app group");
+                }
+            })
+            .await;
+        }
+    }
     let lane_role = match req.purpose.as_deref() {
         Some("overview") => "overview".to_string(),
         _ => "focus".to_string(),

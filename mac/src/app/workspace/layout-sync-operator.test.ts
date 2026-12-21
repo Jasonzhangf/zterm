@@ -91,6 +91,46 @@ describe('Mac layout sync & presentation operators', () => {
     expect(wbTabs.workspace.panes[0]!.tabs).toHaveLength(4);
 
     expect(getMacProfileSyncStatus(profile, [STUDIO_HOST], [cloudGroup]).status).toBe('synced');
+
+    // Same-host window items are linked as 1 primary + 3 followers so restore never shows 4 disconnected pickers.
+    const restoredTabs = profile.appTabs[0]!.workspace.panes.map((p) => p.tabs[0]!);
+    const primaryTab = restoredTabs.find((t) => t.id === 'item-1')!;
+    expect(primaryTab.remoteStreamSelectedApps).toHaveLength(4);
+    expect(primaryTab.remoteStreamSourceKey).toBeUndefined();
+    for (const follower of restoredTabs.filter((t) => t.id !== 'item-1')) {
+      expect(follower.remoteStreamSourceKey).toBe('item-1');
+    }
+
+    // Optional desktopSplitTree restores exact direction and ratio under auto presentation without changing contentHash.
+    const cloudWithTree: SyncedWindowGroup = {
+      ...cloudGroup,
+      desktopSplitTree: {
+        type: 'split',
+        direction: 'row',
+        ratio: 0.35,
+        first: { type: 'leaf', itemId: 'item-1' },
+        second: {
+          type: 'split',
+          direction: 'column',
+          ratio: 0.4,
+          first: { type: 'leaf', itemId: 'item-2' },
+          second: {
+            type: 'split',
+            direction: 'row',
+            ratio: 0.5,
+            first: { type: 'leaf', itemId: 'item-3' },
+            second: { type: 'leaf', itemId: 'item-4' },
+          },
+        },
+      },
+    };
+    const profileWithTree = syncedGroupToMacLayoutProfile(cloudWithTree, [STUDIO_HOST]);
+    expect(profileWithTree.appTabs[0]!.paneTreeRoot?.type).toBe('split');
+    if (profileWithTree.appTabs[0]!.paneTreeRoot?.type === 'split') {
+      expect(profileWithTree.appTabs[0]!.paneTreeRoot.direction).toBe('row');
+      expect(profileWithTree.appTabs[0]!.paneTreeRoot.ratio).toBeCloseTo(0.35, 3);
+    }
+    expect(getMacProfileSyncStatus(profileWithTree, [STUDIO_HOST], [cloudGroup]).status).toBe('synced');
   });
 
   it('renames local profiles while rejecting blank or duplicate names', () => {

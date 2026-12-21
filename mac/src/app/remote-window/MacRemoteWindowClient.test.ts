@@ -1427,4 +1427,90 @@ describe('MacRemoteWindowClient', () => {
       client.dispose();
     }
   });
+
+  it('auto-joins live server shared group and falls back to saved-app-group when preferSharedGroupRestore is enabled', async () => {
+    let receive: (msg: BridgeServerMessage) => void | Promise<void> = () => {};
+    const sent: Array<Record<string, any>> = [];
+    const appA = makeTarget('100', 'app-window');
+    appA.videoTarget.pid = 10;
+    appA.videoTarget.ownerName = 'Safari';
+    appA.videoTarget.title = 'Safari';
+    const appB = makeTarget('200', 'app-window');
+    appB.videoTarget.pid = 20;
+    appB.videoTarget.ownerName = 'iTerm2';
+    appB.videoTarget.title = 'iTerm2';
+
+    const client = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'host-shared-auto',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: {
+          targets: [appA, appB],
+          activeGroups: [{
+            groupId: 'app-group:-10:100:0',
+            kind: 'app-group',
+            members: [
+              { targetId: '100', pid: 10, windowId: '100', title: 'Safari' },
+              { targetId: '200', pid: 20, windowId: '200', title: 'iTerm2' },
+            ],
+          }],
+        },
+      } as unknown as BridgeServerMessage);
+      const joinMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(joinMsg?.payload?.joinGroupId).toBe('app-group:-10:100:0');
+      expect(client.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual(['100', '200']);
+    } finally {
+      client.dispose();
+    }
+
+    sent.length = 0;
+    const restoreClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'host-shared-saved',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: {
+          targets: [appA, appB],
+          activeGroups: [{
+            groupId: 'saved-app-group:abc',
+            kind: 'app-group',
+            suggested: true,
+            members: [
+              { targetId: '100', pid: 10, windowId: '100', title: 'Safari' },
+              { targetId: '200', pid: 20, windowId: '200', title: 'iTerm2' },
+            ],
+          }],
+        },
+      } as unknown as BridgeServerMessage);
+      const restoreMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(restoreMsg).toBeTruthy();
+      expect(restoreMsg?.payload?.joinGroupId).toBeUndefined();
+      expect(restoreClient.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual(['100', '200']);
+    } finally {
+      restoreClient.dispose();
+    }
+  });
 });

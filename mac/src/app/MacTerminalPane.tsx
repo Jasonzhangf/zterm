@@ -1549,6 +1549,7 @@ export function MacTerminalPane({
               embedded
               active={isActivePane && !switchingHost}
               persistKey={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : undefined}
+              preferSharedGroupRestore={Boolean(runtimeKey && !activeTab.remoteStreamSourceKey && !activeTab.remoteStreamMode && activeTab.remoteStreamIsolation !== 'standalone')}
               sourcePersistKey={runtimeKey && activeTab.remoteStreamSourceKey
                 ? buildMacRemoteStreamScope(runtimeKey, activeTab.remoteStreamSourceKey)
                 : undefined}

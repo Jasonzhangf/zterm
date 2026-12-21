@@ -546,6 +546,7 @@ export class MacRemoteWindowClient {
     preferredSelectedTargetIds?: readonly string[],
     preferredApp?: CanonicalAppQuery,
     preferredSelectedApps?: readonly CanonicalAppQuery[],
+    private readonly preferSharedGroupRestore = false,
   ) {
     this.transport = transport;
     this.preferredTargetId = preferredTargetId?.trim() || undefined;
@@ -1755,6 +1756,42 @@ export class MacRemoteWindowClient {
             seenDisplayKeys.add(t.videoTarget.windowId || t.streamTargetId);
           }
         }
+        const resolveCatalogGroupTargets = (
+          group: RemoteWindowActiveEncoderGroup,
+        ): RemoteWindowStreamTargetManifest[] => {
+          const matched: RemoteWindowStreamTargetManifest[] = [];
+          const reserved = new Set<string>();
+          for (const member of group.members.slice(0, HOST_MAX_ATLAS_SLOTS)) {
+            const exact = targets.find((t) =>
+              t.videoTarget.kind === 'app-window'
+              && t.videoTarget.pid > 0
+              && !reserved.has(t.streamTargetId)
+              && (
+                t.streamTargetId === member.targetId
+                || (member.pid > 0 && t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId)
+              ),
+            ) ?? (member.title
+              ? resolveCanonicalAppTarget({
+                  saved: { appName: member.title, title: member.title },
+                  targets: targets.filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0),
+                  reserved,
+                })
+              : null);
+            if (exact) {
+              reserved.add(exact.streamTargetId);
+              matched.push(exact);
+            }
+          }
+          return matched;
+        };
+        const liveServerGroup = !streamId
+          ? activeGroups.find((g) => g.kind === 'app-group' && !g.suggested && g.members.length >= 2)
+          : undefined;
+        const liveServerGroupTargets = liveServerGroup ? resolveCatalogGroupTargets(liveServerGroup) : [];
+        const savedServerGroup = !streamId && !liveServerGroup
+          ? activeGroups.find((g) => g.kind === 'app-group' && g.suggested === true && g.groupId.startsWith('saved-app-group:') && g.members.length >= 2)
+          : undefined;
+        const savedServerGroupTargets = savedServerGroup ? resolveCatalogGroupTargets(savedServerGroup) : [];
         const preferredSelected: RemoteWindowStreamTargetManifest[] = [];
         if (!streamId && this.preferredSelectedApps.length >= 2) {
           const reserved = new Set<string>();
@@ -1773,7 +1810,39 @@ export class MacRemoteWindowClient {
             }
           }
         }
-        const preferredAppMatch = !streamId && targets.length > 0 && preferredSelected.length < 2 && this.preferredApp
+        const hasLocalMultiPreference = this.preferredSelectedApps.length >= 2 || this.preferredSelectedTargetIds.length >= 2;
+        const hasExplicitSingleTarget = Boolean(this.preferredTargetId || this.preferredApp);
+        // @table:decisions object=MacRemoteWindowTargetsCatalogPolicy module=MacRemoteWindowClient
+        const initialGroupSourceRules: readonly {
+          readonly liveGroupReady: boolean | undefined;
+          readonly localMultiReady: boolean | undefined;
+          readonly savedGroupReady: boolean | undefined;
+          readonly source: 'live-server-group' | 'local-multi' | 'saved-server-group' | 'none';
+        }[] = [
+          { liveGroupReady: true, localMultiReady: undefined, savedGroupReady: undefined, source: 'live-server-group' },
+          { liveGroupReady: false, localMultiReady: true, savedGroupReady: undefined, source: 'local-multi' },
+          { liveGroupReady: false, localMultiReady: false, savedGroupReady: true, source: 'saved-server-group' },
+          { liveGroupReady: false, localMultiReady: false, savedGroupReady: false, source: 'none' },
+        ];
+        const initialGroupSource = decideRow(initialGroupSourceRules, (row) => {
+          const liveGroupReady = liveServerGroupTargets.length >= 2 && (this.preferSharedGroupRestore || hasLocalMultiPreference);
+          const localMultiReady = preferredSelected.length >= 2;
+          const savedGroupReady = savedServerGroupTargets.length >= 2 && this.preferSharedGroupRestore && !hasExplicitSingleTarget;
+          return (row.liveGroupReady === undefined || row.liveGroupReady === liveGroupReady)
+            && (row.localMultiReady === undefined || row.localMultiReady === localMultiReady)
+            && (row.savedGroupReady === undefined || row.savedGroupReady === savedGroupReady);
+        }).source;
+        const chosenGroupTargets = initialGroupSource === 'live-server-group'
+          ? liveServerGroupTargets
+          : initialGroupSource === 'local-multi'
+            ? preferredSelected
+            : initialGroupSource === 'saved-server-group'
+              ? savedServerGroupTargets
+              : [];
+        const chosenJoinGroupId = initialGroupSource === 'live-server-group'
+          ? liveServerGroup?.groupId
+          : undefined;
+        const preferredAppMatch = !streamId && targets.length > 0 && chosenGroupTargets.length < 2 && this.preferredApp
           ? resolveCanonicalAppTarget({
               saved: {
                 ...this.preferredApp,
@@ -1785,7 +1854,7 @@ export class MacRemoteWindowClient {
             })
           : null;
         const nextTarget = !streamId && targets.length > 0
-          ? ((preferredSelected.length >= 2 ? preferredSelected[0]! : null)
+          ? ((chosenGroupTargets.length >= 2 ? chosenGroupTargets[0]! : null)
             ?? resolveStreamTargetSelectionDecision({
               targets,
               activeTargetId: activeTarget?.streamTargetId
@@ -1819,8 +1888,9 @@ export class MacRemoteWindowClient {
         this.setSnapshot({ phase: disposition === 'keep-stopped-catalog' ? 'stopped' : 'idle', targets, activeGroups, activeTarget: nextTarget });
         if (disposition === 'auto-start-resolved-target' && nextTarget) {
           this.startStream(nextTarget, this.lastSurfaceSize, {
-            selectedTargets: preferredSelected.length >= 2 ? preferredSelected : [],
+            selectedTargets: chosenGroupTargets.length >= 2 ? chosenGroupTargets : [],
             fullscreenApp: false,
+            ...(chosenJoinGroupId ? { joinGroupId: chosenJoinGroupId } : {}),
           });
         }
       },
