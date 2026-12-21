@@ -13,6 +13,8 @@ export interface MacRendererWindowDisplayContext {
   readonly windowId: string;
   readonly displayId: number | null;
   readonly layoutPreset: MacDisplayPaneLayoutPreset | null;
+  readonly floating: boolean;
+  readonly aspectRatio: number | null;
 }
 
 export function resolveMacRendererWindowId(locationLike: MacWindowLocationLike): string {
@@ -29,5 +31,8 @@ export function resolveMacRendererWindowDisplayContext(
   const rawDisplayId = Number(params.get('displayId'));
   const displayId = Number.isFinite(rawDisplayId) && rawDisplayId > 0 ? Math.trunc(rawDisplayId) : null;
   const layoutPreset = parseMacDisplayPaneLayoutPreset(params.get('layout'));
-  return { windowId, displayId, layoutPreset };
+  const floating = params.get('floating') === '1';
+  const rawAspect = Number(params.get('aspect'));
+  const aspectRatio = Number.isFinite(rawAspect) && rawAspect > 0 ? rawAspect : null;
+  return { windowId, displayId, layoutPreset, floating, aspectRatio };
 }

@@ -78,6 +78,8 @@ export function MacDesktopApp() {
       <MacAppShell
         windowId={windowId}
         initialDisplayLayout={displayContext.layoutPreset}
+        initialFloating={displayContext.floating}
+        initialAspectRatio={displayContext.aspectRatio}
         hosts={hosts}
         isLoaded={isLoaded}
         bridgeSettings={settings}

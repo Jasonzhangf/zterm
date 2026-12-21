@@ -91,6 +91,20 @@ contextBridge.exposeInMainWorld('ztermMac', {
         'zterm:window:toggle-fullscreen',
         typeof fullScreen === 'boolean' ? { fullScreen } : undefined,
       ) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    toggleFloating: (options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) =>
+      ipcRenderer.invoke('zterm:window:toggle-floating', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    setFloatingAspectRatio: (options: { aspectRatio: number; chromeHeight?: number }) =>
+      ipcRenderer.invoke('zterm:window:set-floating-aspect', options) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    detachPaneToFloatingWindow: (payload: {
+      tab: unknown;
+      title: string;
+      aspectRatio: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+    }) => ipcRenderer.invoke('zterm:window:detach-pane-floating', payload) as Promise<{ ok: boolean; windowId?: string; error?: string }>,
+    getFloatingPayload: (windowId?: string) =>
+      ipcRenderer.invoke('zterm:window:get-floating-payload', windowId ? { windowId } : undefined) as Promise<{ ok: boolean; payload?: unknown; error?: string }>,
     onDisplayStateChanged: (listener: (state: unknown) => void) => {
       const handler = (_event: unknown, state: unknown) => {
         listener(state);

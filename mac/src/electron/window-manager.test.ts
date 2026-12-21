@@ -26,6 +26,10 @@ class FakeWindow implements MacManagedWindow {
   minimumSize: [number, number] = [640, 420];
   fullScreen = false;
   minimized = false;
+  aspectRatio = 0;
+  setAspectRatio = vi.fn((ratio: number) => {
+    this.aspectRatio = ratio;
+  });
   setBounds = vi.fn((next: Rectangle) => {
     this.bounds = { ...next };
   });
@@ -358,6 +362,8 @@ describe('MacWindowManager', () => {
       displayLabel: '外接显示器 1',
       collapsed: true,
       fullScreen: false,
+      floating: false,
+      aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(true);
     expect(win.resizable).toBe(false);
@@ -370,6 +376,8 @@ describe('MacWindowManager', () => {
       displayLabel: '外接显示器 1',
       collapsed: false,
       fullScreen: false,
+      floating: false,
+      aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(false);
     expect(win.resizable).toBe(true);
@@ -403,5 +411,101 @@ describe('MacWindowManager', () => {
     expect(createdPills[1]!.closed).toBe(false);
     manager.prepareForQuit();
     expect(createdPills[1]!.closed).toBe(true);
+  });
+
+  it('creates floating portrait window with locked aspect ratio, updates ratio dynamically, and unfloats cleanly', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 1000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+
+    const portraitRatio = 9 / 19.5;
+    const created = manager.createFloatingWindow({
+      title: 'Phone Mirror',
+      tab: { id: 'tab-phone', kind: 'remote-stream', title: 'Phone Mirror' },
+      aspectRatio: portraitRatio,
+      chromeHeight: 32,
+      preferredContentWidth: 390,
+      displayContext: displayCtx,
+    });
+    const win = created.window as FakeWindow;
+    expect(win.loadFile).toHaveBeenCalledWith('/tmp/index.html', {
+      query: {
+        windowId: created.windowId,
+        displayId: '1',
+        floating: '1',
+        aspect: String(Number(portraitRatio.toFixed(4))),
+      },
+    });
+    expect(manager.getFloatingPayload(created.windowId)?.title).toBe('Phone Mirror');
+    win.emit('ready-to-show');
+    expect(win.maximize).not.toHaveBeenCalled();
+    expect(win.alwaysOnTop).toBe(true);
+    expect(win.setAspectRatio).toHaveBeenCalledWith(portraitRatio, { width: 0, height: 32 });
+    const bounds = win.getBounds();
+    expect(bounds.width).toBeLessThan(bounds.height - 32);
+
+    // Dynamic ratio update to landscape snaps bounds and updates native aspect lock.
+    const landscapeState = manager.setFloatingAspectRatio(created.windowId, {
+      aspectRatio: 16 / 9,
+      chromeHeight: 32,
+      displayContext: displayCtx,
+    });
+    expect(landscapeState?.floating).toBe(true);
+    expect(landscapeState?.aspectRatio).toBeCloseTo(16 / 9, 3);
+    expect(win.getBounds().width).toBeGreaterThan(win.getBounds().height - 32);
+    expect(win.setAspectRatio).toHaveBeenLastCalledWith(16 / 9, { width: 0, height: 32 });
+
+    // Unfloating clears aspect lock, always-on-top, and restores minimum size.
+    const unfloated = manager.applyWindowDisplayAction(created.windowId, 'exit-floating', displayCtx);
+    expect(unfloated?.floating).toBe(false);
+    expect(unfloated?.aspectRatio).toBeNull();
+    expect(win.aspectRatio).toBe(0);
+    expect(win.alwaysOnTop).toBe(false);
+    expect(win.minimumSize).toEqual([640, 420]);
+
+    // Closing floating window cleans up bootstrap payload.
+    win.close();
+    expect(manager.getFloatingPayload(created.windowId)).toBeNull();
+  });
+
+  it('toggles an existing main window into floating mode and restores original bounds on exit', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 2000,
+    });
+    const displayCtx = {
+      displayId: 2,
+      displayLabel: '外接屏',
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+    };
+    const { windowId, window } = manager.createWindow();
+    const win = window as FakeWindow;
+    win.setBounds({ x: 100, y: 120, width: 1200, height: 800 });
+
+    const floated = manager.applyWindowDisplayAction(windowId, 'toggle-floating', displayCtx, {
+      aspectRatio: 9 / 16,
+      chromeHeight: 32,
+    });
+    expect(floated?.floating).toBe(true);
+    expect(win.alwaysOnTop).toBe(true);
+    expect(win.getBounds().width).toBeLessThan(win.getBounds().height - 32);
+
+    const restored = manager.applyWindowDisplayAction(windowId, 'toggle-floating', displayCtx);
+    expect(restored?.floating).toBe(false);
+    expect(win.alwaysOnTop).toBe(false);
+    expect(win.aspectRatio).toBe(0);
+    expect(win.getBounds()).toEqual({ x: 100, y: 120, width: 1200, height: 800 });
   });
 });

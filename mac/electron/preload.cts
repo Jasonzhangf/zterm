@@ -66,6 +66,20 @@ contextBridge.exposeInMainWorld('ztermMac', {
     fitToDisplay: () => ipcRenderer.invoke('zterm:window:fit-display'),
     toggleFullScreen: (fullScreen?: boolean) =>
       ipcRenderer.invoke('zterm:window:toggle-fullscreen', typeof fullScreen === 'boolean' ? { fullScreen } : undefined),
+    toggleFloating: (options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) =>
+      ipcRenderer.invoke('zterm:window:toggle-floating', options),
+    setFloatingAspectRatio: (options: { aspectRatio: number; chromeHeight?: number }) =>
+      ipcRenderer.invoke('zterm:window:set-floating-aspect', options),
+    detachPaneToFloatingWindow: (payload: {
+      tab: unknown;
+      title: string;
+      aspectRatio: number;
+      chromeHeight?: number;
+      preferredContentWidth?: number;
+      preferredContentHeight?: number;
+    }) => ipcRenderer.invoke('zterm:window:detach-pane-floating', payload),
+    getFloatingPayload: (windowId?: string) =>
+      ipcRenderer.invoke('zterm:window:get-floating-payload', windowId ? { windowId } : undefined),
     onDisplayStateChanged: (listener: (state: unknown) => void) => {
       const handler = (_event: unknown, state: unknown) => {
         listener(state);

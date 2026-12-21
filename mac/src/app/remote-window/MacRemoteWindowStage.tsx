@@ -278,6 +278,7 @@ interface MacRemoteWindowStageProps {
   onDetachPanelStandaloneApp?: (target: RemoteWindowStreamTargetManifest) => void;
   onAssignPanelAppTarget?: (slot: MacRemoteTiledSlotProp) => void;
   onStreamSnapshot?: (info: PanelScreenshotStream) => void;
+  onContentAspectRatioChange?: (dims: { width: number; height: number; source: 'video' | 'slot' | 'target' }) => void;
   onPanelTargetMenuStateChange?: (state: MacPanelTargetMenuState | null) => void;
   onOpenFiles?: () => void;
   onSwitchHost?: () => void;
@@ -354,7 +355,7 @@ function buildSizedVirtualDisplayTarget(
   };
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onPanelTargetMenuStateChange, onOpenFiles, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const hostEndpointRef = useRef(hostEndpoint);
   hostEndpointRef.current = hostEndpoint;
   const onPanelTargetMenuStateChangeRef = useRef(onPanelTargetMenuStateChange);
@@ -1743,6 +1744,28 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       void video.play().catch(() => {});
     }
   }, [snapshot.mediaStream, Boolean(viewerCropRect), isLayoutPreview]);
+  const onContentAspectRatioChangeRef = useRef(onContentAspectRatioChange);
+  onContentAspectRatioChangeRef.current = onContentAspectRatioChange;
+  useEffect(() => {
+    const cb = onContentAspectRatioChangeRef.current;
+    if (!cb) return;
+    if (slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 0 && slotCrop.origHeight > 0) {
+      cb({ width: slotCrop.origWidth, height: slotCrop.origHeight, source: 'slot' });
+      return;
+    }
+    if (slotCrop && slotCrop.nw > 0 && slotCrop.nh > 0 && videoDims && videoDims.width > 0 && videoDims.height > 0) {
+      cb({ width: Math.round(videoDims.width * slotCrop.nw), height: Math.round(videoDims.height * slotCrop.nh), source: 'slot' });
+      return;
+    }
+    if (videoDims && videoDims.width > 0 && videoDims.height > 0) {
+      cb({ width: videoDims.width, height: videoDims.height, source: 'video' });
+      return;
+    }
+    const targetBounds = snapshot.activeTarget?.videoTarget?.cropRectTopLeftPx ?? snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+    if (targetBounds && targetBounds.width > 0 && targetBounds.height > 0) {
+      cb({ width: targetBounds.width, height: targetBounds.height, source: 'target' });
+    }
+  }, [slotCrop, snapshot.activeTarget, videoDims]);
   if (!open) {
     return null;
   }

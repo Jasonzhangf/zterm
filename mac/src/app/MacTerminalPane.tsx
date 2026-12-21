@@ -34,6 +34,18 @@ import {
 import { MacPanelScreenshot, type PanelScreenshotStream } from './MacPanelScreenshot';
 import { MinimalIcon } from '../components/MinimalIcon';
 import { useMacRuntimeState, type MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
+import { MacNewTabHome } from './workspace/MacNewTabHome';
+import type { MacLayoutProfile } from './workspace/layout-profile-operator';
+import type { MacServerDirectoryServer } from './server-directory/MacServerDirectory';
+import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
+import {
+  resolveFloatingContentAspect,
+  type FloatingContentOrientation,
+} from '../operators/mac-floating-window-policy';
+import type {
+  MacNewTabBatchItem,
+  MacNewTabBatchPreset,
+} from '../operators/mac-new-tab-home-policy';
 import {
   PANE_DOCK_CONFIG,
   resolvePaneDropPreviewStyle,
@@ -119,6 +131,8 @@ export function MacTerminalPane({
   onSplitPane,
   onTogglePaneZoom,
   onTogglePaneFullscreen,
+  onFloatPane,
+  onPaneContentAspectChange,
   zoomed = false,
   paneFullscreen = false,
   onOpenFiles,
@@ -146,6 +160,19 @@ export function MacTerminalPane({
   onPaneDragOver,
   onPaneDragLeave,
   onPaneDrop,
+  serverDirectoryServers,
+  cloudLayouts,
+  layoutProfiles,
+  relayUsername,
+  layoutSyncBusy,
+  onRefreshCloudLayouts,
+  onOpenCloudLayout,
+  onOpenLocalProfile,
+  onOpenRelayLogin,
+  onOpenNewTab,
+  onOpenNewWindow,
+  onOpenHostSession,
+  onCommitMultiPaneBatch,
 }: {
   pane: WorkspacePane<MacWorkbenchTab>;
   paneIndex: number;
@@ -165,6 +192,20 @@ export function MacTerminalPane({
   onSplitPane: (paneId: string, direction: MacPaneSplitDirection) => void;
   onTogglePaneZoom?: (paneId: string) => void;
   onTogglePaneFullscreen?: (paneId: string) => void;
+  onFloatPane?: (paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => void;
+  onPaneContentAspectChange?: (paneId: string, info: {
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+    label: string;
+  }) => void;
   zoomed?: boolean;
   paneFullscreen?: boolean;
   onOpenFiles?: () => void;
@@ -216,6 +257,23 @@ export function MacTerminalPane({
   onPaneDragOver?: (paneId: string, zone: PaneDropZone) => void;
   onPaneDragLeave?: (paneId: string) => void;
   onPaneDrop?: (sourcePaneId: string, sourceTabId: string, targetPaneId: string, zone: PaneDropZone) => void;
+  serverDirectoryServers?: readonly MacServerDirectoryServer[];
+  cloudLayouts?: readonly SyncedWindowGroup[];
+  layoutProfiles?: readonly MacLayoutProfile[];
+  relayUsername?: string | null;
+  layoutSyncBusy?: boolean;
+  onRefreshCloudLayouts?: () => void;
+  onOpenCloudLayout?: (cloudId: string) => void;
+  onOpenLocalProfile?: (profileId: string) => void;
+  onOpenRelayLogin?: () => void;
+  onOpenNewTab?: () => void;
+  onOpenNewWindow?: () => void;
+  onOpenHostSession?: (host: Host, sessionName: string) => void;
+  onCommitMultiPaneBatch?: (
+    items: readonly MacNewTabBatchItem[],
+    preset: MacNewTabBatchPreset,
+    containerIsPortrait: boolean,
+  ) => void;
 }) {
   const activeTab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0] ?? null;
   const activeTarget = resolveTabTarget(activeTab, hosts);
@@ -329,6 +387,37 @@ export function MacTerminalPane({
   const isElectronWebviewSupported = typeof window !== 'undefined' && Boolean((window as unknown as { ztermMac?: unknown }).ztermMac);
   const paneSurfaceRef = useRef<HTMLDivElement | null>(null);
   const [screenshotStream, setScreenshotStream] = useState<{ tabId: string; stream: PanelScreenshotStream } | null>(null);
+  const [streamContentDims, setStreamContentDims] = useState<{ width: number; height: number; source: 'video' | 'slot' | 'target' } | null>(null);
+  useEffect(() => {
+    setStreamContentDims(null);
+  }, [activeTab?.id]);
+  const resolvePaneFloatingAspect = useCallback(() => {
+    const rect = paneSurfaceRef.current?.getBoundingClientRect();
+    const slot = activeTab?.remoteStreamSlot;
+    return resolveFloatingContentAspect({
+      slotWidth: streamContentDims?.source === 'slot' ? streamContentDims.width : slot?.origWidth,
+      slotHeight: streamContentDims?.source === 'slot' ? streamContentDims.height : slot?.origHeight,
+      videoWidth: streamContentDims?.source === 'video' ? streamContentDims.width : undefined,
+      videoHeight: streamContentDims?.source === 'video' ? streamContentDims.height : undefined,
+      targetWidth: streamContentDims?.source === 'target' ? streamContentDims.width : undefined,
+      targetHeight: streamContentDims?.source === 'target' ? streamContentDims.height : undefined,
+      domWidth: rect?.width,
+      domHeight: rect?.height,
+    });
+  }, [activeTab?.remoteStreamSlot, streamContentDims]);
+  useEffect(() => {
+    if (!onPaneContentAspectChange) return;
+    if (activeTab?.kind === 'remote-stream' && streamContentDims) {
+      const resolved = resolvePaneFloatingAspect();
+      onPaneContentAspectChange(pane.id, {
+        aspectRatio: resolved.aspectRatio,
+        contentWidth: resolved.contentWidth,
+        contentHeight: resolved.contentHeight,
+        orientation: resolved.orientation,
+        label: resolved.label,
+      });
+    }
+  }, [activeTab?.kind, onPaneContentAspectChange, pane.id, resolvePaneFloatingAspect, streamContentDims]);
   useEffect(() => {
     if (activeTab?.kind === 'web' && activeTab.webUrl) {
       setWebUrlDraft(activeTab.webUrl);
@@ -1257,6 +1346,28 @@ export function MacTerminalPane({
                 {paneFullscreen ? '退全屏' : '⛶'}
               </button>
             ) : null}
+            {onFloatPane && activeTab && activeTab.kind !== 'empty' ? (
+              <button
+                type="button"
+                data-testid={`mac-pane-float-${pane.id}`}
+                aria-label="弹出为独立浮窗"
+                title="弹出为独立浮窗（保持内容比例缩放）"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const resolved = resolvePaneFloatingAspect();
+                  onFloatPane(pane.id, {
+                    tab: activeTab,
+                    aspectRatio: resolved.aspectRatio,
+                    contentWidth: resolved.contentWidth,
+                    contentHeight: resolved.contentHeight,
+                    orientation: resolved.orientation,
+                  });
+                }}
+              >
+                ⧉
+              </button>
+            ) : null}
             {activeTab ? (
               <button
                 type="button"
@@ -1462,6 +1573,7 @@ export function MacTerminalPane({
               onDetachPanelStandaloneApp={(target) => onDetachPanelStandaloneApp?.(pane.id, activeTab.id, target)}
               onAssignPanelAppTarget={(slot) => onAssignPanelAppTarget?.(pane.id, activeTab.id, slot)}
               onStreamSnapshot={(stream) => setScreenshotStream({ tabId: activeTab.id, stream })}
+              onContentAspectRatioChange={setStreamContentDims}
               onPanelTargetMenuStateChange={setPanelTargetMenuState}
               onActiveTargetChange={(target) => {
                 if (!target || !onAutoTitleTab) return;
@@ -1652,6 +1764,48 @@ export function MacTerminalPane({
               />
             </div>
           </>
+        ) : pendingBindKind === null && onCommitMultiPaneBatch ? (
+          <MacNewTabHome
+            paneId={pane.id}
+            hosts={hosts}
+            serverDirectoryServers={serverDirectoryServers}
+            cloudLayouts={cloudLayouts}
+            layoutProfiles={layoutProfiles}
+            relayUsername={relayUsername}
+            layoutSyncBusy={layoutSyncBusy}
+            onSelectTuiQuick={() => {
+              if (hosts.length > 0 && onBindPaneHost) {
+                setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal));
+              } else {
+                onEmptyPaneClick(pane.id);
+              }
+            }}
+            onSelectStreamQuick={() => {
+              if (hosts.length > 0 && onBindPaneHost) {
+                setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream));
+              } else {
+                onSelectPaneContent(pane.id, 'remote-stream');
+              }
+            }}
+            onSelectWebQuick={() => {
+              if (hosts.length > 0 && onBindPaneHost) {
+                setChoosingWeb(true);
+              } else {
+                onSelectPaneContent(pane.id, 'web');
+              }
+            }}
+            onSelectLocalQuick={() => onSelectPaneContent(pane.id, 'local-shell')}
+            onBindHost={(host, mode) => (onBindPaneHost ? onBindPaneHost(pane.id, host, mode) : false)}
+            onOpenHostSession={onOpenHostSession}
+            onOpenConnectionLauncher={() => onEmptyPaneClick(pane.id)}
+            onOpenNewTab={onOpenNewTab}
+            onOpenNewWindow={onOpenNewWindow}
+            onOpenRelayLogin={onOpenRelayLogin}
+            onRefreshCloudLayouts={onRefreshCloudLayouts}
+            onOpenCloudLayout={onOpenCloudLayout}
+            onOpenLocalProfile={onOpenLocalProfile}
+            onCommitMultiPaneBatch={onCommitMultiPaneBatch}
+          />
         ) : (
           <div
             className="mac-terminal-empty"

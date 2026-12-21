@@ -350,6 +350,7 @@ function createRestorePillBrowserWindow(options: {
 function handleWindowDisplayActionFromIpc(
   sender: Electron.WebContents,
   action: MacWindowActionName | 'get-state',
+  floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
 ) {
   if (screenshotHelperOnlyMode || !macWindowManager) {
     return { ok: false, error: 'Window manager unavailable' };
@@ -364,7 +365,7 @@ function handleWindowDisplayActionFromIpc(
   if (action === 'get-state') {
     return { ok: true, state: macWindowManager.getWindowDisplayState(windowId, ctx) };
   }
-  const state = macWindowManager.applyWindowDisplayAction(windowId, action, ctx);
+  const state = macWindowManager.applyWindowDisplayAction(windowId, action, ctx, floatingOptions);
   return state ? { ok: true, state } : { ok: false, error: 'Window action failed' };
 }
 
@@ -960,6 +961,100 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
             ? 'exit-fullscreen'
             : 'toggle-fullscreen';
       return handleWindowDisplayActionFromIpc(event.sender, action);
+    },
+  },
+  {
+    channel: 'zterm:window:toggle-floating',
+    handler: (event, payload?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number }) => {
+      const action: MacWindowActionName =
+        payload?.floating === true
+          ? 'enter-floating'
+          : payload?.floating === false
+            ? 'exit-floating'
+            : 'toggle-floating';
+      return handleWindowDisplayActionFromIpc(event.sender, action, {
+        aspectRatio: typeof payload?.aspectRatio === 'number' ? payload.aspectRatio : undefined,
+        chromeHeight: typeof payload?.chromeHeight === 'number' ? payload.chromeHeight : undefined,
+      });
+    },
+  },
+  {
+    channel: 'zterm:window:set-floating-aspect',
+    handler: (event, payload?: { aspectRatio?: number; chromeHeight?: number }) => {
+      if (screenshotHelperOnlyMode || !macWindowManager) {
+        return { ok: false, error: 'Window manager unavailable' };
+      }
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
+      if (!win || win.isDestroyed() || !windowId) {
+        return { ok: false, error: 'Window unavailable' };
+      }
+      const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
+      const ctx = resolveDisplayContextForWindow(win, record);
+      const aspectRatio = Number(payload?.aspectRatio);
+      if (!Number.isFinite(aspectRatio) || aspectRatio <= 0) {
+        return { ok: false, error: 'Invalid aspect ratio' };
+      }
+      const state = macWindowManager.setFloatingAspectRatio(windowId, {
+        aspectRatio,
+        chromeHeight: typeof payload?.chromeHeight === 'number' ? payload.chromeHeight : undefined,
+        displayContext: ctx,
+      });
+      return state ? { ok: true, state } : { ok: false, error: 'Window is not floating' };
+    },
+  },
+  {
+    channel: 'zterm:window:detach-pane-floating',
+    schema: { tab: 'object', title: 'nonEmptyString' },
+    handler: (
+      event,
+      payload: {
+        tab: unknown;
+        title: string;
+        aspectRatio: number;
+        chromeHeight?: number;
+        preferredContentWidth?: number;
+        preferredContentHeight?: number;
+      },
+    ) => {
+      if (screenshotHelperOnlyMode || !macWindowManager) {
+        return { ok: false, error: 'Window manager unavailable' };
+      }
+      const sourceWin = BrowserWindow.fromWebContents(event.sender);
+      const sourceWindowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? undefined;
+      const record = sourceWindowId ? (macWindowManager.getWindowRecord(sourceWindowId) ?? undefined) : undefined;
+      const primaryDisplay = screen.getPrimaryDisplay();
+      const ctx: MacWindowDisplayContext = sourceWin && !sourceWin.isDestroyed()
+        ? resolveDisplayContextForWindow(sourceWin, record)
+        : {
+            displayId: primaryDisplay.id,
+            displayLabel: primaryDisplay.internal ? '内建显示器' : '当前屏幕',
+            workArea: { ...primaryDisplay.workArea },
+          };
+      const created = macWindowManager.createFloatingWindow({
+        title: payload.title,
+        tab: payload.tab,
+        aspectRatio: Number(payload.aspectRatio),
+        chromeHeight: typeof payload.chromeHeight === 'number' ? payload.chromeHeight : undefined,
+        preferredContentWidth: typeof payload.preferredContentWidth === 'number' ? payload.preferredContentWidth : undefined,
+        preferredContentHeight: typeof payload.preferredContentHeight === 'number' ? payload.preferredContentHeight : undefined,
+        sourceWindowId,
+        displayContext: ctx,
+      });
+      return { ok: true, windowId: created.windowId };
+    },
+  },
+  {
+    channel: 'zterm:window:get-floating-payload',
+    handler: (event, payload?: { windowId?: string }) => {
+      if (screenshotHelperOnlyMode || !macWindowManager) {
+        return { ok: false, payload: null };
+      }
+      const windowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? payload?.windowId;
+      if (!windowId) {
+        return { ok: false, payload: null };
+      }
+      return { ok: true, payload: macWindowManager.getFloatingPayload(windowId) };
     },
   },
   {

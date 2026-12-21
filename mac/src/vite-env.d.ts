@@ -74,6 +74,33 @@ declare global {
         toggleFullScreen?: (
           fullScreen?: boolean,
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        toggleFloating?: (
+          options?: { floating?: boolean; aspectRatio?: number; chromeHeight?: number },
+        ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        setFloatingAspectRatio?: (
+          options: { aspectRatio: number; chromeHeight?: number },
+        ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        detachPaneToFloatingWindow?: (payload: {
+          tab: unknown;
+          title: string;
+          aspectRatio: number;
+          chromeHeight?: number;
+          preferredContentWidth?: number;
+          preferredContentHeight?: number;
+        }) => Promise<{ ok: boolean; windowId?: string; error?: string }>;
+        getFloatingPayload?: (
+          windowId?: string,
+        ) => Promise<{
+          ok: boolean;
+          payload?: {
+            tab: unknown;
+            title: string;
+            aspectRatio: number;
+            chromeHeight: number;
+            sourceWindowId?: string;
+          } | null;
+          error?: string;
+        }>;
         onDisplayStateChanged?: (listener: (state: MacWindowDisplayState) => void) => () => void;
       };
       fileSystem?: {

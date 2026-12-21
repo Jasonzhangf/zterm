@@ -3059,3 +3059,393 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
     padding: 8px;
   }
 }
+
+/* Floating window chrome (aspect-ratio locked) */
+.mac-floating-window-header {
+  height: 32px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--shell-panelSurface, #111827);
+  color: var(--shell-panelText, #f1f5f9);
+  border-bottom: 1px solid color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 24%, transparent);
+  -webkit-app-region: drag;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.mac-floating-window-header__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mac-floating-window-header__ratio {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--shell-panelMuted, #94a3b8);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 32%, transparent);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.mac-floating-window-header__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.mac-shell-root[data-floating="true"] .mac-workspace-main {
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.mac-shell-root[data-floating="true"] .mac-pane-heading {
+  display: none;
+}
+
+/* Adaptive New Tab Home */
+.mac-new-tab-home {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px;
+  gap: 16px;
+  box-sizing: border-box;
+  background: var(--shell-panelBg, #0f172a);
+  color: var(--shell-panelText, #f1f5f9);
+}
+
+.mac-new-tab-home[data-layout-mode="narrow"] {
+  padding: 12px;
+  gap: 12px;
+}
+
+.mac-new-tab-home__header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.mac-new-tab-home__title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.mac-new-tab-home__title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.mac-new-tab-home__mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--shell-panelSurface, #1e293b) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 26%, transparent);
+  gap: 2px;
+}
+
+.mac-new-tab-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--shell-panelMuted, #94a3b8);
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mac-new-tab-mode-btn.is-active {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.mac-new-tab-home__quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.mac-new-tab-home__error {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+
+.mac-new-tab-home__body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+}
+
+.mac-new-tab-home__body[data-split-two-column="true"] {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.mac-new-tab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mac-new-tab-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mac-new-tab-section__head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--shell-panelText, #e2e8f0);
+}
+
+.mac-new-tab-section__hint {
+  font-weight: 500;
+  color: var(--shell-panelMuted, #94a3b8);
+}
+
+.mac-new-tab-section__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mac-new-tab-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 18%, transparent);
+  color: var(--shell-panelText, #e2e8f0);
+}
+
+.mac-new-tab-badge.is-online {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+.mac-new-tab-card-grid {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mac-new-tab-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--shell-panelSurface, #161b26);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 22%, transparent);
+  min-width: 0;
+}
+
+.mac-new-tab-card--host {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.mac-new-tab-card__info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mac-new-tab-card__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mac-new-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #64748b;
+  flex-shrink: 0;
+}
+
+.mac-new-tab-dot.is-online {
+  background: #22c55e;
+}
+
+.mac-new-tab-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mac-new-tab-card__meta {
+  font-size: 11px;
+  color: var(--shell-panelMuted, #94a3b8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mac-new-tab-card__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mac-new-tab-card__sessions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mac-new-tab-mini-btn {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.mac-new-tab-mini-btn.is-selected {
+  background: rgba(37, 99, 235, 0.24);
+  border-color: #60a5fa;
+  color: #dbeafe;
+}
+
+.mac-new-tab-session-chip {
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  color: var(--shell-panelText, #e2e8f0);
+  background: color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 24%, transparent);
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mac-new-tab-session-chip.is-selected {
+  background: rgba(37, 99, 235, 0.28);
+  border-color: #60a5fa;
+  color: #eff6ff;
+}
+
+.mac-new-tab-empty-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 12px;
+  border-radius: 10px;
+  color: var(--shell-panelMuted, #94a3b8);
+  border: 1px dashed color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 28%, transparent);
+}
+
+.mac-new-tab-batch-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--shell-panelSurface, #161b26) 96%, transparent);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  flex-shrink: 0;
+}
+
+.mac-new-tab-batch-bar__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  flex: 1;
+  min-width: 160px;
+}
+
+.mac-new-tab-batch-bar__placeholder {
+  font-size: 12px;
+  color: var(--shell-panelMuted, #94a3b8);
+}
+
+.mac-new-tab-batch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(37, 99, 235, 0.22);
+  border: 1px solid rgba(96, 165, 250, 0.42);
+  color: #eff6ff;
+}
+
+.mac-new-tab-batch-chip button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.mac-new-tab-batch-bar__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mac-new-tab-preset-select {
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--shell-panelBg, #0f172a);
+  color: var(--shell-panelText, #f1f5f9);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted, #94a3b8) 32%, transparent);
+  font-size: 12px;
+}
+

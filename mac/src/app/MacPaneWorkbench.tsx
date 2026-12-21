@@ -58,6 +58,17 @@ import {
 } from './workspace/pane-dock-operator';
 import { MacTerminalPane } from './MacTerminalPane';
 import { releaseMacRemoteStreamScope } from './remote-window/MacRemoteWindowStage';
+import type { MacLayoutProfile } from './workspace/layout-profile-operator';
+import type { MacServerDirectoryServer } from './server-directory/MacServerDirectory';
+import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
+import {
+  resolveFloatingContentAspect,
+  type FloatingContentOrientation,
+} from '../operators/mac-floating-window-policy';
+import type {
+  MacNewTabBatchItem,
+  MacNewTabBatchPreset,
+} from '../operators/mac-new-tab-home-policy';
 
 interface MacPaneWorkbenchProps {
   workbench: MacWorkbenchState;
@@ -80,6 +91,37 @@ interface MacPaneWorkbenchProps {
   connectionSummaryLabel?: string;
   windowFullScreen?: boolean;
   onSetWindowFullScreen?: (fullScreen: boolean) => void;
+  onFloatPane?: (paneId: string, info: {
+    tab: MacWorkbenchTab;
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+  }) => void;
+  onPaneContentAspectChange?: (paneId: string, info: {
+    aspectRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+    orientation: FloatingContentOrientation;
+    label: string;
+  }) => void;
+  serverDirectoryServers?: readonly MacServerDirectoryServer[];
+  cloudLayouts?: readonly SyncedWindowGroup[];
+  layoutProfiles?: readonly MacLayoutProfile[];
+  relayUsername?: string | null;
+  layoutSyncBusy?: boolean;
+  onRefreshCloudLayouts?: () => void;
+  onOpenCloudLayout?: (cloudId: string) => void;
+  onOpenLocalProfile?: (profileId: string) => void;
+  onOpenRelayLogin?: () => void;
+  onOpenNewTab?: () => void;
+  onOpenNewWindow?: () => void;
+  onOpenHostSession?: (host: Host, sessionName: string) => void;
+  onCommitMultiPaneBatch?: (
+    items: readonly MacNewTabBatchItem[],
+    preset: MacNewTabBatchPreset,
+    containerIsPortrait: boolean,
+  ) => void;
 }
 
 
@@ -106,6 +148,21 @@ export function MacPaneWorkbench({
   onOpenFiles,
   windowFullScreen = false,
   onSetWindowFullScreen,
+  onFloatPane,
+  onPaneContentAspectChange,
+  serverDirectoryServers,
+  cloudLayouts,
+  layoutProfiles,
+  relayUsername,
+  layoutSyncBusy,
+  onRefreshCloudLayouts,
+  onOpenCloudLayout,
+  onOpenLocalProfile,
+  onOpenRelayLogin,
+  onOpenNewTab,
+  onOpenNewWindow,
+  onOpenHostSession,
+  onCommitMultiPaneBatch,
 }: MacPaneWorkbenchProps) {
   const retainedStreamScopes = useRef(new Set<string>());
   useLayoutEffect(() => {
@@ -651,6 +708,8 @@ export function MacPaneWorkbench({
         onSplitPane={handleSplitPaneDirect}
         onTogglePaneZoom={handleTogglePaneZoom}
         onTogglePaneFullscreen={handleTogglePaneFullscreen}
+        onFloatPane={onFloatPane}
+        onPaneContentAspectChange={onPaneContentAspectChange}
         zoomed={zoomedPaneId === pane.id}
         paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}
@@ -678,6 +737,19 @@ export function MacPaneWorkbench({
         onPaneDragOver={handlePaneDragOver}
         onPaneDragLeave={handlePaneDragLeave}
         onPaneDrop={handlePaneDrop}
+        serverDirectoryServers={serverDirectoryServers}
+        cloudLayouts={cloudLayouts}
+        layoutProfiles={layoutProfiles}
+        relayUsername={relayUsername}
+        layoutSyncBusy={layoutSyncBusy}
+        onRefreshCloudLayouts={onRefreshCloudLayouts}
+        onOpenCloudLayout={onOpenCloudLayout}
+        onOpenLocalProfile={onOpenLocalProfile}
+        onOpenRelayLogin={onOpenRelayLogin}
+        onOpenNewTab={onOpenNewTab}
+        onOpenNewWindow={onOpenNewWindow}
+        onOpenHostSession={onOpenHostSession}
+        onCommitMultiPaneBatch={onCommitMultiPaneBatch}
       />
     ),
   }));
@@ -812,6 +884,38 @@ export function MacPaneWorkbench({
           <button type="button" role="menuitem" data-testid="mac-pane-change-session" onClick={handleChangeContextSession}>
             Change session
           </button>
+          {onFloatPane ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="mac-pane-context-float"
+              onClick={() => {
+                const current = contextMenu;
+                if (!current) return;
+                setContextMenu(null);
+                const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
+                const tab = pane?.tabs.find((t) => t.id === current.tabId);
+                if (!tab || tab.kind === 'empty') return;
+                const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
+                const rect = el?.getBoundingClientRect();
+                const resolved = resolveFloatingContentAspect({
+                  slotWidth: tab.remoteStreamSlot?.origWidth,
+                  slotHeight: tab.remoteStreamSlot?.origHeight,
+                  domWidth: rect?.width,
+                  domHeight: rect?.height,
+                });
+                onFloatPane(current.paneId, {
+                  tab,
+                  aspectRatio: resolved.aspectRatio,
+                  contentWidth: resolved.contentWidth,
+                  contentHeight: resolved.contentHeight,
+                  orientation: resolved.orientation,
+                });
+              }}
+            >
+              弹出为独立浮窗
+            </button>
+          ) : null}
           <button type="button" role="menuitem" data-testid="mac-pane-close" onClick={handleCloseContextPane}>
             关闭面板 (Close Pane)
           </button>
