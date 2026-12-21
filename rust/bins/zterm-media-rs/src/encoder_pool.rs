@@ -872,6 +872,14 @@ pub(crate) fn effective_subscriber_demand(
     (owner_conn_id, encoder_key, effective.demand, effective.is_focused)
 }
 
+fn resolve_priority_mode_from_primary(primary: Option<EncoderNetworkClass>) -> u8 {
+    match primary {
+        Some(EncoderNetworkClass::Lan) => 1,
+        Some(EncoderNetworkClass::Wan) => 2,
+        None => 0,
+    }
+}
+
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
     let max_uplink_bps = host_max_uplink_bps();
     let priority_map = state.encoder_priority.lock().await.clone();
@@ -903,9 +911,11 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
                             *key,
                             (usize::from(leader.network_tier.is_lan()), !leader.network_tier.is_lan()),
                         );
+                        // Only set explicit LAN primary (1) when user explicitly chose PrimaryLan.
+                        // Never let user_quality_leader implicitly block WAN's 4 Mbps startup cap.
                         priority_mode_by_key.insert(
                             *key,
-                            if leader.network_tier.is_lan() { 1 } else { 2 },
+                            resolve_priority_mode_from_primary(policy.and_then(|p| p.primary_network)),
                         );
                         leader_override_keys.insert(*key);
                     }
@@ -1246,6 +1256,10 @@ mod tests {
             resolve_shared_encoder_leader_mode(false, None),
             SharedEncoderLeaderMode::DefaultCohort
         );
+        // Never implicitly lock explicit LAN primary (1) without user choosing PrimaryLan.
+        assert_eq!(resolve_priority_mode_from_primary(None), 0);
+        assert_eq!(resolve_priority_mode_from_primary(Some(EncoderNetworkClass::Lan)), 1);
+        assert_eq!(resolve_priority_mode_from_primary(Some(EncoderNetworkClass::Wan)), 2);
     }
 
     #[test]

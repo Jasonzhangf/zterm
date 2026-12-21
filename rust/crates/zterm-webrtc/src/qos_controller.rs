@@ -1618,35 +1618,33 @@ mod qos_tests {
     }
 
     #[test]
-    fn drift_restore_resolution_degrade_and_gradient_tables_are_complete_and_strict() {
-        for exclusive in [false, true] {
-            for is_lan in [false, true] {
-                for has_wan in [false, true] {
-                    for explicit_lan in [false, true] {
-                        let res = appsdk_table_engine::decide(
-                            DRIFT_RESTORE_POLICY_RULES,
-                            appsdk_table_engine::Mode::Unique,
-                            |row| {
-                                row.exclusive_encoder == exclusive
-                                    && row.is_lan_direct.is_none_or(|v| v == is_lan)
-                                    && row.has_wan_subscriber.is_none_or(|v| v == has_wan)
-                                    && row.explicit_lan_primary.is_none_or(|v| v == explicit_lan)
-                            },
-                            |row| Ok(row.restore_drifted_encoder),
-                        );
-                        assert!(res.is_ok(), "non-unique drift rule for ({exclusive}, {is_lan}, {has_wan}, {explicit_lan})");
-                    }
+    fn startup_rate_resolution_degrade_and_gradient_tables_are_complete_and_strict() {
+        for path_class in [NetworkPathClass::Relay, NetworkPathClass::WanDirect, NetworkPathClass::LanDirect] {
+            for pref in [VideoQualityPreference::Smooth, VideoQualityPreference::Balanced, VideoQualityPreference::Quality] {
+                for high_fps in [false, true] {
+                    let res = appsdk_table_engine::decide(
+                        STREAM_STARTUP_RATE_RULES,
+                        appsdk_table_engine::Mode::Unique,
+                        |row| {
+                            row.path_class == path_class
+                                && row.preference.is_none_or(|v| v == pref)
+                                && row.high_fps.is_none_or(|v| v == high_fps)
+                        },
+                        |row| Ok((row.bitrate_bps, row.fps)),
+                    );
+                    assert!(res.is_ok(), "non-unique startup rate rule for ({path_class:?}, {pref:?}, {high_fps})");
                 }
             }
         }
-        assert!(should_restore_drifted_encoder(true, false, false, false));
-        assert!(should_restore_drifted_encoder(true, true, true, false));
-        assert!(should_restore_drifted_encoder(false, true, false, false));
-        assert!(should_restore_drifted_encoder(false, true, true, true));
-        // Critical regression guard: LAN MUST NOT drift-restore over active WAN without explicit LAN primary.
-        assert!(!should_restore_drifted_encoder(false, true, true, false));
-        assert!(!should_restore_drifted_encoder(false, false, true, false));
-        assert!(!should_restore_drifted_encoder(false, false, true, true));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::Relay, VideoQualityPreference::Smooth, false), (1_000_000, 20));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::Relay, VideoQualityPreference::Balanced, false), (1_500_000, 24));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::Relay, VideoQualityPreference::Quality, false), (1_500_000, 24));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Smooth, false), (2_500_000, 30));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced, false), (4_000_000, 30));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Quality, false), (4_000_000, 30));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced, true), (4_000_000, 60));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::LanDirect, VideoQualityPreference::Balanced, false), (12_000_000, 60));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::LanDirect, VideoQualityPreference::Quality, true), (16_000_000, 60));
 
         assert_eq!(
             resolve_resolution_degrade_action(true, VideoQualityPreference::Smooth, false, true, true),

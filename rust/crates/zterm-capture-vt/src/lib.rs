@@ -1378,12 +1378,17 @@ impl CaptureVtSession {
         if let Ok(mut params) = self.encoding_params.lock() {
             *params = (bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
         }
-        self.applied_bitrate_bps.store(bitrate_bps, Ordering::Release);
-        self.applied_fps.store(fps, Ordering::Release);
+        // Update ceiling/metadata only; NEVER smash an active QoS-governed live rate upward.
+        let cur_bps = self.applied_bitrate_bps.load(Ordering::Acquire);
+        let cur_fps = self.applied_fps.load(Ordering::Acquire);
+        let live_bps = if cur_bps > 0 { cur_bps.min(bitrate_bps) } else { bitrate_bps };
+        let live_fps = if cur_fps > 0 { cur_fps.min(fps) } else { fps };
+        self.applied_bitrate_bps.store(live_bps, Ordering::Release);
+        self.applied_fps.store(live_fps, Ordering::Release);
         unsafe {
-            zterm_vt_update(self.handle, bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
+            zterm_vt_update(self.handle, live_bps, live_fps, keyframe_interval_sec, shows_cursor);
         }
-        self.update_atlas(|state| state.rate(bitrate_bps, bitrate_bps, fps));
+        self.update_atlas(|state| state.rate(live_bps, live_bps, live_fps));
     }
 
     pub fn update_encoding_profile(

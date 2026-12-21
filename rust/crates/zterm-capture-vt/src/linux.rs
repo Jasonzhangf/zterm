@@ -663,19 +663,29 @@ impl CaptureVtSession {
     }
 
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
-        {
+        let cur_bps = self.inner.applied_bitrate_bps.load(Ordering::Acquire);
+        let cur_fps = self.inner.applied_fps.load(Ordering::Acquire);
+        let live_bps = if cur_bps > 0 { cur_bps.min(bitrate_bps) } else { bitrate_bps };
+        let live_fps = if cur_fps > 0 { cur_fps.min(fps) } else { fps };
+        let needs_respawn = {
             let mut cfg = self.inner.cfg.lock().unwrap();
-            cfg.bitrate_bps = bitrate_bps;
-            cfg.fps = fps;
+            let meta_changed = cfg.keyframe_interval_sec != keyframe_interval_sec
+                || cfg.shows_cursor != shows_cursor;
+            let rate_lowered = live_bps < cur_bps || live_fps < cur_fps;
+            cfg.bitrate_bps = live_bps;
+            cfg.fps = live_fps;
             cfg.keyframe_interval_sec = keyframe_interval_sec;
             cfg.shows_cursor = shows_cursor;
-        }
+            meta_changed || rate_lowered
+        };
         self.inner.ceiling_bitrate_bps.store(bitrate_bps, Ordering::Release);
         self.inner.ceiling_fps.store(fps, Ordering::Release);
-        self.inner.applied_bitrate_bps.store(bitrate_bps, Ordering::Release);
-        self.inner.applied_fps.store(fps, Ordering::Release);
-        if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
-            let _ = c.kill();
+        self.inner.applied_bitrate_bps.store(live_bps, Ordering::Release);
+        self.inner.applied_fps.store(live_fps, Ordering::Release);
+        if needs_respawn {
+            if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
+                let _ = c.kill();
+            }
         }
     }
 

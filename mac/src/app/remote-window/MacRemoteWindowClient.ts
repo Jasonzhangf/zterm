@@ -95,12 +95,13 @@ import {
   writeStageFontTierConfig,
   resolveDefaultRemoteWindowTarget,
   resolveClientCodecNegotiation,
+  createClientLinkTelemetryState,
+  evaluateClientLinkTelemetry,
   resolveRemoteWindowVideoProfile,
+  type ClientLinkTelemetryState,
   type RemoteWindowResolutionMode,
-  stepRemoteWindowAbr,
   workspaceWindowPixelSize,
   type BridgeServerMessage,
-  type RemoteWindowAbrState,
   type RemoteWindowBrowserUserAgent,
   type RemoteWindowInputEventPayload,
   type RemoteWindowLossAttribution,
@@ -286,6 +287,7 @@ export interface MacRemoteWindowNetStats {
   estimatedCeilingBps?: number | null;
   measuredCleanBitrateBps?: number | null;
   lossAttribution?: RemoteWindowLossAttribution;
+  statusLabel?: string;
   diagnosis?: string;
   decoderStalled?: boolean;
 }
@@ -493,7 +495,7 @@ export class MacRemoteWindowClient {
   });
   private iceTrickle: LocalIceTrickleGate | null = null;
   private peerLifecycle: ReceiverPeerLifecycleMonitor | null = null;
-  private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
+  private telemetryState: ClientLinkTelemetryState = createClientLinkTelemetryState();
   /** Single immutable FSM memory owner for all connection/route decisions. */
   private routeMemory: NetworkRouteMemory = createInitialNetworkRouteMemory('auto');
   /** Single immutable FSM memory owner for remote-window stream session lifecycle. */
@@ -1159,7 +1161,7 @@ export class MacRemoteWindowClient {
     const baseProfile = this.buildProfile(surfaceSize, target, effectiveSelected);
     const effectiveRoutePolicy = this.effectiveRoutePolicy();
     const videoProfile = baseProfile;
-    this.abrState = createRemoteWindowAbrState(null, null);
+    this.telemetryState = createClientLinkTelemetryState();
     const nextSelectedTargets = effectiveSelected.length >= 1
       ? effectiveSelected
       : (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0 ? [target] : []);
@@ -1373,7 +1375,7 @@ export class MacRemoteWindowClient {
     const prevProfile = this.buildProfile(surfaceSize);
     const prevRoutePolicy = this.snapshot.routePolicy;
     if ('qualityPreset' in patch || 'resolutionMode' in patch || 'maxBitrateBps' in patch || 'maxFrameRateFps' in patch || 'keyframeIntervalSec' in patch || 'gameMode' in patch) {
-      this.abrState = createRemoteWindowAbrState();
+      this.telemetryState = createClientLinkTelemetryState();
     }
     this.setSnapshot(patch);
     if ('gameMode' in patch) {
@@ -1485,11 +1487,12 @@ export class MacRemoteWindowClient {
         remoteIp,
         candidateType,
         pathLabel,
-        adaptedBitrateBps: this.abrState.adaptedBitrateBps,
-        estimatedCeilingBps: this.abrState.estimatedCeilingBps,
-        measuredCleanBitrateBps: this.abrState.measuredCleanBitrateBps,
-        lossAttribution: this.abrState.lastLossAttribution,
-        diagnosis: this.abrState.lastDiagnosis,
+        adaptedBitrateBps: null,
+        estimatedCeilingBps: null,
+        measuredCleanBitrateBps: this.telemetryState.measuredCleanBitrateBps,
+        lossAttribution: this.telemetryState.lastAttribution,
+        statusLabel: this.telemetryState.lastStatusLabel,
+        diagnosis: this.telemetryState.lastDiagnosis,
         decoderStalled: tick.mediaStalled,
       };
       macDiagnosticsStore.recordStats(snapshotStats, {
@@ -1532,52 +1535,20 @@ export class MacRemoteWindowClient {
     if (!streamId || !activeTarget || this.snapshot.phase !== 'streaming') {
       return;
     }
-    const baseProfile = this.buildProfile(this.lastSurfaceSize);
-    const rawPathKind = this.lastPathLabel ? classifyPathKindFromLabel(this.lastPathLabel) : 'unknown';
-    const pathKind = rawPathKind === 'lan' || rawPathKind === 'relay' || rawPathKind === 'unknown' ? rawPathKind : 'p2p';
-    const highRes4k = (baseProfile.maxCaptureWidth * baseProfile.maxCaptureHeight) >= 6_000_000;
-    const ceilingPolicy = resolveAdaptiveAbrCeilingPolicy(pathKind, highRes4k, this.snapshot.gameMode);
-    const preference = this.snapshot.qualityPreset === 'sharp' ? 'quality' : this.snapshot.qualityPreset;
-    const result = stepRemoteWindowAbr(this.abrState, {
+    const telemetry = evaluateClientLinkTelemetry(this.telemetryState, {
+      downlinkBps: receivedBitrateBps ?? 0,
       packetLossPct,
       rttMs,
-      targetBitrateBps: baseProfile.maxBitrateBps,
-      targetFps: baseProfile.maxFrameRateFps,
-      baseGopSec: baseProfile.keyframeIntervalSec ?? 12,
-      userLockedGop: this.snapshot.keyframeIntervalSec !== null,
-      preference,
-      gameMode: this.snapshot.gameMode,
-      maxCeilingBitrateBps: ceilingPolicy.maxCeilingBitrateBps,
-      maxCeilingFps: ceilingPolicy.maxCeilingFps,
-      receivedBitrateBps,
-      freezeDelta,
-      pliDelta,
-      decoderStalled,
       decodedFps,
+      decoderStalled,
     });
-    this.abrState = result.state;
-    const isRelayPath = deriveIceTransportPolicy(this.routeMemory) === 'relay'
-      || Boolean(this.lastPathLabel?.toLowerCase().includes('relay'));
-    const hostKey = this.transport.getConnectedHostIp?.()?.trim() || '';
-    if (result.state.estimatedCeilingBps !== null && !isRelayPath && hostKey) {
-      const prev = readPersistedVideoPrefs();
-      const prevByHost = prev.learnedCeilingByHost && typeof prev.learnedCeilingByHost === 'object'
-        ? prev.learnedCeilingByHost
-        : {};
-      writePersistedVideoPrefs({
-        ...prev,
-        learnedCeilingByHost: {
-          ...prevByHost,
-          [hostKey]: result.state.estimatedCeilingBps,
-        },
-      });
-    }
+    this.telemetryState = telemetry.state;
     const routePlan = this.dispatchRouteEvent({
       type: 'TELEMETRY_SAMPLE',
       rttMs,
       lossPct: packetLossPct,
-      bandwidthBps: receivedBitrateBps ?? result.nextBitrateBps,
-      routeDegraded: result.lossAttribution === 'route-degraded',
+      bandwidthBps: receivedBitrateBps ?? 0,
+      routeDegraded: telemetry.attribution === 'route-degraded',
       mediaStalled: decoderStalled || ((receivedBitrateBps ?? 0) <= 0 && (pliDelta > 0 || freezeDelta > 0)),
     });
     if (routePlan?.restartStream) {
@@ -1772,7 +1743,7 @@ export class MacRemoteWindowClient {
     }
     this.clearRecoveryTimers();
     this.statsTracker.reset();
-    this.abrState = createRemoteWindowAbrState();
+    this.telemetryState = createClientLinkTelemetryState();
     this.lastLoggedPathKey = null;
     const { streamId, activeTarget } = this.snapshot;
     this.closePeerTransport();
