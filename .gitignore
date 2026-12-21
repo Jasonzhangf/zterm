@@ -91,4 +91,5 @@ android/native/android/app/src/main/jniLibs/
 rust/target/
 /packages/shared/src/fsm/table-binding.generated.ts
 /packages/shared/src/remote-window/zterm-network-wasm.generated.ts
+/packages/shared/src/terminal/zterm-terminal-wasm.generated.ts
 /.worker-runs/

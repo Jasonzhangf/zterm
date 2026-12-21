@@ -71,6 +71,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/client_abr.rs",
   "rust/crates/zterm-network/src/path_prober.rs",
   "rust/crates/zterm-network/src/relay_directory.rs",
+  "rust/crates/zterm-terminal/src/terminal_planner.rs",
   "rust/crates/zterm-capture-vt/src/capture_policy_chips.rs",
   "rust/crates/zterm-input/src/input_policy_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
@@ -120,6 +121,7 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/client_abr.rs",
   "rust/crates/zterm-network/src/path_prober.rs",
   "rust/crates/zterm-network/src/relay_directory.rs",
+  "rust/crates/zterm-terminal/src/terminal_planner.rs",
 ];
 
 function stripRustCommentsAndStrings(src) {
