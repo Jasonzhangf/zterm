@@ -1,16 +1,16 @@
 /**
- * Pure zero-IO declarative table-driven FSM operator for resumable file upload/download transfers.
+ * Pure zero-IO declarative lifecycle FSM for resumable file upload/download transfers.
  * Strictly separates active resume (PAUSED -> TRANSFERRING) from error retry
  * (ERROR -> TRANSFERRING) and enforces terminal immutability on DONE / CANCELLED.
+ *
+ * Runtime truth is owned by the pure Rust circuit module
+ * `zterm_network::file_transfer` through zero-import `network_wasm`; the
+ * exported tables below are compatibility/audit manifests only.
  */
 
 import type { FsmEnabledOp } from './index';
-import {
-  evaluateEnabledOpsTable,
-  evaluateFsmTable,
-  type FsmEnabledOpRow,
-  type FsmTransitionRow,
-} from './table-engine';
+import type { FsmEnabledOpRow } from './table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export type FileTransferState =
   | 'IDLE'
@@ -64,11 +64,6 @@ export type FileTransferTransitionResult =
   | { ok: true; plan: FileTransferTransitionPlan }
   | { ok: false; reason: string };
 
-type FileTransferTableAction = {
-  readonly reason: string;
-  readonly shouldFinalizeHandle: boolean;
-};
-
 export const FILE_TRANSFER_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   FileTransferState,
   FileTransferMemory,
@@ -81,79 +76,32 @@ export const FILE_TRANSFER_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   { op: 'cancel', allowedStates: ['TRANSFERRING', 'PAUSED', 'ERROR'], disabledReason: (m) => `cannot cancel in ${m.state}` },
 ];
 
-type TransferRow = FsmTransitionRow<FileTransferState, FileTransferMemory, FileTransferEvent, FileTransferEvalContext, FileTransferTableAction>;
-
-const complete: TransferRow['reduce'] = (m, _e, ctx, state) => ({
-  ...m, state, bytesTransferred: Math.max(m.bytesTransferred, m.totalBytes), enteredStateAtMs: ctx.nowMs,
-  errorMessage: null, lastTransitionReason: '文件传输完成',
-});
-const cancel: TransferRow['reduce'] = (m, _e, ctx, state) => ({
-  ...m, state, enteredStateAtMs: ctx.nowMs, lastTransitionReason: '用户取消传输',
-});
-const fail: TransferRow['reduce'] = (m, e, ctx, state) => {
-  const message = e.type === 'FAIL' ? e.message : 'transfer failed';
-  return { ...m, state, enteredStateAtMs: ctx.nowMs, errorMessage: message, lastTransitionReason: message };
-};
-
 // @table:transitions object=FileTransferSession module=file-transfer-fsm initial=IDLE terminal=DONE,CANCELLED
-const transferRows: readonly {
-  from: FileTransferState;
-  op: FileTransferEvent['type'];
-  to: FileTransferState;
-  reduce: NonNullable<TransferRow['reduce']>;
-  shouldFinalizeHandle: boolean;
-}[] = [
-  {
-    from: 'IDLE', op: 'START', to: 'TRANSFERRING', shouldFinalizeHandle: false,
-    reduce: (m, e, ctx, state) => ({
-      ...m, state, enteredStateAtMs: ctx.nowMs,
-      totalBytes: e.type === 'START' ? Math.max(0, Math.round(e.totalBytes)) : m.totalBytes,
-      bytesTransferred: 0, errorMessage: null, lastTransitionReason: '开始文件传输',
-    }),
-  },
-  {
-    from: 'TRANSFERRING', op: 'CHUNK_PROGRESS', to: 'TRANSFERRING', shouldFinalizeHandle: false,
-    reduce: (m, e, _ctx, state) => ({
-      ...m, state,
-      bytesTransferred: e.type === 'CHUNK_PROGRESS'
-        ? Math.max(m.bytesTransferred, Math.round(e.bytesTransferred)) : m.bytesTransferred,
-      lastTransitionReason: '传输进度推进',
-    }),
-  },
-  {
-    from: 'TRANSFERRING', op: 'PAUSE', to: 'PAUSED', shouldFinalizeHandle: false,
-    reduce: (m, _e, ctx, state) => ({ ...m, state, enteredStateAtMs: ctx.nowMs, lastTransitionReason: '已暂停传输' }),
-  },
-  {
-    from: 'PAUSED', op: 'RESUME', to: 'TRANSFERRING', shouldFinalizeHandle: false,
-    reduce: (m, _e, ctx, state) => ({
-      ...m, state, enteredStateAtMs: ctx.nowMs, errorMessage: null, lastTransitionReason: '从暂停位置续传',
-    }),
-  },
-  {
-    from: 'ERROR', op: 'RETRY', to: 'TRANSFERRING', shouldFinalizeHandle: false,
-    reduce: (m, _e, ctx, state) => ({
-      ...m, state, enteredStateAtMs: ctx.nowMs, errorMessage: null, lastTransitionReason: '从错误态断点重试',
-    }),
-  },
-  {
-    from: 'TRANSFERRING', op: 'BEGIN_SAVE', to: 'SAVING', shouldFinalizeHandle: false,
-    reduce: (m, _e, ctx, state) => ({ ...m, state, enteredStateAtMs: ctx.nowMs, lastTransitionReason: '传输完成，落盘校验中' }),
-  },
-  { from: 'TRANSFERRING', op: 'COMPLETE', to: 'DONE', reduce: complete, shouldFinalizeHandle: true },
-  { from: 'SAVING', op: 'COMPLETE', to: 'DONE', reduce: complete, shouldFinalizeHandle: true },
-  { from: 'TRANSFERRING', op: 'CANCEL', to: 'CANCELLED', reduce: cancel, shouldFinalizeHandle: true },
-  { from: 'PAUSED', op: 'CANCEL', to: 'CANCELLED', reduce: cancel, shouldFinalizeHandle: true },
-  { from: 'ERROR', op: 'CANCEL', to: 'CANCELLED', reduce: cancel, shouldFinalizeHandle: true },
-  { from: 'TRANSFERRING', op: 'FAIL', to: 'ERROR', reduce: fail, shouldFinalizeHandle: true },
-  { from: 'SAVING', op: 'FAIL', to: 'ERROR', reduce: fail, shouldFinalizeHandle: true },
-];
+export const FILE_TRANSFER_TRANSITION_SPEC = [
+  { from: 'IDLE', op: 'START', to: 'TRANSFERRING' },
+  { from: 'TRANSFERRING', op: 'CHUNK_PROGRESS', to: 'TRANSFERRING' },
+  { from: 'TRANSFERRING', op: 'PAUSE', to: 'PAUSED' },
+  { from: 'PAUSED', op: 'RESUME', to: 'TRANSFERRING' },
+  { from: 'ERROR', op: 'RETRY', to: 'TRANSFERRING' },
+  { from: 'TRANSFERRING', op: 'BEGIN_SAVE', to: 'SAVING' },
+  { from: 'TRANSFERRING', op: 'COMPLETE', to: 'DONE' },
+  { from: 'SAVING', op: 'COMPLETE', to: 'DONE' },
+  { from: 'TRANSFERRING', op: 'CANCEL', to: 'CANCELLED' },
+  { from: 'PAUSED', op: 'CANCEL', to: 'CANCELLED' },
+  { from: 'ERROR', op: 'CANCEL', to: 'CANCELLED' },
+  { from: 'TRANSFERRING', op: 'FAIL', to: 'ERROR' },
+  { from: 'SAVING', op: 'FAIL', to: 'ERROR' },
+] as const;
 
-export const FILE_TRANSFER_TRANSITION_TABLE: readonly TransferRow[] = transferRows.map(
-  ({ op, shouldFinalizeHandle, ...row }) => ({
-    ...row, on: op, actions: next => [{ reason: next.lastTransitionReason!, shouldFinalizeHandle }],
-  }),
-);
+/**
+ * Compatibility view of the executable transition manifest. Runtime evaluation
+ * is owned by the pure Rust circuit module `zterm_network::file_transfer`
+ * through `network_wasm`.
+ */
+export const FILE_TRANSFER_TRANSITION_TABLE = FILE_TRANSFER_TRANSITION_SPEC.map(({ op, ...row }) => ({
+  ...row,
+  on: op,
+}));
 
 export function createInitialFileTransferMemory(
   transferId: string,
@@ -175,7 +123,11 @@ export function createInitialFileTransferMemory(
 export function enabledFileTransferOperations(
   memory: FileTransferMemory,
 ): EnabledFileTransferOp[] {
-  return evaluateEnabledOpsTable(FILE_TRANSFER_ENABLED_OPS_TABLE, memory, undefined);
+  const outcome = evalNetworkWasm<
+    { memory: FileTransferMemory },
+    { operations: EnabledFileTransferOp[] }
+  >('file_transfer_enabled_ops', { memory });
+  return outcome.operations;
 }
 
 export function evaluateFileTransferTransition(
@@ -183,26 +135,35 @@ export function evaluateFileTransferTransition(
   event: FileTransferEvent,
   ctx: FileTransferEvalContext,
 ): FileTransferTransitionResult {
-  const result = evaluateFsmTable(
-    FILE_TRANSFER_TRANSITION_TABLE,
-    memory,
-    event,
-    ctx,
-    (m, e) => `${e.type} invalid in ${m.state}`,
-  );
-  if (!result.matched || result.refusedReason !== undefined) {
-    return { ok: false, reason: result.refusedReason || `${event.type} invalid in ${memory.state}` };
+  const outcome = evalNetworkWasm<
+    {
+      memory: FileTransferMemory;
+      event: FileTransferEvent;
+      ctx: FileTransferEvalContext;
+    },
+    {
+      ok: boolean;
+      refusalReason: string | null;
+      nextMemory: FileTransferMemory | null;
+      reason: string;
+      shouldFinalizeHandle: boolean;
+    }
+  >('file_transfer_transition', { memory, event, ctx });
+  if (!outcome.ok || !outcome.nextMemory) {
+    return {
+      ok: false,
+      reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
+    };
   }
-  const meta = result.actions[0] ?? { reason: '', shouldFinalizeHandle: false };
   return {
     ok: true,
     plan: {
       fromState: memory.state,
-      nextState: result.memory.state,
+      nextState: outcome.nextMemory.state,
       eventType: event.type,
-      shouldFinalizeHandle: meta.shouldFinalizeHandle,
-      reason: meta.reason,
-      nextMemory: result.memory,
+      shouldFinalizeHandle: outcome.shouldFinalizeHandle,
+      reason: outcome.reason,
+      nextMemory: outcome.nextMemory,
     },
   };
 }

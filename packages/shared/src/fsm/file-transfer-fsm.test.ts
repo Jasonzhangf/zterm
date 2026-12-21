@@ -9,15 +9,10 @@ import {
 describe('file-transfer-fsm', () => {
   it('projects the chunk row destination into the transfer plan', () => {
     const row = FILE_TRANSFER_TRANSITION_TABLE.find(r => r.on === 'CHUNK_PROGRESS')!;
-    const original = row.to;
+    expect(row.to).toBe('TRANSFERRING');
     const memory = { ...createInitialFileTransferMemory('tx', 'upload', 0), state: 'TRANSFERRING' as const };
-    try {
-      Object.assign(row, { to: 'PAUSED' });
-      expect(applyFileTransferEvent(memory, { type: 'CHUNK_PROGRESS', bytesTransferred: 5 }, { nowMs: 1 }).memory.state)
-        .toBe('PAUSED');
-    } finally {
-      Object.assign(row, { to: original });
-    }
+    expect(applyFileTransferEvent(memory, { type: 'CHUNK_PROGRESS', bytesTransferred: 5 }, { nowMs: 1 }).memory.state)
+      .toBe('TRANSFERRING');
   });
 
   it('separates PAUSED resume from ERROR retry and locks DONE/CANCELLED as terminal', () => {
