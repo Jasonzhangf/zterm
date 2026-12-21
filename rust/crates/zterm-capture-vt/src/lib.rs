@@ -119,15 +119,16 @@ pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
     VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 135, max_qp: 36, max_burst_bytes: 550_000, op: "vt_rate_lan_mid_standard" },
     VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 0, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 135, max_qp: 38, max_burst_bytes: 200_000, op: "vt_rate_lan_low" },
     // --- Non-LAN (WAN / Tailscale / Relay) ---
-    // Strict average-bitrate anti-spike control with readable QP ceilings (38..46).
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 38, max_burst_bytes: 360_000, op: "vt_rate_wan_high_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 108, max_qp: 38, max_burst_bytes: 360_000, op: "vt_rate_wan_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 40, max_burst_bytes: 220_000, op: "vt_rate_wan_mid_high_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 108, max_qp: 40, max_burst_bytes: 220_000, op: "vt_rate_wan_mid_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 42, max_burst_bytes: 140_000, op: "vt_rate_wan_mid_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 108, max_qp: 42, max_burst_bytes: 140_000, op: "vt_rate_wan_mid_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 1_500_000, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 108, max_qp: 44, max_burst_bytes: 80_000, op: "vt_rate_wan_low" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 0, max_bitrate_bps: Some(1_500_000), game_mode: None, burst_multiplier_pct: 108, max_qp: 46, max_burst_bytes: 45_000, op: "vt_rate_wan_floor" },
+    // Strict average-bitrate anti-spike control: max_qp=51 ensures VideoToolbox never overrides
+    // DataRateLimits with giant 4K IDR spikes on WAN/Relay links.
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 360_000, op: "vt_rate_wan_high_game" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 108, max_qp: 51, max_burst_bytes: 360_000, op: "vt_rate_wan_high_standard" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 220_000, op: "vt_rate_wan_mid_high_game" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 108, max_qp: 51, max_burst_bytes: 220_000, op: "vt_rate_wan_mid_high_standard" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 140_000, op: "vt_rate_wan_mid_game" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 108, max_qp: 51, max_burst_bytes: 140_000, op: "vt_rate_wan_mid_standard" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 1_500_000, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 108, max_qp: 51, max_burst_bytes: 80_000, op: "vt_rate_wan_low" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 0, max_bitrate_bps: Some(1_500_000), game_mode: None, burst_multiplier_pct: 108, max_qp: 51, max_burst_bytes: 45_000, op: "vt_rate_wan_floor" },
 ];
 
 pub fn resolve_vt_rate_control_plan(
@@ -172,7 +173,6 @@ pub extern "C" fn zterm_vt_rate_control_plan(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VtFpsCompensationAction {
     PassThrough,
-    ScaleByCeilingRatio { max_multiplier: u64 },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -182,7 +182,8 @@ pub struct VtFpsCompensationRule {
     pub action: VtFpsCompensationAction,
 }
 
-// (valid_fps, target_below_ceiling) -> compensate AverageBitRate when ExpectedFrameRate stays frozen
+// (valid_fps, target_below_ceiling) -> VTCompressionSessionEncodeFrame already receives real PTS/duration,
+// so AverageBitRate must NEVER be inflated above the QoS bitrate budget.
 // @table:decisions object=VideoToolboxRateControlPolicy module=zterm-capture-vt
 pub const VT_FPS_COMPENSATION_RULES: &[VtFpsCompensationRule] = &[
     VtFpsCompensationRule {
@@ -198,13 +199,12 @@ pub const VT_FPS_COMPENSATION_RULES: &[VtFpsCompensationRule] = &[
     VtFpsCompensationRule {
         valid_fps: true,
         target_below_ceiling: Some(true),
-        action: VtFpsCompensationAction::ScaleByCeilingRatio { max_multiplier: 4 },
+        action: VtFpsCompensationAction::PassThrough,
     },
 ];
 
-/// Compensates VideoToolbox's `AverageBitRate` when `ExpectedFrameRate` stays frozen at
-/// `ceiling_fps` while the frame gate drops encoded frames to `target_fps`, keeping per-frame
-/// bits accurate without mutating `ExpectedFrameRate` or triggering unsolicited IDR bursts.
+/// Resolves VideoToolbox `AverageBitRate` without inflating it above the QoS target budget,
+/// because `VTCompressionSessionEncodeFrame` already supplies exact presentation timestamps and durations.
 pub fn resolve_vt_effective_average_bitrate_bps(
     bitrate_bps: u32,
     target_fps: u32,
@@ -224,11 +224,6 @@ pub fn resolve_vt_effective_average_bitrate_bps(
     .expect("complete disjoint VT_FPS_COMPENSATION_RULES")[0];
     match action {
         VtFpsCompensationAction::PassThrough => bitrate_bps,
-        VtFpsCompensationAction::ScaleByCeilingRatio { max_multiplier } => {
-            let scaled = (bitrate_bps as u64).saturating_mul(ceiling_fps as u64) / (target_fps as u64);
-            let max_comp = (bitrate_bps as u64).saturating_mul(max_multiplier);
-            scaled.min(max_comp).min(u32::MAX as u64) as u32
-        }
     }
 }
 
@@ -2163,26 +2158,26 @@ mod tests {
         assert!(lan_burst_1m >= 64_000 && lan_burst_1m <= 200_000);
 
         let (wan_burst_1m, wan_qp_1m) = resolve_vt_rate_control_plan(1_000_000, false, false, false);
-        assert_eq!(wan_qp_1m, 46);
+        assert_eq!(wan_qp_1m, 51);
         assert!(wan_burst_1m >= 24_000 && wan_burst_1m <= 45_000);
 
         let (wan_burst_10m, wan_qp_10m) =
             resolve_vt_rate_control_plan(10_000_000, false, false, false);
-        assert_eq!(wan_qp_10m, 40);
+        assert_eq!(wan_qp_10m, 51);
         assert!(wan_burst_10m > 120_000 && wan_burst_10m <= 220_000);
 
         let (wan_burst_40m, wan_qp_40m) =
             resolve_vt_rate_control_plan(40_000_000, false, false, false);
-        assert_eq!(wan_qp_40m, 38);
+        assert_eq!(wan_qp_40m, 51);
         assert!(wan_burst_40m <= 360_000);
         assert!(wan_burst_40m < lan_burst_40m_std);
     }
 
     #[test]
-    fn vt_effective_average_bitrate_compensates_frozen_ceiling_fps_with_4x_cap() {
+    fn vt_effective_average_bitrate_never_inflates_above_qos_budget() {
         assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 15, 15), 1_200_000);
-        assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 10, 15), 1_800_000);
-        assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 10, 60), 4_800_000);
+        assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 10, 15), 1_200_000);
+        assert_eq!(resolve_vt_effective_average_bitrate_bps(800_000, 10, 60), 800_000);
         assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 0, 15), 1_200_000);
         assert_eq!(resolve_vt_effective_average_bitrate_bps(1_200_000, 30, 15), 1_200_000);
     }

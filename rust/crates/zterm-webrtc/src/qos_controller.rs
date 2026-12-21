@@ -1381,33 +1381,33 @@ mod qos_tests {
         assert_eq!(lan2.cooldown_ms, 900);
         assert_eq!(lan2.action, PliRecoveryAction::ForceNormalKeyframe);
 
-        // Non-LAN: replay cached IDR on PLI #1 only when within the non-LAN replay ceiling.
-        let wan1_small = resolve_pli_recovery_plan(1, false, Some(80_000));
+        // Non-LAN: replay cached IDR on PLI #1 only when within the non-LAN replay ceiling (45 KB).
+        let wan1_small = resolve_pli_recovery_plan(1, false, Some(30_000));
         assert_eq!(wan1_small.cooldown_ms, 900);
         assert_eq!(wan1_small.action, PliRecoveryAction::ReplayCachedIdr);
 
-        let wan1_large = resolve_pli_recovery_plan(1, false, Some(250_000));
+        let wan1_large = resolve_pli_recovery_plan(1, false, Some(80_000));
         assert_eq!(wan1_large.cooldown_ms, 1200);
         assert_eq!(
             wan1_large.action,
             PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 75 }
         );
 
-        let wan2 = resolve_pli_recovery_plan(2, false, Some(80_000));
+        let wan2 = resolve_pli_recovery_plan(2, false, Some(30_000));
         assert_eq!(wan2.cooldown_ms, 1200);
         assert_eq!(
             wan2.action,
             PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 75 }
         );
 
-        let wan3 = resolve_pli_recovery_plan(3, false, Some(80_000));
+        let wan3 = resolve_pli_recovery_plan(3, false, Some(30_000));
         assert_eq!(wan3.cooldown_ms, 2000);
         assert_eq!(
             wan3.action,
             PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 50 }
         );
 
-        let wan4 = resolve_pli_recovery_plan(4, false, Some(80_000));
+        let wan4 = resolve_pli_recovery_plan(4, false, Some(30_000));
         assert_eq!(wan4.cooldown_ms, 2500);
         assert_eq!(
             wan4.action,
