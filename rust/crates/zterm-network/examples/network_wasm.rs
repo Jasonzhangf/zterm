@@ -42,6 +42,11 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::file_transfer::{
+    file_transfer_enabled_ops_chips, file_transfer_transition_chips,
+    FileTransferEnabledOpsRequest, FileTransferTransitionRequest,
+    DEFAULT_FILE_TRANSFER_COLD_POLICY,
+};
 use zterm_network::last_stream_target::{
     app_identity_matches_chips, app_name_chips, resolve_canonical_app_target_chips,
     selection_decision_chips, target_match_chips, AppIdentityMatchesRequest, AppNameRequest,
@@ -682,6 +687,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "relay_filter_directory" => {
             let r: RelayDirectoryFilterRequest = parse(req)?;
             let out = relay_directory_filter_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "file_transfer_enabled_ops" => {
+            let r: FileTransferEnabledOpsRequest = parse(req)?;
+            let out = file_transfer_enabled_ops_chips()
+                .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "file_transfer_transition" => {
+            let r: FileTransferTransitionRequest = parse(req)?;
+            let out = file_transfer_transition_chips()
+                .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
             to_json(&out)
         }
         "window_stream_capability" => {
