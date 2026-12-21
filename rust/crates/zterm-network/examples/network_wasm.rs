@@ -41,6 +41,12 @@ use zterm_network::recovery_policy::{
     RecoveryFilterEndpointsRequest, RecoveryPreparePreflightRequest, RecoveryResolveOutcomeRequest,
     DEFAULT_RECOVERY_COLD_POLICY,
 };
+use zterm_network::route_health::{
+    route_health_build_key_chips, route_health_failure_status_chips, route_health_is_expired_chips,
+    route_health_matches_scope_chips, route_health_smooth_rtt_chips, RouteHealthBuildKeyRequest,
+    RouteHealthExpiredRequest, RouteHealthFailureStatusRequest, RouteHealthMatchesScopeRequest,
+    RouteHealthSmoothRttRequest, DEFAULT_ROUTE_HEALTH_COLD_POLICY,
+};
 use zterm_network::route_auth::{
     route_auth_classify_direct_route_chips, route_auth_classify_host_chips,
     route_auth_extract_host_chips, route_auth_is_auth_failure_chips,
@@ -815,6 +821,36 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: RecoveryResolveOutcomeRequest = parse(req)?;
             let out = recovery_resolve_outcome_chips()
                 .run(&DEFAULT_RECOVERY_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_health_build_key" => {
+            let req: RouteHealthBuildKeyRequest = parse(req)?;
+            let out = route_health_build_key_chips()
+                .run(&DEFAULT_ROUTE_HEALTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_health_is_expired" => {
+            let req: RouteHealthExpiredRequest = parse(req)?;
+            let out = route_health_is_expired_chips()
+                .run(&DEFAULT_ROUTE_HEALTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_health_matches_scope" => {
+            let req: RouteHealthMatchesScopeRequest = parse(req)?;
+            let out = route_health_matches_scope_chips()
+                .run(&DEFAULT_ROUTE_HEALTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_health_smooth_rtt" => {
+            let req: RouteHealthSmoothRttRequest = parse(req)?;
+            let out = route_health_smooth_rtt_chips()
+                .run(&DEFAULT_ROUTE_HEALTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_health_failure_status" => {
+            let req: RouteHealthFailureStatusRequest = parse(req)?;
+            let out = route_health_failure_status_chips()
+                .run(&DEFAULT_ROUTE_HEALTH_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_auth_normalize_close_code" => {
