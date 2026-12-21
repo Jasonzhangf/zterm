@@ -11,7 +11,8 @@ use crate::qos_chips::{classify_network_path, resolve_initial_encode_cap};
 use crate::qos_controller::VideoQosController;
 use crate::qos_policy::{
     resolve_pli_recovery_cap_bps, resolve_pli_recovery_plan, resolve_subscriber_qos_apply_mode,
-    PliRecoveryAction, SubscriberQosApplyMode, NON_LAN_MAX_REPLAY_IDR_BYTES,
+    should_lock_full_resolution, should_restore_drifted_encoder, PliRecoveryAction,
+    SubscriberQosApplyMode, NON_LAN_MAX_REPLAY_IDR_BYTES,
 };
 use crate::{VideoQualityPreference, WebRtcEvent};
 use bytes::{BufMut, Bytes, BytesMut};
@@ -442,7 +443,14 @@ impl WebRtcStreamSession {
                     let effective_relay = relay_only || relay_pair_for_rtcp.load(Ordering::Acquire);
                     let path_class = classify_network_path(effective_relay, lan_direct_now);
                     qos.set_path_class(path_class);
-                    qos.set_lock_full_resolution(cap_for_rtcp.is_fullscreen_display());
+                    let (cap_w, cap_h) = cap_for_rtcp.dimensions();
+                    let frame_pixels = (cap_w as u64).saturating_mul(cap_h as u64);
+                    let shared_subs_now = cap_for_rtcp.subscriber_count();
+                    qos.set_lock_full_resolution(should_lock_full_resolution(
+                        cap_for_rtcp.is_fullscreen_display(),
+                        frame_pixels,
+                        shared_subs_now > 1,
+                    ));
                     if let Some((start_bps, start_fps, start_scale)) = wan_init_for_rtcp
                         .lock()
                         .ok()
@@ -483,6 +491,11 @@ impl WebRtcStreamSession {
                         }
                         let shared_subs = cap_for_rtcp.subscriber_count();
                         let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
+                        qos.set_lock_full_resolution(should_lock_full_resolution(
+                            cap_for_rtcp.is_fullscreen_display(),
+                            frame_pixels,
+                            shared_subs > 1,
+                        ));
                         let queue_overflow_recent = ov > 0
                             && now_ms.saturating_sub(ov) < 6_000
                             && (!lan_direct_now || loss_pct_now > 0 || jitter_ms >= 80);
@@ -529,6 +542,7 @@ impl WebRtcStreamSession {
                                 "VideoQoS adjusted VBR bitrate, FPS, and sampling scale"
                             );
                         } else if loss_pct_now < 3
+                            && should_restore_drifted_encoder(shared_subs <= 1, lan_direct_now)
                             && resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct_now,
@@ -893,7 +907,12 @@ impl WebRtcStreamSession {
                                     cap.set_lan_direct(false);
                                     let start_bps = cap.max_bitrate_bps().min(cap_bps).max(VideoQosController::FLOOR_BPS);
                                     let start_fps = cap.max_fps().clamp(5, 144).min(cap_fps);
-                                    let effective_scale = if cap.is_fullscreen_display() || preference != VideoQualityPreference::Smooth {
+                                    let lock_res = should_lock_full_resolution(
+                                        cap.is_fullscreen_display(),
+                                        (cap_w as u64).saturating_mul(cap_h as u64),
+                                        shared_subs > 1,
+                                    );
+                                    let effective_scale = if lock_res || preference != VideoQualityPreference::Smooth {
                                         100
                                     } else {
                                         cap_scale
