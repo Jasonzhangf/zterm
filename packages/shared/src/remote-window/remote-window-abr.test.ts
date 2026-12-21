@@ -281,13 +281,18 @@ describe('remote-window-abr shared operators', () => {
     });
   });
 
-  it('locks capture resolution in balanced/quality and only downscales in smooth mode', () => {
+  it('locks capture resolution in balanced/quality and only gradient-downscales smooth at the final stage', () => {
     expect(applyBitrateToResolution(3840, 2160, 6_000_000, 'balanced')).toEqual({ width: 3840, height: 2160, scale: 1 });
     expect(applyBitrateToResolution(3840, 2160, 3_000_000, 'balanced')).toEqual({ width: 3840, height: 2160, scale: 1 });
-    expect(applyBitrateToResolution(3840, 2160, 1_500_000, 'balanced')).toEqual({ width: 3840, height: 2160, scale: 1 });
-    expect(applyBitrateToResolution(3840, 2160, 1_500_000, 'quality')).toEqual({ width: 3840, height: 2160, scale: 1 });
-    expect(applyBitrateToResolution(3840, 2160, 3_000_000, 'smooth')).toEqual({ width: 2880, height: 1620, scale: 0.75 });
-    expect(applyBitrateToResolution(3840, 2160, 1_500_000, 'smooth')).toEqual({ width: 1920, height: 1080, scale: 0.5 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'balanced', { atFinalStage: true, currentScale: 1.0 })).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'quality', { atFinalStage: true, currentScale: 1.0 })).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'smooth')).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'smooth', { atFinalStage: true, currentScale: 1.0 })).toEqual({ width: 3456, height: 1944, scale: 0.9 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'smooth', { atFinalStage: true, currentScale: 0.9 })).toEqual({ width: 3072, height: 1728, scale: 0.8 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'smooth', { atFinalStage: true, currentScale: 0.8 })).toEqual({ width: 2688, height: 1512, scale: 0.7 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'smooth', { atFinalStage: true, currentScale: 0.7 })).toEqual({ width: 2304, height: 1296, scale: 0.6 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'smooth', { atFinalStage: true, currentScale: 0.6 })).toEqual({ width: 1920, height: 1080, scale: 0.5 });
+    expect(applyBitrateToResolution(3840, 2160, 1_000_000, 'smooth', { atFinalStage: true, currentScale: 0.5 })).toEqual({ width: 1920, height: 1080, scale: 0.5 });
 
     const rec = resolveAutoRouteRecommendation({
       routePolicy: 'auto',

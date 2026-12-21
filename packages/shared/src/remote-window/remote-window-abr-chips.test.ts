@@ -45,16 +45,21 @@ describe('remote-window-abr-chips Chip Spec 4-slot Cold-Slot & threshold circuit
   });
 
   it('proves swapping bitrate thresholds in ABR_SMOOTH_BITRATE_SCALE_TABLE flips resolution scale without modifying Chip code', () => {
-    const hot = { preference: 'smooth' as const, bitrateBps: 3_000_000 };
+    const hot = { preference: 'smooth' as const, bitrateBps: 1_200_000, atFinalStage: true, currentScale: 1.0 };
     expect(ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(ABR_SMOOTH_BITRATE_SCALE_TABLE, hot)).toEqual({
-      scale: 0.75,
+      scale: 0.9,
       downscaleClamp: true,
+    });
+    expect(ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(ABR_SMOOTH_BITRATE_SCALE_TABLE, { ...hot, atFinalStage: false })).toEqual({
+      scale: 1.0,
+      downscaleClamp: false,
     });
 
     const swapped: readonly AbrSmoothBitrateScaleRow[] = Object.freeze([
-      { isSmoothPreference: false, minBitrateBps: 0, maxBitrateBpsExclusive: null, scale: 1.0, downscaleClamp: false },
-      { isSmoothPreference: true, minBitrateBps: 2_800_000, maxBitrateBpsExclusive: null, scale: 1.0, downscaleClamp: false },
-      { isSmoothPreference: true, minBitrateBps: 0, maxBitrateBpsExclusive: 2_800_000, scale: 0.5, downscaleClamp: true },
+      { isSmoothPreference: false, atFinalStage: undefined, minBitrateBps: 0, maxBitrateBpsExclusive: null, scale: 1.0, downscaleClamp: false, stepDownOneRung: false },
+      { isSmoothPreference: true, atFinalStage: false, minBitrateBps: 0, maxBitrateBpsExclusive: null, scale: 1.0, downscaleClamp: false, stepDownOneRung: false },
+      { isSmoothPreference: true, atFinalStage: true, minBitrateBps: 1_000_000, maxBitrateBpsExclusive: null, scale: 1.0, downscaleClamp: false, stepDownOneRung: false },
+      { isSmoothPreference: true, atFinalStage: true, minBitrateBps: 0, maxBitrateBpsExclusive: 1_000_000, scale: 0.9, downscaleClamp: true, stepDownOneRung: true },
     ]);
     expect(ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(swapped, hot)).toEqual({
       scale: 1.0,
@@ -137,10 +142,15 @@ describe('remote-window-abr-chips Chip Spec 4-slot Cold-Slot & threshold circuit
   });
 
   it('integrates cleanly with host ABR functions', () => {
-    expect(applyBitrateToResolution(1920, 1080, 3_000_000, 'smooth')).toEqual({
-      width: 1440,
-      height: 810,
-      scale: 0.75,
+    expect(applyBitrateToResolution(1920, 1080, 1_200_000, 'smooth')).toEqual({
+      width: 1920,
+      height: 1080,
+      scale: 1.0,
+    });
+    expect(applyBitrateToResolution(1920, 1080, 1_200_000, 'smooth', { atFinalStage: true, currentScale: 1.0 })).toEqual({
+      width: 1728,
+      height: 972,
+      scale: 0.9,
     });
     const state = createRemoteWindowAbrState({ preference: 'balanced', maxBitrateBps: 6_000_000 });
     expect(

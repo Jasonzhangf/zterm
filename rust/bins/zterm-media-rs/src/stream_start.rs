@@ -1993,6 +1993,70 @@ async fn downgrade_shared_group_to_h264(
     Some((h264_key, arc_new))
 }
 
+fn collect_atlas_packing_facts<'a>(
+    streams: impl Iterator<Item = &'a ActiveStreamOwner>,
+    extra_focus: Option<(i32, u32)>,
+) -> (bool, bool, bool, bool, bool, bool, EncodingDemand) {
+    let mut has_any = false;
+    let mut has_mobile = false;
+    let mut bw_ok = true;
+    let mut is_lan_direct = false;
+    let mut audio_enabled = false;
+    let mut max_bps = 0u32;
+    let mut max_fps = 0u32;
+    let mut min_gop = 20u32;
+    let mut shows_cursor = false;
+    let mut game_mode = false;
+    let mut first_focus: Option<(i32, u32)> = extra_focus.filter(|&(p, w)| p > 0 && w > 0);
+    let mut has_divergent_focus = false;
+    for active in streams {
+        has_any = true;
+        if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
+            has_mobile = true;
+        }
+        if active.relay_only
+            || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
+            || active.quality_lane == EncoderQualityLane::Smooth
+        {
+            bw_ok = false;
+        }
+        if active.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect {
+            is_lan_direct = true;
+        }
+        if active.remote_audio_enabled.load(Ordering::Relaxed) {
+            audio_enabled = true;
+        }
+        if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
+            let focus = (active.focused_pid, active.focused_window_id);
+            match first_focus {
+                None => first_focus = Some(focus),
+                Some(prev) if prev != focus => has_divergent_focus = true,
+                Some(_) => {}
+            }
+        }
+        max_bps = max_bps.max(active.demand.bitrate_bps);
+        max_fps = max_fps.max(active.demand.fps);
+        min_gop = min_gop.min(active.demand.gop);
+        shows_cursor |= active.demand.shows_cursor;
+        game_mode |= active.demand.game_mode;
+    }
+    (
+        has_any,
+        has_divergent_focus,
+        has_mobile,
+        bw_ok,
+        is_lan_direct,
+        audio_enabled,
+        EncodingDemand {
+            bitrate_bps: max_bps.max(1_500_000),
+            fps: max_fps.clamp(10, 144),
+            gop: min_gop.clamp(1, 30),
+            shows_cursor,
+            game_mode,
+        },
+    )
+}
+
 pub(crate) async fn reconcile_atlas_packing_mode(
     encoder_key: EncoderKey,
     state: &Arc<AppState>,
@@ -2002,50 +2066,20 @@ pub(crate) async fn reconcile_atlas_packing_mode(
     }
     let snapshot = {
         let guard = state.active_streams.lock().await;
-        let mut has_any = false;
-        let mut has_mobile = false;
-        let mut bw_ok = true;
-        let mut is_lan_direct = false;
-        let mut audio_enabled = false;
-        let mut max_bps = 0u32;
-        let mut max_fps = 0u32;
-        let mut min_gop = 20u32;
-        let mut shows_cursor = false;
-        let mut game_mode = false;
-        for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
-            has_any = true;
-            if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
-                has_mobile = true;
-            }
-            if active.relay_only
-                || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
-                || active.quality_lane == EncoderQualityLane::Smooth
-            {
-                bw_ok = false;
-            }
-            if active.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect {
-                is_lan_direct = true;
-            }
-            if active.remote_audio_enabled.load(Ordering::Relaxed) {
-                audio_enabled = true;
-            }
-            max_bps = max_bps.max(active.demand.bitrate_bps);
-            max_fps = max_fps.max(active.demand.fps);
-            min_gop = min_gop.min(active.demand.gop);
-            shows_cursor |= active.demand.shows_cursor;
-            game_mode |= active.demand.game_mode;
-        }
+        let (has_any, has_divergent_focus, has_mobile, bw_ok, is_lan_direct, audio_enabled, demand) =
+            collect_atlas_packing_facts(
+                guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key),
+                None,
+            );
         has_any.then_some((
-            crate::workspace_atlas::decide_atlas_packing_mode(has_mobile, bw_ok),
+            crate::workspace_atlas::decide_atlas_packing_mode(
+                has_divergent_focus,
+                has_mobile,
+                bw_ok,
+            ),
             is_lan_direct,
             audio_enabled,
-            EncodingDemand {
-                bitrate_bps: max_bps.max(1_500_000),
-                fps: max_fps.clamp(10, 144),
-                gop: min_gop.clamp(1, 30),
-                shows_cursor,
-                game_mode,
-            },
+            demand,
         ))
     };
     let Some((desired_mode, is_lan_direct, audio_enabled, fallback_demand)) = snapshot else {
@@ -2149,22 +2183,17 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         Some(mode) if mode == desired_mode => false,
         Some(_) => {
             let guard = state.active_streams.lock().await;
-            let mut has_any = false;
-            let mut has_mobile = false;
-            let mut bw_ok = true;
-            for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
-                has_any = true;
-                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
-                    has_mobile = true;
-                }
-                if active.relay_only
-                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
-                    || active.quality_lane == EncoderQualityLane::Smooth
-                {
-                    bw_ok = false;
-                }
-            }
-            has_any && crate::workspace_atlas::decide_atlas_packing_mode(has_mobile, bw_ok) == desired_mode
+            let (has_any, has_divergent_focus, has_mobile, bw_ok, _, _, _) =
+                collect_atlas_packing_facts(
+                    guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key),
+                    None,
+                );
+            has_any
+                && crate::workspace_atlas::decide_atlas_packing_mode(
+                    has_divergent_focus,
+                    has_mobile,
+                    bw_ok,
+                ) == desired_mode
         }
     };
     if !still_desired {
@@ -3705,26 +3734,20 @@ pub(crate) async fn handle_start_v2(
                             req.client_instance_id.as_deref(),
                             if adapt_geometry { Some("adapt") } else { Some("preserve") },
                         );
-                        let (siblings_have_mobile, siblings_bw_ok) = if let Some(src_key) = shared_group_source_key {
-                            let guard = state.active_streams.lock().await;
-                            let mut has_mobile = false;
-                            let mut bw_ok = true;
-                            for active in guard.values().filter(|a| !a.overview && a.encoder_key == src_key) {
-                                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
-                                    has_mobile = true;
-                                }
-                                if active.relay_only
-                                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
-                                    || active.quality_lane == EncoderQualityLane::Smooth
-                                {
-                                    bw_ok = false;
-                                }
-                            }
-                            (has_mobile, bw_ok)
-                        } else {
-                            (false, true)
-                        };
+                        let (siblings_divergent_focus, siblings_have_mobile, siblings_bw_ok) =
+                            if let Some(src_key) = shared_group_source_key {
+                                let guard = state.active_streams.lock().await;
+                                let (_, divergent, has_mobile, bw_ok, _, _, _) =
+                                    collect_atlas_packing_facts(
+                                        guard.values().filter(|a| !a.overview && a.encoder_key == src_key),
+                                        Some((target_pid, target_window_id)),
+                                    );
+                                (divergent, has_mobile, bw_ok)
+                            } else {
+                                (false, false, true)
+                            };
                         let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode(
+                            siblings_divergent_focus,
                             starting_client_class == crate::encoder_pool::SubscriberClientClass::Mobile
                                 || siblings_have_mobile,
                             !relay_only && lane != EncoderQualityLane::Smooth && siblings_bw_ok,

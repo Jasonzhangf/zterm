@@ -8,12 +8,28 @@ import { l0TableDecide } from '../operators/l0-primitives';
 //    (All bitrate thresholds & scale ratios live inside Cold Table rows!)
 // ---------------------------------------------------------------------------
 
+export const SMOOTH_RESOLUTION_GRADIENT_STEPS: readonly number[] = Object.freeze([
+  1.0, 0.9, 0.8, 0.7, 0.6, 0.5,
+]);
+
+export function stepDownSmoothResolutionGradient(currentScale: number): number {
+  const safe = Number.isFinite(currentScale) ? currentScale : 1.0;
+  for (const step of SMOOTH_RESOLUTION_GRADIENT_STEPS) {
+    if (step < safe - 1e-6) {
+      return step;
+    }
+  }
+  return SMOOTH_RESOLUTION_GRADIENT_STEPS[SMOOTH_RESOLUTION_GRADIENT_STEPS.length - 1]!;
+}
+
 export interface AbrSmoothBitrateScaleRow {
   readonly isSmoothPreference: boolean;
+  readonly atFinalStage: boolean | undefined;
   readonly minBitrateBps: number;
   readonly maxBitrateBpsExclusive: number | null;
   readonly scale: number;
   readonly downscaleClamp: boolean;
+  readonly stepDownOneRung?: boolean;
 }
 
 // @table:decisions module=remote_window_abr_chips object=RemoteWindowAbrSmoothScalePolicy
@@ -21,42 +37,54 @@ export const ABR_SMOOTH_BITRATE_SCALE_TABLE: readonly AbrSmoothBitrateScaleRow[]
   Object.freeze([
     {
       isSmoothPreference: false,
+      atFinalStage: undefined,
       minBitrateBps: 0,
       maxBitrateBpsExclusive: null,
       scale: 1.0,
       downscaleClamp: false,
+      stepDownOneRung: false,
     },
     {
       isSmoothPreference: true,
-      minBitrateBps: 4_500_000,
+      atFinalStage: false,
+      minBitrateBps: 0,
       maxBitrateBpsExclusive: null,
       scale: 1.0,
       downscaleClamp: false,
+      stepDownOneRung: false,
     },
     {
       isSmoothPreference: true,
-      minBitrateBps: 2_200_000,
-      maxBitrateBpsExclusive: 4_500_000,
-      scale: 0.75,
-      downscaleClamp: true,
+      atFinalStage: true,
+      minBitrateBps: 1_500_000,
+      maxBitrateBpsExclusive: null,
+      scale: 1.0,
+      downscaleClamp: false,
+      stepDownOneRung: false,
     },
     {
       isSmoothPreference: true,
+      atFinalStage: true,
       minBitrateBps: 0,
-      maxBitrateBpsExclusive: 2_200_000,
-      scale: 0.5,
+      maxBitrateBpsExclusive: 1_500_000,
+      scale: 0.9,
       downscaleClamp: true,
+      stepDownOneRung: true,
     },
   ]);
 
 export interface AbrSmoothBitrateScaleHotInput {
   readonly preference: 'smooth' | 'balanced' | 'quality';
   readonly bitrateBps: number;
+  readonly atFinalStage?: boolean;
+  readonly currentScale?: number;
 }
 
 interface NormalizedAbrSmoothBitrateFacts {
   readonly isSmoothPreference: boolean;
+  readonly atFinalStage: boolean;
   readonly safeBitrateBps: number;
+  readonly safeCurrentScale: number;
 }
 
 export interface AbrSmoothBitrateScaleOutput {
@@ -88,7 +116,11 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
         }
         return {
           isSmoothPreference: input.preference === 'smooth',
+          atFinalStage: input.atFinalStage === true,
           safeBitrateBps: Number.isFinite(input.bitrateBps) ? Math.max(0, input.bitrateBps) : 0,
+          safeCurrentScale: Number.isFinite(input.currentScale)
+            ? Math.min(1.0, Math.max(0.5, input.currentScale!))
+            : 1.0,
         };
       },
     ),
@@ -106,14 +138,18 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
           table,
           (candidate) =>
             candidate.isSmoothPreference === facts.isSmoothPreference
+            && (candidate.atFinalStage === undefined || candidate.atFinalStage === facts.atFinalStage)
             && facts.safeBitrateBps >= candidate.minBitrateBps
             && (
               candidate.maxBitrateBpsExclusive === null
               || facts.safeBitrateBps < candidate.maxBitrateBpsExclusive
             ),
         );
+        const scale = row.stepDownOneRung
+          ? stepDownSmoothResolutionGradient(facts.safeCurrentScale)
+          : row.scale;
         return {
-          scale: row.scale,
+          scale,
           downscaleClamp: row.downscaleClamp,
         };
       },

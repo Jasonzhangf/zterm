@@ -228,12 +228,18 @@ export function applyBitrateToResolution(
   baseHeight: number,
   bitrateBps: number,
   preference: RemoteWindowAbrPreference = 'balanced',
+  options?: { atFinalStage?: boolean; currentScale?: number },
 ): { width: number; height: number; scale: number } {
   const safeW = Math.max(320, Math.round(baseWidth));
   const safeH = Math.max(240, Math.round(baseHeight));
   const { scale, downscaleClamp } = ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(
     ABR_SMOOTH_BITRATE_SCALE_TABLE,
-    { preference, bitrateBps },
+    {
+      preference,
+      bitrateBps,
+      atFinalStage: options?.atFinalStage,
+      currentScale: options?.currentScale,
+    },
   );
   if (!downscaleClamp) {
     return { width: safeW & ~1, height: safeH & ~1, scale };

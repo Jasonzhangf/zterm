@@ -43,6 +43,7 @@ import {
   REMOTE_WINDOW_ZOOM_CAPTURE_RELEASE_SCALE,
   VIDEO_PREFERENCE_BASE_TABLE,
   VIDEO_PRESSURE_DEGRADATION_TABLE,
+  type RemoteWindowVideoDegradationLevel,
   applyRemoteWindowVideoTotalCap,
   finiteNumber,
   finitePositiveNumber,
@@ -352,7 +353,7 @@ export function applyRemoteWindowZoomCaptureProfile(
 
 export interface RemoteWindowVideoAdaptiveState {
   pressureCause: RemoteWindowVideoPressureCause;
-  level: 0 | 1 | 2 | 3 | 4;
+  level: 0 | RemoteWindowVideoDegradationLevel;
   consecutivePressureSamples: number;
   stableSinceMs: number | null;
   lastAdjustmentAtMs: number | null;
@@ -412,16 +413,17 @@ export function resolveDefaultRemoteWindowVideoPreference(
 function findDegradationRow(
   preference: RemoteWindowVideoPreference,
   cause: RemoteWindowVideoPressureCause,
-  level: 1 | 2 | 3 | 4,
+  level: RemoteWindowVideoDegradationLevel,
 ) {
-  const normalizedLevel = (level >= 4 ? 4 : level) as 1 | 2 | 3 | 4;
+  const maxLevel = preference === 'smooth' ? 8 : 4;
+  const normalizedLevel = (level >= maxLevel ? maxLevel : level) as RemoteWindowVideoDegradationLevel;
   const isLatency = cause === 'latency';
   return VIDEO_PRESSURE_DEGRADATION_TABLE.find(
     (r) => r.level === normalizedLevel && Boolean(r.latencyOnly) === isLatency && (!r.preference || r.preference === preference),
   )!;
 }
 
-function scaleCaptureDimension(baseDim: number, scale: 1 | 0.75 | 0.5, minDim: number): number {
+function scaleCaptureDimension(baseDim: number, scale: 1 | 0.9 | 0.8 | 0.7 | 0.6 | 0.5, minDim: number): number {
   if (scale >= 1) return baseDim;
   const floorDim = Math.min(baseDim, minDim);
   const scaledEven = Math.floor((baseDim * scale) / 2) * 2;
@@ -433,7 +435,7 @@ export function buildRemoteWindowVideoProfile(
   options: {
     interactionActive?: boolean;
     cause?: RemoteWindowVideoPressureCause;
-    level?: 0 | 1 | 2 | 3 | 4;
+    level?: 0 | RemoteWindowVideoDegradationLevel;
     workspace?: boolean;
     baseBitrateBps?: number;
     target?: RemoteWindowStreamTargetManifest;
@@ -483,7 +485,7 @@ export function buildRemoteWindowVideoProfile(
     overviewMaxFrameRateFps: interactionActive ? 1 : 2,
   };
   if (level === 0 || cause === 'none') return base;
-  const row = findDegradationRow(preference, cause, level as 1 | 2 | 3 | 4);
+  const row = findDegradationRow(preference, cause, level as RemoteWindowVideoDegradationLevel);
   const lockFullResolution = preference !== 'smooth' || Boolean(options.target && isDesktopDisplayTarget(options.target));
   const effectiveResolutionScale = lockFullResolution ? 1 : row.resolutionScale;
   const rawBitrate = row.resolveBitrateBps(base.maxBitrateBps, cause, preference);
@@ -551,7 +553,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
   const lastAcknowledgedMaxBitrateBps = finitePositiveNumber(options.lastAcknowledgedMaxBitrateBps);
 
   const buildDecisionProfile = (
-    level: 0 | 1 | 2 | 3 | 4,
+    level: 0 | RemoteWindowVideoDegradationLevel,
     cause: RemoteWindowVideoPressureCause,
     capBps: number | null,
   ) => {
@@ -570,7 +572,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     const effectivePreference = workspace?.preference ?? options.preference;
     const degradationRow = level === 0 || cause === 'none'
       ? null
-      : findDegradationRow(effectivePreference, cause, level as 1 | 2 | 3 | 4);
+      : findDegradationRow(effectivePreference, cause, level as RemoteWindowVideoDegradationLevel);
     const lockFullResolution = effectivePreference !== 'smooth' || Boolean(options.target && isDesktopDisplayTarget(options.target));
     const effectiveResolutionScale = lockFullResolution || !degradationRow ? 1 : degradationRow.resolutionScale;
     const desired = !workspace
@@ -668,8 +670,9 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     || stepOutcome === 'baseline-under-pressure'
   ) {
     const didDowngrade = stepOutcome === 'downgrade-tier';
+    const maxLevel = (options.workspaceProfile?.preference ?? options.preference) === 'smooth' ? 8 : 4;
     const level = didDowngrade
-      ? (Math.min(4, Math.max(1, previous.level + 1)) as 1 | 2 | 3 | 4)
+      ? (Math.min(maxLevel, Math.max(1, previous.level + 1)) as RemoteWindowVideoDegradationLevel)
       : previous.level;
     const state: RemoteWindowVideoAdaptiveState = {
       pressureCause: pressure.cause,
@@ -724,7 +727,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
   }
 
   if (stepOutcome === 'restore-tier') {
-    const level = Math.max(0, previous.level - 1) as 0 | 1 | 2 | 3;
+    const level = Math.max(0, previous.level - 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
     const state: RemoteWindowVideoAdaptiveState = {
       pressureCause: level === 0 ? 'none' : previous.pressureCause,
       level,
