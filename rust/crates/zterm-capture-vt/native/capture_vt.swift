@@ -1325,7 +1325,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let effectiveAvgBitrate = zterm_vt_effective_average_bitrate_bps(bitrateBps, fps, self.captureCeilingFps)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: effectiveAvgBitrate))
         var burstBytes: UInt32 = 0
-        var maxQp: UInt32 = isLan ? 36 : 46
+        var maxQp: UInt32 = isLan ? 36 : 51
         zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, isLan, &burstBytes, &maxQp)
         let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
