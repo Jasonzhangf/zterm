@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyVideoRenderPipelineEvent,
   createInitialVideoRenderPipelineMemory,
+  deriveVideoRenderPipelineState,
   VIDEO_RENDER_PIPELINE_TRANSITION_TABLE,
 } from './video-render-pipeline-fsm';
 
@@ -18,7 +19,7 @@ describe('video render transitions', () => {
   ] as const)('refuses without changing memory (%s, %s)', (memory, event, refusedReason) => {
     const result = applyVideoRenderPipelineEvent(memory, event, 2);
     expect(result.refusedReason).toBe(refusedReason);
-    expect(result.memory).toBe(memory);
+    expect(result.memory).toStrictEqual(memory);
   });
 
   it('presents a valid frame and retains it on reconnect', () => {
@@ -28,14 +29,39 @@ describe('video render transitions', () => {
       .toBe('RENDERING_FROZEN_PLACEHOLDER');
   });
 
-  it('uses the detach destination while clearing the surface', () => {
-    const row = VIDEO_RENDER_PIPELINE_TRANSITION_TABLE.find(r => r.from === active.state && r.on === 'DETACH_STREAM')!;
-    const original = row.to;
+  it('keeps Rust WASM truth authoritative over the compatibility manifest', () => {
+    const row = VIDEO_RENDER_PIPELINE_TRANSITION_TABLE.find(
+      entry => Array.isArray(entry.on) && entry.on.includes('DETACH_STREAM'),
+    );
+    const original = row ? [...row.on] : [];
     try {
-      Object.assign(row, { to: 'RENDER_ERROR' });
-      expect(applyVideoRenderPipelineEvent(active, { type: 'DETACH_STREAM' }, 2).memory.state).toBe('RENDER_ERROR');
+      if (row) {
+        Object.assign(row, { on: [...original, 'UNKNOWN_EVENT'] });
+      }
+      expect(applyVideoRenderPipelineEvent(active, { type: 'DETACH_STREAM' }, 2).memory.state).toBe('IDLE');
     } finally {
-      Object.assign(row, { to: original });
+      if (row) {
+        Object.assign(row, { on: original });
+      }
     }
+  });
+
+  it('derives render state through the Rust WASM chip in priority order', () => {
+    expect(deriveVideoRenderPipelineState({
+      streamStarted: true,
+      receiverAttached: true,
+      streamStatus: 'error',
+      overviewCropVisible: false,
+      hasDecodedFrame: false,
+      frozenFrameAvailable: false,
+    })).toBe('RENDER_ERROR');
+    expect(deriveVideoRenderPipelineState({
+      streamStarted: true,
+      receiverAttached: true,
+      streamStatus: 'connected',
+      overviewCropVisible: true,
+      hasDecodedFrame: true,
+      frozenFrameAvailable: true,
+    })).toBe('RENDERING_OVERVIEW_CROP');
   });
 });

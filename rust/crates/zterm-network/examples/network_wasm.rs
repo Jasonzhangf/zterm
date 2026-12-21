@@ -111,6 +111,12 @@ use zterm_network::remote_window_stream::{
     LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
     DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY,
 };
+use zterm_network::video_render_pipeline::{
+    video_render_pipeline_derive_state_chips, video_render_pipeline_enabled_ops_chips,
+    video_render_pipeline_transition_chips, VideoRenderPipelineDeriveStateRequest,
+    VideoRenderPipelineEnabledOpsRequest, VideoRenderPipelineTransitionRequest,
+    DEFAULT_VIDEO_RENDER_PIPELINE_COLD_POLICY,
+};
 use zterm_network::network_transport_plane::{
     network_transport_plane_enabled_ops_chips, network_transport_plane_transition_chips,
     NetworkTransportPlaneEnabledOpsRequest, NetworkTransportPlaneTransitionRequest,
@@ -735,6 +741,24 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "video_render_pipeline_enabled_ops" => {
+            let req: VideoRenderPipelineEnabledOpsRequest = parse(req)?;
+            let out = video_render_pipeline_enabled_ops_chips()
+                .run(&DEFAULT_VIDEO_RENDER_PIPELINE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "video_render_pipeline_transition" => {
+            let req: VideoRenderPipelineTransitionRequest = parse(req)?;
+            let out = video_render_pipeline_transition_chips()
+                .run(&DEFAULT_VIDEO_RENDER_PIPELINE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "video_render_pipeline_derive_state" => {
+            let req: VideoRenderPipelineDeriveStateRequest = parse(req)?;
+            let out = video_render_pipeline_derive_state_chips()
+                .run(&DEFAULT_VIDEO_RENDER_PIPELINE_COLD_POLICY, req)?;
             to_json(&out)
         }
         "network_transport_plane_enabled_ops" => {
