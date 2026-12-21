@@ -1,9 +1,8 @@
 import type { BridgeSettings } from '../bridge-settings';
+import { isLikelyTailscaleHost } from '../network-target.ts';
 import { resolveBridgeEndpoint } from '../bridge-endpoint.ts';
 import { buildBridgeUrlFromTarget } from '../bridge-url.ts';
-import { isLikelyTailscaleHost } from '../network-target.ts';
-import { isLoopbackHost, isPrivateLanIpv4Host, parseEndpointHost } from './endpoint-host.ts';
-import { DEFAULT_TRAVERSAL_PATH_PRIORITY, normalizeTraversalPathPriority } from './policy.ts';
+import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 import type { Host } from '../types';
 import type { RelayEndpointCandidate } from '../relay-directory';
 import type {
@@ -27,47 +26,20 @@ function resolveTraversalPathOrder(
   mode: TraversalTransportMode,
   settings: TraversalSettingsSource,
 ) {
-  if (mode === 'auto') {
-    return DEFAULT_TRAVERSAL_PATH_PRIORITY;
-  }
-  return normalizeTraversalPathPriority(settings.traversalPathPriority || DEFAULT_TRAVERSAL_PATH_PRIORITY);
-}
-
-function isLikelyIpv6Host(host?: string | null) {
-  const value = host?.trim() || '';
-  if (!value) {
-    return false;
-  }
-  if (value.startsWith('[') && value.endsWith(']')) {
-    return true;
-  }
-  if (value.includes('://')) {
-    try {
-      const parsed = new URL(value);
-      return parsed.hostname.includes(':');
-    } catch (error) {
-      console.warn('[traversal-config] Failed to parse IPv6 host candidate:', { host: value, error });
-      return false;
-    }
-  }
-  return value.includes(':') && !value.includes('.');
+  return evalNetworkWasm<
+    { mode: string; pathPriority: string[] | null },
+    { paths: TraversalResolvedPath[] }
+  >('traversal_config_resolve_path_order', {
+    mode,
+    pathPriority: settings.traversalPathPriority ?? null,
+  }).paths;
 }
 
 function inferDirectPath(host?: string | null): 'lan' | 'tailscale' | 'ipv6' | 'ipv4' | null {
-  const value = host?.trim() || '';
-  if (!value) {
-    return null;
-  }
-  if (isLikelyTailscaleHost(value)) {
-    return 'tailscale';
-  }
-  if (isPrivateLanIpv4Host(parseEndpointHost(value)) || isLoopbackHost(value)) {
-    return 'lan';
-  }
-  if (isLikelyIpv6Host(value)) {
-    return 'ipv6';
-  }
-  return 'ipv4';
+  return evalNetworkWasm<
+    { host: string | null },
+    { path?: 'lan' | 'tailscale' | 'ipv6' | 'ipv4' }
+  >('traversal_config_infer_direct_path', { host: host ?? null }).path ?? null;
 }
 
 function isLikelyLanBridgeHost(host?: string | null) {
@@ -78,13 +50,13 @@ function normalizeTraversalTransportMode(
   target: TraversalTargetSource,
   settings: TraversalSettingsSource,
 ): TraversalTransportMode {
-  if (target.transportMode === 'websocket' || target.transportMode === 'webrtc') {
-    return target.transportMode;
-  }
-  if (settings.transportMode === 'websocket' || settings.transportMode === 'webrtc') {
-    return settings.transportMode;
-  }
-  return 'auto';
+  return evalNetworkWasm<
+    { targetMode: string | null; settingsMode: string | null },
+    { mode: TraversalTransportMode }
+  >('traversal_config_normalize_transport_mode', {
+    targetMode: target.transportMode ?? null,
+    settingsMode: settings.transportMode ?? null,
+  }).mode;
 }
 
 function normalizeSignalUrl(raw: string, authToken?: string) {
@@ -106,53 +78,41 @@ function normalizeSignalUrl(raw: string, authToken?: string) {
 }
 
 export function buildTurnIceServers(settings: TraversalSettingsSource): TraversalIceServer[] {
-  const turnUrl = settings.traversalRelay?.turnUrl?.trim() || settings.turnServerUrl?.trim() || '';
-  if (!turnUrl) {
-    return [];
-  }
-  return [{
-    urls: turnUrl,
-    username: settings.traversalRelay?.turnUsername?.trim() || settings.turnUsername?.trim() || undefined,
-    credential: settings.traversalRelay?.turnCredential || settings.turnCredential || undefined,
-  }];
+  return evalNetworkWasm<
+    {
+      relayTurnUrl: string | null;
+      relayTurnUsername: string | null;
+      relayTurnCredential: string | null;
+      turnServerUrl: string | null;
+      turnUsername: string | null;
+      turnCredential: string | null;
+    },
+    { servers: TraversalIceServer[] }
+  >('traversal_config_turn_ice_servers', {
+    relayTurnUrl: settings.traversalRelay?.turnUrl ?? null,
+    relayTurnUsername: settings.traversalRelay?.turnUsername ?? null,
+    relayTurnCredential: settings.traversalRelay?.turnCredential ?? null,
+    turnServerUrl: settings.turnServerUrl ?? null,
+    turnUsername: settings.turnUsername ?? null,
+    turnCredential: settings.turnCredential ?? null,
+  }).servers;
 }
 
-const PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS: readonly string[] = [
-  'stun:stun.cloudflare.com:3478',
-];
-
 export function buildDirectIceServers(settings: TraversalSettingsSource): TraversalIceServer[] {
-  const servers: TraversalIceServer[] = [];
-  const turnUrl = settings.traversalRelay?.turnUrl?.trim() || settings.turnServerUrl?.trim() || '';
-  if (turnUrl) {
-    const stunUrl = turnUrl
-      .replace(/^turns:/i, 'stuns:')
-      .replace(/^turn:/i, 'stun:')
-      .replace(/\?.*$/, '');
-    if (stunUrl !== turnUrl && /^stuns?:/i.test(stunUrl)) {
-      servers.push({ urls: stunUrl });
-    }
-  }
-  for (const url of PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS) {
-    servers.push({ urls: url });
-  }
-  return servers;
+  return evalNetworkWasm<
+    { relayTurnUrl: string | null; turnServerUrl: string | null },
+    { servers: TraversalIceServer[] }
+  >('traversal_config_direct_ice_servers', {
+    relayTurnUrl: settings.traversalRelay?.turnUrl ?? null,
+    turnServerUrl: settings.turnServerUrl ?? null,
+  }).servers;
 }
 
 function isAllowedAutoWebSocketCandidate(path: TraversalResolvedPath, url: string) {
-  if (path === 'lan' || path === 'tailscale') {
-    return true;
-  }
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === 'wss:') {
-      return true;
-    }
-    const hostname = parsed.hostname.replace(/^\[(.*)\]$/, '$1').toLowerCase();
-    return isPrivateLanIpv4Host(hostname) || isLoopbackHost(hostname);
-  } catch {
-    return false;
-  }
+  return evalNetworkWasm<
+    { path: string; url: string },
+    { allowed: boolean }
+  >('traversal_config_allowed_auto_ws_candidate', { path, url }).allowed;
 }
 
 function addDirectCandidate(
@@ -210,9 +170,18 @@ function endpointMatchesTargetDaemon(
   endpoint: RelayEndpointCandidate,
   target: TraversalTargetSource,
 ) {
-  const targetDaemonHostId = resolveTargetDaemonHostId(target);
-  const endpointDaemonHostId = endpoint.relayHostId?.trim() || '';
-  return !targetDaemonHostId || !endpointDaemonHostId || targetDaemonHostId === endpointDaemonHostId;
+  return evalNetworkWasm<
+    {
+      targetRelayHostId: string | null;
+      targetDaemonHostId: string | null;
+      endpointRelayHostId: string | null;
+    },
+    { matches: boolean }
+  >('traversal_config_endpoint_matches_daemon', {
+    targetRelayHostId: target.relayHostId ?? null,
+    targetDaemonHostId: target.daemonHostId ?? null,
+    endpointRelayHostId: endpoint.relayHostId ?? null,
+  }).matches;
 }
 
 function addDirectoryDirectCandidate(
