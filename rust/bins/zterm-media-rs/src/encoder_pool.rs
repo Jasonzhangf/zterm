@@ -967,7 +967,7 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
         Ok(stopped) => {
             reconcile_all_encoders(state).await;
             if !stopped && removed.encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
-                crate::stream_start::reconcile_atlas_packing_mode(removed.encoder_key, state).await;
+                crate::stream_start::reconcile_atlas_packing_mode(removed.encoder_key, state, None).await;
             }
         }
         Err(reason) => tracing::error!(reason, "Encoder release rejected"),

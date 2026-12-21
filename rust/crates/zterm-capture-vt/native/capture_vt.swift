@@ -1171,7 +1171,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.width = width
         self.height = height
         self.fps = max(1, min(144, fps))
-        self.captureCeilingFps = max(60, self.fps)
+        self.captureCeilingFps = max(15, self.fps)
         self.bitrateBps = max(500_000, bitrateBps)
         self.keyframeIntervalSec = max(1, min(30, keyframeIntervalSec))
         self.targetPid = targetPid
@@ -1201,6 +1201,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.lastAppliedVtFps = 0
         self.lastAppliedVtGop = 0
         let b = self.bitrateBps
+        let actualFps = self.fps
         let f = self.captureCeilingFps
         let g = self.keyframeIntervalSec
         let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
@@ -1259,7 +1260,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: f))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(g)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: f * g))
-        applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g, forceApply: true)
+        applyDynamicRateProperties(vt, bitrateBps: b, fps: actualFps, keyframeIntervalSec: g, forceApply: true)
         let prepared = VTCompressionSessionPrepareToEncodeFrames(vt)
         if prepared != noErr {
             VTCompressionSessionInvalidate(vt)
@@ -1311,6 +1312,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let isLan = self.isLanDirect
         if !forceApply
             && bitrateBps == lastAppliedVtBitrate
+            && fps == lastAppliedVtFps
             && isLan == lastAppliedVtLanDirect
         {
             return
@@ -1320,9 +1322,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lastAppliedVtGop = keyframeIntervalSec
         lastAppliedVtLanDirect = isLan
         let windowSec = isLan ? 0.25 : 0.15
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
+        let effectiveAvgBitrate = zterm_vt_effective_average_bitrate_bps(bitrateBps, fps, self.captureCeilingFps)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: effectiveAvgBitrate))
         var burstBytes: UInt32 = 0
-        var maxQp: UInt32 = isLan ? 36 : 51
+        var maxQp: UInt32 = isLan ? 36 : 46
         zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, isLan, &burstBytes, &maxQp)
         let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
@@ -1587,6 +1590,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let isStopped = self.stopped
         let vt = isStopped ? nil : self.session
         let b = self.bitrateBps
+        let actualFps = self.fps
         let f = self.captureCeilingFps
         let g = self.keyframeIntervalSec
         lock.unlock()
@@ -2336,7 +2340,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             restoreNormalRateAfterIdr = false
         }
         let curBitrate = self.bitrateBps
-        let curFps = self.captureCeilingFps
+        let curFps = self.fps
         let curGop = self.keyframeIntervalSec
         if compactBps != nil {
             restoreNormalRateAfterIdr = true
