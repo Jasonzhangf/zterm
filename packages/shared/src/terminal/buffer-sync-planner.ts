@@ -1,9 +1,11 @@
 /**
- * buffer-sync-planner.ts — Pure decision functions for terminal buffer sync planning.
+ * buffer-sync-planner.ts — Thin WASM bridge to `zterm-terminal` follow-sync policy chips.
  *
  * These functions evaluate whether to request a tail refresh, catch-up follow tail,
  * or pull visible-range buffer based on local and remote state.
  */
+
+import { evalTerminalWasm } from './zterm-terminal-wasm';
 
 export interface ShouldPullFollowBufferParams {
   localHasWindow: boolean;
@@ -25,18 +27,10 @@ export interface ShouldPullFollowBufferParams {
  * - The same-end revision has advanced (local and remote heads equal, but remote revision newer)
  */
 export function shouldPullFollowBuffer(params: ShouldPullFollowBufferParams): boolean {
-  const sameEndRevisionAdvanced = params.localHasWindow
-    && params.distanceToHead === 0
-    && params.daemonRevision > params.localRevision;
-
-  if (
-    !params.localHasWindow
-    || params.distanceToHead > params.cacheLines
-    || params.localEndIndex < params.desiredEndIndex
-  ) {
-    return true;
-  }
-  return sameEndRevisionAdvanced;
+  return evalTerminalWasm<ShouldPullFollowBufferParams, boolean>(
+    'terminal_sync_should_pull',
+    params,
+  );
 }
 
 export interface ShouldCatchUpFollowTailAfterBufferApplyParams {
@@ -60,16 +54,11 @@ export interface ShouldCatchUpFollowTailAfterBufferApplyParams {
  * - Same-end revision has advanced
  * - Force same-end refresh is requested and daemon revision is newer
  */
-export function shouldCatchUpFollowTailAfterBufferApply(params: ShouldCatchUpFollowTailAfterBufferApplyParams): boolean {
-  const sameEndRevisionAdvanced = params.localHasWindow
-    && params.distanceToHead === 0
-    && params.daemonRevision > params.localRevision;
-
-  return (
-    !params.localHasWindow
-    || params.distanceToHead > params.cacheLines
-    || params.localEndIndex < params.desiredEndIndex
-    || sameEndRevisionAdvanced
-    || (Boolean(params.forceSameEndRefresh) && params.daemonRevision > params.localRevision)
+export function shouldCatchUpFollowTailAfterBufferApply(
+  params: ShouldCatchUpFollowTailAfterBufferApplyParams,
+): boolean {
+  return evalTerminalWasm<ShouldCatchUpFollowTailAfterBufferApplyParams, boolean>(
+    'terminal_sync_should_catch_up',
+    params,
   );
 }

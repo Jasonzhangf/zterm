@@ -1,9 +1,11 @@
 /**
- * foreground-resume.ts — Pure foreground resume decision logic.
+ * foreground-resume.ts — Thin WASM bridge to `zterm-terminal` foreground resume chips.
  *
  * Determines whether a foreground resume should trigger active session refresh.
  * Platform-agnostic: no dependency on Capacitor, DOM, or Android types.
  */
+
+import { evalTerminalWasm } from './zterm-terminal-wasm';
 
 export interface ForegroundResumeState {
   wasHidden: boolean;
@@ -11,18 +13,24 @@ export interface ForegroundResumeState {
 }
 
 export function createForegroundResumeState(): ForegroundResumeState {
-  return {
-    wasHidden: false,
-    lastResumeAt: 0,
-  };
+  return evalTerminalWasm<
+    { prev: ForegroundResumeState | null; mark: 'create' | 'hidden' | 'visible' },
+    ForegroundResumeState
+  >('terminal_foreground_state', { prev: null, mark: 'create' });
 }
 
 export function markHidden(state: ForegroundResumeState): ForegroundResumeState {
-  return { ...state, wasHidden: true };
+  return evalTerminalWasm<
+    { prev: ForegroundResumeState; mark: 'create' | 'hidden' | 'visible' },
+    ForegroundResumeState
+  >('terminal_foreground_state', { prev: state, mark: 'hidden' });
 }
 
 export function markVisible(state: ForegroundResumeState): ForegroundResumeState {
-  return { ...state, wasHidden: false };
+  return evalTerminalWasm<
+    { prev: ForegroundResumeState; mark: 'create' | 'hidden' | 'visible' },
+    ForegroundResumeState
+  >('terminal_foreground_state', { prev: state, mark: 'visible' });
 }
 
 export interface ForegroundResumeDecision {
@@ -48,17 +56,22 @@ export function shouldResumeForeground(
   hasSessions: boolean,
   hasActiveSession: boolean,
 ): ForegroundResumeDecision {
-  if (!hasSessions) {
-    return { shouldResume: false, skipReason: 'no-sessions' };
-  }
-  if (now - lastResumeAt < debounceMs) {
-    return { shouldResume: false, skipReason: 'debounced' };
-  }
-  if (!hasActiveSession) {
-    return { shouldResume: false, skipReason: 'no-active-session' };
-  }
-  if (!wasHidden) {
-    return { shouldResume: false, skipReason: 'not-hidden' };
-  }
-  return { shouldResume: true };
+  return evalTerminalWasm<
+    {
+      now: number;
+      lastResumeAt: number;
+      debounceMs: number;
+      wasHidden: boolean;
+      hasSessions: boolean;
+      hasActiveSession: boolean;
+    },
+    ForegroundResumeDecision
+  >('terminal_foreground_resume', {
+    now,
+    lastResumeAt,
+    debounceMs,
+    wasHidden,
+    hasSessions,
+    hasActiveSession,
+  });
 }

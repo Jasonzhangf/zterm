@@ -2852,6 +2852,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zterm-terminal"
+version = "0.1.0"
+dependencies = [
+ "appsdk-chip-compiler",
+ "pipeline_runtime",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zterm-virtual-mic"
 version = "0.1.0"
 dependencies = [

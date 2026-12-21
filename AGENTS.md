@@ -9,6 +9,7 @@
 - `.appsdk/project.json`、`packages/daemon-lite/.appsdk/project.json` 与 `android/.appsdk/project.json`：AppSDK `0.1.0019` 极简治理配置（`skeleton / operators / config / blackbox_test_command`）与 `.appsdk/requirements.json` 需求账本；状态与决策表统一走 `appsdk-table-engine`（`ae45194cbfd7a55b6878e9078e9730a4e0630902`），确定性语义芯片与本体装载统一走 `pipeline_runtime 0.4.0`（`appsdk@792244f20b24cf6631aaade3a36713af63adcb5b`），治理验收使用 `appsdk verify`、`appsdk requirements verify` 与 `~/.agents/skills/appsdk-project-governance/SKILL.md`
 - `android/docs/decisions/2026-10-24-cli-daemon-release-process.md`：CLI/daemon 发布单元、跨平台验收、next/latest 提升与回滚；执行状态见 `android/docs/goals/cli-daemon-release-plan.md`
 - `packages/cli/README.md`：`zterm` 命令、共享配置、本地 tarball 安装和 CLI 当前验收状态
+- `android/docs/decisions/2026-12-21-terminal-policy-chips-truth.md`：终端 buffer 纯策略 crate `zterm-terminal`（`terminal_planner.rs` + 零 import `terminal_wasm`）与 TS 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源
 - `android/docs/wiki/cli.md`：CLI、daemon launcher 与三 payload 分发的 worker-readable 入口
 - `android/docs/spec.md`：产品范围与验收
