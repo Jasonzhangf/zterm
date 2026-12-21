@@ -1006,13 +1006,16 @@ pub fn clipboard_read_echo_chips() -> impl CompositeChip<ClipboardReadEchoColdPo
 }
 // ---------------------------------------------------------------------------------------------
 // Wave 1: encoder-pool demand aggregation + focus/network cohort arbitration, and stream-start
-// mode/stage admission. Every circuit wires the shared L0 chips from `crate::l0_chips`
-// (`decide_flag_row`, `fold_lanes`) between domain classify/project steps.
+// mode/stage admission. Every circuit wires the shared L0 operators from
+// `pipeline_runtime::operators::{flag_lut, fold}` (`decide_flag_row`, `fold_lanes`)
+// between domain classify/project steps.
 // ---------------------------------------------------------------------------------------------
 use crate::encoder_pool::{EncoderQualityLane, EncodingDemand, SubscriberNetworkTier};
-use crate::l0_chips::{
-    decide_flag_row, fold_lanes, FlagRow, FlagRowPolicy, FlagRowTable, LaneFold, LaneFoldRule,
-    LaneFoldTable, Lanes, Tagged, ANY, IS, NOT,
+use pipeline_runtime::operators::flag_lut::{
+    decide_flag_row, FlagRow, FlagRowPolicy, FlagRowTable, Tagged, ANY, IS, NOT,
+};
+use pipeline_runtime::operators::fold::{
+    fold_lanes, LaneFold, LaneFoldRule, LaneFoldTable, Lanes,
 };
 
 /// Demand lanes: `[bitrate_bps, fps, gop, shows_cursor, game_mode]`.

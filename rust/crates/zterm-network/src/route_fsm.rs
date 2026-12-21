@@ -1,10 +1,11 @@
+// @chip:circuit-pure
 //! Rust-native connection route FSM (`net.route.transition`), aligned with
 //! `packages/shared/src/remote-window/network-route-fsm.ts`:
 //! `LAN > Public P2P > Tailscale > Relay`.
 
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
-use pipeline_runtime::ontology::operators::{cmp, logic, lut};
+use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use serde::{Deserialize, Serialize};
 

@@ -67,6 +67,8 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/ice_policy.rs",
   "rust/crates/zterm-network/src/pacer_policy.rs",
   "rust/crates/zterm-network/src/qos_circuit.rs",
+  "rust/crates/zterm-network/src/client_route.rs",
+  "rust/crates/zterm-network/src/client_abr.rs",
   "rust/crates/zterm-capture-vt/src/capture_policy_chips.rs",
   "rust/crates/zterm-input/src/input_policy_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
@@ -112,6 +114,8 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/qos_tables.rs",
   "rust/crates/zterm-network/src/qos_fsm.rs",
   "rust/crates/zterm-network/src/qos_circuit.rs",
+  "rust/crates/zterm-network/src/client_route.rs",
+  "rust/crates/zterm-network/src/client_abr.rs",
 ];
 
 function stripRustCommentsAndStrings(src) {
@@ -428,8 +432,12 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
     const raw = readFileSync(abs, "utf8");
     const prod = raw.split("#[cfg(test)]")[0];
-    if (!prod.includes("pipeline_runtime::ontology::operators")) {
-      errors.push(`${relCircuit} must import global pipeline_runtime::ontology::operators`);
+    if (!prod.includes("pipeline_runtime::operators")) {
+      errors.push(`${relCircuit} must import global pipeline_runtime::operators`);
+    }
+    const pureCircuitHeader = "// " + "@chip:" + "circuit-pure";
+    if (!raw.startsWith(pureCircuitHeader)) {
+      errors.push(`${relCircuit} must declare ${pureCircuitHeader} header`);
     }
     const cleaned = stripRustCommentsAndStrings(prod);
     const lines = cleaned.split("\n");

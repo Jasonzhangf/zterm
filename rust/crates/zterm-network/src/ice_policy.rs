@@ -1,3 +1,4 @@
+// @chip:circuit-pure
 //! Table-driven ICE candidate classification, Tailscale/LAN priority scheduling,
 //! and SDP rewriting (`net.ice.schedule`). Reads configurable delays/priorities from
 //! `active_network_policy().profile.ice`.
@@ -5,7 +6,7 @@
 use crate::config::{active_network_policy, IcePolicyConfig};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
-use pipeline_runtime::ontology::operators::{cmp, logic, mux};
+use pipeline_runtime::operators::{cmp, logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use std::collections::HashSet;
 

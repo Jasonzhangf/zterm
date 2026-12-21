@@ -1,11 +1,14 @@
 //! `zterm-network`: standalone, zero-IO, chip-compiled, table-wired, SHA-256-locked
 //! network connection & QoS policy crate.
 //!
-//! Global reference sample project for AppSDK `pipeline_runtime::ontology::operators`:
+//! Global reference sample project for AppSDK `pipeline_runtime::operators`:
 //! zero dependency on `webrtc`, `tokio`, OS APIs, or UI shells, and zero handwritten
-//! `if` / `match` branches in the 7 pure policy circuit modules (`scenario`, `route_fsm`,
-//! `ice_policy`, `pacer_policy`, `qos_tables`, `qos_fsm`, `qos_circuit`).
+//! `if` / `match` branches in the 9 pure policy circuit modules (`scenario`, `route_fsm`,
+//! `ice_policy`, `pacer_policy`, `qos_tables`, `qos_fsm`, `qos_circuit`,
+//! `client_route`, `client_abr`).
 
+pub mod client_abr;
+pub mod client_route;
 pub mod config;
 pub mod debug_audit;
 pub mod ice_policy;
@@ -16,12 +19,21 @@ pub mod qos_tables;
 pub mod route_fsm;
 pub mod scenario;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub use config::{
     active_network_policy, compute_payload_sha256, load_active_network_policy_from_path,
     load_locked_baseline, validate_floor_invariants, ActiveNetworkPolicy, CompactIdrPlan,
     IcePolicyConfig, NetworkPolicyError, NetworkPolicyLockFile, NetworkPolicyOverrideFile,
     NetworkPolicyPayload, PacerPolicyConfig, PolicyLockStatus, ProbePolicyConfig,
     QueuePolicyConfig, StartupPolicyConfig, VtRatePolicyConfig,
+};
+#[cfg(target_arch = "wasm32")]
+pub use config::{
+    active_network_policy, compute_payload_sha256, load_locked_baseline,
+    validate_floor_invariants, ActiveNetworkPolicy, CompactIdrPlan, IcePolicyConfig,
+    NetworkPolicyError, NetworkPolicyLockFile, NetworkPolicyOverrideFile, NetworkPolicyPayload,
+    PacerPolicyConfig, PolicyLockStatus, ProbePolicyConfig, QueuePolicyConfig, StartupPolicyConfig,
+    VtRatePolicyConfig,
 };
 pub use debug_audit::{build_status_json, NetworkPolicyDebugSummary, NetworkStreamDebugContext};
 pub use qos_circuit::{
@@ -168,6 +180,54 @@ pub const NETWORK_CHIP_WIRING_TABLE: &[NetworkChipWiringEdge] = &[
         port: "qos_action_out",
         circuit_id: "net.qos.tick",
     },
+    NetworkChipWiringEdge {
+        from_chip: "client_extract_ice_facts",
+        to_chip: "client_decide_ice_policy",
+        port: "client_ice_policy_facts",
+        circuit_id: "net.client_route.ice_policy",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "client_scan_path_label",
+        to_chip: "client_decide_path_kind",
+        port: "client_path_token_facts",
+        circuit_id: "net.client_route.path_classify",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "client_derive_post_transition_ice",
+        to_chip: "client_decide_transition_plan",
+        port: "client_transition_plan_facts",
+        circuit_id: "net.client_route.transition",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_abr_smooth_bitrate_facts",
+        to_chip: "decide_abr_smooth_bitrate_scale",
+        port: "classified_abr_smooth_bitrate_facts",
+        circuit_id: "net.client_abr.smooth_scale",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_client_codec_request",
+        to_chip: "decide_client_codec_negotiation",
+        port: "classified_client_codec_request",
+        circuit_id: "net.client_abr.codec_negotiation",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_abr_loss_attribution_facts",
+        to_chip: "decide_abr_loss_attribution",
+        port: "classified_abr_loss_attribution_facts",
+        circuit_id: "net.client_abr.loss_attribution",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_abr_auto_route_facts",
+        to_chip: "decide_abr_auto_route_switch",
+        port: "classified_abr_auto_route_facts",
+        circuit_id: "net.client_abr.auto_route_switch",
+    },
+    NetworkChipWiringEdge {
+        from_chip: "classify_abr_step_phase_facts",
+        to_chip: "decide_abr_step_phase_action",
+        port: "classified_abr_step_phase_facts",
+        circuit_id: "net.client_abr.step",
+    },
 ];
 
 pub fn chip_wiring_json() -> serde_json::Value {
@@ -265,12 +325,18 @@ mod zero_branch_tests {
             ("qos_tables.rs", include_str!("qos_tables.rs")),
             ("qos_fsm.rs", include_str!("qos_fsm.rs")),
             ("qos_circuit.rs", include_str!("qos_circuit.rs")),
+            ("client_route.rs", include_str!("client_route.rs")),
+            ("client_abr.rs", include_str!("client_abr.rs")),
         ];
         for (name, raw) in files {
+            assert!(
+                raw.starts_with("// @chip:circuit-pure"),
+                "{name} must start with // @chip:circuit-pure"
+            );
             let prod = strip_cfg_test(raw);
             assert!(
-                prod.contains("pipeline_runtime::ontology::operators"),
-                "{name} must import pipeline_runtime::ontology::operators"
+                prod.contains("pipeline_runtime::operators"),
+                "{name} must import pipeline_runtime::operators"
             );
             let code = strip_comments_and_strings(prod);
             for (line_no, line) in code.lines().enumerate() {

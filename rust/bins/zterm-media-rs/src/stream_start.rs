@@ -331,13 +331,13 @@ enum AtlasStagePlacementPolicy {
 
 // (workspace, adapt_geometry) -> placement policy
 // @table:decisions object=DesktopStage module=stream_start
-const ATLAS_STAGE_PLACEMENT_POLICY_TABLE: &[crate::l0_chips::FlagRow<AtlasStagePlacementPolicy, 2>] = &[
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT], out: AtlasStagePlacementPolicy::PreserveNativeLiveBounds },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS], out: AtlasStagePlacementPolicy::StageOnDesktop },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY], out: AtlasStagePlacementPolicy::StageOnDesktop },
+const ATLAS_STAGE_PLACEMENT_POLICY_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<AtlasStagePlacementPolicy, 2>] = &[
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT], out: AtlasStagePlacementPolicy::PreserveNativeLiveBounds },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: AtlasStagePlacementPolicy::StageOnDesktop },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY], out: AtlasStagePlacementPolicy::StageOnDesktop },
 ];
-const ATLAS_STAGE_PLACEMENT_POLICY: crate::l0_chips::FlagRowPolicy<'static, AtlasStagePlacementPolicy, 2> =
-    crate::l0_chips::FlagRowPolicy { rules: ATLAS_STAGE_PLACEMENT_POLICY_TABLE };
+const ATLAS_STAGE_PLACEMENT_POLICY: pipeline_runtime::operators::flag_lut::FlagRowPolicy<'static, AtlasStagePlacementPolicy, 2> =
+    pipeline_runtime::operators::flag_lut::FlagRowPolicy { rules: ATLAS_STAGE_PLACEMENT_POLICY_TABLE };
 
 fn resolve_atlas_stage_placement_policy(
     workspace: bool,
@@ -446,14 +446,14 @@ enum StageTransitionPendingDecision {
 
 // (has_pending, same_conn_owner, candidate) -> decision
 // @table:decisions object=DesktopStage module=stream_start
-const STAGE_TRANSITION_PENDING_TABLE: &[crate::l0_chips::FlagRow<StageTransitionPendingDecision, 3>] = &[
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY], out: StageTransitionPendingDecision::Allow },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS], out: StageTransitionPendingDecision::Allow },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT], out: StageTransitionPendingDecision::Reject },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY], out: StageTransitionPendingDecision::Reject },
+const STAGE_TRANSITION_PENDING_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<StageTransitionPendingDecision, 3>] = &[
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY], out: StageTransitionPendingDecision::Allow },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: StageTransitionPendingDecision::Allow },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT], out: StageTransitionPendingDecision::Reject },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY], out: StageTransitionPendingDecision::Reject },
 ];
-const STAGE_TRANSITION_PENDING_POLICY: crate::l0_chips::FlagRowPolicy<'static, StageTransitionPendingDecision, 3> =
-    crate::l0_chips::FlagRowPolicy { rules: STAGE_TRANSITION_PENDING_TABLE };
+const STAGE_TRANSITION_PENDING_POLICY: pipeline_runtime::operators::flag_lut::FlagRowPolicy<'static, StageTransitionPendingDecision, 3> =
+    pipeline_runtime::operators::flag_lut::FlagRowPolicy { rules: STAGE_TRANSITION_PENDING_TABLE };
 
 fn decide_stage_transition_pending(
     has_pending: bool,
@@ -1325,13 +1325,13 @@ enum GroupConflictCandidateAction {
 
 // (has_suggestion, matches_existing_active_group) -> action
 // @table:decisions object=DesktopStage module=stream_start
-const GROUP_CONFLICT_CANDIDATE_RULES: &[crate::l0_chips::FlagRow<GroupConflictCandidateAction, 2>] = &[
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT], out: GroupConflictCandidateAction::IncludeActiveAndSuggested },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS], out: GroupConflictCandidateAction::IncludeActiveOnly },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY], out: GroupConflictCandidateAction::IncludeActiveOnly },
+const GROUP_CONFLICT_CANDIDATE_RULES: &[pipeline_runtime::operators::flag_lut::FlagRow<GroupConflictCandidateAction, 2>] = &[
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT], out: GroupConflictCandidateAction::IncludeActiveAndSuggested },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: GroupConflictCandidateAction::IncludeActiveOnly },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY], out: GroupConflictCandidateAction::IncludeActiveOnly },
 ];
-const GROUP_CONFLICT_CANDIDATE_POLICY: crate::l0_chips::FlagRowPolicy<'static, GroupConflictCandidateAction, 2> =
-    crate::l0_chips::FlagRowPolicy { rules: GROUP_CONFLICT_CANDIDATE_RULES };
+const GROUP_CONFLICT_CANDIDATE_POLICY: pipeline_runtime::operators::flag_lut::FlagRowPolicy<'static, GroupConflictCandidateAction, 2> =
+    pipeline_runtime::operators::flag_lut::FlagRowPolicy { rules: GROUP_CONFLICT_CANDIDATE_RULES };
 
 fn decide_group_conflict_candidates(
     has_suggestion: bool,
@@ -1350,16 +1350,16 @@ enum SharedGroupMutationAction {
 
 // (is_workspace_atlas, not_candidate, not_overview, has_shared_source_with_siblings, new_key_differs) -> action
 // @table:decisions object=HardwareEncoder module=stream_start
-const SHARED_GROUP_MUTATION_TABLE: &[crate::l0_chips::FlagRow<SharedGroupMutationAction, 5>] = &[
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS], out: SharedGroupMutationAction::MigrateSiblingsInPlace },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY, crate::l0_chips::ANY, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT], out: SharedGroupMutationAction::KeepSeparate },
+const SHARED_GROUP_MUTATION_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<SharedGroupMutationAction, 5>] = &[
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS], out: SharedGroupMutationAction::MigrateSiblingsInPlace },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY, pipeline_runtime::operators::flag_lut::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::NOT], out: SharedGroupMutationAction::KeepSeparate },
 ];
-const SHARED_GROUP_MUTATION_POLICY: crate::l0_chips::FlagRowPolicy<'static, SharedGroupMutationAction, 5> =
-    crate::l0_chips::FlagRowPolicy { rules: SHARED_GROUP_MUTATION_TABLE };
+const SHARED_GROUP_MUTATION_POLICY: pipeline_runtime::operators::flag_lut::FlagRowPolicy<'static, SharedGroupMutationAction, 5> =
+    pipeline_runtime::operators::flag_lut::FlagRowPolicy { rules: SHARED_GROUP_MUTATION_TABLE };
 
 fn decide_shared_group_mutation(
     is_workspace_atlas: bool,
@@ -1477,13 +1477,13 @@ enum WindowTargetRebindAction {
 
 // (exact_found_on_screen, has_live_on_screen_app_match) -> action
 // @table:decisions object=DesktopStage module=stream_start
-const WINDOW_TARGET_REBIND_TABLE: &[crate::l0_chips::FlagRow<WindowTargetRebindAction, 2>] = &[
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::ANY], out: WindowTargetRebindAction::KeepExact },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::IS], out: WindowTargetRebindAction::RebindToLiveOnScreenSibling },
-    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::NOT], out: WindowTargetRebindAction::KeepUnresolved },
+const WINDOW_TARGET_REBIND_TABLE: &[pipeline_runtime::operators::flag_lut::FlagRow<WindowTargetRebindAction, 2>] = &[
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::IS, pipeline_runtime::operators::flag_lut::ANY], out: WindowTargetRebindAction::KeepExact },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::IS], out: WindowTargetRebindAction::RebindToLiveOnScreenSibling },
+    pipeline_runtime::operators::flag_lut::FlagRow { when: [pipeline_runtime::operators::flag_lut::NOT, pipeline_runtime::operators::flag_lut::NOT], out: WindowTargetRebindAction::KeepUnresolved },
 ];
-const WINDOW_TARGET_REBIND_POLICY: crate::l0_chips::FlagRowPolicy<'static, WindowTargetRebindAction, 2> =
-    crate::l0_chips::FlagRowPolicy { rules: WINDOW_TARGET_REBIND_TABLE };
+const WINDOW_TARGET_REBIND_POLICY: pipeline_runtime::operators::flag_lut::FlagRowPolicy<'static, WindowTargetRebindAction, 2> =
+    pipeline_runtime::operators::flag_lut::FlagRowPolicy { rules: WINDOW_TARGET_REBIND_TABLE };
 
 fn row_is_live_on_screen(row: &Value) -> bool {
     row.get("isOnScreen").and_then(Value::as_bool) != Some(false)

@@ -470,7 +470,7 @@ pub(crate) fn pack_fixed_slots_non_overlapping(
     (placed, overflow)
 }
 
-use crate::l0_chips::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
+use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum StreamPlacement {

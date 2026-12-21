@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use thiserror::Error;
@@ -318,6 +319,7 @@ pub fn load_locked_baseline() -> Result<ActiveNetworkPolicy, NetworkPolicyError>
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn default_override_policy_path() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("ZTERM_NETWORK_POLICY_PATH") {
         let trimmed = explicit.trim();
@@ -329,6 +331,7 @@ pub fn default_override_policy_path() -> Option<PathBuf> {
     Some(PathBuf::from(home).join(".zterm").join("network-policy.json"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn load_active_network_policy_from_path(override_path: Option<&Path>) -> ActiveNetworkPolicy {
     let baseline = load_locked_baseline().expect("locked network policy baseline must verify SHA-256 and floor invariants");
     let Some(path) = override_path else {
@@ -395,11 +398,21 @@ pub fn load_active_network_policy_from_path(override_path: Option<&Path>) -> Act
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn active_network_policy() -> &'static ActiveNetworkPolicy {
     static ACTIVE: OnceLock<ActiveNetworkPolicy> = OnceLock::new();
     ACTIVE.get_or_init(|| {
         let path = default_override_policy_path();
         load_active_network_policy_from_path(path.as_deref())
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn active_network_policy() -> &'static ActiveNetworkPolicy {
+    static ACTIVE: OnceLock<ActiveNetworkPolicy> = OnceLock::new();
+    ACTIVE.get_or_init(|| {
+        load_locked_baseline()
+            .expect("locked network policy baseline must verify SHA-256 and floor invariants")
     })
 }
 
