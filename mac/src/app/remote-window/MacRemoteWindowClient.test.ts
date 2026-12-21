@@ -1643,4 +1643,84 @@ describe('MacRemoteWindowClient', () => {
       standaloneClient.dispose();
     }
   });
+
+  it('keeps setHostCapabilities idempotent and avoids emitting redundant snapshots', () => {
+    const client = new MacRemoteWindowClient(
+      {
+        sendRawJson: () => true,
+        onServerMessage: () => () => {},
+      },
+      false,
+      'caps-idempotent-test',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'standalone',
+      ['codec:h264', 'codec:hevc'],
+    );
+    let emits = 0;
+    const unsub = client.subscribe(() => { emits += 1; });
+    try {
+      expect(emits).toBe(1);
+      client.setHostCapabilities(['codec:h264', 'codec:hevc']);
+      expect(emits).toBe(1);
+      client.setHostCapabilities(['codec:h264']);
+      expect(emits).toBe(2);
+      client.setHostCapabilities(['codec:h264']);
+      expect(emits).toBe(2);
+    } finally {
+      unsub();
+      client.dispose();
+    }
+  });
+
+  it('allows restored group tabs with preferredTargetId to zero-copy join live shared groups', async () => {
+    const appA = makeTarget('100', 'app-window');
+    appA.videoTarget.pid = 10;
+    appA.videoTarget.ownerName = 'Safari';
+    appA.videoTarget.title = 'Safari';
+    const appB = makeTarget('200', 'app-window');
+    appB.videoTarget.pid = 20;
+    appB.videoTarget.ownerName = 'iTerm2';
+    appB.videoTarget.title = 'iTerm2';
+    const liveGroup = {
+      groupId: 'app-group:-11:999:0',
+      kind: 'app-group',
+      suggested: false,
+      members: [
+        { targetId: '100', pid: 10, windowId: '100', title: 'Safari' },
+        { targetId: '200', pid: 20, windowId: '200', title: 'iTerm2' },
+      ],
+    };
+    const sent: Array<Record<string, any>> = [];
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const groupClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'restored-group-joins-live',
+      '200',
+      undefined,
+      { appName: 'iTerm2', title: 'iTerm2' },
+      undefined,
+      'group',
+      ['codec:h264'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [appA, appB], activeGroups: [liveGroup] },
+      } as unknown as BridgeServerMessage);
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg).toBeTruthy();
+      expect(startMsg?.payload?.joinGroupId).toBe('app-group:-11:999:0');
+      expect(startMsg?.payload?.target?.streamTargetId).toBe('200');
+      expect(groupClient.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual(['100', '200']);
+    } finally {
+      groupClient.dispose();
+    }
+  });
 });

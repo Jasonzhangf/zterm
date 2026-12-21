@@ -588,7 +588,11 @@ export class MacRemoteWindowClient {
   }
 
   setHostCapabilities(capabilities?: readonly string[] | null) {
-    const next = capabilities ? [...capabilities] : [];
+    const next = capabilities ? capabilities.map((cap) => String(cap)) : [];
+    const prev = this.hostCapabilities;
+    if (prev.length === next.length && prev.every((v, i) => v === next[i])) {
+      return;
+    }
     this.hostCapabilities = next;
     this.setSnapshot({ hostCapabilities: next });
   }
@@ -1854,7 +1858,7 @@ export class MacRemoteWindowClient {
         const sourceBehavior = resolveMacStreamSourceBehavior(this.streamSourceKind);
         const allowGroupRestore = sourceBehavior.allowAutoJoinSharedGroup;
         const hasLocalMultiPreference = allowGroupRestore && (this.preferredSelectedApps.length >= 2 || this.preferredSelectedTargetIds.length >= 2);
-        const hasExplicitSingleTarget = Boolean(this.preferredTargetId || this.preferredApp);
+        const hasExplicitSingleTarget = !allowGroupRestore && Boolean(this.preferredTargetId || this.preferredApp);
         // @table:decisions object=MacRemoteWindowTargetsCatalogPolicy module=MacRemoteWindowClient
         const initialGroupSourceRules: readonly {
           readonly liveGroupReady: boolean | undefined;
@@ -1906,10 +1910,13 @@ export class MacRemoteWindowClient {
             ?? targets.find((t) => isRemoteWindowBrowserTarget(t))
             ?? null)
           : null;
+        const focusedGroupMember = chosenGroupTargets.length >= 2 && this.preferredTargetId
+          ? chosenGroupTargets.find((t) => t.streamTargetId === this.preferredTargetId)
+          : undefined;
         const nextTarget = !streamId && targets.length > 0
           ? (displayMatch
             ?? browserMatch
-            ?? (chosenGroupTargets.length >= 2 ? chosenGroupTargets[0]! : null)
+            ?? (chosenGroupTargets.length >= 2 ? (focusedGroupMember ?? chosenGroupTargets[0]!) : null)
             ?? resolveStreamTargetSelectionDecision({
               targets,
               activeTargetId: activeTarget?.streamTargetId
