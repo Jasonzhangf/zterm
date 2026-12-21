@@ -1,18 +1,15 @@
 /**
- * Pure zero-IO declarative table-driven FSM operator for Android / client top-level page navigation
- * (Table 1: CONNECTIONS <-> TERMINAL / STREAM / SETTINGS / CONNECTION_PROPERTIES).
+ * Pure zero-IO client top-level page navigation FSM operator
+ * (CONNECTIONS <-> TERMINAL / STREAM / SETTINGS / CONNECTION_PROPERTIES).
  *
- * Explicitly separates STREAM from TERMINAL so launching a remote-window stream never requires
- * activating or hijacking a TUI session.
+ * Explicitly separates STREAM from TERMINAL so launching a remote-window stream
+ * never requires activating or hijacking a TUI session. Runtime truth is owned
+ * by the pure Rust circuit module `zterm_network::app_page_navigation` through
+ * zero-import `network_wasm`; exported tables below are compatibility/audit data.
  */
 
 import type { FsmEnabledOp } from './index';
-import {
-  evaluateEnabledOpsTable,
-  evaluateFsmTable,
-  type FsmEnabledOpRow,
-  type FsmTransitionRow,
-} from './table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export type AppPageNavState =
   | 'CONNECTIONS'
@@ -50,122 +47,31 @@ export type AppPageNavEvent =
   | { type: 'SWITCH_TO_TUI'; sessionId: string; explicitUserIntent: boolean }
   | { type: 'BACK_TO_HOME' };
 
-export const APP_PAGE_NAV_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
-  AppPageNavState,
-  AppPageNavMemory,
-  AppPageNavOp
->[] = [
-  { op: 'openTuiSession', allowedStates: ['CONNECTIONS', 'TERMINAL'], disabledReason: (m) => `cannot open TUI directly from ${m.state}` },
-  { op: 'openStream', allowedStates: ['CONNECTIONS', 'TERMINAL'], disabledReason: (m) => `cannot open stream from ${m.state}` },
-  { op: 'openSettings', allowedStates: ['CONNECTIONS', 'TERMINAL', 'STREAM'], disabledReason: (m) => `settings unavailable in ${m.state}` },
-  { op: 'openHostProps', allowedStates: ['CONNECTIONS'], disabledReason: (m) => `host editor only opens from CONNECTIONS (${m.state})` },
-  { op: 'closeStream', allowedStates: ['STREAM'], disabledReason: 'not in STREAM' },
-  { op: 'switchToTui', allowedStates: ['STREAM'], disabledReason: 'not in STREAM' },
-  { op: 'backToHome', allowedStates: ['TERMINAL', 'STREAM', 'SETTINGS', 'CONNECTION_PROPERTIES'], disabledReason: 'already on CONNECTIONS' },
-];
+export const APP_PAGE_NAV_ENABLED_OPS_TABLE: readonly {
+  readonly op: AppPageNavOp;
+  readonly allowedStates: readonly AppPageNavState[];
+}[] = Object.freeze([
+  { op: 'openTuiSession', allowedStates: ['CONNECTIONS', 'TERMINAL'] },
+  { op: 'openStream', allowedStates: ['CONNECTIONS', 'TERMINAL'] },
+  { op: 'openSettings', allowedStates: ['CONNECTIONS', 'TERMINAL', 'STREAM'] },
+  { op: 'openHostProps', allowedStates: ['CONNECTIONS'] },
+  { op: 'closeStream', allowedStates: ['STREAM'] },
+  { op: 'switchToTui', allowedStates: ['STREAM'] },
+  { op: 'backToHome', allowedStates: ['TERMINAL', 'STREAM', 'SETTINGS', 'CONNECTION_PROPERTIES'] },
+]);
 
-export const APP_PAGE_NAV_TRANSITION_TABLE: readonly FsmTransitionRow<
-  AppPageNavState,
-  AppPageNavMemory,
-  AppPageNavEvent,
-  number
->[] = [
-  {
-    from: ['CONNECTIONS', 'TERMINAL'],
-    on: 'OPEN_TUI_SESSION',
-    guard: (_m, e) => e.type === 'OPEN_TUI_SESSION' && e.sessionId.trim().length > 0,
-    to: 'TERMINAL',
-    reduce: (m, e, nowMs, to) => ({
-      ...m,
-      state: to,
-      activeTuiSessionId: e.type === 'OPEN_TUI_SESSION' ? e.sessionId : m.activeTuiSessionId,
-      previousState: m.state,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: ['CONNECTIONS', 'TERMINAL', 'STREAM'],
-    on: 'OPEN_STREAM',
-    guard: (_m, e) => e.type === 'OPEN_STREAM' && e.streamSessionId.trim().length > 0,
-    to: 'STREAM',
-    reduce: (m, e, nowMs, to) => ({
-      ...m,
-      state: to,
-      // Explicitly preserve activeTuiSessionId untouched; never hijack TUI on stream launch.
-      activeStreamSessionId: e.type === 'OPEN_STREAM' ? e.streamSessionId : m.activeStreamSessionId,
-      previousState: m.state,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: 'STREAM',
-    on: 'CLOSE_STREAM',
-    to: 'CONNECTIONS',
-    reduce: (m, _e, nowMs, to) => ({
-      ...m,
-      state: to,
-      activeStreamSessionId: null,
-      previousState: m.state,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: 'STREAM',
-    on: 'SWITCH_TO_TUI',
-    guard: (_m, e) => e.type === 'SWITCH_TO_TUI' && !e.explicitUserIntent,
-    refuse: 'implicit switch from STREAM to TUI is forbidden',
-  },
-  {
-    from: 'STREAM',
-    on: 'SWITCH_TO_TUI',
-    guard: (_m, e) => e.type === 'SWITCH_TO_TUI' && e.explicitUserIntent && e.sessionId.trim().length > 0,
-    to: 'TERMINAL',
-    reduce: (m, e, nowMs, to) => ({
-      ...m,
-      state: to,
-      activeStreamSessionId: null,
-      activeTuiSessionId: e.type === 'SWITCH_TO_TUI' ? e.sessionId : m.activeTuiSessionId,
-      previousState: m.state,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: ['CONNECTIONS', 'TERMINAL', 'STREAM'],
-    on: 'OPEN_SETTINGS',
-    to: 'SETTINGS',
-    reduce: (m, _e, nowMs, to) => ({
-      ...m,
-      state: to,
-      previousState: m.state,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: 'CONNECTIONS',
-    on: 'OPEN_HOST_PROPS',
-    to: 'CONNECTION_PROPERTIES',
-    reduce: (m, e, nowMs, to) => ({
-      ...m,
-      state: to,
-      editingHostId: e.type === 'OPEN_HOST_PROPS' ? e.hostId : m.editingHostId,
-      previousState: m.state,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: ['TERMINAL', 'STREAM', 'SETTINGS', 'CONNECTION_PROPERTIES'],
-    on: 'BACK_TO_HOME',
-    to: 'CONNECTIONS',
-    reduce: (m, _e, nowMs, to) => ({
-      ...m,
-      state: to,
-      activeStreamSessionId: m.state === 'STREAM' ? null : m.activeStreamSessionId,
-      editingHostId: null,
-      previousState: m.state,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-];
+export const APP_PAGE_NAV_TRANSITION_TABLE: readonly {
+  readonly from: AppPageNavState | readonly AppPageNavState[] | '*';
+  readonly on: AppPageNavEvent['type'] | readonly AppPageNavEvent['type'][];
+}[] = Object.freeze([
+  { from: ['CONNECTIONS', 'TERMINAL'], on: 'OPEN_TUI_SESSION' },
+  { from: ['CONNECTIONS', 'TERMINAL', 'STREAM'], on: 'OPEN_STREAM' },
+  { from: 'STREAM', on: 'CLOSE_STREAM' },
+  { from: 'STREAM', on: 'SWITCH_TO_TUI' },
+  { from: ['CONNECTIONS', 'TERMINAL', 'STREAM'], on: 'OPEN_SETTINGS' },
+  { from: 'CONNECTIONS', on: 'OPEN_HOST_PROPS' },
+  { from: ['TERMINAL', 'STREAM', 'SETTINGS', 'CONNECTION_PROPERTIES'], on: 'BACK_TO_HOME' },
+]);
 
 export function createInitialAppPageNavMemory(nowMs = Date.now()): AppPageNavMemory {
   return {
@@ -179,7 +85,11 @@ export function createInitialAppPageNavMemory(nowMs = Date.now()): AppPageNavMem
 }
 
 export function enabledAppPageNavOperations(memory: AppPageNavMemory): EnabledAppPageNavOp[] {
-  return evaluateEnabledOpsTable(APP_PAGE_NAV_ENABLED_OPS_TABLE, memory, undefined);
+  const outcome = evalNetworkWasm<
+    { memory: AppPageNavMemory },
+    { operations: EnabledAppPageNavOp[] }
+  >('app_page_nav_enabled_ops', { memory });
+  return outcome.operations;
 }
 
 export function applyAppPageNavEvent(
@@ -187,8 +97,11 @@ export function applyAppPageNavEvent(
   event: AppPageNavEvent,
   nowMs = Date.now(),
 ): { memory: AppPageNavMemory; refusedReason?: string } {
-  const result = evaluateFsmTable(APP_PAGE_NAV_TRANSITION_TABLE, memory, event, nowMs);
-  return result.refusedReason !== undefined
-    ? { memory: result.memory, refusedReason: result.refusedReason }
-    : { memory: result.memory };
+  const outcome = evalNetworkWasm<
+    { memory: AppPageNavMemory; event: AppPageNavEvent; ctx: { nowMs: number } },
+    { memory: AppPageNavMemory; refusedReason?: string }
+  >('app_page_nav_transition', { memory, event, ctx: { nowMs } });
+  return outcome.refusedReason !== undefined
+    ? { memory: outcome.memory, refusedReason: outcome.refusedReason }
+    : { memory: outcome.memory };
 }

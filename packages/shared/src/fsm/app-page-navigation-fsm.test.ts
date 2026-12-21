@@ -49,4 +49,38 @@ describe('AppPageNavigationFSM (Table 1)', () => {
     expect(explicit.memory.activeTuiSessionId).toBe('tui-1');
     expect(explicit.memory.activeStreamSessionId).toBeNull();
   });
+
+  it('projects settings and host-properties routes and clears stale stream/host fields on home return', () => {
+    const home = createInitialAppPageNavMemory(100);
+    expect(isFsmOpEnabled(enabledAppPageNavOperations(home), 'backToHome')).toBe(false);
+    expect(enabledAppPageNavOperations(home).find((o) => o.op === 'closeStream')?.reason).toBe('not in STREAM');
+
+    const settings = applyAppPageNavEvent(home, { type: 'OPEN_SETTINGS' }, 200);
+    expect(settings.memory.state).toBe('SETTINGS');
+    expect(settings.memory.previousState).toBe('CONNECTIONS');
+    expect(settings.memory.enteredStateAtMs).toBe(200);
+    expect(settings.refusedReason).toBeUndefined();
+
+    const props = applyAppPageNavEvent(home, { type: 'OPEN_HOST_PROPS', hostId: 'host-7' }, 300);
+    expect(props.memory.state).toBe('CONNECTION_PROPERTIES');
+    expect(props.memory.editingHostId).toBe('host-7');
+
+    const backFromProps = applyAppPageNavEvent(props.memory, { type: 'BACK_TO_HOME' }, 400);
+    expect(backFromProps.memory.state).toBe('CONNECTIONS');
+    expect(backFromProps.memory.editingHostId).toBeNull();
+    expect(backFromProps.memory.previousState).toBe('CONNECTION_PROPERTIES');
+
+    const streamed = applyAppPageNavEvent(home, { type: 'OPEN_STREAM', streamSessionId: 'stream-1' }, 500).memory;
+    const backFromStream = applyAppPageNavEvent(streamed, { type: 'BACK_TO_HOME' }, 600);
+    expect(backFromStream.memory.state).toBe('CONNECTIONS');
+    expect(backFromStream.memory.activeStreamSessionId).toBeNull();
+    expect(backFromStream.memory.editingHostId).toBeNull();
+  });
+
+  it('refuses empty session ids without mutating memory', () => {
+    const home = createInitialAppPageNavMemory(100);
+    const refused = applyAppPageNavEvent(home, { type: 'OPEN_TUI_SESSION', sessionId: '   ' }, 200);
+    expect(refused.refusedReason).toBe('event OPEN_TUI_SESSION refused in state CONNECTIONS');
+    expect(refused.memory).toEqual(home);
+  });
 });
