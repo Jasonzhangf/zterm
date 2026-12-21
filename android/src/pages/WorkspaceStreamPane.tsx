@@ -1,5 +1,14 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { HOST_MAX_ATLAS_SLOTS, decideRow, isDesktopDisplayTarget, l0TableDecide, sessionSemanticOwnersMatch } from '@zterm/shared';
+import {
+  HOST_MAX_ATLAS_SLOTS,
+  decideRow,
+  encoderBudgetConflictSignalChannel,
+  isDesktopDisplayTarget,
+  l0TableDecide,
+  sessionSemanticOwnersMatch,
+  type EncoderBudgetConflictSignalPayload,
+} from '@zterm/shared';
+import type { WorkspaceLayoutConflict } from '../hooks/useWorkspaceEditor';
 import type { RemoteWindowOverlayProps } from '../lib/plugin-remote-window/remote-window-contract';
 import type { WorkspacePreparation } from '../lib/remote-window-message-runtime';
 import type { RemoteWindowStreamTargetManifest, WorkspaceContent } from '../lib/types';
@@ -54,7 +63,7 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
   workspaceCandidate?: boolean;
   onSingleWindowMode?: (active: boolean) => void;
   onWorkspacePrepared?: WorkspacePreparation;
-  onWorkspaceFailure?: (message: string) => void;
+  onWorkspaceFailure?: (message: string, conflict?: WorkspaceLayoutConflict) => void;
   onWorkspaceReady?: () => void;
   onAcceptSupportedGroup?: (
     group: import('@zterm/shared').RemoteWindowActiveEncoderGroup,
@@ -198,7 +207,18 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
   const pendingError = !launch && (session?.state === 'error' || session?.state === 'disconnected' || session?.state === 'closed')
     && (session.lastError?.trim() || '主机连接已中断');
   const requested = useRef<string | null>(null);
+  const catalogTargetsRef = useRef<readonly RemoteWindowStreamTargetManifest[]>([]);
+  const activeStartStreamIdRef = useRef<string | null>(null);
+  const latestConflictRef = useRef<EncoderBudgetConflictSignalPayload | null>(null);
   const requestTargets = overlay.requestTargets;
+  useEffect(() => {
+    if (!workspaceCandidate) return;
+    return encoderBudgetConflictSignalChannel.subscribe((detail) => {
+      if (detail && detail.failedStreamId === activeStartStreamIdRef.current) {
+        latestConflictRef.current = detail;
+      }
+    });
+  }, [workspaceCandidate]);
   useEffect(() => {
     if (launch || connectedId || !host || error) return;
     try {
@@ -224,6 +244,7 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     let current = true;
     void requestTargets(connectedId).then(({ targets }) => {
       if (!current || !mounted.current) return;
+      catalogTargetsRef.current = targets;
       const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
       const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
         : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
@@ -301,7 +322,33 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
   function failure(reason: string) {
     if (currentIntent.current !== intent || phase.current === 'failed' || phase.current === 'cancelled' || !mounted.current || !onWorkspaceFailure) return;
     phase.current = 'failed';
-    onWorkspaceFailure(reason);
+    const captured = latestConflictRef.current;
+    const conflict: WorkspaceLayoutConflict | undefined = captured && (
+      (captured.activeGroups?.length ?? 0) > 0 || (captured.activeStreams?.length ?? 0) > 0
+    )
+      ? {
+          failedStreamId: captured.failedStreamId,
+          connectionRef: content.connectionRef,
+          maxEncoders: captured.maxEncoders ?? 2,
+          message: captured.message || reason,
+          ...(captured.activeGroups?.length
+            ? {
+                activeGroups: captured.activeGroups.map((group) => ({
+                  ...group,
+                  streamIds: [...group.streamIds],
+                  members: group.members.map((member) => ({ ...member })),
+                })),
+              }
+            : {}),
+          ...(captured.activeStreams?.length ? { activeStreams: [...captured.activeStreams] } : {}),
+          ...(catalogTargetsRef.current.length ? { catalogTargets: catalogTargetsRef.current } : {}),
+        }
+      : undefined;
+    if (conflict) {
+      onWorkspaceFailure(reason, conflict);
+    } else {
+      onWorkspaceFailure(reason);
+    }
   }
   useEffect(() => {
     if (message) failure(message);
@@ -400,6 +447,8 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
         const consumedJoinGroupId = !options.joinGroupId ? consumePendingJoinGroupId?.() : undefined;
         const effectiveJoinGroupId = options.joinGroupId || consumedJoinGroupId;
         const joiningExistingGroup = Boolean(effectiveJoinGroupId);
+        activeStartStreamIdRef.current = streamId;
+        latestConflictRef.current = null;
         return await onRequestRemoteWindowStreamStart(id, target, streamId, {
           ...options,
           ...(effectiveJoinGroupId ? { joinGroupId: effectiveJoinGroupId } : {}),

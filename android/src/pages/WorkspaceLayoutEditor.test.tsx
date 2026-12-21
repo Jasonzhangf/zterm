@@ -159,3 +159,67 @@ it('shows pre-stream merge checkboxes only when multiple eligible app slots shar
   const uncheckedLayout = handlers.onChange.mock.calls.at(-1)![0];
   expect(uncheckedLayout.panes[1]!.tabs[0]!.content.streamIsolation).toBe('solo');
 });
+
+it('renders selectable supported-group confirmation options and Yes button on host group conflict', () => {
+  const onAcceptConflictGroup = vi.fn();
+  const handlers = { ...props(), onAcceptConflictGroup };
+  const activeGroup = {
+    groupId: 'app-group:-11:100:0',
+    kind: 'app-group' as const,
+    title: 'App 组合 (2 个窗口)',
+    subscriberCount: 1,
+    streamIds: ['s1'],
+    width: 1800,
+    height: 1000,
+    fps: 30,
+    bitrateBps: 4_000_000,
+    members: [
+      { targetId: 'app-window:10:1', pid: 10, windowId: '1', title: 'Gemini' },
+      { targetId: 'app-window:20:2', pid: 20, windowId: '2', title: 'Antigravity' },
+    ],
+  };
+  const displayGroup = {
+    groupId: 'display:0:0:4',
+    kind: 'display' as const,
+    title: '主显示器',
+    subscriberCount: 2,
+    streamIds: ['s2'],
+    width: 3840,
+    height: 2160,
+    fps: 30,
+    bitrateBps: 22_000_000,
+    members: [
+      { targetId: 'app-window:0:display:4', pid: 0, windowId: 'display:4', title: '主显示器' },
+    ],
+  };
+  const conflict = {
+    failedStreamId: 'rw-failed-1',
+    connectionRef: 'Mac',
+    maxEncoders: 2,
+    message: '当前组合与主机已支持的组合冲突（最多支持 1+4 共 5 个窗口），是否选择已经支持的这个组合？',
+    activeGroups: [displayGroup, activeGroup],
+  };
+
+  const { rerender } = render(
+    <WorkspaceLayoutEditor {...handlers} error={conflict.message} conflict={conflict} />,
+  );
+  expect(screen.getByTestId('workspace-layout-conflict-panel')).toBeTruthy();
+  const options = screen.getAllByRole('button').filter(b => b.dataset.testid?.startsWith('workspace-conflict-accept-'));
+  expect(options.map(b => b.dataset.testid)).toEqual([
+    'workspace-conflict-accept-app-group:-11:100:0',
+    'workspace-conflict-accept-display:0:0:4',
+  ]);
+  expect(screen.queryByRole('button', { name: '重新应用' })).toBeNull();
+  const confirmBtn = screen.getByTestId('workspace-layout-conflict-confirm');
+  expect(confirmBtn.textContent).toContain('是，使用已支持组合');
+
+  fireEvent.click(confirmBtn);
+  expect(onAcceptConflictGroup).toHaveBeenCalledWith(activeGroup, conflict);
+
+  fireEvent.click(screen.getByTestId('workspace-conflict-accept-display:0:0:4'));
+  expect(onAcceptConflictGroup).toHaveBeenCalledWith(displayGroup, conflict);
+
+  rerender(<WorkspaceLayoutEditor {...handlers} error="第 2 格所在主机不可用" />);
+  expect(screen.queryByTestId('workspace-layout-conflict-panel')).toBeNull();
+  expect(screen.getByRole('button', { name: '重新应用' })).toBeTruthy();
+});

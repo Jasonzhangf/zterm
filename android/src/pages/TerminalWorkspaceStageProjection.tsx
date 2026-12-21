@@ -121,7 +121,7 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onOpenSettings?: () => void;
   readonly onWorkspacePrepared?: (group: string, control: WorkspaceControl) => void;
   readonly onWorkspaceReady?: (group: string) => void;
-  readonly onWorkspaceFailure?: (error: string) => void;
+  readonly onWorkspaceFailure?: (error: string, conflict?: import('../hooks/useWorkspaceEditor').WorkspaceLayoutConflict) => void;
   readonly onWorkspaceStreamPlaying?: (
     workspaceId: string,
     paneId: string,
