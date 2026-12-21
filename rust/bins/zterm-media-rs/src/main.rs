@@ -683,12 +683,19 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let applied_snapshot: HashMap<encoder_pool::EncoderKey, EncodingDemand> = {
         state.shared_encoder_applied.lock().await.clone()
     };
-    let active_encoders = {
-        state.shared_encoders.lock().await.len()
+    let applied_encoding_by_key: HashMap<encoder_pool::EncoderKey, (u32, u32, u32)> = {
+        state
+            .shared_encoders
+            .lock()
+            .await
+            .iter()
+            .map(|(k, cap)| (*k, cap.applied_encoding()))
+            .collect()
     };
+    let active_encoders = applied_encoding_by_key.len();
     let total_outbound_bps: u64 = applied_snapshot
-        .values()
-        .map(|d| d.bitrate_bps as u64)
+        .iter()
+        .map(|(k, d)| applied_encoding_by_key.get(k).map(|(b, _, _)| *b).unwrap_or(d.bitrate_bps) as u64)
         .sum();
     let total_outbound_mbps = ((total_outbound_bps as f64) / 1_000_000.0 * 10.0).round() / 10.0;
     let active_streams: Vec<Value> = {
@@ -700,6 +707,10 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
                     .get(&active.encoder_key)
                     .map(|d| d.bitrate_bps)
                     .unwrap_or(active.demand.bitrate_bps);
+                let (applied_bps, applied_fps, applied_scale) = applied_encoding_by_key
+                    .get(&active.encoder_key)
+                    .copied()
+                    .unwrap_or((effective_bps, active.demand.fps, 100));
                 json!({
                     "streamId": stream_id,
                     "targetId": active.target_id,
@@ -714,7 +725,10 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
                     },
                     "relayOnly": active.relay_only,
                     "bitrateBps": effective_bps,
+                    "appliedBitrateBps": applied_bps,
                     "fps": active.demand.fps,
+                    "appliedFps": applied_fps,
+                    "appliedScalePct": applied_scale,
                     "width": active.canvas_width,
                     "height": active.canvas_height,
                 })

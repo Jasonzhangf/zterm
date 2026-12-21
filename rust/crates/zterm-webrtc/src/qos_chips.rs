@@ -322,6 +322,7 @@ pub(crate) struct QosProbeHotInput {
     pub(crate) base_ceiling_bps: u32,
     pub(crate) base_fps_cap: u32,
     pub(crate) sampling_full: bool,
+    pub(crate) clean_window_secs: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -401,9 +402,15 @@ fn chip_classify_probe_facts(cold: &QosProbeColdPolicy, hot: QosProbeHotInput) -
             && base_ceiling >= fps_plus_min_bps
             && hot.jitter_ms <= fps_plus_max_jitter_ms);
     let fps_headroom = base_fps_cap < probe.max_probe_fps && fps_plus_unlocked;
+    let clean_window_min_secs = match hot.path_class {
+        NetworkPathClass::LanDirect => 0,
+        NetworkPathClass::WanDirect => 60,
+        NetworkPathClass::Relay => 90,
+    };
     let eligible = hot.probe_enabled
         && hot.jitter_ms <= probe.max_probe_jitter_ms
         && !hot.has_learned_ceiling
+        && hot.clean_window_secs >= clean_window_min_secs
         && (hot.current_bps >= base_ceiling || hot.current_fps >= base_fps_cap)
         && (bps_headroom || fps_headroom);
     let incremented_streak = hot.clean_streak.saturating_add(1);
@@ -582,6 +589,7 @@ mod tests {
             base_ceiling_bps,
             base_fps_cap,
             sampling_full: true,
+            clean_window_secs: 120,
         }
     }
 
