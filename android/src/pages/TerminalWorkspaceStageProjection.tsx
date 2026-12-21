@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MinimalIcon } from '../components/ambient';
 import {
   formatRemoteWindowAppName,
