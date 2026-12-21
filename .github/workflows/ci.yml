@@ -215,7 +215,7 @@ jobs:
       - name: Fetch AppSDK 0.1.0019 / DAGPipe 0.4.0 SDK
         run: |
           git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout c78e563a9585b92b9e939cf144fdfd437fb9449d
+          git -C "$RUNNER_TEMP/appsdk" checkout b2ef3b323718b2ed142a004e2fdfe24ab4473bc3
           echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/appsdk/dagpipe" >> "$GITHUB_ENV"
           DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
@@ -290,7 +290,7 @@ jobs:
         if: ${{ needs.detect-changes.outputs.rust == 'true' }}
         run: |
           git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout c78e563a9585b92b9e939cf144fdfd437fb9449d
+          git -C "$RUNNER_TEMP/appsdk" checkout b2ef3b323718b2ed142a004e2fdfe24ab4473bc3
           DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
       - name: Exercise native streaming tables, semantic chips, and daemon-lite
