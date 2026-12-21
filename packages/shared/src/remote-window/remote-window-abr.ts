@@ -361,6 +361,28 @@ export function resolvePreferredVideoCodecOrder(
     : DEFAULT_CODEC_ORDER;
 }
 
+export function resolveRuntimePreferredVideoCodec(
+  pref: RemoteWindowPreferredCodec | string | null | undefined,
+  receiverCodecs?: ReadonlyArray<{ mimeType?: string | null }> | null,
+): 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1' {
+  const normalized = (pref ?? 'auto').trim().toLowerCase();
+  if (normalized === 'h264' || normalized === 'vp9' || normalized === 'vp8' || normalized === 'av1') {
+    return normalized;
+  }
+  const codecs =
+    receiverCodecs
+    ?? (typeof RTCRtpReceiver !== 'undefined' && typeof RTCRtpReceiver.getCapabilities === 'function'
+      ? RTCRtpReceiver.getCapabilities('video')?.codecs
+      : undefined);
+  const supportsHevc = Boolean(
+    codecs?.some((c) => {
+      const upper = (c?.mimeType ?? '').toUpperCase();
+      return upper.includes('/H265') || upper.includes('/HEVC');
+    }),
+  );
+  return supportsHevc ? 'hevc' : 'h264';
+}
+
 export function applyPreferredVideoCodecOrder(
   peerConnection: RTCPeerConnection,
   pref: RemoteWindowPreferredCodec | string | null | undefined,
@@ -379,7 +401,7 @@ export function applyPreferredVideoCodecOrder(
     const isAuto = !pref || String(pref).trim().toLowerCase() === 'auto';
     const order =
       isAuto && options?.hardwareFirst
-        ? ['H264', 'H265', 'HEVC', 'VP8', 'VP9', 'AV1']
+        ? ['H265', 'HEVC', 'H264', 'VP8', 'VP9', 'AV1']
         : resolvePreferredVideoCodecOrder(pref);
     const rank = (mimeType: string) => {
       const upper = mimeType.toUpperCase();

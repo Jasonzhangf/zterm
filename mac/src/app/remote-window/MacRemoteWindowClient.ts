@@ -93,6 +93,7 @@ import {
   writeStageFontTierConfig,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowVideoProfile,
+  resolveRuntimePreferredVideoCodec,
   type RemoteWindowResolutionMode,
   stepRemoteWindowAbr,
   workspaceWindowPixelSize,
@@ -828,7 +829,7 @@ export class MacRemoteWindowClient {
       maxFrameRateFps: this.snapshot.maxFrameRateFps,
       ...(this.snapshot.maxBitrateBps ? { maxBitrateBps: this.snapshot.maxBitrateBps } : {}),
       ...(this.snapshot.keyframeIntervalSec ? { keyframeIntervalSec: this.snapshot.keyframeIntervalSec } : {}),
-      ...(this.snapshot.preferredCodec ? { preferredCodec: this.snapshot.preferredCodec } : {}),
+      preferredCodec: resolveRuntimePreferredVideoCodec(this.snapshot.preferredCodec),
       cursorMode: this.snapshot.cursorMode,
       gameMode: this.snapshot.gameMode,
     });

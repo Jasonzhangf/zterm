@@ -12,6 +12,7 @@ import {
   resolveAdaptiveAbrCeilingPolicy,
   resolveAutoRouteRecommendation,
   resolvePreferredVideoCodecOrder,
+  resolveRuntimePreferredVideoCodec,
   resolveSlowStartBitrateBps,
   stepRemoteWindowAbr,
   updateBaselineRttMs,
@@ -229,6 +230,10 @@ describe('remote-window-abr shared operators', () => {
     expect(resolvePreferredVideoCodecOrder('h264')[0]).toBe('H264');
     expect(resolvePreferredVideoCodecOrder('hevc')[0]).toBe('H265');
     expect(resolvePreferredVideoCodecOrder('auto')).toEqual(['H265', 'HEVC', 'VP9', 'AV1', 'H264', 'VP8']);
+    expect(resolveRuntimePreferredVideoCodec('auto', [{ mimeType: 'video/H264' }, { mimeType: 'video/H265' }])).toBe('hevc');
+    expect(resolveRuntimePreferredVideoCodec(null, [{ mimeType: 'video/H264' }])).toBe('h264');
+    expect(resolveRuntimePreferredVideoCodec('h264', [{ mimeType: 'video/H265' }])).toBe('h264');
+    expect(resolveRuntimePreferredVideoCodec('hevc', [{ mimeType: 'video/H265' }])).toBe('hevc');
   });
 
   it('locks capture resolution in balanced/quality and only downscales in smooth mode', () => {

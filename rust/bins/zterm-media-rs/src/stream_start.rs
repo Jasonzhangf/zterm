@@ -2688,7 +2688,7 @@ pub(crate) async fn handle_start_v2(
     }
 
     let mut codec = match req.video_profile.preferred_codec.as_deref() {
-        Some("hevc") | Some("h265") => VideoCodec::Hevc,
+        Some("hevc") | Some("h265") if cfg!(target_os = "macos") => VideoCodec::Hevc,
         _ => VideoCodec::H264,
     };
     let game_mode = req.video_profile.game_mode.unwrap_or(false);
