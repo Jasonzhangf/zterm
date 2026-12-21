@@ -1272,4 +1272,122 @@ describe('MacRemoteWindowClient', () => {
       (globalThis as { window?: unknown }).window = origWindow;
     }
   });
+
+  it('surfaces supported groups on conflict error, updates selectedTargets on accept, and syncs shared group member changes', async () => {
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let receive: (msg: BridgeServerMessage) => void | Promise<void> = () => {};
+    const makeApp = (pid: number, wid: string, title: string): RemoteWindowStreamTargetManifest => ({
+      streamTargetId: `app-window:${pid}:${wid}`,
+      workspaceAtlas: true,
+      workspaceAtlasSlots: true,
+      sourcePixelWidth: 1200,
+      sourcePixelHeight: 800,
+      videoTarget: {
+        kind: 'app-window',
+        pid,
+        windowId: wid,
+        title,
+        ownerName: title,
+        isOnScreen: true,
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1200, height: 800 },
+      },
+      inputTarget: { kind: 'app-window', pid, windowId: wid },
+      focusPolicy: 'target-window',
+      inputRoute: 'window-native',
+      capture: { source: 'ScreenCaptureKit', frameWidth: 1200, frameHeight: 800 },
+    } as RemoteWindowStreamTargetManifest);
+    const appA = makeApp(10, '100', 'Chrome');
+    const appB = makeApp(20, '200', 'iTerm2');
+    const appC = makeApp(30, '300', 'Finder');
+
+    const client = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'host-group-conflict',
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { requestId: 'r1', targets: [appA, appB, appC] },
+      } as unknown as BridgeServerMessage);
+      client.startStream(appA, { width: 1280, height: 800 }, { selectedTargets: [appA, appB] });
+      const failedStreamId = client.getSnapshot().streamId!;
+
+      const activeGroup = {
+        groupId: 'app-group:-11:100:0',
+        kind: 'app-group' as const,
+        title: 'App 组合 (2 个窗口)',
+        subscriberCount: 1,
+        streamIds: ['other-s1'],
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        bitrateBps: 4_000_000,
+        members: [
+          { targetId: appA.streamTargetId, pid: 10, windowId: '100', title: 'Chrome' },
+          { targetId: appC.streamTargetId, pid: 30, windowId: '300', title: 'Finder' },
+        ],
+      };
+      await receive({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'req-conflict',
+          streamId: failedStreamId,
+          code: 'remote_window_source_unavailable',
+          message: '是否选择已经支持的这个组合？',
+          activeGroups: [activeGroup],
+        },
+      } as unknown as BridgeServerMessage);
+
+      const snapConflict = client.getSnapshot();
+      expect(snapConflict.encoderConflict?.activeGroups).toHaveLength(1);
+      expect(snapConflict.selectedTargets.map((t) => t.streamTargetId)).toEqual([
+        appA.streamTargetId,
+        appB.streamTargetId,
+      ]);
+
+      sent.length = 0;
+      client.acceptSupportedGroupConflict(activeGroup, { width: 1280, height: 800 });
+      expect(client.getSnapshot().encoderConflict).toBeNull();
+      expect(client.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual([
+        appA.streamTargetId,
+        appC.streamTargetId,
+      ]);
+      const joinStart = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(joinStart?.payload?.joinGroupId).toBe(activeGroup.groupId);
+
+      // Shared group member change broadcast updates selectedTargets and activeTarget in-place.
+      const nextStreamId = client.getSnapshot().streamId!;
+      await receive({
+        type: 'remote-window-atlas-layout',
+        payload: {
+          streamId: nextStreamId,
+          layoutRev: 2,
+          groupId: 'app-group:-11:200:0',
+          members: [
+            { targetId: appB.streamTargetId, pid: 20, windowId: '200', title: 'iTerm2' },
+            { targetId: appC.streamTargetId, pid: 30, windowId: '300', title: 'Finder' },
+          ],
+          atlasBounds: { x: 0, y: 0, w: 1920, h: 1080 },
+          tiledLayout: { cols: 2, rows: 2, slots: [] },
+        },
+      } as unknown as BridgeServerMessage);
+      expect(client.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual([
+        appB.streamTargetId,
+        appC.streamTargetId,
+      ]);
+      expect(client.getSnapshot().activeTarget?.streamTargetId).toBe(appB.streamTargetId);
+
+      // Suggested group omits joinGroupId so the client creates the supported 1+4 atlas.
+      sent.length = 0;
+      client.acceptSupportedGroupConflict({ ...activeGroup, groupId: 'suggested-app-group:123', suggested: true }, { width: 1280, height: 800 });
+      const suggestedStart = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(suggestedStart?.payload?.joinGroupId).toBeUndefined();
+    } finally {
+      client.dispose();
+    }
+  });
 });

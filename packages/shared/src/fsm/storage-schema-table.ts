@@ -278,6 +278,7 @@ export interface EncoderBudgetConflictSignalPayload {
     readonly height: number;
     readonly fps: number;
     readonly bitrateBps: number;
+    readonly suggested?: boolean;
     readonly members: ReadonlyArray<{
       readonly targetId: string;
       readonly pid: number;

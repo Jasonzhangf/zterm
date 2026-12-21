@@ -3,7 +3,7 @@ import {
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
 } from './remote-window-overlay-projection-policy';
-import { isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowQualityPreset } from '@zterm/shared';
+import { haveGroupMembersChanged, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -128,6 +128,8 @@ export interface RemoteWindowOverlayProps extends
   soloRailPreviewTargetRef?: string;
   workspaceCandidate?: boolean; workspaceSlotId?: string;
   onWorkspaceFailure?: (message: string) => void; onWorkspaceRetry?: () => void;
+  onAcceptSupportedGroup?: (group: RemoteWindowActiveEncoderGroup, targets: readonly RemoteWindowStreamTargetManifest[]) => void;
+  onSharedGroupMembersChanged?: (members: readonly RemoteWindowActiveEncoderGroupMember[], targets: readonly RemoteWindowStreamTargetManifest[]) => void;
   workspaceFocused?: boolean; workspacePreviewVisible?: boolean; onSetWorkspacePaneZoomed?: (zoomed: boolean) => void;
   resolveLaunchTarget?: (selected: RemoteWindowStreamTargetManifest, targets: RemoteWindowStreamTargetManifest[]) => RemoteWindowStreamTargetManifest | null;
   onStreamPlaying?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
@@ -184,45 +186,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false,
   workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasSelect, workspaceAtlasPreviews,
   soloRailPreviewCanvasMap, soloRailPreviewTargetRef,
-  workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed,
-  resolveLaunchTarget,
-  activeSessionId,
-  hostId,
-  sessionTransportReady = true,
-  appForegroundActive = true,
-  streamInvalidation = null,
-  routeLatencyFacts = null,
-  requestTargets,
-  startStream,
-  updateStreamQuality,
-  setBrowserUserAgentRequest,
-  updateFocus,
-  stopStream,
-  closeRemoteWindowStream,
-  unlockRemoteHost,
-  requestScreenshot,
-  sendInput: sendConfirmedInput,
-  resizeTargetWindow,
-  sendStageControl,
-  onInputDebug,
+  workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, onAcceptSupportedGroup, onSharedGroupMembersChanged, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed,
+  resolveLaunchTarget, activeSessionId, hostId, sessionTransportReady = true, appForegroundActive = true, streamInvalidation = null, routeLatencyFacts = null,
+  requestTargets, startStream, updateStreamQuality, setBrowserUserAgentRequest, updateFocus, stopStream, closeRemoteWindowStream, unlockRemoteHost, requestScreenshot,
+  sendInput: sendConfirmedInput, resizeTargetWindow, sendStageControl, onInputDebug,
   bottomInsetPx = 0, bottomChromeInsetPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
-  onOpenResourceDrawer,
-  onOpenStateChange,
-  onExplicitClose,
-  onPipSurfaceChange,
-  onBodySubscriptionSuppressedChange,
-  onInputContextChange,
-  onRequestKeyboard,
-  onVideoDebug,
-  onRemoteWindowMessage,
-  onImagePaste,
-  onFileAttach,
-  virtualMicActive = false,
-  virtualMicPending = false,
-  onToggleVirtualMic,
-  onChangeHostOrTarget,
-  workspaceMenuActions,
-  networkRouteControls,
+  onOpenResourceDrawer, onOpenStateChange, onExplicitClose, onPipSurfaceChange, onBodySubscriptionSuppressedChange, onInputContextChange, onRequestKeyboard,
+  onVideoDebug, onRemoteWindowMessage, onImagePaste, onFileAttach,
+  virtualMicActive = false, virtualMicPending = false, onToggleVirtualMic, onChangeHostOrTarget, workspaceMenuActions, networkRouteControls,
   renderStreamQuickBar, pendingStreamLaunchIntent = null, onStreamLaunchIntentConsumed, onStreamPlaying,
   browserEntryEnabled = true, browserOnly = false,
 }: RemoteWindowOverlayProps) {
@@ -952,6 +923,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     sendStageControl,
   });
 
+  const latestTargetsRef = useRef<readonly RemoteWindowStreamTargetManifest[]>([]);
+  latestTargetsRef.current = state.phase === 'targetLocked' || state.phase === 'pickerOpen' ? state.targets : [];
+  const handleSharedGroupMembersChanged = useCallback((members: readonly RemoteWindowActiveEncoderGroupMember[]) => { onSharedGroupMembersChanged?.(members, latestTargetsRef.current); }, [onSharedGroupMembersChanged]);
+
   useRemoteWindowControlMessages({
     inputActive: authority.input,
     workspaceAtlasTargetIds,
@@ -982,6 +957,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setRemoteTextInputBlurNonce,
     setInputError,
     onUnlockRequired: handleUnlockRequired,
+    onSharedGroupMembersChanged: onSharedGroupMembersChanged ? handleSharedGroupMembersChanged : undefined,
   });
 
   const startSelectedTarget = useRemoteWindowStreamStarter({
@@ -1538,6 +1514,12 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       <RemoteWindowEncoderEvictDialog
         pendingStreamId={pendingFocusStreamIdRef}
         failedStreamId={workspaceInteractionEnabled && state.phase === 'targetLocked' && state.streamStatus === 'error' ? state.streamId ?? null : null}
+        onAcceptSupportedGroup={onAcceptSupportedGroup ? (failedId, group) => {
+          if (state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamId !== failedId) return;
+          const membersChanged = haveGroupMembersChanged(workspaceAtlasTargetIds ?? [state.target.streamTargetId], group.members);
+          onAcceptSupportedGroup(group, state.targets);
+          if (!membersChanged) setStartRefusedReason(startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, undefined, group.suggested ? undefined : group.groupId)?.refusedReason ?? null);
+        } : undefined}
         onRetryAfterEvict={(failedId, evictId, joinGroupId) => {
           if (state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamId !== failedId) return;
           const result = startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, evictId || undefined, joinGroupId);

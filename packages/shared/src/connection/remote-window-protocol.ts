@@ -128,6 +128,7 @@ export interface RemoteWindowActiveEncoderGroup {
   height: number;
   fps: number;
   bitrateBps: number;
+  suggested?: boolean;
   members: RemoteWindowActiveEncoderGroupMember[];
 }
 
@@ -573,6 +574,7 @@ export interface RemoteWindowStreamStartedOfferV2Payload {
   };
   canvasLayout?: RemoteWindowCanvasLayoutV1;
   tiledLayout?: RemoteWindowTiledLayout;
+  groupId?: string;
   /** One-based positions in tiledLayout.slots order, which can differ from request order. */
   workspaceAtlasSlots?: number[];
   workspaceAttemptId?: string;
@@ -611,6 +613,8 @@ export interface RemoteWindowAtlasExpandingPayload {
 export interface RemoteWindowAtlasLayoutPayload {
   streamId: string;
   layoutRev: number;
+  groupId?: string;
+  members?: RemoteWindowActiveEncoderGroupMember[];
   atlasBounds: {
     x: number;
     y: number;

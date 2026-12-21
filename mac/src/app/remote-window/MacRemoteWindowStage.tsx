@@ -7,8 +7,10 @@ import {
   createStorageSchemaTable,
   decideRow,
   extractCanonicalAppName,
+  formatSupportedGroupMembers,
   isDesktopDisplayTarget,
   listMovableHostApps,
+  orderSupportedGroupsForPrompt,
   resolveDisplayAppMoverMode,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
@@ -3326,8 +3328,52 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 }}
               >
                 <div style={{ fontSize: 12, color: '#cbd5e1' }}>
-                  {`主机当前硬件编码器已达上限 (${snapshot.encoderConflict.maxEncoders})，请选择需要释放的活动串流后继续：`}
+                  {(snapshot.encoderConflict.activeGroups?.length ?? 0) > 0
+                    ? '当前组合存在冲突，是否选择已经支持的这个组合？点击“是”将切换并更新本地组合：'
+                    : `主机当前硬件编码器已达上限 (${snapshot.encoderConflict.maxEncoders})，请选择需要释放的活动串流后继续：`}
                 </div>
+                {(snapshot.encoderConflict.activeGroups?.length ?? 0) > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+                    {orderSupportedGroupsForPrompt(snapshot.encoderConflict.activeGroups ?? []).map((group) => {
+                      const memberNames = formatSupportedGroupMembers(group);
+                      const meta = group.suggested
+                        ? '主机支持组合'
+                        : `${group.width}x${group.height}${group.subscriberCount > 0 ? ` · ${group.subscriberCount} 端共享` : ''}`;
+                      return (
+                        <div
+                          key={group.groupId}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            background: 'rgba(14, 116, 144, 0.22)',
+                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {group.kind === 'display' ? '全屏桌面' : group.title}
+                            </div>
+                            <div style={{ fontSize: 11, color: '#bae6fd', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {`${meta}${memberNames ? ` · ${memberNames}` : ''}`}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="mac-primary-button"
+                            data-testid={`mac-accept-group-${group.groupId}`}
+                            onClick={() => clientRef.current?.acceptSupportedGroupConflict(group, getSurfaceSize())}
+                          >
+                            是
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
                 {snapshot.encoderConflict.activeStreams.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
                     {snapshot.encoderConflict.activeStreams.map((stream) => (
@@ -3364,9 +3410,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                       </div>
                     ))}
                   </div>
-                ) : (
+                ) : (snapshot.encoderConflict.activeGroups?.length ?? 0) === 0 ? (
                   <div style={{ fontSize: 12, color: '#94a3b8' }}>暂无可列出的活动串流，可尝试刷新或重试。</div>
-                )}
+                ) : null}
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"

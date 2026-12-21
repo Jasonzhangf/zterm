@@ -56,6 +56,15 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
   onWorkspacePrepared?: WorkspacePreparation;
   onWorkspaceFailure?: (message: string) => void;
   onWorkspaceReady?: () => void;
+  onAcceptSupportedGroup?: (
+    group: import('@zterm/shared').RemoteWindowActiveEncoderGroup,
+    targets: readonly RemoteWindowStreamTargetManifest[],
+  ) => void;
+  onSharedGroupMembersChanged?: (
+    members: readonly import('@zterm/shared').RemoteWindowActiveEncoderGroupMember[],
+    targets: readonly RemoteWindowStreamTargetManifest[],
+  ) => void;
+  consumePendingJoinGroupId?: () => string | undefined;
   content: Exclude<WorkspaceContent, { kind: 'tui' }>;
   overlay: RemoteWindowOverlayProps;
   select: () => void;
@@ -153,6 +162,7 @@ export function WorkspaceStreamPane(props: Props) {
 
 function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasFocus, atlasSlots, atlasKinds, workspaceControls = [], workspaceHosts = [],
   atlasBindings, workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared, onSingleWindowMode,
+  onAcceptSupportedGroup, onSharedGroupMembersChanged, consumePendingJoinGroupId,
   onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select, canonicalHostKey,
   retry, retrying }: Props & { atlasTargets: string[]; atlasKinds: WorkspaceStreamTargetKind[]; canonicalHostKey: string; retry: () => void; retrying: boolean }) {
   const members = useRef(atlasTargets).current;
@@ -335,6 +345,8 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     workspaceAtlasPreviews: shared ? livePreviews : undefined,
     workspaceAtlasSelect: shared && overlay.workspaceAtlasSelect
       ? id => { const ref = savedRef(id); if (ref) overlay.workspaceAtlasSelect?.(ref); } : undefined,
+    onAcceptSupportedGroup,
+    onSharedGroupMembersChanged,
     resolveLaunchTarget: (selected, targets) => {
       const memberIndex = members.indexOf(savedRef(selected.streamTargetId));
       const kind = kinds[memberIndex];
@@ -385,9 +397,13 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
           if (!mounted.current || phase.current !== 'waiting' || transaction.current) throw new Error('本次布局已失效，请重新应用');
           transaction.current = control;
         };
-        const joiningExistingGroup = Boolean(options.joinGroupId);
+        const consumedJoinGroupId = !options.joinGroupId ? consumePendingJoinGroupId?.() : undefined;
+        const effectiveJoinGroupId = options.joinGroupId || consumedJoinGroupId;
+        const joiningExistingGroup = Boolean(effectiveJoinGroupId);
         return await onRequestRemoteWindowStreamStart(id, target, streamId, {
-          ...options, workspaceSlotId: streamOwner.current,
+          ...options,
+          ...(effectiveJoinGroupId ? { joinGroupId: effectiveJoinGroupId } : {}),
+          workspaceSlotId: streamOwner.current,
           ...(joiningExistingGroup
             ? { takeover: undefined, evictStreamId: undefined, workspacePreparation: undefined, selectedTargets: undefined, workspaceAtlasSlots: undefined }
             : {
