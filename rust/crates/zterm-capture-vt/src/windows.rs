@@ -2290,6 +2290,10 @@ impl CaptureVtSession {
         false
     }
 
+    pub fn last_keyframe_len(&self) -> Option<usize> {
+        self.inner.last_keyframe.lock().unwrap().as_ref().map(|f| f.data.len())
+    }
+
     pub fn replay_last_keyframe_to(&self, sub: &Arc<LatestFrameSlot>) {
         if let Some(kf) = self.inner.last_keyframe.lock().unwrap().clone() {
             sub.push(kf);

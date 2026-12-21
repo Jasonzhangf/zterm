@@ -490,7 +490,8 @@ impl WebRtcStreamSession {
                         consecutive_plis = 0;
                     }
                     let next_count = consecutive_plis.saturating_add(1);
-                    let plan = resolve_pli_recovery_plan(next_count);
+                    let cached_idr_bytes = cap_for_rtcp.last_keyframe_len();
+                    let plan = resolve_pli_recovery_plan(next_count, lan_direct_now, cached_idr_bytes);
                     let cooldown = Duration::from_millis(plan.cooldown_ms);
                     if elapsed >= cooldown {
                         last_pli = Instant::now();
@@ -501,9 +502,10 @@ impl WebRtcStreamSession {
                                 tracing::info!(
                                     consecutive_plis,
                                     cooldown_ms = plan.cooldown_ms,
-                                    "received RTCP PLI/FIR from peer, replaying cached IDR"
+                                    cached_idr_bytes,
+                                    "received RTCP PLI/FIR from peer, replaying single cached IDR"
                                 );
-                                cap_for_rtcp.replay_last_keyframe_to(&slot_for_rtcp);
+                                cap_for_rtcp.push_cached_keyframe_or_force(&slot_for_rtcp);
                             }
                             PliRecoveryAction::ForceNormalKeyframe => {
                                 tracing::info!(

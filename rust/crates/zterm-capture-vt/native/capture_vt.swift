@@ -1137,7 +1137,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var lastAppliedVtBitrate: UInt32 = 0
     private var lastAppliedVtFps: UInt32 = 0
     private var lastAppliedVtGop: UInt32 = 0
-    private var isLanDirect: Bool = true
+    var isLanDirect: Bool = true
     var stopped = false
 
     var stream: SCStream?
@@ -1756,7 +1756,15 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             }
             return
         }
+        let prevKey = lastSingleStreamConfigKey
         lastSingleStreamConfigKey = nextKey
+        let needsKeyframe = self.forceNextKeyframe || (prevKey.map {
+            $0.width != nextKey.width
+                || $0.height != nextKey.height
+                || $0.sourceRect != nextKey.sourceRect
+                || $0.bindingMode != nextKey.bindingMode
+                || $0.switchEpoch != nextKey.switchEpoch
+        } ?? true)
         let cfg = buildSingleStreamConfig(
             width: outW,
             height: outH,
@@ -1772,7 +1780,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             guard !Task.isCancelled, let self, self.isActive(scStream) else { return }
             do {
                 try await scStream.updateConfiguration(cfg)
-                self.requestKeyframe()
+                if needsKeyframe {
+                    self.requestKeyframe()
+                }
             } catch {
                 self.reportError("ScreenCaptureKit configuration failed: \(error.localizedDescription)")
             }
@@ -2544,7 +2554,8 @@ public func zterm_vt_start(
     onAudio: ZtermVtAudioCallback?,
     audioEnabled: Bool,
     atlas: UnsafePointer<UInt32>?,
-    tileCount: UInt32
+    tileCount: UInt32,
+    isLanDirect: Bool
 ) -> UnsafeMutableRawPointer? {
     let context = CaptureVtContext(
         ctx: ctx,
@@ -2567,6 +2578,7 @@ public func zterm_vt_start(
     context.showsCursor = showsCursor
     context.onAudio = onAudio
     context.audioCaptureEnabled = audioEnabled && onAudio != nil
+    context.isLanDirect = isLanDirect
     if tileCount > 0 {
         guard let atlas = atlas, (2...8).contains(tileCount), width.isMultiple(of: 2),
               height.isMultiple(of: 2), width <= Int32.max, height <= Int32.max else { return nil }
