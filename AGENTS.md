@@ -31,6 +31,7 @@
 - `android/docs/decisions/2026-12-21-video-render-pipeline-fsm-chips-truth.md`：远程窗口视频渲染管线 live focus/overview crop/冻结帧/错误态与状态推导芯片（`zterm-network` `video_render_pipeline.rs`）与 `packages/shared/src/fsm/video-render-pipeline-fsm.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-client-transport-mux-fsm-chips-truth.md`：客户端物理传输/mux channel 生命周期、generation 隔离与背压 FSM 芯片（`zterm-network` `client_transport_mux.rs`）与 `packages/shared/src/fsm/client-transport-mux-fsm.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-ui-projection-chips-truth.md`：共享 UI 投影（OTA/路由/串流/视口/传输/session 能力）芯片（`zterm-network` `ui_projection.rs`）与 `packages/shared/src/fsm/ui-projection-tables.ts` WASM 薄壳边界
+- `android/docs/decisions/2026-12-21-file-browser-chips-truth.md`：文件浏览器路径归一化/父子路径/扩展名/预览判定芯片（`zterm-network` `file_browser.rs`）与 `packages/shared/src/files/file-browser-core.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-media-stage-pack-chips-truth.md`：桌面舞台非重叠排布纯策略（`zterm-media-rs` `stage_pack_chips.rs`）与 `virtual_stage.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-media-atlas-geometry-chips-truth.md`：Workspace Atlas 瓦片几何纯策略（`zterm-media-rs` `workspace_atlas_chips.rs`）与 `workspace_atlas.rs` 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源

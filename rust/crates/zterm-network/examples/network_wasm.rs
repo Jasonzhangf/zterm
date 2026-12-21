@@ -36,6 +36,12 @@ use zterm_network::client_route::{
     NetworkRouteEvalContext, NetworkRouteMemory, RankableTraversalCandidate,
 };
 use zterm_network::config::active_network_policy;
+use zterm_network::file_browser::{
+    file_browser_extension_chips, file_browser_join_path_chips,
+    file_browser_normalize_path_chips, file_browser_parent_path_chips, file_browser_preview_chips,
+    FileBrowserExtensionRequest, FileBrowserJoinPathRequest, FileBrowserNormalizePathRequest,
+    FileBrowserParentPathRequest, FileBrowserPreviewRequest, DEFAULT_FILE_BROWSER_COLD_POLICY,
+};
 use zterm_network::relay_directory::{
     relay_app_normalization_chips, relay_directory_filter_chips, relay_endpoint_normalization_chips,
     relay_session_normalization_chips, relay_update_validation_chips,
@@ -756,6 +762,36 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "file_browser_normalize_path" => {
+            let req: FileBrowserNormalizePathRequest = parse(req)?;
+            let out = file_browser_normalize_path_chips()
+                .run(&DEFAULT_FILE_BROWSER_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_browser_join_path" => {
+            let req: FileBrowserJoinPathRequest = parse(req)?;
+            let out = file_browser_join_path_chips()
+                .run(&DEFAULT_FILE_BROWSER_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_browser_parent_path" => {
+            let req: FileBrowserParentPathRequest = parse(req)?;
+            let out = file_browser_parent_path_chips()
+                .run(&DEFAULT_FILE_BROWSER_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_browser_extension" => {
+            let req: FileBrowserExtensionRequest = parse(req)?;
+            let out = file_browser_extension_chips()
+                .run(&DEFAULT_FILE_BROWSER_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_browser_preview_decision" => {
+            let req: FileBrowserPreviewRequest = parse(req)?;
+            let out = file_browser_preview_chips()
+                .run(&DEFAULT_FILE_BROWSER_COLD_POLICY, req)?;
             to_json(&out)
         }
         "ui_projection_ota_button" => {
