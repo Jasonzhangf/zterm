@@ -12,6 +12,7 @@
 - `android/docs/decisions/2026-12-21-terminal-policy-chips-truth.md`：终端 buffer 纯策略 crate `zterm-terminal`（`terminal_planner.rs` + 零 import `terminal_wasm`）与 TS 薄壳边界
 - `android/docs/decisions/2026-12-21-remote-window-policy-chips-truth.md`：远程窗口宿主能力/catalog/共享 group 同步纯策略（`zterm-network` `remote_window_policy.rs` + `network_wasm`）与 TS 薄壳边界
 - `android/docs/decisions/2026-12-21-remote-window-stream-fsm-chips-truth.md`：远程窗口串流生命周期 FSM 纯策略（`zterm-network` `remote_window_stream.rs` + `network_wasm`）与 TS 薄壳边界
+- `android/docs/decisions/2026-12-21-remembered-stream-target-chips-truth.md`：最近串流目标恢复/规范应用身份匹配纯策略（`zterm-network` `last_stream_target.rs` + `network_wasm`）与 TS 薄壳边界
 - `android/docs/decisions/2026-12-21-media-stage-pack-chips-truth.md`：桌面舞台非重叠排布纯策略（`zterm-media-rs` `stage_pack_chips.rs`）与 `virtual_stage.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-media-atlas-geometry-chips-truth.md`：Workspace Atlas 瓦片几何纯策略（`zterm-media-rs` `workspace_atlas_chips.rs`）与 `workspace_atlas.rs` 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源
