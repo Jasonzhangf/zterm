@@ -781,6 +781,7 @@ impl WebRtcStreamSession {
                         let ceiling_fps = cap.max_fps().clamp(5, 144);
                         let mut applied_wan_initial_cap: Option<u32> = None;
                         if lan_direct {
+                            cap.set_lan_direct(true);
                             let target_fps = if high_res_4k { ceiling_fps.min(90) } else { ceiling_fps.min(120) };
                             let (applied_bps, applied_fps, applied_scale) = cap.applied_encoding();
                             if applied_scale < 100
@@ -809,6 +810,7 @@ impl WebRtcStreamSession {
                                 false,
                             ) {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
+                                    cap.set_lan_direct(false);
                                     let start_bps = cap.max_bitrate_bps().min(cap_bps).max(VideoQosController::FLOOR_BPS);
                                     let start_fps = cap.max_fps().clamp(5, 144).min(cap_fps);
                                     let effective_scale = if cap.is_fullscreen_display() || preference != VideoQualityPreference::Smooth {

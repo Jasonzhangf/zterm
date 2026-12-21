@@ -4159,8 +4159,9 @@ fn spawn_webrtc_event_loop(
                                         }
                                     };
                                     match started {
-                                        Ok((new_cap, new_slot)) => {
+                                        Ok((new_cap, _primary_slot)) => {
                                             let arc_new = Arc::new(new_cap);
+                                            let new_slot = arc_new.subscribe();
                                             let old_key = encoder_key;
                                             let startup_ok = {
                                                 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -4194,6 +4195,7 @@ fn spawn_webrtc_event_loop(
                                                         game_mode: iso_cfg.game_mode,
                                                     },
                                                 );
+                                                arc_new.set_lan_direct(false);
                                                 arc_new.apply_congestion_encoding_with_scale(start_bps, start_fps, start_scale);
                                                 webrtc.swap_capture(Arc::clone(&arc_new), new_slot, start_bps, start_fps, start_scale).await;
                                                 encoder_key = new_key;

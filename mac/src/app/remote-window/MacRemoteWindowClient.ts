@@ -113,19 +113,39 @@ import {
 
 interface MacNetworkPolicyProfileRule {
   readonly policy: ReturnType<typeof readMacNetworkPolicy>;
+  readonly isLanHost: boolean | null;
   readonly sharpPreset: boolean | null;
   readonly locked4k: boolean | null;
   readonly applyWeakNetCap: boolean;
 }
 
-// Explicit 4K (2160p) or sharp preset ALWAYS overrides background weak-net policy clamping.
+/**
+ * Pure RFC1918 private LAN classifier. Explicitly excludes Tailscale CGNAT
+ * (100.64.0.0/10), loopback (127.0.0.0/8), and link-local/public addresses.
+ */
+export function isPrivateLanHostIp(rawIp: string | null | undefined): boolean {
+  if (!rawIp) return false;
+  const trimmed = rawIp.trim().replace(/^\[|\]$/g, '');
+  const parts = trimmed.split('.');
+  if (parts.length !== 4) return false;
+  const octets = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : -1));
+  if (octets.some((o) => o < 0 || o > 255)) return false;
+  const [a, b] = octets;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+// Local LAN hosts, explicit 4K (2160p), or sharp preset ALWAYS override background weak-net policy clamping.
 // @table:decisions object=NetworkRoute module=MacRemoteWindowClient
 const MAC_NETWORK_POLICY_PROFILE_RULES: readonly MacNetworkPolicyProfileRule[] = Object.freeze([
-  { policy: 'weak-net-stable', sharpPreset: false, locked4k: false, applyWeakNetCap: true },
-  { policy: 'weak-net-stable', sharpPreset: true, locked4k: null, applyWeakNetCap: false },
-  { policy: 'weak-net-stable', sharpPreset: false, locked4k: true, applyWeakNetCap: false },
-  { policy: 'auto', sharpPreset: null, locked4k: null, applyWeakNetCap: false },
-  { policy: 'high-quality', sharpPreset: null, locked4k: null, applyWeakNetCap: false },
+  { policy: 'weak-net-stable', isLanHost: true, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
+  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: false, applyWeakNetCap: true },
+  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: true, locked4k: null, applyWeakNetCap: false },
+  { policy: 'weak-net-stable', isLanHost: false, sharpPreset: false, locked4k: true, applyWeakNetCap: false },
+  { policy: 'auto', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
+  { policy: 'high-quality', isLanHost: null, sharpPreset: null, locked4k: null, applyWeakNetCap: false },
 ]);
 
 // @table:decisions object=MacRemoteWindowStage module=MacRemoteWindowClient
@@ -175,6 +195,7 @@ interface PersistedVideoPrefs {
   cursorMode?: MacRemoteWindowCursorMode;
   routePolicy?: MacRemoteWindowRoutePolicy;
   learnedCeilingBps?: number | null;
+  learnedCeilingByHost?: Record<string, number>;
   gameMode?: boolean;
 }
 export const MAC_REMOTE_WINDOW_STORAGE_TABLE = createStorageSchemaTable({
@@ -663,16 +684,19 @@ export class MacRemoteWindowClient {
     const report = macDiagnosticsStore.getReport();
     const stunProbe = report.probes.find((p) => p.id === 'webrtc-stun-ipv4');
     const diagnosticsFresh = Boolean(stunProbe && nowMs - stunProbe.testedAt < 60_000);
+    const hostIsLan = isPrivateLanHostIp(this.transport.getConnectedHostIp?.());
     const result = applyNetworkRouteEvent(this.routeMemory, event, {
       nowMs,
       diagnosticsProvedDirectDead: Boolean(diagnosticsFresh && stunProbe && !stunProbe.ok),
       relayAvailable: true,
+      hostIsLan,
     });
     this.routeMemory = result.memory;
     const nextOps = enabledNetworkRouteOperations(this.routeMemory, {
       nowMs,
       diagnosticsProvedDirectDead: Boolean(diagnosticsFresh && stunProbe && !stunProbe.ok),
       relayAvailable: true,
+      hostIsLan,
     });
     const bestCand = selectBestRouteCandidate(this.routeMemory, [
       { id: 'lan', kind: 'lan', available: !diagnosticsFresh || Boolean(stunProbe?.ok) },
@@ -808,10 +832,12 @@ export class MacRemoteWindowClient {
       gameMode: this.snapshot.gameMode,
     });
     const policy = readMacNetworkPolicy();
+    const isLanHost = isPrivateLanHostIp(this.transport.getConnectedHostIp?.());
     const sharpPreset = this.snapshot.qualityPreset === 'sharp';
     const locked4k = this.snapshot.resolutionMode === '2160p';
     const policyDecision = decideRow(MAC_NETWORK_POLICY_PROFILE_RULES, (row) => (
       row.policy === policy
+      && (row.isLanHost === null || row.isLanHost === isLanHost)
       && (row.sharpPreset === null || row.sharpPreset === sharpPreset)
       && (row.locked4k === null || row.locked4k === locked4k)
     ));
@@ -1412,10 +1438,18 @@ export class MacRemoteWindowClient {
     this.abrState = result.state;
     const isRelayPath = deriveIceTransportPolicy(this.routeMemory) === 'relay'
       || Boolean(this.lastPathLabel?.toLowerCase().includes('relay'));
-    if (result.state.estimatedCeilingBps !== null && !isRelayPath) {
+    const hostKey = this.transport.getConnectedHostIp?.()?.trim() || '';
+    if (result.state.estimatedCeilingBps !== null && !isRelayPath && hostKey) {
+      const prev = readPersistedVideoPrefs();
+      const prevByHost = prev.learnedCeilingByHost && typeof prev.learnedCeilingByHost === 'object'
+        ? prev.learnedCeilingByHost
+        : {};
       writePersistedVideoPrefs({
-        ...readPersistedVideoPrefs(),
-        learnedCeilingBps: result.state.estimatedCeilingBps,
+        ...prev,
+        learnedCeilingByHost: {
+          ...prevByHost,
+          [hostKey]: result.state.estimatedCeilingBps,
+        },
       });
     }
     const routePlan = this.dispatchRouteEvent({
@@ -2152,10 +2186,12 @@ export class MacRemoteWindowClient {
       neededSynthesis = true;
       resolved.push({
         streamTargetId: member.targetId,
+        streamMode: 'interactive',
         workspaceAtlas: true,
         workspaceAtlasSlots: true,
         videoTarget: {
           kind: member.pid > 0 ? 'app-window' : 'iterm2-pane',
+          appBundleId: '',
           pid: member.pid,
           windowId: member.windowId,
           title: member.title || member.targetId,
@@ -2164,17 +2200,16 @@ export class MacRemoteWindowClient {
         },
         inputTarget: {
           kind: member.pid > 0 ? 'app-window' : 'iterm2-pane',
-          pid: member.pid,
-          windowId: member.windowId,
         },
-        focusPolicy: 'target-window',
-        inputRoute: 'window-native',
+        focusPolicy: 'bring-to-focus',
+        inputRoute: 'os-event',
         capture: {
           source: 'ScreenCaptureKit',
-          frameWidth: 0,
-          frameHeight: 0,
+          coordinateSpace: 'macos-top-left-px',
+          scale: 1,
+          createdAt: new Date().toISOString(),
         },
-      } as RemoteWindowStreamTargetManifest);
+      });
     }
     if (neededSynthesis) {
       this.requestTargets();

@@ -789,6 +789,8 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn set_lan_direct(&self, _is_lan_direct: bool) {}
+
     pub fn force_recovery_keyframe(&self, recovery_bitrate_bps: u32) {
         self.apply_congestion_bitrate(recovery_bitrate_bps);
         self.force_keyframe();

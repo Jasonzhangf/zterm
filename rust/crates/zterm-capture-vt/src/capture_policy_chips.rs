@@ -35,18 +35,26 @@ use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 #[derive(Debug, Clone, Copy)]
 pub struct VtRateControlColdPolicy {
     pub rules: &'static [VtRateControlRuleRow],
-    pub min_floor_standard: u64,
-    pub min_floor_atlas: u64,
+    pub window_divisor_lan: u64,
+    pub window_divisor_wan: u64,
+    pub min_floor_lan_standard: u64,
+    pub min_floor_lan_atlas: u64,
+    pub min_floor_wan_standard: u64,
+    pub min_floor_wan_atlas: u64,
     pub atlas_multiplier_pct: u64,
     pub atlas_cap_bytes: u64,
 }
 
 pub const DEFAULT_VT_RATE_CONTROL_COLD_POLICY: VtRateControlColdPolicy = VtRateControlColdPolicy {
     rules: VT_RATE_CONTROL_RULES,
-    min_floor_standard: 16_000,
-    min_floor_atlas: 20_000,
-    atlas_multiplier_pct: 100,
-    atlas_cap_bytes: 1_200_000,
+    window_divisor_lan: 4, // 250ms averaging window for LAN crispness
+    window_divisor_wan: 7, // ~143ms anti-burst averaging window for WAN/Relay
+    min_floor_lan_standard: 64_000,
+    min_floor_lan_atlas: 96_000,
+    min_floor_wan_standard: 32_000,
+    min_floor_wan_atlas: 48_000,
+    atlas_multiplier_pct: 120,
+    atlas_cap_bytes: 4_500_000,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -54,12 +62,14 @@ pub struct VtRateControlHotInput {
     pub bitrate_bps: u32,
     pub is_atlas: bool,
     pub game_mode: bool,
+    pub is_lan_direct: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct VtRateControlTierMatch {
     pub bitrate_bps: u32,
     pub is_atlas: bool,
+    pub is_lan_direct: bool,
     pub burst_multiplier_pct: u32,
     pub max_qp: u32,
     pub max_burst_bytes: u32,
@@ -79,7 +89,8 @@ fn chip_select_vt_rate_tier(
         cold.rules,
         table_engine::Mode::Unique,
         |r| {
-            hot.bitrate_bps >= r.min_bitrate_bps
+            r.is_lan_direct == hot.is_lan_direct
+                && hot.bitrate_bps >= r.min_bitrate_bps
                 && r.max_bitrate_bps.is_none_or(|max_bps| hot.bitrate_bps < max_bps)
                 && r.game_mode.is_none_or(|gm| gm == hot.game_mode)
         },
@@ -89,6 +100,7 @@ fn chip_select_vt_rate_tier(
     Ok(VtRateControlTierMatch {
         bitrate_bps: hot.bitrate_bps,
         is_atlas: hot.is_atlas,
+        is_lan_direct: hot.is_lan_direct,
         burst_multiplier_pct: row.burst_multiplier_pct,
         max_qp: row.max_qp,
         max_burst_bytes: row.max_burst_bytes,
@@ -99,19 +111,25 @@ fn chip_compute_vt_rate_window(
     cold: &VtRateControlColdPolicy,
     tier: VtRateControlTierMatch,
 ) -> Result<VtRateControlPlan, String> {
-    let min_floor = if tier.is_atlas {
-        cold.min_floor_atlas
-    } else {
-        cold.min_floor_standard
+    let min_floor = match (tier.is_lan_direct, tier.is_atlas) {
+        (true, true) => cold.min_floor_lan_atlas,
+        (true, false) => cold.min_floor_lan_standard,
+        (false, true) => cold.min_floor_wan_atlas,
+        (false, false) => cold.min_floor_wan_standard,
     };
     let cap_bytes = if tier.is_atlas {
         ((tier.max_burst_bytes as u64) * cold.atlas_multiplier_pct / 100).min(cold.atlas_cap_bytes)
     } else {
         tier.max_burst_bytes as u64
     };
-    // 100ms (0.10s) tight CBR-like averaging window keeps encoded frame sizes flat with no spikes.
+    let divisor = if tier.is_lan_direct {
+        cold.window_divisor_lan
+    } else {
+        cold.window_divisor_wan
+    }
+    .max(1);
     let mut raw_window_bytes =
-        (tier.bitrate_bps as u64) * (tier.burst_multiplier_pct as u64) / 100 / 8 / 10;
+        (tier.bitrate_bps as u64) * (tier.burst_multiplier_pct as u64) / 100 / 8 / divisor;
     if tier.is_atlas {
         raw_window_bytes = raw_window_bytes * cold.atlas_multiplier_pct / 100;
     }
@@ -423,12 +441,12 @@ pub fn atlas_budget_roi_chips() -> impl CompositeChip<
 // =============================================================================================
 
 // Weak path, focused member -> [capture FPS ceiling, preview divisor].
-// Secondary small preview panes always run at low FPS (4 on clean/LAN, 2 + 2x downscale on weak/WAN)
-// while the focused primary pane runs at full FPS and full resolution (ROI).
+// Secondary small preview panes stay smooth on LAN (15 fps full-res) and lightweight on WAN (2 fps, 2x downscale)
+// while the focused primary pane always runs at full FPS and full resolution (ROI).
 pub type AtlasQualityRule = (bool, bool, [u32; 2]);
 // @table:decisions object=AtlasQuality module=zterm-capture-vt
 pub const ATLAS_QUALITY_RULES: &[AtlasQualityRule] = &[
-    (false, false, [4, 1]),
+    (false, false, [15, 1]),
     (false, true, [u32::MAX, 1]),
     (true, false, [2, 2]),
     (true, true, [u32::MAX, 1]),
@@ -846,18 +864,33 @@ mod tests {
 
     #[test]
     fn vt_rate_control_circuit_respects_tiers_atlas_and_cold_overrides() {
-        let std_mid = vt_rate_control_chips()
+        let lan_mid = vt_rate_control_chips()
             .run(
                 &DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
                 VtRateControlHotInput {
                     bitrate_bps: 10_000_000,
                     is_atlas: false,
                     game_mode: false,
+                    is_lan_direct: true,
                 },
             )
             .unwrap();
-        assert_eq!(std_mid.max_qp, 48);
-        assert_eq!(std_mid.burst_bytes, 131_250);
+        assert_eq!(lan_mid.max_qp, 34);
+        assert_eq!(lan_mid.burst_bytes, 437_500);
+
+        let wan_mid = vt_rate_control_chips()
+            .run(
+                &DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
+                VtRateControlHotInput {
+                    bitrate_bps: 10_000_000,
+                    is_atlas: false,
+                    game_mode: false,
+                    is_lan_direct: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(wan_mid.max_qp, 40);
+        assert!(wan_mid.burst_bytes < lan_mid.burst_bytes);
 
         let atlas_game = vt_rate_control_chips()
             .run(
@@ -866,28 +899,30 @@ mod tests {
                     bitrate_bps: 40_000_000,
                     is_atlas: true,
                     game_mode: true,
+                    is_lan_direct: true,
                 },
             )
             .unwrap();
-        assert_eq!(atlas_game.max_qp, 48);
-        assert_eq!(atlas_game.burst_bytes, 550_000);
+        assert_eq!(atlas_game.max_qp, 28);
+        assert_eq!(atlas_game.burst_bytes, 2_400_000);
 
-        let floor = vt_rate_control_chips()
+        let wan_floor = vt_rate_control_chips()
             .run(
                 &DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
                 VtRateControlHotInput {
                     bitrate_bps: 200_000,
                     is_atlas: true,
                     game_mode: false,
+                    is_lan_direct: false,
                 },
             )
             .unwrap();
-        assert_eq!(floor.max_qp, 50);
-        assert_eq!(floor.burst_bytes, 20_000);
+        assert_eq!(wan_floor.max_qp, 46);
+        assert_eq!(wan_floor.burst_bytes, 48_000);
 
         // Cold override: tighten atlas floor and cap
         let custom = VtRateControlColdPolicy {
-            min_floor_atlas: 24_000,
+            min_floor_wan_atlas: 52_000,
             atlas_cap_bytes: 400_000,
             ..DEFAULT_VT_RATE_CONTROL_COLD_POLICY
         };
@@ -899,11 +934,12 @@ mod tests {
                         bitrate_bps: 200_000,
                         is_atlas: true,
                         game_mode: false,
+                        is_lan_direct: false,
                     },
                 )
                 .unwrap()
                 .burst_bytes,
-            24_000
+            52_000
         );
         assert_eq!(
             vt_rate_control_chips()
@@ -913,6 +949,7 @@ mod tests {
                         bitrate_bps: 40_000_000,
                         is_atlas: true,
                         game_mode: true,
+                        is_lan_direct: true,
                     },
                 )
                 .unwrap()
@@ -931,6 +968,7 @@ mod tests {
                     bitrate_bps: 10_000_000,
                     is_atlas: false,
                     game_mode: false,
+                    is_lan_direct: true,
                 },
             )
             .is_err());
@@ -1095,7 +1133,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(lan_bg, AtlasQualityPlan { fps_ceiling: 4, preview_divisor: 1 });
+        assert_eq!(lan_bg, AtlasQualityPlan { fps_ceiling: 15, preview_divisor: 1 });
 
         const DUP: &[AtlasQualityRule] = &[(false, false, [u32::MAX, 1]), (false, false, [3, 1])];
         let dup_cold = AtlasQualityColdPolicy { rules: DUP };
