@@ -497,4 +497,44 @@ describe('wrapSessionPayloadForTargetMuxRuntime', () => {
       }),
     })).toThrow(/legacy terminal message connect/);
   });
+
+  it('wraps remote-window heartbeat and encoder priority requests on the target lane', () => {
+    const { store, targetSocket } = createMuxStore();
+
+    expect(unwrap(wrapSessionPayloadForTargetMuxRuntime({
+      store,
+      sessionId: 'session-1',
+      ws: targetSocket as any,
+      data: JSON.stringify({
+        type: 'remote-window-stream-heartbeat',
+        payload: { streamId: 'stream-1', ts: 123 },
+      }),
+    }))).toEqual({
+      type: 'mux-target-message',
+      payload: {
+        message: {
+          type: 'remote-window-stream-heartbeat',
+          payload: { streamId: 'stream-1', ts: 123 },
+        },
+      },
+    });
+
+    expect(unwrap(wrapSessionPayloadForTargetMuxRuntime({
+      store,
+      sessionId: 'session-1',
+      ws: targetSocket as any,
+      data: JSON.stringify({
+        type: 'remote-window-encoder-priority-request',
+        payload: { streamId: 'stream-1', primaryNetwork: 'lan' },
+      }),
+    }))).toEqual({
+      type: 'mux-target-message',
+      payload: {
+        message: {
+          type: 'remote-window-encoder-priority-request',
+          payload: { streamId: 'stream-1', primaryNetwork: 'lan' },
+        },
+      },
+    });
+  });
 });
