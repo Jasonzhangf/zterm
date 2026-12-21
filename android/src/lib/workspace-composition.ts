@@ -2,10 +2,18 @@ import {
   HOST_MAX_ATLAS_SLOTS,
   PHONE_MAX_ACTIVE_STREAM_POOL,
   decideRow,
+  generateWorkspaceId,
   selectActivePhoneWindowPool,
+  type RemoteWindowActiveEncoderGroupMember,
 } from '@zterm/shared';
-import type { AndroidWorkspaceState, Host } from './types';
+import type {
+  AndroidWorkspacePane,
+  AndroidWorkspaceState,
+  Host,
+  RemoteWindowStreamTargetManifest,
+} from './types';
 import { resolveWorkspaceHostByConnectionRef } from './workspace-persistence';
+import { reconcileWorkspaceSplitTree } from './workspace-split-tree';
 
 interface Group {
   id: string;
@@ -172,4 +180,142 @@ export function workspaceComposition(
   });
   const signature = JSON.stringify(identity);
   return error ? { groups: [], groupSignatures: {}, error, signature } : { groups, groupSignatures, signature };
+}
+
+function matchCatalogTargetForMember(
+  member: RemoteWindowActiveEncoderGroupMember,
+  catalogTargets?: readonly RemoteWindowStreamTargetManifest[],
+): RemoteWindowStreamTargetManifest | undefined {
+  if (!catalogTargets?.length) return undefined;
+  return catalogTargets.find(
+    (t) =>
+      t.streamTargetId === member.targetId
+      || (member.pid > 0 && t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId),
+  );
+}
+
+/**
+ * Replaces the local stream panes belonging to `connectionRef`'s canonical host
+ * with the accepted supported group's members (capped to `HOST_MAX_ATLAS_SLOTS`),
+ * leaving TUI panes and panes belonging to other hosts untouched.
+ */
+export function replaceHostGroupInWorkspaceLayout(
+  layout: AndroidWorkspaceState,
+  connectionRef: string,
+  workspaceHosts: readonly Host[] | undefined,
+  members: readonly RemoteWindowActiveEncoderGroupMember[],
+  catalogTargets?: readonly RemoteWindowStreamTargetManifest[],
+): AndroidWorkspaceState {
+  const capped = members.slice(0, HOST_MAX_ATLAS_SLOTS);
+  if (capped.length === 0) return layout;
+  const targetHostKey = resolveCanonicalMachineGroupKey(connectionRef, workspaceHosts);
+  const existingHostPanes: AndroidWorkspacePane[] = [];
+  let firstHostPaneIndex = -1;
+  for (let i = 0; i < layout.panes.length; i++) {
+    const pane = layout.panes[i]!;
+    const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId);
+    const content = activeTab?.content;
+    if (
+      content
+      && (content.kind === 'stream' || content.kind === 'host-browser')
+      && !isDisplayTargetRef(content.targetRef)
+      && resolveCanonicalMachineGroupKey(content.connectionRef, workspaceHosts) === targetHostKey
+    ) {
+      if (firstHostPaneIndex < 0) firstHostPaneIndex = i;
+      existingHostPanes.push(pane);
+    }
+  }
+  const usedPaneIds = new Set<string>();
+  const nextMemberPanes: AndroidWorkspacePane[] = capped.map((member) => {
+    const matchedTarget = matchCatalogTargetForMember(member, catalogTargets);
+    const exactPane = existingHostPanes.find((pane) => {
+      if (usedPaneIds.has(pane.id)) return false;
+      const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+      return content && 'targetRef' in content && content.targetRef === member.targetId;
+    });
+    const appPane = exactPane ?? existingHostPanes.find((pane) => {
+      if (usedPaneIds.has(pane.id)) return false;
+      const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+      if (!content || content.kind === 'tui') return false;
+      const bundleMatch = matchedTarget?.videoTarget.appBundleId
+        && content.appBundleId
+        && matchedTarget.videoTarget.appBundleId === content.appBundleId;
+      const ownerMatch = matchedTarget?.videoTarget.ownerName
+        && content.ownerName
+        && matchedTarget.videoTarget.ownerName === content.ownerName;
+      return Boolean(bundleMatch || ownerMatch);
+    });
+    const targetRef = matchedTarget?.streamTargetId || member.targetId;
+    const title = matchedTarget?.videoTarget.title?.trim() || member.title || targetRef;
+    const appBundleId = matchedTarget?.videoTarget.appBundleId?.trim();
+    const ownerName = matchedTarget?.videoTarget.ownerName?.trim();
+    if (appPane) {
+      usedPaneIds.add(appPane.id);
+      return {
+        ...appPane,
+        tabs: appPane.tabs.map((tab) => {
+          if (tab.id !== appPane.activeTabId || !tab.content || tab.content.kind === 'tui') return tab;
+          return {
+            ...tab,
+            content: {
+              ...tab.content,
+              connectionRef,
+              targetRef,
+              title,
+              ...(appBundleId ? { appBundleId } : {}),
+              ...(ownerName ? { ownerName } : {}),
+            },
+          };
+        }),
+      };
+    }
+    const paneId = generateWorkspaceId('pane');
+    const tabId = generateWorkspaceId('stream');
+    return {
+      id: paneId,
+      size: 1,
+      activeTabId: tabId,
+      tabs: [
+        {
+          id: tabId,
+          sessionId: tabId,
+          content: {
+            kind: 'stream',
+            connectionRef,
+            targetRef,
+            title,
+            ...(appBundleId ? { appBundleId } : {}),
+            ...(ownerName ? { ownerName } : {}),
+          },
+        },
+      ],
+    };
+  });
+
+  const existingHostPaneSet = new Set(existingHostPanes.map((p) => p.id));
+  const nextPanes: AndroidWorkspacePane[] = [];
+  let inserted = false;
+  for (let i = 0; i < layout.panes.length; i++) {
+    const pane = layout.panes[i]!;
+    if (existingHostPaneSet.has(pane.id)) {
+      if (!inserted && i === firstHostPaneIndex) {
+        nextPanes.push(...nextMemberPanes);
+        inserted = true;
+      }
+      continue;
+    }
+    nextPanes.push(pane);
+  }
+  if (!inserted) {
+    nextPanes.push(...nextMemberPanes);
+  }
+  const activeSurvives = nextPanes.some((p) => p.id === layout.activePaneId);
+  const activePaneId = activeSurvives
+    ? layout.activePaneId
+    : (nextMemberPanes[0]?.id ?? nextPanes[0]?.id ?? layout.activePaneId);
+  return reconcileWorkspaceSplitTree({
+    ...layout,
+    activePaneId,
+    panes: nextPanes,
+  });
 }

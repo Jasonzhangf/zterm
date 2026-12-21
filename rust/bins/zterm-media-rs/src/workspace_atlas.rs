@@ -279,6 +279,50 @@ pub(crate) fn prepare(
     })
 }
 
+/// Builds a host-supported 1+4 subset suggestion (`primary` + up to 4 valid
+/// distinct windows from `targets`) when a requested combination conflicts with
+/// host limits or contains stale/disallowed windows.
+pub(crate) fn build_supported_group_suggestion(
+    catalog: &serde_json::Value,
+    primary: &Window,
+    targets: &[Window],
+) -> Option<Vec<(i32, u32, String, String)>> {
+    if !HOST_WORKSPACE_ATLAS_AVAILABLE {
+        return None;
+    }
+    let rows = catalog["windows"].as_array()?;
+    let mut members: Vec<(i32, u32, String, String)> = Vec::with_capacity(5);
+    let mut seen_wids: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let ordered = std::iter::once(primary).chain(targets.iter());
+    for (pid, wid, id) in ordered {
+        if members.len() >= 5 {
+            break;
+        }
+        if !seen_wids.insert(*wid) {
+            continue;
+        }
+        let wid_str = wid.to_string();
+        let Some(row) = rows
+            .iter()
+            .find(|r| r["pid"] == *pid && r["windowId"] == wid_str)
+        else {
+            continue;
+        };
+        if row["workspaceAtlas"] != true || row["workspaceAtlasSlots"] != true {
+            continue;
+        }
+        let expected_id = format!("app-window:{pid}:{wid}");
+        let canonical_id = if id == &expected_id {
+            id.clone()
+        } else {
+            expected_id
+        };
+        let title = crate::lookup_catalog_window_title(Some(rows), *pid, *wid, &canonical_id);
+        members.push((*pid, *wid, canonical_id, title));
+    }
+    (members.len() >= 2).then_some(members)
+}
+
 impl Plan {
     /// The system may move a window while another selected window is being
     /// restored. Only a fresh exact match may reach the native capture boundary.
@@ -714,5 +758,23 @@ mod tests {
         let mac_plan = prepare(&catalog, &targets[0], &targets, &[1, 2, 3]).unwrap();
         let phone_plan = prepare(&catalog, &targets[1], &[targets[2].clone(), targets[0].clone(), targets[1].clone()], &[4, 1, 2]).unwrap();
         assert_eq!(mac_plan.key(), phone_plan.key());
+    }
+
+    #[test]
+    fn builds_supported_1plus4_group_suggestion_preserving_primary() {
+        let six = [source(1), source(2), source(3), source(4), source(5), source(6)];
+        let catalog = readback(&six);
+        let targets: Vec<_> = six.iter().map(|s| (s.pid, s.window_id, s.target_id.clone())).collect();
+        let suggested = build_supported_group_suggestion(&catalog, &targets[2], &targets).unwrap();
+        assert_eq!(suggested.len(), 5);
+        assert_eq!((suggested[0].0, suggested[0].1), (targets[2].0, targets[2].1));
+        assert!(suggested.iter().all(|m| m.0 != 6));
+
+        let mut partial_cat = catalog.clone();
+        partial_cat["windows"][1]["workspaceAtlas"] = serde_json::json!(false);
+        let filtered = build_supported_group_suggestion(&partial_cat, &targets[0], &targets).unwrap();
+        assert_eq!(filtered.len(), 5);
+        assert!(filtered.iter().all(|m| m.0 != 2));
+        assert_eq!(filtered[0].0, 1);
     }
 }

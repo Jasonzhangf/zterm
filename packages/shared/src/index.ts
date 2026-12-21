@@ -95,6 +95,7 @@ export * from './remote-window/app-launch-shortcuts';
 export * from './connection/bridge-route-auth-table';
 export * from './connection/terminal-buffer-window-table';
 export * from './workspace/synced-layout';
+export * from './workspace/group-sync';
 export * from './operators/file-hub-chips';
 export * from './operators/clipboard-hub-chips';
 export * from './operators/l0-primitives';

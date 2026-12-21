@@ -14,7 +14,11 @@ import type {
   RemoteWindowInputContext,
   TerminalRemoteWindowSlot,
 } from '../lib/plugin-remote-window/remote-window-contract';
-import { resolveCanonicalMachineGroupKey, workspaceComposition } from '../lib/workspace-composition';
+import {
+  resolveCanonicalMachineGroupKey,
+  replaceHostGroupInWorkspaceLayout,
+  workspaceComposition,
+} from '../lib/workspace-composition';
 import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
 import type {
   AndroidWorkspacePane,
@@ -198,6 +202,7 @@ export function useTerminalWorkspaceStageProjection({
   const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [paneAspects, setPaneAspects] = useState<Record<string, number>>({});
   const soloRailCanvasMap = useMemo(() => new Map<string, HTMLCanvasElement>(), [workspaceId]);
+  const pendingJoinGroupByHostRef = useRef<Map<string, string>>(new Map());
   const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readSharedNetworkHudOpen());
   useEffect(() => remoteNetworkHudSignalChannel.subscribe(setNetworkHudOpen), []);
   const streamSettingsBridge = useWorkspaceStreamSettingsBridge();
@@ -569,6 +574,46 @@ export function useTerminalWorkspaceStageProjection({
                     group && onWorkspaceReady ? () => onWorkspaceReady(group.id) : undefined
                   }
                   onWorkspaceFailure={onWorkspaceFailure}
+                  onAcceptSupportedGroup={
+                    !workspaceCandidate && onWorkspaceLayoutChange
+                      ? (acceptedGroup, catalogTargets) => {
+                          if (!acceptedGroup.suggested && acceptedGroup.groupId) {
+                            pendingJoinGroupByHostRef.current.set(streamHostKey, acceptedGroup.groupId);
+                          } else {
+                            pendingJoinGroupByHostRef.current.delete(streamHostKey);
+                          }
+                          onWorkspaceLayoutChange(
+                            replaceHostGroupInWorkspaceLayout(
+                              workspace,
+                              stream.connectionRef,
+                              workspaceHosts,
+                              acceptedGroup.members,
+                              catalogTargets,
+                            ),
+                          );
+                        }
+                      : undefined
+                  }
+                  onSharedGroupMembersChanged={
+                    !workspaceCandidate && onWorkspaceLayoutChange
+                      ? (members, catalogTargets) => {
+                          onWorkspaceLayoutChange(
+                            replaceHostGroupInWorkspaceLayout(
+                              workspace,
+                              stream.connectionRef,
+                              workspaceHosts,
+                              members,
+                              catalogTargets,
+                            ),
+                          );
+                        }
+                      : undefined
+                  }
+                  consumePendingJoinGroupId={() => {
+                    const value = pendingJoinGroupByHostRef.current.get(streamHostKey);
+                    if (value) pendingJoinGroupByHostRef.current.delete(streamHostKey);
+                    return value;
+                  }}
                   atlasTargets={grouped ? group.members.map((item) => item.targetRef) : undefined}
                   atlasBindings={
                     grouped

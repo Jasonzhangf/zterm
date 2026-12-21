@@ -518,7 +518,7 @@ fn classify_encoder_group_kind(is_display: bool, is_group: bool) -> &'static str
     .unwrap_or("standalone-app")
 }
 
-fn lookup_catalog_window_title(
+pub(crate) fn lookup_catalog_window_title(
     catalog_windows: Option<&[Value]>,
     pid: i32,
     wid: u32,

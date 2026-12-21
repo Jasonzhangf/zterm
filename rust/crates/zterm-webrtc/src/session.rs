@@ -1209,6 +1209,41 @@ impl WebRtcStreamSession {
         new_cap.force_recovery_keyframe(start_bps);
     }
 
+    /// Seamlessly migrates a subscriber onto the replacement capture of a shared
+    /// group encoder mutated in-place, while preserving each subscriber's own
+    /// network tier, pacing cap, and LAN accounting.
+    pub async fn swap_shared_group_capture(
+        &self,
+        new_cap: Arc<CaptureVtSession>,
+        new_slot: Arc<LatestFrameSlot>,
+    ) {
+        let old_cap = self.capture.lock().await.replace(Arc::clone(&new_cap));
+        if let Ok(mut guard) = self.active_cap.lock() {
+            *guard = Some(Arc::downgrade(&new_cap));
+        }
+        if self.registered_lan_sub.load(Ordering::Acquire) {
+            if let Ok(mut guard) = self.lan_capture.lock() {
+                if let Some(prev) = guard.take().and_then(|w| w.upgrade()) {
+                    prev.dec_lan_subscribers();
+                }
+                new_cap.inc_lan_subscribers();
+                *guard = Some(Arc::downgrade(&new_cap));
+            }
+        }
+        let old_slot = if let Ok(mut guard) = self.active_slot.lock() {
+            Some(std::mem::replace(&mut *guard, Arc::clone(&new_slot)))
+        } else {
+            None
+        };
+        if let Ok(mut guard) = self.slot_swap.lock() {
+            *guard = Some(Arc::clone(&new_slot));
+        }
+        if let (Some(prev_cap), Some(prev_slot)) = (old_cap, old_slot) {
+            prev_cap.unsubscribe(&prev_slot);
+        }
+        new_cap.force_keyframe();
+    }
+
     pub fn set_video_paused(&self, paused: bool) -> bool {
         let was_paused = self.video_paused.swap(paused, Ordering::AcqRel);
         was_paused && !paused

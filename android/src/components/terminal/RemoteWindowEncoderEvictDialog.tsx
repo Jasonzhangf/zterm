@@ -1,5 +1,7 @@
 import {
   encoderBudgetConflictSignalChannel,
+  formatSupportedGroupMembers,
+  orderSupportedGroupsForPrompt,
   type RemoteWindowActiveEncoderGroup,
 } from '@zterm/shared';
 import { useEffect, useState } from 'react';
@@ -26,12 +28,14 @@ export interface RemoteWindowEncoderEvictDialogProps {
   pendingStreamId?: { readonly current: string | null };
   failedStreamId: string | null;
   onRetryAfterEvict: (failedStreamId: string, evictStreamId: string, joinGroupId?: string) => void;
+  onAcceptSupportedGroup?: (failedStreamId: string, group: RemoteWindowActiveEncoderGroup) => void;
 }
 
 export function RemoteWindowEncoderEvictDialog({
   pendingStreamId,
   failedStreamId,
   onRetryAfterEvict,
+  onAcceptSupportedGroup,
 }: RemoteWindowEncoderEvictDialogProps) {
   const [conflict, setConflict] = useState<EncoderBudgetConflictDetail | null>(null);
   const [dismissedFailedStreamId, setDismissedFailedStreamId] = useState<string | null>(null);
@@ -50,10 +54,10 @@ export function RemoteWindowEncoderEvictDialog({
 
   if (!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId) return null;
 
-  const activeGroups = conflict.activeGroups ?? [];
+  const activeGroups = orderSupportedGroupsForPrompt(conflict.activeGroups ?? []);
   const activeStreams = conflict.activeStreams ?? [];
-  const heading = activeStreams.length === 0 && activeGroups.length > 0
-    ? '可加入正在进行的串流大包'
+  const heading = activeGroups.length > 0
+    ? '是否选择主机已支持的组合？'
     : '主机编码资源已满';
 
   return (
@@ -96,10 +100,13 @@ export function RemoteWindowEncoderEvictDialog({
         {activeGroups.length > 0 ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.88 }}>
-              加入正在进行的串流大包（共享画面，不断开其他设备）
+              点击“是”将切换到已支持的组合并更新本地组合
             </div>
             {activeGroups.map((group) => {
-              const memberNames = group.members.map((m) => m.title).filter(Boolean).join(' · ');
+              const memberNames = formatSupportedGroupMembers(group);
+              const meta = group.suggested
+                ? '主机支持组合'
+                : `${group.width}×${group.height} · ${group.subscriberCount} 端共享`;
               return (
                 <button
                   key={group.groupId}
@@ -108,7 +115,11 @@ export function RemoteWindowEncoderEvictDialog({
                   onClick={() => {
                     const retryStreamId = conflict.failedStreamId;
                     setDismissedFailedStreamId(retryStreamId);
-                    onRetryAfterEvict(retryStreamId, '', group.groupId);
+                    if (onAcceptSupportedGroup) {
+                      onAcceptSupportedGroup(retryStreamId, group);
+                    } else {
+                      onRetryAfterEvict(retryStreamId, '', group.suggested ? undefined : group.groupId);
+                    }
                   }}
                   style={{
                     width: '100%',
@@ -130,11 +141,11 @@ export function RemoteWindowEncoderEvictDialog({
                       {group.kind === 'display' ? '全屏桌面' : group.title}
                     </div>
                     <div style={{ fontSize: 11, opacity: 0.78, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {group.width}×{group.height} · {group.subscriberCount} 端观看
+                      {meta}
                       {memberNames ? ` · ${memberNames}` : ''}
                     </div>
                   </div>
-                  <span style={{ fontSize: 12, color: '#38bdf8', fontWeight: 600, flexShrink: 0 }}>加入此大包</span>
+                  <span style={{ fontSize: 12, color: '#38bdf8', fontWeight: 600, flexShrink: 0 }}>是</span>
                 </button>
               );
             })}
