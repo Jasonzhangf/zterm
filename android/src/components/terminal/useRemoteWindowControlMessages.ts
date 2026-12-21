@@ -87,6 +87,7 @@ export interface UseRemoteWindowControlMessagesOptions {
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
   setStreamCapability: Dispatch<SetStateAction<RemoteWindowStreamCapabilityTelemetry | null>>;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
+  atlasTrackerRef?: MutableRefObject<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>;
   daemonStaticStageActiveRef?: MutableRefObject<boolean>;
   currentLockedTargetRef?: MutableRefObject<RemoteWindowStreamTargetManifest | null>;
   focusedTargetIdRef?: MutableRefObject<string | null>;
@@ -238,6 +239,7 @@ export function useRemoteWindowControlMessages({
   setReceiverStartupTelemetry,
   setStreamCapability,
   setCanvasLayout,
+  atlasTrackerRef: externalAtlasTrackerRef,
   daemonStaticStageActiveRef,
   currentLockedTargetRef,
   focusedTargetIdRef,
@@ -250,7 +252,9 @@ export function useRemoteWindowControlMessages({
   onBackgroundReconnect,
   onSharedGroupMembersChanged,
 }: UseRemoteWindowControlMessagesOptions): void {
-  const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
+  const internalAtlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
+  const atlasTrackerRef = externalAtlasTrackerRef ?? internalAtlasTrackerRef;
+  const lastAtlasStreamIdRef = useRef<string | null>(null);
   // Permission changes must not replace the transport listener during a handoff.
   const inputActiveRef = useRef(inputActive);
   useLayoutEffect(() => { inputActiveRef.current = inputActive; }, [inputActive]);
@@ -344,9 +348,16 @@ export function useRemoteWindowControlMessages({
         if (msg.payload.streamId !== activeStreamIdRef.current) {
           return;
         }
+        if (lastAtlasStreamIdRef.current !== msg.payload.streamId) {
+          atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
+          lastAtlasStreamIdRef.current = msg.payload.streamId;
+        }
+        const nextLayoutRev = typeof msg.payload.nextLayoutRev === 'number' && Number.isFinite(msg.payload.nextLayoutRev)
+          ? msg.payload.nextLayoutRev
+          : 0;
         const outcome = atlasTrackerRef.current!.dispatch({
           type: 'ATLAS_EXPANDING',
-          nextLayoutRev: msg.payload.nextLayoutRev ?? 0,
+          nextLayoutRev,
         });
         if (outcome.holdPrimaryFrame) {
           setCanvasLayout(null);
@@ -357,6 +368,10 @@ export function useRemoteWindowControlMessages({
         if (msg.payload.streamId !== activeStreamIdRef.current) {
           return;
         }
+        if (lastAtlasStreamIdRef.current !== msg.payload.streamId) {
+          atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
+          lastAtlasStreamIdRef.current = msg.payload.streamId;
+        }
         if (!msg.payload.tiledLayout) {
           if (daemonStaticStageActiveRef) daemonStaticStageActiveRef.current = false;
           setCanvasLayout(null);
@@ -366,21 +381,38 @@ export function useRemoteWindowControlMessages({
           daemonStaticStageActiveRef.current = msg.payload.tiledLayout.slots.length > 0;
         }
         const lockedTarget = currentLockedTargetRef?.current ?? null;
+        const focusTargetId = focusedTargetIdRef?.current ?? lockedTarget?.streamTargetId ?? null;
+        const nextLayoutRev = typeof msg.payload.layoutRev === 'number' && Number.isFinite(msg.payload.layoutRev)
+          ? msg.payload.layoutRev
+          : 0;
         const outcome = atlasTrackerRef.current!.dispatch(
           {
             type: 'ATLAS_LAYOUT_COMMITTED',
             layout: msg.payload.tiledLayout,
-            layoutRev: msg.payload.layoutRev,
+            layoutRev: nextLayoutRev,
           },
           msg.payload.atlasBounds,
           {
-            focusTargetId: lockedTarget?.streamTargetId ?? null,
+            focusTargetId,
             allowedTargetIds: workspaceAtlasTargetIds,
-            activePid: lockedTarget && lockedTarget.videoTarget.pid > 0 ? lockedTarget.videoTarget.pid : null,
+            activePid: workspaceAtlasTargetIds?.length
+              ? null
+              : (lockedTarget && lockedTarget.videoTarget.pid > 0 ? lockedTarget.videoTarget.pid : null),
           },
         );
         if (outcome.canvasLayout !== undefined) {
           setCanvasLayout(outcome.canvasLayout);
+          if (workspaceAtlasTargetIds?.length && outcome.canvasLayout) {
+            const focusedSlot = outcome.canvasLayout.windows.find(
+              (win) => win.windowId === focusTargetId || (lockedTarget && win.windowId === lockedTarget.videoTarget.windowId),
+            );
+            if (focusedSlot && focusedSlot.sourceRectTopLeftPx.width > 0 && focusedSlot.sourceRectTopLeftPx.height > 0) {
+              setReceiverFrameSize({
+                width: focusedSlot.sourceRectTopLeftPx.width,
+                height: focusedSlot.sourceRectTopLeftPx.height,
+              });
+            }
+          }
         }
         if (
           onSharedGroupMembersChanged
@@ -439,6 +471,7 @@ export function useRemoteWindowControlMessages({
             return;
           }
           atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
+          lastAtlasStreamIdRef.current = null;
           activeStreamIdRef.current = null;
           if (stoppedStreamId === activeCanvasStreamIdRef.current) {
             activeCanvasStreamIdRef.current = null;
@@ -547,6 +580,7 @@ export function useRemoteWindowControlMessages({
     pendingFocusStreamIdRef,
     rememberRemoteWindowCatalogTarget,
     resetQualityApplyState,
+    atlasTrackerRef,
     setCanvasLayout,
     setDualStreamSwitch,
     setOverviewMediaStream,

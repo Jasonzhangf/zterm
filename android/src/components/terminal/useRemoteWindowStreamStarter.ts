@@ -33,6 +33,7 @@ import {
   beginRemoteWindowStreamHandoff,
   beginRemoteWindowStreamSetup,
   commitRemoteWindowStreamHandoff,
+  createRemoteWindowAtlasViewTracker,
   failRemoteWindowStream,
   failRemoteWindowStreamCleanup,
   failRemoteWindowStreamHandoff,
@@ -116,6 +117,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   resolutionScale: RemoteWindowResolutionScale;
   bitrateTier: RemoteWindowBitrateTier;
   fontScalePresetRef: MutableRefObject<RemoteWindowFontScalePreset>;
+  atlasTrackerRef?: MutableRefObject<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>;
   daemonStaticStageActiveRef?: MutableRefObject<boolean>;
   handoffVideoVisibilityRef: MutableRefObject<boolean | null>;
   videoHasPlayedRef: MutableRefObject<boolean>;
@@ -203,6 +205,7 @@ export function useRemoteWindowStreamStarter({
   resolutionScale,
   bitrateTier,
   fontScalePresetRef,
+  atlasTrackerRef,
   daemonStaticStageActiveRef,
   handoffVideoVisibilityRef,
   videoHasPlayedRef,
@@ -625,6 +628,12 @@ export function useRemoteWindowStreamStarter({
           const captureSize = resolveStartedCaptureFrameSize(committedResult.started);
           setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
           const startedTiledLayout = (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout;
+          atlasTrackerRef?.current?.dispatch({
+            type: 'STREAM_STARTED',
+            layout: startedTiledLayout ?? null,
+            layoutRev: 0,
+            activeTargetId: target.streamTargetId,
+          });
           if (daemonStaticStageActiveRef) {
             daemonStaticStageActiveRef.current = Boolean(
               committedResult.started?.canvasLayout
@@ -776,6 +785,7 @@ export function useRemoteWindowStreamStarter({
     embeddedFullscreen,
     ephemeralRecoverySmoothRef,
     fontScalePresetRef,
+    atlasTrackerRef,
     handoffEpochRef,
     handoffPreviousInvalidatedRef,
     handoffVideoVisibilityRef,

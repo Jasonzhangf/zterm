@@ -30,6 +30,7 @@ import type { DecodedFrameCommit, RemoteWindowMediaActivitySample, RemoteWindowP
 import { resetRemoteWindowDualStreamSwitch, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import {
   applyRemoteWindowFirstDecodedFrame, applyRemoteWindowTargetCatalog, beginRemoteWindowTargetEnumeration,
+  createRemoteWindowAtlasViewTracker,
   enterRemoteWindowFullscreen, initialRemoteWindowOverlayState, projectRemoteWindowOverlayStreamView,
   selectRemoteWindowTarget, shrinkRemoteWindowOverlay, type RemoteWindowStreamHandoffState, type RemoteWindowOverlayState,
 } from '../../lib/remote-window-overlay-runtime';
@@ -256,6 +257,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     state.phase === 'targetLocked' ? state.streamId ?? null : null);
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
   const [canvasLayout, setCanvasLayout] = useState<RemoteWindowCanvasLayoutV1 | null>(null);
+  const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
+  if (!atlasTrackerRef.current) {
+    atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
+  }
   const daemonStaticStageActiveRef = useRef<boolean>(false);
   const [dualStreamSwitch, setDualStreamSwitch] = useState<RemoteWindowDualStreamState>({
     phase: workspacePane ? 'idle' : 'focus-committed',
@@ -973,6 +978,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setReceiverStartupTelemetry,
     setStreamCapability,
     setCanvasLayout,
+    atlasTrackerRef,
     daemonStaticStageActiveRef,
     currentLockedTargetRef,
     focusedTargetIdRef,
@@ -1004,6 +1010,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     resolutionScale,
     bitrateTier,
     fontScalePresetRef,
+    atlasTrackerRef,
     daemonStaticStageActiveRef,
     handoffVideoVisibilityRef,
     videoHasPlayedRef,
