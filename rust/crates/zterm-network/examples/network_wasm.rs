@@ -42,6 +42,11 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::workspace_ui_shell::{
+    workspace_ui_shell_enabled_ops_chips, workspace_ui_shell_transition_chips,
+    WorkspaceUiShellEnabledOpsRequest, WorkspaceUiShellTransitionRequest,
+    DEFAULT_WORKSPACE_UI_SHELL_COLD_POLICY,
+};
 use zterm_network::app_page_navigation::{
     app_page_nav_enabled_ops_chips, app_page_nav_transition_chips,
     AppPageNavEnabledOpsRequest, AppPageNavTransitionRequest,
@@ -720,6 +725,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_ui_shell_enabled_ops" => {
+            let req: WorkspaceUiShellEnabledOpsRequest = parse(req)?;
+            let out = workspace_ui_shell_enabled_ops_chips()
+                .run(&DEFAULT_WORKSPACE_UI_SHELL_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "workspace_ui_shell_transition" => {
+            let req: WorkspaceUiShellTransitionRequest = parse(req)?;
+            let out = workspace_ui_shell_transition_chips()
+                .run(&DEFAULT_WORKSPACE_UI_SHELL_COLD_POLICY, req)?;
             to_json(&out)
         }
         "app_page_nav_enabled_ops" => {

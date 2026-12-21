@@ -1,0 +1,467 @@
+// @chip:circuit-pure
+//! Pure mutually-exclusive workspace/right-rail panel policy chips
+//! (`workspace_ui_shell.*`).
+//!
+//! Migrated from `packages/shared/src/fsm/workspace-ui-shell-fsm.ts`.
+//! Zero IO: enabled-operation projection and guarded transition selection
+//! evaluate through `pipeline_runtime` cold tables and chips exported via
+//! `network_wasm`.
+
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
+use pipeline_runtime::operators::{cmp, logic, lut, mux};
+use serde::{Deserialize, Serialize};
+
+const STATE_NONE: &str = "NONE";
+const STATE_PIP_COMPACT: &str = "PIP_COMPACT";
+
+const NON_PIP_PANELS: &[&str] = &[
+    STATE_NONE,
+    "NETWORK_HUD",
+    "QUALITY_MENU",
+    "ROUTE_MENU",
+    "CONTROL_CENTER",
+    "DIAGNOSTICS",
+    "APP_PICKER",
+];
+
+const OPEN_PANELS: &[&str] = &[
+    "NETWORK_HUD",
+    "QUALITY_MENU",
+    "ROUTE_MENU",
+    "CONTROL_CENTER",
+    "DIAGNOSTICS",
+    "APP_PICKER",
+];
+
+const NO_OPEN_PANEL_STATES: &[&str] = &[STATE_NONE, STATE_PIP_COMPACT];
+const PIP_STATES: &[&str] = &[STATE_PIP_COMPACT];
+
+const ACTION_REFUSE: u8 = 1;
+const ACTION_OPEN_PANEL: u8 = 2;
+const ACTION_TOGGLE_PANEL: u8 = 3;
+const ACTION_CLOSE_PANEL: u8 = 4;
+const ACTION_ENTER_PIP: u8 = 5;
+const ACTION_EXIT_PIP: u8 = 6;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkspaceUiShellEnabledOpRule {
+    pub op: &'static str,
+    pub allowed_states: &'static [&'static str],
+    pub disabled_reason: &'static str,
+}
+
+// @table:decisions object=WorkspaceUiShellEnabledOps module=zterm_network
+pub const WORKSPACE_UI_SHELL_ENABLED_OPS_RULES: &[WorkspaceUiShellEnabledOpRule] = &[
+    WorkspaceUiShellEnabledOpRule { op: "openPanel", allowed_states: NON_PIP_PANELS, disabled_reason: "panels disabled in PiP" },
+    WorkspaceUiShellEnabledOpRule { op: "togglePanel", allowed_states: NON_PIP_PANELS, disabled_reason: "panels disabled in PiP" },
+    WorkspaceUiShellEnabledOpRule { op: "closePanel", allowed_states: OPEN_PANELS, disabled_reason: "no open panel" },
+    WorkspaceUiShellEnabledOpRule { op: "enterPip", allowed_states: NON_PIP_PANELS, disabled_reason: "already in PiP" },
+    WorkspaceUiShellEnabledOpRule { op: "exitPip", allowed_states: PIP_STATES, disabled_reason: "not in PiP" },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkspaceUiShellTransitionRule {
+    pub states: &'static [&'static str],
+    pub op: &'static str,
+    pub action: u8,
+    pub refusal: &'static str,
+}
+
+// @table:decisions object=WorkspaceUiShellTransitions module=zterm_network
+pub const WORKSPACE_UI_SHELL_TRANSITION_RULES: &[WorkspaceUiShellTransitionRule] = &[
+    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "OPEN_PANEL", action: ACTION_REFUSE, refusal: "cannot open panel in PiP" },
+    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "OPEN_PANEL", action: ACTION_OPEN_PANEL, refusal: "" },
+    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "TOGGLE_PANEL", action: ACTION_REFUSE, refusal: "cannot toggle panel in PiP" },
+    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "TOGGLE_PANEL", action: ACTION_TOGGLE_PANEL, refusal: "" },
+    WorkspaceUiShellTransitionRule { states: OPEN_PANELS, op: "CLOSE_PANEL", action: ACTION_CLOSE_PANEL, refusal: "" },
+    WorkspaceUiShellTransitionRule { states: NO_OPEN_PANEL_STATES, op: "CLOSE_PANEL", action: ACTION_REFUSE, refusal: "no active panel to close" },
+    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "ENTER_PIP", action: ACTION_ENTER_PIP, refusal: "" },
+    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "ENTER_PIP", action: ACTION_REFUSE, refusal: "already in PiP" },
+    WorkspaceUiShellTransitionRule { states: PIP_STATES, op: "EXIT_PIP", action: ACTION_EXIT_PIP, refusal: "" },
+    WorkspaceUiShellTransitionRule { states: NON_PIP_PANELS, op: "EXIT_PIP", action: ACTION_REFUSE, refusal: "not in PiP" },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct WorkspaceUiShellColdPolicy {
+    pub enabled_ops: &'static [WorkspaceUiShellEnabledOpRule],
+    pub transitions: &'static [WorkspaceUiShellTransitionRule],
+}
+
+pub const DEFAULT_WORKSPACE_UI_SHELL_COLD_POLICY: WorkspaceUiShellColdPolicy =
+    WorkspaceUiShellColdPolicy {
+        enabled_ops: WORKSPACE_UI_SHELL_ENABLED_OPS_RULES,
+        transitions: WORKSPACE_UI_SHELL_TRANSITION_RULES,
+    };
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUiShellMemory {
+    pub state: String,
+    pub active_panel: String,
+    pub previous_panel: String,
+    pub entered_state_at_ms: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUiShellEnabledOpsRequest {
+    pub memory: WorkspaceUiShellMemory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUiShellEnabledOpOutcome {
+    pub op: String,
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceUiShellEnabledOpsOutcome {
+    pub operations: Vec<WorkspaceUiShellEnabledOpOutcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUiShellEventInput {
+    #[serde(rename = "type")]
+    pub event_type: String,
+    #[serde(default)]
+    pub panel: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUiShellEvalContext {
+    pub now_ms: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUiShellTransitionRequest {
+    pub memory: WorkspaceUiShellMemory,
+    pub event: WorkspaceUiShellEventInput,
+    pub ctx: WorkspaceUiShellEvalContext,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkspaceUiShellTransitionFacts {
+    pub memory: WorkspaceUiShellMemory,
+    pub event: WorkspaceUiShellEventInput,
+    pub now_ms: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceUiShellTransitionOutcome {
+    pub memory: WorkspaceUiShellMemory,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused_reason: Option<String>,
+}
+
+fn chip_prepare_enabled_ops(
+    _cold: &WorkspaceUiShellColdPolicy,
+    request: WorkspaceUiShellEnabledOpsRequest,
+) -> Result<WorkspaceUiShellEnabledOpsRequest, String> {
+    Ok(request)
+}
+
+fn chip_decide_enabled_ops(
+    cold: &WorkspaceUiShellColdPolicy,
+    request: WorkspaceUiShellEnabledOpsRequest,
+) -> Result<WorkspaceUiShellEnabledOpsOutcome, String> {
+    let operations = cold
+        .enabled_ops
+        .iter()
+        .map(|rule| {
+            let enabled = rule.allowed_states.contains(&request.memory.state.as_str());
+            WorkspaceUiShellEnabledOpOutcome {
+                op: rule.op.to_string(),
+                enabled,
+                reason: logic::not(enabled).then(|| rule.disabled_reason.to_string()),
+            }
+        })
+        .collect();
+    Ok(WorkspaceUiShellEnabledOpsOutcome { operations })
+}
+
+#[compile_chips(typed)]
+pub fn workspace_ui_shell_enabled_ops_chips() -> impl CompositeChip<
+    WorkspaceUiShellColdPolicy,
+    WorkspaceUiShellEnabledOpsRequest,
+    WorkspaceUiShellEnabledOpsOutcome,
+> {
+    StaticChain::bind_chips(
+        "workspace_ui_shell.fsm_enabled_ops",
+        "workspace_ui_shell_enabled_ops_request",
+        "workspace_ui_shell_enabled_ops_outcome",
+        [
+            Chip::new(
+                "prepare_workspace_ui_shell_enabled_ops",
+                "workspace_ui_shell_enabled_ops_request",
+                "workspace_ui_shell_enabled_ops_facts",
+                Effect::Pure,
+                chip_prepare_enabled_ops,
+            ),
+            Chip::new(
+                "decide_workspace_ui_shell_enabled_ops",
+                "workspace_ui_shell_enabled_ops_facts",
+                "workspace_ui_shell_enabled_ops_outcome",
+                Effect::Pure,
+                chip_decide_enabled_ops,
+            ),
+        ],
+    )
+}
+
+fn chip_prepare_transition(
+    _cold: &WorkspaceUiShellColdPolicy,
+    request: WorkspaceUiShellTransitionRequest,
+) -> Result<WorkspaceUiShellTransitionFacts, String> {
+    Ok(WorkspaceUiShellTransitionFacts {
+        memory: request.memory,
+        event: request.event,
+        now_ms: request.ctx.now_ms,
+    })
+}
+
+fn reduce_transition(
+    rule: &WorkspaceUiShellTransitionRule,
+    facts: &WorkspaceUiShellTransitionFacts,
+) -> WorkspaceUiShellTransitionOutcome {
+    let memory = &facts.memory;
+    let event = &facts.event;
+    let now_ms = facts.now_ms;
+    let mut next = memory.clone();
+    let is_action = |action: u8| rule.action == action;
+
+    let _ = is_action(ACTION_OPEN_PANEL).then(|| {
+        let panel = event
+            .panel
+            .clone()
+            .unwrap_or_else(|| STATE_NONE.to_string());
+        next.state = panel.clone();
+        next.active_panel = panel;
+        next.previous_panel = memory.active_panel.clone();
+        next.entered_state_at_ms = now_ms;
+    });
+    let _ = is_action(ACTION_TOGGLE_PANEL).then(|| {
+        let requested = event
+            .panel
+            .clone()
+            .unwrap_or_else(|| STATE_NONE.to_string());
+        let same_panel = cmp::eq(memory.active_panel.as_str(), requested.as_str());
+        let toggled = mux::mux2_owned(same_panel, STATE_NONE.to_string(), requested);
+        next.state = toggled.clone();
+        next.active_panel = toggled;
+        next.previous_panel = memory.active_panel.clone();
+        next.entered_state_at_ms = now_ms;
+    });
+    let _ = is_action(ACTION_CLOSE_PANEL).then(|| {
+        next.state = STATE_NONE.to_string();
+        next.active_panel = STATE_NONE.to_string();
+        next.previous_panel = memory.active_panel.clone();
+        next.entered_state_at_ms = now_ms;
+    });
+    let _ = is_action(ACTION_ENTER_PIP).then(|| {
+        next.state = STATE_PIP_COMPACT.to_string();
+        next.active_panel = STATE_PIP_COMPACT.to_string();
+        next.previous_panel = memory.active_panel.clone();
+        next.entered_state_at_ms = now_ms;
+    });
+    let _ = is_action(ACTION_EXIT_PIP).then(|| {
+        next.state = STATE_NONE.to_string();
+        next.active_panel = STATE_NONE.to_string();
+        next.previous_panel = STATE_PIP_COMPACT.to_string();
+        next.entered_state_at_ms = now_ms;
+    });
+
+    let refused = is_action(ACTION_REFUSE);
+    WorkspaceUiShellTransitionOutcome {
+        memory: mux::mux2_owned(refused, memory.clone(), next),
+        refused_reason: refused.then(|| rule.refusal.to_string()),
+    }
+}
+
+fn chip_decide_transition(
+    cold: &WorkspaceUiShellColdPolicy,
+    facts: WorkspaceUiShellTransitionFacts,
+) -> Result<WorkspaceUiShellTransitionOutcome, String> {
+    let event_type = facts.event.event_type.as_str();
+    let state = facts.memory.state.as_str();
+    let matched = lut::lookup_unique(cold.transitions, |rule| {
+        logic::and(rule.states.contains(&state), rule.op == event_type)
+    });
+    let outcome = matched
+        .map(|rule| reduce_transition(rule, &facts))
+        .or_else(|err| {
+            (err == "TABLE_NO_MATCH")
+                .then(|| WorkspaceUiShellTransitionOutcome {
+                    memory: facts.memory.clone(),
+                    refused_reason: Some(format!(
+                        "event {} refused in state {}",
+                        facts.event.event_type, facts.memory.state
+                    )),
+                })
+                .ok_or(err)
+        })
+        .map_err(str::to_string)?;
+    Ok(outcome)
+}
+
+#[compile_chips(typed)]
+pub fn workspace_ui_shell_transition_chips() -> impl CompositeChip<
+    WorkspaceUiShellColdPolicy,
+    WorkspaceUiShellTransitionRequest,
+    WorkspaceUiShellTransitionOutcome,
+> {
+    StaticChain::bind_chips(
+        "workspace_ui_shell.fsm_transition",
+        "workspace_ui_shell_transition_request",
+        "workspace_ui_shell_transition_outcome",
+        [
+            Chip::new(
+                "prepare_workspace_ui_shell_transition",
+                "workspace_ui_shell_transition_request",
+                "workspace_ui_shell_transition_facts",
+                Effect::Pure,
+                chip_prepare_transition,
+            ),
+            Chip::new(
+                "decide_workspace_ui_shell_transition",
+                "workspace_ui_shell_transition_facts",
+                "workspace_ui_shell_transition_outcome",
+                Effect::Pure,
+                chip_decide_transition,
+            ),
+        ],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn initial(now_ms: f64) -> WorkspaceUiShellMemory {
+        WorkspaceUiShellMemory {
+            state: STATE_NONE.to_string(),
+            active_panel: STATE_NONE.to_string(),
+            previous_panel: STATE_NONE.to_string(),
+            entered_state_at_ms: now_ms,
+        }
+    }
+
+    fn run(
+        memory: WorkspaceUiShellMemory,
+        event: WorkspaceUiShellEventInput,
+        now_ms: f64,
+    ) -> WorkspaceUiShellTransitionOutcome {
+        workspace_ui_shell_transition_chips()
+            .run(
+                &DEFAULT_WORKSPACE_UI_SHELL_COLD_POLICY,
+                WorkspaceUiShellTransitionRequest {
+                    memory,
+                    event,
+                    ctx: WorkspaceUiShellEvalContext { now_ms },
+                },
+            )
+            .unwrap()
+    }
+
+    fn event(event_type: &str, panel: Option<&str>) -> WorkspaceUiShellEventInput {
+        WorkspaceUiShellEventInput {
+            event_type: event_type.to_string(),
+            panel: panel.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn enabled_ops_reflect_open_panel_and_pip_locks() {
+        let initial_memory = initial(100.0);
+        let outcome = workspace_ui_shell_enabled_ops_chips()
+            .run(
+                &DEFAULT_WORKSPACE_UI_SHELL_COLD_POLICY,
+                WorkspaceUiShellEnabledOpsRequest { memory: initial_memory },
+            )
+            .unwrap();
+        let find = |ops: &WorkspaceUiShellEnabledOpsOutcome, op: &str| {
+            ops.operations.iter().find(|entry| entry.op == op).unwrap().clone()
+        };
+        assert!(find(&outcome, "openPanel").enabled);
+        assert_eq!(find(&outcome, "closePanel").reason.as_deref(), Some("no open panel"));
+        assert_eq!(find(&outcome, "exitPip").reason.as_deref(), Some("not in PiP"));
+
+        let mut pip = initial(100.0);
+        pip.state = STATE_PIP_COMPACT.to_string();
+        pip.active_panel = STATE_PIP_COMPACT.to_string();
+        let pip_ops = workspace_ui_shell_enabled_ops_chips()
+            .run(
+                &DEFAULT_WORKSPACE_UI_SHELL_COLD_POLICY,
+                WorkspaceUiShellEnabledOpsRequest { memory: pip },
+            )
+            .unwrap();
+        assert_eq!(find(&pip_ops, "openPanel").reason.as_deref(), Some("panels disabled in PiP"));
+        assert_eq!(find(&pip_ops, "enterPip").reason.as_deref(), Some("already in PiP"));
+        assert!(find(&pip_ops, "exitPip").enabled);
+    }
+
+    #[test]
+    fn panels_are_mutually_exclusive_and_pip_refuses_panel_intents() {
+        let toggled = run(initial(100.0), event("TOGGLE_PANEL", Some("DIAGNOSTICS")), 200.0);
+        assert_eq!(toggled.memory.state, "DIAGNOSTICS");
+        assert_eq!(toggled.memory.active_panel, "DIAGNOSTICS");
+        assert_eq!(toggled.memory.previous_panel, "NONE");
+
+        let toggled_off = run(toggled.memory.clone(), event("TOGGLE_PANEL", Some("DIAGNOSTICS")), 250.0);
+        assert_eq!(toggled_off.memory.state, "NONE");
+        assert_eq!(toggled_off.memory.active_panel, "NONE");
+        assert_eq!(toggled_off.memory.previous_panel, "DIAGNOSTICS");
+
+        let opened = run(toggled.memory.clone(), event("OPEN_PANEL", Some("CONTROL_CENTER")), 300.0);
+        assert_eq!(opened.memory.state, "CONTROL_CENTER");
+        assert_eq!(opened.memory.active_panel, "CONTROL_CENTER");
+        assert_eq!(opened.memory.previous_panel, "DIAGNOSTICS");
+
+        let pip = run(opened.memory.clone(), event("ENTER_PIP", None), 400.0);
+        assert_eq!(pip.memory.state, STATE_PIP_COMPACT);
+        assert_eq!(pip.memory.active_panel, STATE_PIP_COMPACT);
+        assert_eq!(pip.memory.previous_panel, "CONTROL_CENTER");
+
+        let blocked = run(pip.memory.clone(), event("OPEN_PANEL", Some("NETWORK_HUD")), 450.0);
+        assert_eq!(blocked.refused_reason.as_deref(), Some("cannot open panel in PiP"));
+        assert_eq!(blocked.memory, pip.memory);
+
+        let exited = run(pip.memory.clone(), event("EXIT_PIP", None), 500.0);
+        assert_eq!(exited.memory.state, "NONE");
+        assert_eq!(exited.memory.active_panel, "NONE");
+        assert_eq!(exited.memory.previous_panel, STATE_PIP_COMPACT);
+    }
+
+    #[test]
+    fn close_panel_and_invalid_pip_intents_refuse_without_mutation() {
+        let initial_memory = initial(100.0);
+        let refused_close = run(initial_memory.clone(), event("CLOSE_PANEL", None), 200.0);
+        assert_eq!(refused_close.refused_reason.as_deref(), Some("no active panel to close"));
+        assert_eq!(refused_close.memory, initial_memory);
+
+        let refused_exit = run(initial_memory.clone(), event("EXIT_PIP", None), 300.0);
+        assert_eq!(refused_exit.refused_reason.as_deref(), Some("not in PiP"));
+        assert_eq!(refused_exit.memory, initial_memory);
+
+        let mut pip = initial(100.0);
+        pip.state = STATE_PIP_COMPACT.to_string();
+        pip.active_panel = STATE_PIP_COMPACT.to_string();
+        let refused_enter = run(pip.clone(), event("ENTER_PIP", None), 400.0);
+        assert_eq!(refused_enter.refused_reason.as_deref(), Some("already in PiP"));
+        assert_eq!(refused_enter.memory, pip);
+
+        let unknown = run(initial_memory.clone(), event("UNKNOWN_EVENT", None), 500.0);
+        assert_eq!(
+            unknown.refused_reason.as_deref(),
+            Some("event UNKNOWN_EVENT refused in state NONE")
+        );
+        assert_eq!(unknown.memory, initial_memory);
+    }
+}

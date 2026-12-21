@@ -52,17 +52,30 @@ describe('Wave 4 FSM operators (transport, render, UI shell, viewport zoom/pan)'
 
   it('workspace-ui-shell-fsm enforces mutually exclusive panels and locks panels in PiP', () => {
     let mem = createInitialWorkspaceUiShellMemory(100);
+    expect(enabledWorkspaceUiShellOperations(mem).find((o) => o.op === 'closePanel')?.reason).toBe('no open panel');
     mem = applyWorkspaceUiShellEvent(mem, { type: 'TOGGLE_PANEL', panel: 'DIAGNOSTICS' }, 200).memory;
     expect(mem.activePanel).toBe('DIAGNOSTICS');
+
+    const toggledOff = applyWorkspaceUiShellEvent(mem, { type: 'TOGGLE_PANEL', panel: 'DIAGNOSTICS' }, 250);
+    expect(toggledOff.memory.activePanel).toBe('NONE');
+    expect(toggledOff.memory.previousPanel).toBe('DIAGNOSTICS');
+    expect(applyWorkspaceUiShellEvent(toggledOff.memory, { type: 'CLOSE_PANEL' }, 260).refusedReason).toBe('no active panel to close');
 
     mem = applyWorkspaceUiShellEvent(mem, { type: 'OPEN_PANEL', panel: 'CONTROL_CENTER' }, 300).memory;
     expect(mem.activePanel).toBe('CONTROL_CENTER');
 
     mem = applyWorkspaceUiShellEvent(mem, { type: 'ENTER_PIP' }, 400).memory;
+    expect(mem.state).toBe('PIP_COMPACT');
     expect(enabledWorkspaceUiShellOperations(mem).find((o) => o.op === 'openPanel')?.enabled).toBe(false);
+    expect(enabledWorkspaceUiShellOperations(mem).find((o) => o.op === 'enterPip')?.reason).toBe('already in PiP');
     const blocked = applyWorkspaceUiShellEvent(mem, { type: 'OPEN_PANEL', panel: 'NETWORK_HUD' }, 450);
-    expect(blocked.refusedReason).toBeTruthy();
-    expect(blocked.memory).toBe(mem);
+    expect(blocked.refusedReason).toBe('cannot open panel in PiP');
+    expect(blocked.memory).toEqual(mem);
+
+    const exited = applyWorkspaceUiShellEvent(mem, { type: 'EXIT_PIP' }, 500);
+    expect(exited.memory.state).toBe('NONE');
+    expect(exited.memory.activePanel).toBe('NONE');
+    expect(exited.memory.previousPanel).toBe('PIP_COMPACT');
   });
 
   it('viewport-zoom-pan-fsm defaults to width-fit centered, clamps zoom/pan, and locks in PiP', () => {
