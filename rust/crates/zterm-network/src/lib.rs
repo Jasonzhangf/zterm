@@ -12,6 +12,7 @@ pub mod client_route;
 pub mod config;
 pub mod debug_audit;
 pub mod ice_policy;
+pub mod app_update;
 pub mod file_transfer;
 pub mod last_stream_target;
 pub mod pacer_policy;

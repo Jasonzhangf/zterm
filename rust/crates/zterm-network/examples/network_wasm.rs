@@ -42,6 +42,13 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::app_update::{
+    app_update_delivery_chips, app_update_download_completion_chips,
+    app_update_ota_enabled_ops_chips, app_update_ota_transition_chips,
+    AppUpdateDeliveryRequest, AppUpdateDownloadCompletionRequest,
+    AppUpdateOtaEnabledOpsRequest, AppUpdateOtaTransitionRequest,
+    DEFAULT_APP_UPDATE_COLD_POLICY,
+};
 use zterm_network::stream_recovery::{
     stream_recovery_chips, StreamIntentRecoveryFacts,
     DEFAULT_STREAM_RECOVERY_COLD_POLICY,
@@ -703,6 +710,30 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "app_update_delivery_decide" => {
+            let req: AppUpdateDeliveryRequest = parse(req)?;
+            let out = app_update_delivery_chips()
+                .run(&DEFAULT_APP_UPDATE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "app_update_download_completion_decide" => {
+            let req: AppUpdateDownloadCompletionRequest = parse(req)?;
+            let out = app_update_download_completion_chips()
+                .run(&DEFAULT_APP_UPDATE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "app_update_ota_enabled_ops" => {
+            let req: AppUpdateOtaEnabledOpsRequest = parse(req)?;
+            let out = app_update_ota_enabled_ops_chips()
+                .run(&DEFAULT_APP_UPDATE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "app_update_ota_transition" => {
+            let req: AppUpdateOtaTransitionRequest = parse(req)?;
+            let out = app_update_ota_transition_chips()
+                .run(&DEFAULT_APP_UPDATE_COLD_POLICY, req)?;
             to_json(&out)
         }
         "stream_recovery_decide" => {
