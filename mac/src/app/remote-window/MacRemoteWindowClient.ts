@@ -2186,10 +2186,12 @@ export class MacRemoteWindowClient {
       neededSynthesis = true;
       resolved.push({
         streamTargetId: member.targetId,
+        streamMode: 'interactive',
         workspaceAtlas: true,
         workspaceAtlasSlots: true,
         videoTarget: {
           kind: member.pid > 0 ? 'app-window' : 'iterm2-pane',
+          appBundleId: '',
           pid: member.pid,
           windowId: member.windowId,
           title: member.title || member.targetId,
@@ -2198,17 +2200,16 @@ export class MacRemoteWindowClient {
         },
         inputTarget: {
           kind: member.pid > 0 ? 'app-window' : 'iterm2-pane',
-          pid: member.pid,
-          windowId: member.windowId,
         },
-        focusPolicy: 'target-window',
-        inputRoute: 'window-native',
+        focusPolicy: 'bring-to-focus',
+        inputRoute: 'os-event',
         capture: {
           source: 'ScreenCaptureKit',
-          frameWidth: 0,
-          frameHeight: 0,
+          coordinateSpace: 'macos-top-left-px',
+          scale: 1,
+          createdAt: new Date().toISOString(),
         },
-      } as RemoteWindowStreamTargetManifest);
+      });
     }
     if (neededSynthesis) {
       this.requestTargets();
