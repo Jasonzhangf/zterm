@@ -103,32 +103,31 @@ pub struct VtRateControlRuleRow {
     pub op: &'static str,
 }
 
-// Explicit LAN vs Non-LAN rate-control table:
-// - LAN (`is_lan_direct: true`): crisp low QP (28..38) and generous 250ms burst headroom.
-// - Non-LAN (`is_lan_direct: false`): smooth anti-burst 143ms window with readable QP ceiling (38..46, never 48-50).
+// Explicit LAN vs Non-LAN rate-control table (1.0s VideoToolbox DataRateLimits window):
+// - LAN (`is_lan_direct: true`): crisp low QP (28..38) and generous 1.0s burst headroom.
+// - Non-LAN (`is_lan_direct: false`): strict 1.0s window that Apple Silicon VideoToolbox enforces, max_qp=51.
 // @table:decisions object=VideoToolboxRateControlPolicy module=zterm-capture-vt
 pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
     // --- LAN Direct ---
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 30_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 160, max_qp: 28, max_burst_bytes: 4_000_000, op: "vt_rate_lan_ultra_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 30_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 150, max_qp: 28, max_burst_bytes: 4_000_000, op: "vt_rate_lan_ultra_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 15_000_000, max_bitrate_bps: Some(30_000_000), game_mode: Some(true), burst_multiplier_pct: 155, max_qp: 32, max_burst_bytes: 2_000_000, op: "vt_rate_lan_high_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 15_000_000, max_bitrate_bps: Some(30_000_000), game_mode: Some(false), burst_multiplier_pct: 145, max_qp: 32, max_burst_bytes: 2_000_000, op: "vt_rate_lan_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 150, max_qp: 34, max_burst_bytes: 1_000_000, op: "vt_rate_lan_mid_high_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 140, max_qp: 34, max_burst_bytes: 1_000_000, op: "vt_rate_lan_mid_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 145, max_qp: 36, max_burst_bytes: 550_000, op: "vt_rate_lan_mid_game" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 135, max_qp: 36, max_burst_bytes: 550_000, op: "vt_rate_lan_mid_standard" },
-    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 0, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 135, max_qp: 38, max_burst_bytes: 200_000, op: "vt_rate_lan_low" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 30_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 160, max_qp: 28, max_burst_bytes: 15_000_000, op: "vt_rate_lan_ultra_game" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 30_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 150, max_qp: 28, max_burst_bytes: 15_000_000, op: "vt_rate_lan_ultra_standard" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 15_000_000, max_bitrate_bps: Some(30_000_000), game_mode: Some(true), burst_multiplier_pct: 155, max_qp: 32, max_burst_bytes: 15_000_000, op: "vt_rate_lan_high_game" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 15_000_000, max_bitrate_bps: Some(30_000_000), game_mode: Some(false), burst_multiplier_pct: 145, max_qp: 32, max_burst_bytes: 15_000_000, op: "vt_rate_lan_high_standard" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 150, max_qp: 34, max_burst_bytes: 2_600_000, op: "vt_rate_lan_mid_high_game" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 140, max_qp: 34, max_burst_bytes: 2_600_000, op: "vt_rate_lan_mid_high_standard" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 145, max_qp: 36, max_burst_bytes: 1_350_000, op: "vt_rate_lan_mid_game" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 135, max_qp: 36, max_burst_bytes: 1_350_000, op: "vt_rate_lan_mid_standard" },
+    VtRateControlRuleRow { is_lan_direct: true, min_bitrate_bps: 0, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 135, max_qp: 38, max_burst_bytes: 600_000, op: "vt_rate_lan_low" },
     // --- Non-LAN (WAN / Tailscale / Relay) ---
-    // Smooth 100ms anti-spike rate control: max_qp=51 ensures VideoToolbox never overrides
-    // DataRateLimits with giant 4K IDR spikes on WAN/Relay links.
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 2_500_000, op: "vt_rate_wan_high_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 2_500_000, op: "vt_rate_wan_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 220_000, op: "vt_rate_wan_mid_high_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 220_000, op: "vt_rate_wan_mid_high_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 140_000, op: "vt_rate_wan_mid_game" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 140_000, op: "vt_rate_wan_mid_standard" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 1_500_000, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 80_000, op: "vt_rate_wan_low" },
-    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 0, max_bitrate_bps: Some(1_500_000), game_mode: None, burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 45_000, op: "vt_rate_wan_floor" },
+    // 1.0s DataRateLimits window + max_qp=51 ensures VideoToolbox enforces hard rate caps on WAN/Relay links.
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 10_000_000, op: "vt_rate_wan_high_game" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 15_000_000, max_bitrate_bps: None, game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 10_000_000, op: "vt_rate_wan_high_standard" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 2_100_000, op: "vt_rate_wan_mid_high_game" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 8_000_000, max_bitrate_bps: Some(15_000_000), game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 2_100_000, op: "vt_rate_wan_mid_high_standard" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(true), burst_multiplier_pct: 112, max_qp: 51, max_burst_bytes: 1_100_000, op: "vt_rate_wan_mid_game" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 3_500_000, max_bitrate_bps: Some(8_000_000), game_mode: Some(false), burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 1_100_000, op: "vt_rate_wan_mid_standard" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 1_500_000, max_bitrate_bps: Some(3_500_000), game_mode: None, burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 485_000, op: "vt_rate_wan_low" },
+    VtRateControlRuleRow { is_lan_direct: false, min_bitrate_bps: 0, max_bitrate_bps: Some(1_500_000), game_mode: None, burst_multiplier_pct: 110, max_qp: 51, max_burst_bytes: 210_000, op: "vt_rate_wan_floor" },
 ];
 
 pub fn resolve_vt_rate_control_plan(
@@ -598,9 +597,9 @@ pub struct LatestFrameSlot {
 }
 
 impl LatestFrameSlot {
-    // 24-frame buffer absorbs paced 4K WAN/Relay IDR drain at 24-45fps
-    // without falsely overflowing into awaiting_keyframe while keeping host latency bounded.
-    const MAX_QUEUED_FRAMES: usize = 24;
+    // 4-frame buffer bounds host queue latency to <= 133ms @ 30fps / <= 400ms @ 10fps
+    // instead of accumulating 2.4s of stale frames behind pacer stalls.
+    const MAX_QUEUED_FRAMES: usize = 4;
 
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -2166,26 +2165,26 @@ mod tests {
             resolve_vt_rate_control_plan(40_000_000, false, true, true);
         assert_eq!(lan_qp_40m_std, 28);
         assert_eq!(lan_qp_40m_game, 28);
-        assert!(lan_burst_40m_std > 1_500_000);
+        assert!(lan_burst_40m_std > 6_000_000);
         assert!(lan_burst_40m_game > lan_burst_40m_std);
 
         let (lan_burst_1m, lan_qp_1m) = resolve_vt_rate_control_plan(1_000_000, false, false, true);
         assert_eq!(lan_qp_1m, 38);
-        assert!(lan_burst_1m >= 64_000 && lan_burst_1m <= 200_000);
+        assert!(lan_burst_1m >= 250_000 && lan_burst_1m <= 600_000);
 
         let (wan_burst_1m, wan_qp_1m) = resolve_vt_rate_control_plan(1_000_000, false, false, false);
         assert_eq!(wan_qp_1m, 51);
-        assert!(wan_burst_1m >= 12_000 && wan_burst_1m <= 45_000);
+        assert!(wan_burst_1m >= 120_000 && wan_burst_1m <= 210_000);
 
         let (wan_burst_10m, wan_qp_10m) =
             resolve_vt_rate_control_plan(10_000_000, false, false, false);
         assert_eq!(wan_qp_10m, 51);
-        assert!(wan_burst_10m > 120_000 && wan_burst_10m <= 220_000);
+        assert!(wan_burst_10m > 1_000_000 && wan_burst_10m <= 2_100_000);
 
         let (wan_burst_40m, wan_qp_40m) =
             resolve_vt_rate_control_plan(40_000_000, false, false, false);
         assert_eq!(wan_qp_40m, 51);
-        assert!(wan_burst_40m >= 500_000 && wan_burst_40m <= 2_500_000);
+        assert!(wan_burst_40m >= 5_000_000 && wan_burst_40m <= 10_000_000);
         assert!(wan_burst_40m < lan_burst_40m_std);
     }
 

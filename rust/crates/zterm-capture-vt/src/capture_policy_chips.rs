@@ -47,12 +47,12 @@ pub struct VtRateControlColdPolicy {
 
 pub const DEFAULT_VT_RATE_CONTROL_COLD_POLICY: VtRateControlColdPolicy = VtRateControlColdPolicy {
     rules: VT_RATE_CONTROL_RULES,
-    window_divisor_lan: 4, // 250ms averaging window for LAN crispness
-    window_divisor_wan: 10, // 100ms anti-burst averaging window for WAN/Relay
-    min_floor_lan_standard: 64_000,
-    min_floor_lan_atlas: 96_000,
-    min_floor_wan_standard: 12_000,
-    min_floor_wan_atlas: 18_000,
+    window_divisor_lan: 1, // 1.0s window enforced by Apple Silicon VideoToolbox
+    window_divisor_wan: 1, // 1.0s window enforced by Apple Silicon VideoToolbox
+    min_floor_lan_standard: 250_000,
+    min_floor_lan_atlas: 380_000,
+    min_floor_wan_standard: 120_000,
+    min_floor_wan_atlas: 180_000,
     atlas_multiplier_pct: 120,
     atlas_cap_bytes: 4_500_000,
 };
@@ -876,7 +876,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(lan_mid.max_qp, 34);
-        assert_eq!(lan_mid.burst_bytes, 437_500);
+        assert_eq!(lan_mid.burst_bytes, 1_750_000);
 
         let wan_mid = vt_rate_control_chips()
             .run(
@@ -904,7 +904,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(atlas_game.max_qp, 28);
-        assert_eq!(atlas_game.burst_bytes, 2_400_000);
+        assert_eq!(atlas_game.burst_bytes, 4_500_000);
 
         let wan_floor = vt_rate_control_chips()
             .run(
@@ -918,11 +918,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(wan_floor.max_qp, 51);
-        assert_eq!(wan_floor.burst_bytes, 18_000);
+        assert_eq!(wan_floor.burst_bytes, 180_000);
 
         // Cold override: tighten atlas floor and cap
         let custom = VtRateControlColdPolicy {
-            min_floor_wan_atlas: 52_000,
+            min_floor_wan_atlas: 200_000,
             atlas_cap_bytes: 400_000,
             ..DEFAULT_VT_RATE_CONTROL_COLD_POLICY
         };
@@ -939,7 +939,7 @@ mod tests {
                 )
                 .unwrap()
                 .burst_bytes,
-            52_000
+            200_000
         );
         assert_eq!(
             vt_rate_control_chips()

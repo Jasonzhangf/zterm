@@ -1321,16 +1321,17 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lastAppliedVtFps = fps
         lastAppliedVtGop = keyframeIntervalSec
         lastAppliedVtLanDirect = isLan
-        let windowSec = isLan ? 0.25 : 0.10
+        let windowSec = 1.0
         let effectiveAvgBitrate = zterm_vt_effective_average_bitrate_bps(bitrateBps, fps, self.captureCeilingFps)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: max(1, fps)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: effectiveAvgBitrate))
         var burstBytes: UInt32 = 0
         var maxQp: UInt32 = isLan ? 36 : 51
         zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, isLan, &burstBytes, &maxQp)
         let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
-        // ExpectedFrameRate and MaxKeyFrameInterval* stay frozen at session creation to avoid
-        // unsolicited VideoToolbox IDR bursts when QoS steps FPS up or down.
+        // Keep MaxKeyFrameInterval* frozen at session creation to avoid unsolicited IDR bursts,
+        // while ExpectedFrameRate tracks active QoS fps so VideoToolbox's bit reservoir stays accurate.
         if #available(macOS 12.0, *) {
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: Int(min(51, maxQp))))
         }
@@ -2349,8 +2350,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
         if let compactBps {
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactBps))
-            let compactWindowSec = 0.15
-            let compactWindowBytes = min(140_000, max(32_000, Int64(Double(compactBps) * 1.15 / 8.0 * compactWindowSec)))
+            let compactWindowSec = 1.0
+            let compactWindowBytes = max(120_000, Int64(Double(compactBps) * 1.10 / 8.0))
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
             if #available(macOS 12.0, *) {
                 VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 51))

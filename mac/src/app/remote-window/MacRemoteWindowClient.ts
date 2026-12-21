@@ -1154,7 +1154,11 @@ export class MacRemoteWindowClient {
         return;
       }
     }
-    this.stopStream(false);
+    const prevMediaStream = this.snapshot.mediaStream;
+    const prevTiledLayout = this.snapshot.tiledLayout;
+    const prevAtlasLayoutRev = this.snapshot.atlasLayoutRev;
+    const preserveFrozenFrame = Boolean((options?.retry || options?.takeover) && prevMediaStream && !this.userStopped);
+    this.stopStream(false, preserveFrozenFrame);
     const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const requestId = `mac-rw-start-${Date.now()}`;
     this.startRequestId = requestId;
@@ -1169,17 +1173,16 @@ export class MacRemoteWindowClient {
     const requestTarget = useWorkspaceAtlas
       ? { ...target, geometryPolicy: 'preserve' as const }
       : target;
-    const preserveFrozenFrame = Boolean(options?.retry && this.snapshot.mediaStream && !this.userStopped);
     this.setSnapshot({
       phase: preserveFrozenFrame ? 'streaming' : 'connecting',
       reconnecting: preserveFrozenFrame,
       activeTarget: target,
       selectedTargets: nextSelectedTargets,
-      tiledLayout: preserveFrozenFrame ? this.snapshot.tiledLayout : null,
-      atlasLayoutRev: preserveFrozenFrame ? this.snapshot.atlasLayoutRev : 0,
+      tiledLayout: preserveFrozenFrame ? prevTiledLayout : null,
+      atlasLayoutRev: preserveFrozenFrame ? prevAtlasLayoutRev : 0,
       atlasExpanding: false,
       streamId,
-      mediaStream: preserveFrozenFrame ? this.snapshot.mediaStream : null,
+      mediaStream: preserveFrozenFrame ? prevMediaStream : null,
       occupied: false,
       error: '',
       encoderConflict: null,
@@ -1518,6 +1521,7 @@ export class MacRemoteWindowClient {
       this.recordHistory('mode', '画面解码停滞，自动无感重建连接');
       this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
         takeover: true,
+        retry: true,
         preserveAutoRouteOverride: true,
       });
     },
@@ -1555,6 +1559,7 @@ export class MacRemoteWindowClient {
       this.recordHistory('mode', routePlan.reason);
       this.startStream(activeTarget, this.lastSurfaceSize, {
         takeover: true,
+        retry: true,
         preserveAutoRouteOverride: true,
       });
       return;
@@ -1727,7 +1732,7 @@ export class MacRemoteWindowClient {
     this.sendInput(downEvent, 'reliable');
     this.sendInput(upEvent, 'reliable');
   }
-  stopStream(confirmCleanup = true) {
+  stopStream(confirmCleanup = true, preserveFrozen = false) {
     this.stopGamepadPolling(true);
     this.startRequestId = null;
     this.inputPacketLane.clear();
@@ -1774,12 +1779,14 @@ export class MacRemoteWindowClient {
         return;
       }
     }
-    this.setSnapshot({
-      phase: this.snapshot.targets.length > 0 ? 'idle' : this.snapshot.phase,
-      streamId: null,
-      mediaStream: null,
-      encoderConflict: null,
-    });
+    if (!preserveFrozen) {
+      this.setSnapshot({
+        phase: this.snapshot.targets.length > 0 ? 'idle' : this.snapshot.phase,
+        streamId: null,
+        mediaStream: null,
+        encoderConflict: null,
+      });
+    }
   }
   dispose() {
     this.inputPacketLane.dispose();
