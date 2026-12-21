@@ -42,6 +42,11 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::app_page_navigation::{
+    app_page_nav_enabled_ops_chips, app_page_nav_transition_chips,
+    AppPageNavEnabledOpsRequest, AppPageNavTransitionRequest,
+    DEFAULT_APP_PAGE_NAV_COLD_POLICY,
+};
 use zterm_network::viewport_zoom_pan::{
     viewport_zoom_pan_enabled_ops_chips, viewport_zoom_pan_transition_chips,
     ViewportZoomPanEnabledOpsRequest, ViewportZoomPanTransitionRequest,
@@ -715,6 +720,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "app_page_nav_enabled_ops" => {
+            let req: AppPageNavEnabledOpsRequest = parse(req)?;
+            let out = app_page_nav_enabled_ops_chips()
+                .run(&DEFAULT_APP_PAGE_NAV_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "app_page_nav_transition" => {
+            let req: AppPageNavTransitionRequest = parse(req)?;
+            let out = app_page_nav_transition_chips()
+                .run(&DEFAULT_APP_PAGE_NAV_COLD_POLICY, req)?;
             to_json(&out)
         }
         "viewport_zoom_pan_enabled_ops" => {

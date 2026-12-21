@@ -24,6 +24,7 @@
 - `android/docs/decisions/2026-12-21-stream-recovery-policy-chips-truth.md`：串流意图恢复/重入决策表芯片（`zterm-network` `stream_recovery.rs`）与 `packages/shared/src/fsm/stream-recovery-table.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-app-update-fsm-chips-truth.md`：应用更新投递/下载完成策略与 OTA 生命周期 FSM 芯片（`zterm-network` `app_update.rs`）与 `packages/shared/src/fsm/app-update-ota-fsm.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-viewport-zoom-pan-fsm-chips-truth.md`：视口缩放/平移/IME/PiP FSM 芯片（`zterm-network` `viewport_zoom_pan.rs`）与 `packages/shared/src/fsm/viewport-zoom-pan-fsm.ts` WASM 薄壳边界
+- `android/docs/decisions/2026-12-21-app-page-nav-fsm-chips-truth.md`：顶级页面导航 FSM 芯片（`zterm-network` `app_page_navigation.rs`）与 `packages/shared/src/fsm/app-page-navigation-fsm.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-media-stage-pack-chips-truth.md`：桌面舞台非重叠排布纯策略（`zterm-media-rs` `stage_pack_chips.rs`）与 `virtual_stage.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-media-atlas-geometry-chips-truth.md`：Workspace Atlas 瓦片几何纯策略（`zterm-media-rs` `workspace_atlas_chips.rs`）与 `workspace_atlas.rs` 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源
