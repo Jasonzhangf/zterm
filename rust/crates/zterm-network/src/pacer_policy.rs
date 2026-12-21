@@ -8,6 +8,7 @@ use crate::scenario::{
 };
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
+use pipeline_runtime::ontology::operators::{cmp, logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use std::time::Duration;
 
@@ -101,26 +102,36 @@ fn chip_select_pacer_policy(
         .map_err(str::to_string)?
         .ok_or_else(|| "PACER_POLICY_NO_MATCH".to_string())?;
     let c = cold.config;
-    let policy = match row.path_class {
-        NetworkPathClass::Relay => PacerPolicy {
-            bypass: row.bypass,
-            burst_bytes: c.relay_burst_bytes as f64,
-            multiplier: c.relay_multiplier_pct as f64 / 100.0,
-            floor_bps: c.relay_floor_bps,
-            cap_bps: c.relay_cap_bps,
-            max_sleep_ms: c.relay_max_sleep_ms,
-            min_sleep_ms: c.min_sleep_ms,
-        },
-        NetworkPathClass::WanDirect => PacerPolicy {
-            bypass: row.bypass,
-            burst_bytes: c.wan_direct_burst_bytes as f64,
-            multiplier: c.wan_direct_multiplier_pct as f64 / 100.0,
-            floor_bps: c.wan_direct_floor_bps,
-            cap_bps: c.wan_direct_cap_bps,
-            max_sleep_ms: c.wan_direct_max_sleep_ms,
-            min_sleep_ms: c.min_sleep_ms,
-        },
-        NetworkPathClass::LanDirect => PacerPolicy {
+    let is_relay = cmp::eq(row.path_class, NetworkPathClass::Relay);
+    let is_wan = cmp::eq(row.path_class, NetworkPathClass::WanDirect);
+    let policy = mux::priority_mux(
+        [
+            (
+                is_relay,
+                PacerPolicy {
+                    bypass: row.bypass,
+                    burst_bytes: c.relay_burst_bytes as f64,
+                    multiplier: c.relay_multiplier_pct as f64 / 100.0,
+                    floor_bps: c.relay_floor_bps,
+                    cap_bps: c.relay_cap_bps,
+                    max_sleep_ms: c.relay_max_sleep_ms,
+                    min_sleep_ms: c.min_sleep_ms,
+                },
+            ),
+            (
+                is_wan,
+                PacerPolicy {
+                    bypass: row.bypass,
+                    burst_bytes: c.wan_direct_burst_bytes as f64,
+                    multiplier: c.wan_direct_multiplier_pct as f64 / 100.0,
+                    floor_bps: c.wan_direct_floor_bps,
+                    cap_bps: c.wan_direct_cap_bps,
+                    max_sleep_ms: c.wan_direct_max_sleep_ms,
+                    min_sleep_ms: c.min_sleep_ms,
+                },
+            ),
+        ],
+        PacerPolicy {
             bypass: row.bypass,
             burst_bytes: c.lan_direct_burst_bytes as f64,
             multiplier: c.lan_direct_multiplier_pct as f64 / 100.0,
@@ -129,7 +140,7 @@ fn chip_select_pacer_policy(
             max_sleep_ms: c.lan_direct_max_sleep_ms,
             min_sleep_ms: c.min_sleep_ms,
         },
-    };
+    );
     Ok(SelectedPacerPolicy {
         policy,
         encoder_bitrate_bps: classified.hot.encoder_bitrate_bps,
@@ -223,13 +234,14 @@ pub fn compute_pacer_sleep(
     max_sleep_ms: u64,
     min_sleep_ms: u64,
 ) -> Duration {
-    if tokens_bytes >= 0.0 || rate_bytes_per_sec <= 0.0 {
-        return Duration::ZERO;
-    }
-    let deficit_dur = Duration::from_secs_f64((-tokens_bytes) / rate_bytes_per_sec);
-    if deficit_dur < Duration::from_millis(min_sleep_ms) {
-        Duration::ZERO
-    } else {
-        deficit_dur.min(Duration::from_millis(max_sleep_ms))
-    }
+    let no_deficit = logic::or(cmp::ge(tokens_bytes, 0.0), cmp::le(rate_bytes_per_sec, 0.0));
+    let safe_rate = rate_bytes_per_sec.max(f64::EPSILON);
+    let raw_secs = (-tokens_bytes).max(0.0) / safe_rate;
+    let deficit_dur = Duration::from_secs_f64(mux::mux2(no_deficit, 0.0, raw_secs));
+    let below_quantum = cmp::lt(deficit_dur, Duration::from_millis(min_sleep_ms));
+    mux::mux2(
+        logic::or(no_deficit, below_quantum),
+        Duration::ZERO,
+        deficit_dur.min(Duration::from_millis(max_sleep_ms)),
+    )
 }

@@ -66,7 +66,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/route_fsm.rs",
   "rust/crates/zterm-network/src/ice_policy.rs",
   "rust/crates/zterm-network/src/pacer_policy.rs",
-  "rust/crates/zterm-webrtc/src/qos_chips.rs",
+  "rust/crates/zterm-network/src/qos_circuit.rs",
   "rust/crates/zterm-capture-vt/src/capture_policy_chips.rs",
   "rust/crates/zterm-input/src/input_policy_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
@@ -103,6 +103,61 @@ export const COMPILE_TIME_CHIP_JS_FILES = [
   "mac/src/operators/mac-settings-menu-chips.ts",
   "win/src/operators/workspace-target-chips.ts",
 ];
+
+export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
+  "rust/crates/zterm-network/src/scenario.rs",
+  "rust/crates/zterm-network/src/route_fsm.rs",
+  "rust/crates/zterm-network/src/ice_policy.rs",
+  "rust/crates/zterm-network/src/pacer_policy.rs",
+  "rust/crates/zterm-network/src/qos_tables.rs",
+  "rust/crates/zterm-network/src/qos_fsm.rs",
+  "rust/crates/zterm-network/src/qos_circuit.rs",
+];
+
+function stripRustCommentsAndStrings(src) {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (ch === "/" && next === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i + 1 < src.length && !(src[i] === "*" && src[i + 1] === "/")) {
+        if (src[i] === "\n") out += "\n";
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === '"') {
+      i++;
+      while (i < src.length) {
+        if (src[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (src[i] === '"') {
+          i++;
+          break;
+        }
+        if (src[i] === "\n") out += "\n";
+        i++;
+      }
+      continue;
+    }
+    if (ch === "'" && i + 2 < src.length && (src[i + 2] === "'" || src[i + 1] === "\\")) {
+      i += src[i + 1] === "\\" ? 4 : 3;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
 
 const IGNORED_WALK_DIRS = new Set([
   ".git",
@@ -362,6 +417,27 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     const abs = join(root, chipJs);
     if (!existsSync(abs) || !readFileSync(abs, "utf8").includes("bindTypedChips")) {
       errors.push(`missing TypeScript CompositeChip compiler in ${chipJs}`);
+    }
+  }
+
+  for (const relCircuit of ZERO_BRANCH_CIRCUIT_RUST_FILES) {
+    const abs = join(root, relCircuit);
+    if (!existsSync(abs)) {
+      errors.push(`missing zero-branch policy circuit file ${relCircuit}`);
+      continue;
+    }
+    const raw = readFileSync(abs, "utf8");
+    const prod = raw.split("#[cfg(test)]")[0];
+    if (!prod.includes("pipeline_runtime::ontology::operators")) {
+      errors.push(`${relCircuit} must import global pipeline_runtime::ontology::operators`);
+    }
+    const cleaned = stripRustCommentsAndStrings(prod);
+    const lines = cleaned.split("\n");
+    for (let idx = 0; idx < lines.length; idx++) {
+      const m = lines[idx].match(/(^|[^A-Za-z0-9_])(if|match)\s/);
+      if (m) {
+        errors.push(`forbidden handwritten \`${m[2]}\` branch in ${relCircuit}:${idx + 1}: ${lines[idx].trim()}`);
+      }
     }
   }
 

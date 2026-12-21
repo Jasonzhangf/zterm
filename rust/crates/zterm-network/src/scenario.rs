@@ -12,6 +12,7 @@
 use crate::config::{active_network_policy, CompactIdrPlan, NetworkPolicyPayload};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
+use pipeline_runtime::ontology::operators::{cmp, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[repr(u8)]
 pub enum NetworkPathClass {
     LanDirect,
     WanDirect,
@@ -29,11 +31,8 @@ pub enum NetworkPathClass {
 
 impl NetworkPathClass {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::LanDirect => "lan_direct",
-            Self::WanDirect => "wan_direct",
-            Self::Relay => "relay",
-        }
+        const NAMES: [&str; 3] = ["lan_direct", "wan_direct", "relay"];
+        NAMES[self as usize]
     }
 }
 
@@ -144,6 +143,7 @@ pub fn classify_network_path(effective_relay: bool, lan_direct: bool) -> Network
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[repr(u8)]
 pub enum ScenarioFsmState {
     Idle,
     S1LanSingleFullscreen,
@@ -156,20 +156,22 @@ pub enum ScenarioFsmState {
 
 impl ScenarioFsmState {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Idle => "IDLE",
-            Self::S1LanSingleFullscreen => "S1_LAN_SINGLE_FULLSCREEN",
-            Self::S2WanDirectFullscreen => "S2_WAN_DIRECT_FULLSCREEN",
-            Self::S3WanSharedWithLan => "S3_WAN_SHARED_WITH_LAN",
-            Self::S4WanMultiAppAtlas => "S4_WAN_MULTI_APP_ATLAS",
-            Self::S5RelayMobileAtlas => "S5_RELAY_MOBILE_ATLAS",
-            Self::S6DegradedRecovery => "S6_DEGRADED_RECOVERY",
-        }
+        const NAMES: [&str; 7] = [
+            "IDLE",
+            "S1_LAN_SINGLE_FULLSCREEN",
+            "S2_WAN_DIRECT_FULLSCREEN",
+            "S3_WAN_SHARED_WITH_LAN",
+            "S4_WAN_MULTI_APP_ATLAS",
+            "S5_RELAY_MOBILE_ATLAS",
+            "S6_DEGRADED_RECOVERY",
+        ];
+        NAMES[self as usize]
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[repr(u8)]
 pub enum ScenarioFsmEvent {
     Connect,
     TopologyChanged,
@@ -180,18 +182,20 @@ pub enum ScenarioFsmEvent {
 
 impl ScenarioFsmEvent {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Connect => "CONNECT",
-            Self::TopologyChanged => "TOPOLOGY_CHANGED",
-            Self::CongestionDetected => "CONGESTION_DETECTED",
-            Self::RecoveredClean => "RECOVERED_CLEAN",
-            Self::Disconnect => "DISCONNECT",
-        }
+        const NAMES: [&str; 5] = [
+            "CONNECT",
+            "TOPOLOGY_CHANGED",
+            "CONGESTION_DETECTED",
+            "RECOVERED_CLEAN",
+            "DISCONNECT",
+        ];
+        NAMES[self as usize]
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[repr(u8)]
 pub enum ScenarioConflictOp {
     None,
     IsolatedEncoder,
@@ -204,15 +208,16 @@ pub enum ScenarioConflictOp {
 
 impl ScenarioConflictOp {
     pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "NONE",
-            Self::IsolatedEncoder => "ISOLATED_ENCODER",
-            Self::WanLeadsLanYields => "WAN_LEADS_LAN_YIELDS",
-            Self::ExplicitLanPrimaryLeads => "EXPLICIT_LAN_PRIMARY_LEADS",
-            Self::RelayLeadsConservative => "RELAY_LEADS_CONSERVATIVE",
-            Self::DegradeAndRecoverCompact => "DEGRADE_AND_RECOVER_COMPACT",
-            Self::ResetToIdle => "RESET_TO_IDLE",
-        }
+        const NAMES: [&str; 7] = [
+            "NONE",
+            "ISOLATED_ENCODER",
+            "WAN_LEADS_LAN_YIELDS",
+            "EXPLICIT_LAN_PRIMARY_LEADS",
+            "RELAY_LEADS_CONSERVATIVE",
+            "DEGRADE_AND_RECOVER_COMPACT",
+            "RESET_TO_IDLE",
+        ];
+        NAMES[self as usize]
     }
 }
 
@@ -722,27 +727,37 @@ fn chip_select_scenario_policy_bundle(
     )
     .map_err(str::to_string)?[0];
     let p = cold.profile;
+    let is_lan = cmp::eq(bundle.policy_slot, PolicySlotKind::Lan);
+    let is_wan = cmp::eq(bundle.policy_slot, PolicySlotKind::Wan);
     let (pacer_floor_bps, is_lan_vt, probe_clean_ticks_required, compact_req_bps) =
-        match bundle.policy_slot {
-            PolicySlotKind::Lan => (
-                p.pacer.lan_direct_floor_bps,
-                true,
-                p.probe.lan_clean_ticks_required,
-                p.startup.lan_default_bps,
-            ),
-            PolicySlotKind::Wan => (
-                p.pacer.wan_direct_floor_bps,
-                false,
-                p.probe.wan_clean_ticks_required,
-                p.startup.wan_default_bps,
-            ),
-            PolicySlotKind::Relay => (
+        mux::priority_mux(
+            [
+                (
+                    is_lan,
+                    (
+                        p.pacer.lan_direct_floor_bps,
+                        true,
+                        p.probe.lan_clean_ticks_required,
+                        p.startup.lan_default_bps,
+                    ),
+                ),
+                (
+                    is_wan,
+                    (
+                        p.pacer.wan_direct_floor_bps,
+                        false,
+                        p.probe.wan_clean_ticks_required,
+                        p.startup.wan_default_bps,
+                    ),
+                ),
+            ],
+            (
                 p.pacer.relay_floor_bps,
                 false,
                 p.probe.relay_clean_ticks_required,
                 p.startup.relay_default_bps,
             ),
-        };
+        );
     Ok(SelectedScenarioPolicy {
         prev_state: tr.prev_state,
         next_state: tr.next_state,

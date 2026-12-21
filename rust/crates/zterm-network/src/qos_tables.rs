@@ -1,21 +1,35 @@
-//! Frozen `@table:decisions` VideoQoS cold policy tables and their resolvers.
+//! Frozen `@table:decisions` VideoQoS cold policy tables and branchless resolvers.
+//!
+//! Zero handwritten `if` / `match`: every resolver evaluates through the shared
+//! `pipeline_runtime::ontology::operators` base operator library (`lut`, `logic`,
+//! `mux`, `cmp`, `arith`).
 
-use crate::qos_chips::NetworkPathClass;
-use crate::VideoQualityPreference;
+use crate::config::active_network_policy;
+use crate::scenario::NetworkPathClass;
+use pipeline_runtime::ontology::operators::{arith, cmp, logic, lut, mux};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoQualityPreference {
+    Quality,
+    Balanced,
+    Smooth,
+}
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct WanInitialEncodeCapRule {
-    pub(crate) path_class: NetworkPathClass,
-    pub(crate) high_res_4k: Option<bool>,
-    pub(crate) high_fps: Option<bool>,
-    pub(crate) preference: Option<VideoQualityPreference>,
-    pub(crate) cap: Option<(u32, u32, u32)>,
+pub struct WanInitialEncodeCapRule {
+    pub path_class: NetworkPathClass,
+    pub high_res_4k: Option<bool>,
+    pub high_fps: Option<bool>,
+    pub preference: Option<VideoQualityPreference>,
+    pub cap: Option<(u32, u32, u32)>,
 }
 
 // (path_class, high_res_4k, high_fps, preference) -> conservative non-LAN initial (bitrate_bps, fps, sampling_scale_pct)
 // All non-LAN paths start readable at full resolution (100%) and low bitrate, then climb only when link stays clean.
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
     WanInitialEncodeCapRule {
         path_class: NetworkPathClass::Relay,
         high_res_4k: Some(true),
@@ -124,76 +138,95 @@ pub(crate) const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PliRecoveryAction {
+pub enum PliRecoveryAction {
     ReplayCachedIdr,
     ForceNormalKeyframe,
     ForceCompactRecoveryKeyframe { bitrate_pct: u32 },
 }
 
-pub(crate) const NON_LAN_MAX_REPLAY_IDR_BYTES: usize = 45_000;
+pub const NON_LAN_MAX_REPLAY_IDR_BYTES: usize = 45_000;
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PliRecoveryFacts {
-    pub(crate) consecutive_plis: u32,
-    pub(crate) lan_direct: bool,
-    pub(crate) cached_idr_bytes: Option<usize>,
+pub struct PliRecoveryFacts {
+    pub consecutive_plis: u32,
+    pub lan_direct: bool,
+    pub cached_idr_bytes: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PliRecoveryPlan {
-    pub(crate) cooldown_ms: u64,
-    pub(crate) action: PliRecoveryAction,
+pub struct PliRecoveryPlan {
+    pub cooldown_ms: u64,
+    pub action: PliRecoveryAction,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PliRecoveryRule {
-    pub(crate) when: fn(&PliRecoveryFacts) -> bool,
-    pub(crate) cooldown_ms: u64,
-    pub(crate) action: PliRecoveryAction,
+pub struct PliRecoveryRule {
+    pub when: fn(&PliRecoveryFacts) -> bool,
+    pub cooldown_ms: u64,
+    pub action: PliRecoveryAction,
+}
+
+fn pli_lan_first(f: &PliRecoveryFacts) -> bool {
+    logic::and(f.lan_direct, cmp::le(f.consecutive_plis, 1))
+}
+fn pli_lan_subsequent(f: &PliRecoveryFacts) -> bool {
+    f.lan_direct
+}
+fn pli_wan_replay_small(f: &PliRecoveryFacts) -> bool {
+    logic::and3(
+        logic::not(f.lan_direct),
+        cmp::le(f.consecutive_plis, 1),
+        f.cached_idr_bytes
+            .is_some_and(|b| cmp::le(b, NON_LAN_MAX_REPLAY_IDR_BYTES)),
+    )
+}
+fn pli_wan_compact_75(f: &PliRecoveryFacts) -> bool {
+    logic::and(logic::not(f.lan_direct), cmp::le(f.consecutive_plis, 2))
+}
+fn pli_wan_compact_50(f: &PliRecoveryFacts) -> bool {
+    logic::and(logic::not(f.lan_direct), cmp::eq(f.consecutive_plis, 3))
+}
+fn pli_always(_f: &PliRecoveryFacts) -> bool {
+    true
 }
 
 // (lan_direct, consecutive_plis, cached_idr_bytes) -> cooldown & keyframe recovery action
 // On non-LAN links, never replay an oversized cached IDR; escalate directly to compact recovery IDRs.
-// @table:decisions object=PliRecoveryPolicy module=zterm_webrtc
-pub(crate) const PLI_RECOVERY_ESCALATION_RULES: &[PliRecoveryRule] = &[
+// @table:decisions object=PliRecoveryPolicy module=zterm_network
+pub const PLI_RECOVERY_ESCALATION_RULES: &[PliRecoveryRule] = &[
     PliRecoveryRule {
-        when: |f| f.lan_direct && f.consecutive_plis <= 1,
+        when: pli_lan_first,
         cooldown_ms: 900,
         action: PliRecoveryAction::ReplayCachedIdr,
     },
     PliRecoveryRule {
-        when: |f| f.lan_direct,
+        when: pli_lan_subsequent,
         cooldown_ms: 900,
         action: PliRecoveryAction::ForceNormalKeyframe,
     },
     PliRecoveryRule {
-        when: |f| {
-            !f.lan_direct
-                && f.consecutive_plis <= 1
-                && f.cached_idr_bytes
-                    .is_some_and(|b| b <= NON_LAN_MAX_REPLAY_IDR_BYTES)
-        },
+        when: pli_wan_replay_small,
         cooldown_ms: 900,
         action: PliRecoveryAction::ReplayCachedIdr,
     },
     PliRecoveryRule {
-        when: |f| !f.lan_direct && f.consecutive_plis <= 2,
+        when: pli_wan_compact_75,
         cooldown_ms: 1200,
         action: PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 75 },
     },
     PliRecoveryRule {
-        when: |f| !f.lan_direct && f.consecutive_plis == 3,
+        when: pli_wan_compact_50,
         cooldown_ms: 2000,
         action: PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 50 },
     },
     PliRecoveryRule {
-        when: |_| true,
+        when: pli_always,
         cooldown_ms: 2500,
         action: PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 30 },
     },
 ];
 
-pub(crate) fn resolve_pli_recovery_plan(
+pub fn resolve_pli_recovery_plan(
     consecutive_plis: u32,
     lan_direct: bool,
     cached_idr_bytes: Option<usize>,
@@ -203,9 +236,8 @@ pub(crate) fn resolve_pli_recovery_plan(
         lan_direct,
         cached_idr_bytes,
     };
-    appsdk_table_engine::decide(
+    lut::pla_ordered(
         PLI_RECOVERY_ESCALATION_RULES,
-        appsdk_table_engine::Mode::Ordered,
         |row| (row.when)(&facts),
         |row| {
             Ok(PliRecoveryPlan {
@@ -214,19 +246,19 @@ pub(crate) fn resolve_pli_recovery_plan(
             })
         },
     )
-    .expect("complete PLI recovery escalation rules")[0]
+    .expect("complete PLI recovery escalation rules")
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PliRecoveryBitrateCapRule {
-    pub(crate) lan_direct: Option<bool>,
-    pub(crate) relay_only: Option<bool>,
-    pub(crate) cap_bps: Option<u32>,
+pub struct PliRecoveryBitrateCapRule {
+    pub lan_direct: Option<bool>,
+    pub relay_only: Option<bool>,
+    pub cap_bps: Option<u32>,
 }
 
 // (lan_direct, relay_only) -> max bitrate cap for compact PLI recovery IDR (None = keyframe only, never crush LAN bitrate)
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const PLI_RECOVERY_BITRATE_CAP_RULES: &[PliRecoveryBitrateCapRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const PLI_RECOVERY_BITRATE_CAP_RULES: &[PliRecoveryBitrateCapRule] = &[
     PliRecoveryBitrateCapRule {
         lan_direct: Some(true),
         relay_only: None,
@@ -244,41 +276,42 @@ pub(crate) const PLI_RECOVERY_BITRATE_CAP_RULES: &[PliRecoveryBitrateCapRule] = 
     },
 ];
 
-pub(crate) fn resolve_pli_recovery_cap_bps(lan_direct: bool, relay_only: bool) -> Option<u32> {
-    appsdk_table_engine::decide(
+pub fn resolve_pli_recovery_cap_bps(lan_direct: bool, relay_only: bool) -> Option<u32> {
+    lut::pla_unique(
         PLI_RECOVERY_BITRATE_CAP_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.lan_direct.is_none_or(|v| v == lan_direct)
-                && row.relay_only.is_none_or(|v| v == relay_only)
+            logic::and(
+                row.lan_direct.is_none_or(|v| cmp::eq(v, lan_direct)),
+                row.relay_only.is_none_or(|v| cmp::eq(v, relay_only)),
+            )
         },
         |row| Ok(row.cap_bps),
     )
-    .expect("complete PLI recovery bitrate cap rules")[0]
+    .expect("complete PLI recovery bitrate cap rules")
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct QosAdaptiveCeilingProbePolicy {
-    pub(crate) max_probe_bps: u32,
-    pub(crate) max_probe_fps: u32,
-    pub(crate) max_probe_jitter_ms: u32,
-    pub(crate) clean_ticks_required: u8,
-    pub(crate) step_num: u64,
-    pub(crate) step_add_bps: u64,
-    pub(crate) lan_game_floor_bps: u32,
+pub struct QosAdaptiveCeilingProbePolicy {
+    pub max_probe_bps: u32,
+    pub max_probe_fps: u32,
+    pub max_probe_jitter_ms: u32,
+    pub clean_ticks_required: u8,
+    pub step_num: u64,
+    pub step_add_bps: u64,
+    pub lan_game_floor_bps: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct QosAdaptiveCeilingProbeRule {
-    pub(crate) path_class: NetworkPathClass,
-    pub(crate) is_atlas: Option<bool>,
-    pub(crate) high_res_4k: Option<bool>,
-    pub(crate) policy: QosAdaptiveCeilingProbePolicy,
+pub struct QosAdaptiveCeilingProbeRule {
+    pub path_class: NetworkPathClass,
+    pub is_atlas: Option<bool>,
+    pub high_res_4k: Option<bool>,
+    pub policy: QosAdaptiveCeilingProbePolicy,
 }
 
 // (path_class, is_atlas, high_res_4k) -> adaptive upward bandwidth & FPS ceiling probing policy ("拓上限")
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::LanDirect,
         is_atlas: Some(true),
@@ -365,62 +398,84 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
     },
 ];
 
-pub(crate) fn resolve_qos_adaptive_ceiling_probe_policy(
+pub fn apply_locked_probe_config(
+    path_class: NetworkPathClass,
+    base: QosAdaptiveCeilingProbePolicy,
+) -> QosAdaptiveCeilingProbePolicy {
+    let cfg = active_network_policy().profile.probe;
+    let is_lan = cmp::eq(path_class, NetworkPathClass::LanDirect);
+    let is_wan = cmp::eq(path_class, NetworkPathClass::WanDirect);
+    let clean_ticks_required = mux::priority_mux(
+        [
+            (is_lan, cfg.lan_clean_ticks_required),
+            (is_wan, cfg.wan_clean_ticks_required),
+        ],
+        cfg.relay_clean_ticks_required,
+    );
+    let step_num = mux::priority_mux(
+        [(is_lan, cfg.lan_step_num), (is_wan, cfg.wan_step_num)],
+        cfg.relay_step_num,
+    );
+    let step_add_bps = mux::priority_mux(
+        [
+            (is_lan, cfg.lan_step_add_bps),
+            (is_wan, cfg.wan_step_add_bps),
+        ],
+        cfg.relay_step_add_bps,
+    );
+    let max_probe_jitter_ms = mux::priority_mux(
+        [
+            (is_lan, base.max_probe_jitter_ms),
+            (is_wan, cfg.wan_max_jitter_ms),
+        ],
+        cfg.relay_max_jitter_ms,
+    );
+    QosAdaptiveCeilingProbePolicy {
+        clean_ticks_required,
+        step_num,
+        step_add_bps,
+        max_probe_jitter_ms,
+        ..base
+    }
+}
+
+pub fn resolve_qos_adaptive_ceiling_probe_policy(
     path_class: NetworkPathClass,
     high_res_4k: bool,
     is_atlas: bool,
 ) -> QosAdaptiveCeilingProbePolicy {
-    let mut policy = appsdk_table_engine::decide(
+    let base = lut::pla_unique(
         QOS_ADAPTIVE_CEILING_PROBE_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.path_class == path_class
-                && row.is_atlas.is_none_or(|v| v == is_atlas)
-                && row.high_res_4k.is_none_or(|v| v == high_res_4k)
+            logic::and3(
+                cmp::eq(row.path_class, path_class),
+                row.is_atlas.is_none_or(|v| cmp::eq(v, is_atlas)),
+                row.high_res_4k.is_none_or(|v| cmp::eq(v, high_res_4k)),
+            )
         },
         |row| Ok(row.policy),
     )
-    .expect("complete QOS adaptive ceiling probe rules")[0];
-    let cfg = zterm_network::active_network_policy().profile.probe;
-    match path_class {
-        NetworkPathClass::LanDirect => {
-            policy.clean_ticks_required = cfg.lan_clean_ticks_required;
-            policy.step_num = cfg.lan_step_num;
-            policy.step_add_bps = cfg.lan_step_add_bps;
-        }
-        NetworkPathClass::WanDirect => {
-            policy.clean_ticks_required = cfg.wan_clean_ticks_required;
-            policy.step_num = cfg.wan_step_num;
-            policy.step_add_bps = cfg.wan_step_add_bps;
-            policy.max_probe_jitter_ms = cfg.wan_max_jitter_ms;
-        }
-        NetworkPathClass::Relay => {
-            policy.clean_ticks_required = cfg.relay_clean_ticks_required;
-            policy.step_num = cfg.relay_step_num;
-            policy.step_add_bps = cfg.relay_step_add_bps;
-            policy.max_probe_jitter_ms = cfg.relay_max_jitter_ms;
-        }
-    }
-    policy
+    .expect("complete QOS adaptive ceiling probe rules");
+    apply_locked_probe_config(path_class, base)
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct QosPreferencePriorityPolicy {
-    pub(crate) probe_fps_first: bool,
-    pub(crate) congestion_shed_bitrate_before_fps: bool,
-    pub(crate) fps_probe_min_bps: u32,
-    pub(crate) bps_probe_min_fps: u32,
+pub struct QosPreferencePriorityPolicy {
+    pub probe_fps_first: bool,
+    pub congestion_shed_bitrate_before_fps: bool,
+    pub fps_probe_min_bps: u32,
+    pub bps_probe_min_fps: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct QosPreferencePriorityRule {
-    pub(crate) preference: VideoQualityPreference,
-    pub(crate) policy: QosPreferencePriorityPolicy,
+pub struct QosPreferencePriorityRule {
+    pub preference: VideoQualityPreference,
+    pub policy: QosPreferencePriorityPolicy,
 }
 
 // preference -> ordering priority across resolution / FPS / bitrate during probing & congestion
-// @table:decisions object=VideoQosPreferencePolicy module=zterm_webrtc
-pub(crate) const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &[
+// @table:decisions object=VideoQosPreferencePolicy module=zterm_network
+pub const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &[
     QosPreferencePriorityRule {
         preference: VideoQualityPreference::Quality,
         policy: QosPreferencePriorityPolicy {
@@ -450,38 +505,37 @@ pub(crate) const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &
     },
 ];
 
-pub(crate) fn resolve_qos_preference_priority_policy(
+pub fn resolve_qos_preference_priority_policy(
     preference: VideoQualityPreference,
 ) -> QosPreferencePriorityPolicy {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         QOS_PREFERENCE_PRIORITY_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| row.preference == preference,
+        |row| cmp::eq(row.preference, preference),
         |row| Ok(row.policy),
     )
-    .expect("complete QOS preference priority rules")[0]
+    .expect("complete QOS preference priority rules")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SubscriberQosApplyMode {
+pub enum SubscriberQosApplyMode {
     AdjustEncoderAndPacer,
     MatchSharedEncoderPacerOnly,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct SubscriberQosApplyRule {
-    pub(crate) exclusive_encoder: Option<bool>,
-    pub(crate) is_lan_direct: Option<bool>,
-    pub(crate) has_lan_subscriber: Option<bool>,
-    pub(crate) has_wan_subscriber: Option<bool>,
-    pub(crate) explicit_lan_primary: Option<bool>,
-    pub(crate) mode: SubscriberQosApplyMode,
+pub struct SubscriberQosApplyRule {
+    pub exclusive_encoder: Option<bool>,
+    pub is_lan_direct: Option<bool>,
+    pub has_lan_subscriber: Option<bool>,
+    pub has_wan_subscriber: Option<bool>,
+    pub explicit_lan_primary: Option<bool>,
+    pub mode: SubscriberQosApplyMode,
 }
 
 // (exclusive_encoder, is_lan_direct, has_lan_subscriber, has_wan_subscriber, explicit_lan_primary) -> whether QoS adjusts capture or matches pacer only
 // When WAN and LAN share an encoder without explicit LAN primary, WAN ALWAYS leads and LAN yields peacefully.
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
     SubscriberQosApplyRule {
         exclusive_encoder: Some(true),
         is_lan_direct: None,
@@ -540,42 +594,46 @@ pub(crate) const SUBSCRIBER_QOS_APPLY_RULES: &[SubscriberQosApplyRule] = &[
     },
 ];
 
-pub(crate) fn resolve_subscriber_qos_apply_mode(
+pub fn resolve_subscriber_qos_apply_mode(
     exclusive_encoder: bool,
     is_lan_direct: bool,
     has_lan_subscriber: bool,
     has_wan_subscriber: bool,
     explicit_lan_primary: bool,
 ) -> SubscriberQosApplyMode {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         SUBSCRIBER_QOS_APPLY_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.exclusive_encoder.is_none_or(|v| v == exclusive_encoder)
-                && row.is_lan_direct.is_none_or(|v| v == is_lan_direct)
-                && row.has_lan_subscriber.is_none_or(|v| v == has_lan_subscriber)
-                && row.has_wan_subscriber.is_none_or(|v| v == has_wan_subscriber)
-                && row.explicit_lan_primary.is_none_or(|v| v == explicit_lan_primary)
+            logic::all(&[
+                row.exclusive_encoder
+                    .is_none_or(|v| cmp::eq(v, exclusive_encoder)),
+                row.is_lan_direct.is_none_or(|v| cmp::eq(v, is_lan_direct)),
+                row.has_lan_subscriber
+                    .is_none_or(|v| cmp::eq(v, has_lan_subscriber)),
+                row.has_wan_subscriber
+                    .is_none_or(|v| cmp::eq(v, has_wan_subscriber)),
+                row.explicit_lan_primary
+                    .is_none_or(|v| cmp::eq(v, explicit_lan_primary)),
+            ])
         },
         |row| Ok(row.mode),
     )
-    .map(|plan| plan[0])
     .unwrap_or(SubscriberQosApplyMode::MatchSharedEncoderPacerOnly)
 }
 
-pub(crate) const COMPACT_WINDOW_LOCK_MAX_PIXELS: u64 = 1_200_000;
+pub const COMPACT_WINDOW_LOCK_MAX_PIXELS: u64 = 1_200_000;
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ResolutionLockRule {
-    pub(crate) is_fullscreen_display: bool,
-    pub(crate) shared_multi_subscriber: Option<bool>,
-    pub(crate) compact_window: Option<bool>,
-    pub(crate) lock_full_resolution: bool,
+pub struct ResolutionLockRule {
+    pub is_fullscreen_display: bool,
+    pub shared_multi_subscriber: Option<bool>,
+    pub compact_window: Option<bool>,
+    pub lock_full_resolution: bool,
 }
 
 // (is_fullscreen_display, shared_multi_subscriber, compact_window <= 1.2MP) -> lock full 100% sampling resolution
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const RESOLUTION_LOCK_RULES: &[ResolutionLockRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const RESOLUTION_LOCK_RULES: &[ResolutionLockRule] = &[
     ResolutionLockRule {
         is_fullscreen_display: true,
         shared_multi_subscriber: None,
@@ -602,40 +660,42 @@ pub(crate) const RESOLUTION_LOCK_RULES: &[ResolutionLockRule] = &[
     },
 ];
 
-pub(crate) fn should_lock_full_resolution(
+pub fn should_lock_full_resolution(
     is_fullscreen_display: bool,
     frame_pixels: u64,
     shared_multi_subscriber: bool,
 ) -> bool {
-    let compact_window = frame_pixels > 0 && frame_pixels <= COMPACT_WINDOW_LOCK_MAX_PIXELS;
-    appsdk_table_engine::decide(
+    let compact_window = logic::and(
+        cmp::gt(frame_pixels, 0),
+        cmp::le(frame_pixels, COMPACT_WINDOW_LOCK_MAX_PIXELS),
+    );
+    lut::pla_unique(
         RESOLUTION_LOCK_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.is_fullscreen_display == is_fullscreen_display
-                && row.shared_multi_subscriber.is_none_or(|v| v == shared_multi_subscriber)
-                && row.compact_window.is_none_or(|v| v == compact_window)
+            logic::and3(
+                cmp::eq(row.is_fullscreen_display, is_fullscreen_display),
+                row.shared_multi_subscriber
+                    .is_none_or(|v| cmp::eq(v, shared_multi_subscriber)),
+                row.compact_window.is_none_or(|v| cmp::eq(v, compact_window)),
+            )
         },
         |row| Ok(row.lock_full_resolution),
     )
-    .map(|plan| plan[0])
-    .unwrap_or(is_fullscreen_display || shared_multi_subscriber)
+    .unwrap_or_else(|_| logic::or(is_fullscreen_display, shared_multi_subscriber))
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct StreamStartupRateRule {
-    pub(crate) path_class: NetworkPathClass,
-    pub(crate) preference: Option<VideoQualityPreference>,
-    pub(crate) high_fps: Option<bool>,
-    pub(crate) bitrate_bps: u32,
-    pub(crate) fps: u32,
+pub struct StreamStartupRateRule {
+    pub path_class: NetworkPathClass,
+    pub preference: Option<VideoQualityPreference>,
+    pub high_fps: Option<bool>,
+    pub bitrate_bps: u32,
+    pub fps: u32,
 }
 
 // Single authoritative startup rate table for VideoQoS controllers and ICE-connected transitions.
-// All unverified / non-LAN streams start conservatively (<= 4 Mbps WAN, <= 1.5 Mbps Relay),
-// and LAN starts at 12 Mbps / 60 fps (16 Mbps game mode) before probing upward cleanly.
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const STREAM_STARTUP_RATE_RULES: &[StreamStartupRateRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const STREAM_STARTUP_RATE_RULES: &[StreamStartupRateRule] = &[
     StreamStartupRateRule {
         path_class: NetworkPathClass::Relay,
         preference: Some(VideoQualityPreference::Smooth),
@@ -715,37 +775,38 @@ pub(crate) const STREAM_STARTUP_RATE_RULES: &[StreamStartupRateRule] = &[
     },
 ];
 
-pub(crate) fn resolve_stream_startup_rate(
+pub fn resolve_stream_startup_rate(
     path_class: NetworkPathClass,
     preference: VideoQualityPreference,
     high_fps: bool,
 ) -> (u32, u32) {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         STREAM_STARTUP_RATE_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.path_class == path_class
-                && row.preference.is_none_or(|v| v == preference)
-                && row.high_fps.is_none_or(|v| v == high_fps)
+            logic::and3(
+                cmp::eq(row.path_class, path_class),
+                row.preference.is_none_or(|v| cmp::eq(v, preference)),
+                row.high_fps.is_none_or(|v| cmp::eq(v, high_fps)),
+            )
         },
         |row| Ok((row.bitrate_bps, row.fps)),
     )
-    .expect("complete disjoint STREAM_STARTUP_RATE_RULES")[0]
+    .expect("complete disjoint STREAM_STARTUP_RATE_RULES")
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct SevereCutFactorRule {
-    pub(crate) min_loss_pct: u8,
-    pub(crate) max_loss_pct_excl: u8,
-    pub(crate) high_fps: Option<bool>,
-    pub(crate) bitrate_num: u64,
-    pub(crate) bitrate_den: u64,
-    pub(crate) fps_steps: usize,
+pub struct SevereCutFactorRule {
+    pub min_loss_pct: u8,
+    pub max_loss_pct_excl: u8,
+    pub high_fps: Option<bool>,
+    pub bitrate_num: u64,
+    pub bitrate_den: u64,
+    pub fps_steps: usize,
 }
 
 // (loss_pct, high_fps) -> multiplicative cut & FPS step-down
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const SEVERE_CUT_FACTOR_RULES: &[SevereCutFactorRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const SEVERE_CUT_FACTOR_RULES: &[SevereCutFactorRule] = &[
     SevereCutFactorRule {
         min_loss_pct: 50,
         max_loss_pct_excl: u8::MAX,
@@ -780,39 +841,38 @@ pub(crate) const SEVERE_CUT_FACTOR_RULES: &[SevereCutFactorRule] = &[
     },
 ];
 
-pub(crate) fn resolve_severe_cut_factor(high_fps: bool, loss_pct: u8) -> SevereCutFactorRule {
-    appsdk_table_engine::decide(
+pub fn resolve_severe_cut_factor(high_fps: bool, loss_pct: u8) -> SevereCutFactorRule {
+    lut::pla_unique(
         SEVERE_CUT_FACTOR_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            loss_pct >= row.min_loss_pct
-                && loss_pct < row.max_loss_pct_excl
-                && row.high_fps.is_none_or(|v| v == high_fps)
+            logic::and(
+                cmp::in_range_half_open(loss_pct, row.min_loss_pct, row.max_loss_pct_excl),
+                row.high_fps.is_none_or(|v| cmp::eq(v, high_fps)),
+            )
         },
         |row| Ok(*row),
     )
-    .map(|plan| plan[0])
     .unwrap_or(SEVERE_CUT_FACTOR_RULES[0])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QosDegradeBitrateOp {
+pub enum QosDegradeBitrateOp {
     HoldOnModerateCutOnSevere,
     CutAllToFloor,
 }
 
-/// @table:decisions QoS 固定阶段降级表：先降帧率至质量门槛，再降至帧率下限，再降码率至下限；仅当帧率与码率均已触底才进入最终阶段（at_final_stage=true）
+// @table:decisions object=VideoQos module=zterm_network
 #[derive(Clone, Copy)]
-pub(crate) struct QosDegradationStageRule {
-    pub(crate) fps_above_quality_gate: Option<bool>,
-    pub(crate) fps_above_floor: Option<bool>,
-    pub(crate) bitrate_above_floor: Option<bool>,
-    pub(crate) step_fps: bool,
-    pub(crate) bitrate_op: QosDegradeBitrateOp,
-    pub(crate) at_final_stage: bool,
+pub struct QosDegradationStageRule {
+    pub fps_above_quality_gate: Option<bool>,
+    pub fps_above_floor: Option<bool>,
+    pub bitrate_above_floor: Option<bool>,
+    pub step_fps: bool,
+    pub bitrate_op: QosDegradeBitrateOp,
+    pub at_final_stage: bool,
 }
 
-pub(crate) const QOS_DEGRADATION_STAGE_RULES: &[QosDegradationStageRule] = &[
+pub const QOS_DEGRADATION_STAGE_RULES: &[QosDegradationStageRule] = &[
     QosDegradationStageRule {
         fps_above_quality_gate: Some(true),
         fps_above_floor: None,
@@ -847,47 +907,50 @@ pub(crate) const QOS_DEGRADATION_STAGE_RULES: &[QosDegradationStageRule] = &[
     },
 ];
 
-pub(crate) fn resolve_qos_degradation_stage(
+pub fn resolve_qos_degradation_stage(
     fps_above_quality_gate: bool,
     fps_above_floor: bool,
     bitrate_above_floor: bool,
 ) -> QosDegradationStageRule {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         QOS_DEGRADATION_STAGE_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.fps_above_quality_gate.is_none_or(|v| v == fps_above_quality_gate)
-                && row.fps_above_floor.is_none_or(|v| v == fps_above_floor)
-                && row.bitrate_above_floor.is_none_or(|v| v == bitrate_above_floor)
+            logic::and3(
+                row.fps_above_quality_gate
+                    .is_none_or(|v| cmp::eq(v, fps_above_quality_gate)),
+                row.fps_above_floor
+                    .is_none_or(|v| cmp::eq(v, fps_above_floor)),
+                row.bitrate_above_floor
+                    .is_none_or(|v| cmp::eq(v, bitrate_above_floor)),
+            )
         },
         |row| Ok(*row),
     )
-    .map(|plan| plan[0])
     .unwrap_or(QOS_DEGRADATION_STAGE_RULES[3])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ResolutionDegradeAction {
+pub enum ResolutionDegradeAction {
     KeepFull100,
     HoldCurrent,
     StepDownOneGradient,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ResolutionDegradePolicyRule {
-    pub(crate) is_lan_direct: bool,
-    pub(crate) resolution_locked: Option<bool>,
-    pub(crate) preference: Option<VideoQualityPreference>,
-    pub(crate) at_final_stage: Option<bool>,
-    pub(crate) sampling_above_floor: Option<bool>,
-    pub(crate) action: ResolutionDegradeAction,
+pub struct ResolutionDegradePolicyRule {
+    pub is_lan_direct: bool,
+    pub resolution_locked: Option<bool>,
+    pub preference: Option<VideoQualityPreference>,
+    pub at_final_stage: Option<bool>,
+    pub sampling_above_floor: Option<bool>,
+    pub action: ResolutionDegradeAction,
 }
 
 // Strict resolution preservation table:
 // - Never auto-downscale on LAN, locked (fullscreen / shared / compact), Quality, or Balanced.
 // - Smooth mode ONLY steps down one gradient notch at the final stage (FPS and bitrate both at floor).
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const RESOLUTION_DEGRADE_POLICY_RULES: &[ResolutionDegradePolicyRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const RESOLUTION_DEGRADE_POLICY_RULES: &[ResolutionDegradePolicyRule] = &[
     ResolutionDegradePolicyRule {
         is_lan_direct: true,
         resolution_locked: None,
@@ -946,96 +1009,147 @@ pub(crate) const RESOLUTION_DEGRADE_POLICY_RULES: &[ResolutionDegradePolicyRule]
     },
 ];
 
-pub(crate) fn resolve_resolution_degrade_action(
+pub fn resolve_resolution_degrade_action(
     is_lan_direct: bool,
     preference: VideoQualityPreference,
     resolution_locked: bool,
     at_final_stage: bool,
     sampling_above_floor: bool,
 ) -> ResolutionDegradeAction {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         RESOLUTION_DEGRADE_POLICY_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.is_lan_direct == is_lan_direct
-                && row.resolution_locked.is_none_or(|v| v == resolution_locked)
-                && row.preference.is_none_or(|v| v == preference)
-                && row.at_final_stage.is_none_or(|v| v == at_final_stage)
-                && row.sampling_above_floor.is_none_or(|v| v == sampling_above_floor)
+            logic::all(&[
+                cmp::eq(row.is_lan_direct, is_lan_direct),
+                row.resolution_locked
+                    .is_none_or(|v| cmp::eq(v, resolution_locked)),
+                row.preference.is_none_or(|v| cmp::eq(v, preference)),
+                row.at_final_stage
+                    .is_none_or(|v| cmp::eq(v, at_final_stage)),
+                row.sampling_above_floor
+                    .is_none_or(|v| cmp::eq(v, sampling_above_floor)),
+            ])
         },
         |row| Ok(row.action),
     )
-    .expect("complete disjoint RESOLUTION_DEGRADE_POLICY_RULES")[0]
+    .expect("complete disjoint RESOLUTION_DEGRADE_POLICY_RULES")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SamplingGradientDirection {
+pub enum SamplingGradientDirection {
     StepDown,
     StepUp,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct SamplingGradientStepRule {
-    pub(crate) direction: SamplingGradientDirection,
-    pub(crate) min_pct: u32,
-    pub(crate) max_pct_incl: u32,
-    pub(crate) next_pct: u32,
+pub struct SamplingGradientStepRule {
+    pub direction: SamplingGradientDirection,
+    pub min_pct: u32,
+    pub max_pct_incl: u32,
+    pub next_pct: u32,
 }
 
 // Gentle 10% sampling gradient ladder: 100 <-> 90 <-> 80 <-> 70 <-> 60 <-> 50.
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const SAMPLING_GRADIENT_STEP_RULES: &[SamplingGradientStepRule] = &[
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 91, max_pct_incl: u32::MAX, next_pct: 90 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 81, max_pct_incl: 90, next_pct: 80 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 71, max_pct_incl: 80, next_pct: 70 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 61, max_pct_incl: 70, next_pct: 60 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 0, max_pct_incl: 60, next_pct: 50 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 0, max_pct_incl: 59, next_pct: 60 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 60, max_pct_incl: 69, next_pct: 70 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 70, max_pct_incl: 79, next_pct: 80 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 80, max_pct_incl: 89, next_pct: 90 },
-    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 90, max_pct_incl: u32::MAX, next_pct: 100 },
+// @table:decisions object=VideoQos module=zterm_network
+pub const SAMPLING_GRADIENT_STEP_RULES: &[SamplingGradientStepRule] = &[
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepDown,
+        min_pct: 91,
+        max_pct_incl: u32::MAX,
+        next_pct: 90,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepDown,
+        min_pct: 81,
+        max_pct_incl: 90,
+        next_pct: 80,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepDown,
+        min_pct: 71,
+        max_pct_incl: 80,
+        next_pct: 70,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepDown,
+        min_pct: 61,
+        max_pct_incl: 70,
+        next_pct: 60,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepDown,
+        min_pct: 0,
+        max_pct_incl: 60,
+        next_pct: 50,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepUp,
+        min_pct: 0,
+        max_pct_incl: 59,
+        next_pct: 60,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepUp,
+        min_pct: 60,
+        max_pct_incl: 69,
+        next_pct: 70,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepUp,
+        min_pct: 70,
+        max_pct_incl: 79,
+        next_pct: 80,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepUp,
+        min_pct: 80,
+        max_pct_incl: 89,
+        next_pct: 90,
+    },
+    SamplingGradientStepRule {
+        direction: SamplingGradientDirection::StepUp,
+        min_pct: 90,
+        max_pct_incl: u32::MAX,
+        next_pct: 100,
+    },
 ];
 
-pub(crate) fn resolve_sampling_gradient_step(
+pub fn resolve_sampling_gradient_step(
     current_scale_pct: u32,
     direction: SamplingGradientDirection,
     floor_pct: u32,
 ) -> u32 {
-    let raw = appsdk_table_engine::decide(
+    let raw = lut::pla_unique(
         SAMPLING_GRADIENT_STEP_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.direction == direction
-                && current_scale_pct >= row.min_pct
-                && current_scale_pct <= row.max_pct_incl
+            logic::and(
+                cmp::eq(row.direction, direction),
+                cmp::in_range_incl(current_scale_pct, row.min_pct, row.max_pct_incl),
+            )
         },
         |row| Ok(row.next_pct),
     )
-    .expect("complete disjoint SAMPLING_GRADIENT_STEP_RULES")[0];
-    match direction {
-        SamplingGradientDirection::StepDown => raw.max(floor_pct).min(100),
-        SamplingGradientDirection::StepUp => raw.clamp(floor_pct, 100),
-    }
+    .expect("complete disjoint SAMPLING_GRADIENT_STEP_RULES");
+    arith::clamp_u32(raw, floor_pct, 100)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QosRecoverOp {
+pub enum QosRecoverOp {
     RampBitrateOnly,
     StepUpSamplingAndRampBitrate,
     StepUpFpsAndRampBitrate,
 }
 
-/// @table:decisions QoS 固定逆序恢复表：LAN 恒定 100% 采样；非 LAN 在采样低于 100% 时先抬码率脱离下限，再逐档梯度恢复采样 50->60->70->80->90->100，最后恢复帧率至上限
 #[derive(Clone, Copy)]
-pub(crate) struct QosRecoveryStageRule {
-    pub(crate) lan_direct: Option<bool>,
-    pub(crate) sampling_below_full: Option<bool>,
-    pub(crate) bitrate_at_floor: Option<bool>,
-    pub(crate) op: QosRecoverOp,
+pub struct QosRecoveryStageRule {
+    pub lan_direct: Option<bool>,
+    pub sampling_below_full: Option<bool>,
+    pub bitrate_at_floor: Option<bool>,
+    pub op: QosRecoverOp,
 }
 
-pub(crate) const QOS_RECOVERY_STAGE_RULES: &[QosRecoveryStageRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const QOS_RECOVERY_STAGE_RULES: &[QosRecoveryStageRule] = &[
     QosRecoveryStageRule {
         lan_direct: Some(true),
         sampling_below_full: None,
@@ -1062,53 +1176,53 @@ pub(crate) const QOS_RECOVERY_STAGE_RULES: &[QosRecoveryStageRule] = &[
     },
 ];
 
-pub(crate) fn resolve_qos_recovery_stage(
+pub fn resolve_qos_recovery_stage(
     lan_direct: bool,
     sampling_below_full: bool,
     bitrate_at_floor: bool,
 ) -> QosRecoveryStageRule {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         QOS_RECOVERY_STAGE_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.lan_direct.is_none_or(|v| v == lan_direct)
-                && row.sampling_below_full.is_none_or(|v| v == sampling_below_full)
-                && row.bitrate_at_floor.is_none_or(|v| v == bitrate_at_floor)
+            logic::and3(
+                row.lan_direct.is_none_or(|v| cmp::eq(v, lan_direct)),
+                row.sampling_below_full
+                    .is_none_or(|v| cmp::eq(v, sampling_below_full)),
+                row.bitrate_at_floor
+                    .is_none_or(|v| cmp::eq(v, bitrate_at_floor)),
+            )
         },
         |row| Ok(*row),
     )
-    .expect("complete disjoint QOS_RECOVERY_STAGE_RULES")[0]
+    .expect("complete disjoint QOS_RECOVERY_STAGE_RULES")
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct QosRoutePreferencePolicy {
-    pub(crate) sampling_floor: u32,
-    pub(crate) learned_ceiling_hold_secs: u64,
-    pub(crate) learned_ceiling_relax_num: u64,
-    pub(crate) learned_ceiling_relax_add_bps: u64,
-    pub(crate) post_cut_clean_secs: u64,
-    pub(crate) ramp_interval_secs: u64,
-    pub(crate) ramp_max_jitter_ms: u32,
-    pub(crate) ramp_num: u64,
-    pub(crate) ramp_add_bps: u64,
-    pub(crate) post_cut_clean_required: u8,
-    pub(crate) ramp_clean_interval: u8,
-    pub(crate) min_bitrate_pct_of_ceiling: u64,
-    pub(crate) min_bitrate_bps: u32,
+pub struct QosRoutePreferencePolicy {
+    pub sampling_floor: u32,
+    pub learned_ceiling_hold_secs: u64,
+    pub learned_ceiling_relax_num: u64,
+    pub learned_ceiling_relax_add_bps: u64,
+    pub post_cut_clean_secs: u64,
+    pub ramp_interval_secs: u64,
+    pub ramp_max_jitter_ms: u32,
+    pub ramp_num: u64,
+    pub ramp_add_bps: u64,
+    pub post_cut_clean_required: u8,
+    pub ramp_clean_interval: u8,
+    pub min_bitrate_pct_of_ceiling: u64,
+    pub min_bitrate_bps: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct QosRoutePreferenceRule {
-    pub(crate) path_class: NetworkPathClass,
-    pub(crate) preference: VideoQualityPreference,
-    pub(crate) policy: QosRoutePreferencePolicy,
+pub struct QosRoutePreferenceRule {
+    pub path_class: NetworkPathClass,
+    pub preference: VideoQualityPreference,
+    pub policy: QosRoutePreferencePolicy,
 }
 
-// (path_class, preference) -> strict LAN vs Non-LAN policy:
-// - LAN: crisp fast recovery, high jitter tolerance (VFR pauses ignored), never drops sampling.
-// - WanDirect/Relay: minute-scale continuous zero-loss stability before gentle +5% steps.
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
+// @table:decisions object=VideoQos module=zterm_network
+pub const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
     QosRoutePreferenceRule {
         path_class: NetworkPathClass::LanDirect,
         preference: VideoQualityPreference::Quality,
@@ -1282,100 +1396,270 @@ pub(crate) const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
     },
 ];
 
-pub(crate) fn resolve_qos_route_preference_policy(
+pub fn resolve_qos_route_preference_policy(
     path_class: NetworkPathClass,
     preference: VideoQualityPreference,
 ) -> QosRoutePreferencePolicy {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         QOS_ROUTE_PREFERENCE_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| row.path_class == path_class && row.preference == preference,
+        |row| logic::and(cmp::eq(row.path_class, path_class), cmp::eq(row.preference, preference)),
         |row| Ok(row.policy),
     )
-    .map(|plan| plan[0])
     .unwrap_or(QOS_ROUTE_PREFERENCE_RULES[4].policy)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WanEarlyBrakeAction {
+pub enum WanEarlyBrakeAction {
     None,
     HoldBrake,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct WanEarlyBrakeRule {
-    pub(crate) is_lan_direct: bool,
-    pub(crate) low_loss_brake: Option<bool>,
-    pub(crate) early_jitter_brake: Option<bool>,
-    pub(crate) action: WanEarlyBrakeAction,
+pub struct WanEarlyBrakeRule {
+    pub is_lan_direct: bool,
+    pub low_loss_brake: Option<bool>,
+    pub early_jitter_brake: Option<bool>,
+    pub action: WanEarlyBrakeAction,
 }
 
-// Anti-sawtooth early brake on non-LAN links: lock learned ceiling at current bitrate when
-// loss is 1-2% or jitter is 25-50ms so QoS never climbs into 40-78% loss walls.
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const WAN_EARLY_BRAKE_RULES: &[WanEarlyBrakeRule] = &[
-    WanEarlyBrakeRule { is_lan_direct: true, low_loss_brake: None, early_jitter_brake: None, action: WanEarlyBrakeAction::None },
-    WanEarlyBrakeRule { is_lan_direct: false, low_loss_brake: Some(true), early_jitter_brake: None, action: WanEarlyBrakeAction::HoldBrake },
-    WanEarlyBrakeRule { is_lan_direct: false, low_loss_brake: Some(false), early_jitter_brake: Some(true), action: WanEarlyBrakeAction::HoldBrake },
-    WanEarlyBrakeRule { is_lan_direct: false, low_loss_brake: Some(false), early_jitter_brake: Some(false), action: WanEarlyBrakeAction::None },
+// @table:decisions object=VideoQos module=zterm_network
+pub const WAN_EARLY_BRAKE_RULES: &[WanEarlyBrakeRule] = &[
+    WanEarlyBrakeRule {
+        is_lan_direct: true,
+        low_loss_brake: None,
+        early_jitter_brake: None,
+        action: WanEarlyBrakeAction::None,
+    },
+    WanEarlyBrakeRule {
+        is_lan_direct: false,
+        low_loss_brake: Some(true),
+        early_jitter_brake: None,
+        action: WanEarlyBrakeAction::HoldBrake,
+    },
+    WanEarlyBrakeRule {
+        is_lan_direct: false,
+        low_loss_brake: Some(false),
+        early_jitter_brake: Some(true),
+        action: WanEarlyBrakeAction::HoldBrake,
+    },
+    WanEarlyBrakeRule {
+        is_lan_direct: false,
+        low_loss_brake: Some(false),
+        early_jitter_brake: Some(false),
+        action: WanEarlyBrakeAction::None,
+    },
 ];
 
-pub(crate) fn resolve_wan_early_brake_action(
+pub fn resolve_wan_early_brake_action(
     is_lan_direct: bool,
     loss_pct: u8,
     jitter_ms: u32,
 ) -> WanEarlyBrakeAction {
-    let low_loss_brake = (1..=2).contains(&loss_pct);
-    let early_jitter_brake = loss_pct == 0 && (25..=50).contains(&jitter_ms);
-    appsdk_table_engine::decide(
+    let low_loss_brake = cmp::in_range_incl(loss_pct, 1, 2);
+    let early_jitter_brake = logic::and(cmp::eq(loss_pct, 0), cmp::in_range_incl(jitter_ms, 25, 50));
+    lut::pla_unique(
         WAN_EARLY_BRAKE_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.is_lan_direct == is_lan_direct
-                && row.low_loss_brake.is_none_or(|v| v == low_loss_brake)
-                && row.early_jitter_brake.is_none_or(|v| v == early_jitter_brake)
+            logic::and3(
+                cmp::eq(row.is_lan_direct, is_lan_direct),
+                row.low_loss_brake
+                    .is_none_or(|v| cmp::eq(v, low_loss_brake)),
+                row.early_jitter_brake
+                    .is_none_or(|v| cmp::eq(v, early_jitter_brake)),
+            )
         },
         |row| Ok(row.action),
     )
-    .expect("complete disjoint WAN_EARLY_BRAKE_RULES")[0]
+    .expect("complete disjoint WAN_EARLY_BRAKE_RULES")
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct WanFpsPlusGateRule {
-    pub(crate) is_lan_direct: bool,
-    pub(crate) preference: Option<VideoQualityPreference>,
-    pub(crate) high_res_4k: Option<bool>,
-    pub(crate) fps_plus_min_bps: u32,
-    pub(crate) fps_plus_max_jitter_ms: u32,
+pub struct WanFpsPlusGateRule {
+    pub is_lan_direct: bool,
+    pub preference: Option<VideoQualityPreference>,
+    pub high_res_4k: Option<bool>,
+    pub fps_plus_min_bps: u32,
+    pub fps_plus_max_jitter_ms: u32,
 }
 
-// 30 fps sweet-spot -> 60 fps Plus gate:
-// On WAN/Relay, hold FPS at 30 until quality has reached saturation bitrate and link stays ultra-clean.
-// @table:decisions object=VideoQosPreferencePolicy module=zterm_webrtc
-pub(crate) const WAN_FPS_PLUS_GATE_RULES: &[WanFpsPlusGateRule] = &[
-    WanFpsPlusGateRule { is_lan_direct: true, preference: None, high_res_4k: None, fps_plus_min_bps: 0, fps_plus_max_jitter_ms: 200 },
-    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Quality), high_res_4k: Some(true), fps_plus_min_bps: 14_000_000, fps_plus_max_jitter_ms: 20 },
-    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Quality), high_res_4k: Some(false), fps_plus_min_bps: 8_000_000, fps_plus_max_jitter_ms: 20 },
-    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Balanced), high_res_4k: Some(true), fps_plus_min_bps: 10_000_000, fps_plus_max_jitter_ms: 20 },
-    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Balanced), high_res_4k: Some(false), fps_plus_min_bps: 6_000_000, fps_plus_max_jitter_ms: 20 },
-    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Smooth), high_res_4k: Some(true), fps_plus_min_bps: 6_000_000, fps_plus_max_jitter_ms: 20 },
-    WanFpsPlusGateRule { is_lan_direct: false, preference: Some(VideoQualityPreference::Smooth), high_res_4k: Some(false), fps_plus_min_bps: 4_000_000, fps_plus_max_jitter_ms: 20 },
+// @table:decisions object=VideoQosPreferencePolicy module=zterm_network
+pub const WAN_FPS_PLUS_GATE_RULES: &[WanFpsPlusGateRule] = &[
+    WanFpsPlusGateRule {
+        is_lan_direct: true,
+        preference: None,
+        high_res_4k: None,
+        fps_plus_min_bps: 0,
+        fps_plus_max_jitter_ms: 200,
+    },
+    WanFpsPlusGateRule {
+        is_lan_direct: false,
+        preference: Some(VideoQualityPreference::Quality),
+        high_res_4k: Some(true),
+        fps_plus_min_bps: 14_000_000,
+        fps_plus_max_jitter_ms: 20,
+    },
+    WanFpsPlusGateRule {
+        is_lan_direct: false,
+        preference: Some(VideoQualityPreference::Quality),
+        high_res_4k: Some(false),
+        fps_plus_min_bps: 8_000_000,
+        fps_plus_max_jitter_ms: 20,
+    },
+    WanFpsPlusGateRule {
+        is_lan_direct: false,
+        preference: Some(VideoQualityPreference::Balanced),
+        high_res_4k: Some(true),
+        fps_plus_min_bps: 10_000_000,
+        fps_plus_max_jitter_ms: 20,
+    },
+    WanFpsPlusGateRule {
+        is_lan_direct: false,
+        preference: Some(VideoQualityPreference::Balanced),
+        high_res_4k: Some(false),
+        fps_plus_min_bps: 6_000_000,
+        fps_plus_max_jitter_ms: 20,
+    },
+    WanFpsPlusGateRule {
+        is_lan_direct: false,
+        preference: Some(VideoQualityPreference::Smooth),
+        high_res_4k: Some(true),
+        fps_plus_min_bps: 6_000_000,
+        fps_plus_max_jitter_ms: 20,
+    },
+    WanFpsPlusGateRule {
+        is_lan_direct: false,
+        preference: Some(VideoQualityPreference::Smooth),
+        high_res_4k: Some(false),
+        fps_plus_min_bps: 4_000_000,
+        fps_plus_max_jitter_ms: 20,
+    },
 ];
 
-pub(crate) fn resolve_wan_fps_plus_gate(
+pub fn resolve_wan_fps_plus_gate(
     is_lan_direct: bool,
     preference: VideoQualityPreference,
     high_res_4k: bool,
 ) -> (u32, u32) {
-    appsdk_table_engine::decide(
+    lut::pla_unique(
         WAN_FPS_PLUS_GATE_RULES,
-        appsdk_table_engine::Mode::Unique,
         |row| {
-            row.is_lan_direct == is_lan_direct
-                && row.preference.is_none_or(|v| v == preference)
-                && row.high_res_4k.is_none_or(|v| v == high_res_4k)
+            logic::and3(
+                cmp::eq(row.is_lan_direct, is_lan_direct),
+                row.preference.is_none_or(|v| cmp::eq(v, preference)),
+                row.high_res_4k.is_none_or(|v| cmp::eq(v, high_res_4k)),
+            )
         },
         |row| Ok((row.fps_plus_min_bps, row.fps_plus_max_jitter_ms)),
     )
-    .expect("complete disjoint WAN_FPS_PLUS_GATE_RULES")[0]
+    .expect("complete disjoint WAN_FPS_PLUS_GATE_RULES")
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QosProbeStreakOp {
+    Reset,
+    Hold,
+    Increment,
+    ResetAfterProbe,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct QosProbeStreakRule {
+    pub link_clean: Option<bool>,
+    pub eligible: Option<bool>,
+    pub streak_reached: Option<bool>,
+    pub streak_action: QosProbeStreakOp,
+    pub probe_window: bool,
+}
+
+// @table:decisions object=VideoQos module=zterm_network
+pub const QOS_PROBE_STREAK_RULES: &[QosProbeStreakRule] = &[
+    QosProbeStreakRule {
+        link_clean: Some(false),
+        eligible: None,
+        streak_reached: None,
+        streak_action: QosProbeStreakOp::Reset,
+        probe_window: false,
+    },
+    QosProbeStreakRule {
+        link_clean: Some(true),
+        eligible: Some(false),
+        streak_reached: None,
+        streak_action: QosProbeStreakOp::Hold,
+        probe_window: false,
+    },
+    QosProbeStreakRule {
+        link_clean: Some(true),
+        eligible: Some(true),
+        streak_reached: Some(false),
+        streak_action: QosProbeStreakOp::Increment,
+        probe_window: false,
+    },
+    QosProbeStreakRule {
+        link_clean: Some(true),
+        eligible: Some(true),
+        streak_reached: Some(true),
+        streak_action: QosProbeStreakOp::ResetAfterProbe,
+        probe_window: true,
+    },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct QosProbeAxisRule {
+    pub probe_window: Option<bool>,
+    pub fps_first: Option<bool>,
+    pub bps_headroom: Option<bool>,
+    pub fps_headroom: Option<bool>,
+    pub fps_gate_met: Option<bool>,
+    pub bps_gate_met: Option<bool>,
+    pub probe_bps: bool,
+    pub probe_fps: bool,
+}
+
+const fn axis(
+    fps_first: bool,
+    bps_headroom: bool,
+    fps_headroom: bool,
+    fps_gate_met: Option<bool>,
+    bps_gate_met: Option<bool>,
+    probe_bps: bool,
+    probe_fps: bool,
+) -> QosProbeAxisRule {
+    QosProbeAxisRule {
+        probe_window: Some(true),
+        fps_first: Some(fps_first),
+        bps_headroom: Some(bps_headroom),
+        fps_headroom: Some(fps_headroom),
+        fps_gate_met,
+        bps_gate_met,
+        probe_bps,
+        probe_fps,
+    }
+}
+
+// @table:decisions object=VideoQosPreferencePolicy module=zterm_network
+pub const QOS_PROBE_AXIS_RULES: &[QosProbeAxisRule] = &[
+    QosProbeAxisRule {
+        probe_window: Some(false),
+        fps_first: None,
+        bps_headroom: None,
+        fps_headroom: None,
+        fps_gate_met: None,
+        bps_gate_met: None,
+        probe_bps: false,
+        probe_fps: false,
+    },
+    axis(true, true, true, Some(true), None, true, true),
+    axis(true, true, false, Some(true), None, true, false),
+    axis(true, true, true, Some(false), None, false, true),
+    axis(true, true, false, Some(false), None, false, false),
+    axis(true, false, true, None, None, false, true),
+    axis(true, false, false, None, None, false, false),
+    axis(false, true, true, None, Some(true), true, true),
+    axis(false, true, true, None, Some(false), true, false),
+    axis(false, true, false, None, None, true, false),
+    axis(false, false, true, None, None, false, true),
+    axis(false, false, false, None, None, false, false),
+];
+
+pub const QOS_FPS_LADDER: [u32; 13] = [5, 8, 10, 15, 20, 24, 30, 45, 60, 75, 90, 120, 144];
+pub const QOS_SAMPLING_LADDER: [u32; 6] = [50, 60, 70, 80, 90, 100];

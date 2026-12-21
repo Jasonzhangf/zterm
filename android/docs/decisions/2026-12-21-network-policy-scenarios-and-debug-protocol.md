@@ -34,6 +34,19 @@ Scenario selection is a single wired composite operator `net.scenario.fsm_select
 - `select_pacer_policy` -> `compute_pacer_bps` (`pacer_policy`, circuit `net.pacer.policy`)
 - `classify_ice_candidate` -> `schedule_ice_candidate` (`ice_candidate_kind`, circuit `net.ice.schedule`)
 - `route_transition_request` -> `evaluate_route_transition` (`route_transition_decision`, circuit `net.route.transition`)
+- `classify_network_path` -> `decide_initial_encode_cap` (`initial_cap_path`, circuit `net.qos.initial_encode_cap`)
+- `classify_probe_facts` -> `decide_probe_streak` -> `decide_probe_axes` -> `compute_probed_ceiling` (circuit `net.qos.ceiling_probe`)
+- `sense_pli_signals` -> `decide_pli_recovery_plan` (`pli_recovery_sensed`, circuit `net.qos.pli_recovery`)
+- `qos_sense_signals` -> `qos_probe_ceiling` -> `qos_bounds_and_relax` -> `qos_fsm_step` -> `qos_compute_action` -> `qos_commit_register` (6-chip synchronous register-tick circuit `net.qos.tick`)
+
+### Zero-Handwritten-Branch Gate & Global Base Operators (Wave 2 Sample Project)
+
+All 7 pure policy circuit files in `rust/crates/zterm-network/src/` (`scenario.rs`, `route_fsm.rs`, `ice_policy.rs`, `pacer_policy.rs`, `qos_tables.rs`, `qos_fsm.rs`, `qos_circuit.rs`) compose ONLY:
+- Global AppSDK L0 base operators from `pipeline_runtime::ontology::operators` (`logic`, `mux`, `cmp`, `arith`, `lut`, landed in `Jasonzhangf/appsdk#239`).
+- Declarative `@table:decisions` and `@table:transitions` tables evaluated via `appsdk-table-engine`.
+- Compiled `#[compile_chips(typed)]` circuits with compact `<= 128` byte wire ports.
+
+`rust/crates/zterm-webrtc` is now a thin IO shell (`qos_controller.rs` maps `Instant` <-> `u64 ms` and delegates 100% of RTCP QoS ticks to `zterm_network::tick_video_qos`). Both `zterm-network`'s `zero_branch_tests` and `scripts/check-repo-appsdk-governance.mjs` machine-enforce zero handwritten `if` / `match` branches across all 7 circuit files.
 
 ## 4. Locked Baseline & Override Config Contract
 

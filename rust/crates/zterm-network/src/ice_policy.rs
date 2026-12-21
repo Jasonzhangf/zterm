@@ -5,6 +5,7 @@
 use crate::config::{active_network_policy, IcePolicyConfig};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
+use pipeline_runtime::ontology::operators::{cmp, logic, mux};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use std::collections::HashSet;
 
@@ -27,29 +28,30 @@ pub fn parse_private_lan_ipv4(ip: &str) -> Option<[u8; 4]> {
 pub fn extract_host_private_lan_prefix(candidate: &str) -> Option<[u8; 3]> {
     let body = candidate.trim().strip_prefix("a=").unwrap_or(candidate.trim());
     let parts: Vec<&str> = body.split_whitespace().collect();
-    if parts.len() < 8 || !parts[0].starts_with("candidate:") {
-        return None;
-    }
-    if parts.get(6) != Some(&"typ") || parts.get(7) != Some(&"host") {
-        return None;
-    }
-    let o = parse_private_lan_ipv4(parts[4])?;
-    Some([o[0], o[1], o[2]])
+    let valid_host = logic::and4(
+        cmp::ge(parts.len(), 8),
+        parts.first().is_some_and(|p| p.starts_with("candidate:")),
+        cmp::eq(parts.get(6).copied(), Some("typ")),
+        cmp::eq(parts.get(7).copied(), Some("host")),
+    );
+    valid_host
+        .then(|| parse_private_lan_ipv4(parts[4]))
+        .flatten()
+        .map(|o| [o[0], o[1], o[2]])
 }
 
 pub fn extract_pair_endpoint_ip(side: &str) -> Option<&str> {
-    if side.contains(" relay ") {
-        return None;
-    }
-    for token in side.split_whitespace().rev() {
-        let clean = token.trim_matches(|c| c == '(' || c == ')' || c == ',');
-        if let Some((ip_part, _port)) = clean.rsplit_once(':') {
-            if ip_part.parse::<std::net::Ipv4Addr>().is_ok() {
-                return Some(ip_part);
-            }
-        }
-    }
-    None
+    logic::not(side.contains(" relay "))
+        .then(|| {
+            side.split_whitespace().rev().find_map(|token| {
+                let clean = token.trim_matches(|c| logic::or3(cmp::eq(c, '('), cmp::eq(c, ')'), cmp::eq(c, ',')));
+                clean
+                    .rsplit_once(':')
+                    .map(|(ip_part, _port)| ip_part)
+                    .filter(|ip_part| ip_part.parse::<std::net::Ipv4Addr>().is_ok())
+            })
+        })
+        .flatten()
 }
 
 pub fn is_relay_pair_str(pair_text: &str) -> bool {
@@ -279,12 +281,18 @@ pub struct IceCandidatePlan {
 }
 
 fn classify_ice_addr(ip: &str, local_lan_prefixes: &HashSet<[u8; 3]>) -> IceAddrClass {
-    match parse_private_lan_ipv4(ip) {
-        Some(o) if local_lan_prefixes.contains(&[o[0], o[1], o[2]]) => IceAddrClass::SameSubnetLan,
-        Some(_) => IceAddrClass::OtherLan,
-        None if is_tailscale_cgnat_ip(ip) => IceAddrClass::TailscaleCgnat,
-        None => IceAddrClass::Other,
-    }
+    let lan_opt = parse_private_lan_ipv4(ip);
+    let is_lan = cmp::is_some(&lan_opt);
+    let is_same_subnet = lan_opt.is_some_and(|o| local_lan_prefixes.contains(&[o[0], o[1], o[2]]));
+    let is_tailscale = logic::and(logic::not(is_lan), is_tailscale_cgnat_ip(ip));
+    mux::priority_mux(
+        [
+            (is_same_subnet, IceAddrClass::SameSubnetLan),
+            (is_lan, IceAddrClass::OtherLan),
+            (is_tailscale, IceAddrClass::TailscaleCgnat),
+        ],
+        IceAddrClass::Other,
+    )
 }
 
 fn chip_classify_ice_candidate(
@@ -320,40 +328,49 @@ fn chip_schedule_ice_candidate(
     .map_err(str::to_string)?
     .ok_or_else(|| "ICE_CANDIDATE_SCHEDULE_NO_MATCH".to_string())?;
     let cfg = cold.config;
-    let plan = match row.slot {
-        IceScheduleSlot::SameSubnetLan => IceCandidatePlan {
-            override_priority: Some(cfg.same_subnet_lan_priority),
-            delay_ms: 0,
-        },
-        IceScheduleSlot::OtherLanWithLocalLan => IceCandidatePlan {
-            override_priority: Some(cfg.other_lan_priority),
-            delay_ms: cfg.other_lan_delay_ms,
-        },
-        IceScheduleSlot::OtherLanNoLocalLan => IceCandidatePlan {
+    let plan = mux::priority_mux(
+        [
+            (
+                cmp::eq(row.slot, IceScheduleSlot::SameSubnetLan),
+                IceCandidatePlan {
+                    override_priority: Some(cfg.same_subnet_lan_priority),
+                    delay_ms: 0,
+                },
+            ),
+            (
+                cmp::eq(row.slot, IceScheduleSlot::OtherLanWithLocalLan),
+                IceCandidatePlan {
+                    override_priority: Some(cfg.other_lan_priority),
+                    delay_ms: cfg.other_lan_delay_ms,
+                },
+            ),
+            (
+                cmp::eq(row.slot, IceScheduleSlot::PublicP2p),
+                IceCandidatePlan {
+                    override_priority: Some(cfg.public_p2p_priority),
+                    delay_ms: cfg.public_p2p_delay_ms,
+                },
+            ),
+            (
+                cmp::eq(row.slot, IceScheduleSlot::TailscaleImmediate),
+                IceCandidatePlan {
+                    override_priority: Some(cfg.tailscale_host_priority),
+                    delay_ms: cfg.tailscale_delay_ms,
+                },
+            ),
+            (
+                cmp::eq(row.slot, IceScheduleSlot::RelayStaggered),
+                IceCandidatePlan {
+                    override_priority: None,
+                    delay_ms: cfg.relay_delay_ms,
+                },
+            ),
+        ],
+        IceCandidatePlan {
             override_priority: None,
             delay_ms: 0,
         },
-        IceScheduleSlot::PublicP2p => IceCandidatePlan {
-            override_priority: Some(cfg.public_p2p_priority),
-            delay_ms: cfg.public_p2p_delay_ms,
-        },
-        IceScheduleSlot::TailscaleImmediate => IceCandidatePlan {
-            override_priority: Some(cfg.tailscale_host_priority),
-            delay_ms: cfg.tailscale_delay_ms,
-        },
-        IceScheduleSlot::RelayImmediate => IceCandidatePlan {
-            override_priority: None,
-            delay_ms: 0,
-        },
-        IceScheduleSlot::RelayStaggered => IceCandidatePlan {
-            override_priority: None,
-            delay_ms: cfg.relay_delay_ms,
-        },
-        IceScheduleSlot::Unchanged => IceCandidatePlan {
-            override_priority: None,
-            delay_ms: 0,
-        },
-    };
+    );
     Ok(plan)
 }
 
@@ -421,36 +438,52 @@ pub fn prioritize_ice_candidate_with_policy(
     let trimmed = candidate.trim();
     let has_attr_prefix = trimmed.starts_with("a=");
     let body = trimmed.strip_prefix("a=").unwrap_or(trimmed);
-    let mut parts: Vec<&str> = body.split_whitespace().collect();
-    if parts.len() < 8 || !parts[0].starts_with("candidate:") {
-        return (candidate.to_string(), 0);
-    }
-    let typ = parts
-        .iter()
-        .position(|p| *p == "typ")
-        .and_then(|idx| parts.get(idx + 1))
-        .copied()
-        .unwrap_or("");
-    let hot = IceCandidateHotInput {
-        typ,
-        ip: parts[4],
-        local_lan_prefixes,
-        relay_only,
-    };
-    let Ok(plan) = ice_candidate_schedule_chips().run(cold, hot) else {
-        return (candidate.to_string(), 0);
-    };
-    let priority_text;
-    if let Some(new_prio) = plan.override_priority {
-        priority_text = new_prio.to_string();
-        parts[3] = &priority_text;
-    }
-    let rewritten = if has_attr_prefix {
-        format!("a={}", parts.join(" "))
-    } else {
-        parts.join(" ")
-    };
-    (rewritten, plan.delay_ms)
+    let parts: Vec<&str> = body.split_whitespace().collect();
+    let valid_cand = logic::and(
+        cmp::ge(parts.len(), 8),
+        parts.first().is_some_and(|p| p.starts_with("candidate:")),
+    );
+    valid_cand
+        .then(|| {
+            let typ = parts
+                .iter()
+                .position(|p| cmp::eq(*p, "typ"))
+                .and_then(|idx| parts.get(idx + 1))
+                .copied()
+                .unwrap_or("");
+            let hot = IceCandidateHotInput {
+                typ,
+                ip: parts[4],
+                local_lan_prefixes,
+                relay_only,
+            };
+            ice_candidate_schedule_chips()
+                .run(cold, hot)
+                .ok()
+                .map(|plan| {
+                    let priority_text = plan.override_priority.map(|p| p.to_string());
+                    let joined = parts
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, tok)| {
+                            mux::mux_opt(
+                                priority_text.as_deref().filter(|_| cmp::eq(idx, 3)),
+                                *tok,
+                            )
+                        })
+                        .collect::<Vec<&str>>()
+                        .join(" ");
+                    let rewritten = mux::mux2_lazy(
+                        has_attr_prefix,
+                        joined,
+                        |j| format!("a={j}"),
+                        |j| j,
+                    );
+                    (rewritten, plan.delay_ms)
+                })
+        })
+        .flatten()
+        .unwrap_or_else(|| (candidate.to_string(), 0))
 }
 
 pub fn split_and_prioritize_sdp_candidates(
@@ -458,31 +491,35 @@ pub fn split_and_prioritize_sdp_candidates(
     local_lan_prefixes: &HashSet<[u8; 3]>,
     relay_only: bool,
 ) -> (String, Vec<(String, Option<String>, u64)>) {
+    let allow_v6 = allow_ipv6_ice();
     let mut out = String::with_capacity(sdp.len());
     let mut deferred = Vec::new();
     let mut current_mid: Option<String> = None;
     for line in sdp.split_inclusive('\n') {
         let stripped = line.trim_end_matches(&['\r', '\n'][..]);
-        if let Some(mid) = stripped.strip_prefix("a=mid:") {
-            current_mid = Some(mid.trim().to_string());
-        }
-        if stripped.starts_with("a=candidate:") {
-            if !allow_ipv6_ice() && is_ipv6_ice_candidate(stripped) {
-                continue;
-            }
+        current_mid = stripped
+            .strip_prefix("a=mid:")
+            .map(|mid| mid.trim().to_string())
+            .or(current_mid);
+        let is_cand = stripped.starts_with("a=candidate:");
+        let drop_v6 = logic::and3(is_cand, logic::not(allow_v6), is_ipv6_ice_candidate(stripped));
+        let process_cand = logic::and(is_cand, logic::not(drop_v6));
+        let keep_raw = logic::not(is_cand);
+        keep_raw.then(|| out.push_str(line));
+        process_cand.then(|| {
             let ending = &line[stripped.len()..];
             let (rewritten, delay_ms) =
                 prioritize_and_classify_ice_candidate(stripped, local_lan_prefixes, relay_only);
-            if delay_ms > 0 {
+            let is_deferred = cmp::gt(delay_ms, 0);
+            is_deferred.then(|| {
                 let raw_cand = rewritten.strip_prefix("a=").unwrap_or(&rewritten).to_string();
                 deferred.push((raw_cand, current_mid.clone(), delay_ms));
-            } else {
+            });
+            logic::not(is_deferred).then(|| {
                 out.push_str(&rewritten);
                 out.push_str(ending);
-            }
-        } else {
-            out.push_str(line);
-        }
+            });
+        });
     }
     (out, deferred)
 }
@@ -497,8 +534,5 @@ pub fn is_ipv6_ice_candidate(candidate: &str) -> bool {
     let _component = parts.next();
     let _proto = parts.next();
     let _priority = parts.next();
-    if let Some(ip) = parts.next() {
-        return ip.contains(':');
-    }
-    false
+    parts.next().is_some_and(|ip| ip.contains(':'))
 }
