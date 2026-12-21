@@ -9,7 +9,7 @@ use pipeline_runtime::ontology::CompositeChip;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,7 @@ struct LinuxCaptureInner {
     stop_flag: AtomicBool,
     child: Mutex<Option<Child>>,
     lan_subscribers: AtomicUsize,
+    encoder_priority_mode: AtomicU8,
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
     applied_sampling_scale_pct: AtomicU32,
@@ -591,6 +592,7 @@ impl CaptureVtSession {
             stop_flag: AtomicBool::new(false),
             child: Mutex::new(None),
             lan_subscribers: AtomicUsize::new(0),
+            encoder_priority_mode: AtomicU8::new(0),
             applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
             applied_fps: AtomicU32::new(initial_fps),
             applied_sampling_scale_pct: AtomicU32::new(100),
@@ -648,6 +650,14 @@ impl CaptureVtSession {
 
     pub fn set_lan_subscribers(&self, count: usize) {
         self.inner.lan_subscribers.store(count, Ordering::Release);
+    }
+
+    pub fn set_encoder_priority_mode(&self, mode: u8) {
+        self.inner.encoder_priority_mode.store(mode, Ordering::Release);
+    }
+
+    pub fn encoder_priority_mode(&self) -> u8 {
+        self.inner.encoder_priority_mode.load(Ordering::Acquire)
     }
 
     pub fn supports_live_bitrate_reconfigure(&self) -> bool {
