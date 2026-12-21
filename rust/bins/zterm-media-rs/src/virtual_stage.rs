@@ -361,113 +361,133 @@ pub(crate) fn resolve_near_square_grid(
 /// app enforces a minimum size larger than `layout.slot_w / slot_h`.
 /// Returns `(placed_rects, overflow_keys)` where any window that cannot fit within
 /// usable display bounds without overlapping or clipping is moved to `overflow_keys`.
+#[cfg(not(target_os = "windows"))]
+fn stage_pack_cold_policy() -> crate::stage_pack_chips::StagePackColdPolicy {
+    crate::stage_pack_chips::DEFAULT_STAGE_PACK_COLD_POLICY
+}
+
+#[cfg(target_os = "windows")]
+fn stage_pack_cold_policy() -> crate::stage_pack_chips::StagePackColdPolicy {
+    crate::stage_pack_chips::StagePackColdPolicy {
+        rules: crate::stage_pack_chips::WINDOWS_STAGE_PACK_RULES,
+    }
+}
+
+fn to_stage_pack_layout(layout: DesktopStageLayout) -> crate::stage_pack_chips::StagePackLayoutInput {
+    crate::stage_pack_chips::StagePackLayoutInput {
+        main_x: layout.main_x,
+        main_y: layout.main_y,
+        main_w: layout.main_w,
+        main_h: layout.main_h,
+        slot_w: layout.slot_w,
+        slot_h: layout.slot_h,
+        cols_per_row: layout.cols_per_row,
+        rows: layout.rows,
+    }
+}
+
+/// Thin shell over `media.stage.pack_row_major`: forwards the stage layout and
+/// OS-enforced window sizes to the pure Rust chip circuit and projects the result.
 pub(crate) fn pack_non_overlapping_row_major(
     layout: DesktopStageLayout,
     windows: &[(i32, u32, f64, f64)],
 ) -> (Vec<(i32, u32, StageSlotRect)>, Vec<(i32, u32)>) {
-    let max_x = layout.main_x + layout.main_w;
-    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
-    let mut cursor_x = layout.main_x;
-    let mut cursor_y = layout.main_y + TOP_MENU_MARGIN;
-    let mut row_max_h = layout.slot_h;
-    let mut row = 0usize;
-    let mut col = 0usize;
-    let mut placed = Vec::new();
-    let mut overflow = Vec::new();
-
-    for &(pid, wid, actual_w, actual_h) in windows {
-        let w = actual_w.max(layout.slot_w);
-        let h = actual_h.max(layout.slot_h);
-        if col > 0 && cursor_x + w > max_x + 0.5 {
-            row += 1;
-            col = 0;
-            cursor_x = layout.main_x;
-            cursor_y += row_max_h + TILE_GAP;
-            row_max_h = layout.slot_h;
-        }
-        if cursor_y + h > max_y + 0.5 || cursor_x + w > max_x + 0.5 {
-            overflow.push((pid, wid));
-            continue;
-        }
-        placed.push((
-            pid,
-            wid,
-            StageSlotRect {
-                x: cursor_x,
-                y: cursor_y,
-                w,
-                h,
-                row,
-                col,
-            },
-        ));
-        cursor_x += w + TILE_GAP;
-        row_max_h = row_max_h.max(h);
-        col += 1;
-    }
-    (placed, overflow)
+    use crate::stage_pack_chips::{
+        stage_row_major_pack_chips, RowMajorPackRequest, StagePackWindowInput,
+    };
+    let request = RowMajorPackRequest {
+        layout: to_stage_pack_layout(layout),
+        windows: windows
+            .iter()
+            .map(|&(pid, window_id, actual_w, actual_h)| StagePackWindowInput {
+                pid,
+                window_id,
+                actual_w,
+                actual_h,
+            })
+            .collect(),
+    };
+    let outcome = stage_row_major_pack_chips()
+        .run(&stage_pack_cold_policy(), request)
+        .expect("stage_row_major_pack_chips");
+    (
+        outcome
+            .placed
+            .into_iter()
+            .map(|placed| {
+                (
+                    placed.pid,
+                    placed.window_id,
+                    StageSlotRect {
+                        x: placed.rect.x,
+                        y: placed.rect.y,
+                        w: placed.rect.w,
+                        h: placed.rect.h,
+                        row: placed.rect.row,
+                        col: placed.rect.col,
+                    },
+                )
+            })
+            .collect(),
+        outcome
+            .overflow
+            .into_iter()
+            .map(|key| (key.pid, key.window_id))
+            .collect(),
+    )
 }
 
-/// Zero-overlap placement that strictly preserves each window's fixed historical
-/// `slot_index` (row, col): anchors every window at `compute_slot_rect(layout, slot_idx)`
-/// and only nudges a right/below neighbor when an app's OS-enforced minimum size
-/// exceeds `layout.slot_w / slot_h`. Empty earlier slots NEVER pull later slots backward.
+/// Thin shell over `media.stage.pack_fixed_slots`: forwards fixed historical
+/// slot indices and actual sizes to the pure Rust chip circuit and projects results.
 pub(crate) fn pack_fixed_slots_non_overlapping(
     layout: DesktopStageLayout,
     windows: &[(i32, u32, usize, f64, f64)],
 ) -> (Vec<(i32, u32, usize, StageSlotRect)>, Vec<(i32, u32)>) {
-    let max_x = layout.main_x + layout.main_w;
-    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
-    let mut sorted: Vec<(i32, u32, usize, f64, f64)> = windows.to_vec();
-    sorted.sort_by_key(|&(_, _, slot_idx, _, _)| slot_idx);
-
-    let mut row_right_edge: HashMap<usize, f64> = HashMap::new();
-    let mut row_bottom_edge: HashMap<usize, f64> = HashMap::new();
-    let mut placed = Vec::new();
-    let mut overflow = Vec::new();
-
-    for (pid, wid, slot_idx, actual_w, actual_h) in sorted {
-        let Some(base) = compute_slot_rect(layout, slot_idx) else {
-            overflow.push((pid, wid));
-            continue;
-        };
-        let w = actual_w.max(layout.slot_w);
-        let h = actual_h.max(layout.slot_h);
-        let prev_row_bottom = if base.row > 0 {
-            row_bottom_edge
-                .get(&(base.row - 1))
-                .map(|b| b + TILE_GAP)
-                .unwrap_or(base.y)
-        } else {
-            base.y
-        };
-        let y = base.y.max(prev_row_bottom);
-        let x = row_right_edge
-            .get(&base.row)
-            .map(|r| base.x.max(r + TILE_GAP))
-            .unwrap_or(base.x);
-        if x + w > max_x + 0.5 || y + h > max_y + 0.5 {
-            overflow.push((pid, wid));
-            continue;
-        }
-        row_right_edge.insert(base.row, x + w);
-        let cur_bottom = row_bottom_edge.get(&base.row).copied().unwrap_or(0.0);
-        row_bottom_edge.insert(base.row, cur_bottom.max(y + h));
-        placed.push((
-            pid,
-            wid,
-            slot_idx,
-            StageSlotRect {
-                x,
-                y,
-                w,
-                h,
-                row: base.row,
-                col: base.col,
-            },
-        ));
-    }
-    (placed, overflow)
+    use crate::stage_pack_chips::{
+        stage_fixed_slot_pack_chips, FixedSlotPackRequest, FixedSlotPackWindowInput,
+    };
+    let request = FixedSlotPackRequest {
+        layout: to_stage_pack_layout(layout),
+        windows: windows
+            .iter()
+            .map(|&(pid, window_id, slot_index, actual_w, actual_h)| FixedSlotPackWindowInput {
+                pid,
+                window_id,
+                slot_index,
+                actual_w,
+                actual_h,
+            })
+            .collect(),
+    };
+    let outcome = stage_fixed_slot_pack_chips()
+        .run(&stage_pack_cold_policy(), request)
+        .expect("stage_fixed_slot_pack_chips");
+    (
+        outcome
+            .placed
+            .into_iter()
+            .map(|placed| {
+                (
+                    placed.pid,
+                    placed.window_id,
+                    placed.slot_index,
+                    StageSlotRect {
+                        x: placed.rect.x,
+                        y: placed.rect.y,
+                        w: placed.rect.w,
+                        h: placed.rect.h,
+                        row: placed.rect.row,
+                        col: placed.rect.col,
+                    },
+                )
+            })
+            .collect(),
+        outcome
+            .overflow
+            .into_iter()
+            .map(|key| (key.pid, key.window_id))
+            .collect(),
+    )
 }
 
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
