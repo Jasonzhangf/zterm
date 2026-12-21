@@ -1,5 +1,6 @@
 //! Per-subscriber WebRTC stream session lifecycle (peer connection, RTP/RTCP pumps, QoS wiring).
 
+use crate::h265_payloader::{H265RtpPacketizer, DEFAULT_H265_RTP_MTU};
 use crate::ice::{
     allow_ipv6_ice, extract_host_private_lan_prefix, is_ipv6_ice_candidate, is_lan_direct_pair_str,
     is_relay_pair_str, prioritize_and_classify_ice_candidate, split_and_prioritize_sdp_candidates,
@@ -10,7 +11,7 @@ use crate::qos_chips::{classify_network_path, resolve_initial_encode_cap};
 use crate::qos_controller::VideoQosController;
 use crate::qos_policy::{
     resolve_pli_recovery_cap_bps, resolve_pli_recovery_plan, resolve_subscriber_qos_apply_mode,
-    PliRecoveryAction, SubscriberQosApplyMode,
+    PliRecoveryAction, SubscriberQosApplyMode, NON_LAN_MAX_REPLAY_IDR_BYTES,
 };
 use crate::{VideoQualityPreference, WebRtcEvent};
 use bytes::{BufMut, Bytes, BytesMut};
@@ -20,7 +21,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex};
 use webrtc::api::interceptor_registry::register_default_interceptors;
-use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264, MIME_TYPE_HEVC};
+use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264};
 use webrtc::api::setting_engine::SettingEngine;
 use webrtc::api::APIBuilder;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
@@ -37,11 +38,47 @@ use webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy
 use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 use webrtc::peer_connection::RTCPeerConnection;
-use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
+use webrtc::rtp_transceiver::rtp_codec::{
+    RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType,
+};
+use webrtc::rtp_transceiver::RTCPFeedback;
+use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
 use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
-use webrtc::track::track_local::TrackLocal;
+use webrtc::track::track_local::{TrackLocal, TrackLocalWriter};
 use zterm_capture_vt::{CaptureConfig, CaptureVtSession, LatestFrameSlot, VideoCodec};
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
+
+const MIME_TYPE_H265: &str = "video/H265";
+
+fn register_h265_codec(m: &mut MediaEngine) -> anyhow::Result<()> {
+    let feedback = vec![
+        RTCPFeedback { typ: "goog-remb".to_owned(), parameter: "".to_owned() },
+        RTCPFeedback { typ: "ccm".to_owned(), parameter: "fir".to_owned() },
+        RTCPFeedback { typ: "nack".to_owned(), parameter: "".to_owned() },
+        RTCPFeedback { typ: "nack".to_owned(), parameter: "pli".to_owned() },
+    ];
+    m.register_codec(
+        RTCRtpCodecParameters {
+            capability: RTCRtpCodecCapability {
+                mime_type: MIME_TYPE_H265.to_owned(),
+                clock_rate: 90000,
+                channels: 0,
+                sdp_fmtp_line: "profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST".to_owned(),
+                rtcp_feedback: feedback,
+            },
+            payload_type: 118,
+            ..Default::default()
+        },
+        RTPCodecType::Video,
+    )?;
+    Ok(())
+}
+
+#[derive(Clone)]
+enum VideoTrackSink {
+    H264(Arc<TrackLocalStaticSample>),
+    Hevc(Arc<TrackLocalStaticRTP>),
+}
 
 /// Dedicated low-latency WebRTC DataChannel label for binary PCM16LE audio.
 pub const AUDIO_DATA_CHANNEL_LABEL: &str = "zterm-audio";
@@ -212,6 +249,7 @@ impl WebRtcStreamSession {
         let local_lan_prefixes = Arc::new(StdMutex::new(HashSet::new()));
         let mut m = MediaEngine::default();
         m.register_default_codecs()?;
+        register_h265_codec(&mut m)?;
         let mut registry = Registry::new();
         registry = register_default_interceptors(registry, &mut m)?;
         registry.add(Box::new(RtpPacerBuilder {
@@ -272,21 +310,40 @@ impl WebRtcStreamSession {
         };
         let pc = Arc::new(api.new_peer_connection(config).await?);
 
-        let mime = match codec {
-            VideoCodec::Hevc => MIME_TYPE_HEVC.to_owned(),
-            VideoCodec::H264 => MIME_TYPE_H264.to_owned(),
+        let video_sink = match codec {
+            VideoCodec::Hevc => {
+                let track = Arc::new(TrackLocalStaticRTP::new(
+                    RTCRtpCodecCapability {
+                        mime_type: MIME_TYPE_H265.to_owned(),
+                        clock_rate: 90000,
+                        sdp_fmtp_line: "profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST".to_owned(),
+                        ..Default::default()
+                    },
+                    "video".to_string(),
+                    "zterm-remote-window".to_string(),
+                ));
+                pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await?;
+                VideoTrackSink::Hevc(track)
+            }
+            VideoCodec::H264 => {
+                let track = Arc::new(TrackLocalStaticSample::new(
+                    RTCRtpCodecCapability {
+                        mime_type: MIME_TYPE_H264.to_owned(),
+                        ..Default::default()
+                    },
+                    "video".to_string(),
+                    "zterm-remote-window".to_string(),
+                ));
+                pc.add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>).await?;
+                VideoTrackSink::H264(track)
+            }
         };
-        let video_track = Arc::new(TrackLocalStaticSample::new(
-            RTCRtpCodecCapability {
-                mime_type: mime,
-                ..Default::default()
-            },
-            "video".to_string(),
-            "zterm-remote-window".to_string(),
-        ));
         let rtp_sender = pc
-            .add_track(Arc::clone(&video_track) as Arc<dyn TrackLocal + Send + Sync>)
-            .await?;
+            .get_senders()
+            .await
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("missing video RTCRtpSender after add_track"))?;
 
         let session_epoch = Instant::now();
         let last_overflow_ms = Arc::new(AtomicU64::new(0));
@@ -766,6 +823,7 @@ impl WebRtcStreamSession {
                         let ceiling_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
                         let ceiling_fps = cap.max_fps().clamp(5, 144);
                         let mut applied_wan_initial_cap: Option<u32> = None;
+                        let mut defer_shared_lan_idr = false;
                         if lan_direct {
                             cap.set_lan_direct(true);
                             let target_fps = if high_res_4k { ceiling_fps.min(90) } else { ceiling_fps.min(120) };
@@ -831,6 +889,16 @@ impl WebRtcStreamSession {
                                 SubscriberQosApplyMode::MatchSharedEncoderPacerOnly => {
                                     let shared_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
                                     pacer_flag.store(compute_stream_pacer_bps(shared_bps, effective_relay, lan_direct), Ordering::Relaxed);
+                                    if !lan_direct
+                                        && has_lan_subscriber
+                                        && cap
+                                            .last_keyframe_len()
+                                            .is_some_and(|b| b > NON_LAN_MAX_REPLAY_IDR_BYTES)
+                                    {
+                                        // Avoid blasting an oversized cached LAN IDR onto a fresh non-LAN
+                                        // subscriber during the brief window before swap_capture isolates it.
+                                        defer_shared_lan_idr = true;
+                                    }
                                     tracing::info!(
                                         shared_subs,
                                         has_lan_subscriber,
@@ -838,12 +906,13 @@ impl WebRtcStreamSession {
                                         lan_direct,
                                         relay_only,
                                         relay_pair = effective_relay,
+                                        defer_shared_lan_idr,
                                         "webrtc connected: skipped WAN initial cap on shared encoder to prevent pacer starvation"
                                     );
                                 }
                             }
                         }
-                        if !slot_connected.has_pending_keyframe() {
+                        if !slot_connected.has_pending_keyframe() && !defer_shared_lan_idr {
                             if let Some(start_bps) = applied_wan_initial_cap {
                                 // Never replay a stale high-bitrate cached LAN IDR on a fresh non-LAN link.
                                 cap.force_recovery_keyframe(start_bps);
@@ -893,7 +962,8 @@ impl WebRtcStreamSession {
 
         // Dedicated blocking frame-pump thread: reads reference-integrity encoded NALUs
         // (never drops an IDR or emits orphaned P-frames) and feeds RTP directly.
-        let track_clone = Arc::clone(&video_track);
+        let sink_clone = video_sink.clone();
+        let mut h265_packetizer = H265RtpPacketizer::new(DEFAULT_H265_RTP_MTU);
         let mut current_slot = Arc::clone(&slot);
         let active_cap_for_pump = Arc::clone(&active_cap);
         let slot_swap_for_pump = Arc::clone(&slot_swap);
@@ -983,18 +1053,30 @@ impl WebRtcStreamSession {
                     }
                     let len = frame.data.len();
                     let kf = frame.is_keyframe;
-                    let sample = Sample {
-                        data: frame.data,
-                        duration: dur,
-                        ..Default::default()
-                    };
-                    match rt_handle.block_on(async {
-                        tokio::time::timeout(
-                            Duration::from_secs(4),
-                            track_clone.write_sample(&sample),
-                        )
+                    let write_res = rt_handle.block_on(async {
+                        tokio::time::timeout(Duration::from_secs(4), async {
+                            match &sink_clone {
+                                VideoTrackSink::H264(track) => {
+                                    let sample = Sample {
+                                        data: frame.data,
+                                        duration: dur,
+                                        ..Default::default()
+                                    };
+                                    track.write_sample(&sample).await
+                                }
+                                VideoTrackSink::Hevc(track) => {
+                                    let samples_90k = (dur.as_secs_f64() * 90_000.0).round() as u32;
+                                    let packets = h265_packetizer.packetize_frame(&frame.data, samples_90k.max(1));
+                                    for pkt in packets {
+                                        track.write_rtp(&pkt).await?;
+                                    }
+                                    Ok(())
+                                }
+                            }
+                        })
                         .await
-                    }) {
+                    });
+                    match write_res {
                         Ok(Ok(_)) => {
                             consecutive_write_timeouts = 0;
                             sent_frames += 1;
@@ -1468,5 +1550,59 @@ mod pause_tests {
             .expect("spawn thread")
             .join();
         assert!(joined.is_ok());
+    }
+
+    #[tokio::test]
+    async fn h265_media_engine_negotiates_offer_and_accepts_chromium_answer() {
+        use super::*;
+        let mut offer_m = MediaEngine::default();
+        offer_m.register_default_codecs().unwrap();
+        register_h265_codec(&mut offer_m).unwrap();
+        let offer_api = APIBuilder::new().with_media_engine(offer_m).build();
+        let offer_pc = offer_api
+            .new_peer_connection(RTCConfiguration::default())
+            .await
+            .unwrap();
+        let track = Arc::new(TrackLocalStaticRTP::new(
+            RTCRtpCodecCapability {
+                mime_type: MIME_TYPE_H265.to_owned(),
+                clock_rate: 90000,
+                sdp_fmtp_line: "profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST".to_owned(),
+                ..Default::default()
+            },
+            "video".to_string(),
+            "zterm-remote-window".to_string(),
+        ));
+        offer_pc
+            .add_track(track as Arc<dyn TrackLocal + Send + Sync>)
+            .await
+            .unwrap();
+        let offer = offer_pc.create_offer(None).await.unwrap();
+        assert!(
+            offer.sdp.contains("a=rtpmap:118 H265/90000"),
+            "expected H265/90000 in offer SDP:\n{}",
+            offer.sdp
+        );
+        offer_pc.set_local_description(offer.clone()).await.unwrap();
+
+        let mut answer_m = MediaEngine::default();
+        register_h265_codec(&mut answer_m).unwrap();
+        let answer_api = APIBuilder::new().with_media_engine(answer_m).build();
+        let answer_pc = answer_api
+            .new_peer_connection(RTCConfiguration::default())
+            .await
+            .unwrap();
+        answer_pc.set_remote_description(offer.clone()).await.unwrap();
+        let answer = answer_pc.create_answer(None).await.unwrap();
+        assert!(
+            answer.sdp.contains("H265/90000"),
+            "expected H265/90000 in answer SDP:\n{}\nOFFER:\n{}",
+            answer.sdp,
+            offer.sdp
+        );
+        offer_pc.set_remote_description(answer).await.unwrap();
+
+        let _ = offer_pc.close().await;
+        let _ = answer_pc.close().await;
     }
 }

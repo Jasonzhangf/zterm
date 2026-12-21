@@ -51,8 +51,8 @@ pub const DEFAULT_VT_RATE_CONTROL_COLD_POLICY: VtRateControlColdPolicy = VtRateC
     window_divisor_wan: 7, // ~143ms anti-burst averaging window for WAN/Relay
     min_floor_lan_standard: 64_000,
     min_floor_lan_atlas: 96_000,
-    min_floor_wan_standard: 32_000,
-    min_floor_wan_atlas: 48_000,
+    min_floor_wan_standard: 24_000,
+    min_floor_wan_atlas: 36_000,
     atlas_multiplier_pct: 120,
     atlas_cap_bytes: 4_500_000,
 };
@@ -889,7 +889,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(wan_mid.max_qp, 40);
+        assert_eq!(wan_mid.max_qp, 51);
         assert!(wan_mid.burst_bytes < lan_mid.burst_bytes);
 
         let atlas_game = vt_rate_control_chips()
@@ -917,8 +917,8 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(wan_floor.max_qp, 46);
-        assert_eq!(wan_floor.burst_bytes, 48_000);
+        assert_eq!(wan_floor.max_qp, 51);
+        assert_eq!(wan_floor.burst_bytes, 36_000);
 
         // Cold override: tighten atlas floor and cap
         let custom = VtRateControlColdPolicy {

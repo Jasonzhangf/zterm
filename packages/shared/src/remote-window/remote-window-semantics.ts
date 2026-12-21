@@ -62,7 +62,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
     maxCaptureWidth: 3840,
     maxCaptureHeight: 2160,
     keyframeIntervalSec: 12,
-    preferredCodec: 'h264',
+    preferredCodec: 'auto',
   },
   sharp: {
     label: '原画',
@@ -72,7 +72,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
     maxCaptureWidth: 3840,
     maxCaptureHeight: 2160,
     keyframeIntervalSec: 15,
-    preferredCodec: 'h264',
+    preferredCodec: 'auto',
   },
   smooth: {
     label: '流畅',
@@ -82,7 +82,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
     maxCaptureWidth: 1920,
     maxCaptureHeight: 1080,
     keyframeIntervalSec: 6,
-    preferredCodec: 'h264',
+    preferredCodec: 'auto',
   },
 };
 

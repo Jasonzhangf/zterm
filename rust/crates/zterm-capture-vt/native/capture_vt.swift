@@ -1137,6 +1137,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var lastAppliedVtBitrate: UInt32 = 0
     private var lastAppliedVtFps: UInt32 = 0
     private var lastAppliedVtGop: UInt32 = 0
+    private var lastAppliedVtLanDirect: Bool = true
+    private var captureCeilingFps: UInt32 = 60
+    private var lastEncodedPtsSec: Double = -1.0
     var isLanDirect: Bool = true
     var stopped = false
 
@@ -1168,6 +1171,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.width = width
         self.height = height
         self.fps = max(1, min(144, fps))
+        self.captureCeilingFps = max(60, self.fps)
         self.bitrateBps = max(500_000, bitrateBps)
         self.keyframeIntervalSec = max(1, min(30, keyframeIntervalSec))
         self.targetPid = targetPid
@@ -1197,7 +1201,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.lastAppliedVtFps = 0
         self.lastAppliedVtGop = 0
         let b = self.bitrateBps
-        let f = self.fps
+        let f = self.captureCeilingFps
         let g = self.keyframeIntervalSec
         let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
         lock.unlock()
@@ -1252,6 +1256,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             return nil
         }
         applyInitialSessionProperties(vt)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: f))
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(g)))
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: f * g))
         applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g, forceApply: true)
         let prepared = VTCompressionSessionPrepareToEncodeFrames(vt)
         if prepared != noErr {
@@ -1301,29 +1308,28 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         keyframeIntervalSec: UInt32,
         forceApply: Bool = false
     ) {
+        let isLan = self.isLanDirect
         if !forceApply
             && bitrateBps == lastAppliedVtBitrate
-            && fps == lastAppliedVtFps
-            && keyframeIntervalSec == lastAppliedVtGop
+            && isLan == lastAppliedVtLanDirect
         {
             return
         }
         lastAppliedVtBitrate = bitrateBps
         lastAppliedVtFps = fps
         lastAppliedVtGop = keyframeIntervalSec
-        let isLan = self.isLanDirect
+        lastAppliedVtLanDirect = isLan
         let windowSec = isLan ? 0.25 : 0.15
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
         var burstBytes: UInt32 = 0
-        var maxQp: UInt32 = isLan ? 36 : 44
+        var maxQp: UInt32 = isLan ? 36 : 51
         zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, isLan, &burstBytes, &maxQp)
         let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * keyframeIntervalSec))
+        // ExpectedFrameRate and MaxKeyFrameInterval* stay frozen at session creation to avoid
+        // unsolicited VideoToolbox IDR bursts when QoS steps FPS up or down.
         if #available(macOS 12.0, *) {
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: Int(maxQp)))
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: Int(min(51, maxQp))))
         }
     }
 
@@ -1524,7 +1530,11 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let nextFps = max(1, min(144, fps))
         let nextBitrate = max(500_000, bitrateBps)
         let nextGop = max(1, min(30, keyframeIntervalSec))
-        let configChanged = nextFps != self.fps || showsCursor != self.showsCursor
+        let ceilingIncreased = nextFps > self.captureCeilingFps
+        if ceilingIncreased {
+            self.captureCeilingFps = nextFps
+        }
+        let configChanged = showsCursor != self.showsCursor || ceilingIncreased
         self.bitrateBps = nextBitrate
         self.fps = nextFps
         self.keyframeIntervalSec = nextGop
@@ -1577,7 +1587,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let isStopped = self.stopped
         let vt = isStopped ? nil : self.session
         let b = self.bitrateBps
-        let f = self.fps
+        let f = self.captureCeilingFps
         let g = self.keyframeIntervalSec
         lock.unlock()
         if changed && !isStopped, let vt {
@@ -1734,7 +1744,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let curScale = self.samplingScalePct
         let outW = Self.scaleCaptureDimension(self.width, scalePct: curScale, minDim: 320)
         let outH = Self.scaleCaptureDimension(self.height, scalePct: curScale, minDim: 240)
-        let curFps = self.fps
+        let curFps = self.captureCeilingFps
         let curShowsCursor = self.showsCursor
         let binding = self.singleWindowBinding
         let cropRect: CGRect? = (w > 0 && h > 0) ? CGRect(x: x, y: y, width: w, height: h) : nil
@@ -2279,8 +2289,26 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 return
             }
             lastSingleFrame = pixelBuffer
-            encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
-                   dur: CMSampleBufferGetDuration(sampleBuffer))
+            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+            let ptsSec = CMTimeGetSeconds(pts)
+            lock.lock()
+            let targetFps = self.fps
+            let ceilingFps = self.captureCeilingFps
+            let forceKf = self.forceNextKeyframe
+            lock.unlock()
+            if !forceKf && targetFps < ceilingFps {
+                let minInterval = 1.0 / Double(max(1, targetFps))
+                if lastEncodedPtsSec >= 0.0
+                    && ptsSec >= lastEncodedPtsSec
+                    && (ptsSec - lastEncodedPtsSec) < minInterval * 0.92
+                {
+                    return
+                }
+            }
+            if ptsSec.isFinite {
+                lastEncodedPtsSec = ptsSec
+            }
+            encode(pixelBuffer, pts: pts, dur: CMSampleBufferGetDuration(sampleBuffer))
         }
     }
 
@@ -2308,7 +2336,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             restoreNormalRateAfterIdr = false
         }
         let curBitrate = self.bitrateBps
-        let curFps = self.fps
+        let curFps = self.captureCeilingFps
         let curGop = self.keyframeIntervalSec
         if compactBps != nil {
             restoreNormalRateAfterIdr = true
@@ -2321,7 +2349,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             let compactWindowBytes = min(140_000, max(32_000, Int64(Double(compactBps) * 1.15 / 8.0 * compactWindowSec)))
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
             if #available(macOS 12.0, *) {
-                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 44))
+                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 51))
             }
         } else if shouldRestoreRate {
             applyDynamicRateProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop, forceApply: true)

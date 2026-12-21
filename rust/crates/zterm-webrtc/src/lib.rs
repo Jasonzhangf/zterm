@@ -11,6 +11,7 @@
 //! - `qos_fsm`        : VideoQoS state transition table.
 pub mod qos_fsm;
 
+mod h265_payloader;
 mod ice;
 mod pacer;
 mod qos_chips;
