@@ -9,6 +9,7 @@ import {
   checkRepoAppsdkGovernance,
   COMPILE_TIME_CHIP_JS_FILES,
   COMPILE_TIME_CHIP_RUST_FILES,
+  ZERO_BRANCH_CIRCUIT_RUST_FILES,
 } from "./check-repo-appsdk-governance.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
@@ -54,6 +55,14 @@ function buildMinimalSyntheticRepo() {
     writeFixture(root, rsRel, "#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n");
   }
 
+  for (const rsRel of ZERO_BRANCH_CIRCUIT_RUST_FILES) {
+    writeFixture(
+      root,
+      rsRel,
+      "use pipeline_runtime::ontology::operators::{logic, mux};\n#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n",
+    );
+  }
+
   for (const tsChip of COMPILE_TIME_CHIP_JS_FILES) {
     writeFixture(root, tsChip, "export function bindTypedChips() {}\n");
   }
@@ -89,8 +98,14 @@ test("full-repo gate rejects runtime FixedChips regressions and forbidden layer 
       "{}",
     );
 
+    writeFixture(
+      fixture,
+      "rust/crates/zterm-network/src/qos_tables.rs",
+      "use pipeline_runtime::ontology::operators::logic;\nfn bad(x: bool) -> u32 { if x { 1 } else { 2 } }\n",
+    );
     const broken = checkRepoAppsdkGovernance(fixture, { runExternalTools: false });
     assert.equal(broken.ok, false);
+    assert.ok(broken.errors.some((e) => e.includes('forbidden handwritten `if` branch in rust/crates/zterm-network/src/qos_tables.rs')));
     assert.ok(broken.errors.some((e) => e.includes('forbidden layer directory "adapters"')));
     assert.ok(broken.errors.some((e) => e.includes("legacy runtime FixedChips slot")));
     assert.ok(broken.errors.some((e) => e.includes("untyped #[compile_chips]")));

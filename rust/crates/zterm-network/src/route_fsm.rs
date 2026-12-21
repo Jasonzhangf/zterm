@@ -4,6 +4,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
+use pipeline_runtime::ontology::operators::{cmp, logic, lut};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use serde::{Deserialize, Serialize};
 
@@ -243,21 +244,20 @@ fn chip_evaluate_route_transition(
     cold: &NetworkRouteColdPolicy,
     hot: NetworkRouteHotInput,
 ) -> Result<NetworkRouteDecision, String> {
-    let plan = table_engine::decide(
+    let row = lut::pla_ordered(
         cold.transitions,
-        table_engine::Mode::Ordered,
         |r| {
-            r.from_state.is_none_or(|s| s == hot.from_state)
-                && r.event == hot.event
-                && r.user_policy.is_none_or(|p| p == hot.user_policy)
-                && r.relay_available.is_none_or(|v| v == hot.relay_available)
+            logic::and4(
+                r.from_state.is_none_or(|s| cmp::eq(s, hot.from_state)),
+                cmp::eq(r.event, hot.event),
+                r.user_policy.is_none_or(|p| cmp::eq(p, hot.user_policy)),
+                r.relay_available
+                    .is_none_or(|v| cmp::eq(v, hot.relay_available)),
+            )
         },
         |r| Ok(*r),
     )
     .map_err(str::to_string)?;
-    let row = plan
-        .first()
-        .ok_or_else(|| "ROUTE_TRANSITION_NO_MATCH".to_string())?;
     Ok(NetworkRouteDecision {
         next_state: row.next_state,
         ice_transport_relay_only: row.ice_transport_relay_only,

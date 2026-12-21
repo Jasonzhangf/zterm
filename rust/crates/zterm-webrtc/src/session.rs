@@ -7,14 +7,14 @@ use crate::ice::{
     summarize_ice_candidate_for_log,
 };
 use crate::pacer::{compute_stream_pacer_bps, RtpPacerBuilder};
-use crate::qos_chips::{classify_network_path, resolve_initial_encode_cap};
 use crate::qos_controller::VideoQosController;
-use crate::qos_policy::{
-    resolve_pli_recovery_cap_bps, resolve_pli_recovery_plan, resolve_stream_startup_rate,
-    resolve_subscriber_qos_apply_mode, should_lock_full_resolution, PliRecoveryAction,
-    SubscriberQosApplyMode, NON_LAN_MAX_REPLAY_IDR_BYTES,
-};
 use crate::{VideoQualityPreference, WebRtcEvent};
+use zterm_network::{
+    classify_network_path, resolve_initial_encode_cap, resolve_pli_recovery_cap_bps,
+    resolve_pli_recovery_plan, resolve_stream_startup_rate, resolve_subscriber_qos_apply_mode,
+    should_lock_full_resolution, PliRecoveryAction, SubscriberQosApplyMode,
+    NON_LAN_MAX_REPLAY_IDR_BYTES,
+};
 use bytes::{BufMut, Bytes, BytesMut};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
