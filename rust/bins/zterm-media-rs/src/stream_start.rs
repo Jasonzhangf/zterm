@@ -3346,6 +3346,7 @@ pub(crate) async fn handle_start_v2(
         ),
         game_mode,
         audio_enabled: audio_default,
+        is_lan_direct: true,
         on_audio: Some(Arc::new({
             let audio_registry = Arc::clone(&state.audio_subscribers);
             move |pcm: &[i16], sample_rate: u32| {
@@ -4166,6 +4167,9 @@ fn spawn_webrtc_event_loop(
                                     } else {
                                         start_scale
                                     };
+                                    iso_cfg.bitrate_bps = start_bps;
+                                    iso_cfg.fps = start_fps;
+                                    iso_cfg.is_lan_direct = false;
                                     let mut new_key = encoder_key;
                                     {
                                         let encoders = state_clone.shared_encoders.lock().await;
@@ -4216,21 +4220,7 @@ fn spawn_webrtc_event_loop(
                                                 if let Some(meta) = state_clone.atlas_metas.lock().await.get(&old_key).cloned() {
                                                     state_clone.atlas_metas.lock().await.insert(new_key, meta);
                                                 }
-                                                state_clone.shared_encoder_applied.lock().await.insert(
-                                                    new_key,
-                                                    EncodingDemand {
-                                                        bitrate_bps: start_bps,
-                                                        fps: start_fps,
-                                                        gop: iso_cfg.keyframe_interval_sec,
-                                                        shows_cursor: iso_cfg.shows_cursor,
-                                                        game_mode: iso_cfg.game_mode,
-                                                    },
-                                                );
-                                                arc_new.set_lan_direct(false);
-                                                arc_new.apply_congestion_encoding_with_scale(start_bps, start_fps, start_scale);
-                                                webrtc.swap_capture(Arc::clone(&arc_new), new_slot, start_bps, start_fps, start_scale).await;
-                                                encoder_key = new_key;
-                                                {
+                                                let active_demand = {
                                                     let mut guard = state_clone.active_streams.lock().await;
                                                     if let Some(active) = guard.get_mut(&stream_id).filter(|a| a.epoch == epoch) {
                                                         active.encoder_key = new_key;
@@ -4238,10 +4228,26 @@ fn spawn_webrtc_event_loop(
                                                         {
                                                             active.source_slot = arc_new.source_slot();
                                                         }
+                                                        active.demand
+                                                    } else {
+                                                        EncodingDemand {
+                                                            bitrate_bps: start_bps,
+                                                            fps: start_fps,
+                                                            gop: iso_cfg.keyframe_interval_sec,
+                                                            shows_cursor: iso_cfg.shows_cursor,
+                                                            game_mode: iso_cfg.game_mode,
+                                                        }
                                                     }
-                                                }
+                                                };
+                                                state_clone.shared_encoder_applied.lock().await.insert(
+                                                    new_key,
+                                                    active_demand,
+                                                );
                                                 reconcile_shared_encoder(old_key, &state_clone).await;
-                                                reconcile_shared_encoder(new_key, &state_clone).await;
+                                                arc_new.set_lan_direct(false);
+                                                arc_new.apply_congestion_encoding_with_scale(start_bps, start_fps, start_scale);
+                                                webrtc.swap_capture(Arc::clone(&arc_new), new_slot, start_bps, start_fps, start_scale).await;
+                                                encoder_key = new_key;
                                                 tracing::info!(
                                                     stream_id = %stream_id,
                                                     ?old_key,

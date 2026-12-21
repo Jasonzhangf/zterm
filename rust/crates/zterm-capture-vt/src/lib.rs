@@ -50,6 +50,7 @@ pub struct CaptureConfig {
     pub shows_cursor: bool,
     pub game_mode: bool,
     pub audio_enabled: bool,
+    pub is_lan_direct: bool,
     pub on_audio: Option<AudioPcmCallback>,
 }
 
@@ -84,6 +85,7 @@ impl Default for CaptureConfig {
             shows_cursor: false,
             game_mode: false,
             audio_enabled: false,
+            is_lan_direct: true,
             on_audio: None,
         }
     }
@@ -821,6 +823,7 @@ extern "C" {
         audio_enabled: bool,
         atlas: *const u32,
         tile_count: u32,
+        is_lan_direct: bool,
     ) -> *mut c_void;
 
     fn zterm_vt_update(
@@ -1184,6 +1187,7 @@ impl CaptureVtSession {
                 cfg.audio_enabled && has_audio,
                 tiles.as_ptr().cast(),
                 tiles.len() as u32,
+                cfg.is_lan_direct,
             )
         };
         if handle.is_null() {
@@ -1479,6 +1483,10 @@ impl CaptureVtSession {
             zterm_vt_set_source_rect(self.handle, cx, cy, cw, ch, next_canvas.0, next_canvas.1);
         }
         true
+    }
+
+    pub fn last_keyframe_len(&self) -> Option<usize> {
+        self.state.last_keyframe.lock().unwrap().as_ref().map(|f| f.data.len())
     }
 
     pub fn replay_last_keyframe_to(&self, sub: &Arc<LatestFrameSlot>) {
@@ -1915,6 +1923,7 @@ mod tests {
             shows_cursor: false,
             game_mode: false,
             audio_enabled: false,
+            is_lan_direct: true,
             on_audio: None,
         })
         .unwrap();

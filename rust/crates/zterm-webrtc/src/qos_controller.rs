@@ -980,13 +980,13 @@ mod qos_tests {
         assert_eq!(relay_policy.floor_bps, RELAY_PACER_FLOOR_BPS);
         assert_eq!(relay_policy.cap_bps, RELAY_PACER_MAX_BPS);
 
-        // IDR-safe floors: WAN stays bounded at 6 Mbps floor (2.2x multiplier, 35 Mbps cap),
-        // Relay at 3 Mbps floor (1.8x multiplier, 12 Mbps cap), never choking 4K keyframes into overflow.
-        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 6_000_000);
-        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 8_800_000);
-        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 3_000_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 3_000_000);
-        assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 5_400_000);
+        // Smoothed anti-burst floors: WAN stays bounded at 2.8 Mbps floor (1.8x multiplier, 35 Mbps cap),
+        // Relay at 2.4 Mbps floor (1.6x multiplier, 12 Mbps cap) to avoid overflowing relay UDP buffers.
+        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 2_800_000);
+        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 7_200_000);
+        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 2_400_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 2_400_000);
+        assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 4_800_000);
         assert!(compute_stream_pacer_bps(20_000_000, false, true) >= 36_000_000);
     }
 
@@ -1406,20 +1406,46 @@ mod qos_tests {
 
     #[test]
     fn pli_recovery_escalation_table_steps_down_to_compact_idr_after_repeats() {
-        let p1 = resolve_pli_recovery_plan(1);
-        assert_eq!(p1.cooldown_ms, 900);
-        assert_eq!(p1.action, PliRecoveryAction::ReplayCachedIdr);
+        // LAN direct: replay cached IDR once, then force normal keyframe (no bitrate crush).
+        let lan1 = resolve_pli_recovery_plan(1, true, Some(650_000));
+        assert_eq!(lan1.cooldown_ms, 900);
+        assert_eq!(lan1.action, PliRecoveryAction::ReplayCachedIdr);
 
-        let p2 = resolve_pli_recovery_plan(2);
-        assert_eq!(p2.cooldown_ms, 900);
-        assert_eq!(p2.action, PliRecoveryAction::ForceNormalKeyframe);
+        let lan2 = resolve_pli_recovery_plan(2, true, Some(650_000));
+        assert_eq!(lan2.cooldown_ms, 900);
+        assert_eq!(lan2.action, PliRecoveryAction::ForceNormalKeyframe);
 
-        let p3 = resolve_pli_recovery_plan(3);
-        assert_eq!(p3.cooldown_ms, 2000);
-        assert_eq!(p3.action, PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 50 });
+        // Non-LAN: replay cached IDR on PLI #1 only when within the non-LAN replay ceiling.
+        let wan1_small = resolve_pli_recovery_plan(1, false, Some(80_000));
+        assert_eq!(wan1_small.cooldown_ms, 900);
+        assert_eq!(wan1_small.action, PliRecoveryAction::ReplayCachedIdr);
 
-        let p4 = resolve_pli_recovery_plan(4);
-        assert_eq!(p4.cooldown_ms, 2500);
-        assert_eq!(p4.action, PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 30 });
+        let wan1_large = resolve_pli_recovery_plan(1, false, Some(250_000));
+        assert_eq!(wan1_large.cooldown_ms, 1200);
+        assert_eq!(
+            wan1_large.action,
+            PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 75 }
+        );
+
+        let wan2 = resolve_pli_recovery_plan(2, false, Some(80_000));
+        assert_eq!(wan2.cooldown_ms, 1200);
+        assert_eq!(
+            wan2.action,
+            PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 75 }
+        );
+
+        let wan3 = resolve_pli_recovery_plan(3, false, Some(80_000));
+        assert_eq!(wan3.cooldown_ms, 2000);
+        assert_eq!(
+            wan3.action,
+            PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 50 }
+        );
+
+        let wan4 = resolve_pli_recovery_plan(4, false, Some(80_000));
+        assert_eq!(wan4.cooldown_ms, 2500);
+        assert_eq!(
+            wan4.action,
+            PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 30 }
+        );
     }
 }
