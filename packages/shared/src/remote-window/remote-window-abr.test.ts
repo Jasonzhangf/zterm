@@ -473,4 +473,75 @@ describe('remote-window-abr shared operators', () => {
       ),
     ).toBe('update-quality-in-place');
   });
+
+  it('never reports healthy when decoder is stalled or fps is 0 with inbound data', () => {
+    const stalled = stepRemoteWindowAbr(createRemoteWindowAbrState(4_000_000), {
+      packetLossPct: 0,
+      rttMs: 25,
+      targetBitrateBps: 4_000_000,
+      targetFps: 30,
+      baseGopSec: 12,
+      userLockedGop: false,
+      receivedBitrateBps: 8_500_000,
+      decoderStalled: true,
+      decodedFps: 0,
+    });
+    expect(stalled.lossAttribution).not.toBe('healthy');
+    expect(stalled.state.measuredCleanBitrateBps).toBeNull();
+
+    const zeroFps = stepRemoteWindowAbr(createRemoteWindowAbrState(4_000_000), {
+      packetLossPct: 0,
+      rttMs: 25,
+      targetBitrateBps: 4_000_000,
+      targetFps: 30,
+      baseGopSec: 12,
+      userLockedGop: false,
+      receivedBitrateBps: 4_500_000,
+      decodedFps: 0,
+    });
+    expect(zeroFps.lossAttribution).not.toBe('healthy');
+    expect(zeroFps.state.measuredCleanBitrateBps).toBeNull();
+  });
+
+  it('smooths measuredCleanBitrateBps with zero-loss EMA and ignores lossy or transient spikes', () => {
+    let state = createRemoteWindowAbrState(4_000_000);
+    // First clean sample seeds the EMA.
+    state = stepRemoteWindowAbr(state, {
+      packetLossPct: 0,
+      rttMs: 25,
+      targetBitrateBps: 4_000_000,
+      targetFps: 30,
+      baseGopSec: 12,
+      userLockedGop: false,
+      receivedBitrateBps: 4_000_000,
+      decodedFps: 30,
+    }).state;
+    expect(state.measuredCleanBitrateBps).toBe(4_000_000);
+
+    // A single 15 Mbps burst must only move the EMA by 10% (4.0M -> 5.1M), never jumping to 15M.
+    state = stepRemoteWindowAbr(state, {
+      packetLossPct: 0,
+      rttMs: 25,
+      targetBitrateBps: 4_000_000,
+      targetFps: 30,
+      baseGopSec: 12,
+      userLockedGop: false,
+      receivedBitrateBps: 15_000_000,
+      decodedFps: 30,
+    }).state;
+    expect(state.measuredCleanBitrateBps).toBe(5_100_000);
+
+    // A lossy tick must not pollute the clean bandwidth estimate.
+    state = stepRemoteWindowAbr(state, {
+      packetLossPct: 5,
+      rttMs: 25,
+      targetBitrateBps: 4_000_000,
+      targetFps: 30,
+      baseGopSec: 12,
+      userLockedGop: false,
+      receivedBitrateBps: 1_000_000,
+      decodedFps: 20,
+    }).state;
+    expect(state.measuredCleanBitrateBps).toBe(5_100_000);
+  });
 });

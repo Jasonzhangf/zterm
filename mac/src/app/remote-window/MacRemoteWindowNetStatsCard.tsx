@@ -11,13 +11,25 @@ export function formatAbrDiagnosisSummary(netStats: MacRemoteWindowNetStats | nu
 } {
   const ceilingBps = netStats?.estimatedCeilingBps ?? null;
   const cleanBps = netStats?.measuredCleanBitrateBps ?? null;
-  const ceilingText = ceilingBps
-    ? `${(ceilingBps / 1_000_000).toFixed(1)} Mbps`
-    : cleanBps
-      ? `≥ ${(cleanBps / 1_000_000).toFixed(1)} Mbps (探测中)`
+  const ceilingText = cleanBps
+    ? `${(cleanBps / 1_000_000).toFixed(1)} Mbps`
+    : ceilingBps
+      ? `~${(ceilingBps / 1_000_000).toFixed(1)} Mbps`
       : '探测中';
 
   const attr: RemoteWindowLossAttribution = netStats?.lossAttribution ?? 'healthy';
+  const stalled = Boolean(
+    netStats?.decoderStalled
+    || (netStats?.fps === 0 && (netStats.downlinkBps > 0 || netStats.packetLossPct > 0)),
+  );
+  if (stalled && attr === 'healthy') {
+    return {
+      ceilingText,
+      attributionLabel: '画面停滞',
+      attributionColor: '#fb923c',
+      diagnosisText: '收到数据但解码帧率为 0 fps，等待关键帧/降码率恢复',
+    };
+  }
   const metaMap: Record<RemoteWindowLossAttribution, { label: string; color: string }> = {
     'bitrate-overshoot': { label: '策略码率超上限', color: '#fbbf24' },
     'route-degraded': { label: '线路抖动', color: '#fb923c' },
@@ -111,8 +123,9 @@ export function MacRemoteWindowNetStatsCard({
         <span>
           {presetMeta.label}
           {' · '}
-          {Math.round((netStats?.adaptedBitrateBps ?? maxBitrateBps ?? presetMeta.maxBitrateBps) / 1_000_000)}M
-          {netStats?.adaptedBitrateBps ? ' (自适应)' : ''}
+          {netStats && netStats.downlinkBps > 0
+            ? `实际 ${(netStats.downlinkBps / 1_000_000).toFixed(1)}M`
+            : `${Math.round((maxBitrateBps ?? presetMeta.maxBitrateBps) / 1_000_000)}M`}
         </span>
       </div>
       {(() => {
@@ -130,7 +143,7 @@ export function MacRemoteWindowNetStatsCard({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ opacity: 0.75 }}>实测带宽上限</span>
+              <span style={{ opacity: 0.75 }}>实测稳定带宽</span>
               <span data-testid="mac-remote-window-ceiling-value">{diag.ceilingText}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

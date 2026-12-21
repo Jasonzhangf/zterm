@@ -548,7 +548,7 @@ mod tests {
             path: NetworkPathColdPolicy { rules: WAN_ONLY_PATH_RULES },
             ..DEFAULT_INITIAL_ENCODE_CAP_COLD_POLICY
         };
-        assert_eq!(initial_encode_cap_chips().run(&cold, hot).unwrap(), Some((2_000_000, 30, 100)));
+        assert_eq!(initial_encode_cap_chips().run(&cold, hot).unwrap(), Some((4_000_000, 30, 100)));
     }
 
     #[test]
@@ -560,7 +560,7 @@ mod tests {
             high_fps: false,
             preference: VideoQualityPreference::Quality,
         };
-        assert_eq!(resolve_initial_encode_cap(true, false, false, false, VideoQualityPreference::Quality), Some((2_000_000, 24, 100)));
+        assert_eq!(resolve_initial_encode_cap(true, false, false, false, VideoQualityPreference::Quality), Some((1_500_000, 24, 100)));
         static RELAY_QUALITY_OVERRIDE: &[WanInitialEncodeCapRule] = &[WanInitialEncodeCapRule {
             path_class: NetworkPathClass::Relay,
             high_res_4k: None,

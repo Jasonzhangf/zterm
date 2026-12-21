@@ -502,7 +502,12 @@ impl WebRtcStreamSession {
                             consecutive_plis = 0;
                         }
                         let shared_subs = cap_for_rtcp.subscriber_count();
-                        let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
+                        let lan_subs = cap_for_rtcp.lan_subscriber_count();
+                        let has_lan_subscriber = lan_subs > 0;
+                        let has_wan_subscriber = shared_subs > lan_subs;
+                        let priority_mode = cap_for_rtcp.encoder_priority_mode();
+                        let explicit_lan_primary = priority_mode == 1;
+                        let effective_has_lan = if priority_mode == 2 { false } else { has_lan_subscriber };
                         qos.set_lock_full_resolution(should_lock_full_resolution(
                             cap_for_rtcp.is_fullscreen_display(),
                             frame_pixels,
@@ -520,15 +525,11 @@ impl WebRtcStreamSession {
                             queue_overflow_recent,
                         ) {
                             let next_scale_pct = qos.current_sampling_scale_pct();
-                            let severe_congestion = loss_pct_now >= 15;
-                            let priority_mode = cap_for_rtcp.encoder_priority_mode();
-                            let explicit_lan_primary = priority_mode == 1;
-                            let effective_has_lan = if priority_mode == 2 { false } else { has_lan_subscriber };
                             let pacer_target_bps = match resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct_now,
                                 effective_has_lan,
-                                severe_congestion,
+                                has_wan_subscriber,
                                 explicit_lan_primary,
                             ) {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
@@ -553,19 +554,25 @@ impl WebRtcStreamSession {
                                 lan_direct = lan_direct_now,
                                 relay_pair = effective_relay,
                                 has_lan_subscriber,
+                                has_wan_subscriber,
                                 explicit_lan_primary,
                                 shared_subs,
                                 reason,
                                 "VideoQoS adjusted VBR bitrate, FPS, and sampling scale"
                             );
                         } else if loss_pct_now < 3
-                            && should_restore_drifted_encoder(shared_subs <= 1, lan_direct_now)
+                            && should_restore_drifted_encoder(
+                                shared_subs <= 1,
+                                lan_direct_now,
+                                has_wan_subscriber,
+                                explicit_lan_primary,
+                            )
                             && resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct_now,
-                                if cap_for_rtcp.encoder_priority_mode() == 2 { false } else { has_lan_subscriber },
-                                false,
-                                cap_for_rtcp.encoder_priority_mode() == 1,
+                                effective_has_lan,
+                                has_wan_subscriber,
+                                explicit_lan_primary,
                             ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
                         {
                             let (applied_bps, applied_fps, applied_scale) = cap_for_rtcp.applied_encoding();
@@ -891,38 +898,47 @@ impl WebRtcStreamSession {
                         let ceiling_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
                         let ceiling_fps = cap.max_fps().clamp(5, 144);
                         let mut applied_wan_initial_cap: Option<u32> = None;
-                        let mut defer_shared_lan_idr = false;
+                        let shared_subs = cap.subscriber_count();
+                        let lan_subs = cap.lan_subscriber_count();
+                        let has_lan_subscriber = lan_subs > 0;
+                        let has_wan_subscriber = shared_subs > lan_subs || !lan_direct;
+                        let priority_mode = cap.encoder_priority_mode();
+                        let explicit_lan_primary = priority_mode == 1;
                         if lan_direct {
-                            cap.set_lan_direct(true);
-                            let target_fps = if high_res_4k { ceiling_fps.min(90) } else { ceiling_fps.min(120) };
-                            let (applied_bps, applied_fps, applied_scale) = cap.applied_encoding();
-                            if applied_scale < 100
-                                || applied_bps < ceiling_bps.saturating_mul(85) / 100
-                                || applied_fps < target_fps
-                            {
-                                cap.apply_congestion_encoding_with_scale(ceiling_bps, target_fps, 100);
+                            if !has_wan_subscriber || explicit_lan_primary {
+                                cap.set_lan_direct(true);
+                                let target_fps = if high_res_4k { ceiling_fps.min(90) } else { ceiling_fps.min(120) };
+                                let (applied_bps, applied_fps, applied_scale) = cap.applied_encoding();
+                                if applied_scale < 100
+                                    || applied_bps < ceiling_bps.saturating_mul(85) / 100
+                                    || applied_fps < target_fps
+                                {
+                                    cap.apply_congestion_encoding_with_scale(ceiling_bps, target_fps, 100);
+                                    tracing::info!(
+                                        applied_kbps = applied_bps / 1000,
+                                        restored_kbps = ceiling_bps / 1000,
+                                        applied_scale,
+                                        restored_fps = target_fps,
+                                        "webrtc connected: restored shared encoder full LAN quality"
+                                    );
+                                }
+                            } else {
                                 tracing::info!(
-                                    applied_kbps = applied_bps / 1000,
-                                    restored_kbps = ceiling_bps / 1000,
-                                    applied_scale,
-                                    restored_fps = target_fps,
-                                    "webrtc connected: restored shared encoder full LAN quality"
+                                    shared_subs,
+                                    lan_subs,
+                                    "webrtc connected: LAN subscriber yielding to active WAN subscriber on shared encoder"
                                 );
                             }
                             pacer_flag.store(compute_stream_pacer_bps(ceiling_bps, effective_relay, true), Ordering::Relaxed);
                         } else if let Some((cap_bps, cap_fps, cap_scale)) =
                             resolve_initial_encode_cap(effective_relay, lan_direct, high_res_4k, ceiling_fps > 60, preference)
                         {
-                            let shared_subs = cap.subscriber_count();
-                            let has_lan_subscriber = cap.lan_subscriber_count() > 0;
-                            let priority_mode = cap.encoder_priority_mode();
-                            let explicit_lan_primary = priority_mode == 1;
                             let effective_has_lan = if priority_mode == 2 { false } else { has_lan_subscriber };
                             match resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct,
                                 effective_has_lan,
-                                false,
+                                has_wan_subscriber,
                                 explicit_lan_primary,
                             ) {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
@@ -966,16 +982,6 @@ impl WebRtcStreamSession {
                                 SubscriberQosApplyMode::MatchSharedEncoderPacerOnly => {
                                     let shared_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
                                     pacer_flag.store(compute_stream_pacer_bps(shared_bps, effective_relay, lan_direct), Ordering::Relaxed);
-                                    if !lan_direct
-                                        && has_lan_subscriber
-                                        && cap
-                                            .last_keyframe_len()
-                                            .is_some_and(|b| b > NON_LAN_MAX_REPLAY_IDR_BYTES)
-                                    {
-                                        // Avoid blasting an oversized cached LAN IDR onto a fresh non-LAN
-                                        // subscriber during the brief window before swap_capture isolates it.
-                                        defer_shared_lan_idr = true;
-                                    }
                                     tracing::info!(
                                         shared_subs,
                                         has_lan_subscriber,
@@ -983,17 +989,24 @@ impl WebRtcStreamSession {
                                         lan_direct,
                                         relay_only,
                                         relay_pair = effective_relay,
-                                        defer_shared_lan_idr,
-                                        "webrtc connected: skipped WAN initial cap on shared encoder to prevent pacer starvation"
+                                        "webrtc connected: matched shared encoder pacer (explicit LAN primary)"
                                     );
                                 }
                             }
                         }
-                        if !slot_connected.has_pending_keyframe() && !defer_shared_lan_idr {
+                        if !slot_connected.has_pending_keyframe() {
                             if let Some(start_bps) = applied_wan_initial_cap {
                                 // Never replay a stale high-bitrate cached LAN IDR on a fresh non-LAN link.
                                 cap.force_recovery_keyframe(start_bps);
                                 tracing::info!(start_kbps = start_bps / 1000, "webrtc connected: forced compact recovery keyframe for non-LAN initial cap");
+                            } else if !lan_direct
+                                && cap
+                                    .last_keyframe_len()
+                                    .is_some_and(|b| b > NON_LAN_MAX_REPLAY_IDR_BYTES)
+                            {
+                                // Explicit LAN primary: never suppress the initial IDR; request a fresh live IDR instead.
+                                cap.force_keyframe();
+                                tracing::info!("webrtc connected: forced fresh keyframe for non-LAN subscriber (cached IDR exceeded replay limit)");
                             } else {
                                 cap.push_cached_keyframe_or_force(&slot_connected);
                                 tracing::info!("webrtc connected: delivered cached IDR or forced keyframe");
