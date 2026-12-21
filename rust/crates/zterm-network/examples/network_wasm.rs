@@ -42,6 +42,11 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::viewport_zoom_pan::{
+    viewport_zoom_pan_enabled_ops_chips, viewport_zoom_pan_transition_chips,
+    ViewportZoomPanEnabledOpsRequest, ViewportZoomPanTransitionRequest,
+    DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY,
+};
 use zterm_network::app_update::{
     app_update_delivery_chips, app_update_download_completion_chips,
     app_update_ota_enabled_ops_chips, app_update_ota_transition_chips,
@@ -710,6 +715,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "viewport_zoom_pan_enabled_ops" => {
+            let req: ViewportZoomPanEnabledOpsRequest = parse(req)?;
+            let out = viewport_zoom_pan_enabled_ops_chips()
+                .run(&DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "viewport_zoom_pan_transition" => {
+            let req: ViewportZoomPanTransitionRequest = parse(req)?;
+            let out = viewport_zoom_pan_transition_chips()
+                .run(&DEFAULT_VIEWPORT_ZOOM_PAN_COLD_POLICY, req)?;
             to_json(&out)
         }
         "app_update_delivery_decide" => {

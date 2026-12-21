@@ -69,6 +69,8 @@ describe('Wave 4 FSM operators (transport, render, UI shell, viewport zoom/pan)'
     let mem = createInitialViewportZoomPanMemory(100);
     expect(mem.state).toBe('FIT_WIDTH_CENTERED');
     expect(enabledViewportZoomPanOperations(mem).find((o) => o.op === 'pan')?.enabled).toBe(false);
+    expect(enabledViewportZoomPanOperations(mem).find((o) => o.op === 'zoomOut')?.reason).toBe('at minScale');
+    expect(enabledViewportZoomPanOperations(mem).find((o) => o.op === 'resetZoom')?.reason).toBe('already at baseline viewport');
 
     mem = applyViewportZoomPanEvent(mem, { type: 'ZOOM_TO', scale: 2 }, 200).memory;
     expect(mem.state).toBe('ZOOMED_INTERACTIVE');
@@ -78,8 +80,24 @@ describe('Wave 4 FSM operators (transport, render, UI shell, viewport zoom/pan)'
     expect(mem.panX).toBe(120);
     expect(mem.panY).toBe(-80);
 
-    mem = applyViewportZoomPanEvent(mem, { type: 'SET_PIP', active: true }, 400).memory;
+    mem = applyViewportZoomPanEvent(mem, { type: 'IME_LIFT_CHANGED', imeLiftPx: 42.6 }, 350).memory;
+    expect(mem.imeLiftPx).toBe(43);
+    expect(mem.state).toBe('IME_LIFTED');
+
+    const fill = applyViewportZoomPanEvent(mem, { type: 'SET_DISPLAY_MODE', mode: 'fill' }, 360).memory;
+    expect(fill.displayMode).toBe('fill');
+    expect(fill.scale).toBe(1);
+    expect(fill.panX).toBe(0);
+    expect(fill.state).toBe('IME_LIFTED');
+
+    mem = applyViewportZoomPanEvent(fill, { type: 'SET_PIP', active: true }, 400).memory;
+    expect(mem.state).toBe('PIP_LOCKED');
     const blocked = applyViewportZoomPanEvent(mem, { type: 'ZOOM_TO', scale: 3 }, 450);
-    expect(blocked.refusedReason).toBeTruthy();
+    expect(blocked.refusedReason).toBe('viewport locked in PiP');
+    expect(blocked.memory).toEqual(mem);
+
+    const restored = applyViewportZoomPanEvent(mem, { type: 'SET_PIP', active: false }, 500).memory;
+    expect(restored.state).toBe('IME_LIFTED');
+    expect(restored.enteredStateAtMs).toBe(500);
   });
 });
