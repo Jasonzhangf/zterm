@@ -1939,8 +1939,8 @@ impl CaptureVtSession {
         self.inner.tiles == tiles
     }
 
-    pub fn tiles(&self) -> &[[u32; 6]] {
-        &self.inner.tiles
+    pub fn tiles(&self) -> Vec<[u32; 6]> {
+        self.inner.tiles.clone()
     }
 
     pub fn covers_same_windows(&self, tiles: &[[u32; 6]]) -> bool {
