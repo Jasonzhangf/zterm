@@ -2136,8 +2136,13 @@ pub(crate) async fn reconcile_atlas_packing_mode(
             shows_cursor |= active.demand.shows_cursor;
             game_mode |= active.demand.game_mode;
         }
+        let has_divergent_focus = matches!(focus_acc, Some(None));
         has_any.then_some((
-            crate::workspace_atlas::decide_atlas_packing_mode(has_mobile, bw_ok),
+            crate::workspace_atlas::decide_atlas_packing_mode(
+                has_divergent_focus,
+                has_mobile,
+                bw_ok,
+            ),
             is_lan_direct,
             audio_enabled,
             focus_acc.flatten(),
@@ -2257,6 +2262,7 @@ pub(crate) async fn reconcile_atlas_packing_mode(
             let mut has_any = false;
             let mut has_mobile = false;
             let mut bw_ok = true;
+            let mut focus_acc: Option<Option<(i32, u32)>> = None;
             for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
                 has_any = true;
                 if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
@@ -2268,8 +2274,22 @@ pub(crate) async fn reconcile_atlas_packing_mode(
                 {
                     bw_ok = false;
                 }
+                if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
+                    let f = (active.focused_pid, active.focused_window_id);
+                    focus_acc = Some(match focus_acc {
+                        None => Some(f),
+                        Some(Some(prev)) if prev == f => Some(prev),
+                        _ => None,
+                    });
+                }
             }
-            has_any && crate::workspace_atlas::decide_atlas_packing_mode(has_mobile, bw_ok) == desired_mode
+            let has_divergent_focus = matches!(focus_acc, Some(None));
+            has_any
+                && crate::workspace_atlas::decide_atlas_packing_mode(
+                    has_divergent_focus,
+                    has_mobile,
+                    bw_ok,
+                ) == desired_mode
         }
     };
     if !still_desired {
@@ -3827,10 +3847,13 @@ pub(crate) async fn handle_start_v2(
                             req.client_instance_id.as_deref(),
                             if adapt_geometry { Some("adapt") } else { Some("preserve") },
                         );
-                        let (siblings_have_mobile, siblings_bw_ok) = if let Some(src_key) = shared_group_source_key {
+                        let (siblings_divergent_focus, siblings_have_mobile, siblings_bw_ok) = if let Some(src_key) = shared_group_source_key {
                             let guard = state.active_streams.lock().await;
                             let mut has_mobile = false;
                             let mut bw_ok = true;
+                            let mut focus_acc: Option<Option<(i32, u32)>> =
+                                (target_pid > 0 && target_window_id > 0)
+                                    .then_some(Some((target_pid, target_window_id)));
                             for active in guard.values().filter(|a| !a.overview && a.encoder_key == src_key) {
                                 if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
                                     has_mobile = true;
@@ -3841,12 +3864,21 @@ pub(crate) async fn handle_start_v2(
                                 {
                                     bw_ok = false;
                                 }
+                                if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
+                                    let f = (active.focused_pid, active.focused_window_id);
+                                    focus_acc = Some(match focus_acc {
+                                        None => Some(f),
+                                        Some(Some(prev)) if prev == f => Some(prev),
+                                        _ => None,
+                                    });
+                                }
                             }
-                            (has_mobile, bw_ok)
+                            (matches!(focus_acc, Some(None)), has_mobile, bw_ok)
                         } else {
-                            (false, true)
+                            (false, false, true)
                         };
                         let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode(
+                            siblings_divergent_focus,
                             starting_client_class == crate::encoder_pool::SubscriberClientClass::Mobile
                                 || siblings_have_mobile,
                             !relay_only && lane != EncoderQualityLane::Smooth && siblings_bw_ok,

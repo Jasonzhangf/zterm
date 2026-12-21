@@ -45,7 +45,6 @@ pub(crate) struct VideoQosController {
 impl VideoQosController {
     pub(crate) const FLOOR_BPS: u32 = 500_000;
     const CONGESTION_FPS_FLOOR: u32 = 10;
-    const QUALITY_RECOVERY_GATE_BPS: u32 = 1_500_000;
     const QUALITY_CUT_FPS_THRESHOLD: u32 = 15;
     const FPS_LADDER: [u32; 13] = QOS_FPS_LADDER;
     const SAMPLING_LADDER: [u32; 6] = [50, 60, 70, 80, 90, 100];
@@ -468,47 +467,28 @@ impl VideoQosController {
                 if !self.is_lan_direct() {
                     self.post_cut_clean_streak = 0;
                 }
-                let quality_gate = effective_ceiling.min(Self::QUALITY_RECOVERY_GATE_BPS);
                 let stage = resolve_qos_recovery_stage(
+                    self.is_lan_direct(),
                     self.sampling_scale_pct < 100,
-                    self.current_bitrate_bps < quality_gate,
+                    self.current_bitrate_bps <= floor,
                 );
                 let ramped_bps = (((self.current_bitrate_bps as u64 * route_policy.ramp_num) / 100)
                     + route_policy.ramp_add_bps)
                     .min(effective_ceiling as u64) as u32;
-                if self.is_lan_direct() {
-                    let next_scale = 100;
-                    let next_fps = if self.current_fps < base_fps_cap {
-                        Self::step_up_fps(self.current_fps, base_fps_cap)
-                    } else {
-                        base_fps_cap
-                    };
-                    (ramped_bps, next_fps, next_scale)
-                } else if self.preference == VideoQualityPreference::Smooth
-                    && self.current_fps < 24.min(base_fps_cap)
-                {
-                    // WAN Smooth prioritizes fluid frame rate up to 24fps while holding sampling stable.
-                    (
-                        ramped_bps,
-                        Self::step_up_fps(self.current_fps, 24.min(base_fps_cap)),
-                        self.sampling_scale_pct,
-                    )
-                } else {
-                    match stage.op {
-                        QosRecoverOp::RampBitrateOnly => {
-                            (ramped_bps, self.current_fps, self.sampling_scale_pct)
-                        }
-                        QosRecoverOp::StepUpSamplingAndRampBitrate => (
-                            ramped_bps,
-                            self.current_fps,
-                            Self::step_up_sampling(self.sampling_scale_pct),
-                        ),
-                        QosRecoverOp::StepUpFpsAndRampBitrate => (
-                            ramped_bps,
-                            Self::step_up_fps(self.current_fps, base_fps_cap),
-                            100,
-                        ),
+                match stage.op {
+                    QosRecoverOp::RampBitrateOnly => {
+                        (ramped_bps, self.current_fps, self.sampling_scale_pct)
                     }
+                    QosRecoverOp::StepUpSamplingAndRampBitrate => (
+                        ramped_bps,
+                        self.current_fps,
+                        Self::step_up_sampling(self.sampling_scale_pct),
+                    ),
+                    QosRecoverOp::StepUpFpsAndRampBitrate => (
+                        ramped_bps,
+                        Self::step_up_fps(self.current_fps, base_fps_cap),
+                        100,
+                    ),
                 }
             }
         };
@@ -1075,16 +1055,26 @@ mod qos_tests {
         assert_eq!(feed_severe(&mut qos, &mut t), None);
         assert_eq!(qos.current_sampling_scale_pct(), 50);
 
-        // Recovery reverse order: first bitrate >= quality gate at 50%, then sampling 50 -> 60 -> 70 -> 80 -> 90 -> 100, then FPS.
-        while qos.current_bitrate_bps() < VideoQosController::QUALITY_RECOVERY_GATE_BPS {
-            let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 30, t);
-            assert_eq!(qos.current_sampling_scale_pct(), 50);
+        // Recovery reverse order: first clean ramp lifts bitrate off floor (holding 50%),
+        // then sampling climbs 50 -> 60 -> 70 -> 80 -> 90 -> 100 one rung per clean ramp,
+        // without getting trapped when the stream has a 15fps cap.
+        let mut lifted = false;
+        for _ in 0..8 {
+            if let Some((bps, _, _)) = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t) {
+                if bps > VideoQosController::FLOOR_BPS {
+                    assert_eq!(qos.current_sampling_scale_pct(), 50);
+                    lifted = true;
+                    t += Duration::from_secs(4);
+                    break;
+                }
+            }
             t += Duration::from_secs(4);
         }
+        assert!(lifted, "expected first clean ramp to lift bitrate off floor while holding 50%");
         for expected in [60, 70, 80, 90, 100] {
             let mut stepped = false;
             for _ in 0..8 {
-                let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 30, t);
+                let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t);
                 t += Duration::from_secs(4);
                 if qos.current_sampling_scale_pct() == expected {
                     stepped = true;
@@ -1094,6 +1084,15 @@ mod qos_tests {
             assert!(stepped, "expected gradual step-up to {expected}%, got {}%", qos.current_sampling_scale_pct());
         }
         assert_eq!(qos.current_sampling_scale_pct(), 100);
+        // After sampling returns to 100%, the next clean ramps restore FPS up to the 15fps cap.
+        for _ in 0..8 {
+            let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t);
+            t += Duration::from_secs(4);
+            if qos.current_fps() == 15 {
+                break;
+            }
+        }
+        assert_eq!(qos.current_fps(), 15);
 
         for _ in 0..45 {
             let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 30, t);
@@ -1350,6 +1349,25 @@ mod qos_tests {
         assert!(lan_cut.is_some());
         let lan_ramp = lan.on_rtcp_sample(0, 60, 40_000_000, 60, t0 + Duration::from_secs(5));
         assert!(matches!(lan_ramp, Some((_, _, "clean-link-ramp"))));
+    }
+
+    #[test]
+    fn recovery_stage_table_covers_full_cartesian_space() {
+        for lan_direct in [false, true] {
+            for below_full in [false, true] {
+                for at_floor in [false, true] {
+                    let stage = resolve_qos_recovery_stage(lan_direct, below_full, at_floor);
+                    let expected = if lan_direct || !below_full {
+                        QosRecoverOp::StepUpFpsAndRampBitrate
+                    } else if at_floor {
+                        QosRecoverOp::RampBitrateOnly
+                    } else {
+                        QosRecoverOp::StepUpSamplingAndRampBitrate
+                    };
+                    assert_eq!(stage.op, expected);
+                }
+            }
+        }
     }
 
     #[test]

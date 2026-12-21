@@ -142,7 +142,7 @@ describe('remote-window-video-quality', () => {
     expect(resolveInitialRemoteWindowVideoProfile('smooth', { downlinkMbps: 3 }).maxFrameRateFps).toBe(30);
   });
 
-  it('restores the complete acknowledged workspace budget and scales sampling at level 4 while holding 10fps floor', () => {
+  it('restores the complete acknowledged workspace budget and gradient-scales sampling only at final levels 4..8 after 10fps floor', () => {
     const target = makeTarget(1920, 1080);
     const workspaceProfile = { ...buildRemoteWindowVideoProfile('smooth', { target, resolutionScale: 'native' }), maxBitrateBps: 14_000_000 };
     const options = {
@@ -150,11 +150,21 @@ describe('remote-window-video-quality', () => {
       userMaxBitrateBps: workspaceProfile.maxBitrateBps, lastAcknowledgedMaxBitrateBps: 600_000,
     };
     const initial = resolveRemoteWindowVideoAdaptiveDecision(options).state;
-    const severe = resolveRemoteWindowVideoAdaptiveDecision({
-      ...options, previous: { ...initial, level: 3, pressureCause: 'network' },
+    const atFloor = resolveRemoteWindowVideoAdaptiveDecision({
+      ...options, previous: { ...initial, level: 2, pressureCause: 'network' },
       sample: { sampledAtMs: 10, receivedPacketLossRatio: 0.12, framesDropped: 25 },
     });
-    expect(severe.profile).toMatchObject({ maxCaptureWidth: 960, maxCaptureHeight: 540, maxBitrateBps: 600_000, maxFrameRateFps: 10 });
+    expect(atFloor.profile).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxBitrateBps: 600_000, maxFrameRateFps: 10 });
+    const grad90 = resolveRemoteWindowVideoAdaptiveDecision({
+      ...options, previous: { ...atFloor.state, lastAdjustmentAtMs: 10 },
+      sample: { sampledAtMs: 5000, receivedPacketLossRatio: 0.12, framesDropped: 25 },
+    });
+    expect(grad90.profile).toMatchObject({ maxCaptureWidth: 1728, maxCaptureHeight: 972, maxBitrateBps: 600_000, maxFrameRateFps: 10 });
+    const grad50 = resolveRemoteWindowVideoAdaptiveDecision({
+      ...options, previous: { ...initial, level: 7, pressureCause: 'network' },
+      sample: { sampledAtMs: 10000, receivedPacketLossRatio: 0.12, framesDropped: 25 },
+    });
+    expect(grad50.profile).toMatchObject({ maxCaptureWidth: 960, maxCaptureHeight: 540, maxBitrateBps: 600_000, maxFrameRateFps: 10 });
     const restored = resolveRemoteWindowVideoAdaptiveDecision({
       ...options, previous: { ...initial, level: 1, pressureCause: 'network', stableSinceMs: 10 },
       sample: { sampledAtMs: 12010, receivedPacketLossRatio: 0, receivedBitrateBps: 200_000 },
@@ -771,7 +781,7 @@ describe('remote-window-video-quality', () => {
     }
   });
 
-  it('follows the fixed FPS >= 10 -> sampling -> quality degradation ladder across quality and smooth modes', () => {
+  it('follows the fixed FPS >= 10 -> gradient sampling (smooth only) degradation ladder across quality and smooth modes', () => {
     const target4k = makeTarget(3840, 2160, { windowId: 'win-4k', title: '4K Window' });
     const l0 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', level: 0 });
     const l1 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 1 });
@@ -780,14 +790,22 @@ describe('remote-window-video-quality', () => {
     const l4 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 4 });
     const smoothL3 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 3 });
     const smoothL4 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 4 });
+    const smoothL5 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 5 });
+    const smoothL6 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 6 });
+    const smoothL7 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 7 });
+    const smoothL8 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 8 });
 
     expect({ w: l0.maxCaptureWidth, h: l0.maxCaptureHeight, fps: l0.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 60 });
     expect({ w: l1.maxCaptureWidth, h: l1.maxCaptureHeight, fps: l1.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 30 });
     expect({ w: l2.maxCaptureWidth, h: l2.maxCaptureHeight, fps: l2.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 15 });
-    expect({ w: l3.maxCaptureWidth, h: l3.maxCaptureHeight, fps: l3.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 15 });
+    expect({ w: l3.maxCaptureWidth, h: l3.maxCaptureHeight, fps: l3.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 10 });
     expect({ w: l4.maxCaptureWidth, h: l4.maxCaptureHeight, fps: l4.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 10 });
     expect(l4.maxBitrateBps).toBeLessThan(l3.maxBitrateBps);
-    expect(smoothL3).toMatchObject({ maxCaptureWidth: 2880, maxCaptureHeight: 1620, maxFrameRateFps: 15 });
-    expect(smoothL4).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxFrameRateFps: 10 });
+    expect(smoothL3).toMatchObject({ maxCaptureWidth: 3840, maxCaptureHeight: 2160, maxFrameRateFps: 10 });
+    expect(smoothL4).toMatchObject({ maxCaptureWidth: 3456, maxCaptureHeight: 1944, maxFrameRateFps: 10 });
+    expect(smoothL5).toMatchObject({ maxCaptureWidth: 3072, maxCaptureHeight: 1728, maxFrameRateFps: 10 });
+    expect(smoothL6).toMatchObject({ maxCaptureWidth: 2688, maxCaptureHeight: 1512, maxFrameRateFps: 10 });
+    expect(smoothL7).toMatchObject({ maxCaptureWidth: 2304, maxCaptureHeight: 1296, maxFrameRateFps: 10 });
+    expect(smoothL8).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxFrameRateFps: 10 });
   });
 });

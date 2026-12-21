@@ -1373,6 +1373,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         }
                                     }
                                 }
+                                stream_start::reconcile_atlas_packing_mode(old_key, &state, None).await;
                             } else if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
                                 cap.refresh_capture_region();
                                 cap.force_keyframe();

@@ -132,8 +132,10 @@ export const VIDEO_PREFERENCE_BASE_TABLE: Readonly<
   },
 };
 
+export type RemoteWindowVideoDegradationLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
 export interface VideoDegradationRow {
-  readonly level: 1 | 2 | 3 | 4;
+  readonly level: RemoteWindowVideoDegradationLevel;
   readonly latencyOnly?: boolean;
   readonly preference?: RemoteWindowVideoPreference;
   readonly resolveBitrateBps: (
@@ -143,7 +145,7 @@ export interface VideoDegradationRow {
   ) => number;
   readonly fps: number;
   readonly workspaceNetworkFps?: number;
-  readonly resolutionScale: 1 | 0.75 | 0.5;
+  readonly resolutionScale: 1 | 0.9 | 0.8 | 0.7 | 0.6 | 0.5;
   readonly resolveFrameAgeMs: (
     cause: RemoteWindowVideoPressureCause,
     pref: RemoteWindowVideoPreference,
@@ -153,22 +155,37 @@ export interface VideoDegradationRow {
   readonly overviewFps: number;
 }
 
-export const VIDEO_PRESSURE_DEGRADATION_TABLE: readonly VideoDegradationRow[] = [
-  { level: 4, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+// @table:decisions module=remote_window_video_quality_chips object=RemoteWindowVideoAdaptiveStepPolicy
+// Fixed staged degradation:
+// - Levels 1..3 lower FPS (30 -> 15 -> 10) and bitrate while ALWAYS keeping 100% resolution.
+// - Only Smooth mode may step down resolution in the final stage (Levels 4..8), strictly by 10% gradient (0.9 -> 0.8 -> 0.7 -> 0.6 -> 0.5).
+// - Quality/Balanced NEVER downscale resolution at any level.
+export const VIDEO_PRESSURE_DEGRADATION_TABLE: readonly VideoDegradationRow[] = Object.freeze([
+  // Latency-only rows
+  { level: 8, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 7, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.6, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 6, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.7, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 5, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.8, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 4, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.9, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
   { level: 4, latencyOnly: true, preference: 'quality', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 3, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 3, latencyOnly: true, preference: 'quality', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, preference: 'quality', resolveBitrateBps: () => 1_500_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
   { level: 2, latencyOnly: true, resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_500_000 : 4_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 120 : 160), overviewCapBps: 120_000, clampOverviewToBase: true, overviewFps: 1 },
   { level: 1, latencyOnly: true, resolveBitrateBps: (b) => b, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 90 : 140), overviewCapBps: 150_000, clampOverviewToBase: true, overviewFps: 1 },
-  { level: 4, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  // Network/general pressure rows
+  { level: 8, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 7, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.6, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 6, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.7, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 5, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.8, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 4, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.9, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
   { level: 4, preference: 'quality', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
-  { level: 3, preference: 'smooth', resolveBitrateBps: () => 1_000_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
-  { level: 3, preference: 'quality', resolveBitrateBps: () => 2_200_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 3, preference: 'smooth', resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 3, preference: 'quality', resolveBitrateBps: () => 2_200_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 1, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
   { level: 2, preference: 'smooth', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 120_000, overviewFps: 1 },
   { level: 1, preference: 'smooth', resolveBitrateBps: () => 2_500_000, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (c) => (c === 'network' ? 100 : 90), overviewCapBps: 150_000, overviewFps: 1 },
   { level: 2, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 4_000_000 : 5_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 150_000, overviewFps: 1 },
   { level: 1, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 6_000_000 : 7_000_000), fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: () => 140, overviewCapBps: 200_000, overviewFps: 2 },
-];
+]);
 
 export function finiteNumber(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -581,7 +598,7 @@ export interface VideoAdaptiveStepChipInput {
   readonly hasSample: boolean;
   readonly pressureCause: RemoteWindowVideoPressureCause;
   readonly shouldDowngrade: boolean;
-  readonly previousLevel: 0 | 1 | 2 | 3 | 4;
+  readonly previousLevel: 0 | RemoteWindowVideoDegradationLevel;
   readonly hasEstablishedMetrics: boolean;
   readonly restoreWindowElapsed: boolean;
 }

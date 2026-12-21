@@ -385,7 +385,6 @@ pub(crate) fn resolve_qos_adaptive_ceiling_probe_policy(
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct QosPreferencePriorityPolicy {
-    pub(crate) preserve_full_resolution: bool,
     pub(crate) probe_fps_first: bool,
     pub(crate) congestion_shed_bitrate_before_fps: bool,
     pub(crate) fps_probe_min_bps: u32,
@@ -404,7 +403,6 @@ pub(crate) const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &
     QosPreferencePriorityRule {
         preference: VideoQualityPreference::Quality,
         policy: QosPreferencePriorityPolicy {
-            preserve_full_resolution: true,
             probe_fps_first: false,
             congestion_shed_bitrate_before_fps: false,
             fps_probe_min_bps: 4_000_000,
@@ -414,7 +412,6 @@ pub(crate) const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &
     QosPreferencePriorityRule {
         preference: VideoQualityPreference::Balanced,
         policy: QosPreferencePriorityPolicy {
-            preserve_full_resolution: true,
             probe_fps_first: false,
             congestion_shed_bitrate_before_fps: false,
             fps_probe_min_bps: 2_500_000,
@@ -424,7 +421,6 @@ pub(crate) const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &
     QosPreferencePriorityRule {
         preference: VideoQualityPreference::Smooth,
         policy: QosPreferencePriorityPolicy {
-            preserve_full_resolution: false,
             probe_fps_first: true,
             congestion_shed_bitrate_before_fps: true,
             fps_probe_min_bps: 0,
@@ -925,52 +921,58 @@ pub(crate) enum QosRecoverOp {
     StepUpFpsAndRampBitrate,
 }
 
-/// @table:decisions QoS 固定三阶段逆序恢复表：先恢复编码质量，再恢复采样率 50->75->100，最后恢复帧率至上限
+/// @table:decisions QoS 固定逆序恢复表：LAN 恒定 100% 采样；非 LAN 在采样低于 100% 时先抬码率脱离下限，再逐档梯度恢复采样 50->60->70->80->90->100，最后恢复帧率至上限
 #[derive(Clone, Copy)]
 pub(crate) struct QosRecoveryStageRule {
-    pub(crate) sampling_below_full: bool,
-    pub(crate) bitrate_below_quality_gate: bool,
+    pub(crate) lan_direct: Option<bool>,
+    pub(crate) sampling_below_full: Option<bool>,
+    pub(crate) bitrate_at_floor: Option<bool>,
     pub(crate) op: QosRecoverOp,
 }
 
 pub(crate) const QOS_RECOVERY_STAGE_RULES: &[QosRecoveryStageRule] = &[
     QosRecoveryStageRule {
-        sampling_below_full: true,
-        bitrate_below_quality_gate: true,
-        op: QosRecoverOp::RampBitrateOnly,
-    },
-    QosRecoveryStageRule {
-        sampling_below_full: true,
-        bitrate_below_quality_gate: false,
-        op: QosRecoverOp::StepUpSamplingAndRampBitrate,
-    },
-    QosRecoveryStageRule {
-        sampling_below_full: false,
-        bitrate_below_quality_gate: true,
+        lan_direct: Some(true),
+        sampling_below_full: None,
+        bitrate_at_floor: None,
         op: QosRecoverOp::StepUpFpsAndRampBitrate,
     },
     QosRecoveryStageRule {
-        sampling_below_full: false,
-        bitrate_below_quality_gate: false,
+        lan_direct: Some(false),
+        sampling_below_full: Some(true),
+        bitrate_at_floor: Some(true),
+        op: QosRecoverOp::RampBitrateOnly,
+    },
+    QosRecoveryStageRule {
+        lan_direct: Some(false),
+        sampling_below_full: Some(true),
+        bitrate_at_floor: Some(false),
+        op: QosRecoverOp::StepUpSamplingAndRampBitrate,
+    },
+    QosRecoveryStageRule {
+        lan_direct: Some(false),
+        sampling_below_full: Some(false),
+        bitrate_at_floor: None,
         op: QosRecoverOp::StepUpFpsAndRampBitrate,
     },
 ];
 
 pub(crate) fn resolve_qos_recovery_stage(
+    lan_direct: bool,
     sampling_below_full: bool,
-    bitrate_below_quality_gate: bool,
+    bitrate_at_floor: bool,
 ) -> QosRecoveryStageRule {
     appsdk_table_engine::decide(
         QOS_RECOVERY_STAGE_RULES,
         appsdk_table_engine::Mode::Unique,
         |row| {
-            row.sampling_below_full == sampling_below_full
-                && row.bitrate_below_quality_gate == bitrate_below_quality_gate
+            row.lan_direct.is_none_or(|v| v == lan_direct)
+                && row.sampling_below_full.is_none_or(|v| v == sampling_below_full)
+                && row.bitrate_at_floor.is_none_or(|v| v == bitrate_at_floor)
         },
         |row| Ok(*row),
     )
-    .map(|plan| plan[0])
-    .unwrap_or(QOS_RECOVERY_STAGE_RULES[3])
+    .expect("complete disjoint QOS_RECOVERY_STAGE_RULES")[0]
 }
 
 #[derive(Debug, Clone, Copy)]
