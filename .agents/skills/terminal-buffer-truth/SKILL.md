@@ -985,3 +985,9 @@ tmux truth
 - 容器缩小或恢复时，先验证 `TerminalStageShell -> PaneStage -> .wterm -> ResizeObserver/clientHeight -> renderer viewport demand` 的实际尺寸链；shell stage wrapper 必须是可计算高度的 column flex 容器，不能只设置 `flex: 1`。
 - `TerminalView` 是 DOM 高度和 `viewportRows` 的唯一 owner。`TerminalPage` / pane 编排层禁止读取 `buffer.rows`、`buffer.endIndex` 伪造非 active pane 的 viewport demand；该路径会把 buffer truth 和 renderer window 混成第二语义，并可能在 shrink 后黑屏。
 - shrink 验收必须同时检查：stage/`.wterm` `clientHeight > 0`、renderer 上报的 `viewportRows` 随高度变化、absolute tail 行连续、没有 `data-terminal-line-discontinuous`；再恢复原尺寸确认 geometry 和尾行继续收敛。
+
+## 2026-12-21 terminal follow/reading scroll policy chips
+
+- `packages/shared/src/fsm/terminal-follow-scroll-fsm.ts` 的纯 follow/reading 状态迁移已迁入 `rust/crates/zterm-network/src/terminal_follow_scroll.rs`（`terminal_follow_scroll.fsm_enabled_ops` / `terminal_follow_scroll.fsm_transition`），经零 import `network_wasm` 在 Mac / Android / HarmonyOS / Windows 共用；TS 只能是 WASM 薄壳与纯数据兼容 manifest，禁止恢复 JS 侧第二套 transition 决策逻辑。
+- 约束不变：renderer 仍是 follow / reading / `renderBottomIndex` / visible range 唯一 owner；daemon / buffer manager 不得持有或修改 follow/reading；用户上滚立即进入 reading，live output / gap 补齐 / tail 推进 / layout-settle 不得把 reading 用户拉回 follow，只有用户回底 / 输入 / 显式重新进入可回底；follow 态因 live-tail refresh、programmatic scroll、IME 或容器 relayout 引起的 DOM scroll 不得误判为 reading。
+
