@@ -42,6 +42,12 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::remote_window_policy::{
+    group_member_sync_chips, group_members_changed_chips, group_prompt_order_chips,
+    host_stream_capability_chips, host_stream_catalog_chips, GroupMemberSyncRequest,
+    GroupMembersChangedRequest, GroupPromptOrderRequest, HostStreamCapabilityInput,
+    StreamCatalogInput, DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY,
+};
 use zterm_network::path_prober::{
     apply_post_switch_rollback_penalty, compute_historical_success_rate,
     compute_path_quality_score, create_initial_path_health, create_post_switch_guard,
@@ -643,6 +649,31 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "relay_filter_directory" => {
             let r: RelayDirectoryFilterRequest = parse(req)?;
             let out = relay_directory_filter_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_stream_capability" => {
+            let r: HostStreamCapabilityInput = parse(req)?;
+            let out = host_stream_capability_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_stream_catalog" => {
+            let r: StreamCatalogInput = parse(req)?;
+            let out = host_stream_catalog_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_group_prompt_order" => {
+            let r: GroupPromptOrderRequest = parse(req)?;
+            let out = group_prompt_order_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_group_members_changed" => {
+            let r: GroupMembersChangedRequest = parse(req)?;
+            let out = group_members_changed_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_group_member_sync" => {
+            let r: GroupMemberSyncRequest = parse(req)?;
+            let out = group_member_sync_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-network wasm op: {other}")),
