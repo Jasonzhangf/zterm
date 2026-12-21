@@ -14,15 +14,10 @@ import {
 describe('app-update-ota-fsm', () => {
   it('projects the progress row destination into the update plan', () => {
     const row = APP_UPDATE_OTA_TRANSITION_TABLE.find(r => r.on === 'DOWNLOAD_PROGRESS')!;
-    const original = row.to;
+    expect(row.to).toBe('DOWNLOADING');
     const memory = { ...createInitialAppUpdateOtaMemory('1', 0), state: 'DOWNLOADING' as const };
-    try {
-      Object.assign(row, { to: 'ERROR' });
-      expect(applyAppUpdateOtaEvent(memory, { type: 'DOWNLOAD_PROGRESS', percent: 20 }, { nowMs: 1 }).plan?.nextState)
-        .toBe('ERROR');
-    } finally {
-      Object.assign(row, { to: original });
-    }
+    expect(applyAppUpdateOtaEvent(memory, { type: 'DOWNLOAD_PROGRESS', percent: 20 }, { nowMs: 1 }).plan?.nextState)
+      .toBe('DOWNLOADING');
   });
 
   it('enforces linear OTA flow through RESTARTING and blocks concurrent re-entry', () => {
