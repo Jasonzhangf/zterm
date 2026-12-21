@@ -1,4 +1,5 @@
-import { isLoopbackEndpointHost, isPrivateLanIpv4EndpointHost } from '../bridge-route-auth-table';
+import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
+
 /**
  * Parallel connection recovery coordinator:
  * Runs direct fast-ping (known WS / direct IP) AND centralized Relay negotiation
@@ -52,10 +53,6 @@ export type ParallelRecoveryPreflightDecision =
       detail: string;
     };
 
-function isPrivateLanUrl(rawUrl: string): boolean {
-  return isPrivateLanIpv4EndpointHost(rawUrl) || isLoopbackEndpointHost(rawUrl);
-}
-
 async function defaultDirectFastPing(
   directBaseUrl: string,
   timeoutMs: number,
@@ -90,13 +87,55 @@ async function defaultDirectFastPing(
   }
 }
 
+function resolveRecoveryOutcome(input: {
+  directBaseUrl: string;
+  directResult: { ok: boolean; rttMs: number | null; error?: string | null };
+  relayResult: RelayNegotiationResult | null;
+  networkKind: RecoveryNetworkKind;
+  relayBaseUrl: string | null;
+}): ParallelRecoveryPreflightDecision {
+  return evalNetworkWasm<
+    {
+      directBaseUrl: string;
+      directResult: { ok: boolean; rttMs: number | null; error: string | null };
+      relayResult: RelayNegotiationResult | null;
+      networkKind: RecoveryNetworkKind;
+      relayBaseUrl: string | null;
+    },
+    ParallelRecoveryPreflightDecision
+  >('recovery_resolve_outcome', {
+    directBaseUrl: input.directBaseUrl,
+    directResult: {
+      ok: input.directResult.ok,
+      rttMs: input.directResult.rttMs,
+      error: input.directResult.error ?? null,
+    },
+    relayResult: input.relayResult,
+    networkKind: input.networkKind,
+    relayBaseUrl: input.relayBaseUrl,
+  });
+}
+
 export async function runParallelRecoveryPreflight(
   input: ParallelRecoveryPreflightInput,
 ): Promise<ParallelRecoveryPreflightDecision> {
-  const directBaseUrl = (input.directBaseUrl ?? '').trim().replace(/\/+$/, '');
-  const timeoutMs = Math.max(150, input.directFastPingTimeoutMs ?? 800);
+  const prepared = evalNetworkWasm<
+    {
+      directBaseUrl: string | null;
+      directFastPingTimeoutMs: number | null;
+      networkKind: RecoveryNetworkKind | null;
+    },
+    { directBaseUrl: string; timeoutMs: number; networkKind: RecoveryNetworkKind }
+  >('recovery_prepare_preflight', {
+    directBaseUrl: input.directBaseUrl ?? null,
+    directFastPingTimeoutMs: input.directFastPingTimeoutMs ?? null,
+    networkKind: input.networkKind ?? null,
+  });
+  const directBaseUrl = prepared.directBaseUrl;
+  const timeoutMs = prepared.timeoutMs;
+  const networkKind = prepared.networkKind;
   const fetchFn = input.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const networkKind = input.networkKind ?? 'unknown';
+  const relayBaseUrl = input.relayBaseUrl ?? null;
 
   // Launch both lanes concurrently so direct fast-ping and Relay negotiation
   // never block each other.
@@ -117,53 +156,26 @@ export async function runParallelRecoveryPreflight(
     : Promise.resolve(null);
 
   const directResult = await directPromise;
-  if (directResult.ok && directBaseUrl) {
+  const earlyDecision = resolveRecoveryOutcome({
+    directBaseUrl,
+    directResult,
+    relayResult: null,
+    networkKind,
+    relayBaseUrl,
+  });
+  if (earlyDecision.winner === 'direct-fast-ping') {
     // Direct fast-ping succeeded: reuse direct immediately without waiting on Relay.
     void relayPromise;
-    return {
-      winner: 'direct-fast-ping',
-      directBaseUrl,
-      rttMs: directResult.rttMs,
-    };
+    return earlyDecision;
   }
 
   // Direct fast-ping failed: Relay negotiation was already running in parallel.
   const relayResult = await relayPromise;
-  if (!relayResult) {
-    return {
-      winner: 'failed',
-      reason: 'no-route',
-      detail: directResult.error || '直连探测失败且未配置 Relay 协商',
-    };
-  }
-  if (!relayResult.reachable) {
-    return {
-      winner: 'failed',
-      reason: 'relay-unreachable',
-      detail: relayResult.error || 'Relay 控制服务器不可达',
-    };
-  }
-  if (!relayResult.targetOnline) {
-    return {
-      winner: 'failed',
-      reason: 'target-offline',
-      detail: '目标设备当前在 Relay 上离线',
-    };
-  }
-
-  // Filter out unreachable private LAN IPs when on cellular network so we never
-  // blind-probe dead private addresses.
-  const viableEndpoints = relayResult.freshEndpoints.filter((ep) => {
-    if (networkKind === 'cellular' && (ep.path === 'lan' || isPrivateLanUrl(ep.url))) {
-      return false;
-    }
-    return Boolean(ep.url && ep.url.trim());
+  return resolveRecoveryOutcome({
+    directBaseUrl,
+    directResult,
+    relayResult,
+    networkKind,
+    relayBaseUrl,
   });
-
-  return {
-    winner: 'relay-negotiated',
-    freshEndpoints: viableEndpoints,
-    relayUrl: relayResult.relayUrl ?? (input.relayBaseUrl?.trim() || null),
-    directPingError: directResult.error ?? null,
-  };
 }

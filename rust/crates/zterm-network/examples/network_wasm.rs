@@ -36,6 +36,11 @@ use zterm_network::client_route::{
     NetworkRouteEvalContext, NetworkRouteMemory, RankableTraversalCandidate,
 };
 use zterm_network::config::active_network_policy;
+use zterm_network::recovery_policy::{
+    recovery_filter_endpoints_chips, recovery_prepare_preflight_chips, recovery_resolve_outcome_chips,
+    RecoveryFilterEndpointsRequest, RecoveryPreparePreflightRequest, RecoveryResolveOutcomeRequest,
+    DEFAULT_RECOVERY_COLD_POLICY,
+};
 use zterm_network::route_auth::{
     route_auth_classify_direct_route_chips, route_auth_classify_host_chips,
     route_auth_extract_host_chips, route_auth_is_auth_failure_chips,
@@ -769,6 +774,24 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "recovery_prepare_preflight" => {
+            let req: RecoveryPreparePreflightRequest = parse(req)?;
+            let out = recovery_prepare_preflight_chips()
+                .run(&DEFAULT_RECOVERY_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "recovery_filter_endpoints" => {
+            let req: RecoveryFilterEndpointsRequest = parse(req)?;
+            let out = recovery_filter_endpoints_chips()
+                .run(&DEFAULT_RECOVERY_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "recovery_resolve_outcome" => {
+            let req: RecoveryResolveOutcomeRequest = parse(req)?;
+            let out = recovery_resolve_outcome_chips()
+                .run(&DEFAULT_RECOVERY_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_auth_normalize_close_code" => {
