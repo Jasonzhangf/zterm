@@ -116,4 +116,99 @@ describe('MacNewTabHome', () => {
     expect(items).toHaveLength(2);
     expect(preset).toBe('horizontal');
   });
+
+  it('shows one canonical shared group card per stream-capable host and deduplicates/hides superseded cloud layouts', () => {
+    const studioHost: Host = {
+      ...makeHost('h-studio', 'Mac Studio'),
+      daemonHostId: 'mac-studio',
+      bridgeHost: '100.66.1.82',
+      supportsStream: true,
+    };
+    const otherHost: Host = {
+      ...makeHost('h-win', 'Windows PC'),
+      daemonHostId: 'win-box',
+      bridgeHost: '100.75.122.121',
+      supportsStream: true,
+    };
+    const olderStudioCloud = {
+      id: 'cloud-studio-v1',
+      name: 'Studio Old',
+      version: 1,
+      updatedAt: 1000,
+      primaryItemId: 'i1',
+      items: [{ id: 'i1', host: { daemonHostId: 'mac-studio', hostname: '100.66.1.82' }, target: { kind: 'window', appName: 'Safari' } }],
+    } as unknown as SyncedWindowGroup;
+    const newerOtherCloudV1 = {
+      id: 'cloud-other-v1',
+      name: 'Other v1',
+      version: 1,
+      updatedAt: 2000,
+      primaryItemId: 'i1',
+      items: [{ id: 'i1', host: { daemonHostId: 'linux-box', hostname: '100.77.0.9' }, target: { kind: 'terminal', sessionName: 'main' } }],
+    } as unknown as SyncedWindowGroup;
+    const newerOtherCloudV2 = {
+      id: 'cloud-other-v2',
+      name: 'Other v2',
+      version: 2,
+      updatedAt: 3000,
+      primaryItemId: 'i1',
+      items: [{ id: 'i1', host: { daemonHostId: 'linux-box', hostname: '100.77.0.9' }, target: { kind: 'terminal', sessionName: 'main' } }],
+    } as unknown as SyncedWindowGroup;
+    const onBindHost = vi.fn();
+
+    render(
+      <MacNewTabHome
+        paneId="p1"
+        hosts={[studioHost, otherHost]}
+        cloudLayouts={[olderStudioCloud, newerOtherCloudV1, newerOtherCloudV2]}
+        hostSharedGroups={{
+          'h-studio': {
+            status: 'live',
+            groupId: 'app-group:-10:1:0',
+            title: 'App 组合 (2 个窗口)',
+            subscriberCount: 2,
+            members: [
+              { targetId: 't1', title: 'Safari' },
+              { targetId: 't2', title: 'iTerm2' },
+            ],
+            checkedAt: 5000,
+          },
+          'h-win': {
+            status: 'saved',
+            groupId: 'saved-app-group:abc',
+            title: 'App 组合 (2 个窗口)',
+            subscriberCount: 0,
+            members: [
+              { targetId: 'w1', title: 'Chrome' },
+              { targetId: 'w2', title: 'WeChat' },
+            ],
+            checkedAt: 5000,
+          },
+        }}
+        onSelectTuiQuick={vi.fn()}
+        onSelectStreamQuick={vi.fn()}
+        onSelectWebQuick={vi.fn()}
+        onSelectLocalQuick={vi.fn()}
+        onBindHost={onBindHost}
+        onOpenConnectionLauncher={vi.fn()}
+        onCommitMultiPaneBatch={vi.fn()}
+      />,
+    );
+
+    const studioCard = screen.getByTestId('mac-new-tab-host-shared-group-h-studio');
+    expect(studioCard.textContent).toContain('Safari · iTerm2');
+    expect(studioCard.textContent).toContain('正在共享编码 · 2 端');
+    fireEvent.click(screen.getByTestId('mac-new-tab-open-shared-group-h-studio'));
+    expect(onBindHost).toHaveBeenCalledWith(studioHost, 'remote-stream');
+
+    const winCard = screen.getByTestId('mac-new-tab-host-shared-group-h-win');
+    expect(winCard.textContent).toContain('Chrome · WeChat');
+    expect(winCard.textContent).toContain('已保存组合');
+
+    // Legacy cloud layout for Mac Studio is hidden because Mac Studio has a canonical host shared group.
+    expect(screen.queryByTestId('mac-new-tab-cloud-layout-cloud-studio-v1')).toBeNull();
+    // Multiple legacy cloud layouts for the same other host collapse to the single newest version.
+    expect(screen.queryByTestId('mac-new-tab-cloud-layout-cloud-other-v1')).toBeNull();
+    expect(screen.getByTestId('mac-new-tab-cloud-layout-cloud-other-v2')).toBeTruthy();
+  });
 });

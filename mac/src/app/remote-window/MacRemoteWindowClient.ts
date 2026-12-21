@@ -1815,22 +1815,22 @@ export class MacRemoteWindowClient {
         // @table:decisions object=MacRemoteWindowTargetsCatalogPolicy module=MacRemoteWindowClient
         const initialGroupSourceRules: readonly {
           readonly liveGroupReady: boolean | undefined;
-          readonly localMultiReady: boolean | undefined;
           readonly savedGroupReady: boolean | undefined;
-          readonly source: 'live-server-group' | 'local-multi' | 'saved-server-group' | 'none';
+          readonly localMultiReady: boolean | undefined;
+          readonly source: 'live-server-group' | 'saved-server-group' | 'local-multi' | 'none';
         }[] = [
-          { liveGroupReady: true, localMultiReady: undefined, savedGroupReady: undefined, source: 'live-server-group' },
-          { liveGroupReady: false, localMultiReady: true, savedGroupReady: undefined, source: 'local-multi' },
-          { liveGroupReady: false, localMultiReady: false, savedGroupReady: true, source: 'saved-server-group' },
-          { liveGroupReady: false, localMultiReady: false, savedGroupReady: false, source: 'none' },
+          { liveGroupReady: true, savedGroupReady: undefined, localMultiReady: undefined, source: 'live-server-group' },
+          { liveGroupReady: false, savedGroupReady: true, localMultiReady: undefined, source: 'saved-server-group' },
+          { liveGroupReady: false, savedGroupReady: false, localMultiReady: true, source: 'local-multi' },
+          { liveGroupReady: false, savedGroupReady: false, localMultiReady: false, source: 'none' },
         ];
         const initialGroupSource = decideRow(initialGroupSourceRules, (row) => {
           const liveGroupReady = liveServerGroupTargets.length >= 2 && (this.preferSharedGroupRestore || hasLocalMultiPreference);
-          const localMultiReady = preferredSelected.length >= 2;
           const savedGroupReady = savedServerGroupTargets.length >= 2 && this.preferSharedGroupRestore && !hasExplicitSingleTarget;
+          const localMultiReady = preferredSelected.length >= 2;
           return (row.liveGroupReady === undefined || row.liveGroupReady === liveGroupReady)
-            && (row.localMultiReady === undefined || row.localMultiReady === localMultiReady)
-            && (row.savedGroupReady === undefined || row.savedGroupReady === savedGroupReady);
+            && (row.savedGroupReady === undefined || row.savedGroupReady === savedGroupReady)
+            && (row.localMultiReady === undefined || row.localMultiReady === localMultiReady);
         }).source;
         const chosenGroupTargets = initialGroupSource === 'live-server-group'
           ? liveServerGroupTargets

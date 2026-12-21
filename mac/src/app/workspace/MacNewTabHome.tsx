@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   supportsRemoteWindowHost,
   type Host,
+  type HostSharedGroupSummary,
 } from '@zterm/shared';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
 import type { MacLayoutProfile } from './layout-profile-operator';
 import type { MacServerDirectoryServer } from '../server-directory/MacServerDirectory';
 import {
+  dedupeCloudLayoutsPerHost,
+  resolveCloudLayoutHostKey,
   resolveMacNewTabLayout,
   type MacNewTabBatchItem,
   type MacNewTabBatchPreset,
@@ -17,6 +20,7 @@ export interface MacNewTabHomeProps {
   hosts: Host[];
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
   cloudLayouts?: readonly SyncedWindowGroup[];
+  hostSharedGroups?: Readonly<Record<string, HostSharedGroupSummary>>;
   layoutProfiles?: readonly MacLayoutProfile[];
   relayUsername?: string | null;
   layoutSyncBusy?: boolean;
@@ -31,6 +35,7 @@ export interface MacNewTabHomeProps {
   onOpenNewWindow?: () => void;
   onOpenRelayLogin?: () => void;
   onRefreshCloudLayouts?: () => void;
+  onRefreshHostSharedGroups?: () => void;
   onOpenCloudLayout?: (cloudId: string) => void;
   onOpenLocalProfile?: (profileId: string) => void;
   onCommitMultiPaneBatch?: (
@@ -68,7 +73,7 @@ export function MacNewTabHome({
   hosts,
   serverDirectoryServers = [],
   cloudLayouts = [],
-  layoutProfiles = [],
+  hostSharedGroups = {},
   relayUsername = null,
   layoutSyncBusy = false,
   onSelectTuiQuick,
@@ -82,8 +87,8 @@ export function MacNewTabHome({
   onOpenNewWindow,
   onOpenRelayLogin,
   onRefreshCloudLayouts,
+  onRefreshHostSharedGroups,
   onOpenCloudLayout,
-  onOpenLocalProfile,
   onCommitMultiPaneBatch,
 }: MacNewTabHomeProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -140,6 +145,24 @@ export function MacNewTabHome({
     }
     return Array.from(byId.values());
   }, [hosts, serverDirectoryServers]);
+
+  const streamCapableHosts = useMemo(
+    () => mergedHosts.filter(({ host }) => supportsRemoteWindowHost(host)),
+    [mergedHosts],
+  );
+
+  const visibleLegacyCloudLayouts = useMemo(() => {
+    const deduped = dedupeCloudLayoutsPerHost(cloudLayouts);
+    const activeHostKeys = new Set<string>();
+    for (const { host } of streamCapableHosts) {
+      const summary = hostSharedGroups[host.id];
+      if (!summary || (summary.status !== 'live' && summary.status !== 'saved')) continue;
+      if (host.daemonHostId?.trim()) activeHostKeys.add(`host:${host.daemonHostId.trim()}`);
+      if (host.relayDeviceId?.trim()) activeHostKeys.add(`host:${host.relayDeviceId.trim()}`);
+      if (host.bridgeHost?.trim()) activeHostKeys.add(`host:${host.bridgeHost.trim().toLowerCase()}`);
+    }
+    return deduped.filter((group) => !activeHostKeys.has(resolveCloudLayoutHostKey(group)));
+  }, [cloudLayouts, hostSharedGroups, streamCapableHosts]);
 
   const selectedKeys = useMemo(() => new Set(batchItems.map((i) => i.key)), [batchItems]);
 
@@ -330,25 +353,16 @@ export function MacNewTabHome({
         <section
           className="mac-new-tab-section"
           data-testid="mac-new-tab-cloud-section"
-          aria-label="云端同步与已保存工作区"
+          aria-label="主机共享组合"
         >
           <div className="mac-new-tab-section__head">
-            <h3>云端同步与工作区</h3>
+            <h3>
+              主机共享组合
+              <span className="mac-new-tab-section__hint"> · 每台主机唯一共享一组编码，任一端增删全局同步</span>
+            </h3>
             <div className="mac-new-tab-section__actions">
               {relayUsername ? (
-                <>
-                  <span className="mac-new-tab-badge is-online">{relayUsername}</span>
-                  {onRefreshCloudLayouts ? (
-                    <button
-                      type="button"
-                      className="mac-secondary-button mac-new-tab-mini-btn"
-                      disabled={layoutSyncBusy}
-                      onClick={onRefreshCloudLayouts}
-                    >
-                      {layoutSyncBusy ? '同步中…' : '刷新'}
-                    </button>
-                  ) : null}
-                </>
+                <span className="mac-new-tab-badge is-online">{relayUsername}</span>
               ) : onOpenRelayLogin ? (
                 <button
                   type="button"
@@ -358,6 +372,19 @@ export function MacNewTabHome({
                   登录云端账号
                 </button>
               ) : null}
+              {onRefreshHostSharedGroups || onRefreshCloudLayouts ? (
+                <button
+                  type="button"
+                  className="mac-secondary-button mac-new-tab-mini-btn"
+                  disabled={layoutSyncBusy}
+                  onClick={() => {
+                    onRefreshHostSharedGroups?.();
+                    onRefreshCloudLayouts?.();
+                  }}
+                >
+                  {layoutSyncBusy ? '刷新中…' : '刷新'}
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -365,7 +392,59 @@ export function MacNewTabHome({
             className="mac-new-tab-card-grid"
             style={{ gridTemplateColumns: `repeat(${layout.cloudColumns}, minmax(0, 1fr))` }}
           >
-            {cloudLayouts.map((group) => (
+            {streamCapableHosts.map(({ host, online }) => {
+              const summary = hostSharedGroups[host.id];
+              const isLive = summary?.status === 'live';
+              const isSaved = summary?.status === 'saved';
+              const isLoading = summary?.status === 'loading';
+              const memberNames = summary && summary.members.length > 0
+                ? summary.members.map((m) => m.title).join(' · ')
+                : '';
+              const badgeText = isLive
+                ? `正在共享编码 · ${summary.subscriberCount} 端`
+                : isSaved
+                  ? '已保存组合'
+                  : '';
+              const metaText = isLoading
+                ? '正在查询主机共享组合…'
+                : (isLive || isSaved) && memberNames
+                  ? memberNames
+                  : '该主机尚未建立共享组合，点击进入创建';
+              const buttonLabel = isLive ? '加入共享组合' : isSaved ? '恢复共享组合' : '打开组合';
+              return (
+                <div
+                  key={host.id}
+                  className="mac-new-tab-card"
+                  data-testid={`mac-new-tab-host-shared-group-${host.id}`}
+                >
+                  <div className="mac-new-tab-card__info">
+                    <div className="mac-new-tab-card__title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span
+                        className={`mac-new-tab-dot${online || isLive ? ' is-online' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{host.name || host.bridgeHost}</span>
+                      {badgeText ? (
+                        <span className={`mac-new-tab-badge${isLive ? ' is-online' : ''}`}>
+                          {badgeText}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mac-new-tab-card__meta">{metaText}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className={isLive || isSaved ? 'mac-primary-button mac-new-tab-mini-btn' : 'mac-secondary-button mac-new-tab-mini-btn'}
+                    data-testid={`mac-new-tab-open-shared-group-${host.id}`}
+                    onClick={() => handleHostAction(host, 'remote-stream')}
+                  >
+                    {buttonLabel}
+                  </button>
+                </div>
+              );
+            })}
+
+            {visibleLegacyCloudLayouts.map((group) => (
               <div
                 key={group.id}
                 className="mac-new-tab-card"
@@ -389,35 +468,9 @@ export function MacNewTabHome({
               </div>
             ))}
 
-            {layoutProfiles.map((profile) => (
-              <div
-                key={profile.id}
-                className="mac-new-tab-card"
-                data-testid={`mac-new-tab-profile-${profile.id}`}
-              >
-                <div className="mac-new-tab-card__info">
-                  <div className="mac-new-tab-card__title">{profile.name}</div>
-                  <div className="mac-new-tab-card__meta">
-                    本地工作区 · {profile.appTabs.length} 标签页
-                  </div>
-                </div>
-                {onOpenLocalProfile ? (
-                  <button
-                    type="button"
-                    className="mac-secondary-button mac-new-tab-mini-btn"
-                    onClick={() => onOpenLocalProfile(profile.id)}
-                  >
-                    打开
-                  </button>
-                ) : null}
-              </div>
-            ))}
-
-            {cloudLayouts.length === 0 && layoutProfiles.length === 0 ? (
+            {streamCapableHosts.length === 0 && visibleLegacyCloudLayouts.length === 0 ? (
               <div className="mac-new-tab-empty-hint">
-                {relayUsername
-                  ? '暂无云端同步布局，点击右上「刷新」拉取手机端已保存的工作区。'
-                  : '登录云端账号即可直接查看并展开手机端同步的所有机器与多窗格工作区。'}
+                暂无支持共享编码的主机。点击「+ 连接新机器」添加，或登录云端账号自动同步设备。
               </div>
             ) : null}
           </div>
@@ -475,7 +528,7 @@ export function MacNewTabHome({
                         data-testid={`mac-new-tab-host-stream-${host.id}`}
                         onClick={() => handleHostAction(host, 'remote-stream')}
                       >
-                        {mode === 'multi' && streamSelected ? '✓ 串流' : '桌面串流'}
+                        {mode === 'multi' && streamSelected ? '✓ 组合' : '共享组合'}
                       </button>
                     ) : null}
                   </div>

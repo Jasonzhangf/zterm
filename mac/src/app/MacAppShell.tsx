@@ -7,18 +7,21 @@ import {
   createInitialAppUpdateOtaMemory,
   createStorageSchemaTable,
   decideAppUpdateDeliveryAction,
+  fetchHostRemoteWindowSharedGroup,
   formatBridgeEndpoint,
   formatBridgeSessionTarget,
   projectOtaButtonView,
   resolveDefaultBrowserStorage,
   resolveHostStreamCapability,
   setDefaultBridgeServer,
+  supportsRemoteWindowHost,
   upsertBridgeServer,
   type AppUpdateOtaMemory,
   type BridgeSettings,
   type BridgeSettingsWriteResult,
   type EditableHost,
   type Host,
+  type HostSharedGroupSummary,
   type PanePlatform,
   DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
@@ -1191,6 +1194,7 @@ export function MacAppShell(props: MacAppShellProps) {
   };
 
   const [cloudLayouts, setCloudLayouts] = useState<SyncedWindowGroup[]>([]);
+  const [hostSharedGroups, setHostSharedGroups] = useState<Record<string, HostSharedGroupSummary>>({});
   const [layoutSyncBusy, setLayoutSyncBusy] = useState(false);
   const [layoutSyncMessage, setLayoutSyncMessage] = useState<string | null>(null);
   const [pendingLayoutConflict, setPendingLayoutConflict] = useState<MacLayoutSyncConflictPrompt | null>(null);
@@ -1202,6 +1206,51 @@ export function MacAppShell(props: MacAppShellProps) {
       accessToken: relayAccount.accessToken,
     });
   };
+
+  const probeAllHostSharedGroups = useCallback(() => {
+    const targets = hosts.filter(
+      (host) => supportsRemoteWindowHost(host) && Boolean(host.bridgeHost?.trim()),
+    );
+    if (targets.length === 0) return;
+    setHostSharedGroups((prev) => {
+      const next = { ...prev };
+      for (const host of targets) {
+        if (!next[host.id]) {
+          next[host.id] = { status: 'loading', subscriberCount: 0, members: [], checkedAt: Date.now() };
+        }
+      }
+      return next;
+    });
+    for (const host of targets) {
+      void fetchHostRemoteWindowSharedGroup(
+        {
+          bridgeHost: host.bridgeHost,
+          bridgePort: host.bridgePort || DEFAULT_BRIDGE_PORT,
+          authToken: host.authToken,
+        },
+        3500,
+      )
+        .then((summary) => {
+          setHostSharedGroups((prev) => ({ ...prev, [host.id]: summary }));
+        })
+        .catch(() => {
+          setHostSharedGroups((prev) => ({
+            ...prev,
+            [host.id]: { status: 'error', subscriberCount: 0, members: [], checkedAt: Date.now() },
+          }));
+        });
+    }
+  }, [hosts]);
+
+  const hasEmptyHomePane = useMemo(
+    () => workbench.workspace.panes.some((pane) => pane.tabs.every((t) => t.kind === 'empty') || pane.tabs.find((t) => t.id === pane.activeTabId)?.kind === 'empty'),
+    [workbench.workspace.panes],
+  );
+
+  useEffect(() => {
+    if (!hasEmptyHomePane) return;
+    probeAllHostSharedGroups();
+  }, [hasEmptyHomePane, probeAllHostSharedGroups]);
 
   const handleRefreshCloudLayouts = async () => {
     const client = createSyncClient();
@@ -2285,10 +2334,12 @@ export function MacAppShell(props: MacAppShellProps) {
             onPaneContentAspectChange={handlePaneContentAspectChange}
             serverDirectoryServers={serverDirectoryProjection.servers}
             cloudLayouts={cloudLayouts}
+            hostSharedGroups={hostSharedGroups}
             layoutProfiles={layoutProfiles}
             relayUsername={relayAccount?.username ?? null}
             layoutSyncBusy={layoutSyncBusy}
             onRefreshCloudLayouts={() => { void handleRefreshCloudLayouts(); }}
+            onRefreshHostSharedGroups={probeAllHostSharedGroups}
             onOpenCloudLayout={handleOpenCloudLayoutInCurrentTab}
             onOpenLocalProfile={handleRestoreLayoutProfile}
             onOpenRelayLogin={() => setRelayLoginOpen(true)}

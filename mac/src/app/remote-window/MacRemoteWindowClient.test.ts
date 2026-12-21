@@ -1512,5 +1512,50 @@ describe('MacRemoteWindowClient', () => {
     } finally {
       restoreClient.dispose();
     }
+
+    // Host's canonical saved-app-group overrides stale local preferredSelectedApps when preferSharedGroupRestore is true.
+    const appC = makeTarget('300', 'app-window');
+    appC.videoTarget.pid = 30;
+    appC.videoTarget.ownerName = 'Finder';
+    appC.videoTarget.title = 'Finder';
+    sent.length = 0;
+    const overrideClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'host-shared-saved-overrides-local',
+      undefined,
+      undefined,
+      undefined,
+      [
+        { appName: 'Safari', title: 'Safari' },
+        { appName: 'Finder', title: 'Finder' },
+      ],
+      true,
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: {
+          targets: [appA, appB, appC],
+          activeGroups: [{
+            groupId: 'saved-app-group:host-canonical',
+            kind: 'app-group',
+            suggested: true,
+            members: [
+              { targetId: '100', pid: 10, windowId: '100', title: 'Safari' },
+              { targetId: '200', pid: 20, windowId: '200', title: 'iTerm2' },
+            ],
+          }],
+        },
+      } as unknown as BridgeServerMessage);
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg).toBeTruthy();
+      expect(overrideClient.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual(['100', '200']);
+    } finally {
+      overrideClient.dispose();
+    }
   });
 });
