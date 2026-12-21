@@ -602,74 +602,114 @@ pub(crate) fn should_lock_full_resolution(
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct DriftRestorePolicyRule {
-    pub(crate) exclusive_encoder: bool,
-    pub(crate) is_lan_direct: Option<bool>,
-    pub(crate) has_wan_subscriber: Option<bool>,
-    pub(crate) explicit_lan_primary: Option<bool>,
-    pub(crate) restore_drifted_encoder: bool,
+pub(crate) struct StreamStartupRateRule {
+    pub(crate) path_class: NetworkPathClass,
+    pub(crate) preference: Option<VideoQualityPreference>,
+    pub(crate) high_fps: Option<bool>,
+    pub(crate) bitrate_bps: u32,
+    pub(crate) fps: u32,
 }
 
-// (exclusive_encoder, is_lan_direct, has_wan_subscriber, explicit_lan_primary) -> allow QoS drift-restore reconfiguration
-// LAN MUST NOT drift-restore a shared encoder back to 80 Mbps while a WAN subscriber is active unless LAN primary is explicit.
+// Single authoritative startup rate table for VideoQoS controllers and ICE-connected transitions.
+// All unverified / non-LAN streams start conservatively (<= 4 Mbps WAN, <= 1.5 Mbps Relay),
+// and LAN starts at 12 Mbps / 60 fps (16 Mbps game mode) before probing upward cleanly.
 // @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const DRIFT_RESTORE_POLICY_RULES: &[DriftRestorePolicyRule] = &[
-    DriftRestorePolicyRule {
-        exclusive_encoder: true,
-        is_lan_direct: None,
-        has_wan_subscriber: None,
-        explicit_lan_primary: None,
-        restore_drifted_encoder: true,
+pub(crate) const STREAM_STARTUP_RATE_RULES: &[StreamStartupRateRule] = &[
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::Relay,
+        preference: Some(VideoQualityPreference::Smooth),
+        high_fps: None,
+        bitrate_bps: 1_000_000,
+        fps: 20,
     },
-    DriftRestorePolicyRule {
-        exclusive_encoder: false,
-        is_lan_direct: Some(true),
-        has_wan_subscriber: Some(false),
-        explicit_lan_primary: None,
-        restore_drifted_encoder: true,
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::Relay,
+        preference: Some(VideoQualityPreference::Balanced),
+        high_fps: None,
+        bitrate_bps: 1_500_000,
+        fps: 24,
     },
-    DriftRestorePolicyRule {
-        exclusive_encoder: false,
-        is_lan_direct: Some(true),
-        has_wan_subscriber: Some(true),
-        explicit_lan_primary: Some(true),
-        restore_drifted_encoder: true,
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::Relay,
+        preference: Some(VideoQualityPreference::Quality),
+        high_fps: None,
+        bitrate_bps: 1_500_000,
+        fps: 24,
     },
-    DriftRestorePolicyRule {
-        exclusive_encoder: false,
-        is_lan_direct: Some(true),
-        has_wan_subscriber: Some(true),
-        explicit_lan_primary: Some(false),
-        restore_drifted_encoder: false,
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        preference: Some(VideoQualityPreference::Smooth),
+        high_fps: Some(false),
+        bitrate_bps: 2_500_000,
+        fps: 30,
     },
-    DriftRestorePolicyRule {
-        exclusive_encoder: false,
-        is_lan_direct: Some(false),
-        has_wan_subscriber: None,
-        explicit_lan_primary: None,
-        restore_drifted_encoder: false,
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        preference: Some(VideoQualityPreference::Smooth),
+        high_fps: Some(true),
+        bitrate_bps: 2_500_000,
+        fps: 60,
+    },
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        preference: Some(VideoQualityPreference::Balanced),
+        high_fps: Some(false),
+        bitrate_bps: 4_000_000,
+        fps: 30,
+    },
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        preference: Some(VideoQualityPreference::Balanced),
+        high_fps: Some(true),
+        bitrate_bps: 4_000_000,
+        fps: 60,
+    },
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        preference: Some(VideoQualityPreference::Quality),
+        high_fps: Some(false),
+        bitrate_bps: 4_000_000,
+        fps: 30,
+    },
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        preference: Some(VideoQualityPreference::Quality),
+        high_fps: Some(true),
+        bitrate_bps: 4_000_000,
+        fps: 60,
+    },
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::LanDirect,
+        preference: None,
+        high_fps: Some(false),
+        bitrate_bps: 12_000_000,
+        fps: 60,
+    },
+    StreamStartupRateRule {
+        path_class: NetworkPathClass::LanDirect,
+        preference: None,
+        high_fps: Some(true),
+        bitrate_bps: 16_000_000,
+        fps: 60,
     },
 ];
 
-pub(crate) fn should_restore_drifted_encoder(
-    exclusive_encoder: bool,
-    is_lan_direct: bool,
-    has_wan_subscriber: bool,
-    explicit_lan_primary: bool,
-) -> bool {
+pub(crate) fn resolve_stream_startup_rate(
+    path_class: NetworkPathClass,
+    preference: VideoQualityPreference,
+    high_fps: bool,
+) -> (u32, u32) {
     appsdk_table_engine::decide(
-        DRIFT_RESTORE_POLICY_RULES,
+        STREAM_STARTUP_RATE_RULES,
         appsdk_table_engine::Mode::Unique,
         |row| {
-            row.exclusive_encoder == exclusive_encoder
-                && row.is_lan_direct.is_none_or(|v| v == is_lan_direct)
-                && row.has_wan_subscriber.is_none_or(|v| v == has_wan_subscriber)
-                && row.explicit_lan_primary.is_none_or(|v| v == explicit_lan_primary)
+            row.path_class == path_class
+                && row.preference.is_none_or(|v| v == preference)
+                && row.high_fps.is_none_or(|v| v == high_fps)
         },
-        |row| Ok(row.restore_drifted_encoder),
+        |row| Ok((row.bitrate_bps, row.fps)),
     )
-    .map(|plan| plan[0])
-    .unwrap_or(exclusive_encoder || (is_lan_direct && (!has_wan_subscriber || explicit_lan_primary)))
+    .expect("complete disjoint STREAM_STARTUP_RATE_RULES")[0]
 }
 
 #[derive(Debug, Clone, Copy)]

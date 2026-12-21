@@ -9,13 +9,10 @@ export function formatAbrDiagnosisSummary(netStats: MacRemoteWindowNetStats | nu
   attributionColor: string;
   diagnosisText: string;
 } {
-  const ceilingBps = netStats?.estimatedCeilingBps ?? null;
   const cleanBps = netStats?.measuredCleanBitrateBps ?? null;
   const ceilingText = cleanBps
     ? `${(cleanBps / 1_000_000).toFixed(1)} Mbps`
-    : ceilingBps
-      ? `~${(ceilingBps / 1_000_000).toFixed(1)} Mbps`
-      : '探测中';
+    : '测速中';
 
   const attr: RemoteWindowLossAttribution = netStats?.lossAttribution ?? 'healthy';
   const stalled = Boolean(
@@ -39,8 +36,8 @@ export function formatAbrDiagnosisSummary(netStats: MacRemoteWindowNetStats | nu
   const meta = metaMap[attr] ?? metaMap.healthy;
   return {
     ceilingText,
-    attributionLabel: meta.label,
-    attributionColor: meta.color,
+    attributionLabel: netStats?.statusLabel || meta.label,
+    attributionColor: netStats?.statusLabel === '拥塞丢包' ? '#f87171' : netStats?.statusLabel === '画面停滞' || netStats?.statusLabel === '轻度波动' ? '#fb923c' : meta.color,
     diagnosisText: netStats?.diagnosis || '等待链路实测数据',
   };
 }

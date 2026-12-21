@@ -10,8 +10,8 @@ use crate::pacer::{compute_stream_pacer_bps, RtpPacerBuilder};
 use crate::qos_chips::{classify_network_path, resolve_initial_encode_cap};
 use crate::qos_controller::VideoQosController;
 use crate::qos_policy::{
-    resolve_pli_recovery_cap_bps, resolve_pli_recovery_plan, resolve_subscriber_qos_apply_mode,
-    should_lock_full_resolution, should_restore_drifted_encoder, PliRecoveryAction,
+    resolve_pli_recovery_cap_bps, resolve_pli_recovery_plan, resolve_stream_startup_rate,
+    resolve_subscriber_qos_apply_mode, should_lock_full_resolution, PliRecoveryAction,
     SubscriberQosApplyMode, NON_LAN_MAX_REPLAY_IDR_BYTES,
 };
 use crate::{VideoQualityPreference, WebRtcEvent};
@@ -393,18 +393,17 @@ impl WebRtcStreamSession {
         let slot_swap: Arc<StdMutex<Option<Arc<LatestFrameSlot>>>> = Arc::new(StdMutex::new(None));
         let heartbeat_tracker: Arc<StdMutex<Option<Arc<AtomicU64>>>> = Arc::new(StdMutex::new(None));
         if let Some(cap) = shared_capture.as_ref().or(owned_capture.as_ref()) {
-            let initial_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
             let (cap_w_init, cap_h_init) = cap.dimensions();
             let high_res_4k_init = (cap_w_init as u64).saturating_mul(cap_h_init as u64) >= 6_000_000;
             let is_atlas_init = cap.is_atlas();
             let ceiling_fps_init = cap.max_fps().clamp(5, 144);
-            let initial_fps = if relay_only {
-                ceiling_fps_init.min(30)
-            } else if ceiling_fps_init > 60 {
-                60
-            } else {
-                ceiling_fps_init
-            };
+            let (startup_bps, startup_fps) = resolve_stream_startup_rate(
+                classify_network_path(relay_only, false),
+                preference,
+                ceiling_fps_init > 60,
+            );
+            let initial_bps = cap.max_bitrate_bps().min(startup_bps).max(VideoQosController::FLOOR_BPS);
+            let initial_fps = ceiling_fps_init.min(startup_fps).max(10);
             let active_cap_rtcp = Arc::clone(&active_cap);
             let active_slot_rtcp = Arc::clone(&active_slot);
             let pacer_for_rtcp = Arc::clone(&pacer_bps);
@@ -560,50 +559,6 @@ impl WebRtcStreamSession {
                                 reason,
                                 "VideoQoS adjusted VBR bitrate, FPS, and sampling scale"
                             );
-                        } else if loss_pct_now < 3
-                            && should_restore_drifted_encoder(
-                                shared_subs <= 1,
-                                lan_direct_now,
-                                has_wan_subscriber,
-                                explicit_lan_primary,
-                            )
-                            && resolve_subscriber_qos_apply_mode(
-                                shared_subs <= 1,
-                                lan_direct_now,
-                                effective_has_lan,
-                                has_wan_subscriber,
-                                explicit_lan_primary,
-                            ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
-                        {
-                            let (applied_bps, applied_fps, applied_scale) = cap_for_rtcp.applied_encoding();
-                            let target_bps = qos.current_bitrate_bps();
-                            let target_fps = qos.current_fps();
-                            let target_scale = qos.current_sampling_scale_pct();
-                            if applied_scale < target_scale
-                                || applied_bps.saturating_add(500_000) < target_bps
-                                || applied_fps < target_fps
-                            {
-                                cap_for_rtcp.apply_congestion_encoding_with_scale(
-                                    target_bps,
-                                    target_fps,
-                                    target_scale,
-                                );
-                                pacer_for_rtcp.store(
-                                    compute_stream_pacer_bps(target_bps, effective_relay, lan_direct_now),
-                                    Ordering::Relaxed,
-                                );
-                                tracing::info!(
-                                    applied_kbps = applied_bps / 1000,
-                                    target_kbps = target_bps / 1000,
-                                    applied_scale,
-                                    target_scale,
-                                    applied_fps,
-                                    target_fps,
-                                    lan_direct = lan_direct_now,
-                                    relay_pair = effective_relay,
-                                    "VideoQoS restored drifted encoder state"
-                                );
-                            }
                         }
                     }
 
@@ -907,29 +862,39 @@ impl WebRtcStreamSession {
                         if lan_direct {
                             if !has_wan_subscriber || explicit_lan_primary {
                                 cap.set_lan_direct(true);
-                                let target_fps = if high_res_4k { ceiling_fps.min(90) } else { ceiling_fps.min(120) };
+                                let (lan_start_bps, lan_start_fps) = resolve_stream_startup_rate(
+                                    classify_network_path(effective_relay, true),
+                                    preference,
+                                    ceiling_fps > 60,
+                                );
+                                let start_bps = ceiling_bps.min(lan_start_bps).max(VideoQosController::FLOOR_BPS);
+                                let start_fps = ceiling_fps.min(lan_start_fps).max(10);
                                 let (applied_bps, applied_fps, applied_scale) = cap.applied_encoding();
                                 if applied_scale < 100
-                                    || applied_bps < ceiling_bps.saturating_mul(85) / 100
-                                    || applied_fps < target_fps
+                                    || applied_bps < start_bps
+                                    || applied_fps < start_fps
                                 {
-                                    cap.apply_congestion_encoding_with_scale(ceiling_bps, target_fps, 100);
+                                    cap.apply_congestion_encoding_with_scale(start_bps, start_fps, 100);
                                     tracing::info!(
                                         applied_kbps = applied_bps / 1000,
-                                        restored_kbps = ceiling_bps / 1000,
+                                        start_kbps = start_bps / 1000,
                                         applied_scale,
-                                        restored_fps = target_fps,
-                                        "webrtc connected: restored shared encoder full LAN quality"
+                                        start_fps,
+                                        "webrtc connected: stepped LAN encoder to table startup rate"
                                     );
                                 }
+                                if let Ok(mut guard) = wan_init_flag.lock() {
+                                    *guard = Some((start_bps, start_fps, 100));
+                                }
+                                pacer_flag.store(compute_stream_pacer_bps(start_bps, effective_relay, true), Ordering::Relaxed);
                             } else {
                                 tracing::info!(
                                     shared_subs,
                                     lan_subs,
                                     "webrtc connected: LAN subscriber yielding to active WAN subscriber on shared encoder"
                                 );
+                                pacer_flag.store(compute_stream_pacer_bps(ceiling_bps, effective_relay, true), Ordering::Relaxed);
                             }
-                            pacer_flag.store(compute_stream_pacer_bps(ceiling_bps, effective_relay, true), Ordering::Relaxed);
                         } else if let Some((cap_bps, cap_fps, cap_scale)) =
                             resolve_initial_encode_cap(effective_relay, lan_direct, high_res_4k, ceiling_fps > 60, preference)
                         {
@@ -957,8 +922,8 @@ impl WebRtcStreamSession {
                                     };
                                     let (applied_bps, applied_fps, _applied_scale) = cap.applied_encoding();
                                     let should_apply_encoder = cap.supports_live_bitrate_reconfigure()
-                                        || applied_bps > start_bps.saturating_mul(130) / 100
-                                        || applied_fps > start_fps.saturating_mul(130) / 100;
+                                        || applied_bps > start_bps
+                                        || applied_fps > start_fps;
                                     if should_apply_encoder {
                                         cap.apply_congestion_encoding_with_scale(start_bps, start_fps, effective_scale);
                                     }

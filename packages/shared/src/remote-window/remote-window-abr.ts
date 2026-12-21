@@ -974,3 +974,129 @@ export function resolveAdaptiveAbrCeilingPolicy(
     maxCeilingFps: row.maxCeilingFps,
   };
 }
+
+export type ClientLinkTelemetryKind = 'stalled' | 'congested' | 'degraded' | 'waiting' | 'healthy';
+
+export interface ClientLinkTelemetryStatusRule {
+  readonly stalled: boolean | null;
+  readonly highLoss: boolean | null;
+  readonly mildDegraded: boolean | null;
+  readonly waiting: boolean | null;
+  readonly kind: ClientLinkTelemetryKind;
+  readonly attribution: RemoteWindowLossAttribution;
+  readonly statusLabel: string;
+}
+
+// Single authoritative client-side link telemetry table.
+// Reports ONLY real WebRTC receiver telemetry (downlinkBps / loss / RTT / decodedFps),
+// NEVER preset targetBitrateBps guesses.
+// @table:decisions object=RemoteWindowAbrLossAttributionPolicy module=remote_window_abr
+export const CLIENT_LINK_TELEMETRY_STATUS_RULES: readonly ClientLinkTelemetryStatusRule[] = Object.freeze([
+  { stalled: true, highLoss: null, mildDegraded: null, waiting: null, kind: 'stalled', attribution: 'network-loss', statusLabel: '画面停滞' },
+  { stalled: false, highLoss: true, mildDegraded: null, waiting: null, kind: 'congested', attribution: 'network-loss', statusLabel: '拥塞丢包' },
+  { stalled: false, highLoss: false, mildDegraded: true, waiting: null, kind: 'degraded', attribution: 'route-degraded', statusLabel: '轻度波动' },
+  { stalled: false, highLoss: false, mildDegraded: false, waiting: true, kind: 'waiting', attribution: 'healthy', statusLabel: '等待画面' },
+  { stalled: false, highLoss: false, mildDegraded: false, waiting: false, kind: 'healthy', attribution: 'healthy', statusLabel: '链路健康' },
+]);
+
+export interface ClientLinkTelemetryState {
+  readonly baselineRttMs: number | null;
+  readonly measuredCleanBitrateBps: number | null;
+  readonly lastAttribution: RemoteWindowLossAttribution;
+  readonly lastStatusLabel: string;
+  readonly lastDiagnosis: string;
+}
+
+export function createClientLinkTelemetryState(): ClientLinkTelemetryState {
+  return {
+    baselineRttMs: null,
+    measuredCleanBitrateBps: null,
+    lastAttribution: 'healthy',
+    lastStatusLabel: '等待画面',
+    lastDiagnosis: '等待首帧视频数据',
+  };
+}
+
+export interface ClientLinkTelemetryInput {
+  readonly downlinkBps: number;
+  readonly packetLossPct: number;
+  readonly rttMs: number | null;
+  readonly decodedFps: number | null;
+  readonly decoderStalled: boolean;
+}
+
+export interface ClientLinkTelemetryResult {
+  readonly state: ClientLinkTelemetryState;
+  readonly kind: ClientLinkTelemetryKind;
+  readonly attribution: RemoteWindowLossAttribution;
+  readonly statusLabel: string;
+  readonly diagnosis: string;
+}
+
+export function evaluateClientLinkTelemetry(
+  prev: ClientLinkTelemetryState,
+  input: ClientLinkTelemetryInput,
+): ClientLinkTelemetryResult {
+  const safeDownlink = Number.isFinite(input.downlinkBps) ? Math.max(0, Math.round(input.downlinkBps)) : 0;
+  const clampedLoss = Number.isFinite(input.packetLossPct) ? Math.max(0, input.packetLossPct) : 0;
+  const baselineRttMs = updateBaselineRttMs(prev.baselineRttMs, input.rttMs);
+  const rttSpike = isBaselineRelativeRttSpike(input.rttMs, baselineRttMs);
+  const stalled =
+    input.decoderStalled
+    || (input.decodedFps === 0 && (safeDownlink > 0 || clampedLoss > 0));
+  const highLoss = clampedLoss >= 5;
+  const mildDegraded = clampedLoss > 0 || rttSpike;
+  const waiting = safeDownlink <= 0 && (input.decodedFps ?? 0) === 0;
+  const row = decideRow(
+    CLIENT_LINK_TELEMETRY_STATUS_RULES,
+    (candidate) =>
+      (candidate.stalled === null || candidate.stalled === stalled)
+      && (candidate.highLoss === null || candidate.highLoss === highLoss)
+      && (candidate.mildDegraded === null || candidate.mildDegraded === mildDegraded)
+      && (candidate.waiting === null || candidate.waiting === waiting),
+  );
+  const fpsHealthy =
+    input.decodedFps === null || !Number.isFinite(input.decodedFps) || input.decodedFps >= 5;
+  const measuredCleanBitrateBps =
+    row.kind === 'healthy' && safeDownlink > 100_000 && fpsHealthy
+      ? (prev.measuredCleanBitrateBps === null
+          ? safeDownlink
+          : Math.round(prev.measuredCleanBitrateBps * 0.9 + safeDownlink * 0.1))
+      : prev.measuredCleanBitrateBps;
+  const downMbps = (safeDownlink / 1_000_000).toFixed(1);
+  const cleanMbps = measuredCleanBitrateBps !== null
+    ? (measuredCleanBitrateBps / 1_000_000).toFixed(1)
+    : '--';
+  let diagnosis: string;
+  switch (row.kind) {
+    case 'stalled':
+      diagnosis = '收到数据但解码帧率为 0 fps，等待关键帧/降码率恢复';
+      break;
+    case 'congested':
+      diagnosis = `丢包 ${clampedLoss}% · 实际下行 ${downMbps}Mbps，等待服务端降码率`;
+      break;
+    case 'degraded':
+      diagnosis = `丢包 ${clampedLoss}% / RTT ${input.rttMs ?? '--'}ms · 实际下行 ${downMbps}Mbps`;
+      break;
+    case 'waiting':
+      diagnosis = '等待首帧视频数据';
+      break;
+    case 'healthy':
+      diagnosis = `链路稳定 (实际 ${downMbps}Mbps，稳定均值 ${cleanMbps}Mbps，RTT ${input.rttMs ?? '--'}ms)`;
+      break;
+  }
+  const state: ClientLinkTelemetryState = {
+    baselineRttMs,
+    measuredCleanBitrateBps,
+    lastAttribution: row.attribution,
+    lastStatusLabel: row.statusLabel,
+    lastDiagnosis: diagnosis,
+  };
+  return {
+    state,
+    kind: row.kind,
+    attribution: row.attribution,
+    statusLabel: row.statusLabel,
+    diagnosis,
+  };
+}

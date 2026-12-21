@@ -6,7 +6,9 @@ import {
   resolveRemoteWindowResolutionDimensions,
   resolveRemoteWindowStreamResolution,
   classifyLossAttribution,
+  createClientLinkTelemetryState,
   createRemoteWindowAbrState,
+  evaluateClientLinkTelemetry,
   isBaselineRelativeRttSpike,
   REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS,
   resolveAdaptiveAbrCeilingPolicy,
@@ -543,5 +545,66 @@ describe('remote-window-abr shared operators', () => {
       decodedFps: 20,
     }).state;
     expect(state.measuredCleanBitrateBps).toBe(5_100_000);
+  });
+
+  it('evaluates honest client link telemetry from real downlink only (never fabricates 10Mbps)', () => {
+    let tel = createClientLinkTelemetryState();
+    // Waiting state before first frame.
+    const waiting = evaluateClientLinkTelemetry(tel, {
+      downlinkBps: 0,
+      packetLossPct: 0,
+      rttMs: 20,
+      decodedFps: 0,
+      decoderStalled: false,
+    });
+    expect(waiting.statusLabel).toBe('等待画面');
+    expect(waiting.state.measuredCleanBitrateBps).toBeNull();
+    tel = waiting.state;
+
+    // 1.2 Mbps with 34% loss MUST report 拥塞丢包 and keep measuredCleanBitrateBps null.
+    const congested = evaluateClientLinkTelemetry(tel, {
+      downlinkBps: 1_200_000,
+      packetLossPct: 34,
+      rttMs: 90,
+      decodedFps: 10,
+      decoderStalled: false,
+    });
+    expect(congested.statusLabel).toBe('拥塞丢包');
+    expect(congested.attribution).toBe('network-loss');
+    expect(congested.diagnosis).toContain('1.2Mbps');
+    expect(congested.state.measuredCleanBitrateBps).toBeNull();
+    tel = congested.state;
+
+    // Stalled at 0 fps MUST report 画面停滞, never 链路健康.
+    const stalled = evaluateClientLinkTelemetry(tel, {
+      downlinkBps: 1_400_000,
+      packetLossPct: 0,
+      rttMs: 25,
+      decodedFps: 0,
+      decoderStalled: false,
+    });
+    expect(stalled.statusLabel).toBe('画面停滞');
+    expect(stalled.attribution).not.toBe('healthy');
+    expect(stalled.state.measuredCleanBitrateBps).toBeNull();
+
+    // First clean live frame seeds EMA from real downlink (1.4 Mbps); spike moves only 10%.
+    const clean1 = evaluateClientLinkTelemetry(stalled.state, {
+      downlinkBps: 1_400_000,
+      packetLossPct: 0,
+      rttMs: 25,
+      decodedFps: 30,
+      decoderStalled: false,
+    });
+    expect(clean1.statusLabel).toBe('链路健康');
+    expect(clean1.state.measuredCleanBitrateBps).toBe(1_400_000);
+
+    const clean2 = evaluateClientLinkTelemetry(clean1.state, {
+      downlinkBps: 10_000_000,
+      packetLossPct: 0,
+      rttMs: 25,
+      decodedFps: 30,
+      decoderStalled: false,
+    });
+    expect(clean2.state.measuredCleanBitrateBps).toBe(2_260_000);
   });
 });
