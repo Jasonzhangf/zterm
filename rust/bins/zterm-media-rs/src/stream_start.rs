@@ -200,16 +200,14 @@ struct StreamCaptureBoxCapRule {
 }
 
 // Explicit >1080p client requests on macOS/Windows are never silently capped; Linux Xvfb/x264 uses bounded caps.
+// macOS/Windows never auto-downscale resolution at startup; only final-stage Smooth QoS may step down gradually.
 // @table:decisions object=InitialEncoderBudget module=stream_start
 const STREAM_CAPTURE_BOX_CAP_RULES: &[StreamCaptureBoxCapRule] = &[
     StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(true), explicit_high_res: None, is_portrait: Some(true), cap_box: Some((720, 1280)) },
     StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(true), explicit_high_res: None, is_portrait: Some(false), cap_box: Some((1280, 720)) },
     StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(false), explicit_high_res: None, is_portrait: Some(true), cap_box: Some((800, 1440)) },
     StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(false), explicit_high_res: None, is_portrait: Some(false), cap_box: Some((1440, 900)) },
-    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(true), explicit_high_res: Some(false), is_portrait: Some(true), cap_box: Some((1080, 1920)) },
-    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(true), explicit_high_res: Some(false), is_portrait: Some(false), cap_box: Some((1920, 1080)) },
-    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(true), explicit_high_res: Some(true), is_portrait: None, cap_box: None },
-    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(false), explicit_high_res: None, is_portrait: None, cap_box: None },
+    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: None, explicit_high_res: None, is_portrait: None, cap_box: None },
 ];
 
 pub(crate) fn fit_capture_resolution_for_host(
@@ -1115,6 +1113,99 @@ mod watchdog_tests {
         assert_eq!(cloned.mode, meta.mode);
         assert_eq!(cloned.members.len(), 1);
     }
+
+    #[test]
+    fn sync_offer_atlas_overwrites_stale_uniform_layout_and_suppresses_joining_broadcast() {
+        let stale_layout = zterm_protocol::RemoteWindowTiledLayout {
+            cols: 2,
+            rows: 2,
+            slots: vec![zterm_protocol::RemoteWindowTiledSlot {
+                pid: 10,
+                window_id: 100,
+                target_id: "app-window:10:100".into(),
+                nx: 0.0,
+                ny: 0.0,
+                nw: 0.5,
+                nh: 0.5,
+            }],
+            mask_rects: vec![],
+        };
+        let reconciled_layout = zterm_protocol::RemoteWindowTiledLayout {
+            cols: 2,
+            rows: 1,
+            slots: vec![zterm_protocol::RemoteWindowTiledSlot {
+                pid: 10,
+                window_id: 100,
+                target_id: "app-window:10:100".into(),
+                nx: 0.0,
+                ny: 0.0,
+                nw: 0.6,
+                nh: 1.0,
+            }],
+            mask_rects: vec![],
+        };
+        let (w, h, layout) = sync_offer_atlas_from_active(
+            2700,
+            2000,
+            Some(stale_layout),
+            1800,
+            1000,
+            Some(&reconciled_layout),
+        );
+        assert_eq!((w, h), (1800, 1000));
+        let updated = layout.expect("reconciled layout must be preserved");
+        assert_eq!(updated.cols, 2);
+        assert_eq!(updated.rows, 1);
+        assert_eq!(updated.slots[0].nw, 0.6);
+
+        let (kept_w, kept_h, kept_layout) =
+            sync_offer_atlas_from_active(2700, 2000, Some(reconciled_layout), 0, 0, None);
+        assert_eq!((kept_w, kept_h), (2700, 2000));
+        assert!(kept_layout.is_some());
+
+        assert!(!should_broadcast_atlas_layout_to_stream("stream-join", Some("stream-join")));
+        assert!(should_broadcast_atlas_layout_to_stream("stream-peer", Some("stream-join")));
+        assert!(should_broadcast_atlas_layout_to_stream("stream-peer", None));
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn fit_capture_resolution_preserves_requested_resolution_for_all_modes_on_desktop_hosts() {
+        for is_smooth in [false, true] {
+            for relay_only in [false, true] {
+                assert_eq!(
+                    fit_capture_resolution_for_host(1920, 1080, None, is_smooth, relay_only, false),
+                    (1920, 1080)
+                );
+                assert_eq!(
+                    fit_capture_resolution_for_host(2560, 1440, None, is_smooth, relay_only, false),
+                    (2560, 1440)
+                );
+                assert_eq!(
+                    fit_capture_resolution_for_host(900, 1000, None, is_smooth, relay_only, false),
+                    (900, 1000)
+                );
+            }
+        }
+    }
+}
+
+fn should_broadcast_atlas_layout_to_stream(sid: &str, suppress_sid: Option<&str>) -> bool {
+    suppress_sid != Some(sid)
+}
+
+fn sync_offer_atlas_from_active(
+    canvas_w: u32,
+    canvas_h: u32,
+    tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout>,
+    active_w: u32,
+    active_h: u32,
+    active_layout: Option<&zterm_protocol::RemoteWindowTiledLayout>,
+) -> (u32, u32, Option<zterm_protocol::RemoteWindowTiledLayout>) {
+    let next_w = if active_w > 0 && active_h > 0 { active_w } else { canvas_w };
+    let next_h = if active_w > 0 && active_h > 0 { active_h } else { canvas_h };
+    let next_layout = active_layout.cloned().or(tiled_layout);
+    (next_w, next_h, next_layout)
 }
 
 async fn clone_atlas_meta_to_key(
@@ -1993,84 +2084,59 @@ async fn downgrade_shared_group_to_h264(
     Some((h264_key, arc_new))
 }
 
-fn collect_atlas_packing_facts<'a>(
-    streams: impl Iterator<Item = &'a ActiveStreamOwner>,
-    extra_focus: Option<(i32, u32)>,
-) -> (bool, bool, bool, bool, bool, bool, EncodingDemand) {
-    let mut has_any = false;
-    let mut has_mobile = false;
-    let mut bw_ok = true;
-    let mut is_lan_direct = false;
-    let mut audio_enabled = false;
-    let mut max_bps = 0u32;
-    let mut max_fps = 0u32;
-    let mut min_gop = 20u32;
-    let mut shows_cursor = false;
-    let mut game_mode = false;
-    let mut first_focus: Option<(i32, u32)> = extra_focus.filter(|&(p, w)| p > 0 && w > 0);
-    let mut has_divergent_focus = false;
-    for active in streams {
-        has_any = true;
-        if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
-            has_mobile = true;
-        }
-        if active.relay_only
-            || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
-            || active.quality_lane == EncoderQualityLane::Smooth
-        {
-            bw_ok = false;
-        }
-        if active.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect {
-            is_lan_direct = true;
-        }
-        if active.remote_audio_enabled.load(Ordering::Relaxed) {
-            audio_enabled = true;
-        }
-        if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
-            let focus = (active.focused_pid, active.focused_window_id);
-            match first_focus {
-                None => first_focus = Some(focus),
-                Some(prev) if prev != focus => has_divergent_focus = true,
-                Some(_) => {}
-            }
-        }
-        max_bps = max_bps.max(active.demand.bitrate_bps);
-        max_fps = max_fps.max(active.demand.fps);
-        min_gop = min_gop.min(active.demand.gop);
-        shows_cursor |= active.demand.shows_cursor;
-        game_mode |= active.demand.game_mode;
-    }
-    (
-        has_any,
-        has_divergent_focus,
-        has_mobile,
-        bw_ok,
-        is_lan_direct,
-        audio_enabled,
-        EncodingDemand {
-            bitrate_bps: max_bps.max(1_500_000),
-            fps: max_fps.clamp(10, 144),
-            gop: min_gop.clamp(1, 30),
-            shows_cursor,
-            game_mode,
-        },
-    )
-}
-
 pub(crate) async fn reconcile_atlas_packing_mode(
     encoder_key: EncoderKey,
     state: &Arc<AppState>,
+    suppress_layout_broadcast_stream_id: Option<&str>,
 ) {
     if encoder_key.target_pid != crate::workspace_atlas::ATLAS_PID {
         return;
     }
     let snapshot = {
         let guard = state.active_streams.lock().await;
-        let (has_any, has_divergent_focus, has_mobile, bw_ok, is_lan_direct, audio_enabled, demand) =
-            collect_atlas_packing_facts(
-                guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key),
-                None,
-            );
+        let mut has_any = false;
+        let mut has_mobile = false;
+        let mut bw_ok = true;
+        let mut is_lan_direct = false;
+        let mut audio_enabled = false;
+        let mut max_bps = 0u32;
+        let mut max_fps = 0u32;
+        let mut min_gop = 20u32;
+        let mut shows_cursor = false;
+        let mut game_mode = false;
+        let mut focus_acc: Option<Option<(i32, u32)>> = None;
+        for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
+            has_any = true;
+            if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
+                has_mobile = true;
+            }
+            if active.relay_only
+                || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
+                || active.quality_lane == EncoderQualityLane::Smooth
+            {
+                bw_ok = false;
+            }
+            if active.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect {
+                is_lan_direct = true;
+            }
+            if active.remote_audio_enabled.load(Ordering::Relaxed) {
+                audio_enabled = true;
+            }
+            if !active.video_paused {
+                let f = (active.focused_pid, active.focused_window_id);
+                focus_acc = Some(match focus_acc {
+                    None => Some(f),
+                    Some(Some(prev)) if prev == f => Some(prev),
+                    _ => None,
+                });
+            }
+            max_bps = max_bps.max(active.demand.bitrate_bps);
+            max_fps = max_fps.max(active.demand.fps);
+            min_gop = min_gop.min(active.demand.gop);
+            shows_cursor |= active.demand.shows_cursor;
+            game_mode |= active.demand.game_mode;
+        }
+        let has_divergent_focus = matches!(focus_acc, Some(None));
         has_any.then_some((
             crate::workspace_atlas::decide_atlas_packing_mode(
                 has_divergent_focus,
@@ -2079,10 +2145,17 @@ pub(crate) async fn reconcile_atlas_packing_mode(
             ),
             is_lan_direct,
             audio_enabled,
-            demand,
+            focus_acc.flatten(),
+            EncodingDemand {
+                bitrate_bps: max_bps.max(1_500_000),
+                fps: max_fps.clamp(10, 144),
+                gop: min_gop.clamp(1, 30),
+                shows_cursor,
+                game_mode,
+            },
         ))
     };
-    let Some((desired_mode, is_lan_direct, audio_enabled, fallback_demand)) = snapshot else {
+    let Some((desired_mode, is_lan_direct, audio_enabled, agreed_focus, fallback_demand)) = snapshot else {
         return;
     };
     let meta = {
@@ -2095,9 +2168,12 @@ pub(crate) async fn reconcile_atlas_packing_mode(
     if meta.mode == desired_mode {
         return;
     }
+    let target_primary = agreed_focus
+        .filter(|f| meta.members.iter().any(|m| (m.0, m.1) == *f))
+        .unwrap_or(meta.primary);
     let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles(
         &meta.members,
-        meta.primary,
+        target_primary,
         meta.cols,
         meta.rows,
         desired_mode,
@@ -2183,11 +2259,31 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         Some(mode) if mode == desired_mode => false,
         Some(_) => {
             let guard = state.active_streams.lock().await;
-            let (has_any, has_divergent_focus, has_mobile, bw_ok, _, _, _) =
-                collect_atlas_packing_facts(
-                    guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key),
-                    None,
-                );
+            let mut has_any = false;
+            let mut has_mobile = false;
+            let mut bw_ok = true;
+            let mut focus_acc: Option<Option<(i32, u32)>> = None;
+            for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
+                has_any = true;
+                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
+                    has_mobile = true;
+                }
+                if active.relay_only
+                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
+                    || active.quality_lane == EncoderQualityLane::Smooth
+                {
+                    bw_ok = false;
+                }
+                if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
+                    let f = (active.focused_pid, active.focused_window_id);
+                    focus_acc = Some(match focus_acc {
+                        None => Some(f),
+                        Some(Some(prev)) if prev == f => Some(prev),
+                        _ => None,
+                    });
+                }
+            }
+            let has_divergent_focus = matches!(focus_acc, Some(None));
             has_any
                 && crate::workspace_atlas::decide_atlas_packing_mode(
                     has_divergent_focus,
@@ -2221,6 +2317,7 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         let mut metas = state.atlas_metas.lock().await;
         if let Some(m) = metas.get_mut(&encoder_key) {
             m.mode = desired_mode;
+            m.primary = target_primary;
         }
     }
     {
@@ -2246,6 +2343,9 @@ pub(crate) async fn reconcile_atlas_packing_mode(
     let group_id = build_active_group_id(encoder_key);
     let rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
     for (sid, _, tx, req_windows) in &subs {
+        if !should_broadcast_atlas_layout_to_stream(sid, suppress_layout_broadcast_stream_id) {
+            continue;
+        }
         let members_json = build_members_json(cached_windows.as_deref(), req_windows);
         let _ = tx.send(json!({
             "type": "remote-window-atlas-layout",
@@ -2344,7 +2444,7 @@ pub(crate) async fn handle_start_v2(
             };
             if let Some((
                 mut encoder_key,
-                tiled_layout,
+                mut tiled_layout,
                 staged_slots,
                 requested_windows,
                 target_id,
@@ -2467,8 +2567,8 @@ pub(crate) async fn handle_start_v2(
                         release_stream_owner(old, state).await;
                     }
                     let (actual_w, actual_h) = shared_capture.dimensions();
-                    let final_w = if actual_w > 0 { actual_w } else { canvas_w };
-                    let final_h = if actual_h > 0 { actual_h } else { canvas_h };
+                    let mut final_w = if actual_w > 0 { actual_w } else { canvas_w };
+                    let mut final_h = if actual_h > 0 { actual_h } else { canvas_h };
                     let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
                     let remote_audio_enabled = Arc::new(AtomicBool::new(audio_default));
                     if let Ok(mut subs) = state.audio_subscribers.lock() {
@@ -2572,7 +2672,20 @@ pub(crate) async fn handle_start_v2(
                         );
                     }
                     reconcile_shared_encoder(encoder_key, state).await;
-                    reconcile_atlas_packing_mode(encoder_key, state).await;
+                    reconcile_atlas_packing_mode(encoder_key, state, Some(&req.stream_id)).await;
+                    if let Some(active) = state.active_streams.lock().await.get(&req.stream_id) {
+                        let (synced_w, synced_h, synced_layout) = sync_offer_atlas_from_active(
+                            final_w,
+                            final_h,
+                            tiled_layout,
+                            active.canvas_width,
+                            active.canvas_height,
+                            active.workspace_atlas.as_ref(),
+                        );
+                        final_w = synced_w;
+                        final_h = synced_h;
+                        tiled_layout = synced_layout;
+                    }
                     let lane_role = match req.purpose.as_deref() {
                         Some("overview") => "overview".to_string(),
                         _ => "focus".to_string(),
@@ -3734,18 +3847,36 @@ pub(crate) async fn handle_start_v2(
                             req.client_instance_id.as_deref(),
                             if adapt_geometry { Some("adapt") } else { Some("preserve") },
                         );
-                        let (siblings_divergent_focus, siblings_have_mobile, siblings_bw_ok) =
-                            if let Some(src_key) = shared_group_source_key {
-                                let guard = state.active_streams.lock().await;
-                                let (_, divergent, has_mobile, bw_ok, _, _, _) =
-                                    collect_atlas_packing_facts(
-                                        guard.values().filter(|a| !a.overview && a.encoder_key == src_key),
-                                        Some((target_pid, target_window_id)),
-                                    );
-                                (divergent, has_mobile, bw_ok)
-                            } else {
-                                (false, false, true)
-                            };
+                        let (siblings_divergent_focus, siblings_have_mobile, siblings_bw_ok) = if let Some(src_key) = shared_group_source_key {
+                            let guard = state.active_streams.lock().await;
+                            let mut has_mobile = false;
+                            let mut bw_ok = true;
+                            let mut focus_acc: Option<Option<(i32, u32)>> =
+                                (target_pid > 0 && target_window_id > 0)
+                                    .then_some(Some((target_pid, target_window_id)));
+                            for active in guard.values().filter(|a| !a.overview && a.encoder_key == src_key) {
+                                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
+                                    has_mobile = true;
+                                }
+                                if active.relay_only
+                                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
+                                    || active.quality_lane == EncoderQualityLane::Smooth
+                                {
+                                    bw_ok = false;
+                                }
+                                if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
+                                    let f = (active.focused_pid, active.focused_window_id);
+                                    focus_acc = Some(match focus_acc {
+                                        None => Some(f),
+                                        Some(Some(prev)) if prev == f => Some(prev),
+                                        _ => None,
+                                    });
+                                }
+                            }
+                            (matches!(focus_acc, Some(None)), has_mobile, bw_ok)
+                        } else {
+                            (false, false, true)
+                        };
                         let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode(
                             siblings_divergent_focus,
                             starting_client_class == crate::encoder_pool::SubscriberClientClass::Mobile
@@ -4316,8 +4447,8 @@ pub(crate) async fn handle_start_v2(
         .unwrap_or("Remote Window")
         .to_string();
     let (actual_canvas_w, actual_canvas_h) = shared_capture.dimensions();
-    let canvas_w = if actual_canvas_w > 0 { actual_canvas_w } else { capture_cfg.width & !1 };
-    let canvas_h = if actual_canvas_h > 0 { actual_canvas_h } else { capture_cfg.height & !1 };
+    let mut canvas_w = if actual_canvas_w > 0 { actual_canvas_w } else { capture_cfg.width & !1 };
+    let mut canvas_h = if actual_canvas_h > 0 { actual_canvas_h } else { capture_cfg.height & !1 };
     let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
     let remote_audio_enabled = Arc::new(AtomicBool::new(audio_default));
     {
@@ -4524,7 +4655,20 @@ pub(crate) async fn handle_start_v2(
     }
     reconcile_shared_encoder(encoder_key, state).await;
     if workspace && !candidate && !overview && had_existing_capture {
-        reconcile_atlas_packing_mode(encoder_key, state).await;
+        reconcile_atlas_packing_mode(encoder_key, state, Some(&req.stream_id)).await;
+        if let Some(active) = state.active_streams.lock().await.get(&req.stream_id) {
+            let (synced_w, synced_h, synced_layout) = sync_offer_atlas_from_active(
+                canvas_w,
+                canvas_h,
+                tiled_layout,
+                active.canvas_width,
+                active.canvas_height,
+                active.workspace_atlas.as_ref(),
+            );
+            canvas_w = synced_w;
+            canvas_h = synced_h;
+            tiled_layout = synced_layout;
+        }
     }
     if workspace && !candidate && !overview && requested_windows_for_migration.len() >= 2 {
         if let Some(path) = crate::workspace_atlas::shared_group_store_path() {
@@ -4741,7 +4885,7 @@ fn spawn_webrtc_event_loop(
                             }
                         }
                         reconcile_shared_encoder(encoder_key, &state_clone).await;
-                        reconcile_atlas_packing_mode(encoder_key, &state_clone).await;
+                        reconcile_atlas_packing_mode(encoder_key, &state_clone, None).await;
                         // If ICE resolved to a non-LAN pair (Relay or WAN) while sharing an active
                         // LAN encoder, immediately split this subscriber onto its own isolated
                         // hardware encoder so LAN stays at full bitrate and WAN adapts low-to-high.
@@ -4761,14 +4905,14 @@ fn spawn_webrtc_event_loop(
                             };
                             if should_isolate {
                                 if let Some((mut iso_cfg, mut iso_budget, mut iso_tiles, iso_pref)) = isolation_ctx.clone() {
-                                    if encoder_key != initial_encoder_key {
-                                        if let Some((cur_tiles, cur_dims)) = live_tiles_and_dims {
+                                    if let Some((cur_tiles, cur_dims)) = live_tiles_and_dims {
+                                        if !cur_tiles.is_empty() {
                                             iso_tiles = cur_tiles;
-                                            if cur_dims.0 > 0 && cur_dims.1 > 0 {
-                                                iso_budget = cur_dims;
-                                                iso_cfg.width = cur_dims.0;
-                                                iso_cfg.height = cur_dims.1;
-                                            }
+                                        }
+                                        if cur_dims.0 > 0 && cur_dims.1 > 0 {
+                                            iso_budget = cur_dims;
+                                            iso_cfg.width = cur_dims.0;
+                                            iso_cfg.height = cur_dims.1;
                                         }
                                     }
                                     let high_res_4k = (iso_cfg.width as u64).saturating_mul(iso_cfg.height as u64) >= 6_000_000;

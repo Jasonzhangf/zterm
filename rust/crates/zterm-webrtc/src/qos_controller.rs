@@ -10,9 +10,9 @@ use crate::qos_fsm;
 use crate::qos_policy::{
     resolve_qos_adaptive_ceiling_probe_policy, resolve_qos_degradation_stage,
     resolve_qos_preference_priority_policy, resolve_qos_recovery_stage,
-    resolve_qos_resolution_downscale_op, resolve_qos_route_preference_policy,
-    resolve_severe_cut_factor, step_down_sampling_gradient, step_up_sampling_gradient,
-    QosDegradeBitrateOp, QosRecoverOp, QosResolutionDownscaleOp,
+    resolve_qos_route_preference_policy, resolve_resolution_degrade_action,
+    resolve_sampling_gradient_step, resolve_severe_cut_factor, QosDegradeBitrateOp,
+    QosRecoverOp, ResolutionDegradeAction, SamplingGradientDirection,
 };
 use crate::VideoQualityPreference;
 use pipeline_runtime::ontology::CompositeChip;
@@ -33,7 +33,6 @@ pub(crate) struct VideoQosController {
     path_class: NetworkPathClass,
     preference: VideoQualityPreference,
     post_cut_clean_streak: u8,
-    floor_congestion_streak: u8,
     adaptive_ceiling_probe_enabled: bool,
     probed_ceiling_bps: u32,
     probed_ceiling_fps: u32,
@@ -47,8 +46,8 @@ impl VideoQosController {
     pub(crate) const FLOOR_BPS: u32 = 500_000;
     const CONGESTION_FPS_FLOOR: u32 = 10;
     const QUALITY_CUT_FPS_THRESHOLD: u32 = 15;
-    const SUSTAINED_FLOOR_CONGESTION_TICKS: u8 = 2;
     const FPS_LADDER: [u32; 13] = QOS_FPS_LADDER;
+    const SAMPLING_LADDER: [u32; 6] = [50, 60, 70, 80, 90, 100];
 
     #[cfg(test)]
     fn new(initial_bitrate_bps: u32, initial_fps: u32) -> Self {
@@ -91,7 +90,6 @@ impl VideoQosController {
             path_class,
             preference,
             post_cut_clean_streak: 0,
-            floor_congestion_streak: 0,
             adaptive_ceiling_probe_enabled: false,
             probed_ceiling_bps: 0,
             probed_ceiling_fps: 0,
@@ -135,7 +133,7 @@ impl VideoQosController {
         self.sampling_scale_pct = if self.lock_full_resolution || self.preference != VideoQualityPreference::Smooth {
             100
         } else {
-            scale_pct.clamp(crate::qos_policy::SMOOTH_SAMPLING_GRADIENT_LADDER[0], 100)
+            scale_pct.clamp(Self::SAMPLING_LADDER[0], 100)
         };
     }
 
@@ -149,6 +147,10 @@ impl VideoQosController {
 
     pub(crate) fn current_sampling_scale_pct(&self) -> u32 {
         self.sampling_scale_pct
+    }
+
+    fn step_up_sampling(current: u32) -> u32 {
+        resolve_sampling_gradient_step(current, SamplingGradientDirection::StepUp, Self::SAMPLING_LADDER[0])
     }
 
     fn step_down_fps(current: u32, steps: usize, floor_fps: u32) -> u32 {
@@ -215,44 +217,22 @@ impl VideoQosController {
     }
 
     fn resolve_target_sampling_scale(
-        &mut self,
-        next_fps: u32,
-        next_bps: u32,
-        floor_bps: u32,
-        fps_floor: u32,
+        &self,
+        at_final_stage: bool,
         sampling_floor: u32,
     ) -> u32 {
-        let was_at_floor = self.current_bitrate_bps <= floor_bps && self.current_fps <= fps_floor;
-        let now_at_bitrate_floor = next_bps <= floor_bps;
-        let now_at_fps_floor = next_fps <= fps_floor;
-        let now_at_floor = now_at_bitrate_floor && now_at_fps_floor;
-        if was_at_floor && now_at_floor {
-            self.floor_congestion_streak = self.floor_congestion_streak.saturating_add(1);
-        } else if now_at_floor {
-            self.floor_congestion_streak = 1;
-        } else {
-            self.floor_congestion_streak = 0;
-        }
-        let op = resolve_qos_resolution_downscale_op(
-            self.path_class,
+        let cur = self.sampling_scale_pct;
+        match resolve_resolution_degrade_action(
+            self.is_lan_direct(),
             self.preference,
             self.lock_full_resolution,
-            now_at_bitrate_floor,
-            now_at_fps_floor,
-            self.floor_congestion_streak >= Self::SUSTAINED_FLOOR_CONGESTION_TICKS,
-        );
-        match op {
-            QosResolutionDownscaleOp::HoldFull100 => {
-                self.floor_congestion_streak = 0;
-                100
-            }
-            QosResolutionDownscaleOp::HoldCurrent => self.sampling_scale_pct,
-            QosResolutionDownscaleOp::StepDownOneGradient => {
-                let next = step_down_sampling_gradient(self.sampling_scale_pct, sampling_floor);
-                if next < self.sampling_scale_pct {
-                    self.floor_congestion_streak = 0;
-                }
-                next
+            at_final_stage,
+            cur > sampling_floor,
+        ) {
+            ResolutionDegradeAction::KeepFull100 => 100,
+            ResolutionDegradeAction::HoldCurrent => cur,
+            ResolutionDegradeAction::StepDownOneGradient => {
+                resolve_sampling_gradient_step(cur, SamplingGradientDirection::StepDown, sampling_floor)
             }
         }
     }
@@ -388,6 +368,7 @@ impl VideoQosController {
                 let stage = resolve_qos_degradation_stage(
                     self.current_fps > Self::QUALITY_CUT_FPS_THRESHOLD,
                     self.current_fps > fps_floor,
+                    self.current_bitrate_bps > floor,
                 );
                 let pre_cut_bps = self.current_bitrate_bps;
                 if self.probed_ceiling_bps > 0 {
@@ -413,31 +394,41 @@ impl VideoQosController {
                     self.current_fps.max(fps_floor)
                 };
                 let next_scale = self.resolve_target_sampling_scale(
-                    next_fps,
-                    next_bps,
-                    floor,
-                    fps_floor,
+                    stage.at_final_stage,
                     route_policy.sampling_floor,
                 );
                 (next_bps, next_fps, next_scale)
             }
             qos_fsm::VideoQosOp::TrimModerate => {
                 self.post_cut_clean_streak = 0;
-                if pref_priority.congestion_shed_bitrate_before_fps && self.current_bitrate_bps > floor {
-                    let next_bps = ((self.current_bitrate_bps as u64 * 85) / 100)
-                        .max(floor as u64) as u32;
-                    let next_scale = self.resolve_target_sampling_scale(
-                        self.current_fps,
-                        next_bps,
-                        floor,
-                        fps_floor,
-                        route_policy.sampling_floor,
-                    );
-                    (next_bps, self.current_fps, next_scale)
+                if pref_priority.congestion_shed_bitrate_before_fps {
+                    if self.current_bitrate_bps > floor {
+                        let next_bps = ((self.current_bitrate_bps as u64 * 85) / 100)
+                            .max(floor as u64) as u32;
+                        let next_scale = self.resolve_target_sampling_scale(
+                            false,
+                            route_policy.sampling_floor,
+                        );
+                        (next_bps, self.current_fps, next_scale)
+                    } else if self.current_fps > fps_floor {
+                        let next_fps = Self::step_down_fps(self.current_fps, 1, fps_floor);
+                        let next_scale = self.resolve_target_sampling_scale(
+                            false,
+                            route_policy.sampling_floor,
+                        );
+                        (floor, next_fps, next_scale)
+                    } else {
+                        let next_scale = self.resolve_target_sampling_scale(
+                            true,
+                            route_policy.sampling_floor,
+                        );
+                        (floor, self.current_fps.max(fps_floor), next_scale)
+                    }
                 } else {
                     let stage = resolve_qos_degradation_stage(
                         self.current_fps > Self::QUALITY_CUT_FPS_THRESHOLD,
                         self.current_fps > fps_floor,
+                        self.current_bitrate_bps > floor,
                     );
                     let next_bps = match stage.bitrate_op {
                         QosDegradeBitrateOp::CutAllToFloor => {
@@ -457,17 +448,13 @@ impl VideoQosController {
                         self.current_fps.max(fps_floor)
                     };
                     let next_scale = self.resolve_target_sampling_scale(
-                        next_fps,
-                        next_bps,
-                        floor,
-                        fps_floor,
+                        stage.at_final_stage,
                         route_policy.sampling_floor,
                     );
                     (next_bps, next_fps, next_scale)
                 }
             }
             qos_fsm::VideoQosOp::RampUp => {
-                self.floor_congestion_streak = 0;
                 self.post_cut_clean_streak = self.post_cut_clean_streak.saturating_add(1);
                 let required_clean = if self.last_severe_cut_at.is_some() {
                     route_policy.post_cut_clean_required
@@ -495,7 +482,7 @@ impl VideoQosController {
                     QosRecoverOp::StepUpSamplingAndRampBitrate => (
                         ramped_bps,
                         self.current_fps,
-                        step_up_sampling_gradient(self.sampling_scale_pct),
+                        Self::step_up_sampling(self.sampling_scale_pct),
                     ),
                     QosRecoverOp::StepUpFpsAndRampBitrate => (
                         ramped_bps,
@@ -1033,97 +1020,10 @@ mod qos_tests {
     }
 
     #[test]
-    fn resolution_downscale_policy_tables_cover_full_cartesian_space() {
-        for path in [
-            NetworkPathClass::LanDirect,
-            NetworkPathClass::WanDirect,
-            NetworkPathClass::Relay,
-        ] {
-            for pref in [
-                VideoQualityPreference::Quality,
-                VideoQualityPreference::Balanced,
-                VideoQualityPreference::Smooth,
-            ] {
-                for lock_full in [false, true] {
-                    for at_bps_floor in [false, true] {
-                        for at_fps_floor in [false, true] {
-                            for sustained in [false, true] {
-                                let op = resolve_qos_resolution_downscale_op(
-                                    path,
-                                    pref,
-                                    lock_full,
-                                    at_bps_floor,
-                                    at_fps_floor,
-                                    sustained,
-                                );
-                                let expected = if lock_full
-                                    || path == NetworkPathClass::LanDirect
-                                    || pref != VideoQualityPreference::Smooth
-                                {
-                                    QosResolutionDownscaleOp::HoldFull100
-                                } else if at_bps_floor && at_fps_floor && sustained {
-                                    QosResolutionDownscaleOp::StepDownOneGradient
-                                } else {
-                                    QosResolutionDownscaleOp::HoldCurrent
-                                };
-                                assert_eq!(
-                                    op, expected,
-                                    "mismatch for ({path:?}, {pref:?}, lock={lock_full}, bps_floor={at_bps_floor}, fps_floor={at_fps_floor}, sustained={sustained})"
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        for fps_above_gate in [false, true] {
-            for fps_above_floor in [false, true] {
-                let stage = resolve_qos_degradation_stage(fps_above_gate, fps_above_floor);
-                if fps_above_gate {
-                    assert!(stage.step_fps);
-                } else if fps_above_floor {
-                    assert!(stage.step_fps);
-                    assert_eq!(stage.bitrate_op, QosDegradeBitrateOp::CutAllToFloor);
-                } else {
-                    assert!(!stage.step_fps);
-                    assert_eq!(stage.bitrate_op, QosDegradeBitrateOp::CutAllToFloor);
-                }
-            }
-        }
-        for lan_direct in [false, true] {
-            for below_full in [false, true] {
-                for at_floor in [false, true] {
-                    let stage = resolve_qos_recovery_stage(lan_direct, below_full, at_floor);
-                    let expected = if lan_direct || !below_full {
-                        QosRecoverOp::StepUpFpsAndRampBitrate
-                    } else if at_floor {
-                        QosRecoverOp::RampBitrateOnly
-                    } else {
-                        QosRecoverOp::StepUpSamplingAndRampBitrate
-                    };
-                    assert_eq!(stage.op, expected);
-                }
-            }
-        }
-        assert_eq!(step_down_sampling_gradient(100, 50), 90);
-        assert_eq!(step_down_sampling_gradient(90, 50), 80);
-        assert_eq!(step_down_sampling_gradient(80, 50), 70);
-        assert_eq!(step_down_sampling_gradient(70, 50), 60);
-        assert_eq!(step_down_sampling_gradient(60, 50), 50);
-        assert_eq!(step_down_sampling_gradient(50, 50), 50);
-        assert_eq!(step_up_sampling_gradient(50), 60);
-        assert_eq!(step_up_sampling_gradient(60), 70);
-        assert_eq!(step_up_sampling_gradient(70), 80);
-        assert_eq!(step_up_sampling_gradient(80), 90);
-        assert_eq!(step_up_sampling_gradient(90), 100);
-        assert_eq!(step_up_sampling_gradient(100), 100);
-    }
-
-    #[test]
-    fn degrades_bitrate_and_fps_to_floor_then_gradient_sampling_and_recovers_without_trap() {
+    fn degrades_fps_down_to_15_then_sampling_and_quality_down_to_10fps_and_recovers_in_reverse() {
         let ceiling_bps = 4_000_000;
-        // Only non-fullscreen Smooth downscales sampling resolution, strictly at the final stage
-        // after BOTH bitrate and FPS reach their floors, one 10% gradient rung per sustained window.
+        // Only non-locked Smooth downscales sampling resolution, strictly at the final stage
+        // (after BOTH FPS == 10 and bitrate == 500 kbps) in gentle 10% gradient steps.
         let mut qos = VideoQosController::with_route_and_preference(
             ceiling_bps,
             30,
@@ -1132,42 +1032,66 @@ mod qos_tests {
         );
         let mut t = Instant::now();
 
-        let mut seen_scales = vec![qos.current_sampling_scale_pct()];
-        for _ in 0..30 {
-            let _ = qos.on_rtcp_sample(200, 100, ceiling_bps, 30, t);
-            t += Duration::from_secs(3);
-            let s = qos.current_sampling_scale_pct();
-            if s < 100 {
-                assert_eq!(
-                    qos.current_bitrate_bps(),
-                    VideoQosController::FLOOR_BPS,
-                    "sampling must not drop before bitrate hits floor"
-                );
-                assert_eq!(
-                    qos.current_fps(),
-                    VideoQosController::CONGESTION_FPS_FLOOR,
-                    "sampling must not drop before FPS hits floor"
-                );
-            }
-            if seen_scales.last().copied() != Some(s) {
-                seen_scales.push(s);
-            }
-        }
-        assert_eq!(seen_scales, vec![100, 90, 80, 70, 60, 50]);
+        let feed_severe = |qos: &mut VideoQosController, t: &mut Instant| {
+            let out = qos.on_rtcp_sample(200, 100, ceiling_bps, 30, *t);
+            *t += Duration::from_secs(5);
+            out
+        };
 
-        // Recovery reverse order: first tick lifts bitrate off floor (holding 50%),
-        // then climbs 50 -> 60 -> 70 -> 80 -> 90 -> 100 one rung per clean ramp, even on a 15fps cap!
-        let mut rec_scales = vec![qos.current_sampling_scale_pct()];
-        for _ in 0..24 {
+        // Drive FPS and bitrate down to their floors; resolution MUST stay at 100% until BOTH hit floor.
+        while qos.current_fps() > 10 || qos.current_bitrate_bps() > VideoQosController::FLOOR_BPS {
+            let _ = feed_severe(&mut qos, &mut t);
+            assert_eq!(qos.current_sampling_scale_pct(), 100);
+        }
+        assert_eq!(qos.current_fps(), 10);
+        assert_eq!(qos.current_bitrate_bps(), VideoQosController::FLOOR_BPS);
+        assert_eq!(qos.current_sampling_scale_pct(), 100);
+
+        // Final stage: gentle 10% gradient downscale 100 -> 90 -> 80 -> 70 -> 60 -> 50.
+        for expected in [90, 80, 70, 60, 50] {
+            assert!(feed_severe(&mut qos, &mut t).is_some());
+            assert_eq!(qos.current_sampling_scale_pct(), expected);
+        }
+        assert_eq!(feed_severe(&mut qos, &mut t), None);
+        assert_eq!(qos.current_sampling_scale_pct(), 50);
+
+        // Recovery reverse order: first clean ramp lifts bitrate off floor (holding 50%),
+        // then sampling climbs 50 -> 60 -> 70 -> 80 -> 90 -> 100 one rung per clean ramp,
+        // without getting trapped when the stream has a 15fps cap.
+        let mut lifted = false;
+        for _ in 0..8 {
+            if let Some((bps, _, _)) = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t) {
+                if bps > VideoQosController::FLOOR_BPS {
+                    assert_eq!(qos.current_sampling_scale_pct(), 50);
+                    lifted = true;
+                    t += Duration::from_secs(4);
+                    break;
+                }
+            }
+            t += Duration::from_secs(4);
+        }
+        assert!(lifted, "expected first clean ramp to lift bitrate off floor while holding 50%");
+        for expected in [60, 70, 80, 90, 100] {
+            let mut stepped = false;
+            for _ in 0..8 {
+                let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t);
+                t += Duration::from_secs(4);
+                if qos.current_sampling_scale_pct() == expected {
+                    stepped = true;
+                    break;
+                }
+            }
+            assert!(stepped, "expected gradual step-up to {expected}%, got {}%", qos.current_sampling_scale_pct());
+        }
+        assert_eq!(qos.current_sampling_scale_pct(), 100);
+        // After sampling returns to 100%, the next clean ramps restore FPS up to the 15fps cap.
+        for _ in 0..8 {
             let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t);
             t += Duration::from_secs(4);
-            let s = qos.current_sampling_scale_pct();
-            if rec_scales.last().copied() != Some(s) {
-                rec_scales.push(s);
+            if qos.current_fps() == 15 {
+                break;
             }
         }
-        assert_eq!(rec_scales, vec![50, 60, 70, 80, 90, 100]);
-        assert_eq!(qos.current_sampling_scale_pct(), 100);
         assert_eq!(qos.current_fps(), 15);
 
         for _ in 0..45 {
@@ -1324,7 +1248,7 @@ mod qos_tests {
         );
         let cut = smooth_wan.on_rtcp_sample(30, 10, 4_000_000, 30, t0);
         assert!(cut.is_some());
-        // Smooth MUST NOT drop sampling before bitrate and FPS hit floor!
+        // Not at final stage yet (bitrate > floor and fps > floor): resolution stays at 100%.
         assert_eq!(smooth_wan.current_sampling_scale_pct(), 100);
 
         let mut qos = VideoQosController::new(10_000_000, 30);
@@ -1360,7 +1284,7 @@ mod qos_tests {
     }
 
     #[test]
-    fn wan_smooth_holds_full_resolution_before_floor_and_enforces_calm_ramp_spacing() {
+    fn wan_smooth_prioritizes_fps_first_and_enforces_calm_ramp_spacing() {
         let mut qos = VideoQosController::with_route_and_preference(
             1_500_000,
             24,
@@ -1370,14 +1294,13 @@ mod qos_tests {
         let t0 = Instant::now();
         let cut = qos.on_rtcp_sample(30, 15, 1_500_000, 24, t0);
         assert!(cut.is_some());
-        // First moderate/severe cut above floor MUST keep 100% sampling resolution.
         assert_eq!(qos.current_sampling_scale_pct(), 100);
         assert_eq!(qos.current_fps, 20);
 
         // Wait for clean samples to observe stability without jumping quality back up.
         assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(4)), None);
         assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(8)), None);
-        // 3rd clean tick steps FPS up to 24 while keeping full 100% sampling.
+        // 3rd clean tick steps FPS up to 24 while keeping sampling untouched at 100%.
         let ramp = qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(12));
         assert!(matches!(ramp, Some((_, 24, "clean-link-ramp"))));
         assert_eq!(qos.current_sampling_scale_pct(), 100);
@@ -1429,6 +1352,25 @@ mod qos_tests {
     }
 
     #[test]
+    fn recovery_stage_table_covers_full_cartesian_space() {
+        for lan_direct in [false, true] {
+            for below_full in [false, true] {
+                for at_floor in [false, true] {
+                    let stage = resolve_qos_recovery_stage(lan_direct, below_full, at_floor);
+                    let expected = if lan_direct || !below_full {
+                        QosRecoverOp::StepUpFpsAndRampBitrate
+                    } else if at_floor {
+                        QosRecoverOp::RampBitrateOnly
+                    } else {
+                        QosRecoverOp::StepUpSamplingAndRampBitrate
+                    };
+                    assert_eq!(stage.op, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn pli_recovery_escalation_table_steps_down_to_compact_idr_after_repeats() {
         // LAN direct: replay cached IDR once, then force normal keyframe (no bitrate crush).
         let lan1 = resolve_pli_recovery_plan(1, true, Some(650_000));
@@ -1471,5 +1413,65 @@ mod qos_tests {
             wan4.action,
             PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 30 }
         );
+    }
+
+    #[test]
+    fn resolution_lock_protects_fullscreen_and_compact_windows() {
+        assert!(should_lock_full_resolution(true, 3840 * 2160, false));
+        assert!(should_lock_full_resolution(true, 1800 * 1000, true));
+        assert!(should_lock_full_resolution(false, 1800 * 1000, true));
+        assert!(should_lock_full_resolution(false, 900 * 1000, false));
+        assert!(!should_lock_full_resolution(false, 1800 * 1000, false));
+        assert!(!should_lock_full_resolution(false, 2560 * 1440, false));
+    }
+
+    #[test]
+    fn drift_restore_resolution_degrade_and_gradient_tables_are_complete_and_strict() {
+        assert!(should_restore_drifted_encoder(true, false));
+        assert!(should_restore_drifted_encoder(true, true));
+        assert!(should_restore_drifted_encoder(false, true));
+        assert!(!should_restore_drifted_encoder(false, false));
+
+        assert_eq!(
+            resolve_resolution_degrade_action(true, VideoQualityPreference::Smooth, false, true, true),
+            ResolutionDegradeAction::KeepFull100
+        );
+        assert_eq!(
+            resolve_resolution_degrade_action(false, VideoQualityPreference::Smooth, true, true, true),
+            ResolutionDegradeAction::KeepFull100
+        );
+        assert_eq!(
+            resolve_resolution_degrade_action(false, VideoQualityPreference::Quality, false, true, true),
+            ResolutionDegradeAction::KeepFull100
+        );
+        assert_eq!(
+            resolve_resolution_degrade_action(false, VideoQualityPreference::Balanced, false, true, true),
+            ResolutionDegradeAction::KeepFull100
+        );
+        assert_eq!(
+            resolve_resolution_degrade_action(false, VideoQualityPreference::Smooth, false, false, true),
+            ResolutionDegradeAction::HoldCurrent
+        );
+        assert_eq!(
+            resolve_resolution_degrade_action(false, VideoQualityPreference::Smooth, false, true, true),
+            ResolutionDegradeAction::StepDownOneGradient
+        );
+        assert_eq!(
+            resolve_resolution_degrade_action(false, VideoQualityPreference::Smooth, false, true, false),
+            ResolutionDegradeAction::HoldCurrent
+        );
+
+        assert_eq!(resolve_sampling_gradient_step(100, SamplingGradientDirection::StepDown, 50), 90);
+        assert_eq!(resolve_sampling_gradient_step(90, SamplingGradientDirection::StepDown, 50), 80);
+        assert_eq!(resolve_sampling_gradient_step(80, SamplingGradientDirection::StepDown, 50), 70);
+        assert_eq!(resolve_sampling_gradient_step(70, SamplingGradientDirection::StepDown, 50), 60);
+        assert_eq!(resolve_sampling_gradient_step(60, SamplingGradientDirection::StepDown, 50), 50);
+        assert_eq!(resolve_sampling_gradient_step(50, SamplingGradientDirection::StepDown, 50), 50);
+        assert_eq!(resolve_sampling_gradient_step(50, SamplingGradientDirection::StepUp, 50), 60);
+        assert_eq!(resolve_sampling_gradient_step(60, SamplingGradientDirection::StepUp, 50), 70);
+        assert_eq!(resolve_sampling_gradient_step(70, SamplingGradientDirection::StepUp, 50), 80);
+        assert_eq!(resolve_sampling_gradient_step(80, SamplingGradientDirection::StepUp, 50), 90);
+        assert_eq!(resolve_sampling_gradient_step(90, SamplingGradientDirection::StepUp, 50), 100);
+        assert_eq!(resolve_sampling_gradient_step(100, SamplingGradientDirection::StepUp, 50), 100);
     }
 }

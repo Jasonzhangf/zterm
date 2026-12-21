@@ -29,3 +29,6 @@ void zterm_vt_frame_buf_commit(void *ctx, void *buf_handle, size_t len,
 
 void zterm_vt_rate_control_plan(uint32_t bitrate_bps, bool is_atlas,
     bool game_mode, bool is_lan_direct, uint32_t *out_burst_bytes, uint32_t *out_max_qp);
+
+uint32_t zterm_vt_effective_average_bitrate_bps(uint32_t bitrate_bps,
+    uint32_t target_fps, uint32_t ceiling_fps);

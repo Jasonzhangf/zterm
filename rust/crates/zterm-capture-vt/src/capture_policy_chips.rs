@@ -889,7 +889,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(wan_mid.max_qp, 51);
+        assert_eq!(wan_mid.max_qp, 40);
         assert!(wan_mid.burst_bytes < lan_mid.burst_bytes);
 
         let atlas_game = vt_rate_control_chips()
@@ -917,7 +917,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(wan_floor.max_qp, 51);
+        assert_eq!(wan_floor.max_qp, 46);
         assert_eq!(wan_floor.burst_bytes, 36_000);
 
         // Cold override: tighten atlas floor and cap

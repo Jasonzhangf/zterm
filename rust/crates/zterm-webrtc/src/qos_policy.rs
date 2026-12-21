@@ -517,6 +517,109 @@ pub(crate) fn resolve_subscriber_qos_apply_mode(
     .unwrap_or(SubscriberQosApplyMode::MatchSharedEncoderPacerOnly)
 }
 
+pub(crate) const COMPACT_WINDOW_LOCK_MAX_PIXELS: u64 = 1_200_000;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ResolutionLockRule {
+    pub(crate) is_fullscreen_display: bool,
+    pub(crate) shared_multi_subscriber: Option<bool>,
+    pub(crate) compact_window: Option<bool>,
+    pub(crate) lock_full_resolution: bool,
+}
+
+// (is_fullscreen_display, shared_multi_subscriber, compact_window <= 1.2MP) -> lock full 100% sampling resolution
+// @table:decisions object=VideoQos module=zterm_webrtc
+pub(crate) const RESOLUTION_LOCK_RULES: &[ResolutionLockRule] = &[
+    ResolutionLockRule {
+        is_fullscreen_display: true,
+        shared_multi_subscriber: None,
+        compact_window: None,
+        lock_full_resolution: true,
+    },
+    ResolutionLockRule {
+        is_fullscreen_display: false,
+        shared_multi_subscriber: Some(true),
+        compact_window: None,
+        lock_full_resolution: true,
+    },
+    ResolutionLockRule {
+        is_fullscreen_display: false,
+        shared_multi_subscriber: Some(false),
+        compact_window: Some(true),
+        lock_full_resolution: true,
+    },
+    ResolutionLockRule {
+        is_fullscreen_display: false,
+        shared_multi_subscriber: Some(false),
+        compact_window: Some(false),
+        lock_full_resolution: false,
+    },
+];
+
+pub(crate) fn should_lock_full_resolution(
+    is_fullscreen_display: bool,
+    frame_pixels: u64,
+    shared_multi_subscriber: bool,
+) -> bool {
+    let compact_window = frame_pixels > 0 && frame_pixels <= COMPACT_WINDOW_LOCK_MAX_PIXELS;
+    appsdk_table_engine::decide(
+        RESOLUTION_LOCK_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.is_fullscreen_display == is_fullscreen_display
+                && row.shared_multi_subscriber.is_none_or(|v| v == shared_multi_subscriber)
+                && row.compact_window.is_none_or(|v| v == compact_window)
+        },
+        |row| Ok(row.lock_full_resolution),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(is_fullscreen_display || shared_multi_subscriber)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DriftRestorePolicyRule {
+    pub(crate) exclusive_encoder: bool,
+    pub(crate) is_lan_direct: Option<bool>,
+    pub(crate) restore_drifted_encoder: bool,
+}
+
+// (exclusive_encoder, is_lan_direct) -> allow QoS drift-restore reconfiguration
+// @table:decisions object=VideoQos module=zterm_webrtc
+pub(crate) const DRIFT_RESTORE_POLICY_RULES: &[DriftRestorePolicyRule] = &[
+    DriftRestorePolicyRule {
+        exclusive_encoder: true,
+        is_lan_direct: None,
+        restore_drifted_encoder: true,
+    },
+    DriftRestorePolicyRule {
+        exclusive_encoder: false,
+        is_lan_direct: Some(true),
+        restore_drifted_encoder: true,
+    },
+    DriftRestorePolicyRule {
+        exclusive_encoder: false,
+        is_lan_direct: Some(false),
+        restore_drifted_encoder: false,
+    },
+];
+
+pub(crate) fn should_restore_drifted_encoder(
+    exclusive_encoder: bool,
+    is_lan_direct: bool,
+) -> bool {
+    appsdk_table_engine::decide(
+        DRIFT_RESTORE_POLICY_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.exclusive_encoder == exclusive_encoder
+                && row.is_lan_direct.is_none_or(|v| v == is_lan_direct)
+        },
+        |row| Ok(row.restore_drifted_encoder),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(exclusive_encoder || is_lan_direct)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SevereCutFactorRule {
     pub(crate) min_loss_pct: u8,
@@ -587,243 +690,62 @@ pub(crate) fn resolve_severe_cut_factor(high_fps: bool, loss_pct: u8) -> SevereC
     .unwrap_or(SEVERE_CUT_FACTOR_RULES[0])
 }
 
-pub(crate) const SMOOTH_SAMPLING_GRADIENT_LADDER: [u32; 6] = [50, 60, 70, 80, 90, 100];
-
-pub(crate) fn step_down_sampling_gradient(current: u32, floor: u32) -> u32 {
-    let clamped_floor = floor.clamp(SMOOTH_SAMPLING_GRADIENT_LADDER[0], 100);
-    SMOOTH_SAMPLING_GRADIENT_LADDER
-        .iter()
-        .rev()
-        .copied()
-        .find(|&s| s < current && s >= clamped_floor)
-        .unwrap_or_else(|| current.min(100).max(clamped_floor))
-}
-
-pub(crate) fn step_up_sampling_gradient(current: u32) -> u32 {
-    SMOOTH_SAMPLING_GRADIENT_LADDER
-        .iter()
-        .copied()
-        .find(|&s| s > current)
-        .unwrap_or(100)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QosResolutionDownscaleOp {
-    HoldFull100,
-    HoldCurrent,
-    StepDownOneGradient,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct QosResolutionDownscaleRule {
-    pub(crate) path_class: Option<NetworkPathClass>,
-    pub(crate) preference: Option<VideoQualityPreference>,
-    pub(crate) lock_full_resolution: Option<bool>,
-    pub(crate) at_bitrate_floor: Option<bool>,
-    pub(crate) at_fps_floor: Option<bool>,
-    pub(crate) sustained_floor_congestion_met: Option<bool>,
-    pub(crate) op: QosResolutionDownscaleOp,
-}
-
-// Disjoint exhaustive resolution downscale policy:
-// - Fullscreen display, LAN (all modes), Quality, and Balanced NEVER auto-downscale resolution.
-// - Non-fullscreen WAN/Relay Smooth ONLY steps down ONE 10% gradient rung (100->90->80->70->60->50)
-//   at the final congestion stage after BOTH bitrate and FPS have reached their floor for sustained ticks.
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const QOS_RESOLUTION_DOWNSCALE_POLICY_RULES: &[QosResolutionDownscaleRule] = &[
-    QosResolutionDownscaleRule {
-        path_class: None,
-        preference: None,
-        lock_full_resolution: Some(true),
-        at_bitrate_floor: None,
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldFull100,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::LanDirect),
-        preference: None,
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: None,
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldFull100,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::WanDirect),
-        preference: Some(VideoQualityPreference::Quality),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: None,
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldFull100,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::WanDirect),
-        preference: Some(VideoQualityPreference::Balanced),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: None,
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldFull100,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::Relay),
-        preference: Some(VideoQualityPreference::Quality),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: None,
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldFull100,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::Relay),
-        preference: Some(VideoQualityPreference::Balanced),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: None,
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldFull100,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::WanDirect),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(false),
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldCurrent,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::WanDirect),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(true),
-        at_fps_floor: Some(false),
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldCurrent,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::WanDirect),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(true),
-        at_fps_floor: Some(true),
-        sustained_floor_congestion_met: Some(false),
-        op: QosResolutionDownscaleOp::HoldCurrent,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::WanDirect),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(true),
-        at_fps_floor: Some(true),
-        sustained_floor_congestion_met: Some(true),
-        op: QosResolutionDownscaleOp::StepDownOneGradient,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::Relay),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(false),
-        at_fps_floor: None,
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldCurrent,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::Relay),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(true),
-        at_fps_floor: Some(false),
-        sustained_floor_congestion_met: None,
-        op: QosResolutionDownscaleOp::HoldCurrent,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::Relay),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(true),
-        at_fps_floor: Some(true),
-        sustained_floor_congestion_met: Some(false),
-        op: QosResolutionDownscaleOp::HoldCurrent,
-    },
-    QosResolutionDownscaleRule {
-        path_class: Some(NetworkPathClass::Relay),
-        preference: Some(VideoQualityPreference::Smooth),
-        lock_full_resolution: Some(false),
-        at_bitrate_floor: Some(true),
-        at_fps_floor: Some(true),
-        sustained_floor_congestion_met: Some(true),
-        op: QosResolutionDownscaleOp::StepDownOneGradient,
-    },
-];
-
-pub(crate) fn resolve_qos_resolution_downscale_op(
-    path_class: NetworkPathClass,
-    preference: VideoQualityPreference,
-    lock_full_resolution: bool,
-    at_bitrate_floor: bool,
-    at_fps_floor: bool,
-    sustained_floor_congestion_met: bool,
-) -> QosResolutionDownscaleOp {
-    appsdk_table_engine::decide(
-        QOS_RESOLUTION_DOWNSCALE_POLICY_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.path_class.is_none_or(|v| v == path_class)
-                && row.preference.is_none_or(|v| v == preference)
-                && row.lock_full_resolution.is_none_or(|v| v == lock_full_resolution)
-                && row.at_bitrate_floor.is_none_or(|v| v == at_bitrate_floor)
-                && row.at_fps_floor.is_none_or(|v| v == at_fps_floor)
-                && row
-                    .sustained_floor_congestion_met
-                    .is_none_or(|v| v == sustained_floor_congestion_met)
-        },
-        |row| Ok(row.op),
-    )
-    .expect("complete disjoint QOS_RESOLUTION_DOWNSCALE_POLICY_RULES")[0]
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QosDegradeBitrateOp {
     HoldOnModerateCutOnSevere,
     CutAllToFloor,
 }
 
-/// @table:decisions QoS 固定三阶段降级表：Stage 1 优先降至 15fps 保持编码质量与 100% 采样；Stage 2 继续将 FPS 降至 10fps 下限并压码率至下限；Stage 3（最终阶段）仅允许 Smooth 通过 QOS_RESOLUTION_DOWNSCALE_POLICY_RULES 梯度降采样
+/// @table:decisions QoS 固定阶段降级表：先降帧率至质量门槛，再降至帧率下限，再降码率至下限；仅当帧率与码率均已触底才进入最终阶段（at_final_stage=true）
 #[derive(Clone, Copy)]
 pub(crate) struct QosDegradationStageRule {
     pub(crate) fps_above_quality_gate: Option<bool>,
     pub(crate) fps_above_floor: Option<bool>,
+    pub(crate) bitrate_above_floor: Option<bool>,
     pub(crate) step_fps: bool,
     pub(crate) bitrate_op: QosDegradeBitrateOp,
+    pub(crate) at_final_stage: bool,
 }
 
 pub(crate) const QOS_DEGRADATION_STAGE_RULES: &[QosDegradationStageRule] = &[
     QosDegradationStageRule {
         fps_above_quality_gate: Some(true),
         fps_above_floor: None,
+        bitrate_above_floor: None,
         step_fps: true,
         bitrate_op: QosDegradeBitrateOp::HoldOnModerateCutOnSevere,
+        at_final_stage: false,
     },
     QosDegradationStageRule {
         fps_above_quality_gate: Some(false),
         fps_above_floor: Some(true),
+        bitrate_above_floor: None,
         step_fps: true,
         bitrate_op: QosDegradeBitrateOp::CutAllToFloor,
+        at_final_stage: false,
     },
     QosDegradationStageRule {
         fps_above_quality_gate: Some(false),
         fps_above_floor: Some(false),
+        bitrate_above_floor: Some(true),
         step_fps: false,
         bitrate_op: QosDegradeBitrateOp::CutAllToFloor,
+        at_final_stage: false,
+    },
+    QosDegradationStageRule {
+        fps_above_quality_gate: Some(false),
+        fps_above_floor: Some(false),
+        bitrate_above_floor: Some(false),
+        step_fps: false,
+        bitrate_op: QosDegradeBitrateOp::CutAllToFloor,
+        at_final_stage: true,
     },
 ];
 
 pub(crate) fn resolve_qos_degradation_stage(
     fps_above_quality_gate: bool,
     fps_above_floor: bool,
+    bitrate_above_floor: bool,
 ) -> QosDegradationStageRule {
     appsdk_table_engine::decide(
         QOS_DEGRADATION_STAGE_RULES,
@@ -831,10 +753,165 @@ pub(crate) fn resolve_qos_degradation_stage(
         |row| {
             row.fps_above_quality_gate.is_none_or(|v| v == fps_above_quality_gate)
                 && row.fps_above_floor.is_none_or(|v| v == fps_above_floor)
+                && row.bitrate_above_floor.is_none_or(|v| v == bitrate_above_floor)
         },
         |row| Ok(*row),
     )
-    .expect("complete disjoint QOS_DEGRADATION_STAGE_RULES")[0]
+    .map(|plan| plan[0])
+    .unwrap_or(QOS_DEGRADATION_STAGE_RULES[3])
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResolutionDegradeAction {
+    KeepFull100,
+    HoldCurrent,
+    StepDownOneGradient,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ResolutionDegradePolicyRule {
+    pub(crate) is_lan_direct: bool,
+    pub(crate) resolution_locked: Option<bool>,
+    pub(crate) preference: Option<VideoQualityPreference>,
+    pub(crate) at_final_stage: Option<bool>,
+    pub(crate) sampling_above_floor: Option<bool>,
+    pub(crate) action: ResolutionDegradeAction,
+}
+
+// Strict resolution preservation table:
+// - Never auto-downscale on LAN, locked (fullscreen / shared / compact), Quality, or Balanced.
+// - Smooth mode ONLY steps down one gradient notch at the final stage (FPS and bitrate both at floor).
+// @table:decisions object=VideoQos module=zterm_webrtc
+pub(crate) const RESOLUTION_DEGRADE_POLICY_RULES: &[ResolutionDegradePolicyRule] = &[
+    ResolutionDegradePolicyRule {
+        is_lan_direct: true,
+        resolution_locked: None,
+        preference: None,
+        at_final_stage: None,
+        sampling_above_floor: None,
+        action: ResolutionDegradeAction::KeepFull100,
+    },
+    ResolutionDegradePolicyRule {
+        is_lan_direct: false,
+        resolution_locked: Some(true),
+        preference: None,
+        at_final_stage: None,
+        sampling_above_floor: None,
+        action: ResolutionDegradeAction::KeepFull100,
+    },
+    ResolutionDegradePolicyRule {
+        is_lan_direct: false,
+        resolution_locked: Some(false),
+        preference: Some(VideoQualityPreference::Quality),
+        at_final_stage: None,
+        sampling_above_floor: None,
+        action: ResolutionDegradeAction::KeepFull100,
+    },
+    ResolutionDegradePolicyRule {
+        is_lan_direct: false,
+        resolution_locked: Some(false),
+        preference: Some(VideoQualityPreference::Balanced),
+        at_final_stage: None,
+        sampling_above_floor: None,
+        action: ResolutionDegradeAction::KeepFull100,
+    },
+    ResolutionDegradePolicyRule {
+        is_lan_direct: false,
+        resolution_locked: Some(false),
+        preference: Some(VideoQualityPreference::Smooth),
+        at_final_stage: Some(false),
+        sampling_above_floor: None,
+        action: ResolutionDegradeAction::HoldCurrent,
+    },
+    ResolutionDegradePolicyRule {
+        is_lan_direct: false,
+        resolution_locked: Some(false),
+        preference: Some(VideoQualityPreference::Smooth),
+        at_final_stage: Some(true),
+        sampling_above_floor: Some(true),
+        action: ResolutionDegradeAction::StepDownOneGradient,
+    },
+    ResolutionDegradePolicyRule {
+        is_lan_direct: false,
+        resolution_locked: Some(false),
+        preference: Some(VideoQualityPreference::Smooth),
+        at_final_stage: Some(true),
+        sampling_above_floor: Some(false),
+        action: ResolutionDegradeAction::HoldCurrent,
+    },
+];
+
+pub(crate) fn resolve_resolution_degrade_action(
+    is_lan_direct: bool,
+    preference: VideoQualityPreference,
+    resolution_locked: bool,
+    at_final_stage: bool,
+    sampling_above_floor: bool,
+) -> ResolutionDegradeAction {
+    appsdk_table_engine::decide(
+        RESOLUTION_DEGRADE_POLICY_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.is_lan_direct == is_lan_direct
+                && row.resolution_locked.is_none_or(|v| v == resolution_locked)
+                && row.preference.is_none_or(|v| v == preference)
+                && row.at_final_stage.is_none_or(|v| v == at_final_stage)
+                && row.sampling_above_floor.is_none_or(|v| v == sampling_above_floor)
+        },
+        |row| Ok(row.action),
+    )
+    .expect("complete disjoint RESOLUTION_DEGRADE_POLICY_RULES")[0]
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SamplingGradientDirection {
+    StepDown,
+    StepUp,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SamplingGradientStepRule {
+    pub(crate) direction: SamplingGradientDirection,
+    pub(crate) min_pct: u32,
+    pub(crate) max_pct_incl: u32,
+    pub(crate) next_pct: u32,
+}
+
+// Gentle 10% sampling gradient ladder: 100 <-> 90 <-> 80 <-> 70 <-> 60 <-> 50.
+// @table:decisions object=VideoQos module=zterm_webrtc
+pub(crate) const SAMPLING_GRADIENT_STEP_RULES: &[SamplingGradientStepRule] = &[
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 91, max_pct_incl: u32::MAX, next_pct: 90 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 81, max_pct_incl: 90, next_pct: 80 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 71, max_pct_incl: 80, next_pct: 70 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 61, max_pct_incl: 70, next_pct: 60 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepDown, min_pct: 0, max_pct_incl: 60, next_pct: 50 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 0, max_pct_incl: 59, next_pct: 60 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 60, max_pct_incl: 69, next_pct: 70 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 70, max_pct_incl: 79, next_pct: 80 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 80, max_pct_incl: 89, next_pct: 90 },
+    SamplingGradientStepRule { direction: SamplingGradientDirection::StepUp, min_pct: 90, max_pct_incl: u32::MAX, next_pct: 100 },
+];
+
+pub(crate) fn resolve_sampling_gradient_step(
+    current_scale_pct: u32,
+    direction: SamplingGradientDirection,
+    floor_pct: u32,
+) -> u32 {
+    let raw = appsdk_table_engine::decide(
+        SAMPLING_GRADIENT_STEP_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.direction == direction
+                && current_scale_pct >= row.min_pct
+                && current_scale_pct <= row.max_pct_incl
+        },
+        |row| Ok(row.next_pct),
+    )
+    .expect("complete disjoint SAMPLING_GRADIENT_STEP_RULES")[0];
+    match direction {
+        SamplingGradientDirection::StepDown => raw.max(floor_pct).min(100),
+        SamplingGradientDirection::StepUp => raw.clamp(floor_pct, 100),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
