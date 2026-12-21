@@ -1186,7 +1186,7 @@ export class MacRemoteWindowClient {
     const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
     const networkPathHint: 'lan' | 'wan' = iceTransportPolicy === 'relay'
       ? 'wan'
-      : this.snapshot.preferredLocalIp ? 'lan' : 'wan';
+      : (this.snapshot.preferredLocalIp || isPrivateLanHostIp(this.transport.getConnectedHostIp?.())) ? 'lan' : 'wan';
     const payload: RemoteWindowStreamStartRequestV2Payload = {
       requestId,
       streamId,
