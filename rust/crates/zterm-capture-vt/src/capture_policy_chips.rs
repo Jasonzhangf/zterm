@@ -57,6 +57,22 @@ pub const DEFAULT_VT_RATE_CONTROL_COLD_POLICY: VtRateControlColdPolicy = VtRateC
     atlas_cap_bytes: 1_200_000,
 };
 
+/// Builds the active VideoToolbox cold policy from the SHA-256-locked `zterm-network` profile.
+pub fn active_vt_rate_control_cold_policy() -> VtRateControlColdPolicy {
+    let vt = zterm_network::active_network_policy().profile.vt_rate;
+    VtRateControlColdPolicy {
+        rules: VT_RATE_CONTROL_RULES,
+        window_divisor_lan: vt.window_divisor_lan,
+        window_divisor_wan: vt.window_divisor_wan,
+        min_floor_lan_standard: vt.min_floor_lan_standard,
+        min_floor_lan_atlas: vt.min_floor_lan_atlas,
+        min_floor_wan_standard: vt.min_floor_wan_standard,
+        min_floor_wan_atlas: vt.min_floor_wan_atlas,
+        atlas_multiplier_pct: vt.atlas_multiplier_pct,
+        atlas_cap_bytes: vt.atlas_cap_bytes,
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct VtRateControlHotInput {
     pub bitrate_bps: u32,

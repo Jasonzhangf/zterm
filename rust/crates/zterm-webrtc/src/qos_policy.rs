@@ -370,7 +370,7 @@ pub(crate) fn resolve_qos_adaptive_ceiling_probe_policy(
     high_res_4k: bool,
     is_atlas: bool,
 ) -> QosAdaptiveCeilingProbePolicy {
-    appsdk_table_engine::decide(
+    let mut policy = appsdk_table_engine::decide(
         QOS_ADAPTIVE_CEILING_PROBE_RULES,
         appsdk_table_engine::Mode::Unique,
         |row| {
@@ -380,7 +380,28 @@ pub(crate) fn resolve_qos_adaptive_ceiling_probe_policy(
         },
         |row| Ok(row.policy),
     )
-    .expect("complete QOS adaptive ceiling probe rules")[0]
+    .expect("complete QOS adaptive ceiling probe rules")[0];
+    let cfg = zterm_network::active_network_policy().profile.probe;
+    match path_class {
+        NetworkPathClass::LanDirect => {
+            policy.clean_ticks_required = cfg.lan_clean_ticks_required;
+            policy.step_num = cfg.lan_step_num;
+            policy.step_add_bps = cfg.lan_step_add_bps;
+        }
+        NetworkPathClass::WanDirect => {
+            policy.clean_ticks_required = cfg.wan_clean_ticks_required;
+            policy.step_num = cfg.wan_step_num;
+            policy.step_add_bps = cfg.wan_step_add_bps;
+            policy.max_probe_jitter_ms = cfg.wan_max_jitter_ms;
+        }
+        NetworkPathClass::Relay => {
+            policy.clean_ticks_required = cfg.relay_clean_ticks_required;
+            policy.step_num = cfg.relay_step_num;
+            policy.step_add_bps = cfg.relay_step_add_bps;
+            policy.max_probe_jitter_ms = cfg.relay_max_jitter_ms;
+        }
+    }
+    policy
 }
 
 #[derive(Debug, Clone, Copy)]

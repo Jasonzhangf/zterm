@@ -1321,7 +1321,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lastAppliedVtFps = fps
         lastAppliedVtGop = keyframeIntervalSec
         lastAppliedVtLanDirect = isLan
-        let windowSec = 0.25
+        let windowSec = Double(max(1, zterm_vt_window_ms(isLan))) / 1000.0
         let effectiveAvgBitrate = zterm_vt_effective_average_bitrate_bps(bitrateBps, fps, self.captureCeilingFps)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: max(1, fps)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: effectiveAvgBitrate))
@@ -2349,13 +2349,16 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.unlock()
 
         if let compactBps {
-            let compactAvgBps = min(compactBps, 2_000_000)
+            var compactAvgBps: UInt32 = 0
+            var compactWindowBytes: UInt32 = 0
+            var compactWindowMs: UInt32 = 0
+            var compactMaxQp: UInt32 = 51
+            zterm_vt_compact_idr_plan(compactBps, &compactAvgBps, &compactWindowBytes, &compactWindowMs, &compactMaxQp)
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactAvgBps))
-            let compactWindowSec = 0.20
-            let compactWindowBytes = min(85_000, max(28_000, Int64(Double(compactAvgBps) * 1.05 / 8.0 * compactWindowSec)))
+            let compactWindowSec = Double(max(1, compactWindowMs)) / 1000.0
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
             if #available(macOS 12.0, *) {
-                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 51))
+                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: Int(min(51, compactMaxQp))))
             }
         } else if shouldRestoreRate {
             applyDynamicRateProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop, forceApply: true)

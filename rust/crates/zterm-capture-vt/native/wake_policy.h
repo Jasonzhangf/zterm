@@ -32,3 +32,8 @@ void zterm_vt_rate_control_plan(uint32_t bitrate_bps, bool is_atlas,
 
 uint32_t zterm_vt_effective_average_bitrate_bps(uint32_t bitrate_bps,
     uint32_t target_fps, uint32_t ceiling_fps);
+
+uint32_t zterm_vt_window_ms(bool is_lan_direct);
+
+void zterm_vt_compact_idr_plan(uint32_t requested_bps, uint32_t *out_avg_bps,
+    uint32_t *out_window_bytes, uint32_t *out_window_ms, uint32_t *out_max_qp);

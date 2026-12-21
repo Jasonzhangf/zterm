@@ -181,6 +181,17 @@ async fn main() -> anyhow::Result<()> {
         "initialized macOS idle system sleep guard"
     );
 
+    let net_policy = zterm_network::active_network_policy();
+    tracing::info!(
+        policy_version = %net_policy.policy_version,
+        baseline_commit = %net_policy.baseline_commit,
+        lock_status = net_policy.lock_status.as_str(),
+        lock_sha256 = %net_policy.active_sha256,
+        override_active = matches!(net_policy.lock_status, zterm_network::PolicyLockStatus::OverrideActive),
+        rejected_reason = net_policy.rejected_reason.as_deref().unwrap_or(""),
+        "zterm-network policy loaded and lock verified"
+    );
+
     let _ = tokio::task::spawn_blocking(|| crate::virtual_display::recover_orphaned_virtual_display_state(false)).await;
 
     let state = Arc::new(AppState {
@@ -763,6 +774,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "activeStreams": active_streams,
         "activeGroups": active_groups,
         "desktopStage": desktop_stage_json,
+        "networkPolicy": zterm_network::build_status_json(),
     });
     #[cfg(windows)]
     let snapshot = {

@@ -1037,22 +1037,23 @@ mod qos_tests {
 
     #[test]
     fn non_lan_pacer_respects_qos_cuts_instead_of_blasting_12mbps() {
+        let pacer_cfg = zterm_network::active_network_policy().profile.pacer;
         let wan_policy = resolve_pacer_policy(false, false);
         assert!(!wan_policy.bypass);
-        assert_eq!(wan_policy.burst_bytes, WAN_DIRECT_PACER_MAX_BURST_BYTES);
-        assert_eq!(wan_policy.floor_bps, WAN_DIRECT_PACER_FLOOR_BPS);
+        assert_eq!(wan_policy.burst_bytes, pacer_cfg.wan_direct_burst_bytes as f64);
+        assert_eq!(wan_policy.floor_bps, pacer_cfg.wan_direct_floor_bps);
 
         let lan_policy = resolve_pacer_policy(false, true);
         assert!(lan_policy.bypass);
-        assert_eq!(lan_policy.burst_bytes, 96_000.0);
-        assert_eq!(lan_policy.cap_bps, 140_000_000);
-        assert_eq!(lan_policy.max_sleep_ms, 3);
+        assert_eq!(lan_policy.burst_bytes, pacer_cfg.lan_direct_burst_bytes as f64);
+        assert_eq!(lan_policy.cap_bps, pacer_cfg.lan_direct_cap_bps);
+        assert_eq!(lan_policy.max_sleep_ms, pacer_cfg.lan_direct_max_sleep_ms);
 
         let relay_policy = resolve_pacer_policy(true, true);
         assert!(!relay_policy.bypass);
-        assert_eq!(relay_policy.burst_bytes, PACER_MAX_BURST_BYTES);
-        assert_eq!(relay_policy.floor_bps, RELAY_PACER_FLOOR_BPS);
-        assert_eq!(relay_policy.cap_bps, RELAY_PACER_MAX_BPS);
+        assert_eq!(relay_policy.burst_bytes, pacer_cfg.relay_burst_bytes as f64);
+        assert_eq!(relay_policy.floor_bps, pacer_cfg.relay_floor_bps);
+        assert_eq!(relay_policy.cap_bps, pacer_cfg.relay_cap_bps);
 
         // Dynamic anti-burst pacing: WAN floor 1 Mbps (1.50x, uncapped up to 200 Mbps),
         // Relay floor 650 kbps (1.35x, uncapped up to 200 Mbps).

@@ -2763,6 +2763,7 @@ dependencies = [
  "tokio",
  "tracing",
  "windows",
+ "zterm-network",
 ]
 
 [[package]]
@@ -2822,9 +2823,24 @@ dependencies = [
  "zterm-clipboard",
  "zterm-core",
  "zterm-input",
+ "zterm-network",
  "zterm-protocol",
  "zterm-virtual-mic",
  "zterm-webrtc",
+]
+
+[[package]]
+name = "zterm-network"
+version = "0.1.0"
+dependencies = [
+ "appsdk-chip-compiler",
+ "appsdk-table-engine",
+ "hex",
+ "pipeline_runtime",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]
@@ -2861,5 +2877,6 @@ dependencies = [
  "tracing",
  "webrtc",
  "zterm-capture-vt",
+ "zterm-network",
  "zterm-protocol",
 ]

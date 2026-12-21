@@ -26,6 +26,11 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("MacWindowCaptureFilterPolicy", "windowId", "zterm_capture_vt::MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC", "/api/targets", "zterm-capture-vt", false),
     ObjectRule::new("VideoToolboxRateControlPolicy", "encoderKey", "zterm_capture_vt::VT_RATE_CONTROL_RULES", "/api/status#activeEncoders", "zterm-capture-vt", false),
     ObjectRule::new("VideoQos", "streamId", "zterm_webrtc::qos_fsm", "/api/status#activeStreams", "qos_fsm", true),
+    ObjectRule::new("NetworkPolicyProfile", "policyVersion", "zterm_network::config::ActiveNetworkPolicy", "/api/status#networkPolicy", "zterm_network", true),
+    ObjectRule::new("NetworkScenarioPolicy", "streamId", "zterm_network::scenario::SCENARIO_FSM_TRANSITIONS", "/api/status#networkPolicy", "zterm_network", true),
+    ObjectRule::new("NetworkRoutePolicy", "streamId", "zterm_network::route_fsm::NETWORK_ROUTE_TRANSITIONS", "/api/status#networkPolicy", "zterm_network", true),
+    ObjectRule::new("NetworkIcePolicy", "streamId", "zterm_network::ice_policy::ICE_CANDIDATE_SCHEDULE_RULES", "/api/status#networkPolicy", "zterm_network", false),
+    ObjectRule::new("NetworkPacerPolicy", "streamId", "zterm_network::pacer_policy::PACER_POLICY_RULES", "/api/status#networkPolicy", "zterm_network", false),
     ObjectRule::new("PliRecoveryPolicy", "streamId", "zterm_webrtc::PLI_RECOVERY_ESCALATION_RULES", "/api/status#activeStreams", "zterm_webrtc", false),
     ObjectRule::new("VideoQosPreferencePolicy", "streamId", "zterm_webrtc::QOS_PREFERENCE_PRIORITY_RULES", "/api/status#activeStreams", "zterm_webrtc", false),
     ObjectRule::new("StageTransfer", "streamId", "input_dispatch::TRANSFER_GRANTS", "/api/status#desktopStage", "remote_window_input", false),
@@ -106,6 +111,11 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "RemoteInput", relation: "injects_windows_key_via", to: "WindowsKeyInjection", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "selects_windows_capture_via", to: "WindowsCaptureInputPolicy", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "MediaHost", relation: "exposes", to: "Graph", cardinality: "1..*", direction: "forward" },
+    RelationRule { from: "MediaHost", relation: "locks_network_policy_via", to: "NetworkPolicyProfile", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "NetworkPolicyProfile", relation: "selects_scenario_via", to: "NetworkScenarioPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "NetworkPolicyProfile", relation: "routes_via", to: "NetworkRoutePolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "NetworkPolicyProfile", relation: "schedules_ice_via", to: "NetworkIcePolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "NetworkPolicyProfile", relation: "paces_via", to: "NetworkPacerPolicy", cardinality: "1..1", direction: "downward" },
 ];
 pub struct WsPermissionRule {
     pub actor: &'static str,

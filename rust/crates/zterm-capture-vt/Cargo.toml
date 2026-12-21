@@ -13,6 +13,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+zterm-network = { path = "../zterm-network" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
