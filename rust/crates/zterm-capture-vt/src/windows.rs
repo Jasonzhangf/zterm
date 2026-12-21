@@ -1247,7 +1247,9 @@ fn feed_atlas_frames(
         for &[_, wid, dx, dy, dw, dh] in &tiles {
             let hwnd = wid as isize;
             let mut win_rect = Rect::default();
-            if unsafe { IsWindow(hwnd) == 0 || GetWindowRect(hwnd, &mut win_rect) == 0 } {
+            if unsafe {
+                IsWindow(hwnd) == 0 || IsIconic(hwnd) != 0 || GetWindowRect(hwnd, &mut win_rect) == 0
+            } {
                 continue;
             }
             let raw_w = (win_rect.right - win_rect.left).max(1);
@@ -2514,6 +2516,7 @@ mod tests {
             intentional_restart: AtomicBool::new(false),
             sampling_scale_pct: AtomicU32::new(100),
             lan_subscribers: AtomicUsize::new(0),
+            encoder_priority_mode: AtomicU8::new(0),
             applied_bitrate_bps: AtomicU32::new(12_000_000),
             applied_fps: AtomicU32::new(60),
             last_restart_at: Mutex::new(Instant::now()),

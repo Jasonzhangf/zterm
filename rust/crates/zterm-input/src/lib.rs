@@ -167,13 +167,12 @@ mod remembered_input_tests {
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused, focus_app_window,
-    focus_remembered_input_box, focus_specific_window, frontmost_app_pid, frontmost_focused_window,
-    get_window_bounds,
-    get_window_owner_name,
-    is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_already_focused,
-    list_visible_app_windows,
-    main_display_bounds, process_path_for_pid, remember_clicked_input_box, resize_app_window, set_window_bounds,
+    close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused,
+    ensure_window_capturable, focus_app_window, focus_remembered_input_box, focus_specific_window,
+    frontmost_app_pid, frontmost_focused_window, get_window_bounds, get_window_owner_name,
+    is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_alive,
+    is_window_already_focused, list_visible_app_windows, main_display_bounds,
+    process_path_for_pid, remember_clicked_input_box, resize_app_window, set_window_bounds,
     set_window_bounds_for_window, set_window_minimized, window_at_point, InputCommand,
     InputExecutor,
 };
@@ -207,8 +206,8 @@ pub fn is_window_already_focused(_pid: i32, _window_id: u32) -> bool {
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    ensure_text_input_focused, focus_app_window, focus_remembered_input_box, focus_specific_window,
-    get_window_bounds,
+    ensure_text_input_focused, ensure_window_capturable, focus_app_window,
+    focus_remembered_input_box, focus_specific_window, get_window_bounds, is_window_alive,
     main_display_bounds, remember_clicked_input_box, resize_app_window, set_active_x11_display,
     set_window_bounds, set_window_bounds_for_window, set_window_minimized, InputCommand,
     InputExecutor,
@@ -218,9 +217,9 @@ pub use linux::{
 mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{
-    close_app_window, ensure_text_input_focused, focus_app_window, focus_remembered_input_box,
-    focus_specific_window, frontmost_focused_window, get_window_bounds, is_window_already_focused,
-    is_window_minimized, list_visible_app_windows, main_display_bounds,
-    remember_clicked_input_box, resize_app_window, set_window_bounds, set_window_bounds_for_window,
-    set_window_minimized, InputCommand, InputExecutor,
+    close_app_window, ensure_text_input_focused, ensure_window_capturable, focus_app_window,
+    focus_remembered_input_box, focus_specific_window, frontmost_focused_window, get_window_bounds,
+    is_window_alive, is_window_already_focused, is_window_minimized, list_visible_app_windows,
+    main_display_bounds, remember_clicked_input_box, resize_app_window, set_window_bounds,
+    set_window_bounds_for_window, set_window_minimized, InputCommand, InputExecutor,
 };

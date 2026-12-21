@@ -354,6 +354,25 @@ pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
     }
 }
 
+pub fn is_window_alive(window_id: u32) -> bool {
+    get_window_bounds(window_id).is_some()
+}
+
+pub fn ensure_window_capturable(pid: i32, window_id: u32) -> Option<(f64, f64, f64, f64)> {
+    if let Some(bounds) = get_window_bounds(window_id) {
+        return Some(bounds);
+    }
+    if pid > 0 && window_id > 0 && set_window_minimized(pid, window_id, false) {
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if let Some(bounds) = get_window_bounds(window_id) {
+                return Some(bounds);
+            }
+        }
+    }
+    None
+}
+
 fn observe_exact_window(pid: i32, window_id: u32) -> Option<bool> {
     unsafe {
         let list = CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, window_id);

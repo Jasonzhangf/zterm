@@ -1180,6 +1180,199 @@ pub fn mac_pointer_event_chips() -> impl CompositeChip<
     )
 }
 
+// =============================================================================================
+// Circuit 11: Window capture readiness  (classify -> decide readiness action)
+// =============================================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowReadinessAction {
+    RejectClosed,
+    RestoreNoActivateAndClamp,
+    AliveMinimized,
+    ClampOnscreenNoActivate,
+    Ready,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowReadinessFacts {
+    pub window_exists: bool,
+    pub is_minimized: bool,
+    pub allow_restore: bool,
+    pub offscreen_clipped: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowReadinessRule {
+    pub window_exists: Option<bool>,
+    pub is_minimized: Option<bool>,
+    pub allow_restore: Option<bool>,
+    pub offscreen_clipped: Option<bool>,
+    pub action: WindowReadinessAction,
+}
+
+// @table:decisions object=WindowCaptureReadiness module=zterm_input
+pub const WINDOW_READINESS_RULES: &[WindowReadinessRule] = &[
+    WindowReadinessRule {
+        window_exists: Some(false),
+        is_minimized: None,
+        allow_restore: None,
+        offscreen_clipped: None,
+        action: WindowReadinessAction::RejectClosed,
+    },
+    WindowReadinessRule {
+        window_exists: Some(true),
+        is_minimized: Some(true),
+        allow_restore: Some(true),
+        offscreen_clipped: None,
+        action: WindowReadinessAction::RestoreNoActivateAndClamp,
+    },
+    WindowReadinessRule {
+        window_exists: Some(true),
+        is_minimized: Some(true),
+        allow_restore: Some(false),
+        offscreen_clipped: None,
+        action: WindowReadinessAction::AliveMinimized,
+    },
+    WindowReadinessRule {
+        window_exists: Some(true),
+        is_minimized: Some(false),
+        allow_restore: Some(true),
+        offscreen_clipped: Some(true),
+        action: WindowReadinessAction::ClampOnscreenNoActivate,
+    },
+    WindowReadinessRule {
+        window_exists: Some(true),
+        is_minimized: Some(false),
+        allow_restore: Some(true),
+        offscreen_clipped: Some(false),
+        action: WindowReadinessAction::Ready,
+    },
+    WindowReadinessRule {
+        window_exists: Some(true),
+        is_minimized: Some(false),
+        allow_restore: Some(false),
+        offscreen_clipped: None,
+        action: WindowReadinessAction::Ready,
+    },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowReadinessColdPolicy {
+    pub rules: &'static [WindowReadinessRule],
+}
+
+pub const DEFAULT_WINDOW_READINESS_COLD_POLICY: WindowReadinessColdPolicy =
+    WindowReadinessColdPolicy {
+        rules: WINDOW_READINESS_RULES,
+    };
+
+fn chip_classify_window_readiness(
+    _cold: &WindowReadinessColdPolicy,
+    facts: WindowReadinessFacts,
+) -> Result<WindowReadinessFacts, String> {
+    Ok(facts)
+}
+
+fn chip_decide_window_readiness(
+    cold: &WindowReadinessColdPolicy,
+    facts: WindowReadinessFacts,
+) -> Result<WindowReadinessAction, String> {
+    table_engine::decide(
+        cold.rules,
+        table_engine::Mode::Unique,
+        |row| {
+            row.window_exists.is_none_or(|v| v == facts.window_exists)
+                && row.is_minimized.is_none_or(|v| v == facts.is_minimized)
+                && row.allow_restore.is_none_or(|v| v == facts.allow_restore)
+                && row.offscreen_clipped.is_none_or(|v| v == facts.offscreen_clipped)
+        },
+        |row| Ok(row.action),
+    )
+    .map(|plan| plan[0])
+    .map_err(str::to_string)
+}
+
+#[compile_chips(typed)]
+pub fn window_readiness_chips() -> impl CompositeChip<
+    WindowReadinessColdPolicy,
+    WindowReadinessFacts,
+    WindowReadinessAction,
+> {
+    const { assert!(std::mem::size_of::<WindowReadinessFacts>() <= 128); }
+    const { assert!(std::mem::size_of::<WindowReadinessAction>() <= 128); }
+    StaticChain::bind_chips(
+        "input.window.readiness",
+        "window_readiness_facts",
+        "window_readiness_action",
+        [
+            Chip::new(
+                "classify_window_readiness",
+                "window_readiness_facts",
+                "window_readiness_classified",
+                Effect::Pure,
+                chip_classify_window_readiness,
+            ),
+            Chip::new(
+                "decide_window_readiness",
+                "window_readiness_classified",
+                "window_readiness_action",
+                Effect::Pure,
+                chip_decide_window_readiness,
+            ),
+        ],
+    )
+}
+
+/// Computes an onscreen origin `(nx, ny)` when less than half of `(wx, wy, ww, wh)`
+/// overlaps the attached monitor `work_areas`. Returns `None` when the window is already
+/// sufficiently visible or when no valid work area exists.
+pub fn compute_clamped_window_origin(
+    wx: f64,
+    wy: f64,
+    ww: f64,
+    wh: f64,
+    work_areas: &[(f64, f64, f64, f64)],
+) -> Option<(f64, f64)> {
+    if work_areas.is_empty()
+        || !wx.is_finite()
+        || !wy.is_finite()
+        || !ww.is_finite()
+        || !wh.is_finite()
+        || ww < 32.0
+        || wh < 32.0
+    {
+        return None;
+    }
+    let win_area = ww * wh;
+    let mut total_overlap = 0.0_f64;
+    for &(dx, dy, dw, dh) in work_areas {
+        if dw <= 0.0 || dh <= 0.0 {
+            continue;
+        }
+        let ox = (wx + ww).min(dx + dw) - wx.max(dx);
+        let oy = (wy + wh).min(dy + dh) - wy.max(dy);
+        if ox > 0.0 && oy > 0.0 {
+            total_overlap = (total_overlap + ox * oy).min(win_area);
+        }
+    }
+    if total_overlap / win_area >= 0.50 {
+        return None;
+    }
+    let wcx = wx + ww * 0.5;
+    let wcy = wy + wh * 0.5;
+    let &(dx, dy, dw, dh) = work_areas
+        .iter()
+        .filter(|&&(_, _, dw, dh)| dw > 0.0 && dh > 0.0)
+        .min_by(|&&(ax, ay, aw, ah), &&(bx, by, bw, bh)| {
+            let da = (wcx - (ax + aw * 0.5)).powi(2) + (wcy - (ay + ah * 0.5)).powi(2);
+            let db = (wcx - (bx + bw * 0.5)).powi(2) + (wcy - (by + bh * 0.5)).powi(2);
+            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+        })?;
+    let nx = wx.clamp(dx, (dx + dw - ww).max(dx));
+    let ny = wy.clamp(dy, (dy + dh - wh).max(dy));
+    ((nx - wx).abs() > 1.0 || (ny - wy).abs() > 1.0).then_some((nx, ny))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1589,6 +1782,66 @@ mod tests {
                 btn_id: 2,
                 cg_event_type: CG_EVENT_OTHER_MOUSE_DOWN,
             }
+        );
+    }
+
+    #[test]
+    fn window_readiness_circuit_covers_all_16_combinations() {
+        for window_exists in [false, true] {
+            for is_minimized in [false, true] {
+                for allow_restore in [false, true] {
+                    for offscreen_clipped in [false, true] {
+                        let expected = match (window_exists, is_minimized, allow_restore, offscreen_clipped) {
+                            (false, _, _, _) => WindowReadinessAction::RejectClosed,
+                            (true, true, true, _) => WindowReadinessAction::RestoreNoActivateAndClamp,
+                            (true, true, false, _) => WindowReadinessAction::AliveMinimized,
+                            (true, false, true, true) => WindowReadinessAction::ClampOnscreenNoActivate,
+                            (true, false, _, _) => WindowReadinessAction::Ready,
+                        };
+                        let actual = window_readiness_chips()
+                            .run(
+                                &DEFAULT_WINDOW_READINESS_COLD_POLICY,
+                                WindowReadinessFacts {
+                                    window_exists,
+                                    is_minimized,
+                                    allow_restore,
+                                    offscreen_clipped,
+                                },
+                            )
+                            .expect("unique disjoint window readiness rule");
+                        assert_eq!(
+                            actual, expected,
+                            "mismatch for ({window_exists}, {is_minimized}, {allow_restore}, {offscreen_clipped})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compute_clamped_window_origin_restores_offscreen_wechat_and_keeps_onscreen_windows() {
+        // Exact WeChat repro on jason-hw-desktop: only 8px horizontally visible on 3840x2160 monitor.
+        let primary = [(0.0, 0.0, 3840.0, 2120.0)];
+        assert_eq!(
+            compute_clamped_window_origin(3832.0, -8.0, 816.0, 960.0, &primary),
+            Some((3024.0, 0.0))
+        );
+        // Already onscreen window must not move.
+        assert_eq!(
+            compute_clamped_window_origin(100.0, 100.0, 816.0, 960.0, &primary),
+            None
+        );
+        // Window cleanly positioned on a secondary display must not move.
+        let dual = [(0.0, 0.0, 3840.0, 2120.0), (3840.0, 0.0, 1920.0, 1080.0)];
+        assert_eq!(
+            compute_clamped_window_origin(3840.0, 0.0, 1920.0, 1080.0, &dual),
+            None
+        );
+        // Oversized window larger than the monitor clamps to the monitor origin.
+        assert_eq!(
+            compute_clamped_window_origin(-2000.0, -1500.0, 4200.0, 2600.0, &primary),
+            Some((0.0, 0.0))
         );
     }
 }
