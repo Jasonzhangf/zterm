@@ -1321,7 +1321,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lastAppliedVtFps = fps
         lastAppliedVtGop = keyframeIntervalSec
         lastAppliedVtLanDirect = isLan
-        let windowSec = 1.0
+        let windowSec = 0.25
         let effectiveAvgBitrate = zterm_vt_effective_average_bitrate_bps(bitrateBps, fps, self.captureCeilingFps)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: max(1, fps)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: effectiveAvgBitrate))
@@ -2349,9 +2349,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.unlock()
 
         if let compactBps {
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactBps))
-            let compactWindowSec = 1.0
-            let compactWindowBytes = max(120_000, Int64(Double(compactBps) * 1.10 / 8.0))
+            let compactAvgBps = min(compactBps, 2_000_000)
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactAvgBps))
+            let compactWindowSec = 0.20
+            let compactWindowBytes = min(85_000, max(28_000, Int64(Double(compactAvgBps) * 1.05 / 8.0 * compactWindowSec)))
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
             if #available(macOS 12.0, *) {
                 VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 51))
