@@ -1,11 +1,5 @@
-import { normalizeWireLines } from '../../connection/terminal-buffer';
-import type { TerminalBufferPayload, TerminalCell } from '../../connection/types';
-import {
-  TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS,
-  TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS,
-  TERMINAL_BUFFER_SYNC_FRAME_MAX_RETAINED_BYTES,
-  TERMINAL_BUFFER_SYNC_FRAME_MAX_SPAN_LINES,
-} from '../../connection/types';
+import type { TerminalBufferPayload } from '../../connection/types';
+import { evalTerminalWasm } from '../zterm-terminal-wasm';
 import type {
   BufferFrameAssemblyError,
   BufferFrameAssemblyRepairRange,
@@ -54,45 +48,92 @@ export type BufferFrameAssemblyResult =
       repairRevision: number | null;
     };
 
-interface ValidatedFrameChunk {
+interface FrameStateSummaryWasm {
   frameKey: string;
   revision: number;
   frameStartIndex: number;
   frameEndIndex: number;
-  frameChunkIndex: number;
   frameChunkCount: number;
   generatedAt: number;
-  startIndex: number;
-  endIndex: number;
+  firstReceivedAt: number;
+  retainedBytes: number;
+  chunks: readonly {
+    chunkIndex: number;
+    payload: Record<string, unknown>;
+  }[];
 }
 
-function readStrictInteger(value: unknown) {
-  return typeof value === 'number' && Number.isSafeInteger(value)
-    ? value
-    : null;
+interface FrameStateOutputWasm {
+  frameKey: string;
+  revision: number;
+  frameStartIndex: number;
+  frameEndIndex: number;
+  frameChunkCount: number;
+  generatedAt: number;
+  firstReceivedAt: number;
+  retainedBytes: number;
 }
 
-function scalarSignature(value: unknown) {
-  return typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string'
-    ? String(value)
-    : 'null';
+type FrameChunkSourceWasm = 'empty' | 'current';
+type FrameStatePolicyWasm = 'keep' | 'clear';
+
+interface FrameRejectedActionWasm {
+  kind: 'rejected';
+  error: BufferFrameAssemblyError;
+  statePolicy: FrameStatePolicyWasm;
+  repairRange: BufferFrameAssemblyRepairRange | null;
+  repairRevision: number | null;
 }
 
-function cursorIdentitySignature(cursor: TerminalBufferPayload['cursor']) {
-  return `${scalarSignature(cursor?.rowIndex ?? null)}:${scalarSignature(cursor?.col ?? null)}:${scalarSignature(cursor?.visible ?? null)}`;
+interface FramePendingKeepActionWasm {
+  kind: 'pending-keep';
+  state: FrameStateOutputWasm;
+  supersededFrameKey: string | null;
 }
 
-function frameMetadataSignature(payload: TerminalBufferPayload) {
-  return [
-    scalarSignature(payload.requestSentAt),
-    scalarSignature(payload.availableStartIndex),
-    scalarSignature(payload.availableEndIndex),
-    scalarSignature(payload.cols),
-    scalarSignature(payload.rows),
-    scalarSignature(payload.cursorKeysApp),
-    cursorIdentitySignature(payload.cursor),
-  ].join(':');
+interface FramePendingStoreActionWasm {
+  kind: 'pending-store';
+  state: FrameStateOutputWasm;
+  chunkSource: FrameChunkSourceWasm;
+  supersededFrameKey: string | null;
 }
+
+interface FrameCompleteActionWasm {
+  kind: 'complete';
+  frameStartIndex: number;
+  frameEndIndex: number;
+  chunkIndices: readonly number[];
+}
+
+interface FramePassthroughActionWasm {
+  kind: 'passthrough';
+}
+
+type FrameAssembleActionWasm =
+  | FramePassthroughActionWasm
+  | FramePendingKeepActionWasm
+  | FramePendingStoreActionWasm
+  | FrameCompleteActionWasm
+  | FrameRejectedActionWasm;
+
+type FrameExpireOutcomeWasm =
+  | { kind: 'none' }
+  | FrameRejectedActionWasm;
+
+interface FrameAssembleRequestWasm {
+  current: FrameStateSummaryWasm | null;
+  payload: TerminalBufferPayload;
+  previousChunk: TerminalBufferPayload | null;
+  payloadBytes: number;
+  receivedAt: number;
+}
+
+interface FrameExpireRequestWasm {
+  current: FrameStateSummaryWasm | null;
+  receivedAt: number;
+}
+
+const payloadEncoder = new TextEncoder();
 
 function requireReceivedAt(value: number) {
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -102,192 +143,154 @@ function requireReceivedAt(value: number) {
 }
 
 function measurePayloadBytes(payload: TerminalBufferPayload) {
-  return new TextEncoder().encode(JSON.stringify(payload)).byteLength;
+  return payloadEncoder.encode(JSON.stringify(payload)).byteLength;
 }
 
-function stateRepairRange(state: BufferFrameAssemblyState | null): BufferFrameAssemblyRepairRange | null {
-  return state
-    ? { startIndex: state.frameStartIndex, endIndex: state.frameEndIndex }
-    : null;
-}
-
-function payloadFrameRepairRange(payload: TerminalBufferPayload): BufferFrameAssemblyRepairRange | null {
-  const startIndex = readStrictInteger(payload.frameStartIndex);
-  const endIndex = readStrictInteger(payload.frameEndIndex);
-  return startIndex !== null && startIndex >= 0 && endIndex !== null && endIndex > startIndex
-    ? { startIndex, endIndex }
-    : null;
-}
-
-function rejectedFrameRepairRange(
-  current: BufferFrameAssemblyState | null,
-  payload: TerminalBufferPayload,
-) {
-  return stateRepairRange(current) ?? payloadFrameRepairRange(payload);
-}
-
-function rejectedFrame(
-  error: BufferFrameAssemblyError,
-  state: BufferFrameAssemblyState | null,
-  repairRange: BufferFrameAssemblyRepairRange | null,
-  repairRevision: number | null,
-): BufferFrameAssemblyResult {
-  return { kind: 'rejected', error, state, repairRange, repairRevision };
-}
-
-function readWireLineIndex(line: TerminalBufferPayload['lines'][number]) {
-  if ('i' in line) {
-    return readStrictInteger(line.i);
-  }
-  return readStrictInteger(line.index);
-}
-
-function validateFrameChunkMetadata(payload: TerminalBufferPayload): ValidatedFrameChunk | null {
-  const frameChunkCount = readStrictInteger(payload.frameChunkCount);
-  if (frameChunkCount === null || frameChunkCount <= 1) {
-    return null;
-  }
-  const revision = readStrictInteger(payload.revision);
-  const frameStartIndex = readStrictInteger(payload.frameStartIndex);
-  const frameEndIndex = readStrictInteger(payload.frameEndIndex);
-  const frameChunkIndex = readStrictInteger(payload.frameChunkIndex);
-  const generatedAt = readStrictInteger(payload.generatedAt);
-  const startIndex = readStrictInteger(payload.startIndex);
-  const endIndex = readStrictInteger(payload.endIndex);
-  if (
-    revision === null || revision <= 0
-    || frameStartIndex === null || frameStartIndex < 0
-    || frameEndIndex === null || frameEndIndex <= frameStartIndex
-    || frameChunkIndex === null || frameChunkIndex < 0 || frameChunkIndex >= frameChunkCount
-    || generatedAt === null || generatedAt <= 0
-    || startIndex === null || startIndex < frameStartIndex
-    || endIndex === null || endIndex <= startIndex || endIndex > frameEndIndex
-    || frameChunkCount > frameEndIndex - frameStartIndex
-  ) {
-    return null;
-  }
+function projectChunkPayload(payload: TerminalBufferPayload): Record<string, unknown> {
   return {
-    frameKey: `${revision}:${frameStartIndex}:${frameEndIndex}:${generatedAt}:${frameChunkCount}:${frameMetadataSignature(payload)}`,
-    revision,
-    frameStartIndex,
-    frameEndIndex,
-    frameChunkIndex,
-    frameChunkCount,
-    generatedAt,
-    startIndex,
-    endIndex,
+    startIndex: payload.startIndex,
+    endIndex: payload.endIndex,
+    revision: payload.revision,
+    frameStartIndex: payload.frameStartIndex,
+    frameEndIndex: payload.frameEndIndex,
+    frameChunkCount: payload.frameChunkCount,
+    generatedAt: payload.generatedAt,
+    requestSentAt: payload.requestSentAt,
+    availableStartIndex: payload.availableStartIndex,
+    availableEndIndex: payload.availableEndIndex,
+    cols: payload.cols,
+    rows: payload.rows,
+    cursorKeysApp: payload.cursorKeysApp,
+    cursor: payload.cursor,
   };
 }
 
-function rowsEqual(left: TerminalCell[], right: TerminalCell[]) {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    const a = left[index];
-    const b = right[index];
-    if (
-      !a || !b
-      || a.char !== b.char
-      || a.fg !== b.fg
-      || a.bg !== b.bg
-      || a.flags !== b.flags
-      || a.width !== b.width
-    ) {
-      return false;
-    }
-  }
-  return true;
+function summarizeState(state: BufferFrameAssemblyState): FrameStateSummaryWasm {
+  return {
+    frameKey: state.frameKey,
+    revision: state.revision,
+    frameStartIndex: state.frameStartIndex,
+    frameEndIndex: state.frameEndIndex,
+    frameChunkCount: state.frameChunkCount,
+    generatedAt: state.generatedAt,
+    firstReceivedAt: state.firstReceivedAt,
+    retainedBytes: state.retainedBytes,
+    chunks: Array.from(state.chunks.entries()).map(([chunkIndex, payload]) => ({
+      chunkIndex,
+      payload: projectChunkPayload(payload),
+    })),
+  };
 }
 
-function chunkLinesAreDense(payload: TerminalBufferPayload, chunk: ValidatedFrameChunk) {
-  const indexes = payload.lines.map(readWireLineIndex);
-  if (indexes.some((index) => index === null) || indexes.length !== chunk.endIndex - chunk.startIndex) {
-    return false;
-  }
-  for (let offset = 0; offset < indexes.length; offset += 1) {
-    if (indexes[offset] !== chunk.startIndex + offset) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function cursorEqual(left: TerminalBufferPayload['cursor'], right: TerminalBufferPayload['cursor']) {
-  return (
-    (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
-    && (left?.col ?? null) === (right?.col ?? null)
-    && (left?.visible ?? null) === (right?.visible ?? null)
-  );
-}
-
-function frameMetadataEqual(left: TerminalBufferPayload, right: TerminalBufferPayload) {
-  return (
-    left.revision === right.revision
-    && left.frameStartIndex === right.frameStartIndex
-    && left.frameEndIndex === right.frameEndIndex
-    && left.frameChunkCount === right.frameChunkCount
-    && left.generatedAt === right.generatedAt
-    && left.requestSentAt === right.requestSentAt
-    && left.availableStartIndex === right.availableStartIndex
-    && left.availableEndIndex === right.availableEndIndex
-    && left.cols === right.cols
-    && left.rows === right.rows
-    && left.cursorKeysApp === right.cursorKeysApp
-    && cursorEqual(left.cursor, right.cursor)
-  );
-}
-
-function chunksEqual(left: TerminalBufferPayload, right: TerminalBufferPayload) {
-  if (
-    left.startIndex !== right.startIndex
-    || left.endIndex !== right.endIndex
-    || !frameMetadataEqual(left, right)
-  ) {
-    return false;
-  }
-  const leftLines = normalizeWireLines(left.lines, left.cols);
-  const rightLines = normalizeWireLines(right.lines, right.cols);
-  return leftLines.length === rightLines.length && leftLines.every((line, index) => (
-    line.index === rightLines[index]?.index
-    && rowsEqual(line.cells, rightLines[index]!.cells)
-  ));
-}
-
-function createFrameState(
-  chunk: ValidatedFrameChunk,
-  firstReceivedAt: number,
-  retainedBytes: number,
+function buildAssemblyState(
+  output: FrameStateOutputWasm,
+  chunks: Map<number, TerminalBufferPayload>,
 ): BufferFrameAssemblyState {
   return {
-    frameKey: chunk.frameKey,
-    revision: chunk.revision,
-    frameStartIndex: chunk.frameStartIndex,
-    frameEndIndex: chunk.frameEndIndex,
-    frameChunkCount: chunk.frameChunkCount,
-    generatedAt: chunk.generatedAt,
-    firstReceivedAt,
-    retainedBytes,
-    chunks: new Map(),
+    frameKey: output.frameKey,
+    revision: output.revision,
+    frameStartIndex: output.frameStartIndex,
+    frameEndIndex: output.frameEndIndex,
+    frameChunkCount: output.frameChunkCount,
+    generatedAt: output.generatedAt,
+    firstReceivedAt: output.firstReceivedAt,
+    retainedBytes: output.retainedBytes,
+    chunks,
   };
 }
 
-function frameMetadataExceedsResourceLimits(payload: TerminalBufferPayload) {
-  const frameChunkCount = readStrictInteger(payload.frameChunkCount);
-  const frameStartIndex = readStrictInteger(payload.frameStartIndex);
-  const frameEndIndex = readStrictInteger(payload.frameEndIndex);
-  if (
-    frameChunkCount === null
-    || frameStartIndex === null
-    || frameEndIndex === null
-    || frameEndIndex <= frameStartIndex
-  ) {
-    return false;
-  }
-  return (
-    frameChunkCount > TERMINAL_BUFFER_SYNC_FRAME_MAX_CHUNKS
-    || frameEndIndex - frameStartIndex > TERMINAL_BUFFER_SYNC_FRAME_MAX_SPAN_LINES
-  );
+const STATE_SELECTORS: {
+  [K in FrameStatePolicyWasm]: (
+    current: BufferFrameAssemblyState | null,
+  ) => BufferFrameAssemblyState | null;
+} = {
+  keep: (current) => current,
+  clear: () => null,
+};
+
+const CHUNK_SOURCE_BUILDERS: {
+  [K in FrameChunkSourceWasm]: (
+    current: BufferFrameAssemblyState | null,
+  ) => Map<number, TerminalBufferPayload>;
+} = {
+  empty: () => new Map(),
+  current: (current) => new Map(current?.chunks ?? []),
+};
+
+function buildRejectedResult(
+  current: BufferFrameAssemblyState | null,
+  action: FrameRejectedActionWasm,
+): BufferFrameAssemblyResult {
+  const state = STATE_SELECTORS[action.statePolicy](current);
+  return {
+    kind: 'rejected',
+    error: action.error,
+    state,
+    repairRange: action.repairRange,
+    repairRevision: action.repairRevision,
+  };
+}
+
+type FrameActionHandler<K extends FrameAssembleActionWasm['kind']> = (
+  current: BufferFrameAssemblyState | null,
+  payload: TerminalBufferPayload | null,
+  action: Extract<FrameAssembleActionWasm, { kind: K }>,
+) => BufferFrameAssemblyResult;
+
+const ASSEMBLE_ACTION_HANDLERS: {
+  [K in FrameAssembleActionWasm['kind']]: FrameActionHandler<K>;
+} = {
+  passthrough: (_current, payload) => ({
+    kind: 'passthrough',
+    payload: buildBufferSyncIn02FrameAssemblyOutput(payload!),
+    state: null,
+  }),
+  'pending-keep': (current, _payload, action) => ({
+    kind: 'pending',
+    state: current!,
+    supersededFrameKey: action.supersededFrameKey ?? undefined,
+  }),
+  'pending-store': (current, payload, action) => {
+    const chunks = CHUNK_SOURCE_BUILDERS[action.chunkSource](current);
+    chunks.set(payload!.frameChunkIndex as number, payload!);
+    return {
+      kind: 'pending',
+      state: buildAssemblyState(action.state, chunks),
+      supersededFrameKey: action.supersededFrameKey ?? undefined,
+    };
+  },
+  complete: (current, payload, action) => {
+    const chunks = new Map(current?.chunks ?? []);
+    chunks.set(payload!.frameChunkIndex as number, payload!);
+    const orderedChunks = action.chunkIndices.map((chunkIndex) => chunks.get(chunkIndex)!);
+    const firstPayload = orderedChunks[0]!;
+    return {
+      kind: 'complete',
+      state: null,
+      payload: buildBufferSyncIn02FrameAssemblyOutput({
+        ...firstPayload,
+        startIndex: action.frameStartIndex,
+        endIndex: action.frameEndIndex,
+        frameChunkIndex: 0,
+        frameChunkCount: 1,
+        lines: orderedChunks.flatMap((chunk) => chunk.lines),
+      }),
+    };
+  },
+  rejected: (current, _payload, action) => buildRejectedResult(current, action),
+};
+
+function applyAssembleAction(
+  current: BufferFrameAssemblyState | null,
+  payload: TerminalBufferPayload,
+  action: FrameAssembleActionWasm,
+): BufferFrameAssemblyResult {
+  const handler = ASSEMBLE_ACTION_HANDLERS[action.kind] as (
+    current: BufferFrameAssemblyState | null,
+    payload: TerminalBufferPayload | null,
+    action: FrameAssembleActionWasm,
+  ) => BufferFrameAssemblyResult;
+  return handler(current, payload, action);
 }
 
 export function expireBufferSyncFrameAssembly(
@@ -295,60 +298,21 @@ export function expireBufferSyncFrameAssembly(
   receivedAt: number,
 ): BufferFrameAssemblyResult | null {
   const now = requireReceivedAt(receivedAt);
-  if (!current || now - current.firstReceivedAt <= TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS) {
-    return null;
-  }
-  return rejectedFrame(
-    'frame-assembly-expired',
-    null,
-    stateRepairRange(current),
-    current.revision,
+  const outcome = evalTerminalWasm<FrameExpireRequestWasm, FrameExpireOutcomeWasm>(
+    'terminal_frame_expire',
+    {
+      current: current ? summarizeState(current) : null,
+      receivedAt: now,
+    },
   );
-}
-
-function assembleCompleteFrame(state: BufferFrameAssemblyState): BufferFrameAssemblyResult {
-  if (state.chunks.size !== state.frameChunkCount) {
-    return { kind: 'pending', state };
-  }
-  const orderedChunks = Array.from(state.chunks.entries()).sort(([left], [right]) => left - right);
-  let expectedStartIndex = state.frameStartIndex;
-  const firstPayload = orderedChunks[0]?.[1];
-  if (!firstPayload) {
-    return rejectedFrame('non-contiguous-frame', null, stateRepairRange(state), state.revision);
-  }
-  for (let chunkIndex = 0; chunkIndex < orderedChunks.length; chunkIndex += 1) {
-    const [actualChunkIndex, payload] = orderedChunks[chunkIndex]!;
-    if (
-      actualChunkIndex !== chunkIndex
-      || payload.startIndex !== expectedStartIndex
-      || !frameMetadataEqual(firstPayload, payload)
-    ) {
-      return rejectedFrame(
-        actualChunkIndex !== chunkIndex || payload.startIndex !== expectedStartIndex
-          ? 'non-contiguous-frame'
-          : 'inconsistent-frame-metadata',
-        null,
-        stateRepairRange(state),
-        state.revision,
-      );
-    }
-    expectedStartIndex = payload.endIndex;
-  }
-  if (expectedStartIndex !== state.frameEndIndex) {
-    return rejectedFrame('non-contiguous-frame', null, stateRepairRange(state), state.revision);
-  }
-  return {
-    kind: 'complete',
-    state: null,
-    payload: buildBufferSyncIn02FrameAssemblyOutput({
-      ...firstPayload,
-      startIndex: state.frameStartIndex,
-      endIndex: state.frameEndIndex,
-      frameChunkIndex: 0,
-      frameChunkCount: 1,
-      lines: orderedChunks.flatMap(([, payload]) => payload.lines),
-    }),
+  const expireHandlers: {
+    [K in FrameExpireOutcomeWasm['kind']]: (action: Extract<FrameExpireOutcomeWasm, { kind: K }>) => BufferFrameAssemblyResult | null;
+  } = {
+    none: () => null,
+    rejected: (action) => buildRejectedResult(current, action),
   };
+  const handler = expireHandlers[outcome.kind] as (action: FrameExpireOutcomeWasm) => BufferFrameAssemblyResult | null;
+  return handler(outcome);
 }
 
 export function assembleBufferSyncFrameChunk(
@@ -357,165 +321,16 @@ export function assembleBufferSyncFrameChunk(
   receivedAt: number,
 ): BufferFrameAssemblyResult {
   const now = requireReceivedAt(receivedAt);
-  const payloadRevision = readStrictInteger(payload.revision);
-  if (current && payloadRevision !== null && payloadRevision < current.revision) {
-    return rejectedFrame('stale-frame', current, null, payloadRevision);
-  }
-  const incomingSupersedesCurrent = current !== null
-    && payloadRevision !== null
-    && payloadRevision > current.revision;
-  const expired = incomingSupersedesCurrent
-    ? null
-    : expireBufferSyncFrameAssembly(current, now);
-  if (expired) {
-    return expired;
-  }
-  const retainedCurrent = incomingSupersedesCurrent ? null : current;
-  const repairRevision = retainedCurrent?.revision
-    ?? (payloadRevision !== null && payloadRevision > 0 ? payloadRevision : null);
-  const hasChunkWindowMetadata = payload.frameStartIndex !== undefined
-    || payload.frameEndIndex !== undefined
-    || payload.frameChunkIndex !== undefined;
-  const declaredChunkCount = readStrictInteger(payload.frameChunkCount);
-  if (
-    retainedCurrent
-    && payloadRevision === retainedCurrent.revision
-    && (payload.frameChunkCount === undefined || declaredChunkCount === null || declaredChunkCount <= 1)
-  ) {
-    return rejectedFrame(
-      'interleaved-same-revision-frame',
-      null,
-      stateRepairRange(retainedCurrent),
-      retainedCurrent.revision,
-    );
-  }
-  if (payload.frameChunkCount === undefined) {
-    if (hasChunkWindowMetadata) {
-      return rejectedFrame(
-        'invalid-frame-metadata',
-        null,
-        rejectedFrameRepairRange(retainedCurrent, payload),
-        repairRevision,
-      );
-    }
-    return {
-      kind: 'passthrough',
-      payload: buildBufferSyncIn02FrameAssemblyOutput(payload),
-      state: null,
-    };
-  }
-  if (declaredChunkCount === null || declaredChunkCount < 1) {
-    return rejectedFrame(
-      'invalid-frame-metadata',
-      null,
-      rejectedFrameRepairRange(retainedCurrent, payload),
-      repairRevision,
-    );
-  }
-  if (declaredChunkCount === 1) {
-    if (hasChunkWindowMetadata && (
-      payload.frameStartIndex !== payload.startIndex
-      || payload.frameEndIndex !== payload.endIndex
-      || payload.frameChunkIndex !== 0
-    )) {
-      return rejectedFrame(
-        'invalid-frame-metadata',
-        null,
-        payloadFrameRepairRange(payload),
-        repairRevision,
-      );
-    }
-    return {
-      kind: 'passthrough',
-      payload: buildBufferSyncIn02FrameAssemblyOutput(payload),
-      state: null,
-    };
-  }
-
-  const chunk = validateFrameChunkMetadata(payload);
-  if (!chunk) {
-    if (retainedCurrent && payloadRevision === retainedCurrent.revision) {
-      return rejectedFrame(
-        'interleaved-same-revision-frame',
-        null,
-        stateRepairRange(retainedCurrent),
-        retainedCurrent.revision,
-      );
-    }
-    return rejectedFrame(
-      'invalid-frame-metadata',
-      null,
-      rejectedFrameRepairRange(retainedCurrent, payload),
-      repairRevision,
-    );
-  }
-
-  let state = retainedCurrent;
-  let supersededFrameKey = incomingSupersedesCurrent ? current.frameKey : undefined;
-  if (state && state.frameKey !== chunk.frameKey) {
-    if (chunk.revision < state.revision) {
-      return rejectedFrame('stale-frame', state, null, chunk.revision);
-    }
-    if (chunk.revision === state.revision) {
-      return rejectedFrame(
-        'interleaved-same-revision-frame',
-        null,
-        stateRepairRange(state),
-        state.revision,
-      );
-    }
-    supersededFrameKey = state.frameKey;
-    state = null;
-  }
-  if (frameMetadataExceedsResourceLimits(payload)) {
-    return rejectedFrame(
-      'frame-resource-limit-exceeded',
-      null,
-      {
-        startIndex: chunk.frameStartIndex,
-        endIndex: chunk.frameEndIndex,
-      },
-      chunk.revision,
-    );
-  }
-  if (!chunkLinesAreDense(payload, chunk)) {
-    return rejectedFrame(
-      'invalid-chunk-lines',
-      null,
-      stateRepairRange(state) ?? {
-        startIndex: chunk.frameStartIndex,
-        endIndex: chunk.frameEndIndex,
-      },
-      state?.revision ?? chunk.revision,
-    );
-  }
-  const payloadBytes = measurePayloadBytes(payload);
-  const nextState = state || createFrameState(chunk, now, 0);
-  const previousChunk = nextState.chunks.get(chunk.frameChunkIndex);
-  if (previousChunk) {
-    if (!chunksEqual(previousChunk, payload)) {
-      return rejectedFrame(
-        'conflicting-duplicate-chunk',
-        null,
-        stateRepairRange(nextState),
-        nextState.revision,
-      );
-    }
-    return { kind: 'pending', state: nextState, supersededFrameKey };
-  }
-  if (nextState.retainedBytes + payloadBytes > TERMINAL_BUFFER_SYNC_FRAME_MAX_RETAINED_BYTES) {
-    return rejectedFrame(
-      'frame-resource-limit-exceeded',
-      null,
-      stateRepairRange(nextState),
-      nextState.revision,
-    );
-  }
-  nextState.chunks.set(chunk.frameChunkIndex, payload);
-  nextState.retainedBytes += payloadBytes;
-  const result = assembleCompleteFrame(nextState);
-  if (result.kind === 'pending' && supersededFrameKey) {
-    return { ...result, supersededFrameKey };
-  }
-  return result;
+  const request: FrameAssembleRequestWasm = {
+    current: current ? summarizeState(current) : null,
+    payload,
+    previousChunk: current?.chunks.get(payload.frameChunkIndex as number) ?? null,
+    payloadBytes: measurePayloadBytes(payload),
+    receivedAt: now,
+  };
+  const action = evalTerminalWasm<FrameAssembleRequestWasm, FrameAssembleActionWasm>(
+    'terminal_frame_assemble',
+    request,
+  );
+  return applyAssembleAction(current, payload, action);
 }

@@ -5,6 +5,7 @@
 //! Android, WebRTC, or OS APIs; exported to TypeScript through the zero-import
 //! `terminal_wasm` example (`wasm32-unknown-unknown`).
 
+pub mod frame_assembly;
 pub mod terminal_planner;
 
 #[derive(Debug, Clone, Copy)]
@@ -99,6 +100,16 @@ pub const TERMINAL_CHIP_WIRING: &[TerminalChipWiringEdge] = &[
         from_chip: "terminal.resolve_foreground_state_action",
         to_chip: "terminal.apply_foreground_state_action",
         circuit: "terminal.foreground.state",
+    },
+    TerminalChipWiringEdge {
+        from_chip: "terminal.prepare_frame_assemble_request",
+        to_chip: "terminal.decide_frame_assemble_action",
+        circuit: "terminal.frame.assemble",
+    },
+    TerminalChipWiringEdge {
+        from_chip: "terminal.prepare_frame_expire_request",
+        to_chip: "terminal.decide_frame_expire_action",
+        circuit: "terminal.frame.expire",
     },
 ];
 

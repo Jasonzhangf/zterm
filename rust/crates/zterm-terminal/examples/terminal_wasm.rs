@@ -8,6 +8,9 @@ use pipeline_runtime::ontology::CompositeChip;
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::slice;
+use zterm_terminal::frame_assembly::{
+    frame_assemble_chips, frame_expire_chips, FrameAssembleRequest, FrameExpireRequest,
+};
 use zterm_terminal::terminal_planner::{
     gap_intersect_ranges_chips, gap_merge_ranges_chips, gap_requested_window_chips,
     head_authoritative_end_chips, head_has_local_window_chips, head_inspect_chips,
@@ -156,6 +159,16 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "terminal_foreground_state" => {
             let input: ForegroundStateRequest = parse(req)?;
             let out = foreground_state_chips().run(cold, input)?;
+            to_json(&out)
+        }
+        "terminal_frame_assemble" => {
+            let input: FrameAssembleRequest = parse(req)?;
+            let out = frame_assemble_chips().run(cold, input)?;
+            to_json(&out)
+        }
+        "terminal_frame_expire" => {
+            let input: FrameExpireRequest = parse(req)?;
+            let out = frame_expire_chips().run(cold, input)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-terminal wasm op: {other}")),
