@@ -11,13 +11,19 @@ use axum::Json;
 use base64::Engine as _;
 use futures_util::future::join_all;
 use pipeline_runtime::ontology::CompositeChip;
+use pipeline_runtime::operators::lut;
+pub use crate::operators::file_hub_policy::{resolve_safe_rel_path, sanitize_file_name};
+use crate::operators::file_hub_policy::{
+    build_share_rel_path, normalize_storage_kind, publish_file_name_plan, publish_share_dir,
+    sanitize_upload_id_pure,
+};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::SeekFrom;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, UNIX_EPOCH};
@@ -290,26 +296,18 @@ pub fn select_file_hub_backend_choice(
     local_only: bool,
     has_remote_storage_peer: bool,
 ) -> FileHubBackendChoice {
-    table_engine::decide(
+    lut::ordered_rule_decide(
         FILE_HUB_BACKEND_SELECTION_RULES,
-        table_engine::Mode::Ordered,
         |row| {
-            row.has_explicit_mount_override
-                .is_none_or(|v| v == has_explicit_mount_override)
-                && row
-                    .is_local_storage_node
-                    .is_none_or(|v| v == is_local_storage_node)
-                && row
-                    .has_accessible_local_mount
-                    .is_none_or(|v| v == has_accessible_local_mount)
-                && row.local_only.is_none_or(|v| v == local_only)
-                && row
-                    .has_remote_storage_peer
-                    .is_none_or(|v| v == has_remote_storage_peer)
+            lut::cell_eq(row.has_explicit_mount_override, has_explicit_mount_override)
+                && lut::cell_eq(row.is_local_storage_node, is_local_storage_node)
+                && lut::cell_eq(row.has_accessible_local_mount, has_accessible_local_mount)
+                && lut::cell_eq(row.local_only, local_only)
+                && lut::cell_eq(row.has_remote_storage_peer, has_remote_storage_peer)
         },
         |row| Ok(row.choice),
+        FileHubBackendChoice::Unconfigured,
     )
-    .map(|plan| plan[0])
     .unwrap_or(FileHubBackendChoice::Unconfigured)
 }
 
@@ -376,18 +374,17 @@ pub fn select_file_hub_upload_mode(
     has_base64: bool,
     is_chunked: bool,
 ) -> FileHubUploadMode {
-    table_engine::decide(
+    lut::ordered_rule_decide(
         FILE_HUB_UPLOAD_MODE_RULES,
-        table_engine::Mode::Unique,
         |row| {
             row.is_json == is_json
-                && row.has_file_path.is_none_or(|v| v == has_file_path)
-                && row.has_base64.is_none_or(|v| v == has_base64)
-                && row.is_chunked.is_none_or(|v| v == is_chunked)
+                && lut::cell_eq(row.has_file_path, has_file_path)
+                && lut::cell_eq(row.has_base64, has_base64)
+                && lut::cell_eq(row.is_chunked, is_chunked)
         },
         |row| Ok(row.mode),
+        FileHubUploadMode::InvalidMissingPayload,
     )
-    .map(|plan| plan[0])
     .unwrap_or(FileHubUploadMode::InvalidMissingPayload)
 }
 
@@ -444,21 +441,11 @@ fn chip_validate_publish_request(
     policy: &FileHubPublishPolicy,
     req: FileHubPublishRequest,
 ) -> Result<ValidatedFileHubPublish, String> {
-    let trimmed_name = req.raw_file_name.trim();
-    let has_file_name = !trimmed_name.is_empty() && trimmed_name != "." && trimmed_name != "..";
-    let safe_file_name = if has_file_name {
-        sanitize_file_name(trimmed_name, &req.item_id)
-    } else {
-        String::new()
-    };
-    let raw_share = if req.share_dir_name.trim().is_empty() {
-        policy.default_share_dir
-    } else {
-        req.share_dir_name.as_str()
-    };
-    let safe_share_dir = normalize_share_segment(Some(raw_share));
+    let (safe_file_name, has_file_name) =
+        publish_file_name_plan(&req.raw_file_name, &req.item_id);
+    let safe_share_dir = publish_share_dir(&req.share_dir_name, policy.default_share_dir);
     let facts = FileHubTransitionFacts {
-        has_file_name: has_file_name && !safe_file_name.is_empty(),
+        has_file_name,
         has_storage_backend: req.has_storage_backend,
     };
     Ok(ValidatedFileHubPublish {
@@ -480,11 +467,9 @@ fn chip_admit_publish_transition_and_population(
         .items
         .iter()
         .any(|i| i.item_id == validated.req.item_id);
-    let current = if exists {
-        FileHubState::Active
-    } else {
-        FileHubState::Missing
-    };
+    let current = exists
+        .then_some(FileHubState::Active)
+        .unwrap_or(FileHubState::Missing);
     onto.transitions
         .transition(current, FileHubOp::Publish, &validated.facts)
         .map_err(str::to_string)?;
@@ -505,18 +490,22 @@ fn chip_plan_manifest_upsert(
     let mut active = prune_expired_items(&req.existing_manifest.items, req.now_ms);
     active.retain(|existing| existing.item_id != req.item_id);
 
-    let hub_rel_path = build_share_rel_path(&v.safe_file_name, &active, &req.item_id, &v.safe_share_dir);
+    let hub_rel_path = build_share_rel_path(
+        &v.safe_file_name,
+        active.iter().map(|item| item.hub_rel_path.as_deref()),
+        &req.item_id,
+        &v.safe_share_dir,
+        FILE_HUB_SHARE_DIR_NAME,
+    );
     let created_at = ms_to_rfc3339(req.now_ms);
     let expires_at = req
         .ttl_ms
         .filter(|&ttl| ttl > 0)
         .map(|ttl| ms_to_rfc3339(req.now_ms.saturating_add(ttl)));
 
-    let target_devices = if req.target_devices.is_empty() {
-        vec!["*".to_string()]
-    } else {
-        req.target_devices
-    };
+    let target_devices = (!req.target_devices.is_empty())
+        .then_some(req.target_devices)
+        .unwrap_or_else(|| vec!["*".to_string()]);
 
     let item = FileHubItem {
         item_id: req.item_id,
@@ -621,136 +610,12 @@ fn expand_home_path(raw: &str) -> PathBuf {
     PathBuf::from(trimmed)
 }
 
-fn normalize_storage_kind(raw: &str) -> String {
-    match raw.trim() {
-        "nas" => "nas".to_string(),
-        "server" => "server".to_string(),
-        "custom" => "custom".to_string(),
-        _ => "nas".to_string(),
-    }
-}
-
 pub fn normalize_share_segment(raw: Option<&str>) -> String {
-    let cleaned = raw
-        .unwrap_or("")
-        .trim()
-        .trim_matches(|c| c == '/' || c == '\\');
-    if cleaned.is_empty()
-        || cleaned == "."
-        || cleaned == ".."
-        || cleaned.contains('/')
-        || cleaned.contains('\\')
-    {
-        FILE_HUB_SHARE_DIR_NAME.to_string()
-    } else {
-        cleaned.to_string()
-    }
-}
-
-pub fn sanitize_file_name(raw: &str, fallback_suffix: &str) -> String {
-    let trimmed = raw.trim();
-    let raw_base = trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("")
-        .trim();
-    let cleaned: String = raw_base
-        .chars()
-        .map(|c| {
-            if c == '/' || c == '\\' || c == '\0' || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
-        let short: String = fallback_suffix
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .rev()
-            .take(6)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        format!("file-{}", if short.is_empty() { "item" } else { &short })
-    } else {
-        cleaned
-    }
-}
-
-pub fn resolve_safe_rel_path(root_dir: &Path, rel_path: &str) -> Result<PathBuf, String> {
-    if rel_path.trim().is_empty() || rel_path.contains('\\') || rel_path.contains('\0') {
-        return Err("INVALID_REL_PATH:invalid relative path".to_string());
-    }
-    let rel = Path::new(rel_path);
-    if rel.is_absolute() {
-        return Err("INVALID_REL_PATH:relative path must not be absolute".to_string());
-    }
-    let mut normalized = PathBuf::new();
-    for comp in rel.components() {
-        match comp {
-            Component::Normal(seg) => normalized.push(seg),
-            Component::CurDir => {}
-            _ => return Err("INVALID_REL_PATH:path traversal forbidden".to_string()),
-        }
-    }
-    if normalized.as_os_str().is_empty() {
-        return Err("INVALID_REL_PATH:empty relative path".to_string());
-    }
-    let full = root_dir.join(&normalized);
-    if !full.starts_with(root_dir) {
-        return Err("INVALID_REL_PATH:resolved path escapes storage root".to_string());
-    }
-    Ok(full)
+    crate::operators::file_hub_policy::normalize_share_segment(raw, FILE_HUB_SHARE_DIR_NAME)
 }
 
 fn sanitize_upload_id(raw: &str) -> String {
-    let cleaned: String = raw
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == '.')
-        .take(120)
-        .collect();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
-        uuid::Uuid::new_v4().to_string()
-    } else {
-        cleaned
-    }
-}
-
-fn build_share_rel_path(
-    safe_file_name: &str,
-    existing_items: &[FileHubItem],
-    item_id: &str,
-    share_dir_name: &str,
-) -> String {
-    let share_segment = normalize_share_segment(Some(share_dir_name));
-    let candidate = format!("{share_segment}/{safe_file_name}");
-    if !existing_items
-        .iter()
-        .any(|i| i.hub_rel_path.as_deref() == Some(candidate.as_str()))
-    {
-        return candidate;
-    }
-    let suffix: String = item_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .rev()
-        .take(6)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    let suffix = if suffix.is_empty() { "dup" } else { &suffix };
-    if let Some(dot_idx) = safe_file_name.rfind('.') {
-        if dot_idx > 0 {
-            let stem = &safe_file_name[..dot_idx];
-            let ext = &safe_file_name[dot_idx..];
-            return format!("{share_segment}/{stem}-{suffix}{ext}");
-        }
-    }
-    format!("{share_segment}/{safe_file_name}-{suffix}")
+    sanitize_upload_id_pure(raw).unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
 }
 
 fn prune_expired_items(items: &[FileHubItem], now: u64) -> Vec<FileHubItem> {

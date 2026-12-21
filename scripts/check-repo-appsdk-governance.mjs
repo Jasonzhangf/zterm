@@ -138,6 +138,7 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/hub_policy.rs",
   "rust/crates/zterm-terminal/src/terminal_planner.rs",
   "rust/crates/zterm-terminal/src/frame_assembly.rs",
+  "packages/daemon-lite/src/operators/file_hub_policy.rs",
 ];
 
 function stripRustCommentsAndStrings(src) {
