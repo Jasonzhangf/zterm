@@ -4,12 +4,7 @@
  */
 
 import type { FsmEnabledOp } from './index';
-import {
-  evaluateEnabledOpsTable,
-  evaluateFsmTable,
-  type FsmEnabledOpRow,
-  type FsmTransitionRow,
-} from './table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export type RemoteWindowStreamState =
   | 'IDLE'
@@ -75,81 +70,6 @@ export interface RemoteWindowStreamTransitionPlan {
 export type RemoteWindowStreamTransitionResult =
   | { ok: true; plan: RemoteWindowStreamTransitionPlan }
   | { ok: false; reason: string };
-
-type StreamTableAction = {
-  readonly reason: string;
-  readonly shouldFinalizeResources: boolean;
-};
-
-const NON_STOPPING_STATES: readonly RemoteWindowStreamState[] = [
-  'IDLE',
-  'LOADING_TARGETS',
-  'CONNECTING',
-  'AWAITING_FIRST_FRAME',
-  'STREAMING',
-  'SWITCHING_TARGET',
-  'OCCUPIED',
-  'ERROR',
-];
-
-const ACTIVE_STOPPABLE_STATES: readonly RemoteWindowStreamState[] = [
-  'LOADING_TARGETS',
-  'CONNECTING',
-  'AWAITING_FIRST_FRAME',
-  'STREAMING',
-  'SWITCHING_TARGET',
-  'OCCUPIED',
-  'ERROR',
-];
-
-export const REMOTE_WINDOW_STREAM_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
-  RemoteWindowStreamState,
-  RemoteWindowStreamMemory,
-  RemoteWindowStreamOp,
-  RemoteWindowStreamEvalContext
->[] = [
-  {
-    op: 'loadTargets',
-    allowedStates: NON_STOPPING_STATES,
-    disabledReason: (m) => `cleanup in progress (${m.state})`,
-  },
-  {
-    op: 'startStream',
-    allowedStates: ['IDLE', 'LOADING_TARGETS', 'ERROR'],
-    guard: (_m, ctx) => ctx.hasTarget,
-    disabledReason: (m, ctx) => (!ctx.hasTarget ? 'no target selected' : `cannot start in ${m.state}`),
-  },
-  {
-    op: 'switchTarget',
-    allowedStates: ['STREAMING', 'AWAITING_FIRST_FRAME', 'CONNECTING', 'OCCUPIED'],
-    guard: (_m, ctx) => ctx.hasTarget,
-    disabledReason: (m) => `cannot switch target in ${m.state}`,
-  },
-  {
-    op: 'takeover',
-    allowedStates: ['OCCUPIED'],
-    guard: (_m, ctx) => ctx.hasTarget,
-    disabledReason: (m) => `not occupied (${m.state})`,
-  },
-  {
-    op: 'stopStream',
-    allowedStates: ACTIVE_STOPPABLE_STATES,
-    disabledReason: (m) => `cannot stop in ${m.state}`,
-  },
-  {
-    op: 'confirmCleanup',
-    allowedStates: ['STOPPING', 'CLEANUP_PENDING'],
-    disabledReason: (m) => `not awaiting cleanup (${m.state})`,
-  },
-  {
-    op: 'retry',
-    allowedStates: ['CONNECTING', 'AWAITING_FIRST_FRAME', 'SWITCHING_TARGET', 'STOPPING', 'CLEANUP_PENDING', 'ERROR'],
-    guard: (m, ctx) => ctx.hasTarget && !m.occupiedByOther,
-    disabledReason: (m) => (m.occupiedByOther
-      ? 'stream occupied by another device; requires explicit takeover'
-      : `cannot retry in ${m.state}`),
-  },
-];
 
 // Canonical state names are shared by extraction and execution; no audit-only aliases.
 // One row is one executable edge; guard and emit keys bind pure operators below.
@@ -219,196 +139,16 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_SPEC = [
   { from: 'ERROR', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
 ] as const;
 
-type StreamTransitionRow = FsmTransitionRow<
-  RemoteWindowStreamState,
-  RemoteWindowStreamMemory,
-  RemoteWindowStreamEvent,
-  RemoteWindowStreamEvalContext,
-  StreamTableAction
->;
-
-const STREAM_TRANSITION_GUARDS = {
-  '-': () => true,
-  hasTarget: (_m, _e, ctx) => ctx.hasTarget,
-  ordinary_and_hasTarget: (_m, e, ctx) => e.type === 'START_STREAM' && !e.takeover && ctx.hasTarget,
-  takeover_and_hasTarget: (_m, e, ctx) => e.type === 'START_STREAM' && Boolean(e.takeover) && ctx.hasTarget,
-  hasTarget_and_unoccupied: (m, _e, ctx) => ctx.hasTarget && !m.occupiedByOther,
-  awaitCleanup: (_m, e) => e.type === 'STOP_REQUESTED' && Boolean(e.awaitCleanup),
-  immediate: (_m, e) => e.type === 'STOP_REQUESTED' && !e.awaitCleanup,
-} satisfies Record<typeof REMOTE_WINDOW_STREAM_TRANSITION_SPEC[number]['guard'], NonNullable<StreamTransitionRow['guard']>>;
-
-const STREAM_TRANSITION_OPERATORS = {
-  catalog_loading: {
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      errorMessage: null,
-      lastTransitionReason: '加载可串流窗口列表',
-    }),
-    actions: [{ reason: '加载可串流窗口列表', shouldFinalizeResources: false }],
-  },
-  catalog_ready: {
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      lastTransitionReason: '窗口列表加载完成',
-    }),
-    actions: [{ reason: '窗口列表加载完成', shouldFinalizeResources: false }],
-  },
-  takeover_requested: {
-    reduce: (m, e, ctx, to) => ({
-      ...m,
-      state: to,
-      activeTargetId: e.type === 'START_STREAM' ? e.targetId : m.activeTargetId,
-      streamId: e.type === 'START_STREAM' ? e.streamId : m.streamId,
-      enteredStateAtMs: ctx.nowMs,
-      occupiedByOther: false,
-      errorMessage: null,
-      lastTransitionReason: '强制接管并重建串流',
-    }),
-    actions: [{ reason: '强制接管并重建串流', shouldFinalizeResources: false }],
-  },
-  offer_sent: {
-    reduce: (m, e, ctx, to) => ({
-      ...m,
-      state: to,
-      activeTargetId: e.type === 'START_STREAM' ? e.targetId : m.activeTargetId,
-      streamId: e.type === 'START_STREAM' ? e.streamId : m.streamId,
-      enteredStateAtMs: ctx.nowMs,
-      occupiedByOther: false,
-      errorMessage: null,
-      lastTransitionReason: '开始建立远程窗口串流',
-    }),
-    actions: [{ reason: '开始建立远程窗口串流', shouldFinalizeResources: false }],
-  },
-  target_switching: {
-    reduce: (m, e, ctx, to) => ({
-      ...m,
-      state: to,
-      activeTargetId: e.type === 'SWITCH_TARGET' ? e.targetId : m.activeTargetId,
-      streamId: e.type === 'SWITCH_TARGET' ? e.streamId : m.streamId,
-      enteredStateAtMs: ctx.nowMs,
-      occupiedByOther: false,
-      errorMessage: null,
-      lastTransitionReason: '切换远程窗口目标',
-    }),
-    actions: [{ reason: '切换远程窗口目标', shouldFinalizeResources: false }],
-  },
-  rtc_negotiated: {
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      lastTransitionReason: '信令协商完成，等待首帧视频',
-    }),
-    actions: [{ reason: '信令协商完成，等待首帧视频', shouldFinalizeResources: false }],
-  },
-  video_live: {
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      occupiedByOther: false,
-      errorMessage: null,
-      lastTransitionReason: '首帧已渲染，进入稳定串流',
-    }),
-    actions: [{ reason: '首帧已渲染，进入稳定串流', shouldFinalizeResources: false }],
-  },
-  occupied_notice: {
-    reduce: (m, e, ctx, to) => ({
-      ...m,
-      state: to,
-      streamId: null,
-      enteredStateAtMs: ctx.nowMs,
-      occupiedByOther: true,
-      errorMessage: (e.type === 'STREAM_OCCUPIED' && e.message) || '当前窗口正在被其他设备串流',
-      lastTransitionReason: '目标被其他设备占用，停止自动重试并等待用户决定是否接管',
-    }),
-    actions: [{ reason: '目标被其他设备占用，停止自动重试并等待用户决定是否接管', shouldFinalizeResources: true }],
-  },
-  stream_failed: {
-    reduce: (m, e, ctx, to) => {
-      const msg = e.type === 'STREAM_ERROR' ? e.message : 'stream error';
-      return {
-        ...m,
-        state: to,
-        streamId: null,
-        enteredStateAtMs: ctx.nowMs,
-        occupiedByOther: false,
-        errorMessage: msg,
-        lastTransitionReason: msg,
-      };
-    },
-    actions: (_m, e) => [{ reason: e.type === 'STREAM_ERROR' ? e.message : 'stream error', shouldFinalizeResources: true }],
-  },
-  stop_resources: {
-    reduce: (m, e, ctx, to) => {
-      const reason = e.type === 'STOP_REQUESTED' && e.awaitCleanup
-        ? '等待远端确认释放串流资源'
-        : '立即停止串流并回收资源';
-      return {
-        ...m,
-        state: to,
-        streamId: to === 'IDLE' ? null : m.streamId,
-        enteredStateAtMs: ctx.nowMs,
-        occupiedByOther: false,
-        errorMessage: null,
-        lastTransitionReason: reason,
-      };
-    },
-    actions: (_m, e) => [{
-      reason: e.type === 'STOP_REQUESTED' && e.awaitCleanup ? '等待远端确认释放串流资源' : '立即停止串流并回收资源',
-      shouldFinalizeResources: true,
-    }],
-  },
-  cleanup_resources: {
-    reduce: (m, e, ctx, to) => {
-      const reason = e.type === 'CLEANUP_CONFIRMED'
-        ? '远端已确认释放资源'
-        : '清理确认超时，强制收口回 IDLE';
-      return {
-        ...m,
-        state: to,
-        streamId: null,
-        enteredStateAtMs: ctx.nowMs,
-        occupiedByOther: false,
-        errorMessage: null,
-        lastTransitionReason: reason,
-      };
-    },
-    actions: (_m, e) => [{
-      reason: e.type === 'CLEANUP_CONFIRMED' ? '远端已确认释放资源' : '清理确认超时，强制收口回 IDLE',
-      shouldFinalizeResources: true,
-    }],
-  },
-  retry_offer: {
-    reduce: (m, e, ctx, to) => ({
-      ...m,
-      state: to,
-      activeTargetId: e.type === 'RETRY' ? e.targetId : m.activeTargetId,
-      streamId: e.type === 'RETRY' ? e.streamId : m.streamId,
-      enteredStateAtMs: ctx.nowMs,
-      occupiedByOther: false,
-      errorMessage: null,
-      lastTransitionReason: '从错误态重新建立串流',
-    }),
-    actions: [{ reason: '从错误态重新建立串流', shouldFinalizeResources: false }],
-  },
-} satisfies Record<
-  typeof REMOTE_WINDOW_STREAM_TRANSITION_SPEC[number]['emit'],
-  Required<Pick<StreamTransitionRow, 'reduce' | 'actions'>>
->;
-
-export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly StreamTransitionRow[] =
-  REMOTE_WINDOW_STREAM_TRANSITION_SPEC.map((row) => ({
-    from: row.from,
-    on: row.op,
-    guard: STREAM_TRANSITION_GUARDS[row.guard],
-    to: row.to,
-    ...STREAM_TRANSITION_OPERATORS[row.emit],
-  }));
+/**
+ * Compatibility view of the executable transition spec. Runtime evaluation is
+ * owned by the pure Rust circuit module `zterm_network::remote_window_stream`
+ * through `network_wasm`; this export only preserves the edge manifest shape.
+ */
+export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE = REMOTE_WINDOW_STREAM_TRANSITION_SPEC.map((row) => ({
+  from: row.from,
+  on: row.op,
+  to: row.to,
+}));
 
 export function createInitialRemoteWindowStreamMemory(nowMs = Date.now()): RemoteWindowStreamMemory {
   return {
@@ -426,7 +166,11 @@ export function enabledRemoteWindowStreamOperations(
   memory: RemoteWindowStreamMemory,
   ctx: RemoteWindowStreamEvalContext,
 ): EnabledRemoteWindowStreamOp[] {
-  return evaluateEnabledOpsTable(REMOTE_WINDOW_STREAM_ENABLED_OPS_TABLE, memory, ctx);
+  const outcome = evalNetworkWasm<
+    { memory: RemoteWindowStreamMemory; hasTarget: boolean },
+    { operations: EnabledRemoteWindowStreamOp[] }
+  >('window_stream_enabled_ops', { memory, hasTarget: ctx.hasTarget });
+  return outcome.operations;
 }
 
 export function evaluateRemoteWindowStreamTransition(
@@ -434,26 +178,36 @@ export function evaluateRemoteWindowStreamTransition(
   event: RemoteWindowStreamEvent,
   ctx: RemoteWindowStreamEvalContext,
 ): RemoteWindowStreamTransitionResult {
-  const result = evaluateFsmTable(
-    REMOTE_WINDOW_STREAM_TRANSITION_TABLE,
-    memory,
-    event,
-    ctx,
-    (m, e) => `${e.type} invalid in ${m.state}`,
-  );
-  if (!result.matched || result.refusedReason !== undefined) {
-    return { ok: false, reason: result.refusedReason || `${event.type} invalid in ${memory.state}` };
+  const outcome = evalNetworkWasm<
+    {
+      memory: RemoteWindowStreamMemory;
+      event: RemoteWindowStreamEvent;
+      ctx: RemoteWindowStreamEvalContext;
+    },
+    {
+      ok: boolean;
+      refusalReason: string | null;
+      nextMemory: RemoteWindowStreamMemory | null;
+      reason: string;
+      shouldFinalizeResources: boolean;
+    }
+  >('window_stream_transition', { memory, event, ctx });
+  if (!outcome.ok || !outcome.nextMemory) {
+    return {
+      ok: false,
+      reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
+    };
   }
-  const meta = result.actions[0] ?? { reason: '', shouldFinalizeResources: false };
+  const nextMemory = outcome.nextMemory;
   return {
     ok: true,
     plan: {
       fromState: memory.state,
-      nextState: result.memory.state,
+      nextState: nextMemory.state,
       eventType: event.type,
-      shouldFinalizeResources: meta.shouldFinalizeResources,
-      reason: meta.reason,
-      nextMemory: result.memory,
+      shouldFinalizeResources: outcome.shouldFinalizeResources,
+      reason: outcome.reason,
+      nextMemory,
     },
   };
 }
@@ -468,24 +222,12 @@ export function applyRemoteWindowStreamEvent(
   return { memory: result.plan.nextMemory, plan: result.plan };
 }
 
-const LEGACY_PHASE_MAP: Readonly<Record<
-  RemoteWindowStreamState,
-  'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error'
->> = {
-  IDLE: 'idle',
-  LOADING_TARGETS: 'loading-targets',
-  CONNECTING: 'connecting',
-  AWAITING_FIRST_FRAME: 'connecting',
-  SWITCHING_TARGET: 'connecting',
-  STREAMING: 'streaming',
-  STOPPING: 'stopping',
-  CLEANUP_PENDING: 'cleanup-pending',
-  OCCUPIED: 'error',
-  ERROR: 'error',
-};
-
 export function mapRemoteWindowStreamStateToLegacyPhase(
   state: RemoteWindowStreamState,
 ): 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error' {
-  return LEGACY_PHASE_MAP[state];
+  const outcome = evalNetworkWasm<{ state: RemoteWindowStreamState }, { phase: string }>(
+    'window_stream_legacy_phase',
+    { state },
+  );
+  return outcome.phase as ReturnType<typeof mapRemoteWindowStreamStateToLegacyPhase>;
 }
