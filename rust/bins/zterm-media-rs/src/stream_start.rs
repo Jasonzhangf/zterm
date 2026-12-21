@@ -1078,6 +1078,57 @@ mod watchdog_tests {
             SharedGroupMutationAction::KeepSeparate
         );
     }
+
+    #[tokio::test]
+    async fn clone_atlas_meta_to_key_does_not_self_deadlock() {
+        let old_key = EncoderKey {
+            target_pid: crate::workspace_atlas::ATLAS_PID,
+            target_window_id: 100,
+            target_display_id: 0,
+            codec_id: 0,
+        };
+        let new_key = EncoderKey {
+            target_window_id: 0x8000_0065,
+            ..old_key
+        };
+        let meta = crate::workspace_atlas::AtlasMeta {
+            members: vec![(10, 100, "app-window:10:100".into(), 800, 600)],
+            cols: 1,
+            rows: 1,
+            primary: (10, 100),
+            mode: crate::workspace_atlas::AtlasPackingMode::UniformNative,
+        };
+        let metas = tokio::sync::Mutex::new(std::collections::HashMap::from([(old_key, meta.clone())]));
+
+        let copied = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            clone_atlas_meta_to_key(&metas, old_key, new_key),
+        )
+        .await
+        .expect("clone_atlas_meta_to_key must not deadlock on atlas_metas mutex");
+        assert!(copied);
+
+        let guard = metas.lock().await;
+        assert!(guard.contains_key(&old_key));
+        let cloned = guard.get(&new_key).expect("new_key must receive cloned AtlasMeta");
+        assert_eq!(cloned.primary, meta.primary);
+        assert_eq!(cloned.mode, meta.mode);
+        assert_eq!(cloned.members.len(), 1);
+    }
+}
+
+async fn clone_atlas_meta_to_key(
+    metas: &tokio::sync::Mutex<std::collections::HashMap<EncoderKey, crate::workspace_atlas::AtlasMeta>>,
+    old_key: EncoderKey,
+    new_key: EncoderKey,
+) -> bool {
+    let mut guard = metas.lock().await;
+    if let Some(meta) = guard.get(&old_key).cloned() {
+        guard.insert(new_key, meta);
+        true
+    } else {
+        false
+    }
 }
 
 async fn collect_current_active_groups(state: &Arc<AppState>) -> Vec<Value> {
@@ -2086,15 +2137,17 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         tracing::warn!(?encoder_key, ?desired_mode, "replacement atlas capture timed out during mode switch");
         return;
     }
-    let still_desired = {
+    let cur_mode = {
         let metas = state.atlas_metas.lock().await;
-        let Some(cur_meta) = metas.get(&encoder_key) else {
+        metas.get(&encoder_key).map(|m| m.mode)
+    };
+    let still_desired = match cur_mode {
+        None => {
             crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
             return;
-        };
-        if cur_meta.mode == desired_mode {
-            false
-        } else {
+        }
+        Some(mode) if mode == desired_mode => false,
+        Some(_) => {
             let guard = state.active_streams.lock().await;
             let mut has_any = false;
             let mut has_mobile = false;
@@ -4763,9 +4816,7 @@ fn spawn_webrtc_event_loop(
                                                     let mut encoders = state_clone.shared_encoders.lock().await;
                                                     encoders.insert(new_key, Arc::clone(&arc_new));
                                                 }
-                                                if let Some(meta) = state_clone.atlas_metas.lock().await.get(&old_key).cloned() {
-                                                    state_clone.atlas_metas.lock().await.insert(new_key, meta);
-                                                }
+                                                let _ = clone_atlas_meta_to_key(&state_clone.atlas_metas, old_key, new_key).await;
                                                 let active_demand = {
                                                     let mut guard = state_clone.active_streams.lock().await;
                                                     if let Some(active) = guard.get_mut(&stream_id).filter(|a| a.epoch == epoch) {

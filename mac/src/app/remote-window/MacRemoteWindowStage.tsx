@@ -235,6 +235,7 @@ function buildRemoteTargetChangeInfo(
   activeTarget: RemoteWindowStreamTargetManifest,
   selectedTargets: readonly RemoteWindowStreamTargetManifest[],
   isolation?: 'merged' | 'standalone',
+  currentSourceKind?: MacRemoteStreamSourceKind,
 ) {
   const primary = toMacRemoteStreamAppDescriptor(activeTarget);
   const selected = selectedTargets.length > 0 ? selectedTargets : [activeTarget];
@@ -242,13 +243,15 @@ function buildRemoteTargetChangeInfo(
   const isBrowser = !isDisplay && isRemoteWindowBrowserTarget(activeTarget) && selected.length <= 1;
   const sourceKind: MacRemoteStreamSourceKind = isDisplay
     ? 'fullscreen'
-    : isBrowser
-      ? 'browser'
-      : (selected.length >= 2 || isolation === 'merged')
-        ? 'group'
-        : isolation === 'standalone'
-          ? 'standalone'
-          : 'group';
+    : (currentSourceKind === 'group' && isolation === 'merged')
+      ? 'group'
+      : isBrowser
+        ? 'browser'
+        : (selected.length >= 2 || isolation === 'merged')
+          ? 'group'
+          : isolation === 'standalone'
+            ? 'standalone'
+            : 'group';
   const resolvedIsolation: 'merged' | 'standalone' = sourceKind === 'group' ? 'merged' : 'standalone';
   return {
     targetId: activeTarget.streamTargetId,
@@ -859,6 +862,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       }
     };
   }, [embedded, open, persistKey, sourcePersistKey, transport]);
+  const hostCapsSig = (hostEndpoint?.hostCapabilities ?? []).join('|');
   useEffect(() => {
     if (!sourcePersistKey) {
       clientRef.current?.setStreamSourceKind(effectiveSourceKind);
@@ -881,7 +885,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         })),
       );
     }
-  }, [effectiveSourceKind, hostEndpoint?.hostCapabilities, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
+  }, [effectiveSourceKind, hostCapsSig, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
 
   const autoStartAttemptedKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1176,12 +1180,18 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   }, [open, sourcePersistKey, dedicatedStreamMode, dedicatedTargetId, snapshot.targets, snapshot.activeTarget?.streamTargetId]);
   const lastTiledSigRef = useRef<string>('');
   useEffect(() => {
-    if (sourcePersistKey || isLayoutPreview) return;
+    if (
+      sourcePersistKey
+      || isLayoutPreview
+      || !resolveMacStreamSourceBehavior(effectiveSourceKind).allowTiledFollowerSync
+    ) {
+      return;
+    }
     const sig = enrichedTiledSlots.map((s) => `${s.targetId}:${s.nx.toFixed(3)},${s.ny.toFixed(3)},${s.nw.toFixed(3)},${s.nh.toFixed(3)}`).join('|');
     if (sig === lastTiledSigRef.current) return;
     lastTiledSigRef.current = sig;
     onTiledSlotsChangeRef.current?.(enrichedTiledSlots);
-  }, [sourcePersistKey, isLayoutPreview, enrichedTiledSlots]);
+  }, [effectiveSourceKind, sourcePersistKey, isLayoutPreview, enrichedTiledSlots]);
 
   useEffect(() => {
     if (!open) {
@@ -1673,19 +1683,32 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       fit: stageViewport.screenshotFit,
     });
   };
+  const lastRemoteTargetChangeSigRef = useRef<string>('');
   useEffect(() => {
     if (!slotCrop) {
       onActiveTargetChangeRef.current?.(snapshot.activeTarget);
     }
     if (!sourcePersistKey && snapshot.activeTarget) {
       const behavior = resolveMacStreamSourceBehavior(effectiveSourceKind);
-      onRemoteStreamTargetChangeRef.current?.(
-        buildRemoteTargetChangeInfo(
-          snapshot.activeTarget,
-          behavior.allowTiledFollowerSync ? snapshot.selectedTargets : [snapshot.activeTarget],
-          behavior.isolation,
-        ),
+      const nextInfo = buildRemoteTargetChangeInfo(
+        snapshot.activeTarget,
+        behavior.allowTiledFollowerSync ? snapshot.selectedTargets : [snapshot.activeTarget],
+        behavior.isolation,
+        effectiveSourceKind,
       );
+      const nextSig = JSON.stringify([
+        nextInfo.targetId,
+        nextInfo.sourceKind,
+        nextInfo.mode,
+        nextInfo.isolation,
+        nextInfo.appName ?? '',
+        nextInfo.appBundleId ?? '',
+        nextInfo.selectedTargetIds,
+      ]);
+      if (nextSig !== lastRemoteTargetChangeSigRef.current) {
+        lastRemoteTargetChangeSigRef.current = nextSig;
+        onRemoteStreamTargetChangeRef.current?.(nextInfo);
+      }
     }
     onStreamSnapshotRef.current?.({
       isDesktop: isDesktopDisplayTarget(snapshot.activeTarget),

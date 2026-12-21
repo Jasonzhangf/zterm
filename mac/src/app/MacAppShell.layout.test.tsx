@@ -22,13 +22,20 @@ import {
   LEGACY_SHELL_WORKSPACE_STORAGE_KEY,
   MAC_WORKSPACE_STORAGE_PREFIX,
 } from './workspace/workspace-store';
+import { writeMacRelayAccount } from './server-directory/MacRelayAccount';
 
 const ensureRuntimeMock = vi.fn();
 const setActiveRuntimeKeyMock = vi.fn();
 const releaseRuntimeMock = vi.fn();
 const disposeRegistryMock = vi.fn();
-const { fetchLiveSnapshotMock } = vi.hoisted(() => ({
+const { fetchLiveSnapshotMock, fetchSharedGroupMock } = vi.hoisted(() => ({
   fetchLiveSnapshotMock: vi.fn(),
+  fetchSharedGroupMock: vi.fn(async () => ({
+    status: 'none' as const,
+    subscriberCount: 0,
+    members: [],
+    checkedAt: 0,
+  })),
 }));
 
 vi.mock('./runtime/MacRuntimeRegistry', () => ({
@@ -74,12 +81,7 @@ vi.mock('@zterm/shared', async () => {
   const actual = await vi.importActual<typeof import('@zterm/shared')>('@zterm/shared');
   return {
     ...actual,
-    fetchHostRemoteWindowSharedGroup: vi.fn(async () => ({
-      status: 'none' as const,
-      subscriberCount: 0,
-      members: [],
-      checkedAt: 0,
-    })),
+    fetchHostRemoteWindowSharedGroup: fetchSharedGroupMock,
   };
 });
 import type { EditableHost, Host, BridgeSettings } from '@zterm/shared';
@@ -655,5 +657,118 @@ describe('MacAppShell layout (red baseline)', () => {
       runtimeKey: 'remote-control:studio',
       connectionPlane: 'control-only',
     }), expect.anything());
+  });
+
+  it('does not re-probe host shared groups on unrelated workbench updates', async () => {
+    fetchSharedGroupMock.mockClear();
+    const host: Host = {
+      ...makeHost('studio', 'main'),
+      bridgeHost: '100.66.1.82',
+      tailscaleHost: '100.66.1.82',
+      tags: ['relay', 'online'],
+    };
+    const state = createInitialWorkbenchState();
+
+    const { rerender } = render(
+      <MacAppShell
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+        __initialWorkbench={state}
+      />,
+    );
+
+    await waitFor(() => expect(fetchSharedGroupMock).toHaveBeenCalledTimes(1));
+
+    const updatedState = {
+      ...state,
+      launcherOpen: true,
+    };
+    rerender(
+      <MacAppShell
+        hosts={[{ ...host }]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+        __initialWorkbench={updatedState}
+      />,
+    );
+
+    expect(fetchSharedGroupMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates relay hostCapabilities to existing hosts during syncRelayHosts', () => {
+    const existingHost: Host = {
+      ...makeHost('studio', 'main'),
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      relayHostId: 'studio-host',
+      daemonHostId: 'studio-host',
+      tags: ['relay', 'online'],
+    };
+    const updateHostMock = vi.fn();
+    writeMacRelayAccount({
+      relayBaseUrl: 'https://relay.example/relay/',
+      username: 'tester',
+      accessToken: 'tok',
+      updatedAt: 1,
+      directory: {
+        devices: [
+          {
+            deviceId: 'dev-studio',
+            deviceName: 'Mac Studio',
+            platform: 'darwin',
+            appVersion: '0.1.0.108',
+            status: 'online',
+            daemon: {
+              hostId: 'studio-host',
+              status: 'online',
+              sessions: [{ name: 'main' }],
+              endpoints: [
+                { kind: 'tailscale', host: '100.66.1.82', port: 3333, authToken: 'secret' },
+              ],
+              apps: [
+                {
+                  appId: 'zterm-media',
+                  version: '0.1.0',
+                  protocolVersion: 1,
+                  status: 'online',
+                  capabilities: ['remote-window-stream', 'codec:h264', 'codec:hevc', 'codec-negotiation:v1'],
+                  updatedAt: '2026-12-21T00:00:00Z',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    } as any);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline in test'));
+    try {
+      render(
+        <MacAppShell
+          hosts={[existingHost]}
+          isLoaded={true}
+          bridgeSettings={makeBridgeSettings()}
+          setBridgeSettings={vi.fn() as any}
+          addHost={vi.fn() as any}
+          updateHost={updateHostMock}
+          __initialWorkbench={createInitialWorkbenchState()}
+        />,
+      );
+      expect(updateHostMock).toHaveBeenCalledWith(
+        existingHost.id,
+        expect.objectContaining({
+          hostCapabilities: expect.arrayContaining(['codec:h264', 'codec:hevc', 'codec-negotiation:v1']),
+        }),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+      writeMacRelayAccount(null);
+    }
   });
 });

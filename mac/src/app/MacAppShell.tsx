@@ -1232,7 +1232,43 @@ export function MacAppShell(props: MacAppShellProps) {
     });
   };
 
+  const serverDirectoryServersRef = useRef(serverDirectoryProjection.servers);
+  serverDirectoryServersRef.current = serverDirectoryProjection.servers;
+  const probeHostKeySig = useMemo(
+    () => hosts
+      .filter((host) => supportsRemoteWindowHost(host))
+      .map((host) => {
+        const dirOnline = Boolean(
+          serverDirectoryProjection.servers.find(
+            (s) => s.primaryHostId === host.id || s.id === host.id,
+          )?.isOnline,
+        );
+        return `${host.id}:${host.tailscaleHost?.trim() ?? ''}:${host.bridgeHost?.trim() ?? ''}:${host.bridgePort || DEFAULT_BRIDGE_PORT}:${dirOnline ? 1 : 0}`;
+      })
+      .join('|'),
+    [hosts, serverDirectoryProjection.servers],
+  );
+  const areHostSharedGroupSummariesEqual = (
+    prev: HostSharedGroupSummary | undefined,
+    next: HostSharedGroupSummary,
+  ): boolean => {
+    if (!prev) return false;
+    if (
+      prev.status !== next.status
+      || prev.groupId !== next.groupId
+      || prev.subscriberCount !== next.subscriberCount
+      || prev.members.length !== next.members.length
+    ) {
+      return false;
+    }
+    return prev.members.every((m, idx) => m.targetId === next.members[idx]?.targetId);
+  };
+  const hostsRef = useRef(hosts);
+  hostsRef.current = hosts;
+
   const probeAllHostSharedGroups = useCallback((manual = false) => {
+    const currentHosts = hostsRef.current;
+    const currentDirServers = serverDirectoryServersRef.current;
     const reachability = macDiagnosticsStore.getReachabilityByHost();
     const resolveProbeHost = (host: Host): string | null => {
       const candidates = [host.tailscaleHost?.trim(), host.bridgeHost?.trim()].filter(
@@ -1249,12 +1285,12 @@ export function MacAppShell(props: MacAppShellProps) {
     };
     const isLocalOrTailscale = (ip: string) =>
       ip === '127.0.0.1' || ip === 'localhost' || ip.startsWith('100.');
-    const targets = hosts
+    const targets = currentHosts
       .filter((host) => supportsRemoteWindowHost(host))
       .map((host) => {
         const probeHost = resolveProbeHost(host);
         const dirOnline = Boolean(
-          serverDirectoryProjection.servers.find(
+          currentDirServers.find(
             (s) => s.primaryHostId === host.id || s.id === host.id,
           )?.isOnline,
         );
@@ -1267,13 +1303,15 @@ export function MacAppShell(props: MacAppShellProps) {
       });
     if (targets.length === 0) return;
     setHostSharedGroups((prev) => {
+      let changed = false;
       const next = { ...prev };
       for (const { host } of targets) {
         if (!next[host.id]) {
           next[host.id] = { status: 'loading', subscriberCount: 0, members: [], checkedAt: Date.now() };
+          changed = true;
         }
       }
-      return next;
+      return changed ? next : prev;
     });
     for (const { host, probeHost } of targets) {
       void fetchHostRemoteWindowSharedGroup(
@@ -1285,16 +1323,28 @@ export function MacAppShell(props: MacAppShellProps) {
         2000,
       )
         .then((summary) => {
-          setHostSharedGroups((prev) => ({ ...prev, [host.id]: summary }));
+          setHostSharedGroups((prev) => (
+            areHostSharedGroupSummariesEqual(prev[host.id], summary)
+              ? prev
+              : { ...prev, [host.id]: summary }
+          ));
         })
         .catch(() => {
-          setHostSharedGroups((prev) => ({
-            ...prev,
-            [host.id]: { status: 'error', subscriberCount: 0, members: [], checkedAt: Date.now() },
-          }));
+          const errorSummary: HostSharedGroupSummary = {
+            status: 'error',
+            subscriberCount: 0,
+            members: [],
+            checkedAt: Date.now(),
+          };
+          setHostSharedGroups((prev) => (
+            areHostSharedGroupSummariesEqual(prev[host.id], errorSummary)
+              ? prev
+              : { ...prev, [host.id]: errorSummary }
+          ));
         });
     }
-  }, [hosts, serverDirectoryProjection.servers]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [probeHostKeySig]);
 
   const hasEmptyHomePane = useMemo(
     () => workbench.workspace.panes.some((pane) => pane.tabs.every((t) => t.kind === 'empty') || pane.tabs.find((t) => t.id === pane.activeTabId)?.kind === 'empty'),
@@ -1705,7 +1755,7 @@ export function MacAppShell(props: MacAppShellProps) {
           || Boolean(item.relayEndpointCandidates?.some((c) => c.host && c.host === h.bridgeHost && (c.port || DEFAULT_BRIDGE_PORT) === h.bridgePort)),
       );
       if (existing) {
-        updateHost(existing.id, {
+        const nextUpdates = {
           name: item.name,
           bridgeHost: item.bridgeHost || existing.bridgeHost,
           bridgePort: item.bridgePort || existing.bridgePort,
@@ -1715,7 +1765,27 @@ export function MacAppShell(props: MacAppShellProps) {
           relayHostId: item.relayHostId,
           daemonHostId: item.daemonHostId,
           relayEndpointCandidates: item.relayEndpointCandidates,
-        });
+          hostCapabilities: item.hostCapabilities,
+        };
+        const prevCaps = existing.hostCapabilities ?? [];
+        const nextCaps = nextUpdates.hostCapabilities ?? [];
+        const sameCaps = prevCaps.length === nextCaps.length && prevCaps.every((c, i) => c === nextCaps[i]);
+        const sameCandidates = JSON.stringify(existing.relayEndpointCandidates ?? []) === JSON.stringify(nextUpdates.relayEndpointCandidates ?? []);
+        if (
+          existing.name === nextUpdates.name
+          && existing.bridgeHost === nextUpdates.bridgeHost
+          && existing.bridgePort === nextUpdates.bridgePort
+          && (existing.authToken || '') === (nextUpdates.authToken || '')
+          && (existing.transportMode || 'auto') === nextUpdates.transportMode
+          && existing.relayDeviceId === nextUpdates.relayDeviceId
+          && existing.relayHostId === nextUpdates.relayHostId
+          && existing.daemonHostId === nextUpdates.daemonHostId
+          && sameCaps
+          && sameCandidates
+        ) {
+          continue;
+        }
+        updateHost(existing.id, nextUpdates);
       } else {
         addHost(item);
       }
