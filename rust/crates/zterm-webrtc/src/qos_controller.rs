@@ -41,6 +41,9 @@ pub(crate) struct VideoQosController {
     is_atlas: bool,
     lock_full_resolution: bool,
     clean_at_ceiling_streak: u8,
+    clean_zero_loss_since: Option<Instant>,
+    last_ramp_at: Option<Instant>,
+    clean_goodput_ema_bps: Option<u64>,
 }
 
 impl VideoQosController {
@@ -98,6 +101,9 @@ impl VideoQosController {
             is_atlas: false,
             lock_full_resolution: false,
             clean_at_ceiling_streak: 0,
+            clean_zero_loss_since: None,
+            last_ramp_at: None,
+            clean_goodput_ema_bps: None,
         }
     }
 
@@ -253,6 +259,22 @@ impl VideoQosController {
         let ceiling = ceiling_bps.max(Self::FLOOR_BPS);
         let fps_cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 144);
         let loss_pct = ((fraction_lost as u32 * 100) / 255) as u8;
+        let is_strictly_clean = loss_pct == 0
+            && jitter_ms < route_policy.ramp_max_jitter_ms
+            && !queue_overflow_recent;
+        if is_strictly_clean {
+            self.clean_zero_loss_since.get_or_insert(now);
+            let cur = self.current_bitrate_bps.max(Self::FLOOR_BPS) as u64;
+            self.clean_goodput_ema_bps = Some(
+                self.clean_goodput_ema_bps
+                    .map_or(cur, |ema| (ema.saturating_mul(7) + cur) / 8),
+            );
+        } else {
+            self.clean_zero_loss_since = None;
+        }
+        let clean_window_secs = self
+            .clean_zero_loss_since
+            .map_or(0, |since| now.saturating_duration_since(since).as_secs());
         let early_brake = resolve_wan_early_brake_action(self.is_lan_direct(), loss_pct, jitter_ms);
         let probe_policy = resolve_qos_adaptive_ceiling_probe_policy(
             self.path_class,
@@ -262,9 +284,13 @@ impl VideoQosController {
         let mut base_ceiling = ceiling.max(self.probed_ceiling_bps);
         let mut base_fps_cap = fps_cap.max(self.probed_ceiling_fps);
         if early_brake == WanEarlyBrakeAction::HoldBrake && !queue_overflow_recent {
-            let safe_bps = self.current_bitrate_bps.max(Self::FLOOR_BPS);
+            let safe_bps = self
+                .clean_goodput_ema_bps
+                .map_or(self.current_bitrate_bps, |ema| (ema as u32).min(self.current_bitrate_bps))
+                .max(Self::FLOOR_BPS);
             self.clean_at_ceiling_streak = 0;
             self.post_cut_clean_streak = 0;
+            self.clean_zero_loss_since = None;
             self.learned_ceiling_bps = Some(
                 self.learned_ceiling_bps
                     .map_or(safe_bps, |prev| prev.min(safe_bps)),
@@ -290,6 +316,7 @@ impl VideoQosController {
                 base_ceiling_bps: base_ceiling,
                 base_fps_cap,
                 sampling_full: self.sampling_scale_pct == 100,
+                clean_window_secs,
             },
         )
         .map_err(|reason| {
@@ -318,12 +345,9 @@ impl VideoQosController {
             floor = floor.max(probe_policy.lan_game_floor_bps.min(base_ceiling));
         }
         let relaxed_window = match (self.learned_ceiling_bps, self.last_severe_cut_at) {
-            (Some(learned), Some(ts))
-                if loss_pct == 0
-                    && !queue_overflow_recent
-                    && jitter_ms < route_policy.ramp_max_jitter_ms
-                    && now.saturating_duration_since(ts)
-                        >= Duration::from_secs(route_policy.learned_ceiling_hold_secs) =>
+            (Some(learned), Some(_))
+                if is_strictly_clean
+                    && clean_window_secs >= route_policy.learned_ceiling_hold_secs =>
             {
                 let relaxed = (((learned as u64) * route_policy.learned_ceiling_relax_num) / 100
                     + route_policy.learned_ceiling_relax_add_bps)
@@ -366,8 +390,8 @@ impl VideoQosController {
         }
         if let Some(next_cap) = relaxed_window {
             self.learned_ceiling_bps = next_cap;
-            let half_hold = Duration::from_secs(route_policy.learned_ceiling_hold_secs / 2);
-            self.last_severe_cut_at = next_cap.map(|_| now.checked_sub(half_hold).unwrap_or(now));
+            self.clean_zero_loss_since = next_cap.map(|_| now);
+            self.last_severe_cut_at = next_cap.map(|_| now);
         }
 
         self.fsm_memory = plan.next_memory;
@@ -379,6 +403,7 @@ impl VideoQosController {
             qos_fsm::VideoQosOp::CutSevere => {
                 self.post_cut_clean_streak = 0;
                 self.clean_at_ceiling_streak = 0;
+                self.clean_zero_loss_since = None;
                 let stage = resolve_qos_degradation_stage(
                     self.current_fps > Self::QUALITY_CUT_FPS_THRESHOLD,
                     self.current_fps > fps_floor,
@@ -391,8 +416,6 @@ impl VideoQosController {
                 if self.probed_ceiling_fps > 0 {
                     self.probed_ceiling_fps = self.probed_ceiling_fps.min(self.current_fps);
                 }
-                let cap = ((pre_cut_bps as u64 * 80) / 100).max(floor as u64) as u32;
-                self.learned_ceiling_bps = Some(self.learned_ceiling_bps.map_or(cap, |prev| prev.min(cap)));
                 self.last_severe_cut_at = Some(now);
                 let factor = resolve_severe_cut_factor(self.current_fps > 60, loss_pct);
                 let shedding_wan_plus_fps = !self.is_lan_direct() && self.current_fps > 30;
@@ -407,6 +430,16 @@ impl VideoQosController {
                         }
                     }
                 };
+                // Never poison the learned ceiling with the congested oversending rate;
+                // anchor it to the lower of the clean-window goodput EMA and post-cut rate.
+                let safe_cap = self
+                    .clean_goodput_ema_bps
+                    .map_or(next_bps, |ema| (ema as u32).min(next_bps))
+                    .max(floor);
+                self.learned_ceiling_bps = Some(
+                    self.learned_ceiling_bps
+                        .map_or(safe_cap, |prev| prev.min(safe_cap)),
+                );
                 let next_fps = if shedding_wan_plus_fps {
                     Self::step_down_fps(self.current_fps, factor.fps_steps, 30.max(fps_floor))
                 } else if stage.step_fps {
@@ -422,7 +455,8 @@ impl VideoQosController {
             }
             qos_fsm::VideoQosOp::TrimModerate => {
                 self.post_cut_clean_streak = 0;
-                if pref_priority.congestion_shed_bitrate_before_fps {
+                self.clean_zero_loss_since = None;
+                let (next_bps, next_fps, next_scale) = if pref_priority.congestion_shed_bitrate_before_fps {
                     if self.current_bitrate_bps > floor {
                         let next_bps = ((self.current_bitrate_bps as u64 * 85) / 100)
                             .max(floor as u64) as u32;
@@ -480,7 +514,15 @@ impl VideoQosController {
                         route_policy.sampling_floor,
                     );
                     (next_bps, next_fps, next_scale)
+                };
+                if !self.is_lan_direct() {
+                    let mod_cap = next_bps.max(floor);
+                    self.learned_ceiling_bps = Some(
+                        self.learned_ceiling_bps
+                            .map_or(mod_cap, |prev| prev.min(mod_cap)),
+                    );
                 }
+                (next_bps, next_fps, next_scale)
             }
             qos_fsm::VideoQosOp::RampUp => {
                 self.post_cut_clean_streak = self.post_cut_clean_streak.saturating_add(1);
@@ -493,6 +535,19 @@ impl VideoQosController {
                     return Ok(None);
                 }
                 if !self.is_lan_direct() {
+                    let required_clean_secs = if self.last_severe_cut_at.is_some() {
+                        route_policy.post_cut_clean_secs
+                    } else {
+                        route_policy.ramp_interval_secs
+                    };
+                    if clean_window_secs < required_clean_secs {
+                        return Ok(None);
+                    }
+                    if self.last_ramp_at.is_some_and(|t| {
+                        now.saturating_duration_since(t) < Duration::from_secs(route_policy.ramp_interval_secs)
+                    }) {
+                        return Ok(None);
+                    }
                     self.post_cut_clean_streak = 0;
                 }
                 let stage = resolve_qos_recovery_stage(
@@ -503,7 +558,7 @@ impl VideoQosController {
                 let ramped_bps = (((self.current_bitrate_bps as u64 * route_policy.ramp_num) / 100)
                     + route_policy.ramp_add_bps)
                     .min(effective_ceiling as u64) as u32;
-                match stage.op {
+                let (bps, fps, scale) = match stage.op {
                     QosRecoverOp::RampBitrateOnly => {
                         (ramped_bps, self.current_fps, self.sampling_scale_pct)
                     }
@@ -512,12 +567,26 @@ impl VideoQosController {
                         self.current_fps,
                         Self::step_up_sampling(self.sampling_scale_pct),
                     ),
-                    QosRecoverOp::StepUpFpsAndRampBitrate => (
-                        ramped_bps,
-                        Self::step_up_fps(self.current_fps, base_fps_cap),
-                        100,
-                    ),
+                    QosRecoverOp::StepUpFpsAndRampBitrate => {
+                        // On non-LAN links never bump both bitrate and FPS in the same tick.
+                        if !self.is_lan_direct() && ramped_bps > self.current_bitrate_bps {
+                            (ramped_bps, self.current_fps, 100)
+                        } else {
+                            (
+                                ramped_bps,
+                                Self::step_up_fps(self.current_fps, base_fps_cap),
+                                100,
+                            )
+                        }
+                    }
+                };
+                if bps != self.current_bitrate_bps
+                    || fps != self.current_fps
+                    || scale != self.sampling_scale_pct
+                {
+                    self.last_ramp_at = Some(now);
                 }
+                (bps, fps, scale)
             }
         };
         if next_bps != self.current_bitrate_bps
@@ -597,13 +666,24 @@ mod qos_tests {
         let mut qos = VideoQosController::new(4_000_000, 30);
         let t0 = Instant::now();
         let cut = qos.on_rtcp_sample(25, 5, 4_000_000, 30, t0);
-        assert_eq!(cut, Some((3_000_000, 24, "severe-loss-cut")));
-        // On WAN, first 3 clean ticks observe stability; 4th clean tick ramps back up gently.
+        assert_eq!(cut, Some((2_600_000, 24, "severe-loss-cut")));
+        // On WAN, brief 17s clean window MUST NOT ramp back up (requires >=30s continuous 0% loss).
         assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(5)), None);
         assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(9)), None);
         assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(13)), None);
-        let ramp = qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(17));
-        assert!(matches!(ramp, Some((bps, fps, "clean-link-ramp")) if bps > 3_000_000 && bps <= 4_000_000 && fps == 30));
+        assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(17)), None);
+        // After 6+ clean ticks AND >=30s continuous 0% loss, gentle +5% micro-step unlocks (after ceiling hold).
+        let mut now = t0 + Duration::from_secs(21);
+        let mut ramped = None;
+        for _ in 0..30 {
+            if let Some(ev) = qos.on_rtcp_sample(0, 5, 4_000_000, 30, now) {
+                ramped = Some(ev);
+                break;
+            }
+            now += Duration::from_secs(5);
+        }
+        // While learned ceiling stays locked for 90s, first clean ramp after 30s steps FPS 24->30 without pushing bitrate above post-cut ceiling.
+        assert!(matches!(ramped, Some((bps, fps, "clean-link-ramp")) if bps == 2_600_000 && fps == 30));
     }
 
     #[test]
@@ -611,15 +691,15 @@ mod qos_tests {
         let ceiling = 18_700_000;
         let mut qos = VideoQosController::new(ceiling, 30);
         let t0 = Instant::now();
-        assert_eq!(qos.on_rtcp_sample(36, 1, ceiling, 30, t0), Some((14_025_000, 24, "severe-loss-cut")));
+        assert_eq!(qos.on_rtcp_sample(36, 1, ceiling, 30, t0), Some((12_155_000, 24, "severe-loss-cut")));
         assert_eq!(
             qos.on_rtcp_sample(36, 1, ceiling, 30, t0 + Duration::from_millis(2_500)),
-            Some((10_518_750, 20, "severe-loss-cut"))
+            Some((7_900_750, 20, "severe-loss-cut"))
         );
         let mut now = t0 + Duration::from_secs(6);
-        for _ in 0..90 {
+        for _ in 0..600 {
             let _ = qos.on_rtcp_sample(0, 5, ceiling, 30, now);
-            now += Duration::from_secs(4);
+            now += Duration::from_secs(10);
         }
         assert_eq!(qos.current_bitrate_bps(), ceiling);
         assert_eq!(qos.current_fps, 30);
@@ -641,7 +721,7 @@ mod qos_tests {
         }
         assert_eq!(qos.current_fps, 144);
         let cut = qos.on_rtcp_sample(25, 4, ceiling_bps, 144, now);
-        assert_eq!(cut, Some((31_500_000, 90, "severe-loss-cut")));
+        assert_eq!(cut, Some((24_500_000, 90, "severe-loss-cut")));
         assert_eq!(qos.current_sampling_scale_pct(), 100);
     }
 
@@ -744,9 +824,9 @@ mod qos_tests {
         wan_atlas_qos.enable_adaptive_ceiling_probe(true);
         wan_atlas_qos.set_atlas_mode(true);
         let mut now2 = Instant::now();
-        for _ in 0..200 {
+        for _ in 0..1000 {
             let _ = wan_atlas_qos.on_rtcp_sample(0, 10, 2_500_000, 30, now2);
-            now2 += Duration::from_secs(4);
+            now2 += Duration::from_secs(10);
         }
         assert!(wan_atlas_qos.current_bitrate_bps() > 25_000_000);
         assert_eq!(wan_atlas_qos.current_fps(), 60);
@@ -770,12 +850,12 @@ mod qos_tests {
         assert_eq!(lan_qos.current_bitrate_bps(), 80_000_000);
         assert_eq!(lan_qos.current_fps(), 120);
 
-        // Non-LAN holds steady under 80ms jitter (>= 25ms/30ms gate),
-        // invests clean probes into bitrate at 30 fps until quality saturation,
-        // and only then unlocks 45 -> 60 fps Plus while letting bitrate climb past the old 25M/8M caps.
+        // Non-LAN holds steady under 80ms jitter (>= 25ms gate),
+        // invests minute-scale clean probes into bitrate at 30 fps until quality saturation,
+        // and only then unlocks 45 -> 60 fps Plus while letting bitrate climb past the old caps.
         for (path_class, expected_min_bps, expected_fps, ticks) in [
-            (NetworkPathClass::WanDirect, 30_000_000, 60, 260),
-            (NetworkPathClass::Relay, 12_000_000, 60, 260),
+            (NetworkPathClass::WanDirect, 30_000_000, 60, 1200),
+            (NetworkPathClass::Relay, 12_000_000, 60, 1200),
         ] {
             let mut qos = VideoQosController::with_path_class_and_preference(
                 4_000_000,
@@ -798,7 +878,7 @@ mod qos_tests {
                     assert_eq!(qos.current_fps(), 30, "must hold 30fps sweet-spot before quality saturation path={path_class:?}");
                     saw_bitrate_climb_at_30 = true;
                 }
-                t += Duration::from_secs(4);
+                t += Duration::from_secs(5);
             }
             assert!(saw_bitrate_climb_at_30, "expected bitrate climb at 30fps path={path_class:?}");
             assert!(qos.current_bitrate_bps() >= expected_min_bps, "path={path_class:?} bps={}", qos.current_bitrate_bps());
@@ -1053,26 +1133,21 @@ mod qos_tests {
             VideoQualityPreference::Smooth,
         );
         let t0 = Instant::now();
-        // Smooth WAN cuts all the way down to 500 kbps floor under sustained 90% loss.
-        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0), Some((8_000_000, 30, "severe-loss-cut")));
+        // Smooth WAN cuts aggressively (65% per severe >=50% tick) all the way down to 500 kbps floor.
+        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0), Some((5_600_000, 30, "severe-loss-cut")));
         assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_secs(1)), None);
-        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(2_500)), Some((4_000_000, 20, "severe-loss-cut")));
-        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(5_000)), Some((2_000_000, 10, "severe-loss-cut")));
-        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(7_500)), Some((1_000_000, 10, "severe-loss-cut")));
-        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(10_000)), Some((500_000, 10, "severe-loss-cut")));
+        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(2_500)), Some((1_960_000, 20, "severe-loss-cut")));
+        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(5_000)), Some((686_000, 10, "severe-loss-cut")));
+        assert_eq!(smooth_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(7_500)), Some((500_000, 10, "severe-loss-cut")));
         assert_eq!(smooth_qos.current_bitrate_bps(), 500_000);
 
         // Balanced WAN preserves full resolution (100%) and lowers FPS + bitrate down to 800 kbps floor.
         let mut bal_qos = VideoQosController::new(16_000_000, 60);
-        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0), Some((8_000_000, 30, "severe-loss-cut")));
+        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0), Some((5_600_000, 30, "severe-loss-cut")));
         assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
-        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(2_500)), Some((4_000_000, 20, "severe-loss-cut")));
+        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(2_500)), Some((1_960_000, 20, "severe-loss-cut")));
         assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
-        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(5_000)), Some((2_000_000, 10, "severe-loss-cut")));
-        assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
-        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(7_500)), Some((1_000_000, 10, "severe-loss-cut")));
-        assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
-        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(10_000)), Some((800_000, 10, "severe-loss-cut")));
+        assert_eq!(bal_qos.on_rtcp_sample(230, 500, 16_000_000, 60, t0 + Duration::from_millis(5_000)), Some((800_000, 10, "severe-loss-cut")));
         assert_eq!(bal_qos.current_bitrate_bps(), 800_000);
         assert_eq!(bal_qos.current_sampling_scale_pct(), 100);
 
@@ -1132,23 +1207,23 @@ mod qos_tests {
         // then sampling climbs 50 -> 60 -> 70 -> 80 -> 90 -> 100 one rung per clean ramp,
         // without getting trapped when the stream has a 15fps cap.
         let mut lifted = false;
-        for _ in 0..16 {
+        for _ in 0..40 {
             if let Some((bps, _, _)) = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t) {
                 if bps > VideoQosController::FLOOR_BPS {
                     assert_eq!(qos.current_sampling_scale_pct(), 50);
                     lifted = true;
-                    t += Duration::from_secs(4);
+                    t += Duration::from_secs(6);
                     break;
                 }
             }
-            t += Duration::from_secs(4);
+            t += Duration::from_secs(6);
         }
-        assert!(lifted, "expected first clean ramp after 35s hold to lift bitrate off floor while holding 50%");
+        assert!(lifted, "expected first clean ramp after 90s hold to lift bitrate off floor while holding 50%");
         for expected in [60, 70, 80, 90, 100] {
             let mut stepped = false;
-            for _ in 0..16 {
+            for _ in 0..40 {
                 let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t);
-                t += Duration::from_secs(4);
+                t += Duration::from_secs(6);
                 if qos.current_sampling_scale_pct() == expected {
                     stepped = true;
                     break;
@@ -1158,18 +1233,18 @@ mod qos_tests {
         }
         assert_eq!(qos.current_sampling_scale_pct(), 100);
         // After sampling returns to 100%, the next clean ramps restore FPS up to the 15fps cap.
-        for _ in 0..16 {
+        for _ in 0..40 {
             let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 15, t);
-            t += Duration::from_secs(4);
+            t += Duration::from_secs(6);
             if qos.current_fps() == 15 {
                 break;
             }
         }
         assert_eq!(qos.current_fps(), 15);
 
-        for _ in 0..45 {
+        for _ in 0..300 {
             let _ = qos.on_rtcp_sample(0, 5, ceiling_bps, 30, t);
-            t += Duration::from_secs(4);
+            t += Duration::from_secs(10);
         }
         assert_eq!(qos.current_sampling_scale_pct(), 100);
         assert_eq!(qos.current_fps, 30);
@@ -1181,38 +1256,35 @@ mod qos_tests {
         let mut qos = VideoQosController::new(10_000_000, 30);
         let t0 = Instant::now();
         let cut = qos.on_rtcp_sample(230, 200, 10_000_000, 30, t0);
-        assert_eq!(cut, Some((5_000_000, 20, "severe-loss-cut")));
-        assert_eq!(qos.learned_ceiling_bps, Some(8_000_000));
+        assert_eq!(cut, Some((3_500_000, 20, "severe-loss-cut")));
+        assert_eq!(qos.learned_ceiling_bps, Some(3_500_000));
 
-        // During the 35s WanDirect hold window, ramping is capped at the 80% learned ceiling (8.0 Mbps).
+        // During the 90s WanDirect hold window, ramping is capped at the post-cut learned ceiling (3.5 Mbps).
         let now = t0 + Duration::from_secs(4);
         assert_eq!(qos.on_rtcp_sample(0, 10, 10_000_000, 30, now), None);
-        assert!(qos.current_bitrate_bps() <= 8_000_000);
+        assert!(qos.current_bitrate_bps() <= 3_500_000);
 
-        // Once 35s clean low-jitter elapses on WanDirect, the learned ceiling relaxes gently (+8% + 150kbps).
+        // Once 90s continuous clean low-jitter elapses on WanDirect, learned ceiling relaxes gently (+5% + 50kbps).
         let mut relaxed = None;
-        for step in 0..24_u64 {
-            let sec = 36 + step * 4;
+        for step in 0..40_u64 {
+            let sec = 4 + step * 5;
             if let Some(ev) = qos.on_rtcp_sample(0, 10, 10_000_000, 30, t0 + Duration::from_secs(sec)) {
-                if sec == 36 {
-                    assert!(qos.learned_ceiling_bps.is_none_or(|c| c <= 9_000_000));
-                }
-                if ev.0 > 8_000_000 {
+                if ev.0 > 3_500_000 {
                     relaxed = Some(ev);
                     break;
                 }
             }
         }
-        assert!(matches!(relaxed, Some((bps, fps, "clean-link-ramp")) if bps > 8_000_000 && bps <= 10_000_000 && fps >= 24));
+        assert!(matches!(relaxed, Some((bps, fps, "clean-link-ramp")) if bps > 3_500_000 && bps <= 4_500_000 && fps >= 20));
 
-        // Relay stays more conservative: holds longer and ramps slower than WanDirect.
+        // Relay stays more conservative: holds longer and waits longer between ramps than WanDirect.
         let lan_p = resolve_qos_route_preference_policy(NetworkPathClass::LanDirect, VideoQualityPreference::Balanced);
         let wan_p = resolve_qos_route_preference_policy(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced);
         let relay_p = resolve_qos_route_preference_policy(NetworkPathClass::Relay, VideoQualityPreference::Balanced);
         assert!(lan_p.learned_ceiling_hold_secs < wan_p.learned_ceiling_hold_secs);
         assert!(wan_p.learned_ceiling_hold_secs < relay_p.learned_ceiling_hold_secs);
-        assert!(lan_p.ramp_add_bps > wan_p.ramp_add_bps);
-        assert!(wan_p.ramp_add_bps > relay_p.ramp_add_bps);
+        assert!(lan_p.post_cut_clean_secs < wan_p.post_cut_clean_secs);
+        assert!(wan_p.post_cut_clean_secs < relay_p.post_cut_clean_secs);
     }
 
     #[test]
@@ -1240,11 +1312,11 @@ mod qos_tests {
         let _ = wan_qos.on_rtcp_sample(160, 100, 3_000_000, 30, t0);
         let _ = wan_qos.on_rtcp_sample(160, 100, 3_000_000, 30, t0 + Duration::from_secs(3));
         assert!(wan_qos.current_bitrate_bps() >= 800_000);
-        // Clean low-jitter ticks recover smoothly back to 100% sampling + ceiling without overshooting.
+        // Sustained minute-scale clean low-jitter ticks recover smoothly back to 100% sampling + ceiling.
         let mut t = t0 + Duration::from_secs(6);
-        for _ in 0..80 {
+        for _ in 0..400 {
             let _ = wan_qos.on_rtcp_sample(0, 10, 3_000_000, 30, t);
-            t += Duration::from_secs(3);
+            t += Duration::from_secs(10);
         }
         assert_eq!(wan_qos.current_sampling_scale_pct(), 100);
         assert_eq!(wan_qos.current_fps(), 30);
@@ -1254,30 +1326,40 @@ mod qos_tests {
     #[test]
     fn lan_quality_never_downscales_and_wan_subscriber_never_degrades_lan() {
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(true, false, false, false),
+            resolve_subscriber_qos_apply_mode(true, false, false, false, false),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, true, true, true),
+            resolve_subscriber_qos_apply_mode(false, true, true, true, false),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
         // When user explicitly chooses WAN primary (or WAN quality leader), lan_protect_count==0
         // so LAN follows the shared encoder via pacer instead of fighting it.
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, true, false, false),
+            resolve_subscriber_qos_apply_mode(false, true, false, false, false),
             SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
         );
-        // Active LAN subscriber protects shared encoder from WAN subscriber congestion!
+        // Explicit LAN primary protects shared encoder even under severe WAN congestion.
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, false, true, true),
+            resolve_subscriber_qos_apply_mode(false, false, true, true, true),
             SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
         );
+        // Unprioritized shared encoder (no explicit LAN primary) must NOT keep blasting 22 Mbps
+        // during severe WAN congestion (15-96% loss); yield to congestion protection.
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, false, false, false),
+            resolve_subscriber_qos_apply_mode(false, false, true, true, false),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
         assert_eq!(
-            resolve_subscriber_qos_apply_mode(false, false, false, true),
+            resolve_subscriber_qos_apply_mode(false, false, true, false, false),
+            SubscriberQosApplyMode::MatchSharedEncoderPacerOnly
+        );
+        assert_eq!(
+            resolve_subscriber_qos_apply_mode(false, false, false, false, false),
+            SubscriberQosApplyMode::AdjustEncoderAndPacer
+        );
+        assert_eq!(
+            resolve_subscriber_qos_apply_mode(false, false, false, true, false),
             SubscriberQosApplyMode::AdjustEncoderAndPacer
         );
 
@@ -1333,7 +1415,7 @@ mod qos_tests {
         let mut qos = VideoQosController::new(10_000_000, 30);
         assert_eq!(
             qos.on_rtcp_sample_with_overflow(80, 10, 10_000_000, 30, t0, false),
-            Some((6_500_000, 24, "severe-loss-cut"))
+            Some((5_000_000, 20, "severe-loss-cut"))
         );
         assert_eq!(
             qos.on_rtcp_sample_with_overflow(80, 10, 10_000_000, 30, t0 + Duration::from_millis(400), false),
@@ -1376,12 +1458,18 @@ mod qos_tests {
         assert_eq!(qos.current_sampling_scale_pct(), 100);
         assert_eq!(qos.current_fps, 20);
 
-        // Wait for clean samples to observe stability without jumping quality back up (WAN requires 4 clean ticks).
+        // Wait for minute-scale clean stability (WAN requires >=6 ticks and >=30s continuous 0% loss, plus 90s ceiling hold).
         assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(4)), None);
         assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(8)), None);
         assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(12)), None);
-        // 4th clean tick steps FPS up to 24 while keeping sampling untouched at 100%.
-        let ramp = qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(16));
+        assert_eq!(qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(16)), None);
+        let mut ramp = None;
+        for step in 1..=25_u64 {
+            if let Some(ev) = qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(16 + step * 5)) {
+                ramp = Some(ev);
+                break;
+            }
+        }
         assert!(matches!(ramp, Some((_, 24, "clean-link-ramp"))));
         assert_eq!(qos.current_sampling_scale_pct(), 100);
     }
@@ -1399,16 +1487,16 @@ mod qos_tests {
         assert!(cut.is_some());
         let after_cut = wan.current_bitrate_bps();
 
-        // Elevated jitter (60ms >= 50ms WAN gate) MUST hold steady to avoid overshooting into packet loss.
+        // Elevated jitter (60ms >= 25ms WAN gate) MUST hold steady to avoid overshooting into packet loss.
         assert_eq!(wan.on_rtcp_sample(0, 60, 4_000_000, 30, t0 + Duration::from_secs(20)), None);
         assert_eq!(wan.on_rtcp_sample(0, 60, 4_000_000, 30, t0 + Duration::from_secs(24)), None);
         assert_eq!(wan.current_bitrate_bps(), after_cut);
 
-        // Once link is clean with low jitter (15ms < 50ms), learned ceiling relaxes gently upward.
+        // Once link stays clean with low jitter (15ms < 25ms) for full 90s hold window, learned ceiling relaxes gently upward.
         let mut progressed = false;
-        for step in 1..=6 {
+        for step in 1..=40_u64 {
             if let Some((bps, _fps, "clean-link-ramp")) =
-                wan.on_rtcp_sample(0, 15, 4_000_000, 30, t0 + Duration::from_secs(24 + step * 4))
+                wan.on_rtcp_sample(0, 15, 4_000_000, 30, t0 + Duration::from_secs(24 + step * 5))
             {
                 if bps > after_cut {
                     progressed = true;
@@ -1416,7 +1504,7 @@ mod qos_tests {
                 }
             }
         }
-        assert!(progressed, "expected clean low-jitter WAN link to climb above post-cut floor");
+        assert!(progressed, "expected clean low-jitter WAN link to climb above post-cut floor after 90s hold");
 
         // LAN ignores VFR-style 60ms jitter (< 250ms LAN gate) and ramps immediately.
         let mut lan = VideoQosController::with_path_class_and_preference(
@@ -1553,5 +1641,126 @@ mod qos_tests {
         assert_eq!(resolve_sampling_gradient_step(80, SamplingGradientDirection::StepUp, 50), 90);
         assert_eq!(resolve_sampling_gradient_step(90, SamplingGradientDirection::StepUp, 50), 100);
         assert_eq!(resolve_sampling_gradient_step(100, SamplingGradientDirection::StepUp, 50), 100);
+    }
+
+    #[test]
+    fn extreme_loss_cuts_hard_and_anchors_ceiling_to_post_cut_rate() {
+        let now = Instant::now();
+        let mut qos = VideoQosController::with_route_and_preference(
+            22_000_000,
+            30,
+            false,
+            VideoQualityPreference::Balanced,
+        );
+        // 84% loss (fraction_lost = 214/255) on 22 Mbps self-inflicted oversending:
+        let res = qos
+            .on_rtcp_sample(214, 10, 33_000_000, 60, now + Duration::from_secs(4))
+            .expect("extreme loss must cut immediately");
+        assert!(res.0 <= 7_700_000, "expected >=65% cut from 22M, got {}", res.0);
+        // Must NOT poison learned_ceiling_bps with 80% * 22M = 17.6M!
+        assert!(
+            qos.learned_ceiling_bps.expect("ceiling locked") <= res.0,
+            "learned ceiling {:?} exceeded post-cut rate {}",
+            qos.learned_ceiling_bps,
+            res.0
+        );
+    }
+
+    #[test]
+    fn wan_and_relay_require_minute_scale_clean_window_and_reset_on_any_loss() {
+        let t0 = Instant::now();
+        let mut qos = VideoQosController::with_path_class_and_preference(
+            1_200_000,
+            24,
+            NetworkPathClass::Relay,
+            VideoQualityPreference::Balanced,
+        );
+        // Severe cut starts the post-cut clock.
+        assert!(qos.on_rtcp_sample(150, 10, 10_000_000, 60, t0).is_some());
+        let cut_bps = qos.current_bitrate_bps();
+        // Brief 12s clean window (4 clean samples) MUST NOT ramp on Relay (requires 45s continuous 0% loss).
+        for step in 1..=4 {
+            assert_eq!(
+                qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(step * 3)),
+                None
+            );
+        }
+        // Advance to 40s continuous clean — still below 45s post_cut_clean_secs.
+        assert_eq!(
+            qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(40)),
+            None
+        );
+        // Inject 1% loss at 42s -> resets clean_zero_loss_since to None.
+        assert_eq!(
+            qos.on_rtcp_sample(3, 5, 10_000_000, 60, t0 + Duration::from_secs(42)),
+            None
+        );
+        // Even at 50s (only 8s since 1% loss), Relay MUST NOT ramp.
+        assert_eq!(
+            qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(50)),
+            None
+        );
+        assert_eq!(qos.current_bitrate_bps(), cut_bps);
+        // Feed 8+ clean samples spanning >= 45s continuous clean since 50s -> gentle +5% micro-step.
+        let mut ramped = None;
+        for step in 1..=10 {
+            if let Some(ev) = qos.on_rtcp_sample(0, 5, 10_000_000, 60, t0 + Duration::from_secs(50 + step * 5)) {
+                ramped = Some(ev);
+                break;
+            }
+        }
+        assert!(ramped.is_some(), "Relay should ramp gently after 45s continuous 0% loss");
+        // Verify gentle ceiling lock: still <= post-cut ceiling until 120s continuous 0% loss.
+        let (new_bps, new_fps, _) = ramped.unwrap();
+        // Either bitrate OR fps stepped (never both in the same non-LAN tick).
+        assert!(!(new_bps > cut_bps && new_fps > qos.current_fps()));
+    }
+
+    #[test]
+    fn wan_learned_ceiling_holds_full_90s_and_relaxes_gently_by_5_pct() {
+        let t0 = Instant::now();
+        let mut qos = VideoQosController::with_route_and_preference(
+            4_000_000,
+            30,
+            false,
+            VideoQualityPreference::Balanced,
+        );
+        let cut = qos.on_rtcp_sample(140, 10, 20_000_000, 60, t0).expect("cut");
+        let cap0 = qos.learned_ceiling_bps.expect("locked ceiling");
+        assert!(cap0 <= cut.0);
+        // Start clean window at t0+1s. At t0+60s (59s clean < 90s hold), ceiling must NOT relax.
+        assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(1)), None);
+        assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(60)), None);
+        assert_eq!(qos.learned_ceiling_bps, Some(cap0));
+        // At t0+92s (91s continuous 0% loss >= 90s), ceiling relaxes gently by +5% + 50kbps.
+        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(92));
+        let cap1 = qos.learned_ceiling_bps.expect("still capped");
+        let expected = ((cap0 as u64 * 105) / 100 + 50_000) as u32;
+        assert_eq!(cap1, expected);
+        // Next relaxation requires another FULL 90s (t0+140s = 48s < 90s -> stays cap1).
+        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(140));
+        assert_eq!(qos.learned_ceiling_bps, Some(cap1));
+    }
+
+    #[test]
+    fn non_lan_ramp_never_increases_bitrate_and_fps_in_same_tick() {
+        let t0 = Instant::now();
+        let mut qos = VideoQosController::with_route_and_preference(
+            2_000_000,
+            24,
+            false,
+            VideoQualityPreference::Balanced,
+        );
+        // Feed 6 clean samples spanning 30s -> should bump bitrate ONLY, holding FPS at 24.
+        let mut changed = None;
+        for step in 0..=6 {
+            if let Some(ev) = qos.on_rtcp_sample(0, 5, 10_000_000, 30, t0 + Duration::from_secs(step * 5)) {
+                changed = Some(ev);
+                break;
+            }
+        }
+        let (bps, fps, _) = changed.expect("expected single-axis ramp after 30s clean");
+        assert!(bps > 2_000_000);
+        assert_eq!(fps, 24, "FPS must stay unchanged when bitrate ramps on non-LAN");
     }
 }

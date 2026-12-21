@@ -879,6 +879,7 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
         let guard = state.active_streams.lock().await;
         let mut override_demands: HashMap<EncoderKey, EncodingDemand> = HashMap::new();
         let mut override_lan_meta: HashMap<EncoderKey, (usize, bool)> = HashMap::new();
+        let mut priority_mode_by_key: HashMap<EncoderKey, u8> = HashMap::new();
         let mut leader_override_keys: std::collections::HashSet<EncoderKey> = std::collections::HashSet::new();
 
         let mut streams_by_key: HashMap<EncoderKey, Vec<(&String, &ActiveStreamOwner)>> = HashMap::new();
@@ -902,6 +903,10 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
                             *key,
                             (usize::from(leader.network_tier.is_lan()), !leader.network_tier.is_lan()),
                         );
+                        priority_mode_by_key.insert(
+                            *key,
+                            if leader.network_tier.is_lan() { 1 } else { 2 },
+                        );
                         leader_override_keys.insert(*key);
                     }
                 }
@@ -914,10 +919,16 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
                     if let Some(agg) = aggregate_encoding_demands(&wan_demands) {
                         override_demands.insert(*key, agg);
                         override_lan_meta.insert(*key, (0, true));
+                        priority_mode_by_key.insert(*key, 2);
                         leader_override_keys.insert(*key);
                     }
                 }
-                SharedEncoderLeaderMode::LanPrimary | SharedEncoderLeaderMode::DefaultCohort => {}
+                SharedEncoderLeaderMode::LanPrimary => {
+                    priority_mode_by_key.insert(*key, 1);
+                }
+                SharedEncoderLeaderMode::DefaultCohort => {
+                    priority_mode_by_key.insert(*key, 0);
+                }
             }
         }
 
@@ -938,10 +949,10 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
                 for (k, m) in override_lan_meta {
                     meta.insert(k, m);
                 }
-                (demands, meta)
+                (demands, meta, priority_mode_by_key)
             })
     };
-    let (raw_by_key, lan_meta_by_key) = match planned {
+    let (raw_by_key, lan_meta_by_key, priority_mode_by_key) = match planned {
         Ok(res) => res,
         Err(reason) => {
             tracing::error!(
@@ -982,6 +993,9 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
             if let Some(&(lan_count, _)) = lan_meta_by_key.get(key) {
                 cap.set_lan_subscribers(lan_count);
             }
+            if let Some(&mode) = priority_mode_by_key.get(key) {
+                cap.set_encoder_priority_mode(mode);
+            }
             if key.target_pid == crate::workspace_atlas::ATLAS_PID {
                 atlas.push((*key, Arc::clone(cap)));
             }
@@ -994,6 +1008,9 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
         for (key, cap) in captures.iter() {
             if let Some(&(lan_count, _)) = lan_meta_by_key.get(key) {
                 cap.set_lan_subscribers(lan_count);
+            }
+            if let Some(&mode) = priority_mode_by_key.get(key) {
+                cap.set_encoder_priority_mode(mode);
             }
         }
     }

@@ -177,6 +177,7 @@ pub struct WebRtcStreamSession {
     local_lan_prefixes: Arc<StdMutex<HashSet<[u8; 3]>>>,
     pending_candidates: Mutex<Vec<RTCIceCandidateInit>>,
     remote_desc_set: Mutex<bool>,
+    heartbeat_tracker: Arc<StdMutex<Option<Arc<AtomicU64>>>>,
 }
 
 impl Drop for WebRtcStreamSession {
@@ -390,6 +391,7 @@ impl WebRtcStreamSession {
         ));
         let active_slot = Arc::new(StdMutex::new(Arc::clone(&slot)));
         let slot_swap: Arc<StdMutex<Option<Arc<LatestFrameSlot>>>> = Arc::new(StdMutex::new(None));
+        let heartbeat_tracker: Arc<StdMutex<Option<Arc<AtomicU64>>>> = Arc::new(StdMutex::new(None));
         if let Some(cap) = shared_capture.as_ref().or(owned_capture.as_ref()) {
             let initial_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
             let (cap_w_init, cap_h_init) = cap.dimensions();
@@ -411,6 +413,7 @@ impl WebRtcStreamSession {
             let lan_direct_for_rtcp = Arc::clone(&is_lan_direct);
             let relay_pair_for_rtcp = Arc::clone(&is_relay_pair);
             let sent_for_rtcp = Arc::clone(&sent);
+            let hb_tracker_for_rtcp = Arc::clone(&heartbeat_tracker);
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
@@ -427,6 +430,15 @@ impl WebRtcStreamSession {
                 pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only, false), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
+                    if let Ok(guard) = hb_tracker_for_rtcp.lock() {
+                        if let Some(hb) = guard.as_ref() {
+                            let ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as u64)
+                                .unwrap_or(0);
+                            hb.store(ms, Ordering::Relaxed);
+                        }
+                    }
                     let Some(cap_for_rtcp) = active_cap_rtcp
                         .lock()
                         .ok()
@@ -508,12 +520,16 @@ impl WebRtcStreamSession {
                             queue_overflow_recent,
                         ) {
                             let next_scale_pct = qos.current_sampling_scale_pct();
-                            let severe_congestion = loss_pct_now >= 25;
+                            let severe_congestion = loss_pct_now >= 15;
+                            let priority_mode = cap_for_rtcp.encoder_priority_mode();
+                            let explicit_lan_primary = priority_mode == 1;
+                            let effective_has_lan = if priority_mode == 2 { false } else { has_lan_subscriber };
                             let pacer_target_bps = match resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct_now,
-                                has_lan_subscriber,
+                                effective_has_lan,
                                 severe_congestion,
+                                explicit_lan_primary,
                             ) {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
                                     cap_for_rtcp.apply_congestion_encoding_with_scale(
@@ -537,6 +553,7 @@ impl WebRtcStreamSession {
                                 lan_direct = lan_direct_now,
                                 relay_pair = effective_relay,
                                 has_lan_subscriber,
+                                explicit_lan_primary,
                                 shared_subs,
                                 reason,
                                 "VideoQoS adjusted VBR bitrate, FPS, and sampling scale"
@@ -546,8 +563,9 @@ impl WebRtcStreamSession {
                             && resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct_now,
-                                has_lan_subscriber,
+                                if cap_for_rtcp.encoder_priority_mode() == 2 { false } else { has_lan_subscriber },
                                 false,
+                                cap_for_rtcp.encoder_priority_mode() == 1,
                             ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
                         {
                             let (applied_bps, applied_fps, applied_scale) = cap_for_rtcp.applied_encoding();
@@ -897,11 +915,15 @@ impl WebRtcStreamSession {
                         {
                             let shared_subs = cap.subscriber_count();
                             let has_lan_subscriber = cap.lan_subscriber_count() > 0;
+                            let priority_mode = cap.encoder_priority_mode();
+                            let explicit_lan_primary = priority_mode == 1;
+                            let effective_has_lan = if priority_mode == 2 { false } else { has_lan_subscriber };
                             match resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct,
-                                has_lan_subscriber,
+                                effective_has_lan,
                                 false,
+                                explicit_lan_primary,
                             ) {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
                                     cap.set_lan_direct(false);
@@ -1013,6 +1035,7 @@ impl WebRtcStreamSession {
             local_lan_prefixes,
             pending_candidates: Mutex::new(Vec::new()),
             remote_desc_set: Mutex::new(false),
+            heartbeat_tracker,
         });
 
         // Dedicated blocking frame-pump thread: reads reference-integrity encoded NALUs
@@ -1403,6 +1426,14 @@ impl WebRtcStreamSession {
 
     pub fn is_relay_pair(&self) -> bool {
         self.relay_only || self.is_relay_pair.load(Ordering::Acquire)
+    }
+
+    /// Registers the stream heartbeat atomic timestamp so incoming RTCP reports
+    /// keep legacy clients alive across the 135s server heartbeat-only window.
+    pub fn set_heartbeat_tracker(&self, tracker: Arc<AtomicU64>) {
+        if let Ok(mut guard) = self.heartbeat_tracker.lock() {
+            *guard = Some(tracker);
+        }
     }
 
     /// Encodes mono `i16` PCM samples into the binary `"ZAU1"` wire frame.

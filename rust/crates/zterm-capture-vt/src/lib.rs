@@ -1143,6 +1143,7 @@ pub struct CaptureVtSession {
     canvas: Mutex<(u32, u32)>,
     encoding_params: Mutex<(u32, u32, u32, bool)>,
     lan_subscribers: AtomicUsize,
+    encoder_priority_mode: std::sync::atomic::AtomicU8,
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
     applied_sampling_scale_pct: AtomicU32,
@@ -1284,6 +1285,7 @@ impl CaptureVtSession {
                     cfg.shows_cursor,
                 )),
                 lan_subscribers: AtomicUsize::new(0),
+                encoder_priority_mode: std::sync::atomic::AtomicU8::new(0),
                 applied_bitrate_bps: AtomicU32::new(cfg.bitrate_bps),
                 applied_fps: AtomicU32::new(cfg.fps),
                 applied_sampling_scale_pct: AtomicU32::new(100),
@@ -1349,6 +1351,15 @@ impl CaptureVtSession {
 
     pub fn set_lan_subscribers(&self, count: usize) {
         self.lan_subscribers.store(count, Ordering::Release);
+    }
+
+    /// Priority mode for shared encoders: `0 = Auto`, `1 = PrimaryLan`, `2 = PrimaryWan`.
+    pub fn set_encoder_priority_mode(&self, mode: u8) {
+        self.encoder_priority_mode.store(mode, Ordering::Release);
+    }
+
+    pub fn encoder_priority_mode(&self) -> u8 {
+        self.encoder_priority_mode.load(Ordering::Acquire)
     }
 
     pub fn supports_live_bitrate_reconfigure(&self) -> bool {

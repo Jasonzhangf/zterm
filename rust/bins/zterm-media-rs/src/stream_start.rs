@@ -258,6 +258,51 @@ pub(crate) fn fit_capture_resolution_for_host(
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct NonLanInitialEncoderStartRule {
+    relay_only: bool,
+    hint_is_wan: Option<bool>,
+    bitrate_cap_bps: Option<u32>,
+    fps_cap: Option<u32>,
+    is_lan_direct: bool,
+}
+
+// (relay_only, hint_is_wan) -> conservative initial encoder params so Relay/WAN never starts at 33 Mbps / 60 fps
+// @table:decisions object=InitialEncoderBudget module=stream_start
+const NON_LAN_INITIAL_ENCODER_START_RULES: &[NonLanInitialEncoderStartRule] = &[
+    NonLanInitialEncoderStartRule {
+        relay_only: true,
+        hint_is_wan: None,
+        bitrate_cap_bps: Some(1_200_000),
+        fps_cap: Some(24),
+        is_lan_direct: false,
+    },
+    NonLanInitialEncoderStartRule {
+        relay_only: false,
+        hint_is_wan: Some(true),
+        bitrate_cap_bps: Some(2_000_000),
+        fps_cap: Some(30),
+        is_lan_direct: false,
+    },
+    NonLanInitialEncoderStartRule {
+        relay_only: false,
+        hint_is_wan: Some(false),
+        bitrate_cap_bps: None,
+        fps_cap: None,
+        is_lan_direct: true,
+    },
+];
+
+fn resolve_non_lan_initial_encoder_start(relay_only: bool, hint_is_wan: bool) -> (Option<u32>, Option<u32>, bool) {
+    appsdk_table_engine::decide(
+        NON_LAN_INITIAL_ENCODER_START_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| row.relay_only == relay_only && row.hint_is_wan.is_none_or(|v| v == hint_is_wan),
+        |row| Ok((row.bitrate_cap_bps, row.fps_cap, row.is_lan_direct)),
+    )
+    .expect("complete NON_LAN_INITIAL_ENCODER_START_RULES")[0]
+}
+
 fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> u32 {
     use crate::media_chips::{initial_budget_chips, InitialBudgetColdPolicy, InitialBudgetHotInput};
     use pipeline_runtime::ontology::CompositeChip as _;
@@ -2658,6 +2703,7 @@ pub(crate) async fn handle_start_v2(
                         }
                     }
                     let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(crate::encoder_pool::current_epoch_ms()));
+                    webrtc.set_heartbeat_tracker(Arc::clone(&last_heartbeat_at_ms));
                     {
                         let mut guard = state.active_streams.lock().await;
                         let has_other_focused_slot = guard
@@ -4128,7 +4174,19 @@ pub(crate) async fn handle_start_v2(
     } else {
         (capture_width, capture_height)
     };
-    let initial_fps = req.video_profile.max_frame_rate_fps.clamp(10, 144);
+    let hint_is_wan = req
+        .network_path_hint
+        .as_deref()
+        .is_some_and(|h| h.eq_ignore_ascii_case("wan"));
+    let (init_bps_cap, init_fps_cap, init_is_lan_direct) =
+        resolve_non_lan_initial_encoder_start(relay_only, hint_is_wan);
+    let initial_fps = req
+        .video_profile
+        .max_frame_rate_fps
+        .clamp(10, 144)
+        .min(init_fps_cap.unwrap_or(144));
+    let initial_capture_bitrate_bps = init_bps_cap
+        .map_or(effective_bitrate_bps, |cap| effective_bitrate_bps.min(cap));
     let audio_default = req.audio_enabled.unwrap_or(false);
     if let Err(reason) = authorize_capture() {
         reject_unavailable_source(&req, out_tx, reason);
@@ -4139,7 +4197,7 @@ pub(crate) async fn handle_start_v2(
         width: final_width,
         height: final_height,
         fps: initial_fps,
-        bitrate_bps: effective_bitrate_bps,
+        bitrate_bps: initial_capture_bitrate_bps,
         keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(20).clamp(1, 30),
         target_pid,
         target_window_id,
@@ -4154,7 +4212,7 @@ pub(crate) async fn handle_start_v2(
         ),
         game_mode,
         audio_enabled: audio_default,
-        is_lan_direct: true,
+        is_lan_direct: init_is_lan_direct,
         on_audio: Some(Arc::new({
             let audio_registry = Arc::clone(&state.audio_subscribers);
             move |pcm: &[i16], sample_rate: u32| {
@@ -4582,6 +4640,7 @@ pub(crate) async fn handle_start_v2(
             crate::encoder_pool::SubscriberNetworkTier::WanDirect
         };
         let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(crate::encoder_pool::current_epoch_ms()));
+        webrtc.set_heartbeat_tracker(Arc::clone(&last_heartbeat_at_ms));
         guard.insert(
             req.stream_id.clone(),
             ActiveStreamOwner {
