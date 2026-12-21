@@ -12,6 +12,7 @@ mod stream_start;
 mod virtual_stage;
 mod virtual_display;
 mod workspace_atlas;
+mod workspace_atlas_chips;
 mod workspace_attempt;
 mod workspace_access;
 

@@ -1,4 +1,5 @@
 use crate::encoder_pool::ActiveStagedSlot;
+use pipeline_runtime::ontology::CompositeChip;
 use zterm_protocol::{RemoteWindowTiledLayout, RemoteWindowTiledSlot};
 
 // Isolated from desktop crop keys and legacy multi-window keys (-2 through -10).
@@ -18,23 +19,12 @@ const CELLS: &[(u8, u32, u32)] = &[
     (5, 2, 0),
 ];
 const GROUP_SIZES: &[usize] = &[2, 3, 4, 5];
-const MAX_ATLAS_AXIS: u32 = 4096;
-const MAX_ATLAS_PIXELS: u64 = 4096 * 2304;
-const MAX_NATIVE_SOURCE_AXIS: u32 = 16_384;
+use crate::workspace_atlas_chips::{MAX_ATLAS_AXIS, MAX_ATLAS_PIXELS};
 
 // @table:decisions object=DesktopStage module=workspace_atlas
 const ATLAS_GRID_RULES: &[(u8, u8, u32, u32)] = &[
     (1, 4, 2, 2),
     (5, 5, 3, 2),
-];
-
-// secondary_count (1..=4) -> (sec_cols, sec_rows) for the 1/4-scaled preview strip beside primary.
-// @table:decisions object=DesktopStage module=workspace_atlas
-const ATLAS_SECONDARY_GRID_RULES: &[(usize, u32, u32)] = &[
-    (1, 1, 1),
-    (2, 1, 2),
-    (3, 2, 2),
-    (4, 2, 2),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,26 +64,6 @@ pub(crate) fn decide_atlas_packing_mode(
     .unwrap_or(AtlasPackingMode::UniformNative)
 }
 
-// member_count (2..=5) -> candidate (gcols, grows) grids for UniformNative tight packing.
-// @table:decisions object=DesktopStage module=workspace_atlas
-const ATLAS_UNIFORM_GRID_RULES: &[(usize, &[(u32, u32)])] = &[
-    (2, &[(2, 1), (1, 2)]),
-    (3, &[(3, 1), (2, 2)]),
-    (4, &[(2, 2)]),
-    (5, &[(3, 2)]),
-];
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AtlasCanvasFitPolicy {
-    NativeExact,
-    DownscaleTo4kEnvelope,
-}
-
-// @table:decisions object=DesktopStage module=workspace_atlas
-const ATLAS_CANVAS_FIT_RULES: &[(bool, AtlasCanvasFitPolicy)] = &[
-    (true, AtlasCanvasFitPolicy::NativeExact),
-    (false, AtlasCanvasFitPolicy::DownscaleTo4kEnvelope),
-];
 const EXCLUDED_BUNDLES: &[&str] = &[
     "com.zterm.desktop",
     "com.zterm.virtual-display",
@@ -170,254 +140,124 @@ pub(crate) struct Atlas {
     pub meta: AtlasMeta,
 }
 
-fn even_ceil(v: u32) -> u32 {
-    if v % 2 == 1 { v.saturating_add(1) } else { v }
+fn atlas_from_layout(
+    members: &[(i32, u32, String, u32, u32)],
+    primary_key: (i32, u32),
+    cols: u32,
+    rows: u32,
+    mode: AtlasPackingMode,
+    layout_data: crate::workspace_atlas_chips::AtlasTileLayout,
+) -> Atlas {
+    let slots = layout_data
+        .slots
+        .into_iter()
+        .map(|slot| RemoteWindowTiledSlot {
+            pid: slot.pid,
+            window_id: slot.window_id,
+            target_id: slot.target_id,
+            nx: slot.nx,
+            ny: slot.ny,
+            nw: slot.nw,
+            nh: slot.nh,
+        })
+        .collect();
+    Atlas {
+        canvas: layout_data.canvas,
+        tiles: layout_data.tiles,
+        layout: RemoteWindowTiledLayout {
+            cols: cols as usize,
+            rows: rows as usize,
+            slots,
+            mask_rects: vec![],
+        },
+        meta: AtlasMeta {
+            members: members.to_vec(),
+            cols,
+            rows,
+            primary: primary_key,
+            mode,
+        },
+    }
 }
 
-/// Lays out the active primary window at its full native original resolution on
-/// the left and up to 4 secondary preview panes at 1/4 pixel area (half width x
-/// half height, even-aligned) on the right. Canvas dimensions stay invariant
-/// when primary switches among group members. Member/slot order is preserved.
+/// Thin shell over `media.atlas.primary_secondary_tiles`: forwards members and
+/// primary selection to the pure Rust chip circuit and projects the tile layout.
 pub(crate) fn compute_primary_secondary_tiles(
     members: &[(i32, u32, String, u32, u32)],
     primary_key: (i32, u32),
     cols: u32,
     rows: u32,
 ) -> Option<Atlas> {
-    if !(2..=5).contains(&members.len()) {
-        return None;
-    }
-    if !members.iter().any(|m| (m.0, m.1) == primary_key) {
-        return None;
-    }
-    let sec_count = members.len() - 1;
-    let &(_, sec_cols, sec_rows) = find_rule(ATLAS_SECONDARY_GRID_RULES, |r| r.0 == sec_count)
-        .ok()??;
-    if members
-        .iter()
-        .any(|m| m.3 == 0 || m.4 == 0 || m.3 > MAX_NATIVE_SOURCE_AXIS || m.4 > MAX_NATIVE_SOURCE_AXIS)
-    {
-        return None;
-    }
-    let primary_box_w = even_ceil(members.iter().map(|m| m.3).max()?);
-    let primary_box_h = even_ceil(members.iter().map(|m| m.4).max()?);
-    let sub_w = ((primary_box_w / 2) & !1).max(2);
-    let sub_h = ((primary_box_h / 2) & !1).max(2);
-    let raw_w = i32::try_from(primary_box_w.checked_add(sec_cols.checked_mul(sub_w)?)?).ok()? as u32;
-    let raw_h = i32::try_from(primary_box_h.max(sec_rows.checked_mul(sub_h)?)).ok()? as u32;
-    let within_envelope = raw_w <= MAX_ATLAS_AXIS
-        && raw_h <= MAX_ATLAS_AXIS
-        && (raw_w as u64).saturating_mul(raw_h as u64) <= MAX_ATLAS_PIXELS;
-    let fit_policy = find_rule(ATLAS_CANVAS_FIT_RULES, |r| r.0 == within_envelope)
-        .ok()??
-        .1;
-    let (scale, eff_primary_w, eff_primary_h, eff_sub_w, eff_sub_h) = match fit_policy {
-        AtlasCanvasFitPolicy::NativeExact => (1.0f64, primary_box_w, primary_box_h, sub_w, sub_h),
-        AtlasCanvasFitPolicy::DownscaleTo4kEnvelope => {
-            let s = (MAX_ATLAS_AXIS as f64 / raw_w as f64)
-                .min(MAX_ATLAS_AXIS as f64 / raw_h as f64)
-                .min((MAX_ATLAS_PIXELS as f64 / (raw_w as f64 * raw_h as f64)).sqrt());
-            let pw = (((primary_box_w as f64 * s).floor() as u32) & !1).max(2);
-            let ph = (((primary_box_h as f64 * s).floor() as u32) & !1).max(2);
-            let sw = (((sub_w as f64 * s).floor() as u32) & !1).max(2);
-            let sh = (((sub_h as f64 * s).floor() as u32) & !1).max(2);
-            (s, pw, ph, sw, sh)
-        }
+    use crate::workspace_atlas_chips::{
+        workspace_atlas_primary_secondary_chips, AtlasMemberInput, AtlasPrimarySecondaryRequest,
+        DEFAULT_ATLAS_GEOMETRY_COLD_POLICY,
     };
-    let canvas_w = i32::try_from(eff_primary_w.checked_add(sec_cols.checked_mul(eff_sub_w)?)?).ok()? as u32;
-    let canvas_h = i32::try_from(eff_primary_h.max(sec_rows.checked_mul(eff_sub_h)?)).ok()? as u32;
-    let canvas = (canvas_w, canvas_h);
-    let mut slots = Vec::with_capacity(members.len());
-    let mut tiles = Vec::with_capacity(members.len());
-    let mut sec_idx: u32 = 0;
-    for (pid, window_id, target_id, native_w, native_h) in members {
-        let (x, y, tw, th) = if (*pid, *window_id) == primary_key {
-            let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
-                (*native_w, *native_h)
-            } else {
-                (
-                    (((*native_w as f64 * scale).round() as u32).max(2)).min(eff_primary_w),
-                    (((*native_h as f64 * scale).round() as u32).max(2)).min(eff_primary_h),
-                )
-            };
-            ((eff_primary_w - tw) / 2, (eff_primary_h - th) / 2, tw, th)
-        } else {
-            let sc = sec_idx % sec_cols;
-            let sr = sec_idx / sec_cols;
-            sec_idx += 1;
-            let quarter_w = ((native_w / 2) & !1).max(2);
-            let quarter_h = ((native_h / 2) & !1).max(2);
-            let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
-                (quarter_w.min(eff_sub_w), quarter_h.min(eff_sub_h))
-            } else {
-                (
-                    (((quarter_w as f64 * scale).round() as u32).max(2)).min(eff_sub_w),
-                    (((quarter_h as f64 * scale).round() as u32).max(2)).min(eff_sub_h),
-                )
-            };
-            let cell_x = eff_primary_w + sc * eff_sub_w;
-            let cell_y = sr * eff_sub_h;
-            (cell_x + (eff_sub_w - tw) / 2, cell_y + (eff_sub_h - th) / 2, tw, th)
-        };
-        tiles.push([*pid as u32, *window_id, x, y, tw, th]);
-        slots.push(RemoteWindowTiledSlot {
-            pid: *pid,
-            window_id: *window_id,
-            target_id: target_id.clone(),
-            nx: x as f64 / canvas.0 as f64,
-            ny: y as f64 / canvas.1 as f64,
-            nw: tw as f64 / canvas.0 as f64,
-            nh: th as f64 / canvas.1 as f64,
-        });
-    }
-    Some(Atlas {
-        canvas,
-        tiles,
-        layout: RemoteWindowTiledLayout {
-            cols: cols as usize,
-            rows: rows as usize,
-            slots,
-            mask_rects: vec![],
-        },
-        meta: AtlasMeta {
-            members: members.to_vec(),
-            cols,
-            rows,
-            primary: primary_key,
-            mode: AtlasPackingMode::PrimaryPlusQuarter,
-        },
-    })
+    let request = AtlasPrimarySecondaryRequest {
+        members: members
+            .iter()
+            .map(|member| AtlasMemberInput {
+                pid: member.0,
+                window_id: member.1,
+                target_id: member.2.clone(),
+                native_w: member.3,
+                native_h: member.4,
+            })
+            .collect(),
+        primary: primary_key,
+        cols,
+        rows,
+    };
+    let layout_data = workspace_atlas_primary_secondary_chips()
+        .run(&DEFAULT_ATLAS_GEOMETRY_COLD_POLICY, request)
+        .expect("workspace_atlas_primary_secondary_chips")?;
+    Some(atlas_from_layout(
+        members,
+        primary_key,
+        cols,
+        rows,
+        AtlasPackingMode::PrimaryPlusQuarter,
+        layout_data,
+    ))
 }
 
-/// Tightly packs every group member at equal native resolution (`1.0x`) when no
-/// mobile subscriber is attached and bandwidth allows. Evaluates candidate
-/// grids and picks the one with the largest uniform fit scale inside the 4K
-/// encoder envelope. Secondary windows are never crushed to 1/4 pixel area.
+/// Thin shell over `media.atlas.uniform_native_tiles`: forwards members to the
+/// pure Rust chip circuit and projects the uniform native tile layout.
 pub(crate) fn compute_uniform_native_tiles(
     members: &[(i32, u32, String, u32, u32)],
     primary_key: (i32, u32),
     cols: u32,
     rows: u32,
 ) -> Option<Atlas> {
-    if !(2..=5).contains(&members.len()) {
-        return None;
-    }
-    if !members.iter().any(|m| (m.0, m.1) == primary_key) {
-        return None;
-    }
-    if members
-        .iter()
-        .any(|m| m.3 == 0 || m.4 == 0 || m.3 > MAX_NATIVE_SOURCE_AXIS || m.4 > MAX_NATIVE_SOURCE_AXIS)
-    {
-        return None;
-    }
-    let &(_, candidates) = find_rule(ATLAS_UNIFORM_GRID_RULES, |r| r.0 == members.len()).ok()??;
-    let mut best: Option<(f64, u32, u32, Vec<u32>, Vec<u32>, u32, u32)> = None;
-    for &(gcols, grows) in candidates {
-        let mut col_widths = vec![0u32; gcols as usize];
-        let mut row_heights = vec![0u32; grows as usize];
-        for (idx, m) in members.iter().enumerate() {
-            let c = (idx as u32 % gcols) as usize;
-            let r = (idx as u32 / gcols) as usize;
-            if r >= grows as usize {
-                continue;
-            }
-            col_widths[c] = col_widths[c].max(even_ceil(m.3));
-            row_heights[r] = row_heights[r].max(even_ceil(m.4));
-        }
-        let raw_w = col_widths.iter().copied().try_fold(0u32, u32::checked_add)?;
-        let raw_h = row_heights.iter().copied().try_fold(0u32, u32::checked_add)?;
-        if raw_w == 0 || raw_h == 0 {
-            continue;
-        }
-        let fit_scale = (MAX_ATLAS_AXIS as f64 / raw_w as f64)
-            .min(MAX_ATLAS_AXIS as f64 / raw_h as f64)
-            .min((MAX_ATLAS_PIXELS as f64 / (raw_w as f64 * raw_h as f64)).sqrt())
-            .min(1.0);
-        if best.as_ref().is_none_or(|b| fit_scale > b.0 + 1e-6) {
-            best = Some((fit_scale, gcols, grows, col_widths, row_heights, raw_w, raw_h));
-        }
-    }
-    let (scale, gcols, _grows, col_widths, row_heights, raw_w, raw_h) = best?;
-    let within_envelope = raw_w <= MAX_ATLAS_AXIS
-        && raw_h <= MAX_ATLAS_AXIS
-        && (raw_w as u64).saturating_mul(raw_h as u64) <= MAX_ATLAS_PIXELS;
-    let fit_policy = find_rule(ATLAS_CANVAS_FIT_RULES, |r| r.0 == within_envelope)
-        .ok()??
-        .1;
-    let (eff_col_widths, eff_row_heights) = match fit_policy {
-        AtlasCanvasFitPolicy::NativeExact => (col_widths, row_heights),
-        AtlasCanvasFitPolicy::DownscaleTo4kEnvelope => (
-            col_widths
-                .into_iter()
-                .map(|w| (((w as f64 * scale).floor() as u32) & !1).max(2))
-                .collect(),
-            row_heights
-                .into_iter()
-                .map(|h| (((h as f64 * scale).floor() as u32) & !1).max(2))
-                .collect(),
-        ),
+    use crate::workspace_atlas_chips::{
+        workspace_atlas_uniform_native_chips, AtlasMemberInput, AtlasUniformNativeRequest,
+        DEFAULT_ATLAS_GEOMETRY_COLD_POLICY,
     };
-    let canvas_w = eff_col_widths.iter().copied().try_fold(0u32, u32::checked_add)?;
-    let canvas_h = eff_row_heights.iter().copied().try_fold(0u32, u32::checked_add)?;
-    let _ = (i32::try_from(canvas_w).ok()?, i32::try_from(canvas_h).ok()?);
-    let mut col_offsets = Vec::with_capacity(eff_col_widths.len());
-    let mut acc_x = 0u32;
-    for &w in &eff_col_widths {
-        col_offsets.push(acc_x);
-        acc_x += w;
-    }
-    let mut row_offsets = Vec::with_capacity(eff_row_heights.len());
-    let mut acc_y = 0u32;
-    for &h in &eff_row_heights {
-        row_offsets.push(acc_y);
-        acc_y += h;
-    }
-    let mut slots = Vec::with_capacity(members.len());
-    let mut tiles = Vec::with_capacity(members.len());
-    for (idx, (pid, window_id, target_id, native_w, native_h)) in members.iter().enumerate() {
-        let c = (idx as u32 % gcols) as usize;
-        let r = (idx as u32 / gcols) as usize;
-        let cell_w = eff_col_widths[c];
-        let cell_h = eff_row_heights[r];
-        let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
-            (*native_w, *native_h)
-        } else {
-            (
-                (((*native_w as f64 * scale).round() as u32).max(2)).min(cell_w),
-                (((*native_h as f64 * scale).round() as u32).max(2)).min(cell_h),
-            )
-        };
-        let x = col_offsets[c] + (cell_w - tw) / 2;
-        let y = row_offsets[r] + (cell_h - th) / 2;
-        tiles.push([*pid as u32, *window_id, x, y, tw, th]);
-        slots.push(RemoteWindowTiledSlot {
-            pid: *pid,
-            window_id: *window_id,
-            target_id: target_id.clone(),
-            nx: x as f64 / canvas_w as f64,
-            ny: y as f64 / canvas_h as f64,
-            nw: tw as f64 / canvas_w as f64,
-            nh: th as f64 / canvas_h as f64,
-        });
-    }
-    Some(Atlas {
-        canvas: (canvas_w, canvas_h),
-        tiles,
-        layout: RemoteWindowTiledLayout {
-            cols: cols as usize,
-            rows: rows as usize,
-            slots,
-            mask_rects: vec![],
-        },
-        meta: AtlasMeta {
-            members: members.to_vec(),
-            cols,
-            rows,
-            primary: primary_key,
-            mode: AtlasPackingMode::UniformNative,
-        },
-    })
+    let request = AtlasUniformNativeRequest {
+        members: members
+            .iter()
+            .map(|member| AtlasMemberInput {
+                pid: member.0,
+                window_id: member.1,
+                target_id: member.2.clone(),
+                native_w: member.3,
+                native_h: member.4,
+            })
+            .collect(),
+        primary: primary_key,
+        cols,
+        rows,
+    };
+    let layout_data = workspace_atlas_uniform_native_chips()
+        .run(&DEFAULT_ATLAS_GEOMETRY_COLD_POLICY, request)
+        .expect("workspace_atlas_uniform_native_chips")?;
+    Some(atlas_from_layout(
+        members,
+        primary_key,
+        cols,
+        rows,
+        AtlasPackingMode::UniformNative,
+        layout_data,
+    ))
 }
 
 pub(crate) fn compute_atlas_tiles(
