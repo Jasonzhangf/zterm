@@ -1019,6 +1019,64 @@ mod watchdog_tests {
         assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::WanDirect), 5_000);
         assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::Relay), 6_000);
     }
+
+    #[test]
+    fn group_conflict_candidates_and_shared_group_mutation_tables_cover_all_cases() {
+        assert_eq!(
+            decide_group_conflict_candidates(true, false),
+            GroupConflictCandidateAction::IncludeActiveAndSuggested
+        );
+        assert_eq!(
+            decide_group_conflict_candidates(true, true),
+            GroupConflictCandidateAction::IncludeActiveOnly
+        );
+        assert_eq!(
+            decide_group_conflict_candidates(false, false),
+            GroupConflictCandidateAction::IncludeActiveOnly
+        );
+
+        let active_group = json!({
+            "groupId": "app-group:-11:100:0",
+            "kind": "app-group",
+            "members": [
+                { "targetId": "app-window:1:10", "pid": 1, "windowId": "10", "title": "A" },
+                { "targetId": "app-window:2:20", "pid": 2, "windowId": "20", "title": "B" },
+            ]
+        });
+        let same_suggestion = vec![
+            (2, 20, "app-window:2:20".into(), "B".into()),
+            (1, 10, "app-window:1:10".into(), "A".into()),
+        ];
+        assert_eq!(
+            build_conflict_groups_with_suggestion(vec![active_group.clone()], Some(same_suggestion)).len(),
+            1
+        );
+        let diff_suggestion = vec![
+            (1, 10, "app-window:1:10".into(), "A".into()),
+            (3, 30, "app-window:3:30".into(), "C".into()),
+        ];
+        let merged = build_conflict_groups_with_suggestion(vec![active_group], Some(diff_suggestion));
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[1]["suggested"], true);
+        assert_eq!(merged[1]["kind"], "app-group");
+
+        assert_eq!(
+            decide_shared_group_mutation(true, true, true, true, true),
+            SharedGroupMutationAction::MigrateSiblingsInPlace
+        );
+        assert_eq!(
+            decide_shared_group_mutation(true, true, true, true, false),
+            SharedGroupMutationAction::KeepSeparate
+        );
+        assert_eq!(
+            decide_shared_group_mutation(true, false, true, true, true),
+            SharedGroupMutationAction::KeepSeparate
+        );
+        assert_eq!(
+            decide_shared_group_mutation(false, true, true, true, true),
+            SharedGroupMutationAction::KeepSeparate
+        );
+    }
 }
 
 async fn collect_current_active_groups(state: &Arc<AppState>) -> Vec<Value> {
@@ -1064,6 +1122,157 @@ fn reject_unavailable_source(
     message: &str,
 ) {
     reject_unavailable_source_with_groups(request, outbox, message, &[]);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum GroupConflictCandidateAction {
+    IncludeActiveAndSuggested,
+    IncludeActiveOnly,
+}
+
+// (has_suggestion, matches_existing_active_group) -> action
+// @table:decisions object=DesktopStage module=stream_start
+const GROUP_CONFLICT_CANDIDATE_RULES: &[crate::l0_chips::FlagRow<GroupConflictCandidateAction, 2>] = &[
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT], out: GroupConflictCandidateAction::IncludeActiveAndSuggested },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS], out: GroupConflictCandidateAction::IncludeActiveOnly },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY], out: GroupConflictCandidateAction::IncludeActiveOnly },
+];
+const GROUP_CONFLICT_CANDIDATE_POLICY: crate::l0_chips::FlagRowPolicy<'static, GroupConflictCandidateAction, 2> =
+    crate::l0_chips::FlagRowPolicy { rules: GROUP_CONFLICT_CANDIDATE_RULES };
+
+fn decide_group_conflict_candidates(
+    has_suggestion: bool,
+    matches_existing_active_group: bool,
+) -> GroupConflictCandidateAction {
+    GROUP_CONFLICT_CANDIDATE_POLICY
+        .decide([has_suggestion, matches_existing_active_group])
+        .expect("complete group conflict candidate table")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SharedGroupMutationAction {
+    MigrateSiblingsInPlace,
+    KeepSeparate,
+}
+
+// (is_workspace_atlas, not_candidate, not_overview, has_shared_source_with_siblings, new_key_differs) -> action
+// @table:decisions object=HardwareEncoder module=stream_start
+const SHARED_GROUP_MUTATION_TABLE: &[crate::l0_chips::FlagRow<SharedGroupMutationAction, 5>] = &[
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS], out: SharedGroupMutationAction::MigrateSiblingsInPlace },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY, crate::l0_chips::ANY, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY], out: SharedGroupMutationAction::KeepSeparate },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT], out: SharedGroupMutationAction::KeepSeparate },
+];
+const SHARED_GROUP_MUTATION_POLICY: crate::l0_chips::FlagRowPolicy<'static, SharedGroupMutationAction, 5> =
+    crate::l0_chips::FlagRowPolicy { rules: SHARED_GROUP_MUTATION_TABLE };
+
+fn decide_shared_group_mutation(
+    is_workspace_atlas: bool,
+    not_candidate: bool,
+    not_overview: bool,
+    has_shared_source_with_siblings: bool,
+    new_key_differs: bool,
+) -> SharedGroupMutationAction {
+    SHARED_GROUP_MUTATION_POLICY
+        .decide([
+            is_workspace_atlas,
+            not_candidate,
+            not_overview,
+            has_shared_source_with_siblings,
+            new_key_differs,
+        ])
+        .expect("complete shared group mutation table")
+}
+
+fn build_active_group_id(encoder_key: EncoderKey) -> String {
+    format!(
+        "app-group:{}:{}:{}",
+        encoder_key.target_pid, encoder_key.target_window_id, encoder_key.target_display_id
+    )
+}
+
+fn build_members_json(
+    catalog_windows: Option<&[Value]>,
+    windows: &[(i32, u32, String)],
+) -> Vec<Value> {
+    windows
+        .iter()
+        .map(|(pid, wid, tid)| {
+            let title = crate::lookup_catalog_window_title(catalog_windows, *pid, *wid, tid);
+            json!({
+                "targetId": tid,
+                "pid": *pid,
+                "windowId": wid.to_string(),
+                "title": title,
+            })
+        })
+        .collect()
+}
+
+fn build_conflict_groups_with_suggestion(
+    mut active_groups: Vec<Value>,
+    suggested_members: Option<Vec<(i32, u32, String, String)>>,
+) -> Vec<Value> {
+    let matches_active = suggested_members.as_ref().is_some_and(|suggested| {
+        let mut req_set: Vec<(i32, u32)> = suggested.iter().map(|(p, w, _, _)| (*p, *w)).collect();
+        req_set.sort_unstable();
+        active_groups.iter().any(|group| {
+            if group.get("kind").and_then(Value::as_str) != Some("app-group") {
+                return false;
+            }
+            let Some(members) = group.get("members").and_then(Value::as_array) else {
+                return false;
+            };
+            let mut act_set: Vec<(i32, u32)> = members
+                .iter()
+                .filter_map(|m| {
+                    let p = m.get("pid").and_then(Value::as_i64)? as i32;
+                    let w = m.get("windowId").and_then(Value::as_str)?.parse::<u32>().ok()?;
+                    Some((p, w))
+                })
+                .collect();
+            act_set.sort_unstable();
+            act_set == req_set
+        })
+    });
+    if decide_group_conflict_candidates(suggested_members.is_some(), matches_active)
+        == GroupConflictCandidateAction::IncludeActiveAndSuggested
+    {
+        if let Some(members) = suggested_members {
+            let mut hash: u32 = 2166136261;
+            for (p, w, _, _) in &members {
+                hash = (hash ^ (*p as u32)).wrapping_mul(16777619);
+                hash = (hash ^ *w).wrapping_mul(16777619);
+            }
+            let members_json: Vec<Value> = members
+                .iter()
+                .map(|(p, w, tid, title)| {
+                    json!({
+                        "targetId": tid,
+                        "pid": *p,
+                        "windowId": w.to_string(),
+                        "title": title,
+                    })
+                })
+                .collect();
+            active_groups.push(json!({
+                "groupId": format!("suggested-app-group:{hash:08x}"),
+                "kind": "app-group",
+                "title": format!("主机支持的组合 ({} 个窗口)", members.len()),
+                "subscriberCount": 0,
+                "streamIds": [],
+                "width": 0,
+                "height": 0,
+                "fps": 0,
+                "bitrateBps": 0,
+                "suggested": true,
+                "members": members_json,
+            }));
+        }
+    }
+    active_groups
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1855,10 +2064,14 @@ pub(crate) async fn handle_start_v2(
                             kind: "webrtc-video".to_string(),
                         },
                     };
-                    let _ = out_tx.send(json!({
+                    let mut offer = json!({
                         "type": "remote-window-stream-offer-v2",
                         "payload": offer_msg,
-                    }));
+                    });
+                    if encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
+                        offer["payload"]["groupId"] = json!(build_active_group_id(encoder_key));
+                    }
+                    let _ = out_tx.send(offer);
                     spawn_webrtc_event_loop(
                         conn_id,
                         epoch,
@@ -1947,7 +2160,11 @@ pub(crate) async fn handle_start_v2(
     }).take(10).collect();
     let numbers = match atlas_request {
         Ok(request) => request,
-        Err(message) => { reject_unavailable_source(&req, out_tx, message); return; }
+        Err(message) => {
+            let active_groups = collect_current_active_groups(state).await;
+            reject_unavailable_source_with_groups(&req, out_tx, message, &active_groups);
+            return;
+        }
     };
     let atlas_plan = if let Some(numbers) = numbers {
         if let Err(reason) = session.check(Action::ReadCatalog, Resource::Catalog) {
@@ -1955,7 +2172,8 @@ pub(crate) async fn handle_start_v2(
             return;
         }
         let Some(CaptureSource::Window { pid, id }) = source else {
-            reject_unavailable_source(&req, out_tx, "组合串流需要选择主窗口。");
+            let active_groups = collect_current_active_groups(state).await;
+            reject_unavailable_source_with_groups(&req, out_tx, "组合串流需要选择主窗口。", &active_groups);
             return;
         };
         // Do not release the previous stream, wake the display or change placement until
@@ -1972,11 +2190,24 @@ pub(crate) async fn handle_start_v2(
             }
         };
         if effective_multi_targets.len() != req.selected_targets.len() {
-            reject_unavailable_source(&req, out_tx, "组合串流只接受应用窗口。");
+            let active_groups = collect_current_active_groups(state).await;
+            reject_unavailable_source_with_groups(&req, out_tx, "组合串流只接受应用窗口。", &active_groups);
             return;
         }
         let Some(plan) = crate::workspace_atlas::prepare(&catalog,&primary,&effective_multi_targets,&numbers) else {
-            reject_unavailable_source(&req, out_tx, "组合串流需要主机当前允许的 2 至 8 个不同窗口，且包含主窗口。");
+            let active_groups = collect_current_active_groups(state).await;
+            let suggested = crate::workspace_atlas::build_supported_group_suggestion(
+                &catalog,
+                &primary,
+                &effective_multi_targets,
+            );
+            let conflict_groups = build_conflict_groups_with_suggestion(active_groups, suggested);
+            let msg = if conflict_groups.is_empty() {
+                "当前组合与主机限制冲突（最多支持 1+4 共 5 个窗口），请刷新窗口列表后重试。"
+            } else {
+                "当前组合与主机已支持的组合冲突（最多支持 1+4 共 5 个窗口），是否选择已经支持的这个组合？"
+            };
+            reject_unavailable_source_with_groups(&req, out_tx, msg, &conflict_groups);
             return;
         };
         // The stage raises its first requested window, independent of canonical tile order.
@@ -2087,7 +2318,7 @@ pub(crate) async fn handle_start_v2(
     } else {
         Vec::new()
     };
-    let prev_owned: Vec<ActiveStreamOwner> = {
+    let (prev_owned, shared_group_source_key): (Vec<ActiveStreamOwner>, Option<EncoderKey>) = {
         let mut guard = state.active_streams.lock().await;
         let foreign_stream_id_conflict = guard
             .get(&req.stream_id)
@@ -2118,7 +2349,7 @@ pub(crate) async fn handle_start_v2(
                     && !s.workspace_attempt.as_ref().is_some_and(|a| a.pending())
             })
         });
-        match crate::ontology::decide_server_stream_reentry(
+        let removed_prev: Vec<ActiveStreamOwner> = match crate::ontology::decide_server_stream_reentry(
             crate::ontology::ServerStreamReentryFacts {
                 foreign_stream_id_conflict,
                 foreign_pending_workspace,
@@ -2137,7 +2368,9 @@ pub(crate) async fn handle_start_v2(
                 return;
             }
             crate::ontology::ServerReentryDecision::RejectForeignPendingWorkspace => {
-                reject_unavailable_source(&req, out_tx, "主机正在等待其他设备的布局确认。");
+                drop(guard);
+                let active_groups = collect_current_active_groups(state).await;
+                reject_unavailable_source_with_groups(&req, out_tx, "主机正在等待其他设备的布局确认，是否选择已经支持的组合？", &active_groups);
                 return;
             }
             crate::ontology::ServerReentryDecision::ReleaseSameConnAndRestart => {
@@ -2163,7 +2396,21 @@ pub(crate) async fn handle_start_v2(
             crate::ontology::ServerReentryDecision::Proceed => {
                 slot_ids.into_iter().filter_map(|id| guard.remove(&id)).collect()
             }
-        }
+        };
+        let shared_source = if workspace && !candidate && !overview {
+            removed_prev.iter().find_map(|old| {
+                if old.encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID
+                    && guard.values().any(|a| !a.overview && a.encoder_key == old.encoder_key)
+                {
+                    Some(old.encoder_key)
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        (removed_prev, shared_source)
     };
     for old in prev_owned {
         release_stream_owner(old, state).await;
@@ -2565,7 +2812,7 @@ pub(crate) async fn handle_start_v2(
         let existing_encoder_keys = encoders
             .keys()
             .copied()
-            .filter(|k| replacing_exclusive_key != Some(*k))
+            .filter(|k| replacing_exclusive_key != Some(*k) && shared_group_source_key != Some(*k))
             .collect();
         state.encoder_starts.lock().unwrap().reserve(
             existing_encoder_keys,
@@ -2624,7 +2871,7 @@ pub(crate) async fn handle_start_v2(
                 "requestId": req.request_id,
                 "streamId": req.stream_id,
                 "code": "remote_window_encoder_budget_exceeded",
-                "message": format!("主机编码资源已满（上限 {max_encoders} 路独立编码），可加入正在进行的串流大包或选择要下线的串流"),
+                "message": format!("当前主机编码资源已满（上限 {max_encoders} 路独立编码），是否选择已经支持的组合？"),
                 "maxEncoders": max_encoders,
                 "activeStreams": active_streams_summary,
             });
@@ -2655,7 +2902,8 @@ pub(crate) async fn handle_start_v2(
             Err(_) => StageTransitionPendingDecision::Reject,
         };
         if decision == StageTransitionPendingDecision::Reject {
-            reject_unavailable_source(&req, out_tx, "主机正在等待上一份布局确认。");
+            let active_groups = collect_current_active_groups(state).await;
+            reject_unavailable_source_with_groups(&req, out_tx, "主机正在等待上一份布局确认，是否选择已经支持的组合？", &active_groups);
             return;
         }
     }
@@ -2783,7 +3031,8 @@ pub(crate) async fn handle_start_v2(
                     // dedicated source, so the desktop crop fallback does not apply here.
                     let Some(atlas) = confirmed else {
                         schedule_desktop_stage_release_if_unused(state).await;
-                        reject_unavailable_source(&req, out_tx, "无法确认窗口权限、位置或原始像素尺寸，未开始组合串流。");
+                        let active_groups = collect_current_active_groups(state).await;
+                        reject_unavailable_source_with_groups(&req, out_tx, "无法确认窗口权限、位置或原始像素尺寸，是否选择已经支持的组合？", &active_groups);
                         return;
                     };
                     tiled_layout = Some(atlas.layout);
@@ -2916,7 +3165,8 @@ pub(crate) async fn handle_start_v2(
                                 "workspace_atlas plan.confirm rejected native live bounds"
                             );
                             schedule_desktop_stage_release_if_unused(state).await;
-                            reject_unavailable_source(&req, out_tx, "窗口状态已变化，请刷新窗口列表后重试");
+                            let active_groups = collect_current_active_groups(state).await;
+                            reject_unavailable_source_with_groups(&req, out_tx, "窗口状态已变化，是否选择已经支持的组合？", &active_groups);
                             return;
                         };
                         tiled_layout = Some(atlas.layout);
@@ -2944,7 +3194,8 @@ pub(crate) async fn handle_start_v2(
                     }
                     StageFallbackAction::RejectUnavailable | StageFallbackAction::UseStaged => {
                         schedule_desktop_stage_release_if_unused(state).await;
-                        reject_unavailable_source(&req, out_tx, "所选窗口已关闭或无法唤起，请刷新窗口列表后重试");
+                        let active_groups = collect_current_active_groups(state).await;
+                        reject_unavailable_source_with_groups(&req, out_tx, "所选窗口已关闭或无法唤起，是否选择已经支持的组合？", &active_groups);
                         return;
                     }
                 }
@@ -3050,7 +3301,8 @@ pub(crate) async fn handle_start_v2(
     } else if let Some((canvas, _)) = &atlas_capture {
         *canvas
     } else if workspace {
-        reject_unavailable_source(&req, out_tx, "主机窗口组合不可用。");
+        let active_groups = collect_current_active_groups(state).await;
+        reject_unavailable_source_with_groups(&req, out_tx, "主机窗口组合不可用，是否选择已经支持的组合？", &active_groups);
         return;
     } else if let Some((_cx, _cy, cw, ch)) = crop_rect.or(display_bounds) {
         zterm_capture_vt::fit_canvas((capture_width, capture_height), cw, ch)
@@ -3471,6 +3723,12 @@ pub(crate) async fn handle_start_v2(
     let input_bounds = if direct_window_capture {
         staged_slots.first().map(|slot| (slot.x,slot.y,slot.w,slot.h))
     } else { crop_rect };
+    let staged_slots_for_migration = staged_slots.clone();
+    let requested_windows_for_migration = effective_stage_targets.clone();
+    let tiled_layout_for_migration = tiled_layout.clone();
+    let primary_focused_pid = focused_app_override.map(|(p, _)| p).unwrap_or(target_pid);
+    let primary_focused_wid = focused_app_override.map(|(_, w)| w).unwrap_or(target_window_id);
+    let target_title_for_migration = target_title.clone();
     {
         let mut guard = state.active_streams.lock().await;
         let has_other_focused_slot = guard
@@ -3512,8 +3770,8 @@ pub(crate) async fn handle_start_v2(
                 display_bounds,
                 staged_slots,
                 requested_windows: effective_stage_targets,
-                focused_pid: focused_app_override.map(|(p, _)| p).unwrap_or(target_pid),
-                focused_window_id: focused_app_override.map(|(_, w)| w).unwrap_or(target_window_id),
+                focused_pid: primary_focused_pid,
+                focused_window_id: primary_focused_wid,
                 target_id: target_id.clone(),
                 target_title,
                 relay_only,
@@ -3536,6 +3794,104 @@ pub(crate) async fn handle_start_v2(
         );
     }
     drop(transition);
+    if decide_shared_group_mutation(
+        workspace,
+        !candidate,
+        !overview,
+        shared_group_source_key.is_some(),
+        shared_group_source_key.is_some_and(|old_k| old_k != encoder_key),
+    ) == SharedGroupMutationAction::MigrateSiblingsInPlace
+    {
+        if let Some(old_key) = shared_group_source_key {
+            let siblings: Vec<(String, Arc<WebRtcStreamSession>, crate::encoder_pool::OutboundWsTx)> = {
+                let guard = state.active_streams.lock().await;
+                guard
+                    .iter()
+                    .filter(|(sid, a)| {
+                        sid.as_str() != req.stream_id.as_str()
+                            && !a.overview
+                            && a.encoder_key == old_key
+                    })
+                    .map(|(sid, a)| (sid.clone(), Arc::clone(&a.webrtc), a.out_tx.clone()))
+                    .collect()
+            };
+            if !siblings.is_empty() {
+                for (_, sib_webrtc, _) in &siblings {
+                    let sib_slot = shared_capture.subscribe();
+                    sib_webrtc
+                        .swap_shared_group_capture(Arc::clone(&shared_capture), sib_slot)
+                        .await;
+                }
+                let sib_ids: std::collections::HashSet<&str> =
+                    siblings.iter().map(|(id, _, _)| id.as_str()).collect();
+                {
+                    let mut guard = state.active_streams.lock().await;
+                    for (sid, active) in guard.iter_mut() {
+                        if !sib_ids.contains(sid.as_str()) {
+                            continue;
+                        }
+                        active.encoder_key = encoder_key;
+                        #[cfg(target_os = "macos")]
+                        {
+                            active.source_slot = shared_capture.source_slot();
+                        }
+                        active.workspace_atlas = tiled_layout_for_migration.clone();
+                        active.staged_slots = staged_slots_for_migration.clone();
+                        active.requested_windows = requested_windows_for_migration.clone();
+                        active.canvas_width = canvas_w;
+                        active.canvas_height = canvas_h;
+                        if !requested_windows_for_migration
+                            .iter()
+                            .any(|&(p, w, _)| p == active.focused_pid && w == active.focused_window_id)
+                        {
+                            active.focused_pid = primary_focused_pid;
+                            active.focused_window_id = primary_focused_wid;
+                            active.target_id = target_id.clone();
+                            active.target_title = target_title_for_migration.clone();
+                        }
+                    }
+                }
+                let removed_old_cap = state.shared_encoders.lock().await.remove(&old_key);
+                state.shared_encoder_applied.lock().await.remove(&old_key);
+                state.atlas_metas.lock().await.remove(&old_key);
+                if let Some(old_cap) = removed_old_cap {
+                    crate::encoder_pool::drop_captures_blocking(vec![old_cap]).await;
+                }
+                let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
+                    guard
+                        .as_ref()
+                        .and_then(|(_, val)| val.get("windows").and_then(Value::as_array).cloned())
+                });
+                let group_id = build_active_group_id(encoder_key);
+                let members_json =
+                    build_members_json(cached_windows.as_deref(), &requested_windows_for_migration);
+                let rev = state
+                    .atlas_layout_rev
+                    .fetch_add(1, Ordering::Relaxed)
+                    + 1;
+                for (sib_sid, _, tx) in &siblings {
+                    let _ = tx.send(json!({
+                        "type": "remote-window-atlas-layout",
+                        "payload": {
+                            "streamId": sib_sid,
+                            "layoutRev": rev,
+                            "groupId": group_id,
+                            "members": members_json,
+                            "atlasBounds": { "x": 0, "y": 0, "w": canvas_w, "h": canvas_h },
+                            "tiledLayout": tiled_layout_for_migration,
+                        }
+                    }));
+                }
+                tracing::info!(
+                    ?old_key,
+                    ?encoder_key,
+                    migrated_siblings = siblings.len(),
+                    group_id = %group_id,
+                    "migrated shared group subscribers in-place after membership change"
+                );
+            }
+        }
+    }
     reconcile_shared_encoder(encoder_key, state).await;
     let lane_role = match req.purpose.as_deref() {
         Some("overview") => "overview".to_string(),
@@ -3576,6 +3932,9 @@ pub(crate) async fn handle_start_v2(
     });
     if let Some(plan) = &atlas_plan {
         offer["payload"]["workspaceAtlasSlots"] = json!(plan.numbers());
+    }
+    if encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
+        offer["payload"]["groupId"] = json!(build_active_group_id(encoder_key));
     }
     if candidate {
         offer["payload"]["workspaceAttemptId"] = json!(req.stream_id);
@@ -3630,6 +3989,7 @@ fn spawn_webrtc_event_loop(
             }
         });
     }
+    let initial_encoder_key = encoder_key;
     let disconnect_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
     tokio::spawn(async move {
         while let Some(ev) = ev_rx.recv().await {
@@ -3724,6 +4084,7 @@ fn spawn_webrtc_event_loop(
                             let mut guard = state_clone.active_streams.lock().await;
                             if let Some(active) = guard.get_mut(&stream_id).filter(|a| a.epoch == epoch) {
                                 active.network_tier = tier;
+                                encoder_key = active.encoder_key;
                             }
                         }
                         reconcile_shared_encoder(encoder_key, &state_clone).await;
@@ -3731,14 +4092,31 @@ fn spawn_webrtc_event_loop(
                         // LAN encoder, immediately split this subscriber onto its own isolated
                         // hardware encoder so LAN stays at full bitrate and WAN adapts low-to-high.
                         if !is_lan {
-                            let should_isolate = {
+                            let (should_isolate, live_tiles_and_dims) = {
                                 let encoders = state_clone.shared_encoders.lock().await;
-                                encoders.get(&encoder_key).is_some_and(|cap| {
-                                    cap.lan_subscriber_count() > 0 && cap.subscriber_count() > 1
-                                }) && encoders.len() < host_max_encoders()
+                                match encoders.get(&encoder_key) {
+                                    Some(cap)
+                                        if cap.lan_subscriber_count() > 0
+                                            && cap.subscriber_count() > 1
+                                            && encoders.len() < host_max_encoders() =>
+                                    {
+                                        (true, Some((cap.tiles(), cap.dimensions())))
+                                    }
+                                    _ => (false, None),
+                                }
                             };
                             if should_isolate {
-                                if let Some((iso_cfg, iso_budget, iso_tiles, iso_pref)) = isolation_ctx.clone() {
+                                if let Some((mut iso_cfg, mut iso_budget, mut iso_tiles, iso_pref)) = isolation_ctx.clone() {
+                                    if encoder_key != initial_encoder_key {
+                                        if let Some((cur_tiles, cur_dims)) = live_tiles_and_dims {
+                                            iso_tiles = cur_tiles;
+                                            if cur_dims.0 > 0 && cur_dims.1 > 0 {
+                                                iso_budget = cur_dims;
+                                                iso_cfg.width = cur_dims.0;
+                                                iso_cfg.height = cur_dims.1;
+                                            }
+                                        }
+                                    }
                                     let high_res_4k = (iso_cfg.width as u64).saturating_mul(iso_cfg.height as u64) >= 6_000_000;
                                     let (start_bps, start_fps, start_scale) = zterm_webrtc::resolve_initial_encode_cap(
                                         is_relay || relay_only,

@@ -54,6 +54,8 @@ import {
   selectBestRouteCandidate,
   isDesktopDisplayTarget,
   isFsmOpEnabled,
+  HOST_MAX_ATLAS_SLOTS,
+  haveGroupMembersChanged,
   resolveAdaptiveAbrCeilingPolicy,
   resolveCanonicalAppTarget,
   resolveStreamTargetSelectionDecision,
@@ -101,6 +103,7 @@ import {
   type RemoteWindowLossAttribution,
   type RemoteWindowQualityPreset,
   type RemoteWindowActiveEncoderGroup,
+  type RemoteWindowActiveEncoderGroupMember,
   type RemoteWindowActiveEncoderStreamSummary,
   type RemoteWindowStreamAnswerV2Payload,
   type RemoteWindowStreamStartRequestV2Payload,
@@ -295,6 +298,7 @@ export interface MacRemoteWindowEncoderConflictState {
   failedStreamId: string;
   maxEncoders: number;
   activeStreams: RemoteWindowActiveEncoderStreamSummary[];
+  activeGroups?: RemoteWindowActiveEncoderGroup[];
   message: string;
 }
 export interface MacRemoteWindowSessionSnapshot {
@@ -962,6 +966,7 @@ export class MacRemoteWindowClient {
       fullscreenApp?: boolean;
       preserveAutoRouteOverride?: boolean;
       evictStreamId?: string;
+      joinGroupId?: string;
     },
   ) {
     const startOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs: Date.now(), hasTarget: true });
@@ -973,7 +978,7 @@ export class MacRemoteWindowClient {
     const prevTarget = this.snapshot.activeTarget;
     const explicitSelected = options?.selectedTargets;
     const effectiveSelected = explicitSelected !== undefined
-      ? explicitSelected.filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0).slice(0, 8)
+      ? explicitSelected.filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0).slice(0, HOST_MAX_ATLAS_SLOTS)
       : (this.snapshot.selectedTargets.length >= 2 && target.videoTarget.kind === 'app-window'
         ? this.snapshot.selectedTargets
         : []);
@@ -1097,6 +1102,7 @@ export class MacRemoteWindowClient {
       clientInstanceId: this.clientInstanceId,
       ...(options?.takeover ? { takeover: true } : {}),
       ...(options?.evictStreamId ? { evictStreamId: options.evictStreamId } : {}),
+      ...(options?.joinGroupId ? { joinGroupId: options.joinGroupId } : {}),
       purpose: 'focus',
       mediaPlan: 'single-focus',
       mediaPlanVersion: 2,
@@ -1149,7 +1155,7 @@ export class MacRemoteWindowClient {
   ) {
     const appTargets = targets
       .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
-      .slice(0, 8);
+      .slice(0, HOST_MAX_ATLAS_SLOTS);
     if (appTargets.length === 0) {
       const desktopTarget = this.snapshot.targets.find(
         (t) => t.videoTarget.pid === 0 || t.videoTarget.windowId === '0',
@@ -1966,6 +1972,29 @@ export class MacRemoteWindowClient {
         const nextRev = Number(typed.payload?.layoutRev ?? this.snapshot.atlasLayoutRev);
         if (nextRev >= this.snapshot.atlasLayoutRev) {
           const nextTiledLayout = (typed.payload as { tiledLayout?: RemoteWindowTiledLayout | null } | undefined)?.tiledLayout ?? this.snapshot.tiledLayout;
+          const rawMembers = Array.isArray(typed.payload?.members)
+            ? (typed.payload.members as RemoteWindowActiveEncoderGroupMember[])
+            : [];
+          if (
+            rawMembers.length > 0
+            && haveGroupMembersChanged(
+              this.snapshot.selectedTargets.map((t) => t.streamTargetId),
+              rawMembers,
+            )
+          ) {
+            const nextSelected = this.resolveGroupMemberTargets(rawMembers);
+            const nextActive = nextSelected.find(
+              (t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId,
+            ) ?? nextSelected[0] ?? this.snapshot.activeTarget;
+            this.setSnapshot({
+              tiledLayout: nextTiledLayout,
+              atlasLayoutRev: nextRev,
+              atlasExpanding: false,
+              selectedTargets: nextSelected,
+              activeTarget: nextActive,
+            });
+            return;
+          }
           this.setSnapshot({ tiledLayout: nextTiledLayout, atlasLayoutRev: nextRev, atlasExpanding: false });
         }
       },
@@ -2083,7 +2112,13 @@ export class MacRemoteWindowClient {
           this.recordHistory('error', message);
           return;
         }
-        if (typed.payload?.code === 'remote_window_encoder_budget_exceeded') {
+        const rawGroups = Array.isArray(typed.payload?.activeGroups)
+          ? (typed.payload.activeGroups as RemoteWindowActiveEncoderGroup[])
+          : [];
+        if (
+          typed.payload?.code === 'remote_window_encoder_budget_exceeded'
+          || (typed.payload?.code === 'remote_window_source_unavailable' && rawGroups.length > 0)
+        ) {
           if (
             typed.payload.streamId &&
             this.snapshot.streamId &&
@@ -2108,6 +2143,7 @@ export class MacRemoteWindowClient {
               failedStreamId,
               maxEncoders,
               activeStreams: rawActive,
+              ...(rawGroups.length > 0 ? { activeGroups: rawGroups } : {}),
               message,
             },
           });
@@ -2128,6 +2164,102 @@ export class MacRemoteWindowClient {
   ];
   private async handleServerMessage(msg: BridgeServerMessage) {
     await evaluateFrameDispatchTable(this.serverDispatchTable, msg as { type: string; payload?: Record<string, unknown> });
+  }
+
+  private resolveGroupMemberTargets(
+    members: readonly RemoteWindowActiveEncoderGroupMember[],
+  ): RemoteWindowStreamTargetManifest[] {
+    let neededSynthesis = false;
+    const resolved: RemoteWindowStreamTargetManifest[] = [];
+    for (const member of members.slice(0, HOST_MAX_ATLAS_SLOTS)) {
+      const matched = this.snapshot.targets.find((t) =>
+        t.streamTargetId === member.targetId
+        || (member.pid > 0 && t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId),
+      ) ?? this.snapshot.selectedTargets.find((t) =>
+        t.streamTargetId === member.targetId
+        || (member.pid > 0 && t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId),
+      );
+      if (matched) {
+        resolved.push(matched);
+        continue;
+      }
+      neededSynthesis = true;
+      resolved.push({
+        streamTargetId: member.targetId,
+        workspaceAtlas: true,
+        workspaceAtlasSlots: true,
+        videoTarget: {
+          kind: member.pid > 0 ? 'app-window' : 'iterm2-pane',
+          pid: member.pid,
+          windowId: member.windowId,
+          title: member.title || member.targetId,
+          ownerName: member.title || member.targetId,
+          windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+        },
+        inputTarget: {
+          kind: member.pid > 0 ? 'app-window' : 'iterm2-pane',
+          pid: member.pid,
+          windowId: member.windowId,
+        },
+        focusPolicy: 'target-window',
+        inputRoute: 'window-native',
+        capture: {
+          source: 'ScreenCaptureKit',
+          frameWidth: 0,
+          frameHeight: 0,
+        },
+      } as RemoteWindowStreamTargetManifest);
+    }
+    if (neededSynthesis) {
+      this.requestTargets();
+    }
+    return resolved;
+  }
+
+  public acceptSupportedGroupConflict(
+    group: RemoteWindowActiveEncoderGroup,
+    surfaceSize: { width: number; height: number },
+  ) {
+    this.setSnapshot({ encoderConflict: null });
+    const joinGroupId = group.suggested ? undefined : group.groupId;
+    if (group.kind === 'display') {
+      const member = group.members[0];
+      const display = this.snapshot.targets.find((t) =>
+        isDesktopDisplayTarget(t)
+        && (
+          (member?.targetId && t.streamTargetId === member.targetId)
+          || (member?.windowId && t.videoTarget.windowId === member.windowId)
+        ),
+      ) ?? this.snapshot.targets.find((t) => isDesktopDisplayTarget(t));
+      if (!display) return;
+      this.recordHistory('mode', `切换到主机支持的全屏桌面: ${display.videoTarget.title}`);
+      this.startStream(display, surfaceSize, {
+        selectedTargets: [],
+        fullscreenApp: false,
+        joinGroupId,
+      });
+      return;
+    }
+    const resolved = this.resolveGroupMemberTargets(group.members);
+    if (resolved.length === 0) return;
+    if (group.kind === 'standalone-app' || resolved.length === 1) {
+      const single = resolved[0]!;
+      this.recordHistory('mode', `切换到主机支持的应用: ${single.videoTarget.ownerName || single.videoTarget.title}`);
+      this.startStream(single, surfaceSize, {
+        selectedTargets: [single],
+        fullscreenApp: false,
+        joinGroupId,
+      });
+      return;
+    }
+    const primary = resolved.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolved[0]!;
+    const names = resolved.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
+    this.recordHistory('mode', `切换到主机支持的组合 (${resolved.length}): ${names}`);
+    this.startStream(primary, surfaceSize, {
+      selectedTargets: resolved,
+      fullscreenApp: false,
+      joinGroupId,
+    });
   }
 
   public resolveEncoderConflictByEvicting(

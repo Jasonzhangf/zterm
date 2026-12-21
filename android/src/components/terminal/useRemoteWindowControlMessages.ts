@@ -1,4 +1,9 @@
-import { decideRow, remoteWindowInputAckSignalChannel } from '@zterm/shared';
+import {
+  decideRow,
+  haveGroupMembersChanged,
+  remoteWindowInputAckSignalChannel,
+  type RemoteWindowActiveEncoderGroupMember,
+} from '@zterm/shared';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowPasteShortcut } from './remote-window-overlay-helpers';
 import type { RemoteWindowInputEventPayload } from '../../lib/types';
@@ -90,6 +95,7 @@ export interface UseRemoteWindowControlMessagesOptions {
   setRemoteTextInputBlurNonce?: Dispatch<SetStateAction<number>>;
   setInputError?: Dispatch<SetStateAction<string | null>>;
   onUnlockRequired?: (prompt: Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'>) => void;
+  onSharedGroupMembersChanged?: (members: readonly RemoteWindowActiveEncoderGroupMember[]) => void;
 }
 
 type StoppedStatusDetailKind =
@@ -228,6 +234,7 @@ export function useRemoteWindowControlMessages({
   setRemoteTextInputBlurNonce,
   setInputError,
   onUnlockRequired,
+  onSharedGroupMembersChanged,
 }: UseRemoteWindowControlMessagesOptions): void {
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
   // Permission changes must not replace the transport listener during a handoff.
@@ -339,6 +346,14 @@ export function useRemoteWindowControlMessages({
         );
         if (outcome.canvasLayout !== undefined) {
           setCanvasLayout(outcome.canvasLayout);
+        }
+        if (
+          onSharedGroupMembersChanged
+          && Array.isArray(msg.payload.members)
+          && msg.payload.members.length > 0
+          && haveGroupMembersChanged(workspaceAtlasTargetIds ?? [], msg.payload.members)
+        ) {
+          onSharedGroupMembersChanged(msg.payload.members);
         }
         return;
       }
@@ -488,5 +503,6 @@ export function useRemoteWindowControlMessages({
     setInputError,
     setState,
     setStreamCapability,
+    onSharedGroupMembersChanged,
   ]);
 }

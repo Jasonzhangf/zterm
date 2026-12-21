@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Host } from './types';
-import { workspaceComposition } from './workspace-composition';
+import { replaceHostGroupInWorkspaceLayout, workspaceComposition } from './workspace-composition';
 
 function pane(id: string, targetRef?: string, connectionRef = 'mac', kind: 'stream' | 'host-browser' = 'stream'): AndroidWorkspacePane {
   return { id, size: 0.25, activeTabId: id, tabs: [{ id, sessionId: id,
@@ -59,7 +59,7 @@ it('keeps display-only changes out of the remote signature', () => {
   }
 });
 
-it('merges up to 8 same-host windows into one atlas group and caps >4 independent decoder groups', () => {
+it('merges up to 5 same-host windows into one atlas group and caps >4 independent decoder groups', () => {
   const fivePanes = Array.from({ length: 5 }, (_, idx) => pane(`p${idx + 1}`, `target-${idx + 1}`));
   const fiveMerged = workspaceComposition({
     activePaneId: 'p5',
@@ -82,8 +82,8 @@ it('merges up to 8 same-host windows into one atlas group and caps >4 independen
   expect(firstPool.error).toBeUndefined();
   expect(firstPool.groups).toHaveLength(1);
   expect(firstPool.groups[0]?.primary).toBe('p1');
-  expect(firstPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8']);
-  expect(firstPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(firstPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+  expect(firstPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5]);
 
   const shiftedPool = workspaceComposition({
     activePaneId: 'p7',
@@ -91,8 +91,8 @@ it('merges up to 8 same-host windows into one atlas group and caps >4 independen
     panes: tenPanes,
   });
   expect(shiftedPool.groups[0]?.primary).toBe('p7');
-  expect(shiftedPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10']);
-  expect(shiftedPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(shiftedPool.groups[0]?.members.map(m => m.paneId)).toEqual(['p5', 'p6', 'p7', 'p8', 'p9']);
+  expect(shiftedPool.groups[0]?.members.map(m => m.slot)).toEqual([1, 2, 3, 4, 5]);
   expect(shiftedPool.signature).not.toBe(firstPool.signature);
 
   const sixIndependentHosts = Array.from({ length: 6 }, (_, idx) => pane(`h${idx + 1}`, `target-${idx + 1}`, `host-${idx + 1}`));
@@ -252,4 +252,38 @@ it('keeps solo-isolated app streams independent and deduplicates adaptedAppRef a
     ],
   }, hosts);
   expect(dup.error).toContain('重复选择了同一目标');
+});
+
+it('replaces a conflicting host group with the accepted supported members while preserving TUI and other hosts', () => {
+  const layoutState: AndroidWorkspaceState = {
+    activePaneId: 'p6',
+    panes: [
+      pane('tui-1'),
+      pane('p1', 'app-window:1:1', 'mac'),
+      pane('p2', 'app-window:2:2', 'mac'),
+      pane('p3', 'app-window:3:3', 'mac'),
+      pane('p4', 'app-window:4:4', 'mac'),
+      pane('p5', 'app-window:5:5', 'mac'),
+      pane('p6', 'app-window:6:6', 'mac'),
+      pane('other-1', 'app-window:9:9', 'win'),
+    ],
+  };
+  const next = replaceHostGroupInWorkspaceLayout(
+    layoutState,
+    'mac',
+    undefined,
+    [
+      { targetId: 'app-window:1:1', pid: 1, windowId: '1', title: 'Chrome' },
+      { targetId: 'app-window:2:2', pid: 2, windowId: '2', title: 'iTerm2' },
+      { targetId: 'app-window:7:7', pid: 7, windowId: '7', title: 'Finder' },
+    ],
+  );
+  expect(next.panes.map((p) => p.tabs[0]?.content && 'targetRef' in p.tabs[0].content ? p.tabs[0].content.targetRef : p.id)).toEqual([
+    'tui-1',
+    'app-window:1:1',
+    'app-window:2:2',
+    'app-window:7:7',
+    'app-window:9:9',
+  ]);
+  expect(next.activePaneId).toBe('p1');
 });
