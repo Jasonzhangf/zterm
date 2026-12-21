@@ -1,16 +1,13 @@
 /**
- * Pure zero-IO declarative table-driven FSM operator for client physical transport + mux channel lifecycle.
- * Enforces strict generation isolation (stale generation callbacks are explicitly refused)
- * and atomic mux channel open/close (no phantom channels).
+ * Pure zero-IO client physical transport + mux channel lifecycle operator.
+ * Enforces strict generation isolation and atomic mux channel open/close.
+ * Runtime truth is owned by the pure Rust circuit module
+ * `zterm_network::client_transport_mux` through zero-import `network_wasm`;
+ * exported tables below are compatibility/audit data only.
  */
 
 import type { FsmEnabledOp } from './index';
-import {
-  evaluateEnabledOpsTable,
-  evaluateFsmTable,
-  type FsmEnabledOpRow,
-  type FsmTransitionRow,
-} from './table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export type ClientTransportState = 'DISCONNECTED' | 'CONNECTING' | 'OPEN' | 'BACKPRESSURED' | 'CLOSING';
 export type MuxChannelState = 'CLOSED' | 'OPENING' | 'OPEN' | 'CLOSING';
@@ -62,167 +59,41 @@ export type ClientTransportMuxTransitionResult =
   | { ok: true; plan: ClientTransportMuxTransitionPlan }
   | { ok: false; reason: string };
 
-type MuxTableMemory = ClientTransportMuxMemory & { state: ClientTransportState };
-type MuxTableAction = {
-  readonly reason: string;
-  readonly shouldResetAllChannels: boolean;
-  readonly shouldDropPhantomChannelId?: string;
-};
+export const CLIENT_TRANSPORT_MUX_ENABLED_OPS_TABLE: readonly {
+  readonly op: ClientTransportMuxOp;
+  readonly allowedStates: readonly ClientTransportState[] | '*';
+}[] = Object.freeze([
+  { op: 'connect', allowedStates: ['DISCONNECTED'] },
+  { op: 'openChannel', allowedStates: ['OPEN', 'BACKPRESSURED'] },
+  { op: 'sendFrame', allowedStates: ['OPEN'] },
+  { op: 'closeChannel', allowedStates: '*' },
+  { op: 'disconnect', allowedStates: ['CONNECTING', 'OPEN', 'BACKPRESSURED'] },
+]);
 
-export const CLIENT_TRANSPORT_MUX_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
-  ClientTransportState,
-  MuxTableMemory,
-  ClientTransportMuxOp,
-  ClientTransportMuxEvalContext
->[] = [
-  {
-    op: 'connect',
-    allowedStates: ['DISCONNECTED'],
-    disabledReason: (m) => `already in ${m.transportState}`,
-  },
-  {
-    op: 'openChannel',
-    allowedStates: ['OPEN', 'BACKPRESSURED'],
-    guard: (m, ctx) => {
-      const ch = ctx.channelId ? m.channels[ctx.channelId] : undefined;
-      return !ch || ch === 'CLOSED';
-    },
-    disabledReason: (m, ctx) => {
-      const ch = ctx.channelId ? m.channels[ctx.channelId] : undefined;
-      return `cannot open channel in transport=${m.transportState}, channel=${ch ?? 'none'}`;
-    },
-  },
-  {
-    op: 'sendFrame',
-    allowedStates: ['OPEN'],
-    guard: (m, ctx) => !ctx.channelId || m.channels[ctx.channelId] === 'OPEN',
-    disabledReason: (m, ctx) => (m.transportState === 'BACKPRESSURED'
-      ? 'transport backpressured'
-      : `transport=${m.transportState}, channel=${(ctx.channelId ? m.channels[ctx.channelId] : undefined) ?? 'none'}`),
-  },
-  {
-    op: 'closeChannel',
-    allowedStates: '*',
-    guard: (m, ctx) => {
-      const ch = ctx.channelId ? m.channels[ctx.channelId] : undefined;
-      return Boolean(ctx.channelId && ch && ch !== 'CLOSED');
-    },
-    disabledReason: 'channel not open',
-  },
-  {
-    op: 'disconnect',
-    allowedStates: ['CONNECTING', 'OPEN', 'BACKPRESSURED'],
-    disabledReason: (m) => `already ${m.transportState}`,
-  },
-];
-
-type MuxRow = FsmTransitionRow<ClientTransportState, MuxTableMemory, ClientTransportMuxEvent, ClientTransportMuxEvalContext, MuxTableAction>;
-type MuxRule = Omit<MuxRow, 'on'> & { op: MuxRow['on'] };
-
-const currentGeneration = (m: MuxTableMemory, e: ClientTransportMuxEvent) =>
-  'generation' in e && e.generation === m.generation;
-const openingChannel = (m: MuxTableMemory, e: ClientTransportMuxEvent) =>
-  currentGeneration(m, e) && 'channelId' in e && m.channels[e.channelId] === 'OPENING';
-const channelIdOf = (e: ClientTransportMuxEvent): string => ('channelId' in e ? e.channelId : '');
-const eventReasonOf = (e: ClientTransportMuxEvent): string | undefined => ('reason' in e ? e.reason : undefined);
-const removeChannel = (m: MuxTableMemory, channelId: string): MuxTableMemory => {
-  const nextChannels = { ...m.channels };
-  delete nextChannels[channelId];
-  return { ...m, channels: nextChannels };
-};
-const setChannelState = (m: MuxTableMemory, channelId: string, state: MuxChannelState): MuxTableMemory => ({
-  ...m,
-  channels: { ...m.channels, [channelId]: state },
-});
-const pressureChange: MuxRow['reduce'] = (m, _e, ctx, state) => ({
-  ...m, state, transportState: state, enteredStateAtMs: ctx.nowMs,
-});
-const closeTransport = {
-  guard: currentGeneration,
-  reduce: (m, e, ctx, state) => ({
-    ...m, state, transportState: state, channels: {}, enteredStateAtMs: ctx.nowMs,
-    lastError: eventReasonOf(e) ?? null,
-  }),
-  actions: (_m, e) => [{
-    reason: eventReasonOf(e) || '物理传输已关闭，清空全部 mux channel',
-    shouldResetAllChannels: true,
-  }],
-} satisfies Pick<MuxRow, 'guard' | 'reduce' | 'actions'>;
-
-// @table:transitions object=ClientTransportMux module=client-transport-mux-fsm initial=DISCONNECTED,CLOSING
-const muxRows: readonly MuxRule[] = [
+export const CLIENT_TRANSPORT_MUX_TRANSITION_TABLE: readonly {
+  readonly from: ClientTransportState | readonly ClientTransportState[] | '*';
+  readonly on: ClientTransportMuxEvent['type'] | readonly ClientTransportMuxEvent['type'][];
+}[] = Object.freeze([
   {
     from: '*',
-    op: ['TRANSPORT_OPENED', 'BACKPRESSURE_HIGH', 'BACKPRESSURE_CLEARED', 'TRANSPORT_CLOSED', 'CHANNEL_OPEN_ACK', 'CHANNEL_OPEN_FAILED'],
-    guard: (m, e) => 'generation' in e && !currentGeneration(m, e),
-    refuse: (m, e) => `stale generation ${'generation' in e ? e.generation : '?'} ignored (active generation ${m.generation})`,
+    on: [
+      'TRANSPORT_OPENED',
+      'BACKPRESSURE_HIGH',
+      'BACKPRESSURE_CLEARED',
+      'TRANSPORT_CLOSED',
+      'CHANNEL_OPEN_ACK',
+      'CHANNEL_OPEN_FAILED',
+    ],
   },
+  { from: 'DISCONNECTED', on: 'CONNECT' },
+  { from: 'CONNECTING', on: ['TRANSPORT_OPENED', 'TRANSPORT_CLOSED'] },
   {
-    from: 'DISCONNECTED', op: 'CONNECT', to: 'CONNECTING',
-    reduce: (m, _e, ctx, state) => ({
-      state, transportState: state, generation: m.generation + 1, channels: {}, enteredStateAtMs: ctx.nowMs, lastError: null,
-    }),
-    actions: [{ reason: '发起新一轮物理连接', shouldResetAllChannels: true }],
+    from: ['OPEN', 'BACKPRESSURED'],
+    on: ['BACKPRESSURE_HIGH', 'BACKPRESSURE_CLEARED', 'TRANSPORT_CLOSED', 'CHANNEL_OPEN_START'],
   },
-  {
-    from: 'CONNECTING', op: 'TRANSPORT_OPENED', guard: currentGeneration, to: 'OPEN',
-    reduce: (m, _e, ctx, state) => ({ ...m, state, transportState: state, enteredStateAtMs: ctx.nowMs, lastError: null }),
-    actions: [{ reason: '物理传输已建立', shouldResetAllChannels: false }],
-  },
-  {
-    from: 'OPEN', op: 'BACKPRESSURE_HIGH', guard: currentGeneration, to: 'BACKPRESSURED',
-    reduce: pressureChange,
-    actions: [{ reason: '发送队列触及高水位，进入背压暂停下发（不重连）', shouldResetAllChannels: false }],
-  },
-  {
-    from: 'BACKPRESSURED', op: 'BACKPRESSURE_CLEARED', guard: currentGeneration, to: 'OPEN',
-    reduce: pressureChange,
-    actions: [{ reason: '发送队列回落低水位，恢复发送', shouldResetAllChannels: false }],
-  },
-  { from: 'CONNECTING', op: 'TRANSPORT_CLOSED', to: 'DISCONNECTED', ...closeTransport },
-  { from: 'OPEN', op: 'TRANSPORT_CLOSED', to: 'DISCONNECTED', ...closeTransport },
-  { from: 'BACKPRESSURED', op: 'TRANSPORT_CLOSED', to: 'DISCONNECTED', ...closeTransport },
-  { from: 'CLOSING', op: 'TRANSPORT_CLOSED', to: 'DISCONNECTED', ...closeTransport },
-  {
-    from: ['OPEN', 'BACKPRESSURED'], op: 'CHANNEL_OPEN_START',
-    guard: (m, e) => e.type === 'CHANNEL_OPEN_START' && (!m.channels[e.channelId] || m.channels[e.channelId] === 'CLOSED'),
-    reduce: (m, e) => setChannelState(m, channelIdOf(e), 'OPENING'),
-    actions: (_m, e) => [{
-      reason: `打开 mux channel ${channelIdOf(e)}`,
-      shouldResetAllChannels: false,
-    }],
-  },
-  {
-    from: '*', op: 'CHANNEL_OPEN_ACK', guard: openingChannel,
-    reduce: (m, e) => setChannelState(m, channelIdOf(e), 'OPEN'),
-    actions: (_m, e) => [{
-      reason: `mux channel ${channelIdOf(e)} 已就绪`,
-      shouldResetAllChannels: false,
-    }],
-  },
-  {
-    from: '*', op: 'CHANNEL_OPEN_FAILED', guard: openingChannel,
-    reduce: (m, e) => ({ ...removeChannel(m, channelIdOf(e)), lastError: eventReasonOf(e) ?? null }),
-    actions: (_m, e) => [{
-      reason: `mux channel ${channelIdOf(e)} 打开失败，原子清除注册表：${eventReasonOf(e) ?? ''}`,
-      shouldResetAllChannels: false,
-      shouldDropPhantomChannelId: channelIdOf(e) || undefined,
-    }],
-  },
-  {
-    from: '*', op: 'CHANNEL_CLOSE',
-    guard: (m, e) => e.type === 'CHANNEL_CLOSE' && Boolean(m.channels[e.channelId] && m.channels[e.channelId] !== 'CLOSED'),
-    reduce: (m, e) => removeChannel(m, channelIdOf(e)),
-    actions: (_m, e) => [{
-      reason: `关闭 mux channel ${channelIdOf(e)}`,
-      shouldResetAllChannels: false,
-    }],
-  },
-];
-
-export const CLIENT_TRANSPORT_MUX_TRANSITION_TABLE: readonly MuxRow[] = muxRows.map(
-  ({ op, ...row }) => ({ ...row, on: op }),
-);
+  { from: 'CLOSING', on: 'TRANSPORT_CLOSED' },
+  { from: '*', on: ['CHANNEL_OPEN_ACK', 'CHANNEL_OPEN_FAILED', 'CHANNEL_CLOSE'] },
+]);
 
 export function createInitialClientTransportMuxMemory(nowMs = Date.now()): ClientTransportMuxMemory {
   return {
@@ -238,11 +109,11 @@ export function enabledClientTransportMuxOperations(
   memory: ClientTransportMuxMemory,
   ctx: ClientTransportMuxEvalContext,
 ): EnabledClientTransportMuxOp[] {
-  return evaluateEnabledOpsTable(
-    CLIENT_TRANSPORT_MUX_ENABLED_OPS_TABLE,
-    { ...memory, state: memory.transportState },
-    ctx,
-  );
+  const outcome = evalNetworkWasm<
+    { memory: ClientTransportMuxMemory; ctx: ClientTransportMuxEvalContext },
+    { operations: EnabledClientTransportMuxOp[] }
+  >('client_transport_mux_enabled_ops', { memory, ctx });
+  return outcome.operations;
 }
 
 export function evaluateClientTransportMuxTransition(
@@ -250,30 +121,10 @@ export function evaluateClientTransportMuxTransition(
   event: ClientTransportMuxEvent,
   ctx: ClientTransportMuxEvalContext,
 ): ClientTransportMuxTransitionResult {
-  const result = evaluateFsmTable(
-    CLIENT_TRANSPORT_MUX_TRANSITION_TABLE,
-    { ...memory, state: memory.transportState },
-    event,
-    ctx,
-    (m, e) => `${e.type} invalid in ${m.transportState}`,
-  );
-  if (!result.matched || result.refusedReason !== undefined) {
-    return { ok: false, reason: result.refusedReason || `${event.type} invalid in ${memory.transportState}` };
-  }
-  const { state: _drop, ...nextMemory } = result.memory;
-  const meta = result.actions[0] ?? { reason: '', shouldResetAllChannels: false };
-  return {
-    ok: true,
-    plan: {
-      fromTransportState: memory.transportState,
-      nextTransportState: nextMemory.transportState,
-      eventType: event.type,
-      ...(meta.shouldDropPhantomChannelId ? { shouldDropPhantomChannelId: meta.shouldDropPhantomChannelId } : {}),
-      shouldResetAllChannels: meta.shouldResetAllChannels,
-      reason: meta.reason,
-      nextMemory,
-    },
-  };
+  return evalNetworkWasm<
+    { memory: ClientTransportMuxMemory; event: ClientTransportMuxEvent; ctx: ClientTransportMuxEvalContext },
+    ClientTransportMuxTransitionResult
+  >('client_transport_mux_transition', { memory, event, ctx });
 }
 
 export function applyClientTransportMuxEvent(
@@ -282,6 +133,7 @@ export function applyClientTransportMuxEvent(
   ctx: ClientTransportMuxEvalContext,
 ): { memory: ClientTransportMuxMemory; plan?: ClientTransportMuxTransitionPlan; refusedReason?: string } {
   const result = evaluateClientTransportMuxTransition(memory, event, ctx);
-  if (!result.ok) return { memory, refusedReason: result.reason };
-  return { memory: result.plan.nextMemory, plan: result.plan };
+  return result.ok
+    ? { memory: result.plan.nextMemory, plan: result.plan }
+    : { memory, refusedReason: result.reason };
 }

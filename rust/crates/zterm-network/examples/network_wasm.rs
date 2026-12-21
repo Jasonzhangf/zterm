@@ -111,6 +111,11 @@ use zterm_network::remote_window_stream::{
     LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
     DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY,
 };
+use zterm_network::client_transport_mux::{
+    client_transport_mux_enabled_ops_chips, client_transport_mux_transition_chips,
+    ClientTransportMuxEnabledOpsRequest, ClientTransportMuxTransitionRequest,
+    DEFAULT_CLIENT_TRANSPORT_MUX_COLD_POLICY,
+};
 use zterm_network::video_render_pipeline::{
     video_render_pipeline_derive_state_chips, video_render_pipeline_enabled_ops_chips,
     video_render_pipeline_transition_chips, VideoRenderPipelineDeriveStateRequest,
@@ -741,6 +746,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "client_transport_mux_enabled_ops" => {
+            let req: ClientTransportMuxEnabledOpsRequest = parse(req)?;
+            let out = client_transport_mux_enabled_ops_chips()
+                .run(&DEFAULT_CLIENT_TRANSPORT_MUX_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "client_transport_mux_transition" => {
+            let req: ClientTransportMuxTransitionRequest = parse(req)?;
+            let out = client_transport_mux_transition_chips()
+                .run(&DEFAULT_CLIENT_TRANSPORT_MUX_COLD_POLICY, req)?;
             to_json(&out)
         }
         "video_render_pipeline_enabled_ops" => {

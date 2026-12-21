@@ -7,15 +7,15 @@ import {
 } from './client-transport-mux-fsm';
 
 describe('client-transport-mux-fsm', () => {
-  it('projects the connect destination into the physical transport state', () => {
+  it('keeps Rust WASM truth authoritative over the compatibility manifest', () => {
     const row = CLIENT_TRANSPORT_MUX_TRANSITION_TABLE.find(r => r.on === 'CONNECT')!;
-    const original = row.to;
+    const original = row.on;
     try {
-      Object.assign(row, { to: 'OPEN' });
+      Object.assign(row, { on: 'CONNECT_BROKEN' });
       expect(applyClientTransportMuxEvent(createInitialClientTransportMuxMemory(0), { type: 'CONNECT' }, { nowMs: 1 })
-        .plan?.nextTransportState).toBe('OPEN');
+        .plan?.nextTransportState).toBe('CONNECTING');
     } finally {
-      Object.assign(row, { to: original });
+      Object.assign(row, { on: original });
     }
   });
 
