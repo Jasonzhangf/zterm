@@ -26,6 +26,7 @@
 - `android/docs/daemon-mirror-test-plan.md`：daemon/tmux mirror 本地验证顺序（当前先 TUI `top` / `vim`，再手机）
 - `.agents/skills/terminal-buffer-truth/SKILL.md`：terminal buffer/render/daemon mirror 门禁
 - `android/docs/decisions/2026-10-30-android-rtc-send-flow-truth.md`：Android rtc-direct 本端发送队列投影、拥塞分类与文件下载 pacing 真源
+- `android/docs/decisions/2026-12-21-network-policy-scenarios-and-debug-protocol.md`：独立零 IO 网络策略 crate `rust/crates/zterm-network`、`S1–S6` 场景 FSM 迁移表、SHA-256 锁定基线（`59658b28`）与强制 5 步 Debug/变更审查协议
 - `android/task.md`：当前任务板
 - `android/CACHE.md`：短期上下文
 - `android/MEMORY.md`：长期经验

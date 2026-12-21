@@ -5,6 +5,7 @@ members = [
   "crates/zterm-capture-vt",
   "crates/zterm-input",
   "crates/zterm-clipboard",
+  "crates/zterm-network",
   "crates/zterm-virtual-mic",
   "crates/zterm-webrtc",
   "bins/zterm-media-rs",

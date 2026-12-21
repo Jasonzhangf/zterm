@@ -18,100 +18,12 @@ use crate::VideoQualityPreference;
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
-
-// ---------------------------------------------------------------------------------------------
-// L0 webrtc.classify_network_path
-// ---------------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NetworkPathClass {
-    LanDirect,
-    WanDirect,
-    Relay,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct NetworkPathRule {
-    pub(crate) effective_relay: Option<bool>,
-    pub(crate) lan_direct: Option<bool>,
-    pub(crate) class: NetworkPathClass,
-}
-
-// (effective_relay, lan_direct) -> network path class (relay dominates; LAN only when direct)
-// @table:decisions object=VideoQos module=zterm_webrtc
-pub(crate) const NETWORK_PATH_CLASS_RULES: &[NetworkPathRule] = &[
-    NetworkPathRule { effective_relay: Some(true), lan_direct: None, class: NetworkPathClass::Relay },
-    NetworkPathRule { effective_relay: Some(false), lan_direct: Some(true), class: NetworkPathClass::LanDirect },
-    NetworkPathRule { effective_relay: Some(false), lan_direct: Some(false), class: NetworkPathClass::WanDirect },
-];
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct NetworkPathColdPolicy {
-    pub(crate) rules: &'static [NetworkPathRule],
-}
-
-pub(crate) const DEFAULT_NETWORK_PATH_COLD_POLICY: NetworkPathColdPolicy =
-    NetworkPathColdPolicy { rules: NETWORK_PATH_CLASS_RULES };
-
-/// Cold slot accessor so the shared L0 chip can be wired into circuits with different cold tables.
-pub(crate) trait NetworkPathPolicySource {
-    fn network_path_policy(&self) -> &NetworkPathColdPolicy;
-}
-
-impl NetworkPathPolicySource for NetworkPathColdPolicy {
-    fn network_path_policy(&self) -> &NetworkPathColdPolicy {
-        self
-    }
-}
-
-/// Hot input accessor for the shared L0 chip.
-pub(crate) trait NetworkPathFlags {
-    fn effective_relay(&self) -> bool;
-    fn lan_direct(&self) -> bool;
-}
-
-/// L0 output port: the classified path plus the untouched hot payload for the next chip.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PathClassified<I> {
-    pub(crate) class: NetworkPathClass,
-    pub(crate) hot: I,
-}
-
-pub(crate) fn chip_classify_network_path<C: NetworkPathPolicySource, I: NetworkPathFlags>(
-    cold: &C,
-    hot: I,
-) -> Result<PathClassified<I>, String> {
-    let (effective_relay, lan_direct) = (hot.effective_relay(), hot.lan_direct());
-    let row = table_engine::find_rule(cold.network_path_policy().rules, |r| {
-        r.effective_relay.is_none_or(|v| v == effective_relay)
-            && r.lan_direct.is_none_or(|v| v == lan_direct)
-    })
-    .map_err(str::to_string)?
-    .ok_or_else(|| "NETWORK_PATH_CLASS_NO_MATCH".to_string())?;
-    Ok(PathClassified { class: row.class, hot })
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PathFlags {
-    pub(crate) effective_relay: bool,
-    pub(crate) lan_direct: bool,
-}
-
-impl NetworkPathFlags for PathFlags {
-    fn effective_relay(&self) -> bool {
-        self.effective_relay
-    }
-    fn lan_direct(&self) -> bool {
-        self.lan_direct
-    }
-}
-
-/// Direct L0 call (no single-chip shell) for the session shell that only needs the class.
-pub(crate) fn classify_network_path(effective_relay: bool, lan_direct: bool) -> NetworkPathClass {
-    chip_classify_network_path(&DEFAULT_NETWORK_PATH_COLD_POLICY, PathFlags { effective_relay, lan_direct })
-        .expect("complete NETWORK_PATH_CLASS_RULES")
-        .class
-}
+pub(crate) use zterm_network::{
+    chip_classify_network_path, classify_network_path, NetworkPathClass, NetworkPathColdPolicy,
+    NetworkPathFlags, NetworkPathPolicySource, PathClassified, DEFAULT_NETWORK_PATH_COLD_POLICY,
+};
+#[cfg(test)]
+pub(crate) use zterm_network::NetworkPathRule;
 
 // ---------------------------------------------------------------------------------------------
 // L1 webrtc.qos.initial_encode_cap
@@ -515,8 +427,8 @@ mod tests {
     use super::*;
 
     const fn l0_ports_fit() -> bool {
-        std::mem::size_of::<PathFlags>() <= 64
-            && std::mem::size_of::<PathClassified<PathFlags>>() <= 64
+        std::mem::size_of::<zterm_network::ScenarioTransitionInput>() <= 64
+            && std::mem::size_of::<PathClassified<zterm_network::ScenarioTransitionInput>>() <= 64
     }
     const _: () = assert!(l0_ports_fit());
 

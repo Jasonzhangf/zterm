@@ -417,6 +417,7 @@ impl WebRtcStreamSession {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
                 let mut sent_at_last_pli: u64 = 0;
+                let mut scenario_state = zterm_network::ScenarioFsmState::Idle;
                 let mut qos = VideoQosController::with_route_and_preference(
                     initial_bps,
                     initial_fps,
@@ -507,6 +508,31 @@ impl WebRtcStreamSession {
                         let priority_mode = cap_for_rtcp.encoder_priority_mode();
                         let explicit_lan_primary = priority_mode == 1;
                         let effective_has_lan = if priority_mode == 2 { false } else { has_lan_subscriber };
+                        let shared_with_other_tier = effective_has_lan && has_wan_subscriber;
+                        let scenario_event = if loss_pct_now >= 20 {
+                            zterm_network::ScenarioFsmEvent::CongestionDetected
+                        } else if scenario_state == zterm_network::ScenarioFsmState::S6DegradedRecovery
+                            && loss_pct_now == 0
+                        {
+                            zterm_network::ScenarioFsmEvent::RecoveredClean
+                        } else if scenario_state == zterm_network::ScenarioFsmState::Idle {
+                            zterm_network::ScenarioFsmEvent::Connect
+                        } else {
+                            zterm_network::ScenarioFsmEvent::TopologyChanged
+                        };
+                        let selected_scenario = zterm_network::transition_scenario_policy(
+                            zterm_network::ScenarioTransitionInput {
+                                from_state: scenario_state,
+                                event: scenario_event,
+                                effective_relay,
+                                lan_direct: lan_direct_now,
+                                shared_with_other_tier,
+                                explicit_lan_primary,
+                                is_atlas: is_atlas_init,
+                            },
+                        );
+                        scenario_state = selected_scenario.next_state;
+                        let sc_dbg = zterm_network::NetworkStreamDebugContext::from_selected(&selected_scenario);
                         qos.set_lock_full_resolution(should_lock_full_resolution(
                             cap_for_rtcp.is_fullscreen_display(),
                             frame_pixels,
@@ -545,6 +571,12 @@ impl WebRtcStreamSession {
                             };
                             pacer_for_rtcp.store(compute_stream_pacer_bps(pacer_target_bps, effective_relay, lan_direct_now), Ordering::Relaxed);
                             tracing::info!(
+                                prev_scenario = sc_dbg.prev_scenario,
+                                scenario = sc_dbg.scenario,
+                                conflict_op = sc_dbg.conflict_op,
+                                matched_rule = sc_dbg.matched_rule,
+                                path_class = sc_dbg.path_class,
+                                policy_lock = sc_dbg.policy_lock,
                                 loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
                                 jitter_ms,
                                 bitrate_kbps = next_bps / 1000,
@@ -827,7 +859,26 @@ impl WebRtcStreamSession {
                             lan_direct = !relay_pair && is_lan_direct_pair_str(&pair_text);
                             lan_direct_flag.store(lan_direct, Ordering::Release);
                             relay_pair_flag.store(relay_pair, Ordering::Release);
+                            let policy_lock = zterm_network::active_network_policy().short_sha256();
+                            let selected_connect = zterm_network::transition_scenario_policy(
+                                zterm_network::ScenarioTransitionInput {
+                                    from_state: zterm_network::ScenarioFsmState::Idle,
+                                    event: zterm_network::ScenarioFsmEvent::Connect,
+                                    effective_relay: relay_pair,
+                                    lan_direct,
+                                    shared_with_other_tier: false,
+                                    explicit_lan_primary: false,
+                                    is_atlas: false,
+                                },
+                            );
+                            let sc_dbg = zterm_network::NetworkStreamDebugContext::from_selected(&selected_connect);
                             tracing::info!(
+                                prev_scenario = sc_dbg.prev_scenario,
+                                scenario = sc_dbg.scenario,
+                                conflict_op = sc_dbg.conflict_op,
+                                matched_rule = sc_dbg.matched_rule,
+                                path_class = sc_dbg.path_class,
+                                policy_lock,
                                 pair = %pair_text,
                                 lan_direct,
                                 relay_pair,
@@ -1053,11 +1104,15 @@ impl WebRtcStreamSession {
                             last_overflow_kf = Instant::now();
                             let shared_subs = cap.subscriber_count();
                             let lan_direct_now = lan_direct_for_pump.load(Ordering::Acquire);
+                            let path_class = classify_network_path(relay_only, lan_direct_now);
+                            let policy_lock = zterm_network::active_network_policy().short_sha256();
                             if lan_direct_now {
                                 cap.force_keyframe();
                                 tracing::info!(
                                     shared_subs,
                                     lan_direct = lan_direct_now,
+                                    path_class = path_class.as_str(),
+                                    policy_lock,
                                     "encoded queue overflow: requested immediate recovery keyframe"
                                 );
                             } else {
@@ -1066,6 +1121,8 @@ impl WebRtcStreamSession {
                                 tracing::info!(
                                     shared_subs,
                                     lan_direct = lan_direct_now,
+                                    path_class = path_class.as_str(),
+                                    policy_lock,
                                     recovery_kbps = recovery_bps / 1000,
                                     "encoded queue overflow: requested compact recovery keyframe"
                                 );

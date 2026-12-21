@@ -137,9 +137,10 @@ pub fn resolve_vt_rate_control_plan(
     game_mode: bool,
     is_lan_direct: bool,
 ) -> (u32, u32) {
+    let cold = capture_policy_chips::active_vt_rate_control_cold_policy();
     let plan = capture_policy_chips::vt_rate_control_chips()
         .run(
-            &capture_policy_chips::DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
+            &cold,
             capture_policy_chips::VtRateControlHotInput {
                 bitrate_bps,
                 is_atlas,
@@ -149,6 +150,40 @@ pub fn resolve_vt_rate_control_plan(
         )
         .expect("VT_RATE_CONTROL_RULES must cover all bitrate_bps, game_mode, and is_lan_direct combinations");
     (plan.burst_bytes, plan.max_qp)
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_window_ms(is_lan_direct: bool) -> u32 {
+    zterm_network::active_network_policy()
+        .profile
+        .vt_rate
+        .window_ms(is_lan_direct)
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_compact_idr_plan(
+    requested_bps: u32,
+    out_avg_bps: *mut u32,
+    out_window_bytes: *mut u32,
+    out_window_ms: *mut u32,
+    out_max_qp: *mut u32,
+) {
+    let plan = zterm_network::active_network_policy()
+        .profile
+        .vt_rate
+        .compute_compact_idr_plan(requested_bps);
+    if !out_avg_bps.is_null() {
+        unsafe { *out_avg_bps = plan.avg_bps };
+    }
+    if !out_window_bytes.is_null() {
+        unsafe { *out_window_bytes = plan.window_bytes };
+    }
+    if !out_window_ms.is_null() {
+        unsafe { *out_window_ms = plan.window_ms };
+    }
+    if !out_max_qp.is_null() {
+        unsafe { *out_max_qp = plan.max_qp };
+    }
 }
 
 #[no_mangle]
@@ -598,14 +633,22 @@ pub struct LatestFrameSlot {
 }
 
 impl LatestFrameSlot {
-    // 16-frame buffer (~533ms @ 30fps) absorbs paced IDR and scene-change bursts
-    // without falsely overflowing into awaiting_keyframe and triggering PLI/overflow death loops.
+    // Floor-locked >= 16-frame buffer (~533ms @ 30fps) sourced from zterm-network policy.
     const MAX_QUEUED_FRAMES: usize = 16;
 
+    pub fn effective_max_queued_frames() -> usize {
+        zterm_network::active_network_policy()
+            .profile
+            .queue
+            .max_queued_frames
+            .max(Self::MAX_QUEUED_FRAMES)
+    }
+
     pub fn new() -> Arc<Self> {
+        let cap = Self::effective_max_queued_frames();
         Arc::new(Self {
             inner: Mutex::new(FrameQueueState {
-                queue: VecDeque::with_capacity(Self::MAX_QUEUED_FRAMES),
+                queue: VecDeque::with_capacity(cap),
                 awaiting_keyframe: false,
                 request_keyframe: false,
             }),
@@ -639,7 +682,7 @@ impl LatestFrameSlot {
             return;
         }
 
-        if guard.queue.len() < Self::MAX_QUEUED_FRAMES {
+        if guard.queue.len() < Self::effective_max_queued_frames() {
             guard.queue.push_back(frame);
             self.cv.notify_one();
             return;

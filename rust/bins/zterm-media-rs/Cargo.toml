@@ -18,6 +18,7 @@ zterm-capture-vt = { path = "../../crates/zterm-capture-vt" }
 zterm-core = { path = "../../crates/zterm-core" }
 zterm-clipboard = { path = "../../crates/zterm-clipboard" }
 zterm-input = { path = "../../crates/zterm-input" }
+zterm-network = { path = "../../crates/zterm-network" }
 zterm-protocol = { path = "../../crates/zterm-protocol" }
 appsdk-table-engine.workspace = true
 pipeline_runtime.workspace = true

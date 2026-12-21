@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "policy_version": "2026-12-21.1",
+  "baseline_commit": "59658b28",
+  "locked": true,
+  "lock_sha256": "f2de3f46bc6b9b8a581789f911d7cb405963c4cf4369eb21849915f058d4ab24",
+  "profile": {
+    "ice": {
+      "public_p2p_delay_ms": 0,
+      "tailscale_delay_ms": 0,
+      "relay_delay_ms": 900,
+      "other_lan_delay_ms": 50,
+      "same_subnet_lan_priority": 2130706431,
+      "other_lan_priority": 2050000000,
+      "public_p2p_priority": 1960000000,
+      "tailscale_host_priority": 1850000000
+    },
+    "pacer": {
+      "relay_burst_bytes": 16000,
+      "wan_direct_burst_bytes": 32000,
+      "lan_direct_burst_bytes": 96000,
+      "relay_floor_bps": 650000,
+      "wan_direct_floor_bps": 1000000,
+      "lan_direct_floor_bps": 16000000,
+      "relay_cap_bps": 200000000,
+      "wan_direct_cap_bps": 200000000,
+      "lan_direct_cap_bps": 140000000,
+      "relay_multiplier_pct": 135,
+      "wan_direct_multiplier_pct": 150,
+      "lan_direct_multiplier_pct": 180,
+      "relay_max_sleep_ms": 10,
+      "wan_direct_max_sleep_ms": 8,
+      "lan_direct_max_sleep_ms": 3,
+      "min_sleep_ms": 3
+    },
+    "queue": {
+      "max_queued_frames": 16
+    },
+    "vt_rate": {
+      "window_divisor_lan": 4,
+      "window_divisor_wan": 4,
+      "min_floor_lan_standard": 64000,
+      "min_floor_lan_atlas": 96000,
+      "min_floor_wan_standard": 32000,
+      "min_floor_wan_atlas": 44000,
+      "atlas_multiplier_pct": 120,
+      "atlas_cap_bytes": 1200000,
+      "compact_idr_max_bps": 2000000,
+      "compact_idr_window_ms": 200,
+      "compact_idr_min_bytes": 28000,
+      "compact_idr_max_bytes": 85000,
+      "compact_idr_multiplier_pct": 105,
+      "compact_idr_max_qp": 51
+    },
+    "probe": {
+      "wan_clean_ticks_required": 6,
+      "wan_step_num": 112,
+      "wan_step_add_bps": 300000,
+      "wan_max_jitter_ms": 20,
+      "relay_clean_ticks_required": 8,
+      "relay_step_num": 110,
+      "relay_step_add_bps": 200000,
+      "relay_max_jitter_ms": 20,
+      "lan_clean_ticks_required": 2,
+      "lan_step_num": 135,
+      "lan_step_add_bps": 4000000
+    },
+    "startup": {
+      "wan_default_bps": 4000000,
+      "wan_default_fps": 30,
+      "wan_smooth_bps": 2500000,
+      "relay_default_bps": 1500000,
+      "relay_default_fps": 24,
+      "relay_smooth_bps": 1000000,
+      "relay_smooth_fps": 20,
+      "lan_default_bps": 12000000,
+      "lan_game_bps": 16000000,
+      "lan_default_fps": 60
+    }
+  }
+}
