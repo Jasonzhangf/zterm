@@ -27,6 +27,7 @@ pub mod workspace_synced_layout;
 pub mod hub_policy;
 pub mod remote_window_stream;
 pub mod stream_recovery;
+pub mod viewport_zoom_pan;
 pub mod route_fsm;
 pub mod scenario;
 
