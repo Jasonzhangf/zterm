@@ -1,5 +1,6 @@
 mod helpers;
 mod http;
+mod paste_policy;
 mod ws;
 
 pub use helpers::{
@@ -8,6 +9,14 @@ pub use helpers::{
     WS_TRANSFER_CHUNK_BYTES,
 };
 pub(crate) use ws::{download_admission_inspection, ws_dispatch_inspection};
+pub use paste_policy::{
+    classify_paste_target, resolve_paste_image_decision, PasteDecisionSpecRow,
+    PasteImageApprovedAction, PasteImageDecisionFacts, PasteTargetClassification,
+    PASTE_IMAGE_DECISION_SPEC,
+};
+
+pub(crate) const REMOTE_PASTE_RECEIPT_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(12);
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -30,187 +39,6 @@ pub struct TransferManager {
     completed_uploads: Mutex<HashMap<String, CompletedUpload>>,
     completed_order: Mutex<VecDeque<String>>,
     pending_attach: Mutex<HashMap<String, PendingBinaryAttach>>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PasteDecisionSpecRow {
-    pub state: &'static str,
-    pub fact: &'static str,
-    pub op: &'static str,
-}
-
-// @table:decisions object=DaemonPasteImagePolicy module=daemon-transfer
-pub const PASTE_IMAGE_DECISION_SPEC: &[PasteDecisionSpecRow] = &[
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "clipboard_only",
-        op: "copy_clipboard_only",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "unsupported_paste_target",
-        op: "reject_unsupported_paste_target",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "remote_window_missing_target",
-        op: "reject_missing_remote_target",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "remote_window_media_unavailable",
-        op: "reject_media_unavailable",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "remote_window_ready",
-        op: "paste_remote_window",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "terminal_missing_session",
-        op: "reject_missing_session",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "terminal_unknown_session",
-        op: "reject_unknown_session",
-    },
-    PasteDecisionSpecRow {
-        state: "validated_upload",
-        fact: "terminal_session_ready",
-        op: "paste_terminal_session",
-    },
-];
-
-pub(crate) const REMOTE_PASTE_RECEIPT_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(12);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PasteImageDecisionFacts {
-    pub clipboard_only: bool,
-    pub has_unsupported_target_kind: bool,
-    pub is_remote_window: bool,
-    pub has_remote_window_target: bool,
-    pub media_available: bool,
-    pub has_session_name: bool,
-    pub session_exists: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasteImageApprovedAction {
-    CopyClipboardOnly,
-    PasteToRemoteWindow,
-    PasteToTerminalSession,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PasteTargetClassification<'a> {
-    pub kind: Option<&'a str>,
-    pub has_unsupported_target_kind: bool,
-    pub is_remote_window: bool,
-    pub has_remote_window_target: bool,
-    pub stream_id: &'a str,
-    pub target_id: &'a str,
-    pub paste_shortcut: Option<&'a str>,
-}
-
-pub fn classify_paste_target(paste_target: Option<&Value>) -> PasteTargetClassification<'_> {
-    let Some(target) = paste_target.filter(|v| !v.is_null()) else {
-        return PasteTargetClassification {
-            kind: None,
-            has_unsupported_target_kind: false,
-            is_remote_window: false,
-            has_remote_window_target: false,
-            stream_id: "",
-            target_id: "",
-            paste_shortcut: None,
-        };
-    };
-    let kind = target.get("kind").and_then(|v| v.as_str()).map(str::trim);
-    let stream_id = target.get("streamId").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
-    let target_id = target.get("targetId").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
-    let paste_shortcut = target
-        .get("pasteShortcut")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let has_window_field = target.get("streamId").is_some()
-        || target.get("targetId").is_some()
-        || target.get("pasteShortcut").is_some();
-    let is_remote_window = kind == Some("remote-window") || (kind.is_none() && has_window_field);
-    let has_unsupported_target_kind = match kind {
-        None | Some("remote-window") | Some("terminal") => false,
-        Some(_) => true,
-    };
-    PasteTargetClassification {
-        kind,
-        has_unsupported_target_kind,
-        is_remote_window,
-        has_remote_window_target: !stream_id.is_empty() && !target_id.is_empty(),
-        stream_id,
-        target_id,
-        paste_shortcut,
-    }
-}
-
-pub fn resolve_paste_image_decision(
-    rules: &[PasteDecisionSpecRow],
-    facts: PasteImageDecisionFacts,
-) -> Result<PasteImageApprovedAction, String> {
-    let matched_op = table_engine::decide(
-        rules,
-        table_engine::Mode::Unique,
-        |row| row.state == "validated_upload" && paste_rule_holds(row.fact, facts),
-        |row| Ok(row.op),
-    )?[0];
-
-    match matched_op {
-        "copy_clipboard_only" => Ok(PasteImageApprovedAction::CopyClipboardOnly),
-        "paste_remote_window" => Ok(PasteImageApprovedAction::PasteToRemoteWindow),
-        "paste_terminal_session" => Ok(PasteImageApprovedAction::PasteToTerminalSession),
-        "reject_unsupported_paste_target" => Err("unsupported pasteTarget kind".to_string()),
-        "reject_missing_remote_target" => {
-            Err("remote-window paste requires both streamId and targetId".to_string())
-        }
-        "reject_media_unavailable" => {
-            Err("media service is unavailable for remote-window paste".to_string())
-        }
-        "reject_missing_session" => {
-            Err("terminal paste requires an explicit target sessionName".to_string())
-        }
-        "reject_unknown_session" => Err("target terminal session not found".to_string()),
-        _ => Err("unsupported paste target".to_string()),
-    }
-}
-
-fn paste_rule_holds(fact: &str, facts: PasteImageDecisionFacts) -> bool {
-    let after_clipboard = !facts.clipboard_only;
-    let after_target_kind = after_clipboard && !facts.has_unsupported_target_kind;
-    let terminal_target = after_target_kind && !facts.is_remote_window;
-    match fact {
-        "clipboard_only" => facts.clipboard_only,
-        "unsupported_paste_target" => after_clipboard && facts.has_unsupported_target_kind,
-        "remote_window_missing_target" => {
-            after_target_kind && facts.is_remote_window && !facts.has_remote_window_target
-        }
-        "remote_window_media_unavailable" => {
-            after_target_kind
-                && facts.is_remote_window
-                && facts.has_remote_window_target
-                && !facts.media_available
-        }
-        "remote_window_ready" => {
-            after_target_kind
-                && facts.is_remote_window
-                && facts.has_remote_window_target
-                && facts.media_available
-        }
-        "terminal_missing_session" => terminal_target && !facts.has_session_name,
-        "terminal_unknown_session" => terminal_target && facts.has_session_name && !facts.session_exists,
-        "terminal_session_ready" => terminal_target && facts.has_session_name && facts.session_exists,
-        _ => false,
-    }
 }
 
 #[derive(Debug)]

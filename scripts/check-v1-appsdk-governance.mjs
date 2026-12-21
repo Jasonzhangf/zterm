@@ -43,7 +43,7 @@ export const BANNED_LEGACY_014_PATHS = [
 
 export const GOVERNED_TABLE_FILES = [
   "packages/daemon-lite/src/config/ontology.rs",
-  "packages/daemon-lite/src/operators/transfer/mod.rs",
+  "packages/daemon-lite/src/operators/transfer/paste_policy.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",
   "android/native/dagpipe/src/ontology.rs",
   "android/src/lib/control-center/client-control-center.ts",

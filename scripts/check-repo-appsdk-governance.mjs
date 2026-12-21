@@ -141,6 +141,7 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-terminal/src/terminal_planner.rs",
   "rust/crates/zterm-terminal/src/frame_assembly.rs",
   "packages/daemon-lite/src/operators/file_hub_policy.rs",
+  "packages/daemon-lite/src/operators/transfer/paste_policy.rs",
   "rust/bins/zterm-media-rs/src/encoder_fsm.rs",
   "rust/bins/zterm-media-rs/src/stage_fsm.rs",
 ];

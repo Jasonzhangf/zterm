@@ -18,6 +18,7 @@
 - `android/docs/decisions/2026-12-21-hub-clipboard-policy-chips-truth.md`：File Hub 路由/存储选择与 Clipboard Hub 过滤/幂等同步分类纯策略（`zterm-network` `hub_policy.rs` + `network_wasm`）与 TS 薄壳边界
 - `android/docs/decisions/2026-12-21-file-hub-policy-chips-truth.md`：File Hub 路径/命名/共享路径纯策略（`packages/daemon-lite` `file_hub_policy.rs`）与 `file_hub.rs` IO 薄壳边界
 - `android/docs/decisions/2026-12-21-media-fsm-chips-truth.md`：编码器生命周期/ROI 与舞台 slot 归属/回收 FSM 芯片（`zterm-media-rs` `encoder_fsm.rs`/`stage_fsm.rs`）边界
+- `android/docs/decisions/2026-12-21-transfer-paste-policy-chips-truth.md`：daemon transfer paste-image 目标分类与决策表纯策略（`packages/daemon-lite` `transfer/paste_policy.rs`）边界
 - `android/docs/decisions/2026-12-21-media-stage-pack-chips-truth.md`：桌面舞台非重叠排布纯策略（`zterm-media-rs` `stage_pack_chips.rs`）与 `virtual_stage.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-media-atlas-geometry-chips-truth.md`：Workspace Atlas 瓦片几何纯策略（`zterm-media-rs` `workspace_atlas_chips.rs`）与 `workspace_atlas.rs` 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源
