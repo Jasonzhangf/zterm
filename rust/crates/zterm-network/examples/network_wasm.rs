@@ -48,6 +48,11 @@ use zterm_network::route_auth::{
     RouteAuthClassifyHostRequest, RouteAuthExtractHostRequest, RouteAuthIsAuthFailureRequest,
     RouteAuthNormalizeCloseCodeRequest, DEFAULT_ROUTE_AUTH_COLD_POLICY,
 };
+use zterm_network::endpoint_host::{
+    endpoint_host_loopback_chips, endpoint_host_parse_chips, endpoint_host_private_lan_chips,
+    EndpointHostLoopbackRequest, EndpointHostParseRequest, EndpointHostPrivateLanRequest,
+    DEFAULT_ENDPOINT_HOST_COLD_POLICY,
+};
 use zterm_network::file_browser::{
     file_browser_extension_chips, file_browser_join_path_chips,
     file_browser_normalize_path_chips, file_browser_parent_path_chips, file_browser_preview_chips,
@@ -774,6 +779,24 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "endpoint_host_parse" => {
+            let req: EndpointHostParseRequest = parse(req)?;
+            let out = endpoint_host_parse_chips()
+                .run(&DEFAULT_ENDPOINT_HOST_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "endpoint_host_private_lan" => {
+            let req: EndpointHostPrivateLanRequest = parse(req)?;
+            let out = endpoint_host_private_lan_chips()
+                .run(&DEFAULT_ENDPOINT_HOST_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "endpoint_host_loopback" => {
+            let req: EndpointHostLoopbackRequest = parse(req)?;
+            let out = endpoint_host_loopback_chips()
+                .run(&DEFAULT_ENDPOINT_HOST_COLD_POLICY, req)?;
             to_json(&out)
         }
         "recovery_prepare_preflight" => {
