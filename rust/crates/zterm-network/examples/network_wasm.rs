@@ -36,6 +36,13 @@ use zterm_network::client_route::{
     NetworkRouteEvalContext, NetworkRouteMemory, RankableTraversalCandidate,
 };
 use zterm_network::config::active_network_policy;
+use zterm_network::route_auth::{
+    route_auth_classify_direct_route_chips, route_auth_classify_host_chips,
+    route_auth_extract_host_chips, route_auth_is_auth_failure_chips,
+    route_auth_normalize_close_code_chips, RouteAuthClassifyDirectRouteRequest,
+    RouteAuthClassifyHostRequest, RouteAuthExtractHostRequest, RouteAuthIsAuthFailureRequest,
+    RouteAuthNormalizeCloseCodeRequest, DEFAULT_ROUTE_AUTH_COLD_POLICY,
+};
 use zterm_network::file_browser::{
     file_browser_extension_chips, file_browser_join_path_chips,
     file_browser_normalize_path_chips, file_browser_parent_path_chips, file_browser_preview_chips,
@@ -762,6 +769,36 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "route_auth_normalize_close_code" => {
+            let req: RouteAuthNormalizeCloseCodeRequest = parse(req)?;
+            let out = route_auth_normalize_close_code_chips()
+                .run(&DEFAULT_ROUTE_AUTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_auth_is_auth_failure" => {
+            let req: RouteAuthIsAuthFailureRequest = parse(req)?;
+            let out = route_auth_is_auth_failure_chips()
+                .run(&DEFAULT_ROUTE_AUTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_auth_extract_host" => {
+            let req: RouteAuthExtractHostRequest = parse(req)?;
+            let out = route_auth_extract_host_chips()
+                .run(&DEFAULT_ROUTE_AUTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_auth_classify_host" => {
+            let req: RouteAuthClassifyHostRequest = parse(req)?;
+            let out = route_auth_classify_host_chips()
+                .run(&DEFAULT_ROUTE_AUTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_auth_classify_direct_route" => {
+            let req: RouteAuthClassifyDirectRouteRequest = parse(req)?;
+            let out = route_auth_classify_direct_route_chips()
+                .run(&DEFAULT_ROUTE_AUTH_COLD_POLICY, req)?;
             to_json(&out)
         }
         "file_browser_normalize_path" => {
