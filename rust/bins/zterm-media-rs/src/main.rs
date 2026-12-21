@@ -3141,18 +3141,18 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
     streams: &[PasteStreamSnapshot],
 ) -> Result<ResolvedMediaPasteTarget, String> {
     use media_chips::{
-        clipboard_paste_target_chips, ClipboardPasteHotInput, PasteRouteAction, PasteRouteOutcome,
-        DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
+        clipboard_paste_target_chips, is_desktop_or_display_target_id, ClipboardPasteHotInput,
+        PasteRouteAction, PasteRouteOutcome, DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
     };
     use pipeline_runtime::ontology::CompositeChip as _;
     let sid = stream_id.map(str::trim).filter(|s| !s.is_empty());
     let tid = target_id.map(str::trim).filter(|s| !s.is_empty());
     let matched_stream = sid.and_then(|id| streams.iter().find(|s| s.stream_id == id));
-    let target_is_desktop = tid.is_some_and(|t| t.starts_with("desktop:"));
+    let target_is_desktop = tid.is_some_and(is_desktop_or_display_target_id);
     let parsed_candidate = tid.and_then(parse_app_window_target_id).unwrap_or((0, 0));
     let (desktop_eligible, active_candidate) = match (matched_stream, sid, tid) {
         (Some(stream), Some(_), Some(t)) => {
-            let desk = target_is_desktop || (stream.target_id == t && stream.target_id.starts_with("desktop:"));
+            let desk = target_is_desktop || (stream.target_id == t && is_desktop_or_display_target_id(&stream.target_id));
             let win = stream
                 .staged_slots
                 .iter()
@@ -3173,9 +3173,13 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
                 .unwrap_or((0, 0));
             (false, win)
         }
-        (None, Some(_), _) => (false, (0, 0)),
+        (None, Some(_), Some(_)) => {
+            let desk = target_is_desktop && streams.iter().any(|s| is_desktop_or_display_target_id(&s.target_id));
+            (desk, (0, 0))
+        }
+        (None, Some(_), None) => (false, (0, 0)),
         (_, None, Some(t)) => {
-            let desk = target_is_desktop && streams.iter().any(|s| s.target_id.starts_with("desktop:"));
+            let desk = target_is_desktop && streams.iter().any(|s| is_desktop_or_display_target_id(&s.target_id));
             let win = streams
                 .iter()
                 .flat_map(|s| s.staged_slots.iter())
@@ -3418,7 +3422,60 @@ mod paste_target_tests {
             Ok(ResolvedMediaPasteTarget::AppWindow { pid: 55, window_id: 202, verify_os_window: true })
         );
         assert!(resolve_media_paste_target_from_snapshots(Some("rw-stale"), Some("desktop:main"), &streams).is_err());
+        assert!(resolve_media_paste_target_from_snapshots(Some("rw-stale"), Some("app-window:0:display:virtual:800x1000"), &streams).is_err());
         assert!(resolve_media_paste_target_from_snapshots(Some("rw-1"), Some("unknown-slot"), &streams).is_err());
+
+        let vdisp_streams = vec![PasteStreamSnapshot {
+            stream_id: "rw-vdisp".to_string(),
+            target_id: "app-window:0:display:virtual:800x1000".to_string(),
+            focused_pid: 0,
+            focused_window_id: 0,
+            encoder_target_pid: 0,
+            encoder_target_window_id: 0,
+            staged_slots: vec![],
+        }];
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                Some("rw-vdisp"),
+                Some("app-window:0:display:virtual:800x1000"),
+                &vdisp_streams,
+            ),
+            Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
+        );
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                None,
+                Some("app-window:0:display:virtual:800x1000"),
+                &vdisp_streams,
+            ),
+            Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
+        );
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                Some("rw-old"),
+                Some("app-window:0:display:virtual:800x1000"),
+                &vdisp_streams,
+            ),
+            Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
+        );
+
+        let disp_streams = vec![PasteStreamSnapshot {
+            stream_id: "rw-disp".to_string(),
+            target_id: "app-window:0:display:1".to_string(),
+            focused_pid: 0,
+            focused_window_id: 0,
+            encoder_target_pid: 0,
+            encoder_target_window_id: 0,
+            staged_slots: vec![],
+        }];
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                Some("rw-disp"),
+                Some("app-window:0:display:1"),
+                &disp_streams,
+            ),
+            Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
+        );
     }
 
     #[test]
