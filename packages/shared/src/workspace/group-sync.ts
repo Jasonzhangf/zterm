@@ -1,6 +1,5 @@
 import type {
   RemoteWindowActiveEncoderGroup,
-  RemoteWindowActiveEncoderGroupKind,
   RemoteWindowActiveEncoderGroupMember,
 } from '../connection/remote-window-protocol';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';

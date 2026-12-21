@@ -1104,7 +1104,7 @@ export const SYNCED_LAYOUT_DOWNLOAD_CHIP: AsyncCompositeChip<
     'download_outcome',
     'Pure',
     (
-      ctx: SyncedLayoutDownloadContext,
+      _ctx: SyncedLayoutDownloadContext,
       stage: { readonly cloud: SyncedWindowGroup; readonly input: SyncedLayoutDownloadInput },
     ): SyncedLayoutDownloadOutcome => {
       const localMatch = stage.input.matchLocal(stage.cloud);
