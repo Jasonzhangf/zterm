@@ -24,6 +24,8 @@ const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-window-stream-update-focus",
     "remote-window-stream-switch-target",
     "remote-window-stream-stop-request",
+    "remote-window-stream-heartbeat",
+    "remote-window-encoder-priority-request",
     "remote-window-stage-relayout-request",
     "remote-window-stage-font-scale-request",
     "remote-window-close-request",
@@ -605,4 +607,10 @@ async fn control_and_input_share_the_same_transport_owner_in_order() {
         bridge.close_transport("session");
         assert!(matches!(socket.next().await, Some(Ok(Message::Close(_)))));
     }).await.expect("media transport did not receive ordered input");
+}
+
+#[test]
+fn heartbeat_and_encoder_priority_messages_route_to_media_bridge() {
+    assert!(is_media_message("remote-window-stream-heartbeat"));
+    assert!(is_media_message("remote-window-encoder-priority-request"));
 }
