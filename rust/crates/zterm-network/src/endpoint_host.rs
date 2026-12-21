@@ -92,7 +92,7 @@ fn token_in(rows: &[EndpointHostTokenRule], value: &str) -> bool {
     lut::lookup_unique(rows, |rule| logic::and(rule.token == value, !value.is_empty())).is_ok()
 }
 
-fn parse_ipv4_octets(host: &str) -> Option<[u8; 4]> {
+pub(crate) fn parse_ipv4_octets(host: &str) -> Option<[u8; 4]> {
     let parts: Vec<&str> = host.split('.').collect();
     let valid_len = parts.len() == 4;
     let parsed: Option<Vec<u8>> = valid_len
@@ -115,7 +115,7 @@ fn parse_ipv4_octets(host: &str) -> Option<[u8; 4]> {
     parsed.and_then(|octets| <[u8; 4]>::try_from(octets.as_slice()).ok())
 }
 
-fn extract_url_host(value: &str) -> Option<String> {
+pub(crate) fn extract_url_host(value: &str) -> Option<String> {
     let after_scheme = value
         .split_once("://")
         .map(|(_, rest)| rest)
@@ -143,7 +143,7 @@ fn extract_url_host(value: &str) -> Option<String> {
         .map(|host| host.to_lowercase())
 }
 
-fn parse_endpoint_host_value(endpoint: Option<&str>) -> String {
+pub(crate) fn parse_endpoint_host_value(endpoint: Option<&str>) -> String {
     let value = endpoint.unwrap_or("").trim();
     extract_url_host(value).unwrap_or_else(|| {
         value
@@ -154,7 +154,7 @@ fn parse_endpoint_host_value(endpoint: Option<&str>) -> String {
     })
 }
 
-fn is_private_lan_ipv4_value(host: Option<&str>) -> bool {
+pub(crate) fn is_private_lan_ipv4_value(host: Option<&str>) -> bool {
     let value = host.unwrap_or("").trim().to_lowercase();
     let octets = parse_ipv4_octets(&value);
     octets.map_or(false, |[a, b, _, _]| {
@@ -170,7 +170,7 @@ fn is_private_lan_ipv4_value(host: Option<&str>) -> bool {
     })
 }
 
-fn is_loopback_host_value(cold: &EndpointHostColdPolicy, host: Option<&str>) -> bool {
+pub(crate) fn is_loopback_host_value(cold: &EndpointHostColdPolicy, host: Option<&str>) -> bool {
     let raw = host.unwrap_or("").trim().to_lowercase();
     let empty_raw = raw.is_empty();
     let direct = logic::and(!empty_raw, token_in(cold.loopback_direct_tokens, &raw));

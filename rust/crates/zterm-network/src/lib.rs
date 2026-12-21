@@ -30,6 +30,7 @@ pub mod route_auth;
 pub mod recovery_policy;
 pub mod endpoint_host;
 pub mod route_health;
+pub mod traversal_config;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
 pub mod workspace_synced_layout;

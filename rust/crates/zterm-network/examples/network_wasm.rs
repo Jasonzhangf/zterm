@@ -47,6 +47,15 @@ use zterm_network::route_health::{
     RouteHealthExpiredRequest, RouteHealthFailureStatusRequest, RouteHealthMatchesScopeRequest,
     RouteHealthSmoothRttRequest, DEFAULT_ROUTE_HEALTH_COLD_POLICY,
 };
+use zterm_network::traversal_config::{
+    traversal_config_allowed_auto_ws_candidate_chips, traversal_config_direct_ice_servers_chips,
+    traversal_config_endpoint_matches_daemon_chips, traversal_config_infer_direct_path_chips,
+    traversal_config_is_likely_tailscale_chips, traversal_config_normalize_transport_mode_chips,
+    traversal_config_resolve_path_order_chips, traversal_config_turn_ice_servers_chips,
+    TraversalAutoWsCandidateRequest, TraversalDirectIceRequest, TraversalDirectPathRequest,
+    TraversalEndpointDaemonMatchRequest, TraversalPathOrderRequest, TraversalTailscaleHostRequest,
+    TraversalTransportModeRequest, TraversalTurnIceRequest, DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY,
+};
 use zterm_network::route_auth::{
     route_auth_classify_direct_route_chips, route_auth_classify_host_chips,
     route_auth_extract_host_chips, route_auth_is_auth_failure_chips,
@@ -821,6 +830,54 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: RecoveryResolveOutcomeRequest = parse(req)?;
             let out = recovery_resolve_outcome_chips()
                 .run(&DEFAULT_RECOVERY_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_resolve_path_order" => {
+            let req: TraversalPathOrderRequest = parse(req)?;
+            let out = traversal_config_resolve_path_order_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_normalize_transport_mode" => {
+            let req: TraversalTransportModeRequest = parse(req)?;
+            let out = traversal_config_normalize_transport_mode_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_infer_direct_path" => {
+            let req: TraversalDirectPathRequest = parse(req)?;
+            let out = traversal_config_infer_direct_path_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_is_likely_tailscale" => {
+            let req: TraversalTailscaleHostRequest = parse(req)?;
+            let out = traversal_config_is_likely_tailscale_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_endpoint_matches_daemon" => {
+            let req: TraversalEndpointDaemonMatchRequest = parse(req)?;
+            let out = traversal_config_endpoint_matches_daemon_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_allowed_auto_ws_candidate" => {
+            let req: TraversalAutoWsCandidateRequest = parse(req)?;
+            let out = traversal_config_allowed_auto_ws_candidate_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_turn_ice_servers" => {
+            let req: TraversalTurnIceRequest = parse(req)?;
+            let out = traversal_config_turn_ice_servers_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_config_direct_ice_servers" => {
+            let req: TraversalDirectIceRequest = parse(req)?;
+            let out = traversal_config_direct_ice_servers_chips()
+                .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_build_key" => {
