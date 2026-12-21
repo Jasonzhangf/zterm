@@ -3247,21 +3247,7 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
                 .unwrap_or((0, 0));
             (active_desk.is_some(), win)
         }
-        (_, None, None) => {
-            let win = streams
-                .iter()
-                .flat_map(|s| s.staged_slots.iter())
-                .find(|(_, pid, _)| *pid > 0)
-                .map(|&(_, pid, wid)| (pid, wid))
-                .or_else(|| {
-                    streams
-                        .iter()
-                        .find(|s| s.encoder_target_pid > 0)
-                        .map(|s| (s.encoder_target_pid, s.encoder_target_window_id))
-                })
-                .unwrap_or((0, 0));
-            (false, win)
-        }
+        (_, None, None) => (false, (0, 0)),
     };
     match clipboard_paste_target_chips()
         .run(
@@ -3573,6 +3559,46 @@ mod paste_target_tests {
                 &focused_vdisp_streams,
             ),
             expected_app
+        );
+    }
+
+    #[test]
+    fn untargeted_paste_keeps_current_os_focus_instead_of_hijacking_phone_stream() {
+        let streams = vec![
+            PasteStreamSnapshot {
+                stream_id: "rw-phone".to_string(),
+                target_id: "app-window:4064:9617".to_string(),
+                focused_pid: 4064,
+                focused_window_id: 9617,
+                encoder_target_pid: 4064,
+                encoder_target_window_id: 9617,
+                staged_slots: vec![("app-window:4064:9617".to_string(), 4064, 9617)],
+            },
+            PasteStreamSnapshot {
+                stream_id: "rw-mac-desktop".to_string(),
+                target_id: "app-window:0:display:4".to_string(),
+                focused_pid: 0,
+                focused_window_id: 0,
+                encoder_target_pid: 0,
+                encoder_target_window_id: 0,
+                staged_slots: vec![],
+            },
+        ];
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(None, None, &streams),
+            Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
+        );
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                Some("rw-phone"),
+                Some("app-window:4064:9617"),
+                &streams,
+            ),
+            Ok(ResolvedMediaPasteTarget::AppWindow {
+                pid: 4064,
+                window_id: 9617,
+                verify_os_window: false,
+            })
         );
     }
 

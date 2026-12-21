@@ -737,7 +737,7 @@ pub const CLIPBOARD_PASTE_TARGET_TABLE: &[ClipboardPasteTargetRule] = &[
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(false), has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(false), has_parsed_window: Some(false), action: PasteRouteAction::RejectTargetNotActive },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
 ];
 #[derive(Debug, Clone, Copy)]
@@ -2181,6 +2181,24 @@ mod tests {
                 )
                 .unwrap(),
             PasteRouteOutcome::Rejected(PasteRouteAction::RejectStreamNotActive)
+        );
+        // Untargeted paste (stream_id=None, target_id=None) must never hijack focus to an arbitrary active app stream.
+        assert_eq!(
+            clipboard_paste_target_chips()
+                .run(
+                    &DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
+                    ClipboardPasteHotInput {
+                        active_candidate: (4064, 9617),
+                        parsed_candidate: (0, 0),
+                        has_stream_id: false,
+                        stream_found: false,
+                        has_target_id: false,
+                        target_is_desktop: false,
+                        desktop_eligible: false,
+                    },
+                )
+                .unwrap(),
+            PasteRouteOutcome::DesktopOrCurrentFocus
         );
     }
 }
