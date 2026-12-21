@@ -42,6 +42,11 @@ use zterm_network::relay_directory::{
     RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
     DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
 };
+use zterm_network::terminal_follow_scroll::{
+    terminal_follow_scroll_enabled_ops_chips, terminal_follow_scroll_transition_chips,
+    TerminalFollowScrollEnabledOpsRequest, TerminalFollowScrollTransitionRequest,
+    DEFAULT_TERMINAL_FOLLOW_SCROLL_COLD_POLICY,
+};
 use zterm_network::workspace_ui_shell::{
     workspace_ui_shell_enabled_ops_chips, workspace_ui_shell_transition_chips,
     WorkspaceUiShellEnabledOpsRequest, WorkspaceUiShellTransitionRequest,
@@ -725,6 +730,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "terminal_follow_scroll_enabled_ops" => {
+            let req: TerminalFollowScrollEnabledOpsRequest = parse(req)?;
+            let out = terminal_follow_scroll_enabled_ops_chips()
+                .run(&DEFAULT_TERMINAL_FOLLOW_SCROLL_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "terminal_follow_scroll_transition" => {
+            let req: TerminalFollowScrollTransitionRequest = parse(req)?;
+            let out = terminal_follow_scroll_transition_chips()
+                .run(&DEFAULT_TERMINAL_FOLLOW_SCROLL_COLD_POLICY, req)?;
             to_json(&out)
         }
         "workspace_ui_shell_enabled_ops" => {

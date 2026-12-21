@@ -14,6 +14,7 @@ pub mod debug_audit;
 pub mod ice_policy;
 pub mod app_page_navigation;
 pub mod app_update;
+pub mod terminal_follow_scroll;
 pub mod workspace_ui_shell;
 pub mod file_transfer;
 pub mod last_stream_target;

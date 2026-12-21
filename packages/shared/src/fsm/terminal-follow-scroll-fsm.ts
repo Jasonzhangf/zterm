@@ -1,15 +1,15 @@
 /**
- * Pure zero-IO declarative table-driven FSM operator for terminal follow/reading scroll viewport state.
+ * Pure zero-IO terminal renderer follow/reading scroll viewport FSM operator.
  * Unifies renderer follow-bottom logic and UI "jump to bottom" button enablement.
+ *
+ * Runtime truth is owned by the pure Rust circuit module
+ * `zterm_network::terminal_follow_scroll` through zero-import `network_wasm`;
+ * exported tables below are compatibility/audit data only. Renderer remains the
+ * only owner of follow/reading/renderBottomIndex/visible range.
  */
 
 import type { FsmEnabledOp } from './index';
-import {
-  evaluateEnabledOpsTable,
-  evaluateFsmTable,
-  type FsmEnabledOpRow,
-  type FsmTransitionRow,
-} from './table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export type TerminalFollowScrollStateName =
   | 'FOLLOWING_BOTTOM'
@@ -41,106 +41,28 @@ export type TerminalFollowScrollEvent =
   | { type: 'LAYOUT_SETTLE_END'; atBottom: boolean; renderBottomIndex: number; totalLines: number }
   | { type: 'OUTPUT_APPENDED'; totalLines: number };
 
-export const TERMINAL_FOLLOW_SCROLL_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
-  TerminalFollowScrollStateName,
-  TerminalFollowScrollMemory,
-  TerminalFollowScrollOp
->[] = [
-  {
-    op: 'scrollToBottom',
-    allowedStates: ['USER_READING'],
-    disabledReason: (m) => `already following or settling (${m.state})`,
-  },
-  {
-    op: 'enterReading',
-    allowedStates: ['FOLLOWING_BOTTOM', 'USER_READING'],
-    disabledReason: (m) => `scroll locked in ${m.state}`,
-  },
-  {
-    op: 'beginLayoutSettle',
-    allowedStates: ['FOLLOWING_BOTTOM', 'USER_READING', 'PROGRAMMATIC_SCROLLING'],
-    disabledReason: 'already settling',
-  },
-  {
-    op: 'autoFollowOutput',
-    allowedStates: ['FOLLOWING_BOTTOM'],
-    disabledReason: (m) => `auto-follow paused in ${m.state}`,
-  },
-];
+export const TERMINAL_FOLLOW_SCROLL_ENABLED_OPS_TABLE: readonly {
+  readonly op: TerminalFollowScrollOp;
+  readonly allowedStates: readonly TerminalFollowScrollStateName[];
+}[] = Object.freeze([
+  { op: 'scrollToBottom', allowedStates: ['USER_READING'] },
+  { op: 'enterReading', allowedStates: ['FOLLOWING_BOTTOM', 'USER_READING'] },
+  { op: 'beginLayoutSettle', allowedStates: ['FOLLOWING_BOTTOM', 'USER_READING', 'PROGRAMMATIC_SCROLLING'] },
+  { op: 'autoFollowOutput', allowedStates: ['FOLLOWING_BOTTOM'] },
+]);
 
-export const TERMINAL_FOLLOW_SCROLL_TRANSITION_TABLE: readonly FsmTransitionRow<
-  TerminalFollowScrollStateName,
-  TerminalFollowScrollMemory,
-  TerminalFollowScrollEvent,
-  number
->[] = [
-  {
-    from: '*',
-    on: 'USER_SCROLL_UP',
-    to: 'USER_READING',
-    reduce: (_m, e, nowMs, to) => ({
-      state: to,
-      renderBottomIndex: e.type === 'USER_SCROLL_UP' ? e.renderBottomIndex : 0,
-      totalLines: e.type === 'USER_SCROLL_UP' ? e.totalLines : 0,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: '*',
-    on: 'USER_SCROLL_TO_BOTTOM',
-    to: 'FOLLOWING_BOTTOM',
-    reduce: (_m, e, nowMs, to) => ({
-      state: to,
-      renderBottomIndex: e.type === 'USER_SCROLL_TO_BOTTOM' ? e.totalLines : 0,
-      totalLines: e.type === 'USER_SCROLL_TO_BOTTOM' ? e.totalLines : 0,
-      enteredStateAtMs: nowMs,
-    }),
-  },
-  {
-    from: '*',
-    on: 'PROGRAMMATIC_SCROLL_START',
-    to: 'PROGRAMMATIC_SCROLLING',
-    reduce: (m, _e, nowMs, to) => ({ ...m, state: to, enteredStateAtMs: nowMs }),
-  },
-  {
-    from: '*',
-    on: ['PROGRAMMATIC_SCROLL_END', 'LAYOUT_SETTLE_END'],
-    to: (_m, e) => ((e.type === 'PROGRAMMATIC_SCROLL_END' || e.type === 'LAYOUT_SETTLE_END') && e.atBottom ? 'FOLLOWING_BOTTOM' : 'USER_READING'),
-    reduce: (m, e, nowMs, to) => {
-      if (e.type !== 'PROGRAMMATIC_SCROLL_END' && e.type !== 'LAYOUT_SETTLE_END') return m;
-      return {
-        state: to,
-        renderBottomIndex: e.renderBottomIndex,
-        totalLines: e.totalLines,
-        enteredStateAtMs: nowMs,
-      };
-    },
-  },
-  {
-    from: '*',
-    on: 'LAYOUT_SETTLE_START',
-    to: 'LAYOUT_SETTLING',
-    reduce: (m, _e, nowMs, to) => ({ ...m, state: to, enteredStateAtMs: nowMs }),
-  },
-  {
-    from: 'FOLLOWING_BOTTOM',
-    on: 'OUTPUT_APPENDED',
-    to: 'FOLLOWING_BOTTOM',
-    reduce: (m, e) => ({
-      ...m,
-      totalLines: e.type === 'OUTPUT_APPENDED' ? e.totalLines : m.totalLines,
-      renderBottomIndex: e.type === 'OUTPUT_APPENDED' ? e.totalLines : m.renderBottomIndex,
-    }),
-  },
-  {
-    from: '*',
-    on: 'OUTPUT_APPENDED',
-    reduce: (m, e) => ({
-      ...m,
-      totalLines: e.type === 'OUTPUT_APPENDED' ? e.totalLines : m.totalLines,
-    }),
-  },
-];
+export const TERMINAL_FOLLOW_SCROLL_TRANSITION_TABLE: readonly {
+  readonly from: TerminalFollowScrollStateName | readonly TerminalFollowScrollStateName[] | '*';
+  readonly on: TerminalFollowScrollEvent['type'] | readonly TerminalFollowScrollEvent['type'][];
+}[] = Object.freeze([
+  { from: '*', on: 'USER_SCROLL_UP' },
+  { from: '*', on: 'USER_SCROLL_TO_BOTTOM' },
+  { from: '*', on: 'PROGRAMMATIC_SCROLL_START' },
+  { from: '*', on: ['PROGRAMMATIC_SCROLL_END', 'LAYOUT_SETTLE_END'] },
+  { from: '*', on: 'LAYOUT_SETTLE_START' },
+  { from: 'FOLLOWING_BOTTOM', on: 'OUTPUT_APPENDED' },
+  { from: '*', on: 'OUTPUT_APPENDED' },
+]);
 
 export function createInitialTerminalFollowScrollMemory(nowMs = Date.now()): TerminalFollowScrollMemory {
   return {
@@ -154,7 +76,11 @@ export function createInitialTerminalFollowScrollMemory(nowMs = Date.now()): Ter
 export function enabledTerminalFollowScrollOperations(
   memory: TerminalFollowScrollMemory,
 ): EnabledTerminalFollowScrollOp[] {
-  return evaluateEnabledOpsTable(TERMINAL_FOLLOW_SCROLL_ENABLED_OPS_TABLE, memory, undefined);
+  const outcome = evalNetworkWasm<
+    { memory: TerminalFollowScrollMemory },
+    { operations: EnabledTerminalFollowScrollOp[] }
+  >('terminal_follow_scroll_enabled_ops', { memory });
+  return outcome.operations;
 }
 
 export function applyTerminalFollowScrollEvent(
@@ -162,9 +88,11 @@ export function applyTerminalFollowScrollEvent(
   event: TerminalFollowScrollEvent,
   nowMs = Date.now(),
 ): { memory: TerminalFollowScrollMemory; refusedReason?: string } {
-  // The follow guard precedes the ordinary output update.
-  const result = evaluateFsmTable(TERMINAL_FOLLOW_SCROLL_TRANSITION_TABLE, memory, event, nowMs, undefined, 'ordered');
-  return result.refusedReason !== undefined
-    ? { memory: result.memory, refusedReason: result.refusedReason }
-    : { memory: result.memory };
+  const outcome = evalNetworkWasm<
+    { memory: TerminalFollowScrollMemory; event: TerminalFollowScrollEvent; ctx: { nowMs: number } },
+    { memory: TerminalFollowScrollMemory; refusedReason?: string }
+  >('terminal_follow_scroll_transition', { memory, event, ctx: { nowMs } });
+  return outcome.refusedReason !== undefined
+    ? { memory: outcome.memory, refusedReason: outcome.refusedReason }
+    : { memory: outcome.memory };
 }
