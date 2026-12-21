@@ -1,9 +1,9 @@
 /**
  * Declarative table-driven UI projection layer for zterm (Mac & Android).
  *
- * Principle: Backend / Domain owns Object -> State -> EnabledOperations.
- * Frontend NEVER writes nested state ternaries or status arrays in JSX;
- * it performs a pure O(1) table lookup: TABLE[memory.state] + isFsmOpEnabled(ops, op).
+ * Runtime truth is owned by the pure Rust circuit module
+ * `zterm_network::ui_projection` through zero-import `network_wasm`; tables
+ * below are declarative compatibility/audit projection data only.
  */
 
 import type { AppUpdateOtaMemory, AppUpdateOtaState } from './app-update-ota-fsm';
@@ -12,7 +12,7 @@ import type { EnabledFileTransferOp, FileTransferMemory, FileTransferState } fro
 import type { EnabledRemoteWindowStreamOp, RemoteWindowStreamMemory, RemoteWindowStreamState } from './remote-window-stream-fsm';
 import type { EnabledViewportZoomPanOp, ViewportZoomPanMemory, ViewportZoomPanState } from './viewport-zoom-pan-fsm';
 import type { NetworkRouteMemory, NetworkRouteState } from '../remote-window/network-route-fsm';
-import { isFsmOpEnabled } from './table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export type UiTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 
@@ -29,72 +29,47 @@ export interface OtaButtonView {
 interface OtaUiRow {
   tone: UiTone;
   action: 'check' | 'downloadAndInstall' | 'none';
-  formatLabel: (m: AppUpdateOtaMemory, progressLabel?: string) => string;
+  labelKind: number;
 }
 
 // @table:ui object=AppUpdateOta kind=ota_button_ui module=ui-projection-tables
 const OTA_UI_TABLE: Record<AppUpdateOtaState, OtaUiRow> = {
-  IDLE: {
-    tone: 'neutral',
-    action: 'check',
-    formatLabel: (m) => (m.currentVersion ? `检查更新 v${m.currentVersion}` : '检查更新'),
-  },
-  CHECKING: {
-    tone: 'info',
-    action: 'none',
-    formatLabel: () => '检查中…',
-  },
-  UP_TO_DATE: {
-    tone: 'success',
-    action: 'check',
-    formatLabel: (m) => (m.currentVersion ? `✓ v${m.currentVersion} 最新` : '✓ 已是最新'),
-  },
-  UPDATE_AVAILABLE: {
-    tone: 'info',
-    action: 'downloadAndInstall',
-    formatLabel: (m) => `⬆ 升级 ${m.availableVersion ?? ''}`.trim(),
-  },
-  DOWNLOADING: {
-    tone: 'info',
-    action: 'none',
-    formatLabel: (m, p) => p || `下载中 ${m.downloadPercent}%`,
-  },
-  VERIFYING_AND_EXTRACTING: {
-    tone: 'info',
-    action: 'none',
-    formatLabel: (_m, p) => p || '解压校验中…',
-  },
-  INSTALLING: {
-    tone: 'info',
-    action: 'none',
-    formatLabel: (_m, p) => p || '安装中…',
-  },
-  RESTARTING: {
-    tone: 'info',
-    action: 'none',
-    formatLabel: (_m, p) => p || '正在自动重启…',
-  },
-  ERROR: {
-    tone: 'danger',
-    action: 'check',
-    formatLabel: (m) => (m.currentVersion ? `重试更新 v${m.currentVersion}` : '重试检查更新'),
-  },
+  IDLE: { tone: 'neutral', action: 'check', labelKind: 0 },
+  CHECKING: { tone: 'info', action: 'none', labelKind: 1 },
+  UP_TO_DATE: { tone: 'success', action: 'check', labelKind: 2 },
+  UPDATE_AVAILABLE: { tone: 'info', action: 'downloadAndInstall', labelKind: 3 },
+  DOWNLOADING: { tone: 'info', action: 'none', labelKind: 4 },
+  VERIFYING_AND_EXTRACTING: { tone: 'info', action: 'none', labelKind: 5 },
+  INSTALLING: { tone: 'info', action: 'none', labelKind: 6 },
+  RESTARTING: { tone: 'info', action: 'none', labelKind: 7 },
+  ERROR: { tone: 'danger', action: 'check', labelKind: 8 },
 };
 
 export function projectOtaButtonView(
   memory: AppUpdateOtaMemory,
   progressLabel?: string,
 ): OtaButtonView {
-  const row = OTA_UI_TABLE[memory.state];
   const ops = enabledAppUpdateOtaOperations(memory);
-  const disabled = row.action === 'none' || !isFsmOpEnabled(ops, row.action);
-  return {
-    label: row.formatLabel(memory, progressLabel),
-    tone: row.tone,
-    disabled,
-    action: disabled ? 'none' : row.action,
-    tooltip: memory.errorMessage || '检查并安装客户端更新',
-  };
+  return evalNetworkWasm<
+    {
+      state: AppUpdateOtaState;
+      currentVersion: string;
+      availableVersion: string | null;
+      downloadPercent: number;
+      errorMessage: string | null;
+      progressLabel: string | null;
+      ops: readonly { op: string; enabled: boolean }[];
+    },
+    OtaButtonView
+  >('ui_projection_ota_button', {
+    state: memory.state,
+    currentVersion: memory.currentVersion,
+    availableVersion: memory.availableVersion,
+    downloadPercent: memory.downloadPercent,
+    errorMessage: memory.errorMessage,
+    progressLabel: progressLabel ?? null,
+    ops,
+  });
 }
 
 // ─── 2. Network Route Status Projection Table ────────────────────────────────
@@ -119,12 +94,10 @@ const NETWORK_ROUTE_UI_TABLE: Record<NetworkRouteState, { badgeLabel: string; to
 };
 
 export function projectNetworkRouteView(memory: NetworkRouteMemory): NetworkRouteView {
-  const row = NETWORK_ROUTE_UI_TABLE[memory.state];
-  return {
-    badgeLabel: row.badgeLabel,
-    tone: row.tone,
-    isFallbackRelay: memory.state === 'FALLBACK_RELAY',
-  };
+  return evalNetworkWasm<
+    { state: NetworkRouteState },
+    NetworkRouteView
+  >('ui_projection_network_route', { state: memory.state });
 }
 
 // ─── 3. Remote Window Stream Lifecycle Projection Table ──────────────────────
@@ -155,16 +128,18 @@ export function projectStreamLifecycleView(
   memory: RemoteWindowStreamMemory,
   ops: readonly EnabledRemoteWindowStreamOp[],
 ): StreamLifecycleView {
-  const row = STREAM_LIFECYCLE_UI_TABLE[memory.state];
-  return {
-    statusLabel: memory.errorMessage && (memory.state === 'ERROR' || memory.state === 'OCCUPIED')
-      ? memory.errorMessage
-      : row.statusLabel,
-    tone: row.tone,
-    showRetryButton: isFsmOpEnabled(ops, 'retry'),
-    showTakeoverButton: isFsmOpEnabled(ops, 'takeover'),
-    showStopButton: isFsmOpEnabled(ops, 'stopStream'),
-  };
+  return evalNetworkWasm<
+    {
+      state: RemoteWindowStreamState;
+      errorMessage: string | null;
+      ops: readonly { op: string; enabled: boolean }[];
+    },
+    StreamLifecycleView
+  >('ui_projection_stream_lifecycle', {
+    state: memory.state,
+    errorMessage: memory.errorMessage,
+    ops,
+  });
 }
 
 // ─── 4. Viewport Zoom/Pan Projection Table ───────────────────────────────────
@@ -189,13 +164,13 @@ export function projectViewportZoomView(
   memory: ViewportZoomPanMemory,
   ops: readonly EnabledViewportZoomPanOp[],
 ): ViewportZoomView {
-  const row = VIEWPORT_ZOOM_UI_TABLE[memory.state];
-  return {
-    modeLabel: row.modeLabel,
-    canPan: isFsmOpEnabled(ops, 'pan'),
-    canResetZoom: isFsmOpEnabled(ops, 'resetZoom'),
-    canSwitchMode: isFsmOpEnabled(ops, 'switchDisplayMode'),
-  };
+  return evalNetworkWasm<
+    {
+      state: ViewportZoomPanState;
+      ops: readonly { op: string; enabled: boolean }[];
+    },
+    ViewportZoomView
+  >('ui_projection_viewport_zoom', { state: memory.state, ops });
 }
 
 // ─── 5. File Transfer Projection Table ───────────────────────────────────────
@@ -224,15 +199,13 @@ export function projectFileTransferView(
   memory: FileTransferMemory,
   ops: readonly EnabledFileTransferOp[],
 ): FileTransferView {
-  const row = FILE_TRANSFER_UI_TABLE[memory.state];
-  return {
-    statusLabel: row.statusLabel,
-    tone: row.tone,
-    canPause: isFsmOpEnabled(ops, 'pause'),
-    canResume: isFsmOpEnabled(ops, 'resume'),
-    canRetry: isFsmOpEnabled(ops, 'retry'),
-    canCancel: isFsmOpEnabled(ops, 'cancel'),
-  };
+  return evalNetworkWasm<
+    {
+      state: FileTransferState;
+      ops: readonly { op: string; enabled: boolean }[];
+    },
+    FileTransferView
+  >('ui_projection_file_transfer', { state: memory.state, ops });
 }
 
 // ─── 6. Transport Session Status Projection Table (Windows / Mac / Android) ──
@@ -257,7 +230,10 @@ export const TRANSPORT_SESSION_STATUS_UI_TABLE: Readonly<
 export function projectTransportSessionStatusView(
   status: TransportSessionUiStatus,
 ): TransportSessionStatusView {
-  return TRANSPORT_SESSION_STATUS_UI_TABLE[status];
+  return evalNetworkWasm<
+    { status: TransportSessionUiStatus },
+    TransportSessionStatusView
+  >('ui_projection_transport_session_status', { status });
 }
 
 export type RuntimeSessionLifecycleState =
@@ -324,30 +300,35 @@ export const SESSION_RUNTIME_STATE_CAPABILITY_TABLE: Readonly<
   },
 });
 
+function projectSessionRuntimeCapability(
+  session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
+): RuntimeSessionCapabilityRow {
+  return evalNetworkWasm<
+    { state: RuntimeSessionLifecycleState | null },
+    RuntimeSessionCapabilityRow
+  >('ui_projection_session_runtime_capability', { state: session?.state ?? null });
+}
+
 export function canSessionSyncBufferOverTransport(
   session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
 ): boolean {
-  if (!session) return false;
-  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.canSyncBufferOverTransport ?? false;
+  return projectSessionRuntimeCapability(session).canSyncBufferOverTransport;
 }
 
 export function isSessionOpenRuntimeEntry(
   session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
 ): boolean {
-  if (!session) return false;
-  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.isOpenEntry ?? false;
+  return projectSessionRuntimeCapability(session).isOpenEntry;
 }
 
 export function canSessionSendConnectedControl(
   session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
 ): boolean {
-  if (!session) return false;
-  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.canSendConnectedControl ?? false;
+  return projectSessionRuntimeCapability(session).canSendConnectedControl;
 }
 
 export function projectTuiRuntimeConnectionState(
   session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
 ): 'connected' | 'connecting' | 'disconnected' {
-  if (!session) return 'disconnected';
-  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.tuiConnectionState ?? 'disconnected';
+  return projectSessionRuntimeCapability(session).tuiConnectionState;
 }

@@ -111,6 +111,16 @@ use zterm_network::remote_window_stream::{
     LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
     DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY,
 };
+use zterm_network::ui_projection::{
+    ui_projection_file_transfer_chips, ui_projection_network_route_chips,
+    ui_projection_ota_button_chips, ui_projection_session_runtime_capability_chips,
+    ui_projection_stream_lifecycle_chips, ui_projection_transport_session_status_chips,
+    ui_projection_viewport_zoom_chips, UiProjectionFileTransferRequest,
+    UiProjectionNetworkRouteRequest, UiProjectionOtaButtonRequest,
+    UiProjectionSessionRuntimeCapabilityRequest, UiProjectionStreamLifecycleRequest,
+    UiProjectionTransportSessionStatusRequest, UiProjectionViewportZoomRequest,
+    DEFAULT_UI_PROJECTION_COLD_POLICY,
+};
 use zterm_network::client_transport_mux::{
     client_transport_mux_enabled_ops_chips, client_transport_mux_transition_chips,
     ClientTransportMuxEnabledOpsRequest, ClientTransportMuxTransitionRequest,
@@ -746,6 +756,48 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ui_projection_ota_button" => {
+            let req: UiProjectionOtaButtonRequest = parse(req)?;
+            let out = ui_projection_ota_button_chips()
+                .run(&DEFAULT_UI_PROJECTION_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "ui_projection_network_route" => {
+            let req: UiProjectionNetworkRouteRequest = parse(req)?;
+            let out = ui_projection_network_route_chips()
+                .run(&DEFAULT_UI_PROJECTION_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "ui_projection_stream_lifecycle" => {
+            let req: UiProjectionStreamLifecycleRequest = parse(req)?;
+            let out = ui_projection_stream_lifecycle_chips()
+                .run(&DEFAULT_UI_PROJECTION_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "ui_projection_viewport_zoom" => {
+            let req: UiProjectionViewportZoomRequest = parse(req)?;
+            let out = ui_projection_viewport_zoom_chips()
+                .run(&DEFAULT_UI_PROJECTION_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "ui_projection_file_transfer" => {
+            let req: UiProjectionFileTransferRequest = parse(req)?;
+            let out = ui_projection_file_transfer_chips()
+                .run(&DEFAULT_UI_PROJECTION_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "ui_projection_transport_session_status" => {
+            let req: UiProjectionTransportSessionStatusRequest = parse(req)?;
+            let out = ui_projection_transport_session_status_chips()
+                .run(&DEFAULT_UI_PROJECTION_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "ui_projection_session_runtime_capability" => {
+            let req: UiProjectionSessionRuntimeCapabilityRequest = parse(req)?;
+            let out = ui_projection_session_runtime_capability_chips()
+                .run(&DEFAULT_UI_PROJECTION_COLD_POLICY, req)?;
             to_json(&out)
         }
         "client_transport_mux_enabled_ops" => {
