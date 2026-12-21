@@ -1,7 +1,10 @@
+// @chip:circuit-pure
 //! Pure zero-IO table-driven FSM operator for hardware VideoToolbox encoder lifecycle,
 //! budget admission, ROI focus priority, and zero-subscriber teardown.
 
-use appsdk_table_engine::find_rule;
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
+use pipeline_runtime::operators::{logic, lut};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncoderLifecycleState {
@@ -82,15 +85,15 @@ fn guard_subscriber_attached(_m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -
 }
 
 fn guard_detach_zero(m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -> bool {
-    matches!(ev, EncoderEvent::SubscriberDetached) && m.subscriber_count == 0
+    logic::and(matches!(ev, EncoderEvent::SubscriberDetached), m.subscriber_count == 0)
 }
 
 fn guard_detach_last(m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -> bool {
-    matches!(ev, EncoderEvent::SubscriberDetached) && m.subscriber_count == 1
+    logic::and(matches!(ev, EncoderEvent::SubscriberDetached), m.subscriber_count == 1)
 }
 
 fn guard_detach_remaining(m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -> bool {
-    matches!(ev, EncoderEvent::SubscriberDetached) && m.subscriber_count > 1
+    logic::and(matches!(ev, EncoderEvent::SubscriberDetached), m.subscriber_count > 1)
 }
 
 fn focus_on(_: &EncoderMemory, ev: &EncoderEvent, _: &()) -> bool {
@@ -101,7 +104,7 @@ fn focus_off(_: &EncoderMemory, ev: &EncoderEvent, _: &()) -> bool {
 }
 
 fn guard_focus_changed_inactive(m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -> bool {
-    matches!(ev, EncoderEvent::FocusChanged { .. }) && !is_active_state(m.state)
+    logic::and(matches!(ev, EncoderEvent::FocusChanged { .. }), !is_active_state(m.state))
 }
 
 
@@ -118,18 +121,24 @@ fn refuse_attach_while_releasing(
 }
 
 fn attach_background(m: &EncoderMemory, ev: &EncoderEvent, _: &()) -> bool {
-    matches!(
-        ev,
-        EncoderEvent::SubscriberAttached {
-            is_focused: false,
-            connection_streams: 2..,
-            network_constrained: true,
-        }
-    ) && (m.subscriber_count == 0 || !m.is_focused)
+    logic::and(
+        matches!(
+            ev,
+            EncoderEvent::SubscriberAttached {
+                is_focused: false,
+                connection_streams: 2..,
+                network_constrained: true,
+            }
+        ),
+        logic::or(m.subscriber_count == 0, !m.is_focused),
+    )
 }
 
 fn attach_focused(m: &EncoderMemory, ev: &EncoderEvent, ctx: &()) -> bool {
-    guard_subscriber_attached(m, ev, ctx) && !attach_background(m, ev, ctx)
+    logic::and(
+        guard_subscriber_attached(m, ev, ctx),
+        !attach_background(m, ev, ctx),
+    )
 }
 
 fn apply_focused(
@@ -282,10 +291,14 @@ fn evaluate_encoder_transition(
     memory: &EncoderMemory,
     event: &EncoderEvent,
 ) -> Result<(EncoderMemory, bool), &'static str> {
-    let rule = find_rule(rules, |rule| {
-        (rule.state)(memory.state) && (rule.fact)(memory, event, &())
-    })?
-    .ok_or("unhandled encoder transition")?;
+    let rule = lut::lookup_unique(rules, |rule| {
+        logic::and((rule.state)(memory.state), (rule.fact)(memory, event, &()))
+    })
+    .map_err(|err| {
+        (err == "TABLE_NO_MATCH")
+            .then_some("unhandled encoder transition")
+            .unwrap_or(err)
+    })?;
     (rule.op)(memory, event, &())
 }
 
@@ -303,14 +316,99 @@ impl EncoderMemory {
 }
 
 fn compute_roi_targets(mem: EncoderMemory) -> (u32, u32, u32) {
-    if mem.state == EncoderLifecycleState::ActiveBackgroundRoi {
-        let bg_bps = ((mem.target_bitrate_bps as u64 * 35) / 100).max(500_000) as u32;
-        let bg_fps = mem.target_fps.min(8).max(1);
-        let bg_gop = mem.target_gop_sec.max(15);
-        (bg_bps, bg_fps, bg_gop)
-    } else {
-        (mem.target_bitrate_bps, mem.target_fps, mem.target_gop_sec)
-    }
+    let bg_bps = ((mem.target_bitrate_bps as u64 * 35) / 100).max(500_000) as u32;
+    let bg_fps = mem.target_fps.min(8).max(1);
+    let bg_gop = mem.target_gop_sec.max(15);
+    (mem.state == EncoderLifecycleState::ActiveBackgroundRoi)
+        .then_some((bg_bps, bg_fps, bg_gop))
+        .unwrap_or((mem.target_bitrate_bps, mem.target_fps, mem.target_gop_sec))
+}
+
+#[derive(Clone, Copy)]
+pub struct EncoderLifecycleColdPolicy<'a> {
+    pub rules: &'a [EncoderTransitionRule],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncoderTransitionPolicyRequest {
+    pub memory: EncoderMemory,
+    pub event: EncoderEvent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EncoderTransitionApplied {
+    next_memory: EncoderMemory,
+    should_stop_capture: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EncoderLifecycleResolved {
+    result: Result<EncoderTransitionApplied, &'static str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncoderLifecycleOutcome {
+    pub result: Result<EncoderTransitionPlan, &'static str>,
+}
+
+fn chip_resolve_encoder_transition<'a>(
+    cold: &EncoderLifecycleColdPolicy<'a>,
+    request: EncoderTransitionPolicyRequest,
+) -> Result<EncoderLifecycleResolved, String> {
+    let result = evaluate_encoder_transition(cold.rules, &request.memory, &request.event).map(
+        |(next_memory, should_stop_capture)| EncoderTransitionApplied {
+            next_memory,
+            should_stop_capture,
+        },
+    );
+    Ok(EncoderLifecycleResolved { result })
+}
+
+fn chip_finalize_encoder_transition(
+    _cold: &EncoderLifecycleColdPolicy<'_>,
+    resolved: EncoderLifecycleResolved,
+) -> Result<EncoderLifecycleOutcome, String> {
+    let result = resolved.result.map(|applied| {
+        let (effective_bitrate_bps, effective_fps, effective_gop_sec) =
+            compute_roi_targets(applied.next_memory);
+        EncoderTransitionPlan {
+            next_memory: applied.next_memory,
+            should_stop_capture: applied.should_stop_capture,
+            effective_bitrate_bps,
+            effective_fps,
+            effective_gop_sec,
+        }
+    });
+    Ok(EncoderLifecycleOutcome { result })
+}
+
+#[compile_chips(typed)]
+pub fn encoder_lifecycle_chips<'a>() -> impl CompositeChip<
+    EncoderLifecycleColdPolicy<'a>,
+    EncoderTransitionPolicyRequest,
+    EncoderLifecycleOutcome,
+> {
+    StaticChain::bind_chips(
+        "media.encoder.lifecycle",
+        "encoder_transition_request",
+        "encoder_transition_plan",
+        [
+            Chip::new(
+                "resolve_encoder_transition",
+                "encoder_transition_request",
+                "encoder_transition_resolved",
+                Effect::Pure,
+                chip_resolve_encoder_transition,
+            ),
+            Chip::new(
+                "finalize_encoder_transition",
+                "encoder_transition_resolved",
+                "encoder_transition_plan",
+                Effect::Pure,
+                chip_finalize_encoder_transition,
+            ),
+        ],
+    )
 }
 
 pub fn apply_encoder_event(
@@ -325,15 +423,14 @@ pub(crate) fn apply_with(
     memory: EncoderMemory,
     event: EncoderEvent,
 ) -> Result<EncoderTransitionPlan, &'static str> {
-    let (next, should_stop_capture) = evaluate_encoder_transition(rules, &memory, &event)?;
-    let (effective_bitrate_bps, effective_fps, effective_gop_sec) = compute_roi_targets(next);
-    Ok(EncoderTransitionPlan {
-        next_memory: next,
-        should_stop_capture,
-        effective_bitrate_bps,
-        effective_fps,
-        effective_gop_sec,
-    })
+    let cold = EncoderLifecycleColdPolicy { rules };
+    let outcome = encoder_lifecycle_chips()
+        .run(
+            &cold,
+            EncoderTransitionPolicyRequest { memory, event },
+        )
+        .map_err(|_| "ENCODER_LIFECYCLE_PIPELINE_ERROR")?;
+    outcome.result
 }
 
 #[cfg(test)]

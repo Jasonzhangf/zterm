@@ -63,6 +63,8 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/bins/zterm-media-rs/src/media_chips.rs",
   "rust/bins/zterm-media-rs/src/stage_pack_chips.rs",
   "rust/bins/zterm-media-rs/src/workspace_atlas_chips.rs",
+  "rust/bins/zterm-media-rs/src/encoder_fsm.rs",
+  "rust/bins/zterm-media-rs/src/stage_fsm.rs",
   "rust/crates/zterm-capture-vt/src/windows_capture_chips.rs",
   "rust/crates/zterm-network/src/scenario.rs",
   "rust/crates/zterm-network/src/route_fsm.rs",
@@ -139,6 +141,8 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-terminal/src/terminal_planner.rs",
   "rust/crates/zterm-terminal/src/frame_assembly.rs",
   "packages/daemon-lite/src/operators/file_hub_policy.rs",
+  "rust/bins/zterm-media-rs/src/encoder_fsm.rs",
+  "rust/bins/zterm-media-rs/src/stage_fsm.rs",
 ];
 
 function stripRustCommentsAndStrings(src) {

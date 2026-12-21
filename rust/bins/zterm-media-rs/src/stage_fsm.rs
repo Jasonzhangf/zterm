@@ -1,4 +1,8 @@
+// @chip:circuit-pure
 //! A slot belongs to an application. Closing a window never releases its registration.
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
+use pipeline_runtime::operators::{logic, lut};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -22,6 +26,15 @@ enum Admission {
     Reuse,
     Vacant,
     Reclaim(ReclaimPolicy),
+}
+
+impl Admission {
+    fn reclaim_policy(self) -> Option<ReclaimPolicy> {
+        let Admission::Reclaim(policy) = self else {
+            return None;
+        };
+        Some(policy)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -81,10 +94,7 @@ impl StageMemory {
         for slot in entries.values() {
             *counts.entry(*slot).or_insert(0) += 1;
         }
-        for (name, &slot) in &entries {
-            if counts[&slot] != 1 {
-                continue;
-            }
+        for (name, &slot) in entries.iter().filter(|(_, slot)| counts[*slot] == 1) {
             memory.apps.insert(
                 name.into(),
                 Registration {
@@ -121,40 +131,196 @@ impl StageMemory {
         visible: &HashSet<String>,
     ) -> Result<Option<(usize, Option<String>)>, &'static str> {
         let existing = self.apps.get(app);
-        let owned = existing.filter(|row| row.slot < capacity);
-        let vacant = (0..capacity).find(|slot| self.apps.values().all(|row| row.slot != *slot));
-        let rule = appsdk_table_engine::find_rule(rules, |row| {
-            row.state == owned.is_some() && row.fact == vacant.is_some()
-        })?
-        .ok_or("TABLE_NO_MATCH")?;
-        let assignment = match rule.op {
-            Admission::Reuse => owned.map(|row| (row.slot, None)),
-            Admission::Vacant => vacant.map(|slot| (slot, None)),
-            Admission::Reclaim(policy) => self
-                .apps
-                .iter()
-                .filter(|(name, row)| (policy.eligible)(row, capacity, protected.contains(*name)))
-                .min_by_key(|(name, row)| (policy.rank)(row, visible.contains(*name)))
-                .map(|(name, row)| (row.slot, Some(name.clone()))),
-        };
-        let Some((slot, victim)) = assignment else {
+        let existing_slot = existing
+            .filter(|row| row.slot < capacity)
+            .map(|row| row.slot);
+        let existing_uses = existing.map(|row| row.uses);
+        let vacant_slot = (0..capacity).find(|slot| self.apps.values().all(|row| row.slot != *slot));
+        let candidates = self
+            .apps
+            .iter()
+            .map(|(name, row)| StageAssignCandidate {
+                name: name.clone(),
+                registration: row.clone(),
+                protected: protected.contains(name),
+                visible: visible.contains(name),
+            })
+            .collect();
+        let next_sequence = self.sequence.saturating_add(1);
+        let cold = StageAssignmentColdPolicy { rules };
+        let outcome = stage_slot_assignment_chips()
+            .run(
+                &cold,
+                StageAssignRequest {
+                    capacity,
+                    existing_slot,
+                    existing_uses,
+                    vacant_slot,
+                    next_sequence,
+                    candidates,
+                },
+            )
+            .map_err(|_| "STAGE_ASSIGN_PIPELINE_ERROR")?;
+        let Some(plan) = outcome.result? else {
             return Ok(None);
         };
-        let uses = existing.map_or(1, |r| r.uses.saturating_add(1));
-        if let Some(key) = &victim {
-            self.apps.remove(key);
-        }
-        self.sequence = self.sequence.saturating_add(1);
-        self.apps.insert(
-            app.into(),
-            Registration {
-                slot,
-                uses,
-                last_use: self.sequence,
-            },
-        );
-        Ok(Some((slot, victim)))
+        let _ = plan.victim.as_ref().map(|key| self.apps.remove(key));
+        self.sequence = next_sequence;
+        self.apps.insert(app.into(), plan.registration);
+        Ok(Some((plan.slot, plan.victim)))
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct StageAssignmentColdPolicy<'a> {
+    pub rules: &'a [AdmissionRule],
+}
+
+#[derive(Debug, Clone)]
+pub struct StageAssignCandidate {
+    pub name: String,
+    pub registration: Registration,
+    pub protected: bool,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct StageAssignRequest {
+    pub capacity: usize,
+    pub existing_slot: Option<usize>,
+    pub existing_uses: Option<u64>,
+    pub vacant_slot: Option<usize>,
+    pub next_sequence: u64,
+    pub candidates: Vec<StageAssignCandidate>,
+}
+
+#[derive(Debug, Clone)]
+struct StageAdmissionChoice {
+    slot: usize,
+    victim: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct StageAdmissionResolved {
+    result: Result<Option<StageAdmissionChoice>, &'static str>,
+    existing_uses: Option<u64>,
+    next_sequence: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct StageRegistrationPlan {
+    pub slot: usize,
+    pub victim: Option<String>,
+    pub registration: Registration,
+}
+
+#[derive(Debug, Clone)]
+pub struct StageAdmissionOutcome {
+    pub result: Result<Option<StageRegistrationPlan>, &'static str>,
+}
+
+fn chip_resolve_stage_admission<'a>(
+    cold: &StageAssignmentColdPolicy<'a>,
+    request: StageAssignRequest,
+) -> Result<StageAdmissionResolved, String> {
+    let result = (|| -> Result<Option<StageAdmissionChoice>, &'static str> {
+        let rule = lut::lookup_unique(cold.rules, |row| {
+            logic::and(
+                row.state == request.existing_slot.is_some(),
+                row.fact == request.vacant_slot.is_some(),
+            )
+        })?;
+        let owned_choice = matches!(rule.op, Admission::Reuse)
+            .then_some(request.existing_slot)
+            .flatten()
+            .map(|slot| StageAdmissionChoice {
+                slot,
+                victim: None,
+            });
+        let vacant_choice = matches!(rule.op, Admission::Vacant)
+            .then_some(request.vacant_slot)
+            .flatten()
+            .map(|slot| StageAdmissionChoice {
+                slot,
+                victim: None,
+            });
+        let reclaim_choice = rule.op.reclaim_policy().and_then(|policy| {
+            request
+                .candidates
+                .iter()
+                .filter(|candidate| {
+                    (policy.eligible)(&candidate.registration, request.capacity, candidate.protected)
+                })
+                .min_by_key(|candidate| {
+                    (policy.rank)(&candidate.registration, candidate.visible)
+                })
+                .map(|candidate| StageAdmissionChoice {
+                    slot: candidate.registration.slot,
+                    victim: Some(candidate.name.clone()),
+                })
+        });
+        Ok(owned_choice.or(vacant_choice).or(reclaim_choice))
+    })();
+    Ok(StageAdmissionResolved {
+        result,
+        existing_uses: request.existing_uses,
+        next_sequence: request.next_sequence,
+    })
+}
+
+fn chip_build_stage_registration<'a>(
+    _cold: &StageAssignmentColdPolicy<'a>,
+    resolved: StageAdmissionResolved,
+) -> Result<StageAdmissionOutcome, String> {
+    let StageAdmissionResolved {
+        result,
+        existing_uses,
+        next_sequence,
+    } = resolved;
+    let result = result.map(|choice| {
+        choice.map(|choice| {
+            let uses = existing_uses.map_or(1, |uses| uses.saturating_add(1));
+            StageRegistrationPlan {
+                slot: choice.slot,
+                victim: choice.victim,
+                registration: Registration {
+                    slot: choice.slot,
+                    uses,
+                    last_use: next_sequence,
+                },
+            }
+        })
+    });
+    Ok(StageAdmissionOutcome { result })
+}
+
+#[compile_chips(typed)]
+pub fn stage_slot_assignment_chips<'a>() -> impl CompositeChip<
+    StageAssignmentColdPolicy<'a>,
+    StageAssignRequest,
+    StageAdmissionOutcome,
+> {
+    StaticChain::bind_chips(
+        "media.stage.slot_assignment",
+        "stage_assign_request",
+        "stage_assignment_outcome",
+        [
+            Chip::new(
+                "resolve_stage_admission",
+                "stage_assign_request",
+                "stage_admission_resolved",
+                Effect::Pure,
+                chip_resolve_stage_admission,
+            ),
+            Chip::new(
+                "build_stage_registration",
+                "stage_admission_resolved",
+                "stage_assignment_outcome",
+                Effect::Pure,
+                chip_build_stage_registration,
+            ),
+        ],
+    )
 }
 
 #[cfg(test)]
