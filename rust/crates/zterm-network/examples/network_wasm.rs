@@ -58,6 +58,13 @@ use zterm_network::remote_window_semantics::{
     PreviewSlotsRequest, SemanticsGroupsRequest, StreamBitrateRequest, TargetSemanticsRequest,
     TiledViewerCropRequest, ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
 };
+use zterm_network::workspace_synced_layout::{
+    workspace_adaptive_stage_chips, workspace_atlas_grid_chips, workspace_desktop_arrangement_chips,
+    workspace_download_action_chips, workspace_host_resolve_chips, workspace_phone_pool_chips,
+    workspace_sync_status_chips, workspace_upload_action_chips, AdaptiveStageRequest,
+    AtlasGridRequest, DesktopArrangementRequest, DownloadActionRequest, HostResolveRequest,
+    PhonePoolRequest, SyncStatusRequest, UploadActionRequest, DEFAULT_SYNCED_LAYOUT_COLD_POLICY,
+};
 use zterm_network::remote_window_stream::{
     stream_enabled_ops_chips, stream_legacy_phase_chips, stream_transition_chips,
     LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
@@ -705,6 +712,46 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_stream_legacy_phase" => {
             let r: LegacyPhaseRequest = parse(req)?;
             let out = stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_atlas_grid" => {
+            let r: AtlasGridRequest = parse(req)?;
+            let out = workspace_atlas_grid_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_host_resolve" => {
+            let r: HostResolveRequest = parse(req)?;
+            let out = workspace_host_resolve_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_desktop_arrangement" => {
+            let r: DesktopArrangementRequest = parse(req)?;
+            let out = workspace_desktop_arrangement_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_phone_window_pool" => {
+            let r: PhonePoolRequest = parse(req)?;
+            let out = workspace_phone_pool_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_sync_status" => {
+            let r: SyncStatusRequest = parse(req)?;
+            let out = workspace_sync_status_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_upload_action" => {
+            let r: UploadActionRequest = parse(req)?;
+            let out = workspace_upload_action_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_download_action" => {
+            let r: DownloadActionRequest = parse(req)?;
+            let out = workspace_download_action_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "workspace_adaptive_stage" => {
+            let r: AdaptiveStageRequest = parse(req)?;
+            let out = workspace_adaptive_stage_chips().run(&DEFAULT_SYNCED_LAYOUT_COLD_POLICY, r)?;
             to_json(&out)
         }
         "window_semantics_target" => {

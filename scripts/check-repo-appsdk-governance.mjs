@@ -77,6 +77,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/remote_window_stream.rs",
   "rust/crates/zterm-network/src/last_stream_target.rs",
   "rust/crates/zterm-network/src/remote_window_semantics.rs",
+  "rust/crates/zterm-network/src/workspace_synced_layout.rs",
   "rust/crates/zterm-terminal/src/terminal_planner.rs",
   "rust/crates/zterm-terminal/src/frame_assembly.rs",
   "rust/crates/zterm-capture-vt/src/capture_policy_chips.rs",
@@ -132,6 +133,7 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/remote_window_stream.rs",
   "rust/crates/zterm-network/src/last_stream_target.rs",
   "rust/crates/zterm-network/src/remote_window_semantics.rs",
+  "rust/crates/zterm-network/src/workspace_synced_layout.rs",
   "rust/crates/zterm-terminal/src/terminal_planner.rs",
   "rust/crates/zterm-terminal/src/frame_assembly.rs",
 ];

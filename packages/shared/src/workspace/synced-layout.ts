@@ -1,12 +1,9 @@
 import {
   asyncChip,
   bindAsyncTypedChips,
-  bindTypedChips,
-  chip,
   type AsyncCompositeChip,
-  type CompositeChip,
 } from '../fsm/chips';
-import { decideRow } from '../fsm/table-engine';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { PanePlatform } from '../react/pane-profile';
 import type { SplitTreeDirection, SplitTreeNode, SplitTreePane, SplitTreeTab } from './split-tree-workspace';
 
@@ -31,12 +28,13 @@ export const WORKSPACE_ATLAS_GRID_RULES: readonly WorkspaceAtlasGridRow[] = [
 ];
 
 export function resolveWorkspaceAtlasGrid(maxSlot: number): { cols: number; rows: number } | null {
-  if (!Number.isInteger(maxSlot) || maxSlot < 1 || maxSlot > HOST_MAX_ATLAS_SLOTS) return null;
-  const matched = decideRow(
-    WORKSPACE_ATLAS_GRID_RULES,
-    (row) => maxSlot >= row.minSlot && maxSlot <= row.maxSlot,
+  const outcome = evalNetworkWasm<{ maxSlot: number }, { cols?: number; rows?: number }>(
+    'workspace_atlas_grid',
+    { maxSlot },
   );
-  return { cols: matched.cols, rows: matched.rows };
+  return typeof outcome.cols === 'number' && typeof outcome.rows === 'number'
+    ? { cols: outcome.cols, rows: outcome.rows }
+    : null;
 }
 
 export type DesktopPresentationArrangement = 'auto' | 'grid' | 'columns' | 'tabs';
@@ -586,52 +584,14 @@ export interface HostResolutionContext {
   readonly localHosts: readonly SyncedHostRef[];
 }
 
-export const HOST_RESOLUTION_CHIP: CompositeChip<
-  HostResolutionContext,
-  SyncedHostRef,
-  SyncedHostRef | null
-> = bindTypedChips('workspace.synced_layout.host_resolve', 'host_ref', 'resolved_host', [
-  chip('normalize_host_ref', 'host_ref', 'normalized_host_ref', 'Pure', (_ctx, ref: SyncedHostRef) =>
-    toSyncedHostRef(ref),
-  ),
-  chip(
-    'match_host_by_priority',
-    'normalized_host_ref',
-    'resolved_host',
-    'Read',
-    (ctx: HostResolutionContext, ref: SyncedHostRef) => {
-      const ordered = [...ctx.priorityRows].sort((a, b) => a.rank - b.rank);
-      for (const rule of ordered) {
-        if (rule.field === 'daemonHostId' && ref.daemonHostId) {
-          const matched = ctx.localHosts.find(
-            host => host.daemonHostId && host.daemonHostId === ref.daemonHostId,
-          );
-          if (matched) return matched;
-        } else if (rule.field === 'deviceId' && ref.deviceId) {
-          const matched = ctx.localHosts.find(
-            host => host.deviceId && host.deviceId === ref.deviceId,
-          );
-          if (matched) return matched;
-        } else if (rule.field === 'hostname' && ref.hostname) {
-          const targetHostname = ref.hostname.trim().toLowerCase();
-          const matched = ctx.localHosts.find(
-            host => host.hostname && host.hostname.trim().toLowerCase() === targetHostname,
-          );
-          if (matched) return matched;
-        }
-      }
-      return null;
-    },
-  ),
-]);
-
 export function resolveHostForSyncedRef<
   THost extends SyncedHostRef,
 >(ref: SyncedHostRef, localHosts: readonly THost[]): THost | null {
-  return HOST_RESOLUTION_CHIP.run(
-    { priorityRows: HOST_RESOLUTION_PRIORITY_ROWS, localHosts },
-    ref,
-  ) as THost | null;
+  const outcome = evalNetworkWasm<
+    { hostRef: SyncedHostRef; localHosts: readonly THost[] },
+    { hostIndex?: number }
+  >('workspace_host_resolve', { hostRef: ref, localHosts });
+  return typeof outcome.hostIndex === 'number' ? localHosts[outcome.hostIndex] ?? null : null;
 }
 
 export interface DesktopGroupArrangementPlan {
@@ -658,58 +618,14 @@ export const DESKTOP_ARRANGEMENT_ROWS: readonly DesktopArrangementRow[] = [
   { preference: 'grid', minCount: 1, maxCount: 16, arrangement: 'grid', geometry: 'square-grid' },
 ];
 
-export const DESKTOP_ARRANGEMENT_PLAN_CHIP: CompositeChip<
-  { readonly rows: readonly DesktopArrangementRow[] },
-  { readonly itemCount: number; readonly preference: DesktopPresentationArrangement },
-  DesktopGroupArrangementPlan
-> = bindTypedChips('workspace.synced_layout.desktop_arrangement', 'arrangement_request', 'arrangement_plan', [
-  chip(
-    'clamp_arrangement_request',
-    'arrangement_request',
-    'clamped_request',
-    'Pure',
-    (_ctx, req: { readonly itemCount: number; readonly preference: DesktopPresentationArrangement }) => ({
-      count: Math.max(1, Math.min(SYNCED_LAYOUT_MAX_ITEMS, Math.trunc(req.itemCount))),
-      preference: req.preference,
-    }),
-  ),
-  chip(
-    'evaluate_arrangement_table',
-    'clamped_request',
-    'arrangement_plan',
-    'Pure',
-    (
-      ctx: { readonly rows: readonly DesktopArrangementRow[] },
-      req: { readonly count: number; readonly preference: DesktopPresentationArrangement },
-    ) => {
-      const rule = decideRow(
-        ctx.rows,
-        candidate =>
-          candidate.preference === req.preference
-          && req.count >= candidate.minCount
-          && req.count <= candidate.maxCount,
-      );
-      if (rule.geometry === 'fixed-1x1') {
-        return { arrangement: rule.arrangement, rows: 1, cols: 1 };
-      }
-      if (rule.geometry === 'single-row') {
-        return { arrangement: rule.arrangement, rows: 1, cols: req.count };
-      }
-      const cols = Math.ceil(Math.sqrt(req.count));
-      const rows = Math.ceil(req.count / cols);
-      return { arrangement: rule.arrangement, rows, cols };
-    },
-  ),
-]);
-
 export function planDesktopGroupArrangement(
   itemCount: number,
   preference: DesktopPresentationArrangement,
 ): DesktopGroupArrangementPlan {
-  return DESKTOP_ARRANGEMENT_PLAN_CHIP.run(
-    { rows: DESKTOP_ARRANGEMENT_ROWS },
-    { itemCount, preference },
-  );
+  return evalNetworkWasm<
+    { itemCount: number; preference: DesktopPresentationArrangement },
+    DesktopGroupArrangementPlan
+  >('workspace_desktop_arrangement', { itemCount, preference });
 }
 
 export function selectActivePhoneWindowPool<T extends { id: string }>(
@@ -717,17 +633,17 @@ export function selectActivePhoneWindowPool<T extends { id: string }>(
   focusedId: string,
   maxActive = PHONE_MAX_ACTIVE_STREAM_POOL,
 ): T[] {
-  if (items.length === 0 || maxActive <= 0) return [];
-  if (items.length <= maxActive) return [...items];
-  const focusIdx = Math.max(0, items.findIndex(item => item.id === focusedId));
-  const chosenIndices = new Set<number>([focusIdx]);
-  for (let offset = 1; chosenIndices.size < maxActive && offset < items.length; offset++) {
-    const right = focusIdx + offset;
-    if (right < items.length && chosenIndices.size < maxActive) chosenIndices.add(right);
-    const left = focusIdx - offset;
-    if (left >= 0 && chosenIndices.size < maxActive) chosenIndices.add(left);
-  }
-  return items.filter((_, index) => chosenIndices.has(index));
+  const outcome = evalNetworkWasm<
+    { ids: string[]; focusedId: string; maxActive: number },
+    { selectedIndices: number[] }
+  >('workspace_phone_window_pool', {
+    ids: items.map(item => item.id),
+    focusedId,
+    maxActive,
+  });
+  return outcome.selectedIndices
+    .map(index => items[index])
+    .filter((item): item is T => Boolean(item));
 }
 
 interface SyncStatusRow {
@@ -757,25 +673,25 @@ export function computeSyncedLayoutSyncStatus(params: {
   binding?: LocalSyncedLayoutBinding;
   cloud?: SyncedWindowGroup;
 }): SyncedLayoutSyncStatus {
-  const { localHash, binding, cloud } = params;
-  const hasBinding = Boolean(binding);
-  const hasCloud = Boolean(cloud);
-  const localChanged = binding ? localHash !== binding.lastSyncedHash : false;
-  const cloudChanged = binding && cloud
-    ? cloud.version !== binding.lastSyncedVersion || cloud.contentHash !== binding.lastSyncedHash
-    : false;
-  const sameContent = cloud ? localHash === cloud.contentHash : false;
-
-  const row = decideRow(
-    SYNCED_LAYOUT_STATUS_ROWS,
-    candidate =>
-      (candidate.hasBinding === '*' || candidate.hasBinding === hasBinding)
-      && (candidate.hasCloud === '*' || candidate.hasCloud === hasCloud)
-      && (candidate.localChanged === '*' || candidate.localChanged === localChanged)
-      && (candidate.cloudChanged === '*' || candidate.cloudChanged === cloudChanged)
-      && (candidate.sameContent === '*' || candidate.sameContent === sameContent),
-  );
-  return row.status;
+  return evalNetworkWasm<
+    {
+      localHash: string;
+      binding?: { lastSyncedVersion: number; lastSyncedHash: string } | null;
+      cloud?: { version: number; contentHash: string } | null;
+    },
+    { status: SyncedLayoutSyncStatus }
+  >('workspace_sync_status', {
+    localHash: params.localHash,
+    binding: params.binding
+      ? {
+          lastSyncedVersion: params.binding.lastSyncedVersion,
+          lastSyncedHash: params.binding.lastSyncedHash,
+        }
+      : null,
+    cloud: params.cloud
+      ? { version: params.cloud.version, contentHash: params.cloud.contentHash }
+      : null,
+  }).status;
 }
 
 interface UploadDecisionRow {
@@ -806,18 +722,10 @@ export function decideSyncedLayoutUploadAction(params: {
   status: SyncedLayoutSyncStatus;
   forceOverwrite: boolean;
 }): SyncedLayoutUploadAction {
-  const needsConflictConfirm = params.status === 'behind-cloud' || params.status === 'diverged';
-  const row = decideRow(
-    SYNCED_LAYOUT_UPLOAD_ROWS,
-    candidate =>
-      (candidate.hasBinding === '*' || candidate.hasBinding === params.hasBinding)
-      && (candidate.cloudExistsById === '*' || candidate.cloudExistsById === params.cloudExistsById)
-      && (candidate.cloudExistsByName === '*' || candidate.cloudExistsByName === params.cloudExistsByName)
-      && (candidate.needsConflictConfirm === '*' || candidate.needsConflictConfirm === needsConflictConfirm)
-      && (candidate.forceOverwrite === '*' || candidate.forceOverwrite === params.forceOverwrite),
-    'ordered',
-  );
-  return row.action;
+  return evalNetworkWasm<typeof params, { action: SyncedLayoutUploadAction }>(
+    'workspace_upload_action',
+    params,
+  ).action;
 }
 
 interface DownloadDecisionRow {
@@ -840,14 +748,10 @@ export function decideSyncedLayoutDownloadAction(params: {
   localDirty: boolean;
   forceOverwrite: boolean;
 }): SyncedLayoutDownloadAction {
-  const row = decideRow(
-    SYNCED_LAYOUT_DOWNLOAD_ROWS,
-    candidate =>
-      candidate.hasLocalMatch === params.hasLocalMatch
-      && (candidate.localDirty === '*' || candidate.localDirty === params.localDirty)
-      && (candidate.forceOverwrite === '*' || candidate.forceOverwrite === params.forceOverwrite),
-  );
-  return row.action;
+  return evalNetworkWasm<typeof params, { action: SyncedLayoutDownloadAction }>(
+    'workspace_download_action',
+    params,
+  ).action;
 }
 
 export class RelayLayoutSyncClient {
@@ -1042,34 +946,18 @@ export const SYNCED_LAYOUT_UPLOAD_CHIP: AsyncCompositeChip<
         item => item.name.trim().toLowerCase() === stage.draft.name.trim().toLowerCase(),
       );
       const matchedCloud = cloudById ?? cloudByName;
-      const hasBinding = Boolean(stage.binding);
-      const hasCloud = Boolean(matchedCloud);
-      const localChanged = stage.binding ? stage.localHash !== stage.binding.lastSyncedHash : false;
-      const cloudChanged = stage.binding && matchedCloud
-        ? matchedCloud.version !== stage.binding.lastSyncedVersion
-          || matchedCloud.contentHash !== stage.binding.lastSyncedHash
-        : false;
-      const sameContent = matchedCloud ? stage.localHash === matchedCloud.contentHash : false;
-      const status = decideRow(
-        ctx.statusRows,
-        candidate =>
-          (candidate.hasBinding === '*' || candidate.hasBinding === hasBinding)
-          && (candidate.hasCloud === '*' || candidate.hasCloud === hasCloud)
-          && (candidate.localChanged === '*' || candidate.localChanged === localChanged)
-          && (candidate.cloudChanged === '*' || candidate.cloudChanged === cloudChanged)
-          && (candidate.sameContent === '*' || candidate.sameContent === sameContent),
-      ).status;
-      const needsConflictConfirm = status === 'behind-cloud' || status === 'diverged';
-      const action = decideRow(
-        ctx.uploadRows,
-        candidate =>
-          (candidate.hasBinding === '*' || candidate.hasBinding === hasBinding)
-          && (candidate.cloudExistsById === '*' || candidate.cloudExistsById === Boolean(cloudById))
-          && (candidate.cloudExistsByName === '*' || candidate.cloudExistsByName === Boolean(cloudByName))
-          && (candidate.needsConflictConfirm === '*' || candidate.needsConflictConfirm === needsConflictConfirm)
-          && (candidate.forceOverwrite === '*' || candidate.forceOverwrite === stage.forceOverwrite),
-        'ordered',
-      ).action;
+      const status = computeSyncedLayoutSyncStatus({
+        localHash: stage.localHash,
+        binding: stage.binding,
+        cloud: matchedCloud,
+      });
+      const action = decideSyncedLayoutUploadAction({
+        hasBinding: Boolean(stage.binding),
+        cloudExistsById: Boolean(cloudById),
+        cloudExistsByName: Boolean(cloudByName),
+        status,
+        forceOverwrite: stage.forceOverwrite,
+      });
       return {
         draft: stage.draft,
         binding: stage.binding,
@@ -1227,13 +1115,11 @@ export const SYNCED_LAYOUT_DOWNLOAD_CHIP: AsyncCompositeChip<
             && localMatch.localHash !== stage.cloud.contentHash
           : localMatch.localHash !== stage.cloud.contentHash),
       );
-      const action = decideRow(
-        ctx.downloadRows,
-        candidate =>
-          candidate.hasLocalMatch === Boolean(localMatch)
-          && (candidate.localDirty === '*' || candidate.localDirty === localDirty)
-          && (candidate.forceOverwrite === '*' || candidate.forceOverwrite === stage.input.forceOverwrite),
-      ).action;
+      const action = decideSyncedLayoutDownloadAction({
+        hasLocalMatch: Boolean(localMatch),
+        localDirty,
+        forceOverwrite: stage.input.forceOverwrite,
+      });
       if (action === 'confirm-overwrite-local' && localMatch) {
         return {
           kind: 'conflict',
@@ -1385,52 +1271,37 @@ export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = Spl
   splitTree?: SplitTreeNode<TTab>;
   tiledFromQuad: boolean;
 } {
-  const safeW = Number.isFinite(params.viewportWidth) && params.viewportWidth > 0 ? params.viewportWidth : 390;
-  const safeH = Number.isFinite(params.viewportHeight) && params.viewportHeight > 0 ? params.viewportHeight : 844;
-  const landscape = safeW > safeH;
-  const widthClass: AdaptiveStageLayoutRow['widthClass'] = safeW >= 1024
-    ? 'desktop'
-    : (safeW >= 768 || (safeW >= 600 && safeH >= 420))
-      ? 'tablet'
-      : 'phone';
-  const hasQuad = params.savedQuadLayout === 'left' || params.savedQuadLayout === 'bottom';
-  const tiledEligible = hasQuad && params.panes.length >= 2;
-  const rule = decideRow(
-    ADAPTIVE_STAGE_LAYOUT_ROWS,
-    candidate =>
-      candidate.widthClass === widthClass
-      && (candidate.landscape === '*' || candidate.landscape === landscape)
-      && candidate.tiledEligible === tiledEligible,
-  );
-  if (rule.mode === 'tiled-grid') {
-    return {
-      platform: rule.platform,
-      quadLayout: undefined,
-      splitTree: buildAdaptiveSplitTreeFromPanes(params.panes),
-      tiledFromQuad: true,
-    };
-  }
-  if (rule.mode === 'quad-left') {
-    return {
-      platform: rule.platform,
-      quadLayout: 'left',
-      splitTree: undefined,
-      tiledFromQuad: false,
-    };
-  }
-  if (rule.mode === 'quad-bottom') {
-    return {
-      platform: rule.platform,
-      quadLayout: 'bottom',
-      splitTree: undefined,
-      tiledFromQuad: false,
-    };
-  }
+  const outcome = evalNetworkWasm<
+    {
+      viewportWidth: number;
+      viewportHeight: number;
+      paneCount: number;
+      savedQuadLayout?: 'left' | 'bottom' | null;
+    },
+    {
+      platform: PanePlatform;
+      widthClass: 'phone' | 'tablet' | 'desktop';
+      landscape: boolean;
+      tiledEligible: boolean;
+      mode: 'tiled-grid' | 'quad-left' | 'quad-bottom' | 'preserve';
+      quadLayout?: 'left' | 'bottom';
+      useSavedSplitTree: boolean;
+      tiledFromQuad: boolean;
+    }
+  >('workspace_adaptive_stage', {
+    viewportWidth: params.viewportWidth,
+    viewportHeight: params.viewportHeight,
+    paneCount: params.panes.length,
+    savedQuadLayout: params.savedQuadLayout ?? null,
+  });
+  const splitTree = outcome.tiledFromQuad
+    ? buildAdaptiveSplitTreeFromPanes(params.panes)
+    : (outcome.useSavedSplitTree ? params.savedSplitTree : undefined);
   return {
-    platform: rule.platform,
-    quadLayout: params.savedQuadLayout,
-    splitTree: params.savedQuadLayout ? undefined : params.savedSplitTree,
-    tiledFromQuad: false,
+    platform: outcome.platform,
+    ...(outcome.quadLayout ? { quadLayout: outcome.quadLayout } : {}),
+    ...(splitTree ? { splitTree } : {}),
+    tiledFromQuad: outcome.tiledFromQuad,
   };
 }
 
