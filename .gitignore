@@ -1,7 +1,6 @@
 .DS_Store
 *.swp
 .agent-state/
-.agent-collab/
 .appsdk-control/
 .claude/
 .codex/

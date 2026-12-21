@@ -75,7 +75,7 @@ description: "审计、开发和验证 zterm Android 客户端；按当前架构
   - 说明：`android/evidence/` 是本地证据仓，默认不进 Git 主线；Git 中只保留目录说明文件
 
 ### 2.2.1 Android 交付包硬门禁
-- 本次适用的架构、map、构建、验证与发布门禁按代码缺陷处理；Collab/Memory/Guidance 缺失不阻断独立开发。共享写入无归属或互斥时，仅阻断受影响操作。禁止绕过必需 gate 或伪造证据。
+- 本次适用的架构、map、构建、验证与发布门禁按代码缺陷处理；Memory/Guidance 缺失不阻断独立开发。共享写入无归属或互斥时，仅阻断受影响操作。禁止绕过必需 gate 或伪造证据。
 - 每次 Android 功能修复 / bug 修复 / renderer / daemon-client 协议 / UI 行为改动，只要需要 Jason 复测或会影响真机行为，完成前必须构建可升级 APK 包。
 - 例外：`desktop.remote_window_stream` 的视频主链尚未完成时，不为中间态 catalog / overlay shell / debug 诊断改动反复构建 APK；先完成真实远程视频（ScreenCaptureKit/WebRTC frame stream 可见）并通过对应 gates，再构建 APK 给 Jason 测。除非 Jason 明确要求止血包或升级恢复包，否则不要在远程视频完成前编包。
 - 默认命令：`pnpm --dir android run build:android`。
