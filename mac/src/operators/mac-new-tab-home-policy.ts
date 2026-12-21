@@ -1,4 +1,5 @@
 import { decideRow, type EditableHost, type Host, type SplitTreeNode, type WorkspacePane } from '@zterm/shared';
+import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
 import {
   createConnectionTab,
   createLocalTmuxTab,
@@ -266,4 +267,36 @@ export function materializeMultiPaneBatchInWorkbench(
       t.id === activeAppTabId && !t.customTitle ? { ...t, title: summaryTitle } : t
     )),
   };
+}
+
+export function resolveCloudLayoutHostKey(group: SyncedWindowGroup): string {
+  const items = Array.isArray(group.items) ? group.items : [];
+  if (items.length === 0) return `unscoped:${group.id}`;
+  const primary = items.find((item) => item.id === group.primaryItemId) ?? items[0]!;
+  const host = primary.host;
+  const key = host?.daemonHostId?.trim()
+    || host?.deviceId?.trim()
+    || host?.hostname?.trim().toLowerCase()
+    || '';
+  return key ? `host:${key}` : `unscoped:${group.id}`;
+}
+
+export function dedupeCloudLayoutsPerHost(cloudLayouts: readonly SyncedWindowGroup[]): SyncedWindowGroup[] {
+  const byHostKey = new Map<string, SyncedWindowGroup>();
+  for (const group of cloudLayouts) {
+    const hostKey = resolveCloudLayoutHostKey(group);
+    const existing = byHostKey.get(hostKey);
+    if (!existing) {
+      byHostKey.set(hostKey, group);
+      continue;
+    }
+    const existingTime = typeof existing.updatedAt === 'number' ? existing.updatedAt : Date.parse(String(existing.updatedAt || '')) || 0;
+    const nextTime = typeof group.updatedAt === 'number' ? group.updatedAt : Date.parse(String(group.updatedAt || '')) || 0;
+    const existingVer = Number(existing.version) || 0;
+    const nextVer = Number(group.version) || 0;
+    if (nextTime > existingTime || (nextTime === existingTime && nextVer > existingVer)) {
+      byHostKey.set(hostKey, group);
+    }
+  }
+  return Array.from(byHostKey.values());
 }

@@ -162,10 +162,12 @@ export function MacTerminalPane({
   onPaneDrop,
   serverDirectoryServers,
   cloudLayouts,
+  hostSharedGroups,
   layoutProfiles,
   relayUsername,
   layoutSyncBusy,
   onRefreshCloudLayouts,
+  onRefreshHostSharedGroups,
   onOpenCloudLayout,
   onOpenLocalProfile,
   onOpenRelayLogin,
@@ -259,10 +261,12 @@ export function MacTerminalPane({
   onPaneDrop?: (sourcePaneId: string, sourceTabId: string, targetPaneId: string, zone: PaneDropZone) => void;
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
   cloudLayouts?: readonly SyncedWindowGroup[];
+  hostSharedGroups?: Readonly<Record<string, import('@zterm/shared').HostSharedGroupSummary>>;
   layoutProfiles?: readonly MacLayoutProfile[];
   relayUsername?: string | null;
   layoutSyncBusy?: boolean;
   onRefreshCloudLayouts?: () => void;
+  onRefreshHostSharedGroups?: () => void;
   onOpenCloudLayout?: (cloudId: string) => void;
   onOpenLocalProfile?: (profileId: string) => void;
   onOpenRelayLogin?: () => void;
@@ -1771,6 +1775,7 @@ export function MacTerminalPane({
             hosts={hosts}
             serverDirectoryServers={serverDirectoryServers}
             cloudLayouts={cloudLayouts}
+            hostSharedGroups={hostSharedGroups}
             layoutProfiles={layoutProfiles}
             relayUsername={relayUsername}
             layoutSyncBusy={layoutSyncBusy}
@@ -1803,6 +1808,7 @@ export function MacTerminalPane({
             onOpenNewWindow={onOpenNewWindow}
             onOpenRelayLogin={onOpenRelayLogin}
             onRefreshCloudLayouts={onRefreshCloudLayouts}
+            onRefreshHostSharedGroups={onRefreshHostSharedGroups}
             onOpenCloudLayout={onOpenCloudLayout}
             onOpenLocalProfile={onOpenLocalProfile}
             onCommitMultiPaneBatch={onCommitMultiPaneBatch}

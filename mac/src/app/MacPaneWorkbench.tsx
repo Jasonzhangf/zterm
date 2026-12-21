@@ -14,6 +14,7 @@ import { DEFAULT_BRIDGE_PORT, PaneStage, extractCanonicalAppName, resolvePanePro
 import type {
   BridgeSettings,
   Host,
+  HostSharedGroupSummary,
   PanePlatform,
   PaneSlotDefinition,
   RemoteWindowStreamTargetManifest,
@@ -113,10 +114,12 @@ interface MacPaneWorkbenchProps {
   }) => void;
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
   cloudLayouts?: readonly SyncedWindowGroup[];
+  hostSharedGroups?: Readonly<Record<string, HostSharedGroupSummary>>;
   layoutProfiles?: readonly MacLayoutProfile[];
   relayUsername?: string | null;
   layoutSyncBusy?: boolean;
   onRefreshCloudLayouts?: () => void;
+  onRefreshHostSharedGroups?: () => void;
   onOpenCloudLayout?: (cloudId: string) => void;
   onOpenLocalProfile?: (profileId: string) => void;
   onOpenRelayLogin?: () => void;
@@ -158,10 +161,12 @@ export function MacPaneWorkbench({
   onPaneContentAspectChange,
   serverDirectoryServers,
   cloudLayouts,
+  hostSharedGroups,
   layoutProfiles,
   relayUsername,
   layoutSyncBusy,
   onRefreshCloudLayouts,
+  onRefreshHostSharedGroups,
   onOpenCloudLayout,
   onOpenLocalProfile,
   onOpenRelayLogin,
@@ -776,10 +781,12 @@ export function MacPaneWorkbench({
         onPaneDrop={handlePaneDrop}
         serverDirectoryServers={serverDirectoryServers}
         cloudLayouts={cloudLayouts}
+        hostSharedGroups={hostSharedGroups}
         layoutProfiles={layoutProfiles}
         relayUsername={relayUsername}
         layoutSyncBusy={layoutSyncBusy}
         onRefreshCloudLayouts={onRefreshCloudLayouts}
+        onRefreshHostSharedGroups={onRefreshHostSharedGroups}
         onOpenCloudLayout={onOpenCloudLayout}
         onOpenLocalProfile={onOpenLocalProfile}
         onOpenRelayLogin={onOpenRelayLogin}
