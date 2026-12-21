@@ -1,3 +1,4 @@
+import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 import type { TraversalPlanCandidate, TraversalRouteHealthRecord } from './types';
 
 export interface TraversalRouteHealthScope {
@@ -23,7 +24,6 @@ const DEFAULT_ROUTE_HEALTH_TTL_MS = 5 * 60_000;
 // Transient failures use a short circuit-breaker cooldown so a recovered
 // endpoint is probe-eligible without restarting Android; auth failures stay
 // for the full health TTL.
-const DEFAULT_ROUTE_FAILURE_TTL_MS = 1_000;
 const ROUTE_HEALTH_STORAGE_KEY = 'zterm:traversal-route-health:v1';
 
 function isRouteHealthRecord(value: unknown): value is TraversalRouteHealthRecord {
@@ -39,26 +39,36 @@ function isRouteHealthRecord(value: unknown): value is TraversalRouteHealthRecor
     && Number.isFinite(candidate.updatedAt);
 }
 
-function sanitizeKeyPart(value?: string | null) {
-  return (value || '').trim() || '-';
-}
-
 export function buildTraversalRouteHealthKey(
   scope: TraversalRouteHealthScope,
   candidate: Pick<TraversalPlanCandidate, 'id' | 'path' | 'endpoint'>,
 ) {
-  const parts = [
-    sanitizeKeyPart(scope.accountId),
-    sanitizeKeyPart(scope.daemonHostId),
-    sanitizeKeyPart(candidate.id || `${candidate.path}:${candidate.endpoint}`),
-  ];
   // Keep legacy three-part keys for callers that have not opted into network
   // identity yet. Explicit generations form isolated route-health buckets so
   // a route that succeeded on WiFi cannot bias a cellular/Tailscale reconnect.
-  if (scope.networkGeneration !== undefined) {
-    parts.push(`g${Math.max(0, Math.floor(scope.networkGeneration))}`);
-  }
-  return parts.join('::');
+  const requestScope = {
+    accountId: scope.accountId ?? null,
+    daemonHostId: scope.daemonHostId ?? null,
+    ...(scope.networkGeneration !== undefined ? { networkGeneration: scope.networkGeneration } : {}),
+  };
+  return evalNetworkWasm<
+    {
+      scope: {
+        accountId: string | null;
+        daemonHostId: string | null;
+        networkGeneration?: number;
+      };
+      candidate: { id: string | null; path: string; endpoint: string };
+    },
+    { key: string }
+  >('route_health_build_key', {
+    scope: requestScope,
+    candidate: {
+      id: candidate.id ?? null,
+      path: candidate.path,
+      endpoint: candidate.endpoint,
+    },
+  }).key;
 }
 
 export class TraversalRouteHealthCache {
@@ -123,16 +133,20 @@ export class TraversalRouteHealthCache {
   ) {
     const key = buildTraversalRouteHealthKey(scope, candidate);
     const existing = this.entries.get(key);
-    const prevRtt = existing && existing.status === 'success' && !this.isExpired(existing)
-      && typeof existing.rttMs === 'number' && Number.isFinite(existing.rttMs)
-      ? existing.rttMs
-      : null;
-    const smoothedRtt = typeof rttMs === 'number' && Number.isFinite(rttMs)
-      ? Math.max(
-          0,
-          Math.floor(prevRtt !== null ? prevRtt * 0.7 + rttMs * 0.3 : rttMs),
-        )
-      : prevRtt ?? undefined;
+    const smoothedRtt = evalNetworkWasm<
+      {
+        existingStatus: string | null;
+        existingRttMs: number | null;
+        existingExpired: boolean;
+        rttMs: number | null;
+      },
+      { smoothedRtt: number | null }
+    >('route_health_smooth_rtt', {
+      existingStatus: existing?.status ?? null,
+      existingRttMs: typeof existing?.rttMs === 'number' ? existing.rttMs : null,
+      existingExpired: existing ? this.isExpired(existing) : true,
+      rttMs: typeof rttMs === 'number' ? rttMs : null,
+    }).smoothedRtt;
     const record: TraversalRouteHealthRecord = {
       key,
       path: candidate.path,
@@ -140,7 +154,7 @@ export class TraversalRouteHealthCache {
       candidateId: candidate.id,
       status: 'success',
       updatedAt: this.now(),
-      ...(typeof smoothedRtt === 'number' ? { rttMs: smoothedRtt } : {}),
+      ...(smoothedRtt !== null ? { rttMs: smoothedRtt } : {}),
     };
     this.entries.set(key, record);
     this.persist();
@@ -154,12 +168,16 @@ export class TraversalRouteHealthCache {
     options?: { authFailure?: boolean },
   ) {
     const key = buildTraversalRouteHealthKey(scope, candidate);
+    const status = evalNetworkWasm<
+      { authFailure: boolean },
+      { status: TraversalRouteHealthRecord['status'] }
+    >('route_health_failure_status', { authFailure: Boolean(options?.authFailure) }).status;
     const record: TraversalRouteHealthRecord = {
       key,
       path: candidate.path,
       endpoint: candidate.endpoint,
       candidateId: candidate.id,
-      status: options?.authFailure ? 'auth-failure' : 'failure',
+      status,
       updatedAt: this.now(),
       error: error.trim() || 'route failed',
     };
@@ -208,23 +226,34 @@ export class TraversalRouteHealthCache {
   }
 
   private matchesScope(scope: TraversalRouteHealthScope, record: TraversalRouteHealthRecord) {
-    const expectedAccountId = sanitizeKeyPart(scope.accountId);
-    const expectedDaemonHostId = sanitizeKeyPart(scope.daemonHostId);
-    const parts = record.key.split('::');
-    return parts[0] === expectedAccountId && parts[1] === expectedDaemonHostId;
+    return evalNetworkWasm<
+      {
+        key: string;
+        scope: { accountId: string | null; daemonHostId: string | null };
+      },
+      { matches: boolean }
+    >('route_health_matches_scope', {
+      key: record.key,
+      scope: {
+        accountId: scope.accountId ?? null,
+        daemonHostId: scope.daemonHostId ?? null,
+      },
+    }).matches;
   }
 
   private isExpired(record: TraversalRouteHealthRecord) {
     if (!record) {
       return true;
     }
-    const ttlMs = record.status === 'failure'
-      ? Math.min(this.ttlMs, DEFAULT_ROUTE_FAILURE_TTL_MS)
-      : this.ttlMs;
-    if (this.now() - record.updatedAt > ttlMs) {
-      return true;
-    }
-    return false;
+    return evalNetworkWasm<
+      { status: string; updatedAt: number; nowMs: number; ttlMs: number },
+      { expired: boolean }
+    >('route_health_is_expired', {
+      status: record.status,
+      updatedAt: record.updatedAt,
+      nowMs: this.now(),
+      ttlMs: this.ttlMs,
+    }).expired;
   }
 
   public clear() {
