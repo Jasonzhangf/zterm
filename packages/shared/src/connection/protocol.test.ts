@@ -733,6 +733,17 @@ describe('terminal mux protocol contract', () => {
       type: 'remote-window-move-app-to-display-result',
       payload: { requestId: 'move-1', ok: true, fullscreen: true },
     }))).toBe(true);
+    expect(classifyTerminalMuxClientMessage({ type: 'remote-window-stream-heartbeat' })).toBe('target');
+    expect(classifyTerminalMuxClientMessage({ type: 'remote-window-encoder-priority-request' })).toBe('target');
+    expect(isTerminalMuxServerFrame({
+      type: 'mux-target-message',
+      payload: {
+        message: {
+          type: 'remote-window-atlas-layout',
+          payload: { streamId: 's1' },
+        },
+      },
+    })).toBe(true);
   });
 });
 

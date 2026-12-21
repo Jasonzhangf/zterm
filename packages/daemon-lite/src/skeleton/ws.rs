@@ -1289,6 +1289,11 @@ mod tests {
         let ch_wrapped = wrap_media_reply(&MuxReplyLane::Channel("c1".into()), json!({ "type": "remote-window-answer" }));
         assert_eq!(ch_wrapped["type"], "mux-channel-message");
         assert_eq!(ch_wrapped["payload"]["channelId"], "c1");
+        let atlas_wrapped = wrap_media_reply(
+            &MuxReplyLane::Channel("c1".into()),
+            json!({ "type": "remote-window-atlas-layout", "payload": { "streamId": "s1" } }),
+        );
+        assert_eq!(atlas_wrapped["type"], "mux-target-message");
     }
 
     #[tokio::test]

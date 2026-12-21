@@ -317,6 +317,8 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
   'remote-window-stage-relayout-request',
   'remote-window-stage-font-scale-request',
   'remote-window-move-app-to-display-request',
+  'remote-window-encoder-priority-request',
+  'remote-window-stream-heartbeat',
   'remote-audio-start',
   'remote-audio-stop',
   'virtual-mic-start',
@@ -385,6 +387,23 @@ export type TerminalMuxTargetServerMessageType =
   | 'terminal-snapshot-result'
   | 'remote-window-shortcuts-state'
   | 'remote-window-move-app-to-display-result'
+  | 'remote-window-targets-response'
+  | 'remote-window-browser-user-agent-result'
+  | 'remote-window-stream-started'
+  | 'remote-window-stream-offer-v2'
+  | 'remote-window-stream-ice-candidate'
+  | 'remote-window-stream-status'
+  | 'remote-window-atlas-expanding'
+  | 'remote-window-atlas-layout'
+  | 'remote-window-close-result'
+  | 'remote-window-launch-result'
+  | 'remote-window-stream-focus-result'
+  | 'remote-window-stream-switched'
+  | 'remote-window-stream-quality-result'
+  | 'remote-window-encoder-priority-result'
+  | 'remote-window-stream-heartbeat-ack'
+  | 'remote-window-input-ack'
+  | 'remote-window-error'
   | 'virtual-mic-state'
   | 'remote-clipboard-data'
   | 'file-upload-progress'
@@ -451,8 +470,6 @@ export const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES = [
   'remote-window-unlock-status-request',
   'remote-window-unlock-request',
   'remote-window-stream-quality-request',
-  'remote-window-encoder-priority-request',
-  'remote-window-stream-heartbeat',
   'remote-window-input',
   'file-list-request',
   'file-create-directory-request',

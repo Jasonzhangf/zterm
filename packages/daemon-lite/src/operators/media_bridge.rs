@@ -50,18 +50,36 @@ pub fn is_media_message(msg_type: &str) -> bool {
     MEDIA_MESSAGE_TYPES.contains(&msg_type)
 }
 
+const TARGET_LANE_MEDIA_REPLY_TYPES: &[&str] = &[
+    "remote-clipboard-data",
+    "remote-clipboard-paste-result",
+    "remote-window-shortcuts-state",
+    "remote-window-move-app-to-display-result",
+    "remote-window-launch-result",
+    "virtual-mic-state",
+    "remote-audio-state",
+    "remote-audio-data",
+    "remote-window-atlas-layout",
+    "remote-window-atlas-expanding",
+    "remote-window-stream-offer-v2",
+    "remote-window-stream-started",
+    "remote-window-stream-ice-candidate",
+    "remote-window-stream-status",
+    "remote-window-stream-focus-result",
+    "remote-window-stream-switched",
+    "remote-window-stream-quality-result",
+    "remote-window-stream-heartbeat-ack",
+    "remote-window-encoder-priority-result",
+    "remote-window-stage-layout-state",
+    "remote-window-input-ack",
+    "remote-window-error",
+    "remote-window-close-result",
+    "remote-window-browser-user-agent-result",
+    "remote-window-targets-response",
+];
+
 pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
-    matches!(
-        msg_type,
-        "remote-clipboard-data"
-            | "remote-clipboard-paste-result"
-            | "remote-window-shortcuts-state"
-            | "remote-window-move-app-to-display-result"
-            | "remote-window-launch-result"
-            | "virtual-mic-state"
-            | "remote-audio-state"
-            | "remote-audio-data"
-    )
+    TARGET_LANE_MEDIA_REPLY_TYPES.contains(&msg_type)
 }
 
 pub struct MediaBridge {
@@ -613,4 +631,34 @@ async fn control_and_input_share_the_same_transport_owner_in_order() {
 fn heartbeat_and_encoder_priority_messages_route_to_media_bridge() {
     assert!(is_media_message("remote-window-stream-heartbeat"));
     assert!(is_media_message("remote-window-encoder-priority-request"));
+}
+
+#[test]
+fn remote_window_atlas_and_stream_replies_use_target_lane() {
+    let target_replies = [
+        "remote-window-atlas-layout",
+        "remote-window-atlas-expanding",
+        "remote-window-stream-offer-v2",
+        "remote-window-stream-started",
+        "remote-window-stream-ice-candidate",
+        "remote-window-stream-status",
+        "remote-window-stream-focus-result",
+        "remote-window-stream-switched",
+        "remote-window-stream-quality-result",
+        "remote-window-stream-heartbeat-ack",
+        "remote-window-encoder-priority-result",
+        "remote-window-stage-layout-state",
+        "remote-window-input-ack",
+        "remote-window-error",
+        "remote-window-close-result",
+        "remote-window-browser-user-agent-result",
+        "remote-window-targets-response",
+    ];
+    for reply_type in target_replies {
+        assert!(
+            is_target_lane_media_reply(reply_type),
+            "{reply_type} must stay on mux-target-message"
+        );
+    }
+    assert!(!is_target_lane_media_reply("remote-window-answer"));
 }
