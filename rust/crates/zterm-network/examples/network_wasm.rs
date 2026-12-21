@@ -111,6 +111,11 @@ use zterm_network::remote_window_stream::{
     LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
     DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY,
 };
+use zterm_network::network_transport_plane::{
+    network_transport_plane_enabled_ops_chips, network_transport_plane_transition_chips,
+    NetworkTransportPlaneEnabledOpsRequest, NetworkTransportPlaneTransitionRequest,
+    DEFAULT_NETWORK_TRANSPORT_PLANE_COLD_POLICY,
+};
 use zterm_network::remote_window_policy::{
     group_member_sync_chips, group_members_changed_chips, group_prompt_order_chips,
     host_stream_capability_chips, host_stream_catalog_chips, GroupMemberSyncRequest,
@@ -730,6 +735,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let r: FileTransferTransitionRequest = parse(req)?;
             let out = file_transfer_transition_chips()
                 .run(&DEFAULT_FILE_TRANSFER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "network_transport_plane_enabled_ops" => {
+            let req: NetworkTransportPlaneEnabledOpsRequest = parse(req)?;
+            let out = network_transport_plane_enabled_ops_chips()
+                .run(&DEFAULT_NETWORK_TRANSPORT_PLANE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "network_transport_plane_transition" => {
+            let req: NetworkTransportPlaneTransitionRequest = parse(req)?;
+            let out = network_transport_plane_transition_chips()
+                .run(&DEFAULT_NETWORK_TRANSPORT_PLANE_COLD_POLICY, req)?;
             to_json(&out)
         }
         "terminal_follow_scroll_enabled_ops" => {
