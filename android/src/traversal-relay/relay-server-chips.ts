@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmRelayChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import { createReadStream, existsSync, statSync } from 'fs';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { serveJson } from './server-helpers';
@@ -81,59 +80,14 @@ export interface RelayHttpAuthGateInput {
   readonly hasBodySchema: boolean;
 }
 
-export const RELAY_HTTP_AUTH_GATE_CHIPS: CompositeChip<
-  typeof RELAY_HTTP_AUTH_GATE_TABLE,
-  RelayHttpAuthGateInput,
-  RelayHttpAuthGateAction
-> = bindTypedChips(
-  'relay.http_auth_gate.chips',
-  'http_route_match_context',
-  'http_auth_gate_action',
-  [
-    chip<
-      typeof RELAY_HTTP_AUTH_GATE_TABLE,
-      RelayHttpAuthGateInput,
-      {
-        readonly isOptionsPreflight: boolean;
-        readonly hasMatchedRoute: boolean;
-        readonly authMode: RelayHttpAuthMode | undefined;
-        readonly requiresBodySchema: boolean;
-      }
-    >(
-      'normalize_http_route_auth_context',
-      'http_route_match_context',
-      'normalized_http_auth_context',
-      'Pure',
-      (_ctx, input) => ({
-        isOptionsPreflight: input.method === 'OPTIONS',
-        hasMatchedRoute: input.matchedAuthMode !== null,
-        authMode: input.matchedAuthMode ?? undefined,
-        requiresBodySchema: input.hasBodySchema,
-      }),
-    ),
-    chip<
-      typeof RELAY_HTTP_AUTH_GATE_TABLE,
-      {
-        readonly isOptionsPreflight: boolean;
-        readonly hasMatchedRoute: boolean;
-        readonly authMode: RelayHttpAuthMode | undefined;
-        readonly requiresBodySchema: boolean;
-      },
-      RelayHttpAuthGateAction
-    >(
-      'decide_http_auth_gate_action',
-      'normalized_http_auth_context',
-      'http_auth_gate_action',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        isOptionsPreflight: facts.isOptionsPreflight,
-        hasMatchedRoute: facts.hasMatchedRoute,
-        authMode: facts.authMode,
-        requiresBodySchema: facts.requiresBodySchema,
-      }).action,
-    ),
-  ],
-);
+export const RELAY_HTTP_AUTH_GATE_CHIPS: WasmRelayChip<typeof RELAY_HTTP_AUTH_GATE_TABLE, RelayHttpAuthGateInput, RelayHttpAuthGateAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_HTTP_AUTH_GATE_TABLE; input: RelayHttpAuthGateInput }, RelayHttpAuthGateAction>(
+      'android_relay_http_auth_gate',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Relay Host WebSocket Registration Admission (@table:decisions + CompositeChip)
@@ -175,48 +129,14 @@ export interface RelayHostRegistrationChipInput {
   readonly hasExistingHost: boolean;
 }
 
-export const RELAY_HOST_REGISTRATION_ADMIT_CHIPS: CompositeChip<
-  typeof RELAY_HOST_REGISTRATION_TABLE,
-  RelayHostRegistrationChipInput,
-  RelayHostRegistrationAction
-> = bindTypedChips(
-  'relay.host_registration_admit.chips',
-  'host_ws_registration_request',
-  'host_ws_registration_action',
-  [
-    chip<
-      typeof RELAY_HOST_REGISTRATION_TABLE,
-      RelayHostRegistrationChipInput,
-      { readonly validRegistration: boolean; readonly hasExistingHost: boolean }
-    >(
-      'validate_host_registration_identity',
-      'host_ws_registration_request',
-      'validated_host_registration',
-      'Pure',
-      (_ctx, input) => ({
-        validRegistration:
-          input.isAuthenticated
-          && input.hostId.trim().length > 0
-          && input.deviceId.trim().length > 0,
-        hasExistingHost: input.hasExistingHost,
-      }),
-    ),
-    chip<
-      typeof RELAY_HOST_REGISTRATION_TABLE,
-      { readonly validRegistration: boolean; readonly hasExistingHost: boolean },
-      RelayHostRegistrationAction
-    >(
-      'decide_host_registration_action',
-      'validated_host_registration',
-      'host_ws_registration_action',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        validRegistration: facts.validRegistration,
-        hasExistingHost: facts.hasExistingHost,
-      }).action,
-    ),
-  ],
-);
+export const RELAY_HOST_REGISTRATION_ADMIT_CHIPS: WasmRelayChip<typeof RELAY_HOST_REGISTRATION_TABLE, RelayHostRegistrationChipInput, RelayHostRegistrationAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_HOST_REGISTRATION_TABLE; input: RelayHostRegistrationChipInput }, RelayHostRegistrationAction>(
+      'android_relay_host_registration',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Relay Client Peer Lease Admission (@table:decisions + CompositeChip)
@@ -331,93 +251,14 @@ export interface RelayClientPeerAdmitOutput {
   readonly rejectCloseReason: string | null;
 }
 
-export const RELAY_CLIENT_PEER_ADMIT_CHIPS: CompositeChip<
-  typeof RELAY_CLIENT_PEER_ADMIT_TABLE,
-  RelayClientPeerAdmitInput,
-  RelayClientPeerAdmitOutput
-> = bindTypedChips(
-  'relay.client_peer_admit.chips',
-  'client_peer_ws_request',
-  'client_peer_lease_decision',
-  [
-    chip<
-      typeof RELAY_CLIENT_PEER_ADMIT_TABLE,
-      RelayClientPeerAdmitInput,
-      {
-        readonly isAuthenticated: boolean;
-        readonly trimmedHostId: string;
-        readonly hasHostId: boolean;
-        readonly hasDeviceId: boolean;
-        readonly isTargetHostOnline: boolean;
-        readonly hasActiveLeasePeer: boolean;
-        readonly hasResumableIdlePeer: boolean;
-      }
-    >(
-      'inspect_client_peer_credentials_and_lease',
-      'client_peer_ws_request',
-      'normalized_client_peer_facts',
-      'Pure',
-      (_ctx, input) => {
-        const trimmedHostId = input.hostId.trim();
-        return {
-          isAuthenticated: input.isAuthenticated,
-          trimmedHostId,
-          hasHostId: trimmedHostId.length > 0,
-          hasDeviceId: input.deviceId.trim().length > 0,
-          isTargetHostOnline: input.isTargetHostOnline,
-          hasActiveLeasePeer: input.hasActiveLeasePeer,
-          hasResumableIdlePeer: input.hasResumableIdlePeer,
-        };
-      },
-    ),
-    chip<
-      typeof RELAY_CLIENT_PEER_ADMIT_TABLE,
-      {
-        readonly isAuthenticated: boolean;
-        readonly trimmedHostId: string;
-        readonly hasHostId: boolean;
-        readonly hasDeviceId: boolean;
-        readonly isTargetHostOnline: boolean;
-        readonly hasActiveLeasePeer: boolean;
-        readonly hasResumableIdlePeer: boolean;
-      },
-      RelayClientPeerAdmitOutput
-    >(
-      'decide_client_peer_lease_admission',
-      'normalized_client_peer_facts',
-      'client_peer_lease_decision',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isAuthenticated: facts.isAuthenticated,
-          hasHostId: facts.hasHostId,
-          hasDeviceId: facts.hasDeviceId,
-          isTargetHostOnline: facts.isTargetHostOnline,
-          hasActiveLeasePeer: facts.hasActiveLeasePeer,
-          hasResumableIdlePeer: facts.hasResumableIdlePeer,
-        });
-        const rejectErrorMessage =
-          row.action === 'reject-unauthorized-client'
-            ? 'unauthorized relay client'
-            : row.action === 'reject-missing-host-id'
-              ? 'hostId is required'
-              : row.action === 'reject-missing-device-id'
-                ? 'deviceId is required'
-                : row.action === 'reject-host-offline'
-                  ? `host ${facts.trimmedHostId} is offline`
-                  : null;
-        const rejectCloseReason =
-          row.action === 'reject-host-offline' ? 'host offline' : rejectErrorMessage;
-        return {
-          action: row.action,
-          rejectCloseCode: row.rejectCloseCode,
-          rejectErrorMessage,
-          rejectCloseReason,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_CLIENT_PEER_ADMIT_CHIPS: WasmRelayChip<typeof RELAY_CLIENT_PEER_ADMIT_TABLE, RelayClientPeerAdmitInput, RelayClientPeerAdmitOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_CLIENT_PEER_ADMIT_TABLE; input: RelayClientPeerAdmitInput }, RelayClientPeerAdmitOutput>(
+      'android_relay_client_peer_admit',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Relay Host Envelope Route (@table:decisions + CompositeChip)
@@ -500,66 +341,14 @@ export interface RelayHostEnvelopeRouteInput {
   readonly hasSignalMessage: boolean;
 }
 
-export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: CompositeChip<
-  typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE,
-  RelayHostEnvelopeRouteInput,
-  RelayHostEnvelopeRouteAction
-> = bindTypedChips(
-  'relay.host_envelope_route.chips',
-  'host_ws_envelope',
-  'host_envelope_route_action',
-  [
-    chip<
-      typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE,
-      RelayHostEnvelopeRouteInput,
-      {
-        readonly isCurrentHostSocket: boolean;
-        readonly isDirectoryUpdate: boolean;
-        readonly hasTargetPeerClient: boolean;
-        readonly isPeerClose: boolean;
-        readonly isForwardableOpenSignal: boolean;
-      }
-    >(
-      'classify_host_ws_envelope',
-      'host_ws_envelope',
-      'classified_host_envelope',
-      'Pure',
-      (_ctx, input) => ({
-        isCurrentHostSocket: input.isCurrentHostSocket,
-        isDirectoryUpdate: input.envelopeType === 'directory-update',
-        hasTargetPeerClient: input.hasPeerId && input.hasTargetPeerClient,
-        isPeerClose: input.envelopeType === 'relay-peer-close',
-        isForwardableOpenSignal:
-          input.envelopeType === 'relay-signal'
-          && input.hasSignalMessage
-          && input.isTargetPeerSocketOpen,
-      }),
-    ),
-    chip<
-      typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE,
-      {
-        readonly isCurrentHostSocket: boolean;
-        readonly isDirectoryUpdate: boolean;
-        readonly hasTargetPeerClient: boolean;
-        readonly isPeerClose: boolean;
-        readonly isForwardableOpenSignal: boolean;
-      },
-      RelayHostEnvelopeRouteAction
-    >(
-      'decide_host_envelope_route',
-      'classified_host_envelope',
-      'host_envelope_route_action',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        isCurrentHostSocket: facts.isCurrentHostSocket,
-        isDirectoryUpdate: facts.isDirectoryUpdate,
-        hasTargetPeerClient: facts.hasTargetPeerClient,
-        isPeerClose: facts.isPeerClose,
-        isForwardableOpenSignal: facts.isForwardableOpenSignal,
-      }).action,
-    ),
-  ],
-);
+export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: WasmRelayChip<typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE, RelayHostEnvelopeRouteInput, RelayHostEnvelopeRouteAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE; input: RelayHostEnvelopeRouteInput }, RelayHostEnvelopeRouteAction>(
+      'android_relay_host_envelope_route',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Wave 3 Ontology declarations (new server policy objects only)
@@ -621,86 +410,15 @@ export interface RelayUpdateStaticServeOutput {
   readonly rangeEnd: number;
 }
 
-interface NormalizedUpdateStaticFacts {
-  readonly fileExists: boolean;
-  readonly hasApplicableRange: boolean;
-  readonly rangeValid: boolean;
-  readonly omitBody: boolean;
-  readonly rangeStart: number;
-  readonly rangeEnd: number;
-}
 
-export const RELAY_UPDATE_STATIC_SERVE_CHIPS: CompositeChip<
-  typeof RELAY_UPDATE_STATIC_SERVE_TABLE,
-  RelayUpdateStaticServeInput,
-  RelayUpdateStaticServeOutput
-> = bindTypedChips(
-  'relay.update_static_serve.chips',
-  'update_static_request',
-  'update_static_serve_plan',
-  [
-    chip<
-      typeof RELAY_UPDATE_STATIC_SERVE_TABLE,
-      RelayUpdateStaticServeInput,
-      NormalizedUpdateStaticFacts
-    >(
-      'parse_update_static_range_request',
-      'update_static_request',
-      'normalized_update_static_facts',
-      'Pure',
-      (_ctx, input) => {
-        const trimmedRange = input.rangeHeader.trim();
-        const match = trimmedRange ? /^bytes=(\d+)-(\d*)$/.exec(trimmedRange) : null;
-        const hasApplicableRange = Boolean(input.fileExists && match && input.totalSize > 0);
-        if (!hasApplicableRange || !match) {
-          return {
-            fileExists: input.fileExists,
-            hasApplicableRange: false,
-            rangeValid: false,
-            omitBody: input.method === 'HEAD',
-            rangeStart: 0,
-            rangeEnd: Math.max(0, input.totalSize - 1),
-          };
-        }
-        const start = Number(match[1]);
-        const end = Math.min(match[2] ? Number(match[2]) : input.totalSize - 1, input.totalSize - 1);
-        const rangeValid = Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < input.totalSize;
-        return {
-          fileExists: input.fileExists,
-          hasApplicableRange: true,
-          rangeValid,
-          omitBody: input.method === 'HEAD',
-          rangeStart: start,
-          rangeEnd: end,
-        };
-      },
-    ),
-    chip<
-      typeof RELAY_UPDATE_STATIC_SERVE_TABLE,
-      NormalizedUpdateStaticFacts,
-      RelayUpdateStaticServeOutput
-    >(
-      'decide_update_static_serve_plan',
-      'normalized_update_static_facts',
-      'update_static_serve_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          fileExists: facts.fileExists,
-          hasApplicableRange: facts.hasApplicableRange,
-          rangeValid: facts.rangeValid,
-        });
-        return {
-          action: row.action,
-          statusCode: row.statusCode,
-          omitBody: facts.omitBody,
-          rangeStart: facts.rangeStart,
-          rangeEnd: facts.rangeEnd,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_UPDATE_STATIC_SERVE_CHIPS: WasmRelayChip<typeof RELAY_UPDATE_STATIC_SERVE_TABLE, RelayUpdateStaticServeInput, RelayUpdateStaticServeOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_UPDATE_STATIC_SERVE_TABLE; input: RelayUpdateStaticServeInput }, RelayUpdateStaticServeOutput>(
+      'android_relay_update_static_serve',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 6. Device Stream Frame Policy (@table:decisions + CompositeChip)
@@ -764,73 +482,15 @@ export interface RelayDeviceStreamFrameOutput {
   readonly shouldBindConnectionDeviceId: boolean;
 }
 
-interface NormalizedDeviceStreamFrameFacts {
-  readonly frameType: RelayDeviceStreamFrameType;
-  readonly hasEffectiveDeviceId: boolean;
-  readonly payloadMatchesConnection: boolean;
-  readonly effectiveDeviceId: string;
-  readonly shouldBindConnectionDeviceId: boolean;
-}
 
-export const RELAY_DEVICE_STREAM_FRAME_POLICY_CHIPS: CompositeChip<
-  typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE,
-  RelayDeviceStreamFrameInput,
-  RelayDeviceStreamFrameOutput
-> = bindTypedChips(
-  'relay.device_stream_frame_policy.chips',
-  'device_stream_frame_request',
-  'device_stream_frame_decision',
-  [
-    chip<
-      typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE,
-      RelayDeviceStreamFrameInput,
-      NormalizedDeviceStreamFrameFacts
-    >(
-      'inspect_device_stream_frame_identity',
-      'device_stream_frame_request',
-      'normalized_device_stream_frame_facts',
-      'Pure',
-      (_ctx, input) => {
-        const connectionDeviceId = input.connectionDeviceId.trim();
-        const payloadDeviceId = input.payloadDeviceId.trim();
-        const effectiveDeviceId = input.frameType === 'device-meta'
-          ? (payloadDeviceId || connectionDeviceId)
-          : connectionDeviceId;
-        const payloadMatchesConnection = !payloadDeviceId || payloadDeviceId === connectionDeviceId;
-        return {
-          frameType: input.frameType,
-          hasEffectiveDeviceId: effectiveDeviceId.length > 0,
-          payloadMatchesConnection,
-          effectiveDeviceId,
-          shouldBindConnectionDeviceId: input.frameType === 'device-meta' && connectionDeviceId.length === 0 && effectiveDeviceId.length > 0,
-        };
-      },
-    ),
-    chip<
-      typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE,
-      NormalizedDeviceStreamFrameFacts,
-      RelayDeviceStreamFrameOutput
-    >(
-      'decide_device_stream_frame_action',
-      'normalized_device_stream_frame_facts',
-      'device_stream_frame_decision',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          frameType: facts.frameType,
-          hasEffectiveDeviceId: facts.hasEffectiveDeviceId,
-          payloadMatchesConnection: facts.payloadMatchesConnection,
-        });
-        return {
-          action: row.action,
-          errorKind: row.errorKind,
-          effectiveDeviceId: facts.effectiveDeviceId,
-          shouldBindConnectionDeviceId: facts.shouldBindConnectionDeviceId,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_DEVICE_STREAM_FRAME_POLICY_CHIPS: WasmRelayChip<typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, RelayDeviceStreamFrameInput, RelayDeviceStreamFrameOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE; input: RelayDeviceStreamFrameInput }, RelayDeviceStreamFrameOutput>(
+      'android_relay_device_stream_frame',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 7. Client Peer Signal Forward Policy (@table:decisions + CompositeChip)
@@ -869,52 +529,14 @@ export interface RelayClientSignalForwardOutput {
   readonly closePeerAfterForward: boolean;
 }
 
-export const RELAY_CLIENT_SIGNAL_FORWARD_CHIPS: CompositeChip<
-  typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE,
-  RelayClientSignalForwardInput,
-  RelayClientSignalForwardOutput
-> = bindTypedChips(
-  'relay.client_signal_forward.chips',
-  'client_signal_forward_request',
-  'client_signal_forward_plan',
-  [
-    chip<
-      typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE,
-      RelayClientSignalForwardInput,
-      { readonly isCloseSignal: boolean; readonly isHostSocketOpen: boolean }
-    >(
-      'classify_client_signal_forward',
-      'client_signal_forward_request',
-      'classified_client_signal_forward',
-      'Pure',
-      (_ctx, input) => ({
-        isCloseSignal: input.messageType === 'rtc-close',
-        isHostSocketOpen: input.isHostSocketOpen,
-      }),
-    ),
-    chip<
-      typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE,
-      { readonly isCloseSignal: boolean; readonly isHostSocketOpen: boolean },
-      RelayClientSignalForwardOutput
-    >(
-      'decide_client_signal_forward_plan',
-      'classified_client_signal_forward',
-      'client_signal_forward_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isCloseSignal: facts.isCloseSignal,
-          isHostSocketOpen: facts.isHostSocketOpen,
-        });
-        return {
-          action: row.action,
-          forwardToHost: row.forwardToHost,
-          closePeerAfterForward: row.closePeerAfterForward,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_CLIENT_SIGNAL_FORWARD_CHIPS: WasmRelayChip<typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE, RelayClientSignalForwardInput, RelayClientSignalForwardOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE; input: RelayClientSignalForwardInput }, RelayClientSignalForwardOutput>(
+      'android_relay_client_signal_forward',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Static Update File Streaming Helper

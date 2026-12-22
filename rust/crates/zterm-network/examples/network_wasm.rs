@@ -232,6 +232,17 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::android_traversal_relay::{
+    android_relay_client_peer_admit_chips, android_relay_client_signal_forward_chips,
+    android_relay_device_stream_frame_chips, android_relay_host_envelope_route_chips,
+    android_relay_host_registration_chips, android_relay_http_auth_gate_chips,
+    android_relay_store_account_auth_chips, android_relay_store_challenge_consume_chips,
+    android_relay_store_daemon_directory_chips, android_relay_store_machine_access_chips,
+    android_relay_store_machine_enroll_chips, android_relay_store_offline_device_cleanup_chips,
+    android_relay_store_token_lifecycle_chips, android_relay_store_token_retention_chips,
+    android_relay_update_static_serve_chips, RelayValueRequest,
+    DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY,
+};
 use zterm_network::cli_terminal_session::{
     cli_terminal_session_connection_event_chips, cli_terminal_session_exit_synthesis_chips,
     cli_terminal_session_local_command_chips, cli_terminal_session_stage_failure_chips,
@@ -1666,6 +1677,81 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_daemon_management_readonly_preflight" => {
             let r: CliDaemonReadOnlyPreflightRequest = parse(req)?;
             let out: CliDaemonReadOnlyPreflightOutput = cli_daemon_management_readonly_preflight_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_http_auth_gate" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_http_auth_gate_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_host_registration" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_host_registration_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_client_peer_admit" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_client_peer_admit_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_host_envelope_route" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_host_envelope_route_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_update_static_serve" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_update_static_serve_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_device_stream_frame" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_device_stream_frame_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_client_signal_forward" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_client_signal_forward_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_challenge_consume" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_challenge_consume_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_offline_device_cleanup" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_offline_device_cleanup_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_machine_enroll" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_machine_enroll_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_machine_access" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_machine_access_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_account_auth" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_account_auth_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_token_lifecycle" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_token_lifecycle_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_token_retention" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_token_retention_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_relay_store_daemon_directory" => {
+            let r: RelayValueRequest = parse(req)?;
+            let out: serde_json::Value = android_relay_store_daemon_directory_chips().run(&DEFAULT_ANDROID_TRAVERSAL_RELAY_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_terminal_session_local_command" => {
