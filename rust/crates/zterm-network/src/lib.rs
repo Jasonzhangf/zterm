@@ -39,6 +39,7 @@ pub mod socket_backends;
 pub mod traversal_socket;
 pub mod network_diagnostics;
 pub mod recovery_gate;
+pub mod receiver_engine;
 pub mod traversal_config;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
@@ -430,6 +431,7 @@ mod zero_branch_tests {
             ("traversal_socket.rs", include_str!("traversal_socket.rs")),
             ("network_diagnostics.rs", include_str!("network_diagnostics.rs")),
             ("recovery_gate.rs", include_str!("recovery_gate.rs")),
+            ("receiver_engine.rs", include_str!("receiver_engine.rs")),
         ];
         for (name, raw) in files {
             assert!(
