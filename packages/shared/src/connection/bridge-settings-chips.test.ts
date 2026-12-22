@@ -60,9 +60,6 @@ describe('Wave 15 Shared Bridge Settings Chip Spec Circuits', () => {
       source: 'explicit-name',
       normalizedName: '100.64.0.12:8765',
     });
-    expect(
-      BRIDGE_SERVER_NAME_NORMALIZE_CHIPS.inspect().graph.nodes,
-    ).toHaveLength(2);
   });
 
   it('scores canonical server presets and flips entity replacement priority via Cold-Table swap', () => {

@@ -32,6 +32,7 @@ pub mod recovery_policy;
 pub mod endpoint_host;
 pub mod route_health;
 pub mod route_selector;
+pub mod bridge_settings;
 pub mod traversal_config;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
@@ -416,6 +417,7 @@ mod zero_branch_tests {
             ("endpoint_host.rs", include_str!("endpoint_host.rs")),
             ("route_health.rs", include_str!("route_health.rs")),
             ("route_selector.rs", include_str!("route_selector.rs")),
+            ("bridge_settings.rs", include_str!("bridge_settings.rs")),
         ];
         for (name, raw) in files {
             assert!(
