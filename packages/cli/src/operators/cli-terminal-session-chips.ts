@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliTerminalSessionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Session Local Command Route Policy
@@ -78,16 +77,6 @@ export const CLI_SESSION_LOCAL_COMMAND_ROUTE_TABLE: readonly CliSessionLocalComm
     },
   ]);
 
-const KNOWN_LOCAL_COMMANDS = new Set<CliSessionKnownLocalCommand>([
-  'close',
-  'scroll-up',
-  'scroll-down',
-  'page-up',
-  'page-down',
-  'pan-left',
-  'pan-right',
-]);
-
 export interface CliSessionLocalCommandRouteHotInput {
   readonly command: string;
 }
@@ -97,52 +86,18 @@ export interface CliSessionLocalCommandRouteOutput {
   readonly delta: number;
 }
 
-export const CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS: CompositeChip<
+export const CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS: WasmCliTerminalSessionChip<
   readonly CliSessionLocalCommandRouteRow[],
   CliSessionLocalCommandRouteHotInput,
   CliSessionLocalCommandRouteOutput
-> = bindTypedChips(
-  'cli_terminal_session.local_command_route.chips',
-  'cli_local_command_facts',
-  'cli_local_command_route_plan',
-  [
-    chip<
-      readonly CliSessionLocalCommandRouteRow[],
-      CliSessionLocalCommandRouteHotInput,
-      { readonly commandKey: CliSessionKnownLocalCommand }
-    >(
-      'normalize_cli_local_command_key',
-      'cli_local_command_facts',
-      'normalized_cli_local_command_key',
-      'Pure',
-      (_table, input) => {
-        const trimmed = input.command.trim() as CliSessionKnownLocalCommand;
-        return {
-          commandKey: KNOWN_LOCAL_COMMANDS.has(trimmed) ? trimmed : 'follow',
-        };
-      },
-    ),
-    chip<
-      readonly CliSessionLocalCommandRouteRow[],
-      { readonly commandKey: CliSessionKnownLocalCommand },
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSessionLocalCommandRouteRow[]; input: CliSessionLocalCommandRouteHotInput },
       CliSessionLocalCommandRouteOutput
-    >(
-      'decide_cli_local_command_route',
-      'normalized_cli_local_command_key',
-      'cli_local_command_route_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          commandKey: facts.commandKey,
-        });
-        return {
-          action: row.action,
-          delta: row.delta,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_terminal_session_local_command', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Session Connection Event Route
@@ -270,70 +225,18 @@ export interface CliSessionConnectionEventHotInput {
   readonly hasReliableQueue: boolean;
 }
 
-interface ClassifiedCliSessionConnectionEventFacts {
-  readonly cleanupStarted: boolean;
-  readonly eventKind: CliSessionConnectionEventKind;
-  readonly eligibleForCurrentSession: boolean;
-}
-
-export const CLI_SESSION_CONNECTION_EVENT_CHIPS: CompositeChip<
+export const CLI_SESSION_CONNECTION_EVENT_CHIPS: WasmCliTerminalSessionChip<
   readonly CliSessionConnectionEventRow[],
   CliSessionConnectionEventHotInput,
   CliSessionConnectionEventAction
-> = bindTypedChips(
-  'cli_terminal_session.connection_event_route.chips',
-  'cli_connection_event_facts',
-  'cli_connection_event_action',
-  [
-    chip<
-      readonly CliSessionConnectionEventRow[],
-      CliSessionConnectionEventHotInput,
-      ClassifiedCliSessionConnectionEventFacts
-    >(
-      'classify_cli_connection_event_facts',
-      'cli_connection_event_facts',
-      'classified_cli_connection_event_facts',
-      'Pure',
-      (_table, input) => {
-        const rawKind = input.eventType as CliSessionConnectionEventKind;
-        const eventKind: CliSessionConnectionEventKind = KNOWN_CONN_EVENTS.has(rawKind)
-          ? rawKind
-          : 'other';
-        const eligibleForCurrentSession =
-          eventKind === 'channel-opened'
-            ? input.matchesBindingSessionAndStableId && !input.hasOpenedChannelId
-            : eventKind === 'channel-message'
-              ? input.matchesOpenedChannelId && !input.isInputAckChannelMessage
-              : eventKind === 'input-ack'
-                ? input.matchesOpenedChannelId && input.hasReliableQueue
-                : eventKind === 'channel-closed'
-                  ? input.matchesOpenedChannelId
-                  : true;
-        return {
-          cleanupStarted: input.cleanupStarted,
-          eventKind,
-          eligibleForCurrentSession,
-        };
-      },
-    ),
-    chip<
-      readonly CliSessionConnectionEventRow[],
-      ClassifiedCliSessionConnectionEventFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSessionConnectionEventRow[]; input: CliSessionConnectionEventHotInput },
       CliSessionConnectionEventAction
-    >(
-      'decide_cli_connection_event_action',
-      'classified_cli_connection_event_facts',
-      'cli_connection_event_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          cleanupStarted: facts.cleanupStarted,
-          eventKind: facts.eventKind,
-          eligibleForCurrentSession: facts.eligibleForCurrentSession,
-        }).action,
-    ),
-  ],
-);
+    >('cli_terminal_session_connection_event', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Session Terminal Exit Synthesis
@@ -392,89 +295,23 @@ export interface CliSessionTerminalExitHotInput {
   readonly cleanupStagesCsv?: string;
 }
 
-interface ClassifiedCliSessionTerminalExitFacts {
-  readonly baseExitCode: number;
-  readonly terminalMessage?: string;
-  readonly inputFailureKind: 'none' | 'uncertain' | 'rejected';
-  readonly inputFailureCode: string;
-  readonly inputFailureMessage?: string;
-  readonly cleanupFailed: boolean;
-  readonly cleanupStagesLabel: string;
-}
-
 export interface CliSessionTerminalExitOutput {
   readonly exitCode: number;
   readonly message?: string;
 }
 
-export const CLI_SESSION_TERMINAL_EXIT_CHIPS: CompositeChip<
+export const CLI_SESSION_TERMINAL_EXIT_CHIPS: WasmCliTerminalSessionChip<
   readonly CliSessionTerminalExitRow[],
   CliSessionTerminalExitHotInput,
   CliSessionTerminalExitOutput
-> = bindTypedChips(
-  'cli_terminal_session.exit_synthesis.chips',
-  'cli_terminal_exit_facts',
-  'cli_terminal_exit_result',
-  [
-    chip<
-      readonly CliSessionTerminalExitRow[],
-      CliSessionTerminalExitHotInput,
-      ClassifiedCliSessionTerminalExitFacts
-    >(
-      'classify_cli_terminal_exit_facts',
-      'cli_terminal_exit_facts',
-      'classified_cli_terminal_exit_facts',
-      'Pure',
-      (_table, input) => ({
-        baseExitCode: input.terminalExitCode ?? 0,
-        terminalMessage: input.terminalMessage,
-        inputFailureKind:
-          input.inputFailureKind === 'uncertain' || input.inputFailureKind === 'rejected'
-            ? input.inputFailureKind
-            : 'none',
-        inputFailureCode: input.inputFailureCode || 'unknown_error',
-        inputFailureMessage: input.inputFailureMessage,
-        cleanupFailed: input.cleanupFailed,
-        cleanupStagesLabel: input.cleanupStagesCsv?.trim() || 'cleanup',
-      }),
-    ),
-    chip<
-      readonly CliSessionTerminalExitRow[],
-      ClassifiedCliSessionTerminalExitFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSessionTerminalExitRow[]; input: CliSessionTerminalExitHotInput },
       CliSessionTerminalExitOutput
-    >(
-      'decide_cli_terminal_exit_result',
-      'classified_cli_terminal_exit_facts',
-      'cli_terminal_exit_result',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          inputFailureKind: facts.inputFailureKind,
-          cleanupFailed: facts.cleanupFailed,
-        });
-        const exitCode =
-          row.forceNonZeroExit && facts.baseExitCode === 0
-            ? 1
-            : facts.baseExitCode;
-        const message =
-          row.messageSource === 'uncertain-input-failure'
-            ? [
-                '部分输入可能已被远端接受，结果未确认。',
-                '已停止后续输入并断开。请检查远端状态后重连。',
-                `原因：${facts.inputFailureCode}`,
-              ].join('')
-            : row.messageSource === 'rejected-input-failure'
-              ? facts.inputFailureMessage
-                || `输入未被接受（${facts.inputFailureCode}）。`
-              : row.messageSource === 'terminal-or-cleanup-failure'
-                ? facts.terminalMessage
-                  ?? `本地终端恢复失败（${facts.cleanupStagesLabel}）。`
-                : facts.terminalMessage;
-        return message === undefined ? { exitCode } : { exitCode, message };
-      },
-    ),
-  ],
-);
+    >('cli_terminal_session_exit_synthesis', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Session Stage Failure & Signal Policy
@@ -575,80 +412,21 @@ export interface CliSessionStageFailureHotInput {
   readonly safeCode?: string | null;
 }
 
-interface ClassifiedCliSessionStageFailureFacts {
-  readonly stageKey: CliSessionFailureStageKey;
-  readonly safeCode: string;
-}
-
 export interface CliSessionStageFailureOutput {
   readonly exitCode: number;
   readonly cleanupKind: 'signal' | 'epipe' | 'input-failure' | 'network-error';
   readonly message?: string;
 }
 
-export const CLI_SESSION_STAGE_FAILURE_CHIPS: CompositeChip<
+export const CLI_SESSION_STAGE_FAILURE_CHIPS: WasmCliTerminalSessionChip<
   readonly CliSessionStageFailureRow[],
   CliSessionStageFailureHotInput,
   CliSessionStageFailureOutput
-> = bindTypedChips(
-  'cli_terminal_session.stage_failure_policy.chips',
-  'cli_stage_failure_facts',
-  'cli_stage_failure_plan',
-  [
-    chip<
-      readonly CliSessionStageFailureRow[],
-      CliSessionStageFailureHotInput,
-      ClassifiedCliSessionStageFailureFacts
-    >(
-      'classify_cli_stage_failure_facts',
-      'cli_stage_failure_facts',
-      'classified_cli_stage_failure_facts',
-      'Pure',
-      (_table, input) => {
-        const stageKey: CliSessionFailureStageKey =
-          input.signal === 'SIGINT'
-            ? 'signal-sigint'
-            : input.signal === 'SIGTERM'
-              ? 'signal-sigterm'
-              : input.signal === 'SIGHUP'
-                ? 'signal-sighup'
-                : input.stage === 'output' && input.isEpipe
-                  ? 'output-epipe'
-                  : input.stage === 'open'
-                    || input.stage === 'input'
-                    || input.stage === 'output'
-                    || input.stage === 'auth'
-                    ? input.stage
-                    : 'connection';
-        return {
-          stageKey,
-          safeCode: input.safeCode?.trim() || 'unknown_error',
-        };
-      },
-    ),
-    chip<
-      readonly CliSessionStageFailureRow[],
-      ClassifiedCliSessionStageFailureFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSessionStageFailureRow[]; input: CliSessionStageFailureHotInput },
       CliSessionStageFailureOutput
-    >(
-      'decide_cli_stage_failure_plan',
-      'classified_cli_stage_failure_facts',
-      'cli_stage_failure_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          stageKey: facts.stageKey,
-        });
-        const message =
-          row.messagePrefix === null
-            ? undefined
-            : row.includeSafeCode
-              ? `${row.messagePrefix}（${facts.safeCode}）。`
-              : row.messagePrefix;
-        return message === undefined
-          ? { exitCode: row.exitCode, cleanupKind: row.cleanupKind }
-          : { exitCode: row.exitCode, cleanupKind: row.cleanupKind, message };
-      },
-    ),
-  ],
-);
+    >('cli_terminal_session_stage_failure', { table, input });
+  },
+};
