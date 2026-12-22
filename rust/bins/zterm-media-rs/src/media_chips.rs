@@ -273,15 +273,13 @@ fn chip_compute_allocated_bitrate(
     cold: &EncoderUplinkColdPolicy,
     classified: ClassifiedUplinkDemand,
 ) -> Result<u32, String> {
-    match classified.mode {
-        UplinkAllocationMode::KeepRequested => Ok(classified.demand_bitrate_bps),
-        UplinkAllocationMode::ScaleProportionalWithFloor => {
-            let scaled = ((classified.demand_bitrate_bps as u64)
-                .saturating_mul(classified.max_uplink_bps as u64)
-                / classified.total_demanded_bps.max(1)) as u32;
-            Ok(scaled.max(cold.min_encoder_bitrate_bps).min(classified.demand_bitrate_bps))
-        }
-    }
+    let scaled = ((classified.demand_bitrate_bps as u64)
+        .saturating_mul(classified.max_uplink_bps as u64)
+        / classified.total_demanded_bps.max(1)) as u32;
+    let scaled = scaled.max(cold.min_encoder_bitrate_bps).min(classified.demand_bitrate_bps);
+    let keep = classified.demand_bitrate_bps;
+    let scale = classified.mode == UplinkAllocationMode::ScaleProportionalWithFloor;
+    Ok([keep, scaled][scale as usize])
 }
 #[compile_chips(typed)]
 pub fn encoder_uplink_scale_chips() -> impl CompositeChip<EncoderUplinkColdPolicy, EncoderUplinkHotInput, u32> {
@@ -346,32 +344,26 @@ fn chip_lookup_canonical_grid(
     let safe_w = hot.cell_w.max(1.0);
     let safe_h = hot.cell_h.max(1.0);
     let is_unified = (safe_w / safe_h - cold.unified_cell_aspect).abs() < cold.aspect_tolerance;
-    let table_hit = if is_unified {
-        table_engine::find_rule(cold.rules, |r| r.window_count == n)
-            .map_err(str::to_string)?
-            .map(|r| (r.cols, r.rows))
-    } else {
-        None
-    };
+    let table_hit = table_engine::find_rule(cold.rules, |r| is_unified && r.window_count == n)
+        .map_err(str::to_string)?
+        .map(|r| (r.cols, r.rows));
     Ok(NormalizedGridQuery { n, safe_w, safe_h, table_hit })
 }
 fn chip_score_fallback_grid(
     cold: &NearSquareGridColdPolicy,
     query: NormalizedGridQuery,
 ) -> Result<(usize, usize), String> {
-    if let Some(grid) = query.table_hit {
-        return Ok(grid);
-    }
-    let (mut best_cols, mut best_rows, mut best_score) = (1usize, query.n, f64::INFINITY);
-    for cols in 1..=query.n {
-        let rows = (query.n + cols - 1) / cols;
-        let (total_w, total_h) = ((cols as f64) * query.safe_w, (rows as f64) * query.safe_h);
-        let score = total_w * total_h * (1.0 + cold.aspect_penalty_weight * (total_w / total_h).ln().abs());
-        if score < best_score {
-            (best_score, best_cols, best_rows) = (score, cols, rows);
-        }
-    }
-    Ok((best_cols, best_rows))
+    let fallback = (1..=query.n)
+        .map(|cols| {
+            let rows = (query.n + cols - 1) / cols;
+            let (total_w, total_h) = ((cols as f64) * query.safe_w, (rows as f64) * query.safe_h);
+            let score = total_w * total_h * (1.0 + cold.aspect_penalty_weight * (total_w / total_h).ln().abs());
+            (score, cols, rows)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, cols, rows)| (cols, rows))
+        .unwrap_or((1, query.n));
+    Ok(query.table_hit.unwrap_or(fallback))
 }
 #[compile_chips(typed)]
 pub fn near_square_grid_chips() -> impl CompositeChip<NearSquareGridColdPolicy, NearSquareGridHotInput, (usize, usize)> {
@@ -541,11 +533,13 @@ fn chip_scale_stage_slot_dimensions(
     canvas: UsableStageCanvas,
 ) -> Result<ScaledStageSlot, String> {
     let (mut slot_w, mut slot_h) = (canvas.desired_w.max(cold.min_slot_w), canvas.desired_h.max(cold.min_slot_h));
-    if slot_w > canvas.usable_w || slot_h > canvas.usable_h {
-        let scale = (canvas.usable_w / slot_w).min(canvas.usable_h / slot_h);
-        slot_w = (slot_w * scale).floor().max(cold.min_slot_w);
-        slot_h = (slot_h * scale).floor().max(cold.min_slot_h);
-    }
+    let exceeds = slot_w > canvas.usable_w || slot_h > canvas.usable_h;
+    let scale = (canvas.usable_w / slot_w.max(f64::EPSILON)).min(canvas.usable_h / slot_h.max(f64::EPSILON));
+    let scaled_slot = (
+        (slot_w * scale).floor().max(cold.min_slot_w),
+        (slot_h * scale).floor().max(cold.min_slot_h),
+    );
+    (slot_w, slot_h) = [(slot_w, slot_h), scaled_slot][exceeds as usize];
     Ok(ScaledStageSlot { usable_w: canvas.usable_w, usable_h: canvas.usable_h, slot_w, slot_h })
 }
 fn chip_pack_stage_grid_counts(
@@ -676,15 +670,16 @@ pub fn stream_switch_target_chips() -> impl CompositeChip<SwitchTargetColdPolicy
         ],
     )
 }
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteRouteAction {
-    DesktopOrFocus,
-    UseActiveWindow,
-    UseParsedWindowVerified,
-    RejectTargetNotInStream,
-    RejectStreamNotActive,
-    RejectDesktopTargetNotActive,
-    RejectTargetNotActive,
+    DesktopOrFocus = 0,
+    UseActiveWindow = 1,
+    UseParsedWindowVerified = 2,
+    RejectTargetNotInStream = 3,
+    RejectStreamNotActive = 4,
+    RejectDesktopTargetNotActive = 5,
+    RejectTargetNotActive = 6,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct ClipboardPasteTargetRule {
@@ -805,20 +800,24 @@ fn chip_decide_clipboard_paste_route(
     })
     .map_err(str::to_string)?
     .ok_or_else(|| "CLIPBOARD_PASTE_TARGET_NO_MATCH".to_string())?;
-    Ok(match row.action {
-        PasteRouteAction::DesktopOrFocus => PasteRouteOutcome::DesktopOrCurrentFocus,
-        PasteRouteAction::UseActiveWindow => PasteRouteOutcome::AppWindow {
+    let outcomes = [
+        PasteRouteOutcome::DesktopOrCurrentFocus,
+        PasteRouteOutcome::AppWindow {
             pid: facts.active_candidate.0,
             window_id: facts.active_candidate.1,
             verify_os_window: false,
         },
-        PasteRouteAction::UseParsedWindowVerified => PasteRouteOutcome::AppWindow {
+        PasteRouteOutcome::AppWindow {
             pid: facts.parsed_candidate.0,
             window_id: facts.parsed_candidate.1,
             verify_os_window: true,
         },
-        reject => PasteRouteOutcome::Rejected(reject),
-    })
+        PasteRouteOutcome::Rejected(PasteRouteAction::RejectTargetNotInStream),
+        PasteRouteOutcome::Rejected(PasteRouteAction::RejectStreamNotActive),
+        PasteRouteOutcome::Rejected(PasteRouteAction::RejectDesktopTargetNotActive),
+        PasteRouteOutcome::Rejected(PasteRouteAction::RejectTargetNotActive),
+    ];
+    Ok(outcomes[row.action as usize])
 }
 #[compile_chips(typed)]
 pub fn clipboard_paste_target_chips() -> impl CompositeChip<
@@ -925,18 +924,22 @@ fn chip_decide_capture_profile(cold: &StreamCaptureProfileColdPolicy, f: Classif
     let row = table_engine::find_rule(cold.rules, |r| {
         r.relay_only == f.relay_only && r.is_smooth == f.is_smooth && r.exceeds_relay_cap.is_none_or(|v| v == f.exceeds_relay_cap)
     }).map_err(str::to_string)?.ok_or_else(|| "STREAM_CAPTURE_PROFILE_NO_MATCH".to_string())?;
-    let (capture_width, capture_height) = match row.resolution_mode {
-        CaptureResolutionLockMode::DownscaleRelaySmoothCap => {
-            let scale = (cold.relay_smooth_max_width as f64 / f.clamped_w as f64).min(cold.relay_smooth_max_height as f64 / f.clamped_h as f64);
-            ((((f.clamped_w as f64 * scale).round() as u32).clamp(cold.min_width, cold.relay_smooth_max_width)) & !1,
-             (((f.clamped_h as f64 * scale).round() as u32).clamp(cold.min_height, cold.relay_smooth_max_height)) & !1)
-        }
-        CaptureResolutionLockMode::KeepClampedRequest => (f.clamped_w, f.clamped_h),
-    };
-    let fps_cap = if row.cap_non_smooth_relay_fps { cold.relay_non_smooth_max_fps } else { cold.default_max_fps };
+    let scale = (cold.relay_smooth_max_width as f64 / f.clamped_w as f64)
+        .min(cold.relay_smooth_max_height as f64 / f.clamped_h as f64);
+    let downscale = (
+        (((f.clamped_w as f64 * scale).round() as u32).clamp(cold.min_width, cold.relay_smooth_max_width)) & !1,
+        (((f.clamped_h as f64 * scale).round() as u32).clamp(cold.min_height, cold.relay_smooth_max_height)) & !1,
+    );
+    let keep = (f.clamped_w, f.clamped_h);
+    let (capture_width, capture_height) = [
+        keep,
+        downscale,
+    ][(row.resolution_mode == CaptureResolutionLockMode::DownscaleRelaySmoothCap) as usize];
+    let fps_cap = [cold.default_max_fps, cold.relay_non_smooth_max_fps][row.cap_non_smooth_relay_fps as usize];
+    let max_allowed_bps = [cold.direct_max_bitrate_bps, cold.relay_max_bitrate_bps][row.use_relay_bitrate_cap as usize];
     Ok(StreamCaptureProfilePlan {
         capture_width, capture_height,
-        max_allowed_bps: if row.use_relay_bitrate_cap { cold.relay_max_bitrate_bps } else { cold.direct_max_bitrate_bps },
+        max_allowed_bps,
         initial_fps: f.requested_fps.clamp(1, fps_cap.max(1)),
         clamped_gop: f.requested_gop.clamp(1, cold.max_gop_sec.max(1)),
         shows_cursor: f.cursor_visible,
@@ -1313,20 +1316,20 @@ fn chip_project_subscriber_demand(
     decided: Tagged<SubscriberDemandPlan, EffectiveSubscriberDemand>,
 ) -> Result<Option<EffectiveSubscriberDemand>, String> {
     let (plan, carry) = (decided.value, decided.payload);
-    Ok(plan.include.then(|| match plan.shape {
-        DemandShape::Keep => carry,
-        DemandShape::PausedFloor => EffectiveSubscriberDemand {
-            demand: EncodingDemand {
-                bitrate_bps: cold.paused_bitrate_bps,
-                fps: cold.paused_fps,
-                gop: carry.demand.gop.max(cold.paused_min_gop_sec),
-                shows_cursor: false,
-                game_mode: false,
-            },
-            is_focused: false,
-            sub_constrained: carry.sub_constrained,
+    let paused = EffectiveSubscriberDemand {
+        demand: EncodingDemand {
+            bitrate_bps: cold.paused_bitrate_bps,
+            fps: cold.paused_fps,
+            gop: carry.demand.gop.max(cold.paused_min_gop_sec),
+            shows_cursor: false,
+            game_mode: false,
         },
-    }))
+        is_focused: false,
+        sub_constrained: carry.sub_constrained,
+    };
+    let keep = carry;
+    let projected = [paused, keep][(plan.shape == DemandShape::Keep) as usize];
+    Ok([None, Some(projected)][plan.include as usize])
 }
 #[compile_chips(typed)]
 pub(crate) fn subscriber_demand_chips(
@@ -1407,20 +1410,37 @@ pub(crate) fn focus_claim_chips() -> impl CompositeChip<FocusClaimColdPolicy, Fo
 
 use crate::stream_start::{CaptureSource, VirtualAdaptedTarget};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VirtualAdmissionPlan {
-    AllowNonVirtual,
-    AllowPureVirtualDisplay,
-    AllowAdaptedSingleApp,
-    Reject(&'static str),
+pub(crate) struct VirtualAdmissionPlan {
+    pub allow: bool,
+    pub adapted: bool,
+    pub rejection: &'static str,
+}
+
+impl VirtualAdmissionPlan {
+    pub(crate) const fn allow_non_virtual() -> Self {
+        Self { allow: true, adapted: false, rejection: "" }
+    }
+
+    pub(crate) const fn allow_pure_virtual_display() -> Self {
+        Self { allow: true, adapted: false, rejection: "" }
+    }
+
+    pub(crate) const fn allow_adapted_single_app() -> Self {
+        Self { allow: true, adapted: true, rejection: "" }
+    }
+
+    pub(crate) const fn reject(message: &'static str) -> Self {
+        Self { allow: false, adapted: false, rejection: message }
+    }
 }
 // (source_valid, source_is_virtual_display, no_selected_targets, single_adaptable_app) -> plan
 // @table:decisions object=VirtualDisplay module=media_chips
 pub(crate) const VIRTUAL_DISPLAY_ADMISSION_TABLE: &[FlagRow<VirtualAdmissionPlan, 4>] = &[
-    FlagRow { when: [NOT, ANY, ANY, ANY], out: VirtualAdmissionPlan::Reject("来源 ID 无效。请刷新来源列表。") },
-    FlagRow { when: [IS, NOT, ANY, ANY], out: VirtualAdmissionPlan::AllowNonVirtual },
-    FlagRow { when: [IS, IS, IS, ANY], out: VirtualAdmissionPlan::AllowPureVirtualDisplay },
-    FlagRow { when: [IS, IS, NOT, IS], out: VirtualAdmissionPlan::AllowAdaptedSingleApp },
-    FlagRow { when: [IS, IS, NOT, NOT], out: VirtualAdmissionPlan::Reject("虚拟适配屏仅支持独立桌面或单应用手机适配，多窗组合请使用 1+3 模式。") },
+    FlagRow { when: [NOT, ANY, ANY, ANY], out: VirtualAdmissionPlan::reject("来源 ID 无效。请刷新来源列表。") },
+    FlagRow { when: [IS, NOT, ANY, ANY], out: VirtualAdmissionPlan::allow_non_virtual() },
+    FlagRow { when: [IS, IS, IS, ANY], out: VirtualAdmissionPlan::allow_pure_virtual_display() },
+    FlagRow { when: [IS, IS, NOT, IS], out: VirtualAdmissionPlan::allow_adapted_single_app() },
+    FlagRow { when: [IS, IS, NOT, NOT], out: VirtualAdmissionPlan::reject("虚拟适配屏仅支持独立桌面或单应用手机适配，多窗组合请使用 1+3 模式。") },
 ];
 pub(crate) type VirtualAdmissionColdPolicy = FlagRowPolicy<'static, VirtualAdmissionPlan, 4>;
 pub(crate) const DEFAULT_VIRTUAL_ADMISSION_COLD_POLICY: VirtualAdmissionColdPolicy =
@@ -1454,11 +1474,10 @@ fn chip_project_virtual_admission(
     _cold: &VirtualAdmissionColdPolicy,
     decided: Tagged<VirtualAdmissionPlan, Option<VirtualAdaptedTarget>>,
 ) -> Result<VirtualAdmissionOutcome, String> {
-    Ok(match decided.value {
-        VirtualAdmissionPlan::AllowNonVirtual | VirtualAdmissionPlan::AllowPureVirtualDisplay => Ok(None),
-        VirtualAdmissionPlan::AllowAdaptedSingleApp => Ok(decided.payload),
-        VirtualAdmissionPlan::Reject(message) => Err(message),
-    })
+    let plan = decided.value;
+    let allowed: VirtualAdmissionOutcome = Ok([None, decided.payload][plan.adapted as usize]);
+    let selected: VirtualAdmissionOutcome = [Err(plan.rejection), allowed][plan.allow as usize].clone();
+    Ok(selected)
 }
 #[compile_chips(typed)]
 pub(crate) fn virtual_admission_chips(
@@ -1979,7 +1998,7 @@ mod tests {
         };
         assert_eq!(virtual_admission_chips().run(&DEFAULT_VIRTUAL_ADMISSION_COLD_POLICY, virt_hot).unwrap(), Ok(None));
         static REJECT_PURE_VIRTUAL: &[FlagRow<VirtualAdmissionPlan, 4>] = &[
-            FlagRow { when: [IS, IS, IS, ANY], out: VirtualAdmissionPlan::Reject("blocked") },
+            FlagRow { when: [IS, IS, IS, ANY], out: VirtualAdmissionPlan::reject("blocked") },
         ];
         assert_eq!(
             virtual_admission_chips().run(&FlagRowPolicy { rules: REJECT_PURE_VIRTUAL }, virt_hot).unwrap(),

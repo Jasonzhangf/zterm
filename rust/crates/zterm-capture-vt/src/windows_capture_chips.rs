@@ -103,11 +103,11 @@ fn chip_decide_encoder_source(
     })
     .map_err(str::to_string)?
     .ok_or_else(|| "WINDOWS_ENCODER_SELECT_NO_MATCH".to_string())?;
-    let backend = match row.source {
-        WindowsEncoderSource::Fixed(backend) => Some(backend),
-        WindowsEncoderSource::EnvOverride => facts.override_backend,
-        WindowsEncoderSource::ProbeHit => facts.probe_hit,
-    };
+    let backend = row
+        .source
+        .fixed
+        .or([None, facts.override_backend][row.source.use_override as usize])
+        .or([None, facts.probe_hit][row.source.use_probe as usize]);
     Ok(WindowsEncoderChoice { backend: backend.ok_or_else(|| "WINDOWS_ENCODER_SOURCE_EMPTY".to_string())? })
 }
 fn chip_resolve_encoder_profile(
@@ -222,16 +222,50 @@ pub fn windows_capture_input_chips() -> impl CompositeChip<
 // Circuit 3: display input pipeline  (classify geometry -> decide mode -> build input spec)
 // =============================================================================================
 
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FfmpegInputSpec {
-    GdiGrab {
-        cap_w: u32,
-        cap_h: u32,
-        x: i32,
-        y: i32,
-        shows_cursor: bool,
-    },
-    DdaGrab {
+pub enum FfmpegInputKind {
+    GdiGrab = 0,
+    DdaGrab = 1,
+    RawPipeBgra = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FfmpegInputSpec {
+    pub kind: FfmpegInputKind,
+    pub cap_w: u32,
+    pub cap_h: u32,
+    pub x: i32,
+    pub y: i32,
+    pub shows_cursor: bool,
+    pub output_idx: u32,
+    pub crop_rel_x: i32,
+    pub crop_rel_y: i32,
+    pub display_w: u32,
+    pub display_h: u32,
+    pub gpu_zerocopy: bool,
+}
+
+impl FfmpegInputSpec {
+    pub const fn gdi_grab(cap_w: u32, cap_h: u32, x: i32, y: i32, shows_cursor: bool) -> Self {
+        Self {
+            kind: FfmpegInputKind::GdiGrab,
+            cap_w,
+            cap_h,
+            x,
+            y,
+            shows_cursor,
+            output_idx: 0,
+            crop_rel_x: 0,
+            crop_rel_y: 0,
+            display_w: 0,
+            display_h: 0,
+            gpu_zerocopy: false,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub const fn dda_grab(
         output_idx: u32,
         cap_w: u32,
         cap_h: u32,
@@ -241,11 +275,39 @@ pub enum FfmpegInputSpec {
         display_h: u32,
         shows_cursor: bool,
         gpu_zerocopy: bool,
-    },
-    RawPipeBgra {
-        cap_w: u32,
-        cap_h: u32,
-    },
+    ) -> Self {
+        Self {
+            kind: FfmpegInputKind::DdaGrab,
+            cap_w,
+            cap_h,
+            x: 0,
+            y: 0,
+            shows_cursor,
+            output_idx,
+            crop_rel_x,
+            crop_rel_y,
+            display_w,
+            display_h,
+            gpu_zerocopy,
+        }
+    }
+
+    pub const fn raw_pipe_bgra(cap_w: u32, cap_h: u32) -> Self {
+        Self {
+            kind: FfmpegInputKind::RawPipeBgra,
+            cap_w,
+            cap_h,
+            x: 0,
+            y: 0,
+            shows_cursor: false,
+            output_idx: 0,
+            crop_rel_x: 0,
+            crop_rel_y: 0,
+            display_w: 0,
+            display_h: 0,
+            gpu_zerocopy: false,
+        }
+    }
 }
 
 /// One attached monitor as seen by ddagrab (`output_idx` = enumeration order).
@@ -362,25 +424,31 @@ fn chip_build_display_input_spec(
     decision: WindowsDisplayInputDecision,
 ) -> Result<FfmpegInputSpec, String> {
     let f = decision.facts;
-    let gpu_zerocopy = match decision.mode {
-        WindowsDisplayInputMode::GdiGrab => {
-            return Ok(FfmpegInputSpec::GdiGrab { cap_w: f.cap_w, cap_h: f.cap_h, x: f.x, y: f.y, shows_cursor: f.shows_cursor });
-        }
-        WindowsDisplayInputMode::DdaGpuZeroCopyD3d11 => true,
-        WindowsDisplayInputMode::DdaCpuHwDownload => false,
-    };
-    let g = f.dda.ok_or_else(|| "WINDOWS_DDA_GEOMETRY_MISSING".to_string())?;
-    Ok(FfmpegInputSpec::DdaGrab {
-        output_idx: g.output_idx,
-        cap_w: g.cap_w,
-        cap_h: g.cap_h,
-        crop_rel_x: g.rel_x,
-        crop_rel_y: g.rel_y,
-        display_w: g.display_w,
-        display_h: g.display_h,
-        shows_cursor: f.shows_cursor,
-        gpu_zerocopy,
-    })
+    let is_gdi = decision.mode == WindowsDisplayInputMode::GdiGrab;
+    let gdi = FfmpegInputSpec::gdi_grab(
+        f.cap_w,
+        f.cap_h,
+        f.x,
+        f.y,
+        f.shows_cursor,
+    );
+    let dda = f
+        .dda
+        .ok_or_else(|| "WINDOWS_DDA_GEOMETRY_MISSING".to_string())
+        .map(|g| {
+            FfmpegInputSpec::dda_grab(
+                g.output_idx,
+                g.cap_w,
+                g.cap_h,
+                g.rel_x,
+                g.rel_y,
+                g.display_w,
+                g.display_h,
+                f.shows_cursor,
+                decision.mode == WindowsDisplayInputMode::DdaGpuZeroCopyD3d11,
+            )
+        });
+    [dda, Ok(gdi)][is_gdi as usize].clone()
 }
 
 #[compile_chips(typed)]
@@ -482,19 +550,18 @@ fn chip_resolve_encoder_rate_plan(
     let profile = lookup_encoder_profile(cold.profiles, hot.backend)?;
     let clamped = hot.fps.clamp(cold.min_fps, cold.max_fps);
     let is_uhd = u64::from(hot.final_w) * u64::from(hot.final_h) >= cold.uhd_pixels;
-    let fps = if is_uhd { clamped.min(profile.max_fps_at_4k) } else { clamped };
+    let fps = [clamped, clamped.min(profile.max_fps_at_4k)][is_uhd as usize];
     let short_gop = hot.game_mode || hot.bitrate_bps < cold.short_gop_below_bps;
-    let gop_sec = if short_gop {
-        cold.short_gop_sec
-    } else {
-        hot.keyframe_interval_sec.clamp(cold.short_gop_sec, cold.max_gop_sec)
-    };
+    let gop_sec = [
+        hot.keyframe_interval_sec.clamp(cold.short_gop_sec, cold.max_gop_sec),
+        cold.short_gop_sec,
+    ][short_gop as usize];
     let gop = (fps * gop_sec).max(fps * 2);
     let kbps = (hot.bitrate_bps / 1000).clamp(400, 80_000);
     // Tighten VBV window in game mode to ~2 frames (clamped 800–4000 kbit) so
     // rapid scene changes avoid bursts while keeping crisp motion quality at high bitrate.
     let frame_kbit = (kbps / fps.max(30)).max(1);
-    let buf_kbps = if hot.game_mode { (frame_kbit * 2).clamp(800, 4000) } else { (kbps / 4).max(800) };
+    let buf_kbps = [(kbps / 4).max(800), (frame_kbit * 2).clamp(800, 4000)][hot.game_mode as usize];
     let high_fps = fps > cold.nvenc_high_fps_threshold;
     let nvenc_preset = table_engine::find_rule(cold.nvenc_preset_rules, |r| {
         r.game_mode.is_none_or(|v| v == hot.game_mode) && r.high_fps.is_none_or(|v| v == high_fps)
@@ -514,25 +581,117 @@ fn chip_resolve_encoder_rate_plan(
             buf_kbps,
             bitrate_bps: hot.bitrate_bps,
             game_mode: hot.game_mode,
-            dda_gpu_zerocopy_input: matches!(hot.input, FfmpegInputSpec::DdaGrab { gpu_zerocopy: true, .. }),
+            dda_gpu_zerocopy_input: hot.input.kind == FfmpegInputKind::DdaGrab && hot.input.gpu_zerocopy,
             nvenc_preset,
             emit: profile.emit_args,
         },
     })
 }
 
-fn push_cpu_filter_chain(args: &mut Vec<String>, needs_scale: bool, needs_nv12: bool, final_w: u32, final_h: u32) {
-    let mut vf_parts: Vec<String> = Vec::new();
-    if needs_scale {
-        vf_parts.push(format!("scale={final_w}:{final_h}"));
-    }
-    if needs_nv12 {
-        vf_parts.push("format=nv12".to_string());
-    }
-    if !vf_parts.is_empty() {
-        args.push("-vf".into());
-        args.push(vf_parts.join(","));
-    }
+fn cpu_filter_args(needs_scale: bool, needs_nv12: bool, final_w: u32, final_h: u32) -> Vec<String> {
+    let parts: Vec<String> = [
+        (needs_scale, format!("scale={final_w}:{final_h}")),
+        (needs_nv12, "format=nv12".to_string()),
+    ]
+    .into_iter()
+    .filter(|(enabled, _)| *enabled)
+    .map(|(_, part)| part)
+    .collect();
+    let has_parts = !parts.is_empty();
+    [Vec::new(), vec!["-vf".to_string(), parts.join(",")]][has_parts as usize].clone()
+}
+
+fn gdi_input_args(
+    plan: &WindowsFfmpegArgsPlan,
+    cap_w: u32,
+    cap_h: u32,
+    fps_str: &str,
+    needs_scale: bool,
+    needs_nv12: bool,
+) -> Vec<String> {
+    let spec = plan.input;
+    let mut args = vec![
+        "-rtbufsize".to_string(),
+        ["4M", "2M"][plan.ctx.game_mode as usize].to_string(),
+        "-f".to_string(),
+        "gdigrab".to_string(),
+        "-framerate".to_string(),
+        fps_str.to_string(),
+        "-draw_mouse".to_string(),
+        ["0", "1"][spec.shows_cursor as usize].to_string(),
+        "-offset_x".to_string(),
+        spec.x.to_string(),
+        "-offset_y".to_string(),
+        spec.y.to_string(),
+        "-video_size".to_string(),
+        format!("{cap_w}x{cap_h}"),
+        "-i".to_string(),
+        "desktop".to_string(),
+    ];
+    args.extend(cpu_filter_args(needs_scale, needs_nv12, plan.final_w, plan.final_h));
+    args
+}
+
+fn dda_input_args(
+    plan: &WindowsFfmpegArgsPlan,
+    cap_w: u32,
+    cap_h: u32,
+    fps_str: &str,
+    needs_scale: bool,
+    needs_nv12: bool,
+) -> Vec<String> {
+    let spec = plan.input;
+    let base = format!(
+        "ddagrab=output_idx={}:framerate={fps_str}:draw_mouse={}:allow_fallback=1",
+        spec.output_idx,
+        ["0", "1"][spec.shows_cursor as usize],
+    );
+    let gpu_chain = format!(
+        "{base},scale_d3d11=width={}:height={}:format=nv12",
+        plan.final_w, plan.final_h
+    );
+    let crop_enabled = cap_w < spec.display_w
+        || cap_h < spec.display_h
+        || spec.crop_rel_x != 0
+        || spec.crop_rel_y != 0;
+    let crop = [
+        String::new(),
+        format!(
+            ",crop={cap_w}:{cap_h}:{}:{}",
+            spec.crop_rel_x.max(0),
+            spec.crop_rel_y.max(0)
+        ),
+    ][crop_enabled as usize]
+        .clone();
+    let scale = [String::new(), format!(",scale={}:{}", plan.final_w, plan.final_h)][needs_scale as usize].clone();
+    let nv12 = [String::new(), ",format=nv12".to_string()][needs_nv12 as usize].clone();
+    let cpu_chain = format!("{base},hwdownload,format=bgra{crop}{scale}{nv12}");
+    let chain = [cpu_chain, gpu_chain][spec.gpu_zerocopy as usize].clone();
+    vec!["-filter_complex".to_string(), chain]
+}
+
+fn raw_pipe_input_args(
+    plan: &WindowsFfmpegArgsPlan,
+    cap_w: u32,
+    cap_h: u32,
+    fps_str: &str,
+    needs_scale: bool,
+    needs_nv12: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        "-f".to_string(),
+        "rawvideo".to_string(),
+        "-pix_fmt".to_string(),
+        "bgra".to_string(),
+        "-video_size".to_string(),
+        format!("{cap_w}x{cap_h}"),
+        "-framerate".to_string(),
+        fps_str.to_string(),
+        "-i".to_string(),
+        "pipe:0".to_string(),
+    ];
+    args.extend(cpu_filter_args(needs_scale, needs_nv12, plan.final_w, plan.final_h));
+    args
 }
 
 fn chip_emit_input_args(
@@ -541,11 +700,7 @@ fn chip_emit_input_args(
 ) -> Result<WindowsFfmpegArgsDraft, String> {
     let (final_w, final_h, needs_nv12) = (plan.final_w, plan.final_h, plan.input_needs_nv12);
     let fps_str = plan.ctx.fps.to_string();
-    let (cap_w, cap_h) = match plan.input {
-        FfmpegInputSpec::GdiGrab { cap_w, cap_h, .. }
-        | FfmpegInputSpec::DdaGrab { cap_w, cap_h, .. }
-        | FfmpegInputSpec::RawPipeBgra { cap_w, cap_h } => (cap_w, cap_h),
-    };
+    let (cap_w, cap_h) = (plan.input.cap_w, plan.input.cap_h);
     let needs_scale = (final_w, final_h) != (cap_w, cap_h);
     let mut args: Vec<String> = vec![
         "-loglevel".into(), "error".into(),
@@ -555,64 +710,19 @@ fn chip_emit_input_args(
         "-flags".into(), "low_delay".into(),
         "-sws_flags".into(), "fast_bilinear".into(),
     ];
-    match plan.input {
-        FfmpegInputSpec::GdiGrab { cap_w, cap_h, x, y, shows_cursor } => {
-            args.extend([
-                "-rtbufsize".into(), if plan.ctx.game_mode { "2M" } else { "4M" }.into(),
-                "-f".into(), "gdigrab".into(),
-                "-framerate".into(), fps_str,
-                "-draw_mouse".into(), if shows_cursor { "1" } else { "0" }.into(),
-                "-offset_x".into(), x.to_string(),
-                "-offset_y".into(), y.to_string(),
-                "-video_size".into(), format!("{cap_w}x{cap_h}"),
-                "-i".into(), "desktop".into(),
-            ]);
-            push_cpu_filter_chain(&mut args, needs_scale, needs_nv12, final_w, final_h);
-        }
-        FfmpegInputSpec::DdaGrab {
-            output_idx,
-            cap_w,
-            cap_h,
-            crop_rel_x,
-            crop_rel_y,
-            display_w,
-            display_h,
-            shows_cursor,
-            gpu_zerocopy,
-        } => {
-            let mut chain = format!(
-                "ddagrab=output_idx={output_idx}:framerate={fps_str}:draw_mouse={}:allow_fallback=1",
-                if shows_cursor { 1 } else { 0 }
-            );
-            if gpu_zerocopy {
-                chain.push_str(&format!(",scale_d3d11=width={final_w}:height={final_h}:format=nv12"));
-            } else {
-                chain.push_str(",hwdownload,format=bgra");
-                if cap_w < display_w || cap_h < display_h || crop_rel_x != 0 || crop_rel_y != 0 {
-                    let cx = crop_rel_x.max(0);
-                    let cy = crop_rel_y.max(0);
-                    chain.push_str(&format!(",crop={cap_w}:{cap_h}:{cx}:{cy}"));
-                }
-                if needs_scale {
-                    chain.push_str(&format!(",scale={final_w}:{final_h}"));
-                }
-                if needs_nv12 {
-                    chain.push_str(",format=nv12");
-                }
-            }
-            args.extend(["-filter_complex".into(), chain]);
-        }
-        FfmpegInputSpec::RawPipeBgra { cap_w, cap_h } => {
-            args.extend([
-                "-f".into(), "rawvideo".into(),
-                "-pix_fmt".into(), "bgra".into(),
-                "-video_size".into(), format!("{cap_w}x{cap_h}"),
-                "-framerate".into(), fps_str,
-                "-i".into(), "pipe:0".into(),
-            ]);
-            push_cpu_filter_chain(&mut args, needs_scale, needs_nv12, final_w, final_h);
-        }
-    }
+    let builders: [fn(&WindowsFfmpegArgsPlan, u32, u32, &str, bool, bool) -> Vec<String>; 3] = [
+        gdi_input_args,
+        dda_input_args,
+        raw_pipe_input_args,
+    ];
+    args.extend(builders[plan.input.kind as usize](
+        &plan,
+        cap_w,
+        cap_h,
+        &fps_str,
+        needs_scale,
+        needs_nv12,
+    ));
     Ok(WindowsFfmpegArgsDraft { args, ctx: plan.ctx })
 }
 
@@ -677,9 +787,10 @@ pub fn emit_nvenc_args(ctx: &WindowsEncoderArgContext, args: &mut Vec<String>) {
         "-temporal-aq".into(), "0".into(),
         "-forced-idr".into(), "1".into(),
     ]);
-    if !ctx.dda_gpu_zerocopy_input {
-        args.extend(["-pix_fmt".into(), "yuv420p".into()]);
-    }
+    args.extend([
+        vec!["-pix_fmt".to_string(), "yuv420p".to_string()],
+        Vec::new(),
+    ][ctx.dda_gpu_zerocopy_input as usize].clone());
     args.extend([
         "-g".into(), ctx.gop.to_string(),
         "-b:v".into(), rate_str.clone(),
@@ -698,21 +809,22 @@ pub fn emit_qsv_args(ctx: &WindowsEncoderArgContext, args: &mut Vec<String>) {
         "-extbrc".into(), "0".into(),
         "-bf".into(), "0".into(),
         "-look_ahead".into(), "0".into(),
-        "-profile:v".into(), if ctx.game_mode { "high" } else { "baseline" }.into(),
+        "-profile:v".into(), ["baseline", "high"][ctx.game_mode as usize].into(),
         "-forced_idr".into(), "1".into(),
         "-idr_interval".into(), "0".into(),
         "-aud".into(), "1".into(),
     ]);
-    if ctx.game_mode {
-        let fps_u64 = u64::from(ctx.fps.max(30));
-        let max_p_bytes = ((u64::from(ctx.bitrate_bps) / (8 * fps_u64)) * 2).clamp(24_000, 140_000);
-        let max_i_bytes = ((u64::from(ctx.bitrate_bps) / (8 * fps_u64)) * 3).clamp(48_000, 200_000);
-        args.extend([
-            "-mbbrc".into(), "1".into(),
-            "-max_frame_size_p".into(), max_p_bytes.to_string(),
-            "-max_frame_size_i".into(), max_i_bytes.to_string(),
-        ]);
-    }
+    let fps_u64 = u64::from(ctx.fps.max(30));
+    let max_p_bytes = ((u64::from(ctx.bitrate_bps) / (8 * fps_u64)) * 2).clamp(24_000, 140_000);
+    let max_i_bytes = ((u64::from(ctx.bitrate_bps) / (8 * fps_u64)) * 3).clamp(48_000, 200_000);
+    args.extend([
+        Vec::new(),
+        vec![
+            "-mbbrc".to_string(), "1".to_string(),
+            "-max_frame_size_p".to_string(), max_p_bytes.to_string(),
+            "-max_frame_size_i".to_string(), max_i_bytes.to_string(),
+        ],
+    ][ctx.game_mode as usize].clone());
     args.extend([
         "-g".into(), ctx.gop.to_string(),
         "-b:v".into(), rate_str.clone(),
@@ -760,15 +872,17 @@ pub fn emit_libx264_args(ctx: &WindowsEncoderArgContext, args: &mut Vec<String>)
     let (kbps, buf_kbps) = (ctx.kbps, ctx.buf_kbps);
     let rate_str = format!("{kbps}k");
     let gop_str = ctx.gop.to_string();
-    let extra_game = if ctx.game_mode { ":aq-mode=2:aq-strength=1.0:ratetol=0.1" } else { "" };
+    let extra_game = ["", ":aq-mode=2:aq-strength=1.0:ratetol=0.1"][ctx.game_mode as usize];
+    let preset = ["ultrafast", "superfast"][ctx.game_mode as usize];
+    let profile = ["baseline", "high"][ctx.game_mode as usize];
     let cbr_params = format!(
         "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0:scenecut=0:vbv-maxrate={kbps}:vbv-bufsize={buf_kbps}{extra_game}",
     );
     args.extend([
         "-c:v".into(), "libx264".into(),
-        "-preset".into(), if ctx.game_mode { "superfast" } else { "ultrafast" }.into(),
+        "-preset".into(), preset.into(),
         "-tune".into(), "zerolatency".into(),
-        "-profile:v".into(), if ctx.game_mode { "high" } else { "baseline" }.into(),
+        "-profile:v".into(), profile.into(),
         "-threads".into(), "4".into(),
         "-pix_fmt".into(), "yuv420p".into(),
         "-x264-params".into(), cbr_params,

@@ -31,12 +31,6 @@
       "orElse": 7,
       "branch": 37
     },
-    "rust/bins/zterm-media-rs/src/media_chips.rs": {
-      "total": 12,
-      "then": 1,
-      "orElse": 0,
-      "branch": 11
-    },
     "rust/bins/zterm-media-rs/src/ontology.rs": {
       "total": 8,
       "then": 0,
@@ -79,12 +73,6 @@
       "orElse": 0,
       "branch": 15
     },
-    "rust/crates/zterm-capture-vt/src/capture_policy_chips.rs": {
-      "total": 6,
-      "then": 0,
-      "orElse": 0,
-      "branch": 6
-    },
     "rust/crates/zterm-capture-vt/src/lib.rs": {
       "total": 7,
       "then": 0,
@@ -96,18 +84,6 @@
       "then": 0,
       "orElse": 5,
       "branch": 90
-    },
-    "rust/crates/zterm-capture-vt/src/windows_capture_chips.rs": {
-      "total": 23,
-      "then": 0,
-      "orElse": 0,
-      "branch": 23
-    },
-    "rust/crates/zterm-input/src/input_policy_chips.rs": {
-      "total": 18,
-      "then": 0,
-      "orElse": 0,
-      "branch": 18
     },
     "rust/crates/zterm-input/src/lib.rs": {
       "total": 10,

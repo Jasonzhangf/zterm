@@ -141,13 +141,65 @@ pub const WINDOWS_UIA_EDITOR_RULES: &[(i32, UiaRequirement)] = &[
 ];
 
 #[derive(Debug, Clone, Copy)]
+pub struct WindowsUiaRequirementPolicy {
+    pub requirement: UiaRequirement,
+    pub always: bool,
+    pub keyboard_focusable: bool,
+    pub caret: bool,
+    pub value_writable: bool,
+    pub text_pattern: bool,
+    pub text_edit_pattern: bool,
+}
+
+pub const WINDOWS_UIA_REQUIREMENT_POLICIES: &[WindowsUiaRequirementPolicy] = &[
+    WindowsUiaRequirementPolicy {
+        requirement: UiaRequirement::EnabledAndWritable,
+        always: true,
+        keyboard_focusable: false,
+        caret: false,
+        value_writable: false,
+        text_pattern: false,
+        text_edit_pattern: false,
+    },
+    WindowsUiaRequirementPolicy {
+        requirement: UiaRequirement::FocusableCombo,
+        always: false,
+        keyboard_focusable: true,
+        caret: false,
+        value_writable: false,
+        text_pattern: false,
+        text_edit_pattern: false,
+    },
+    WindowsUiaRequirementPolicy {
+        requirement: UiaRequirement::DocumentCaretOrValue,
+        always: false,
+        keyboard_focusable: false,
+        caret: true,
+        value_writable: true,
+        text_pattern: true,
+        text_edit_pattern: false,
+    },
+    WindowsUiaRequirementPolicy {
+        requirement: UiaRequirement::TextEditPatternFocusable,
+        always: false,
+        keyboard_focusable: false,
+        caret: false,
+        value_writable: false,
+        text_pattern: false,
+        text_edit_pattern: true,
+    },
+];
+
+#[derive(Debug, Clone, Copy)]
 pub struct WindowsUiaEditableColdPolicy {
     pub rules: &'static [(i32, UiaRequirement)],
+    pub requirement_policies: &'static [WindowsUiaRequirementPolicy],
 }
 
 pub const DEFAULT_WINDOWS_UIA_EDITABLE_COLD_POLICY: WindowsUiaEditableColdPolicy =
     WindowsUiaEditableColdPolicy {
         rules: WINDOWS_UIA_EDITOR_RULES,
+        requirement_policies: WINDOWS_UIA_REQUIREMENT_POLICIES,
     };
 
 #[derive(Debug, Clone, Copy)]
@@ -179,25 +231,34 @@ fn chip_lookup_windows_uia_requirement(
 }
 
 fn chip_evaluate_windows_uia_editable(
-    _cold: &WindowsUiaEditableColdPolicy,
+    cold: &WindowsUiaEditableColdPolicy,
     matched: WindowsUiaRequirementMatch,
 ) -> Result<bool, String> {
-    let Some(req) = matched.requirement else {
-        return Ok(false);
-    };
     let f = matched.input;
-    if !f.enabled || f.read_only {
-        return Ok(false);
-    }
-    let editable = match req {
-        UiaRequirement::EnabledAndWritable => true,
-        UiaRequirement::FocusableCombo => f.keyboard_focusable,
-        UiaRequirement::DocumentCaretOrValue => {
-            f.has_caret || f.value_writable || (f.text_pattern_writable && f.keyboard_focusable)
-        }
-        UiaRequirement::TextEditPatternFocusable => f.text_edit_pattern && f.keyboard_focusable,
-    };
-    Ok(editable)
+    let policy = table_engine::find_rule(cold.requirement_policies, |row| {
+        Some(row.requirement) == matched.requirement
+    })
+    .map_err(str::to_string)?;
+    let (always, keyboard_focusable, caret, value_writable, text_pattern, text_edit_pattern) = policy
+        .map(|p| {
+            (
+                p.always,
+                p.keyboard_focusable,
+                p.caret,
+                p.value_writable,
+                p.text_pattern,
+                p.text_edit_pattern,
+            )
+        })
+        .unwrap_or((false, false, false, false, false, false));
+    let enabled = f.enabled && !f.read_only;
+    let editable = always
+        || (keyboard_focusable && f.keyboard_focusable)
+        || (caret && f.has_caret)
+        || (value_writable && f.value_writable)
+        || (text_pattern && f.text_pattern_writable && f.keyboard_focusable)
+        || (text_edit_pattern && f.text_edit_pattern && f.keyboard_focusable);
+    Ok(enabled && editable)
 }
 
 #[compile_chips(typed)]
@@ -281,12 +342,10 @@ fn chip_decide_windows_fallback_allow(
     cold: &WindowsFocusedFallbackColdPolicy,
     facts: WindowsFocusedFallbackFacts,
 ) -> Result<bool, String> {
-    if !facts.has_hit {
-        return Ok(true);
-    }
-    Ok(table_engine::find_rule(cold.rules, |r| r.0 == facts.hit_id && r.1)
+    let found = table_engine::find_rule(cold.rules, |r| r.0 == facts.hit_id && r.1)
         .map_err(str::to_string)?
-        .is_some())
+        .is_some();
+    Ok(!facts.has_hit || found)
 }
 
 #[compile_chips(typed)]
@@ -361,13 +420,8 @@ fn chip_guard_win32_editable_pid_caret(
     _cold: &Win32EditableColdPolicy,
     input: Win32EditableHotInput,
 ) -> Result<Win32EditableFacts, String> {
-    let short_circuit = if !input.same_pid {
-        Some(false)
-    } else if input.has_active_caret {
-        Some(true)
-    } else {
-        None
-    };
+    let caret_choice = [None, Some(true)][input.has_active_caret as usize];
+    let short_circuit = [Some(false), caret_choice][input.same_pid as usize];
     Ok(Win32EditableFacts {
         class_buf: input.class_buf,
         class_len: input.class_len,
@@ -379,15 +433,15 @@ fn chip_match_win32_editable_class(
     cold: &Win32EditableColdPolicy,
     facts: Win32EditableFacts,
 ) -> Result<bool, String> {
-    if let Some(decided) = facts.short_circuit {
-        return Ok(decided);
-    }
-    let class_name = unpack_fixed_str(&facts.class_buf, facts.class_len)?;
-    Ok(table_engine::find_rule(cold.prefixes, |row| {
-        row.1 && class_name.starts_with(row.0)
-    })
-    .map_err(str::to_string)?
-    .is_some())
+    let compute = || -> Result<bool, String> {
+        let class_name = unpack_fixed_str(&facts.class_buf, facts.class_len)?;
+        Ok(table_engine::find_rule(cold.prefixes, |row| {
+            row.1 && class_name.starts_with(row.0)
+        })
+        .map_err(str::to_string)?
+        .is_some())
+    };
+    facts.short_circuit.map_or_else(compute, Ok)
 }
 
 #[compile_chips(typed)]
@@ -439,34 +493,46 @@ pub enum PointerButtonKind {
     Middle,
 }
 
+pub const POINTER_BUTTON_STR_RULES: &[(&str, PointerButtonKind)] = &[
+    ("right", PointerButtonKind::Right),
+    ("middle", PointerButtonKind::Middle),
+    ("left", PointerButtonKind::Left),
+];
+
 impl PointerButtonKind {
     pub fn from_str(s: &str) -> Self {
-        match s {
-            "right" => Self::Right,
-            "middle" => Self::Middle,
-            _ => Self::Left,
-        }
+        table_engine::find_rule(POINTER_BUTTON_STR_RULES, |row| row.0 == s)
+            .ok()
+            .flatten()
+            .map(|row| row.1)
+            .unwrap_or(Self::Left)
     }
 }
 
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointerPhaseKind {
-    Move,
-    Down,
-    Up,
-    Click,
-    Other,
+    Move = 0,
+    Down = 1,
+    Up = 2,
+    Click = 3,
+    Other = 4,
 }
+
+pub const POINTER_PHASE_STR_RULES: &[(&str, PointerPhaseKind)] = &[
+    ("move", PointerPhaseKind::Move),
+    ("down", PointerPhaseKind::Down),
+    ("up", PointerPhaseKind::Up),
+    ("click", PointerPhaseKind::Click),
+];
 
 impl PointerPhaseKind {
     pub fn from_str(s: &str) -> Self {
-        match s {
-            "move" => Self::Move,
-            "down" => Self::Down,
-            "up" => Self::Up,
-            "click" => Self::Click,
-            _ => Self::Other,
-        }
+        table_engine::find_rule(POINTER_PHASE_STR_RULES, |row| row.0 == s)
+            .ok()
+            .flatten()
+            .map(|row| row.1)
+            .unwrap_or(Self::Other)
     }
 }
 
@@ -549,18 +615,18 @@ fn chip_decide_windows_pointer_plan(
     _cold: &WindowsPointerDispatchColdPolicy,
     matched: WindowsPointerFlagMatch,
 ) -> Result<WindowsPointerDispatchPlan, String> {
-    let plan = match matched.phase {
-        PointerPhaseKind::Move => WindowsPointerDispatchPlan::MoveOnly,
-        PointerPhaseKind::Down => WindowsPointerDispatchPlan::SingleFlag(matched.down_flag),
-        PointerPhaseKind::Up => WindowsPointerDispatchPlan::SingleFlag(matched.up_flag),
-        PointerPhaseKind::Click => WindowsPointerDispatchPlan::ClickSequence {
+    let plans = [
+        WindowsPointerDispatchPlan::MoveOnly,
+        WindowsPointerDispatchPlan::SingleFlag(matched.down_flag),
+        WindowsPointerDispatchPlan::SingleFlag(matched.up_flag),
+        WindowsPointerDispatchPlan::ClickSequence {
             down_flag: matched.down_flag,
             up_flag: matched.up_flag,
             count: matched.click_count,
         },
-        PointerPhaseKind::Other => WindowsPointerDispatchPlan::Ignore,
-    };
-    Ok(plan)
+        WindowsPointerDispatchPlan::Ignore,
+    ];
+    Ok(plans[matched.phase as usize])
 }
 
 #[compile_chips(typed)]
@@ -761,13 +827,13 @@ fn chip_decide_mac_fallback_allow(
     cold: &MacFocusedFallbackColdPolicy,
     facts: MacFocusedFallbackFacts,
 ) -> Result<bool, String> {
-    if !facts.has_role {
-        return Ok(true);
-    }
-    let role = unpack_fixed_str(&facts.role_buf, facts.role_len)?;
-    Ok(table_engine::find_rule(cold.rules, |r| r.0 == role && r.1)
-        .map_err(str::to_string)?
-        .is_some())
+    let compute = || -> Result<bool, String> {
+        let role = unpack_fixed_str(&facts.role_buf, facts.role_len)?;
+        Ok(table_engine::find_rule(cold.rules, |r| r.0 == role && r.1)
+            .map_err(str::to_string)?
+            .is_some())
+    };
+    [Ok(true), compute()][facts.has_role as usize].clone()
 }
 
 #[compile_chips(typed)]
@@ -837,7 +903,7 @@ fn chip_classify_mac_window_focus(
 ) -> Result<MacWindowFocusFacts, String> {
     Ok(MacWindowFocusFacts {
         same_app: input.same_app,
-        exact: (input.same_app && input.has_window_id).then_some(input.window_matches),
+        exact: [None, Some(input.window_matches)][(input.same_app && input.has_window_id) as usize],
     })
 }
 
@@ -1108,13 +1174,14 @@ fn chip_classify_mac_pointer_event(
     input: MacPointerEventInput,
 ) -> Result<MacPointerEventFacts, String> {
     let dragging = input.phase == PointerPhaseKind::Move && input.buttons > 0;
-    let effective_drag_button = if (input.buttons & 2) != 0 || input.button == PointerButtonKind::Right {
-        PointerButtonKind::Right
-    } else if (input.buttons & 4) != 0 || input.button == PointerButtonKind::Middle {
-        PointerButtonKind::Middle
-    } else {
-        PointerButtonKind::Left
-    };
+    let right = (input.buttons & 2) != 0 || input.button == PointerButtonKind::Right;
+    let middle = (input.buttons & 4) != 0 || input.button == PointerButtonKind::Middle;
+    let drag_button_index = (right as usize) * 2 + ((!right && middle) as usize);
+    let effective_drag_button = [
+        PointerButtonKind::Left,
+        PointerButtonKind::Middle,
+        PointerButtonKind::Right,
+    ][drag_button_index];
     Ok(MacPointerEventFacts {
         phase: input.phase,
         button: input.button,
@@ -1130,17 +1197,17 @@ fn chip_decide_mac_pointer_event(
     let btn_row = table_engine::find_rule(cold.rules, |r| r.button == facts.button)
         .map_err(str::to_string)?
         .ok_or_else(|| "MAC_POINTER_BUTTON_NO_MATCH".to_string())?;
-    let cg_event_type = match facts.phase {
-        PointerPhaseKind::Down => btn_row.down_type,
-        PointerPhaseKind::Up => btn_row.up_type,
-        PointerPhaseKind::Move if facts.dragging => {
-            let drag_row = table_engine::find_rule(cold.rules, |r| r.button == facts.effective_drag_button)
-                .map_err(str::to_string)?
-                .ok_or_else(|| "MAC_POINTER_DRAG_BUTTON_NO_MATCH".to_string())?;
-            drag_row.drag_type
-        }
-        _ => CG_EVENT_MOUSE_MOVED,
-    };
+    let drag_row = table_engine::find_rule(cold.rules, |r| r.button == facts.effective_drag_button)
+        .map_err(str::to_string)?
+        .ok_or_else(|| "MAC_POINTER_DRAG_BUTTON_NO_MATCH".to_string())?;
+    let move_type = [CG_EVENT_MOUSE_MOVED, drag_row.drag_type][facts.dragging as usize];
+    let cg_event_type = [
+        move_type,
+        btn_row.down_type,
+        btn_row.up_type,
+        CG_EVENT_MOUSE_MOVED,
+        CG_EVENT_MOUSE_MOVED,
+    ][facts.phase as usize];
     Ok(MacPointerEventPlan {
         cg_button: btn_row.cg_button,
         btn_id: btn_row.btn_id,
@@ -1323,41 +1390,23 @@ pub fn window_readiness_chips() -> impl CompositeChip<
     )
 }
 
-/// Computes an onscreen origin `(nx, ny)` when less than half of `(wx, wy, ww, wh)`
-/// overlaps the attached monitor `work_areas`. Returns `None` when the window is already
-/// sufficiently visible or when no valid work area exists.
-pub fn compute_clamped_window_origin(
+fn compute_clamped_window_origin_inner(
     wx: f64,
     wy: f64,
     ww: f64,
     wh: f64,
     work_areas: &[(f64, f64, f64, f64)],
 ) -> Option<(f64, f64)> {
-    if work_areas.is_empty()
-        || !wx.is_finite()
-        || !wy.is_finite()
-        || !ww.is_finite()
-        || !wh.is_finite()
-        || ww < 32.0
-        || wh < 32.0
-    {
-        return None;
-    }
     let win_area = ww * wh;
-    let mut total_overlap = 0.0_f64;
-    for &(dx, dy, dw, dh) in work_areas {
-        if dw <= 0.0 || dh <= 0.0 {
-            continue;
-        }
-        let ox = (wx + ww).min(dx + dw) - wx.max(dx);
-        let oy = (wy + wh).min(dy + dh) - wy.max(dy);
-        if ox > 0.0 && oy > 0.0 {
-            total_overlap = (total_overlap + ox * oy).min(win_area);
-        }
-    }
-    if total_overlap / win_area >= 0.50 {
-        return None;
-    }
+    let total_overlap = work_areas
+        .iter()
+        .filter(|&&(_, _, dw, dh)| dw > 0.0 && dh > 0.0)
+        .fold(0.0_f64, |total, &(dx, dy, dw, dh)| {
+            let ox = (wx + ww).min(dx + dw) - wx.max(dx);
+            let oy = (wy + wh).min(dy + dh) - wy.max(dy);
+            let overlap = [0.0, ox * oy][(ox > 0.0 && oy > 0.0) as usize];
+            (total + overlap).min(win_area)
+        });
     let wcx = wx + ww * 0.5;
     let wcy = wy + wh * 0.5;
     let &(dx, dy, dw, dh) = work_areas
@@ -1370,7 +1419,27 @@ pub fn compute_clamped_window_origin(
         })?;
     let nx = wx.clamp(dx, (dx + dw - ww).max(dx));
     let ny = wy.clamp(dy, (dy + dh - wh).max(dy));
-    ((nx - wx).abs() > 1.0 || (ny - wy).abs() > 1.0).then_some((nx, ny))
+    let moved = (nx - wx).abs() > 1.0 || (ny - wy).abs() > 1.0;
+    let candidate = (total_overlap / win_area < 0.50) && moved;
+    [None, Some((nx, ny))][candidate as usize]
+}
+
+pub fn compute_clamped_window_origin(
+    wx: f64,
+    wy: f64,
+    ww: f64,
+    wh: f64,
+    work_areas: &[(f64, f64, f64, f64)],
+) -> Option<(f64, f64)> {
+    let valid = !work_areas.is_empty()
+        && wx.is_finite()
+        && wy.is_finite()
+        && ww.is_finite()
+        && wh.is_finite()
+        && ww >= 32.0
+        && wh >= 32.0;
+    let result = compute_clamped_window_origin_inner(wx, wy, ww, wh, work_areas);
+    [None, result][valid as usize]
 }
 
 #[cfg(test)]

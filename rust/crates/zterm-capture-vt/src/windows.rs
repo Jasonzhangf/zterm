@@ -1,7 +1,7 @@
 use crate::windows_capture_chips::{
     parse_windows_encoder_override, windows_capture_input_chips, windows_capture_recovery_chips,
     windows_display_input_chips, windows_encoder_select_chips, windows_ffmpeg_args_chips,
-    FfmpegInputSpec, WindowsCaptureFallbackState, WindowsCaptureInputHotInput,
+    FfmpegInputKind, FfmpegInputSpec, WindowsCaptureFallbackState, WindowsCaptureInputHotInput,
     WindowsCaptureRecoveryHotInput, WindowsDdaDisplay, WindowsDisplayInputHotInput,
     WindowsEncoderPlan, WindowsEncoderSelectHotInput, WindowsFfmpegArgsHotInput,
     DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY, DEFAULT_WINDOWS_CAPTURE_RECOVERY_COLD_POLICY,
@@ -962,7 +962,7 @@ fn spawn_ffmpeg(
             let cap_h = (budget.1 & !1).max(2);
             let (base_w, base_h) = fit_capture_size(cap_w, cap_h, cfg.width.max(320), cfg.height.max(240));
             let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
-            (FfmpegInputSpec::RawPipeBgra { cap_w, cap_h }, final_w, final_h, (cap_w, cap_h), tiles.to_vec())
+            (FfmpegInputSpec::raw_pipe_bgra(cap_w, cap_h), final_w, final_h, (cap_w, cap_h), tiles.to_vec())
         }
         WindowsCaptureInputKind::RawPipeWindow | WindowsCaptureInputKind::WgcD3d11Window => {
             let Some((cap_w, cap_h, _, _, base_w, base_h)) = resolve_capture_region(cfg) else {
@@ -973,7 +973,7 @@ fn spawn_ffmpeg(
             };
             let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
             let single_tile = vec![[cfg.target_pid as u32, cfg.target_window_id, 0, 0, cap_w, cap_h]];
-            (FfmpegInputSpec::RawPipeBgra { cap_w, cap_h }, final_w, final_h, (cap_w, cap_h), single_tile)
+            (FfmpegInputSpec::raw_pipe_bgra(cap_w, cap_h), final_w, final_h, (cap_w, cap_h), single_tile)
         }
         WindowsCaptureInputKind::DdaGrab | WindowsCaptureInputKind::GdiGrab => {
             let Some((cap_w, cap_h, x, y, out_w, out_h)) = resolve_capture_region(cfg) else {
@@ -1004,7 +1004,7 @@ fn spawn_ffmpeg(
         }
     };
     let args = build_ffmpeg_args(cfg, backend, input, final_w, final_h)?;
-    let raw_pipe = matches!(input, FfmpegInputSpec::RawPipeBgra { .. });
+    let raw_pipe = FfmpegInputKind::RawPipeBgra == input.kind;
     let mut cmd = Command::new(&ffmpeg);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -1014,8 +1014,8 @@ fn spawn_ffmpeg(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let used_dda = matches!(input, FfmpegInputSpec::DdaGrab { .. });
-    let used_dda_gpu_zerocopy = matches!(input, FfmpegInputSpec::DdaGrab { gpu_zerocopy: true, .. });
+    let used_dda = FfmpegInputKind::DdaGrab == input.kind;
+    let used_dda_gpu_zerocopy = used_dda && input.gpu_zerocopy;
     Ok((child, final_w, final_h, backend, feed_canvas, feed_tiles, used_dda, used_dda_gpu_zerocopy))
 }
 
