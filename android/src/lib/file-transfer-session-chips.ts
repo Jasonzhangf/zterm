@@ -1,3 +1,4 @@
+// @policy-table
 import {
   type CompositeChip,
 } from '@zterm/shared';
@@ -41,30 +42,32 @@ export function buildOrderedPreviewChunks(input: {
 }): string[] {
   const expectedChunks =
     input.expectedChunks ?? (input.expectedBytes === 0 ? 0 : input.chunks.size);
-  if (
-    !Number.isInteger(expectedChunks)
+  !Number.isInteger(expectedChunks)
     || expectedChunks < 0
     || input.chunks.size !== expectedChunks
-  ) {
-    throw new Error(
-      `incomplete text preview: received ${input.chunks.size} of ${expectedChunks} chunks`,
-    );
-  }
+    ? (() => {
+      throw new Error(
+        `incomplete text preview: received ${input.chunks.size} of ${expectedChunks} chunks`,
+      );
+    })()
+    : undefined;
   let observedBytes = 0;
   const orderedChunks: string[] = [];
   for (let index = 0; index < expectedChunks; index += 1) {
     const chunk = input.chunks.get(index);
-    if (typeof chunk !== 'string') {
-      throw new Error(`incomplete text preview: missing chunk ${index}`);
-    }
-    observedBytes += decodeBase64Bytes(chunk).length;
-    orderedChunks.push(chunk);
+    const safeChunk = typeof chunk === 'string'
+      ? chunk
+      : (() => { throw new Error(`incomplete text preview: missing chunk ${index}`); })();
+    observedBytes += decodeBase64Bytes(safeChunk).length;
+    orderedChunks.push(safeChunk);
   }
-  if (observedBytes !== input.expectedBytes) {
-    throw new Error(
-      `text preview size mismatch: received ${observedBytes} bytes, expected ${input.expectedBytes}`,
-    );
-  }
+  observedBytes !== input.expectedBytes
+    ? (() => {
+      throw new Error(
+        `text preview size mismatch: received ${observedBytes} bytes, expected ${input.expectedBytes}`,
+      );
+    })()
+    : undefined;
   return orderedChunks;
 }
 
@@ -290,8 +293,8 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
       && input.chunkIndex < input.totalChunks;
     const countConsistent =
       input.expectedChunks === null || input.expectedChunks === input.totalChunks;
-    if (!boundsValid || !countConsistent) {
-      return {
+    return !boundsValid || !countConsistent
+      ? {
         chunkIndex: input.chunkIndex,
         boundsValid,
         countConsistent,
@@ -300,35 +303,36 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
         chunkByteLength: 0,
         nextReceivedBytes: input.currentReceivedBytes,
         withinByteBudget: true,
-      };
-    }
-    try {
-      const decoded = decodeBase64Bytes(input.dataBase64);
-      const nextReceivedBytes =
-        input.currentReceivedBytes + decoded.length - input.previousChunkBytes;
-      const budget = input.maxPreviewBytes ?? ctx.maxPreviewBytes;
-      return {
-        chunkIndex: input.chunkIndex,
-        boundsValid: true,
-        countConsistent: true,
-        decodeValid: true,
-        decodeErrorMessage: null,
-        chunkByteLength: decoded.length,
-        nextReceivedBytes,
-        withinByteBudget: nextReceivedBytes <= budget,
-      };
-    } catch (error) {
-      return {
-        chunkIndex: input.chunkIndex,
-        boundsValid: true,
-        countConsistent: true,
-        decodeValid: false,
-        decodeErrorMessage: error instanceof Error ? error.message : String(error),
-        chunkByteLength: 0,
-        nextReceivedBytes: input.currentReceivedBytes,
-        withinByteBudget: true,
-      };
-    }
+      }
+      : (() => {
+        try {
+          const decoded = decodeBase64Bytes(input.dataBase64);
+          const nextReceivedBytes =
+            input.currentReceivedBytes + decoded.length - input.previousChunkBytes;
+          const budget = input.maxPreviewBytes ?? ctx.maxPreviewBytes;
+          return {
+            chunkIndex: input.chunkIndex,
+            boundsValid: true,
+            countConsistent: true,
+            decodeValid: true,
+            decodeErrorMessage: null,
+            chunkByteLength: decoded.length,
+            nextReceivedBytes,
+            withinByteBudget: nextReceivedBytes <= budget,
+          };
+        } catch (error) {
+          return {
+            chunkIndex: input.chunkIndex,
+            boundsValid: true,
+            countConsistent: true,
+            decodeValid: false,
+            decodeErrorMessage: error instanceof Error ? error.message : String(error),
+            chunkByteLength: 0,
+            nextReceivedBytes: input.currentReceivedBytes,
+            withinByteBudget: true,
+          };
+        }
+      })();
   },
   (row, _ctx, facts) => {
     const errorMessage =
@@ -476,8 +480,8 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
   'download_chunk_frame',
   'download_chunk_admission',
   (_ctx, input) => {
-    if (!input.hasActiveAssembly) {
-      return {
+    return !input.hasActiveAssembly
+      ? {
         hasActiveAssembly: false,
         boundsValid: false,
         countConsistent: false,
@@ -485,51 +489,53 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
         duplicateMatches: false,
         decodeValid: false,
         chunkByteLength: 0,
-      };
-    }
-    const boundsValid =
-      Number.isInteger(input.chunkIndex)
-      && input.chunkIndex >= 0
-      && Number.isInteger(input.totalChunks)
-      && input.totalChunks >= 1
-      && input.chunkIndex < input.totalChunks;
-    const countConsistent =
-      input.expectedChunks === null || input.expectedChunks === input.totalChunks;
-    const isDuplicateChunk = input.existingChunkData !== undefined;
-    const duplicateMatches = isDuplicateChunk && input.existingChunkData === input.dataBase64;
-    if (!boundsValid || !countConsistent || isDuplicateChunk) {
-      return {
-        hasActiveAssembly: true,
-        boundsValid,
-        countConsistent,
-        isDuplicateChunk,
-        duplicateMatches,
-        decodeValid: false,
-        chunkByteLength: 0,
-      };
-    }
-    try {
-      const decoded = decodeBase64Bytes(input.dataBase64);
-      return {
-        hasActiveAssembly: true,
-        boundsValid: true,
-        countConsistent: true,
-        isDuplicateChunk: false,
-        duplicateMatches: false,
-        decodeValid: true,
-        chunkByteLength: decoded.length,
-      };
-    } catch {
-      return {
-        hasActiveAssembly: true,
-        boundsValid: true,
-        countConsistent: true,
-        isDuplicateChunk: false,
-        duplicateMatches: false,
-        decodeValid: false,
-        chunkByteLength: 0,
-      };
-    }
+      }
+      : (() => {
+        const boundsValid =
+          Number.isInteger(input.chunkIndex)
+          && input.chunkIndex >= 0
+          && Number.isInteger(input.totalChunks)
+          && input.totalChunks >= 1
+          && input.chunkIndex < input.totalChunks;
+        const countConsistent =
+          input.expectedChunks === null || input.expectedChunks === input.totalChunks;
+        const isDuplicateChunk = input.existingChunkData !== undefined;
+        const duplicateMatches = isDuplicateChunk && input.existingChunkData === input.dataBase64;
+        return !boundsValid || !countConsistent || isDuplicateChunk
+          ? {
+            hasActiveAssembly: true,
+            boundsValid,
+            countConsistent,
+            isDuplicateChunk,
+            duplicateMatches,
+            decodeValid: false,
+            chunkByteLength: 0,
+          }
+          : (() => {
+            try {
+              const decoded = decodeBase64Bytes(input.dataBase64);
+              return {
+                hasActiveAssembly: true,
+                boundsValid: true,
+                countConsistent: true,
+                isDuplicateChunk: false,
+                duplicateMatches: false,
+                decodeValid: true,
+                chunkByteLength: decoded.length,
+              };
+            } catch {
+              return {
+                hasActiveAssembly: true,
+                boundsValid: true,
+                countConsistent: true,
+                isDuplicateChunk: false,
+                duplicateMatches: false,
+                decodeValid: false,
+                chunkByteLength: 0,
+              };
+            }
+          })();
+      })();
   },
   (row, _ctx, facts) => ({
     action: row.action,
@@ -702,44 +708,40 @@ export function startBinaryFastPathDownloadExecution(options: {
   let binarySettled = false;
 
   const releaseBinaryController = () => {
-    if (options.activeBinaryDownloadControllers.get(options.requestId) === binaryController) {
-      options.activeBinaryDownloadControllers.delete(options.requestId);
-    }
+    options.activeBinaryDownloadControllers.get(options.requestId) === binaryController
+      ? options.activeBinaryDownloadControllers.delete(options.requestId)
+      : undefined;
   };
 
   const finishBinaryFailure = (error: unknown) => {
-    if (binarySettled) {
-      return;
-    }
-    binarySettled = true;
-    releaseBinaryController();
-    if (!binaryController.signal.aborted) {
-      binaryController.abort();
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    return void (async () => {
-      let effectiveMessage = message;
-      try {
-        await options.downloadStore?.abort({
-          destination: options.resolvedDestination,
-        });
-      } catch (cleanupError) {
-        const cleanupMessage =
-          cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
-        effectiveMessage = `${message}; cleanup failed: ${cleanupMessage}`;
-      }
-      options.onFailed(effectiveMessage, options.isBinaryCurrent());
-      options.deleteDownloadSession();
+    return binarySettled ? undefined : (() => {
+      binarySettled = true;
+      releaseBinaryController();
+      !binaryController.signal.aborted ? binaryController.abort() : undefined;
+      const message = error instanceof Error ? error.message : String(error);
+      return void (async () => {
+        let effectiveMessage = message;
+        try {
+          await options.downloadStore?.abort({
+            destination: options.resolvedDestination,
+          });
+        } catch (cleanupError) {
+          const cleanupMessage =
+            cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+          effectiveMessage = `${message}; cleanup failed: ${cleanupMessage}`;
+        }
+        options.onFailed(effectiveMessage, options.isBinaryCurrent());
+        options.deleteDownloadSession();
+      })();
     })();
   };
 
   binaryController.signal.addEventListener('abort', () => {
-    if (options.isDisposing()) {
-      return;
-    }
-    if (!binarySettled && !options.isBinaryCurrent()) {
-      finishBinaryFailure(new DOMException('Binary download aborted', 'AbortError'));
-    }
+    options.isDisposing()
+      ? undefined
+      : !binarySettled && !options.isBinaryCurrent()
+        ? finishBinaryFailure(new DOMException('Binary download aborted', 'AbortError'))
+        : undefined;
   });
 
   void options
@@ -751,44 +753,41 @@ export function startBinaryFastPathDownloadExecution(options: {
       destination: options.resolvedDestination,
       signal: binaryController.signal,
       onProgress: ({ receivedBytes }) => {
-        if (!options.isBinaryCurrent()) {
-          return;
-        }
-        options.onProgressBytes(receivedBytes);
+        options.isBinaryCurrent() ? options.onProgressBytes(receivedBytes) : undefined;
       },
     })
     .then(() => {
       binarySettled = true;
       releaseBinaryController();
-      if (!options.isBinaryCurrent()) {
-        void options.downloadStore?.abort({
-          destination: options.resolvedDestination,
-        });
-        options.deleteDownloadSession();
-        return;
-      }
-      void options.downloadStore
-        ?.complete({
-          destination: options.resolvedDestination,
-          totalBytes: options.totalBytes,
-        })
-        .then(() => {
-          if (!options.isBinaryCurrent()) {
-            options.deleteDownloadSession();
-            return;
-          }
-          options.onCompleted();
+      !options.isBinaryCurrent()
+        ? (() => {
+          void options.downloadStore?.abort({
+            destination: options.resolvedDestination,
+          });
           options.deleteDownloadSession();
-        })
-        .catch((completeError) => {
-          binarySettled = false;
-          finishBinaryFailure(completeError);
-        });
+        })()
+        : (() => {
+          void options.downloadStore
+            ?.complete({
+              destination: options.resolvedDestination,
+              totalBytes: options.totalBytes,
+            })
+            .then(() => {
+              options.isBinaryCurrent()
+                ? (() => {
+                  options.onCompleted();
+                  options.deleteDownloadSession();
+                })()
+                : options.deleteDownloadSession();
+            })
+            .catch((completeError) => {
+              binarySettled = false;
+              finishBinaryFailure(completeError);
+            });
+        })();
     })
     .catch((error) => {
-      if (!binarySettled) {
-        finishBinaryFailure(error);
-      }
+      !binarySettled ? finishBinaryFailure(error) : undefined;
     });
 }
 
@@ -807,52 +806,60 @@ export async function executePersistCompletedDownload(options: {
 }): Promise<boolean> {
   let failure: Error | null = null;
   let completionOwnedCleanup = false;
+  let disposedAfterPersist = false;
   try {
-    if (options.validationError) {
-      throw new Error(options.validationError);
-    }
-    if (!options.downloadStore) {
-      throw new Error('download persistence capability unavailable');
-    }
-    if (!options.requestDestination) {
-      throw new Error(`download destination missing for ${options.requestId}`);
-    }
-    if (options.requestDestination.scopeId !== options.requestScopeId) {
-      throw new Error(`download scope changed for ${options.requestId}`);
-    }
-    await options.downloadStore.persist({
+    const validationError = options.validationError;
+    validationError ? (() => { throw new Error(validationError); })() : undefined;
+    const downloadStore = options.downloadStore
+      ?? (() => { throw new Error('download persistence capability unavailable'); })();
+    const requestDestination = options.requestDestination
+      ?? (() => { throw new Error(`download destination missing for ${options.requestId}`); })();
+    requestDestination.scopeId !== options.requestScopeId
+      ? (() => { throw new Error(`download scope changed for ${options.requestId}`); })()
+      : undefined;
+    await downloadStore.persist({
       requestId: options.requestId,
       fileName: options.fileName,
       totalBytes: options.reportedTotalBytes,
       chunksBase64: options.orderedChunks as string[],
-      destination: options.requestDestination,
+      destination: requestDestination,
     });
-    if (options.isDisposed()) return false;
-    completionOwnedCleanup = true;
-    await options.downloadStore.complete({
-      destination: options.requestDestination,
-      totalBytes: options.reportedTotalBytes,
-    });
+    disposedAfterPersist = options.isDisposed();
+    disposedAfterPersist
+      ? undefined
+      : await (async () => {
+        completionOwnedCleanup = true;
+        await downloadStore.complete({
+          destination: requestDestination,
+          totalBytes: options.reportedTotalBytes,
+        });
+      })();
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
   }
-  if (options.isDisposed()) return false;
-  if (failure && !completionOwnedCleanup && options.requestDestination && options.downloadStore) {
-    try {
-      await options.downloadStore.abort({ destination: options.requestDestination });
-    } catch (cleanupError) {
-      failure = new Error(
-        `${failure.message}; cleanup failed: ${
-          cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
-        }`,
-      );
-    }
-  }
-  if (options.isDisposed()) return false;
-  if (failure) {
-    options.onFailure(failure);
-  } else {
-    options.onSuccess();
-  }
-  return true;
+  return disposedAfterPersist || options.isDisposed()
+    ? false
+    : await (async () => {
+      const failureBeforeCleanup = failure;
+      failureBeforeCleanup && !completionOwnedCleanup && options.requestDestination && options.downloadStore
+        ? await (async () => {
+          try {
+            await options.downloadStore!.abort({ destination: options.requestDestination! });
+          } catch (cleanupError) {
+            failure = new Error(
+              `${failureBeforeCleanup.message}; cleanup failed: ${
+                cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+              }`,
+            );
+          }
+        })()
+        : undefined;
+      return options.isDisposed()
+        ? false
+        : (() => {
+          const finalFailure = failure;
+          finalFailure ? options.onFailure(finalFailure) : options.onSuccess();
+          return true;
+        })();
+    })();
 }

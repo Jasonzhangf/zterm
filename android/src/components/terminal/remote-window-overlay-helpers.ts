@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceStateFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
 
@@ -96,18 +97,30 @@ export function triggerAutoMobileBrowserUa(options: {
   setBrowserUserAgentError: (err: string | null) => void;
 }) {
   const { activeSessionId, state, lastStreamIdRef, setBrowserUserAgentRequest, setBrowserUserAgent, setBrowserUserAgentStatus, setBrowserUserAgentError } = options;
-  if (!activeSessionId || !setBrowserUserAgentRequest || state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !isRemoteWindowCdpBrowserTarget(state.target)) return;
-  if (lastStreamIdRef.current === state.streamId) return;
-  lastStreamIdRef.current = state.streamId;
-  setBrowserUserAgent('mobile');
-  setBrowserUserAgentStatus('pending');
-  setBrowserUserAgentError(null);
-  void setBrowserUserAgentRequest(activeSessionId, state.target, 'mobile')
-    .then(() => setBrowserUserAgentStatus('applied'))
-    .catch((e: unknown) => {
-      setBrowserUserAgentStatus('rejected');
-      setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
-    });
+  const locked = state.phase === 'targetLocked' ? state : null;
+  const streamId = locked?.streamId;
+  const target = locked?.target;
+  const canTrigger = Boolean(
+    activeSessionId
+    && setBrowserUserAgentRequest
+    && locked
+    && locked.streamStarted
+    && streamId
+    && target
+    && isRemoteWindowCdpBrowserTarget(target),
+  );
+  canTrigger && lastStreamIdRef.current !== streamId ? (() => {
+    lastStreamIdRef.current = streamId!;
+    setBrowserUserAgent('mobile');
+    setBrowserUserAgentStatus('pending');
+    setBrowserUserAgentError(null);
+    void setBrowserUserAgentRequest!(activeSessionId!, target!, 'mobile')
+      .then(() => setBrowserUserAgentStatus('applied'))
+      .catch((e: unknown) => {
+        setBrowserUserAgentStatus('rejected');
+        setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
+      });
+  })() : undefined;
 }
 
 export function formatInputRoute(target: RemoteWindowStreamTargetManifest) {
@@ -119,28 +132,26 @@ export function isRemoteWindowInputSupported(target: RemoteWindowStreamTargetMan
 }
 
 export function getRemoteWindowNetworkConnection(): NavigatorConnectionLike | null {
-  if (typeof navigator === 'undefined') {
-    return null;
-  }
-  const nav = navigator as Navigator & {
-    connection?: NavigatorConnectionLike;
-    mozConnection?: NavigatorConnectionLike;
-    webkitConnection?: NavigatorConnectionLike;
-  };
-  return nav.connection || nav.mozConnection || nav.webkitConnection || null;
+  return typeof navigator === 'undefined' ? null : (() => {
+    const nav = navigator as Navigator & {
+      connection?: NavigatorConnectionLike;
+      mozConnection?: NavigatorConnectionLike;
+      webkitConnection?: NavigatorConnectionLike;
+    };
+    return nav.connection || nav.mozConnection || nav.webkitConnection || null;
+  })();
 }
 
 export function readRemoteWindowNetworkQuality(): RemoteWindowNetworkQualityInput | null {
   const connection = getRemoteWindowNetworkConnection();
-  if (!connection) {
-    return null;
-  }
-  return {
-    effectiveType: connection.effectiveType || null,
-    downlinkMbps: typeof connection.downlink === 'number' ? connection.downlink : null,
-    rttMs: typeof connection.rtt === 'number' ? connection.rtt : null,
-    saveData: Boolean(connection.saveData),
-  };
+  return !connection
+    ? null
+    : {
+      effectiveType: connection.effectiveType || null,
+      downlinkMbps: typeof connection.downlink === 'number' ? connection.downlink : null,
+      rttMs: typeof connection.rtt === 'number' ? connection.rtt : null,
+      saveData: Boolean(connection.saveData),
+    };
 }
 
 export function pointerSampleFromReactEvent(
@@ -159,7 +170,7 @@ export function pointerSampleFromReactEvent(
 
 export function releasePointerCaptureSafely(element: HTMLElement, pointerId: number) {
   try {
-    if (element.hasPointerCapture?.(pointerId)) element.releasePointerCapture(pointerId);
+    element.hasPointerCapture?.(pointerId) ? element.releasePointerCapture(pointerId) : undefined;
   } catch (error) {
     console.warn('[RemoteWindowOverlay] pointer capture release unavailable:', error);
   }
@@ -178,53 +189,50 @@ export function toOverlayTouchGesture(
   currentViewport: FullscreenViewportState,
   localPanStart: { pointerId: number; startPanX: number; startPanY: number } | null,
 ): SurfacePointerGesture | null {
-  if (gesture.mode === 'idle') {
-    return null;
-  }
-  if (gesture.mode === 'localPan') {
-    const start = localPanStart || {
-      pointerId: gesture.pointerId,
-      startPanX: currentViewport.panX,
-      startPanY: currentViewport.panY,
-    };
-    return {
-      mode: 'pan',
-      pointerId: gesture.pointerId,
-      startClientX: gesture.startClientX,
-      startClientY: gesture.startClientY,
-      startAtMs: gesture.startAtMs,
-      lastClientX: gesture.lastClientX,
-      lastClientY: gesture.lastClientY,
-      startPanX: start.startPanX,
-      startPanY: start.startPanY,
-      moved: gesture.moved,
-    };
-  }
-  return gesture;
+  return gesture.mode === 'idle'
+    ? null
+    : gesture.mode === 'localPan'
+      ? (() => {
+        const start = localPanStart || {
+          pointerId: gesture.pointerId,
+          startPanX: currentViewport.panX,
+          startPanY: currentViewport.panY,
+        };
+        return {
+          mode: 'pan',
+          pointerId: gesture.pointerId,
+          startClientX: gesture.startClientX,
+          startClientY: gesture.startClientY,
+          startAtMs: gesture.startAtMs,
+          lastClientX: gesture.lastClientX,
+          lastClientY: gesture.lastClientY,
+          startPanX: start.startPanX,
+          startPanY: start.startPanY,
+          moved: gesture.moved,
+        };
+      })()
+      : gesture;
 }
 
 export function toRemoteWindowTouchGestureState(
   gesture: SurfacePointerGesture | null,
 ): RemoteWindowTouchPointerState {
-  if (!gesture) {
-    return createRemoteWindowTouchPointerState();
-  }
-  if (gesture.mode === 'pan') {
-    return {
-      mode: 'localPan',
-      pointerId: gesture.pointerId,
-      startClientX: gesture.startClientX,
-      startClientY: gesture.startClientY,
-      startAtMs: gesture.startAtMs,
-      lastClientX: gesture.lastClientX,
-      lastClientY: gesture.lastClientY,
-      moved: gesture.moved,
-    };
-  }
-  if (PASSTHROUGH_TOUCH_GESTURE_MODE_SET.has(gesture.mode)) {
-    return gesture;
-  }
-  return createRemoteWindowTouchPointerState();
+  return !gesture
+    ? createRemoteWindowTouchPointerState()
+    : gesture.mode === 'pan'
+      ? {
+        mode: 'localPan',
+        pointerId: gesture.pointerId,
+        startClientX: gesture.startClientX,
+        startClientY: gesture.startClientY,
+        startAtMs: gesture.startAtMs,
+        lastClientX: gesture.lastClientX,
+        lastClientY: gesture.lastClientY,
+        moved: gesture.moved,
+      }
+      : PASSTHROUGH_TOUCH_GESTURE_MODE_SET.has(gesture.mode)
+        ? gesture
+        : createRemoteWindowTouchPointerState();
 }
 
 export { formatRemoteWindowAppName } from '@zterm/shared';
@@ -275,25 +283,19 @@ export interface RemoteWindowRouteLatencyFacts {
  * value is omitted instead of being rendered as zero.
  */
 export function formatRemoteWindowRouteLatency(facts: RemoteWindowRouteLatencyFacts | null): string | null {
-  if (!facts) {
-    return null;
-  }
-  const routeLabel = (facts.routeLabel || '').trim();
-  const networkRttMs = Number.isFinite(facts.networkRttMs) ? Math.round(Number(facts.networkRttMs)) : null;
-  const frameLatencyMs = Number.isFinite(facts.frameLatencyMs) ? Math.round(Number(facts.frameLatencyMs)) : null;
-  if (!routeLabel && networkRttMs === null && frameLatencyMs === null) {
-    return null;
-  }
-  const parts: string[] = [];
-  if (routeLabel) {
-    parts.push(networkRttMs === null ? routeLabel : `${routeLabel} · ${networkRttMs} ms`);
-  } else if (networkRttMs !== null) {
-    parts.push(`网络 ${networkRttMs} ms`);
-  }
-  if (frameLatencyMs !== null) {
-    parts.push(`帧延迟 ${frameLatencyMs} ms`);
-  }
-  return parts.join(' · ');
+  return !facts ? null : (() => {
+    const routeLabel = (facts.routeLabel || '').trim();
+    const networkRttMs = Number.isFinite(facts.networkRttMs) ? Math.round(Number(facts.networkRttMs)) : null;
+    const frameLatencyMs = Number.isFinite(facts.frameLatencyMs) ? Math.round(Number(facts.frameLatencyMs)) : null;
+    const routePart = routeLabel
+      ? networkRttMs === null ? routeLabel : `${routeLabel} · ${networkRttMs} ms`
+      : networkRttMs !== null
+        ? `网络 ${networkRttMs} ms`
+        : null;
+    const framePart = frameLatencyMs !== null ? `帧延迟 ${frameLatencyMs} ms` : null;
+    const parts = [routePart, framePart].filter((part): part is string => Boolean(part));
+    return parts.length === 0 ? null : parts.join(' · ');
+  })();
 }
 
 /**
@@ -312,10 +314,9 @@ export function formatRemoteWindowSenderDegradedSuffix(
  * missing paths return null so the caller keeps the plain stage wording.
  */
 export function resolveRemoteWindowRouteLabel(resolvedPath: string | null | undefined): string | null {
-  if (!resolvedPath || !Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE, resolvedPath)) {
-    return null;
-  }
-  return REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE[resolvedPath];
+  return !resolvedPath || !Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE, resolvedPath)
+    ? null
+    : REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE[resolvedPath];
 }
 
 export function getRemoteWindowAppGroupId(target: RemoteWindowStreamTargetManifest) {
@@ -415,16 +416,18 @@ export function projectRemoteWindowCompositeFocus(
   const effectiveFocusedId =
     focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
   const focusedWindowSlot = compositeLayout
-    ? (compositeLayout.windows.find((w) => {
-        if (!effectiveFocusedId) return false;
-        if (w.windowId === effectiveFocusedId) return true;
-        if (w.windowId.endsWith(`:${effectiveFocusedId}`)) return true;
-        if (state.phase === 'targetLocked') {
-          const matchedTarget = state.targets.find((t) => t.streamTargetId === w.windowId);
-          if (matchedTarget && matchedTarget.videoTarget.windowId === effectiveFocusedId) return true;
-        }
-        return false;
-      }) ?? compositeLayout.windows[0] ?? null)
+    ? (compositeLayout.windows.find((w) =>
+        Boolean(effectiveFocusedId)
+        && (
+          w.windowId === effectiveFocusedId
+          || w.windowId.endsWith(`:${effectiveFocusedId}`)
+          || (state.phase === 'targetLocked'
+            ? (() => {
+              const matchedTarget = state.targets.find((t) => t.streamTargetId === w.windowId);
+              return Boolean(matchedTarget && matchedTarget.videoTarget.windowId === effectiveFocusedId);
+            })()
+            : false)
+        )) ?? compositeLayout.windows[0] ?? null)
     : null;
   return { compositeLayout, effectiveFocusedId, focusedWindowSlot };
 }
