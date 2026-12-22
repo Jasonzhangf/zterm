@@ -44,6 +44,7 @@ pub mod traversal_config;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
+pub mod cli_client;
 pub mod cli_hub;
 pub mod hub_policy;
 pub mod remote_window_stream;

@@ -193,6 +193,11 @@ use zterm_network::remote_window_semantics::{
     PreviewSlotsRequest, SemanticsGroupsRequest, StreamBitrateRequest, TargetSemanticsRequest,
     TiledViewerCropRequest, ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
 };
+use zterm_network::cli_client::{
+    cli_auth_bootstrap_chips, cli_argv_normalize_chips, cli_exec_session_select_chips,
+    CliArgvNormalizeRequest, CliAuthBootstrapRequest, CliExecSessionSelectRequest,
+    DEFAULT_CLI_CLIENT_COLD_POLICY, NormalizedCliArgs,
+};
 use zterm_network::cli_hub::{
     cli_hub_backend_admission_chips, cli_hub_command_dispatch_chips,
     cli_hub_option_classify_chips, cli_hub_ttl_parse_chips, CliHubBackendAdmissionRequest,
@@ -1459,6 +1464,21 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_stream_legacy_phase" => {
             let r: LegacyPhaseRequest = parse(req)?;
             let out = stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_argv_normalize" => {
+            let r: CliArgvNormalizeRequest = parse(req)?;
+            let out: NormalizedCliArgs = cli_argv_normalize_chips().run(&DEFAULT_CLI_CLIENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_auth_bootstrap" => {
+            let r: CliAuthBootstrapRequest = parse(req)?;
+            let out = cli_auth_bootstrap_chips().run(&DEFAULT_CLI_CLIENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_exec_session_select" => {
+            let r: CliExecSessionSelectRequest = parse(req)?;
+            let out = cli_exec_session_select_chips().run(&DEFAULT_CLI_CLIENT_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_hub_command_dispatch" => {

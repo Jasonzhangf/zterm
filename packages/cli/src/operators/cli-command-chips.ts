@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, type CompositeChip } from '../../../shared/src/fsm/chips.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
 export interface NormalizedCliArgs {
   readonly subcommand: string;
@@ -15,32 +15,13 @@ export const CLI_ARGV_NORMALIZE_POLICY: CliArgvNormalizePolicy = Object.freeze({
   stripLeadingBlankTokens: true,
 });
 
-export const CLI_ARGV_NORMALIZE_CHIP: CompositeChip<
-  CliArgvNormalizePolicy,
-  readonly string[],
-  NormalizedCliArgs
-> = bindTypedChips('cli.argv.normalize', 'raw_argv', 'normalized_args', [
-  chip(
-    'strip_empty_tokens',
-    'raw_argv',
-    'tokens',
-    'Pure',
-    (policy: CliArgvNormalizePolicy, argv: readonly string[]) =>
-      argv
-        .map((arg) => String(arg))
-        .filter((arg, idx) => !policy.stripLeadingBlankTokens || idx > 0 || arg.trim().length > 0),
-  ),
-  chip(
-    'extract_subcommand',
-    'tokens',
-    'normalized_args',
-    'Pure',
-    (policy: CliArgvNormalizePolicy, tokens: string[]): NormalizedCliArgs => {
-      const first = (tokens[0] ?? policy.fallbackSubcommand).trim() || policy.fallbackSubcommand;
-      return Object.freeze({
-        subcommand: first,
-        rest: Object.freeze(tokens.slice(1)),
-      });
-    },
-  ),
-]);
+export const CLI_ARGV_NORMALIZE_CHIP: {
+  run(policy: CliArgvNormalizePolicy, argv: readonly string[]): NormalizedCliArgs;
+} = {
+  run(policy, argv) {
+    return evalNetworkWasm<
+      { policy: CliArgvNormalizePolicy; input: readonly string[] },
+      NormalizedCliArgs
+    >('cli_argv_normalize', { policy, input: argv });
+  },
+};

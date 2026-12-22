@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliClientChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // CLI Auth Bootstrap & Daemon Relay Recovery Policy
@@ -85,56 +84,16 @@ export interface CliAuthBootstrapOutput {
   readonly action: CliAuthBootstrapAction;
 }
 
-interface NormalizedCliAuthBootstrapFacts {
-  readonly mode: CliAuthBootstrapMode;
-  readonly hasStoredAuth: boolean;
-  readonly explicitLogoutObserved: boolean;
-  readonly hasDaemonRelayCredentials: boolean;
-}
 
-export const CLI_AUTH_BOOTSTRAP_CHIPS: CompositeChip<
+export const CLI_AUTH_BOOTSTRAP_CHIPS: WasmCliClientChip<
   readonly CliAuthBootstrapRow[],
   CliAuthBootstrapHotInput,
   CliAuthBootstrapOutput
-> = bindTypedChips(
-  'cli_auth.bootstrap.chips',
-  'cli_auth_bootstrap_facts',
-  'cli_auth_bootstrap_plan',
-  [
-    chip<
-      readonly CliAuthBootstrapRow[],
-      CliAuthBootstrapHotInput,
-      NormalizedCliAuthBootstrapFacts
-    >(
-      'classify_cli_auth_bootstrap_facts',
-      'cli_auth_bootstrap_facts',
-      'normalized_cli_auth_bootstrap_facts',
-      'Pure',
-      (_table, input) => ({
-        mode: input.mode,
-        hasStoredAuth: Boolean(input.hasStoredAuth),
-        explicitLogoutObserved: Boolean(input.explicitLogoutObserved),
-        hasDaemonRelayCredentials: Boolean(input.hasDaemonRelayCredentials),
-      }),
-    ),
-    chip<
-      readonly CliAuthBootstrapRow[],
-      NormalizedCliAuthBootstrapFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAuthBootstrapRow[]; input: CliAuthBootstrapHotInput },
       CliAuthBootstrapOutput
-    >(
-      'decide_cli_auth_bootstrap_action',
-      'normalized_cli_auth_bootstrap_facts',
-      'cli_auth_bootstrap_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          mode: facts.mode,
-          hasStoredAuth: facts.hasStoredAuth,
-          explicitLogoutObserved: facts.explicitLogoutObserved,
-          hasDaemonRelayCredentials: facts.hasDaemonRelayCredentials,
-        });
-        return { action: row.action };
-      },
-    ),
-  ],
-);
+    >('cli_auth_bootstrap', { table, input });
+  },
+};
