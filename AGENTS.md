@@ -42,6 +42,7 @@
 - `android/docs/decisions/2026-12-22-bridge-settings-chips-truth.md`：BridgeSettings 名称归一化/canonical score/drawer filter 模式/default server id 解析策略芯片（`zterm-network` `bridge_settings.rs`）与 `bridge-settings-chips.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-22-connection-config-share-chips-truth.md`：connection config share 动作过滤/排序与 host 字段归一化策略芯片（`zterm-network` `connection_config_share.rs`）与 `connection-config-share.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-22-bridge-endpoint-chips-truth.md`：bridge endpoint port 归一化与 plain host/port 解析组装策略芯片（`zterm-network` `bridge_endpoint.rs`）与 `bridge-endpoint.ts` URL 壳边界
+- `android/docs/decisions/2026-12-22-network-diagnostics-chips-truth.md`：网络诊断四层 rollup / DNS target / 三节点拓扑关系 / 报告上传路由策略芯片（`zterm-network` `network_diagnostics.rs`）与 `network-diagnostics-chips.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-22-traversal-socket-chips-wave41-truth.md`：Traversal socket message/standby/race fallback/initial event 生命周期策略芯片（`zterm-network` `traversal_socket.rs`），完成该文件九条策略全量 WASM 化
 - `android/docs/decisions/2026-12-22-traversal-socket-chips-truth.md`：Traversal socket candidate batch / standard open-close / initial failure fallback / initial control gate 策略芯片（`zterm-network` `traversal_socket.rs`）与 `traversal-socket-chips.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-22-socket-backends-chips-truth.md`：WebRTC traversal readyState/route detect/connection state/signal frame ICE 队列策略芯片（`zterm-network` `socket_backends.rs`）与 `socket-backends-chips.ts` WASM 薄壳边界

@@ -1,5 +1,5 @@
-import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
-import { l0TableDecide } from '../operators/l0-primitives';
+import type { CompositeChip } from '../fsm/chips';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type {
   DiagnosticCheckItem,
   DiagnosticCheckStatus,
@@ -119,73 +119,43 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
   DiagnosticLayerRollupInput,
   DiagnosticLayerSummary
-> = bindTypedChips(
-  'diagnostics.layer_status_rollup.chips',
-  'layer_check_items',
-  'layer_status_summary',
-  [
-    chip<
-      typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
-      DiagnosticLayerRollupInput,
-      {
-        readonly layer: DiagnosticLayerId;
-        readonly checks: DiagnosticCheckItem[];
-        readonly passedCount: number;
-        readonly allSkipped: boolean;
-        readonly hasFail: boolean;
-        readonly hasWarn: boolean;
-      }
-    >(
-      'aggregate_layer_check_counts',
-      'layer_check_items',
-      'aggregated_layer_facts',
-      'Pure',
-      (_ctx, input) => ({
+> = {
+  run(ctx, input): DiagnosticLayerSummary {
+    const outcome = evalNetworkWasm<{
+      table: typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE;
+      layerTitles: typeof DIAGNOSTIC_LAYER_TITLES;
+      input: {
+        layer: DiagnosticLayerId;
+        checks: readonly { ok: boolean; status: DiagnosticCheckStatus }[];
+      };
+    }, {
+      layer: DiagnosticLayerId;
+      title: string;
+      status: DiagnosticCheckStatus;
+      passedCount: number;
+      totalCount: number;
+    }>('diagnostics_layer_status_rollup', {
+      table: ctx.table,
+      layerTitles: ctx.layerTitles,
+      input: {
         layer: input.layer,
-        checks: input.checks,
-        passedCount: input.checks.filter((c) => c.ok).length,
-        allSkipped:
-          input.checks.length > 0
-          && input.checks.every((c) => c.status === 'skipped'),
-        hasFail: input.checks.some((c) => c.status === 'fail'),
-        hasWarn: input.checks.some((c) => c.status === 'warn'),
-      }),
-    ),
-    chip<
-      typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
-      {
-        readonly layer: DiagnosticLayerId;
-        readonly checks: DiagnosticCheckItem[];
-        readonly passedCount: number;
-        readonly allSkipped: boolean;
-        readonly hasFail: boolean;
-        readonly hasWarn: boolean;
+        checks: input.checks.map((check) => ({ ok: check.ok, status: check.status })),
       },
-      DiagnosticLayerSummary
-    >(
-      'decide_layer_rollup_status',
-      'aggregated_layer_facts',
-      'layer_status_summary',
-      'Pure',
-      (ctx, facts) => {
-        const status = l0TableDecide(ctx.table, {
-          allSkipped: facts.allSkipped,
-          hasFail: facts.hasFail,
-          hasWarn: facts.hasWarn,
-        }).status;
-        return {
-          layer: facts.layer,
-          title: ctx.layerTitles[facts.layer],
-          status,
-          passedCount: facts.passedCount,
-          totalCount: facts.checks.length,
-          checks: facts.checks,
-        };
-      },
-    ),
-  ],
-);
+    });
+    return {
+      layer: outcome.layer,
+      title: outcome.title,
+      status: outcome.status,
+      passedCount: outcome.passedCount,
+      totalCount: outcome.totalCount,
+      checks: input.checks,
+    };
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 2. DNS Target Pre-Classification (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 2. DNS Target Pre-Classification (@table:decisions + CompositeChip)
 // ---------------------------------------------------------------------------
@@ -244,61 +214,24 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_DNS_TARGET_TABLE,
   DiagnosticDnsTargetInput,
   DiagnosticDnsTargetOutput
-> = bindTypedChips(
-  'diagnostics.dns_target_classify.chips',
-  'dns_target_candidate',
-  'dns_target_execution_plan',
-  [
-    chip<
-      typeof DIAGNOSTIC_DNS_TARGET_TABLE,
-      DiagnosticDnsTargetInput,
-      {
-        readonly host: string | null;
-        readonly hasValidHost: boolean;
-        readonly isIpLiteral: boolean;
-        readonly hasCustomDnsLookup: boolean;
-      }
-    >(
-      'parse_dns_target_host_and_ip_literal',
-      'dns_target_candidate',
-      'parsed_dns_target_facts',
-      'Pure',
-      (_ctx, input) => {
-        const host = parseDiagnosticHostname(input.url);
-        return {
-          host,
-          hasValidHost: host !== null,
-          isIpLiteral: host !== null ? isDiagnosticIpLiteral(host) : false,
-          hasCustomDnsLookup: input.hasCustomDnsLookup,
-        };
+> = {
+  run(table, input): DiagnosticDnsTargetOutput {
+    return evalNetworkWasm<{
+      table: typeof DIAGNOSTIC_DNS_TARGET_TABLE;
+      input: { host: string | null; hasCustomDnsLookup: boolean };
+    }, DiagnosticDnsTargetOutput>('diagnostics_dns_target_classify', {
+      table,
+      input: {
+        host: parseDiagnosticHostname(input.url),
+        hasCustomDnsLookup: input.hasCustomDnsLookup,
       },
-    ),
-    chip<
-      typeof DIAGNOSTIC_DNS_TARGET_TABLE,
-      {
-        readonly host: string | null;
-        readonly hasValidHost: boolean;
-        readonly isIpLiteral: boolean;
-        readonly hasCustomDnsLookup: boolean;
-      },
-      DiagnosticDnsTargetOutput
-    >(
-      'decide_dns_target_probe_mode',
-      'parsed_dns_target_facts',
-      'dns_target_execution_plan',
-      'Pure',
-      (table, facts) => ({
-        mode: l0TableDecide(table, {
-          hasValidHost: facts.hasValidHost,
-          isIpLiteral: facts.isIpLiteral,
-          hasCustomDnsLookup: facts.hasCustomDnsLookup,
-        }).mode,
-        host: facts.host,
-      }),
-    ),
-  ],
-);
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 3. Three-Node Topology Relationship Summary (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 3. Three-Node Topology Relationship Summary (@table:decisions + CompositeChip)
 // ---------------------------------------------------------------------------
@@ -379,114 +312,65 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
   DiagnosticTopologySummaryInput,
   DiagnosticTopologySummaryOutput
-> = bindTypedChips(
-  'diagnostics.topology_summary.chips',
-  'three_node_probe_facts',
-  'topology_relationship_summary',
-  [
-    chip<
-      typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
-      DiagnosticTopologySummaryInput,
-      {
-        readonly input: DiagnosticTopologySummaryInput;
-        readonly relayAndDirectBothDown: boolean;
-        readonly daemonOfflineWithoutDirect: boolean;
-        readonly hasReachableDirect: boolean;
-        readonly hasRtcOrTurnChannel: boolean;
+> = {
+  run(table, input): DiagnosticTopologySummaryOutput {
+    const outcome = evalNetworkWasm<{
+      table: typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE;
+      input: DiagnosticTopologySummaryInput;
+    }, { kind: DiagnosticTopologyRelationshipKind; fastestProbeIndex: number | null }>(
+      'diagnostics_topology_summary',
+      { table, input },
+    );
+    const kind = outcome.kind;
+    const {
+      daemonDisplayName,
+      relayHttpsOk,
+      relayHttpsRttMs,
+      relayDaemonObserved,
+      relayDaemonOnline,
+      reachableDirectProbes,
+      p2pReady,
+      turnReady,
+    } = input;
+    let relationshipSummary: string;
+    switch (kind) {
+      case 'all-unreachable':
+        relationshipSummary = `本机到 Relay 与 ${daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`;
+        break;
+      case 'daemon-offline-on-relay':
+        relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`;
+        break;
+      case 'direct-daemon-reachable': {
+        const fastest = reachableDirectProbes[outcome.fastestProbeIndex ?? 0]!;
+        const relaySuffix = relayDaemonObserved
+          ? relayDaemonOnline
+            ? ' · 双端已注册'
+            : ' · Daemon 未连 Relay'
+          : '';
+        relationshipSummary = `本机 → ${daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayHttpsOk ? `在线 (${relayHttpsRttMs ?? '--'}ms)` : '不可达'}${relaySuffix}。`;
+        break;
       }
-    >(
-      'derive_topology_reachability_predicates',
-      'three_node_probe_facts',
-      'topology_reachability_predicates',
-      'Pure',
-      (_ctx, input) => {
-        const hasReachableDirect = input.reachableDirectProbes.length > 0;
-        return {
-          input,
-          relayAndDirectBothDown: !input.relayHttpsOk && !hasReachableDirect,
-          daemonOfflineWithoutDirect:
-            input.relayDaemonObserved
-            && !input.relayDaemonOnline
-            && !hasReachableDirect,
-          hasReachableDirect,
-          hasRtcOrTurnChannel: input.p2pReady || input.turnReady,
-        };
-      },
-    ),
-    chip<
-      typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
-      {
-        readonly input: DiagnosticTopologySummaryInput;
-        readonly relayAndDirectBothDown: boolean;
-        readonly daemonOfflineWithoutDirect: boolean;
-        readonly hasReachableDirect: boolean;
-        readonly hasRtcOrTurnChannel: boolean;
-      },
-      DiagnosticTopologySummaryOutput
-    >(
-      'decide_and_format_topology_relationship',
-      'topology_reachability_predicates',
-      'topology_relationship_summary',
-      'Pure',
-      (table, facts) => {
-        const kind = l0TableDecide(table, {
-          relayAndDirectBothDown: facts.relayAndDirectBothDown,
-          daemonOfflineWithoutDirect: facts.daemonOfflineWithoutDirect,
-          hasReachableDirect: facts.hasReachableDirect,
-          hasRtcOrTurnChannel: facts.hasRtcOrTurnChannel,
-        }).kind;
+      case 'relay-p2p-or-turn-reachable': {
+        const avail = [
+          p2pReady ? 'WebRTC P2P 打洞' : null,
+          turnReady ? 'Relay TURN 中继' : null,
+        ]
+          .filter(Boolean)
+          .join(' / ');
+        relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${daemonDisplayName} 在线；直连 IP 不可达，可通过 ${avail} 接入。`;
+        break;
+      }
+      case 'relay-only-no-data-channel':
+        relationshipSummary = `本机 → Relay ${relayHttpsOk ? '通' : '不通'}，但无可用直连或 WebRTC/TURN 通道到达 ${daemonDisplayName}。`;
+        break;
+    }
+    return { kind, relationshipSummary };
+  },
+};
 
-        const {
-          daemonDisplayName,
-          relayHttpsOk,
-          relayHttpsRttMs,
-          relayDaemonObserved,
-          relayDaemonOnline,
-          reachableDirectProbes,
-          p2pReady,
-          turnReady,
-        } = facts.input;
-
-        let relationshipSummary: string;
-        switch (kind) {
-          case 'all-unreachable':
-            relationshipSummary = `本机到 Relay 与 ${daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`;
-            break;
-          case 'daemon-offline-on-relay':
-            relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`;
-            break;
-          case 'direct-daemon-reachable': {
-            const fastest = reachableDirectProbes.reduce((a, b) =>
-              (a.rttMs ?? 9999) <= (b.rttMs ?? 9999) ? a : b,
-            );
-            const relaySuffix = relayDaemonObserved
-              ? relayDaemonOnline
-                ? ' · 双端已注册'
-                : ' · Daemon 未连 Relay'
-              : '';
-            relationshipSummary = `本机 → ${daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayHttpsOk ? `在线 (${relayHttpsRttMs ?? '--'}ms)` : '不可达'}${relaySuffix}。`;
-            break;
-          }
-          case 'relay-p2p-or-turn-reachable': {
-            const avail = [
-              p2pReady ? 'WebRTC P2P 打洞' : null,
-              turnReady ? 'Relay TURN 中继' : null,
-            ]
-              .filter(Boolean)
-              .join(' / ');
-            relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${daemonDisplayName} 在线；直连 IP 不可达，可通过 ${avail} 接入。`;
-            break;
-          }
-          case 'relay-only-no-data-channel':
-            relationshipSummary = `本机 → Relay ${relayHttpsOk ? '通' : '不通'}，但无可用直连或 WebRTC/TURN 通道到达 ${daemonDisplayName}。`;
-            break;
-        }
-        return { kind, relationshipSummary };
-      },
-    ),
-  ],
-);
-
+// ---------------------------------------------------------------------------
+// 4. Diagnostics Report Upload Route (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 4. Diagnostics Report Upload Route (@table:decisions + CompositeChip)
 // ---------------------------------------------------------------------------
@@ -548,53 +432,24 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
   DiagnosticReportUploadRouteInput,
   DiagnosticReportUploadStrategy
-> = bindTypedChips(
-  'diagnostics.report_upload_route.chips',
-  'diagnostics_upload_targets',
-  'diagnostics_upload_strategy',
-  [
-    chip<
-      typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
-      DiagnosticReportUploadRouteInput,
-      {
-        readonly hasRelayWsCredentials: boolean;
-        readonly hasReachableDaemonHttp: boolean;
-        readonly hasHttpBaseUrl: boolean;
-      }
-    >(
-      'inspect_upload_endpoints_and_layer2_reachability',
-      'diagnostics_upload_targets',
-      'normalized_upload_route_facts',
-      'Pure',
-      (_ctx, input) => ({
-        hasRelayWsCredentials: Boolean(
-          input.relayWsDevicesUrl?.trim() && input.relayWsAccessToken?.trim(),
-        ),
-        hasReachableDaemonHttp: input.checks.some(
-          (c) => c.layer === 'server' && c.id.startsWith('daemon-') && c.ok,
-        ),
-        hasHttpBaseUrl: input.normalizedHttpBaseUrl.length > 0,
-      }),
-    ),
-    chip<
-      typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
-      {
-        readonly hasRelayWsCredentials: boolean;
-        readonly hasReachableDaemonHttp: boolean;
-        readonly hasHttpBaseUrl: boolean;
+> = {
+  run(table, input): DiagnosticReportUploadStrategy {
+    return evalNetworkWasm<{
+      table: typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE;
+      input: {
+        checks: readonly { layer: string; id: string; ok: boolean }[];
+        normalizedHttpBaseUrl: string;
+        relayWsDevicesUrl?: string | null;
+        relayWsAccessToken?: string | null;
+      };
+    }, { strategy: DiagnosticReportUploadStrategy }>('diagnostics_report_upload_route', {
+      table,
+      input: {
+        checks: input.checks.map((check) => ({ layer: check.layer, id: check.id, ok: check.ok })),
+        normalizedHttpBaseUrl: input.normalizedHttpBaseUrl,
+        relayWsDevicesUrl: input.relayWsDevicesUrl ?? null,
+        relayWsAccessToken: input.relayWsAccessToken ?? null,
       },
-      DiagnosticReportUploadStrategy
-    >(
-      'decide_diagnostics_report_upload_strategy',
-      'normalized_upload_route_facts',
-      'diagnostics_upload_strategy',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          hasRelayWsCredentials: facts.hasRelayWsCredentials,
-          hasReachableDaemonHttp: facts.hasReachableDaemonHttp,
-          hasHttpBaseUrl: facts.hasHttpBaseUrl,
-        }).strategy,
-    ),
-  ],
-);
+    }).strategy;
+  },
+};

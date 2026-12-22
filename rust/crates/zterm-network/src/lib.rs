@@ -37,6 +37,7 @@ pub mod bridge_settings;
 pub mod connection_config_share;
 pub mod socket_backends;
 pub mod traversal_socket;
+pub mod network_diagnostics;
 pub mod traversal_config;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
@@ -426,6 +427,7 @@ mod zero_branch_tests {
             ("connection_config_share.rs", include_str!("connection_config_share.rs")),
             ("socket_backends.rs", include_str!("socket_backends.rs")),
             ("traversal_socket.rs", include_str!("traversal_socket.rs")),
+            ("network_diagnostics.rs", include_str!("network_diagnostics.rs")),
         ];
         for (name, raw) in files {
             assert!(

@@ -11,23 +11,6 @@ import {
 } from './network-diagnostics-chips';
 
 describe('Wave 9D @zterm/shared 4-layer network diagnostics compile-time CompositeChip circuits', () => {
-  it('compiles all 4 network diagnostics CompositeChips with deterministic linear SESE topologies', () => {
-    const circuits = [
-      DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS,
-      DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS,
-      DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS,
-      DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS,
-    ];
-
-    for (const circuit of circuits) {
-      const inspected = circuit.inspect();
-      expect(inspected.graph.nodes.length).toBeGreaterThanOrEqual(2);
-      expect(inspected.execution.length).toBe(inspected.graph.nodes.length);
-      expect(inspected.execution[0]?.input).toBe(inspected.graph.entry);
-      expect(inspected.execution.at(-1)?.output).toBe(inspected.graph.exit);
-    }
-  });
-
   it('rolls up diagnostic layer statuses and classifies DNS targets', () => {
     const rollup = DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS.run(DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT, {
       layer: 'server',
