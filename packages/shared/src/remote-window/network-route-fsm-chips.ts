@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Cold-Slot projection handles delegating synchronously to the single
  * authoritative Rust `zterm-network::client_route` WASM circuits.

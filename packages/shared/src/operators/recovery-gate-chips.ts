@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * `L1` recovery-gate circuits evaluated by `zterm-network` pure Rust circuits.
  *

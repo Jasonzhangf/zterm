@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 
@@ -44,17 +45,20 @@ const VIRTUAL_DISPLAY_SIZE_STORAGE_TABLE = createStorageSchemaTable({
     key: VIRTUAL_DISPLAY_SIZE_STORAGE_KEY,
     fallback: null as VirtualDisplayDimensions | null,
     parse: (raw: string | null): VirtualDisplayDimensions | null => {
-      if (!raw) return null;
-      try {
-        const obj = JSON.parse(raw) as { width?: unknown; height?: unknown } | null;
-        if (!obj || typeof obj !== 'object') return null;
-        const w = Number(obj.width);
-        const h = Number(obj.height);
-        if (validateVirtualDisplayDimensions(w, h) !== null) return null;
-        return { width: w, height: h };
-      } catch {
-        return null;
-      }
+      const parseRaw = (value: string): VirtualDisplayDimensions | null => {
+        try {
+          const obj = JSON.parse(value) as { width?: unknown; height?: unknown } | null;
+          const validObject = Boolean(obj) && typeof obj === 'object';
+          const w = validObject ? Number(obj!.width) : NaN;
+          const h = validObject ? Number(obj!.height) : NaN;
+          return validObject && validateVirtualDisplayDimensions(w, h) === null
+            ? { width: w, height: h }
+            : null;
+        } catch {
+          return null;
+        }
+      };
+      return raw ? parseRaw(raw) : null;
     },
     serialize: (val: VirtualDisplayDimensions | null): string | null =>
       val ? JSON.stringify(val) : null,
@@ -66,6 +70,6 @@ export function readSavedVirtualDisplayDimensions(): VirtualDisplayDimensions | 
 }
 
 export function writeSavedVirtualDisplayDimensions(width: number, height: number): boolean {
-  if (validateVirtualDisplayDimensions(width, height) !== null) return false;
-  return VIRTUAL_DISPLAY_SIZE_STORAGE_TABLE.size.write({ width, height });
+  return validateVirtualDisplayDimensions(width, height) === null
+    && VIRTUAL_DISPLAY_SIZE_STORAGE_TABLE.size.write({ width, height });
 }

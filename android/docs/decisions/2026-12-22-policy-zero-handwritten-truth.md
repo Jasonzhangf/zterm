@@ -122,3 +122,17 @@
 - `packages/daemon-lite/src/skeleton/mod.rs`：`#[compile_chips]` 的 CLI dispatch 管线移入 `cli_dispatch_chips.rs`，`skeleton/mod.rs` 仅 re-export；`scripts/check-repo-appsdk-governance.mjs` 的 `COMPILE_TIME_CHIP_RUST_FILES` 同步更新到新策略/芯片文件。
 - `packages/daemon-lite/src/operators/file_hub_policy.rs` 与 `skeleton/mux_protocol_policy.rs` 残余 `.then` / `.or_else` / `unwrap_or_else` 清零，全部改为 `then_some` / `unwrap_or` / `mux_result_lazy` / `mux2_lazy`。
 - `scripts/policy-zero-handwritten-baseline.json` 仍全空；验证：`cargo test --manifest-path packages/daemon-lite/Cargo.toml` 59 passed、`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens、`node scripts/check-repo-appsdk-governance.mjs` passed。
+
+## 第十一批：TS 策略/芯片模块纳入 @policy-table 门禁并清零首批分支（2026-12-22）
+
+- 为 75 个此前已含 `@table:` 且无 `if/else/switch` 的 TS 策略/芯片/本体模块补上 `// @policy-table` 首行标记，使 `scripts/check-zero-handwritten-policy.mjs` 覆盖 `packages/cli`、`packages/shared`、`packages/{desktop-gateway,ios-host,runtime-contracts}`、`mac/src` 与 `android/src` 的这批纯策略壳；门禁保持 0 files / 0 tokens。
+- 同时清零 9 个带分支的 `@table:` TS 模块并纳入门禁：
+  - `packages/cli/src/operators/cli-account-client-chips.ts`：URL 解析失败分支改早返回事实对象 + URL pathname 规范化改三元表达式。
+  - `packages/shared/src/fsm/{app-update-ota-fsm,file-transfer-fsm,remote-window-stream-fsm}.ts`：WASM transition outcome/`apply*` 结果分支改三元选择，保持 discriminated union 类型。
+  - `packages/shared/src/operators/clipboard-hub-chips.ts`：去重过滤链与内容哈希空值分支改三元表达式。
+  - `packages/shared/src/diagnostics/network-diagnostics-chips.ts`：IP 字面量与 hostname 解析改布尔/helper 表达式；拓扑关系摘要 `switch` 改为按 `DiagnosticTopologyRelationshipKind` 查表生成。
+  - `packages/shared/src/remote-window/display-app-mover.ts`：可移动 APP 过滤/去重改数组链式过滤与首次出现索引匹配。
+  - `packages/shared/src/remote-window/virtual-display-size.ts`：存储 parse 校验与写入校验改无分支表达式。
+  - `packages/shared/src/remote-window/game-mode-policy.ts`：屏幕像素读取、轴归一化、事件相等判断改三元/布尔表达式。
+- 验证：`packages/shared` 目标 8 个测试文件 31 passed；`packages/cli` 目标 2 个测试文件 45 passed；`packages/cli` 与 `packages/shared` `tsc --noEmit` 通过；`pnpm run verify:local`/`verify:ci` 通过；`node scripts/check-zero-handwritten-policy.mjs` 保持 0 files / 0 tokens。
+- 剩余未纳入门禁的带分支 `@table:` TS 文件作为后续批次继续清理。

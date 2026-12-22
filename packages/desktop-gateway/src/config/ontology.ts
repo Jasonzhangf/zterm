@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=desktop_gateway
 export const DESKTOP_GATEWAY_OBJECTS = Object.freeze([
   { object: 'DesktopCommandGateway', idField: 'gatewayId', authorityStore: 'DesktopCommandHandler', derivedViews: 'ipc', owner: 'desktop_gateway', stateful: true },

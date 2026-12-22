@@ -1,3 +1,4 @@
+// @policy-table
 
 import type { SyncedLayoutSyncStatus } from '@zterm/shared/workspace/synced-layout';
 

@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type FocusCanvasBackend = 'webgl2' | 'webgl1' | '2d';

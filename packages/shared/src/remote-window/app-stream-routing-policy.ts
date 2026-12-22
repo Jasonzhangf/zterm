@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type AppStreamTargetKind = 'host-browser' | 'app-window' | 'display' | 'virtual-display';

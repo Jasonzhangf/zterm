@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Unified client WebRTC receiver engine: cold policy tables + zero-IO chip circuits.
  *

@@ -1,3 +1,4 @@
+// @policy-table
 import type { MinimalIconName } from '@zterm/shared';
 import { decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 

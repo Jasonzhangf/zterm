@@ -1,3 +1,4 @@
+// @policy-table
 // Authoritative code-state Ontology for @zterm/shared FSMs, protocols, projections, and repo gate.
 
 // @table:objects module=zterm_shared

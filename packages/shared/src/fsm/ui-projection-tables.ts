@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Declarative table-driven UI projection layer for zterm (Mac & Android).
  *

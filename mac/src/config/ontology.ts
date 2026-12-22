@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=zterm_mac
 export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacWorkbench', idField: 'workbenchId', authorityStore: 'MacAppShell', derivedViews: 'MacPaneWorkbench', owner: 'mac_app', stateful: true },

@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   AccountClientErrorCode,
   AccountClientStage,
@@ -356,47 +357,43 @@ interface CliAccountRelayUrlValidateHostFacts {
   readonly normalizedUrl: string;
 }
 
+function parseRelayUrl(rawInput: string): URL | null {
+  try {
+    return new URL(rawInput.trim());
+  } catch {
+    return null;
+  }
+}
+
 function classifyRelayUrlHostFacts(rawInput: unknown): CliAccountRelayUrlValidateHostFacts {
   const hasNonEmptyString =
     typeof rawInput === 'string' && rawInput.trim().length > 0;
-  if (!hasNonEmptyString) {
-    return {
-      hasNonEmptyString: false,
-      isParseableUrl: false,
-      isHttpOrHttpsProtocol: false,
-      hasNoQueryOrHash: false,
-      normalizedUrl: '',
-    };
-  }
-  let parsed: URL | null = null;
-  try {
-    parsed = new URL((rawInput as string).trim());
-  } catch {
-    parsed = null;
-  }
-  if (!parsed) {
+  const parsed = hasNonEmptyString ? parseRelayUrl(rawInput as string) : null;
+  const refused = {
+    hasNonEmptyString,
+    isParseableUrl: false,
+    isHttpOrHttpsProtocol: false,
+    hasNoQueryOrHash: false,
+    normalizedUrl: '',
+  };
+  return parsed ? (() => {
+    const isHttpOrHttpsProtocol =
+      parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    const hasNoQueryOrHash =
+      parsed.search.length === 0 && parsed.hash.length === 0;
+    const normalizedPath = parsed.pathname.endsWith('/')
+      ? parsed.pathname
+      : `${parsed.pathname}/`;
+    const normalized = new URL(parsed.toString());
+    normalized.pathname = normalizedPath;
     return {
       hasNonEmptyString: true,
-      isParseableUrl: false,
-      isHttpOrHttpsProtocol: false,
-      hasNoQueryOrHash: false,
-      normalizedUrl: '',
+      isParseableUrl: true,
+      isHttpOrHttpsProtocol,
+      hasNoQueryOrHash,
+      normalizedUrl: normalized.toString(),
     };
-  }
-  const isHttpOrHttpsProtocol =
-    parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  const hasNoQueryOrHash =
-    parsed.search.length === 0 && parsed.hash.length === 0;
-  if (!parsed.pathname.endsWith('/')) {
-    parsed.pathname = `${parsed.pathname}/`;
-  }
-  return {
-    hasNonEmptyString: true,
-    isParseableUrl: true,
-    isHttpOrHttpsProtocol,
-    hasNoQueryOrHash,
-    normalizedUrl: parsed.toString(),
-  };
+  })() : refused;
 }
 
 export const CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS: WasmCliAccountClientChip<

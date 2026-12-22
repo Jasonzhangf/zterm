@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
 export const ZTERM_TRANSFER_ITEM_MIME = 'application/x-zterm-transfer-item' as const;

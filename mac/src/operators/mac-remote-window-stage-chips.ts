@@ -1,3 +1,4 @@
+// @policy-table
 import type { CSSProperties } from 'react';
 import { type RemoteWindowDisplayMode } from '@zterm/shared';
 import type { MacRemoteWindowPhase } from './mac-remote-window-client-chips';

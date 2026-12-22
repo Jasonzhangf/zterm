@@ -1,3 +1,4 @@
+// @policy-table
 import type { CompositeChip } from '../fsm/chips.js';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
@@ -82,14 +83,15 @@ export function upsertClipboardHistoryEntry(
   incoming: ClipboardHistoryItem,
   maxItems = 100,
 ): readonly ClipboardHistoryItem[] {
-  const deduped = entries.filter((existing) => {
-    if (existing.entryId === incoming.entryId) return false;
-    if (existing.kind !== incoming.kind) return true;
-    if (incoming.kind === 'text') {
-      return existing.text !== incoming.text;
-    }
-    return existing.imagePngBase64 !== incoming.imagePngBase64;
-  });
+  const deduped = entries.filter((existing) => (
+    existing.entryId === incoming.entryId
+      ? false
+      : existing.kind !== incoming.kind
+        ? true
+        : incoming.kind === 'text'
+          ? existing.text !== incoming.text
+          : existing.imagePngBase64 !== incoming.imagePngBase64
+  ));
   return [incoming, ...deduped].slice(0, maxItems);
 }
 
@@ -145,14 +147,15 @@ export function computeClipboardContentHash(
   imagePngBase64?: string,
 ): string {
   const raw = kind === 'text' ? (text ?? '') : (imagePngBase64 ?? '');
-  if (!raw) return '';
-  let hash = 0xcbf29ce484222325n;
-  const prime = 0x100000001b3n;
-  for (let i = 0; i < raw.length; i += 1) {
-    hash ^= BigInt(raw.charCodeAt(i));
-    hash = BigInt.asUintN(64, hash * prime);
-  }
-  return `${kind}:${raw.length}:${hash.toString(16)}`;
+  return raw ? (() => {
+    let hash = 0xcbf29ce484222325n;
+    const prime = 0x100000001b3n;
+    for (let i = 0; i < raw.length; i += 1) {
+      hash ^= BigInt(raw.charCodeAt(i));
+      hash = BigInt.asUintN(64, hash * prime);
+    }
+    return `${kind}:${raw.length}:${hash.toString(16)}`;
+  })() : '';
 }
 
 export type ClipboardSyncLoopAction = 'ignore-empty' | 'ignore-hub-echo' | 'ignore-duplicate' | 'publish-to-hub';

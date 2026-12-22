@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
 interface WasmSessionChip<TTable, THotInput, TOutput> {

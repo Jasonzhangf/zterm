@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 
 interface WasmCliMirrorConsumerChip<TTable, THotInput, TOutput> {

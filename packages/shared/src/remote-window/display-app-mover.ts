@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowStreamTargetManifest } from '../connection/remote-window-protocol';
 import { isDesktopDisplayTarget } from './remote-window-semantics';
@@ -48,10 +49,9 @@ export const DISPLAY_APP_MOVER_MODE_ROWS = [
 export function isVirtualDisplayStreamTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-  if (!target) return false;
-  return (
-    target.videoTarget.appBundleId === 'com.zterm.virtual-display'
-    || Boolean(target.videoTarget.windowId?.startsWith('display:virtual:'))
+  return Boolean(target) && (
+    target!.videoTarget.appBundleId === 'com.zterm.virtual-display'
+    || Boolean(target!.videoTarget.windowId?.startsWith('display:virtual:'))
   );
 }
 
@@ -67,22 +67,17 @@ export function resolveDisplayAppMoverMode(
 export function listMovableHostApps(
   targets: readonly RemoteWindowStreamTargetManifest[] | null | undefined,
 ): RemoteWindowStreamTargetManifest[] {
-  if (!targets || targets.length === 0) return [];
-  const seen = new Set<string>();
-  const apps: RemoteWindowStreamTargetManifest[] = [];
-  for (const target of targets) {
-    if (
-      target.videoTarget.kind !== 'app-window'
-      || !(target.videoTarget.pid > 0)
-      || isDesktopDisplayTarget(target)
-      || Boolean(target.compositeWindows?.length)
-    ) {
-      continue;
-    }
-    const key = `${target.videoTarget.pid}:${target.videoTarget.windowId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    apps.push(target);
-  }
-  return apps;
+  const candidates = Array.isArray(targets)
+    ? targets.filter((target) => (
+        target.videoTarget.kind === 'app-window'
+        && target.videoTarget.pid > 0
+        && !isDesktopDisplayTarget(target)
+        && !target.compositeWindows?.length
+      ))
+    : [];
+  const keyOf = (target: RemoteWindowStreamTargetManifest) =>
+    `${target.videoTarget.pid}:${target.videoTarget.windowId}`;
+  return candidates.filter((target, index, list) => (
+    list.findIndex((candidate) => keyOf(candidate) === keyOf(target)) === index
+  ));
 }

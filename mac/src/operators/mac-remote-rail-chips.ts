@@ -1,3 +1,4 @@
+// @policy-table
 import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowKeyboardMode, type RemoteWindowQualityPreset, type RemoteWindowResolutionMode } from '@zterm/shared';
 
 import { evalNetworkWasm } from '@zterm/shared';

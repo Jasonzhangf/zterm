@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Pure zero-IO declarative table-driven FSM operator for zterm remote-window streaming session lifecycle.
  * Unifies MacRemoteWindowSessionSnapshot.phase and Android RemoteWindowOverlayState/StageStatus.
@@ -192,24 +193,25 @@ export function evaluateRemoteWindowStreamTransition(
       shouldFinalizeResources: boolean;
     }
   >('window_stream_transition', { memory, event, ctx });
-  if (!outcome.ok || !outcome.nextMemory) {
-    return {
-      ok: false,
-      reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
-    };
-  }
-  const nextMemory = outcome.nextMemory;
-  return {
-    ok: true,
-    plan: {
-      fromState: memory.state,
-      nextState: nextMemory.state,
-      eventType: event.type,
-      shouldFinalizeResources: outcome.shouldFinalizeResources,
-      reason: outcome.reason,
-      nextMemory,
-    },
-  };
+  return (!outcome.ok || !outcome.nextMemory)
+    ? {
+        ok: false,
+        reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
+      }
+    : (() => {
+        const nextMemory = outcome.nextMemory;
+        return {
+          ok: true,
+          plan: {
+            fromState: memory.state,
+            nextState: nextMemory.state,
+            eventType: event.type,
+            shouldFinalizeResources: outcome.shouldFinalizeResources,
+            reason: outcome.reason,
+            nextMemory,
+          },
+        };
+      })();
 }
 
 export function applyRemoteWindowStreamEvent(
@@ -218,8 +220,9 @@ export function applyRemoteWindowStreamEvent(
   ctx: RemoteWindowStreamEvalContext,
 ): { memory: RemoteWindowStreamMemory; plan?: RemoteWindowStreamTransitionPlan; refusedReason?: string } {
   const result = evaluateRemoteWindowStreamTransition(memory, event, ctx);
-  if (!result.ok) return { memory, refusedReason: result.reason };
-  return { memory: result.plan.nextMemory, plan: result.plan };
+  return result.ok
+    ? { memory: result.plan.nextMemory, plan: result.plan }
+    : { memory, refusedReason: result.reason };
 }
 
 export function mapRemoteWindowStreamStateToLegacyPhase(

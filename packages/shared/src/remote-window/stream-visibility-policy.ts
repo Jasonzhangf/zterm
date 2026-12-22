@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type StreamVisibilityDeliveryMode = 'active' | 'preview-visible' | 'background-paused';
