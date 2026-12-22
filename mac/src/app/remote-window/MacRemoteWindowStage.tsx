@@ -6,7 +6,6 @@ import {
   createDefaultRemoteAppLaunchShortcuts,
   createStorageSchemaTable,
   decideAtlasFrameCommitGate,
-  decideRow,
   decomposeAtlasBandwidthStrategy,
   extractCanonicalAppName,
   formatSupportedGroupMembers,
@@ -61,6 +60,7 @@ import {
   type SyncedRemoteWindowShortcutItem,
   type VirtualDisplayResolutionPreset,
 } from '@zterm/shared';
+import { decideMacExactStrictNull, decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   MacRemoteWindowClient,
   resolveAppFullscreenKey,
@@ -188,11 +188,10 @@ export function decideMacStageFocusClaim(
   isActiveStage: boolean,
   activeElementKind: MacStageActiveElementKind,
 ) {
-  return decideRow(
-    MAC_STAGE_FOCUS_CLAIM_RULES,
-    (r) => (r.isActiveStage === null || r.isActiveStage === isActiveStage) && r.activeElementKind === activeElementKind,
-    'ordered',
-  );
+  return decideWorkspaceOrdered(MAC_STAGE_FOCUS_CLAIM_RULES, {
+    isActiveStage,
+    activeElementKind,
+  });
 }
 
 const activeShortcutClaimScopes = new Set<string>();
@@ -244,11 +243,9 @@ export function resolveTargetActiveGroupStatus(
   group: RemoteWindowActiveEncoderGroup | null;
 } {
   const matched = activeGroups.find((g) => g.members.some((m) => m.targetId === targetId)) ?? null;
-  const rule = decideRow(
-    MAC_TARGET_ACTIVE_STATUS_RULES,
-    (r) => r.groupKind === (matched?.kind ?? null),
-    'unique',
-  );
+  const rule = decideMacExactStrictNull(MAC_TARGET_ACTIVE_STATUS_RULES, {
+    groupKind: matched?.kind ?? null,
+  });
   return { kind: rule.statusKind, label: rule.label, group: matched };
 }
 

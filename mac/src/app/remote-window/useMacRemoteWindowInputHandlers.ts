@@ -16,8 +16,7 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
-  decideRow,
-  readRemoteWindowGameMode,
+    readRemoteWindowGameMode,
   resolveRemoteWindowDisplaySourceSize,
   resolveRemoteWindowNormalizedPoint,
   resolveRemoteWindowSourceRect,
@@ -27,6 +26,7 @@ import {
   type RemoteWindowKeyboardMode,
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
+import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MacRemoteWindowClient, MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 
 type InputPoint = NonNullable<ReturnType<typeof resolveRemoteWindowNormalizedPoint>>;
@@ -47,25 +47,23 @@ export type MacRemoteKeyDownAction =
   | 'prevent-and-send-key';
 
 type MacRemoteKeyDownRule = {
-  when: (input: {
-    isComposing: boolean;
-    isPlainPrintable: boolean;
-    hardwarePassthrough: boolean;
-    isImeInputFocused: boolean;
-    isBareModifier: boolean;
-  }) => boolean;
-  action: MacRemoteKeyDownAction;
+  readonly isComposing?: boolean;
+  readonly isPlainPrintable?: boolean;
+  readonly hardwarePassthrough?: boolean;
+  readonly isImeInputFocused?: boolean;
+  readonly isBareModifier?: boolean;
+  readonly action: MacRemoteKeyDownAction;
 };
 
 // @table:decisions module=use_mac_remote_window_input_handlers object=MacRemoteWindowStage
 const MAC_REMOTE_KEY_DOWN_RULES: readonly MacRemoteKeyDownRule[] = [
-  { when: (i) => i.isComposing && i.isImeInputFocused, action: 'pass-to-ime' },
-  { when: (i) => i.isComposing && !i.isImeInputFocused, action: 'refocus-ime-and-pass' },
-  { when: (i) => i.hardwarePassthrough, action: 'prevent-and-send-key' },
-  { when: (i) => i.isPlainPrintable && i.isImeInputFocused, action: 'pass-to-ime' },
-  { when: (i) => i.isPlainPrintable && !i.isImeInputFocused, action: 'refocus-ime-and-send-text' },
-  { when: (i) => i.isBareModifier && i.isImeInputFocused, action: 'send-key-without-prevent' },
-  { when: () => true, action: 'prevent-and-send-key' },
+  { isComposing: true, isImeInputFocused: true, action: 'pass-to-ime' },
+  { isComposing: true, isImeInputFocused: false, action: 'refocus-ime-and-pass' },
+  { hardwarePassthrough: true, action: 'prevent-and-send-key' },
+  { isPlainPrintable: true, isImeInputFocused: true, action: 'pass-to-ime' },
+  { isPlainPrintable: true, isImeInputFocused: false, action: 'refocus-ime-and-send-text' },
+  { isBareModifier: true, isImeInputFocused: true, action: 'send-key-without-prevent' },
+  { action: 'prevent-and-send-key' },
 ];
 
 export function resolveMacRemoteKeyDownAction(input: {
@@ -82,7 +80,7 @@ export function resolveMacRemoteKeyDownAction(input: {
     isImeInputFocused: input.isImeInputFocused,
     isBareModifier: Boolean(input.isBareModifier),
   };
-  return decideRow(MAC_REMOTE_KEY_DOWN_RULES, (row) => row.when(normalized), 'ordered').action;
+  return decideWorkspaceOrdered(MAC_REMOTE_KEY_DOWN_RULES, normalized).action;
 }
 
 export interface UseMacRemoteWindowInputHandlersOptions {

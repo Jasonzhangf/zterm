@@ -1,4 +1,5 @@
-import { decideRow, type MinimalIconName } from '@zterm/shared';
+import type { MinimalIconName } from '@zterm/shared';
+import { decideWorkspaceExact, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type MacPaneHeaderActionId =
   | 'detach'
@@ -79,7 +80,7 @@ export const MAC_PANE_HEADER_ACTION_RULES: readonly MacPaneHeaderActionRule[] = 
 ]);
 
 export function resolveMacPaneHeaderActionSpec(actionId: MacPaneHeaderActionId): MacPaneHeaderActionRule {
-  return decideRow(MAC_PANE_HEADER_ACTION_RULES, (row) => row.actionId === actionId);
+  return decideWorkspaceExact(MAC_PANE_HEADER_ACTION_RULES, { actionId });
 }
 
 export type MacPaneSwitcherTier =
@@ -169,7 +170,7 @@ export const MAC_PANE_SWITCHER_TIER_RULES: readonly MacPaneSwitcherTierRule[] = 
 ]);
 
 export function resolveMacPaneSwitcherTierSpec(tier: MacPaneSwitcherTier): MacPaneSwitcherTierRule {
-  return decideRow(MAC_PANE_SWITCHER_TIER_RULES, (row) => row.tier === tier);
+  return decideWorkspaceExact(MAC_PANE_SWITCHER_TIER_RULES, { tier });
 }
 
 export type MacStreamConfigScope = 'combined-group' | 'single-stream';
@@ -216,7 +217,7 @@ export const MAC_TOP_RIGHT_STREAM_CONFIG_RULES: readonly MacTopRightStreamConfig
 ]);
 
 export function resolveMacTopRightStreamConfigSpec(scope: MacStreamConfigScope): MacTopRightStreamConfigRule {
-  return decideRow(MAC_TOP_RIGHT_STREAM_CONFIG_RULES, (row) => row.scope === scope);
+  return decideWorkspaceExact(MAC_TOP_RIGHT_STREAM_CONFIG_RULES, { scope });
 }
 
 export interface MacPaneSwitcherPolicyRule {
@@ -242,10 +243,10 @@ export function resolveMacPaneSwitcherPolicy(params: {
   readonly allowCompositeGroupSwitch: boolean;
   readonly defaultStep: MacPaneSwitcherTier;
 } {
-  const row = decideRow(
-    MAC_PANE_SWITCHER_POLICY_RULES,
-    (r) => r.isSplitPane === params.isSplitPane && r.hasSlotCrop === params.hasSlotCrop,
-  );
+  const row = decideWorkspaceExact(MAC_PANE_SWITCHER_POLICY_RULES, {
+    isSplitPane: params.isSplitPane,
+    hasSlotCrop: params.hasSlotCrop,
+  });
   return {
     allowCompositeGroupSwitch: row.allowCompositeGroupSwitch,
     defaultStep: params.hasBoundHost ? row.defaultStep : 'choose-host',
@@ -255,11 +256,11 @@ export function resolveMacPaneSwitcherPolicy(params: {
 export type MacPanelGroupMembershipMode = 'detach' | 'rejoin' | 'none';
 
 export interface MacPanelGroupMembershipRule {
-  readonly isStreaming: boolean;
-  readonly isAppWindow: boolean;
-  readonly isInCombinedGroup: boolean | undefined;
-  readonly hasDetachHandler: boolean | undefined;
-  readonly hasRejoinHandler: boolean | undefined;
+  readonly isStreaming?: boolean;
+  readonly isAppWindow?: boolean;
+  readonly isInCombinedGroup?: boolean;
+  readonly hasDetachHandler?: boolean;
+  readonly hasRejoinHandler?: boolean;
   readonly mode: MacPanelGroupMembershipMode;
   readonly label: string;
   readonly menuLabel: string;
@@ -291,11 +292,6 @@ export const MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE: readonly MacPanelGroupMemb
     tooltip: '将当前独立窗口重新加入主机共享组合（保持当前排版）',
   },
   {
-    isStreaming: false,
-    isAppWindow: false,
-    isInCombinedGroup: undefined,
-    hasDetachHandler: undefined,
-    hasRejoinHandler: undefined,
     mode: 'none',
     label: '',
     menuLabel: '',
@@ -315,15 +311,13 @@ export function resolveMacPanelGroupMembershipAction(params: {
   readonly menuLabel: string;
   readonly tooltip: string;
 } {
-  const row = MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE.find(
-    (r) =>
-      r.mode !== 'none'
-      && r.isStreaming === params.isStreaming
-      && r.isAppWindow === params.isAppWindow
-      && (r.isInCombinedGroup === undefined || r.isInCombinedGroup === params.isInCombinedGroup)
-      && (r.hasDetachHandler === undefined || r.hasDetachHandler === params.hasDetachHandler)
-      && (r.hasRejoinHandler === undefined || r.hasRejoinHandler === params.hasRejoinHandler),
-  ) ?? MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE[2]!;
+  const row = decideWorkspaceOrdered(MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE, {
+    isStreaming: params.isStreaming,
+    isAppWindow: params.isAppWindow,
+    isInCombinedGroup: params.isInCombinedGroup,
+    hasDetachHandler: params.hasDetachHandler,
+    hasRejoinHandler: params.hasRejoinHandler,
+  });
   return {
     mode: row.mode,
     label: row.label,

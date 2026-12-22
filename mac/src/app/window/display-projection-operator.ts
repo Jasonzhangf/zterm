@@ -1,4 +1,4 @@
-import { evaluateFrameDispatchTable, type FrameDispatchRow } from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
 import { splitPaneInDirection, type MacWorkbenchState } from '../workspace/workbench-model';
 
 export type MacDisplayPaneLayoutPreset = 'single' | 'split-horizontal' | 'split-vertical' | 'grid-2x2';
@@ -32,15 +32,6 @@ export interface MacDisplayProjectionPlanEntry {
   readonly layoutPreset: MacDisplayPaneLayoutPreset;
 }
 
-type DisplayShape = 'portrait' | 'wide' | 'standard';
-
-// @table:decisions object=MacDisplayProjection module=display_projection
-const DISPLAY_LAYOUT_RECOMMENDATION_RULES = Object.freeze([
-  { on: 'portrait', handle: () => 'split-vertical' as const },
-  { on: 'wide', handle: () => 'split-horizontal' as const },
-  { on: 'standard', handle: () => 'single' as const },
-]) satisfies readonly FrameDispatchRow<{ type: DisplayShape }, undefined, MacDisplayPaneLayoutPreset>[];
-
 export const MAC_DISPLAY_LAYOUT_OPTIONS: ReadonlyArray<{
   readonly value: MacDisplayPaneLayoutPreset;
   readonly label: string;
@@ -52,29 +43,17 @@ export const MAC_DISPLAY_LAYOUT_OPTIONS: ReadonlyArray<{
 ]);
 
 export function parseMacDisplayPaneLayoutPreset(raw: string | null | undefined): MacDisplayPaneLayoutPreset | null {
-  switch (raw?.trim()) {
-    case 'single':
-    case 'split-horizontal':
-    case 'split-vertical':
-    case 'grid-2x2':
-      return raw.trim() as MacDisplayPaneLayoutPreset;
-    default:
-      return null;
-  }
+  return evalNetworkWasm<{ input: { raw: string | null | undefined } }, MacDisplayPaneLayoutPreset | null>(
+    'mac_mac_display_preset_parse', { input: { raw } },
+  );
 }
 
 export function recommendDisplayPaneLayout(
   display: Pick<MacLocalDisplayInfo, 'workArea' | 'physicalWidth' | 'physicalHeight'>,
 ): MacDisplayPaneLayoutPreset {
-  const { workArea, physicalWidth, physicalHeight } = display;
-  const shape: DisplayShape =
-    workArea.height > workArea.width || physicalHeight > physicalWidth
-      ? 'portrait'
-      : workArea.width >= 2560 || (physicalWidth >= 3440 && workArea.width >= 1920)
-        ? 'wide'
-        : 'standard';
-  const result = evaluateFrameDispatchTable(DISPLAY_LAYOUT_RECOMMENDATION_RULES, { type: shape });
-  return result || 'single';
+  return evalNetworkWasm<{ input: typeof display }, MacDisplayPaneLayoutPreset>(
+    'mac_mac_display_recommend_layout', { input: display },
+  );
 }
 
 export function resolveProjectedDisplayWindowId(displayId: number): string {
@@ -86,25 +65,15 @@ export function buildMacDisplayProjectionPlan(
   selectedDisplayIds: readonly number[],
   layoutOverrides: Readonly<Record<number, MacDisplayPaneLayoutPreset | undefined>> = {},
 ): MacDisplayProjectionPlanEntry[] {
-  const wanted = new Set(selectedDisplayIds);
-  const out: MacDisplayProjectionPlanEntry[] = [];
-  for (const display of displays) {
-    if (!wanted.has(display.displayId)) {
-      continue;
-    }
-    const layoutPreset =
-      layoutOverrides[display.displayId]
-      ?? display.recommendedLayout
-      ?? recommendDisplayPaneLayout(display);
-    out.push({
-      displayId: display.displayId,
-      windowId: display.projectedWindowId || resolveProjectedDisplayWindowId(display.displayId),
-      title: `ZTerm · ${display.label}`,
-      bounds: { ...display.workArea },
-      layoutPreset,
-    });
-  }
-  return out;
+  return evalNetworkWasm<{
+    input: {
+      displays: readonly MacLocalDisplayInfo[];
+      selectedDisplayIds: readonly number[];
+      layoutOverrides: Readonly<Record<number, MacDisplayPaneLayoutPreset | undefined>>;
+    };
+  }, MacDisplayProjectionPlanEntry[]>('mac_mac_display_projection_plan', {
+    input: { displays, selectedDisplayIds, layoutOverrides },
+  });
 }
 
 export function applyInitialDisplayPaneLayout(
@@ -159,85 +128,17 @@ export interface MacWindowDisplayTransition {
   readonly fitToDisplay: boolean;
 }
 
-type CanonicalWindowDisplayAction =
-  | 'collapse'
-  | 'expand'
-  | 'fit-display'
-  | 'enter-fullscreen'
-  | 'exit-fullscreen'
-  | 'enter-floating'
-  | 'exit-floating';
-
-// @table:decisions object=MacDisplayProjection module=display_projection
-const WINDOW_ACTION_TRANSITION_RULES = Object.freeze([
-  {
-    on: 'collapse',
-    handle: () => ({ nextCollapsed: true, nextFullScreen: false, fitToDisplay: false }),
-  },
-  {
-    on: 'expand',
-    handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: true }),
-  },
-  {
-    on: 'fit-display',
-    handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: true }),
-  },
-  {
-    on: 'enter-fullscreen',
-    handle: (ctx: { collapsed: boolean }) => ({
-      nextCollapsed: false,
-      nextFullScreen: true,
-      fitToDisplay: ctx.collapsed,
-    }),
-  },
-  {
-    on: 'exit-fullscreen',
-    handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: true }),
-  },
-  {
-    on: 'enter-floating',
-    handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: false }),
-  },
-  {
-    on: 'exit-floating',
-    handle: () => ({ nextCollapsed: false, nextFullScreen: false, fitToDisplay: false }),
-  },
-]) satisfies readonly FrameDispatchRow<
-  { type: CanonicalWindowDisplayAction; collapsed: boolean },
-  undefined,
-  MacWindowDisplayTransition
->[];
-
 export function resolveMacDisplayWindowAction(
   current: { collapsed: boolean; fullScreen: boolean; floating?: boolean },
   action: MacWindowDisplayAction,
 ): MacWindowDisplayTransition {
-  const canonical: CanonicalWindowDisplayAction =
-    action === 'toggle-collapse'
-      ? (current.collapsed ? 'expand' : 'collapse')
-      : action === 'toggle-fullscreen'
-        ? (current.fullScreen ? 'exit-fullscreen' : 'enter-fullscreen')
-        : action === 'toggle-floating'
-          ? (current.floating ? 'exit-floating' : 'enter-floating')
-          : action;
-  return (
-    evaluateFrameDispatchTable(WINDOW_ACTION_TRANSITION_RULES, {
-      type: canonical,
-      collapsed: current.collapsed,
-    }) || {
-      nextCollapsed: current.collapsed,
-      nextFullScreen: current.fullScreen,
-      fitToDisplay: false,
-    }
-  );
+  return evalNetworkWasm<{
+    input: { current: { collapsed: boolean; fullScreen: boolean; floating?: boolean }; action: MacWindowDisplayAction };
+  }, MacWindowDisplayTransition>('mac_mac_display_window_action', { input: { current, action } });
 }
 
 export function computeDisplayCollapsedPillBounds(workArea: MacDisplayRect): MacDisplayRect {
-  const width = Math.min(212, Math.max(180, Math.round(workArea.width)));
-  return {
-    x: Math.round(workArea.x + Math.max(0, workArea.width - width - 16)),
-    y: Math.round(workArea.y + 12),
-    width,
-    height: 44,
-  };
+  return evalNetworkWasm<{ input: { workArea: MacDisplayRect } }, MacDisplayRect>(
+    'mac_mac_display_collapsed_pill_bounds', { input: { workArea } },
+  );
 }

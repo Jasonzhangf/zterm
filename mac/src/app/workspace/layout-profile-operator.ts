@@ -1,10 +1,10 @@
 import {
   createStorageSchemaTable,
-  decideRow,
   type Host,
   type SplitTreeNode,
   type WorkspacePane,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { ShellThemeMode } from '@zterm/shared/react/shell-palette';
 import {
   planDesktopGroupArrangement,
@@ -138,10 +138,7 @@ export const MAC_LOCAL_PROFILE_RESTORE_RULES: readonly MacLocalProfileRestoreRul
 ]);
 
 export function shouldUnpauseAllOnLocalProfileRestore(explicitLocalRestore: boolean): boolean {
-  return decideRow(
-    MAC_LOCAL_PROFILE_RESTORE_RULES,
-    (row) => row.explicitLocalRestore === explicitLocalRestore,
-  ).unpauseAllTabs;
+  return decideWorkspaceExact(MAC_LOCAL_PROFILE_RESTORE_RULES, { explicitLocalRestore }).unpauseAllTabs;
 }
 
 export interface MacLayoutProfileSummary {

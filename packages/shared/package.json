@@ -89,6 +89,16 @@
       "types": "./dist/operators/clipboard-hub-chips.d.ts",
       "import": "./dist/operators/clipboard-hub-chips.js",
       "default": "./dist/operators/clipboard-hub-chips.js"
+    },
+    "./remote-window/zterm-network-wasm-node": {
+      "types": "./dist/remote-window/zterm-network-wasm.d.ts",
+      "import": "./dist/remote-window/zterm-network-wasm.js",
+      "default": "./dist/remote-window/zterm-network-wasm.js"
+    },
+    "./workspace/workspace-policy-wasm-node": {
+      "types": "./dist/workspace/workspace-policy-wasm.d.ts",
+      "import": "./dist/workspace/workspace-policy-wasm.js",
+      "default": "./dist/workspace/workspace-policy-wasm.js"
     }
   },
   "peerDependencies": {

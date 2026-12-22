@@ -4,7 +4,6 @@ import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
   PaneTabs,
-  decideRow,
   isDesktopDisplayTarget,
   supportsRemoteWindowHost,
   type BridgeSettings,
@@ -15,6 +14,7 @@ import {
   type RemoteWindowStreamTargetManifest,
   type WorkspacePane,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   resolveMacPaneHeaderActionSpec,
   resolveMacPaneSwitcherPolicy,
@@ -91,12 +91,10 @@ export function resolveMacPaneInnerTabBarVisible(
   splitVisible: boolean,
   isSoloRemoteStream: boolean,
 ): boolean {
-  return decideRow(
-    MAC_PANE_TAB_BAR_VISIBILITY_RULES,
-    (row) =>
-      (row.splitVisible === null || row.splitVisible === splitVisible)
-      && (row.isSoloRemoteStream === null || row.isSoloRemoteStream === isSoloRemoteStream),
-  ).showInnerTabBar;
+  return decideWorkspaceExact(MAC_PANE_TAB_BAR_VISIBILITY_RULES, {
+    splitVisible,
+    isSoloRemoteStream,
+  }).showInnerTabBar;
 }
 
 export const MAC_TAB_RENAME_KEY_ACTION_TABLE: Readonly<

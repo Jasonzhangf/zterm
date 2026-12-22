@@ -1,7 +1,8 @@
 
 import type { SyncedLayoutSyncStatus } from '@zterm/shared/workspace/synced-layout';
 
-import { l0TableDecide, evalNetworkWasm } from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 interface WasmMacChip<TTable, TInput, TOutput> {
   run(table: TTable, input: TInput): TOutput;
@@ -169,5 +170,5 @@ export const MAC_SETTINGS_RESTORE_MODE_OPTIONS = Object.freeze([
 ] as const);
 
 export function resolveSyncStatusLabel(status: SyncedLayoutSyncStatus): string {
-  return l0TableDecide(MAC_SETTINGS_SYNC_STATUS_TABLE, { status }).label;
+  return decideWorkspaceExact(MAC_SETTINGS_SYNC_STATUS_TABLE, { status }).label;
 }

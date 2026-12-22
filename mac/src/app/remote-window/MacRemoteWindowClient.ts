@@ -39,7 +39,6 @@ import {
   createRpcTransactionTable,
   createStorageSchemaTable,
   decideRemoteWindowProfileApplyAction,
-  decideRow,
   deriveEffectiveRoutePolicy,
   deriveIceTransportPolicy,
   enabledNetworkRouteOperations,
@@ -125,6 +124,7 @@ import {
   type RemoteWindowStreamTargetManifest,
   type RemoteWindowTiledLayout,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 import {
   isMacRemoteStreamSourceKind,
@@ -188,11 +188,7 @@ function shouldRequestWorkspaceAtlas(targets: readonly RemoteWindowStreamTargetM
     allAppWindows: targets.length > 0 && targets.every((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0),
     allAtlasEligible: targets.length > 0 && targets.every((t) => t.workspaceAtlas !== false),
   };
-  return decideRow(MAC_WORKSPACE_ATLAS_REQUEST_RULES, (row) => (
-    (row.multiAppCount === null || row.multiAppCount === facts.multiAppCount)
-    && (row.allAppWindows === null || row.allAppWindows === facts.allAppWindows)
-    && (row.allAtlasEligible === null || row.allAtlasEligible === facts.allAtlasEligible)
-  )).useWorkspaceAtlas;
+  return decideWorkspaceExact(MAC_WORKSPACE_ATLAS_REQUEST_RULES, facts).useWorkspaceAtlas;
 }
 const MAC_FULLSCREEN_APPS_STORAGE_KEY = 'zterm:mac-rw-fullscreen-apps:v1';
 const MAC_RW_VIDEO_PREFS_KEY = 'zterm:mac-rw-video-prefs:v2';
@@ -945,12 +941,12 @@ export class MacRemoteWindowClient {
     const isLanHost = isPrivateLanHostIp(this.transport.getConnectedHostIp?.());
     const sharpPreset = this.snapshot.qualityPreset === 'sharp';
     const locked4k = this.snapshot.resolutionMode === '2160p';
-    const policyDecision = decideRow(MAC_NETWORK_POLICY_PROFILE_RULES, (row) => (
-      row.policy === policy
-      && (row.isLanHost === null || row.isLanHost === isLanHost)
-      && (row.sharpPreset === null || row.sharpPreset === sharpPreset)
-      && (row.locked4k === null || row.locked4k === locked4k)
-    ));
+    const policyDecision = decideWorkspaceExact(MAC_NETWORK_POLICY_PROFILE_RULES, {
+      policy,
+      isLanHost,
+      sharpPreset,
+      locked4k,
+    });
     if (policyDecision.applyWeakNetCap) {
       return {
         ...base,
@@ -2009,13 +2005,10 @@ export class MacRemoteWindowClient {
           { liveGroupReady: false, savedGroupReady: false, localMultiReady: true, source: 'local-multi' },
           { liveGroupReady: false, savedGroupReady: false, localMultiReady: false, source: 'none' },
         ];
-        const initialGroupSource = decideRow(initialGroupSourceRules, (row) => {
-          const liveGroupReady = allowGroupRestore && !hasExplicitSingleTarget && liveServerGroupTargets.length >= 2 && (allowGroupRestore || hasLocalMultiPreference);
-          const savedGroupReady = allowGroupRestore && !hasExplicitSingleTarget && savedServerGroupTargets.length >= 2;
-          const localMultiReady = allowGroupRestore && preferredSelected.length >= 2;
-          return (row.liveGroupReady === undefined || row.liveGroupReady === liveGroupReady)
-            && (row.savedGroupReady === undefined || row.savedGroupReady === savedGroupReady)
-            && (row.localMultiReady === undefined || row.localMultiReady === localMultiReady);
+        const initialGroupSource = decideWorkspaceExact(initialGroupSourceRules, {
+          liveGroupReady: allowGroupRestore && !hasExplicitSingleTarget && liveServerGroupTargets.length >= 2 && (allowGroupRestore || hasLocalMultiPreference),
+          savedGroupReady: allowGroupRestore && !hasExplicitSingleTarget && savedServerGroupTargets.length >= 2,
+          localMultiReady: allowGroupRestore && preferredSelected.length >= 2,
         }).source;
         const chosenGroupTargets = initialGroupSource === 'live-server-group'
           ? liveServerGroupTargets

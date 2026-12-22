@@ -408,6 +408,19 @@ use zterm_network::mac_chips::{
     mac_mac_workspace_store_tab_creation_chips,
     mac_mac_workspace_store_tab_open_chips,
     mac_mac_workspace_store_tab_close_chips,
+    mac_mac_rule_exact_strict_null_chips,
+    mac_mac_rule_numeric_range_chips,
+    mac_mac_display_preset_parse_chips,
+    mac_mac_display_recommend_layout_chips,
+    mac_mac_display_projection_plan_chips,
+    mac_mac_display_window_action_chips,
+    mac_mac_display_collapsed_pill_bounds_chips,
+    mac_mac_pane_drop_zone_chips,
+    mac_mac_pane_drop_preview_style_chips,
+    mac_mac_pane_layout_rects_chips,
+    mac_mac_floating_orientation_chips,
+    mac_mac_floating_format_label_chips,
+    mac_mac_floating_aspect_resolve_chips,
     MacValueRequest, DEFAULT_MAC_COLD_POLICY,
 };
 use zterm_network::cli_daemon_management::{
@@ -782,6 +795,71 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "mac_mac_workspace_store_tab_close" => {
             let r: MacValueRequest = parse(req)?;
             let out: serde_json::Value = mac_mac_workspace_store_tab_close_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_rule_exact_strict_null" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_rule_exact_strict_null_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_rule_numeric_range" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_rule_numeric_range_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_display_preset_parse" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_display_preset_parse_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_display_recommend_layout" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_display_recommend_layout_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_display_projection_plan" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_display_projection_plan_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_display_window_action" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_display_window_action_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_display_collapsed_pill_bounds" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_display_collapsed_pill_bounds_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_pane_drop_zone" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_pane_drop_zone_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_pane_drop_preview_style" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_pane_drop_preview_style_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_pane_layout_rects" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_pane_layout_rects_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_floating_orientation" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_floating_orientation_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_floating_format_label" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_floating_format_label_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_floating_aspect_resolve" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_floating_aspect_resolve_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
             to_json(&out)
         }
         "policy_info" => {

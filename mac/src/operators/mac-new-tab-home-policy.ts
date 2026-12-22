@@ -1,4 +1,5 @@
-import { decideRow, type EditableHost, type Host, type SplitTreeNode, type WorkspacePane } from '@zterm/shared';
+import type { EditableHost, Host, SplitTreeNode, WorkspacePane } from '@zterm/shared';
+import { decideMacRangeRow, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
 import {
   createConnectionTab,
@@ -66,37 +67,20 @@ export type MacNewTabBatchItem =
     };
 
 interface NewTabLayoutModeRule extends MacNewTabLayoutConfig {
-  readonly matches: (width: number) => boolean;
+  readonly minInclusive?: number;
+  readonly maxExclusive?: number;
 }
 
 // @table:decisions object=MacWorkbench module=mac_new_tab_home_policy
 export const NEW_TAB_LAYOUT_MODE_RULES: readonly NewTabLayoutModeRule[] = Object.freeze([
-  {
-    mode: 'wide',
-    hostColumns: 2,
-    cloudColumns: 1,
-    splitTwoColumn: true,
-    matches: (width) => width >= 920,
-  },
-  {
-    mode: 'medium',
-    hostColumns: 2,
-    cloudColumns: 2,
-    splitTwoColumn: false,
-    matches: (width) => width >= 600 && width < 920,
-  },
-  {
-    mode: 'narrow',
-    hostColumns: 1,
-    cloudColumns: 1,
-    splitTwoColumn: false,
-    matches: (width) => width < 600,
-  },
+  { mode: 'wide', hostColumns: 2, cloudColumns: 1, splitTwoColumn: true, minInclusive: 920 },
+  { mode: 'medium', hostColumns: 2, cloudColumns: 2, splitTwoColumn: false, minInclusive: 600, maxExclusive: 920 },
+  { mode: 'narrow', hostColumns: 1, cloudColumns: 1, splitTwoColumn: false, maxExclusive: 600 },
 ]);
 
 export function resolveMacNewTabLayout(width: number): MacNewTabLayoutConfig {
   const safeWidth = Number.isFinite(width) && width > 0 ? width : 1024;
-  const matched = decideRow(NEW_TAB_LAYOUT_MODE_RULES, (row) => row.matches(safeWidth));
+  const matched = decideMacRangeRow(NEW_TAB_LAYOUT_MODE_RULES, safeWidth);
   return {
     mode: matched.mode,
     hostColumns: matched.hostColumns,
@@ -109,20 +93,28 @@ type BatchLayoutShape = 'single' | 'linear-row' | 'linear-column' | 'grid-2d';
 
 interface BatchLayoutRule {
   readonly shape: BatchLayoutShape;
-  readonly matches: (ctx: { count: number; preset: MacNewTabBatchPreset; portrait: boolean }) => boolean;
+  readonly countLe1?: boolean;
+  readonly countGt1?: boolean;
+  readonly countEq2?: boolean;
+  readonly countGe3?: boolean;
+  readonly presetHorizontal?: boolean;
+  readonly presetVertical?: boolean;
+  readonly presetGrid?: boolean;
+  readonly presetAuto?: boolean;
+  readonly portrait?: boolean;
 }
 
 // @table:decisions object=MacWorkbench module=mac_new_tab_home_policy
 export const MULTI_PANE_BATCH_LAYOUT_RULES: readonly BatchLayoutRule[] = Object.freeze([
-  { shape: 'single', matches: ({ count }) => count <= 1 },
-  { shape: 'linear-row', matches: ({ count, preset }) => count > 1 && preset === 'horizontal' },
-  { shape: 'linear-column', matches: ({ count, preset }) => count > 1 && preset === 'vertical' },
-  { shape: 'grid-2d', matches: ({ count, preset }) => count >= 3 && preset === 'grid' },
-  { shape: 'linear-row', matches: ({ count, preset, portrait }) => count === 2 && preset === 'grid' && !portrait },
-  { shape: 'linear-column', matches: ({ count, preset, portrait }) => count === 2 && preset === 'grid' && portrait },
-  { shape: 'linear-column', matches: ({ count, preset, portrait }) => count === 2 && preset === 'auto' && portrait },
-  { shape: 'linear-row', matches: ({ count, preset, portrait }) => count === 2 && preset === 'auto' && !portrait },
-  { shape: 'grid-2d', matches: ({ count, preset }) => count >= 3 && preset === 'auto' },
+  { shape: 'single', countLe1: true },
+  { shape: 'linear-row', countGt1: true, presetHorizontal: true },
+  { shape: 'linear-column', countGt1: true, presetVertical: true },
+  { shape: 'grid-2d', countGe3: true, presetGrid: true },
+  { shape: 'linear-row', countEq2: true, presetGrid: true, portrait: false },
+  { shape: 'linear-column', countEq2: true, presetGrid: true, portrait: true },
+  { shape: 'linear-column', countEq2: true, presetAuto: true, portrait: true },
+  { shape: 'linear-row', countEq2: true, presetAuto: true, portrait: false },
+  { shape: 'grid-2d', countGe3: true, presetAuto: true },
 ]);
 
 function createBatchId(prefix: string, index: number): string {
@@ -193,9 +185,17 @@ export function buildMultiPaneSplitTree(
       activeTabId: pane.activeTabId,
     },
   }));
-  const rule = decideRow(MULTI_PANE_BATCH_LAYOUT_RULES, (row) =>
-    row.matches({ count: panes.length, preset, portrait: containerIsPortrait }),
-  );
+  const rule = decideWorkspaceOrdered(MULTI_PANE_BATCH_LAYOUT_RULES, {
+    countLe1: panes.length <= 1,
+    countGt1: panes.length > 1,
+    countEq2: panes.length === 2,
+    countGe3: panes.length >= 3,
+    presetHorizontal: preset === 'horizontal',
+    presetVertical: preset === 'vertical',
+    presetGrid: preset === 'grid',
+    presetAuto: preset === 'auto',
+    portrait: containerIsPortrait,
+  });
   if (rule.shape === 'single') {
     return leaves[0];
   }

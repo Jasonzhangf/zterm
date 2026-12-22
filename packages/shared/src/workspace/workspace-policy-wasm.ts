@@ -1,5 +1,5 @@
 import { type CompositeChip, type ChipInspection } from '@zterm/runtime-contracts';
-import { evalNetworkWasm } from '@zterm/shared';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
 export function decideWorkspaceExact<Row>(table: readonly Row[], facts: Record<string, unknown>): Row {
   return evalNetworkWasm<{ table: readonly Row[]; input: Record<string, unknown> }, Row>(
@@ -10,6 +10,18 @@ export function decideWorkspaceExact<Row>(table: readonly Row[], facts: Record<s
 export function decideWorkspaceOrdered<Row>(table: readonly Row[], facts: Record<string, unknown>): Row {
   return evalNetworkWasm<{ table: readonly Row[]; input: Record<string, unknown> }, Row>(
     'android_workspace_decide_ordered', { table, input: facts },
+  );
+}
+
+export function decideMacExactStrictNull<Row>(table: readonly Row[], facts: Record<string, unknown>): Row {
+  return evalNetworkWasm<{ table: readonly Row[]; input: Record<string, unknown> }, Row>(
+    'mac_mac_rule_exact_strict_null', { table, input: facts },
+  );
+}
+
+export function decideMacRangeRow<Row>(table: readonly Row[], value: number): Row {
+  return evalNetworkWasm<{ table: readonly Row[]; input: { value: number } }, Row>(
+    'mac_mac_rule_numeric_range', { table, input: { value } },
   );
 }
 

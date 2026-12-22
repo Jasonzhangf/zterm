@@ -1,4 +1,4 @@
-import { decideRow } from '@zterm/shared/fsm/table-engine';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 /**
  * Independent, non-coupling source model for Mac panes.
@@ -91,7 +91,7 @@ export const MAC_STREAM_SOURCE_BEHAVIOR_RULES: readonly MacStreamSourceBehaviorR
 ]);
 
 export function resolveMacStreamSourceBehavior(sourceKind: MacRemoteStreamSourceKind): MacStreamSourceBehaviorRow {
-  return decideRow(MAC_STREAM_SOURCE_BEHAVIOR_RULES, (row) => row.sourceKind === sourceKind);
+  return decideWorkspaceExact(MAC_STREAM_SOURCE_BEHAVIOR_RULES, { sourceKind });
 }
 
 const VALID_STREAM_SOURCE_KINDS = new Set<MacRemoteStreamSourceKind>([
@@ -150,12 +150,12 @@ export function resolveMacRemoteStreamSourceKind(
     || targetId.includes(':display:');
   const isStandalone = tab.remoteStreamIsolation === 'standalone'
     || tab.remoteStreamMode === 'fullscreen-app';
-  return decideRow(MAC_LEGACY_STREAM_SOURCE_RULES, (row) => (
-    row.hasExplicitSourceKind === false
-    && (row.isBrowser === undefined || row.isBrowser === isBrowser)
-    && (row.isDesktopDisplay === undefined || row.isDesktopDisplay === isDesktopDisplay)
-    && (row.isStandalone === undefined || row.isStandalone === isStandalone)
-  )).resolved;
+  return decideWorkspaceExact(MAC_LEGACY_STREAM_SOURCE_RULES, {
+    hasExplicitSourceKind: false,
+    isBrowser,
+    isDesktopDisplay,
+    isStandalone,
+  }).resolved;
 }
 
 export function normalizeBindPaneHostMode(

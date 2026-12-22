@@ -924,6 +924,315 @@ fn build_rail_video_option_patch(_: &MacColdPolicy, f: Value) -> Result<Value, S
     }));
     Ok(patch.unwrap_or(Value::Null))
 }
+
+// --- residual Mac table helpers ---
+fn opt_number(v: &Value, k: &str) -> Option<f64> { v.get(k).and_then(Value::as_f64) }
+fn row_matches_strict_null(row: &Value, facts: &Value) -> bool {
+    facts.as_object().map_or(true, |m| {
+        m.iter().all(|(k, v)| row.get(k).map_or(true, |rv| rv == v))
+    })
+}
+fn decide_mac_exact_strict_null(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let rows = table_of(&f);
+    let facts = f.get("input").cloned().unwrap_or(Value::Null);
+    lut::lookup_unique(&rows, |row| row_matches_strict_null(row, &facts))
+        .cloned()
+        .map_err(|err| err.to_string())
+}
+fn row_matches_numeric_range(row: &Value, value: f64) -> bool {
+    opt_number(row, "minInclusive").map_or(true, |b| value >= b)
+        && opt_number(row, "minExclusive").map_or(true, |b| value > b)
+        && opt_number(row, "maxInclusive").map_or(true, |b| value <= b)
+        && opt_number(row, "maxExclusive").map_or(true, |b| value < b)
+}
+fn decide_mac_numeric_range(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let rows = table_of(&f);
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let value = jf(&input, "value");
+    lut::lookup_unique(&rows, |row| row_matches_numeric_range(row, value))
+        .cloned()
+        .map_err(|err| err.to_string())
+}
+
+// --- Mac pure window / layout operators ---
+fn recommend_layout_for(display: &Value) -> &'static str {
+    let wa = display.get("workArea").cloned().unwrap_or(Value::Null);
+    let w = jf(&wa, "width");
+    let h = jf(&wa, "height");
+    let pw = jf(display, "physicalWidth");
+    let ph = jf(display, "physicalHeight");
+    let portrait = h > w || ph > pw;
+    let wide = !portrait && (w >= 2560.0 || (pw >= 3440.0 && w >= 1920.0));
+    portrait.then_some("split-vertical")
+        .or_else(|| wide.then_some("split-horizontal"))
+        .unwrap_or("single")
+}
+fn parse_display_preset(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let trimmed = input.get("raw").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let valid = ["single", "split-horizontal", "split-vertical", "grid-2x2"].contains(&trimmed);
+    Ok(valid.then(|| json!(trimmed)).unwrap_or(Value::Null))
+}
+fn recommend_display_pane_layout(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    Ok(json!(recommend_layout_for(&input)))
+}
+fn build_display_projection_plan(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let displays = input.get("displays").and_then(Value::as_array).cloned().unwrap_or_default();
+    let selected: Vec<f64> = input.get("selectedDisplayIds").and_then(Value::as_array).cloned().unwrap_or_default()
+        .iter().filter_map(Value::as_f64).collect();
+    let overrides = input.get("layoutOverrides").cloned().unwrap_or_else(|| json!({}));
+    let entries: Vec<Value> = displays.iter().filter_map(|display| {
+        let id = jf(display, "displayId");
+        let wanted = selected.iter().any(|s| *s == id);
+        wanted.then(|| {
+            let override_preset = overrides.get(format!("{}", id)).and_then(Value::as_str).filter(|s| nonempty(s));
+            let recommended = display.get("recommendedLayout").and_then(Value::as_str).filter(|s| nonempty(s));
+            let layout = override_preset.or(recommended).unwrap_or_else(|| recommend_layout_for(display));
+            let projected = display.get("projectedWindowId").and_then(Value::as_str).filter(|s| nonempty(s))
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("display-proj-{}", id.trunc() as i64));
+            json!({
+                "displayId": display["displayId"],
+                "windowId": projected,
+                "title": format!("ZTerm · {}", js(display, "label")),
+                "bounds": display["workArea"],
+                "layoutPreset": layout,
+            })
+        })
+    }).collect();
+    Ok(Value::Array(entries))
+}
+fn resolve_display_window_action(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let current = input.get("current").cloned().unwrap_or(Value::Null);
+    let collapsed = jb(&current, "collapsed");
+    let fullscreen = jb(&current, "fullScreen");
+    let floating = jb(&current, "floating");
+    let action = js(&input, "action");
+    let canonical = (action == "toggle-collapse").then(|| collapsed.then_some("expand").unwrap_or("collapse"))
+        .or_else(|| (action == "toggle-fullscreen").then(|| fullscreen.then_some("exit-fullscreen").unwrap_or("enter-fullscreen")))
+        .or_else(|| (action == "toggle-floating").then(|| floating.then_some("exit-floating").unwrap_or("enter-floating")))
+        .unwrap_or_else(|| action.as_str());
+    let rules = json!([
+        {"on": "collapse", "nextCollapsed": true, "nextFullScreen": false, "fit": "never"},
+        {"on": "expand", "nextCollapsed": false, "nextFullScreen": false, "fit": "always"},
+        {"on": "fit-display", "nextCollapsed": false, "nextFullScreen": false, "fit": "always"},
+        {"on": "enter-fullscreen", "nextCollapsed": false, "nextFullScreen": true, "fit": "when-collapsed"},
+        {"on": "exit-fullscreen", "nextCollapsed": false, "nextFullScreen": false, "fit": "always"},
+        {"on": "enter-floating", "nextCollapsed": false, "nextFullScreen": false, "fit": "never"},
+        {"on": "exit-floating", "nextCollapsed": false, "nextFullScreen": false, "fit": "never"},
+    ]);
+    let rows = rules.as_array().cloned().unwrap_or_default();
+    let matched = lut::lookup_unique(&rows, |row| js(row, "on") == canonical).ok();
+    let next = matched.cloned().unwrap_or_else(|| json!({
+        "nextCollapsed": collapsed, "nextFullScreen": fullscreen, "fit": "never"
+    }));
+    let fit_kind = js(&next, "fit");
+    let fit = fit_kind == "always" || (fit_kind == "when-collapsed" && collapsed);
+    Ok(json!({
+        "nextCollapsed": next["nextCollapsed"],
+        "nextFullScreen": next["nextFullScreen"],
+        "fitToDisplay": fit,
+    }))
+}
+fn compute_collapsed_pill_bounds(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let wa = input.get("workArea").cloned().unwrap_or(Value::Null);
+    let x = jf(&wa, "x");
+    let y = jf(&wa, "y");
+    let w = jf(&wa, "width");
+    let width = 212.0_f64.min(180.0_f64.max(js_round(w)));
+    Ok(json!({
+        "x": js_round(x + (w - width - 16.0).max(0.0)),
+        "y": js_round(y + 12.0),
+        "width": width,
+        "height": 44,
+    }))
+}
+
+fn resolve_pane_drop_zone(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let rect = input.get("rect").cloned().unwrap_or(Value::Null);
+    let width = jf(&rect, "width");
+    let height = jf(&rect, "height");
+    let valid = width > 0.0 && height > 0.0;
+    let nx = (jf(&input, "clientX") - jf(&rect, "left")) / width;
+    let ny = (jf(&input, "clientY") - jf(&rect, "top")) / height;
+    let t = of(&input, "edgeThreshold").unwrap_or(0.34);
+    let zone = valid.then(|| {
+        (nx < t).then_some("left")
+            .or_else(|| (nx > 1.0 - t).then_some("right"))
+            .or_else(|| (ny < t).then_some("up"))
+            .or_else(|| (ny > 1.0 - t).then_some("down"))
+            .unwrap_or("center")
+    }).unwrap_or("center");
+    Ok(json!(zone))
+}
+fn resolve_pane_drop_preview(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let table = input.get("table").cloned().unwrap_or_else(|| json!({}));
+    let zone = js(&input, "zone");
+    let picked = table.get(&zone).filter(|v| !v.is_null())
+        .or_else(|| table.get("center"))
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    Ok(picked)
+}
+
+fn pane_active_title(panes: &[Value], pane_id: &str) -> String {
+    let pane = panes.iter().find(|p| js(p, "id") == pane_id).cloned().unwrap_or(Value::Null);
+    let tabs = pane.get("tabs").and_then(Value::as_array).cloned().unwrap_or_default();
+    let active_id = js(&pane, "activeTabId");
+    let active = tabs.iter().find(|t| js(t, "id") == active_id).cloned()
+        .or_else(|| tabs.first().cloned())
+        .unwrap_or(Value::Null);
+    let slot_title = active.get("remoteStreamSlot").and_then(|s| s.get("title")).and_then(Value::as_str).unwrap_or("");
+    let title = active.get("title").and_then(Value::as_str).unwrap_or("");
+    nonempty(slot_title).then(|| slot_title.to_string())
+        .or_else(|| nonempty(title).then(|| title.to_string()))
+        .unwrap_or_else(|| "Panel".to_string())
+}
+fn pane_has_moved_tab(panes: &[Value], pane_id: &str, moved: Option<&str>) -> bool {
+    let pane = panes.iter().find(|p| js(p, "id") == pane_id).cloned().unwrap_or(Value::Null);
+    moved.map_or(false, |mid| {
+        pane.get("tabs").and_then(Value::as_array).map_or(false, |tabs| tabs.iter().any(|t| js(t, "id") == mid))
+    })
+}
+fn walk_pane_tree(node: &Value, left: f64, top: f64, width: f64, height: f64, panes: &[Value], moved: Option<&str>, out: &mut Vec<Value>) {
+    let leaf = js(node, "type") == "leaf";
+    leaf.then(|| {
+        let pid = node.get("pane").map(|p| js(p, "id")).unwrap_or_default();
+        out.push(json!({
+            "paneId": pid,
+            "title": pane_active_title(panes, &pid),
+            "left": left,
+            "top": top,
+            "width": width,
+            "height": height,
+            "isMovedTarget": pane_has_moved_tab(panes, &pid, moved),
+        }));
+    }).unwrap_or_else(|| {
+        let ratio = jf(node, "ratio").clamp(0.1, 0.9);
+        let first = node.get("first").cloned().unwrap_or(Value::Null);
+        let second = node.get("second").cloned().unwrap_or(Value::Null);
+        (js(node, "direction") == "row").then(|| {
+            let w1 = width * ratio;
+            walk_pane_tree(&first, left, top, w1, height, panes, moved, out);
+            walk_pane_tree(&second, left + w1, top, width - w1, height, panes, moved, out);
+        }).unwrap_or_else(|| {
+            let h1 = height * ratio;
+            walk_pane_tree(&first, left, top, width, h1, panes, moved, out);
+            walk_pane_tree(&second, left, top + h1, width, height - h1, panes, moved, out);
+        });
+    });
+}
+fn compute_pane_layout_rects(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let state = input.get("state").cloned().unwrap_or_else(|| json!({}));
+    let panes = state.pointer("/workspace/panes").and_then(Value::as_array).cloned().unwrap_or_default();
+    let moved = input.get("movedTabId").and_then(Value::as_str).map(str::to_string).filter(|s| nonempty(s));
+    let root = state.get("paneTreeRoot").cloned().unwrap_or(Value::Null);
+    let has_root = root.is_object();
+    let mut results: Vec<Value> = Vec::new();
+    has_root.then(|| {
+        walk_pane_tree(&root, 0.0, 0.0, 1.0, 1.0, &panes, moved.as_deref(), &mut results);
+    }).unwrap_or_else(|| {
+        let pane_size = |p: &Value| of(p, "size").filter(|s| *s > 0.0).unwrap_or(1.0);
+        let total_raw: f64 = panes.iter().map(pane_size).sum();
+        let total = (total_raw > 0.0).then_some(total_raw).unwrap_or(1.0);
+        let (_, acc) = panes.iter().fold((0.0_f64, Vec::<Value>::new()), |(cursor, mut acc), pane| {
+            let w = pane_size(pane) / total;
+            let pid = js(pane, "id");
+            acc.push(json!({
+                "paneId": pid,
+                "title": pane_active_title(&panes, &pid),
+                "left": cursor,
+                "top": 0.0,
+                "width": w,
+                "height": 1.0,
+                "isMovedTarget": pane_has_moved_tab(&panes, &pid, moved.as_deref()),
+            }));
+            (cursor + w, acc)
+        });
+        results.extend(acc);
+    });
+    Ok(Value::Array(results))
+}
+
+fn clamp_floating_ratio(raw: f64) -> f64 {
+    (raw.is_finite() && raw > 0.0).then(|| 4.0_f64.min(0.25_f64.max(raw))).unwrap_or(1.6)
+}
+fn floating_orientation_prefix(ratio: f64) -> (&'static str, &'static str) {
+    (ratio < 0.95).then_some(("portrait", "竖屏"))
+        .or_else(|| (ratio > 1.05).then_some(("landscape", "横屏")))
+        .unwrap_or(("square", "方屏"))
+}
+fn gcd_js(a: f64, b: f64) -> i64 {
+    fn recurse(x: i64, y: i64) -> i64 {
+        (y != 0).then(|| recurse(y, x % y)).unwrap_or(x.max(1))
+    }
+    recurse(a.round().abs() as i64, b.round().abs() as i64)
+}
+fn format_floating_label(width: f64, height: f64, ratio: f64) -> String {
+    let (_, prefix) = floating_orientation_prefix(ratio);
+    let w = 1.0_f64.max(width.round());
+    let h = 1.0_f64.max(height.round());
+    let d = gcd_js(w, h) as f64;
+    let rw = (w / d).round();
+    let rh = (h / d).round();
+    let reduced_ok = rw <= 32.0 && rh <= 32.0;
+    let normalized = reduced_ok.then(|| format!("{}:{}", rw as i64, rh as i64)).unwrap_or_else(|| {
+        (ratio < 1.0).then(|| {
+            let norm_h = js_round((10.0 / ratio) * 10.0) / 10.0;
+            let text = (norm_h.fract() == 0.0).then(|| format!("{}", norm_h as i64)).unwrap_or_else(|| format!("{:.1}", norm_h));
+            format!("10:{}", text)
+        }).unwrap_or_else(|| {
+            let norm_w = js_round(ratio * 10.0 * 10.0) / 10.0;
+            let text = (norm_w.fract() == 0.0).then(|| format!("{}", norm_w as i64)).unwrap_or_else(|| format!("{:.1}", norm_w));
+            format!("{}:10", text)
+        })
+    });
+    format!("{} {}", prefix, normalized)
+}
+fn classify_floating_orientation_chip(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let ratio = clamp_floating_ratio(jf(&input, "aspectRatio"));
+    let (orientation, prefix) = floating_orientation_prefix(ratio);
+    Ok(json!({"orientation": orientation, "labelPrefix": prefix}))
+}
+fn format_floating_label_chip(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    Ok(json!(format_floating_label(jf(&input, "width"), jf(&input, "height"), jf(&input, "aspectRatio"))))
+}
+fn positive_pair(input: &Value, wk: &str, hk: &str, min: f64) -> Option<(f64, f64)> {
+    let w = of(input, wk).filter(|v| v.is_finite() && *v > min)?;
+    let h = of(input, hk).filter(|v| v.is_finite() && *v > min)?;
+    Some((w, h))
+}
+fn resolve_floating_aspect_chip(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    let input = f.get("input").cloned().unwrap_or(Value::Null);
+    let picked = positive_pair(&input, "slotWidth", "slotHeight", 0.0)
+        .map(|(w, h)| ("slot", w, h))
+        .or_else(|| positive_pair(&input, "videoWidth", "videoHeight", 0.0).map(|(w, h)| ("video", w, h)))
+        .or_else(|| positive_pair(&input, "targetWidth", "targetHeight", 0.0).map(|(w, h)| ("target-bounds", w, h)))
+        .or_else(|| positive_pair(&input, "domWidth", "domHeight", 40.0).map(|(w, h)| ("dom-rect", w, h)))
+        .unwrap_or(("default", 800.0, 500.0));
+    let (source, width, height) = picked;
+    let raw = width / height;
+    let ratio = clamp_floating_ratio(raw);
+    let (orientation, _) = floating_orientation_prefix(ratio);
+    Ok(json!({
+        "aspectRatio": ratio,
+        "orientation": orientation,
+        "source": source,
+        "contentWidth": width.round(),
+        "contentHeight": height.round(),
+        "label": format_floating_label(width, height, ratio),
+    }))
+}
+
 #[compile_chips(typed)]
 pub fn mac_mac_bridge_envelope_admit_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
     StaticChain::bind_chips("mac.bridge_envelope.admit", "raw_frame", "admitted_frame", [
@@ -1251,5 +1560,100 @@ pub fn mac_mac_workspace_store_tab_close_chips() -> impl CompositeChip<MacColdPo
     StaticChain::bind_chips("mac_workspace_store.tab_close.chips", "mac_workspace_store_tab_close_facts", "mac_workspace_store_tab_close_action", [
         Chip::new("classify_mac_workspace_store_tab_close", "mac_workspace_store_tab_close_facts", "classified_mac_workspace_store_tab_close", Effect::Pure, classify_workspace_tab_close),
         Chip::new("decide_mac_workspace_store_tab_close", "classified_mac_workspace_store_tab_close", "mac_workspace_store_tab_close_action", Effect::Pure, decide_workspace_tab_close),
+    ])
+}
+
+fn mac_request_to_value(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
+    Ok(json!({"table": r.table, "input": r.input}))
+}
+#[compile_chips(typed)]
+pub fn mac_mac_rule_exact_strict_null_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_rule.exact_strict_null.chips", "mac_rule_exact_strict_null_request", "mac_rule_exact_strict_null_row", [
+        Chip::new("to_value_decide_mac_rule_exact_strict_null", "mac_rule_exact_strict_null_request", "mac_rule_exact_strict_null_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("decide_mac_rule_exact_strict_null", "mac_rule_exact_strict_null_request_value", "mac_rule_exact_strict_null_row", Effect::Pure, decide_mac_exact_strict_null),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_rule_numeric_range_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_rule.numeric_range.chips", "mac_rule_numeric_range_request", "mac_rule_numeric_range_row", [
+        Chip::new("to_value_decide_mac_rule_numeric_range", "mac_rule_numeric_range_request", "mac_rule_numeric_range_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("decide_mac_rule_numeric_range", "mac_rule_numeric_range_request_value", "mac_rule_numeric_range_row", Effect::Pure, decide_mac_numeric_range),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_display_preset_parse_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_display.preset_parse.chips", "mac_display_preset_parse_request", "mac_display_preset_parse_result", [
+        Chip::new("to_value_parse_mac_display_preset", "mac_display_preset_parse_request", "mac_display_preset_parse_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("parse_mac_display_preset", "mac_display_preset_parse_request_value", "mac_display_preset_parse_result", Effect::Pure, parse_display_preset),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_display_recommend_layout_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_display.recommend_layout.chips", "mac_display_recommend_layout_request", "mac_display_recommend_layout_result", [
+        Chip::new("to_value_recommend_mac_display_layout", "mac_display_recommend_layout_request", "mac_display_recommend_layout_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("recommend_mac_display_layout", "mac_display_recommend_layout_request_value", "mac_display_recommend_layout_result", Effect::Pure, recommend_display_pane_layout),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_display_projection_plan_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_display.projection_plan.chips", "mac_display_projection_plan_request", "mac_display_projection_plan_result", [
+        Chip::new("to_value_build_mac_display_projection_plan", "mac_display_projection_plan_request", "mac_display_projection_plan_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("build_mac_display_projection_plan", "mac_display_projection_plan_request_value", "mac_display_projection_plan_result", Effect::Pure, build_display_projection_plan),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_display_window_action_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_display.window_action.chips", "mac_display_window_action_request", "mac_display_window_action_result", [
+        Chip::new("to_value_resolve_mac_display_window_action", "mac_display_window_action_request", "mac_display_window_action_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("resolve_mac_display_window_action", "mac_display_window_action_request_value", "mac_display_window_action_result", Effect::Pure, resolve_display_window_action),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_display_collapsed_pill_bounds_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_display.collapsed_pill_bounds.chips", "mac_display_collapsed_pill_bounds_request", "mac_display_collapsed_pill_bounds_result", [
+        Chip::new("to_value_compute_mac_collapsed_pill_bounds", "mac_display_collapsed_pill_bounds_request", "mac_display_collapsed_pill_bounds_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("compute_mac_collapsed_pill_bounds", "mac_display_collapsed_pill_bounds_request_value", "mac_display_collapsed_pill_bounds_result", Effect::Pure, compute_collapsed_pill_bounds),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_pane_drop_zone_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_pane.drop_zone.chips", "mac_pane_drop_zone_request", "mac_pane_drop_zone_result", [
+        Chip::new("to_value_resolve_mac_pane_drop_zone", "mac_pane_drop_zone_request", "mac_pane_drop_zone_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("resolve_mac_pane_drop_zone", "mac_pane_drop_zone_request_value", "mac_pane_drop_zone_result", Effect::Pure, resolve_pane_drop_zone),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_pane_drop_preview_style_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_pane.drop_preview_style.chips", "mac_pane_drop_preview_style_request", "mac_pane_drop_preview_style_result", [
+        Chip::new("to_value_resolve_mac_pane_drop_preview_style", "mac_pane_drop_preview_style_request", "mac_pane_drop_preview_style_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("resolve_mac_pane_drop_preview_style", "mac_pane_drop_preview_style_request_value", "mac_pane_drop_preview_style_result", Effect::Pure, resolve_pane_drop_preview),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_pane_layout_rects_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_pane.layout_rects.chips", "mac_pane_layout_rects_request", "mac_pane_layout_rects_result", [
+        Chip::new("to_value_compute_mac_pane_layout_rects", "mac_pane_layout_rects_request", "mac_pane_layout_rects_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("compute_mac_pane_layout_rects", "mac_pane_layout_rects_request_value", "mac_pane_layout_rects_result", Effect::Pure, compute_pane_layout_rects),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_floating_orientation_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_floating.orientation.chips", "mac_floating_orientation_request", "mac_floating_orientation_result", [
+        Chip::new("to_value_classify_mac_floating_orientation", "mac_floating_orientation_request", "mac_floating_orientation_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("classify_mac_floating_orientation", "mac_floating_orientation_request_value", "mac_floating_orientation_result", Effect::Pure, classify_floating_orientation_chip),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_floating_format_label_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_floating.format_label.chips", "mac_floating_format_label_request", "mac_floating_format_label_result", [
+        Chip::new("to_value_format_mac_floating_label", "mac_floating_format_label_request", "mac_floating_format_label_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("format_mac_floating_label", "mac_floating_format_label_request_value", "mac_floating_format_label_result", Effect::Pure, format_floating_label_chip),
+    ])
+}
+#[compile_chips(typed)]
+pub fn mac_mac_floating_aspect_resolve_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_floating.aspect_resolve.chips", "mac_floating_aspect_resolve_request", "mac_floating_aspect_resolve_result", [
+        Chip::new("to_value_resolve_mac_floating_aspect", "mac_floating_aspect_resolve_request", "mac_floating_aspect_resolve_request_value", Effect::Pure, mac_request_to_value),
+        Chip::new("resolve_mac_floating_aspect", "mac_floating_aspect_resolve_request_value", "mac_floating_aspect_resolve_result", Effect::Pure, resolve_floating_aspect_chip),
     ])
 }

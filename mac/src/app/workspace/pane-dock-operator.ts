@@ -1,4 +1,4 @@
-import type { EditableHost, Host, SplitTreeNode } from '@zterm/shared';
+import { evalNetworkWasm, type EditableHost, type Host, type SplitTreeNode } from '@zterm/shared';
 import { resolveMacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
 import {
   activateAppTab,
@@ -56,22 +56,24 @@ export function resolvePaneDropZone(
   clientX: number,
   clientY: number,
 ): PaneDropZone {
-  if (rect.width <= 0 || rect.height <= 0) return 'center';
-  const nx = (clientX - rect.left) / rect.width;
-  const ny = (clientY - rect.top) / rect.height;
-  const t = PANE_DOCK_CONFIG.edgeThreshold;
-  if (nx < t) return 'left';
-  if (nx > 1 - t) return 'right';
-  if (ny < t) return 'up';
-  if (ny > 1 - t) return 'down';
-  return 'center';
+  return evalNetworkWasm<{
+    input: {
+      rect: { left: number; top: number; width: number; height: number };
+      clientX: number;
+      clientY: number;
+      edgeThreshold: number;
+    };
+  }, PaneDropZone>('mac_mac_pane_drop_zone', {
+    input: { rect, clientX, clientY, edgeThreshold: PANE_DOCK_CONFIG.edgeThreshold },
+  });
 }
 
 export function resolvePaneDropPreviewStyle(zone: PaneDropZone): PaneDropPreviewStyle {
-  const style = Object.prototype.hasOwnProperty.call(PANE_DROP_ZONE_PREVIEW_STYLE_TABLE, zone)
-    ? PANE_DROP_ZONE_PREVIEW_STYLE_TABLE[zone]
-    : PANE_DROP_ZONE_PREVIEW_STYLE_TABLE.center;
-  return { ...style };
+  return evalNetworkWasm<{
+    input: { zone: PaneDropZone; table: typeof PANE_DROP_ZONE_PREVIEW_STYLE_TABLE };
+  }, PaneDropPreviewStyle>('mac_mac_pane_drop_preview_style', {
+    input: { zone, table: PANE_DROP_ZONE_PREVIEW_STYLE_TABLE },
+  });
 }
 
 function detachTabFromSourcePane(
@@ -192,72 +194,28 @@ export function computePaneLayoutRects(
   state: MacWorkbenchState,
   movedTabId?: string,
 ): PaneLayoutRect[] {
-  const paneMap = new Map(state.workspace.panes.map((p) => [p.id, p]));
-  const resolveTitle = (paneId: string): string => {
-    const pane = paneMap.get(paneId);
-    const active = pane?.tabs.find((t) => t.id === pane.activeTabId) ?? pane?.tabs[0];
-    return active?.remoteStreamSlot?.title || active?.title || 'Panel';
-  };
-  const hasMovedTab = (paneId: string): boolean => {
-    if (!movedTabId) return false;
-    const pane = paneMap.get(paneId);
-    return Boolean(pane?.tabs.some((t) => t.id === movedTabId));
-  };
-
-  const results: PaneLayoutRect[] = [];
-  const walk = (
-    node: SplitTreeNode<MacWorkbenchTab>,
-    left: number,
-    top: number,
-    width: number,
-    height: number,
-  ) => {
-    if (node.type === 'leaf') {
-      results.push({
-        paneId: node.pane.id,
-        title: resolveTitle(node.pane.id),
-        left,
-        top,
-        width,
-        height,
-        isMovedTarget: hasMovedTab(node.pane.id),
-      });
-      return;
-    }
-    const ratio = Math.max(0.1, Math.min(0.9, node.ratio));
-    if (node.direction === 'row') {
-      const w1 = width * ratio;
-      walk(node.first, left, top, w1, height);
-      walk(node.second, left + w1, top, width - w1, height);
-    } else {
-      const h1 = height * ratio;
-      walk(node.first, left, top, width, h1);
-      walk(node.second, left, top + h1, width, height - h1);
-    }
-  };
-
-  if (state.paneTreeRoot) {
-    walk(state.paneTreeRoot, 0, 0, 1, 1);
-    return results;
-  }
-
-  const panes = state.workspace.panes;
-  const totalSize = panes.reduce((sum, p) => sum + (p.size > 0 ? p.size : 1), 0) || 1;
-  let cursorX = 0;
-  for (const pane of panes) {
-    const w = (pane.size > 0 ? pane.size : 1) / totalSize;
-    results.push({
-      paneId: pane.id,
-      title: resolveTitle(pane.id),
-      left: cursorX,
-      top: 0,
-      width: w,
-      height: 1,
-      isMovedTarget: hasMovedTab(pane.id),
-    });
-    cursorX += w;
-  }
-  return results;
+  return evalNetworkWasm<{
+    input: { state: { paneTreeRoot: SplitTreeNode<MacWorkbenchTab> | undefined; workspace: { panes: readonly { id: string; size: number; activeTabId: string; tabs: readonly { id: string; title: string; remoteStreamSlot?: { title?: string } }[] }[] } }; movedTabId: string | undefined };
+  }, PaneLayoutRect[]>('mac_mac_pane_layout_rects', {
+    input: {
+      movedTabId,
+      state: {
+        paneTreeRoot: state.paneTreeRoot,
+        workspace: {
+          panes: state.workspace.panes.map((pane) => ({
+            id: pane.id,
+            size: pane.size,
+            activeTabId: pane.activeTabId,
+            tabs: pane.tabs.map((tab) => ({
+              id: tab.id,
+              title: tab.title,
+              ...(tab.remoteStreamSlot ? { remoteStreamSlot: { title: tab.remoteStreamSlot.title } } : {}),
+            })),
+          })),
+        },
+      },
+    },
+  });
 }
 
 export function previewPaneDockLayout(
