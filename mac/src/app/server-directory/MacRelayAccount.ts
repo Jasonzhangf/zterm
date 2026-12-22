@@ -2,6 +2,7 @@ import {
   createStorageSchemaTable,
   DEFAULT_BRIDGE_PORT,
   DEFAULT_RELAY_BASE_URL,
+  extractHostStreamControlFromRelayApps,
   type EditableHost,
   type RelayAccountDirectory,
   type RelayDirectoryDevice,
@@ -248,6 +249,7 @@ export function projectRelayDirectoryToHosts(
           .filter(Boolean),
       ),
     );
+    const streamControl = extractHostStreamControlFromRelayApps(daemon.apps);
     results.push({
       name: device.deviceName || daemon.hostId,
       bridgeHost: endpoint.host || '',
@@ -265,6 +267,7 @@ export function projectRelayDirectoryToHosts(
       hostPlatform: device.platform,
       hostAppVersion: device.appVersion,
       ...(hostCapabilities.length > 0 ? { hostCapabilities } : {}),
+      ...(streamControl ? { streamControl } : {}),
       tags: ['relay', isOnline ? 'online' : 'offline', ...(isLite ? ['lite'] : [])],
     });
   }

@@ -368,27 +368,33 @@ impl VirtualDisplayLease {
         &self,
         width: u32,
         height: u32,
-    ) -> Result<Option<(u32, (f64, f64, f64, f64), VirtualDisplay)>, &'static str> {
+    ) -> Result<Option<(u32, (f64, f64, f64, f64), Option<VirtualDisplay>)>, &'static str> {
         let cur = self.pixel_size();
         if cur.0.abs_diff(width) <= 2 && cur.1.abs_diff(height) <= 2 {
             return Ok(None);
         }
-        let next = create(width, height)?;
-        let next_inner = next
-            .inner
-            .into_inner()
-            .map_err(|_| "虚拟屏内部状态锁定失败。")?;
-        let new_id = next_inner.display_id;
-        let new_bounds = next_inner.bounds;
+        #[cfg(target_os = "windows")]
+        {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|_| "虚拟屏状态锁定失败。")?;
+            let Some((new_id, b)) = inner.display.resize_in_place(width, height, 60) else {
+                return Err("无法原地修改 Windows 虚拟屏分辨率。");
+            };
+            let new_bounds = (b.x, b.y, b.width, b.height);
+            let actual_size = (b.width.round().max(320.0) as u32, b.height.round().max(240.0) as u32);
+            inner.display_id = new_id;
+            inner.bounds = new_bounds;
+            inner.pixel_size = actual_size;
+            drop(inner);
 
-        let tracked: Vec<(i32, u32)> = self
-            .app_placements
-            .lock()
-            .map(|list| list.iter().map(|g| (g.pid(), g.window_id())).collect())
-            .unwrap_or_default();
-        for (pid, wid) in tracked {
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            {
+            let tracked: Vec<(i32, u32)> = self
+                .app_placements
+                .lock()
+                .map(|list| list.iter().map(|g| (g.pid(), g.window_id())).collect())
+                .unwrap_or_default();
+            for (pid, wid) in tracked {
                 let _ = zterm_input::set_window_bounds_for_window(
                     pid,
                     wid,
@@ -398,19 +404,49 @@ impl VirtualDisplayLease {
                     new_bounds.3,
                 );
             }
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            let _ = (pid, wid);
+            return Ok(Some((new_id, new_bounds, None)));
         }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let next = create(width, height)?;
+            let next_inner = next
+                .inner
+                .into_inner()
+                .map_err(|_| "虚拟屏内部状态锁定失败。")?;
+            let new_id = next_inner.display_id;
+            let new_bounds = next_inner.bounds;
 
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| "虚拟屏状态锁定失败。")?;
-        let old_display = std::mem::replace(&mut inner.display, next_inner.display);
-        inner.display_id = next_inner.display_id;
-        inner.bounds = next_inner.bounds;
-        inner.pixel_size = next_inner.pixel_size;
-        Ok(Some((new_id, new_bounds, old_display)))
+            let tracked: Vec<(i32, u32)> = self
+                .app_placements
+                .lock()
+                .map(|list| list.iter().map(|g| (g.pid(), g.window_id())).collect())
+                .unwrap_or_default();
+            for (pid, wid) in tracked {
+                #[cfg(target_os = "macos")]
+                {
+                    let _ = zterm_input::set_window_bounds_for_window(
+                        pid,
+                        wid,
+                        new_bounds.0,
+                        new_bounds.1,
+                        new_bounds.2,
+                        new_bounds.3,
+                    );
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = (pid, wid);
+            }
+
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|_| "虚拟屏状态锁定失败。")?;
+            let old_display = std::mem::replace(&mut inner.display, next_inner.display);
+            inner.display_id = next_inner.display_id;
+            inner.bounds = next_inner.bounds;
+            inner.pixel_size = next_inner.pixel_size;
+            Ok(Some((new_id, new_bounds, Some(old_display))))
+        }
     }
 }
 
@@ -859,8 +895,10 @@ pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate:
         "hot-switched shared virtual display resolution to match active subscriber focus"
     );
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        let _ = tokio::task::spawn_blocking(move || drop(old_display)).await;
+        if let Some(old_display) = old_display {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let _ = tokio::task::spawn_blocking(move || drop(old_display)).await;
+        }
     });
 }
 
@@ -895,7 +933,33 @@ pub(crate) fn create(width: u32, height: u32) -> Result<VirtualDisplayLease, &'s
     if !valid_virtual_display_size(width, height) {
         return Err("虚拟显示分辨率无效；宽高必须为 320..4096 的偶数且像素数不超过 8388608。");
     }
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(target_os = "windows")]
+    {
+        let display = VirtualDisplay::create(width, height, 110.0, false, 60)
+            .ok_or("主机无法连接或创建虚拟扩展屏。")?;
+        let id = display.display_id();
+        let bounds = zterm_capture_vt::capture_display_bounds(id)
+            .or_else(|| display.bounds().map(|b| (b.x, b.y, b.width, b.height)))
+            .ok_or("主机已连接虚拟屏，但无法读取其真实显示边界。")?;
+        if id == 0 || bounds.2 < 320.0 || bounds.3 < 240.0 {
+            return Err("虚拟扩展屏返回了无效 displayId 或边界。");
+        }
+        let actual_size = (
+            bounds.2.round().max(320.0) as u32,
+            bounds.3.round().max(240.0) as u32,
+        );
+        Ok(VirtualDisplayLease {
+            app_placements: std::sync::Mutex::new(Vec::new()),
+            inner: std::sync::Mutex::new(VirtualDisplayInner {
+                display,
+                display_id: id,
+                bounds,
+                pixel_size: actual_size,
+            }),
+            _x11_guard: X11DisplayScopeGuard,
+        })
+    }
+    #[cfg(target_os = "macos")]
     {
         let display = VirtualDisplay::create(width, height, 110.0, false, 60)
             .ok_or("主机无法创建虚拟扩展屏。")?;

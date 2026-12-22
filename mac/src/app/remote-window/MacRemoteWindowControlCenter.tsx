@@ -196,7 +196,10 @@ export function MacRemoteWindowControlCenter({
   };
   return (
     <div
+      data-mac-stage-popover-root="true"
       data-testid="mac-remote-window-network-menu"
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       style={{
         width: 310,
         background: 'var(--shell-panelSurface)',

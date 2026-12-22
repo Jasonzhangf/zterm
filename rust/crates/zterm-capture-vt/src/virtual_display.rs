@@ -245,10 +245,87 @@ pub fn ensure_primary_4k_virtual_display() -> bool {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsSingleVddPlan {
+    ReuseDirectly,
+    ResizeOrAttachInPlace,
+    RegisterModeAndResizeInPlace,
+    CreateSingleVdd,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsSingleVddPlanRule {
+    pub vdd_exists: bool,
+    pub vdd_attached: Option<bool>,
+    pub size_matches: Option<bool>,
+    pub mode_supported: Option<bool>,
+    pub plan: WindowsSingleVddPlan,
+}
+
+// Single virtual display invariant: reuse existing display when present,
+// resize in place when resolution changes, and only ever maintain count=1.
+// @table:decisions object=VirtualDisplay module=virtual_display
+pub(crate) const WINDOWS_SINGLE_VDD_PLAN_TABLE: &[WindowsSingleVddPlanRule] = &[
+    WindowsSingleVddPlanRule {
+        vdd_exists: true,
+        vdd_attached: Some(true),
+        size_matches: Some(true),
+        mode_supported: None,
+        plan: WindowsSingleVddPlan::ReuseDirectly,
+    },
+    WindowsSingleVddPlanRule {
+        vdd_exists: true,
+        vdd_attached: Some(true),
+        size_matches: Some(false),
+        mode_supported: Some(true),
+        plan: WindowsSingleVddPlan::ResizeOrAttachInPlace,
+    },
+    WindowsSingleVddPlanRule {
+        vdd_exists: true,
+        vdd_attached: Some(false),
+        size_matches: None,
+        mode_supported: Some(true),
+        plan: WindowsSingleVddPlan::ResizeOrAttachInPlace,
+    },
+    WindowsSingleVddPlanRule {
+        vdd_exists: true,
+        vdd_attached: None,
+        size_matches: None,
+        mode_supported: Some(false),
+        plan: WindowsSingleVddPlan::RegisterModeAndResizeInPlace,
+    },
+    WindowsSingleVddPlanRule {
+        vdd_exists: false,
+        vdd_attached: None,
+        size_matches: None,
+        mode_supported: None,
+        plan: WindowsSingleVddPlan::CreateSingleVdd,
+    },
+];
+
+pub fn decide_windows_single_vdd_plan(
+    vdd_exists: bool,
+    vdd_attached: bool,
+    size_matches: bool,
+    mode_supported: bool,
+) -> WindowsSingleVddPlan {
+    WINDOWS_SINGLE_VDD_PLAN_TABLE
+        .iter()
+        .find(|row| {
+            row.vdd_exists == vdd_exists
+                && row.vdd_attached.is_none_or(|v| v == vdd_attached)
+                && row.size_matches.is_none_or(|v| v == size_matches)
+                && row.mode_supported.is_none_or(|v| v == mode_supported)
+        })
+        .map(|row| row.plan)
+        .unwrap_or(WindowsSingleVddPlan::CreateSingleVdd)
+}
+
 #[cfg(target_os = "windows")]
 pub mod windows_vdd {
     use super::{
-        decide_windows_display_topology, VirtualDisplayBounds, WindowsDisplayTopologyAction,
+        decide_windows_display_topology, decide_windows_single_vdd_plan, VirtualDisplayBounds,
+        WindowsDisplayTopologyAction, WindowsSingleVddPlan,
     };
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -571,8 +648,24 @@ pub mod windows_vdd {
             | CDS_NORESET
             | if set_primary { CDS_SET_PRIMARY } else { 0 };
         let stage = unsafe { ChangeDisplaySettingsExW(dev_wide.as_ptr(), &mut dm, 0, flags, 0) };
-        if stage != DISP_CHANGE_SUCCESSFUL && stage != DISP_CHANGE_RESTART {
-            tracing::warn!(stage, width, height, set_primary, device_name, "stage_monitor_mode failed");
+        if stage == DISP_CHANGE_SUCCESSFUL || stage == DISP_CHANGE_RESTART {
+            return true;
+        }
+        // Some MttVDD custom modes omit exact refresh-rate matching; retry without DM_DISPLAYFREQUENCY.
+        dm.dm_display_frequency = 0;
+        dm.dm_fields = DM_POSITION | DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT;
+        let retry = unsafe { ChangeDisplaySettingsExW(dev_wide.as_ptr(), &mut dm, 0, flags, 0) };
+        if retry != DISP_CHANGE_SUCCESSFUL && retry != DISP_CHANGE_RESTART {
+            tracing::warn!(
+                stage,
+                retry,
+                width,
+                height,
+                refresh_hz,
+                set_primary,
+                device_name,
+                "stage_monitor_mode failed (with and without refresh rate)"
+            );
             return false;
         }
         true
@@ -701,10 +794,10 @@ pub mod windows_vdd {
             .first()
             .map(|n| adapter_supports_mode(n, 3840, 2160))
             .unwrap_or(false);
-        if vdd_adapters.len() < 2 || !first_supports_4k {
-            let next_xml = update_vdd_settings_xml(&xml, 2, Some((3840, 2160, 60)));
+        if vdd_adapters.is_empty() || !first_supports_4k {
+            let next_xml = update_vdd_settings_xml(&xml, 1, Some((3840, 2160, 60)));
             let cmd = if vdd_adapters.is_empty() {
-                "SETDISPLAYCOUNT 2"
+                "SETDISPLAYCOUNT 1"
             } else {
                 "RELOAD_DRIVER"
             };
@@ -717,10 +810,7 @@ pub mod windows_vdd {
                         .filter(|(_, desc, _, _)| is_vdd_adapter_string(desc))
                         .map(|(name, _, _, _)| name.clone())
                         .collect();
-                    if !found.is_empty()
-                        && found.len() >= 2
-                        && adapter_supports_mode(&found[0], 3840, 2160)
-                    {
+                    if !found.is_empty() && adapter_supports_mode(&found[0], 3840, 2160) {
                         vdd_adapters = found;
                         break;
                     }
@@ -797,34 +887,213 @@ pub mod windows_vdd {
     }
 
     impl VirtualDisplay {
+        fn lookup_vdd_display(
+            dev_name: &str,
+            bounds: VirtualDisplayBounds,
+        ) -> Option<(u32, VirtualDisplayBounds)> {
+            crate::windows::find_display_by_device_name(dev_name).or_else(|| {
+                crate::windows::find_display_by_rect(
+                    bounds.x.round() as i32,
+                    bounds.y.round() as i32,
+                    bounds.width.round() as i32,
+                    bounds.height.round() as i32,
+                )
+            })
+        }
+
+        fn pick_single_vdd(
+            adapters: &[(String, String, u32, VirtualDisplayBounds)],
+        ) -> Option<(String, u32, VirtualDisplayBounds)> {
+            adapters
+                .iter()
+                .find(|(_, desc, flags, _)| {
+                    is_vdd_adapter_string(desc)
+                        && (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+                })
+                .or_else(|| adapters.iter().find(|(_, desc, _, _)| is_vdd_adapter_string(desc)))
+                .map(|(name, _, flags, bounds)| (name.clone(), *flags, *bounds))
+        }
+
+        fn apply_single_vdd_mode(
+            dev_name: &str,
+            dev_flags: u32,
+            width_px: u32,
+            height_px: u32,
+            hz: u32,
+            had_other_display: bool,
+        ) -> Option<(u32, VirtualDisplayBounds)> {
+            let is_primary_vdd = (dev_flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
+            let (pos_x, pos_y, set_primary) = if is_primary_vdd || !had_other_display {
+                (0, 0, is_primary_vdd)
+            } else {
+                let adapters_now = enumerate_adapters();
+                let right_edge = adapters_now
+                    .iter()
+                    .filter(|(n, _, flags, _)| {
+                        n != dev_name && (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+                    })
+                    .map(|(_, _, _, b)| (b.x + b.width).round() as i32)
+                    .max()
+                    .unwrap_or(1920);
+                (right_edge, 0, false)
+            };
+
+            let mut mode_ok = false;
+            for _ in 0..8 {
+                let staged = stage_monitor_mode(dev_name, pos_x, pos_y, width_px, height_px, hz, set_primary)
+                    && commit_display_changes();
+                if staged {
+                    mode_ok = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            if !mode_ok {
+                tracing::warn!(width_px, height_px, hz, dev_name, set_primary, "in-place mode switch failed on single MttVDD");
+                return None;
+            }
+            for _ in 0..30 {
+                let adapters = enumerate_adapters();
+                if let Some((_, _, flags, ab)) =
+                    adapters.into_iter().find(|(n, _, _, _)| n == dev_name)
+                {
+                    if (flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0 {
+                        if let Some(found) = Self::lookup_vdd_display(dev_name, ab) {
+                            return Some(found);
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            tracing::warn!(width_px, height_px, dev_name, "single MttVDD attached but MonitorInfo lookup timed out");
+            None
+        }
+
         pub fn create_monitor(width_px: u32, height_px: u32, refresh_hz: u32) -> Option<Self> {
             let hz = refresh_hz.max(30);
             let xml_path = vdd_settings_path();
-            let xml = std::fs::read_to_string(&xml_path).ok()?;
             let adapters_before = enumerate_adapters();
-            if let Some((_, desc, flags, bounds)) = adapters_before.iter().find(|(_, desc, flags, bounds)| {
-                is_vdd_adapter_string(desc)
-                    && (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
-                    && (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0
-                    && (bounds.width - f64::from(width_px)).abs() <= 2.0
-                    && (bounds.height - f64::from(height_px)).abs() <= 2.0
-            }) {
-                let _ = desc;
-                let _ = flags;
-                if let Some((id, b)) = crate::windows::find_display_by_rect(
-                    bounds.x.round() as i32,
-                    bounds.y.round() as i32,
-                    width_px as i32,
-                    height_px as i32,
-                ) {
-                    let dev_name = adapters_before
-                        .iter()
-                        .find(|(_, desc, flags, _)| {
-                            is_vdd_adapter_string(desc)
-                                && (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0
-                        })
-                        .map(|(n, _, _, _)| n.clone())
-                        .unwrap_or_default();
+            let had_other_display = adapters_before.iter().any(|(_, desc, flags, _)| {
+                (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+                    && (!is_vdd_adapter_string(desc)
+                        || (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
+            });
+            let mut single_vdd = Self::pick_single_vdd(&adapters_before);
+            let vdd_exists = single_vdd.is_some();
+            let vdd_attached = single_vdd
+                .as_ref()
+                .map(|(_, flags, _)| (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0)
+                .unwrap_or(false);
+            let size_matches = single_vdd
+                .as_ref()
+                .map(|(_, _, b)| {
+                    (b.width - f64::from(width_px)).abs() <= 2.0
+                        && (b.height - f64::from(height_px)).abs() <= 2.0
+                })
+                .unwrap_or(false);
+            let mode_supported = single_vdd
+                .as_ref()
+                .map(|(name, _, _)| adapter_supports_mode(name, width_px, height_px))
+                .unwrap_or(false);
+
+            let plan = decide_windows_single_vdd_plan(
+                vdd_exists,
+                vdd_attached,
+                size_matches,
+                mode_supported,
+            );
+            tracing::info!(
+                ?plan,
+                vdd_exists,
+                vdd_attached,
+                size_matches,
+                mode_supported,
+                width_px,
+                height_px,
+                "windows single virtual display plan"
+            );
+
+            // Fast path: already exists and matches requested resolution — connect directly!
+            if plan == WindowsSingleVddPlan::ReuseDirectly {
+                if let Some((dev_name, _, bounds)) = single_vdd {
+                    if let Some((id, b)) = Self::lookup_vdd_display(&dev_name, bounds) {
+                        return Some(Self {
+                            display_id: id,
+                            bounds: b,
+                            detach_on_drop: false,
+                            device_name: dev_name,
+                        });
+                    }
+                    tracing::warn!(dev_name, ?bounds, "reuse lookup failed; continuing to in-place attach");
+                }
+            }
+
+            // Ensure single virtual display (<count>1</count>) and register custom mode when needed.
+            if matches!(
+                plan,
+                WindowsSingleVddPlan::RegisterModeAndResizeInPlace
+                    | WindowsSingleVddPlan::CreateSingleVdd
+            ) {
+                match std::fs::read_to_string(&xml_path) {
+                    Ok(xml) => {
+                        let next_xml =
+                            update_vdd_settings_xml(&xml, 1, Some((width_px, height_px, hz)));
+                        if let Err(err) = std::fs::write(&xml_path, next_xml) {
+                            tracing::warn!(%err, path = %xml_path.display(), "failed writing single MttVDD settings xml");
+                        } else {
+                            let cmd = if vdd_exists {
+                                "RELOAD_DRIVER"
+                            } else {
+                                "SETDISPLAYCOUNT 1"
+                            };
+                            if let Err(err) = write_pipe_command(cmd) {
+                                tracing::warn!(%err, cmd, "MttVDD pipe command failed");
+                            } else {
+                                for _ in 0..35 {
+                                    let adapters = enumerate_adapters();
+                                    if let Some(found) = Self::pick_single_vdd(&adapters) {
+                                        let ready = adapter_supports_mode(&found.0, width_px, height_px);
+                                        single_vdd = Some(found);
+                                        if ready {
+                                            break;
+                                        }
+                                    }
+                                    std::thread::sleep(Duration::from_millis(100));
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!(%err, path = %xml_path.display(), "failed reading MttVDD settings xml");
+                    }
+                }
+            }
+
+            let Some((dev_name, dev_flags, dev_bounds)) = single_vdd else {
+                tracing::warn!(width_px, height_px, "no Windows MttVDD adapter found");
+                return None;
+            };
+            if let Some((id, b)) =
+                Self::apply_single_vdd_mode(&dev_name, dev_flags, width_px, height_px, hz, had_other_display)
+            {
+                return Some(Self {
+                    display_id: id,
+                    bounds: b,
+                    detach_on_drop: false,
+                    device_name: dev_name,
+                });
+            }
+            // If the single virtual display is already attached, reuse it directly instead of failing connection!
+            if (dev_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0 {
+                if let Some((id, b)) = Self::lookup_vdd_display(&dev_name, dev_bounds) {
+                    tracing::warn!(
+                        dev_name,
+                        actual_w = b.width,
+                        actual_h = b.height,
+                        requested_w = width_px,
+                        requested_h = height_px,
+                        "mode change failed; reusing existing attached single MttVDD directly"
+                    );
                     return Some(Self {
                         display_id: id,
                         bounds: b,
@@ -833,128 +1102,63 @@ pub mod windows_vdd {
                     });
                 }
             }
+            None
+        }
 
-            let pick_target_vdd = |adapters: &[(String, String, u32, VirtualDisplayBounds)]| {
-                adapters
-                    .iter()
-                    .find(|(_, desc, flags, _)| {
-                        is_vdd_adapter_string(desc)
-                            && (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) == 0
-                    })
-                    .or_else(|| adapters.iter().find(|(_, desc, _, _)| is_vdd_adapter_string(desc)))
-                    .map(|(name, _, flags, _)| (name.clone(), *flags))
-            };
-
-            let had_other_display = adapters_before.iter().any(|(_, desc, flags, _)| {
-                (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+        pub fn resize_in_place(
+            &mut self,
+            width_px: u32,
+            height_px: u32,
+            refresh_hz: u32,
+        ) -> Option<(u32, VirtualDisplayBounds)> {
+            let hz = refresh_hz.max(30);
+            if (self.bounds.width - f64::from(width_px)).abs() <= 2.0
+                && (self.bounds.height - f64::from(height_px)).abs() <= 2.0
+            {
+                return Some((self.display_id, self.bounds));
+            }
+            let adapters = enumerate_adapters();
+            let had_other_display = adapters.iter().any(|(name, desc, flags, _)| {
+                name != &self.device_name
+                    && (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
                     && (!is_vdd_adapter_string(desc)
                         || (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
             });
-            let mut target = pick_target_vdd(&adapters_before);
-            let desired_count = if target
-                .as_ref()
-                .map(|(_, flags)| (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
-                .unwrap_or(false)
-            {
-                2
-            } else {
-                adapters_before
-                    .iter()
-                    .filter(|(_, desc, _, _)| is_vdd_adapter_string(desc))
-                    .count()
-                    .max(1) as u32
-            };
-            let needs_reload = match target.as_ref() {
-                None => true,
-                Some((name, flags)) => {
-                    ((*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0 && desired_count >= 2)
-                        || !adapter_supports_mode(name, width_px, height_px)
-                }
-            };
-            if needs_reload {
-                let next_xml =
-                    update_vdd_settings_xml(&xml, desired_count, Some((width_px, height_px, hz)));
-                std::fs::write(&xml_path, next_xml).ok()?;
-                let cmd = if target.is_some() {
-                    "RELOAD_DRIVER"
-                } else {
-                    if desired_count >= 2 {
-                        "SETDISPLAYCOUNT 2"
-                    } else {
-                        "SETDISPLAYCOUNT 1"
-                    }
-                };
-                if let Err(err) = write_pipe_command(cmd) {
-                    tracing::warn!(%err, cmd, "MttVDD pipe command failed");
-                    return None;
-                }
-                for _ in 0..35 {
-                    let adapters = enumerate_adapters();
-                    if let Some((name, flags)) = pick_target_vdd(&adapters) {
-                        if adapter_supports_mode(&name, width_px, height_px) {
-                            target = Some((name, flags));
-                            break;
-                        }
-                        target = Some((name, flags));
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-            }
-            let (dev_name, dev_flags) = target?;
-            let is_primary_vdd = (dev_flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
-
-            let right_edge = if !is_primary_vdd && had_other_display {
-                let adapters_now = enumerate_adapters();
-                adapters_now
-                    .iter()
-                    .filter(|(n, _, flags, _)| {
-                        n != &dev_name && (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
-                    })
-                    .map(|(_, _, _, b)| (b.x + b.width).round() as i32)
-                    .max()
-                    .unwrap_or(1920)
-            } else {
-                0
-            };
-
-            let mut mode_ok = false;
-            for _ in 0..10 {
-                if attach_monitor_mode(&dev_name, right_edge, 0, width_px, height_px, hz) {
-                    mode_ok = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            if !mode_ok {
-                tracing::warn!(width_px, height_px, dev_name, "attach_monitor_mode failed on MttVDD");
-                return None;
-            }
-
-            for _ in 0..30 {
-                let adapters = enumerate_adapters();
-                if let Some((_, _, flags, ab)) = adapters.into_iter().find(|(n, _, _, _)| n == &dev_name) {
-                    if (flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0 {
-                        if let Some((id, b)) = crate::windows::find_display_by_rect(
-                            ab.x.round() as i32,
-                            ab.y.round() as i32,
-                            width_px as i32,
-                            height_px as i32,
-                        ) {
-                            return Some(Self {
-                                display_id: id,
-                                bounds: b,
-                                detach_on_drop: had_other_display && !is_primary_vdd,
-                                device_name: dev_name,
-                            });
+            let current = adapters
+                .iter()
+                .find(|(name, _, _, _)| name == &self.device_name)
+                .map(|(n, _, f, b)| (n.clone(), *f, *b))
+                .or_else(|| Self::pick_single_vdd(&adapters))?;
+            if !adapter_supports_mode(&current.0, width_px, height_px) {
+                let xml_path = vdd_settings_path();
+                if let Ok(xml) = std::fs::read_to_string(&xml_path) {
+                    let next_xml = update_vdd_settings_xml(&xml, 1, Some((width_px, height_px, hz)));
+                    if std::fs::write(&xml_path, next_xml).is_ok() {
+                        if let Err(err) = write_pipe_command("RELOAD_DRIVER") {
+                            tracing::warn!(%err, "MttVDD RELOAD_DRIVER failed during in-place resize");
+                        } else {
+                            for _ in 0..35 {
+                                if adapter_supports_mode(&current.0, width_px, height_px) {
+                                    break;
+                                }
+                                std::thread::sleep(Duration::from_millis(100));
+                            }
                         }
                     }
                 }
-                std::thread::sleep(Duration::from_millis(100));
             }
-            if !is_primary_vdd {
-                let _ = detach_monitor(&dev_name);
-            }
-            None
+            let (id, b) = Self::apply_single_vdd_mode(
+                &current.0,
+                current.1,
+                width_px,
+                height_px,
+                hz,
+                had_other_display,
+            )?;
+            self.device_name = current.0;
+            self.display_id = id;
+            self.bounds = b;
+            Some((id, b))
         }
 
         pub fn display_id(&self) -> u32 {
@@ -1187,6 +1391,35 @@ mod vdd_xml_tests {
         decide_windows_display_topology, update_vdd_settings_xml_doc,
         WindowsDisplayTopologyAction,
     };
+
+    #[test]
+    fn windows_single_vdd_plan_table_reuses_and_resizes_in_place() {
+        use super::{decide_windows_single_vdd_plan, WindowsSingleVddPlan};
+        assert_eq!(
+            decide_windows_single_vdd_plan(true, true, true, true),
+            WindowsSingleVddPlan::ReuseDirectly
+        );
+        assert_eq!(
+            decide_windows_single_vdd_plan(true, true, true, false),
+            WindowsSingleVddPlan::ReuseDirectly
+        );
+        assert_eq!(
+            decide_windows_single_vdd_plan(true, true, false, true),
+            WindowsSingleVddPlan::ResizeOrAttachInPlace
+        );
+        assert_eq!(
+            decide_windows_single_vdd_plan(true, false, true, true),
+            WindowsSingleVddPlan::ResizeOrAttachInPlace
+        );
+        assert_eq!(
+            decide_windows_single_vdd_plan(true, true, false, false),
+            WindowsSingleVddPlan::RegisterModeAndResizeInPlace
+        );
+        assert_eq!(
+            decide_windows_single_vdd_plan(false, false, false, false),
+            WindowsSingleVddPlan::CreateSingleVdd
+        );
+    }
 
     #[test]
     fn updates_monitor_count_and_appends_custom_portrait_resolution_idempotently() {

@@ -38,6 +38,7 @@ import {
   createWebTab,
   moveTabToPane,
   openStandaloneAppPanels,
+  rejoinPanelToHostGroup,
   renamePaneTab,
   setPaneContentTab,
   splitPaneInDirection,
@@ -435,6 +436,25 @@ export function MacPaneWorkbench({
     });
   }, [setWorkbench]);
 
+  const handleRejoinPanelCombinedGroup = useCallback((
+    paneId: string,
+    tabId: string,
+    target: RemoteWindowStreamTargetManifest,
+  ) => {
+    const label = target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || target.streamTargetId;
+    const appName = extractCanonicalAppName(
+      target.videoTarget.ownerName || target.videoTarget.title,
+      target.videoTarget.appBundleId,
+    ) || undefined;
+    const appBundleId = target.videoTarget.appBundleId?.trim() || undefined;
+    setWorkbench((prev) => rejoinPanelToHostGroup(prev, paneId, tabId, {
+      targetId: target.streamTargetId,
+      ...(appName ? { appName } : {}),
+      ...(appBundleId ? { appBundleId } : {}),
+      title: target.videoTarget.title || label,
+    }));
+  }, [setWorkbench]);
+
   const persistSharedGroupLayouts = useCallback((state: MacWorkbenchState, targetSourceTabId?: string) => {
     const primaryTabs = state.workspace.panes.flatMap((pane) =>
       pane.tabs.filter((tab) =>
@@ -786,6 +806,7 @@ export function MacPaneWorkbench({
         onOpenDedicatedStreamTab={handleOpenDedicatedStreamTab}
         onOpenStandaloneAppPanels={handleOpenStandaloneAppPanels}
         onDetachPanelStandaloneApp={handleDetachPanelStandaloneApp}
+        onRejoinPanelCombinedGroup={handleRejoinPanelCombinedGroup}
         onAssignPanelAppTarget={handleAssignPanelAppTarget}
         renamingTab={renamingPaneTab}
         onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}

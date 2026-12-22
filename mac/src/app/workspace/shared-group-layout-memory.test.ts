@@ -6,6 +6,7 @@ import {
 } from './shared-group-layout-memory';
 import {
   createInitialWorkbenchState,
+  splitPaneInDirection,
   syncRemoteTiledPanels,
   type MacRemoteStreamSlotMeta,
   type MacWorkbenchState,
@@ -58,6 +59,19 @@ function makePrimaryWorkbench(): { state: MacWorkbenchState; paneId: string; tab
   };
 }
 
+function treeGeometry(node: MacWorkbenchState['paneTreeRoot']): unknown {
+  if (!node) return null;
+  if (node.type === 'leaf') return { id: node.id, type: 'leaf', paneId: node.pane.id };
+  return {
+    id: node.id,
+    type: 'split',
+    direction: node.direction,
+    ratio: node.ratio,
+    first: treeGeometry(node.first),
+    second: treeGeometry(node.second),
+  };
+}
+
 describe('shared-group-layout-memory', () => {
   let storage: Storage;
 
@@ -65,21 +79,29 @@ describe('shared-group-layout-memory', () => {
     storage = createMemoryStorage();
   });
 
-  it('persists custom split ratio/direction and restores it when expanding from 1 primary to N slots', () => {
-    const { state, paneId, tabId } = makePrimaryWorkbench();
-    const expanded = syncRemoteTiledPanels(state, paneId, tabId, [
+  it('persists custom split ratio/direction without stream callbacks mutating paneTreeRoot', () => {
+    const { state: base, paneId, tabId } = makePrimaryWorkbench();
+    const splitState = splitPaneInDirection(base, paneId, 'right', {
+      id: 'follower-tab-1',
+      kind: 'remote-stream',
+      title: 'iTerm2',
+      remoteStreamSourceKey: tabId,
+      remoteStreamTargetId: 'app-iterm-1',
+    });
+    const customized: MacWorkbenchState = {
+      ...splitState,
+      paneTreeRoot: splitState.paneTreeRoot?.type === 'split'
+        ? { ...splitState.paneTreeRoot, direction: 'column', ratio: 0.7 }
+        : splitState.paneTreeRoot,
+    };
+    const treeBefore = treeGeometry(customized.paneTreeRoot);
+    const synced = syncRemoteTiledPanels(customized, paneId, tabId, [
       makeSlot('app-safari-1', 10, 100, 'Safari', 0),
       makeSlot('app-iterm-1', 20, 200, 'iTerm2', 0.5),
     ]);
-    expect(expanded.paneTreeRoot?.type).toBe('split');
-    const customized: MacWorkbenchState = {
-      ...expanded,
-      paneTreeRoot: expanded.paneTreeRoot?.type === 'split'
-        ? { ...expanded.paneTreeRoot, direction: 'column', ratio: 0.7 }
-        : expanded.paneTreeRoot,
-    };
+    expect(treeGeometry(synced.paneTreeRoot)).toEqual(treeBefore);
 
-    const record = extractSharedGroupLayoutRecord(customized, tabId, 'host:host-studio', 12345);
+    const record = extractSharedGroupLayoutRecord(synced, tabId, 'host:host-studio', 12345);
     expect(record).not.toBeNull();
     saveMacSharedGroupLayout(record!, storage);
 
@@ -89,36 +111,22 @@ describe('shared-group-layout-memory', () => {
       expect(loaded.tree.direction).toBe('column');
       expect(loaded.tree.ratio).toBeCloseTo(0.7, 3);
     }
-
-    const fresh = makePrimaryWorkbench();
-    const restored = syncRemoteTiledPanels(
-      fresh.state,
-      fresh.paneId,
-      fresh.tabId,
-      [
-        makeSlot('app-safari-99', 910, 9100, 'Safari', 0),
-        makeSlot('app-iterm-99', 920, 9200, 'iTerm2', 0.5),
-      ],
-      loaded,
-    );
-    expect(restored.paneTreeRoot?.type).toBe('split');
-    if (restored.paneTreeRoot?.type === 'split') {
-      expect(restored.paneTreeRoot.direction).toBe('column');
-      expect(restored.paneTreeRoot.ratio).toBeCloseTo(0.7, 3);
-    }
   });
 
   it('rebinds existing followers in-place by canonical app identity across PID/windowId changes without wiping ratios', () => {
-    const { state, paneId, tabId } = makePrimaryWorkbench();
-    const expanded = syncRemoteTiledPanels(state, paneId, tabId, [
-      makeSlot('app-safari-1', 10, 100, 'Safari', 0),
-      makeSlot('app-iterm-1', 20, 200, 'iTerm2', 0.5),
-    ]);
+    const { state: base, paneId, tabId } = makePrimaryWorkbench();
+    const splitState = splitPaneInDirection(base, paneId, 'right', {
+      id: 'follower-tab-1',
+      kind: 'remote-stream',
+      title: 'iTerm2',
+      remoteStreamSourceKey: tabId,
+      remoteStreamTargetId: 'app-iterm-1',
+    });
     const customized: MacWorkbenchState = {
-      ...expanded,
-      paneTreeRoot: expanded.paneTreeRoot?.type === 'split'
-        ? { ...expanded.paneTreeRoot, direction: 'column', ratio: 0.35 }
-        : expanded.paneTreeRoot,
+      ...splitState,
+      paneTreeRoot: splitState.paneTreeRoot?.type === 'split'
+        ? { ...splitState.paneTreeRoot, direction: 'column', ratio: 0.35 }
+        : splitState.paneTreeRoot,
     };
     const originalPaneIds = customized.workspace.panes.map((p) => p.id);
 

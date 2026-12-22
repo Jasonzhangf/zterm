@@ -554,6 +554,63 @@ impl MediaBridge {
             .map_err(|_| "timed out waiting for media service paste completion receipt".to_string())?
     }
 
+    pub async fn fetch_stream_control(&self) -> Option<(Vec<String>, Value, String)> {
+        let url = format!("http://127.0.0.1:{}/api/status", self.port);
+        let resp = self
+            .http_client
+            .get(&url)
+            .timeout(Duration::from_millis(1500))
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let body: Value = resp.json().await.ok()?;
+        let stream_control = body.get("streamControl")?.clone();
+        if !stream_control.is_object() {
+            return None;
+        }
+        let capabilities = stream_control
+            .get("capabilities")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let digest = stream_control
+            .get("digest")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_default();
+        Some((capabilities, stream_control, digest))
+    }
+
+    #[cfg(test)]
+    pub fn new_for_test_port(port: u16) -> Arc<Self> {
+        Arc::new(Self {
+            zterm_dir: PathBuf::new(),
+            bin_path: PathBuf::new(),
+            port,
+            ipc_token: "test-token".to_string(),
+            child: Mutex::new(None),
+            sessions: Mutex::new(HashMap::new()),
+            http_client: reqwest::Client::new(),
+            skip_spawn_for_test: true,
+            session0_notice_logged: AtomicBool::new(false),
+            #[cfg(windows)]
+            last_session0_revive_ms: AtomicU64::new(0),
+            connect_attempts_override: Some(1),
+            test_duplex_connector: None,
+        })
+    }
+
     #[cfg(test)]
     pub fn new_for_test_duplex(connector: TestDuplexConnector) -> Arc<Self> {
         Arc::new(Self {

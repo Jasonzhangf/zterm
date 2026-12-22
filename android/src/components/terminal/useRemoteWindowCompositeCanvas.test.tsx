@@ -409,4 +409,166 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     act(() => draw({ video, lane: 'focus', presentedFrames: 4 }));
     expect(ctxs.map((c) => c.drawImage.mock.calls.length)).toEqual([2, 2, 2]);
   });
+
+  it('holds frozen frame on 1800x2000 video vs 1800x1000 layout mismatch and resumes when aligned', () => {
+    const receiver = {} as MediaStream;
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 2, configurable: true },
+      videoWidth: { value: 1800, configurable: true },
+      videoHeight: { value: 2000, configurable: true },
+    });
+    video.srcObject = receiver;
+    const focus = document.createElement('canvas');
+    const main = { drawImage: vi.fn() };
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? main : null)) as unknown as HTMLCanvasElement['getContext'];
+    const thumb = document.createElement('canvas');
+    Object.defineProperties(thumb, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });
+    const small = { clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn() };
+    thumb.getContext = vi.fn(() => small) as unknown as HTMLCanvasElement['getContext'];
+    const windows = [
+      { windowId: 'app-window:1:10', offsetX: 0, offsetY: 0, width: 900, height: 1000 },
+      { windowId: 'app-window:2:20', offsetX: 900, offsetY: 0, width: 900, height: 1000 },
+    ];
+    const previewMap = new Map([['app-window:1:10', thumb]]);
+    const onHoldStateChange = vi.fn();
+    let draw!: (frame: RemoteWindowDecodedFrame) => void;
+
+    const { rerender } = renderHook(
+      (props: { canvasWidth: number; canvasHeight: number; layoutGeneration: number; switchPending?: boolean }) =>
+        useRemoteWindowCompositeCanvas({
+          layout: {
+            windows: props.canvasHeight === 2000
+              ? [
+                  { windowId: 'app-window:1:10', offsetX: 0, offsetY: 0, width: 900, height: 1000 },
+                  { windowId: 'app-window:2:20', offsetX: 900, offsetY: 0, width: 900, height: 1000 },
+                ]
+              : windows,
+            canvasWidth: props.canvasWidth,
+            canvasHeight: props.canvasHeight,
+            atlasBoundsKnown: true,
+            layoutGeneration: props.layoutGeneration,
+          },
+          focusedWindow: windows[0],
+          overviewCropVisible: false,
+          receiverMediaStream: receiver,
+          overviewMediaStream: null,
+          videoElementRef: { current: video },
+          overviewVideoElementRef: { current: null },
+          overviewCanvasRef: { current: null },
+          focusDisplayCanvasRef: { current: focus },
+          switchPending: props.switchPending,
+          onHoldStateChange,
+          thumbnailCanvasRefs: { current: new Map() },
+          workspaceAtlasPreviews: previewMap,
+          subscribeDecodedFrame: (callback) => { draw = callback; return () => {}; },
+        }),
+      { initialProps: { canvasWidth: 1800, canvasHeight: 1000, layoutGeneration: 1, switchPending: false } },
+    );
+
+    // Mismatched 1800x2000 video with 1800x1000 layout holds frozen (0 draws).
+    act(() => draw({ video, lane: 'focus', presentedFrames: 1 }));
+    expect(main.drawImage).not.toHaveBeenCalled();
+    expect(small.drawImage).not.toHaveBeenCalled();
+    expect(onHoldStateChange).toHaveBeenLastCalledWith(true);
+
+    // Aligned 1800x1000 video resumes painting cleanly.
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1800 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1000 });
+    act(() => draw({ video, lane: 'focus', presentedFrames: 2 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(1);
+    expect(small.drawImage).toHaveBeenCalledTimes(1);
+    expect(onHoldStateChange).toHaveBeenLastCalledWith(false);
+
+    // Reverse mismatch: 1800x2000 layout arrives while video is still 1800x1000 -> hold.
+    rerender({ canvasWidth: 1800, canvasHeight: 2000, layoutGeneration: 2, switchPending: false });
+    act(() => draw({ video, lane: 'focus', presentedFrames: 3 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(1);
+    expect(onHoldStateChange).toHaveBeenLastCalledWith(true);
+
+    // Video catches up to 1800x2000 -> paints cleanly.
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1800 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 2000 });
+    act(() => draw({ video, lane: 'focus', presentedFrames: 4 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(2);
+    expect(onHoldStateChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('holds frozen on switchPending and on same-dimension layout promotion until a fresh frame arrives', () => {
+    const receiver = {} as MediaStream;
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 2, configurable: true },
+      videoWidth: { value: 1800, configurable: true },
+      videoHeight: { value: 1000, configurable: true },
+    });
+    video.srcObject = receiver;
+    const focus = document.createElement('canvas');
+    const main = { drawImage: vi.fn() };
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? main : null)) as unknown as HTMLCanvasElement['getContext'];
+    const slotA = { windowId: 'app-window:1:10', offsetX: 0, offsetY: 0, width: 900, height: 1000 };
+    const slotB = { windowId: 'app-window:2:20', offsetX: 900, offsetY: 0, width: 900, height: 1000 };
+    const slotBPromoted = { windowId: 'app-window:2:20', offsetX: 0, offsetY: 0, width: 900, height: 1000 };
+    const slotADemoted = { windowId: 'app-window:1:10', offsetX: 900, offsetY: 0, width: 450, height: 500 };
+    const previewMap = new Map<string, HTMLCanvasElement>();
+    let draw!: (frame: RemoteWindowDecodedFrame) => void;
+
+    const { rerender } = renderHook(
+      (props: {
+        windows: typeof slotA[];
+        focused: typeof slotA;
+        layoutGeneration: number;
+        switchPending: boolean;
+      }) =>
+        useRemoteWindowCompositeCanvas({
+          layout: {
+            windows: props.windows,
+            canvasWidth: 1800,
+            canvasHeight: 1000,
+            atlasBoundsKnown: true,
+            layoutGeneration: props.layoutGeneration,
+          },
+          focusedWindow: props.focused,
+          overviewCropVisible: false,
+          receiverMediaStream: receiver,
+          overviewMediaStream: null,
+          videoElementRef: { current: video },
+          overviewVideoElementRef: { current: null },
+          overviewCanvasRef: { current: null },
+          focusDisplayCanvasRef: { current: focus },
+          switchPending: props.switchPending,
+          thumbnailCanvasRefs: { current: new Map() },
+          workspaceAtlasPreviews: previewMap,
+          subscribeDecodedFrame: (callback) => { draw = callback; return () => {}; },
+        }),
+      {
+        initialProps: {
+          windows: [slotA, slotB],
+          focused: slotA,
+          layoutGeneration: 1,
+          switchPending: false,
+        },
+      },
+    );
+
+    // Initial paint succeeds.
+    act(() => draw({ video, lane: 'focus', presentedFrames: 10 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(1);
+
+    // Switching while switchPending=true holds frozen on slotA.
+    rerender({ windows: [slotA, slotB], focused: slotB, layoutGeneration: 1, switchPending: true });
+    act(() => draw({ video, lane: 'focus', presentedFrames: 11 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(1);
+
+    // Clearing switchPending with unchanged layout draws slotB immediately.
+    rerender({ windows: [slotA, slotB], focused: slotB, layoutGeneration: 1, switchPending: false });
+    expect(main.drawImage).toHaveBeenCalledTimes(2);
+
+    // Same-dimension promotion (gen 1 -> gen 2) holds frozen on stale frame 11, then paints on frame 12.
+    rerender({ windows: [slotBPromoted, slotADemoted], focused: slotBPromoted, layoutGeneration: 2, switchPending: false });
+    act(() => draw({ video, lane: 'focus', presentedFrames: 11 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(2);
+    act(() => draw({ video, lane: 'focus', presentedFrames: 12 }));
+    expect(main.drawImage).toHaveBeenCalledTimes(3);
+  });
 });

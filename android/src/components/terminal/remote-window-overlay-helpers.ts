@@ -379,6 +379,8 @@ export interface ProjectedCompositeLayout {
   readonly windows: ProjectedCompositeWindowRect[];
   readonly canvasWidth: number;
   readonly canvasHeight: number;
+  readonly atlasBoundsKnown?: boolean;
+  readonly layoutGeneration?: number;
 }
 
 export function projectRemoteWindowCompositeFocus(
@@ -402,6 +404,8 @@ export function projectRemoteWindowCompositeFocus(
           })),
           canvasWidth: canvasLayout.canvasSize.width,
           canvasHeight: canvasLayout.canvasSize.height,
+          atlasBoundsKnown: canvasLayout.atlasBoundsKnown,
+          layoutGeneration: canvasLayout.layoutGeneration,
         }
       : null;
   const effectiveFocusedId =

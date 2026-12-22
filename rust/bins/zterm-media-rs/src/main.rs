@@ -3,6 +3,7 @@
 mod browser_launch;
 mod encoder_fsm;
 mod encoder_pool;
+mod host_stream_control;
 mod input_dispatch;
 mod media_chips;
 mod ontology;
@@ -199,6 +200,7 @@ async fn main() -> anyhow::Result<()> {
         next_conn_id: AtomicU64::new(1),
         next_epoch: AtomicU64::new(1),
         atlas_layout_rev: AtomicU64::new(1),
+        stream_control_revision: AtomicU64::new(1),
         ipc_token,
         active_streams: Mutex::new(HashMap::new()),
         shared_encoders: Mutex::new(HashMap::new()),
@@ -766,6 +768,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
             .map(Vec::as_slice),
     )
     .await;
+    let stream_control = host_stream_control::snapshot_host_stream_control(&state, &active_groups).await;
     let snapshot = json!({
         "ok": true,
         "activeEncoders": active_encoders,
@@ -775,6 +778,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "activeStreams": active_streams,
         "activeGroups": active_groups,
         "desktopStage": desktop_stage_json,
+        "streamControl": stream_control,
         "networkPolicy": zterm_network::build_status_json(),
     });
     #[cfg(windows)]
@@ -1473,7 +1477,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         }
                                     }
                                 }
-                                stream_start::reconcile_atlas_packing_mode(old_key, &state, None).await;
+                                // Never block the focus reply on a full SCStream packing-mode restart.
+                                let bg_state = Arc::clone(&state);
+                                tokio::spawn(async move {
+                                    stream_start::reconcile_atlas_packing_mode(old_key, &bg_state, None).await;
+                                });
                             } else if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
                                 cap.refresh_capture_region();
                                 cap.force_keyframe();
@@ -2283,11 +2291,30 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             stream_start::reconcile_atlas_packing_mode(key, &state_clone, None).await;
                         }
                     }
+                    state_clone.stream_control_revision.fetch_add(1, Ordering::Relaxed);
+                    let cached_cat = state_clone
+                        .targets_cache
+                        .lock()
+                        .ok()
+                        .and_then(|guard| guard.as_ref().map(|(_, val)| Arc::clone(val)));
+                    let active_groups = collect_active_encoder_groups(
+                        &state_clone,
+                        cached_cat
+                            .as_ref()
+                            .and_then(|v| v.get("windows"))
+                            .and_then(Value::as_array)
+                            .map(Vec::as_slice),
+                    )
+                    .await;
+                    let stream_control =
+                        host_stream_control::snapshot_host_stream_control(&state_clone, &active_groups)
+                            .await;
                     let payload_msg = json!({
                         "type": "remote-window-stage-layout-state",
                         "payload": {
                             "requestId": request_id,
                             "stage": snap,
+                            "streamControl": stream_control,
                         }
                     });
                     let _ = out_clone.send(payload_msg.clone());

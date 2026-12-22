@@ -171,6 +171,7 @@ describe('useRemoteWindowControlMessages atlas layout sync', () => {
     const focusedTargetIdRef = { current: initialLockedTarget.streamTargetId as string | null };
     const atlasTrackerRef = { current: createRemoteWindowAtlasViewTracker() as ReturnType<typeof createRemoteWindowAtlasViewTracker> | null };
     const setCanvasLayout = vi.fn();
+    const setAtlasTransitionPending = vi.fn();
     const setReceiverFrameSize = vi.fn();
 
     renderHook(() =>
@@ -193,6 +194,7 @@ describe('useRemoteWindowControlMessages atlas layout sync', () => {
         setReceiverStartupTelemetry: vi.fn(),
         setStreamCapability: vi.fn(),
         setCanvasLayout,
+        setAtlasTransitionPending,
         currentLockedTargetRef,
         focusedTargetIdRef,
         setState: vi.fn(),
@@ -212,6 +214,7 @@ describe('useRemoteWindowControlMessages atlas layout sync', () => {
       focusedTargetIdRef,
       atlasTrackerRef,
       setCanvasLayout,
+      setAtlasTransitionPending,
       setReceiverFrameSize,
     };
   }
@@ -290,5 +293,34 @@ describe('useRemoteWindowControlMessages atlas layout sync', () => {
     expect(nextLayout.focusTargetId).toBe(chrome.streamTargetId);
     expect(nextLayout.windows.find((w: { windowId: string }) => w.windowId === chrome.streamTargetId)?.sourceRectTopLeftPx)
       .toEqual({ x: 0, y: 0, width: 900, height: 1000 });
+  });
+
+  it('sets atlasTransitionPending on remote-window-atlas-expanding without clearing canvasLayout', () => {
+    const h = setupHook('rw-stream-expand', antigravity);
+    h.emit({
+      type: 'remote-window-atlas-expanding',
+      payload: {
+        streamId: 'rw-stream-expand',
+        nextLayoutRev: 5,
+      },
+    } as RemoteWindowControlMessage);
+
+    expect(h.setAtlasTransitionPending).toHaveBeenCalledWith(true);
+    expect(h.setCanvasLayout).not.toHaveBeenCalledWith(null);
+
+    h.focusedTargetIdRef.current = chrome.streamTargetId;
+    h.emit({
+      type: 'remote-window-atlas-layout',
+      payload: {
+        streamId: 'rw-stream-expand',
+        layoutRev: 5,
+        atlasBounds: { x: 0, y: 0, w: 1800, h: 1000 },
+        tiledLayout: buildPrimaryPlusQuarterLayout(chrome),
+      },
+    } as RemoteWindowControlMessage);
+
+    expect(h.setAtlasTransitionPending).toHaveBeenLastCalledWith(false);
+    expect(h.setCanvasLayout).toHaveBeenCalledTimes(1);
+    expect(h.setCanvasLayout.mock.calls[0][0]?.atlasBoundsKnown).toBe(true);
   });
 });

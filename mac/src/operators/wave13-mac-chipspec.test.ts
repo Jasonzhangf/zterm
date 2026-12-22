@@ -354,6 +354,7 @@ describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stag
       sourceHasSlot: true,
       existingFollowerCount: 3,
       allFollowerIdsMatch: true,
+      hasExistingSplitLayout: true,
     };
     expect(
       MAC_WORKBENCH_TILED_SYNC_CHIPS.run(
@@ -362,16 +363,39 @@ describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stag
       ),
     ).toBe('update-followers-in-place');
 
+    expect(
+      MAC_WORKBENCH_TILED_SYNC_CHIPS.run(
+        MAC_WORKBENCH_TILED_SYNC_TABLE,
+        {
+          ...tiledHotInput,
+          allFollowerIdsMatch: false,
+          hasExistingSplitLayout: true,
+        },
+      ),
+    ).toBe('rebind-existing-panes-in-place');
+
+    expect(
+      MAC_WORKBENCH_TILED_SYNC_CHIPS.run(
+        MAC_WORKBENCH_TILED_SYNC_TABLE,
+        {
+          ...tiledHotInput,
+          slotCount: 1,
+          existingFollowerCount: 2,
+          allFollowerIdsMatch: false,
+        },
+      ),
+    ).toBe('clear-slots-in-place');
+
     const customTiledTable: readonly MacWorkbenchTiledSyncRow[] = Object.freeze(
       MAC_WORKBENCH_TILED_SYNC_TABLE.map((row) =>
         row.action === 'update-followers-in-place'
-          ? { ...row, action: 'rebuild-two-row-grid' }
+          ? { ...row, action: 'rebind-existing-panes-in-place' }
           : row,
       ),
     );
     expect(
       MAC_WORKBENCH_TILED_SYNC_CHIPS.run(customTiledTable, tiledHotInput),
-    ).toBe('rebuild-two-row-grid');
+    ).toBe('rebind-existing-panes-in-place');
 
     const resolveHotInput = {
       tabKind: 'connection',

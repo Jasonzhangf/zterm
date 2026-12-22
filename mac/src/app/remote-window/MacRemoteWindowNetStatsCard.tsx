@@ -74,7 +74,10 @@ export function MacRemoteWindowNetStatsCard({
   const presetMeta = REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset];
   return (
     <div
+      data-mac-stage-popover-root="true"
       data-testid="mac-remote-window-net-stats-card"
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       style={{
         width: 280,
         background: 'var(--shell-panelSurface)',

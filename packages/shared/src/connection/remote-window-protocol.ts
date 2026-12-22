@@ -33,6 +33,7 @@ export interface RemoteWindowStreamRect {
 export interface RemoteWindowCanvasLayoutV1 {
   version: 1;
   layoutGeneration: number;
+  atlasBoundsKnown?: boolean;
   canvasSize: {
     width: number;
     height: number;

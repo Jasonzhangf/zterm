@@ -95,9 +95,13 @@ export function useSettledDisplaySourceLatch(options: {
   readonly focusedWindowSlot: { readonly width: number; readonly height: number } | null;
   readonly hasCompositeExpectation: boolean;
   readonly hasDecodedFrame: boolean;
+  readonly holdFrozen?: boolean;
 }): SurfaceSize | null {
-  const { target, receiverFrameSize, focusedWindowSlot, hasCompositeExpectation, hasDecodedFrame } = options;
+  const { target, receiverFrameSize, focusedWindowSlot, hasCompositeExpectation, hasDecodedFrame, holdFrozen = false } = options;
   const lastRef = useRef<{ targetId: string; size: SurfaceSize } | null>(null);
+  if (holdFrozen && lastRef.current) {
+    return lastRef.current.size;
+  }
   const targetId = target?.streamTargetId ?? '';
   const lastForTarget = lastRef.current?.targetId === targetId ? lastRef.current.size : null;
   const settled = target
@@ -110,7 +114,7 @@ export function useSettledDisplaySourceLatch(options: {
         lastCommittedSize: lastForTarget,
       })
     : null;
-  if (target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot))) {
+  if (!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot))) {
     lastRef.current = { targetId, size: settled };
   }
   return settled;

@@ -23,6 +23,7 @@ import {
   syncRemoteTiledPanels,
   updateRemoteStreamTabTarget,
   openStandaloneAppPanels,
+  rejoinPanelToHostGroup,
   createWorkspaceRecordFromWorkbenchState,
   createWorkbenchStateFromWorkspaceRecord,
   type MacWorkbenchState,
@@ -38,6 +39,19 @@ function makeTarget(name: string): EditableHost {
     authType: 'password',
     tags: [],
     pinned: false,
+  };
+}
+
+function treeGeometry(node: MacWorkbenchState['paneTreeRoot']): unknown {
+  if (!node) return null;
+  if (node.type === 'leaf') return { id: node.id, type: 'leaf', paneId: node.pane.id };
+  return {
+    id: node.id,
+    type: 'split',
+    direction: node.direction,
+    ratio: node.ratio,
+    first: treeGeometry(node.first),
+    second: treeGeometry(node.second),
   };
 }
 
@@ -240,43 +254,48 @@ describe('Mac workbench pane state', () => {
     expect(state.workspace.panes.length).toBe(paneCount);
   });
 
-  it('syncRemoteTiledPanels builds a 2-row x N-col grid and cleans up cleanly on exit', () => {
+  it('syncRemoteTiledPanels never splits, closes, or mutates paneTreeRoot on stream slot updates', () => {
     let state: MacWorkbenchState = createInitialWorkbenchState();
-    state = openConnectionInWorkbench(state, makeTarget('studio'));
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
     const sourcePane = state.workspace.panes[0]!;
     const sourceTab = sourcePane.tabs[0]!;
 
-    // 2 apps -> horizontal row (not full-width vertical stack)
+    const singleTreeBefore = treeGeometry(state.paneTreeRoot);
     state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
       { targetId: 'a', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 1, origWidth: 960, origHeight: 1055, title: 'AppA' },
       { targetId: 'b', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 1, origWidth: 960, origHeight: 1055, title: 'AppB' },
     ]);
-    expect(state.workspace.panes).toHaveLength(2);
-    expect(state.paneTreeRoot?.type).toBe('split');
-    if (state.paneTreeRoot?.type === 'split') {
-      expect(state.paneTreeRoot.direction).toBe('row');
-    }
-
-    // 4 apps -> 2 rows x 2 cols (column of two rows)
-    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
-      { targetId: 'a', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppA' },
-      { targetId: 'b', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppB' },
-      { targetId: 'c', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppC' },
-      { targetId: 'd', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppD' },
-    ]);
-    expect(state.workspace.panes).toHaveLength(4);
-    if (state.paneTreeRoot?.type === 'split') {
-      expect(state.paneTreeRoot.direction).toBe('column');
-      expect(state.paneTreeRoot.first.type).toBe('split');
-      expect(state.paneTreeRoot.second.type).toBe('split');
-      if (state.paneTreeRoot.first.type === 'split') expect(state.paneTreeRoot.first.direction).toBe('row');
-      if (state.paneTreeRoot.second.type === 'split') expect(state.paneTreeRoot.second.direction).toBe('row');
-    }
-
-    // Exit preview -> clears all follower panels cleanly back to 1 pane
-    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, []);
     expect(state.workspace.panes).toHaveLength(1);
+    expect(treeGeometry(state.paneTreeRoot)).toEqual(singleTreeBefore);
+    expect(state.workspace.panes[0]!.tabs[0]!.remoteStreamSlot?.targetId).toBe('a');
+
+    state = splitPaneInDirection(state, sourcePane.id, 'right', {
+      id: 'follower-b',
+      kind: 'remote-stream',
+      title: 'AppB',
+      runtimeKey: sourceTab.runtimeKey,
+      persistedHostId: sourceTab.persistedHostId,
+      draftTarget: sourceTab.draftTarget,
+      remoteStreamSourceKey: sourceTab.id,
+      remoteStreamTargetId: 'b',
+    });
+    const splitTreeBefore = treeGeometry(state.paneTreeRoot);
+    expect(state.workspace.panes).toHaveLength(2);
+
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
+      { targetId: 'a', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 1, origWidth: 960, origHeight: 1055, title: 'AppA' },
+      { targetId: 'b', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 1, origWidth: 960, origHeight: 1055, title: 'AppB' },
+      { targetId: 'c', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppC' },
+    ]);
+    expect(state.workspace.panes).toHaveLength(2);
+    expect(treeGeometry(state.paneTreeRoot)).toEqual(splitTreeBefore);
+    expect(state.workspace.panes[1]!.tabs[0]!.remoteStreamSlot?.targetId).toBe('b');
+
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, []);
+    expect(state.workspace.panes).toHaveLength(2);
+    expect(treeGeometry(state.paneTreeRoot)).toEqual(splitTreeBefore);
     expect(state.workspace.panes[0]!.tabs[0]!.remoteStreamSlot).toBeUndefined();
+    expect(state.workspace.panes[1]!.tabs[0]!.remoteStreamSlot).toBeUndefined();
   });
 
   it('updateRemoteStreamTabTarget and openStandaloneAppPanels persist per-pane targets through workspace records', () => {
@@ -308,7 +327,7 @@ describe('Mac workbench pane state', () => {
     expect(restored.workspace.panes.every((p) => p.tabs[0]!.remoteStreamIsolation === 'standalone')).toBe(true);
   });
 
-  it('syncRemoteTiledPanels consolidates redundant standalone panes on the same host when merged into a group', () => {
+  it('syncRemoteTiledPanels never deletes standalone panes on the same host when a group updates', () => {
     let state: MacWorkbenchState = createInitialWorkbenchState();
     state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
     const sourcePane = state.workspace.panes[0]!;
@@ -325,108 +344,82 @@ describe('Mac workbench pane state', () => {
       { targetId: 'win-2', title: 'AppTwo' },
     ]);
     expect(state.workspace.panes).toHaveLength(2);
+    const treeBefore = treeGeometry(state.paneTreeRoot);
 
-    // Merging win-1 + win-2 on sourcePane removes the separate standalone win-2 pane
     state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
       { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 1, origWidth: 1600, origHeight: 1000, title: 'AppOne' },
       { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 1, origWidth: 1600, origHeight: 1000, title: 'AppTwo' },
     ]);
     expect(state.workspace.panes).toHaveLength(2);
-    expect(state.workspace.panes.filter((p) => p.tabs[0]!.remoteStreamSlot?.targetId === 'win-2')).toHaveLength(1);
-    const followerTab = state.workspace.panes.find((p) => p.id !== sourcePane.id)!.tabs[0]!;
-    expect(followerTab.remoteStreamSourceKey).toBe(sourceTab.id);
+    expect(treeGeometry(state.paneTreeRoot)).toEqual(treeBefore);
+    expect(state.workspace.panes.find((p) => p.id !== sourcePane.id)!.tabs[0]!.remoteStreamIsolation).toBe('standalone');
   });
 
-  it('syncRemoteTiledPanels rebinds restored 4-window followers in place without recursive pane splitting even when canonical slot order shifts', () => {
+  it('syncRemoteTiledPanels rebinds existing 4-window followers in place even when canonical slot order shifts', () => {
     let state: MacWorkbenchState = createInitialWorkbenchState();
     state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
     const sourcePane = state.workspace.panes[0]!;
     const sourceTab = sourcePane.tabs[0]!;
-
+    for (const id of ['win-2', 'win-3', 'win-4']) {
+      state = splitPaneInDirection(state, sourcePane.id, 'right', {
+        id: `tab-${id}`,
+        kind: 'remote-stream',
+        title: id,
+        runtimeKey: sourceTab.runtimeKey,
+        persistedHostId: sourceTab.persistedHostId,
+        draftTarget: sourceTab.draftTarget,
+        remoteStreamSourceKey: sourceTab.id,
+        remoteStreamTargetId: id,
+      });
+    }
+    state = updateRemoteStreamTabTarget(state, sourcePane.id, sourceTab.id, { targetId: 'win-1' });
     const slots4 = [
       { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'One' },
       { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Two' },
       { targetId: 'win-3', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Three' },
       { targetId: 'win-4', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Four' },
     ];
-    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, slots4);
-    expect(state.workspace.panes).toHaveLength(4);
+    const treeBefore = treeGeometry(state.paneTreeRoot);
     const originalPaneIds = state.workspace.panes.map((p) => p.id);
 
-    // Simulate restart sanitization: clear runtime remoteStreamSlot on all panes while preserving remoteStreamSourceKey & remoteStreamTargetId.
-    const restored: MacWorkbenchState = {
-      ...state,
-      workspace: {
-        ...state.workspace,
-        panes: state.workspace.panes.map((p) => ({
-          ...p,
-          tabs: p.tabs.map((t) => ({ ...t, remoteStreamSlot: undefined })),
-        })),
-      },
-    };
-
-    // Daemon sends slots in a shifted canonical order (win-2 first, win-1 second).
     const shiftedSlots = [slots4[1]!, slots4[0]!, slots4[2]!, slots4[3]!];
-    const rebound = syncRemoteTiledPanels(restored, sourcePane.id, sourceTab.id, shiftedSlots);
+    const rebound = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, shiftedSlots);
     expect(rebound.workspace.panes).toHaveLength(4);
     expect(rebound.workspace.panes.map((p) => p.id)).toEqual(originalPaneIds);
+    expect(treeGeometry(rebound.paneTreeRoot)).toEqual(treeBefore);
     expect(rebound.workspace.panes[0]!.tabs[0]!.remoteStreamSlot?.targetId).toBe('win-1');
-    expect(rebound.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSlot?.targetId)).toEqual([
-      'win-1',
-      'win-2',
-      'win-3',
-      'win-4',
-    ]);
+    const reboundIds = new Set(rebound.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSlot?.targetId));
+    expect(reboundIds).toEqual(new Set(['win-1', 'win-2', 'win-3', 'win-4']));
   });
 
-  it('syncRemoteTiledPanels heals already-duplicated recursive followers back to 4 panes', () => {
+  it('syncRemoteTiledPanels never deletes extra follower panes when slot count shrinks', () => {
     let state: MacWorkbenchState = createInitialWorkbenchState();
     state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
     const sourcePane = state.workspace.panes[0]!;
     const sourceTab = sourcePane.tabs[0]!;
-
-    const slots4 = [
-      { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'One' },
-      { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Two' },
-      { targetId: 'win-3', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Three' },
-      { targetId: 'win-4', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Four' },
-    ];
-    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, slots4);
-
-    // Inject duplicated unslotted followers mimicking prior recursive split bug
-    const dupState: MacWorkbenchState = {
-      ...state,
-      workspace: {
-        ...state.workspace,
-        panes: [
-          ...state.workspace.panes.map((p) => ({
-            ...p,
-            tabs: p.tabs.map((t) => ({ ...t, remoteStreamSlot: undefined })),
-          })),
-          {
-            id: 'dup-pane-1',
-            size: 1,
-            tabs: [{
-              id: 'dup-tab-1',
-              kind: 'remote-stream',
-              title: 'studio · Two (dup)',
-              remoteStreamSourceKey: sourceTab.id,
-              remoteStreamTargetId: 'win-2',
-            }],
-            activeTabId: 'dup-tab-1',
-          },
-        ],
-      },
-    };
-    const healed = syncRemoteTiledPanels(dupState, sourcePane.id, sourceTab.id, slots4);
-    expect(healed.workspace.panes).toHaveLength(4);
-    expect(healed.workspace.panes.some((p) => p.id === 'dup-pane-1')).toBe(false);
-    expect(healed.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSlot?.targetId)).toEqual([
-      'win-1',
-      'win-2',
-      'win-3',
-      'win-4',
+    for (const id of ['win-2', 'win-3']) {
+      state = splitPaneInDirection(state, sourcePane.id, 'right', {
+        id: `tab-${id}`,
+        kind: 'remote-stream',
+        title: id,
+        runtimeKey: sourceTab.runtimeKey,
+        persistedHostId: sourceTab.persistedHostId,
+        draftTarget: sourceTab.draftTarget,
+        remoteStreamSourceKey: sourceTab.id,
+        remoteStreamTargetId: id,
+      });
+    }
+    state = updateRemoteStreamTabTarget(state, sourcePane.id, sourceTab.id, { targetId: 'win-1' });
+    const treeBefore = treeGeometry(state.paneTreeRoot);
+    const updated = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
+      { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 1, origWidth: 1600, origHeight: 1000, title: 'One' },
+      { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 1, origWidth: 1600, origHeight: 1000, title: 'Two' },
     ]);
+    expect(updated.workspace.panes).toHaveLength(3);
+    expect(treeGeometry(updated.paneTreeRoot)).toEqual(treeBefore);
+    const clearedFollower = updated.workspace.panes.flatMap((p) => p.tabs).find((t) => t.id === 'tab-win-3');
+    expect(clearedFollower).toBeDefined();
+    expect(clearedFollower?.remoteStreamSlot).toBeUndefined();
   });
 
   it('persists canonical remoteStreamAppName, bundleId, and selectedApps across workspace serialization', () => {
@@ -458,7 +451,7 @@ describe('Mac workbench pane state', () => {
     ]);
   });
 
-  it('clears stale group fields and closes follower panes when switching a group tab to fullscreen', () => {
+  it('promotes sibling follower in place without closing panes when switching primary group tab to fullscreen, and rejoins cleanly', () => {
     const host = makeTarget('studio');
     let state: MacWorkbenchState = createInitialWorkbenchState();
     state = openConnectionInWorkbench(state, host, { kind: 'remote-stream', persistedHostId: host.id });
@@ -485,6 +478,7 @@ describe('Mac workbench pane state', () => {
       remoteStreamSourceKind: 'group',
     });
     expect(state.workspace.panes).toHaveLength(2);
+    const treeBefore = treeGeometry(state.paneTreeRoot);
 
     state = updateRemoteStreamTabTarget(state, primaryPane.id, primaryTab.id, {
       targetId: 'display:1',
@@ -492,12 +486,29 @@ describe('Mac workbench pane state', () => {
       mode: 'desktop',
       isolation: 'standalone',
     });
-    expect(state.workspace.panes).toHaveLength(1);
+    expect(state.workspace.panes).toHaveLength(2);
+    expect(treeGeometry(state.paneTreeRoot)).toEqual(treeBefore);
     const updatedTab = state.workspace.panes[0]!.tabs[0]!;
     expect(updatedTab.remoteStreamSourceKind).toBe('fullscreen');
     expect(updatedTab.remoteStreamMode).toBe('desktop');
     expect(updatedTab.remoteStreamIsolation).toBe('standalone');
     expect(updatedTab.remoteStreamSelectedTargetIds).toBeUndefined();
     expect(updatedTab.remoteStreamSelectedApps).toBeUndefined();
+    const promotedFollower = state.workspace.panes[1]!.tabs[0]!;
+    expect(promotedFollower.remoteStreamSourceKey).toBeUndefined();
+    expect(promotedFollower.remoteStreamSourceKind).toBe('group');
+    expect(promotedFollower.remoteStreamIsolation).toBe('merged');
+
+    state = rejoinPanelToHostGroup(state, primaryPane.id, primaryTab.id, {
+      targetId: 'app-window:1:1',
+      appName: 'Safari',
+      title: 'Safari',
+    });
+    expect(state.workspace.panes).toHaveLength(2);
+    expect(treeGeometry(state.paneTreeRoot)).toEqual(treeBefore);
+    const rejoined = state.workspace.panes[0]!.tabs[0]!;
+    expect(rejoined.remoteStreamSourceKind).toBe('group');
+    expect(rejoined.remoteStreamIsolation).toBe('merged');
+    expect(rejoined.remoteStreamSourceKey).toBe('follower-1');
   });
 });

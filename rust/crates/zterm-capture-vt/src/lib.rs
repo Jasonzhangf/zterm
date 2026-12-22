@@ -897,7 +897,7 @@ fn atlas_quality_preserves_source_geometry_and_follows_focus() {
     let tiles = [[9, 11, 0, 0, 801, 1199], [9, 12, 802, 0, 1280, 720]];
     let full = [u32::MAX, 1];
     let lan_bg = [15, 1];
-    let wan_bg = [2, 2];
+    let wan_bg = [2, 1];
     assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, false).unwrap(), vec![full, lan_bg]);
     assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, true).unwrap(), vec![full, wan_bg]);
     assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, true).unwrap(), vec![wan_bg, full]);

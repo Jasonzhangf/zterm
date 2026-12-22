@@ -134,7 +134,7 @@ impl From<RawStageFontTierConfig> for StageFontTierConfig {
             if raw.atlas_primary_secondary_scaling {
                 crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter
             } else {
-                crate::workspace_atlas::AtlasBandwidthStrategy::UniformNative
+                crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps
             },
         );
         let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_bandwidth_strategy);
@@ -157,8 +157,8 @@ impl Default for StageFontTierConfig {
             small: StageFontTier::Small.default_dims(),
             medium: StageFontTier::Medium.default_dims(),
             large: StageFontTier::Large.default_dims(),
-            atlas_primary_secondary_scaling: true,
-            atlas_bandwidth_strategy: crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter,
+            atlas_primary_secondary_scaling: false,
+            atlas_bandwidth_strategy: crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps,
         }
     }
 }
@@ -2691,7 +2691,11 @@ mod tests {
                 height: 600.0
             }
         );
-        assert!(cfg.atlas_primary_secondary_scaling);
+        assert!(!cfg.atlas_primary_secondary_scaling);
+        assert_eq!(
+            cfg.atlas_bandwidth_strategy,
+            crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps
+        );
 
         // Small/standard (900x1000) on 3840x2160 -> 4 cols x 2 rows = 8 capacity
         let layout = compute_stage_layout(

@@ -465,7 +465,7 @@ pub type AtlasQualityRule = (bool, bool, [u32; 2]);
 pub const ATLAS_QUALITY_RULES: &[AtlasQualityRule] = &[
     (false, false, [15, 1]),
     (false, true, [u32::MAX, 1]),
-    (true, false, [2, 2]),
+    (true, false, [2, 1]),
     (true, true, [u32::MAX, 1]),
 ];
 
@@ -1183,7 +1183,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(background, AtlasQualityPlan { fps_ceiling: 2, preview_divisor: 2 });
+        assert_eq!(background, AtlasQualityPlan { fps_ceiling: 2, preview_divisor: 1 });
 
         let lan_bg = atlas_quality_chips()
             .run(

@@ -164,6 +164,7 @@ export function MacTerminalPane({
   onOpenDedicatedStreamTab,
   onOpenStandaloneAppPanels,
   onDetachPanelStandaloneApp,
+  onRejoinPanelCombinedGroup,
   onAssignPanelAppTarget,
   renamingTab,
   onRenamingTabTitleChange,
@@ -265,6 +266,11 @@ export function MacTerminalPane({
     apps: ReadonlyArray<{ targetId: string; title: string; appName?: string; appBundleId?: string }>,
   ) => void;
   onDetachPanelStandaloneApp?: (
+    paneId: string,
+    tabId: string,
+    target: RemoteWindowStreamTargetManifest,
+  ) => void;
+  onRejoinPanelCombinedGroup?: (
     paneId: string,
     tabId: string,
     target: RemoteWindowStreamTargetManifest,
@@ -921,10 +927,12 @@ export function MacTerminalPane({
             <button
               ref={targetSwitcherBtnRef}
               type="button"
+              data-mac-stage-popover-root="true"
               data-testid={`mac-pane-target-switcher-${pane.id}`}
               aria-expanded={targetMenuOpen}
               title="跨服务器快速切换显示器、应用窗口或终端会话"
               onPointerDown={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
                 setTargetMenuOpen((prev) => {
@@ -990,21 +998,31 @@ export function MacTerminalPane({
               <span aria-hidden="true" style={{ opacity: 0.72, fontSize: 9, flexShrink: 0 }}>▾</span>
             </button>
           </div>
-          {targetMenuOpen ? (
+          {targetMenuOpen ? (() => {
+            const btnRect = targetSwitcherBtnRef.current?.getBoundingClientRect();
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+            const menuWidth = Math.min(310, Math.max(220, vw - 20));
+            const fixedLeft = btnRect ? Math.max(8, Math.min(btnRect.left, vw - menuWidth - 8)) : 8;
+            const fixedTop = btnRect ? Math.max(8, Math.min(btnRect.bottom + 4, vh - 320)) : 40;
+            const maxH = Math.max(180, Math.min(380, vh - fixedTop - 12));
+            return (
             <div
               ref={targetMenuRef}
+              data-mac-stage-popover-root="true"
               data-testid={`mac-pane-target-menu-${pane.id}`}
               role="menu"
               aria-label="切换当前面板内容或机器"
               onPointerDown={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => event.stopPropagation()}
               style={{
-                position: 'absolute',
-                top: 'calc(100% + 4px)',
-                left: 6,
-                zIndex: 55,
-                width: 'min(310px, calc(100vw - 20px))',
-                maxHeight: 380,
+                position: btnRect ? 'fixed' : 'absolute',
+                top: btnRect ? fixedTop : 'calc(100% + 4px)',
+                left: btnRect ? fixedLeft : 6,
+                zIndex: 1420,
+                width: menuWidth,
+                maxHeight: maxH,
                 borderRadius: 10,
                 border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))',
                 background: 'var(--shell-panelSurface, #161b26)',
@@ -1193,6 +1211,21 @@ export function MacTerminalPane({
                           style={{ width: '100%', justifyContent: 'center', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
                         >
                           把当前面板切为独立单流
+                        </button>
+                      ) : switcherTierSpec.showDetachFromGroupButton
+                      && panelTargetMenuState.canRejoinCombinedGroup
+                      && panelTargetMenuState.onRejoinCombinedGroup ? (
+                        <button
+                          type="button"
+                          className="mac-primary-button"
+                          data-testid={`mac-pane-switcher-rejoin-group-${pane.id}`}
+                          onClick={() => {
+                            panelTargetMenuState.onRejoinCombinedGroup?.();
+                            setTargetMenuOpen(false);
+                          }}
+                          style={{ width: '100%', justifyContent: 'center', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
+                        >
+                          把当前窗口加回主机组合
                         </button>
                       ) : null}
 
@@ -1393,12 +1426,14 @@ export function MacTerminalPane({
                             虚拟屏预设
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                            {panelTargetMenuState.virtualDisplayPresets!.map((preset) => (
+                            {panelTargetMenuState.virtualDisplayPresets!.map((preset) => {
+                              const presetKey = 'id' in preset ? preset.id : `${preset.width}x${preset.height}`;
+                              return (
                               <button
-                                key={preset.id}
+                                key={presetKey}
                                 type="button"
                                 className="mac-secondary-button"
-                                data-testid={`mac-pane-virtual-preset-${preset.id}`}
+                                data-testid={`mac-pane-virtual-preset-${presetKey}`}
                                 onClick={() => {
                                   panelTargetMenuState.launchVirtualDisplay?.(preset.width, preset.height);
                                   setTargetMenuOpen(false);
@@ -1407,7 +1442,8 @@ export function MacTerminalPane({
                               >
                                 {preset.label}
                               </button>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
                       ) : null}
@@ -1551,7 +1587,8 @@ export function MacTerminalPane({
                 </div>
               )}
             </div>
-          ) : null}
+            );
+          })() : null}
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, position: 'relative' }}>
             {panelTargetMenuState?.canDetachStandalone && panelTargetMenuState.onDetachStandalone ? (
               <button
@@ -1562,12 +1599,30 @@ export function MacTerminalPane({
                 data-tooltip={resolveMacPaneHeaderActionSpec('detach').tooltip}
                 title={resolveMacPaneHeaderActionSpec('detach').tooltip}
                 onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   panelTargetMenuState.onDetachStandalone?.();
                 }}
               >
                 <MinimalIcon name={resolveMacPaneHeaderActionSpec('detach').icon} size={16} />
+              </button>
+            ) : panelTargetMenuState?.canRejoinCombinedGroup && panelTargetMenuState.onRejoinCombinedGroup ? (
+              <button
+                type="button"
+                className="mac-pane-icon-btn"
+                data-testid={`mac-pane-header-rejoin-${pane.id}`}
+                aria-label="加回组合"
+                data-tooltip="将当前独立窗口重新加入主机共享组合（保持当前排版）"
+                title="将当前独立窗口重新加入主机共享组合（保持当前排版）"
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  panelTargetMenuState.onRejoinCombinedGroup?.();
+                }}
+              >
+                <MinimalIcon name="grid" size={16} />
               </button>
             ) : null}
             <button
@@ -1875,6 +1930,7 @@ export function MacTerminalPane({
               onOpenDedicatedStreamTab={(mode, appTarget) => onOpenDedicatedStreamTab?.(pane.id, activeTab.id, mode, appTarget)}
               onOpenStandaloneAppPanels={(apps) => onOpenStandaloneAppPanels?.(pane.id, activeTab.id, apps)}
               onDetachPanelStandaloneApp={(target) => onDetachPanelStandaloneApp?.(pane.id, activeTab.id, target)}
+              onRejoinPanelCombinedGroup={(target) => onRejoinPanelCombinedGroup?.(pane.id, activeTab.id, target)}
               onAssignPanelAppTarget={(slot) => onAssignPanelAppTarget?.(pane.id, activeTab.id, slot)}
               onStreamSnapshot={(stream) => setScreenshotStream({ tabId: activeTab.id, stream })}
               onContentAspectRatioChange={setStreamContentDims}

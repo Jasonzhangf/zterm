@@ -1,5 +1,6 @@
 import type { RelayEndpointCandidate } from './relay-directory';
 import type { TerminalBackendKind } from './protocol';
+import type { HostStreamControlDescriptor } from '../remote-window/host-stream-control';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config.ts';
 
 export const TERMINAL_BUFFER_SYNC_MESSAGE_MAX_BYTES = 128_000;
@@ -39,6 +40,8 @@ export interface Host {
   hostAppVersion?: string;
   /** Capabilities advertised by the host daemon via Relay (e.g. `codec:h264`, `codec:hevc`). */
   hostCapabilities?: string[];
+  /** Host-authoritative stream config schema & live state reported via Relay heartbeat. */
+  streamControl?: HostStreamControlDescriptor;
   isStorageDevice?: boolean;
   storageProfile?: {
     storageKind: 'nas' | 'server' | 'custom';

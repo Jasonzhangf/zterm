@@ -644,10 +644,26 @@ fn decide_workbench_conn_open(_: &MacColdPolicy, f: Value) -> Result<Value, Stri
 }
 fn classify_workbench_tiled_sync(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
-    Ok(json!({"table": r.table, "hasSourcePaneAndTab": jb(&i, "hasSourcePaneAndTab"), "isMultiSlotLayout": ji(&i, "slotCount") >= 2, "hasAnySlotOrFollowersToClear": jb(&i, "sourceHasSlot") || ji(&i, "existingFollowerCount") > 0, "allFollowerIdsMatch": jb(&i, "allFollowerIdsMatch")}))
+    Ok(json!({
+        "table": r.table,
+        "hasSourcePaneAndTab": jb(&i, "hasSourcePaneAndTab"),
+        "isMultiSlotLayout": ji(&i, "slotCount") >= 2,
+        "hasAnySlotOrFollowersToClear": jb(&i, "sourceHasSlot") || ji(&i, "existingFollowerCount") > 0,
+        "allFollowerIdsMatch": jb(&i, "allFollowerIdsMatch"),
+        "hasExistingSplitLayout": jb(&i, "hasExistingSplitLayout")
+    }))
 }
 fn decide_workbench_tiled_sync(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
-    let row = pick_facts(&table_of(&f), &json!({"hasSourcePaneAndTab": f["hasSourcePaneAndTab"], "isMultiSlotLayout": f["isMultiSlotLayout"], "hasAnySlotOrFollowersToClear": f["hasAnySlotOrFollowersToClear"], "allFollowerIdsMatch": f["allFollowerIdsMatch"]}))?;
+    let row = pick_facts(
+        &table_of(&f),
+        &json!({
+            "hasSourcePaneAndTab": f["hasSourcePaneAndTab"],
+            "isMultiSlotLayout": f["isMultiSlotLayout"],
+            "hasAnySlotOrFollowersToClear": f["hasAnySlotOrFollowersToClear"],
+            "allFollowerIdsMatch": f["allFollowerIdsMatch"],
+            "hasExistingSplitLayout": f["hasExistingSplitLayout"]
+        }),
+    )?;
     Ok(row["action"].clone())
 }
 fn classify_workbench_target_resolve(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
