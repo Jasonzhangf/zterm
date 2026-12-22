@@ -1,4 +1,7 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import {
+  l0TableDecide,
+  evalNetworkWasm,
+} from '@zterm/shared';
 
 // 1. Remote Window Close Result & Dialog Projection Policy (4-Slot CompositeChip)
 export type RemoteWindowClosePhaseKind =
@@ -55,47 +58,12 @@ export interface RemoteWindowCloseDialogPolicyOutput {
   readonly resolvedResultMessage: string;
 }
 
-const KNOWN_CLOSE_PHASES = new Set<RemoteWindowClosePhaseKind>([
-  'closed', 'idle', 'confirming', 'closing', 'unsupported', 'not_closed', 'failed', 'unverified',
-]);
 
-export const REMOTE_WINDOW_CLOSE_DIALOG_CHIPS: CompositeChip<
-  readonly RemoteWindowCloseDialogPolicyRow[],
-  RemoteWindowCloseDialogHotInput,
-  RemoteWindowCloseDialogPolicyOutput
-> = bindTypedChips('remote_window_overlay.close_dialog.chips', 'close_dialog_facts', 'close_dialog_projection', [
-  chip<readonly RemoteWindowCloseDialogPolicyRow[], RemoteWindowCloseDialogHotInput, { readonly phaseKind: RemoteWindowClosePhaseKind; readonly stateOrPayloadMessage: string | null }>(
-    'normalize_close_dialog_phase', 'close_dialog_facts', 'normalized_close_dialog_facts', 'Pure',
-    (_table, input) => {
-      const raw = (input.rawPhaseOrStatus ?? '') as RemoteWindowClosePhaseKind;
-      return {
-        phaseKind: KNOWN_CLOSE_PHASES.has(raw) ? raw : 'unverified',
-        stateOrPayloadMessage: input.stateOrPayloadMessage ?? null,
-      };
-    },
-  ),
-  chip<readonly RemoteWindowCloseDialogPolicyRow[], { readonly phaseKind: RemoteWindowClosePhaseKind; readonly stateOrPayloadMessage: string | null }, RemoteWindowCloseDialogPolicyOutput>(
-    'project_close_dialog_policy', 'normalized_close_dialog_facts', 'close_dialog_projection', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, { phaseKind: facts.phaseKind });
-      return {
-        phaseKind: row.phaseKind,
-        isClosedOutcome: row.isClosedOutcome,
-        open: row.open,
-        tone: row.tone,
-        title: row.title,
-        dialogMessage: row.fixedDialogMessage !== null ? row.fixedDialogMessage : row.open ? (facts.stateOrPayloadMessage ?? undefined) : undefined,
-        confirmLabel: row.confirmLabel,
-        cancelLabel: row.cancelLabel,
-        busy: row.busy,
-        showCancel: row.showCancel,
-        cancelSlot: row.cancelSlot,
-        confirmSlot: row.confirmSlot,
-        resolvedResultMessage: row.preferPayloadErrorOnResult && facts.stateOrPayloadMessage ? facts.stateOrPayloadMessage : row.fallbackResultMessage,
-      };
-    },
-  ),
-]);
+export const REMOTE_WINDOW_CLOSE_DIALOG_CHIPS: WasmTerminalChip<readonly RemoteWindowCloseDialogPolicyRow[], RemoteWindowCloseDialogHotInput, RemoteWindowCloseDialogPolicyOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowCloseDialogPolicyRow[]; input: RemoteWindowCloseDialogHotInput }, RemoteWindowCloseDialogPolicyOutput>('android_terminal_remote_window_overlay_projection_close_dialog', { table: table, input: input });
+  },
+};
 
 export function decideRemoteWindowCloseDialogPolicy(
   table: readonly RemoteWindowCloseDialogPolicyRow[],
@@ -143,33 +111,11 @@ export interface RemoteWindowAspectResizeOutput {
   readonly maxWidthPx: number;
 }
 
-export const REMOTE_WINDOW_ASPECT_RESIZE_CHIPS: CompositeChip<
-  readonly RemoteWindowAspectResizeRow[],
-  RemoteWindowAspectResizeHotInput,
-  RemoteWindowAspectResizeOutput
-> = bindTypedChips('remote_window_overlay.aspect_resize.chips', 'aspect_resize_facts', 'aspect_resize_plan', [
-  chip<readonly RemoteWindowAspectResizeRow[], RemoteWindowAspectResizeHotInput, { readonly eligibleToResize: boolean; readonly isPpiMode: boolean; readonly isNarrowSurface: boolean; readonly isBrowserTarget: boolean }>(
-    'classify_aspect_resize_facts', 'aspect_resize_facts', 'classified_aspect_resize_facts', 'Pure',
-    (_table, input) => ({
-      eligibleToResize: input.resizePolicy !== 'preserve-remote' && input.targetEligibleForAdapt && input.hasValidSurfaceSize && input.aspectDeltaExceedsThresholdOrForced,
-      isPpiMode: input.resizePolicy === 'resize-remote-ppi',
-      isNarrowSurface: input.surfaceWidthPx < 520,
-      isBrowserTarget: input.isBrowserTarget,
-    }),
-  ),
-  chip<readonly RemoteWindowAspectResizeRow[], { readonly eligibleToResize: boolean; readonly isPpiMode: boolean; readonly isNarrowSurface: boolean; readonly isBrowserTarget: boolean }, RemoteWindowAspectResizeOutput>(
-    'decide_aspect_resize_plan', 'classified_aspect_resize_facts', 'aspect_resize_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        eligibleToResize: facts.eligibleToResize,
-        isPpiMode: facts.isPpiMode,
-        isNarrowSurface: facts.isNarrowSurface,
-        isBrowserTarget: facts.isBrowserTarget,
-      });
-      return { resizeMode: row.resizeMode, ppiScale: row.ppiScale, minWidthPx: row.minWidthPx, maxWidthPx: row.maxWidthPx };
-    },
-  ),
-]);
+export const REMOTE_WINDOW_ASPECT_RESIZE_CHIPS: WasmTerminalChip<readonly RemoteWindowAspectResizeRow[], RemoteWindowAspectResizeHotInput, RemoteWindowAspectResizeOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowAspectResizeRow[]; input: RemoteWindowAspectResizeHotInput }, RemoteWindowAspectResizeOutput>('android_terminal_remote_window_overlay_projection_aspect_resize', { table: table, input: input });
+  },
+};
 
 export function decideRemoteWindowAspectResizePolicy(
   table: readonly RemoteWindowAspectResizeRow[],
@@ -358,48 +304,12 @@ export interface RemoteWindowControllerDispositionOutput {
   readonly streamIdsToStop: readonly string[];
 }
 
-export const REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS: CompositeChip<
-  readonly RemoteWindowControllerDispositionRow[],
-  RemoteWindowControllerDispositionInput,
-  RemoteWindowControllerDispositionOutput
-> = bindTypedChips('remote_window_overlay.controller_disposition.chips', 'controller_disposition_facts', 'controller_disposition_plan', [
-  chip<readonly RemoteWindowControllerDispositionRow[], RemoteWindowControllerDispositionInput, {
-    readonly browserRestrictedReject: boolean;
-    readonly hasWorkspaceAtlas: boolean;
-    readonly embeddedExplicitClose: boolean;
-    readonly streamIdsToStop: readonly string[];
-  }>(
-    'classify_controller_disposition_facts', 'controller_disposition_facts', 'classified_controller_disposition_facts', 'Pure',
-    (_table, input) => {
-      const ids = input.canStopStreams
-        ? [...new Set([input.lockedStreamId, input.canvasStreamId, input.focusStreamId, input.pendingFocusStreamId].filter((id): id is string => Boolean(id)))]
-        : [];
-      return {
-        browserRestrictedReject: input.browserOnly && !input.isBrowserTarget,
-        hasWorkspaceAtlas: input.hasWorkspaceAtlas,
-        embeddedExplicitClose: input.closeEmbedded && input.embedded,
-        streamIdsToStop: ids,
-      };
-    },
-  ),
-  chip<readonly RemoteWindowControllerDispositionRow[], {
-    readonly browserRestrictedReject: boolean;
-    readonly hasWorkspaceAtlas: boolean;
-    readonly embeddedExplicitClose: boolean;
-    readonly streamIdsToStop: readonly string[];
-  }, RemoteWindowControllerDispositionOutput>(
-    'decide_controller_disposition_plan', 'classified_controller_disposition_facts', 'controller_disposition_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        browserRestrictedReject: facts.browserRestrictedReject,
-        hasWorkspaceAtlas: facts.hasWorkspaceAtlas,
-      });
-      return {
-        pickRoute: row.pickRoute,
-        suppressEmbeddedReopen: facts.embeddedExplicitClose,
-        notifyCloseEmbedded: facts.embeddedExplicitClose,
-        streamIdsToStop: facts.streamIdsToStop,
-      };
-    },
-  ),
-]);
+export const REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS: WasmTerminalChip<readonly RemoteWindowControllerDispositionRow[], RemoteWindowControllerDispositionInput, RemoteWindowControllerDispositionOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowControllerDispositionRow[]; input: RemoteWindowControllerDispositionInput }, RemoteWindowControllerDispositionOutput>('android_terminal_remote_window_overlay_projection_controller_disposition', { table: table, input: input });
+  },
+};
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}

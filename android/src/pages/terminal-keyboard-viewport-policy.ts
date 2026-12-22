@@ -1,4 +1,7 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import {
+  l0TableDecide,
+  evalNetworkWasm,
+} from '@zterm/shared';
 
 export type TerminalKeyboardShellHeightSource = 'stable-pre-ime' | 'current-layout';
 export interface TerminalKeyboardShellHeightRow {
@@ -37,34 +40,11 @@ export interface TerminalKeyboardShellHeightOutput {
   readonly syncStableHeight: boolean;
 }
 
-export const TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS: CompositeChip<readonly TerminalKeyboardShellHeightRow[], TerminalKeyboardShellHeightHotInput, TerminalKeyboardShellHeightOutput> =
-  bindTypedChips('terminal_keyboard.shell_height.chips', 'shell_height_facts', 'shell_height_plan', [
-    chip('classify_shell_height', 'shell_height_facts', 'classified_shell_height', 'Pure',
-      (_t: readonly TerminalKeyboardShellHeightRow[], input: TerminalKeyboardShellHeightHotInput) => ({
-        isAndroid: input.isAndroid,
-        hasImeActivity: input.terminalKeyboardRequested || input.keyboardInset > 0,
-        keyboardViewportAlreadyResized: input.keyboardViewportAlreadyResized,
-        hasPositiveRawHeight: input.rawShellHeight > 0,
-        rawShellHeight: input.rawShellHeight,
-        stableLayoutViewportHeight: input.stableLayoutViewportHeight,
-        currentLayoutViewportHeight: input.currentLayoutViewportHeight,
-      })),
-    chip('decide_shell_height', 'classified_shell_height', 'shell_height_plan', 'Pure',
-      (table: readonly TerminalKeyboardShellHeightRow[], f: { isAndroid: boolean; hasImeActivity: boolean; keyboardViewportAlreadyResized: boolean; hasPositiveRawHeight: boolean; rawShellHeight: number; stableLayoutViewportHeight: number; currentLayoutViewportHeight: number }): TerminalKeyboardShellHeightOutput => {
-        const row = l0TableDecide(table, {
-          isAndroid: f.isAndroid,
-          hasImeActivity: f.hasImeActivity,
-          keyboardViewportAlreadyResized: f.keyboardViewportAlreadyResized,
-          hasPositiveRawHeight: f.hasPositiveRawHeight,
-        });
-        return {
-          keepPreImeHeight: row.keepPreImeHeight,
-          heightSource: row.heightSource,
-          shellHeight: Math.max(f.rawShellHeight, row.heightSource === 'stable-pre-ime' ? f.stableLayoutViewportHeight : f.currentLayoutViewportHeight),
-          syncStableHeight: row.syncStableHeight,
-        };
-      }),
-  ]);
+export const TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS: WasmTerminalChip<readonly TerminalKeyboardShellHeightRow[], TerminalKeyboardShellHeightHotInput, TerminalKeyboardShellHeightOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalKeyboardShellHeightRow[]; input: TerminalKeyboardShellHeightHotInput }, TerminalKeyboardShellHeightOutput>('android_terminal_terminal_keyboard_shell_height', { table: table, input: input });
+  },
+};
 
 export const decideTerminalKeyboardShellHeight = (
   table: readonly TerminalKeyboardShellHeightRow[],
@@ -103,30 +83,11 @@ export interface TerminalKeyboardToggleOutput {
   readonly clearAndroidEditorActive: boolean;
 }
 
-export const TERMINAL_KEYBOARD_TOGGLE_CHIPS: CompositeChip<readonly TerminalKeyboardToggleRow[], TerminalKeyboardToggleHotInput, TerminalKeyboardToggleOutput> =
-  bindTypedChips('terminal_keyboard.toggle.chips', 'keyboard_toggle_facts', 'keyboard_toggle_plan', [
-    chip('classify_keyboard_toggle', 'keyboard_toggle_facts', 'classified_keyboard_toggle', 'Pure',
-      (_t: readonly TerminalKeyboardToggleRow[], input: TerminalKeyboardToggleHotInput) => ({
-        isAndroid: input.isAndroid,
-        androidKeyboardVisible: input.androidKeyboardVisible,
-        nonAndroidKeyboardActive: input.terminalKeyboardRequested || input.keyboardInset > 0,
-        quickBarEditorFocused: input.quickBarEditorFocused,
-      })),
-    chip('decide_keyboard_toggle', 'classified_keyboard_toggle', 'keyboard_toggle_plan', 'Pure',
-      (table: readonly TerminalKeyboardToggleRow[], f: { isAndroid: boolean; androidKeyboardVisible: boolean; nonAndroidKeyboardActive: boolean; quickBarEditorFocused: boolean }): TerminalKeyboardToggleOutput => {
-        const row = l0TableDecide(table, {
-          isAndroid: f.isAndroid,
-          androidKeyboardVisible: f.androidKeyboardVisible,
-          nonAndroidKeyboardActive: f.nonAndroidKeyboardActive,
-        });
-        return {
-          action: row.action,
-          nextRequested: row.nextRequested,
-          blurQuickBarFirst: f.quickBarEditorFocused,
-          clearAndroidEditorActive: f.quickBarEditorFocused && f.isAndroid,
-        };
-      }),
-  ]);
+export const TERMINAL_KEYBOARD_TOGGLE_CHIPS: WasmTerminalChip<readonly TerminalKeyboardToggleRow[], TerminalKeyboardToggleHotInput, TerminalKeyboardToggleOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalKeyboardToggleRow[]; input: TerminalKeyboardToggleHotInput }, TerminalKeyboardToggleOutput>('android_terminal_terminal_keyboard_toggle', { table: table, input: input });
+  },
+};
 
 export const decideTerminalKeyboardToggle = (
   table: readonly TerminalKeyboardToggleRow[],
@@ -158,24 +119,11 @@ export interface TerminalImeSessionEmitHotInput {
 
 export interface TerminalImeSessionEmitOutput { readonly shouldEmit: boolean; readonly dropReason: TerminalImeSessionDropReason | null; }
 
-export const TERMINAL_IME_SESSION_EMIT_CHIPS: CompositeChip<readonly TerminalImeSessionEmitRow[], TerminalImeSessionEmitHotInput, TerminalImeSessionEmitOutput> =
-  bindTypedChips('terminal_keyboard.ime_emit.chips', 'ime_emit_facts', 'ime_emit_gate', [
-    chip('classify_ime_emit', 'ime_emit_facts', 'classified_ime_emit', 'Pure',
-      (_t: readonly TerminalImeSessionEmitRow[], input: TerminalImeSessionEmitHotInput) => ({
-        hasActiveSession: input.hasActiveSession,
-        hasNonEmptyData: input.payloadByteCount > 0,
-        quickBarEditorFocused: input.quickBarEditorFocused,
-      })),
-    chip('decide_ime_emit', 'classified_ime_emit', 'ime_emit_gate', 'Pure',
-      (table: readonly TerminalImeSessionEmitRow[], f: { hasActiveSession: boolean; hasNonEmptyData: boolean; quickBarEditorFocused: boolean }): TerminalImeSessionEmitOutput => {
-        const row = l0TableDecide(table, {
-          hasActiveSession: f.hasActiveSession,
-          hasNonEmptyData: f.hasNonEmptyData,
-          quickBarEditorFocused: f.quickBarEditorFocused,
-        });
-        return { shouldEmit: row.shouldEmit, dropReason: row.dropReason };
-      }),
-  ]);
+export const TERMINAL_IME_SESSION_EMIT_CHIPS: WasmTerminalChip<readonly TerminalImeSessionEmitRow[], TerminalImeSessionEmitHotInput, TerminalImeSessionEmitOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalImeSessionEmitRow[]; input: TerminalImeSessionEmitHotInput }, TerminalImeSessionEmitOutput>('android_terminal_terminal_keyboard_ime_emit', { table: table, input: input });
+  },
+};
 
 export const decideTerminalImeSessionEmit = (
   table: readonly TerminalImeSessionEmitRow[],
@@ -212,26 +160,11 @@ export interface TerminalImeKeyRouteHotInput {
   readonly hasTerminalKeySequence: boolean;
 }
 
-export const TERMINAL_IME_KEY_ROUTE_CHIPS: CompositeChip<readonly TerminalImeKeyRouteRow[], TerminalImeKeyRouteHotInput, TerminalImeKeyRouteAction> =
-  bindTypedChips('terminal_keyboard.ime_key_route.chips', 'ime_key_facts', 'ime_key_action', [
-    chip('classify_ime_key_route', 'ime_key_facts', 'classified_ime_key', 'Pure',
-      (_t: readonly TerminalImeKeyRouteRow[], input: TerminalImeKeyRouteHotInput) => ({
-        sessionEligible: !input.disposed && !input.quickBarEditorFocused && (input.hasActiveSession || input.hasRemoteWindowInputContext),
-        hasRemoteWindowInputContext: input.hasRemoteWindowInputContext,
-        metaKey: input.metaKey,
-        hasCtrlChord: input.hasCtrlChord,
-        hasTerminalKeySequence: input.hasTerminalKeySequence,
-      })),
-    chip('decide_ime_key_route', 'classified_ime_key', 'ime_key_action', 'Pure',
-      (table: readonly TerminalImeKeyRouteRow[], f: { sessionEligible: boolean; hasRemoteWindowInputContext: boolean; metaKey: boolean; hasCtrlChord: boolean; hasTerminalKeySequence: boolean }): TerminalImeKeyRouteAction =>
-        l0TableDecide(table, {
-          sessionEligible: f.sessionEligible,
-          hasRemoteWindowInputContext: f.hasRemoteWindowInputContext,
-          metaKey: f.metaKey,
-          hasCtrlChord: f.hasCtrlChord,
-          hasTerminalKeySequence: f.hasTerminalKeySequence,
-        }).action),
-  ]);
+export const TERMINAL_IME_KEY_ROUTE_CHIPS: WasmTerminalChip<readonly TerminalImeKeyRouteRow[], TerminalImeKeyRouteHotInput, TerminalImeKeyRouteAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalImeKeyRouteRow[]; input: TerminalImeKeyRouteHotInput }, TerminalImeKeyRouteAction>('android_terminal_terminal_keyboard_ime_key_route', { table: table, input: input });
+  },
+};
 
 export const decideTerminalImeKeyRoute = (
   table: readonly TerminalImeKeyRouteRow[],
@@ -274,3 +207,7 @@ export const decideRemoteWindowKeyboardRequest = (
     isAndroid: input.isAndroid,
     hasHarmonyRemoteIme: input.hasHarmonyRemoteIme,
   }).action;
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}

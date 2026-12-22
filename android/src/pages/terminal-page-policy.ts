@@ -1,6 +1,13 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
-import { closeQuadPane, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
-import type { AndroidWorkspacePane, AndroidWorkspaceState, Session } from '../lib/types';
+import {
+  l0TableDecide,
+  evalNetworkWasm,
+} from '@zterm/shared';
+import type { AndroidWorkspaceState, Session } from '../lib/types';
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
 
 // 1. Terminal Pane Attach Admission (4-Slot CompositeChip)
 export type TerminalPaneAttachDisposition =
@@ -37,56 +44,11 @@ export interface TerminalPaneAttachChipOutput {
   readonly markNonceApplied: boolean;
 }
 
-interface EvaluatedPaneAttachFacts {
-  readonly alreadyApplied: boolean;
-  readonly normalizedSessionIds: string[];
-  readonly normalizedPaneId: string;
-  readonly validPayload: boolean;
-  readonly paneExists: boolean;
-  readonly allSessionsPresent: boolean;
-}
-
-export const TERMINAL_PANE_ATTACH_CHIPS: CompositeChip<
-  readonly TerminalPaneAttachAdmissionRow[],
-  TerminalPaneAttachChipInput,
-  TerminalPaneAttachChipOutput
-> = bindTypedChips('terminal_page.pane_attach_admission.chips', 'pane_attach_input', 'pane_attach_plan', [
-  chip<readonly TerminalPaneAttachAdmissionRow[], TerminalPaneAttachChipInput, EvaluatedPaneAttachFacts>(
-    'evaluate_pane_attach_facts', 'pane_attach_input', 'pane_attach_facts', 'Pure',
-    (_table, input) => {
-      const normalizedSessionIds = [...new Set(input.intent.sessionIds.map((id) => id.trim()).filter(Boolean))];
-      const normalizedPaneId = input.intent.paneId.trim();
-      return {
-        alreadyApplied: input.appliedNonce === input.intent.nonce,
-        normalizedSessionIds,
-        normalizedPaneId,
-        validPayload: normalizedSessionIds.length > 0 && normalizedPaneId.length > 0,
-        paneExists: input.workspacePaneIds.includes(normalizedPaneId),
-        allSessionsPresent: normalizedSessionIds.every((id) => input.knownSessionIds.has(id)),
-      };
-    },
-  ),
-  chip<readonly TerminalPaneAttachAdmissionRow[], EvaluatedPaneAttachFacts, TerminalPaneAttachChipOutput>(
-    'decide_pane_attach_plan', 'pane_attach_facts', 'pane_attach_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        alreadyApplied: facts.alreadyApplied,
-        validPayload: facts.validPayload,
-        paneExists: facts.paneExists,
-        allSessionsPresent: facts.allSessionsPresent,
-      });
-      return {
-        disposition: row.disposition,
-        normalizedSessionIds: facts.normalizedSessionIds,
-        normalizedPaneId: facts.normalizedPaneId,
-        markNonceApplied:
-          row.disposition === 'reject-invalid'
-          || row.disposition === 'reject-missing-pane'
-          || row.disposition === 'attach',
-      };
-    },
-  ),
-]);
+export const TERMINAL_PANE_ATTACH_CHIPS: WasmTerminalChip<readonly TerminalPaneAttachAdmissionRow[], TerminalPaneAttachChipInput, TerminalPaneAttachChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<unknown, TerminalPaneAttachChipOutput>('android_terminal_terminal_page_pane_attach', { table: table, input: { ...input, knownSessionIds: [...input.knownSessionIds] } });
+  },
+};
 
 export function decideTerminalPaneAttach(input: TerminalPaneAttachChipInput): TerminalPaneAttachChipOutput {
   return TERMINAL_PANE_ATTACH_CHIPS.run(TERMINAL_PANE_ATTACH_ADMISSION_TABLE, input);
@@ -122,43 +84,11 @@ export interface TerminalTabSwipeChipOutput {
   readonly targetSessionId: string | null;
 }
 
-export const TERMINAL_TAB_SWIPE_CHIPS: CompositeChip<
-  readonly TerminalTabSwipePolicyRow[],
-  TerminalTabSwipeChipInput,
-  TerminalTabSwipeChipOutput
-> = bindTypedChips('terminal_page.tab_swipe.chips', 'tab_swipe_input', 'tab_swipe_plan', [
-  chip<readonly TerminalTabSwipePolicyRow[], TerminalTabSwipeChipInput, { readonly openDrawerOnPrevious: boolean; readonly targetSessionId: string | null }>(
-    'resolve_tab_swipe_candidate', 'tab_swipe_input', 'tab_swipe_facts', 'Pure',
-    (_table, input) => {
-      if (input.sessionDrawerGestureEnabled && input.direction === 'previous') {
-        return { openDrawerOnPrevious: true, targetSessionId: null };
-      }
-      const paneScopedSessions = input.splitActive
-        ? input.activePaneSessionIds
-            .map((id) => input.allSessions.find((s) => s.id === id) || null)
-            .filter((s): s is Session => Boolean(s))
-        : input.allSessions;
-      const currentIndex = paneScopedSessions.findIndex((s) => s.id === input.sessionId);
-      if (currentIndex < 0) return { openDrawerOnPrevious: false, targetSessionId: null };
-      const targetIndex = input.direction === 'previous' ? currentIndex - 1 : currentIndex + 1;
-      const targetSession = paneScopedSessions[targetIndex] || null;
-      return {
-        openDrawerOnPrevious: false,
-        targetSessionId: targetSession && targetSession.id !== input.sessionId ? targetSession.id : null,
-      };
-    },
-  ),
-  chip<readonly TerminalTabSwipePolicyRow[], { readonly openDrawerOnPrevious: boolean; readonly targetSessionId: string | null }, TerminalTabSwipeChipOutput>(
-    'decide_tab_swipe_action', 'tab_swipe_facts', 'tab_swipe_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        openDrawerOnPrevious: facts.openDrawerOnPrevious,
-        hasTargetSession: Boolean(facts.targetSessionId),
-      });
-      return { action: row.action, targetSessionId: row.action === 'switch-pane-tab' ? facts.targetSessionId : null };
-    },
-  ),
-]);
+export const TERMINAL_TAB_SWIPE_CHIPS: WasmTerminalChip<readonly TerminalTabSwipePolicyRow[], TerminalTabSwipeChipInput, TerminalTabSwipeChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalTabSwipePolicyRow[]; input: TerminalTabSwipeChipInput }, TerminalTabSwipeChipOutput>('android_terminal_terminal_page_tab_swipe', { table: table, input: input });
+  },
+};
 
 export function decideTerminalTabSwipe(input: TerminalTabSwipeChipInput): TerminalTabSwipeChipOutput {
   return TERMINAL_TAB_SWIPE_CHIPS.run(TERMINAL_TAB_SWIPE_POLICY_TABLE, input);
@@ -193,54 +123,11 @@ export interface TerminalWorkspacePaneCloseOutput {
   readonly switchToTuiSessionId: string | null;
 }
 
-export const TERMINAL_WORKSPACE_PANE_CLOSE_CHIPS: CompositeChip<
-  readonly TerminalWorkspacePaneCloseRow[],
-  TerminalWorkspacePaneCloseInput,
-  TerminalWorkspacePaneCloseOutput
-> = bindTypedChips('terminal_page.workspace_pane_close.chips', 'pane_close_input', 'pane_close_plan', [
-  chip<readonly TerminalWorkspacePaneCloseRow[], TerminalWorkspacePaneCloseInput, { readonly input: TerminalWorkspacePaneCloseInput; readonly strategy: TerminalWorkspacePaneCloseStrategy }>(
-    'classify_pane_close_strategy', 'pane_close_input', 'pane_close_strategy_facts', 'Pure',
-    (table, input) => ({
-      input,
-      strategy: l0TableDecide(table, {
-        isQuadLayout: Boolean(input.workspace.quadLayout),
-        singlePaneRemaining: input.workspace.panes.length === 1,
-      }).strategy,
-    }),
-  ),
-  chip<readonly TerminalWorkspacePaneCloseRow[], { readonly input: TerminalWorkspacePaneCloseInput; readonly strategy: TerminalWorkspacePaneCloseStrategy }, TerminalWorkspacePaneCloseOutput>(
-    'project_pane_close_workspace', 'pane_close_strategy_facts', 'pane_close_plan', 'Pure',
-    (_table, { input, strategy }) => {
-      if (strategy === 'quad-close') {
-        const nextWorkspace = reconcileWorkspaceSplitTree(closeQuadPane(input.workspace, input.paneId));
-        const next = nextWorkspace.panes.find((pane) => pane.id === nextWorkspace.activePaneId) ?? nextWorkspace.panes[0]!;
-        const tab = next.tabs.find((item) => item.id === next.activeTabId);
-        const switchToTuiSessionId =
-          tab && (!tab.content || tab.content.kind === 'tui') && tab.sessionId !== input.activeSessionId && input.sessions.some((s) => s.id === tab.sessionId)
-            ? tab.sessionId
-            : null;
-        return {
-          strategy,
-          nextWorkspace,
-          switchToTuiSessionId,
-        };
-      }
-      const panes: AndroidWorkspacePane[] =
-        strategy === 'clear-single-pane'
-          ? input.workspace.panes.map((pane) => ({ ...pane, tabs: [], activeTabId: '' }))
-          : input.workspace.panes.filter((pane) => pane.id !== input.paneId);
-      const next = panes.find((pane) => pane.id === input.workspace.activePaneId) ?? panes[0]!;
-      const retained = panes.length === 1 ? [{ ...next, size: 1 }] : panes;
-      const nextWorkspace = reconcileWorkspaceSplitTree({ ...input.workspace, panes: retained, activePaneId: next.id });
-      const tab = next.tabs.find((item) => item.id === next.activeTabId);
-      const switchToTuiSessionId =
-        tab && (!tab.content || tab.content.kind === 'tui') && tab.sessionId !== input.activeSessionId && input.sessions.some((s) => s.id === tab.sessionId)
-          ? tab.sessionId
-          : null;
-      return { strategy, nextWorkspace, switchToTuiSessionId };
-    },
-  ),
-]);
+export const TERMINAL_WORKSPACE_PANE_CLOSE_CHIPS: WasmTerminalChip<readonly TerminalWorkspacePaneCloseRow[], TerminalWorkspacePaneCloseInput, TerminalWorkspacePaneCloseOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalWorkspacePaneCloseRow[]; input: TerminalWorkspacePaneCloseInput }, TerminalWorkspacePaneCloseOutput>('android_terminal_terminal_page_workspace_pane_close', { table: table, input: input });
+  },
+};
 
 export function decideTerminalPaneClose(input: TerminalWorkspacePaneCloseInput): TerminalWorkspacePaneCloseOutput {
   return TERMINAL_WORKSPACE_PANE_CLOSE_CHIPS.run(TERMINAL_WORKSPACE_PANE_CLOSE_TABLE, input);
@@ -283,63 +170,11 @@ export interface TerminalWorkspaceRestoreOutput {
   readonly switchSessionId: string | null;
 }
 
-export const TERMINAL_WORKSPACE_RESTORE_CHIPS: CompositeChip<
-  readonly TerminalWorkspaceRestoreRow[],
-  TerminalWorkspaceRestoreInput,
-  TerminalWorkspaceRestoreOutput
-> = bindTypedChips('terminal_page.workspace_restore.chips', 'workspace_restore_input', 'workspace_restore_plan', [
-  chip<readonly TerminalWorkspaceRestoreRow[], TerminalWorkspaceRestoreInput, {
-    readonly workspaceId: string;
-    readonly activePaneSessionId: string | null;
-    readonly interactiveSessionId: string | null;
-    readonly eligibleWorkspace: boolean;
-    readonly alreadyRestored: boolean;
-    readonly waitingInteractive: boolean;
-    readonly needsActiveSwitch: boolean;
-  }>(
-    'classify_workspace_restore_facts', 'workspace_restore_input', 'workspace_restore_facts', 'Pure',
-    (_table, input) => {
-      const workspaceId = input.workspaceId ?? '';
-      return {
-        workspaceId,
-        activePaneSessionId: input.activePaneSessionId,
-        interactiveSessionId: input.interactiveSessionId,
-        eligibleWorkspace: Boolean(workspaceId && !input.workspaceEditing),
-        alreadyRestored: Boolean(
-          input.restoredSnapshot
-          && input.restoredSnapshot.workspaceId === workspaceId
-          && input.restoredSnapshot.sessionId === input.activePaneSessionId,
-        ),
-        waitingInteractive: Boolean(input.activePaneSessionId && !input.interactiveSessionId),
-        needsActiveSwitch: Boolean(input.interactiveSessionId && input.activeSessionId !== input.interactiveSessionId),
-      };
-    },
-  ),
-  chip<readonly TerminalWorkspaceRestoreRow[], {
-    readonly workspaceId: string;
-    readonly activePaneSessionId: string | null;
-    readonly interactiveSessionId: string | null;
-    readonly eligibleWorkspace: boolean;
-    readonly alreadyRestored: boolean;
-    readonly waitingInteractive: boolean;
-    readonly needsActiveSwitch: boolean;
-  }, TerminalWorkspaceRestoreOutput>(
-    'decide_workspace_restore_plan', 'workspace_restore_facts', 'workspace_restore_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        eligibleWorkspace: facts.eligibleWorkspace,
-        alreadyRestored: facts.alreadyRestored,
-        waitingInteractive: facts.waitingInteractive,
-        needsActiveSwitch: facts.needsActiveSwitch,
-      });
-      return {
-        action: row.action,
-        nextSnapshot: row.commitSnapshot ? { workspaceId: facts.workspaceId, sessionId: facts.activePaneSessionId } : null,
-        switchSessionId: row.action === 'commit-and-switch' ? facts.interactiveSessionId : null,
-      };
-    },
-  ),
-]);
+export const TERMINAL_WORKSPACE_RESTORE_CHIPS: WasmTerminalChip<readonly TerminalWorkspaceRestoreRow[], TerminalWorkspaceRestoreInput, TerminalWorkspaceRestoreOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalWorkspaceRestoreRow[]; input: TerminalWorkspaceRestoreInput }, TerminalWorkspaceRestoreOutput>('android_terminal_terminal_page_workspace_restore', { table: table, input: input });
+  },
+};
 
 // 5. Terminal Session Group Slot Lookup (1-Step decideRow UI Table)
 export interface TerminalSessionGroupSlotRow {

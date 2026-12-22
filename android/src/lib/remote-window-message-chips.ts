@@ -1,11 +1,7 @@
 import {
-  bindTypedChips,
-  chip,
   encoderBudgetConflictSignalChannel,
-  l0TableDecide,
-  resolveWorkspaceAtlasGrid,
-  type CompositeChip,
   type RpcTransactionSpec,
+  evalNetworkWasm,
 } from '@zterm/shared';
 import type {
   RemoteWindowBrowserUserAgentResultPayload,
@@ -25,6 +21,11 @@ import type {
   RemoteWindowStreamTargetsResponsePayload,
 } from './types';
 import type { BridgeTransportSocket } from './traversal/types';
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
 
 export const REMOTE_WINDOW_INPUT_PERMISSION_DENIED = 'remote_window_input_permission_denied';
 export const REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES = new Set([
@@ -308,133 +309,11 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT = Object.freeze({
   actionDeadlineMs: REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS,
 });
 
-export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
-  RemoteWindowInputEnqueueChipInput,
-  RemoteWindowInputEnqueueChipOutput
-> = bindTypedChips(
-  'remote_window.input_enqueue_plan.chips',
-  'raw_remote_window_input',
-  'remote_window_input_enqueue_plan',
-  [
-    chip<
-      typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
-      RemoteWindowInputEnqueueChipInput,
-      {
-        readonly isContinuous: boolean;
-        readonly canCoalesceScroll: boolean;
-        readonly continuousKey: string;
-        readonly basePayload: RemoteWindowInputEventPayload;
-        readonly existingContinuousPayload?: RemoteWindowInputEventPayload;
-        readonly control: RemoteWindowInputDeliveryControl;
-      }
-    >(
-      'classify_input_lane_and_key',
-      'raw_remote_window_input',
-      'classified_input_lane',
-      'Pure',
-      (ctx, input) => {
-        const event = input.payload.event;
-        const isContinuous =
-          event.kind === 'scroll'
-          || (event.kind === 'pointer' && event.phase === 'move')
-          || (event.kind === 'gamepad' && event.connected);
-        const sampledAtMs = input.payload.sampledAtMs ?? input.nowMs;
-        const basePayload: RemoteWindowInputEventPayload = {
-          ...input.payload,
-          deliveryKind: isContinuous ? 'sample' : 'action',
-          sampledAtMs,
-          ...(isContinuous
-            ? {}
-            : {
-                deadlineMs:
-                  input.payload.deadlineMs
-                  ?? sampledAtMs + ctx.actionDeadlineMs,
-              }),
-        };
-        const explicitSeq = (
-          input.payload as RemoteWindowInputEventPayload & { requestId?: string }
-        ).requestId?.trim();
-        const control: RemoteWindowInputDeliveryControl = {
-          version: 1,
-          sequence: explicitSeq || input.generatedSequence,
-          lane: isContinuous ? 'continuous' : 'reliable',
-          attempt: 1,
-          sentAtMs: input.nowMs,
-        };
-        const continuousKey = [
-          input.sessionId,
-          input.payload.streamId,
-          input.payload.targetId,
-          input.payload.layoutGeneration ?? '',
-          event.kind,
-          ...(event.kind === 'gamepad' ? [String(event.padIndex)] : []),
-        ].join('|');
-        const canCoalesceScroll = Boolean(
-          isContinuous
-          && event.kind === 'scroll'
-          && input.existingContinuousPayload?.event.kind === 'scroll',
-        );
-        return {
-          isContinuous,
-          canCoalesceScroll,
-          continuousKey,
-          basePayload,
-          existingContinuousPayload: input.existingContinuousPayload,
-          control,
-        };
-      },
-    ),
-    chip<
-      typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
-      {
-        readonly isContinuous: boolean;
-        readonly canCoalesceScroll: boolean;
-        readonly continuousKey: string;
-        readonly basePayload: RemoteWindowInputEventPayload;
-        readonly existingContinuousPayload?: RemoteWindowInputEventPayload;
-        readonly control: RemoteWindowInputDeliveryControl;
-      },
-      RemoteWindowInputEnqueueChipOutput
-    >(
-      'decide_input_enqueue_plan',
-      'classified_input_lane',
-      'remote_window_input_enqueue_plan',
-      'Pure',
-      (ctx, classified) => {
-        const row = l0TableDecide(ctx.table, {
-          isContinuous: classified.isContinuous,
-          canCoalesceScroll: classified.canCoalesceScroll,
-        });
-        let normalizedPayload = classified.basePayload;
-        if (
-          row.action === 'coalesce-continuous-scroll'
-          && classified.basePayload.event.kind === 'scroll'
-          && classified.existingContinuousPayload?.event.kind === 'scroll'
-        ) {
-          normalizedPayload = {
-            ...classified.basePayload,
-            event: {
-              ...classified.basePayload.event,
-              deltaX:
-                (classified.existingContinuousPayload.event.deltaX ?? 0)
-                + (classified.basePayload.event.deltaX ?? 0),
-              deltaY:
-                (classified.existingContinuousPayload.event.deltaY ?? 0)
-                + (classified.basePayload.event.deltaY ?? 0),
-            },
-          };
-        }
-        return {
-          action: row.action,
-          continuousKey: classified.continuousKey,
-          normalizedPayload,
-          control: classified.control,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT, RemoteWindowInputEnqueueChipInput, RemoteWindowInputEnqueueChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT; input: RemoteWindowInputEnqueueChipInput }, RemoteWindowInputEnqueueChipOutput>('android_terminal_remote_window_message_input_enqueue', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Remote Window Reliable Input ACK Disposition (@table:decisions + CompositeChip)
@@ -533,89 +412,11 @@ export const REMOTE_WINDOW_INPUT_ACK_COLD_SLOT = Object.freeze({
   notDispatchedNackCodes: REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES,
 });
 
-export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
-  RemoteWindowInputAckChipInput,
-  RemoteWindowInputAckAction
-> = bindTypedChips(
-  'remote_window.input_ack_disposition.chips',
-  'remote_window_input_ack_frame',
-  'remote_window_input_ack_action',
-  [
-    chip<
-      typeof REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
-      RemoteWindowInputAckChipInput,
-      {
-        readonly sequenceMatchesInFlight: boolean;
-        readonly payloadValid: boolean;
-        readonly accepted: boolean;
-        readonly canRetry: boolean;
-        readonly notDispatchedNack: boolean;
-      }
-    >(
-      'verify_ack_against_in_flight',
-      'remote_window_input_ack_frame',
-      'verified_input_ack_facts',
-      'Pure',
-      (ctx, input) => {
-        const inFlight = input.inFlight;
-        const sequenceMatchesInFlight = Boolean(inFlight && inFlight.sequence === input.ackSequence);
-        if (!sequenceMatchesInFlight || !inFlight) {
-          return {
-            sequenceMatchesInFlight: false,
-            payloadValid: false,
-            accepted: false,
-            canRetry: false,
-            notDispatchedNack: false,
-          };
-        }
-        const payloadValid =
-          input.ackStreamId === inFlight.streamId
-          && input.ackTargetId === inFlight.targetId
-          && (!input.carriesGeometry || inFlight.eventKind === 'window-resize')
-          && (!input.ackTargetManifestId || input.ackTargetManifestId === inFlight.targetId);
-        const maxAttempts = input.maxAttempts ?? ctx.maxReliableAttempts;
-        const canRetry =
-          !input.ackAccepted && Boolean(input.ackRetryable) && inFlight.attempt < maxAttempts;
-        const notDispatchedNack = Boolean(
-          !input.ackAccepted
-          && input.ackErrorCode
-          && ctx.notDispatchedNackCodes.has(input.ackErrorCode),
-        );
-        return {
-          sequenceMatchesInFlight: true,
-          payloadValid,
-          accepted: input.ackAccepted,
-          canRetry,
-          notDispatchedNack,
-        };
-      },
-    ),
-    chip<
-      typeof REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
-      {
-        readonly sequenceMatchesInFlight: boolean;
-        readonly payloadValid: boolean;
-        readonly accepted: boolean;
-        readonly canRetry: boolean;
-        readonly notDispatchedNack: boolean;
-      },
-      RemoteWindowInputAckAction
-    >(
-      'decide_input_ack_disposition',
-      'verified_input_ack_facts',
-      'remote_window_input_ack_action',
-      'Pure',
-      (ctx, facts) => l0TableDecide(ctx.table, {
-        sequenceMatchesInFlight: facts.sequenceMatchesInFlight,
-        payloadValid: facts.payloadValid,
-        accepted: facts.accepted,
-        canRetry: facts.canRetry,
-        notDispatchedNack: facts.notDispatchedNack,
-      }).action,
-    ),
-  ],
-);
+export const REMOTE_WINDOW_INPUT_ACK_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_INPUT_ACK_COLD_SLOT, RemoteWindowInputAckChipInput, RemoteWindowInputAckAction> = {
+  run(table, input) {
+    return evalNetworkWasm<unknown, RemoteWindowInputAckAction>('android_terminal_remote_window_message_input_ack', { table: { ...table, notDispatchedNackCodes: [...table.notDispatchedNackCodes] }, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Workspace Atlas Stream Start Reply Verification (@table:decisions + CompositeChip)
@@ -728,122 +529,11 @@ export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_DEFAULT_CONTEXT: RemoteWindowW
   verifyTable: REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
 };
 
-export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
-  WorkspaceAtlasVerifyChipInput,
-  WorkspaceAtlasVerifyChipOutput
-> = bindTypedChips(
-  'remote_window.workspace_atlas_verify.chips',
-  'stream_start_reply_context',
-  'workspace_atlas_verification',
-  [
-    chip<
-      typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
-      WorkspaceAtlasVerifyChipInput,
-      {
-        readonly hasWorkspacePreparation: boolean;
-        readonly isCancelled: boolean;
-        readonly hasValidEpoch: boolean;
-        readonly workspaceEpoch?: string;
-        readonly requiresAtlasVerify: boolean;
-        readonly atlasTopologyMatches: boolean;
-      }
-    >(
-      'inspect_workspace_epoch_and_atlas_tiles',
-      'stream_start_reply_context',
-      'inspected_atlas_reply_facts',
-      'Pure',
-      (_ctx, input) => {
-        const reply = input.reply;
-        const replyEpoch =
-          'workspaceAttemptId' in reply
-          && reply.workspaceAttemptId === input.streamId
-          && typeof reply.workspaceEpoch === 'string'
-          && reply.workspaceEpoch.trim()
-            ? reply.workspaceEpoch
-            : undefined;
-        const requested = input.selectedTargets;
-        const positions = input.workspaceAtlasSlots;
-        const layout = 'tiledLayout' in reply ? reply.tiledLayout : undefined;
-        const confirmed = 'workspaceAtlasSlots' in reply ? reply.workspaceAtlasSlots : undefined;
-        const expectedGrid = positions && positions.length > 0
-          ? resolveWorkspaceAtlasGrid(Math.max(...positions))
-          : null;
-        const atlasTopologyMatches =
-          !input.workspaceAtlas
-          || Boolean(
-            requested
-            && positions
-            && layout
-            && expectedGrid
-            && Array.isArray(confirmed)
-            && layout.cols === expectedGrid.cols
-            && layout.rows === expectedGrid.rows
-            && Array.isArray(layout.slots)
-            && layout.slots.length === requested.length
-            && confirmed.length === requested.length
-            && new Set(confirmed).size === requested.length
-            && !layout.slots.some((tile, index) => {
-              const member = requested[positions.indexOf(confirmed[index]!)];
-              return (
-                !member
-                || tile?.targetId !== member.streamTargetId
-                || tile.pid !== member.videoTarget.pid
-                || tile.windowId !== Number(member.videoTarget.windowId)
-              );
-            }),
-          );
-        return {
-          hasWorkspacePreparation: input.hasWorkspacePreparation,
-          isCancelled: input.isCancelled,
-          hasValidEpoch: Boolean(replyEpoch),
-          workspaceEpoch: replyEpoch,
-          requiresAtlasVerify: input.workspaceAtlas,
-          atlasTopologyMatches,
-        };
-      },
-    ),
-    chip<
-      typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
-      {
-        readonly hasWorkspacePreparation: boolean;
-        readonly isCancelled: boolean;
-        readonly hasValidEpoch: boolean;
-        readonly workspaceEpoch?: string;
-        readonly requiresAtlasVerify: boolean;
-        readonly atlasTopologyMatches: boolean;
-      },
-      WorkspaceAtlasVerifyChipOutput
-    >(
-      'decide_workspace_atlas_verification',
-      'inspected_atlas_reply_facts',
-      'workspace_atlas_verification',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasWorkspacePreparation: facts.hasWorkspacePreparation,
-          isCancelled: facts.isCancelled,
-          hasValidEpoch: facts.hasValidEpoch,
-          requiresAtlasVerify: facts.requiresAtlasVerify,
-          atlasTopologyMatches: facts.atlasTopologyMatches,
-        });
-        const errorMessage =
-          row.outcome === 'reject-preparation-cancelled'
-            ? '候选分区已取消'
-            : row.outcome === 'reject-missing-epoch'
-              ? '主机未返回本次候选分区的确认版本'
-              : row.outcome === 'reject-atlas-mismatch'
-                ? '主机确认的分区与请求的窗口或格号不一致'
-                : null;
-        return {
-          outcome: row.outcome,
-          workspaceEpoch: facts.workspaceEpoch,
-          errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE, WorkspaceAtlasVerifyChipInput, WorkspaceAtlasVerifyChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE; input: WorkspaceAtlasVerifyChipInput }, WorkspaceAtlasVerifyChipOutput>('android_terminal_remote_window_message_atlas_verify', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Stream Quality & Workspace Action ACK Settlement (@table:decisions + CompositeChip)
@@ -893,42 +583,11 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_DEFAULT_CONTEXT: RemoteWindowQualitySe
   settleTable: REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
 };
 
-export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
-  RemoteWindowQualitySettleInput,
-  RemoteWindowQualitySettleOutcome
-> = bindTypedChips(
-  'remote_window.quality_settle_outcome.chips',
-  'stream_quality_result_status',
-  'stream_quality_settle_outcome',
-  [
-    chip<
-      typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
-      RemoteWindowQualitySettleInput,
-      RemoteWindowQualitySettleFacts
-    >(
-      'classify_quality_result_status',
-      'stream_quality_result_status',
-      'classified_quality_status',
-      'Pure',
-      (_ctx, input) => ({
-        isApplied: input.status === 'applied',
-        isDegradedUnknownBitrate: input.status === 'degraded-unknown-bitrate',
-      }),
-    ),
-    chip<
-      typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
-      RemoteWindowQualitySettleFacts,
-      RemoteWindowQualitySettleOutcome
-    >(
-      'l0.table_decide',
-      'classified_quality_status',
-      'stream_quality_settle_outcome',
-      'Pure',
-      (table, facts) => l0TableDecide(table, facts).outcome,
-    ),
-  ],
-);
+export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE, RemoteWindowQualitySettleInput, RemoteWindowQualitySettleOutcome> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE; input: RemoteWindowQualitySettleInput }, RemoteWindowQualitySettleOutcome>('android_terminal_remote_window_message_quality_settle', { table: table, input: input });
+  },
+};
 
 export function verifyWorkspacePreparationDecisionAck(options: {
   ack: RemoteWindowStreamQualityResultPayload;

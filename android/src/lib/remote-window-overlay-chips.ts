@@ -1,8 +1,5 @@
 import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
+  evalNetworkWasm,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
@@ -95,74 +92,16 @@ export interface RemoteWindowVideoPrimaryModeHotInput {
   readonly frozenFrameAvailable: boolean;
 }
 
-interface ClassifiedVideoPrimaryModeFacts {
-  readonly isDetachedIdle: boolean;
-  readonly isUnbufferedError: boolean;
-  readonly overviewCropVisible: boolean;
-  readonly hasDecodedFrame: boolean;
-  readonly frozenFrameAvailable: boolean;
-}
-
 export interface RemoteWindowVideoPrimaryModeOutput {
   readonly primaryMode: RemoteWindowVideoPrimaryMode;
   readonly activeStep: RemoteWindowVideoActiveStep;
 }
 
-export const REMOTE_WINDOW_VIDEO_PRIMARY_MODE_CHIPS: CompositeChip<
-  readonly RemoteWindowVideoPrimaryModeRow[],
-  RemoteWindowVideoPrimaryModeHotInput,
-  RemoteWindowVideoPrimaryModeOutput
-> = bindTypedChips(
-  'remote_window_overlay.video_primary_mode.chips',
-  'video_render_hot_facts',
-  'video_render_mode_plan',
-  [
-    chip<
-      readonly RemoteWindowVideoPrimaryModeRow[],
-      RemoteWindowVideoPrimaryModeHotInput,
-      ClassifiedVideoPrimaryModeFacts
-    >(
-      'classify_video_render_pipeline_facts',
-      'video_render_hot_facts',
-      'classified_video_render_facts',
-      'Pure',
-      (_table, input) => {
-        const isErrorStatus = input.streamStatus === 'error';
-        return {
-          isDetachedIdle:
-            !input.streamStarted && !input.frozenFrameAvailable && !isErrorStatus,
-          isUnbufferedError: isErrorStatus && !input.frozenFrameAvailable,
-          overviewCropVisible: input.overviewCropVisible,
-          hasDecodedFrame: input.hasDecodedFrame,
-          frozenFrameAvailable: input.frozenFrameAvailable,
-        };
-      },
-    ),
-    chip<
-      readonly RemoteWindowVideoPrimaryModeRow[],
-      ClassifiedVideoPrimaryModeFacts,
-      RemoteWindowVideoPrimaryModeOutput
-    >(
-      'decide_video_render_mode_plan',
-      'classified_video_render_facts',
-      'video_render_mode_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isDetachedIdle: facts.isDetachedIdle,
-          isUnbufferedError: facts.isUnbufferedError,
-          overviewCropVisible: facts.overviewCropVisible,
-          hasDecodedFrame: facts.hasDecodedFrame,
-          frozenFrameAvailable: facts.frozenFrameAvailable,
-        });
-        return {
-          primaryMode: row.primaryMode,
-          activeStep: row.activeStep,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_VIDEO_PRIMARY_MODE_CHIPS: WasmTerminalChip<readonly RemoteWindowVideoPrimaryModeRow[], RemoteWindowVideoPrimaryModeHotInput, RemoteWindowVideoPrimaryModeOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowVideoPrimaryModeRow[]; input: RemoteWindowVideoPrimaryModeHotInput }, RemoteWindowVideoPrimaryModeOutput>('android_terminal_remote_window_overlay_video_primary_mode', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Remote Window Target Selection Policy
@@ -232,74 +171,17 @@ export interface RemoteWindowTargetSelectHotInput {
   readonly nonCompositeBundleId: string;
 }
 
-interface ClassifiedTargetSelectFacts {
-  readonly isSelectablePhase: boolean;
-  readonly isLockedPhase: boolean;
-  readonly targetFound: boolean;
-  readonly shouldAutoComposite: boolean;
-}
-
 export interface RemoteWindowTargetSelectOutput {
   readonly disposition: RemoteWindowTargetSelectionDisposition;
   readonly shouldAutoComposite: boolean;
   readonly missingMessage: string | null;
 }
 
-export const REMOTE_WINDOW_TARGET_SELECT_CHIPS: CompositeChip<
-  readonly RemoteWindowTargetSelectionRow[],
-  RemoteWindowTargetSelectHotInput,
-  RemoteWindowTargetSelectOutput
-> = bindTypedChips(
-  'remote_window_overlay.target_select.chips',
-  'overlay_target_select_facts',
-  'overlay_target_select_plan',
-  [
-    chip<
-      readonly RemoteWindowTargetSelectionRow[],
-      RemoteWindowTargetSelectHotInput,
-      ClassifiedTargetSelectFacts
-    >(
-      'classify_overlay_target_select_facts',
-      'overlay_target_select_facts',
-      'classified_overlay_target_select_facts',
-      'Pure',
-      (_table, input) => ({
-        isSelectablePhase:
-          input.phase === 'pickerOpen' || input.phase === 'targetLocked',
-        isLockedPhase: input.phase === 'targetLocked',
-        targetFound: input.targetFound,
-        shouldAutoComposite:
-          input.targetFound
-          && (
-            input.targetKind !== 'app-window'
-            || (input.targetAppBundleId?.trim() || '') !== input.nonCompositeBundleId
-          ),
-      }),
-    ),
-    chip<
-      readonly RemoteWindowTargetSelectionRow[],
-      ClassifiedTargetSelectFacts,
-      RemoteWindowTargetSelectOutput
-    >(
-      'decide_overlay_target_select_plan',
-      'classified_overlay_target_select_facts',
-      'overlay_target_select_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isSelectablePhase: facts.isSelectablePhase,
-          targetFound: facts.targetFound,
-          isLockedPhase: facts.isLockedPhase,
-        });
-        return {
-          disposition: row.disposition,
-          shouldAutoComposite: facts.shouldAutoComposite,
-          missingMessage: row.missingMessage,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_TARGET_SELECT_CHIPS: WasmTerminalChip<readonly RemoteWindowTargetSelectionRow[], RemoteWindowTargetSelectHotInput, RemoteWindowTargetSelectOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowTargetSelectionRow[]; input: RemoteWindowTargetSelectHotInput }, RemoteWindowTargetSelectOutput>('android_terminal_remote_window_overlay_target_select', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Remote Window Fresh Target Resolution
@@ -369,60 +251,11 @@ export interface RemoteWindowFreshTargetMatchHotInput {
   readonly appPidMatchCount: number;
 }
 
-interface ClassifiedFreshTargetMatchFacts {
-  readonly hasExactTargetIdMatch: boolean;
-  readonly hasUniqueWindowMatch: boolean;
-  readonly eligibleForAppPidFallback: boolean;
-  readonly hasUniqueAppPidMatch: boolean;
-}
-
-export const REMOTE_WINDOW_FRESH_TARGET_MATCH_CHIPS: CompositeChip<
-  readonly RemoteWindowFreshTargetMatchRow[],
-  RemoteWindowFreshTargetMatchHotInput,
-  RemoteWindowFreshTargetMatchSource
-> = bindTypedChips(
-  'remote_window_overlay.fresh_target_match.chips',
-  'fresh_target_candidate_counts',
-  'fresh_target_match_source',
-  [
-    chip<
-      readonly RemoteWindowFreshTargetMatchRow[],
-      RemoteWindowFreshTargetMatchHotInput,
-      ClassifiedFreshTargetMatchFacts
-    >(
-      'classify_fresh_target_candidate_counts',
-      'fresh_target_candidate_counts',
-      'classified_fresh_target_facts',
-      'Pure',
-      (_table, input) => ({
-        hasExactTargetIdMatch: input.hasExactTargetIdMatch,
-        hasUniqueWindowMatch: input.exactWindowMatchCount === 1,
-        eligibleForAppPidFallback:
-          input.selectedKind === 'app-window'
-          && Boolean(input.appBundleId?.trim())
-          && Boolean(input.pid),
-        hasUniqueAppPidMatch: input.appPidMatchCount === 1,
-      }),
-    ),
-    chip<
-      readonly RemoteWindowFreshTargetMatchRow[],
-      ClassifiedFreshTargetMatchFacts,
-      RemoteWindowFreshTargetMatchSource
-    >(
-      'decide_fresh_target_match_source',
-      'classified_fresh_target_facts',
-      'fresh_target_match_source',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          hasExactTargetIdMatch: facts.hasExactTargetIdMatch,
-          hasUniqueWindowMatch: facts.hasUniqueWindowMatch,
-          eligibleForAppPidFallback: facts.eligibleForAppPidFallback,
-          hasUniqueAppPidMatch: facts.hasUniqueAppPidMatch,
-        }).matchSource,
-    ),
-  ],
-);
+export const REMOTE_WINDOW_FRESH_TARGET_MATCH_CHIPS: WasmTerminalChip<readonly RemoteWindowFreshTargetMatchRow[], RemoteWindowFreshTargetMatchHotInput, RemoteWindowFreshTargetMatchSource> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowFreshTargetMatchRow[]; input: RemoteWindowFreshTargetMatchHotInput }, RemoteWindowFreshTargetMatchSource>('android_terminal_remote_window_overlay_fresh_target_match', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Remote Window Stream Setup Admission
@@ -483,71 +316,18 @@ export interface RemoteWindowStreamSetupHotInput {
   readonly currentStreamStatus?: string;
 }
 
-interface ClassifiedStreamSetupFacts {
-  readonly isTargetLocked: boolean;
-  readonly normalizedStreamId: string;
-  readonly hasStreamId: boolean;
-  readonly isDuplicateActiveStream: boolean;
-}
-
 export interface RemoteWindowStreamSetupOutput {
   readonly action: RemoteWindowStreamSetupAction;
   readonly normalizedStreamId: string;
   readonly errorMessage: string | null;
 }
 
-export const REMOTE_WINDOW_STREAM_SETUP_ADMIT_CHIPS: CompositeChip<
-  readonly RemoteWindowStreamSetupRow[],
-  RemoteWindowStreamSetupHotInput,
-  RemoteWindowStreamSetupOutput
-> = bindTypedChips(
-  'remote_window_overlay.stream_setup_admit.chips',
-  'stream_setup_request_facts',
-  'stream_setup_admission_plan',
-  [
-    chip<
-      readonly RemoteWindowStreamSetupRow[],
-      RemoteWindowStreamSetupHotInput,
-      ClassifiedStreamSetupFacts
-    >(
-      'normalize_stream_setup_request_facts',
-      'stream_setup_request_facts',
-      'classified_stream_setup_facts',
-      'Pure',
-      (_table, input) => {
-        const normalizedStreamId = input.rawStreamId.trim();
-        return {
-          isTargetLocked: input.phase === 'targetLocked',
-          normalizedStreamId,
-          hasStreamId: normalizedStreamId.length > 0,
-          isDuplicateActiveStream:
-            normalizedStreamId.length > 0
-            && input.currentStreamId === normalizedStreamId
-            && input.currentStreamStatus !== 'error',
-        };
-      },
-    ),
-    chip<
-      readonly RemoteWindowStreamSetupRow[],
-      ClassifiedStreamSetupFacts,
-      RemoteWindowStreamSetupOutput
-    >(
-      'decide_stream_setup_admission_plan',
-      'classified_stream_setup_facts',
-      'stream_setup_admission_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isTargetLocked: facts.isTargetLocked,
-          hasStreamId: facts.hasStreamId,
-          isDuplicateActiveStream: facts.isDuplicateActiveStream,
-        });
-        return {
-          action: row.action,
-          normalizedStreamId: facts.normalizedStreamId,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_STREAM_SETUP_ADMIT_CHIPS: WasmTerminalChip<readonly RemoteWindowStreamSetupRow[], RemoteWindowStreamSetupHotInput, RemoteWindowStreamSetupOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowStreamSetupRow[]; input: RemoteWindowStreamSetupHotInput }, RemoteWindowStreamSetupOutput>('android_terminal_remote_window_overlay_stream_setup_admit', { table: table, input: input });
+  },
+};
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
