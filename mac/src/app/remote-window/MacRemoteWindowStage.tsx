@@ -2539,6 +2539,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 history={clientRef.current?.getConnectionHistory().slice(0, 6) ?? []}
                 localInterfaces={localInterfaces}
                 onSelectLocalIp={(ip) => clientRef.current?.setPreferredLocalIp(ip, getSurfaceSize())}
+                activeNetworkPriority={snapshot.activeNetworkPriority ?? 'wan'}
+                onSelectNetworkPriority={(next) => clientRef.current?.chooseEncoderNetworkPriority(next, getSurfaceSize())}
               />
             ) : null}
 
@@ -4576,20 +4578,45 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                   onClick={() => void toggleFullscreen()}
                 >退出全屏</button>
               ) : null}
-              <button
-                type="button"
-                className={snapshot.activeNetworkPriority === 'lan' ? 'mac-primary-button mac-remote-stage-corner-entry' : 'mac-secondary-button mac-remote-stage-corner-entry'}
+              <div
+                className="mac-corner-micro-capsule"
                 data-testid="mac-toggle-network-priority"
-                title="快速切换网络主策略：局域网为主 / 广域网为主（快捷键 ⌘⇧N 或 ⌥⇧N，仅影响当前这一路）"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const rect = videoRef.current?.getBoundingClientRect();
-                  clientRef.current?.toggleEncoderNetworkPriority({
-                    width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
-                    height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
-                  });
-                }}
-              >{snapshot.activeNetworkPriority === 'lan' ? 'LAN为主' : 'WAN为主'}</button>
+                role="group"
+                aria-label="全局网络主策略"
+                title="全局网络主策略：局域网优先 / 广域网优先（全端同步，快捷键 ⌘⇧N 或 ⌥⇧N）"
+              >
+                {([
+                  { id: 'lan', label: '局域网优先' },
+                  { id: 'wan', label: '广域网优先' },
+                ] as const).map((opt) => {
+                  const active = (snapshot.activeNetworkPriority ?? 'wan') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-toggle-network-priority-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = videoRef.current?.getBoundingClientRect();
+                        clientRef.current?.chooseEncoderNetworkPriority(opt.id, {
+                          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+                          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+                        });
+                      }}
+                      style={{
+                        background: active ? 'var(--shell-panelActive)' : 'transparent',
+                        color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
+                        borderColor: 'transparent',
+                        fontWeight: active ? 650 : 500,
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
               <button
                 ref={streamConfigBtnRef}
                 type="button"

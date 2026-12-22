@@ -146,42 +146,17 @@ export function RemoteWindowRuntimeStatusOverlays(props: {
   backgroundReconnectMessage: string | null;
   showReconnectingBadge: boolean;
   networkPriorityPrompt: RemoteWindowNetworkPriorityPromptState | null;
-  activeNetworkPriority?: 'lan' | 'wan';
-  onToggleNetworkPriority?: () => void;
   onChooseNetworkPriority: (primaryNetwork: 'lan' | 'wan') => void;
 }) {
   const {
     backgroundReconnectMessage,
     showReconnectingBadge,
     networkPriorityPrompt,
-    activeNetworkPriority,
-    onToggleNetworkPriority,
     onChooseNetworkPriority,
   } = props;
 
   return (
     <>
-      {showReconnectingBadge && onToggleNetworkPriority ? (
-        <button
-          type="button"
-          data-testid="remote-window-toggle-network-priority"
-          onClick={onToggleNetworkPriority}
-          style={{
-            position: 'fixed',
-            top: 52,
-            left: 14,
-            zIndex: 10001,
-            padding: '4px 10px',
-            borderRadius: 999,
-            fontSize: 12,
-            background: activeNetworkPriority === 'lan' ? 'rgba(2, 132, 199, 0.88)' : 'rgba(15, 23, 42, 0.78)',
-            color: '#f8fafc',
-            border: activeNetworkPriority === 'lan' ? '1px solid rgba(56, 189, 248, 0.7)' : '1px solid rgba(148, 163, 184, 0.45)',
-          }}
-        >
-          {activeNetworkPriority === 'lan' ? 'LAN为主' : 'WAN为主'}
-        </button>
-      ) : null}
       {backgroundReconnectMessage && showReconnectingBadge ? (
         <div
           data-testid="remote-window-reconnecting-corner-badge"

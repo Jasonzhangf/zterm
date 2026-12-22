@@ -1209,3 +1209,31 @@ it('never auto-joins a live app group for a restored fullscreen display tab and 
     HTMLCanvasElement.prototype.getContext = origGetContext;
   }
 });
+
+it('global network priority segmented switch stays synced between top-right capsule and network stats popover', async () => {
+  const h = harness();
+  const { getByTestId } = render(
+    <MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />,
+  );
+
+  const topLan = getByTestId('mac-toggle-network-priority-lan');
+  const topWan = getByTestId('mac-toggle-network-priority-wan');
+  expect(topWan.getAttribute('aria-pressed')).toBe('true');
+  expect(topLan.getAttribute('aria-pressed')).toBe('false');
+
+  fireEvent.click(topLan);
+  expect(getByTestId('mac-toggle-network-priority-lan').getAttribute('aria-pressed')).toBe('true');
+  expect(getByTestId('mac-toggle-network-priority-wan').getAttribute('aria-pressed')).toBe('false');
+
+  fireEvent.click(getByTestId('mac-rail-net-stats'));
+  const cardLan = getByTestId('mac-net-stats-priority-lan');
+  const cardWan = getByTestId('mac-net-stats-priority-wan');
+  expect(cardLan.getAttribute('aria-pressed')).toBe('true');
+  expect(cardWan.getAttribute('aria-pressed')).toBe('false');
+
+  fireEvent.click(cardWan);
+  expect(getByTestId('mac-net-stats-priority-wan').getAttribute('aria-pressed')).toBe('true');
+  expect(getByTestId('mac-net-stats-priority-lan').getAttribute('aria-pressed')).toBe('false');
+  expect(getByTestId('mac-toggle-network-priority-wan').getAttribute('aria-pressed')).toBe('true');
+  expect(getByTestId('mac-toggle-network-priority-lan').getAttribute('aria-pressed')).toBe('false');
+});

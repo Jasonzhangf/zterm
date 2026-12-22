@@ -39,9 +39,16 @@ export interface RemoteWindowNetworkHudProps {
   networkRouteControls?: RemoteWindowNetworkRouteControls;
   videoRouteMode?: RemoteWindowVideoRouteMode;
   onVideoRouteModeChange?: (next: RemoteWindowVideoRouteMode) => void;
+  activeNetworkPriority?: 'lan' | 'wan';
+  onSelectNetworkPriority?: (next: 'lan' | 'wan') => void;
   onOpenSettings?: () => void;
   onClose: () => void;
 }
+
+const HUD_NETWORK_PRIORITY_OPTIONS: readonly { readonly id: 'lan' | 'wan'; readonly label: string }[] = [
+  { id: 'lan', label: '局域网优先' },
+  { id: 'wan', label: '广域网优先' },
+];
 
 const HUD_TIER_OPTIONS: readonly { readonly id: RemoteWindowBitrateTier; readonly label: string }[] = [
   { id: 'ultra-good', label: '高清' },
@@ -101,6 +108,8 @@ export function RemoteWindowNetworkHud({
   networkRouteControls,
   videoRouteMode,
   onVideoRouteModeChange,
+  activeNetworkPriority = 'wan',
+  onSelectNetworkPriority,
   onOpenSettings,
   onClose,
 }: RemoteWindowNetworkHudProps) {
@@ -117,7 +126,7 @@ export function RemoteWindowNetworkHud({
   const rtt = typeof sample?.rttMs === 'number' && Number.isFinite(sample.rttMs)
     ? `${Math.round(sample.rttMs)} ms`
     : '--';
-  const hasQuickControls = Boolean(onBitrateTierChange || onPreferenceChange || networkRouteControls || onVideoRouteModeChange || onOpenSettings);
+  const hasQuickControls = Boolean(onSelectNetworkPriority || onBitrateTierChange || onPreferenceChange || networkRouteControls || onVideoRouteModeChange || onOpenSettings);
   const resolvedPath = networkRouteControls?.resolvedPath ?? '';
   const controlProjection = projectControlConnectionRoute(resolvedPath);
   const videoProjection = projectVideoConnectionRoute(sample, videoRouteMode);
@@ -187,6 +196,28 @@ export function RemoteWindowNetworkHud({
             gap: 8,
           }}
         >
+          {onSelectNetworkPriority ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>网络主策略（全局同步）</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {HUD_NETWORK_PRIORITY_OPTIONS.map((opt) => {
+                  const active = activeNetworkPriority === opt.id;
+                  return (
+                    <AmbientButton
+                      key={opt.id}
+                      type="button"
+                      data-testid={`remote-window-network-hud-priority-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={() => onSelectNetworkPriority(opt.id)}
+                      style={hudPillStyle(active)}
+                    >
+                      {opt.label}
+                    </AmbientButton>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
           {onBitrateTierChange ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>画质倾向</span>
