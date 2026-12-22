@@ -54,10 +54,12 @@ import {
 } from './workbench';
 import type { MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
+  normalizeBindPaneHostMode,
   resolveMacRemoteStreamSourceKind,
   type MacBindPaneHostMode,
   type MacRemoteStreamSourceKind,
 } from '../operators/mac-source-policy';
+import type { MacLocalHostIdentity } from './operators/mac-host-visibility-policy';
 import {
   applyPaneDockDrop,
   openDedicatedRemoteStreamTab,
@@ -96,7 +98,7 @@ interface MacPaneWorkbenchProps {
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
-  onSplitAndBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => void;
+  onSplitAndBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
@@ -122,6 +124,7 @@ interface MacPaneWorkbenchProps {
     label: string;
   }) => void;
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
+  localSelfIdentity?: MacLocalHostIdentity | null;
   cloudLayouts?: readonly SyncedWindowGroup[];
   hostSharedGroups?: Readonly<Record<string, HostSharedGroupSummary>>;
   layoutProfiles?: readonly MacLayoutProfile[];
@@ -172,6 +175,7 @@ export function MacPaneWorkbench({
   onFloatPane,
   onPaneContentAspectChange,
   serverDirectoryServers,
+  localSelfIdentity,
   cloudLayouts,
   hostSharedGroups,
   layoutProfiles,
@@ -622,6 +626,7 @@ export function MacPaneWorkbench({
             pinned: fallbackHost.pinned ?? false,
           },
           fallbackHost.id,
+          { sourceKind: 'fullscreen' },
         ),
       ));
       return;
@@ -630,7 +635,7 @@ export function MacPaneWorkbench({
       setWorkbench((prev) => setPaneContentTab(
         prev,
         paneId,
-        createRemoteStreamTab(existingTarget, existingTab?.persistedHostId),
+        createRemoteStreamTab(existingTarget, existingTab?.persistedHostId, { sourceKind: 'fullscreen' }),
       ));
       return;
     }
@@ -642,7 +647,7 @@ export function MacPaneWorkbench({
     setWorkbench((prev) => splitPaneInDirection(prev, paneId, direction));
   }, [setWorkbench]);
 
-  const handleSplitAndBindPaneHost = useCallback((paneId: string, host: Host, mode: 'tui' | 'remote-stream') => {
+  const handleSplitAndBindPaneHost = useCallback((paneId: string, host: Host, mode: MacBindPaneHostMode) => {
     setContextMenu(null);
     if (onSplitAndBindPaneHost) {
       onSplitAndBindPaneHost(paneId, host, mode);
@@ -667,9 +672,13 @@ export function MacPaneWorkbench({
       signalUrl: host.signalUrl,
       transportMode: host.transportMode,
     };
-    const nextTab = mode === 'remote-stream'
-      ? createRemoteStreamTab(editableTarget, host.id)
-      : createConnectionTab(editableTarget, host.id);
+    const normalized = normalizeBindPaneHostMode(mode);
+    const nextTab = normalized === 'tui'
+      ? createConnectionTab(editableTarget, host.id)
+      : createRemoteStreamTab(editableTarget, host.id, {
+          sourceKind: normalized,
+          ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
+        });
     setWorkbench((prev) => {
       const afterSplit = splitPaneInDirection(prev, paneId, 'right');
       return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
@@ -804,6 +813,7 @@ export function MacPaneWorkbench({
         onPaneDragLeave={handlePaneDragLeave}
         onPaneDrop={handlePaneDrop}
         serverDirectoryServers={serverDirectoryServers}
+        localSelfIdentity={localSelfIdentity}
         cloudLayouts={cloudLayouts}
         hostSharedGroups={hostSharedGroups}
         layoutProfiles={layoutProfiles}

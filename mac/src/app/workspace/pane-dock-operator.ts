@@ -251,14 +251,14 @@ export function openRemoteStreamAsAppTab(
 ): MacWorkbenchState {
   const existingState = activateExistingMatchingAppTab(state, (t) => {
     if (t.kind !== 'remote-stream') return false;
-    if (resolveMacRemoteStreamSourceKind(t) !== 'group') return false;
+    if (resolveMacRemoteStreamSourceKind(t) !== 'fullscreen') return false;
     if (persistedHostId && t.persistedHostId === persistedHostId) return true;
     const tt = resolveTabTarget(t, hosts);
     return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
   });
   if (existingState) return existingState;
 
-  const streamTab = createRemoteStreamTab(target, persistedHostId);
+  const streamTab = createRemoteStreamTab(target, persistedHostId, { sourceKind: 'fullscreen' });
   return appendStandaloneAppTab(
     state,
     streamTab,

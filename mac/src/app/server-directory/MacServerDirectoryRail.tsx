@@ -12,7 +12,7 @@ import {
   type MacServerDirectorySession,
 } from './MacServerDirectory';
 import { macHostThumbnailSignalChannel } from './MacServerDirectory';
-import { filterOnlineStreamableServers } from '../operators/mac-host-visibility-policy';
+import { filterOnlineStreamableServers, type MacLocalHostIdentity } from '../operators/mac-host-visibility-policy';
 
 const MAC_NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: MacNetworkPolicy; label: string }> = [
   { id: 'auto', label: '自动择优' },
@@ -22,6 +22,7 @@ const MAC_NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: MacNetworkPolicy; label: s
 
 interface MacServerDirectoryRailProps {
   projection: MacServerDirectoryProjection;
+  localSelfIdentity?: MacLocalHostIdentity | null;
   onOpenSession: (serverId: string, sessionName: string, append: boolean) => void;
   onRefreshServer: (serverId: string) => void;
   onOpenConnectionLauncher: () => void;
@@ -53,6 +54,7 @@ export const SERVER_DIRECTORY_LAUNCH_ACTION_TABLE = Object.freeze([
 
 export function MacServerDirectoryRail({
   projection,
+  localSelfIdentity = null,
   onOpenSession,
   onRefreshServer,
   onOpenConnectionLauncher,
@@ -169,7 +171,7 @@ export function MacServerDirectoryRail({
             </div>
           ))}
         {(() => {
-          const visibleServers = filterOnlineStreamableServers(projection.servers, healthByServerId);
+          const visibleServers = filterOnlineStreamableServers(projection.servers, healthByServerId, localSelfIdentity);
           if (visibleServers.length === 0) {
             return <div className="mac-server-empty">暂无在线且支持串流的主机</div>;
           }

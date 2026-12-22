@@ -21,7 +21,7 @@ import {
   resolveMacPaneSwitcherTierSpec,
   type MacPaneSwitcherTier,
 } from './operators/mac-pane-header-policy';
-import { filterOnlineStreamableHosts } from './operators/mac-host-visibility-policy';
+import { filterOnlineStreamableHosts, type MacLocalHostIdentity } from './operators/mac-host-visibility-policy';
 import {
   resolveLocalTmuxSessionName,
   resolveTabRuntimeKey,
@@ -180,6 +180,7 @@ export function MacTerminalPane({
   onPaneDragLeave,
   onPaneDrop,
   serverDirectoryServers,
+  localSelfIdentity,
   cloudLayouts,
   hostSharedGroups,
   layoutProfiles,
@@ -234,7 +235,7 @@ export function MacTerminalPane({
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
-  onSplitAndBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => void;
+  onSplitAndBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onRemoteStreamTargetChange?: (
     paneId: string,
@@ -289,6 +290,7 @@ export function MacTerminalPane({
   onPaneDragLeave?: (paneId: string) => void;
   onPaneDrop?: (sourcePaneId: string, sourceTabId: string, targetPaneId: string, zone: PaneDropZone) => void;
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
+  localSelfIdentity?: MacLocalHostIdentity | null;
   cloudLayouts?: readonly SyncedWindowGroup[];
   hostSharedGroups?: Readonly<Record<string, import('@zterm/shared').HostSharedGroupSummary>>;
   layoutProfiles?: readonly MacLayoutProfile[];
@@ -315,11 +317,13 @@ export function MacTerminalPane({
   const runtimeState = useMacRuntimeState(runtimeRegistry, runtimeKey);
   const [tabStep, setTabStep] = useState<ReturnType<typeof stepWorkspaceNewTab>>(TabStep.Type);
   const [choosingWeb, setChoosingWeb] = useState(false);
+  const [pendingStreamHost, setPendingStreamHost] = useState<Host | null>(null);
   const [switchingHost, setSwitchingHost] = useState(false);
   const [bindError, setBindError] = useState('');
   const pendingBindKind = choosingWeb ? 'web' : tabStep === TabStep.Host ? 'tui' : tabStep === TabStep.StreamHost ? 'remote-stream' : null;
   const returnToTabTypes = () => {
     setChoosingWeb(false);
+    setPendingStreamHost(null);
     setBindError('');
     setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Back));
   };
@@ -341,8 +345,8 @@ export function MacTerminalPane({
   }, [onToggleSwitcherMenu, targetMenuOpen]);
   const [switcherStep, setSwitcherStep] = useState<MacPaneSwitcherTier>('current-stream');
   const visibleHosts = useMemo(
-    () => filterOnlineStreamableHosts(hosts, serverDirectoryServers),
-    [hosts, serverDirectoryServers],
+    () => filterOnlineStreamableHosts(hosts, serverDirectoryServers, localSelfIdentity),
+    [hosts, localSelfIdentity, serverDirectoryServers],
   );
   const currentPaneHost = useMemo(() => {
     if (!activeTab) return null;
@@ -748,12 +752,17 @@ export function MacTerminalPane({
     && currentPaneHost
     && selectedSwitcherHost.id === currentPaneHost.id,
   );
-  const rebindCurrentPaneToHost = (targetHost: Host, mode: 'tui' | 'remote-stream') => {
+  const rebindCurrentPaneToHost = (targetHost: Host, mode: MacBindPaneHostMode) => {
     const prevScope = activeTab?.kind === 'remote-stream' && runtimeKey
       ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab)
       : null;
     const prevHostKey = currentPaneHost?.id ?? activeTarget?.bridgeHost;
-    if (onBindPaneHost?.(pane.id, targetHost, mode) === false) return;
+    try {
+      if (onBindPaneHost?.(pane.id, targetHost, mode) === false) return;
+    } catch (error) {
+      setBindError(error instanceof Error ? error.message : String(error));
+      return;
+    }
     if (prevScope && prevHostKey !== targetHost.id && prevHostKey !== targetHost.bridgeHost) {
       releaseMacRemoteStreamScope(prevScope);
     }
@@ -806,7 +815,7 @@ export function MacTerminalPane({
     }
     if (!targetHost) return;
     if (action === 'rebind-pane-remote-stream') {
-      rebindCurrentPaneToHost(targetHost, 'remote-stream');
+      rebindCurrentPaneToHost(targetHost, 'stream:fullscreen');
       return;
     }
     if (action === 'rebind-pane-tui') {
@@ -815,7 +824,7 @@ export function MacTerminalPane({
     }
     if (action === 'split-right-remote-stream') {
       if (onSplitAndBindPaneHost) {
-        onSplitAndBindPaneHost(pane.id, targetHost, 'remote-stream');
+        onSplitAndBindPaneHost(pane.id, targetHost, 'stream:fullscreen');
       } else {
         onSplitPane(pane.id, 'right');
       }
@@ -1511,12 +1520,25 @@ export function MacTerminalPane({
                             role="menuitem"
                             data-testid={`mac-dual-switch-stream-${selectedSwitcherHost.id}`}
                             className="mac-primary-button"
-                            onClick={() => dispatchDualSwitcherSelection('inplace', 'server-stream', selectedSwitcherHost)}
+                            onClick={() => rebindCurrentPaneToHost(selectedSwitcherHost, 'stream:fullscreen')}
                             style={{ width: '100%', justifyContent: 'flex-start', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
                           >
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                               <MinimalIcon name="display" size={13} />
-                              <span>本屏切换到此机显示器 / 应用</span>
+                              <span>本屏切换：全屏桌面（默认）</span>
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            data-testid={`mac-dual-switch-standalone-${selectedSwitcherHost.id}`}
+                            className="mac-secondary-button"
+                            onClick={() => rebindCurrentPaneToHost(selectedSwitcherHost, 'stream:standalone')}
+                            style={{ width: '100%', justifyContent: 'flex-start', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <MinimalIcon name="layout-single" size={13} />
+                              <span>本屏切换：独立串流（选显示器/窗口）</span>
                             </span>
                           </button>
                           <button
@@ -1529,7 +1551,7 @@ export function MacTerminalPane({
                           >
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                               <MinimalIcon name="split" size={13} />
-                              <span>右侧分屏打开此机显示器 / 应用</span>
+                              <span>右侧分屏：全屏桌面</span>
                             </span>
                           </button>
                         </>
@@ -2126,6 +2148,7 @@ export function MacTerminalPane({
             paneId={pane.id}
             hosts={hosts}
             serverDirectoryServers={serverDirectoryServers}
+            localSelfIdentity={localSelfIdentity}
             cloudLayouts={cloudLayouts}
             hostSharedGroups={hostSharedGroups}
             layoutProfiles={layoutProfiles}
@@ -2238,6 +2261,124 @@ export function MacTerminalPane({
                   </button>
                 </div>
               </>
+            ) : pendingBindKind === 'remote-stream' && pendingStreamHost ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', maxWidth: 420 }}>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid={`mac-empty-pane-stream-type-back-${pane.id}`}
+                    onClick={() => {
+                      setPendingStreamHost(null);
+                      setBindError('');
+                    }}
+                    style={{ minHeight: 26, padding: '0 8px', fontSize: 11 }}
+                  >
+                    ← 返回选择机器
+                  </button>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>
+                    选择串流类型 · {pendingStreamHost.name || pendingStreamHost.bridgeHost}
+                  </div>
+                </div>
+                <div
+                  data-testid={`mac-empty-pane-stream-type-${pane.id}`}
+                  style={{
+                    width: '100%',
+                    maxWidth: 420,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="mac-primary-button"
+                    data-testid={`mac-pane-stream-type-fullscreen-${pane.id}`}
+                    onClick={() => {
+                      try {
+                        if (onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:fullscreen') === false) return;
+                        setPendingStreamHost(null);
+                        setTabStep((current) => {
+                          const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
+                          return next === TabStep.Opened ? TabStep.Type : next;
+                        });
+                      } catch (error) {
+                        setBindError(error instanceof Error ? error.message : String(error));
+                      }
+                    }}
+                    style={{ width: '100%', padding: '10px 12px', minHeight: 44, justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>全屏桌面（默认）</span>
+                    <span style={{ fontSize: 11, opacity: 0.8 }}>直接连远程显示器</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid={`mac-pane-stream-type-standalone-${pane.id}`}
+                    onClick={() => {
+                      try {
+                        if (onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:standalone') === false) return;
+                        setPendingStreamHost(null);
+                        setTabStep((current) => {
+                          const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
+                          return next === TabStep.Opened ? TabStep.Type : next;
+                        });
+                      } catch (error) {
+                        setBindError(error instanceof Error ? error.message : String(error));
+                      }
+                    }}
+                    style={{ width: '100%', padding: '10px 12px', minHeight: 44, justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>独立串流（选择显示器 / 窗口）</span>
+                    <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>仅在此面板独立渲染</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid={`mac-pane-stream-type-browser-${pane.id}`}
+                    onClick={() => {
+                      try {
+                        if (onBindPaneHost?.(pane.id, pendingStreamHost, 'browser') === false) return;
+                        setPendingStreamHost(null);
+                        setTabStep((current) => {
+                          const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
+                          return next === TabStep.Opened ? TabStep.Type : next;
+                        });
+                      } catch (error) {
+                        setBindError(error instanceof Error ? error.message : String(error));
+                      }
+                    }}
+                    style={{ width: '100%', padding: '10px 12px', minHeight: 44, justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>远程浏览器</span>
+                    <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>连接目标机器浏览器</span>
+                  </button>
+                  {hostSharedGroups?.[pendingStreamHost.id]?.status === 'live' ? (
+                    <button
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-pane-stream-type-group-${pane.id}`}
+                      onClick={() => {
+                        try {
+                          if (onBindPaneHost?.(pane.id, pendingStreamHost, 'stream:group') === false) return;
+                          setPendingStreamHost(null);
+                          setTabStep((current) => {
+                            const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
+                            return next === TabStep.Opened ? TabStep.Type : next;
+                          });
+                        } catch (error) {
+                          setBindError(error instanceof Error ? error.message : String(error));
+                        }
+                      }}
+                      style={{ width: '100%', padding: '10px 12px', minHeight: 44, justifyContent: 'space-between', display: 'flex', alignItems: 'center' }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>加入实时组合</span>
+                      <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>当前有活跃共享编码</span>
+                    </button>
+                  ) : null}
+                </div>
+                {bindError && <p role="status">{bindError}</p>}
+              </>
             ) : (
               <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', maxWidth: 420 }}>
@@ -2289,7 +2430,7 @@ export function MacTerminalPane({
                     </button>
                   ) : null}
                   {visibleHosts.length === 0 ? (
-                    <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>暂无在线且支持串流的主机</div>
+                    <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>暂无在线且支持串流的远程主机</div>
                   ) : null}
                   {visibleHosts.map((host) => (
                     <button
@@ -2298,6 +2439,11 @@ export function MacTerminalPane({
                       className="mac-secondary-button"
                       data-testid={`mac-pane-bind-${pendingBindKind === 'tui' ? 'tui' : pendingBindKind === 'web' ? 'web' : 'stream'}-${host.id}`}
                       onClick={() => {
+                        if (pendingBindKind === 'remote-stream') {
+                          setBindError('');
+                          setPendingStreamHost(host);
+                          return;
+                        }
                         try {
                           if (onBindPaneHost?.(pane.id, host, pendingBindKind) === false) return;
                           if (pendingBindKind === 'web') returnToTabTypes();

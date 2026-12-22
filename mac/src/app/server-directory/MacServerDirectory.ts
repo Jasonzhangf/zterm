@@ -19,6 +19,7 @@ import {
   isLoopbackBridgeHost,
   resolveHostStreamCapable,
   resolveMacHostOnlineStatus,
+  type MacLocalHostIdentity,
 } from '../operators/mac-host-visibility-policy';
 
 export const macHostThumbnailSignalChannel = createTypedSignalChannel<void>();
@@ -89,6 +90,7 @@ export interface MacServerDirectoryInput {
   liveSessions?: MacServerDirectoryLiveSessionSnapshot[];
   refreshStates?: Record<string, MacServerDirectoryRefreshState>;
   healthMediaAvailableByServerId?: Readonly<Record<string, boolean | undefined>>;
+  localSelfIdentity?: MacLocalHostIdentity | null;
   openSessionKeys?: string[];
   selectedServerId?: string | null;
 }
@@ -374,6 +376,7 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       undefined,
       healthMediaAvailable,
       relayMatch?.daemon?.apps,
+      input.localSelfIdentity,
     );
     return {
       id: server.id,
@@ -482,6 +485,33 @@ export interface MacHostHealthMediaLoad {
   totalOutboundMbps: number;
   maxUplinkMbps: number;
   activeStreams: MacHostActiveStreamSummary[];
+}
+
+export async function fetchMacLocalDaemonIdentity(
+  timeoutMs = 1200,
+): Promise<MacLocalHostIdentity | null> {
+  if (typeof fetch !== 'function') return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`http://127.0.0.1:${DEFAULT_BRIDGE_PORT}/health`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { daemonHostId?: unknown; deviceId?: unknown };
+    const daemonHostId = typeof data?.daemonHostId === 'string' && data.daemonHostId.trim()
+      ? data.daemonHostId.trim()
+      : undefined;
+    const deviceId = typeof data?.deviceId === 'string' && data.deviceId.trim()
+      ? data.deviceId.trim()
+      : undefined;
+    if (!daemonHostId && !deviceId) return null;
+    return { daemonHostId, deviceId };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function fetchMacHostHealthMediaLoad(

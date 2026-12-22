@@ -9,9 +9,40 @@ export type MacHostRefreshStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
+export interface MacLocalHostIdentity {
+  readonly daemonHostId?: string;
+  readonly deviceId?: string;
+}
+
 export function isLoopbackBridgeHost(host?: string): boolean {
   const normalized = (host ?? '').trim().toLowerCase();
   return normalized.length > 0 && LOOPBACK_HOSTS.has(normalized);
+}
+
+export function isSelfOrLoopbackHost(
+  host: {
+    readonly bridgeHost?: string;
+    readonly targetHost?: string;
+    readonly daemonHostId?: string;
+    readonly relayHostId?: string;
+    readonly relayDeviceId?: string;
+  },
+  localIdentity?: MacLocalHostIdentity | null,
+): boolean {
+  if (isLoopbackBridgeHost(host.bridgeHost || host.targetHost)) {
+    return true;
+  }
+  if (!localIdentity) return false;
+  const selfIds = new Set(
+    [localIdentity.daemonHostId, localIdentity.deviceId]
+      .map((id) => (id ?? '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (selfIds.size === 0) return false;
+  const candidateIds = [host.daemonHostId, host.relayHostId, host.relayDeviceId]
+    .map((id) => (id ?? '').trim().toLowerCase())
+    .filter(Boolean);
+  return candidateIds.some((id) => selfIds.has(id));
 }
 
 export interface MacHostOnlineRule {
@@ -67,11 +98,11 @@ export function resolveMacHostOnlineStatus(input: {
 }
 
 export interface MacHostStreamCapabilityRule {
+  readonly isSelfOrLoopback?: boolean;
   readonly isLiteOrRouter?: boolean;
   readonly hasHealthMedia?: boolean;
   readonly healthMediaAvailable?: boolean;
   readonly hasExplicitMediaCap?: boolean;
-  readonly isLoopback?: boolean;
   readonly isDesktopPlatform?: boolean;
   readonly isHeadlessOrMobilePlatform?: boolean;
   readonly hasEmptyPlatformNonLite?: boolean;
@@ -80,11 +111,11 @@ export interface MacHostStreamCapabilityRule {
 
 // @table:decisions object=MacHostStreamCapabilityPolicy module=mac_host_visibility_policy
 export const MAC_HOST_STREAM_CAPABILITY_RULES: readonly MacHostStreamCapabilityRule[] = Object.freeze([
+  { isSelfOrLoopback: true, supportsStream: false },
   { isLiteOrRouter: true, supportsStream: false },
   { hasHealthMedia: true, healthMediaAvailable: false, supportsStream: false },
   { hasHealthMedia: true, healthMediaAvailable: true, supportsStream: true },
   { hasExplicitMediaCap: true, supportsStream: true },
-  { isLoopback: true, supportsStream: true },
   { isDesktopPlatform: true, supportsStream: true },
   { isHeadlessOrMobilePlatform: true, supportsStream: false },
   { hasEmptyPlatformNonLite: true, supportsStream: true },
@@ -189,7 +220,21 @@ export function resolveHostStreamCapable(
   serverDirEntry?: MacHostDirectoryLike,
   healthMediaAvailable?: boolean | null,
   relayApps?: ReadonlyArray<{ readonly appId?: string; readonly status?: string; readonly capabilities?: readonly string[] }>,
+  localIdentity?: MacLocalHostIdentity | null,
 ): boolean {
+  const isSelfOrLoopback = isSelfOrLoopbackHost(
+    {
+      bridgeHost: host.bridgeHost,
+      targetHost: serverDirEntry?.targetHost,
+      daemonHostId: serverDirEntry?.daemonHostId ?? host.daemonHostId,
+      relayHostId: serverDirEntry?.relayHostId ?? host.relayHostId,
+      relayDeviceId: host.relayDeviceId,
+    },
+    localIdentity,
+  );
+  if (isSelfOrLoopback) {
+    return false;
+  }
   const platform = serverDirEntry?.platform ?? host.hostPlatform;
   const daemonVersion = serverDirEntry?.daemonVersion ?? host.hostAppVersion;
   const normalizedVersion = (daemonVersion ?? '').trim().toLowerCase();
@@ -219,15 +264,13 @@ export function resolveHostStreamCapable(
     || hasRelayMediaOnline
     || serverDirEntry?.supportsStream === true,
   );
-  const isLoopback = isLoopbackBridgeHost(serverDirEntry?.targetHost ?? host.bridgeHost)
-    || isLoopbackBridgeHost(host.bridgeHost);
   if (typeof effectiveHealth === 'boolean') {
     const decidedByHealth = decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
+      isSelfOrLoopback,
       isLiteOrRouter,
       hasHealthMedia: true,
       healthMediaAvailable: effectiveHealth,
       hasExplicitMediaCap,
-      isLoopback,
       isDesktopPlatform: platformClass.isDesktop,
       isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
       hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
@@ -241,11 +284,11 @@ export function resolveHostStreamCapable(
       });
   }
   return decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
+    isSelfOrLoopback,
     isLiteOrRouter,
     hasHealthMedia: false,
     healthMediaAvailable: false,
     hasExplicitMediaCap,
-    isLoopback,
     isDesktopPlatform: platformClass.isDesktop,
     isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
     hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
@@ -253,12 +296,21 @@ export function resolveHostStreamCapable(
 }
 
 export function filterOnlineStreamableServers<
-  T extends Pick<MacHostDirectoryLike, 'id' | 'isOnline' | 'supportsStream' | 'platform' | 'daemonVersion'>,
+  T extends Pick<MacHostDirectoryLike, 'id' | 'isOnline' | 'supportsStream' | 'platform' | 'daemonVersion'> & {
+    readonly targetHost?: string;
+    readonly daemonHostId?: string;
+    readonly relayHostId?: string;
+    readonly relayDeviceId?: string;
+  },
 >(
   servers: readonly T[],
   healthByServerId?: Readonly<Record<string, { readonly mediaAvailable?: boolean } | undefined>>,
+  localIdentity?: MacLocalHostIdentity | null,
 ): T[] {
   return servers.filter((server) => {
+    if (isSelfOrLoopbackHost(server, localIdentity)) {
+      return false;
+    }
     const liveHealth = healthByServerId?.[server.id];
     const supportsStream = typeof liveHealth?.mediaAvailable === 'boolean'
       ? liveHealth.mediaAvailable
@@ -273,11 +325,21 @@ export function filterOnlineStreamableServers<
 export function filterOnlineStreamableHosts(
   hosts: readonly Host[],
   serverDirectoryServers?: readonly MacHostDirectoryLike[],
+  localIdentity?: MacLocalHostIdentity | null,
 ): Host[] {
   return hosts.filter((host) => {
     const dir = findMatchingServerDirectoryEntry(host, serverDirectoryServers);
+    if (isSelfOrLoopbackHost({
+      bridgeHost: host.bridgeHost,
+      targetHost: dir?.targetHost,
+      daemonHostId: dir?.daemonHostId ?? host.daemonHostId,
+      relayHostId: dir?.relayHostId ?? host.relayHostId,
+      relayDeviceId: host.relayDeviceId,
+    }, localIdentity)) {
+      return false;
+    }
     const isOnline = resolveMacHostOnlineStatus({
-      isLoopback: isLoopbackBridgeHost(host.bridgeHost) || isLoopbackBridgeHost(dir?.targetHost),
+      isLoopback: false,
       hasRelayPresence: false,
       relayConnected: false,
       hasOnlineTag: Boolean(host.tags?.includes('online')),
@@ -286,7 +348,7 @@ export function filterOnlineStreamableHosts(
       directoryIsOnline: Boolean(dir?.isOnline),
       hasLiveSessions: Boolean(dir?.sessions && dir.sessions.length > 0),
     });
-    const supportsStream = resolveHostStreamCapable(host, dir);
+    const supportsStream = resolveHostStreamCapable(host, dir, undefined, undefined, localIdentity);
     return resolveMacHostListingVisibility({ isOnline, supportsStream }).visible;
   });
 }

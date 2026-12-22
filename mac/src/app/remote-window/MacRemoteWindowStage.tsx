@@ -5,6 +5,7 @@ import {
   buildRemoteWindowPreviewSlots,
   createDefaultRemoteAppLaunchShortcuts,
   createStorageSchemaTable,
+  createTypedSignalChannel,
   decideAtlasFrameCommitGate,
   decomposeAtlasBandwidthStrategy,
   extractCanonicalAppName,
@@ -370,9 +371,11 @@ const embeddedStreamCache = new Map<string, {
   mic: MacVirtualMicController;
   transport: MacRemoteWindowTransportPort;
 }>();
+const embeddedStreamCacheSignal = createTypedSignalChannel<string>();
 export function releaseMacRemoteStreamScope(scope: string): void {
   const stream = embeddedStreamCache.get(scope);
   embeddedStreamCache.delete(scope);
+  embeddedStreamCacheSignal.publish(scope);
   stream?.client.dispose();
   stream?.mic.dispose();
   releaseSharedAppStreamModeState(scope);
@@ -840,17 +843,44 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       return;
     }
     if (sourcePersistKey) {
-      const sourceEntry = embeddedStreamCache.get(sourcePersistKey);
-      if (!sourceEntry || sourceEntry.transport !== transport) return undefined;
-      clientRef.current = sourceEntry.client;
-      micRef.current = sourceEntry.mic;
-      const unsub = sourceEntry.client.subscribe(setSnapshot);
-      const unsubMic = sourceEntry.mic.subscribe(setMicSnapshot);
+      let unsubClient: (() => void) | null = null;
+      let unsubMic: (() => void) | null = null;
+      let attachedClient: MacRemoteWindowClient | null = null;
+      let attachedMic: MacVirtualMicController | null = null;
+      const detach = () => {
+        unsubClient?.();
+        unsubClient = null;
+        unsubMic?.();
+        unsubMic = null;
+        if (attachedClient && clientRef.current === attachedClient) clientRef.current = null;
+        if (attachedMic && micRef.current === attachedMic) micRef.current = null;
+        attachedClient = null;
+        attachedMic = null;
+      };
+      const attach = () => {
+        const sourceEntry = embeddedStreamCache.get(sourcePersistKey);
+        if (!sourceEntry || sourceEntry.transport !== transport) {
+          detach();
+          return;
+        }
+        if (attachedClient === sourceEntry.client) return;
+        detach();
+        attachedClient = sourceEntry.client;
+        attachedMic = sourceEntry.mic;
+        clientRef.current = sourceEntry.client;
+        micRef.current = sourceEntry.mic;
+        unsubClient = sourceEntry.client.subscribe(setSnapshot);
+        unsubMic = sourceEntry.mic.subscribe(setMicSnapshot);
+      };
+      attach();
+      const unsubCache = embeddedStreamCacheSignal.subscribe((changedScope) => {
+        if (changedScope === sourcePersistKey) {
+          attach();
+        }
+      });
       return () => {
-        unsub();
-        unsubMic();
-        if (clientRef.current === sourceEntry.client) clientRef.current = null;
-        if (micRef.current === sourceEntry.mic) micRef.current = null;
+        unsubCache();
+        detach();
       };
     }
     let cached = persistKey ? embeddedStreamCache.get(persistKey) : undefined;
@@ -907,6 +937,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       );
       if (persistKey) {
         embeddedStreamCache.set(persistKey, { client, mic, transport });
+        embeddedStreamCacheSignal.publish(persistKey);
       }
     }
     clientRef.current = client;
@@ -1658,7 +1689,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     groups: readonly RemoteWindowActiveEncoderGroup[],
     testId: string,
   ) => {
-    if (groups.length === 0) return null;
+    const liveGroups = groups.filter((group) => !group.suggested);
+    if (liveGroups.length === 0) return null;
     return (
       <div
         data-testid={testId}
@@ -1673,9 +1705,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         }}
       >
         <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--shell-panelText)' }}>
-          正在串流的编码组 ({groups.length})
+          正在串流的编码组 ({liveGroups.length})
         </div>
-        {groups.map((group) => {
+        {liveGroups.map((group) => {
           const isAppGroup = group.kind === 'app-group';
           const isDisplayGroup = group.kind === 'display';
           const badge = isDisplayGroup ? '全屏' : isAppGroup ? 'App 组合' : '独立流';
@@ -3625,6 +3657,10 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           }
           if (awaitingSourceSelection && !appsMenuOpen) {
             const uniqueDisplays = deduplicateDesktopDisplayTargets(snapshot.targets);
+            const virtualDisplayTemplate = snapshot.targets.find(
+              (t) => isDesktopDisplayTarget(t)
+                && (t.videoTarget.appBundleId === 'com.zterm.virtual-display' || t.videoTarget.windowId?.startsWith('display:virtual:')),
+            );
             const selectableWindows = snapshot.targets
               .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0);
             const pickedWindows = pickerCardSelectedIds
@@ -3661,11 +3697,17 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
                   }}
                 >
-                  <div style={{ fontSize: 14, fontWeight: 700 }}>选择要串流的显示器或窗口</div>
-                  <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
-                    可加入正在串流的编码组，或勾选多个 App 合并为组合 / 独立起流：
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>
+                    {effectiveSourceKind === 'standalone' ? '选择独立串流内容（显示器 / 窗口）' : '选择要串流的显示器或窗口'}
                   </div>
-                  {renderActiveGroupsSection(snapshot.activeGroups, 'mac-active-encoder-groups')}
+                  <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
+                    {effectiveSourceKind === 'standalone'
+                      ? '默认推荐全屏桌面；选择任意显示器或应用窗口仅在当前面板独立渲染：'
+                      : '可加入正在串流的编码组，或勾选多个 App 合并为组合 / 独立起流：'}
+                  </div>
+                  {effectiveSourceKind !== 'standalone'
+                    ? renderActiveGroupsSection(snapshot.activeGroups, 'mac-active-encoder-groups')
+                    : null}
                   {uniqueDisplays.length > 0 ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {uniqueDisplays.map((display) => (
@@ -3675,13 +3717,45 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                           className="mac-primary-button"
                           style={{ width: '100%', textAlign: 'left', padding: '7px 10px', fontSize: 12 }}
                           onClick={() => {
+                            clientRef.current?.setStreamSourceKind('fullscreen');
+                            onRemoteStreamTargetChangeRef.current?.(
+                              buildRemoteTargetChangeInfo(display, [display], 'standalone', 'fullscreen'),
+                            );
                             dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
                             lastTiledSigRef.current = '';
                             onTiledSlotsChangeRef.current?.([]);
                             clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
                           }}
                         >
-                          {display.videoTarget.title}
+                          全屏桌面 · {display.videoTarget.title}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {virtualDisplayTemplate && hostVirtualDisplayPresets.length > 0 ? (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {hostVirtualDisplayPresets.slice(0, 4).map((preset) => (
+                        <button
+                          key={`${preset.width}x${preset.height}`}
+                          type="button"
+                          className="mac-secondary-button"
+                          style={{ fontSize: 11, padding: '4px 8px' }}
+                          onClick={() => {
+                            const w = preset.width;
+                            const h = preset.height;
+                            writeSavedVirtualDisplayDimensions(w, h);
+                            const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate, w, h, null);
+                            clientRef.current?.setStreamSourceKind('fullscreen');
+                            onRemoteStreamTargetChangeRef.current?.(
+                              buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+                            );
+                            dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                            lastTiledSigRef.current = '';
+                            onTiledSlotsChangeRef.current?.([]);
+                            clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [], fullscreenApp: false });
+                          }}
+                        >
+                          虚拟屏 {preset.width}×{preset.height}
                         </button>
                       ))}
                     </div>
@@ -3740,7 +3814,15 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                                   gap: 6,
                                 }}
                                 onClick={() => {
-                                  if (activeStatus.kind === 'app-group' && activeStatus.group) {
+                                  if (effectiveSourceKind === 'standalone') {
+                                    clientRef.current?.setStreamSourceKind('standalone');
+                                    onRemoteStreamTargetChangeRef.current?.(
+                                      buildRemoteTargetChangeInfo(win, [win], 'standalone', 'standalone'),
+                                    );
+                                    clientRef.current?.selectStreamTargets([win], getSurfaceSize());
+                                    return;
+                                  }
+                                  if (activeStatus.kind === 'app-group' && activeStatus.group && !activeStatus.group.suggested) {
                                     dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
                                     clientRef.current?.joinActiveGroup(activeStatus.group, win.streamTargetId, getSurfaceSize());
                                     return;
