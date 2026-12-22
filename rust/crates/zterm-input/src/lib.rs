@@ -6,6 +6,9 @@ mod windows_ime_table;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub mod windows_keyboard_table;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub mod windows_key_injection_policy;
+pub mod input_policy;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub mod windows_gamepad;
 pub mod input_policy_chips;
 
@@ -14,32 +17,7 @@ pub use windows_gamepad::is_virtual_gamepad_available;
 static REMEMBERED_INPUT_BOX: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
 static LAST_CLICKED_WINDOW_POINT: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RememberedInputPointChoice {
-    UseVerifiedEditable,
-    UseLastWindowClick,
-    None,
-}
-
-// @table:decisions object=WindowFocus module=zterm_input
-pub const REMEMBERED_INPUT_POINT_RULES: &[(bool, Option<bool>, RememberedInputPointChoice)] = &[
-    (true, None, RememberedInputPointChoice::UseVerifiedEditable),
-    (false, Some(true), RememberedInputPointChoice::UseLastWindowClick),
-    (false, Some(false), RememberedInputPointChoice::None),
-];
-
-pub fn decide_remembered_input_point_choice(
-    has_verified_editable: bool,
-    has_last_window_click: bool,
-) -> RememberedInputPointChoice {
-    appsdk_table_engine::decide(
-        REMEMBERED_INPUT_POINT_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| row.0 == has_verified_editable && row.1.is_none_or(|v| v == has_last_window_click),
-        |row| Ok(row.2),
-    )
-    .expect("complete disjoint WindowFocus remembered input point rules")[0]
-}
+pub use crate::input_policy::{decide_remembered_input_point_choice, RememberedInputPointChoice};
 
 fn remembered_input_map() -> &'static Mutex<HashMap<(i32, u32), (f64, f64)>> {
     REMEMBERED_INPUT_BOX.get_or_init(|| Mutex::new(HashMap::new()))

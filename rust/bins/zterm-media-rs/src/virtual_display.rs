@@ -1,3 +1,4 @@
+use crate::virtual_display_policy::*;
 use zterm_capture_vt::VirtualDisplay;
 
 fn placement_state_path() -> Option<std::path::PathBuf> {
@@ -34,18 +35,6 @@ fn clear_persisted_placement_state() {
     if let Some(path) = placement_state_path() {
         let _ = std::fs::remove_file(path);
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct VirtualDisplayRestoreFacts {
-    has_orig_bounds: bool,
-    was_minimized: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct VirtualDisplayRestoreAction {
-    restore_orig_bounds: bool,
-    minimize_after_restore: bool,
 }
 
 fn pinned_apps_path() -> Option<std::path::PathBuf> {
@@ -140,68 +129,6 @@ pub(crate) fn restore_pinned_apps_to_virtual_display(
         save_pinned_apps_at(&path, &live_entries);
     }
     guards
-}
-
-// @table:decisions object=VirtualDisplayRestore module=virtual_display
-const VIRTUAL_DISPLAY_RESTORE_RULES: &[(VirtualDisplayRestoreFacts, VirtualDisplayRestoreAction)] = &[
-    (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: true,
-            was_minimized: false,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
-    ),
-    (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: true,
-            was_minimized: true,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
-    ),
-    (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: false,
-            was_minimized: false,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
-    ),
-    (
-        VirtualDisplayRestoreFacts {
-            has_orig_bounds: false,
-            was_minimized: true,
-        },
-        VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        },
-    ),
-];
-
-fn resolve_virtual_display_restore(
-    has_orig_bounds: bool,
-    was_minimized: bool,
-) -> VirtualDisplayRestoreAction {
-    let facts = VirtualDisplayRestoreFacts {
-        has_orig_bounds,
-        was_minimized,
-    };
-    appsdk_table_engine::find_rule(VIRTUAL_DISPLAY_RESTORE_RULES, |row| row.0 == facts)
-        .ok()
-        .flatten()
-        .map(|row| row.1)
-        .unwrap_or(VirtualDisplayRestoreAction {
-            restore_orig_bounds: false,
-            minimize_after_restore: true,
-        })
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -542,80 +469,6 @@ pub(crate) fn place_app_on_virtual_display(
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct MoveAppToDisplayFacts {
-    is_virtual_display: bool,
-    requested_fullscreen: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct MoveAppToDisplayAction {
-    pub(crate) fill_display: bool,
-    pub(crate) track_virtual_restore: bool,
-}
-
-// @table:decisions object=VirtualDisplay module=virtual_display
-const MOVE_APP_TO_DISPLAY_RULES: &[(MoveAppToDisplayFacts, MoveAppToDisplayAction)] = &[
-    (
-        MoveAppToDisplayFacts {
-            is_virtual_display: true,
-            requested_fullscreen: true,
-        },
-        MoveAppToDisplayAction {
-            fill_display: true,
-            track_virtual_restore: true,
-        },
-    ),
-    (
-        MoveAppToDisplayFacts {
-            is_virtual_display: true,
-            requested_fullscreen: false,
-        },
-        MoveAppToDisplayAction {
-            fill_display: false,
-            track_virtual_restore: true,
-        },
-    ),
-    (
-        MoveAppToDisplayFacts {
-            is_virtual_display: false,
-            requested_fullscreen: true,
-        },
-        MoveAppToDisplayAction {
-            fill_display: true,
-            track_virtual_restore: false,
-        },
-    ),
-    (
-        MoveAppToDisplayFacts {
-            is_virtual_display: false,
-            requested_fullscreen: false,
-        },
-        MoveAppToDisplayAction {
-            fill_display: false,
-            track_virtual_restore: false,
-        },
-    ),
-];
-
-pub(crate) fn resolve_move_app_to_display(
-    is_virtual_display: bool,
-    requested_fullscreen: bool,
-) -> MoveAppToDisplayAction {
-    let facts = MoveAppToDisplayFacts {
-        is_virtual_display,
-        requested_fullscreen,
-    };
-    appsdk_table_engine::find_rule(MOVE_APP_TO_DISPLAY_RULES, |row| row.0 == facts)
-        .ok()
-        .flatten()
-        .map(|row| row.1)
-        .unwrap_or(MoveAppToDisplayAction {
-            fill_display: requested_fullscreen,
-            track_virtual_restore: is_virtual_display,
-        })
-}
-
 pub(crate) fn compute_move_target_rect(
     display_bounds: (f64, f64, f64, f64),
     orig_bounds: (f64, f64, f64, f64),
@@ -759,42 +612,6 @@ impl SharedVirtualDisplayManager {
         }
         Ok((lease, false))
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct VirtualDisplaySubscriberRankFacts {
-    pub is_focused: bool,
-    pub video_paused: bool,
-    pub is_lan_direct: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct VirtualDisplaySubscriberRankRule {
-    when: fn(&VirtualDisplaySubscriberRankFacts) -> bool,
-    priority_tier: u8,
-}
-
-// Last-writer-wins virtual display resolution policy: whoever requested a size change most recently takes effect.
-// @table:decisions object=VirtualDisplay module=virtual_display
-const VIRTUAL_DISPLAY_RESIZE_POLICY_RULES: &[VirtualDisplaySubscriberRankRule] = &[
-    VirtualDisplaySubscriberRankRule {
-        when: |f| !f.video_paused,
-        priority_tier: 0,
-    },
-    VirtualDisplaySubscriberRankRule {
-        when: |_| true,
-        priority_tier: 0,
-    },
-];
-
-pub(crate) fn rank_virtual_display_subscriber(facts: VirtualDisplaySubscriberRankFacts) -> u8 {
-    appsdk_table_engine::decide(
-        VIRTUAL_DISPLAY_RESIZE_POLICY_RULES,
-        appsdk_table_engine::Mode::Ordered,
-        |row| (row.when)(&facts),
-        |row| Ok(row.priority_tier),
-    )
-    .expect("complete virtual display resize policy rules")[0]
 }
 
 pub(crate) fn select_virtual_display_target_size(

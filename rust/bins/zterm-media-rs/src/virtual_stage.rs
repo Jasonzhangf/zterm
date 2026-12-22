@@ -1,3 +1,4 @@
+use crate::virtual_stage_policy::*;
 use crate::media_chips::{
     stage_grid_geometry_chips, StageFontTierSpec, StageGridGeometryHotInput,
     DEFAULT_STAGE_GEOMETRY_COLD_POLICY, STAGE_FONT_TIER_TABLE,
@@ -582,22 +583,6 @@ pub(crate) fn pack_fixed_slots_non_overlapping(
 
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum StreamPlacement {
-    Observe,
-    CaptureHere,
-    PlaceSelected,
-}
-
-// (explicit_target, needs_placement) -> placement mode
-// @table:decisions object=StreamPlacement module=virtual_stage
-const WINDOW_RULES: &[FlagRow<StreamPlacement, 2>] = &[
-    FlagRow { when: [NOT, NOT], out: StreamPlacement::Observe },
-    FlagRow { when: [NOT, IS], out: StreamPlacement::Observe },
-    FlagRow { when: [IS, NOT], out: StreamPlacement::CaptureHere },
-    FlagRow { when: [IS, IS], out: StreamPlacement::PlaceSelected },
-];
-
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) type WindowRequest = (u64, Vec<(i32, u32, String)>);
 
@@ -626,23 +611,6 @@ pub(crate) fn requested_surface_lost(
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-// (has_requested, any_visible) -> surface lost
-// @table:decisions object=RequestedSurface module=virtual_stage
-const SURFACE_RULES: &[FlagRow<bool, 2>] = &[
-    FlagRow { when: [NOT, NOT], out: false },
-    FlagRow { when: [IS, IS], out: false },
-    FlagRow { when: [IS, NOT], out: true },
-];
-
-// (registered, taken) -> claim live cell
-// @table:decisions object=LiveCell module=virtual_stage
-const CELL_RULES: &[FlagRow<bool, 2>] = &[
-    FlagRow { when: [NOT, NOT], out: true },
-    FlagRow { when: [NOT, IS], out: false },
-    FlagRow { when: [IS, NOT], out: false },
-    FlagRow { when: [IS, IS], out: false },
-];
-
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
 /// capacity-bounded row-major placement, LRU eviction, one-click relayout, and
 /// continuous bounds monitoring.
@@ -667,22 +635,6 @@ pub(crate) struct DesktopStageManager {
     failed_restores: HashSet<(i32, u32)>,
     applied: HashMap<(i32, u32), StageSlotRect>,
 }
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WorkspacePlacementBeginAction {
-    StartNew,
-    JoinSameConn,
-    Reject,
-}
-
-// (has_pending, has_conn, same_conn_owner) -> begin action
-// @table:decisions object=DesktopStage module=virtual_stage
-const WORKSPACE_PLACEMENT_BEGIN_RULES: &[FlagRow<WorkspacePlacementBeginAction, 3>] = &[
-    FlagRow { when: [NOT, ANY, ANY], out: WorkspacePlacementBeginAction::StartNew },
-    FlagRow { when: [IS, IS, IS], out: WorkspacePlacementBeginAction::JoinSameConn },
-    FlagRow { when: [IS, IS, NOT], out: WorkspacePlacementBeginAction::Reject },
-    FlagRow { when: [IS, NOT, ANY], out: WorkspacePlacementBeginAction::Reject },
-];
 
 // Acquired under stage_transition. A pending candidate owns the undo record
 // until explicit client commit, cancellation or stream teardown.

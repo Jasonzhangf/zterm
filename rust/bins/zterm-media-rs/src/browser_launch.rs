@@ -1,3 +1,5 @@
+use crate::browser_launch_policy::{decide_remote_app_launch_action, BROWSER_PRIORITY_RULES};
+pub use crate::browser_launch_policy::RemoteAppLaunchAction;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -162,15 +164,6 @@ const BROWSER_SPECS: &[BrowserSpec] = &[
         ],
         path_bins: &["microsoft-edge", "microsoft-edge-stable"],
     },
-];
-
-// (has_ego, has_chrome, has_chromium, has_edge) -> winning BrowserKind
-// @table:decisions object=DesktopStage module=browser_launch
-const BROWSER_PRIORITY_RULES: &[(bool, Option<bool>, Option<bool>, Option<bool>, BrowserKind)] = &[
-    (true, None, None, None, BrowserKind::EgoLite),
-    (false, Some(true), None, None, BrowserKind::GoogleChrome),
-    (false, Some(false), Some(true), None, BrowserKind::Chromium),
-    (false, Some(false), Some(false), Some(true), BrowserKind::MicrosoftEdge),
 ];
 
 const BROWSER_BUNDLE_IDS: &[&str] = &[
@@ -602,27 +595,6 @@ pub fn ensure_and_discover_browser_window(
     Err("浏览器已启动，但未检测到可见窗口，请重试。")
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RemoteAppLaunchAction {
-    LaunchBrowser,
-    LaunchAppByBundle,
-    LaunchAppByName,
-    RejectInvalid,
-}
-
-// @table:decisions object=DesktopStage module=browser_launch
-const REMOTE_APP_LAUNCH_POLICY_RULES: &[(bool, bool, bool, RemoteAppLaunchAction)] = &[
-    // (is_browser, has_valid_bundle, has_valid_name, action)
-    (true, false, false, RemoteAppLaunchAction::LaunchBrowser),
-    (true, true, false, RemoteAppLaunchAction::LaunchBrowser),
-    (true, false, true, RemoteAppLaunchAction::LaunchBrowser),
-    (true, true, true, RemoteAppLaunchAction::LaunchBrowser),
-    (false, true, false, RemoteAppLaunchAction::LaunchAppByBundle),
-    (false, true, true, RemoteAppLaunchAction::LaunchAppByBundle),
-    (false, false, true, RemoteAppLaunchAction::LaunchAppByName),
-    (false, false, false, RemoteAppLaunchAction::RejectInvalid),
-];
-
 pub fn is_safe_launch_identifier(raw: &str) -> bool {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > 160 {
@@ -630,26 +602,6 @@ pub fn is_safe_launch_identifier(raw: &str) -> bool {
     }
     !trimmed.chars().any(|ch| ch.is_control() || ch == '/' || ch == '\\' || ch == '\0')
         && !trimmed.starts_with('-')
-}
-
-pub fn decide_remote_app_launch_action(
-    kind: &str,
-    app_bundle_id: Option<&str>,
-    app_name: Option<&str>,
-) -> RemoteAppLaunchAction {
-    let is_browser = kind == "browser";
-    let has_valid_bundle = app_bundle_id.is_some_and(is_safe_launch_identifier);
-    let has_valid_name = app_name.is_some_and(is_safe_launch_identifier);
-    if kind != "browser" && kind != "app" {
-        return RemoteAppLaunchAction::RejectInvalid;
-    }
-    appsdk_table_engine::find_rule(REMOTE_APP_LAUNCH_POLICY_RULES, |r| {
-        r.0 == is_browser && r.1 == has_valid_bundle && r.2 == has_valid_name
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.3)
-    .unwrap_or(RemoteAppLaunchAction::RejectInvalid)
 }
 
 pub fn launch_remote_window_target(

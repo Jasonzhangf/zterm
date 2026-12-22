@@ -3,32 +3,16 @@
 //! Request metadata may narrow that authority (overview), never enlarge it.
 use crate::encoder_pool::ActiveStreamOwner;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Action {
-    ReadCatalog,
-    Preview,
-    CaptureWindow,
-    CaptureDisplay,
-    Compose,
-    Place,
-    Commit,
-    Focus,
-    Input,
-}
-use Action::*;
+pub(crate) use crate::workspace_access_policy::Action;
+use crate::workspace_access_policy::Action::*;
+use crate::workspace_access_policy::{authorize_grant, Grant, Kind, GRANTS};
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Resource {
     Catalog,
     Display,
     Window(i32, u32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Catalog,
-    Display,
-    Window,
 }
 
 #[derive(Clone, Copy)]
@@ -38,30 +22,6 @@ pub(crate) struct Session {
     pub overview: bool,
     pub pending: bool,
 }
-
-// Each action has a separate grant. A successful catalog read or capture
-// cannot imply composition, placement or input. Candidate streams can only
-// publish after a separate commit check. A session cannot assert its own role.
-type Grant = (Action, Kind, bool, bool); // action, resource, overview, pending
-                                         // @table:decisions object=WorkspaceAction module=workspace_access
-const GRANTS: &[Grant] = &[
-    (ReadCatalog, Kind::Catalog, false, false),
-    (ReadCatalog, Kind::Catalog, true, false),
-    (Preview, Kind::Window, true, false),
-    (Preview, Kind::Display, true, false),
-    (CaptureWindow, Kind::Window, false, false),
-    (CaptureWindow, Kind::Window, true, false),
-    (CaptureDisplay, Kind::Display, false, false),
-    (CaptureDisplay, Kind::Display, true, false),
-    (Compose, Kind::Window, false, false),
-    (Place, Kind::Window, false, false),
-    (Commit, Kind::Window, false, true),
-    (Commit, Kind::Display, false, true),
-    (Focus, Kind::Window, false, false),
-    (Focus, Kind::Display, false, false),
-    (Input, Kind::Window, false, false),
-    (Input, Kind::Display, false, false),
-];
 
 impl Session {
     pub(crate) fn active(conn: u64, stream: &ActiveStreamOwner) -> Self {
@@ -92,14 +52,14 @@ impl Session {
             Resource::Window(pid, wid) if pid > 0 && wid > 0 => Kind::Window,
             Resource::Window(..) => return Err("workspace_window_invalid"),
         };
-        appsdk_table_engine::authorize(
+        authorize_grant(
             rules,
-            |row| *row == (action, kind, self.overview, self.pending),
-            |_| self.conn != 0 && self.conn == self.owner,
-            "workspace_action_denied",
-            |_| Ok(()),
+            action,
+            kind,
+            self.overview,
+            self.pending,
+            self.conn != 0 && self.conn == self.owner,
         )
-        .map(|_| ())
     }
 }
 

@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 // @table:objects module=zterm_media_rs
 pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("MediaHost", "hostId", "zterm-media-rs::AppState", "/api/status", "media", false),
+    ObjectRule::new("WsUpgradeAuth", "upgradeId", "ontology::WS_UPGRADE_AUTH_RULES", "/api/status", "ontology", false),
     ObjectRule::new("DesktopStage", "stageId", "virtual_stage::DesktopStageManager", "/api/status#desktopStage", "virtual_stage", true),
     ObjectRule::new("VirtualDisplay", "displayId", "virtual_display::Admission", "/api/targets", "virtual_display", true),
     ObjectRule::new("HardwareEncoder", "encoderKey", "encoder_pool::shared_encoders", "/api/status#activeEncoders", "encoder_pool", true),
@@ -259,30 +260,30 @@ pub enum WsAuthError {
     ForbiddenOrigin,
     UnauthorizedToken,
 }
+pub struct WsAuthRule {
+    pub has_cross_origin_header: bool,
+    pub token_valid: bool,
+    pub error: Option<WsAuthError>,
+}
+// @table:decisions object=WsUpgradeAuth module=ontology
+pub const WS_UPGRADE_AUTH_RULES: &[WsAuthRule] = &[
+    WsAuthRule { has_cross_origin_header: true, token_valid: true, error: Some(WsAuthError::ForbiddenOrigin) },
+    WsAuthRule { has_cross_origin_header: true, token_valid: false, error: Some(WsAuthError::ForbiddenOrigin) },
+    WsAuthRule { has_cross_origin_header: false, token_valid: false, error: Some(WsAuthError::UnauthorizedToken) },
+    WsAuthRule { has_cross_origin_header: false, token_valid: true, error: None },
+];
 pub fn authorize_ws_upgrade(
     has_cross_origin_header: bool,
     token_valid: bool,
 ) -> Result<(), WsAuthError> {
-    if has_cross_origin_header {
-        return Err(WsAuthError::ForbiddenOrigin);
-    }
-    let facts = WsUpgradeFacts {
-        has_cross_origin_header,
-        token_valid,
-    };
-    table_engine::authorize(
-        MEDIA_WS_PERMISSIONS,
-        |row| row.actor == "daemon_bridge" && row.channel == "ws_ipc" && row.target == "media.stream",
-        |row| row.effect == "allow",
-        "MEDIA_WS_FORBIDDEN",
-        |row| {
-            (row.guard)(&facts)
-                .then_some(())
-                .ok_or("MEDIA_WS_UNAUTHORIZED")
-        },
-    )
-    .map(|_| ())
-    .map_err(|_| WsAuthError::UnauthorizedToken)
+    WS_UPGRADE_AUTH_RULES
+        .iter()
+        .find(|row| {
+            row.has_cross_origin_header == has_cross_origin_header && row.token_valid == token_valid
+        })
+        .map(|row| row.error)
+        .unwrap_or(Some(WsAuthError::UnauthorizedToken))
+        .map_or(Ok(()), Err)
 }
 #[derive(Debug, Clone, Copy)]
 pub struct StreamAdmissionRule {
@@ -369,11 +370,10 @@ fn chip_validate_capture_source(
     cold: &StreamAdmissionColdPolicy,
     hot: StreamAdmissionInput,
 ) -> Result<SourceCheckedStreamFacts, String> {
-    if let Some(msg) = hot.virtual_admission_error {
-        if !hot.has_composite_virtual_display {
-            return Err(format!("SOURCE:{msg}"));
-        }
-    }
+    let virtual_rejection = hot
+        .virtual_admission_error
+        .filter(|_| !hot.has_composite_virtual_display)
+        .map(|msg| format!("SOURCE:{msg}"));
     let matched = cold
         .rules
         .iter()
@@ -388,28 +388,30 @@ fn chip_validate_capture_source(
                 && r.has_udp_turn.is_none_or(|v| v == hot.has_udp_turn)
         })
         .ok_or_else(|| "SOURCE:串流准入规则未命中。".to_string())?;
-    if let Some(rej) = matched.rejection {
-        if rej.starts_with("SOURCE:") {
-            return Err(rej.to_string());
-        }
-    }
-    Ok(SourceCheckedStreamFacts {
-        relay_only: hot.relay_only,
-        next_subscription_count: hot.next_subscription_count,
-        table_rejection: matched.rejection,
-    })
+    let rejection = matched
+        .rejection
+        .filter(|rej| rej.starts_with("SOURCE:"))
+        .map(str::to_string);
+    virtual_rejection
+        .or(rejection)
+        .map(|reason| Err(reason))
+        .unwrap_or(Ok(SourceCheckedStreamFacts {
+            relay_only: hot.relay_only,
+            next_subscription_count: hot.next_subscription_count,
+            table_rejection: matched.rejection,
+        }))
 }
 fn chip_validate_turn_transport(
     _cold: &StreamAdmissionColdPolicy,
     facts: SourceCheckedStreamFacts,
 ) -> Result<TransportCheckedStreamFacts, String> {
-    if let Some(rej) = facts.table_rejection {
-        return Err(rej.to_string());
-    }
-    Ok(TransportCheckedStreamFacts {
-        relay_only: facts.relay_only,
-        next_subscription_count: facts.next_subscription_count,
-    })
+    facts
+        .table_rejection
+        .map(|reason| Err(reason.to_string()))
+        .unwrap_or(Ok(TransportCheckedStreamFacts {
+            relay_only: facts.relay_only,
+            next_subscription_count: facts.next_subscription_count,
+        }))
 }
 fn chip_enforce_subscription_population(
     cold: &StreamAdmissionColdPolicy,
@@ -817,21 +819,16 @@ pub const NON_COMPETING_SHELL_PROCESS_NAMES: &[&str] = &[
 
 pub fn is_non_competing_shell_process_path(path: &str) -> bool {
     let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
     let lowered = trimmed.to_ascii_lowercase();
     let basename = lowered.rsplit(['/', '\\']).next().unwrap_or(lowered.as_str());
     let basename_no_ext = basename.strip_suffix(".exe").unwrap_or(basename);
-    if NON_COMPETING_SHELL_PROCESS_NAMES.contains(&basename_no_ext) {
-        return true;
-    }
-    lowered.split(['/', '\\']).any(|seg| {
-        seg.strip_suffix(".app")
-            .is_some_and(|bundle| NON_COMPETING_SHELL_PROCESS_NAMES.contains(&bundle))
-    })
+    let bundled = lowered
+        .split(['/', '\\'])
+        .filter_map(|seg| seg.strip_suffix(".app"))
+        .any(|bundle| NON_COMPETING_SHELL_PROCESS_NAMES.contains(&bundle));
+    !trimmed.is_empty()
+        && (NON_COMPETING_SHELL_PROCESS_NAMES.contains(&basename_no_ext) || bundled)
 }
-
 pub fn decide_app_stream_focus_lease_acquire(
     is_app_window: bool,
     allow_transient_release: bool,
