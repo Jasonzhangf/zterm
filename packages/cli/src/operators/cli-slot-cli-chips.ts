@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliSlotCliChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Slot Binding Launch & Server Identity Preflight Policy
@@ -132,61 +131,18 @@ export interface CliSlotBindingPreflightOutput {
     | null;
 }
 
-export const CLI_SLOT_BINDING_PREFLIGHT_CHIPS: CompositeChip<
+export const CLI_SLOT_BINDING_PREFLIGHT_CHIPS: WasmCliSlotCliChip<
   readonly CliSlotBindingPreflightRow[],
   CliSlotBindingPreflightHotInput,
   CliSlotBindingPreflightOutput
-> = bindTypedChips(
-  'cli_slot_cli.binding_preflight.chips',
-  'cli_slot_binding_preflight_facts',
-  'cli_slot_binding_preflight_plan',
-  [
-    chip<
-      readonly CliSlotBindingPreflightRow[],
-      CliSlotBindingPreflightHotInput,
-      ClassifiedSlotBindingPreflightFacts
-    >(
-      'classify_cli_slot_binding_preflight_facts',
-      'cli_slot_binding_preflight_facts',
-      'classified_cli_slot_binding_preflight_facts',
-      'Pure',
-      (_table, input) => ({
-        stage: input.stage,
-        bindingShapeValid:
-          input.hasCompleteIdentityStrings
-          && input.backendValid
-          && input.widthModeValid,
-        hasStoredAuth: input.hasStoredAuth,
-        authMatchesBinding: input.authMatchesBinding,
-        exactServerMatched:
-          input.matchingDeviceCount === 1 && input.daemonHostMatches,
-      }),
-    ),
-    chip<
-      readonly CliSlotBindingPreflightRow[],
-      ClassifiedSlotBindingPreflightFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotBindingPreflightRow[]; input: CliSlotBindingPreflightHotInput },
       CliSlotBindingPreflightOutput
-    >(
-      'decide_cli_slot_binding_preflight',
-      'classified_cli_slot_binding_preflight_facts',
-      'cli_slot_binding_preflight_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          stage: facts.stage,
-          bindingShapeValid: facts.bindingShapeValid,
-          hasStoredAuth: facts.hasStoredAuth,
-          authMatchesBinding: facts.authMatchesBinding,
-          exactServerMatched: facts.exactServerMatched,
-        });
-        return {
-          outcome: row.outcome,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_slot_cli_binding_preflight', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Slot List & Relay Device Presence Projection Policy
@@ -273,58 +229,18 @@ export interface CliSlotListProjectionOutput {
   readonly clientBadge: 'client:online' | 'client:offline';
 }
 
-export const CLI_SLOT_LIST_PROJECTION_CHIPS: CompositeChip<
+export const CLI_SLOT_LIST_PROJECTION_CHIPS: WasmCliSlotCliChip<
   readonly CliSlotListProjectionRow[],
   CliSlotListProjectionHotInput,
   CliSlotListProjectionOutput
-> = bindTypedChips(
-  'cli_slot_cli.list_projection.chips',
-  'cli_slot_list_projection_facts',
-  'cli_slot_list_projection_plan',
-  [
-    chip<
-      readonly CliSlotListProjectionRow[],
-      CliSlotListProjectionHotInput,
-      CliSlotListProjectionHotInput
-    >(
-      'classify_cli_slot_list_projection_facts',
-      'cli_slot_list_projection_facts',
-      'classified_cli_slot_list_projection_facts',
-      'Pure',
-      (_table, input) => ({
-        hasDirectory: input.hasDirectory,
-        slotFoundInDirectory: input.slotFoundInDirectory,
-        hasDaemon: input.hasDaemon,
-        daemonConnected: input.daemonConnected,
-        clientConnected: input.clientConnected,
-      }),
-    ),
-    chip<
-      readonly CliSlotListProjectionRow[],
-      CliSlotListProjectionHotInput,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotListProjectionRow[]; input: CliSlotListProjectionHotInput },
       CliSlotListProjectionOutput
-    >(
-      'decide_cli_slot_list_projection',
-      'classified_cli_slot_list_projection_facts',
-      'cli_slot_list_projection_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasDirectory: facts.hasDirectory,
-          slotFoundInDirectory: facts.slotFoundInDirectory,
-          hasDaemon: facts.hasDaemon,
-          daemonConnected: facts.daemonConnected,
-        });
-        return {
-          slotRowMode: row.slotRowMode,
-          slotStatusLabel: row.slotStatusLabel,
-          daemonBadge: row.daemonBadge,
-          clientBadge: facts.clientConnected ? 'client:online' : 'client:offline',
-        };
-      },
-    ),
-  ],
-);
+    >('cli_slot_cli_list_projection', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Slot Sync Scope Parsing & Success Copy Selection Policy
@@ -454,58 +370,18 @@ export interface CliSlotSyncScopeOutput {
   readonly messageTemplate: CliSlotSyncMessageTemplate;
 }
 
-export const CLI_SLOT_SYNC_SCOPE_CHIPS: CompositeChip<
+export const CLI_SLOT_SYNC_SCOPE_CHIPS: WasmCliSlotCliChip<
   readonly CliSlotSyncScopeRow[],
   CliSlotSyncScopeHotInput,
   CliSlotSyncScopeOutput
-> = bindTypedChips(
-  'cli_slot_cli.sync_scope.chips',
-  'cli_slot_sync_scope_facts',
-  'cli_slot_sync_scope_plan',
-  [
-    chip<
-      readonly CliSlotSyncScopeRow[],
-      CliSlotSyncScopeHotInput,
-      ClassifiedSlotSyncScopeFacts
-    >(
-      'classify_cli_slot_sync_scope_facts',
-      'cli_slot_sync_scope_facts',
-      'classified_cli_slot_sync_scope_facts',
-      'Pure',
-      (_table, input) => ({
-        direction: input.direction,
-        isSingleArg: input.argCount === 1,
-        firstArgIsAllFlag: input.firstArgIsAllFlag,
-        hasValidPositiveSlot:
-          input.parsedSlotNumber !== null && input.parsedSlotNumber >= 1,
-        hasZeroSyncedCount: input.syncedCount === 0,
-      }),
-    ),
-    chip<
-      readonly CliSlotSyncScopeRow[],
-      ClassifiedSlotSyncScopeFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotSyncScopeRow[]; input: CliSlotSyncScopeHotInput },
       CliSlotSyncScopeOutput
-    >(
-      'decide_cli_slot_sync_scope',
-      'classified_cli_slot_sync_scope_facts',
-      'cli_slot_sync_scope_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isSingleArg: facts.isSingleArg,
-          firstArgIsAllFlag: facts.firstArgIsAllFlag,
-          hasValidPositiveSlot: facts.hasValidPositiveSlot,
-          direction: facts.direction,
-          hasZeroSyncedCount: facts.hasZeroSyncedCount,
-        });
-        return {
-          scopeOutcome: row.scopeOutcome,
-          messageTemplate: row.messageTemplate,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_slot_cli_sync_scope', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Slot Set Flag Validation & Snapshot Preview Render Policy
@@ -630,52 +506,15 @@ interface ClassifiedSlotSetAndPreviewFacts {
   readonly snapshotStatus: 'available' | 'failed' | 'unavailable';
 }
 
-export const CLI_SLOT_SET_AND_PREVIEW_CHIPS: CompositeChip<
+export const CLI_SLOT_SET_AND_PREVIEW_CHIPS: WasmCliSlotCliChip<
   readonly CliSlotSetAndPreviewRow[],
   CliSlotSetAndPreviewHotInput,
   CliSlotSetAndPreviewAction
-> = bindTypedChips(
-  'cli_slot_cli.set_and_preview.chips',
-  'cli_slot_set_and_preview_facts',
-  'cli_slot_set_and_preview_action',
-  [
-    chip<
-      readonly CliSlotSetAndPreviewRow[],
-      CliSlotSetAndPreviewHotInput,
-      ClassifiedSlotSetAndPreviewFacts
-    >(
-      'classify_cli_slot_set_and_preview_facts',
-      'cli_slot_set_and_preview_facts',
-      'classified_cli_slot_set_and_preview_facts',
-      'Pure',
-      (_table, input) => ({
-        mode: input.mode,
-        hasValidSlot: input.hasValidSlot,
-        hasOptionSyntaxError: input.hasOptionSyntaxError,
-        widthModeSupported: input.widthModeSupported,
-        optionArgsMatchExpectedLength:
-          input.optionArgsLength === input.expectedOptionArgsLength,
-        snapshotStatus: input.snapshotStatus ?? 'available',
-      }),
-    ),
-    chip<
-      readonly CliSlotSetAndPreviewRow[],
-      ClassifiedSlotSetAndPreviewFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotSetAndPreviewRow[]; input: CliSlotSetAndPreviewHotInput },
       CliSlotSetAndPreviewAction
-    >(
-      'decide_cli_slot_set_and_preview_action',
-      'classified_cli_slot_set_and_preview_facts',
-      'cli_slot_set_and_preview_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          mode: facts.mode,
-          hasValidSlot: facts.hasValidSlot,
-          hasOptionSyntaxError: facts.hasOptionSyntaxError,
-          widthModeSupported: facts.widthModeSupported,
-          optionArgsMatchExpectedLength: facts.optionArgsMatchExpectedLength,
-          snapshotStatus: facts.snapshotStatus,
-        }).action,
-    ),
-  ],
-);
+    >('cli_slot_cli_set_and_preview', { table, input });
+  },
+};
