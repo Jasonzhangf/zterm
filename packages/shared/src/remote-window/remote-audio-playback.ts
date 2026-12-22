@@ -1,5 +1,5 @@
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export const AUTO_VIRTUAL_MIC_STORAGE_KEY = 'zterm:auto-virtual-mic:v1';
 export const AUTO_REMOTE_AUDIO_STORAGE_KEY = 'zterm:auto-remote-audio:v1';
@@ -122,11 +122,10 @@ export function resolveRemoteAudioCommand(facts: {
   desiredEnabled: boolean;
   active: boolean;
 }): 'start' | 'stop' | 'none' {
-  return l0TableDecide(REMOTE_AUDIO_COMMAND_RULES, {
-    streaming: facts.streaming,
-    desiredEnabled: facts.desiredEnabled,
-    active: facts.active,
-  }).command;
+  return evalNetworkWasm<{ table: typeof REMOTE_AUDIO_COMMAND_RULES; input: typeof facts }, { command: 'start' | 'stop' | 'none' }>(
+    'shared_remote_window_remote_audio_command',
+    { table: REMOTE_AUDIO_COMMAND_RULES, input: facts },
+  ).command;
 }
 
 export const readAutoVirtualMicEnabled = (): boolean =>

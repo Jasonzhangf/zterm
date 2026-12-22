@@ -58,6 +58,7 @@ pub mod android_traversal_relay;
 pub mod android_session_chips;
 pub mod android_terminal_chips;
 pub mod host_chips;
+pub mod shared_remote_window_chips;
 pub mod mac_chips;
 pub mod cli_sync;
 pub mod hub_policy;

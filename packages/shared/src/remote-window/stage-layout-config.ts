@@ -1,4 +1,5 @@
 import { createStorageSchemaTable } from '../fsm/storage-schema-table';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type RemoteWindowStageFontTierId = 'small' | 'medium' | 'large';
 
@@ -217,50 +218,46 @@ const ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP: Readonly<Record<string, AtlasBandwidth
   'dynamic-scale': 'extreme-dynamic-scale',
 });
 
+const ATLAS_STRATEGY_TABLES = {
+  rules: ATLAS_BANDWIDTH_STRATEGY_RULES,
+  axes: ATLAS_STRATEGY_AXES_TABLE,
+  aliases: ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP,
+} as const;
+
 export function resolveAtlasStrategyFromAxes(axes: AtlasStrategyAxes): AtlasBandwidthStrategy {
-  const row = ATLAS_STRATEGY_AXES_TABLE.find(
-    (entry) =>
-      entry.secondaryQuarterScale === Boolean(axes.secondaryQuarterScale)
-      && entry.secondaryLowFps === Boolean(axes.secondaryLowFps)
-      && entry.dynamicWeakNetScale === Boolean(axes.dynamicWeakNetScale),
-  );
-  return row?.strategy ?? DEFAULT_ATLAS_BANDWIDTH_STRATEGY;
+  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: AtlasStrategyAxes }, { strategy: AtlasBandwidthStrategy }>(
+    'shared_remote_window_atlas_from_axes',
+    { table: ATLAS_STRATEGY_TABLES, input: axes },
+  ).strategy;
 }
 
 export function decomposeAtlasBandwidthStrategy(
   strategy: AtlasBandwidthStrategy | string | null | undefined,
   fallbackScalingBool?: boolean,
 ): AtlasStrategyAxes {
-  const spec = resolveAtlasBandwidthStrategySpec(strategy, fallbackScalingBool);
-  return {
-    secondaryQuarterScale: spec.primarySecondaryScaling,
-    secondaryLowFps: spec.secondaryFpsThrottle,
-    dynamicWeakNetScale: spec.allowDynamicResolutionScale,
-  };
+  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: { strategy: AtlasBandwidthStrategy | string | null | undefined; fallbackScalingBool?: boolean } }, AtlasStrategyAxes>(
+    'shared_remote_window_atlas_decompose_strategy',
+    { table: ATLAS_STRATEGY_TABLES, input: { strategy, fallbackScalingBool } },
+  );
 }
 
 export function normalizeAtlasBandwidthStrategy(
   raw: unknown,
   fallbackScalingBool?: boolean,
 ): AtlasBandwidthStrategy {
-  if (typeof raw === 'string') {
-    const matched = ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP[raw.trim().toLowerCase()];
-    if (matched) return matched;
-  }
-  if (typeof fallbackScalingBool === 'boolean') {
-    return fallbackScalingBool ? 'primary-quarter' : 'uniform-native';
-  }
-  return DEFAULT_ATLAS_BANDWIDTH_STRATEGY;
+  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: { strategy: unknown; fallbackScalingBool?: boolean } }, { strategy: AtlasBandwidthStrategy }>(
+    'shared_remote_window_atlas_normalize_strategy',
+    { table: ATLAS_STRATEGY_TABLES, input: { strategy: raw, fallbackScalingBool } },
+  ).strategy;
 }
 
 export function resolveAtlasBandwidthStrategySpec(
   strategy: AtlasBandwidthStrategy | string | null | undefined,
   fallbackScalingBool?: boolean,
 ): AtlasBandwidthStrategyRule {
-  const normalized = normalizeAtlasBandwidthStrategy(strategy, fallbackScalingBool);
-  return (
-    ATLAS_BANDWIDTH_STRATEGY_RULES.find((row) => row.strategy === normalized)
-    ?? ATLAS_BANDWIDTH_STRATEGY_RULES[0]!
+  return evalNetworkWasm<{ table: typeof ATLAS_STRATEGY_TABLES; input: { strategy: AtlasBandwidthStrategy | string | null | undefined; fallbackScalingBool?: boolean } }, AtlasBandwidthStrategyRule>(
+    'shared_remote_window_atlas_strategy_spec',
+    { table: ATLAS_STRATEGY_TABLES, input: { strategy, fallbackScalingBool } },
   );
 }
 

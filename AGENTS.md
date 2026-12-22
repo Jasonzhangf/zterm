@@ -55,6 +55,7 @@
 - `android/docs/decisions/2026-12-22-mac-operators-chips-truth.md`：macOS operator 的 47 条决策电路去重为 `zterm-network::mac_chips` Rust 编译期电路，TS 仅留 WASM 薄壳
 - `android/docs/decisions/2026-12-22-android-terminal-chips-truth.md`：Android Terminal/Remote Window 前端 47 条决策电路迁入 `zterm-network::android_terminal_chips` Rust 编译期电路，TS 仅留 WASM 薄壳
 - `android/docs/decisions/2026-12-22-host-admission-chips-truth.md`：Windows/iOS host 准入的 3 条 legacy 电路迁入 `zterm-network::host_chips` Rust 编译期电路，TS 仅留 WASM 薄壳
+- `android/docs/decisions/2026-12-22-shared-remote-window-table-chips-truth.md`：Shared Remote Window 12 个 TS 决策表文件的 22 条策略电路迁入 `zterm-network::shared_remote_window_chips` Rust 编译期电路，TS 仅留 WASM 薄壳
 - `android/docs/decisions/2026-12-22-receiver-engine-chips-truth.md`：Receiver engine stats fold/health/decode-stall/peer-lifecycle 去重为 `receiver_engine.rs` Rust 编译期电路，TS 薄壳直连 WASM
 - `android/docs/decisions/2026-12-22-recovery-gate-chips-truth.md`：Reconnect/keyframe recovery gate 去重为 `recovery_gate.rs` Rust 编译期电路，TS 薄壳直连 WASM 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-file-transfer-resume-chips-truth.md`：resumable file-transfer proof/chunk 门禁/完成校验/resume 事件/进度/父目录策略芯片（`zterm-network` `file_transfer_resume.rs`）与 `file-transfer-resume.ts` WASM 薄壳边界

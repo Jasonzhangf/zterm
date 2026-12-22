@@ -1,4 +1,4 @@
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export interface StageSideGutterPolicyRow {
   readonly blocked: boolean;
@@ -37,33 +37,8 @@ export function resolveStageSideGutterLayout(params: {
   readonly immersiveFullscreen?: boolean;
   readonly controlsVisible?: boolean;
 }): StageSideGutterLayout {
-  const {
-    stageWidth,
-    stageHeight,
-    contentRect,
-    pipActive = false,
-    immersiveFullscreen = false,
-    controlsVisible = true,
-  } = params;
-  const blocked = pipActive || immersiveFullscreen || !controlsVisible || !contentRect || stageWidth <= 0 || stageHeight < STAGE_SIDE_GUTTER_MIN_HEIGHT_PX;
-  const leftGutterPx = contentRect ? Math.max(0, Math.floor(contentRect.left)) : 0;
-  const rightGutterPx = contentRect ? Math.max(0, Math.floor(stageWidth - (contentRect.left + contentRect.width))) : 0;
-  const hasSideRoom = leftGutterPx >= STAGE_SIDE_GUTTER_MIN_PX && rightGutterPx >= STAGE_SIDE_GUTTER_MIN_PX;
-  const decision = l0TableDecide(STAGE_SIDE_GUTTER_RULES, { blocked, hasSideRoom });
-  if (decision.mode !== 'side-rails') {
-    return {
-      mode: 'corner-dock',
-      leftGutterPx,
-      rightGutterPx,
-      leftRailWidth: 0,
-      rightRailWidth: 0,
-    };
-  }
-  return {
-    mode: 'side-rails',
-    leftGutterPx,
-    rightGutterPx,
-    leftRailWidth: clamp(leftGutterPx - STAGE_SIDE_GUTTER_MARGIN_PX, STAGE_SIDE_GUTTER_MIN_RAIL_WIDTH_PX, STAGE_SIDE_GUTTER_MAX_RAIL_WIDTH_PX),
-    rightRailWidth: clamp(rightGutterPx - STAGE_SIDE_GUTTER_MARGIN_PX, STAGE_SIDE_GUTTER_MIN_RAIL_WIDTH_PX, STAGE_SIDE_GUTTER_MAX_RAIL_WIDTH_PX),
-  };
+  return evalNetworkWasm<{ table: typeof STAGE_SIDE_GUTTER_RULES; input: typeof params }, StageSideGutterLayout>(
+    'shared_remote_window_stage_side_gutter',
+    { table: STAGE_SIDE_GUTTER_RULES, input: params },
+  );
 }

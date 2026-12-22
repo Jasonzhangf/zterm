@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { evalNetworkWasm } from './zterm-network-wasm';
 import type { HostSharedGroupStatus } from '../connection/remote-window-shared-group-probe';
 
 export type SourcePickerKindId = 'tui' | 'stream' | 'host-browser';
@@ -20,12 +20,10 @@ export function resolveVisiblePickerKinds(params: {
   readonly supportsStream: boolean;
   readonly hasBrowserCapability: boolean;
 }): readonly SourcePickerKindId[] {
-  const row = decideRow(
-    VISIBLE_PICKER_KINDS_RULES,
-    (r) => r.supportsStream === params.supportsStream
-      && (r.hasBrowserCapability === null || r.hasBrowserCapability === params.hasBrowserCapability),
-  );
-  return row.kinds;
+  return evalNetworkWasm<{ table: typeof VISIBLE_PICKER_KINDS_RULES; input: typeof params }, { kinds: readonly SourcePickerKindId[] }>(
+    'shared_remote_window_source_picker_visible_kinds',
+    { table: VISIBLE_PICKER_KINDS_RULES, input: params },
+  ).kinds;
 }
 
 export interface SharedGroupCardVisibilityRule {
@@ -48,12 +46,10 @@ export function resolveHostSharedGroupCardVisibility(params: {
   readonly supportsStream: boolean;
   readonly groupStatus: HostSharedGroupStatus;
 }): { readonly showInSharedSection: boolean } {
-  const row = decideRow(
-    HOST_SHARED_GROUP_CARD_VISIBILITY_RULES,
-    (r) => r.supportsStream === params.supportsStream
-      && (r.groupStatus === null || r.groupStatus === params.groupStatus),
+  return evalNetworkWasm<{ table: typeof HOST_SHARED_GROUP_CARD_VISIBILITY_RULES; input: typeof params }, { readonly showInSharedSection: boolean }>(
+    'shared_remote_window_source_picker_shared_group',
+    { table: HOST_SHARED_GROUP_CARD_VISIBILITY_RULES, input: params },
   );
-  return { showInSharedSection: row.showInSharedSection };
 }
 
 export interface HostLauncherActions {
@@ -146,11 +142,8 @@ export function resolveHostLauncherActions(params: {
   readonly hasLiveOrSavedGroup: boolean;
   readonly hasBrowserCapability: boolean;
 }): HostLauncherActions {
-  const row = decideRow(
-    HOST_LAUNCHER_ACTIONS_RULES,
-    (r) => r.supportsStream === params.supportsStream
-      && (r.hasLiveOrSavedGroup === null || r.hasLiveOrSavedGroup === params.hasLiveOrSavedGroup)
-      && (r.hasBrowserCapability === null || r.hasBrowserCapability === params.hasBrowserCapability),
-  );
-  return row.actions;
+  return evalNetworkWasm<{ table: typeof HOST_LAUNCHER_ACTIONS_RULES; input: typeof params }, { actions: HostLauncherActions }>(
+    'shared_remote_window_source_picker_launcher',
+    { table: HOST_LAUNCHER_ACTIONS_RULES, input: params },
+  ).actions;
 }

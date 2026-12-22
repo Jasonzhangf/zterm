@@ -1,4 +1,4 @@
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export interface ThumbnailProjectionFacts {
   readonly hasValidSource: boolean;
@@ -52,99 +52,8 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 export function computeThumbnailCanvasDrawRect(
   params: ComputeThumbnailDrawRectParams,
 ): ThumbnailDrawPlan {
-  const {
-    videoWidth,
-    videoHeight,
-    layoutWidth,
-    layoutHeight,
-    slotOffsetX,
-    slotOffsetY,
-    slotWidth,
-    slotHeight,
-    containerWidth,
-    containerHeight,
-    devicePixelRatio = 1,
-    isAtlas,
-  } = params;
-
-  const hasValidSource =
-    Number.isFinite(videoWidth) && videoWidth > 0
-    && Number.isFinite(videoHeight) && videoHeight > 0
-    && Number.isFinite(layoutWidth) && layoutWidth > 0
-    && Number.isFinite(layoutHeight) && layoutHeight > 0
-    && Number.isFinite(slotWidth) && slotWidth > 0
-    && Number.isFinite(slotHeight) && slotHeight > 0;
-  const hasValidContainer =
-    Number.isFinite(containerWidth) && containerWidth > 0
-    && Number.isFinite(containerHeight) && containerHeight > 0;
-
-  // Reject out-of-range atlas slots so transient layout updates cannot crop across tiles.
-  // Note: atlas layouts may use normalized 10000x10000 coordinates regardless of video aspect ratio.
-  const slotWithinLayout = hasValidSource
-    && slotOffsetX >= 0
-    && slotOffsetY >= 0
-    && slotOffsetX + slotWidth <= layoutWidth + 1
-    && slotOffsetY + slotHeight <= layoutHeight + 1;
-
-  const decision = l0TableDecide(THUMBNAIL_PROJECTION_RULES, {
-    hasValidSource,
-    hasValidContainer,
-    slotWithinLayout,
-    isAtlas,
-  });
-
-  if (decision.action === 'skip') {
-    return { action: 'skip' };
-  }
-
-  const scaleX = videoWidth / layoutWidth;
-  const scaleY = videoHeight / layoutHeight;
-  const maxX = Math.max(0, Math.floor(videoWidth) - 1);
-  const maxY = Math.max(0, Math.floor(videoHeight) - 1);
-  const sx = clamp(Math.floor(slotOffsetX * scaleX), 0, maxX);
-  const sy = clamp(Math.floor(slotOffsetY * scaleY), 0, maxY);
-  const sw = clamp(Math.round(slotWidth * scaleX), 1, Math.max(1, Math.floor(videoWidth) - sx));
-  const sh = clamp(Math.round(slotHeight * scaleY), 1, Math.max(1, Math.floor(videoHeight) - sy));
-
-  const dpr = clamp(Number.isFinite(devicePixelRatio) ? devicePixelRatio : 1, 1, 2);
-  const canvasWidth = clamp(Math.round(containerWidth * dpr), 1, 640);
-  const canvasHeight = clamp(Math.round(containerHeight * dpr), 1, 640);
-
-  const sourceAspect = sw / Math.max(1, sh);
-  const containerAspect = canvasWidth / Math.max(1, canvasHeight);
-  const aspectDelta = Math.abs(sourceAspect - containerAspect) / Math.max(sourceAspect, containerAspect);
-  if (aspectDelta <= 0.08) {
-    return {
-      action: 'draw-contain-cleared',
-      canvasWidth,
-      canvasHeight,
-      sx,
-      sy,
-      sw,
-      sh,
-      dx: 0,
-      dy: 0,
-      dw: canvasWidth,
-      dh: canvasHeight,
-    };
-  }
-  const fitScale = Math.min(canvasWidth / sw, canvasHeight / sh);
-  const dw = Math.max(1, Math.round(sw * fitScale));
-  const dh = Math.max(1, Math.round(sh * fitScale));
-  const dx = Math.round((canvasWidth - dw) / 2);
-  const dy = Math.round((canvasHeight - dh) / 2);
-
-  return {
-    action: 'draw-contain-cleared',
-    canvasWidth,
-    canvasHeight,
-    sx,
-    sy,
-    sw,
-    sh,
-    dx,
-    dy,
-    dw,
-    dh,
-  };
+  return evalNetworkWasm<{ table: typeof THUMBNAIL_PROJECTION_RULES; input: ComputeThumbnailDrawRectParams }, ThumbnailDrawPlan>(
+    'shared_remote_window_thumbnail_projection',
+    { table: THUMBNAIL_PROJECTION_RULES, input: params },
+  );
 }

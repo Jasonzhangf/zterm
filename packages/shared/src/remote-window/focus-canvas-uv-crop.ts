@@ -1,4 +1,4 @@
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type FocusCanvasBackend = 'webgl2' | 'webgl1' | '2d';
 
@@ -20,11 +20,10 @@ const FOCUS_CANVAS_BACKEND_RULES = Object.freeze([
  * Pure table-driven backend selector for the focus display canvas.
  */
 export function resolveFocusCanvasBackend(facts: FocusCanvasBackendFacts): FocusCanvasBackend {
-  return l0TableDecide(FOCUS_CANVAS_BACKEND_RULES, {
-    contextLost: Boolean(facts.contextLost),
-    webgl2Available: Boolean(facts.webgl2Available),
-    webgl1Available: Boolean(facts.webgl1Available),
-  }).backend;
+  return evalNetworkWasm<{ table: typeof FOCUS_CANVAS_BACKEND_RULES; input: FocusCanvasBackendFacts }, { backend: FocusCanvasBackend }>(
+    'shared_remote_window_focus_canvas_backend',
+    { table: FOCUS_CANVAS_BACKEND_RULES, input: facts },
+  ).backend;
 }
 
 export interface ComputeAtlasFocusUvCropParams {
@@ -57,30 +56,9 @@ const clamp = (value: number, min: number, max: number): number =>
  * Compute a normalized GPU UV rect `{ u0, v0, u1, v1 }` clamped to `[0, 1]`.
  * Degenerate or non-finite inputs safely yield the full-frame UV rect.
  */
-export function computeAtlasFocusUvCrop(
-  params: ComputeAtlasFocusUvCropParams,
-): FocusCanvasUvCrop {
-  const { videoWidth, videoHeight, cropX, cropY, cropW, cropH } = params;
-  const hasValidVideo =
-    Number.isFinite(videoWidth) && videoWidth > 0
-    && Number.isFinite(videoHeight) && videoHeight > 0;
-  const hasValidCrop =
-    Number.isFinite(cropX) && Number.isFinite(cropY)
-    && Number.isFinite(cropW) && cropW > 0
-    && Number.isFinite(cropH) && cropH > 0;
-
-  const decision = l0TableDecide(ATLAS_FOCUS_UV_CROP_RULES, {
-    hasValidVideo,
-    hasValidCrop,
-  });
-
-  if (decision.mode === 'full-frame') {
-    return { u0: 0, v0: 0, u1: 1, v1: 1 };
-  }
-
-  const u0 = clamp(cropX / videoWidth, 0, 1);
-  const v0 = clamp(cropY / videoHeight, 0, 1);
-  const u1 = clamp((cropX + cropW) / videoWidth, u0, 1);
-  const v1 = clamp((cropY + cropH) / videoHeight, v0, 1);
-  return { u0, v0, u1, v1 };
+export function computeAtlasFocusUvCrop(params: ComputeAtlasFocusUvCropParams): FocusCanvasUvCrop {
+  return evalNetworkWasm<{ table: typeof ATLAS_FOCUS_UV_CROP_RULES; input: ComputeAtlasFocusUvCropParams }, FocusCanvasUvCrop>(
+    'shared_remote_window_atlas_focus_uv_crop',
+    { table: ATLAS_FOCUS_UV_CROP_RULES, input: params },
+  );
 }
