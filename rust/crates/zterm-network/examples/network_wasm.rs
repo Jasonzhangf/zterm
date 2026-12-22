@@ -224,6 +224,14 @@ use zterm_network::cli_mirror_consumer::{
     CliMirrorFrameRejectionRequest, CliMirrorHeadEpochOutput, CliMirrorHeadEpochRequest,
     CliMirrorVisibleRequestRequest, DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY,
 };
+use zterm_network::cli_slots::{
+    cli_slots_mutation_outcome_chips, cli_slots_preview_verify_chips,
+    cli_slots_server_match_chips, cli_slots_session_match_chips,
+    CliSlotMutationOutcomeOutput, CliSlotMutationOutcomeRequest,
+    CliSlotPreviewVerifyOutput, CliSlotPreviewVerifyRequest, CliSlotServerMatchOutput,
+    CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
+    DEFAULT_CLI_SLOTS_COLD_POLICY,
+};
 use zterm_network::hub_policy::{
     hub_best_route_chips, hub_clipboard_filter_chips, hub_clipboard_idempotent_sync_chips,
     hub_storage_selection_chips, BestRouteRequest, ClipboardFilterRequest,
@@ -1519,6 +1527,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_hub_option_classify" => {
             let r: CliHubOptionClassifyRequest = parse(req)?;
             let out = cli_hub_option_classify_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_slots_server_match" => {
+            let r: CliSlotServerMatchRequest = parse(req)?;
+            let out: CliSlotServerMatchOutput = cli_slots_server_match_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_slots_session_match" => {
+            let r: CliSlotSessionMatchRequest = parse(req)?;
+            let out: CliSlotSessionMatchOutput = cli_slots_session_match_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_slots_preview_verify" => {
+            let r: CliSlotPreviewVerifyRequest = parse(req)?;
+            let out: CliSlotPreviewVerifyOutput = cli_slots_preview_verify_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_slots_mutation_outcome" => {
+            let r: CliSlotMutationOutcomeRequest = parse(req)?;
+            let out: CliSlotMutationOutcomeOutput = cli_slots_mutation_outcome_chips().run(&DEFAULT_CLI_SLOTS_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_mirror_effective_bounds" => {

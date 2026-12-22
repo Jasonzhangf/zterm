@@ -48,6 +48,7 @@ pub mod cli_client;
 pub mod cli_hub;
 pub mod cli_connection;
 pub mod cli_mirror_consumer;
+pub mod cli_slots;
 pub mod cli_sync;
 pub mod hub_policy;
 pub mod remote_window_stream;
