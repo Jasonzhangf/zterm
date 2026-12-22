@@ -232,6 +232,56 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::android_terminal_chips::{
+    android_terminal_terminal_keyboard_shell_height_chips,
+    android_terminal_terminal_keyboard_toggle_chips,
+    android_terminal_terminal_keyboard_ime_emit_chips,
+    android_terminal_terminal_keyboard_ime_key_route_chips,
+    android_terminal_terminal_quickbar_shell_surface_chips,
+    android_terminal_terminal_quickbar_draft_sync_chips,
+    android_terminal_terminal_quickbar_split_tool_chips,
+    android_terminal_terminal_quickbar_file_attach_chips,
+    android_terminal_terminal_quickbar_row_layout_chips,
+    android_terminal_terminal_page_pane_attach_chips,
+    android_terminal_terminal_page_tab_swipe_chips,
+    android_terminal_terminal_page_workspace_pane_close_chips,
+    android_terminal_terminal_page_workspace_restore_chips,
+    android_terminal_remote_window_overlay_video_primary_mode_chips,
+    android_terminal_remote_window_overlay_target_select_chips,
+    android_terminal_remote_window_overlay_fresh_target_match_chips,
+    android_terminal_remote_window_overlay_stream_setup_admit_chips,
+    android_terminal_remote_window_stream_starter_admission_intent_chips,
+    android_terminal_remote_window_stream_starter_video_profile_mode_chips,
+    android_terminal_remote_window_stream_starter_launch_dispatch_chips,
+    android_terminal_remote_window_stream_starter_settlement_policy_chips,
+    android_terminal_terminal_view_mirror_fixed_bounds_chips,
+    android_terminal_terminal_view_follow_scroll_guard_chips,
+    android_terminal_terminal_view_surface_layer_style_chips,
+    android_terminal_terminal_view_follow_scroll_target_chips,
+    android_terminal_remote_window_overlay_projection_close_dialog_chips,
+    android_terminal_remote_window_overlay_projection_aspect_resize_chips,
+    android_terminal_remote_window_overlay_projection_controller_disposition_chips,
+    android_terminal_remote_window_message_input_enqueue_chips,
+    android_terminal_remote_window_message_input_ack_chips,
+    android_terminal_remote_window_message_atlas_verify_chips,
+    android_terminal_remote_window_message_quality_settle_chips,
+    android_terminal_remote_window_video_quality_zoom_capture_chips,
+    android_terminal_remote_window_video_quality_pressure_classify_chips,
+    android_terminal_remote_window_video_quality_adaptive_step_chips,
+    android_terminal_remote_window_video_quality_initial_network_chips,
+    android_terminal_remote_window_surface_source_rect_chips,
+    android_terminal_remote_window_surface_pinch_disposition_chips,
+    android_terminal_remote_window_surface_classic_double_tap_chips,
+    android_terminal_remote_window_surface_wheel_route_chips,
+    android_terminal_remote_window_surface_workspace_pinch_stage_chips,
+    android_terminal_remote_window_surface_pinch_fullscreen_chips,
+    android_terminal_remote_window_surface_long_press_chips,
+    android_terminal_remote_window_docks_composer_ime_chips,
+    android_terminal_remote_window_docks_draft_ack_chips,
+    android_terminal_remote_window_docks_occlusion_chips,
+    android_terminal_remote_window_docks_pc_key_dispatch_chips,
+    DEFAULT_ANDROID_TERMINAL_COLD_POLICY, TerminalValueRequest,
+};
 use zterm_network::android_session_chips::{
     android_session_buffer_frame_repair_preflight_chips,
     android_session_buffer_head_pull_plan_chips, android_session_buffer_post_apply_followup_chips,
@@ -2455,6 +2505,241 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_group_member_sync" => {
             let r: GroupMemberSyncRequest = parse(req)?;
             let out = group_member_sync_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_keyboard_shell_height" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_keyboard_shell_height_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_keyboard_toggle" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_keyboard_toggle_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_keyboard_ime_emit" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_keyboard_ime_emit_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_keyboard_ime_key_route" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_keyboard_ime_key_route_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_quickbar_shell_surface" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_quickbar_shell_surface_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_quickbar_draft_sync" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_quickbar_draft_sync_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_quickbar_split_tool" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_quickbar_split_tool_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_quickbar_file_attach" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_quickbar_file_attach_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_quickbar_row_layout" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_quickbar_row_layout_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_page_pane_attach" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_page_pane_attach_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_page_tab_swipe" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_page_tab_swipe_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_page_workspace_pane_close" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_page_workspace_pane_close_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_page_workspace_restore" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_page_workspace_restore_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_overlay_video_primary_mode" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_overlay_video_primary_mode_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_overlay_target_select" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_overlay_target_select_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_overlay_fresh_target_match" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_overlay_fresh_target_match_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_overlay_stream_setup_admit" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_overlay_stream_setup_admit_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_stream_starter_admission_intent" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_stream_starter_admission_intent_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_stream_starter_video_profile_mode" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_stream_starter_video_profile_mode_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_stream_starter_launch_dispatch" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_stream_starter_launch_dispatch_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_stream_starter_settlement_policy" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_stream_starter_settlement_policy_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_view_mirror_fixed_bounds" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_view_mirror_fixed_bounds_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_view_follow_scroll_guard" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_view_follow_scroll_guard_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_view_surface_layer_style" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_view_surface_layer_style_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_terminal_view_follow_scroll_target" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_terminal_view_follow_scroll_target_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_overlay_projection_close_dialog" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_overlay_projection_close_dialog_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_overlay_projection_aspect_resize" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_overlay_projection_aspect_resize_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_overlay_projection_controller_disposition" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_overlay_projection_controller_disposition_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_message_input_enqueue" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_message_input_enqueue_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_message_input_ack" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_message_input_ack_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_message_atlas_verify" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_message_atlas_verify_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_message_quality_settle" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_message_quality_settle_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_video_quality_zoom_capture" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_video_quality_zoom_capture_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_video_quality_pressure_classify" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_video_quality_pressure_classify_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_video_quality_adaptive_step" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_video_quality_adaptive_step_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_video_quality_initial_network" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_video_quality_initial_network_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_surface_source_rect" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_surface_source_rect_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_surface_pinch_disposition" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_surface_pinch_disposition_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_surface_classic_double_tap" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_surface_classic_double_tap_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_surface_wheel_route" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_surface_wheel_route_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_surface_workspace_pinch_stage" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_surface_workspace_pinch_stage_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_surface_pinch_fullscreen" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_surface_pinch_fullscreen_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_surface_long_press" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_surface_long_press_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_docks_composer_ime" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_docks_composer_ime_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_docks_draft_ack" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_docks_draft_ack_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_docks_occlusion" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_docks_occlusion_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_terminal_remote_window_docks_pc_key_dispatch" => {
+            let r: TerminalValueRequest = parse(req)?;
+            let out: serde_json::Value = android_terminal_remote_window_docks_pc_key_dispatch_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-network wasm op: {other}")),

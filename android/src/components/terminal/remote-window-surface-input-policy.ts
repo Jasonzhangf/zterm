@@ -1,8 +1,14 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import {
+  evalNetworkWasm,
+} from '@zterm/shared';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
-import { getRemoteWindowSourceRect } from '../../lib/remote-window-video-quality';
 import type { SurfaceTouchMode } from './useRemoteWindowTouchMode';
 import { REMOTE_WINDOW_DOUBLE_TAP_MS, REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX } from './remote-window-overlay-constants';
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
 
 export interface CompositeWindowSlot { windowId: string; offsetX: number; offsetY: number; width: number; height: number; }
 export interface CompositeCanvasLayout { windows: CompositeWindowSlot[]; canvasWidth: number; canvasHeight: number; }
@@ -43,39 +49,11 @@ export interface SurfaceSourceRectOutput {
   readonly atlasNormCrop: { readonly nx: number; readonly ny: number; readonly nw: number; readonly nh: number } | null;
 }
 
-export const SURFACE_SOURCE_RECT_CHIPS: CompositeChip<readonly SurfaceSourceRectRow[], SurfaceSourceRectInput, SurfaceSourceRectOutput> =
-  bindTypedChips('remote_window_surface.source_rect.chips', 'surface_source_facts', 'surface_source_projection', [
-    chip('extract_surface_source_facts', 'surface_source_facts', 'classified_surface_source', 'Pure',
-      (_t: readonly SurfaceSourceRectRow[], input: SurfaceSourceRectInput) => {
-        const base = getRemoteWindowSourceRect(input.target);
-        let dualStreamWindowRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null = null;
-        if (input.compositeLayout && input.focusedWindowSlot && input.hasOverviewMediaStream) {
-          const slotId = input.focusedWindowSlot.windowId;
-          const cw = (input.target.compositeWindows ?? []).find((item) => item.windowId === slotId);
-          const wr = cw?.windowBoundsTopLeftPx || (slotId === input.target.videoTarget.windowId ? input.target.videoTarget.windowBoundsTopLeftPx : null);
-          if (wr) dualStreamWindowRect = { x: wr.x, y: wr.y, width: wr.width, height: wr.height };
-        }
-        return { base, compositeLayout: input.compositeLayout, focusedWindowSlot: input.focusedWindowSlot, hasOverviewMediaStream: input.hasOverviewMediaStream, dualStreamWindowRect, displaySourceSize: input.displaySourceSize };
-      }),
-    chip('project_surface_source_rect', 'classified_surface_source', 'surface_source_projection', 'Pure',
-      (table: readonly SurfaceSourceRectRow[], f: { base: { x: number; y: number; width: number; height: number }; compositeLayout: CompositeCanvasLayout | null; focusedWindowSlot: CompositeWindowSlot | null; hasOverviewMediaStream: boolean; dualStreamWindowRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null; displaySourceSize: { readonly width: number; readonly height: number } }): SurfaceSourceRectOutput => {
-        const row = l0TableDecide(table, {
-          hasCompositeLayout: Boolean(f.compositeLayout),
-          hasFocusedSlot: Boolean(f.focusedWindowSlot),
-          hasDualStreamWindowRect: Boolean(f.dualStreamWindowRect),
-        });
-        const slot = f.focusedWindowSlot;
-        const sourceRect = row.mode === 'dual-stream-focus-window-bounds' && f.dualStreamWindowRect ? f.dualStreamWindowRect
-          : row.mode === 'single-stream-atlas-focus-slot' && slot ? { x: f.base.x + slot.offsetX, y: f.base.y + slot.offsetY, width: slot.width, height: slot.height }
-          : row.mode === 'composite-overview-canvas' ? { x: f.base.x, y: f.base.y, width: f.displaySourceSize.width, height: f.displaySourceSize.height }
-          : f.base;
-        const l = f.compositeLayout;
-        const atlasNormCrop = l && slot && !f.hasOverviewMediaStream && l.canvasWidth > 0 && l.canvasHeight > 0
-          ? { nx: slot.offsetX / l.canvasWidth, ny: slot.offsetY / l.canvasHeight, nw: slot.width / l.canvasWidth, nh: slot.height / l.canvasHeight }
-          : null;
-        return { mode: row.mode, sourceRect, atlasNormCrop };
-      }),
-  ]);
+export const SURFACE_SOURCE_RECT_CHIPS: WasmTerminalChip<readonly SurfaceSourceRectRow[], SurfaceSourceRectInput, SurfaceSourceRectOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly SurfaceSourceRectRow[]; input: SurfaceSourceRectInput }, SurfaceSourceRectOutput>('android_terminal_remote_window_surface_source_rect', { table: table, input: input });
+  },
+};
 
 export const decideSurfaceSourceRectProjection = (
   input: SurfaceSourceRectInput,
@@ -113,20 +91,11 @@ export interface SurfacePinchDispositionInput {
   readonly hasPositiveSurfaceRect: boolean;
 }
 
-export const SURFACE_PINCH_DISPOSITION_CHIPS: CompositeChip<readonly SurfacePinchMoveRow[], SurfacePinchDispositionInput, SurfacePinchMoveDisposition> =
-  bindTypedChips('remote_window_surface.pinch_disposition.chips', 'pinch_facts', 'pinch_disposition', [
-    chip('classify_surface_pinch', 'pinch_facts', 'classified_surface_pinch', 'Pure',
-      (_t: readonly SurfacePinchMoveRow[], input: SurfacePinchDispositionInput) => ({
-        hasTwoPointers: input.activePointerCount >= 2,
-        canAnchorViewport: input.isTargetLocked && input.remoteWindowInteractionEnabled && input.hasPositiveSurfaceRect,
-      })),
-    chip('decide_surface_pinch', 'classified_surface_pinch', 'pinch_disposition', 'Pure',
-      (table: readonly SurfacePinchMoveRow[], f: { hasTwoPointers: boolean; canAnchorViewport: boolean }): SurfacePinchMoveDisposition =>
-        l0TableDecide(table, {
-          hasTwoPointers: f.hasTwoPointers,
-          canAnchorViewport: f.canAnchorViewport,
-        }).disposition),
-  ]);
+export const SURFACE_PINCH_DISPOSITION_CHIPS: WasmTerminalChip<readonly SurfacePinchMoveRow[], SurfacePinchDispositionInput, SurfacePinchMoveDisposition> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly SurfacePinchMoveRow[]; input: SurfacePinchDispositionInput }, SurfacePinchMoveDisposition>('android_terminal_remote_window_surface_pinch_disposition', { table: table, input: input });
+  },
+};
 
 export const decideSurfacePinchDisposition = (
   input: SurfacePinchDispositionInput,
@@ -173,25 +142,11 @@ export interface ClassicDoubleTapInput {
   readonly lastTap: { readonly atMs: number; readonly clientX: number; readonly clientY: number } | null;
 }
 
-export const SURFACE_CLASSIC_DOUBLE_TAP_CHIPS: CompositeChip<ClassicDoubleTapColdPolicy, ClassicDoubleTapInput, ClassicDoubleTapAction> =
-  bindTypedChips('remote_window_surface.classic_double_tap.chips', 'double_tap_facts', 'double_tap_action', [
-    chip('classify_double_tap', 'double_tap_facts', 'classified_double_tap', 'Pure',
-      (cold: ClassicDoubleTapColdPolicy, input: ClassicDoubleTapInput) => {
-        const eligibleClassicTouchClick = input.isLeftClick && input.isTargetLocked && input.touchMode === 'classic' && input.pointerType === 'touch';
-        const withinDoubleTapWindow = Boolean(
-          eligibleClassicTouchClick && input.lastTap
-          && input.nowMs - input.lastTap.atMs <= cold.doubleTapMs
-          && Math.hypot(input.clientX - input.lastTap.clientX, input.clientY - input.lastTap.clientY) <= cold.doubleTapSlopPx);
-        return { eligibleClassicTouchClick, withinDoubleTapWindow, isFullscreenMode: input.isFullscreenMode };
-      }),
-    chip('decide_double_tap', 'classified_double_tap', 'double_tap_action', 'Pure',
-      (cold: ClassicDoubleTapColdPolicy, f: { eligibleClassicTouchClick: boolean; withinDoubleTapWindow: boolean; isFullscreenMode: boolean }): ClassicDoubleTapAction =>
-        l0TableDecide(cold.rules, {
-          eligibleClassicTouchClick: f.eligibleClassicTouchClick,
-          withinDoubleTapWindow: f.withinDoubleTapWindow,
-          isFullscreenMode: f.isFullscreenMode,
-        }).action),
-  ]);
+export const SURFACE_CLASSIC_DOUBLE_TAP_CHIPS: WasmTerminalChip<ClassicDoubleTapColdPolicy, ClassicDoubleTapInput, ClassicDoubleTapAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: ClassicDoubleTapColdPolicy; input: ClassicDoubleTapInput }, ClassicDoubleTapAction>('android_terminal_remote_window_surface_classic_double_tap', { table: table, input: input });
+  },
+};
 
 export const decideSurfaceClassicDoubleTap = (
   input: ClassicDoubleTapInput,
@@ -230,29 +185,11 @@ export interface SurfaceWheelRouteInput {
 
 export interface SurfaceWheelRouteOutput { readonly action: SurfaceWheelRouteAction; readonly splitPanDeltaY: number; }
 
-export const SURFACE_WHEEL_ROUTE_CHIPS: CompositeChip<SurfaceWheelRouteColdPolicy, SurfaceWheelRouteInput, SurfaceWheelRouteOutput> =
-  bindTypedChips('remote_window_surface.wheel_route.chips', 'wheel_facts', 'wheel_route', [
-    chip('classify_surface_wheel', 'wheel_facts', 'classified_surface_wheel', 'Pure',
-      (cold: SurfaceWheelRouteColdPolicy, input: SurfaceWheelRouteInput) => {
-        const hasSplitClip = typeof input.splitClipHeight === 'number';
-        const unit = input.deltaMode === 2 && hasSplitClip ? input.splitClipHeight! : input.deltaMode === 1 ? cold.lineDeltaUnitPx : 1;
-        return {
-          activeForWheel: input.remoteWindowInteractionEnabled && !input.adjusting,
-          isCtrlPinchWheel: input.ctrlKey,
-          shouldPanSplitSurface: hasSplitClip && input.deltaY !== 0 && !input.ctrlKey,
-          splitPanDeltaY: input.deltaY * unit,
-        };
-      }),
-    chip('decide_surface_wheel', 'classified_surface_wheel', 'wheel_route', 'Pure',
-      (cold: SurfaceWheelRouteColdPolicy, f: { activeForWheel: boolean; isCtrlPinchWheel: boolean; shouldPanSplitSurface: boolean; splitPanDeltaY: number }): SurfaceWheelRouteOutput => ({
-        action: l0TableDecide(cold.rules, {
-          activeForWheel: f.activeForWheel,
-          isCtrlPinchWheel: f.isCtrlPinchWheel,
-          shouldPanSplitSurface: f.shouldPanSplitSurface,
-        }).action,
-        splitPanDeltaY: f.splitPanDeltaY,
-      })),
-  ]);
+export const SURFACE_WHEEL_ROUTE_CHIPS: WasmTerminalChip<SurfaceWheelRouteColdPolicy, SurfaceWheelRouteInput, SurfaceWheelRouteOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: SurfaceWheelRouteColdPolicy; input: SurfaceWheelRouteInput }, SurfaceWheelRouteOutput>('android_terminal_remote_window_surface_wheel_route', { table: table, input: input });
+  },
+};
 
 export const decideSurfaceWheelRoute = (
   input: SurfaceWheelRouteInput,
@@ -307,65 +244,11 @@ export interface WorkspacePinchStageTransitionInput {
   readonly scaleRatio: number;
 }
 
-export const WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS: CompositeChip<
-  readonly WorkspacePinchStageTransitionRow[],
-  WorkspacePinchStageTransitionInput,
-  WorkspacePinchStageAction
-> = bindTypedChips(
-  'remote_window_surface.workspace_pinch_stage.chips',
-  'workspace_pinch_facts',
-  'workspace_pinch_stage_action',
-  [
-    chip(
-      'classify_workspace_pinch_stage',
-      'workspace_pinch_facts',
-      'classified_workspace_pinch_stage',
-      'Pure',
-      (_table: readonly WorkspacePinchStageTransitionRow[], input: WorkspacePinchStageTransitionInput) => {
-        const direction: WorkspacePinchDirection =
-          input.scaleRatio > 1 ? 'expand' : input.scaleRatio < 1 ? 'shrink' : 'neutral';
-        const crossedThreshold =
-          (direction === 'expand' && input.scaleRatio >= WORKSPACE_PINCH_EXPAND_RATIO)
-          || (direction === 'shrink' && input.scaleRatio <= WORKSPACE_PINCH_RESTORE_RATIO);
-        return {
-          eligible: input.eligible,
-          stageTransitionHandled: input.stageTransitionHandled,
-          workspacePaneZoomed: input.workspacePaneZoomed,
-          atBaseScale:
-            input.startScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON
-            && input.currentScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON,
-          direction,
-          crossedThreshold,
-        };
-      },
-    ),
-    chip(
-      'decide_workspace_pinch_stage',
-      'classified_workspace_pinch_stage',
-      'workspace_pinch_stage_action',
-      'Pure',
-      (
-        table: readonly WorkspacePinchStageTransitionRow[],
-        f: {
-          eligible: boolean;
-          stageTransitionHandled: boolean;
-          workspacePaneZoomed: boolean;
-          atBaseScale: boolean;
-          direction: WorkspacePinchDirection;
-          crossedThreshold: boolean;
-        },
-      ): WorkspacePinchStageAction =>
-        l0TableDecide(table, {
-          eligible: f.eligible,
-          stageTransitionHandled: f.stageTransitionHandled,
-          workspacePaneZoomed: f.workspacePaneZoomed,
-          atBaseScale: f.atBaseScale,
-          direction: f.direction,
-          crossedThreshold: f.crossedThreshold,
-        }).action,
-    ),
-  ],
-);
+export const WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS: WasmTerminalChip<readonly WorkspacePinchStageTransitionRow[], WorkspacePinchStageTransitionInput, WorkspacePinchStageAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly WorkspacePinchStageTransitionRow[]; input: WorkspacePinchStageTransitionInput }, WorkspacePinchStageAction>('android_terminal_remote_window_surface_workspace_pinch_stage', { table: table, input: input });
+  },
+};
 
 export const decideWorkspacePinchStageTransition = (
   input: WorkspacePinchStageTransitionInput,
@@ -432,71 +315,11 @@ export interface PinchFullscreenModeTransitionInput {
   readonly scaleRatio: number;
 }
 
-export const PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS: CompositeChip<
-  readonly PinchFullscreenModeTransitionRow[],
-  PinchFullscreenModeTransitionInput,
-  PinchFullscreenModeAction
-> = bindTypedChips(
-  'remote_window_surface.pinch_fullscreen_mode.chips',
-  'pinch_fullscreen_facts',
-  'pinch_fullscreen_action',
-  [
-    chip(
-      'classify_pinch_fullscreen_mode',
-      'pinch_fullscreen_facts',
-      'classified_pinch_fullscreen_mode',
-      'Pure',
-      (_table: readonly PinchFullscreenModeTransitionRow[], input: PinchFullscreenModeTransitionInput) => {
-        const direction: WorkspacePinchDirection =
-          input.scaleRatio > 1 ? 'expand' : input.scaleRatio < 1 ? 'shrink' : 'neutral';
-        const crossedThreshold =
-          (direction === 'expand' && input.scaleRatio >= WORKSPACE_PINCH_EXPAND_RATIO)
-          || (direction === 'shrink' && input.scaleRatio <= WORKSPACE_PINCH_RESTORE_RATIO);
-        return {
-          gameMode: input.gameMode,
-          eligible: input.eligible,
-          stageTransitionHandled: input.stageTransitionHandled,
-          isFloating: input.isFloating,
-          atBaseScale:
-            input.startScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON
-            && input.currentScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON,
-          immersiveFullscreen: input.immersiveFullscreen,
-          direction,
-          crossedThreshold,
-        };
-      },
-    ),
-    chip(
-      'decide_pinch_fullscreen_mode',
-      'classified_pinch_fullscreen_mode',
-      'pinch_fullscreen_action',
-      'Pure',
-      (
-        table: readonly PinchFullscreenModeTransitionRow[],
-        f: {
-          gameMode: boolean;
-          eligible: boolean;
-          stageTransitionHandled: boolean;
-          isFloating: boolean;
-          atBaseScale: boolean;
-          immersiveFullscreen: boolean;
-          direction: WorkspacePinchDirection;
-          crossedThreshold: boolean;
-        },
-      ): PinchFullscreenModeAction =>
-        l0TableDecide(table, {
-          gameMode: f.gameMode,
-          eligible: f.eligible,
-          stageTransitionHandled: f.stageTransitionHandled,
-          isFloating: f.isFloating,
-          atBaseScale: f.atBaseScale,
-          immersiveFullscreen: f.immersiveFullscreen,
-          direction: f.direction,
-          crossedThreshold: f.crossedThreshold,
-        }).action,
-    ),
-  ],
-);
+export const PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS: WasmTerminalChip<readonly PinchFullscreenModeTransitionRow[], PinchFullscreenModeTransitionInput, PinchFullscreenModeAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly PinchFullscreenModeTransitionRow[]; input: PinchFullscreenModeTransitionInput }, PinchFullscreenModeAction>('android_terminal_remote_window_surface_pinch_fullscreen', { table: table, input: input });
+  },
+};
 
 export const decidePinchFullscreenModeTransition = (
   input: PinchFullscreenModeTransitionInput,
@@ -539,56 +362,11 @@ export interface SurfaceLongPressActionInput {
   readonly virtualMouseDraggingSelection: boolean;
 }
 
-export const SURFACE_LONG_PRESS_ACTION_CHIPS: CompositeChip<
-  readonly SurfaceLongPressActionRow[],
-  SurfaceLongPressActionInput,
-  SurfaceLongPressAction
-> = bindTypedChips(
-  'remote_window_surface.long_press_action.chips',
-  'surface_long_press_facts',
-  'surface_long_press_action',
-  [
-    chip(
-      'classify_surface_long_press',
-      'surface_long_press_facts',
-      'classified_surface_long_press',
-      'Pure',
-      (_table: readonly SurfaceLongPressActionRow[], input: SurfaceLongPressActionInput) => ({
-        blocked: input.adjusting || input.activePointerCount > 1,
-        inputMode: input.inputMode,
-        eligibleTouchPending: input.gestureMode === 'actionPending' && !input.suppressTap,
-        eligibleTouchPan: input.gestureMode === 'pan' && !input.panMoved,
-        eligibleVirtualMouse:
-          input.hasVirtualMouseGesture
-          && !input.virtualMouseMoved
-          && !input.virtualMouseDraggingSelection,
-      }),
-    ),
-    chip(
-      'decide_surface_long_press',
-      'classified_surface_long_press',
-      'surface_long_press_action',
-      'Pure',
-      (
-        table: readonly SurfaceLongPressActionRow[],
-        f: {
-          blocked: boolean;
-          inputMode: 'touch' | 'mouse';
-          eligibleTouchPending: boolean;
-          eligibleTouchPan: boolean;
-          eligibleVirtualMouse: boolean;
-        },
-      ): SurfaceLongPressAction =>
-        l0TableDecide(table, {
-          blocked: f.blocked,
-          inputMode: f.inputMode,
-          eligibleTouchPending: f.eligibleTouchPending,
-          eligibleTouchPan: f.eligibleTouchPan,
-          eligibleVirtualMouse: f.eligibleVirtualMouse,
-        }).action,
-    ),
-  ],
-);
+export const SURFACE_LONG_PRESS_ACTION_CHIPS: WasmTerminalChip<readonly SurfaceLongPressActionRow[], SurfaceLongPressActionInput, SurfaceLongPressAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly SurfaceLongPressActionRow[]; input: SurfaceLongPressActionInput }, SurfaceLongPressAction>('android_terminal_remote_window_surface_long_press', { table: table, input: input });
+  },
+};
 
 export const decideSurfaceLongPressAction = (
   input: SurfaceLongPressActionInput,

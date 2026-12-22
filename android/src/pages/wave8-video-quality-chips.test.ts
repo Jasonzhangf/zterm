@@ -11,23 +11,6 @@ import {
 } from '../lib/remote-window-video-quality-chips';
 
 describe('Wave 8B remote-window video quality compile-time CompositeChip circuits', () => {
-  it('compiles all 4 video quality CompositeChips with deterministic linear SESE topologies', () => {
-    const circuits = [
-      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS,
-      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS,
-      REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS,
-      REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS,
-    ];
-
-    for (const circuit of circuits) {
-      const inspected = circuit.inspect();
-      expect(inspected.graph.nodes.length).toBeGreaterThanOrEqual(2);
-      expect(inspected.execution.length).toBe(inspected.graph.nodes.length);
-      expect(inspected.execution[0]?.input).toBe(inspected.graph.entry);
-      expect(inspected.execution.at(-1)?.output).toBe(inspected.graph.exit);
-    }
-  });
-
   it('evaluates zoom capture hysteresis engage, retain-sticky, and release transitions', () => {
     expect(
       REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, {

@@ -1,5 +1,14 @@
-import { bindTypedChips, chip, createTypedSignalChannel, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import {
+  createTypedSignalChannel,
+  l0TableDecide,
+  evalNetworkWasm,
+} from '@zterm/shared';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
 
 export const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
 export type PcKeyboardView = (typeof PC_VIEWS)[number];
@@ -220,14 +229,11 @@ export const COMPOSER_IME_DECISION_TABLE: readonly ComposerImeRow[] = Object.fre
 
 export interface ComposerImeChipInput { readonly readOnly: boolean; readonly hasHarmonyShowBridge: boolean; }
 
-export const COMPOSER_IME_BRIDGE_CHIPS: CompositeChip<readonly ComposerImeRow[], ComposerImeChipInput, ComposerImeBridgeAction> =
-  bindTypedChips('remote_window_docks.composer_ime.chips', 'composer_ime_facts', 'composer_ime_action', [
-    chip('classify_composer_ime', 'composer_ime_facts', 'classified_composer_ime', 'Pure',
-      (_t: readonly ComposerImeRow[], input: ComposerImeChipInput) => ({ editable: !input.readOnly, harmony: input.hasHarmonyShowBridge })),
-    chip('decide_composer_ime', 'classified_composer_ime', 'composer_ime_action', 'Pure',
-      (table: readonly ComposerImeRow[], f: { readonly editable: boolean; readonly harmony: boolean }): ComposerImeBridgeAction =>
-        l0TableDecide(table, { editable: f.editable, harmony: f.harmony }).action),
-  ]);
+export const COMPOSER_IME_BRIDGE_CHIPS: WasmTerminalChip<readonly ComposerImeRow[], ComposerImeChipInput, ComposerImeBridgeAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly ComposerImeRow[]; input: ComposerImeChipInput }, ComposerImeBridgeAction>('android_terminal_remote_window_docks_composer_ime', { table: table, input: input });
+  },
+};
 
 export const decideRemoteWindowComposerIme = (
   input: ComposerImeChipInput,
@@ -369,29 +375,11 @@ export interface RemoteWindowDraftAckOutput {
   readonly shouldScheduleAutoEnter: boolean;
 }
 
-export const REMOTE_WINDOW_DRAFT_ACK_CHIPS: CompositeChip<readonly RemoteWindowDraftAckRow[], RemoteWindowDraftAckInput, RemoteWindowDraftAckOutput> =
-  bindTypedChips('remote_window_docks.draft_ack.chips', 'draft_ack_facts', 'draft_ack_settlement', [
-    chip('classify_draft_ack', 'draft_ack_facts', 'classified_draft_ack', 'Pure',
-      (_t: readonly RemoteWindowDraftAckRow[], input: RemoteWindowDraftAckInput) => {
-        const { pending } = input;
-        const sequenceMatched = Boolean(pending && input.ackSequence && input.ackSequence === pending.sequence);
-        const workspaceTargetMatched = !input.workspace || (input.ackStreamId === input.activeStreamId && input.ackTargetId === pending?.targetId);
-        return {
-          matchesPendingAck: Boolean(pending && sequenceMatched && workspaceTargetMatched),
-          currentDraftMatchesPending: Boolean(pending && input.currentDraftText === pending.text),
-          needsTrailingAutoEnter: Boolean(pending && !pending.text.endsWith('\r') && !pending.text.endsWith('\n')),
-        };
-      }),
-    chip('decide_draft_ack', 'classified_draft_ack', 'draft_ack_settlement', 'Pure',
-      (table: readonly RemoteWindowDraftAckRow[], f: { matchesPendingAck: boolean; currentDraftMatchesPending: boolean; needsTrailingAutoEnter: boolean }): RemoteWindowDraftAckOutput => {
-        const row = l0TableDecide(table, {
-          matchesPendingAck: f.matchesPendingAck,
-          currentDraftMatchesPending: f.currentDraftMatchesPending,
-          needsTrailingAutoEnter: f.needsTrailingAutoEnter,
-        });
-        return { action: row.action, shouldClearDraft: row.shouldClearDraft, shouldScheduleAutoEnter: row.shouldScheduleAutoEnter };
-      }),
-  ]);
+export const REMOTE_WINDOW_DRAFT_ACK_CHIPS: WasmTerminalChip<readonly RemoteWindowDraftAckRow[], RemoteWindowDraftAckInput, RemoteWindowDraftAckOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowDraftAckRow[]; input: RemoteWindowDraftAckInput }, RemoteWindowDraftAckOutput>('android_terminal_remote_window_docks_draft_ack', { table: table, input: input });
+  },
+};
 
 export const decideRemoteWindowDraftAckSettle = (
   input: RemoteWindowDraftAckInput,
@@ -436,32 +424,11 @@ export interface RemoteWindowDockOcclusionInput {
 
 export interface RemoteWindowDockOcclusionOutput { readonly mode: RemoteWindowDockOcclusionMode; readonly occlusionPx: number; }
 
-export const REMOTE_WINDOW_DOCK_OCCLUSION_CHIPS: CompositeChip<RemoteWindowDockOcclusionColdPolicy, RemoteWindowDockOcclusionInput, RemoteWindowDockOcclusionOutput> =
-  bindTypedChips('remote_window_docks.occlusion.chips', 'dock_occlusion_facts', 'dock_occlusion_plan', [
-    chip('classify_dock_occlusion', 'dock_occlusion_facts', 'classified_dock_occlusion', 'Pure',
-      (_c: RemoteWindowDockOcclusionColdPolicy, input: RemoteWindowDockOcclusionInput) => ({
-        landscapeFloating: input.landscapeFloating,
-        pcKeyboardOpen: input.pcKeyboardOpen,
-        pcKeyboardFloating: Boolean(input.pcKeyboardFloating),
-        hasMeasuredPcHeight: input.pcMeasuredHeightPx > 0,
-        baseOcclusionPx: Math.max(0, input.baseOcclusionPx),
-        ceilPcHeightPx: input.pcMeasuredHeightPx > 0 ? Math.ceil(input.pcMeasuredHeightPx) : 0,
-      })),
-    chip('decide_dock_occlusion', 'classified_dock_occlusion', 'dock_occlusion_plan', 'Pure',
-      (cold: RemoteWindowDockOcclusionColdPolicy, f: { landscapeFloating: boolean; pcKeyboardOpen: boolean; pcKeyboardFloating: boolean; hasMeasuredPcHeight: boolean; baseOcclusionPx: number; ceilPcHeightPx: number }): RemoteWindowDockOcclusionOutput => {
-        const row = l0TableDecide(cold.rules, {
-          landscapeFloating: f.landscapeFloating,
-          pcKeyboardOpen: f.pcKeyboardOpen,
-          pcKeyboardFloating: f.pcKeyboardFloating,
-          hasMeasuredPcHeight: f.hasMeasuredPcHeight,
-        });
-        const occlusionPx = row.mode === 'zero-landscape-floating' ? 0
-          : row.mode === 'pc-keyboard-measured-dominant' ? Math.max(f.baseOcclusionPx, f.ceilPcHeightPx)
-          : row.mode === 'pc-keyboard-fallback-dominant' ? Math.max(f.baseOcclusionPx, cold.fallbackPcHeightPx)
-          : f.baseOcclusionPx;
-        return { mode: row.mode, occlusionPx };
-      }),
-  ]);
+export const REMOTE_WINDOW_DOCK_OCCLUSION_CHIPS: WasmTerminalChip<RemoteWindowDockOcclusionColdPolicy, RemoteWindowDockOcclusionInput, RemoteWindowDockOcclusionOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: RemoteWindowDockOcclusionColdPolicy; input: RemoteWindowDockOcclusionInput }, RemoteWindowDockOcclusionOutput>('android_terminal_remote_window_docks_occlusion', { table: table, input: input });
+  },
+};
 
 export const decideRemoteWindowDockOcclusionPlan = (
   input: RemoteWindowDockOcclusionInput,
@@ -512,37 +479,11 @@ export interface RemoteWindowPcKeyDispatchOutput {
   readonly resetStickyMods: boolean;
 }
 
-export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: CompositeChip<RemoteWindowPcKeyDispatchColdPolicy, RemoteWindowPcKeyDispatchInput, RemoteWindowPcKeyDispatchOutput> =
-  bindTypedChips('remote_window_docks.pc_key_dispatch.chips', 'pc_key_facts', 'pc_key_plan', [
-    chip('classify_pc_key_dispatch', 'pc_key_facts', 'classified_pc_key', 'Pure',
-      (cold: RemoteWindowPcKeyDispatchColdPolicy, input: RemoteWindowPcKeyDispatchInput) => {
-        const ex = input.explicitMods;
-        const hasAnySticky = input.stickyMods.ctrl || input.stickyMods.shift || input.stickyMods.alt || input.stickyMods.meta;
-        return {
-          suppressedBySwipe: input.elapsedSinceSwipeMs >= 0 && input.elapsedSinceSwipeMs < cold.swipeSuppressWindowMs,
-          canSendInput: input.canSendInput,
-          shouldClearStickyMods: !ex && !input.pcComboMode && hasAnySticky,
-          ctrlKey: ex ? Boolean(ex.ctrl) : input.stickyMods.ctrl,
-          shiftKey: ex ? Boolean(ex.shift) : input.stickyMods.shift,
-          altKey: ex ? Boolean(ex.alt) : input.stickyMods.alt,
-          metaKey: ex ? Boolean(ex.meta) : input.stickyMods.meta,
-        };
-      }),
-    chip('decide_pc_key_dispatch', 'classified_pc_key', 'pc_key_plan', 'Pure',
-      (cold: RemoteWindowPcKeyDispatchColdPolicy, f: { suppressedBySwipe: boolean; canSendInput: boolean; shouldClearStickyMods: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): RemoteWindowPcKeyDispatchOutput => {
-        const row = l0TableDecide(cold.rules, {
-          suppressedBySwipe: f.suppressedBySwipe,
-          canSendInput: f.canSendInput,
-          shouldClearStickyMods: f.shouldClearStickyMods,
-        });
-        return {
-          action: row.action,
-          ctrlKey: f.ctrlKey, shiftKey: f.shiftKey, altKey: f.altKey, metaKey: f.metaKey,
-          shouldDispatch: row.action === 'dispatch-and-clear-sticky-mods' || row.action === 'dispatch-keep-mods',
-          resetStickyMods: row.action === 'dispatch-and-clear-sticky-mods',
-        };
-      }),
-  ]);
+export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: WasmTerminalChip<RemoteWindowPcKeyDispatchColdPolicy, RemoteWindowPcKeyDispatchInput, RemoteWindowPcKeyDispatchOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: RemoteWindowPcKeyDispatchColdPolicy; input: RemoteWindowPcKeyDispatchInput }, RemoteWindowPcKeyDispatchOutput>('android_terminal_remote_window_docks_pc_key_dispatch', { table: table, input: input });
+  },
+};
 
 export const decideRemoteWindowPcKeyDispatch = (
   input: RemoteWindowPcKeyDispatchInput,

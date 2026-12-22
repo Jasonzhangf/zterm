@@ -1,4 +1,6 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import {
+  evalNetworkWasm,
+} from '@zterm/shared';
 
 export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, string>> = Object.freeze({
   capturing: '截图中',
@@ -48,13 +50,6 @@ export interface QuickBarShellSurfaceInput {
   readonly shortcutEditorOpen: boolean;
 }
 
-interface ClassifiedQuickBarShellSurfaceFacts {
-  readonly remoteWindowMode: boolean;
-  readonly isInlineMode: boolean;
-  readonly shellCollapsed: boolean;
-  readonly floatingMenuOpen: boolean;
-}
-
 export interface QuickBarShellSurfaceOutput {
   readonly mode: QuickBarShellSurfaceMode;
   readonly shellCollapsed: boolean;
@@ -63,37 +58,11 @@ export interface QuickBarShellSurfaceOutput {
   readonly showCollapsedReveal: boolean;
 }
 
-export const QUICKBAR_SHELL_SURFACE_CHIPS: CompositeChip<
-  readonly QuickBarShellSurfaceRow[],
-  QuickBarShellSurfaceInput,
-  QuickBarShellSurfaceOutput
-> = bindTypedChips('terminal_quickbar.shell_surface.chips', 'quickbar_surface_facts', 'quickbar_surface_state', [
-  chip('classify_quickbar_surface_facts', 'quickbar_surface_facts', 'classified_quickbar_surface', 'Pure',
-    (_t: readonly QuickBarShellSurfaceRow[], input: QuickBarShellSurfaceInput): ClassifiedQuickBarShellSurfaceFacts => ({
-      remoteWindowMode: input.remoteWindowMode,
-      isInlineMode: input.shellMode === 'inline',
-      shellCollapsed: !input.cornerDocked
-        && (input.shellMode === 'floating-collapsed' || input.collapsed)
-        && !input.floatingMenuOpen && !input.editorOpen && !input.shortcutEditorOpen,
-      floatingMenuOpen: input.floatingMenuOpen,
-    })),
-  chip('decide_quickbar_surface_mode', 'classified_quickbar_surface', 'quickbar_surface_state', 'Pure',
-    (table: readonly QuickBarShellSurfaceRow[], facts: ClassifiedQuickBarShellSurfaceFacts): QuickBarShellSurfaceOutput => {
-      const row = l0TableDecide(table, {
-        remoteWindowMode: facts.remoteWindowMode,
-        isInlineMode: facts.isInlineMode,
-        shellCollapsed: facts.shellCollapsed,
-        floatingMenuOpen: facts.floatingMenuOpen,
-      });
-      return {
-        mode: row.mode,
-        shellCollapsed: facts.shellCollapsed,
-        surfaceAttr: facts.shellCollapsed || facts.floatingMenuOpen ? 'transparent' : 'expanded',
-        showInlineRows: row.showInlineRows,
-        showCollapsedReveal: row.showCollapsedReveal,
-      };
-    }),
-]);
+export const QUICKBAR_SHELL_SURFACE_CHIPS: WasmTerminalChip<readonly QuickBarShellSurfaceRow[], QuickBarShellSurfaceInput, QuickBarShellSurfaceOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly QuickBarShellSurfaceRow[]; input: QuickBarShellSurfaceInput }, QuickBarShellSurfaceOutput>('android_terminal_terminal_quickbar_shell_surface', { table: table, input: input });
+  },
+};
 
 export const decideQuickbarShellSurfaceState = (
   input: QuickBarShellSurfaceInput,
@@ -130,34 +99,11 @@ export interface QuickBarDraftSyncInput {
   readonly currentRefValue: string;
 }
 
-interface ClassifiedQuickBarDraftSyncFacts {
-  readonly sessionChanged: boolean;
-  readonly preserveDirtyFocusedDraft: boolean;
-  readonly persistedEqualsCurrentRef: boolean;
-}
-
-export const QUICKBAR_DRAFT_SYNC_CHIPS: CompositeChip<
-  readonly QuickBarDraftSyncRow[],
-  QuickBarDraftSyncInput,
-  QuickBarDraftSyncAction
-> = bindTypedChips('terminal_quickbar.draft_sync.chips', 'quickbar_draft_facts', 'quickbar_draft_action', [
-  chip('classify_quickbar_draft_facts', 'quickbar_draft_facts', 'classified_quickbar_draft', 'Pure',
-    (_t: readonly QuickBarDraftSyncRow[], input: QuickBarDraftSyncInput): ClassifiedQuickBarDraftSyncFacts => {
-      const persistedEqualsCurrentRef = input.nextPersistedValue === input.currentRefValue;
-      return {
-        sessionChanged: input.previousSessionId !== input.nextSessionId,
-        preserveDirtyFocusedDraft: input.quickInputFocused && input.quickInputDirty && !persistedEqualsCurrentRef,
-        persistedEqualsCurrentRef,
-      };
-    }),
-  chip('decide_quickbar_draft_action', 'classified_quickbar_draft', 'quickbar_draft_action', 'Pure',
-    (table: readonly QuickBarDraftSyncRow[], facts: ClassifiedQuickBarDraftSyncFacts): QuickBarDraftSyncAction =>
-      l0TableDecide(table, {
-        sessionChanged: facts.sessionChanged,
-        preserveDirtyFocusedDraft: facts.preserveDirtyFocusedDraft,
-        persistedEqualsCurrentRef: facts.persistedEqualsCurrentRef,
-      }).action),
-]);
+export const QUICKBAR_DRAFT_SYNC_CHIPS: WasmTerminalChip<readonly QuickBarDraftSyncRow[], QuickBarDraftSyncInput, QuickBarDraftSyncAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly QuickBarDraftSyncRow[]; input: QuickBarDraftSyncInput }, QuickBarDraftSyncAction>('android_terminal_terminal_quickbar_draft_sync', { table: table, input: input });
+  },
+};
 
 export const decideQuickbarDraftSyncPolicy = (
   input: QuickBarDraftSyncInput,
@@ -193,53 +139,17 @@ export interface QuickBarSplitToolInput {
   readonly splitCountOptions: readonly number[];
 }
 
-interface ClassifiedQuickBarSplitToolFacts {
-  readonly cornerDocked: boolean;
-  readonly splitAvailable: boolean;
-  readonly splitVisible: boolean;
-  readonly currentSplitCount: number;
-  readonly normalizedCounts: number[];
-}
-
 export interface QuickBarSplitToolOutput {
   readonly mode: QuickBarSplitToolMode;
   readonly normalizedCounts: number[];
   readonly actions: Array<{ id: string; label: string; sequence: string }>;
 }
 
-export const QUICKBAR_SPLIT_TOOL_CHIPS: CompositeChip<
-  readonly QuickBarSplitToolRow[],
-  QuickBarSplitToolInput,
-  QuickBarSplitToolOutput
-> = bindTypedChips('terminal_quickbar.split_tool.chips', 'quickbar_split_facts', 'quickbar_split_plan', [
-  chip('normalize_quickbar_split_counts', 'quickbar_split_facts', 'normalized_quickbar_split', 'Pure',
-    (_t: readonly QuickBarSplitToolRow[], input: QuickBarSplitToolInput): ClassifiedQuickBarSplitToolFacts => ({
-      cornerDocked: input.cornerDocked,
-      splitAvailable: input.splitAvailable,
-      splitVisible: input.splitVisible,
-      currentSplitCount: input.currentSplitCount,
-      normalizedCounts: Array.from(new Set(input.splitCountOptions.filter((n) => Number.isFinite(n) && n >= 1))).sort((a, b) => a - b),
-    })),
-  chip('project_quickbar_split_actions', 'normalized_quickbar_split', 'quickbar_split_plan', 'Pure',
-    (table: readonly QuickBarSplitToolRow[], facts: ClassifiedQuickBarSplitToolFacts): QuickBarSplitToolOutput => {
-      const hasCountOptions = facts.normalizedCounts.length > 0;
-      const row = l0TableDecide(table, {
-        cornerDocked: facts.cornerDocked,
-        splitAvailable: facts.splitAvailable,
-        hasCountOptions,
-      });
-      const actions = row.mode === 'multi-count-pills'
-        ? facts.normalizedCounts.map((n) => ({
-            id: `split-count-${n}`,
-            label: n === facts.currentSplitCount ? `${n} 分屏 ✓` : `${n} 分屏`,
-            sequence: '',
-          }))
-        : row.mode === 'binary-split-toggle'
-          ? [{ id: 'split-toggle', label: facts.splitVisible ? '关闭分屏' : '开启分屏', sequence: '' }]
-          : [];
-      return { mode: row.mode, normalizedCounts: facts.normalizedCounts, actions };
-    }),
-]);
+export const QUICKBAR_SPLIT_TOOL_CHIPS: WasmTerminalChip<readonly QuickBarSplitToolRow[], QuickBarSplitToolInput, QuickBarSplitToolOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly QuickBarSplitToolRow[]; input: QuickBarSplitToolInput }, QuickBarSplitToolOutput>('android_terminal_terminal_quickbar_split_tool', { table: table, input: input });
+  },
+};
 
 export const decideQuickbarSplitToolPlan = (
   input: QuickBarSplitToolInput,
@@ -273,31 +183,11 @@ export interface QuickBarFileAttachInput {
   readonly pendingMode: 'attach' | 'downloads-reveal';
 }
 
-interface ClassifiedQuickBarFileAttachFacts {
-  readonly hasFile: boolean;
-  readonly hasTargetSession: boolean;
-  readonly isDownloadsReveal: boolean;
-}
-
-export const QUICKBAR_FILE_ATTACH_CHIPS: CompositeChip<
-  readonly QuickBarFileAttachRow[],
-  QuickBarFileAttachInput,
-  QuickBarFileAttachAction
-> = bindTypedChips('terminal_quickbar.file_attach.chips', 'quickbar_attach_facts', 'quickbar_attach_action', [
-  chip('classify_quickbar_attach_facts', 'quickbar_attach_facts', 'classified_quickbar_attach', 'Pure',
-    (_t: readonly QuickBarFileAttachRow[], input: QuickBarFileAttachInput): ClassifiedQuickBarFileAttachFacts => ({
-      hasFile: input.hasFile,
-      hasTargetSession: Boolean(input.activeSessionId && input.activeSessionId.length > 0),
-      isDownloadsReveal: input.pendingMode === 'downloads-reveal',
-    })),
-  chip('decide_quickbar_attach_action', 'classified_quickbar_attach', 'quickbar_attach_action', 'Pure',
-    (table: readonly QuickBarFileAttachRow[], facts: ClassifiedQuickBarFileAttachFacts): QuickBarFileAttachAction =>
-      l0TableDecide(table, {
-        hasFile: facts.hasFile,
-        hasTargetSession: facts.hasTargetSession,
-        isDownloadsReveal: facts.isDownloadsReveal,
-      }).action),
-]);
+export const QUICKBAR_FILE_ATTACH_CHIPS: WasmTerminalChip<readonly QuickBarFileAttachRow[], QuickBarFileAttachInput, QuickBarFileAttachAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly QuickBarFileAttachRow[]; input: QuickBarFileAttachInput }, QuickBarFileAttachAction>('android_terminal_terminal_quickbar_file_attach', { table: table, input: input });
+  },
+};
 
 export const decideQuickbarFileAttachRoute = (
   input: QuickBarFileAttachInput,
@@ -343,34 +233,17 @@ export interface QuickBarRowLayoutPlan {
   readonly hideTopKeyboard: boolean;
 }
 
-export const QUICKBAR_ROW_LAYOUT_CHIPS: CompositeChip<
-  readonly QuickBarRowLayoutRow[],
-  QuickBarRowLayoutInput,
-  QuickBarRowLayoutPlan
-> = bindTypedChips('terminal_quickbar.row_layout.chips', 'quickbar_orientation_facts', 'quickbar_row_layout_plan', [
-  chip('classify_quickbar_orientation', 'quickbar_orientation_facts', 'classified_quickbar_orientation', 'Pure',
-    (_t: readonly QuickBarRowLayoutRow[], input: QuickBarRowLayoutInput): QuickBarRowLayoutInput => ({
-      landscape: Boolean(input.landscape),
-      cornerDocked: Boolean(input.cornerDocked),
-    })),
-  chip('decide_quickbar_row_layout', 'classified_quickbar_orientation', 'quickbar_row_layout_plan', 'Pure',
-    (table: readonly QuickBarRowLayoutRow[], facts: QuickBarRowLayoutInput): QuickBarRowLayoutPlan => {
-      const row = l0TableDecide(table, {
-        landscape: facts.landscape,
-        cornerDocked: facts.cornerDocked,
-      });
-      return {
-        mode: row.mode,
-        useMergedTopScroll: row.useMergedTopScroll,
-        showBothTopEditors: row.showBothTopEditors,
-        embedToolsInSecondRow: row.embedToolsInSecondRow,
-        compactToolRow: row.compactToolRow,
-        hideTopKeyboard: row.hideTopKeyboard,
-      };
-    }),
-]);
+export const QUICKBAR_ROW_LAYOUT_CHIPS: WasmTerminalChip<readonly QuickBarRowLayoutRow[], QuickBarRowLayoutInput, QuickBarRowLayoutPlan> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly QuickBarRowLayoutRow[]; input: QuickBarRowLayoutInput }, QuickBarRowLayoutPlan>('android_terminal_terminal_quickbar_row_layout', { table: table, input: input });
+  },
+};
 
 export const decideQuickbarRowLayoutPlan = (
   input: QuickBarRowLayoutInput,
   table: readonly QuickBarRowLayoutRow[] = QUICKBAR_ROW_LAYOUT_TABLE,
 ): QuickBarRowLayoutPlan => QUICKBAR_ROW_LAYOUT_CHIPS.run(table, input);
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}

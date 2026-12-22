@@ -15,7 +15,7 @@ import {
 } from '../components/terminal/remote-window-stream-starter-chips';
 
 describe('Wave 17C: RemoteWindow Stream Starter Chip Spec circuits', () => {
-  it('freezes all 4 @table:decisions Cold Tables and exposes 2-stage Pure chip graphs', () => {
+  it('freezes all 4 @table:decisions Cold Tables', () => {
     for (const table of [
       STREAM_START_ADMISSION_INTENT_TABLE,
       STREAM_START_VIDEO_PROFILE_MODE_TABLE,
@@ -23,17 +23,6 @@ describe('Wave 17C: RemoteWindow Stream Starter Chip Spec circuits', () => {
       STREAM_START_SETTLEMENT_POLICY_TABLE,
     ]) {
       expect(Object.isFrozen(table)).toBe(true);
-    }
-
-    for (const circuit of [
-      STREAM_START_ADMISSION_INTENT_CHIPS,
-      STREAM_START_VIDEO_PROFILE_MODE_CHIPS,
-      STREAM_START_LAUNCH_DISPATCH_CHIPS,
-      STREAM_START_SETTLEMENT_POLICY_CHIPS,
-    ]) {
-      const inspected = circuit.inspect();
-      expect(inspected.execution).toHaveLength(2);
-      expect(inspected.execution.every((stage) => stage.effect === 'Pure')).toBe(true);
     }
   });
 

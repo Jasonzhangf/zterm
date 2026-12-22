@@ -1,9 +1,5 @@
 import {
-  bindTypedChips,
-  chip,
-  isBaselineRelativeRttSpike,
-  l0TableDecide,
-  type CompositeChip,
+  evalNetworkWasm,
 } from '@zterm/shared';
 import type {
   RemoteWindowStreamTargetManifest,
@@ -272,73 +268,11 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT = Object.freeze({
   minStickyFactor: 2,
 });
 
-export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
-  ZoomCaptureFactorChipInput,
-  ZoomCaptureFactorChipOutput
-> = bindTypedChips(
-  'remote_window.zoom_capture_factor.chips',
-  'zoom_scale_observation',
-  'zoom_capture_factor_decision',
-  [
-    chip<
-      typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
-      ZoomCaptureFactorChipInput,
-      {
-        readonly scale: number;
-        readonly previousFactor: number;
-        readonly crossesEngageThreshold: boolean;
-        readonly belowReleaseThreshold: boolean;
-        readonly hasStickyPrevious: boolean;
-      }
-    >(
-      'normalize_zoom_hysteresis_bounds',
-      'zoom_scale_observation',
-      'normalized_zoom_hysteresis',
-      'Pure',
-      (ctx, input) => {
-        const scale = Number.isFinite(input.zoomScale) ? input.zoomScale : 1;
-        return {
-          scale,
-          previousFactor: input.previousFactor,
-          crossesEngageThreshold: scale >= ctx.engageScale,
-          belowReleaseThreshold: scale < ctx.releaseScale,
-          hasStickyPrevious: Number.isFinite(input.previousFactor) && input.previousFactor >= ctx.minStickyFactor,
-        };
-      },
-    ),
-    chip<
-      typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
-      {
-        readonly scale: number;
-        readonly previousFactor: number;
-        readonly crossesEngageThreshold: boolean;
-        readonly belowReleaseThreshold: boolean;
-        readonly hasStickyPrevious: boolean;
-      },
-      ZoomCaptureFactorChipOutput
-    >(
-      'decide_zoom_capture_factor',
-      'normalized_zoom_hysteresis',
-      'zoom_capture_factor_decision',
-      'Pure',
-      (ctx, facts) => {
-        const row = l0TableDecide(ctx.table, {
-          crossesEngageThreshold: facts.crossesEngageThreshold,
-          belowReleaseThreshold: facts.belowReleaseThreshold,
-          hasStickyPrevious: facts.hasStickyPrevious,
-        });
-        const factor =
-          row.mode === 'engage-zoom-factor'
-            ? Math.min(ctx.maxFactor, Math.max(1, Math.floor(facts.scale)))
-            : row.mode === 'retain-sticky-zoom'
-              ? Math.min(ctx.maxFactor, Math.max(ctx.minStickyFactor, facts.previousFactor))
-              : 1;
-        return { mode: row.mode, factor };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, ZoomCaptureFactorChipInput, ZoomCaptureFactorChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT; input: ZoomCaptureFactorChipInput }, ZoomCaptureFactorChipOutput>('android_terminal_remote_window_video_quality_zoom_capture', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Video Pressure Classification (@table:decisions + CompositeChip)
@@ -402,77 +336,11 @@ export const REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT = Object.freeze({
   maxJitterDelayMs: 250,
 });
 
-export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
-  VideoPressureClassifyInput,
-  VideoPressureClassifyOutput
-> = bindTypedChips(
-  'remote_window.video_pressure_classify.chips',
-  'receiver_stats_sample',
-  'classified_video_pressure',
-  [
-    chip<
-      typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
-      VideoPressureClassifyInput,
-      {
-        readonly hasPacketLossPressure: boolean;
-        readonly hasRenderPressure: boolean;
-        readonly hasSevereRender: boolean;
-        readonly hasLatencyPressure: boolean;
-      }
-    >(
-      'extract_pressure_gauges_and_deltas',
-      'receiver_stats_sample',
-      'extracted_pressure_signals',
-      'Pure',
-      (ctx, { sample, baselineRttMs }) => {
-        const rttMs = finiteNumber(sample.rttMs);
-        const droppedDelta = finiteNumber(sample.framesDropped);
-        const freezeDelta = finiteNumber(sample.freezeCount);
-        const jitterDelayMs = finiteNumber(sample.jitterBufferDelayMs);
-        const lossRatio = finiteNumber(sample.receivedPacketLossRatio);
-        return {
-          hasPacketLossPressure: lossRatio !== null && lossRatio >= ctx.minLossRatio,
-          hasRenderPressure:
-            (droppedDelta !== null && droppedDelta >= ctx.minDroppedFrames)
-            || (freezeDelta !== null && freezeDelta > 0),
-          hasSevereRender:
-            (droppedDelta !== null && droppedDelta >= ctx.severeDroppedFrames)
-            || (freezeDelta !== null && freezeDelta >= ctx.severeFreezeCount),
-          hasLatencyPressure:
-            isBaselineRelativeRttSpike(rttMs, baselineRttMs)
-            || (jitterDelayMs !== null && jitterDelayMs >= ctx.maxJitterDelayMs),
-        };
-      },
-    ),
-    chip<
-      typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
-      {
-        readonly hasPacketLossPressure: boolean;
-        readonly hasRenderPressure: boolean;
-        readonly hasSevereRender: boolean;
-        readonly hasLatencyPressure: boolean;
-      },
-      VideoPressureClassifyOutput
-    >(
-      'decide_video_pressure_cause',
-      'extracted_pressure_signals',
-      'classified_video_pressure',
-      'Pure',
-      (ctx, signals) => {
-        const row = l0TableDecide(ctx.table, {
-          hasPacketLossPressure: signals.hasPacketLossPressure,
-          hasRenderPressure: signals.hasRenderPressure,
-          hasLatencyPressure: signals.hasLatencyPressure,
-        });
-        return {
-          cause: row.cause,
-          severe: row.forwardSevereRender ? signals.hasSevereRender : false,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, VideoPressureClassifyInput, VideoPressureClassifyOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT; input: VideoPressureClassifyInput }, VideoPressureClassifyOutput>('android_terminal_remote_window_video_quality_pressure_classify', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Adaptive Bitrate Step Transition (@table:decisions + CompositeChip)
@@ -603,71 +471,11 @@ export interface VideoAdaptiveStepChipInput {
   readonly restoreWindowElapsed: boolean;
 }
 
-export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
-  VideoAdaptiveStepChipInput,
-  VideoAdaptiveStepOutcome
-> = bindTypedChips(
-  'remote_window.video_adaptive_step.chips',
-  'adaptive_step_facts',
-  'adaptive_step_outcome',
-  [
-    chip<
-      typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
-      VideoAdaptiveStepChipInput,
-      {
-        readonly hasKnownCaps: boolean;
-        readonly hasSample: boolean;
-        readonly hasPressure: boolean;
-        readonly shouldDowngrade: boolean;
-        readonly aboveBaselineLevel: boolean;
-        readonly hasEstablishedMetrics: boolean;
-        readonly restoreWindowElapsed: boolean;
-      }
-    >(
-      'normalize_adaptive_step_predicates',
-      'adaptive_step_facts',
-      'normalized_adaptive_predicates',
-      'Pure',
-      (_ctx, input) => ({
-        hasKnownCaps: input.hasKnownCaps,
-        hasSample: input.hasSample,
-        hasPressure: input.pressureCause !== 'none',
-        shouldDowngrade: input.shouldDowngrade,
-        aboveBaselineLevel: input.previousLevel > 0,
-        hasEstablishedMetrics: input.hasEstablishedMetrics,
-        restoreWindowElapsed: input.restoreWindowElapsed,
-      }),
-    ),
-    chip<
-      typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
-      {
-        readonly hasKnownCaps: boolean;
-        readonly hasSample: boolean;
-        readonly hasPressure: boolean;
-        readonly shouldDowngrade: boolean;
-        readonly aboveBaselineLevel: boolean;
-        readonly hasEstablishedMetrics: boolean;
-        readonly restoreWindowElapsed: boolean;
-      },
-      VideoAdaptiveStepOutcome
-    >(
-      'decide_adaptive_step_outcome',
-      'normalized_adaptive_predicates',
-      'adaptive_step_outcome',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        hasKnownCaps: facts.hasKnownCaps,
-        hasSample: facts.hasSample,
-        hasPressure: facts.hasPressure,
-        shouldDowngrade: facts.shouldDowngrade,
-        aboveBaselineLevel: facts.aboveBaselineLevel,
-        hasEstablishedMetrics: facts.hasEstablishedMetrics,
-        restoreWindowElapsed: facts.restoreWindowElapsed,
-      }).outcome,
-    ),
-  ],
-);
+export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, VideoAdaptiveStepChipInput, VideoAdaptiveStepOutcome> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE; input: VideoAdaptiveStepChipInput }, VideoAdaptiveStepOutcome>('android_terminal_remote_window_video_quality_adaptive_step', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Initial Network Hint Tier (@table:decisions + CompositeChip)
@@ -730,80 +538,11 @@ export interface InitialNetworkProfileChipOutput {
   readonly level: 0 | 1 | 2;
 }
 
-export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: CompositeChip<
-  typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
-  RemoteWindowNetworkQualityInput | null | undefined,
-  InitialNetworkProfileChipOutput
-> = bindTypedChips(
-  'remote_window.initial_network_profile.chips',
-  'network_quality_hint',
-  'initial_network_tier',
-  [
-    chip<
-      typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
-      RemoteWindowNetworkQualityInput | null | undefined,
-      {
-        readonly hasNetwork: boolean;
-        readonly isSevereConstrained: boolean;
-        readonly isModerateConstrained: boolean;
-        readonly isHighLatency: boolean;
-      }
-    >(
-      'inspect_network_quality_hints',
-      'network_quality_hint',
-      'normalized_network_hints',
-      'Pure',
-      (_ctx, network) => {
-        if (!network) {
-          return {
-            hasNetwork: false,
-            isSevereConstrained: false,
-            isModerateConstrained: false,
-            isHighLatency: false,
-          };
-        }
-        const effectiveType = `${network.effectiveType || ''}`.toLowerCase();
-        const downlinkMbps = finitePositiveNumber(network.downlinkMbps);
-        return {
-          hasNetwork: true,
-          isSevereConstrained: Boolean(
-            network.saveData
-            || effectiveType === 'slow-2g'
-            || effectiveType === '2g'
-            || (downlinkMbps !== null && downlinkMbps < 2),
-          ),
-          isModerateConstrained:
-            effectiveType === '3g' || (downlinkMbps !== null && downlinkMbps < 5),
-          isHighLatency: (finiteNumber(network.rttMs) ?? 0) >= 500,
-        };
-      },
-    ),
-    chip<
-      typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
-      {
-        readonly hasNetwork: boolean;
-        readonly isSevereConstrained: boolean;
-        readonly isModerateConstrained: boolean;
-        readonly isHighLatency: boolean;
-      },
-      InitialNetworkProfileChipOutput
-    >(
-      'decide_initial_network_tier',
-      'normalized_network_hints',
-      'initial_network_tier',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasNetwork: facts.hasNetwork,
-          isSevereConstrained: facts.isSevereConstrained,
-          isModerateConstrained: facts.isModerateConstrained,
-          isHighLatency: facts.isHighLatency,
-        });
-        return { cause: row.cause, level: row.level };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: WasmTerminalChip<typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE, RemoteWindowNetworkQualityInput | null | undefined, InitialNetworkProfileChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE; input: RemoteWindowNetworkQualityInput | null | undefined }, InitialNetworkProfileChipOutput>('android_terminal_remote_window_video_quality_initial_network', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Storage Migration &Target Geometry Helpers
@@ -983,4 +722,8 @@ export function writeCapStorage(
 
 export function getRemoteWindowSourceRect(target: RemoteWindowStreamTargetManifest) {
   return target.videoTarget.cropRectTopLeftPx || target.videoTarget.windowBoundsTopLeftPx;
+}
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
 }

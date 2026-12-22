@@ -1,8 +1,5 @@
 import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
+  evalNetworkWasm,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
@@ -87,14 +84,6 @@ export interface StreamStartAdmissionIntentHotInput {
   readonly embeddedFullscreen: boolean;
 }
 
-interface ClassifiedStreamStartAdmissionFacts {
-  readonly useSwitchTargetEvent: boolean;
-  readonly previousHadStream: boolean;
-  readonly sameTargetRetry: boolean;
-  readonly canAutoCompositeSameApp: boolean;
-  readonly useFloatingPresentation: boolean;
-}
-
 export interface StreamStartAdmissionIntentOutput {
   readonly admissionEventKind: StreamStartAdmissionEventKind;
   readonly previousHadStream: boolean;
@@ -105,72 +94,11 @@ export interface StreamStartAdmissionIntentOutput {
   readonly selectionPresentationMode: 'floating' | 'fullscreen';
 }
 
-export const STREAM_START_ADMISSION_INTENT_CHIPS: CompositeChip<
-  readonly StreamStartAdmissionIntentRow[],
-  StreamStartAdmissionIntentHotInput,
-  StreamStartAdmissionIntentOutput
-> = bindTypedChips(
-  'remote_window_stream_starter.admission_intent.chips',
-  'stream_start_admission_facts',
-  'stream_start_admission_intent',
-  [
-    chip<
-      readonly StreamStartAdmissionIntentRow[],
-      StreamStartAdmissionIntentHotInput,
-      ClassifiedStreamStartAdmissionFacts
-    >(
-      'classify_stream_start_admission_facts',
-      'stream_start_admission_facts',
-      'classified_stream_start_admission_facts',
-      'Pure',
-      (_table, input) => {
-        const previousHadStream =
-          input.isTargetLocked && input.streamStarted && input.hasStreamId;
-        const switchPendingTarget =
-          input.directLaunch
-          && input.isTargetLocked
-          && input.isConnectingFsm
-          && !input.sameTargetId;
-        return {
-          useSwitchTargetEvent:
-            (previousHadStream || switchPendingTarget) && !input.takeover,
-          previousHadStream,
-          sameTargetRetry: input.isTargetLocked && input.sameTargetId,
-          canAutoCompositeSameApp: input.canAutoCompositeSameApp,
-          useFloatingPresentation: input.embedded && !input.embeddedFullscreen,
-        };
-      },
-    ),
-    chip<
-      readonly StreamStartAdmissionIntentRow[],
-      ClassifiedStreamStartAdmissionFacts,
-      StreamStartAdmissionIntentOutput
-    >(
-      'decide_stream_start_admission_intent',
-      'classified_stream_start_admission_facts',
-      'stream_start_admission_intent',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          useSwitchTargetEvent: facts.useSwitchTargetEvent,
-          previousHadStream: facts.previousHadStream,
-          sameTargetRetry: facts.sameTargetRetry,
-        });
-        return {
-          admissionEventKind: row.admissionEventKind,
-          previousHadStream: facts.previousHadStream,
-          sameTargetRetry: facts.sameTargetRetry,
-          clearUntrackedState: row.clearUntrackedState,
-          resetUntrackedViewport: row.resetUntrackedViewport,
-          autoCompositeSameApp: facts.canAutoCompositeSameApp,
-          selectionPresentationMode: facts.useFloatingPresentation
-            ? 'floating'
-            : 'fullscreen',
-        };
-      },
-    ),
-  ],
-);
+export const STREAM_START_ADMISSION_INTENT_CHIPS: WasmTerminalChip<readonly StreamStartAdmissionIntentRow[], StreamStartAdmissionIntentHotInput, StreamStartAdmissionIntentOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly StreamStartAdmissionIntentRow[]; input: StreamStartAdmissionIntentHotInput }, StreamStartAdmissionIntentOutput>('android_terminal_remote_window_stream_starter_admission_intent', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Remote Window Initial Video Profile Sizing & Area-Scale Mode Policy
@@ -256,57 +184,11 @@ export interface StreamStartVideoProfileModeOutput {
   readonly forceSmoothPreference: boolean;
 }
 
-export const STREAM_START_VIDEO_PROFILE_MODE_CHIPS: CompositeChip<
-  readonly StreamStartVideoProfileModeRow[],
-  StreamStartVideoProfileModeHotInput,
-  StreamStartVideoProfileModeOutput
-> = bindTypedChips(
-  'remote_window_stream_starter.video_profile_mode.chips',
-  'stream_start_video_profile_facts',
-  'stream_start_video_profile_mode',
-  [
-    chip<
-      readonly StreamStartVideoProfileModeRow[],
-      StreamStartVideoProfileModeHotInput,
-      StreamStartVideoProfileModeHotInput
-    >(
-      'classify_stream_start_video_profile_facts',
-      'stream_start_video_profile_facts',
-      'classified_stream_start_video_profile_facts',
-      'Pure',
-      (_table, input) => ({
-        hasWorkspaceAtlasTargets: input.hasWorkspaceAtlasTargets,
-        resolutionScaleIsNative: input.resolutionScaleIsNative,
-        hasMaxBitrateCap: input.hasMaxBitrateCap,
-        ephemeralRecoverySmooth: input.ephemeralRecoverySmooth,
-      }),
-    ),
-    chip<
-      readonly StreamStartVideoProfileModeRow[],
-      StreamStartVideoProfileModeHotInput,
-      StreamStartVideoProfileModeOutput
-    >(
-      'decide_stream_start_video_profile_mode',
-      'classified_stream_start_video_profile_facts',
-      'stream_start_video_profile_mode',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasWorkspaceAtlasTargets: facts.hasWorkspaceAtlasTargets,
-          resolutionScaleIsNative: facts.resolutionScaleIsNative,
-          hasMaxBitrateCap: facts.hasMaxBitrateCap,
-        });
-        return {
-          resolverKind: row.resolverKind,
-          computeAreaScaledProfile: row.computeAreaScaledProfile,
-          applyAreaScaledBitrate: row.applyAreaScaledBitrate,
-          useNativeCaptureDimensions: row.useNativeCaptureDimensions,
-          forceSmoothPreference: facts.ephemeralRecoverySmooth,
-        };
-      },
-    ),
-  ],
-);
+export const STREAM_START_VIDEO_PROFILE_MODE_CHIPS: WasmTerminalChip<readonly StreamStartVideoProfileModeRow[], StreamStartVideoProfileModeHotInput, StreamStartVideoProfileModeOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly StreamStartVideoProfileModeRow[]; input: StreamStartVideoProfileModeHotInput }, StreamStartVideoProfileModeOutput>('android_terminal_remote_window_stream_starter_video_profile_mode', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Remote Window Stream Launch & Handoff Dispatch Policy
@@ -368,54 +250,11 @@ export interface StreamStartLaunchDispatchHotInput {
   readonly hasPreviousStreamId: boolean;
 }
 
-interface ClassifiedStreamStartLaunchFacts {
-  readonly hasStartStreamCallback: boolean;
-  readonly hasTargetSessionId: boolean;
-  readonly hasPreviousStreamId: boolean;
-}
-
-export const STREAM_START_LAUNCH_DISPATCH_CHIPS: CompositeChip<
-  readonly StreamStartLaunchDispatchRow[],
-  StreamStartLaunchDispatchHotInput,
-  StreamStartLaunchDispatchAction
-> = bindTypedChips(
-  'remote_window_stream_starter.launch_dispatch.chips',
-  'stream_start_launch_facts',
-  'stream_start_launch_action',
-  [
-    chip<
-      readonly StreamStartLaunchDispatchRow[],
-      StreamStartLaunchDispatchHotInput,
-      ClassifiedStreamStartLaunchFacts
-    >(
-      'classify_stream_start_launch_facts',
-      'stream_start_launch_facts',
-      'classified_stream_start_launch_facts',
-      'Pure',
-      (_table, input) => ({
-        hasStartStreamCallback: input.hasStartStreamCallback,
-        hasTargetSessionId: input.trimmedTargetSessionIdLength > 0,
-        hasPreviousStreamId: input.hasPreviousStreamId,
-      }),
-    ),
-    chip<
-      readonly StreamStartLaunchDispatchRow[],
-      ClassifiedStreamStartLaunchFacts,
-      StreamStartLaunchDispatchAction
-    >(
-      'decide_stream_start_launch_action',
-      'classified_stream_start_launch_facts',
-      'stream_start_launch_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          hasStartStreamCallback: facts.hasStartStreamCallback,
-          hasTargetSessionId: facts.hasTargetSessionId,
-          hasPreviousStreamId: facts.hasPreviousStreamId,
-        }).dispatchAction,
-    ),
-  ],
-);
+export const STREAM_START_LAUNCH_DISPATCH_CHIPS: WasmTerminalChip<readonly StreamStartLaunchDispatchRow[], StreamStartLaunchDispatchHotInput, StreamStartLaunchDispatchAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly StreamStartLaunchDispatchRow[]; input: StreamStartLaunchDispatchHotInput }, StreamStartLaunchDispatchAction>('android_terminal_remote_window_stream_starter_launch_dispatch', { table: table, input: input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Remote Window Stream Async Settlement Commit / Rollback Policy
@@ -529,59 +368,12 @@ export interface StreamStartSettlementPolicyHotInput {
   readonly sameTargetRetry: boolean;
 }
 
-interface ClassifiedStreamStartSettlementFacts {
-  readonly outcomeKind: StreamStartSettlementOutcomeKind;
-  readonly requestStillOwned: boolean;
-  readonly hasHandoff: boolean;
-  readonly activeHandoffMatches: boolean;
-  readonly downgradeHandoffFailureToDirect: boolean;
-}
+export const STREAM_START_SETTLEMENT_POLICY_CHIPS: WasmTerminalChip<readonly StreamStartSettlementPolicyRow[], StreamStartSettlementPolicyHotInput, StreamStartSettlementAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly StreamStartSettlementPolicyRow[]; input: StreamStartSettlementPolicyHotInput }, StreamStartSettlementAction>('android_terminal_remote_window_stream_starter_settlement_policy', { table: table, input: input });
+  },
+};
 
-export const STREAM_START_SETTLEMENT_POLICY_CHIPS: CompositeChip<
-  readonly StreamStartSettlementPolicyRow[],
-  StreamStartSettlementPolicyHotInput,
-  StreamStartSettlementAction
-> = bindTypedChips(
-  'remote_window_stream_starter.settlement_policy.chips',
-  'stream_start_settlement_facts',
-  'stream_start_settlement_action',
-  [
-    chip<
-      readonly StreamStartSettlementPolicyRow[],
-      StreamStartSettlementPolicyHotInput,
-      ClassifiedStreamStartSettlementFacts
-    >(
-      'classify_stream_start_settlement_facts',
-      'stream_start_settlement_facts',
-      'classified_stream_start_settlement_facts',
-      'Pure',
-      (_table, input) => ({
-        outcomeKind: input.outcomeKind,
-        requestStillOwned:
-          input.requestEpochMatches && input.pendingFocusStreamMatches,
-        hasHandoff: input.hasHandoff,
-        activeHandoffMatches: input.activeHandoffMatches,
-        downgradeHandoffFailureToDirect:
-          input.previousWasInvalidated || input.sameTargetRetry,
-      }),
-    ),
-    chip<
-      readonly StreamStartSettlementPolicyRow[],
-      ClassifiedStreamStartSettlementFacts,
-      StreamStartSettlementAction
-    >(
-      'decide_stream_start_settlement_action',
-      'classified_stream_start_settlement_facts',
-      'stream_start_settlement_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          outcomeKind: facts.outcomeKind,
-          requestStillOwned: facts.requestStillOwned,
-          hasHandoff: facts.hasHandoff,
-          activeHandoffMatches: facts.activeHandoffMatches,
-          downgradeHandoffFailureToDirect: facts.downgradeHandoffFailureToDirect,
-        }).settlementAction,
-    ),
-  ],
-);
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}

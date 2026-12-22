@@ -1,4 +1,7 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import {
+  l0TableDecide,
+  evalNetworkWasm,
+} from '@zterm/shared';
 
 // 1. Terminal Mirror-Fixed Scale & Offset Bounds (4-Slot CompositeChip)
 export type TerminalMirrorFixedBoundsMode =
@@ -33,64 +36,11 @@ export interface TerminalMirrorFixedBoundsOutput {
   readonly maxHorizontalOffsetPx: number;
 }
 
-export const TERMINAL_MIRROR_FIXED_BOUNDS_CHIPS: CompositeChip<
-  readonly TerminalMirrorFixedBoundsRow[],
-  TerminalMirrorFixedBoundsInput,
-  TerminalMirrorFixedBoundsOutput
-> = bindTypedChips('terminal_view.mirror_fixed_bounds.chips', 'mirror_fixed_bounds_input', 'mirror_fixed_bounds_plan', [
-  chip<readonly TerminalMirrorFixedBoundsRow[], TerminalMirrorFixedBoundsInput, {
-    readonly isMirrorFixed: boolean;
-    readonly hasPositiveGeometry: boolean;
-    readonly ratio: number;
-    readonly viewportClientWidthPx: number;
-    readonly logicalWidthPx: number;
-  }>(
-    'classify_mirror_fixed_geometry', 'mirror_fixed_bounds_input', 'mirror_fixed_geometry_facts', 'Pure',
-    (_table, input) => {
-      const hasPositiveGeometry = input.viewportClientWidthPx > 0 && input.logicalWidthPx > 0;
-      return {
-        isMirrorFixed: input.widthMode === 'mirror-fixed',
-        hasPositiveGeometry,
-        ratio: hasPositiveGeometry ? input.viewportClientWidthPx / input.logicalWidthPx : 1,
-        viewportClientWidthPx: input.viewportClientWidthPx,
-        logicalWidthPx: input.logicalWidthPx,
-      };
-    },
-  ),
-  chip<readonly TerminalMirrorFixedBoundsRow[], {
-    readonly isMirrorFixed: boolean;
-    readonly hasPositiveGeometry: boolean;
-    readonly ratio: number;
-    readonly viewportClientWidthPx: number;
-    readonly logicalWidthPx: number;
-  }, TerminalMirrorFixedBoundsOutput>(
-    'project_mirror_fixed_bounds', 'mirror_fixed_geometry_facts', 'mirror_fixed_bounds_plan', 'Pure',
-    (table, facts) => {
-      const ratioLessThanOne = facts.ratio < 1;
-      const row = l0TableDecide(table, {
-        isMirrorFixed: facts.isMirrorFixed,
-        hasPositiveGeometry: facts.hasPositiveGeometry,
-        ratioLessThanOne,
-      });
-      const autoFitScale =
-        row.mode === 'non-mirror-fixed-identity' || row.mode === 'unmeasured-surface-identity'
-          ? 1
-          : Math.min(2, Math.max(1, facts.ratio));
-      const minScale =
-        row.mode === 'wide-grid-ratio-min-scale'
-          ? facts.ratio
-          : row.mode === 'narrow-grid-autofit-clamped-min-scale'
-            ? 0.4 / autoFitScale
-            : 1;
-      return {
-        mode: row.mode,
-        autoFitScale,
-        minScale,
-        maxHorizontalOffsetPx: Math.max(0, Math.round(facts.logicalWidthPx - facts.viewportClientWidthPx / Math.max(0.01, autoFitScale))),
-      };
-    },
-  ),
-]);
+export const TERMINAL_MIRROR_FIXED_BOUNDS_CHIPS: WasmTerminalChip<readonly TerminalMirrorFixedBoundsRow[], TerminalMirrorFixedBoundsInput, TerminalMirrorFixedBoundsOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalMirrorFixedBoundsRow[]; input: TerminalMirrorFixedBoundsInput }, TerminalMirrorFixedBoundsOutput>('android_terminal_terminal_view_mirror_fixed_bounds', { table: table, input: input });
+  },
+};
 
 export function decideTerminalMirrorFixedScaleBounds(input: TerminalMirrorFixedBoundsInput): TerminalMirrorFixedBoundsOutput {
   return TERMINAL_MIRROR_FIXED_BOUNDS_CHIPS.run(TERMINAL_MIRROR_FIXED_BOUNDS_TABLE, input);
@@ -146,70 +96,11 @@ export interface TerminalFollowScrollGuardOutput {
   readonly pendingBottomTarget: number | null;
 }
 
-export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: CompositeChip<
-  readonly TerminalFollowScrollGuardRow[],
-  TerminalFollowScrollGuardInput,
-  TerminalFollowScrollGuardOutput
-> = bindTypedChips('terminal_view.follow_scroll_guard.chips', 'follow_scroll_guard_input', 'follow_scroll_guard_plan', [
-  chip<readonly TerminalFollowScrollGuardRow[], TerminalFollowScrollGuardInput, {
-    readonly isReadingMode: boolean;
-    readonly hasRecentLayoutChange: boolean;
-    readonly hasPendingDriftWithTarget: boolean;
-    readonly hasPendingViewportRealign: boolean;
-    readonly hasPendingDriftGuard: boolean;
-    readonly scrollTopUnchanged: boolean;
-    readonly ignoredProgrammaticScroll: boolean;
-    readonly shouldRealignOffBottomNonUpward: boolean;
-    readonly pendingBottomTarget: number | null;
-  }>(
-    'classify_follow_scroll_guard_facts', 'follow_scroll_guard_input', 'follow_scroll_guard_facts', 'Pure',
-    (_table, input) => {
-      const hasPendingDriftWithTarget = input.hasPendingDriftGuard && input.pendingBottomTarget !== null;
-      const earlyHandled =
-        input.isReadingMode || input.hasRecentLayoutChange || hasPendingDriftWithTarget || input.hasPendingViewportRealign || input.hasPendingDriftGuard;
-      const ignoredProgrammaticScroll = earlyHandled ? false : input.consumeIgnoredProgrammaticScroll();
-      const observedScrollTop = Math.max(0, input.hostScrollTop);
-      const upwardAwayFromSettledBottom = observedScrollTop < input.lastSettledScrollTop - 1;
-      return {
-        isReadingMode: input.isReadingMode,
-        hasRecentLayoutChange: input.hasRecentLayoutChange,
-        hasPendingDriftWithTarget,
-        hasPendingViewportRealign: input.hasPendingViewportRealign,
-        hasPendingDriftGuard: input.hasPendingDriftGuard,
-        scrollTopUnchanged: Math.abs(input.hostScrollTop - input.lastSettledScrollTop) <= 1,
-        ignoredProgrammaticScroll,
-        shouldRealignOffBottomNonUpward: !upwardAwayFromSettledBottom && !input.isStillAtBottom,
-        pendingBottomTarget: input.pendingBottomTarget,
-      };
-    },
-  ),
-  chip<readonly TerminalFollowScrollGuardRow[], {
-    readonly isReadingMode: boolean;
-    readonly hasRecentLayoutChange: boolean;
-    readonly hasPendingDriftWithTarget: boolean;
-    readonly hasPendingViewportRealign: boolean;
-    readonly hasPendingDriftGuard: boolean;
-    readonly scrollTopUnchanged: boolean;
-    readonly ignoredProgrammaticScroll: boolean;
-    readonly shouldRealignOffBottomNonUpward: boolean;
-    readonly pendingBottomTarget: number | null;
-  }, TerminalFollowScrollGuardOutput>(
-    'decide_follow_scroll_guard_action', 'follow_scroll_guard_facts', 'follow_scroll_guard_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        isReadingMode: facts.isReadingMode,
-        hasRecentLayoutChange: facts.hasRecentLayoutChange,
-        hasPendingDriftWithTarget: facts.hasPendingDriftWithTarget,
-        hasPendingViewportRealign: facts.hasPendingViewportRealign,
-        hasPendingDriftGuard: facts.hasPendingDriftGuard,
-        scrollTopUnchanged: facts.scrollTopUnchanged,
-        ignoredProgrammaticScroll: facts.ignoredProgrammaticScroll,
-        shouldRealignOffBottomNonUpward: facts.shouldRealignOffBottomNonUpward,
-      });
-      return { action: row.action, handled: row.handled, pendingBottomTarget: facts.pendingBottomTarget };
-    },
-  ),
-]);
+export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: WasmTerminalChip<readonly TerminalFollowScrollGuardRow[], TerminalFollowScrollGuardInput, TerminalFollowScrollGuardOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalFollowScrollGuardRow[]; input: TerminalFollowScrollGuardInput }, TerminalFollowScrollGuardOutput>('android_terminal_terminal_view_follow_scroll_guard', { table: table, input: (() => { const earlyHandled = input.isReadingMode || input.hasRecentLayoutChange || (input.hasPendingDriftGuard && input.pendingBottomTarget !== null) || input.hasPendingViewportRealign || input.hasPendingDriftGuard; const ignoredProgrammaticScroll = earlyHandled ? false : input.consumeIgnoredProgrammaticScroll(); return { ...input, ignoredProgrammaticScroll }; })() });
+  },
+};
 
 export function decideTerminalFollowScrollGuard(input: TerminalFollowScrollGuardInput): TerminalFollowScrollGuardOutput {
   return TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(TERMINAL_FOLLOW_SCROLL_GUARD_TABLE, input);
@@ -285,50 +176,11 @@ export interface TerminalSurfaceLayerStyleOutput {
   readonly gridWillChange: 'transform' | undefined;
 }
 
-export const TERMINAL_SURFACE_LAYER_STYLE_CHIPS: CompositeChip<
-  readonly TerminalSurfaceLayerStyleRow[],
-  TerminalSurfaceLayerStyleInput,
-  TerminalSurfaceLayerStyleOutput
-> = bindTypedChips('terminal_view.surface_layer_style.chips', 'surface_layer_style_input', 'surface_layer_style_plan', [
-  chip<readonly TerminalSurfaceLayerStyleRow[], TerminalSurfaceLayerStyleInput, {
-    readonly isMirrorFixed: boolean;
-    readonly copyModeActive: boolean;
-    readonly visualScaleValue: number;
-    readonly horizontalShiftPx: number;
-  }>(
-    'classify_surface_layer_facts', 'surface_layer_style_input', 'surface_layer_facts', 'Pure',
-    (_table, input) => ({
-      isMirrorFixed: input.widthMode === 'mirror-fixed',
-      copyModeActive: input.copyModeActive,
-      visualScaleValue: input.visualScaleValue,
-      horizontalShiftPx: input.horizontalShiftPx,
-    }),
-  ),
-  chip<readonly TerminalSurfaceLayerStyleRow[], {
-    readonly isMirrorFixed: boolean;
-    readonly copyModeActive: boolean;
-    readonly visualScaleValue: number;
-    readonly horizontalShiftPx: number;
-  }, TerminalSurfaceLayerStyleOutput>(
-    'project_surface_layer_css', 'surface_layer_facts', 'surface_layer_style_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        isMirrorFixed: facts.isMirrorFixed,
-        copyModeActive: facts.copyModeActive,
-      });
-      const scaledZoom = facts.isMirrorFixed && Math.abs(facts.visualScaleValue - 1) > 0.001;
-      const shiftedGrid = facts.isMirrorFixed && facts.horizontalShiftPx !== 0;
-      return {
-        mode: row.mode,
-        touchAction: row.touchAction,
-        zoomCssValue: scaledZoom ? String(facts.visualScaleValue) : '1',
-        zoomWillChange: scaledZoom ? 'transform' : undefined,
-        gridTransform: shiftedGrid ? `translateX(-${facts.horizontalShiftPx}px)` : undefined,
-        gridWillChange: shiftedGrid ? 'transform' : undefined,
-      };
-    },
-  ),
-]);
+export const TERMINAL_SURFACE_LAYER_STYLE_CHIPS: WasmTerminalChip<readonly TerminalSurfaceLayerStyleRow[], TerminalSurfaceLayerStyleInput, TerminalSurfaceLayerStyleOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalSurfaceLayerStyleRow[]; input: TerminalSurfaceLayerStyleInput }, TerminalSurfaceLayerStyleOutput>('android_terminal_terminal_view_surface_layer_style', { table: table, input: input });
+  },
+};
 
 export function decideTerminalSurfaceLayerStyle(input: TerminalSurfaceLayerStyleInput): TerminalSurfaceLayerStyleOutput {
   return TERMINAL_SURFACE_LAYER_STYLE_CHIPS.run(TERMINAL_SURFACE_LAYER_STYLE_TABLE, input);
@@ -365,49 +217,12 @@ export interface TerminalFollowScrollTargetOutput {
   readonly resolvedScrollTop: number;
 }
 
-export const TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS: CompositeChip<
-  readonly TerminalFollowScrollTargetRow[],
-  TerminalFollowScrollTargetInput,
-  TerminalFollowScrollTargetOutput
-> = bindTypedChips('terminal_view.follow_scroll_target.chips', 'follow_scroll_target_input', 'follow_scroll_target_plan', [
-  chip<readonly TerminalFollowScrollTargetRow[], TerminalFollowScrollTargetInput, {
-    readonly hasHost: boolean;
-    readonly isMirrorFixedZoomed: boolean;
-    readonly domBottomScrollTop: number;
-    readonly logicalScrollTop: number;
-  }>(
-    'classify_follow_scroll_target_facts', 'follow_scroll_target_input', 'follow_scroll_target_facts', 'Pure',
-    (table, input) => {
-      const threshold = table[0]?.zoomScaleThreshold ?? 1;
-      return {
-        hasHost: input.hasHost,
-        isMirrorFixedZoomed: input.widthMode === 'mirror-fixed' && input.mirrorFixedVisualScale > threshold,
-        domBottomScrollTop: Math.max(0, input.domScrollHeight - input.domClientHeight),
-        logicalScrollTop: input.logicalScrollTop,
-      };
-    },
-  ),
-  chip<readonly TerminalFollowScrollTargetRow[], {
-    readonly hasHost: boolean;
-    readonly isMirrorFixedZoomed: boolean;
-    readonly domBottomScrollTop: number;
-    readonly logicalScrollTop: number;
-  }, TerminalFollowScrollTargetOutput>(
-    'decide_follow_scroll_target_plan', 'follow_scroll_target_facts', 'follow_scroll_target_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        hasHost: facts.hasHost,
-        isMirrorFixedZoomed: facts.isMirrorFixedZoomed,
-      });
-      return {
-        targetMode: row.targetMode,
-        resolvedScrollTop:
-          row.targetMode === 'dom-scroll-bottom'
-            ? facts.domBottomScrollTop
-            : row.targetMode === 'logical-render-bottom'
-              ? facts.logicalScrollTop
-              : 0,
-      };
-    },
-  ),
-]);
+export const TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS: WasmTerminalChip<readonly TerminalFollowScrollTargetRow[], TerminalFollowScrollTargetInput, TerminalFollowScrollTargetOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TerminalFollowScrollTargetRow[]; input: TerminalFollowScrollTargetInput }, TerminalFollowScrollTargetOutput>('android_terminal_terminal_view_follow_scroll_target', { table: table, input: input });
+  },
+};
+
+interface WasmTerminalChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
