@@ -7,6 +7,7 @@ import {
   classifyMacStageActiveElement,
   decideMacStageFocusClaim,
   resolveTargetActiveGroupStatus,
+  type MacPanelTargetMenuState,
 } from './MacRemoteWindowStage';
 
 const target = {
@@ -61,13 +62,15 @@ function stubMacStreamPlayback() {
 it('keeps the live slots when the host refuses a crop switch from the target menu', async () => {
   stubMacStreamPlayback();
   const h = harness(), changed = vi.fn(), layout = vi.fn();
+  let menuState: MacPanelTargetMenuState | null = null;
   const other = { ...target, streamTargetId: 'second', videoTarget: { ...target.videoTarget, title: 'Second', windowId: '8' } };
   const { getByRole } = render(<MacRemoteWindowStage open embedded thumbHostKey="focus-receipt-test" transport={h.transport}
+    onPanelTargetMenuStateChange={(s) => { menuState = s; }}
     onActiveTargetChange={changed} onTiledSlotsChange={layout} onClose={() => {}} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [target, other] } });
   const choose = (name: string) => {
-    fireEvent.click(getByRole('button', { name: '目标' }));
+    act(() => { menuState?.editCurrentGroup?.(); });
     fireEvent.click(getByRole('button', { name }));
   };
   choose('Fixture');
@@ -90,6 +93,7 @@ it('keeps the live slots when the host refuses a crop switch from the target men
 it('starts the exact display or window chosen in the stream view menu', async () => {
   stubMacStreamPlayback();
   const h = harness();
+  let menuState: MacPanelTargetMenuState | null = null;
   const primary = {
     ...target,
     streamTargetId: 'app-window:0:display:1',
@@ -105,7 +109,7 @@ it('starts the exact display or window chosen in the stream view menu', async ()
     streamTargetId: 'app-window:42:8',
     videoTarget: { ...target.videoTarget, windowId: '8', title: '另一个窗口' },
   } as RemoteWindowStreamTargetManifest;
-  const { getByRole, getByTestId } = render(<MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />);
+  const { getByRole } = render(<MacRemoteWindowStage open embedded transport={h.transport} onPanelTargetMenuStateChange={(s) => { menuState = s; }} onClose={() => {}} />);
   const acceptOffer = async () => {
     const { payload } = h.frames('remote-window-stream-start-v2-request').at(-1)!;
     await act(async () => h.emit({ type: 'remote-window-stream-offer-v2', payload: { ...payload, offer: { type: 'offer', sdp: 'fixture' } } }));
@@ -113,75 +117,68 @@ it('starts the exact display or window chosen in the stream view menu', async ()
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [primary, secondary, target, otherWindow] } });
   expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(0);
-  fireEvent.click(getByRole('button', { name: '目标' }));
+  act(() => { menuState?.editCurrentGroup?.(); });
   fireEvent.click(getByRole('button', { name: /显示器 2/ }));
   expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(secondary);
   expect(h.frames('remote-window-stream-switch-target')).toHaveLength(0);
   await acceptOffer();
-  fireEvent.click(getByRole('button', { name: '目标' }));
+  act(() => { menuState?.editCurrentGroup?.(); });
   fireEvent.click(getByRole('button', { name: '另一个窗口' }));
   expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(otherWindow);
 });
 
-it('exposes right utility rail controls, layout corner menu, and collapsed floating quickbar toggle without side rails', () => {
+it('exposes minimal 4-corner controls, stream config menu, and collapsed floating quickbar toggle without side rails', () => {
   const h = harness();
   const onClose = vi.fn();
-  const { getByRole, getByTestId, queryByTestId } = render(<MacRemoteWindowStage open embedded transport={h.transport} onClose={onClose} />);
+  const onOpenTransferHub = vi.fn();
+  const { getByRole, getByTestId, queryByTestId } = render(
+    <MacRemoteWindowStage open embedded transport={h.transport} onOpenTransferHub={onOpenTransferHub} onClose={onClose} />,
+  );
 
   expect(queryByTestId('mac-stream-keys-left')).toBeNull();
   expect(queryByTestId('mac-stream-keys-right')).toBeNull();
   expect(queryByTestId('mac-stream-menu-tools')).toBeNull();
   expect(queryByTestId('mac-stream-menu-input')).toBeNull();
-
-  const layoutBtn = getByRole('button', { name: '布局' });
-  expect(layoutBtn.getAttribute('aria-expanded')).toBe('false');
-  expect(getByTestId('mac-stream-corner-top-left').getAttribute('data-expand-direction')).toBe('down');
   expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
 
+  const configBtn = getByTestId('mac-stream-config-toggle');
+  expect(configBtn.textContent).toContain('串流配置');
+  expect(configBtn.getAttribute('aria-expanded')).toBe('false');
+  expect(getByTestId('mac-stream-corner-top-left').getAttribute('data-expand-direction')).toBe('down');
+  expect(queryByTestId('mac-stream-menu-config')).toBeNull();
+
   const rail = within(getByTestId('mac-remote-right-utility-rail'));
-  const targetBtn = rail.getByTestId('mac-rail-apps-mode');
-  expect(targetBtn).toBe(getByRole('button', { name: '目标' }));
-  expect(rail.getByTestId('mac-rail-file-transfer')).toBeTruthy();
-  expect(rail.getByRole('button', { name: '语音虚拟麦克风' })).toBeTruthy();
+  // Embedded pane hides redundant inner Top-Left Target button.
+  expect(rail.queryByTestId('mac-rail-apps-mode')).toBeNull();
+  // Bottom-Left keeps ONLY pure network controls (no duplicate quality/gear).
   expect(rail.getByTestId('mac-rail-net-stats')).toBeTruthy();
-  expect(rail.getByTestId('mac-rail-quality-preset')).toBeTruthy();
   expect(rail.getByTestId('mac-rail-route-policy')).toBeTruthy();
   expect(rail.getByTestId('mac-rail-link-test')).toBeTruthy();
-  expect(rail.getByTestId('mac-rail-control-center')).toBeTruthy();
+  expect(rail.queryByTestId('mac-rail-quality-preset')).toBeNull();
+  expect(rail.queryByTestId('mac-rail-control-center')).toBeNull();
+  // Bottom-Right keeps input controls + Transfer Hub button + compact Keys toggle.
+  expect(rail.getByTestId('mac-keyboard-mode-toggle')).toBeTruthy();
+  expect(rail.getByRole('button', { name: '语音虚拟麦克风' })).toBeTruthy();
+  fireEvent.click(rail.getByTestId('mac-rail-transfer-hub'));
+  expect(onOpenTransferHub).toHaveBeenCalledTimes(1);
+  expect(rail.getByTestId('mac-corner-input-toggle').textContent).toContain('按键');
 
   const quickbar = getByTestId('mac-floating-quickbar');
   expect(quickbar.getAttribute('data-collapsed')).toBe('true');
   expect(getByTestId('mac-quickbar-toggle').getAttribute('aria-expanded')).toBe('false');
 
-  fireEvent.click(layoutBtn);
-  expect(queryByTestId('mac-stream-menu-layout')).not.toBeNull();
+  // Single-stream Top-Right config shows ONLY encoder controls with explicit scope notice.
+  fireEvent.click(configBtn);
+  const configMenu = getByTestId('mac-stream-menu-config');
+  expect(configMenu.getAttribute('data-config-scope')).toBe('single-stream');
+  expect(within(configMenu).getByTestId('mac-stream-config-encoder-notice').textContent).toContain('仅影响当前这一路');
+  expect(within(configMenu).queryByTestId('mac-stream-config-edit-group')).toBeNull();
+  expect(within(configMenu).queryByTestId('mac-config-scale-quarter')).toBeNull();
+  expect(within(configMenu).queryByTestId('mac-config-fps-throttle')).toBeNull();
+  expect(within(configMenu).queryByTestId('mac-config-font-tier-medium')).toBeNull();
   expect(getByRole('button', { name: '关闭串流标签' })).toBeTruthy();
-  fireEvent.click(getByRole('button', { name: '恢复远端窗口布局' }));
-  expect(h.frames('remote-window-stage-relayout-request')).toHaveLength(1);
-  fireEvent.click(rail.getByTestId('mac-rail-stage-relayout'));
-  expect(h.frames('remote-window-stage-relayout-request')).toHaveLength(2);
   fireEvent.click(getByRole('button', { name: '关闭串流标签' }));
   expect(onClose).toHaveBeenCalledTimes(1);
-
-  const originalInnerWidth = window.innerWidth;
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
-  Object.defineProperty(targetBtn, 'getBoundingClientRect', {
-    configurable: true,
-    value: () => ({ top: 40, bottom: 84, left: 260, right: 318, width: 58, height: 44, x: 260, y: 40, toJSON: () => ({}) }),
-  });
-  fireEvent.click(targetBtn);
-  expect(queryByTestId('mac-remote-window-apps-menu')).not.toBeNull();
-  expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
-  const sourceMenu = getByTestId('mac-remote-window-apps-menu') as HTMLDivElement;
-  expect(sourceMenu.getAttribute('data-expand-direction')).toBe('down');
-  expect(sourceMenu.style.background).toBe('var(--shell-panelSurface)');
-  expect(sourceMenu.style.color).toBe('var(--shell-panelText)');
-  expect(sourceMenu.style.border).toContain('var(--shell-panelMuted)');
-  expect(sourceMenu.querySelector(':scope > div > div')?.getAttribute('style')).toContain('var(--shell-panelText)');
-  expect(sourceMenu.style.left).toBe('8px');
-  expect(sourceMenu.style.width).toBe('304px');
-  expect(sourceMenu.style.maxWidth).toBe('304px');
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
 
   fireEvent.click(getByTestId('mac-quickbar-toggle'));
   expect(quickbar.getAttribute('data-collapsed')).toBe('false');
@@ -191,7 +188,7 @@ it('exposes right utility rail controls, layout corner menu, and collapsed float
   expect(quickbar.querySelector('[data-testid="mac-quickbar-window-picker"]')).toBeNull();
   expect(quickbar.querySelector('[data-testid="mac-quickbar-file-transfer-toggle"]')).toBeNull();
   fireEvent.click(getByTestId('mac-quickbar-stage-relayout'));
-  expect(h.frames('remote-window-stage-relayout-request')).toHaveLength(3);
+  expect(h.frames('remote-window-stage-relayout-request')).toHaveLength(1);
 
   fireEvent.keyDown(quickbar, { key: 'Enter', code: 'Enter' });
   fireEvent.wheel(quickbar, { deltaY: 40 });
@@ -199,6 +196,47 @@ it('exposes right utility rail controls, layout corner menu, and collapsed float
 
   fireEvent.click(getByTestId('mac-quickbar-collapse'));
   expect(quickbar.getAttribute('data-collapsed')).toBe('true');
+});
+
+it('shows orthogonal group bandwidth toggles, font tiers, and edit-group trigger for combined streams', async () => {
+  stubMacStreamPlayback();
+  const h = harness();
+  const other = { ...target, streamTargetId: 'window-2', videoTarget: { ...target.videoTarget, title: 'Second', windowId: '8' } };
+  const { getByTestId, queryByTestId } = render(
+    <MacRemoteWindowStage
+      open
+      embedded
+      slotCrop={{ targetId: target.streamTargetId, pid: 42, windowId: 7, nx: 0, ny: 0, nw: 0.5, nh: 1, title: 'Fixture' }}
+      transport={h.transport}
+      onClose={() => {}}
+    />,
+  );
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  h.emit({ type: 'remote-window-targets-response', payload: { targets: [target, other] } });
+
+  fireEvent.click(getByTestId('mac-stream-config-toggle'));
+  const menu = getByTestId('mac-stream-menu-config');
+  expect(menu.getAttribute('data-config-scope')).toBe('combined-group');
+  expect(within(menu).getByTestId('mac-stream-config-edit-group')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-scale-native')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-scale-quarter')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-fps-same')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-fps-throttle')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-dynamic-scale')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-font-tier-small')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-font-tier-medium')).toBeTruthy();
+  expect(within(menu).getByTestId('mac-config-font-tier-large')).toBeTruthy();
+
+  // Toggle secondary 1/4 scale ON and secondary low fps ON -> orthogonal primary-quarter-low-fps!
+  fireEvent.click(within(menu).getByTestId('mac-config-scale-quarter'));
+  expect(h.frames('remote-window-stage-font-scale-request').at(-1)?.payload.atlasBandwidthStrategy).toBe('primary-quarter');
+  fireEvent.click(within(menu).getByTestId('mac-config-fps-throttle'));
+  expect(h.frames('remote-window-stage-font-scale-request').at(-1)?.payload.atlasBandwidthStrategy).toBe('primary-quarter-low-fps');
+
+  // Clicking edit group closes Top-Right config and opens focused app picker.
+  fireEvent.click(within(menu).getByTestId('mac-stream-config-edit-group'));
+  expect(queryByTestId('mac-stream-menu-config')).toBeNull();
+  expect(getByTestId('mac-remote-window-apps-menu')).toBeTruthy();
 });
 
 it('settles pointer and wheel input on its originating host when switching A to B and back', async () => {
@@ -390,14 +428,15 @@ it('provides explicit fullscreen, back, Escape dismiss, and stop-status restart 
   stubMacStreamPlayback();
   const h = harness();
   const stageEl = { current: null as HTMLDivElement | null };
+  let menuState: MacPanelTargetMenuState | null = null;
   const { container, getByRole, getByTestId, queryByTestId } = render(
-    <MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />,
+    <MacRemoteWindowStage open embedded transport={h.transport} onPanelTargetMenuStateChange={(s) => { menuState = s; }} onClose={() => {}} />,
   );
   stageEl.current = container.querySelector('[data-testid="mac-remote-window-stage"]') as HTMLDivElement;
 
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [target] } });
-  fireEvent.click(getByRole('button', { name: '目标' }));
+  act(() => { menuState?.editCurrentGroup?.(); });
   fireEvent.click(getByRole('button', { name: 'Fixture' }));
   const start = h.frames('remote-window-stream-start-v2-request').at(-1)!;
   await act(async () => h.emit({
@@ -405,8 +444,8 @@ it('provides explicit fullscreen, back, Escape dismiss, and stop-status restart 
     payload: { ...start.payload, offer: { type: 'offer', sdp: 'fixture' } },
   }));
 
-  fireEvent.click(getByRole('button', { name: '布局' }));
-  expect(getByTestId('mac-stream-menu-layout')).toBeTruthy();
+  fireEvent.click(getByTestId('mac-stream-config-toggle'));
+  expect(getByTestId('mac-stream-menu-config')).toBeTruthy();
   fireEvent.click(getByRole('button', { name: '全屏' }));
   expect(stageEl.current.getAttribute('data-screen-mode')).toBe('immersive');
   expect(getByTestId('mac-stream-exit-fullscreen')).toBeTruthy();
@@ -415,11 +454,11 @@ it('provides explicit fullscreen, back, Escape dismiss, and stop-status restart 
   expect(stageEl.current.getAttribute('data-screen-mode')).toBe('normal');
   expect(queryByTestId('mac-stream-exit-fullscreen')).toBeNull();
 
-  fireEvent.click(getByRole('button', { name: '布局' }));
+  fireEvent.click(getByTestId('mac-stream-config-toggle'));
   fireEvent.keyDown(stageEl.current, { key: 'Escape', code: 'Escape' });
-  expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
+  expect(queryByTestId('mac-stream-menu-config')).toBeNull();
 
-  fireEvent.click(getByRole('button', { name: '布局' }));
+  fireEvent.click(getByTestId('mac-stream-config-toggle'));
   fireEvent.click(getByRole('button', { name: '停止串流' }));
   expect(getByTestId('mac-stream-stop-status').textContent).toContain('正在停止串流');
   await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
@@ -478,8 +517,9 @@ it('expands floating shortcuts, deduplicates display targets, and keeps right-ra
     ...display1,
     streamTargetId: 'desktop:display:1',
   } as RemoteWindowStreamTargetManifest;
-  const { getByRole, getByTestId, queryByRole, queryByTestId } = render(
-    <MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />,
+  let menuState: MacPanelTargetMenuState | null = null;
+  const { getByTestId } = render(
+    <MacRemoteWindowStage open embedded transport={h.transport} onPanelTargetMenuStateChange={(s) => { menuState = s; }} onClose={() => {}} />,
   );
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [display1, duplicateDisplay1, target] } });
@@ -494,11 +534,11 @@ it('expands floating shortcuts, deduplicates display targets, and keeps right-ra
   }
   expect(quickbar.getByTestId('mac-quickbar-add-shortcut')).toBeTruthy();
 
-  const rail = within(getByTestId('mac-remote-right-utility-rail'));
-  fireEvent.click(rail.getByTestId('mac-rail-apps-mode'));
+  act(() => { menuState?.editCurrentGroup?.(); });
   const appsMenu = within(getByTestId('mac-remote-window-apps-menu'));
   expect(appsMenu.getAllByRole('button', { name: /主显示器/ })).toHaveLength(1);
 
+  const rail = within(getByTestId('mac-remote-right-utility-rail'));
   fireEvent.click(rail.getByTestId('mac-rail-net-stats'));
   const netCard = within(getByTestId('mac-remote-window-net-stats-card'));
   const ifaceSelect = netCard.getByTestId('mac-remote-window-interface-select') as HTMLSelectElement;
@@ -517,12 +557,9 @@ it('expands floating shortcuts, deduplicates display targets, and keeps right-ra
   expect(linkPanel.getByTestId('mac-rail-link-test-run')).toBeTruthy();
   expect(linkPanel.getByTestId('mac-rail-link-test-upload')).toBeTruthy();
 
-  fireEvent.click(rail.getByTestId('mac-rail-control-center'));
-  const cc = within(getByTestId('mac-remote-window-network-menu'));
-  expect(cc.queryByTestId('mac-stage-relayout-btn')).toBeNull();
-  expect(queryByRole('button', { name: '刷新目标' })).toBeNull();
-  expect(cc.queryByRole('button', { name: '停止串流' })).toBeNull();
-  expect(queryByTestId('mac-stage-relayout-btn')).toBeNull();
+  // Duplicate quality & gear buttons removed from Bottom-Left corner.
+  expect(rail.queryByTestId('mac-rail-quality-preset')).toBeNull();
+  expect(rail.queryByTestId('mac-rail-control-center')).toBeNull();
 });
 
 it('toggles hardware keycode pass-through mode and tags printable keys for VMs', async () => {
@@ -646,15 +683,16 @@ it('launches 4K and single-app phone-adapted virtual displays from the target me
     videoTarget: { ...target.videoTarget, pid: 21652, ownerName: 'WeChat', windowId: '2753030', title: '微信' },
   } as RemoteWindowStreamTargetManifest;
 
+  let menuState: MacPanelTargetMenuState | null = null;
   const { getByRole, getByTestId, getByLabelText } = render(
-    <MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />,
+    <MacRemoteWindowStage open embedded transport={h.transport} onPanelTargetMenuStateChange={(s) => { menuState = s; }} onClose={() => {}} />,
   );
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [display1, appWin, virtualTemplate] } });
   // Virtual template does not count as a second physical monitor, so display:1 auto-starts cleanly.
   expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(1);
 
-  fireEvent.click(getByRole('button', { name: '目标' }));
+  act(() => { menuState?.editCurrentGroup?.(); });
   expect(getByTestId('mac-virtual-display-section')).toBeTruthy();
 
   fireEvent.click(getByTestId('mac-virtual-preset-4k'));
@@ -662,14 +700,14 @@ it('launches 4K and single-app phone-adapted virtual displays from the target me
   expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:3840x2160');
   expect(req.selectedTargets).toBeUndefined();
 
-  fireEvent.click(getByRole('button', { name: '目标' }));
+  act(() => { menuState?.editCurrentGroup?.(); });
   fireEvent.change(getByLabelText('虚拟屏适配应用'), { target: { value: appWin.streamTargetId } });
   fireEvent.click(getByTestId('mac-virtual-preset-phone'));
   req = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
   expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:900x1950');
   expect(req.selectedTargets).toEqual([appWin]);
 
-  fireEvent.click(getByRole('button', { name: '目标' }));
+  act(() => { menuState?.editCurrentGroup?.(); });
   fireEvent.change(getByTestId('mac-virtual-width-input'), { target: { value: '1920' } });
   fireEvent.change(getByTestId('mac-virtual-height-input'), { target: { value: '1080' } });
   fireEvent.click(getByTestId('mac-virtual-launch-custom'));
@@ -677,7 +715,7 @@ it('launches 4K and single-app phone-adapted virtual displays from the target me
   expect((req.target as RemoteWindowStreamTargetManifest).videoTarget.windowId).toBe('display:virtual:1920x1080');
 
   const countBeforeInvalid = h.frames('remote-window-stream-start-v2-request').length;
-  fireEvent.click(getByRole('button', { name: '目标' }));
+  act(() => { menuState?.editCurrentGroup?.(); });
   fireEvent.change(getByTestId('mac-virtual-width-input'), { target: { value: '333' } });
   fireEvent.click(getByTestId('mac-virtual-launch-custom'));
   expect(getByRole('alert').textContent).toContain('320–4096');

@@ -1,9 +1,10 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, session, systemPreferences } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, networkInterfaces } from 'node:os';
 import {
+  computeClipboardContentHash,
   removeQuickPhrase,
   upsertClipboardHistoryEntry,
   upsertQuickPhrase,
@@ -1295,6 +1296,68 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
     },
   },
   {
+    channel: 'zterm:file-hub:fetch-for-delivery',
+    handler: async (_event, payload: { itemId: string; fileName?: string }) => {
+      const itemId = payload?.itemId?.trim() ?? '';
+      if (!itemId) {
+        return { ok: false, fileName: '', mimeType: 'application/octet-stream', bytesBase64: '', error: 'missing itemId' };
+      }
+      try {
+        const safeId = itemId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'item';
+        const cacheDir = path.join(app.getPath('userData'), 'transfer-hub-cache', safeId);
+        mkdirSync(cacheDir, { recursive: true });
+        const cliRes = await runZtermHubCli(['get', itemId, '--out', cacheDir]);
+        if (!cliRes.ok) {
+          return {
+            ok: false,
+            fileName: payload.fileName ?? '',
+            mimeType: 'application/octet-stream',
+            bytesBase64: '',
+            error: typeof cliRes.error === 'string' ? cliRes.error : '下载中转文件失败',
+          };
+        }
+        const resolvedPath = resolveFetchedHubFilePath(cliRes.localPath, cacheDir, payload.fileName);
+        if (!resolvedPath || !existsSync(resolvedPath)) {
+          return {
+            ok: false,
+            fileName: payload.fileName ?? '',
+            mimeType: 'application/octet-stream',
+            bytesBase64: '',
+            error: '未找到已下载的中转文件',
+          };
+        }
+        const stats = statSync(resolvedPath);
+        if (stats.size > FETCH_FOR_DELIVERY_MAX_BYTES) {
+          return {
+            ok: false,
+            fileName: payload.fileName ?? path.basename(resolvedPath),
+            mimeType: inferMimeTypeFromFileName(resolvedPath),
+            bytesBase64: '',
+            localPath: resolvedPath,
+            error: `文件超过直传上限 (${Math.round(FETCH_FOR_DELIVERY_MAX_BYTES / (1024 * 1024))} MB)`,
+          };
+        }
+        const fileName = payload.fileName?.trim() || path.basename(resolvedPath);
+        const bytesBase64 = readFileSync(resolvedPath).toString('base64');
+        return {
+          ok: true,
+          fileName,
+          mimeType: inferMimeTypeFromFileName(fileName),
+          bytesBase64,
+          localPath: resolvedPath,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          fileName: payload.fileName ?? '',
+          mimeType: 'application/octet-stream',
+          bytesBase64: '',
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    },
+  },
+  {
     channel: 'zterm:file-hub:rm',
     handler: async (_event, payload: { itemId: string }) => runZtermHubCli(['rm', payload.itemId]),
   },
@@ -1370,31 +1433,77 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
     channel: 'zterm:clipboard-hub:list',
     handler: () => {
       captureCurrentClipboardEntry();
+      const localItems = readJsonArrayFile<ClipboardHistoryItem>(localClipboardHistoryPath());
+      const localShared = readJsonArrayFile<GlobalClipboardRecord>(localSharedClipboardPath());
+      const storagePaths = resolveGlobalClipboardStoragePaths();
+      const storageShared = storagePaths ? readStorageGlobalClipboardEntries(storagePaths) : [];
+      const legacyShared = storagePaths?.legacyPath ? readJsonArrayFile<GlobalClipboardRecord>(storagePaths.legacyPath) : [];
+      const mergedShared = mergeGlobalClipboardRecords([...localShared, ...storageShared, ...legacyShared], GLOBAL_CLIPBOARD_MAX_ITEMS);
       return {
         ok: true,
-        localItems: readJsonArrayFile<ClipboardHistoryItem>(localClipboardHistoryPath()),
-        sharedItems: readJsonArrayFile<ClipboardHistoryItem>(sharedClipboardPath()),
+        localItems,
+        sharedItems: mergedShared,
         quickPhrases: readJsonArrayFile<QuickPhraseItem>(quickPhrasesPath()),
+        syncedToStorage: Boolean(storagePaths),
       };
     },
   },
   {
     channel: 'zterm:clipboard-hub:share',
     handler: (_event, payload: { item: ClipboardHistoryItem }) => {
-      const targetPath = sharedClipboardPath();
-      const existing = readJsonArrayFile<ClipboardHistoryItem>(targetPath);
-      const next = upsertClipboardHistoryEntry(
-        existing,
-        {
-          ...payload.item,
-          shared: true,
-          sourceDevice: payload.item.sourceDevice || hostname(),
-          updatedAtMs: Date.now(),
-        },
-        100,
-      );
-      writeJsonArrayFile(targetPath, next);
-      return { ok: true, sharedItems: next };
+      const nowMs = Date.now();
+      const incoming = payload.item;
+      const entryId = incoming.entryId?.trim() || `clip-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const contentHash = incoming.contentHash || computeClipboardContentHash(incoming.kind, incoming.text, incoming.imagePngBase64);
+      const normalized: GlobalClipboardRecord = {
+        ...incoming,
+        entryId,
+        shared: true,
+        sourceDevice: incoming.sourceDevice || hostname(),
+        createdAt: incoming.createdAt || new Date(nowMs).toISOString(),
+        updatedAtMs: nowMs,
+        ...(contentHash ? { contentHash } : {}),
+      };
+
+      const localTargetPath = localSharedClipboardPath();
+      const existingLocal = readJsonArrayFile<GlobalClipboardRecord>(localTargetPath);
+      const nextLocal = mergeGlobalClipboardRecords([normalized, ...existingLocal], GLOBAL_CLIPBOARD_MAX_ITEMS);
+      writeJsonArrayFile(localTargetPath, nextLocal);
+
+      let syncedToStorage = false;
+      let mergedResult = nextLocal;
+      let storageError: string | undefined;
+      const storagePaths = resolveGlobalClipboardStoragePaths();
+      if (storagePaths) {
+        try {
+          mkdirSync(storagePaths.shareDir, { recursive: true });
+          const existingStorage = readStorageGlobalClipboardEntries(storagePaths);
+          const persistedRecord = persistGlobalClipboardAssetIfNeeded(normalized, storagePaths);
+          const nextStorage = mergeGlobalClipboardRecords([persistedRecord, ...existingStorage], GLOBAL_CLIPBOARD_MAX_ITEMS)
+            .map((entry) => (
+              entry.assetRelPath
+                ? (() => {
+                    const { imagePngBase64: _stripped, ...rest } = entry;
+                    return rest;
+                  })()
+                : entry
+            ));
+          writeJsonArrayFile(storagePaths.filePath, nextStorage);
+          mergedResult = mergeGlobalClipboardRecords(
+            [normalized, ...nextLocal, ...readStorageGlobalClipboardEntries(storagePaths)],
+            GLOBAL_CLIPBOARD_MAX_ITEMS,
+          );
+          syncedToStorage = true;
+        } catch (err) {
+          storageError = err instanceof Error ? err.message : String(err);
+        }
+      }
+      return {
+        ok: true,
+        sharedItems: mergedResult,
+        syncedToStorage,
+        ...(storageError ? { storageError } : {}),
+      };
     },
   },
   {
@@ -1426,57 +1535,251 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
   },
 ];
 
+const GLOBAL_CLIPBOARD_FILE_NAME = '.zterm-global-clipboard.json';
+const GLOBAL_CLIPBOARD_ASSETS_DIR = '.zterm-global-clipboard-assets';
+const GLOBAL_CLIPBOARD_MAX_ITEMS = 100;
+const GLOBAL_CLIPBOARD_INLINE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+const FETCH_FOR_DELIVERY_MAX_BYTES = 50 * 1024 * 1024;
+
+interface GlobalClipboardRecord extends ClipboardHistoryItem {
+  assetRelPath?: string;
+}
+
+interface GlobalClipboardStoragePaths {
+  shareDir: string;
+  filePath: string;
+  assetsDir: string;
+  legacyPath?: string;
+}
+
+const EXTENSION_MIME_TABLE: Readonly<Record<string, string>> = Object.freeze({
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.json': 'application/json',
+  '.csv': 'text/csv',
+  '.log': 'text/plain',
+  '.zip': 'application/zip',
+  '.gz': 'application/gzip',
+  '.tar': 'application/x-tar',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+});
+
+function inferMimeTypeFromFileName(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase();
+  return EXTENSION_MIME_TABLE[ext] ?? 'application/octet-stream';
+}
+
+function resolveFetchedHubFilePath(cliLocalPath: unknown, cacheDir: string, preferredName?: string): string | null {
+  if (typeof cliLocalPath === 'string' && cliLocalPath.trim() && existsSync(cliLocalPath.trim())) {
+    return cliLocalPath.trim();
+  }
+  if (preferredName?.trim()) {
+    const candidate = path.join(cacheDir, path.basename(preferredName.trim()));
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  const entries = readdirSync(cacheDir)
+    .map((name) => path.join(cacheDir, name))
+    .filter((full) => {
+      try {
+        return statSync(full).isFile();
+      } catch {
+        return false;
+      }
+    });
+  return entries[0] ?? null;
+}
+
 function localClipboardHistoryPath(): string {
   return path.join(homedir(), '.zterm', 'clipboard-history.json');
+}
+
+function localSharedClipboardPath(): string {
+  return path.join(homedir(), '.zterm', 'clipboard-shared.json');
 }
 
 function quickPhrasesPath(): string {
   return path.join(homedir(), '.zterm', 'quick-phrases.json');
 }
 
-function resolveConfiguredMountDir(): string | null {
+function normalizeShareDirSegment(raw: unknown): string {
+  if (typeof raw !== 'string') return 'share';
+  const cleaned = raw.trim().replace(/^[/\\]+|[/\\]+$/g, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('/') || cleaned.includes('\\')) {
+    return 'share';
+  }
+  return cleaned;
+}
+
+function expandHomePath(candidate: string): string {
+  if (candidate === '~') return homedir();
+  if (candidate.startsWith('~/')) return path.join(homedir(), candidate.slice(2));
+  return candidate;
+}
+
+function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: string } | null {
   try {
     const configPath = path.join(homedir(), '.zterm', 'file-hub-config.json');
-    if (!existsSync(configPath)) return null;
-    const raw = JSON.parse(readFileSync(configPath, 'utf8')) as {
-      localMountRoot?: unknown;
-      defaultStorageDeviceId?: unknown;
-      registeredStorageDevices?: Array<{ deviceId?: unknown; localMountPath?: unknown }>;
-    };
-    const defaultDeviceMount =
-      typeof raw.defaultStorageDeviceId === 'string' && Array.isArray(raw.registeredStorageDevices)
-        ? raw.registeredStorageDevices.find((item) => item?.deviceId === raw.defaultStorageDeviceId)?.localMountPath
+    if (existsSync(configPath)) {
+      const raw = JSON.parse(readFileSync(configPath, 'utf8')) as {
+        localMountRoot?: unknown;
+        shareDirName?: unknown;
+        defaultStorageDeviceId?: unknown;
+        registeredStorageDevices?: Array<{
+          deviceId?: unknown;
+          localMountPath?: unknown;
+          shareDirName?: unknown;
+        }>;
+      };
+      const defaultDevice =
+        typeof raw.defaultStorageDeviceId === 'string' && Array.isArray(raw.registeredStorageDevices)
+          ? raw.registeredStorageDevices.find((item) => item?.deviceId === raw.defaultStorageDeviceId)
+          : undefined;
+      const firstDeviceWithMount = Array.isArray(raw.registeredStorageDevices)
+        ? raw.registeredStorageDevices.find(
+            (item) => typeof item?.localMountPath === 'string' && item.localMountPath.trim().length > 0,
+          )
         : undefined;
-    const candidate =
-      typeof raw.localMountRoot === 'string' && raw.localMountRoot.trim()
-        ? raw.localMountRoot.trim()
-        : typeof defaultDeviceMount === 'string' && defaultDeviceMount.trim()
-          ? defaultDeviceMount.trim()
-          : '';
-    if (!candidate) return null;
-    const expanded = candidate === '~'
-      ? homedir()
-      : candidate.startsWith('~/')
-        ? path.join(homedir(), candidate.slice(2))
-        : candidate;
-    return existsSync(expanded) ? expanded : null;
+      const candidate =
+        typeof raw.localMountRoot === 'string' && raw.localMountRoot.trim()
+          ? raw.localMountRoot.trim()
+          : typeof defaultDevice?.localMountPath === 'string' && defaultDevice.localMountPath.trim()
+            ? defaultDevice.localMountPath.trim()
+            : typeof firstDeviceWithMount?.localMountPath === 'string' && firstDeviceWithMount.localMountPath.trim()
+              ? firstDeviceWithMount.localMountPath.trim()
+              : '';
+      if (candidate) {
+        const expanded = expandHomePath(candidate);
+        if (existsSync(expanded)) {
+          return {
+            mountRoot: expanded,
+            shareDirName: normalizeShareDirSegment(raw.shareDirName ?? defaultDevice?.shareDirName ?? firstDeviceWithMount?.shareDirName),
+          };
+        }
+      }
+    }
+    const t2sMountBase = path.join(homedir(), 'Mounts', 't2s-nvme11');
+    if (existsSync(t2sMountBase)) {
+      return {
+        mountRoot: path.join(t2sMountBase, 'zterm-hub'),
+        shareDirName: 'share',
+      };
+    }
+    return null;
   } catch {
     return null;
   }
 }
 
-function sharedClipboardPath(): string {
-  const configuredMount = resolveConfiguredMountDir();
-  if (configuredMount) {
-    mkdirSync(configuredMount, { recursive: true });
-    return path.join(configuredMount, 'shared-clipboard.json');
+function resolveGlobalClipboardStoragePaths(): GlobalClipboardStoragePaths | null {
+  const configured = resolveConfiguredStorageMount();
+  if (!configured) return null;
+  const baseName = path.basename(configured.mountRoot);
+  const shareDir = baseName === configured.shareDirName
+    ? configured.mountRoot
+    : path.join(configured.mountRoot, configured.shareDirName);
+  const legacyPath = path.join(configured.mountRoot, 'shared-clipboard.json');
+  return {
+    shareDir,
+    filePath: path.join(shareDir, GLOBAL_CLIPBOARD_FILE_NAME),
+    assetsDir: path.join(shareDir, GLOBAL_CLIPBOARD_ASSETS_DIR),
+    legacyPath: existsSync(legacyPath) ? legacyPath : undefined,
+  };
+}
+
+function persistGlobalClipboardAssetIfNeeded(
+  item: GlobalClipboardRecord,
+  storagePaths: GlobalClipboardStoragePaths,
+): GlobalClipboardRecord {
+  if (item.kind !== 'image' || !item.imagePngBase64) {
+    return item;
   }
-  const t2sMountHub = path.join(homedir(), 'Mounts', 't2s-nvme11', 'zterm-hub');
-  if (existsSync(path.join(homedir(), 'Mounts', 't2s-nvme11'))) {
-    mkdirSync(t2sMountHub, { recursive: true });
-    return path.join(t2sMountHub, 'shared-clipboard.json');
+  const pngBuffer = Buffer.from(item.imagePngBase64, 'base64');
+  if (pngBuffer.byteLength <= GLOBAL_CLIPBOARD_INLINE_IMAGE_MAX_BYTES) {
+    return item;
   }
-  return path.join(homedir(), '.zterm', 'shared-clipboard.json');
+  mkdirSync(storagePaths.assetsDir, { recursive: true });
+  const safeId = item.entryId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'img';
+  const fileName = `${safeId}.png`;
+  const assetPath = path.join(storagePaths.assetsDir, fileName);
+  const tmpPath = `${assetPath}.tmp`;
+  writeFileSync(tmpPath, pngBuffer);
+  renameSync(tmpPath, assetPath);
+  const { imagePngBase64: _inline, ...rest } = item;
+  return {
+    ...rest,
+    assetRelPath: path.posix.join(GLOBAL_CLIPBOARD_ASSETS_DIR, fileName),
+  };
+}
+
+function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStoragePaths): GlobalClipboardRecord[] {
+  const rawItems = readJsonArrayFile<GlobalClipboardRecord>(storagePaths.filePath);
+  return rawItems.map((entry) => {
+    if (entry.kind === 'image' && !entry.imagePngBase64 && entry.assetRelPath) {
+      const normalizedRel = entry.assetRelPath.replace(/^[/\\]+/, '');
+      if (!normalizedRel.includes('..')) {
+        const assetPath = path.join(storagePaths.shareDir, normalizedRel);
+        if (existsSync(assetPath)) {
+          try {
+            return {
+              ...entry,
+              imagePngBase64: readFileSync(assetPath).toString('base64'),
+            };
+          } catch {
+            return entry;
+          }
+        }
+      }
+    }
+    return entry;
+  });
+}
+
+function clipboardRecordSignature(item: GlobalClipboardRecord): string {
+  if (item.contentHash && item.contentHash.trim()) {
+    return item.contentHash.trim();
+  }
+  return computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId;
+}
+
+function mergeGlobalClipboardRecords(
+  items: readonly GlobalClipboardRecord[],
+  maxItems = GLOBAL_CLIPBOARD_MAX_ITEMS,
+): GlobalClipboardRecord[] {
+  const bySig = new Map<string, GlobalClipboardRecord>();
+  for (const item of items) {
+    if (!item || (item.kind !== 'text' && item.kind !== 'image')) continue;
+    const sig = clipboardRecordSignature(item);
+    const existing = bySig.get(sig);
+    if (!existing) {
+      bySig.set(sig, item);
+      continue;
+    }
+    const existingTs = Number.isFinite(existing.updatedAtMs) ? existing.updatedAtMs : 0;
+    const incomingTs = Number.isFinite(item.updatedAtMs) ? item.updatedAtMs : 0;
+    const incomingHasData = item.kind === 'image' ? Boolean(item.imagePngBase64) : Boolean(item.text);
+    const existingHasData = existing.kind === 'image' ? Boolean(existing.imagePngBase64) : Boolean(existing.text);
+    if (incomingTs > existingTs || (incomingTs === existingTs && incomingHasData && !existingHasData)) {
+      bySig.set(sig, {
+        ...item,
+        ...(item.imagePngBase64 || !existing.imagePngBase64 ? {} : { imagePngBase64: existing.imagePngBase64 }),
+      });
+    }
+  }
+  return Array.from(bySig.values())
+    .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0))
+    .slice(0, maxItems);
 }
 
 function readJsonArrayFile<T>(filePath: string): T[] {

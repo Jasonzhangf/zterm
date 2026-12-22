@@ -49,6 +49,7 @@ export interface MacRailAnchorRect {
 
 export interface MacRemoteRightUtilityRailProps {
   cornerLayout?: boolean;
+  hideTargetButton?: boolean;
   activeSourceLabel?: string;
   topLeftExtra?: ReactNode;
   bottomRightExtra?: ReactNode;
@@ -68,6 +69,7 @@ export interface MacRemoteRightUtilityRailProps {
   railAnchorRect: MacRailAnchorRect | null;
   onRailAnchorRectChange: (rect: MacRailAnchorRect | null) => void;
   onOpenFileTransfer: () => void;
+  onOpenTransferHub?: () => void;
   onToggleAppsMenu?: () => void;
   onStageRelayout?: () => void;
   onToggleMic: () => void;
@@ -485,6 +487,7 @@ function RailPopovers({
 
 export function MacRemoteRightUtilityRail({
   cornerLayout = false,
+  hideTargetButton = false,
   activeSourceLabel,
   topLeftExtra,
   bottomRightExtra,
@@ -504,6 +507,7 @@ export function MacRemoteRightUtilityRail({
   railAnchorRect,
   onRailAnchorRectChange,
   onOpenFileTransfer,
+  onOpenTransferHub,
   onToggleAppsMenu,
   onStageRelayout,
   onToggleMic,
@@ -559,6 +563,13 @@ export function MacRemoteRightUtilityRail({
         break;
       case 'file-transfer':
         onOpenFileTransfer();
+        break;
+      case 'transfer-hub':
+        if (onOpenTransferHub) {
+          onOpenTransferHub();
+        } else {
+          onOpenFileTransfer();
+        }
         break;
       case 'keyboard-mode':
         onToggleKeyboardMode?.();
@@ -697,7 +708,7 @@ export function MacRemoteRightUtilityRail({
           role="group"
           aria-label="源切"
         >
-          {onToggleAppsMenu ? (
+          {onToggleAppsMenu && !hideTargetButton ? (
             <button
               type="button"
               className="mac-secondary-button mac-remote-stage-corner-entry"
@@ -740,16 +751,6 @@ export function MacRemoteRightUtilityRail({
             <button
               type="button"
               className="mac-secondary-button"
-              data-testid="mac-rail-quality-preset"
-              onClick={(e) => dispatchRailAction('quality', e)}
-              title="画质模式与帧率调节"
-              style={activeHighlight(qualityMenuOpen)}
-            >
-              <span>{qualityLabel}</span>
-            </button>
-            <button
-              type="button"
-              className="mac-secondary-button"
               data-testid="mac-rail-route-policy"
               onClick={(e) => dispatchRailAction('route', e)}
               title="网络路由策略（自动 / 仅直连 / 仅中继）"
@@ -765,16 +766,7 @@ export function MacRemoteRightUtilityRail({
               title="分层次四层链路诊断"
               style={activeHighlight(linkTestOpen)}
             >
-              <span>诊断</span>
-            </button>
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-rail-control-center"
-              onClick={(e) => dispatchRailAction('control-center', e)}
-              title="画质、音频与高级控制中心"
-            >
-              <MinimalIcon name="settings" size={12} />
+              <span>4 层诊断</span>
             </button>
           </div>
         </div>
@@ -784,7 +776,7 @@ export function MacRemoteRightUtilityRail({
           data-testid="mac-stream-corner-bottom-right"
           data-expand-direction="up"
           role="group"
-          aria-label="输入与快传"
+          aria-label="输入与中转站"
         >
           <div className="mac-corner-micro-capsule">
             {onToggleKeyboardMode ? (
@@ -814,25 +806,13 @@ export function MacRemoteRightUtilityRail({
             <button
               type="button"
               className="mac-secondary-button"
-              data-testid="mac-rail-file-transfer"
-              onClick={() => dispatchRailAction('file-transfer')}
-              title="统一双向文件快传与浏览"
+              data-testid="mac-rail-transfer-hub"
+              onClick={() => dispatchRailAction('transfer-hub')}
+              title="打开中转站（全局剪贴板 / 图片 / 中转文件）"
             >
               <MinimalIcon name="file-transfer" size={12} />
-              <span>快传</span>
+              <span>中转站</span>
             </button>
-            {onStageRelayout ? (
-              <button
-                type="button"
-                className="mac-secondary-button"
-                data-testid="mac-rail-stage-relayout"
-                onClick={() => dispatchRailAction('relayout')}
-                title="一键按优先级与 10:12 比例重排远端桌面所有应用窗口"
-                style={activeHighlight(relayoutFeedback)}
-              >
-                <span>{relayoutFeedback ? '✓' : '⊞'}</span>
-              </button>
-            ) : null}
             {bottomRightExtra}
           </div>
         </div>

@@ -1,7 +1,6 @@
 import { decideRow, type MinimalIconName } from '@zterm/shared';
 
 export type MacPaneHeaderActionId =
-  | 'strategy'
   | 'detach'
   | 'split-right'
   | 'split-down'
@@ -21,14 +20,6 @@ export interface MacPaneHeaderActionRule {
 
 // @table:decisions object=MacPaneHeaderPolicy module=mac_pane_header_policy
 export const MAC_PANE_HEADER_ACTION_RULES: readonly MacPaneHeaderActionRule[] = Object.freeze([
-  {
-    actionId: 'strategy',
-    icon: 'sliders',
-    label: '串流策略',
-    tooltip: '快速切换当前串流策略（均匀原画 / 一大四小 / 主高从低帧 / 动态降分）',
-    streamOnly: true,
-    requiresHandler: true,
-  },
   {
     actionId: 'detach',
     icon: 'layout-single',
@@ -91,19 +82,156 @@ export function resolveMacPaneHeaderActionSpec(actionId: MacPaneHeaderActionId):
   return decideRow(MAC_PANE_HEADER_ACTION_RULES, (row) => row.actionId === actionId);
 }
 
+export type MacPaneSwitcherTier =
+  | 'current-stream'
+  | 'host-sources'
+  | 'choose-host'
+  | 'host-actions';
+
+export interface MacPaneSwitcherTierRule {
+  readonly tier: MacPaneSwitcherTier;
+  readonly title: string;
+  readonly showDetachFromGroupButton: boolean;
+  readonly showCurrentHostApps: boolean;
+  readonly showActiveGroups: boolean;
+  readonly showDisplays: boolean;
+  readonly showVirtualDisplays: boolean;
+  readonly showHostList: boolean;
+  readonly showHostActions: boolean;
+  readonly backTier: MacPaneSwitcherTier | null;
+  readonly backLabel: string | null;
+  readonly nextTier: MacPaneSwitcherTier | null;
+  readonly nextTierLabel: string | null;
+}
+
+// @table:decisions object=MacPaneSwitcherTierPolicy module=mac_pane_header_policy
+export const MAC_PANE_SWITCHER_TIER_RULES: readonly MacPaneSwitcherTierRule[] = Object.freeze([
+  {
+    tier: 'current-stream',
+    title: '当前主机应用',
+    showDetachFromGroupButton: true,
+    showCurrentHostApps: true,
+    showActiveGroups: false,
+    showDisplays: false,
+    showVirtualDisplays: false,
+    showHostList: false,
+    showHostActions: false,
+    backTier: null,
+    backLabel: null,
+    nextTier: 'host-sources',
+    nextTierLabel: '本机其他组合 / 显示器 / 虚拟屏 ›',
+  },
+  {
+    tier: 'host-sources',
+    title: '本机其他组合 · 显示器 · 虚拟屏',
+    showDetachFromGroupButton: false,
+    showCurrentHostApps: false,
+    showActiveGroups: true,
+    showDisplays: true,
+    showVirtualDisplays: true,
+    showHostList: false,
+    showHostActions: false,
+    backTier: 'current-stream',
+    backLabel: '‹ 返回当前应用',
+    nextTier: 'choose-host',
+    nextTierLabel: '切换其他机器 ›',
+  },
+  {
+    tier: 'choose-host',
+    title: '选择机器',
+    showDetachFromGroupButton: false,
+    showCurrentHostApps: false,
+    showActiveGroups: false,
+    showDisplays: false,
+    showVirtualDisplays: false,
+    showHostList: true,
+    showHostActions: false,
+    backTier: 'current-stream',
+    backLabel: '‹ 返回当前应用',
+    nextTier: null,
+    nextTierLabel: null,
+  },
+  {
+    tier: 'host-actions',
+    title: '目标机器操作',
+    showDetachFromGroupButton: false,
+    showCurrentHostApps: false,
+    showActiveGroups: false,
+    showDisplays: false,
+    showVirtualDisplays: false,
+    showHostList: false,
+    showHostActions: true,
+    backTier: 'choose-host',
+    backLabel: '‹ 返回机器列表',
+    nextTier: null,
+    nextTierLabel: null,
+  },
+]);
+
+export function resolveMacPaneSwitcherTierSpec(tier: MacPaneSwitcherTier): MacPaneSwitcherTierRule {
+  return decideRow(MAC_PANE_SWITCHER_TIER_RULES, (row) => row.tier === tier);
+}
+
+export type MacStreamConfigScope = 'combined-group' | 'single-stream';
+
+export interface MacTopRightStreamConfigRule {
+  readonly scope: MacStreamConfigScope;
+  readonly heading: string;
+  readonly scopeBadge: string;
+  readonly showEditCurrentGroup: boolean;
+  readonly editCurrentGroupHint: string;
+  readonly showBandwidthAxes: boolean;
+  readonly showDynamicWeakNetScale: boolean;
+  readonly showFontTierSelector: boolean;
+  readonly showEncoderControls: boolean;
+  readonly encoderScopeNotice: string;
+}
+
+// @table:decisions object=MacTopRightStreamConfigPolicy module=mac_pane_header_policy
+export const MAC_TOP_RIGHT_STREAM_CONFIG_RULES: readonly MacTopRightStreamConfigRule[] = Object.freeze([
+  {
+    scope: 'combined-group',
+    heading: '串流配置',
+    scopeBadge: '共享组合',
+    showEditCurrentGroup: true,
+    editCurrentGroupHint: '修改组合会同步影响共享此组合推流的窗口',
+    showBandwidthAxes: true,
+    showDynamicWeakNetScale: true,
+    showFontTierSelector: true,
+    showEncoderControls: true,
+    encoderScopeNotice: '编码参数作用于当前串流连接',
+  },
+  {
+    scope: 'single-stream',
+    heading: '串流配置',
+    scopeBadge: '仅当前这一路',
+    showEditCurrentGroup: false,
+    editCurrentGroupHint: '',
+    showBandwidthAxes: false,
+    showDynamicWeakNetScale: false,
+    showFontTierSelector: false,
+    showEncoderControls: true,
+    encoderScopeNotice: '仅影响当前这一路',
+  },
+]);
+
+export function resolveMacTopRightStreamConfigSpec(scope: MacStreamConfigScope): MacTopRightStreamConfigRule {
+  return decideRow(MAC_TOP_RIGHT_STREAM_CONFIG_RULES, (row) => row.scope === scope);
+}
+
 export interface MacPaneSwitcherPolicyRule {
   readonly isSplitPane: boolean;
   readonly hasSlotCrop: boolean;
   readonly allowCompositeGroupSwitch: boolean;
-  readonly defaultStep: 'current-host' | 'choose-host';
+  readonly defaultStep: MacPaneSwitcherTier;
 }
 
 // @table:decisions object=MacPaneSwitcherPolicy module=mac_pane_header_policy
 export const MAC_PANE_SWITCHER_POLICY_RULES: readonly MacPaneSwitcherPolicyRule[] = Object.freeze([
-  { isSplitPane: false, hasSlotCrop: false, allowCompositeGroupSwitch: true, defaultStep: 'current-host' },
-  { isSplitPane: false, hasSlotCrop: true, allowCompositeGroupSwitch: false, defaultStep: 'current-host' },
-  { isSplitPane: true, hasSlotCrop: false, allowCompositeGroupSwitch: false, defaultStep: 'current-host' },
-  { isSplitPane: true, hasSlotCrop: true, allowCompositeGroupSwitch: false, defaultStep: 'current-host' },
+  { isSplitPane: false, hasSlotCrop: false, allowCompositeGroupSwitch: true, defaultStep: 'current-stream' },
+  { isSplitPane: false, hasSlotCrop: true, allowCompositeGroupSwitch: false, defaultStep: 'current-stream' },
+  { isSplitPane: true, hasSlotCrop: false, allowCompositeGroupSwitch: false, defaultStep: 'current-stream' },
+  { isSplitPane: true, hasSlotCrop: true, allowCompositeGroupSwitch: false, defaultStep: 'current-stream' },
 ]);
 
 export function resolveMacPaneSwitcherPolicy(params: {
@@ -112,7 +240,7 @@ export function resolveMacPaneSwitcherPolicy(params: {
   readonly hasBoundHost: boolean;
 }): {
   readonly allowCompositeGroupSwitch: boolean;
-  readonly defaultStep: 'current-host' | 'choose-host';
+  readonly defaultStep: MacPaneSwitcherTier;
 } {
   const row = decideRow(
     MAC_PANE_SWITCHER_POLICY_RULES,

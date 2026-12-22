@@ -30,9 +30,11 @@ import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspa
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
 import { ClipboardDrawer } from '../components/ClipboardDrawer';
 import { FileHubDrawer } from '../components/FileHubDrawer';
+import { UnifiedTransferHubDrawer } from '../components/UnifiedTransferHubDrawer';
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
+import type { MacPanelDeliveryHandler } from './remote-window/MacRemoteWindowStage';
 import {
   createMacRuntimeRegistry,
   type MacRuntimeEnsureTarget,
@@ -744,6 +746,32 @@ export function MacAppShell(props: MacAppShellProps) {
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [fileHubOpen, setFileHubOpen] = useState(false);
   const [clipboardDrawerOpen, setClipboardDrawerOpen] = useState(false);
+  const [transferHubOpen, setTransferHubOpen] = useState(false);
+  const [transferHubRequestedTab, setTransferHubRequestedTab] = useState<{ tab: 'text' | 'image' | 'file'; seq: number } | null>(null);
+  const [deliveryRevision, setDeliveryRevision] = useState(0);
+  const paneDeliveryHandlersRef = useRef(new Map<string, MacPanelDeliveryHandler>());
+  const handleRegisterPaneDelivery = useCallback((paneId: string, handler: MacPanelDeliveryHandler | null) => {
+    const prev = paneDeliveryHandlersRef.current.get(paneId) ?? null;
+    if (prev === handler) return;
+    if (handler) {
+      paneDeliveryHandlersRef.current.set(paneId, handler);
+    } else {
+      paneDeliveryHandlersRef.current.delete(paneId);
+    }
+    setDeliveryRevision((r) => r + 1);
+  }, []);
+  const getActivePaneDelivery = useCallback((): MacPanelDeliveryHandler | null => {
+    const activeId = workbenchRef.current.workspace.activePaneId;
+    return paneDeliveryHandlersRef.current.get(activeId) ?? null;
+  }, []);
+  const openTransferHubTab = useCallback((tab: 'text' | 'image' | 'file') => {
+    setFileBrowserOpen(false);
+    setSettingsMenuOpen(false);
+    setFileHubOpen(false);
+    setClipboardDrawerOpen(false);
+    setTransferHubRequestedTab((prev) => ({ tab, seq: (prev?.seq ?? 0) + 1 }));
+    setTransferHubOpen(true);
+  }, []);
   const [serverDrawerOpen, setServerDrawerOpen] = useState(false);
   const openFiles = () => setFileBrowserOpen(true);
   const openLauncher = () => {
@@ -2317,12 +2345,14 @@ export function MacAppShell(props: MacAppShellProps) {
             type="button"
             data-testid="mac-file-hub-button"
             onClick={() => {
-              setFileBrowserOpen(false);
-              setSettingsMenuOpen(false);
-              setFileHubOpen(true);
+              if (transferHubOpen && transferHubRequestedTab?.tab === 'file') {
+                setTransferHubOpen(false);
+              } else {
+                openTransferHubTab('file');
+              }
             }}
-            aria-label="文件中转站"
-            title="跨端文件中转站 (T2S Hub)"
+            aria-label="统一中转站"
+            title="全局文字 · 全局图片 · 中转文件 (非模态可拖拽到任意面板)"
           >
             <span className="mac-action-label">中转</span>
           </button>
@@ -2331,10 +2361,11 @@ export function MacAppShell(props: MacAppShellProps) {
             type="button"
             data-testid="mac-clipboard-hub-button"
             onClick={() => {
-              setFileBrowserOpen(false);
-              setSettingsMenuOpen(false);
-              setFileHubOpen(false);
-              setClipboardDrawerOpen(true);
+              if (transferHubOpen && transferHubRequestedTab?.tab === 'text') {
+                setTransferHubOpen(false);
+              } else {
+                openTransferHubTab('text');
+              }
             }}
             aria-label="剪贴板与快捷短语"
             title="本机/共享剪贴板与快捷短语"
@@ -2455,6 +2486,8 @@ export function MacAppShell(props: MacAppShellProps) {
             onBindPaneHost={handleBindPaneHost}
             onSplitAndBindPaneHost={handleSplitAndBindPaneHost}
             onOpenFiles={openFiles}
+            onOpenTransferHub={() => setTransferHubOpen(true)}
+            onRegisterPaneDelivery={handleRegisterPaneDelivery}
             onOpenConnectionLauncher={openLauncher}
             onToggleConnectionHub={() => setConnectionHubOpen((prev) => !prev)}
             connectionHubOpen={connectionHubOpen}
@@ -2741,6 +2774,46 @@ export function MacAppShell(props: MacAppShellProps) {
           />
         );
       })()}
+      <UnifiedTransferHubDrawer
+        open={transferHubOpen}
+        requestedTab={transferHubRequestedTab}
+        hosts={hosts}
+        hasActiveTarget={Boolean(deliveryRevision >= 0 && (getActivePaneDelivery() || activeRuntimeKey))}
+        activeTargetTitle={deliveryRevision >= 0 ? getActivePaneDelivery()?.targetTitle : undefined}
+        onOpenSettings={() => {
+          setTransferHubOpen(false);
+          setSettingsMenuOpen(true);
+        }}
+        onClose={() => setTransferHubOpen(false)}
+        onDeliverText={(text) => {
+          const handler = getActivePaneDelivery();
+          if (handler) {
+            handler.deliverText(text);
+            return true;
+          }
+          if (activeRuntimeKey) {
+            runtimeRegistry.sendInput(activeRuntimeKey, text);
+            return true;
+          }
+          return false;
+        }}
+        onDeliverImage={(pngBase64) => {
+          const handler = getActivePaneDelivery();
+          if (!handler) return false;
+          if (handler.canDeliverImage === false) return false;
+          handler.deliverImage(pngBase64);
+          return true;
+        }}
+        onDeliverFile={(item) => {
+          const handler = getActivePaneDelivery();
+          if (!handler) return false;
+          void handler.deliverFile({
+            itemId: item.itemId,
+            fileName: item.fileName,
+          });
+          return true;
+        }}
+      />
       <FileHubDrawer
         open={fileHubOpen}
         hosts={hosts}

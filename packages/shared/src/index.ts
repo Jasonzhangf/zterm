@@ -101,5 +101,6 @@ export * from './workspace/synced-layout';
 export * from './workspace/group-sync';
 export * from './operators/file-hub-chips';
 export * from './operators/clipboard-hub-chips';
+export * from './operators/transfer-hub-policy';
 export * from './operators/l0-primitives';
 export * from './operators/recovery-gate-chips';

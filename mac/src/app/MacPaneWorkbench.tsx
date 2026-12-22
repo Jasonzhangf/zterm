@@ -63,7 +63,7 @@ import {
   type PaneDropZone,
 } from './workspace/pane-dock-operator';
 import { MacTerminalPane } from './MacTerminalPane';
-import { releaseMacRemoteStreamScope } from './remote-window/MacRemoteWindowStage';
+import { releaseMacRemoteStreamScope, type MacPanelDeliveryHandler } from './remote-window/MacRemoteWindowStage';
 import type { MacLayoutProfile } from './workspace/layout-profile-operator';
 import {
   extractSharedGroupLayoutRecord,
@@ -97,6 +97,8 @@ interface MacPaneWorkbenchProps {
   onSplitAndBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onOpenFiles?: () => void;
+  onOpenTransferHub?: () => void;
+  onRegisterPaneDelivery?: (paneId: string, handler: MacPanelDeliveryHandler | null) => void;
   onOpenConnectionLauncher?: () => void;
   onToggleConnectionHub?: () => void;
   connectionHubOpen?: boolean;
@@ -160,6 +162,8 @@ export function MacPaneWorkbench({
   onBindPaneHost,
   onSplitAndBindPaneHost,
   onOpenFiles,
+  onOpenTransferHub,
+  onRegisterPaneDelivery,
   windowFullScreen = false,
   onSetWindowFullScreen,
   onFloatPane,
@@ -769,6 +773,8 @@ export function MacPaneWorkbench({
         zoomed={zoomedPaneId === pane.id}
         paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}
+        onOpenTransferHub={onOpenTransferHub}
+        onRegisterDeliveryHandler={onRegisterPaneDelivery}
         pausedTabIds={pausedTabIds}
         onResumePausedTab={onResumePausedTab}
         onBindPaneHost={onBindPaneHost}

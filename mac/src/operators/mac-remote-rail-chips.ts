@@ -17,6 +17,7 @@ export type MacRailActionId =
   | 'diagnostics'
   | 'control-center'
   | 'file-transfer'
+  | 'transfer-hub'
   | 'keyboard-mode'
   | 'mic'
   | 'relayout';
@@ -100,6 +101,7 @@ export const MAC_RAIL_ACTION_ROUTE_TABLE: readonly MacRailActionRouteRow[] = Obj
   { actionId: 'diagnostics', updateAnchor: true, closeRailPanel: false, dismissOuterMenus: true, togglePanel: 'DIAGNOSTICS' },
   { actionId: 'control-center', updateAnchor: true, closeRailPanel: true, dismissOuterMenus: false, togglePanel: null },
   { actionId: 'file-transfer', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
+  { actionId: 'transfer-hub', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
   { actionId: 'keyboard-mode', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
   { actionId: 'mic', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },
   { actionId: 'relayout', updateAnchor: false, closeRailPanel: false, dismissOuterMenus: false, togglePanel: null },

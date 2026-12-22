@@ -48,6 +48,8 @@ pub(crate) enum AtlasBandwidthStrategy {
     PrimaryQuarter,
     #[serde(alias = "primary_high_fps", alias = "high-primary-fps")]
     PrimaryHighFps,
+    #[serde(alias = "primary_quarter_low_fps", alias = "quarter-low-fps")]
+    PrimaryQuarterLowFps,
     #[serde(alias = "extreme_dynamic_scale", alias = "dynamic-scale")]
     ExtremeDynamicScale,
 }
@@ -64,6 +66,7 @@ impl AtlasBandwidthStrategy {
             "uniform-native" | "uniform_native" | "uniform" => Some(Self::UniformNative),
             "primary-quarter" | "primary_quarter" | "primary-plus-quarter" | "primary_plus_quarter" => Some(Self::PrimaryQuarter),
             "primary-high-fps" | "primary_high_fps" | "high-primary-fps" => Some(Self::PrimaryHighFps),
+            "primary-quarter-low-fps" | "primary_quarter_low_fps" | "quarter-low-fps" => Some(Self::PrimaryQuarterLowFps),
             "extreme-dynamic-scale" | "extreme_dynamic_scale" | "dynamic-scale" => Some(Self::ExtremeDynamicScale),
             _ => None,
         }
@@ -74,6 +77,7 @@ impl AtlasBandwidthStrategy {
             Self::UniformNative => "uniform-native",
             Self::PrimaryQuarter => "primary-quarter",
             Self::PrimaryHighFps => "primary-high-fps",
+            Self::PrimaryQuarterLowFps => "primary-quarter-low-fps",
             Self::ExtremeDynamicScale => "extreme-dynamic-scale",
         }
     }
@@ -83,6 +87,7 @@ impl AtlasBandwidthStrategy {
             Self::UniformNative => 0,
             Self::PrimaryQuarter => 1,
             Self::PrimaryHighFps => 2,
+            Self::PrimaryQuarterLowFps => 4,
             Self::ExtremeDynamicScale => 3,
         }
     }
@@ -119,6 +124,14 @@ pub(crate) const ATLAS_BANDWIDTH_STRATEGY_RULES: &[AtlasBandwidthStrategySpec] =
     AtlasBandwidthStrategySpec {
         strategy: AtlasBandwidthStrategy::PrimaryHighFps,
         packing_mode: AtlasPackingMode::UniformNative,
+        secondary_fps_throttle: true,
+        secondary_fps_divisor: 3,
+        allow_dynamic_resolution_scale: false,
+        min_dynamic_scale_pct: 100,
+    },
+    AtlasBandwidthStrategySpec {
+        strategy: AtlasBandwidthStrategy::PrimaryQuarterLowFps,
+        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
         secondary_fps_throttle: true,
         secondary_fps_divisor: 3,
         allow_dynamic_resolution_scale: false,
@@ -1234,8 +1247,8 @@ mod tests {
             }
         }
 
-        // Verify all 4 strategy table rows and divergent-focus invariant.
-        assert_eq!(ATLAS_BANDWIDTH_STRATEGY_RULES.len(), 4);
+        // Verify all 5 strategy table rows and divergent-focus invariant.
+        assert_eq!(ATLAS_BANDWIDTH_STRATEGY_RULES.len(), 5);
         assert_eq!(
             decide_atlas_packing_mode_for_strategy(AtlasBandwidthStrategy::UniformNative, false),
             AtlasPackingMode::UniformNative
@@ -1251,6 +1264,10 @@ mod tests {
         let high_fps = resolve_atlas_bandwidth_strategy(AtlasBandwidthStrategy::PrimaryHighFps);
         assert_eq!(high_fps.packing_mode, AtlasPackingMode::UniformNative);
         assert!(high_fps.secondary_fps_throttle && high_fps.secondary_fps_divisor == 3);
+        let quarter_low_fps = resolve_atlas_bandwidth_strategy(AtlasBandwidthStrategy::PrimaryQuarterLowFps);
+        assert_eq!(quarter_low_fps.packing_mode, AtlasPackingMode::PrimaryPlusQuarter);
+        assert!(quarter_low_fps.secondary_fps_throttle && quarter_low_fps.secondary_fps_divisor == 3);
+        assert!(!quarter_low_fps.allow_dynamic_resolution_scale);
         let extreme = resolve_atlas_bandwidth_strategy(AtlasBandwidthStrategy::ExtremeDynamicScale);
         assert_eq!(extreme.packing_mode, AtlasPackingMode::PrimaryPlusQuarter);
         assert!(extreme.secondary_fps_throttle && extreme.allow_dynamic_resolution_scale);
