@@ -56,7 +56,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "packages/daemon-lite/src/operators/file_hub.rs",
   "packages/daemon-lite/src/operators/delivery.rs",
   "packages/daemon-lite/src/operators/transfer/mod.rs",
-  "packages/daemon-lite/src/operators/windows_unlock.rs",
+  "packages/daemon-lite/src/operators/windows_unlock_policy.rs",
   "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs",
   "packages/daemon-lite/src/skeleton/ws.rs",
   "packages/daemon-lite/src/operators/transfer/ws.rs",
