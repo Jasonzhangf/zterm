@@ -74,6 +74,12 @@ use zterm_network::socket_backends::{
     WebRtcConnectionStateRequest, WebRtcReadyStateRequest, WebRtcResolvedRouteRequest,
     WebRtcSignalFrameRequest, DEFAULT_SOCKET_BACKENDS_COLD_POLICY,
 };
+use zterm_network::network_diagnostics::{
+    network_diagnostics_dns_target_classify_chips, network_diagnostics_layer_status_rollup_chips,
+    network_diagnostics_report_upload_route_chips, network_diagnostics_topology_summary_chips,
+    DnsTargetRequest, LayerRollupRequest, ReportUploadRequest, TopologySummaryRequest,
+    DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY,
+};
 use zterm_network::traversal_socket::{
     traversal_candidate_batch_plan_chips, traversal_initial_control_gate_chips,
     traversal_initial_failure_fallback_chips, traversal_standard_close_route_chips,
@@ -1097,6 +1103,30 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: InitialEventRouteRequest = parse(req)?;
             let out = traversal_initial_event_route_chips()
                 .run(&DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "diagnostics_layer_status_rollup" => {
+            let req: LayerRollupRequest = parse(req)?;
+            let out = network_diagnostics_layer_status_rollup_chips()
+                .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "diagnostics_dns_target_classify" => {
+            let req: DnsTargetRequest = parse(req)?;
+            let out = network_diagnostics_dns_target_classify_chips()
+                .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "diagnostics_topology_summary" => {
+            let req: TopologySummaryRequest = parse(req)?;
+            let out = network_diagnostics_topology_summary_chips()
+                .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "diagnostics_report_upload_route" => {
+            let req: ReportUploadRequest = parse(req)?;
+            let out = network_diagnostics_report_upload_route_chips()
+                .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_is_expired" => {
