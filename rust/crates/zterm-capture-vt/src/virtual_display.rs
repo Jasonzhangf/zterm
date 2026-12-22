@@ -1015,16 +1015,16 @@ pub mod windows_vdd {
 
             // Fast path: already exists and matches requested resolution — connect directly!
             if plan == WindowsSingleVddPlan::ReuseDirectly {
-                if let Some((dev_name, _, bounds)) = single_vdd {
-                    if let Some((id, b)) = Self::lookup_vdd_display(&dev_name, bounds) {
+                if let Some((ref dev_name, _, bounds)) = single_vdd {
+                    if let Some((id, b)) = Self::lookup_vdd_display(dev_name, bounds) {
                         return Some(Self {
                             display_id: id,
                             bounds: b,
                             detach_on_drop: false,
-                            device_name: dev_name,
+                            device_name: dev_name.clone(),
                         });
                     }
-                    tracing::warn!(dev_name, ?bounds, "reuse lookup failed; continuing to in-place attach");
+                    tracing::warn!(%dev_name, ?bounds, "reuse lookup failed; continuing to in-place attach");
                 }
             }
 
