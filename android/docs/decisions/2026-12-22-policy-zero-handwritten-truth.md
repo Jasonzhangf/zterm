@@ -111,3 +111,14 @@
 - `zterm-media-rs/src/ontology.rs` 的残余分支改为表/组合查询：`authorize_ws_upgrade` 使用 `WS_UPGRADE_AUTH_RULES`（新增 `WsUpgradeAuth` ObjectRule），`chip_validate_capture_source` / `chip_validate_turn_transport` 使用既有决策表与 `filter/map/or`，`is_non_competing_shell_process_path` 改为查名与路径片段组合判定；同时 `browser_launch_policy.rs`、`encoder_pool_policy.rs`、`main_policy.rs` 中原来的局部手写分支（kind 校验、prefix/geometry 分类、inline resize 表）全部改回声明式表查询。
 - `scripts/policy-zero-handwritten-baseline.json` 现为空：`rustPolicyFiles` / `javaPolicyFiles` / `arktsPolicyFiles` / `tsPolicyFiles` 全为 `{}`，Rust 14 files / 360 tokens → 0 files / 0 tokens。
 - 验证：`cargo test --manifest-path rust/Cargo.toml -p zterm-input -p zterm-capture-vt`（25 + 63 passed），`cargo test --manifest-path rust/Cargo.toml -p zterm-media-rs`（131 passed / 3 ignored），`pnpm run verify:local` 全部通过。
+
+## 第十批：packages Rust 策略/I/O 混写壳拆分（2026-12-22）
+
+- `scripts/check-zero-handwritten-policy.mjs` 的 Rust 扫描范围从 `rust/**` 扩展到 `rust/**` + `packages/**`，共覆盖 daemon-lite 的 10 个带 `@table:decisions` / `#[compile_chips]` 标记的 Rust 文件；任何 packages 策略文件新增 `.then` / `.or_else` / `unwrap_or_else` / `if` / `match` 都会失败。
+- `packages/daemon-lite/src/operators/transfer/ws.rs`：策略表、`ws_transfer_dispatch_pipeline`、`download_admission_pipeline`、上传/附件/目录分类 resolver 全部抽到 `ws_policy.rs`，I/O 壳通过 `#[path]` 模块与 `pub use` 保持接口；`chip_plan_ws_transfer_mode` 的 `match op` 改为表查询 + `mux2` 选择。
+- `packages/daemon-lite/src/skeleton/public_v1_http.rs`：`PublicV1HttpPolicy` 表、peer deliver 芯片、错误映射迁入 `public_v1_http_policy.rs`；壳保留 HTTP/SSE 路由。
+- `packages/daemon-lite/src/skeleton/ws.rs`：`WsTransportPolicy` 表、认证/入站路由芯片、内容类型/range/media lane 策略迁入 `ws_policy.rs`；`strip_prefix` 回退改迭代器选择，入站匹配改候选数组查找，空/非空 channel lane 改 `mux2`。
+- `packages/daemon-lite/src/skeleton/relay.rs`：重连退避表、`normalize_relay_base`、`to_ws_url` 抽入 `relay_policy.rs`；新增 `RELAY_WS_SCHEME_RULES` 表替代 scheme `match`。
+- `packages/daemon-lite/src/skeleton/mod.rs`：`#[compile_chips]` 的 CLI dispatch 管线移入 `cli_dispatch_chips.rs`，`skeleton/mod.rs` 仅 re-export；`scripts/check-repo-appsdk-governance.mjs` 的 `COMPILE_TIME_CHIP_RUST_FILES` 同步更新到新策略/芯片文件。
+- `packages/daemon-lite/src/operators/file_hub_policy.rs` 与 `skeleton/mux_protocol_policy.rs` 残余 `.then` / `.or_else` / `unwrap_or_else` 清零，全部改为 `then_some` / `unwrap_or` / `mux_result_lazy` / `mux2_lazy`。
+- `scripts/policy-zero-handwritten-baseline.json` 仍全空；验证：`cargo test --manifest-path packages/daemon-lite/Cargo.toml` 59 passed、`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens、`node scripts/check-repo-appsdk-governance.mjs` passed。

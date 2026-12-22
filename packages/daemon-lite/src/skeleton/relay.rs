@@ -52,51 +52,9 @@ fn format_relay_signal_envelope(peer_id: &str, msg: RelaySignalPayload) -> Strin
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct RelayReconnectBackoffRule {
-    min_attempt: u32,
-    max_attempt_excl: u32,
-    delay_ms: u64,
-}
-
-// consecutive disconnect attempts -> reconnect delay (ms)
-// @table:decisions object=RelayBinding module=daemon_lite
-const RELAY_RECONNECT_BACKOFF_RULES: &[RelayReconnectBackoffRule] = &[
-    RelayReconnectBackoffRule { min_attempt: 0, max_attempt_excl: 1, delay_ms: 500 },
-    RelayReconnectBackoffRule { min_attempt: 1, max_attempt_excl: 2, delay_ms: 1_000 },
-    RelayReconnectBackoffRule { min_attempt: 2, max_attempt_excl: 3, delay_ms: 2_000 },
-    RelayReconnectBackoffRule { min_attempt: 3, max_attempt_excl: u32::MAX, delay_ms: 3_000 },
-];
-
-fn resolve_relay_reconnect_delay_ms(attempt: u32) -> u64 {
-    table_engine::decide(
-        RELAY_RECONNECT_BACKOFF_RULES,
-        table_engine::Mode::Unique,
-        |row| attempt >= row.min_attempt && attempt < row.max_attempt_excl,
-        |row| Ok(row.delay_ms),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or(3_000)
-}
-
-fn normalize_relay_base(raw: &str) -> String {
-    let trimmed = raw.trim().trim_end_matches('/');
-    format!("{trimmed}/")
-}
-
-fn to_ws_url(base: &str, path: &str) -> Result<String> {
-    let mut parsed = url::Url::parse(base)?.join(path)?;
-    match parsed.scheme() {
-        "http" => {
-            let _ = parsed.set_scheme("ws");
-        }
-        "https" => {
-            let _ = parsed.set_scheme("wss");
-        }
-        _ => {}
-    }
-    Ok(parsed.to_string())
-}
+#[path = "relay_policy.rs"]
+mod relay_policy;
+use relay_policy::*;
 
 struct RelayLoginTokens {
     access_token: String,
@@ -643,6 +601,10 @@ mod tests {
         assert_eq!(resolve_relay_reconnect_delay_ms(2), 2_000);
         assert_eq!(resolve_relay_reconnect_delay_ms(3), 3_000);
         assert_eq!(resolve_relay_reconnect_delay_ms(10), 3_000);
+
+        assert_eq!(to_ws_url("http://127.0.0.1:9000/", "ws/host").unwrap(), "ws://127.0.0.1:9000/ws/host");
+        assert_eq!(to_ws_url("https://relay.example/", "ws/host").unwrap(), "wss://relay.example/ws/host");
+        assert_eq!(to_ws_url("ws://relay.example/", "ws/host").unwrap(), "ws://relay.example/ws/host");
     }
 
     #[test]

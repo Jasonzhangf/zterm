@@ -5,8 +5,8 @@
 //! adaptive-width/channel-open table decisions evaluate through the shared
 //! `pipeline_runtime::operators` base operator library (`logic`, `lut`).
 
-use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::ontology::CompositeChip;
+use pipeline_runtime::operators::{logic, lut, mux};
 
 const MIN_ADAPTIVE_COLS: u64 = 20;
 
@@ -245,10 +245,19 @@ fn unique_rule_or_none<'a, R, P>(
 where
     P: Fn(&R) -> bool,
 {
-    lut::lookup_unique(rules, predicate)
-        .map(Some)
-        .or_else(|err| (err == "TABLE_NO_MATCH").then_some(None).ok_or(err))
-        .map_err(str::to_string)
+    mux::mux_result_lazy(
+        lut::lookup_unique(rules, predicate),
+        |rule| Ok(Some(rule)),
+        |err| {
+            mux::mux2_lazy(
+                err == "TABLE_NO_MATCH",
+                err,
+                |_| Ok(None),
+                Err,
+            )
+        },
+    )
+    .map_err(str::to_string)
 }
 
 fn chip_classify_outer_frame<'a>(
@@ -266,26 +275,32 @@ fn chip_resolve_inner_route(
     cold: &MuxProtocolPolicyTable,
     classified: MuxOuterClassified<'_>,
 ) -> Result<MuxResolvedRoute, String> {
-    let target_route = matches!(classified.outer_kind, MuxOuterFrameKind::TargetMessage)
-        .then(|| -> Result<MuxResolvedRoute, String> {
+    let target_route: Option<MuxResolvedRoute> = mux::mux2_lazy(
+        matches!(classified.outer_kind, MuxOuterFrameKind::TargetMessage),
+        (),
+        |_| -> Result<Option<MuxResolvedRoute>, String> {
             let rule = unique_rule_or_none(cold.target_rules, |r| {
                 r.inner_type == classified.inner_type
             })?;
-            Ok(rule.map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Target {
+            Ok(Some(rule.map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Target {
                 kind: r.kind,
                 error_code: r.error_code,
                 bulk: r.bulk,
-            }))
-        })
-        .transpose()?;
-    let channel_route = matches!(classified.outer_kind, MuxOuterFrameKind::ChannelMessage)
-        .then(|| -> Result<MuxResolvedRoute, String> {
+            })))
+        },
+        |_| Ok(None),
+    )?;
+    let channel_route: Option<MuxResolvedRoute> = mux::mux2_lazy(
+        matches!(classified.outer_kind, MuxOuterFrameKind::ChannelMessage),
+        (),
+        |_| -> Result<Option<MuxResolvedRoute>, String> {
             let rule = unique_rule_or_none(cold.channel_rules, |r| {
                 r.inner_type == classified.inner_type
             })?;
-            Ok(rule.map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Channel(r.kind)))
-        })
-        .transpose()?;
+            Ok(Some(rule.map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Channel(r.kind))))
+        },
+        |_| Ok(None),
+    )?;
     let outer_route = matches!(
         classified.outer_kind,
         MuxOuterFrameKind::Hello
