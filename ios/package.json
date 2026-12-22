@@ -14,7 +14,8 @@
     "@capacitor/core": "8.5.0",
     "@capacitor/ios": "8.5.0",
     "@zterm/ios-host": "workspace:*",
-    "@zterm/runtime-contracts": "workspace:*"
+    "@zterm/runtime-contracts": "workspace:*",
+    "@zterm/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

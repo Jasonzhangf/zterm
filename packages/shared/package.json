@@ -30,6 +30,7 @@
     "./protocol": "./src/connection/protocol.ts",
     "./app-protocol": "./src/connection/app-protocol.ts",
     "./relay-directory": "./src/connection/relay-directory.ts",
+    "./remote-window/zterm-network-wasm": "./src/remote-window/zterm-network-wasm.ts",
     "./mobile-config": "./src/connection/mobile-config.ts",
     "./tmux-session-name": "./src/connection/tmux-session-name.ts",
     "./terminal/tmux-socket-path": {

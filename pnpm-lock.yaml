@@ -135,6 +135,9 @@ importers:
       '@zterm/runtime-contracts':
         specifier: workspace:*
         version: link:../packages/runtime-contracts
+      '@zterm/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
