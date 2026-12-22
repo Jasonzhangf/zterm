@@ -36,24 +36,35 @@ describe('window-instance-guard', () => {
   it('applies default profile only on cold main startup and keeps secondary multi-screen windows fresh', () => {
     expect(resolveMacWindowInitialRestorePolicy({
       hasOwnSavedTabs: false,
+      hasLastSessionTabs: false,
       hasInitialDisplayLayout: false,
       hasOtherLiveWindow: false,
     })).toBe('apply-default-profile');
 
     expect(resolveMacWindowInitialRestorePolicy({
       hasOwnSavedTabs: false,
+      hasLastSessionTabs: true,
+      hasInitialDisplayLayout: false,
+      hasOtherLiveWindow: false,
+    })).toBe('restore-last-session');
+
+    expect(resolveMacWindowInitialRestorePolicy({
+      hasOwnSavedTabs: false,
+      hasLastSessionTabs: true,
       hasInitialDisplayLayout: false,
       hasOtherLiveWindow: true,
     })).toBe('fresh-empty-window');
 
     expect(resolveMacWindowInitialRestorePolicy({
       hasOwnSavedTabs: false,
+      hasLastSessionTabs: true,
       hasInitialDisplayLayout: true,
       hasOtherLiveWindow: false,
     })).toBe('fresh-empty-window');
 
     expect(resolveMacWindowInitialRestorePolicy({
       hasOwnSavedTabs: true,
+      hasLastSessionTabs: true,
       hasInitialDisplayLayout: true,
       hasOtherLiveWindow: true,
     })).toBe('restore-own-tabs');
@@ -75,7 +86,17 @@ describe('window-instance-guard', () => {
     wb1.workspace.panes[0]!.activeTabId = tab1.id;
 
     const activeKeys = collectActiveWindowTargetKeys(wb1, [host], new Set());
-    expect(activeKeys).toEqual(['remote-stream:host-win']);
+    expect(activeKeys).toEqual(['remote-stream:host-win:group']);
+
+    const fullscreenTab = createRemoteStreamTab({
+      name: host.name,
+      bridgeHost: host.bridgeHost,
+      bridgePort: host.bridgePort,
+      sessionName: host.sessionName,
+      authType: host.authType,
+      authToken: host.authToken,
+    }, host.id, { sourceKind: 'fullscreen', targetId: 'app-window:0:display:1' });
+    expect(buildRemoteStreamInstanceTargetKey(fullscreenTab, [host])).toBe('remote-stream:host-win:fullscreen');
 
     registerActiveWindowTargets('win-1', activeKeys, window.localStorage, 1_000);
     expect(hasOtherLiveMacWindows('win-2', window.localStorage, 2_000)).toBe(true);

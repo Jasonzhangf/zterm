@@ -281,7 +281,7 @@ function buildRemoteTargetChangeInfo(
 ) {
   const primary = toMacRemoteStreamAppDescriptor(activeTarget);
   const selected = selectedTargets.length > 0 ? selectedTargets : [activeTarget];
-  const isDisplay = isDesktopDisplayTarget(activeTarget) && selected.length <= 1;
+  const isDisplay = isDesktopDisplayTarget(activeTarget);
   const isBrowser = !isDisplay && isRemoteWindowBrowserTarget(activeTarget) && selected.length <= 1;
   const sourceKind: MacRemoteStreamSourceKind = isDisplay
     ? 'fullscreen'
@@ -1101,7 +1101,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   sameAppTiledSlotsRef.current = sameAppTiledSlots;
   const [sameAppThumbs, setSameAppThumbs] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (snapshot.phase !== 'streaming' || sameAppTiledSlotsRef.current.length < 2) {
+    if (!active || snapshot.phase !== 'streaming' || sameAppTiledSlotsRef.current.length < 2) {
       setSameAppThumbs((prev) => (Object.keys(prev).length === 0 ? prev : {}));
       return undefined;
     }
@@ -1189,7 +1189,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       })();
     };
     captureThumbs();
-    const timer = window.setInterval(captureThumbs, 1200);
+    const timer = window.setInterval(captureThumbs, 4000);
     return () => {
       cancelled = true;
       captureGen += 1;
@@ -1197,7 +1197,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       revokeUrls(prevUrls);
       prevUrls = [];
     };
-  }, [snapshot.phase, sameAppTiledSlotsSig]);
+  }, [active, snapshot.phase, sameAppTiledSlotsSig]);
   const rawViewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null
     : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
@@ -1231,46 +1231,49 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   }
   const macFrozenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const macCachedFrameRef = useRef<{ canvas: HTMLCanvasElement; width: number; height: number } | null>(null);
+  const prevMacAtlasHoldingRef = useRef<boolean>(false);
   useEffect(() => {
+    const wasHolding = prevMacAtlasHoldingRef.current;
+    prevMacAtlasHoldingRef.current = macAtlasHolding;
     if (!snapshot.tiledLayout) {
       macCachedFrameRef.current = null;
       return;
     }
-    if (macAtlasHolding) {
-      const target = macFrozenCanvasRef.current;
-      const cached = macCachedFrameRef.current;
-      if (target && cached) {
-        if (target.width !== cached.width) target.width = cached.width;
-        if (target.height !== cached.height) target.height = cached.height;
-        const ctx = target.getContext('2d');
-        if (ctx) {
-          ctx.clearRect(0, 0, target.width, target.height);
-          ctx.drawImage(cached.canvas, 0, 0);
-        }
-      }
+    if (!macAtlasHolding || wasHolding) {
       return;
     }
     const video = videoRef.current;
-    const crop = rawViewerCropRect;
-    if (!video || !crop || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
-      return;
+    const target = macFrozenCanvasRef.current;
+    const crop = lastCommittedCropRectRef.current ?? rawViewerCropRect;
+    if (video && crop && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+      const sx = Math.max(0, Math.round(crop.nx * video.videoWidth));
+      const sy = Math.max(0, Math.round(crop.ny * video.videoHeight));
+      const sw = Math.max(1, Math.round(crop.nw * video.videoWidth));
+      const sh = Math.max(1, Math.round(crop.nh * video.videoHeight));
+      const offscreen = macCachedFrameRef.current?.canvas ?? document.createElement('canvas');
+      if (offscreen.width !== sw) offscreen.width = sw;
+      if (offscreen.height !== sh) offscreen.height = sh;
+      const offCtx = offscreen.getContext('2d');
+      if (offCtx) {
+        try {
+          offCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+          macCachedFrameRef.current = { canvas: offscreen, width: sw, height: sh };
+        } catch {
+          // Retain previous clean snapshot if transient draw fails.
+        }
+      }
     }
-    const sx = Math.max(0, Math.round(crop.nx * video.videoWidth));
-    const sy = Math.max(0, Math.round(crop.ny * video.videoHeight));
-    const sw = Math.max(1, Math.round(crop.nw * video.videoWidth));
-    const sh = Math.max(1, Math.round(crop.nh * video.videoHeight));
-    const offscreen = macCachedFrameRef.current?.canvas ?? document.createElement('canvas');
-    if (offscreen.width !== sw) offscreen.width = sw;
-    if (offscreen.height !== sh) offscreen.height = sh;
-    const ctx = offscreen.getContext('2d');
-    if (!ctx) return;
-    try {
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
-      macCachedFrameRef.current = { canvas: offscreen, width: sw, height: sh };
-    } catch {
-      // Ignore cross-origin/transient draw errors while retaining previous clean snapshot.
+    const cached = macCachedFrameRef.current;
+    if (target && cached) {
+      if (target.width !== cached.width) target.width = cached.width;
+      if (target.height !== cached.height) target.height = cached.height;
+      const ctx = target.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, target.width, target.height);
+        ctx.drawImage(cached.canvas, 0, 0);
+      }
     }
-  }, [macAtlasHolding, rawViewerCropRect, snapshot.tiledLayout, videoDims]);
+  }, [macAtlasHolding, snapshot.tiledLayout]);
   const viewerCropRect = macAtlasHolding
     ? (lastCommittedCropRectRef.current ?? rawViewerCropRect)
     : rawViewerCropRect;
@@ -1485,6 +1488,10 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         ? () => rejoinTargetToHostGroup(snapshot.activeTarget!)
         : undefined,
       selectDisplay: (display) => {
+        clientRef.current?.setStreamSourceKind('fullscreen');
+        onRemoteStreamTargetChangeRef.current?.(
+          buildRemoteTargetChangeInfo(display, [display], 'standalone', 'fullscreen'),
+        );
         dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
         lastTiledSigRef.current = '';
         clientRef.current?.startStream(display, readSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
@@ -1553,7 +1560,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         }
         clientRef.current?.setStreamSourceKind('standalone');
         onRemoteStreamTargetChangeRef.current?.(
-          buildRemoteTargetChangeInfo(target, [target], 'standalone'),
+          buildRemoteTargetChangeInfo(target, [target], 'standalone', 'standalone'),
         );
         dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
         clientRef.current?.selectStreamTargets([target], readSurfaceSize());
@@ -2156,7 +2163,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         return ok;
       },
     });
-  }, [snapshot.activeTarget, snapshot.targets, transport]);
+  }, [snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, effectiveSourceKind, transport]);
   useEffect(() => {
     if (!preferBrowserTarget || autoPickedBrowserRef.current || snapshot.targets.length === 0) {
       return;
