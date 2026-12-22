@@ -1,9 +1,11 @@
 import {
   createTypedSignalChannel,
   evalNetworkWasm,
+  isRemoteWindowBrowserTarget,
 } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
+import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
@@ -660,4 +662,150 @@ export function resolveRemoteWindowHostClipboardShortcuts(input: {
       effectivePasteShortcut,
     }),
   ];
+}
+
+export type RemoteWindowInputTriggerAction =
+  | 'close-composer'
+  | 'hide-direct-ime'
+  | 'show-direct-ime'
+  | 'open-composer';
+
+export interface RemoteWindowInputTriggerActionRow {
+  readonly inputOpen: boolean;
+  readonly directImeInput: boolean | undefined;
+  readonly imeOpen: boolean | undefined;
+  readonly action: RemoteWindowInputTriggerAction;
+}
+
+// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+export const REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE: readonly RemoteWindowInputTriggerActionRow[] = Object.freeze([
+  { inputOpen: true, directImeInput: undefined, imeOpen: undefined, action: 'close-composer' },
+  { inputOpen: false, directImeInput: true, imeOpen: true, action: 'hide-direct-ime' },
+  { inputOpen: false, directImeInput: true, imeOpen: false, action: 'show-direct-ime' },
+  { inputOpen: false, directImeInput: false, imeOpen: undefined, action: 'open-composer' },
+]);
+
+export function decideRemoteWindowInputTriggerAction(input: {
+  readonly inputOpen: boolean;
+  readonly directImeInput: boolean;
+  readonly imeOpen: boolean;
+}): RemoteWindowInputTriggerAction {
+  return decideWorkspaceExact(REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE, input).action;
+}
+
+export type RemoteWindowBrowserNavActionId = 'back' | 'forward' | 'refresh';
+
+export interface RemoteWindowBrowserNavActionRow {
+  readonly actionId: RemoteWindowBrowserNavActionId;
+  readonly effectivePasteShortcut: RemoteWindowPasteShortcutKind;
+  readonly label: string;
+  readonly title: string;
+  readonly key: string;
+  readonly code: string;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+}
+
+// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+export const REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE: readonly RemoteWindowBrowserNavActionRow[] = Object.freeze([
+  {
+    actionId: 'back',
+    effectivePasteShortcut: 'cmd+v',
+    label: '← 后退',
+    title: '浏览器后退（⌘[）',
+    key: '[',
+    code: 'BracketLeft',
+    metaKey: true,
+    altKey: false,
+    ctrlKey: false,
+  },
+  {
+    actionId: 'forward',
+    effectivePasteShortcut: 'cmd+v',
+    label: '前进 →',
+    title: '浏览器前进（⌘]）',
+    key: ']',
+    code: 'BracketRight',
+    metaKey: true,
+    altKey: false,
+    ctrlKey: false,
+  },
+  {
+    actionId: 'refresh',
+    effectivePasteShortcut: 'cmd+v',
+    label: '↻ 刷新',
+    title: '刷新页面（⌘R）',
+    key: 'r',
+    code: 'KeyR',
+    metaKey: true,
+    altKey: false,
+    ctrlKey: false,
+  },
+  {
+    actionId: 'back',
+    effectivePasteShortcut: 'ctrl+v',
+    label: '← 后退',
+    title: '浏览器后退（Alt+←）',
+    key: 'ArrowLeft',
+    code: 'ArrowLeft',
+    metaKey: false,
+    altKey: true,
+    ctrlKey: false,
+  },
+  {
+    actionId: 'forward',
+    effectivePasteShortcut: 'ctrl+v',
+    label: '前进 →',
+    title: '浏览器前进（Alt+→）',
+    key: 'ArrowRight',
+    code: 'ArrowRight',
+    metaKey: false,
+    altKey: true,
+    ctrlKey: false,
+  },
+  {
+    actionId: 'refresh',
+    effectivePasteShortcut: 'ctrl+v',
+    label: '↻ 刷新',
+    title: '刷新页面（Ctrl+R）',
+    key: 'r',
+    code: 'KeyR',
+    metaKey: false,
+    altKey: false,
+    ctrlKey: true,
+  },
+]);
+
+export function resolveRemoteWindowBrowserNavShortcuts(input: {
+  readonly coordinateSpace?: string | null;
+  readonly preferredShortcut: RemoteWindowPasteShortcutKind;
+}): readonly RemoteWindowBrowserNavActionRow[] {
+  const effectivePasteShortcut = resolveRemoteWindowEffectivePasteShortcut(input);
+  return [
+    decideWorkspaceExact(REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE, {
+      actionId: 'back',
+      effectivePasteShortcut,
+    }),
+    decideWorkspaceExact(REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE, {
+      actionId: 'forward',
+      effectivePasteShortcut,
+    }),
+    decideWorkspaceExact(REMOTE_WINDOW_BROWSER_NAV_ACTIONS_TABLE, {
+      actionId: 'refresh',
+      effectivePasteShortcut,
+    }),
+  ];
+}
+
+export function isRemoteWindowBrowserStreamTarget(input: {
+  readonly browserOnly?: boolean;
+  readonly activeTarget: RemoteWindowStreamTargetManifest;
+}): boolean {
+  const { browserOnly, activeTarget } = input;
+  const title = activeTarget.videoTarget.title || '';
+  return Boolean(browserOnly)
+    || isRemoteWindowBrowserTarget(activeTarget)
+    || Boolean(activeTarget.adaptedAppTarget && isRemoteWindowBrowserTarget(activeTarget.adaptedAppTarget))
+    || /chrome|chromium|edge|safari|firefox|ego|浏览器/i.test(title);
 }

@@ -170,4 +170,49 @@ describe('RemoteWindowNetworkHud quick controls', () => {
     fireEvent.click(screen.getByTestId('remote-window-network-hud-priority-wan'));
     expect(onSelectNetworkPriority).toHaveBeenCalledWith('wan');
   });
+
+  it('renders stream isolation segmented switch in network menu and toggles only on inactive option click', () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(
+      <RemoteWindowNetworkHud
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={null}
+        targetBitrateBps={null}
+        networkRouteControls={{
+          streamIsolation: { isSolo: false, onToggle },
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const sharedBtn = screen.getByTestId('remote-window-network-hud-isolation-shared');
+    const soloBtn = screen.getByTestId('remote-window-network-hud-isolation-solo');
+    expect(sharedBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(soloBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Clicking the already active option does not toggle.
+    fireEvent.click(sharedBtn);
+    expect(onToggle).not.toHaveBeenCalled();
+
+    fireEvent.click(soloBtn);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <RemoteWindowNetworkHud
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={null}
+        targetBitrateBps={null}
+        networkRouteControls={{
+          streamIsolation: { isSolo: true, onToggle },
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('remote-window-network-hud-isolation-shared').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('remote-window-network-hud-isolation-solo').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-isolation-shared'));
+    expect(onToggle).toHaveBeenCalledTimes(2);
+  });
 });

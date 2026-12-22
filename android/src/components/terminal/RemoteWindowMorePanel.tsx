@@ -55,6 +55,10 @@ export interface RemoteWindowNetworkRouteControls {
   onUseAuto?: () => void;
   onForceRelay?: () => void;
   onUseWebSocket?: () => void;
+  streamIsolation?: {
+    isSolo: boolean;
+    onToggle: () => void;
+  };
 }
 
 import { projectControlConnectionRoute } from './remote-window-network-route-policy';

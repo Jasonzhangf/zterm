@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../lib/types';
 import {
   computePhoneVirtualDisplaySize,
+  measureStreamContainerViewport,
   resolveWorkspaceStreamTarget,
   resolveWorkspaceVirtualDisplaySize,
   validateWorkspaceVirtualDisplaySize,
@@ -216,4 +217,30 @@ it('rebinds an off-screen exact window match to a live on-screen sibling and kee
       new Set(['app-window:443:40']),
     ),
   ).toBe(offscreenProfiles);
+});
+
+it('measures the real mounted stream container element instead of falling back to full window height', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevDocument = (globalThis as { document?: unknown }).document;
+  try {
+    (globalThis as { window?: unknown }).window = { innerWidth: 412, innerHeight: 915 };
+    (globalThis as { document?: unknown }).document = {
+      querySelectorAll: () => [],
+    };
+    // Without a mounted pane, portrait phone fallback estimates stage height (~67%) rather than full 915px.
+    expect(measureStreamContainerViewport()).toEqual({ width: 412, height: 613 });
+
+    const el = { clientWidth: 412, clientHeight: 560 } as unknown as HTMLElement;
+    expect(measureStreamContainerViewport(el)).toEqual({ width: 412, height: 560 });
+
+    const smallPane = { clientWidth: 180, clientHeight: 160 } as unknown as HTMLElement;
+    const activePane = { clientWidth: 412, clientHeight: 580 } as unknown as HTMLElement;
+    (globalThis as { document?: unknown }).document = {
+      querySelectorAll: () => [smallPane, activePane],
+    };
+    expect(measureStreamContainerViewport()).toEqual({ width: 412, height: 580 });
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+    (globalThis as { document?: unknown }).document = prevDocument;
+  }
 });

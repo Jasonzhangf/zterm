@@ -812,7 +812,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(restoredTextarea.value).toBe('after direct ime');
   });
 
-  it('suppresses auto-popup on remote focus when direct-IME is active, while explicit input pill always opens composer and avoids duplicate tools entries', () => {
+  it('summons only native IME in direct-IME mode on remote focus and input pill tap, while tools panel exposes direct-IME toggle and draft composer', () => {
     window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
     remoteWindowDirectImeSignalChannel.publish(true);
     const onToggleCorner = vi.fn();
@@ -820,6 +820,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     const props = createProps({
       workspace: true,
       openCorner: null,
+      imeOpen: false,
       onToggleCorner,
       onInputExpandedChange,
     });
@@ -829,24 +830,37 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
     expect(onInputExpandedChange).toHaveBeenCalledWith(false);
     expect(props.onRequestKeyboard).toHaveBeenCalledTimes(1);
-    expect(Keyboard.show).toHaveBeenCalled();
+    expect(Keyboard.show).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
     expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
 
-    // Explicit bottom-right input icon tap ALWAYS opens composer so user can compose or disable direct-IME.
+    // Bottom-right input icon tap under direct-IME summons ONLY native IME (never opens floating composer).
     fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    expect(onToggleCorner).not.toHaveBeenCalled();
+    expect(props.onRequestKeyboard).toHaveBeenCalledTimes(2);
+    expect(Keyboard.show).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+
+    // Tapping bottom-right input icon again while IME is open hides native IME.
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} imeOpen />);
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    expect(onToggleCorner).not.toHaveBeenCalled();
+    expect(Keyboard.hide).toHaveBeenCalled();
+    expect(ImeAnchor.hide).toHaveBeenCalled();
+
+    // Tools panel exposes direct-IME toggle and explicit draft composer button.
+    rerender(<RemoteWindowBottomDocks {...props} openCorner="tools" onToggleOrientation={vi.fn()} />);
+    expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
+    expect(screen.getByTestId('remote-window-tools-direct-ime-toggle').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByTestId('remote-window-tools-open-composer'));
     expect(onToggleCorner).toHaveBeenCalledWith('input');
+    expect(screen.queryByTestId('remote-window-tools-orientation-toggle')).toBeNull();
+    expect(screen.getByTestId('remote-window-tools-collapse-bar')).toBeTruthy();
 
     rerender(<RemoteWindowBottomDocks {...props} openCorner="input" remoteTextInputFocusNonce={1} />);
     expect(screen.getByTestId('remote-window-input-fav-dock')).toBeTruthy();
     expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
     expect(screen.getByTestId('remote-window-direct-ime-toggle')).toBeTruthy();
-
-    // Workspace tools panel keeps Settings ('设置') entry and omits duplicate orientation ('旋转') button.
-    rerender(<RemoteWindowBottomDocks {...props} openCorner="tools" onToggleOrientation={vi.fn()} />);
-    expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
-    expect(screen.queryByTestId('remote-window-tools-orientation-toggle')).toBeNull();
-    expect(screen.getByTestId('remote-window-tools-collapse-bar')).toBeTruthy();
 
     // Standalone (non-workspace) tools panel also keeps '设置'.
     rerender(<RemoteWindowBottomDocks {...props} workspace={false} openCorner="tools" onToggleOrientation={vi.fn()} />);
@@ -1541,5 +1555,82 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: 'macos-top-left-px', preferredShortcut: 'cmd+v' })).toBe('cmd+v');
     expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: 'macos-top-left-px', preferredShortcut: 'ctrl+v' })).toBe('ctrl+v');
     expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: null, preferredShortcut: 'cmd+v' })).toBe('cmd+v');
+  });
+
+  it('renders browser back/forward/refresh buttons for Linux virtual-display adapted browser and macOS browser targets', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    const linuxAdaptedBrowser = {
+      ...activeTarget,
+      streamTargetId: 'app-window:0:display:virtual:824x1230',
+      videoTarget: {
+        ...activeTarget.videoTarget,
+        windowId: 'display:virtual:824x1230',
+        title: '触控扩展屏 · Google Chrome',
+        appBundleId: 'com.zterm.virtual-display',
+      },
+      capture: { ...activeTarget.capture, coordinateSpace: 'x11-root-px' as const },
+    };
+    const { rerender } = render(
+      <RemoteWindowBottomDocks
+        {...createProps({ sendInput, activeTarget: linuxAdaptedBrowser })}
+      />,
+    );
+
+    const backBtn = screen.getByTestId('remote-window-quick-browser-back');
+    const fwdBtn = screen.getByTestId('remote-window-quick-browser-forward');
+    const refreshBtn = screen.getByTestId('remote-window-quick-browser-refresh');
+    expect(backBtn.textContent).toBe('← 后退');
+    expect(fwdBtn.textContent).toBe('前进 →');
+    expect(refreshBtn.textContent).toBe('↻ 刷新');
+
+    fireEvent.click(backBtn);
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, ctrlKey: false, metaKey: false }),
+      }),
+    );
+    fireEvent.click(fwdBtn);
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'ArrowRight', code: 'ArrowRight', altKey: true, ctrlKey: false, metaKey: false }),
+      }),
+    );
+    fireEvent.click(refreshBtn);
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'r', code: 'KeyR', altKey: false, ctrlKey: true, metaKey: false }),
+      }),
+    );
+
+    sendInput.mockClear();
+    rerender(
+      <RemoteWindowBottomDocks
+        {...createProps({ sendInput, browserOnly: true, pasteShortcut: 'cmd+v' })}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('remote-window-quick-browser-back'));
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: '[', code: 'BracketLeft', metaKey: true, altKey: false, ctrlKey: false }),
+      }),
+    );
+    fireEvent.click(screen.getByTestId('remote-window-quick-browser-forward'));
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: ']', code: 'BracketRight', metaKey: true, altKey: false, ctrlKey: false }),
+      }),
+    );
+    fireEvent.click(screen.getByTestId('remote-window-quick-browser-refresh'));
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'r', code: 'KeyR', metaKey: true, altKey: false, ctrlKey: false }),
+      }),
+    );
   });
 });

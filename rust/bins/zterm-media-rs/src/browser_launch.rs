@@ -420,6 +420,7 @@ fn build_linux_browser_args(is_root: bool, home_dir: Option<&str>) -> Vec<String
     ];
     if is_root {
         args.push("--no-sandbox".to_string());
+        args.push("--test-type".to_string());
         args.push("--disable-dev-shm-usage".to_string());
         let base_home = home_dir
             .map(str::trim)
@@ -460,6 +461,7 @@ pub fn build_linux_virtual_display_browser_args(
     ];
     if is_root {
         args.push("--no-sandbox".to_string());
+        args.push("--test-type".to_string());
         args.push("--disable-dev-shm-usage".to_string());
     }
     args.push("about:blank".to_string());
@@ -779,12 +781,14 @@ mod tests {
         assert!(!is_uid_zero_in_proc_status("Name:\tzterm\nUid:\t1000\t1000\t1000\t1000\n"));
         let root_args = build_linux_browser_args(true, Some("/root"));
         assert!(root_args.contains(&"--no-sandbox".to_string()));
+        assert!(root_args.contains(&"--test-type".to_string()));
         assert!(root_args.contains(&"--disable-dev-shm-usage".to_string()));
         assert!(root_args.contains(&"--user-data-dir=/root/.zterm/browser-profile".to_string()));
         assert_eq!(root_args.last().map(String::as_str), Some("about:blank"));
 
         let user_args = build_linux_browser_args(false, Some("/home/ubuntu"));
         assert!(!user_args.contains(&"--no-sandbox".to_string()));
+        assert!(!user_args.contains(&"--test-type".to_string()));
         assert_eq!(
             user_args,
             vec![
@@ -820,6 +824,7 @@ mod tests {
         assert!(args.contains(&"--force-device-scale-factor=1".to_string()));
         assert!(args.iter().any(|a| a.starts_with("--user-agent=") && a.contains("Mobile")));
         assert!(args.contains(&"--no-sandbox".to_string()));
+        assert!(args.contains(&"--test-type".to_string()));
         assert!(args.contains(&"--disable-dev-shm-usage".to_string()));
         assert!(args.contains(&"--user-data-dir=/root/.zterm/browser-profile-vdisp".to_string()));
         assert_eq!(args.last().map(String::as_str), Some("about:blank"));

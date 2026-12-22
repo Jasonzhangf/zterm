@@ -29,11 +29,13 @@ function adaptPhoneBrowserTargetIfNeeded(
   kind: WorkspaceStreamTargetKind,
   grouped: boolean,
 ): RemoteWindowStreamTargetManifest | null {
+  const isAutoBrowser = resolvedTarget?.videoTarget.windowId === 'browser:auto';
+  const isVirtualBrowser = Boolean(resolvedTarget && isWorkspaceVirtualDisplayTarget(resolvedTarget));
   if (
     !resolvedTarget
     || grouped
     || kind !== 'host-browser'
-    || resolvedTarget.videoTarget.windowId !== 'browser:auto'
+    || (!isAutoBrowser && !isVirtualBrowser)
     || typeof window === 'undefined'
   ) {
     return resolvedTarget;
@@ -43,10 +45,18 @@ function adaptPhoneBrowserTargetIfNeeded(
     return resolvedTarget;
   }
   const container = measureStreamContainerViewport();
+  const nextSize = computePhoneVirtualDisplaySize(container.width, container.height);
+  if (
+    isVirtualBrowser
+    && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.width === nextSize.width
+    && resolvedTarget.videoTarget.windowBoundsTopLeftPx?.height === nextSize.height
+  ) {
+    return resolvedTarget;
+  }
   return resolveWorkspaceVirtualDisplaySize(
     virtualTemplates[0]!,
-    computePhoneVirtualDisplaySize(container.width, container.height),
-    resolvedTarget,
+    nextSize,
+    resolvedTarget.adaptedAppTarget ?? (isAutoBrowser ? resolvedTarget : null),
   ) ?? resolvedTarget;
 }
 

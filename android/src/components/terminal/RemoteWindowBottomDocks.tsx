@@ -40,7 +40,9 @@ import {
   REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE,
   decideRemoteWindowComposerIme,
   decideRemoteWindowComposerEnterAction,
+  decideRemoteWindowInputTriggerAction,
   isMobileImeEnterBeforeInput,
+  isRemoteWindowBrowserStreamTarget,
   classifyHarmonyImeText,
   decideHarmonyImeRoute,
   decideRemoteWindowDockOcclusionPlan,
@@ -50,6 +52,7 @@ import {
   parseRemoteWindowQuickPhraseSequence,
   remoteWindowPcKeyboardStateSignalChannel,
   remoteWindowQuickInputCommandChannel,
+  resolveRemoteWindowBrowserNavShortcuts,
   resolveRemoteWindowHostClipboardShortcuts,
   resolveRemoteWindowInputTriggerPresentation,
   type PcKeyboardModifiers,
@@ -135,6 +138,7 @@ export interface RemoteWindowBottomDocksProps {
   streamId?: string | null;
   activeTarget: RemoteWindowStreamTargetManifest;
   targets: RemoteWindowStreamTargetManifest[];
+  browserOnly?: boolean;
   imeOpen: boolean;
   bottomInsetPx: number;
   bottomChromeInsetPx: number;
@@ -247,6 +251,7 @@ export function RemoteWindowBottomDocks({
   streamId,
   activeTarget,
   targets,
+  browserOnly = false,
   imeOpen,
   bottomInsetPx,
   bottomChromeInsetPx,
@@ -343,18 +348,22 @@ export function RemoteWindowBottomDocks({
     };
   }, [inputDockExpanded]);
 
+  const summonDirectImeOnly = useCallback(() => {
+    setInputDockExpanded(false);
+    setPcKeyboardOpen(false);
+    onRequestKeyboard();
+    const bridge = keyboardBridge();
+    if (bridge?.showRemoteIme) bridge.showRemoteIme();
+    else showKeyboard();
+  }, [onRequestKeyboard, setInputDockExpanded]);
+
   useLayoutEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
       return undefined;
     }
     lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
     if (directImeInputRef.current) {
-      setInputDockExpanded(false);
-      setPcKeyboardOpen(false);
-      onRequestKeyboard();
-      const bridge = keyboardBridge();
-      if (bridge?.showRemoteIme) bridge.showRemoteIme();
-      else showKeyboard();
+      summonDirectImeOnly();
       return undefined;
     }
     focusComposerOnOpen.current = true;
@@ -366,7 +375,7 @@ export function RemoteWindowBottomDocks({
       focusComposerRemoteTriggeredRef.current = false;
       focusComposer(composerRef.current, { remoteTriggered: true });
     }
-  }, [onRequestKeyboard, remoteTextInputFocusNonce, setInputDockExpanded]);
+  }, [remoteTextInputFocusNonce, setInputDockExpanded, summonDirectImeOnly]);
 
   // ArkWeb needs the actual editor focused at commit. Upload previews also
   // expand this dock, but must not summon the keyboard.
@@ -1200,7 +1209,36 @@ export function RemoteWindowBottomDocks({
     dialogFileInputRef.current?.click();
   };
 
+  const openComposerPanel = () => {
+    focusComposerRemoteTriggeredRef.current = false;
+    focusComposerOnOpen.current = true;
+    if (onToggleCorner) {
+      flushSync(() => {
+        if (openCorner !== 'input') onToggleCorner('input');
+        setPcKeyboardOpen(false);
+      });
+      if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
+      return;
+    }
+    if (!landscapeFloating) setPcKeyboardOpen(false);
+    setInputDockExpanded(true);
+  };
+
   const triggerInputCornerToggle = () => {
+    const action = decideRemoteWindowInputTriggerAction({
+      inputOpen: inputDockExpanded,
+      directImeInput: directImeInputRef.current,
+      imeOpen,
+    });
+    if (action === 'show-direct-ime') {
+      summonDirectImeOnly();
+      return;
+    }
+    if (action === 'hide-direct-ime') {
+      hideKeyboard();
+      void ImeAnchor?.hide?.()?.catch?.(() => undefined);
+      return;
+    }
     if (onToggleCorner) {
       focusComposerRemoteTriggeredRef.current = false;
       focusComposerOnOpen.current = true;
@@ -1275,13 +1313,24 @@ export function RemoteWindowBottomDocks({
     coordinateSpace: activeTarget.capture.coordinateSpace,
     preferredShortcut: pasteShortcut,
   });
+  const isBrowserStream = isRemoteWindowBrowserStreamTarget({
+    browserOnly,
+    activeTarget,
+  });
+  const browserNavShortcuts = isBrowserStream && sendInput
+    ? resolveRemoteWindowBrowserNavShortcuts({
+        coordinateSpace: activeTarget.capture.coordinateSpace,
+        preferredShortcut: pasteShortcut,
+      })
+    : [];
   const showBottomQuickStrip = !suppressCornerTriggers
     && !imeOpen
     && !landscapeFloating
     && openCorner == null
     && !showInputCard
     && (
-      visibleQuickTransfers.length > 0
+      browserNavShortcuts.length > 0
+      || visibleQuickTransfers.length > 0
       || (Boolean(sendInput) && (hostClipboardShortcuts.length > 0 || quickPhraseActions.length > 0))
     );
 
@@ -1555,6 +1604,61 @@ export function RemoteWindowBottomDocks({
             overflowX: 'auto',
           }}
         >
+          {sendInput ? browserNavShortcuts.map((item) => (
+            <button
+              key={item.actionId}
+              type="button"
+              data-testid={`remote-window-quick-browser-${item.actionId}`}
+              aria-label={item.label}
+              title={item.title}
+              onClick={() => {
+                if (!activeSessionId || !streamId) return;
+                sendInput(activeSessionId, {
+                  streamId,
+                  targetId: activeTarget.streamTargetId,
+                  event: {
+                    kind: 'key',
+                    phase: 'down',
+                    key: item.key,
+                    code: item.code,
+                    ctrlKey: item.ctrlKey,
+                    shiftKey: false,
+                    altKey: item.altKey,
+                    metaKey: item.metaKey,
+                  },
+                });
+                sendInput(activeSessionId, {
+                  streamId,
+                  targetId: activeTarget.streamTargetId,
+                  event: {
+                    kind: 'key',
+                    phase: 'up',
+                    key: item.key,
+                    code: item.code,
+                    ctrlKey: item.ctrlKey,
+                    shiftKey: false,
+                    altKey: item.altKey,
+                    metaKey: item.metaKey,
+                  },
+                });
+              }}
+              style={{
+                minHeight: 30,
+                padding: '0 8px',
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 650,
+                whiteSpace: 'nowrap',
+                border: '1px solid var(--zterm-panel-border)',
+                background: 'transparent',
+                color: 'var(--zterm-panel-text)',
+                flexShrink: 0,
+                cursor: 'pointer',
+              }}
+            >
+              {item.label}
+            </button>
+          )) : null}
           {visibleQuickTransfers.map((item) => (
             <button
               key={item.id}
@@ -1829,6 +1933,62 @@ export function RemoteWindowBottomDocks({
                       aria-expanded={moreOpen} onClick={onToggleMore}
                       style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
                       <RemoteWindowIcon name="settings" size={15} /> 设置
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, width: '100%' }}>
+                    <button
+                      type="button"
+                      data-testid="remote-window-tools-direct-ime-toggle"
+                      data-no-drag="true"
+                      aria-pressed={directImeInput}
+                      onClick={() => {
+                        const next = !directImeInput;
+                        setDirectImeInputPersisted(next);
+                        if (next) summonDirectImeOnly();
+                      }}
+                      style={{
+                        ...pillBaseStyle,
+                        position: 'static',
+                        minHeight: 34,
+                        height: 34,
+                        borderRadius: 10,
+                        padding: '0 8px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        ...(directImeInput ? {
+                          background: 'var(--zterm-settings-accent)',
+                          color: 'var(--zterm-settings-accent-text)',
+                          borderColor: 'transparent',
+                        } : {}),
+                      }}
+                    >
+                      {directImeInput ? '直输模式：已开' : '直输模式：已关'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="remote-window-tools-open-composer"
+                      data-no-drag="true"
+                      onClick={openComposerPanel}
+                      style={{
+                        ...pillBaseStyle,
+                        position: 'static',
+                        minHeight: 34,
+                        height: 34,
+                        borderRadius: 10,
+                        padding: '0 8px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      草稿输入框
                     </button>
                   </div>
                   {!inputDockExpanded && quickSlots.length >= 2 ? (
@@ -2184,16 +2344,12 @@ export function RemoteWindowBottomDocks({
                 type="button"
                 data-testid="remote-window-direct-ime-toggle"
                 aria-pressed={directImeInput}
-                title="开启后点击远端输入框仅弹输入法（点右下角输入图标仍可打开此框）"
+                title="开启后点击远端输入框或右下角输入图标仅弹系统输入法（可在工具中打开草稿输入框或关闭直输）"
                 onClick={() => {
                   const next = !directImeInput;
                   setDirectImeInputPersisted(next);
                   if (next) {
-                    setInputDockExpanded(false);
-                    setPcKeyboardOpen(false);
-                    onRequestKeyboard();
-                    const bridge = keyboardBridge();
-                    if (bridge?.showRemoteIme) bridge.showRemoteIme();
+                    summonDirectImeOnly();
                   }
                 }}
                 className="stream-action"
