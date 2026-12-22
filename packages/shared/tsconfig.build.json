@@ -16,7 +16,8 @@
     "src/fsm/app-update-ota-fsm.ts",
     "src/fsm/chips.ts",
     "src/config/ontology.ts",
-    "src/operators/clipboard-hub-chips.ts"
+    "src/operators/clipboard-hub-chips.ts",
+    "src/workspace/workspace-policy-wasm.ts"
   ],
   "exclude": [
     "src/**/*.test.ts",

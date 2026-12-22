@@ -32,7 +32,7 @@ describe('panel-screenshot-editor-policy', () => {
       expect(rule.tooltip.length).toBeGreaterThan(0);
       expect(['move', 'crosshair']).toContain(rule.cursor);
       expect(['crop', 'vector', 'polyline', 'rect']).toContain(rule.geometryKind);
-      expect(resolveScreenshotToolRule(rule.id)).toBe(rule);
+      expect(resolveScreenshotToolRule(rule.id)).toEqual(rule);
     }
     expect(resolveScreenshotToolRule('crop').label).toBe('裁切');
     expect(resolveScreenshotToolRule('arrow').label).toBe('箭头');

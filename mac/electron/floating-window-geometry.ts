@@ -1,5 +1,5 @@
 import type { Rectangle } from 'electron';
-import { decideRow } from '@zterm/shared/fsm/table-engine';
+import { evalNetworkWasm } from '@zterm/shared/remote-window/zterm-network-wasm-node';
 
 export const FLOATING_ASPECT_MIN = 0.25;
 export const FLOATING_ASPECT_MAX = 4.0;
@@ -10,18 +10,6 @@ export const FLOATING_ASPECT_UPDATE_DEADBAND = 0.015;
 
 export type FloatingContentOrientation = 'portrait' | 'landscape' | 'square';
 
-interface FloatingOrientationRule {
-  readonly orientation: FloatingContentOrientation;
-  readonly matches: (ratio: number) => boolean;
-}
-
-// @table:decisions object=MacDisplayProjection module=floating_window_geometry
-export const FLOATING_ORIENTATION_RULES: readonly FloatingOrientationRule[] = Object.freeze([
-  { orientation: 'portrait', matches: (ratio) => ratio < 0.95 },
-  { orientation: 'landscape', matches: (ratio) => ratio > 1.05 },
-  { orientation: 'square', matches: (ratio) => ratio >= 0.95 && ratio <= 1.05 },
-]);
-
 export function clampFloatingAspectRatio(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) {
     return DEFAULT_FLOATING_ASPECT;
@@ -30,8 +18,9 @@ export function clampFloatingAspectRatio(raw: number): number {
 }
 
 export function classifyFloatingOrientation(aspectRatio: number): FloatingContentOrientation {
-  const ratio = clampFloatingAspectRatio(aspectRatio);
-  return decideRow(FLOATING_ORIENTATION_RULES, (row) => row.matches(ratio)).orientation;
+  return evalNetworkWasm<{ input: { aspectRatio: number } }, { orientation: FloatingContentOrientation }>(
+    'mac_mac_floating_orientation', { input: { aspectRatio: clampFloatingAspectRatio(aspectRatio) } },
+  ).orientation;
 }
 
 export function computeFloatingMinSize(

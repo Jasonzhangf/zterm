@@ -1,4 +1,4 @@
-import { decideRow } from '@zterm/shared';
+import { decideMacExactStrictNull, decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export const ZTERM_TRANSFER_ITEM_MIME = 'application/x-zterm-transfer-item';
 export const ZTERM_PANE_TAB_MIME = 'application/x-zterm-pane-tab';
@@ -179,10 +179,6 @@ interface NormalizedDragFacts {
   readonly hasPlainText: boolean;
 }
 
-function matchesRuleField<T>(expected: T | undefined, actual: T): boolean {
-  return expected === undefined || expected === actual;
-}
-
 function normalizeMimeSet(types?: Iterable<string> | ArrayLike<string> | null): Set<string> {
   const result = new Set<string>();
   if (!types) return result;
@@ -240,17 +236,15 @@ function extractDragFacts(
 }
 
 function matchPanelDropRule(facts: NormalizedDragFacts): PanelDropPayloadRule {
-  return decideRow(
-    PANEL_DROP_PAYLOAD_RULES,
-    (rule) =>
-      matchesRuleField(rule.hasPaneTab, facts.hasPaneTab)
-      && matchesRuleField(rule.hasTransferItem, facts.hasTransferItem)
-      && matchesRuleField(rule.transferKind, facts.transferKind)
-      && matchesRuleField(rule.hasImageFile, facts.hasImageFile)
-      && matchesRuleField(rule.hasNonImageFile, facts.hasNonImageFile)
-      && matchesRuleField(rule.hasFilesType, facts.hasFilesType)
-      && matchesRuleField(rule.hasPlainText, facts.hasPlainText),
-  );
+  return decideMacExactStrictNull(PANEL_DROP_PAYLOAD_RULES, {
+    hasPaneTab: facts.hasPaneTab,
+    hasTransferItem: facts.hasTransferItem,
+    transferKind: facts.transferKind,
+    hasImageFile: facts.hasImageFile,
+    hasNonImageFile: facts.hasNonImageFile,
+    hasFilesType: facts.hasFilesType,
+    hasPlainText: facts.hasPlainText,
+  });
 }
 
 export function classifyPanelDragTypes(
@@ -262,11 +256,11 @@ export function classifyPanelDragTypes(
 }
 
 export function shouldShowPanelDropOverlay(action: PanelDropAction): boolean {
-  return decideRow(PANEL_DROP_ACTION_META, (row) => row.action === action).showOverlay;
+  return decideWorkspaceExact(PANEL_DROP_ACTION_META, { action }).showOverlay;
 }
 
 export function resolvePanelDropLabel(action: PanelDropAction, targetTitle?: string): string {
-  const row = decideRow(PANEL_DROP_ACTION_META, (row) => row.action === action);
+  const row = decideWorkspaceExact(PANEL_DROP_ACTION_META, { action });
   if (!row.showOverlay || !row.labelTemplate) {
     return '';
   }

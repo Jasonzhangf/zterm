@@ -1,4 +1,5 @@
-import { decideRow, resolveDefaultBrowserStorage, type Host } from '@zterm/shared';
+import { resolveDefaultBrowserStorage, type Host } from '@zterm/shared';
+import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   ensureAppTabs,
   resolveTabTarget,
@@ -20,31 +21,22 @@ export interface MacWindowInitialRestoreInput {
   hasOtherLiveWindow: boolean;
 }
 
-export type MacWindowInitialRestoreRule = {
-  id: MacWindowInitialRestorePolicy;
-  matches: (input: MacWindowInitialRestoreInput) => boolean;
-};
-
 // @table:decisions object=MacWorkbench module=window_instance_guard
-export const MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES: readonly MacWindowInitialRestoreRule[] = [
-  {
-    id: 'restore-own-tabs',
-    matches: (i) => i.hasOwnSavedTabs,
-  },
-  {
-    id: 'fresh-empty-window',
-    matches: (i) => !i.hasOwnSavedTabs && (i.hasInitialDisplayLayout || i.hasOtherLiveWindow),
-  },
-  {
-    id: 'apply-default-profile',
-    matches: (i) => !i.hasOwnSavedTabs && !i.hasInitialDisplayLayout && !i.hasOtherLiveWindow,
-  },
-];
+export const MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES = Object.freeze([
+  { id: 'restore-own-tabs' as const, hasOwnSavedTabs: true },
+  { id: 'fresh-empty-window' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: true },
+  { id: 'fresh-empty-window' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: true },
+  { id: 'apply-default-profile' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: false },
+]);
 
 export function resolveMacWindowInitialRestorePolicy(
   input: MacWindowInitialRestoreInput,
 ): MacWindowInitialRestorePolicy {
-  return decideRow(MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES, (row) => row.matches(input)).id;
+  return decideWorkspaceOrdered(MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES, {
+    hasOwnSavedTabs: input.hasOwnSavedTabs,
+    hasInitialDisplayLayout: input.hasInitialDisplayLayout,
+    hasOtherLiveWindow: input.hasOtherLiveWindow,
+  }).id;
 }
 
 export interface ActiveWindowRegistryEntry {

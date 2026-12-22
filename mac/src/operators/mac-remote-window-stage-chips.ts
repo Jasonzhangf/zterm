@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react';
 import { type RemoteWindowDisplayMode } from '@zterm/shared';
 import type { MacRemoteWindowPhase } from './mac-remote-window-client-chips';
 
-import { decideRow, evalNetworkWasm } from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 interface WasmMacChip<TTable, TInput, TOutput> {
   run(table: TTable, input: TInput): TOutput;
@@ -231,7 +232,7 @@ export const MAC_STAGE_RECOVERY_BANNER_TABLE: readonly MacStageRecoveryBannerRow
 export function resolveMacStageRecoveryBanner(phase: MacRemoteWindowPhase, error: string): string {
   const phaseClass: MacStageRecoveryBannerRow['phaseClass'] =
     phase === 'loading-targets' || phase === 'connecting' || phase === 'error' ? phase : 'default';
-  const row = decideRow(MAC_STAGE_RECOVERY_BANNER_TABLE, (r) => r.phaseClass === phaseClass);
+  const row = decideWorkspaceExact(MAC_STAGE_RECOVERY_BANNER_TABLE, { phaseClass });
   return row.useSnapshotError && error ? error : row.fallbackText;
 }
 

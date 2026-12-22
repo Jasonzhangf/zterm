@@ -1,8 +1,8 @@
 import {
   computeClipboardContentHash,
-  decideRow,
   type ClipboardHistoryItem,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { ScreenshotRect } from '../remote-window/panel-screenshot-app-regions';
 
 export type ScreenshotAnnotationToolId =
@@ -64,7 +64,7 @@ export const SCREENSHOT_ANNOTATION_TOOL_RULES: readonly ScreenshotAnnotationTool
 export function resolveScreenshotToolRule(
   toolId: ScreenshotAnnotationToolId,
 ): ScreenshotAnnotationToolRule {
-  return decideRow(SCREENSHOT_ANNOTATION_TOOL_RULES, (row) => row.id === toolId);
+  return decideWorkspaceExact(SCREENSHOT_ANNOTATION_TOOL_RULES, { id: toolId });
 }
 
 export interface ScreenshotPoint {
@@ -143,13 +143,11 @@ export function resolveScreenshotStatusMessage(outcome: {
   readonly localCopied: boolean;
   readonly remoteStatus: ScreenshotRemoteSyncStatus;
 }): string {
-  return decideRow(
-    SCREENSHOT_STATUS_MESSAGE_RULES,
-    (row) =>
-      row.hubStatus === outcome.hubStatus
-      && row.localCopied === outcome.localCopied
-      && row.remoteStatus === outcome.remoteStatus,
-  ).message;
+  return decideWorkspaceExact(SCREENSHOT_STATUS_MESSAGE_RULES, {
+    hubStatus: outcome.hubStatus,
+    localCopied: outcome.localCopied,
+    remoteStatus: outcome.remoteStatus,
+  }).message;
 }
 
 export function clampScalar(value: number, min: number, max: number): number {

@@ -2,7 +2,7 @@ import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions, Recta
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { decideRow } from '@zterm/shared/fsm/table-engine';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm-node';
 import { createMainWindowOptions } from './window-options.js';
 import {
   DEFAULT_FLOATING_ASPECT,
@@ -600,10 +600,10 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
           : action === 'toggle-floating'
             ? (currentlyFloating ? 'exit-floating' : 'enter-floating')
             : action;
-    const plan = decideRow(
-      MAIN_WINDOW_ACTION_TRANSITIONS,
-      (row) => row.action === canonicalAction && (row.collapsed === null || row.collapsed === currentlyCollapsed),
-    );
+    const plan = decideWorkspaceExact(MAIN_WINDOW_ACTION_TRANSITIONS, {
+      action: canonicalAction,
+      collapsed: currentlyCollapsed,
+    });
 
     if (canonicalAction === 'enter-floating') {
       destroyRestorePill(windowId);

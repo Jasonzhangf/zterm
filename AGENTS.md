@@ -57,6 +57,7 @@
 - `android/docs/decisions/2026-12-22-android-workspace-chips-truth.md`：Android Workspace/Connections/Tmux/FileTransfer 的 51 处表决策迁入 `zterm-network::android_workspace_chips` 6 个 composite chips，TS 仅留冷表与 WASM 薄壳
 - `android/docs/decisions/2026-12-22-android-legacy-chips-truth.md`：Android 5 个 legacy `bindTypedChips` 文件（21 条电路）与 Remote Window/Terminal 残余表决策迁入 `zterm-network::android_workspace_chips` WASM 决策薄壳
 - `android/docs/decisions/2026-12-22-android-settings-filehub-controlcenter-chips-truth.md`：Android Settings/FileHub/ControlCenter/Misc 的 15 处表决策迁入 `zterm-network::android_workspace_chips` WASM 决策薄壳（新增 `state_fact_unique`）
+- `android/docs/decisions/2026-12-22-mac-window-layout-chips-truth.md`：macOS 窗口/布局 8 个纯算子与残余表策略迁入 `zterm-network::mac_chips` Rust 编译期电路，Electron 主进程经 dist 子路径消费 WASM，TS 仅留薄壳
 - `android/docs/decisions/2026-12-22-host-admission-chips-truth.md`：Windows/iOS host 准入的 4 条 legacy 电路迁入 `zterm-network::host_chips` Rust 编译期电路，TS 仅留 WASM 薄壳
 - `android/docs/decisions/2026-12-22-shared-remote-window-table-chips-truth.md`：Shared Remote Window 12 个 TS 决策表文件的 22 条策略电路迁入 `zterm-network::shared_remote_window_chips` Rust 编译期电路，TS 仅留 WASM 薄壳
 - `android/docs/decisions/2026-12-22-receiver-engine-chips-truth.md`：Receiver engine stats fold/health/decode-stall/peer-lifecycle 去重为 `receiver_engine.rs` Rust 编译期电路，TS 薄壳直连 WASM
