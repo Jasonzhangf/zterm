@@ -1,9 +1,7 @@
 import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
+import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { TransferProgress } from './types';
 import type {
   FileTransferDownloadDestination,
@@ -150,59 +148,33 @@ export const FILE_DOWNLOAD_START_ADMISSION_CHIPS: CompositeChip<
   typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
   FileDownloadStartAdmissionInput,
   FileDownloadStartAdmissionAction
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
+  FileDownloadStartAdmissionInput,
+  {
+    readonly disposed: boolean;
+    readonly generationMismatch: boolean;
+    readonly scopeMismatch: boolean;
+    readonly canUseBinaryFastPath: boolean;
+  },
+  (typeof FILE_DOWNLOAD_START_ADMISSION_TABLE)[number],
+  FileDownloadStartAdmissionAction
+>(
   'file_transfer.download_start_admit.chips',
   'download_start_request',
   'download_start_admission',
-  [
-    chip<
-      typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
-      FileDownloadStartAdmissionInput,
-      {
-        readonly disposed: boolean;
-        readonly generationMismatch: boolean;
-        readonly scopeMismatch: boolean;
-        readonly canUseBinaryFastPath: boolean;
-      }
-    >(
-      'inspect_download_start_guards',
-      'download_start_request',
-      'normalized_download_start_guards',
-      'Pure',
-      (_ctx, input) => ({
-        disposed: input.disposed,
-        generationMismatch:
-          input.probeGeneration !== undefined
-          && input.probeGeneration !== input.openDownloadGeneration,
-        scopeMismatch: input.intentScopeId !== input.sessionScopeId,
-        canUseBinaryFastPath:
-          input.hasResolvedDestination
-          && input.binaryDownloadEnabled
-          && input.hasFetchBinaryFile,
-      }),
-    ),
-    chip<
-      typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
-      {
-        readonly disposed: boolean;
-        readonly generationMismatch: boolean;
-        readonly scopeMismatch: boolean;
-        readonly canUseBinaryFastPath: boolean;
-      },
-      FileDownloadStartAdmissionAction
-    >(
-      'decide_download_start_admission',
-      'normalized_download_start_guards',
-      'download_start_admission',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        disposed: facts.disposed,
-        generationMismatch: facts.generationMismatch,
-        scopeMismatch: facts.scopeMismatch,
-        canUseBinaryFastPath: facts.canUseBinaryFastPath,
-      }).action,
-    ),
-  ],
+  (_ctx, input) => ({
+    disposed: input.disposed,
+    generationMismatch:
+      input.probeGeneration !== undefined
+      && input.probeGeneration !== input.openDownloadGeneration,
+    scopeMismatch: input.intentScopeId !== input.sessionScopeId,
+    canUseBinaryFastPath:
+      input.hasResolvedDestination
+      && input.binaryDownloadEnabled
+      && input.hasFetchBinaryFile,
+  }),
+  (row) => row.action,
 );
 
 // ---------------------------------------------------------------------------
@@ -299,99 +271,83 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
   typeof FILE_PREVIEW_CHUNK_COLD_SLOT,
   FilePreviewChunkAdmissionInput,
   FilePreviewChunkAdmissionOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof FILE_PREVIEW_CHUNK_COLD_SLOT,
+  FilePreviewChunkAdmissionInput,
+  NormalizedPreviewChunkFacts,
+  FilePreviewChunkAdmissionRow,
+  FilePreviewChunkAdmissionOutput
+>(
   'file_transfer.preview_chunk_admit.chips',
   'preview_chunk_frame',
   'preview_chunk_admission',
-  [
-    chip<
-      typeof FILE_PREVIEW_CHUNK_COLD_SLOT, FilePreviewChunkAdmissionInput, NormalizedPreviewChunkFacts>(
-      'inspect_preview_chunk',
-      'preview_chunk_frame',
-      'normalized_preview_chunk',
-      'Pure',
-      (ctx, input) => {
-        const boundsValid =
-          Number.isInteger(input.chunkIndex)
-          && input.chunkIndex >= 0
-          && Number.isInteger(input.totalChunks)
-          && input.totalChunks >= 0
-          && input.chunkIndex < input.totalChunks;
-        const countConsistent =
-          input.expectedChunks === null || input.expectedChunks === input.totalChunks;
-        if (!boundsValid || !countConsistent) {
-          return {
-            chunkIndex: input.chunkIndex,
-            boundsValid,
-            countConsistent,
-            decodeValid: false,
-            decodeErrorMessage: null,
-            chunkByteLength: 0,
-            nextReceivedBytes: input.currentReceivedBytes,
-            withinByteBudget: true,
-          };
-        }
-        try {
-          const decoded = decodeBase64Bytes(input.dataBase64);
-          const nextReceivedBytes =
-            input.currentReceivedBytes + decoded.length - input.previousChunkBytes;
-          const budget = input.maxPreviewBytes ?? ctx.maxPreviewBytes;
-          return {
-            chunkIndex: input.chunkIndex,
-            boundsValid: true,
-            countConsistent: true,
-            decodeValid: true,
-            decodeErrorMessage: null,
-            chunkByteLength: decoded.length,
-            nextReceivedBytes,
-            withinByteBudget: nextReceivedBytes <= budget,
-          };
-        } catch (error) {
-          return {
-            chunkIndex: input.chunkIndex,
-            boundsValid: true,
-            countConsistent: true,
-            decodeValid: false,
-            decodeErrorMessage: error instanceof Error ? error.message : String(error),
-            chunkByteLength: 0,
-            nextReceivedBytes: input.currentReceivedBytes,
-            withinByteBudget: true,
-          };
-        }
-      },
-    ),
-    chip<
-      typeof FILE_PREVIEW_CHUNK_COLD_SLOT, NormalizedPreviewChunkFacts, FilePreviewChunkAdmissionOutput>(
-      'decide_preview_chunk_admission',
-      'normalized_preview_chunk',
-      'preview_chunk_admission',
-      'Pure',
-      (ctx, facts) => {
-        const row = l0TableDecide(ctx.table, {
-          boundsValid: facts.boundsValid,
-          countConsistent: facts.countConsistent,
-          decodeValid: facts.decodeValid,
-          withinByteBudget: facts.withinByteBudget,
-        });
-        const errorMessage =
-          row.action === 'fail-invalid-bounds'
-            ? `invalid text preview chunk ${facts.chunkIndex}`
-            : row.action === 'fail-conflicting-count'
-              ? 'conflicting text preview chunk count'
-              : row.action === 'fail-decode-error'
-                ? `invalid text preview chunk ${facts.chunkIndex}: ${facts.decodeErrorMessage ?? ''}`
-                : row.action === 'fail-exceeds-limit'
-                  ? 'text preview exceeds 512 KiB limit'
-                  : null;
-        return {
-          action: row.action,
-          chunkByteLength: facts.chunkByteLength,
-          nextReceivedBytes: facts.nextReceivedBytes,
-          errorMessage,
-        };
-      },
-    ),
-  ],
+  (ctx, input) => {
+    const boundsValid =
+      Number.isInteger(input.chunkIndex)
+      && input.chunkIndex >= 0
+      && Number.isInteger(input.totalChunks)
+      && input.totalChunks >= 0
+      && input.chunkIndex < input.totalChunks;
+    const countConsistent =
+      input.expectedChunks === null || input.expectedChunks === input.totalChunks;
+    if (!boundsValid || !countConsistent) {
+      return {
+        chunkIndex: input.chunkIndex,
+        boundsValid,
+        countConsistent,
+        decodeValid: false,
+        decodeErrorMessage: null,
+        chunkByteLength: 0,
+        nextReceivedBytes: input.currentReceivedBytes,
+        withinByteBudget: true,
+      };
+    }
+    try {
+      const decoded = decodeBase64Bytes(input.dataBase64);
+      const nextReceivedBytes =
+        input.currentReceivedBytes + decoded.length - input.previousChunkBytes;
+      const budget = input.maxPreviewBytes ?? ctx.maxPreviewBytes;
+      return {
+        chunkIndex: input.chunkIndex,
+        boundsValid: true,
+        countConsistent: true,
+        decodeValid: true,
+        decodeErrorMessage: null,
+        chunkByteLength: decoded.length,
+        nextReceivedBytes,
+        withinByteBudget: nextReceivedBytes <= budget,
+      };
+    } catch (error) {
+      return {
+        chunkIndex: input.chunkIndex,
+        boundsValid: true,
+        countConsistent: true,
+        decodeValid: false,
+        decodeErrorMessage: error instanceof Error ? error.message : String(error),
+        chunkByteLength: 0,
+        nextReceivedBytes: input.currentReceivedBytes,
+        withinByteBudget: true,
+      };
+    }
+  },
+  (row, _ctx, facts) => {
+    const errorMessage =
+      row.action === 'fail-invalid-bounds'
+        ? `invalid text preview chunk ${facts.chunkIndex}`
+        : row.action === 'fail-conflicting-count'
+          ? 'conflicting text preview chunk count'
+          : row.action === 'fail-decode-error'
+            ? `invalid text preview chunk ${facts.chunkIndex}: ${facts.decodeErrorMessage ?? ''}`
+            : row.action === 'fail-exceeds-limit'
+              ? 'text preview exceeds 512 KiB limit'
+              : null;
+    return {
+      action: row.action,
+      chunkByteLength: facts.chunkByteLength,
+      nextReceivedBytes: facts.nextReceivedBytes,
+      errorMessage,
+    };
+  },
 );
 
 // ---------------------------------------------------------------------------
@@ -501,118 +457,84 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
   typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
   FileDownloadChunkAdmissionInput,
   FileDownloadChunkAdmissionOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
+  FileDownloadChunkAdmissionInput,
+  {
+    readonly hasActiveAssembly: boolean;
+    readonly boundsValid: boolean;
+    readonly countConsistent: boolean;
+    readonly isDuplicateChunk: boolean;
+    readonly duplicateMatches: boolean;
+    readonly decodeValid: boolean;
+    readonly chunkByteLength: number;
+  },
+  FileDownloadChunkAdmissionRow,
+  FileDownloadChunkAdmissionOutput
+>(
   'file_transfer.download_chunk_admit.chips',
   'download_chunk_frame',
   'download_chunk_admission',
-  [
-    chip<
-      typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
-      FileDownloadChunkAdmissionInput,
-      {
-        readonly hasActiveAssembly: boolean;
-        readonly boundsValid: boolean;
-        readonly countConsistent: boolean;
-        readonly isDuplicateChunk: boolean;
-        readonly duplicateMatches: boolean;
-        readonly decodeValid: boolean;
-        readonly chunkByteLength: number;
-      }
-    >(
-      'inspect_download_chunk',
-      'download_chunk_frame',
-      'normalized_download_chunk',
-      'Pure',
-      (_ctx, input) => {
-        if (!input.hasActiveAssembly) {
-          return {
-            hasActiveAssembly: false,
-            boundsValid: false,
-            countConsistent: false,
-            isDuplicateChunk: false,
-            duplicateMatches: false,
-            decodeValid: false,
-            chunkByteLength: 0,
-          };
-        }
-        const boundsValid =
-          Number.isInteger(input.chunkIndex)
-          && input.chunkIndex >= 0
-          && Number.isInteger(input.totalChunks)
-          && input.totalChunks >= 1
-          && input.chunkIndex < input.totalChunks;
-        const countConsistent =
-          input.expectedChunks === null || input.expectedChunks === input.totalChunks;
-        const isDuplicateChunk = input.existingChunkData !== undefined;
-        const duplicateMatches = isDuplicateChunk && input.existingChunkData === input.dataBase64;
-        if (!boundsValid || !countConsistent || isDuplicateChunk) {
-          return {
-            hasActiveAssembly: true,
-            boundsValid,
-            countConsistent,
-            isDuplicateChunk,
-            duplicateMatches,
-            decodeValid: false,
-            chunkByteLength: 0,
-          };
-        }
-        try {
-          const decoded = decodeBase64Bytes(input.dataBase64);
-          return {
-            hasActiveAssembly: true,
-            boundsValid: true,
-            countConsistent: true,
-            isDuplicateChunk: false,
-            duplicateMatches: false,
-            decodeValid: true,
-            chunkByteLength: decoded.length,
-          };
-        } catch {
-          return {
-            hasActiveAssembly: true,
-            boundsValid: true,
-            countConsistent: true,
-            isDuplicateChunk: false,
-            duplicateMatches: false,
-            decodeValid: false,
-            chunkByteLength: 0,
-          };
-        }
-      },
-    ),
-    chip<
-      typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
-      {
-        readonly hasActiveAssembly: boolean;
-        readonly boundsValid: boolean;
-        readonly countConsistent: boolean;
-        readonly isDuplicateChunk: boolean;
-        readonly duplicateMatches: boolean;
-        readonly decodeValid: boolean;
-        readonly chunkByteLength: number;
-      },
-      FileDownloadChunkAdmissionOutput
-    >(
-      'decide_download_chunk_admission',
-      'normalized_download_chunk',
-      'download_chunk_admission',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasActiveAssembly: facts.hasActiveAssembly,
-          boundsValid: facts.boundsValid,
-          countConsistent: facts.countConsistent,
-          isDuplicateChunk: facts.isDuplicateChunk,
-          duplicateMatches: facts.duplicateMatches,
-          decodeValid: facts.decodeValid,
-        });
-        return {
-          action: row.action,
-          chunkByteLength: facts.chunkByteLength,
-        };
-      },
-    ),
-  ],
+  (_ctx, input) => {
+    if (!input.hasActiveAssembly) {
+      return {
+        hasActiveAssembly: false,
+        boundsValid: false,
+        countConsistent: false,
+        isDuplicateChunk: false,
+        duplicateMatches: false,
+        decodeValid: false,
+        chunkByteLength: 0,
+      };
+    }
+    const boundsValid =
+      Number.isInteger(input.chunkIndex)
+      && input.chunkIndex >= 0
+      && Number.isInteger(input.totalChunks)
+      && input.totalChunks >= 1
+      && input.chunkIndex < input.totalChunks;
+    const countConsistent =
+      input.expectedChunks === null || input.expectedChunks === input.totalChunks;
+    const isDuplicateChunk = input.existingChunkData !== undefined;
+    const duplicateMatches = isDuplicateChunk && input.existingChunkData === input.dataBase64;
+    if (!boundsValid || !countConsistent || isDuplicateChunk) {
+      return {
+        hasActiveAssembly: true,
+        boundsValid,
+        countConsistent,
+        isDuplicateChunk,
+        duplicateMatches,
+        decodeValid: false,
+        chunkByteLength: 0,
+      };
+    }
+    try {
+      const decoded = decodeBase64Bytes(input.dataBase64);
+      return {
+        hasActiveAssembly: true,
+        boundsValid: true,
+        countConsistent: true,
+        isDuplicateChunk: false,
+        duplicateMatches: false,
+        decodeValid: true,
+        chunkByteLength: decoded.length,
+      };
+    } catch {
+      return {
+        hasActiveAssembly: true,
+        boundsValid: true,
+        countConsistent: true,
+        isDuplicateChunk: false,
+        duplicateMatches: false,
+        decodeValid: false,
+        chunkByteLength: 0,
+      };
+    }
+  },
+  (row, _ctx, facts) => ({
+    action: row.action,
+    chunkByteLength: facts.chunkByteLength,
+  }),
 );
 
 // ---------------------------------------------------------------------------
@@ -676,73 +598,46 @@ export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS: CompositeChip<
   typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
   DownloadCompletionIntegrityInput,
   FileDownloadCompletionIntegrityOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
+  DownloadCompletionIntegrityInput,
+  {
+    readonly missingChunks: boolean;
+    readonly sourceSizeChanged: boolean;
+    readonly payloadSizeMismatch: boolean;
+    readonly trackedReceivedBytes: number;
+    readonly reportedTotalBytes: number;
+  },
+  FileDownloadCompletionPolicyRow,
+  FileDownloadCompletionIntegrityOutput
+>(
   'file_transfer.download_complete_integrity.chips',
   'completed_download_facts',
   'download_completion_integrity',
-  [
-    chip<
-      typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
-      DownloadCompletionIntegrityInput,
-      {
-        readonly missingChunks: boolean;
-        readonly sourceSizeChanged: boolean;
-        readonly payloadSizeMismatch: boolean;
-        readonly trackedReceivedBytes: number;
-        readonly reportedTotalBytes: number;
-      }
-    >(
-      'evaluate_completion_invariants',
-      'completed_download_facts',
-      'evaluated_completion_invariants',
-      'Pure',
-      (_ctx, c) => ({
-        missingChunks:
-          c.expectedChunks === null
-          || (c.expectedChunks > 0 && c.orderedChunks.some((chunk) => typeof chunk !== 'string'))
-          || (c.expectedChunks === 0 && c.reportedTotalBytes !== 0),
-        sourceSizeChanged: c.trackedTotalBytes !== c.reportedTotalBytes,
-        payloadSizeMismatch: c.trackedReceivedBytes !== c.reportedTotalBytes,
-        trackedReceivedBytes: c.trackedReceivedBytes,
-        reportedTotalBytes: c.reportedTotalBytes,
-      }),
-    ),
-    chip<
-      typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
-      {
-        readonly missingChunks: boolean;
-        readonly sourceSizeChanged: boolean;
-        readonly payloadSizeMismatch: boolean;
-        readonly trackedReceivedBytes: number;
-        readonly reportedTotalBytes: number;
-      },
-      FileDownloadCompletionIntegrityOutput
-    >(
-      'decide_completion_integrity',
-      'evaluated_completion_invariants',
-      'download_completion_integrity',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          missingChunks: facts.missingChunks,
-          sourceSizeChanged: facts.sourceSizeChanged,
-          payloadSizeMismatch: facts.payloadSizeMismatch,
-        });
-        const errorMessage =
-          row.outcome === 'fail-missing-chunks'
-            ? 'download completed before every chunk was received'
-            : row.outcome === 'fail-source-size-changed'
-              ? `download source size changed: received ${facts.reportedTotalBytes} bytes`
-              : row.outcome === 'fail-payload-size-mismatch'
-                ? `download payload size mismatch: received ${facts.trackedReceivedBytes} bytes, expected ${facts.reportedTotalBytes}`
-                : null;
-        return {
-          outcome: row.outcome,
-          errorMessage,
-        };
-      },
-    ),
-  ],
+  (_ctx, c) => ({
+    missingChunks:
+      c.expectedChunks === null
+      || (c.expectedChunks > 0 && c.orderedChunks.some((chunk) => typeof chunk !== 'string'))
+      || (c.expectedChunks === 0 && c.reportedTotalBytes !== 0),
+    sourceSizeChanged: c.trackedTotalBytes !== c.reportedTotalBytes,
+    payloadSizeMismatch: c.trackedReceivedBytes !== c.reportedTotalBytes,
+    trackedReceivedBytes: c.trackedReceivedBytes,
+    reportedTotalBytes: c.reportedTotalBytes,
+  }),
+  (row, _ctx, facts) => {
+    const errorMessage =
+      row.outcome === 'fail-missing-chunks'
+        ? 'download completed before every chunk was received'
+        : row.outcome === 'fail-source-size-changed'
+          ? `download source size changed: received ${facts.reportedTotalBytes} bytes`
+          : row.outcome === 'fail-payload-size-mismatch'
+            ? `download payload size mismatch: received ${facts.trackedReceivedBytes} bytes, expected ${facts.reportedTotalBytes}`
+            : null;
+    return {
+      outcome: row.outcome,
+      errorMessage,
+    };
+  },
 );
 
 export const FILE_DOWNLOAD_COMPLETION_VALIDATION_TABLE = Object.freeze([

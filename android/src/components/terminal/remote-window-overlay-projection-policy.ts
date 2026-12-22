@@ -1,7 +1,7 @@
 import {
-  l0TableDecide,
   evalNetworkWasm,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 // 1. Remote Window Close Result & Dialog Projection Policy (4-Slot CompositeChip)
 export type RemoteWindowClosePhaseKind =
@@ -182,7 +182,7 @@ export function decideRemoteWindowRenderSurface(
   table: readonly RemoteWindowRenderSurfaceRow[],
   facts: RemoteWindowRenderSurfaceHotInput,
 ): RemoteWindowRenderSurfaceOutput {
-  const row = l0TableDecide(table, {
+  const row = decideWorkspaceExact(table, {
     pipActive: facts.pipActive,
     mode: facts.mode,
     embedded: facts.embedded,
@@ -253,7 +253,7 @@ export function decideRemoteWindowLockedSlicePhase(
   table: readonly RemoteWindowLockedSlicePhaseRow[],
   facts: RemoteWindowLockedSlicePhaseHotInput,
 ): RemoteWindowLockedSlicePhaseOutput {
-  const row = l0TableDecide(table, { phase: facts.phase });
+  const row = decideWorkspaceExact(table, { phase: facts.phase });
   const mode = row.useLockedTargetFields ? facts.lockedMode : 'floating';
   return {
     isLocked: row.isLocked,

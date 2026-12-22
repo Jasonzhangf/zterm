@@ -14,7 +14,6 @@ import {
   VIRTUAL_CONTROL_OPACITY_TABLE,
   VIRTUAL_MOUSE_IDLE_SHRINK_MS,
   applyVirtualControlLayoutProfile,
-  l0TableDecide,
   moveVirtualControlWidget,
   readRemoteWindowGameMode,
   readRemoteWindowKeyboardMode,
@@ -39,6 +38,7 @@ import {
   type VirtualControlsMenuCommand,
   type VirtualControlsState,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   buildRemoteWindowKeyInputEventsFromSequence,
   buildRemoteWindowTextInputEvents,
@@ -139,7 +139,7 @@ export function decideVirtualControlsCommand(input: {
   readonly nextVisible: boolean | undefined;
   readonly nextOpacityMode: VirtualControlOpacityMode | undefined;
 } {
-  const row = l0TableDecide(VIRTUAL_CONTROLS_COMMAND_TABLE, {
+  const row = decideWorkspaceExact(VIRTUAL_CONTROLS_COMMAND_TABLE, {
     command: input.command,
     currentlyVisible: input.currentlyVisible,
   });
@@ -235,7 +235,7 @@ export function decideVirtualMouseEdgeLift(input: {
   readonly isCanvasLifted: boolean;
 }): VirtualMouseEdgeLiftAction {
   const stepDirection = input.stepDy > 0.5 ? 'down' : input.stepDy < -0.5 ? 'up' : 'idle';
-  return l0TableDecide(VIRTUAL_MOUSE_EDGE_LIFT_TABLE, {
+  return decideWorkspaceExact(VIRTUAL_MOUSE_EDGE_LIFT_TABLE, {
     atBottomEdge: input.atBottomEdge,
     atTopEdge: input.atTopEdge,
     stepDirection,

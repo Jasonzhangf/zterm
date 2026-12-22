@@ -1,4 +1,5 @@
-import { decideRow, l0TableDecide } from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type RemoteWindowRecoveryPhase =
   | 'idle'
@@ -53,7 +54,7 @@ export const REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE: readonly RemoteWindowLive
 export function resolveRemoteWindowLivenessProbeDelayMs(
   trigger: RemoteWindowLivenessProbeTrigger,
 ): number {
-  return l0TableDecide(REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE, { trigger }).delayMs;
+  return decideWorkspaceExact(REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE, { trigger }).delayMs;
 }
 
 interface RemoteWindowRecoveryDecisionRule {
@@ -158,9 +159,8 @@ export const REMOTE_WINDOW_RECOVERY_DECISION_TABLE: readonly RemoteWindowRecover
 export function reduceRemoteWindowRecoveryDecision(
   signal: RemoteWindowRecoverySignal,
 ): RemoteWindowRecoveryDecision {
-  return decideRow(
-    REMOTE_WINDOW_RECOVERY_DECISION_TABLE,
-    (row) => row.when(signal),
-    'ordered',
-  ).resolve(signal);
+  return evalNetworkWasm<RemoteWindowRecoverySignal, RemoteWindowRecoveryDecision>(
+    'android_remote_window_recovery_decide',
+    signal,
+  );
 }

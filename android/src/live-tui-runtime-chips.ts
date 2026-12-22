@@ -1,4 +1,5 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import { type CompositeChip } from '@zterm/shared';
+import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 // 1. Live TUI Tool Action Route Policy
 export type LiveTuiKnownToolKey =
@@ -41,22 +42,22 @@ export const LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS: CompositeChip<
   readonly LiveTuiToolActionRouteRow[],
   LiveTuiToolActionRouteHotInput,
   LiveTuiToolActionRouteOutput
-> = bindTypedChips('live_tui_runtime.tool_action_route.chips', 'live_tui_tool_action_facts', 'live_tui_tool_action_plan', [
-  chip<readonly LiveTuiToolActionRouteRow[], LiveTuiToolActionRouteHotInput, { readonly toolKey: LiveTuiKnownToolKey }>(
-    'normalize_live_tui_tool_key', 'live_tui_tool_action_facts', 'normalized_live_tui_tool_key', 'Pure',
-    (_table, input) => {
-      const trimmed = input.toolId.trim() as LiveTuiKnownToolKey;
-      return { toolKey: KNOWN_TOOL_KEYS.has(trimmed) ? trimmed : 'other' };
-    },
-  ),
-  chip<readonly LiveTuiToolActionRouteRow[], { readonly toolKey: LiveTuiKnownToolKey }, LiveTuiToolActionRouteOutput>(
-    'decide_live_tui_tool_action_plan', 'normalized_live_tui_tool_key', 'live_tui_tool_action_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, { toolKey: facts.toolKey });
-      return { route: row.route, ansiSequence: row.ansiSequence };
-    },
-  ),
-]);
+> = bindWasmDecisionChips<
+  readonly LiveTuiToolActionRouteRow[],
+  LiveTuiToolActionRouteHotInput,
+  { readonly toolKey: LiveTuiKnownToolKey },
+  LiveTuiToolActionRouteRow,
+  LiveTuiToolActionRouteOutput
+>(
+  'live_tui_runtime.tool_action_route.chips',
+  'live_tui_tool_action_facts',
+  'live_tui_tool_action_plan',
+  (_table, input) => {
+    const trimmed = input.toolId.trim() as LiveTuiKnownToolKey;
+    return { toolKey: KNOWN_TOOL_KEYS.has(trimmed) ? trimmed : 'other' };
+  },
+  (row) => ({ route: row.route, ansiSequence: row.ansiSequence }),
+);
 
 // 2. Live TUI Host Source Projection Policy
 export type LiveTuiHostSourceKind = 'relay' | 'bridge' | 'saved';
@@ -83,22 +84,22 @@ export const LIVE_TUI_HOST_SOURCE_PROJECTION_CHIPS: CompositeChip<
   readonly LiveTuiHostSourceProjectionRow[],
   LiveTuiHostSourceProjectionHotInput,
   LiveTuiHostSourceKind
-> = bindTypedChips('live_tui_runtime.host_source_projection.chips', 'live_tui_host_source_facts', 'live_tui_host_source_kind', [
-  chip<readonly LiveTuiHostSourceProjectionRow[], LiveTuiHostSourceProjectionHotInput, { readonly hasRelayBinding: boolean; readonly hasBridgeServerTag: boolean }>(
-    'classify_live_tui_host_source_facts', 'live_tui_host_source_facts', 'classified_live_tui_host_source_facts', 'Pure',
-    (_table, input) => ({
-      hasRelayBinding: Boolean((typeof input.relayHostId === 'string' && input.relayHostId.trim()) || (typeof input.relayDeviceId === 'string' && input.relayDeviceId.trim())),
-      hasBridgeServerTag: input.hasBridgeServerTag,
-    }),
-  ),
-  chip<readonly LiveTuiHostSourceProjectionRow[], { readonly hasRelayBinding: boolean; readonly hasBridgeServerTag: boolean }, LiveTuiHostSourceKind>(
-    'decide_live_tui_host_source_kind', 'classified_live_tui_host_source_facts', 'live_tui_host_source_kind', 'Pure',
-    (table, facts) => l0TableDecide(table, {
-      hasRelayBinding: facts.hasRelayBinding,
-      hasBridgeServerTag: facts.hasBridgeServerTag,
-    }).source,
-  ),
-]);
+> = bindWasmDecisionChips<
+  readonly LiveTuiHostSourceProjectionRow[],
+  LiveTuiHostSourceProjectionHotInput,
+  { readonly hasRelayBinding: boolean; readonly hasBridgeServerTag: boolean },
+  LiveTuiHostSourceProjectionRow,
+  LiveTuiHostSourceKind
+>(
+  'live_tui_runtime.host_source_projection.chips',
+  'live_tui_host_source_facts',
+  'live_tui_host_source_kind',
+  (_table, input) => ({
+    hasRelayBinding: Boolean((typeof input.relayHostId === 'string' && input.relayHostId.trim()) || (typeof input.relayDeviceId === 'string' && input.relayDeviceId.trim())),
+    hasBridgeServerTag: input.hasBridgeServerTag,
+  }),
+  (row) => row.source,
+);
 
 // 3. Live TUI Workspace Profile Save Tab Admission
 export type LiveTuiProfileSaveTabAction = 'reject-rex-backend' | 'reject-unsaved-host' | 'admit-save-tab';
@@ -124,19 +125,19 @@ export const LIVE_TUI_PROFILE_SAVE_TAB_CHIPS: CompositeChip<
   readonly LiveTuiProfileSaveTabRow[],
   LiveTuiProfileSaveTabHotInput,
   LiveTuiProfileSaveTabAction
-> = bindTypedChips('live_tui_runtime.profile_save_tab.chips', 'live_tui_profile_save_tab_facts', 'live_tui_profile_save_tab_action', [
-  chip<readonly LiveTuiProfileSaveTabRow[], LiveTuiProfileSaveTabHotInput, { readonly isRexBackend: boolean; readonly hostFound: boolean }>(
-    'classify_live_tui_profile_save_tab_facts', 'live_tui_profile_save_tab_facts', 'classified_live_tui_profile_save_tab_facts', 'Pure',
-    (_table, input) => ({ isRexBackend: input.terminalBackend === 'rex', hostFound: input.hostFound }),
-  ),
-  chip<readonly LiveTuiProfileSaveTabRow[], { readonly isRexBackend: boolean; readonly hostFound: boolean }, LiveTuiProfileSaveTabAction>(
-    'decide_live_tui_profile_save_tab_action', 'classified_live_tui_profile_save_tab_facts', 'live_tui_profile_save_tab_action', 'Pure',
-    (table, facts) => l0TableDecide(table, {
-      isRexBackend: facts.isRexBackend,
-      hostFound: facts.hostFound,
-    }).action,
-  ),
-]);
+> = bindWasmDecisionChips<
+  readonly LiveTuiProfileSaveTabRow[],
+  LiveTuiProfileSaveTabHotInput,
+  { readonly isRexBackend: boolean; readonly hostFound: boolean },
+  LiveTuiProfileSaveTabRow,
+  LiveTuiProfileSaveTabAction
+>(
+  'live_tui_runtime.profile_save_tab.chips',
+  'live_tui_profile_save_tab_facts',
+  'live_tui_profile_save_tab_action',
+  (_table, input) => ({ isRexBackend: input.terminalBackend === 'rex', hostFound: input.hostFound }),
+  (row) => row.action,
+);
 
 // 4. Live TUI Workspace Profile Restore Tab Admission
 export type LiveTuiProfileRestoreTabAction =
@@ -168,24 +169,23 @@ export const LIVE_TUI_PROFILE_RESTORE_TAB_CHIPS: CompositeChip<
   readonly LiveTuiProfileRestoreTabRow[],
   LiveTuiProfileRestoreTabHotInput,
   LiveTuiProfileRestoreTabAction
-> = bindTypedChips('live_tui_runtime.profile_restore_tab.chips', 'live_tui_profile_restore_tab_facts', 'live_tui_profile_restore_tab_action', [
-  chip<readonly LiveTuiProfileRestoreTabRow[], LiveTuiProfileRestoreTabHotInput, { readonly isRemoteTuiTarget: boolean; readonly hostFound: boolean; readonly missingRexExplicitBackend: boolean }>(
-    'classify_live_tui_profile_restore_tab_facts', 'live_tui_profile_restore_tab_facts', 'classified_live_tui_profile_restore_tab_facts', 'Pure',
-    (_table, input) => ({
-      isRemoteTuiTarget: input.targetType === 'remote-tui',
-      hostFound: input.hostFound,
-      missingRexExplicitBackend: !input.targetBackend && input.hostTerminalBackend === 'rex',
-    }),
-  ),
-  chip<readonly LiveTuiProfileRestoreTabRow[], { readonly isRemoteTuiTarget: boolean; readonly hostFound: boolean; readonly missingRexExplicitBackend: boolean }, LiveTuiProfileRestoreTabAction>(
-    'decide_live_tui_profile_restore_tab_action', 'classified_live_tui_profile_restore_tab_facts', 'live_tui_profile_restore_tab_action', 'Pure',
-    (table, facts) => l0TableDecide(table, {
-      isRemoteTuiTarget: facts.isRemoteTuiTarget,
-      hostFound: facts.hostFound,
-      missingRexExplicitBackend: facts.missingRexExplicitBackend,
-    }).action,
-  ),
-]);
+> = bindWasmDecisionChips<
+  readonly LiveTuiProfileRestoreTabRow[],
+  LiveTuiProfileRestoreTabHotInput,
+  { readonly isRemoteTuiTarget: boolean; readonly hostFound: boolean; readonly missingRexExplicitBackend: boolean },
+  LiveTuiProfileRestoreTabRow,
+  LiveTuiProfileRestoreTabAction
+>(
+  'live_tui_runtime.profile_restore_tab.chips',
+  'live_tui_profile_restore_tab_facts',
+  'live_tui_profile_restore_tab_action',
+  (_table, input) => ({
+    isRemoteTuiTarget: input.targetType === 'remote-tui',
+    hostFound: input.hostFound,
+    missingRexExplicitBackend: !input.targetBackend && input.hostTerminalBackend === 'rex',
+  }),
+  (row) => row.action,
+);
 
 // 5. App Shell Deep-Link Session Route Policy (4-Slot CompositeChip for App.tsx)
 export type AppDeepLinkSessionRouteAction =
@@ -242,48 +242,45 @@ export const APP_DEEP_LINK_SESSION_ROUTE_CHIPS: CompositeChip<
   readonly AppDeepLinkSessionRouteRow[],
   AppDeepLinkSessionRouteHotInput,
   AppDeepLinkSessionRouteOutput
-> = bindTypedChips('app_shell.deep_link_session_route.chips', 'app_deep_link_facts', 'app_deep_link_plan', [
-  chip<readonly AppDeepLinkSessionRouteRow[], AppDeepLinkSessionRouteHotInput, NormalizedAppDeepLinkFacts>(
-    'normalize_app_deep_link_facts', 'app_deep_link_facts', 'normalized_app_deep_link_facts', 'Pure',
-    (_table, input) => {
-      const targetKey = input.targetKey.trim();
-      const channelId = input.channelId.trim();
-      const sessionName = input.sessionName.trim();
-      return {
-        targetKey,
-        channelId,
-        sessionName,
-        matchingSessionId: input.matchingSessionId,
-        hasTargetAndSession: Boolean(targetKey && sessionName),
-        hasMatchingSession: Boolean(input.matchingSessionId),
-        hasMatchingHost: input.matchingHostFound,
-        hasChannelId: Boolean(channelId),
-      };
-    },
-  ),
-  chip<readonly AppDeepLinkSessionRouteRow[], NormalizedAppDeepLinkFacts, AppDeepLinkSessionRouteOutput>(
-    'decide_app_deep_link_route', 'normalized_app_deep_link_facts', 'app_deep_link_plan', 'Pure',
-    (table, facts) => {
-      const row = l0TableDecide(table, {
-        hasTargetAndSession: facts.hasTargetAndSession,
-        hasMatchingSession: facts.hasMatchingSession,
-        hasMatchingHost: facts.hasMatchingHost,
-        hasChannelId: facts.hasChannelId,
-      });
-      const warningMessage =
-        row.action === 'warn-missing-channel-session'
-          ? `未找到目标 ${facts.targetKey} 的会话 ${facts.sessionName}。`
-          : row.action === 'warn-missing-target-session'
-            ? `未找到目标 ${facts.targetKey} 的会话。`
-            : null;
-      return {
-        action: row.action,
-        targetKey: facts.targetKey,
-        sessionName: facts.sessionName,
-        matchingSessionId: facts.matchingSessionId,
-        warningTitle: row.warningTitle,
-        warningMessage,
-      };
-    },
-  ),
-]);
+> = bindWasmDecisionChips<
+  readonly AppDeepLinkSessionRouteRow[],
+  AppDeepLinkSessionRouteHotInput,
+  NormalizedAppDeepLinkFacts,
+  AppDeepLinkSessionRouteRow,
+  AppDeepLinkSessionRouteOutput
+>(
+  'app_shell.deep_link_session_route.chips',
+  'app_deep_link_facts',
+  'app_deep_link_plan',
+  (_table, input) => {
+    const targetKey = input.targetKey.trim();
+    const channelId = input.channelId.trim();
+    const sessionName = input.sessionName.trim();
+    return {
+      targetKey,
+      channelId,
+      sessionName,
+      matchingSessionId: input.matchingSessionId,
+      hasTargetAndSession: Boolean(targetKey && sessionName),
+      hasMatchingSession: Boolean(input.matchingSessionId),
+      hasMatchingHost: input.matchingHostFound,
+      hasChannelId: Boolean(channelId),
+    };
+  },
+  (row, _table, facts) => {
+    const warningMessage =
+      row.action === 'warn-missing-channel-session'
+        ? `未找到目标 ${facts.targetKey} 的会话 ${facts.sessionName}。`
+        : row.action === 'warn-missing-target-session'
+          ? `未找到目标 ${facts.targetKey} 的会话。`
+          : null;
+    return {
+      action: row.action,
+      targetKey: facts.targetKey,
+      sessionName: facts.sessionName,
+      matchingSessionId: facts.matchingSessionId,
+      warningTitle: row.warningTitle,
+      warningMessage,
+    };
+  },
+);

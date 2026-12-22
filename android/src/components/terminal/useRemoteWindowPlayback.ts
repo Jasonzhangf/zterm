@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { l0TableDecide } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type {
   DecodedFrameCommit,
   RemoteWindowMediaActivitySample,
@@ -872,7 +872,7 @@ export function useRemoteWindowPlayback({
                 ? 'resumed-muted-without-progress'
               : currentSample && track?.muted && (!sameIdentity || unchanged || sample.bytesReceived === null)
                 ? 'muted-without-progress' : 'unknown-or-quiet';
-            const plan = l0TableDecide(FOREGROUND_MEDIA_HEALTH_ROWS, { fact: input });
+            const plan = decideWorkspaceExact(FOREGROUND_MEDIA_HEALTH_ROWS, { fact: input });
             const action = plan.op;
             health.previousActivity = sample;
             health.readingActivity = 0;

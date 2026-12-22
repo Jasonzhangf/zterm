@@ -296,6 +296,58 @@ fn workspace_focus_conditions(facts: &Value) -> Value {
     })
 }
 
+fn decide_state_fact(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, String> {
+    let rows = table_of(&f);
+    let input = input_of(&f);
+    let state = js(&input, "state");
+    let flags = input.get("facts").cloned().unwrap_or(Value::Null);
+    lut::lookup_ordered(&rows, |row| {
+        let row_state = js(row, "state");
+        (row_state == "any" || row_state == state) && jb(&flags, js(row, "fact"))
+    })
+    .cloned()
+    .map_err(|err| err.to_string())
+}
+
+fn recovery_decision(phase: &str, delay_ms: Value, reset_attempt: bool, retry_now: bool) -> Value {
+    json!({
+        "phase": phase,
+        "delayMs": delay_ms,
+        "fallbackToSmooth": false,
+        "resetAttempt": reset_attempt,
+        "retryNow": retry_now,
+    })
+}
+
+fn decide_remote_window_recovery(_: &AndroidWorkspaceColdPolicy, s: Value) -> Result<Value, String> {
+    let locked = jb(&s, "locked");
+    let status = js(&s, "streamStatus");
+    let has_session = jb(&s, "hasSession");
+    let transport_ready = s.get("transportReady").and_then(Value::as_bool);
+    let transport_not_false = transport_ready != Some(false);
+    let transport_false = transport_ready == Some(false);
+    let online = jb(&s, "online");
+    let attempt = ji(&s, "attempt").max(0) as usize;
+    let signal_type = js(&s, "type");
+    let is_sync = signal_type == "sync";
+    let delays = [80.0, 250.0, 600.0, 1200.0, 2500.0, 4000.0, 6000.0, 8000.0];
+    let delay_ms = delays[attempt.min(delays.len().saturating_sub(1))];
+    let backoff = recovery_decision("backoff-scheduled", json!(delay_ms), false, false);
+    let outcome = (!locked || status == "streaming")
+        .then(|| recovery_decision("idle", Value::Null, true, false))
+        .unwrap_or_else(|| (status != "error").then(|| recovery_decision("idle", Value::Null, false, false))
+            .unwrap_or_else(|| (!is_sync && has_session && transport_not_false)
+                .then(|| recovery_decision("idle", Value::Null, true, true))
+                .unwrap_or_else(|| (!is_sync).then(|| recovery_decision("idle", Value::Null, false, false))
+                    .unwrap_or_else(|| (!has_session).then(|| recovery_decision("idle", Value::Null, false, false))
+                        .unwrap_or_else(|| (is_sync && (transport_false || !online))
+                            .then(|| recovery_decision("awaiting-online", Value::Null, false, false))
+                            .unwrap_or_else(|| (is_sync && attempt >= 8)
+                                .then(|| recovery_decision("exhausted", Value::Null, false, false))
+                                .unwrap_or_else(|| backoff.clone())))))));
+    Ok(outcome)
+}
+
 fn decide_focus(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, String> {
     let rows = table_of(&f);
     let conditions = workspace_focus_conditions(&input_of(&f));
@@ -337,6 +389,20 @@ pub fn android_workspace_stream_member_chips() -> impl CompositeChip<AndroidWork
     StaticChain::bind_chips("android_workspace.stream_member.chips", "workspace_stream_member_request", "workspace_stream_member_plan", [
         Chip::new("android_workspace.stream_member.classify", "workspace_stream_member_request", "workspace_classified_stream_member_request", Effect::Pure, classify_table),
         Chip::new("android_workspace.stream_member.decide", "workspace_classified_stream_member_request", "workspace_stream_member_plan", Effect::Pure, decide_stream_member),
+    ])
+}
+#[compile_chips(typed)]
+pub fn android_workspace_state_fact_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
+    StaticChain::bind_chips("android_workspace.state_fact.chips", "workspace_state_fact_request", "workspace_state_fact_row", [
+        Chip::new("android_workspace.state_fact.classify", "workspace_state_fact_request", "workspace_classified_state_fact_request", Effect::Pure, classify_table),
+        Chip::new("android_workspace.state_fact.decide", "workspace_classified_state_fact_request", "workspace_state_fact_row", Effect::Pure, decide_state_fact),
+    ])
+}
+#[compile_chips(typed)]
+pub fn android_remote_window_recovery_decide_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, Value, Value> {
+    StaticChain::bind_chips("android_remote_window_recovery.decide.chips", "remote_window_recovery_signal", "remote_window_recovery_decision", [
+        Chip::new("android_remote_window_recovery.classify", "remote_window_recovery_signal", "remote_window_recovery_classified", Effect::Pure, |_: &AndroidWorkspaceColdPolicy, s: Value| Ok(s)),
+        Chip::new("android_remote_window_recovery.decide", "remote_window_recovery_classified", "remote_window_recovery_decision", Effect::Pure, decide_remote_window_recovery),
     ])
 }
 #[compile_chips(typed)]

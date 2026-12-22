@@ -1,9 +1,7 @@
 import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
+import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 // ---------------------------------------------------------------------------
 // 1. Session History Collab Projection Merge Policy
@@ -73,43 +71,22 @@ export const SESSION_HISTORY_COLLAB_MERGE_CHIPS: CompositeChip<
   readonly SessionHistoryCollabMergeRow[],
   SessionHistoryCollabMergeHotInput,
   SessionHistoryCollabMergeAction
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly SessionHistoryCollabMergeRow[],
+  SessionHistoryCollabMergeHotInput,
+  ClassifiedSessionHistoryCollabMergeFacts,
+  SessionHistoryCollabMergeRow,
+  SessionHistoryCollabMergeAction
+>(
   'session_history_storage.collab_merge.chips',
   'session_history_collab_merge_facts',
   'session_history_collab_merge_action',
-  [
-    chip<
-      readonly SessionHistoryCollabMergeRow[],
-      SessionHistoryCollabMergeHotInput,
-      ClassifiedSessionHistoryCollabMergeFacts
-    >(
-      'classify_session_history_collab_merge_facts',
-      'session_history_collab_merge_facts',
-      'classified_session_history_collab_merge_facts',
-      'Pure',
-      (_table, input) => ({
-        isExplicitlyCleared: input.isExplicitlyCleared,
-        hasCanonicalCollabMap: input.hasCanonicalCollabMap,
-        hasMergedEntries: input.mergedEntryCount > 0,
-      }),
-    ),
-    chip<
-      readonly SessionHistoryCollabMergeRow[],
-      ClassifiedSessionHistoryCollabMergeFacts,
-      SessionHistoryCollabMergeAction
-    >(
-      'decide_session_history_collab_merge_action',
-      'classified_session_history_collab_merge_facts',
-      'session_history_collab_merge_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          isExplicitlyCleared: facts.isExplicitlyCleared,
-          hasCanonicalCollabMap: facts.hasCanonicalCollabMap,
-          hasMergedEntries: facts.hasMergedEntries,
-        }).action,
-    ),
-  ],
+  (_table, input) => ({
+    isExplicitlyCleared: input.isExplicitlyCleared,
+    hasCanonicalCollabMap: input.hasCanonicalCollabMap,
+    hasMergedEntries: input.mergedEntryCount > 0,
+  }),
+  (row) => row.action,
 );
 
 // ---------------------------------------------------------------------------
@@ -204,66 +181,42 @@ export const SESSION_HISTORY_GROUP_ADMISSION_CHIPS: CompositeChip<
   readonly SessionHistoryGroupAdmissionRow[],
   SessionHistoryGroupAdmissionHotInput,
   SessionHistoryGroupAdmissionOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly SessionHistoryGroupAdmissionRow[],
+  SessionHistoryGroupAdmissionHotInput,
+  ClassifiedSessionHistoryGroupAdmissionFacts,
+  SessionHistoryGroupAdmissionRow,
+  SessionHistoryGroupAdmissionOutput
+>(
   'session_history_storage.group_admission_key.chips',
   'session_history_group_admission_facts',
   'session_history_group_admission_plan',
-  [
-    chip<
-      readonly SessionHistoryGroupAdmissionRow[],
-      SessionHistoryGroupAdmissionHotInput,
-      ClassifiedSessionHistoryGroupAdmissionFacts
-    >(
-      'classify_session_history_group_admission_facts',
-      'session_history_group_admission_facts',
-      'classified_session_history_group_admission_facts',
-      'Pure',
-      (_table, input) => {
-        const rawCandidateId =
-          typeof input.candidateId === 'string' ? input.candidateId : '';
-        const hasCandidateId = rawCandidateId.trim().length > 0;
-        return {
-          candidateId: rawCandidateId,
-          computedServerGroupKey: input.computedServerGroupKey,
-          hasOwnerEndpointOrDaemon:
-            input.bridgeHost.trim().length > 0
-            || Boolean(input.rawDaemonHostId && input.rawDaemonHostId.trim()),
-          hasSessions: input.sessionCount > 0,
-          hasCandidateId,
-          daemonHostCanonicalized:
-            input.canonicalDaemonHostId !== input.rawDaemonHostId,
-        };
-      },
-    ),
-    chip<
-      readonly SessionHistoryGroupAdmissionRow[],
-      ClassifiedSessionHistoryGroupAdmissionFacts,
-      SessionHistoryGroupAdmissionOutput
-    >(
-      'decide_session_history_group_admission',
-      'classified_session_history_group_admission_facts',
-      'session_history_group_admission_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasOwnerEndpointOrDaemon: facts.hasOwnerEndpointOrDaemon,
-          hasSessions: facts.hasSessions,
-          hasCandidateId: facts.hasCandidateId,
-          daemonHostCanonicalized: facts.daemonHostCanonicalized,
-        });
-        return {
-          admit: row.admit,
-          idSource: row.idSource,
-          resolvedGroupId:
-            row.idSource === 'preserve-candidate-id'
-              ? facts.candidateId
-              : row.idSource === 'computed-server-key'
-                ? facts.computedServerGroupKey
-                : '',
-        };
-      },
-    ),
-  ],
+  (_table, input) => {
+    const rawCandidateId =
+      typeof input.candidateId === 'string' ? input.candidateId : '';
+    const hasCandidateId = rawCandidateId.trim().length > 0;
+    return {
+      candidateId: rawCandidateId,
+      computedServerGroupKey: input.computedServerGroupKey,
+      hasOwnerEndpointOrDaemon:
+        input.bridgeHost.trim().length > 0
+        || Boolean(input.rawDaemonHostId && input.rawDaemonHostId.trim()),
+      hasSessions: input.sessionCount > 0,
+      hasCandidateId,
+      daemonHostCanonicalized:
+        input.canonicalDaemonHostId !== input.rawDaemonHostId,
+    };
+  },
+  (row, _table, facts) => ({
+    admit: row.admit,
+    idSource: row.idSource,
+    resolvedGroupId:
+      row.idSource === 'preserve-candidate-id'
+        ? facts.candidateId
+        : row.idSource === 'computed-server-key'
+          ? facts.computedServerGroupKey
+          : '',
+  }),
 );
 
 // ---------------------------------------------------------------------------
@@ -324,63 +277,41 @@ export const SESSION_HISTORY_LAST_OPENED_CHIPS: CompositeChip<
   readonly SessionHistoryLastOpenedRow[],
   SessionHistoryLastOpenedHotInput,
   SessionHistoryLastOpenedOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly SessionHistoryLastOpenedRow[],
+  SessionHistoryLastOpenedHotInput,
+  ClassifiedSessionHistoryLastOpenedFacts,
+  SessionHistoryLastOpenedRow,
+  SessionHistoryLastOpenedOutput
+>(
   'session_history_storage.last_opened_resolution.chips',
   'session_history_last_opened_facts',
   'session_history_last_opened_plan',
-  [
-    chip<
-      readonly SessionHistoryLastOpenedRow[],
-      SessionHistoryLastOpenedHotInput,
-      ClassifiedSessionHistoryLastOpenedFacts
-    >(
-      'classify_session_history_last_opened_facts',
-      'session_history_last_opened_facts',
-      'classified_session_history_last_opened_facts',
-      'Pure',
-      (_table, input) => {
-        const primaryName = input.primaryName?.trim() || '';
-        const fallbackName = input.fallbackName?.trim() || '';
-        return {
-          primaryName,
-          fallbackName,
-          isPrimaryEligible:
-            primaryName.length > 0
-            && input.primaryInSessionList
-            && !input.primaryIsMissing,
-          isFallbackEligible:
-            fallbackName.length > 0
-            && input.fallbackInSessionList
-            && !input.fallbackIsMissing,
-        };
-      },
-    ),
-    chip<
-      readonly SessionHistoryLastOpenedRow[],
-      ClassifiedSessionHistoryLastOpenedFacts,
-      SessionHistoryLastOpenedOutput
-    >(
-      'decide_session_history_last_opened',
-      'classified_session_history_last_opened_facts',
-      'session_history_last_opened_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isPrimaryEligible: facts.isPrimaryEligible,
-          isFallbackEligible: facts.isFallbackEligible,
-        });
-        return {
-          pick: row.pick,
-          lastOpenedSessionName:
-            row.pick === 'primary'
-              ? facts.primaryName || undefined
-              : row.pick === 'fallback'
-                ? facts.fallbackName || undefined
-                : undefined,
-        };
-      },
-    ),
-  ],
+  (_table, input) => {
+    const primaryName = input.primaryName?.trim() || '';
+    const fallbackName = input.fallbackName?.trim() || '';
+    return {
+      primaryName,
+      fallbackName,
+      isPrimaryEligible:
+        primaryName.length > 0
+        && input.primaryInSessionList
+        && !input.primaryIsMissing,
+      isFallbackEligible:
+        fallbackName.length > 0
+        && input.fallbackInSessionList
+        && !input.fallbackIsMissing,
+    };
+  },
+  (row, _table, facts) => ({
+    pick: row.pick,
+    lastOpenedSessionName:
+      row.pick === 'primary'
+        ? facts.primaryName || undefined
+        : row.pick === 'fallback'
+          ? facts.fallbackName || undefined
+          : undefined,
+  }),
 );
 
 // ---------------------------------------------------------------------------
@@ -521,52 +452,26 @@ export const SESSION_HISTORY_REMOTE_PRUNE_CHIPS: CompositeChip<
   readonly SessionHistoryRemotePruneRow[],
   SessionHistoryRemotePruneHotInput,
   SessionHistoryRemotePruneOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly SessionHistoryRemotePruneRow[],
+  SessionHistoryRemotePruneHotInput,
+  ClassifiedSessionHistoryRemotePruneFacts,
+  SessionHistoryRemotePruneRow,
+  SessionHistoryRemotePruneOutput
+>(
   'session_history_storage.remote_truth_prune.chips',
   'session_history_remote_prune_facts',
   'session_history_remote_prune_plan',
-  [
-    chip<
-      readonly SessionHistoryRemotePruneRow[],
-      SessionHistoryRemotePruneHotInput,
-      ClassifiedSessionHistoryRemotePruneFacts
-    >(
-      'classify_session_history_remote_prune_facts',
-      'session_history_remote_prune_facts',
-      'classified_session_history_remote_prune_facts',
-      'Pure',
-      (_table, input) => ({
-        mode: input.mode,
-        ownerMatches: input.ownerMatches,
-        hasRemoteSessions: input.remoteSessionCount > 0,
-        projectionUnchanged: input.projectionUnchanged,
-        matchedAnyGroup: input.matchedAnyGroup,
-        hasAuthoritativeCatalog: input.hasAuthoritativeCatalog,
-      }),
-    ),
-    chip<
-      readonly SessionHistoryRemotePruneRow[],
-      ClassifiedSessionHistoryRemotePruneFacts,
-      SessionHistoryRemotePruneOutput
-    >(
-      'decide_session_history_remote_prune_action',
-      'classified_session_history_remote_prune_facts',
-      'session_history_remote_prune_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          mode: facts.mode,
-          ownerMatches: facts.ownerMatches,
-          hasRemoteSessions: facts.hasRemoteSessions,
-          projectionUnchanged: facts.projectionUnchanged,
-          matchedAnyGroup: facts.matchedAnyGroup,
-          hasAuthoritativeCatalog: facts.hasAuthoritativeCatalog,
-        });
-        return {
-          action: row.action,
-          marksChanged: row.marksChanged,
-        };
-      },
-    ),
-  ],
+  (_table, input) => ({
+    mode: input.mode,
+    ownerMatches: input.ownerMatches,
+    hasRemoteSessions: input.remoteSessionCount > 0,
+    projectionUnchanged: input.projectionUnchanged,
+    matchedAnyGroup: input.matchedAnyGroup,
+    hasAuthoritativeCatalog: input.hasAuthoritativeCatalog,
+  }),
+  (row) => ({
+    action: row.action,
+    marksChanged: row.marksChanged,
+  }),
 );

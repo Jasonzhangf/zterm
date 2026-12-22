@@ -2,12 +2,12 @@ import type { CSSProperties } from 'react';
 import {
   createStorageSchemaTable,
   isDesktopDisplayTarget,
-  l0TableDecide,
   resolveAspectRect,
   resolveRemoteWindowSourceRect,
   type EnabledViewportZoomPanOp,
   type RemoteWindowVerticalAlign,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { foldRemoteWindowViewportSnapshot } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowTouchPointerState } from '../../lib/remote-window-touch-action-runtime';
 import type {
@@ -260,7 +260,7 @@ export function resolveFullscreenManualUpwardLiftAllowancePx(
   options: { widthFit: boolean; lockFullscreenViewport: boolean },
 ): number {
   const hasSurface = Boolean(surface && surface.height > 0);
-  const allowLift = l0TableDecide(FULLSCREEN_MANUAL_LIFT_POLICY_TABLE, {
+  const allowLift = decideWorkspaceExact(FULLSCREEN_MANUAL_LIFT_POLICY_TABLE, {
     hasSurface,
     widthFit: options.widthFit,
     lockFullscreenViewport: options.lockFullscreenViewport,
