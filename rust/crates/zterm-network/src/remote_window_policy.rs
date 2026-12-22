@@ -227,7 +227,15 @@ fn chip_classify_host_capability(
         relay_online: status == Some("online"),
         legacy_desktop: logic::and(
             !version.starts_with("lite-"),
-            logic::or(platform == "darwin", platform == "win32"),
+            logic::any(&[
+                platform.starts_with("darwin"),
+                platform.starts_with("macos"),
+                platform == "mac",
+                platform.starts_with("mac "),
+                platform.starts_with("win32"),
+                platform.starts_with("windows"),
+                platform == "win",
+            ]),
         ),
         no_media_evidence: true,
     })
@@ -826,6 +834,34 @@ mod tests {
         })
         .unwrap();
         assert!(!offline.enabled);
+        for desktop_platform in ["macos", "macOS arm64", "mac", "mac arm64", "win32", "windows", "Windows x64", "win"] {
+            let outcome = resolve_host_stream_capability(HostStreamCapabilityInput {
+                platform: Some(desktop_platform.into()),
+                daemon_version: Some("0.1.6".into()),
+                relay_apps: None,
+                health_media_available: None,
+            })
+            .unwrap();
+            assert!(outcome.enabled, "expected desktop platform enabled: {desktop_platform}");
+        }
+        for non_desktop_platform in ["linux", "ubuntu", "openwrt"] {
+            let outcome = resolve_host_stream_capability(HostStreamCapabilityInput {
+                platform: Some(non_desktop_platform.into()),
+                daemon_version: Some("0.1.6".into()),
+                relay_apps: None,
+                health_media_available: None,
+            })
+            .unwrap();
+            assert!(!outcome.enabled, "expected non-desktop platform disabled: {non_desktop_platform}");
+        }
+        let lite_windows = resolve_host_stream_capability(HostStreamCapabilityInput {
+            platform: Some("Windows x64".into()),
+            daemon_version: Some("lite-0.1.6".into()),
+            relay_apps: None,
+            health_media_available: None,
+        })
+        .unwrap();
+        assert!(!lite_windows.enabled);
     }
 
     #[test]

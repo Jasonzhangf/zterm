@@ -3,8 +3,10 @@ import type { Host } from '@zterm/shared';
 import {
   filterOnlineStreamableHosts,
   filterOnlineStreamableServers,
+  isLoopbackBridgeHost,
   MAC_HOST_LISTING_VISIBILITY_RULES,
   MAC_HOST_ONLINE_RULES,
+  MAC_HOST_STREAM_CAPABILITY_RULES,
   resolveHostStreamCapable,
   resolveMacHostListingVisibility,
   resolveMacHostOnlineStatus,
@@ -25,8 +27,14 @@ function makeHost(overrides: Partial<Host> & { id: string }): Host {
 }
 
 describe('mac-host-visibility-policy', () => {
-  it('evaluates online status strictly without optimistic defaults', () => {
+  it('evaluates online status strictly while recognizing loopback hosts', () => {
     expect(MAC_HOST_ONLINE_RULES.length).toBeGreaterThan(0);
+    expect(MAC_HOST_STREAM_CAPABILITY_RULES.length).toBeGreaterThan(0);
+    expect(isLoopbackBridgeHost('127.0.0.1')).toBe(true);
+    expect(isLoopbackBridgeHost('localhost')).toBe(true);
+    expect(isLoopbackBridgeHost('::1')).toBe(true);
+    expect(isLoopbackBridgeHost('[::1]')).toBe(true);
+    expect(isLoopbackBridgeHost('100.86.84.63')).toBe(false);
     expect(resolveMacHostOnlineStatus({
       hasRelayPresence: false,
       relayConnected: false,
@@ -35,6 +43,27 @@ describe('mac-host-visibility-policy', () => {
       hasDirectoryOnline: false,
       directoryIsOnline: false,
       hasLiveSessions: false,
+    })).toBe(false);
+    expect(resolveMacHostOnlineStatus({
+      isLoopback: true,
+      hasRelayPresence: false,
+      relayConnected: false,
+      hasOnlineTag: false,
+      hasOfflineTag: false,
+      hasDirectoryOnline: false,
+      directoryIsOnline: false,
+      hasLiveSessions: false,
+    })).toBe(true);
+    expect(resolveMacHostOnlineStatus({
+      refreshStatus: 'error',
+      isLoopback: true,
+      hasRelayPresence: false,
+      relayConnected: false,
+      hasOnlineTag: true,
+      hasOfflineTag: false,
+      hasDirectoryOnline: true,
+      directoryIsOnline: true,
+      hasLiveSessions: true,
     })).toBe(false);
     expect(resolveMacHostOnlineStatus({
       hasRelayPresence: true,
@@ -66,38 +95,100 @@ describe('mac-host-visibility-policy', () => {
     })).toBe(true);
   });
 
-  it('shows only hosts that are both online and stream-capable', () => {
+  it('shows only hosts that are both online and stream-capable across the live fleet', () => {
     expect(MAC_HOST_LISTING_VISIBILITY_RULES.length).toBe(2);
     expect(resolveMacHostListingVisibility({ isOnline: true, supportsStream: true }).visible).toBe(true);
     expect(resolveMacHostListingVisibility({ isOnline: true, supportsStream: false }).visible).toBe(false);
     expect(resolveMacHostListingVisibility({ isOnline: false, supportsStream: true }).visible).toBe(false);
     expect(resolveMacHostListingVisibility({ isOnline: false, supportsStream: false }).visible).toBe(false);
 
-    const onlineMac = makeHost({ id: 'mac-online', hostPlatform: 'darwin', tags: ['online'] });
-    const offlineMac = makeHost({ id: 'mac-offline', hostPlatform: 'darwin', tags: ['offline'] });
-    const unknownMac = makeHost({ id: 'mac-unknown', hostPlatform: 'darwin', tags: [] });
-    const onlineLinux = makeHost({ id: 'linux-online', hostPlatform: 'linux', tags: ['online'] });
-    const onlineLite = makeHost({ id: 'lite-online', hostPlatform: 'darwin', hostAppVersion: 'lite-0.1.6', tags: ['online', 'lite'] });
+    const localHost = makeHost({ id: 'local', bridgeHost: '127.0.0.1', tags: [] });
+    const macStudio = makeHost({ id: 'mac-studio', bridgeHost: '100.66.1.82', hostPlatform: '', hostAppVersion: '0.1.6', tags: ['online'] });
+    const macbookair = makeHost({ id: 'macbookair', bridgeHost: '100.86.84.63', hostPlatform: 'macOS arm64', tags: ['online'] });
+    const jasonHwDesktop = makeHost({ id: 'jason-hw-desktop', bridgeHost: '100.75.122.121', hostPlatform: 'Windows x64', tags: ['online'] });
+    const nodeWu = makeHost({ id: 'node-wu', bridgeHost: '100.90.124.7', hostPlatform: 'Windows x64', tags: ['online'] });
+    const t2sHealthOn = makeHost({ id: 't2s-on', bridgeHost: '100.77.11.8', hostPlatform: 'linux', tags: ['online'] });
+    const t2sHealthOff = makeHost({ id: 't2s-off', bridgeHost: '100.77.11.9', hostPlatform: '', tags: ['online'] });
+
+    const z4pro = makeHost({ id: 'z4pro', hostPlatform: 'Debian 12', hostAppVersion: 'lite-0.1.6', tags: ['online', 'lite'] });
+    const homewrt = makeHost({ id: 'homewrt', hostPlatform: 'OpenWrt 23.05', hostAppVersion: 'lite-0.1.6', tags: ['online', 'lite'] });
+    const officewrt = makeHost({ id: 'officewrt', hostPlatform: 'OpenWrt 23.05', hostAppVersion: 'lite-0.1.6', tags: ['online', 'lite'] });
+    const hkwrt = makeHost({ id: 'hkwrt', hostPlatform: 'OpenWrt 23.05', hostAppVersion: 'lite-0.1.6', tags: ['online', 'lite'] });
+    const claw = makeHost({ id: 'claw', hostPlatform: 'Ubuntu 22.04 x64', hostAppVersion: 'lite-0.1.6', tags: ['online', 'lite'] });
+    const hkVps = makeHost({ id: 'hk-vps', hostPlatform: 'Ubuntu 22.04 x64', hostAppVersion: 'lite-0.1.6', tags: ['online', 'lite'] });
+    const coder2 = makeHost({ id: 'coder2', hostPlatform: 'Ubuntu 22.04 x64', hostAppVersion: '0.1.6', tags: ['online'] });
+    const jasonAiDesktopOffline = makeHost({ id: 'Jason-AIDesktop', hostPlatform: 'Windows x64', tags: ['offline'] });
+    const macbookAirOffline = makeHost({ id: 'MacBook Air', hostPlatform: 'macOS arm64', tags: ['offline'] });
+
+    expect(resolveHostStreamCapable(localHost)).toBe(true);
+    expect(resolveHostStreamCapable(macStudio)).toBe(true);
+    expect(resolveHostStreamCapable(macbookair)).toBe(true);
+    expect(resolveHostStreamCapable(jasonHwDesktop)).toBe(true);
+    expect(resolveHostStreamCapable(nodeWu)).toBe(true);
+    expect(resolveHostStreamCapable(t2sHealthOn, undefined, true)).toBe(true);
+    expect(resolveHostStreamCapable(t2sHealthOff, undefined, false)).toBe(false);
+    expect(resolveHostStreamCapable(coder2)).toBe(false);
+    expect(resolveHostStreamCapable(z4pro)).toBe(false);
+    expect(resolveHostStreamCapable(homewrt)).toBe(false);
+
     const onlineLinuxWithStreamCap = makeHost({
       id: 'linux-stream',
       hostPlatform: 'linux',
       tags: ['online'],
       hostCapabilities: ['remote-window-stream'],
     });
-
-    expect(resolveHostStreamCapable(onlineMac)).toBe(true);
-    expect(resolveHostStreamCapable(onlineLinux)).toBe(false);
-    expect(resolveHostStreamCapable(onlineLite)).toBe(false);
     expect(resolveHostStreamCapable(onlineLinuxWithStreamCap)).toBe(true);
 
+    const serverDir = [
+      {
+        id: 'dir-t2s-on',
+        primaryHostId: 't2s-on',
+        targetHost: '100.77.11.8',
+        targetPort: 3333,
+        platform: 'linux',
+        supportsStream: true,
+        healthMediaAvailable: true,
+        isOnline: true,
+      },
+      {
+        id: 'dir-t2s-off',
+        primaryHostId: 't2s-off',
+        targetHost: '100.77.11.9',
+        targetPort: 3333,
+        platform: '',
+        supportsStream: false,
+        healthMediaAvailable: false,
+        isOnline: true,
+      },
+    ];
+
     expect(filterOnlineStreamableHosts([
-      onlineMac,
-      offlineMac,
-      unknownMac,
-      onlineLinux,
-      onlineLite,
+      localHost,
+      macStudio,
+      macbookair,
+      jasonHwDesktop,
+      nodeWu,
+      t2sHealthOn,
+      t2sHealthOff,
+      z4pro,
+      homewrt,
+      officewrt,
+      hkwrt,
+      claw,
+      hkVps,
+      coder2,
+      jasonAiDesktopOffline,
+      macbookAirOffline,
       onlineLinuxWithStreamCap,
-    ]).map((h) => h.id)).toEqual(['mac-online', 'linux-stream']);
+    ], serverDir).map((h) => h.id)).toEqual([
+      'local',
+      'mac-studio',
+      'macbookair',
+      'jason-hw-desktop',
+      'node-wu',
+      't2s-on',
+      'linux-stream',
+    ]);
 
     expect(filterOnlineStreamableServers([
       { id: 's1', isOnline: true, supportsStream: true },
