@@ -1979,7 +1979,17 @@ export class MacRemoteWindowClient {
             }
           }
         }
-        const sourceBehavior = resolveMacStreamSourceBehavior(this.streamSourceKind);
+        const preferredIsDisplay = Boolean(
+          this.preferredTargetId
+          && (
+            this.preferredTargetId.startsWith('display:')
+            || this.preferredTargetId.startsWith('screen:')
+            || this.preferredTargetId.startsWith('monitor:')
+            || this.preferredTargetId.includes(':display:')
+          ),
+        );
+        const effectiveCatalogSourceKind = preferredIsDisplay ? 'fullscreen' : this.streamSourceKind;
+        const sourceBehavior = resolveMacStreamSourceBehavior(effectiveCatalogSourceKind);
         const allowGroupRestore = sourceBehavior.allowAutoJoinSharedGroup;
         const hasLocalMultiPreference = allowGroupRestore && (this.preferredSelectedApps.length >= 2 || this.preferredSelectedTargetIds.length >= 2);
         const hasExplicitSingleTarget = !allowGroupRestore && Boolean(this.preferredTargetId || this.preferredApp);
@@ -2072,10 +2082,11 @@ export class MacRemoteWindowClient {
         }
         this.setSnapshot({ phase: disposition === 'keep-stopped-catalog' ? 'stopped' : 'idle', targets, activeGroups, activeTarget: nextTarget });
         if (disposition === 'auto-start-resolved-target' && nextTarget) {
+          const isDisplayStart = sourceBehavior.preferDisplayTarget || isDesktopDisplayTarget(nextTarget);
           this.startStream(nextTarget, this.lastSurfaceSize, {
-            selectedTargets: chosenGroupTargets.length >= 2 ? chosenGroupTargets : [],
+            selectedTargets: !isDisplayStart && chosenGroupTargets.length >= 2 ? chosenGroupTargets : [],
             fullscreenApp: false,
-            ...(chosenJoinGroupId ? { joinGroupId: chosenJoinGroupId } : {}),
+            ...(!isDisplayStart && chosenJoinGroupId ? { joinGroupId: chosenJoinGroupId } : {}),
           });
         }
       },

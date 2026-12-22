@@ -329,6 +329,8 @@ function createInitialWorkbenchForWindow(
   return createWorkbenchStateFromWorkspaceRecord(store.load(windowId), hosts);
 }
 const MAC_APP_TABS_LAYOUT_PREFIX = 'zterm:mac-app-tabs-layout:v1:';
+const MAC_APP_TABS_LAST_SESSION_KEY = `${MAC_APP_TABS_LAYOUT_PREFIX}last-session`;
+const lastSavedAppTabsJsonByKey = new Map<string, string>();
 
 export function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs']>): NonNullable<MacWorkbenchState['appTabs']> {
   // Strip ephemeral runtime tiled-slot crop rects on restart so Fullscreen Desktop
@@ -423,8 +425,27 @@ function createMacAppTabsLayoutCell(windowId: string) {
 function loadMacAppTabsLayout(windowId: string): { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null {
   return createMacAppTabsLayoutCell(windowId).read();
 }
+function loadLastSessionMacAppTabsLayout(): { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null {
+  return createMacAppTabsLayoutCell('last-session').read();
+}
+function hasAnyNonEmptyWorkbenchTab(appTabs: NonNullable<MacWorkbenchState['appTabs']>): boolean {
+  return appTabs.some((appTab) =>
+    appTab.workspace.panes.some((pane) => pane.tabs.some((tab) => tab.kind !== 'empty')),
+  );
+}
 function saveMacAppTabsLayout(windowId: string, workbench: MacWorkbenchState): void {
-  createMacAppTabsLayoutCell(windowId).write(ensureAppTabs(workbench));
+  const payload = ensureAppTabs(workbench);
+  const serialized = JSON.stringify(payload);
+  const windowKey = `${MAC_APP_TABS_LAYOUT_PREFIX}${windowId}`;
+  if (lastSavedAppTabsJsonByKey.get(windowKey) !== serialized) {
+    lastSavedAppTabsJsonByKey.set(windowKey, serialized);
+    createMacAppTabsLayoutCell(windowId).write(payload);
+  }
+  const canUpdateLastSession = !hasOtherLiveMacWindows(windowId) || hasAnyNonEmptyWorkbenchTab(payload.appTabs);
+  if (canUpdateLastSession && lastSavedAppTabsJsonByKey.get(MAC_APP_TABS_LAST_SESSION_KEY) !== serialized) {
+    lastSavedAppTabsJsonByKey.set(MAC_APP_TABS_LAST_SESSION_KEY, serialized);
+    createMacAppTabsLayoutCell('last-session').write(payload);
+  }
 }
 type MacOtaProgressPhase = 'downloading' | 'extracting' | 'installing' | 'restarting';
 interface MacOtaProgressSample {
@@ -675,8 +696,10 @@ export function MacAppShell(props: MacAppShellProps) {
     } else {
       const savedTabs = loadMacAppTabsLayout(windowId);
       const hasOwnSavedTabs = Boolean(savedTabs?.appTabs?.length);
+      const lastSessionTabs = !hasOwnSavedTabs ? loadLastSessionMacAppTabsLayout() : null;
       const policy = resolveMacWindowInitialRestorePolicy({
         hasOwnSavedTabs,
+        hasLastSessionTabs: Boolean(lastSessionTabs?.appTabs?.length),
         hasInitialDisplayLayout: Boolean(props.initialDisplayLayout),
         hasOtherLiveWindow: hasOtherLiveMacWindows(windowId),
       });
@@ -692,13 +715,18 @@ export function MacAppShell(props: MacAppShellProps) {
       } else {
         const prefs = loadMacAppPreferences();
         let resolvedWorkbench: MacWorkbenchState = base;
-        if (policy === 'restore-own-tabs' && savedTabs?.appTabs?.length) {
-          const active = savedTabs.appTabs.find((t) => t.id === savedTabs.activeAppTabId) ?? savedTabs.appTabs[0]!;
+        const tabsToRestore = policy === 'restore-own-tabs'
+          ? savedTabs
+          : policy === 'restore-last-session'
+            ? lastSessionTabs
+            : null;
+        if (tabsToRestore?.appTabs?.length) {
+          const active = tabsToRestore.appTabs.find((t) => t.id === tabsToRestore.activeAppTabId) ?? tabsToRestore.appTabs[0]!;
           resolvedWorkbench = {
             ...base,
             workspace: active.workspace,
             paneTreeRoot: active.paneTreeRoot,
-            appTabs: savedTabs.appTabs,
+            appTabs: tabsToRestore.appTabs,
             activeAppTabId: active.id,
           };
         } else if (policy === 'apply-default-profile') {

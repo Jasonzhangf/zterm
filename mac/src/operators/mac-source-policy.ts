@@ -146,7 +146,8 @@ export function resolveMacRemoteStreamSourceKind(
   const isDesktopDisplay = tab.remoteStreamMode === 'desktop'
     || targetId.startsWith('display:')
     || targetId.startsWith('screen:')
-    || targetId.startsWith('monitor:');
+    || targetId.startsWith('monitor:')
+    || targetId.includes(':display:');
   const isStandalone = tab.remoteStreamIsolation === 'standalone'
     || tab.remoteStreamMode === 'fullscreen-app';
   return decideWorkspaceExact(MAC_LEGACY_STREAM_SOURCE_RULES, {

@@ -1,4 +1,5 @@
 import { resolveDefaultBrowserStorage, type Host } from '@zterm/shared';
+import { resolveMacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   ensureAppTabs,
@@ -12,11 +13,13 @@ export const MAC_ACTIVE_WINDOW_HEARTBEAT_TTL_MS = 30_000;
 
 export type MacWindowInitialRestorePolicy =
   | 'restore-own-tabs'
+  | 'restore-last-session'
   | 'fresh-empty-window'
   | 'apply-default-profile';
 
 export interface MacWindowInitialRestoreInput {
   hasOwnSavedTabs: boolean;
+  hasLastSessionTabs?: boolean;
   hasInitialDisplayLayout: boolean;
   hasOtherLiveWindow: boolean;
 }
@@ -24,9 +27,10 @@ export interface MacWindowInitialRestoreInput {
 // @table:decisions object=MacWorkbench module=window_instance_guard
 export const MAC_WINDOW_INITIAL_RESTORE_POLICY_RULES = Object.freeze([
   { id: 'restore-own-tabs' as const, hasOwnSavedTabs: true },
+  { id: 'restore-last-session' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: false, hasLastSessionTabs: true },
   { id: 'fresh-empty-window' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: true },
   { id: 'fresh-empty-window' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: true },
-  { id: 'apply-default-profile' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: false },
+  { id: 'apply-default-profile' as const, hasOwnSavedTabs: false, hasInitialDisplayLayout: false, hasOtherLiveWindow: false, hasLastSessionTabs: false },
 ]);
 
 export function resolveMacWindowInitialRestorePolicy(
@@ -36,6 +40,7 @@ export function resolveMacWindowInitialRestorePolicy(
     hasOwnSavedTabs: input.hasOwnSavedTabs,
     hasInitialDisplayLayout: input.hasInitialDisplayLayout,
     hasOtherLiveWindow: input.hasOtherLiveWindow,
+    hasLastSessionTabs: Boolean(input.hasLastSessionTabs),
   }).id;
 }
 
@@ -47,22 +52,34 @@ export interface ActiveWindowRegistryEntry {
 export type ActiveWindowRegistrySnapshot = Record<string, ActiveWindowRegistryEntry>;
 
 export function buildRemoteStreamInstanceTargetKey(
-  tab: Pick<MacWorkbenchTab, 'kind' | 'persistedHostId' | 'sessionName' | 'draftTarget'>,
+  tab: Pick<
+    MacWorkbenchTab,
+    | 'kind'
+    | 'persistedHostId'
+    | 'sessionName'
+    | 'draftTarget'
+    | 'remoteStreamSourceKind'
+    | 'remoteStreamMode'
+    | 'remoteStreamTargetId'
+    | 'remoteStreamIsolation'
+    | 'preferredTargetKind'
+  >,
   hosts: Host[],
 ): string | null {
   if (tab.kind !== 'remote-stream') return null;
+  const sourceKind = resolveMacRemoteStreamSourceKind(tab);
   if (tab.persistedHostId?.trim()) {
-    return `remote-stream:${tab.persistedHostId.trim()}`;
+    return `remote-stream:${tab.persistedHostId.trim()}:${sourceKind}`;
   }
   const target = resolveTabTarget(tab as MacWorkbenchTab, hosts);
   if (!target) return null;
   if (target.daemonHostId?.trim()) {
-    return `remote-stream:daemon:${target.daemonHostId.trim()}`;
+    return `remote-stream:daemon:${target.daemonHostId.trim()}:${sourceKind}`;
   }
   if (target.relayHostId?.trim()) {
-    return `remote-stream:relay:${target.relayHostId.trim()}`;
+    return `remote-stream:relay:${target.relayHostId.trim()}:${sourceKind}`;
   }
-  return `remote-stream:${target.bridgeHost}:${target.bridgePort}`;
+  return `remote-stream:${target.bridgeHost}:${target.bridgePort}:${sourceKind}`;
 }
 
 export function collectActiveWindowTargetKeys(
