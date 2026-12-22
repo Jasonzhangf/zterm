@@ -1,9 +1,20 @@
-import { bindTypedChips, chip, type CompositeChip } from '../../fsm/chips';
-import { l0TableDecide } from '../../operators/l0-primitives';
+import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 import type {
   TraversalResolvedPath,
   TraversalResolvedRelayTransport,
 } from './types';
+
+interface WasmSocketBackendChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
+function runWasmSocketBackendPolicy<TTable, THotInput, TOutput>(
+  op: string,
+  table: TTable,
+  input: THotInput,
+): TOutput {
+  return evalNetworkWasm<{ table: TTable; input: THotInput }, TOutput>(op, { table, input });
+}
 
 // ---------------------------------------------------------------------------
 // 1. Traversal WebRTC ReadyState Projection Policy
@@ -79,61 +90,19 @@ export interface TraversalWebRtcReadyStateHotInput {
   readonly signalSocketReadyState?: number;
 }
 
-interface ClassifiedWebRtcReadyStateFacts {
-  readonly isDisposed: boolean;
-  readonly isPublishedAndChannelOpen: boolean;
-  readonly isChannelClosing: boolean;
-  readonly isChannelClosed: boolean;
-  readonly isSignalClosing: boolean;
-}
-
-export const RTC_BACKEND_READY_STATE_CHIPS: CompositeChip<
+export const RTC_BACKEND_READY_STATE_CHIPS: WasmSocketBackendChip<
   readonly TraversalWebRtcReadyStateRow[],
   TraversalWebRtcReadyStateHotInput,
   0 | 1 | 2 | 3
-> = bindTypedChips(
-  'socket_backends.webrtc_ready_state.chips',
-  'webrtc_ready_state_facts',
-  'webrtc_ready_state_code',
-  [
-    chip<
+> = {
+  run(table, input) {
+    return runWasmSocketBackendPolicy<
       readonly TraversalWebRtcReadyStateRow[],
       TraversalWebRtcReadyStateHotInput,
-      ClassifiedWebRtcReadyStateFacts
-    >(
-      'classify_webrtc_ready_state_facts',
-      'webrtc_ready_state_facts',
-      'classified_webrtc_ready_state_facts',
-      'Pure',
-      (_table, input) => ({
-        isDisposed: input.disposed,
-        isPublishedAndChannelOpen:
-          input.openPublished && input.dataChannelReadyState === 'open',
-        isChannelClosing: input.dataChannelReadyState === 'closing',
-        isChannelClosed: input.dataChannelReadyState === 'closed',
-        isSignalClosing: input.signalSocketReadyState === 2,
-      }),
-    ),
-    chip<
-      readonly TraversalWebRtcReadyStateRow[],
-      ClassifiedWebRtcReadyStateFacts,
-      0 | 1 | 2 | 3
-    >(
-      'decide_webrtc_ready_state_code',
-      'classified_webrtc_ready_state_facts',
-      'webrtc_ready_state_code',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          isDisposed: facts.isDisposed,
-          isPublishedAndChannelOpen: facts.isPublishedAndChannelOpen,
-          isChannelClosing: facts.isChannelClosing,
-          isChannelClosed: facts.isChannelClosed,
-          isSignalClosing: facts.isSignalClosing,
-        }).readyState,
-    ),
-  ],
-);
+      { readyState: 0 | 1 | 2 | 3 }
+    >('socket_backends_webrtc_ready_state', table, input).readyState;
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Traversal WebRTC Resolved Route & TURN Promotion Policy
@@ -225,83 +194,34 @@ export interface TraversalWebRtcResolvedRouteHotInput {
   readonly currentResolvedRelayTransport?: TraversalResolvedRelayTransport;
 }
 
-interface ClassifiedWebRtcResolvedRouteFacts {
-  readonly hasPeerConnection: boolean;
-  readonly hasNominatedPair: boolean;
-  readonly usesTurnCandidate: boolean;
-  readonly candidatePathIsRelay: boolean;
-  readonly currentResolvedPath: TraversalResolvedPath;
-  readonly currentResolvedRelayTransport?: TraversalResolvedRelayTransport;
-}
-
 export interface TraversalWebRtcResolvedRouteOutput {
   readonly nextPath: TraversalResolvedPath;
   readonly nextRelayTransport: TraversalResolvedRelayTransport | undefined;
   readonly emitSelectedPair: boolean;
 }
 
-export const RTC_BACKEND_ROUTE_DETECT_CHIPS: CompositeChip<
+export const RTC_BACKEND_ROUTE_DETECT_CHIPS: WasmSocketBackendChip<
   readonly TraversalWebRtcResolvedRouteRow[],
   TraversalWebRtcResolvedRouteHotInput,
   TraversalWebRtcResolvedRouteOutput
-> = bindTypedChips(
-  'socket_backends.webrtc_route_detect.chips',
-  'webrtc_route_detect_facts',
-  'webrtc_route_detect_plan',
-  [
-    chip<
+> = {
+  run(table, input) {
+    const outcome = runWasmSocketBackendPolicy<
       readonly TraversalWebRtcResolvedRouteRow[],
       TraversalWebRtcResolvedRouteHotInput,
-      ClassifiedWebRtcResolvedRouteFacts
-    >(
-      'classify_webrtc_route_detect_facts',
-      'webrtc_route_detect_facts',
-      'classified_webrtc_route_detect_facts',
-      'Pure',
-      (_table, input) => ({
-        hasPeerConnection: input.hasPeerConnection,
-        hasNominatedPair:
-          input.hasPeerConnection
-          && input.statsSucceeded
-          && input.hasSelectedPair,
-        usesTurnCandidate:
-          input.localCandidateType === 'relay'
-          || input.remoteCandidateType === 'relay',
-        candidatePathIsRelay: input.candidatePath === 'rtc-relay',
-        currentResolvedPath: input.currentResolvedPath,
-        currentResolvedRelayTransport: input.currentResolvedRelayTransport,
-      }),
-    ),
-    chip<
-      readonly TraversalWebRtcResolvedRouteRow[],
-      ClassifiedWebRtcResolvedRouteFacts,
-      TraversalWebRtcResolvedRouteOutput
-    >(
-      'decide_webrtc_resolved_route',
-      'classified_webrtc_route_detect_facts',
-      'webrtc_route_detect_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasPeerConnection: facts.hasPeerConnection,
-          hasNominatedPair: facts.hasNominatedPair,
-          usesTurnCandidate: facts.usesTurnCandidate,
-          candidatePathIsRelay: facts.candidatePathIsRelay,
-        });
-        return {
-          nextPath: row.promoteToRtcRelay
-            ? 'rtc-relay'
-            : facts.currentResolvedPath,
-          nextRelayTransport:
-            row.relayTransportUpdate === 'preserve'
-              ? facts.currentResolvedRelayTransport
-              : row.relayTransportUpdate,
-          emitSelectedPair: row.emitSelectedPair,
-        };
-      },
-    ),
-  ],
-);
+      {
+        nextPath: TraversalResolvedPath;
+        nextRelayTransport: TraversalResolvedRelayTransport | null;
+        emitSelectedPair: boolean;
+      }
+    >('socket_backends_webrtc_route_detect', table, input);
+    return {
+      nextPath: outcome.nextPath,
+      nextRelayTransport: outcome.nextRelayTransport ?? undefined,
+      emitSelectedPair: outcome.emitSelectedPair,
+    };
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Traversal WebRTC PeerConnection State Transition Policy
@@ -362,65 +282,24 @@ export interface TraversalWebRtcConnectionStateHotInput {
   readonly connectionState?: string;
 }
 
-interface ClassifiedWebRtcConnectionStateFacts {
-  readonly stateBucket: TraversalWebRtcStateBucket;
-}
-
 export interface TraversalWebRtcConnectionStateOutput {
   readonly action: TraversalWebRtcConnectionStateAction;
   readonly closeCode: number | null;
 }
 
-export const RTC_BACKEND_CONN_STATE_CHIPS: CompositeChip<
+export const RTC_BACKEND_CONN_STATE_CHIPS: WasmSocketBackendChip<
   readonly TraversalWebRtcConnectionStateRow[],
   TraversalWebRtcConnectionStateHotInput,
   TraversalWebRtcConnectionStateOutput
-> = bindTypedChips(
-  'socket_backends.webrtc_connection_state.chips',
-  'webrtc_connection_state_facts',
-  'webrtc_connection_state_plan',
-  [
-    chip<
+> = {
+  run(table, input) {
+    return runWasmSocketBackendPolicy<
       readonly TraversalWebRtcConnectionStateRow[],
       TraversalWebRtcConnectionStateHotInput,
-      ClassifiedWebRtcConnectionStateFacts
-    >(
-      'classify_webrtc_connection_state_facts',
-      'webrtc_connection_state_facts',
-      'classified_webrtc_connection_state_facts',
-      'Pure',
-      (_table, input) => {
-        const stateBucket: TraversalWebRtcStateBucket =
-          input.connectionState === 'failed'
-          || input.connectionState === 'closed'
-          || input.connectionState === 'disconnected'
-          || input.connectionState === 'connected'
-            ? input.connectionState
-            : 'other';
-        return { stateBucket };
-      },
-    ),
-    chip<
-      readonly TraversalWebRtcConnectionStateRow[],
-      ClassifiedWebRtcConnectionStateFacts,
       TraversalWebRtcConnectionStateOutput
-    >(
-      'decide_webrtc_connection_state_action',
-      'classified_webrtc_connection_state_facts',
-      'webrtc_connection_state_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          stateBucket: facts.stateBucket,
-        });
-        return {
-          action: row.action,
-          closeCode: row.closeCode,
-        };
-      },
-    ),
-  ],
-);
+    >('socket_backends_webrtc_connection_state', table, input);
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Traversal WebRTC Signaling Frame & Pending ICE Queue Policy
@@ -530,68 +409,16 @@ export interface TraversalWebRtcSignalFrameHotInput {
   readonly maxPendingIceCount: number;
 }
 
-interface ClassifiedWebRtcSignalFrameFacts {
-  readonly frameKind: TraversalWebRtcSignalFrameKind;
-  readonly hasPeerConnection: boolean;
-  readonly isEligibleIceCandidate: boolean;
-  readonly hasRemoteDescription: boolean;
-  readonly pendingQueueIsFull: boolean;
-}
-
-export const RTC_BACKEND_SIGNAL_FRAME_CHIPS: CompositeChip<
+export const RTC_BACKEND_SIGNAL_FRAME_CHIPS: WasmSocketBackendChip<
   readonly TraversalWebRtcSignalFrameRow[],
   TraversalWebRtcSignalFrameHotInput,
   TraversalWebRtcSignalFrameAction
-> = bindTypedChips(
-  'socket_backends.webrtc_signal_frame.chips',
-  'webrtc_signal_frame_facts',
-  'webrtc_signal_frame_action',
-  [
-    chip<
+> = {
+  run(table, input) {
+    return runWasmSocketBackendPolicy<
       readonly TraversalWebRtcSignalFrameRow[],
       TraversalWebRtcSignalFrameHotInput,
-      ClassifiedWebRtcSignalFrameFacts
-    >(
-      'classify_webrtc_signal_frame_facts',
-      'webrtc_signal_frame_facts',
-      'classified_webrtc_signal_frame_facts',
-      'Pure',
-      (_table, input) => {
-        const frameKind: TraversalWebRtcSignalFrameKind =
-          input.messageType === 'rtc-error'
-          || input.messageType === 'rtc-answer'
-          || input.messageType === 'rtc-candidate'
-            ? input.messageType
-            : 'other';
-        return {
-          frameKind,
-          hasPeerConnection: input.hasPeerConnection,
-          isEligibleIceCandidate:
-            input.hasPeerConnection
-            && input.hasCandidatePayload
-            && input.candidateAcceptedByPolicy,
-          hasRemoteDescription: input.hasRemoteDescription,
-          pendingQueueIsFull: input.pendingIceCount >= input.maxPendingIceCount,
-        };
-      },
-    ),
-    chip<
-      readonly TraversalWebRtcSignalFrameRow[],
-      ClassifiedWebRtcSignalFrameFacts,
-      TraversalWebRtcSignalFrameAction
-    >(
-      'decide_webrtc_signal_frame_action',
-      'classified_webrtc_signal_frame_facts',
-      'webrtc_signal_frame_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          frameKind: facts.frameKind,
-          hasPeerConnection: facts.hasPeerConnection,
-          isEligibleIceCandidate: facts.isEligibleIceCandidate,
-          hasRemoteDescription: facts.hasRemoteDescription,
-          pendingQueueIsFull: facts.pendingQueueIsFull,
-        }).action,
-    ),
-  ],
-);
+      { action: TraversalWebRtcSignalFrameAction }
+    >('socket_backends_webrtc_signal_frame', table, input).action;
+  },
+};

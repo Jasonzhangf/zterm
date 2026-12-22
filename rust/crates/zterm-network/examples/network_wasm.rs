@@ -68,6 +68,12 @@ use zterm_network::bridge_endpoint::{
     BridgeEndpointNormalizePortRequest, BridgeEndpointResolvePlainRequest,
     DEFAULT_BRIDGE_ENDPOINT_COLD_POLICY,
 };
+use zterm_network::socket_backends::{
+    socket_backends_webrtc_connection_state_chips, socket_backends_webrtc_ready_state_chips,
+    socket_backends_webrtc_route_detect_chips, socket_backends_webrtc_signal_frame_chips,
+    WebRtcConnectionStateRequest, WebRtcReadyStateRequest, WebRtcResolvedRouteRequest,
+    WebRtcSignalFrameRequest, DEFAULT_SOCKET_BACKENDS_COLD_POLICY,
+};
 use zterm_network::traversal_config::{
     traversal_config_allowed_auto_ws_candidate_chips, traversal_config_direct_ice_servers_chips,
     traversal_config_endpoint_matches_daemon_chips, traversal_config_infer_direct_path_chips,
@@ -1003,6 +1009,30 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: BridgeEndpointResolvePlainRequest = parse(req)?;
             let out = bridge_endpoint_resolve_plain_chips()
                 .run(&DEFAULT_BRIDGE_ENDPOINT_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "socket_backends_webrtc_ready_state" => {
+            let req: WebRtcReadyStateRequest = parse(req)?;
+            let out = socket_backends_webrtc_ready_state_chips()
+                .run(&DEFAULT_SOCKET_BACKENDS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "socket_backends_webrtc_route_detect" => {
+            let req: WebRtcResolvedRouteRequest = parse(req)?;
+            let out = socket_backends_webrtc_route_detect_chips()
+                .run(&DEFAULT_SOCKET_BACKENDS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "socket_backends_webrtc_connection_state" => {
+            let req: WebRtcConnectionStateRequest = parse(req)?;
+            let out = socket_backends_webrtc_connection_state_chips()
+                .run(&DEFAULT_SOCKET_BACKENDS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "socket_backends_webrtc_signal_frame" => {
+            let req: WebRtcSignalFrameRequest = parse(req)?;
+            let out = socket_backends_webrtc_signal_frame_chips()
+                .run(&DEFAULT_SOCKET_BACKENDS_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_is_expired" => {

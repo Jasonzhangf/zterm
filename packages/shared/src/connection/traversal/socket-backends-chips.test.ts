@@ -40,7 +40,6 @@ describe('Wave 16 Shared Traversal WebRTC Backend Chip Spec Circuits', () => {
         ),
       );
     expect(RTC_BACKEND_READY_STATE_CHIPS.run(eagerOpenTable, hotInput)).toBe(1);
-    expect(RTC_BACKEND_READY_STATE_CHIPS.inspect().graph.nodes).toHaveLength(2);
   });
 
   it('promotes rtc-direct candidate using TURN relay pair to rtc-relay and swaps policy via Cold-Table slot', () => {
