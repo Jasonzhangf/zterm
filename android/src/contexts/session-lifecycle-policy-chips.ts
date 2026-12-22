@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
 interface WasmSessionChip<TTable, THotInput, TOutput> {
@@ -277,55 +278,50 @@ export async function executeReconnectHostProbeAndFallback(
 ) {
   const fallback = buildReconnectHostFallback(options.host);
   const candidates = fallback.candidates;
-  if (candidates.length === 0) {
+  const runProbe = (): void => {
     options.queueReconnectTransportOpenIntent(options.sessionId, options.host);
-    return;
-  }
 
-  if (options.isManualClosed()) {
-    options.deleteRuntime();
-    return;
-  }
-
-  options.queueReconnectTransportOpenIntent(options.sessionId, options.host);
-
-  const probe =
-    options.probe
-    ?? (async (bridgeHost: string, bridgePort: number) => {
-      const result = await probeHostReachable(bridgeHost, bridgePort, {
-        protocol: 'http',
-        timeoutMs: 1500,
+    const probe =
+      options.probe
+      ?? (async (bridgeHost: string, bridgePort: number) => {
+        const result = await probeHostReachable(bridgeHost, bridgePort, {
+          protocol: 'http',
+          timeoutMs: 1500,
+        });
+        return result.reachable;
       });
-      return result.reachable;
-    });
 
-  void Promise.all(
-    candidates.map(
-      async (candidate): Promise<{ candidate: ReconnectHostCandidate; reachable: boolean }> => {
-        if (options.isManualClosed()) {
-          return { candidate, reachable: false };
-        }
-        try {
-          return {
-            candidate,
-            reachable: await probe(candidate.bridgeHost, candidate.bridgePort),
-          };
-        } catch {
-          return { candidate, reachable: false };
-        }
-      },
-    ),
-  ).then((probeResults) => {
-    if (options.isManualClosed()) {
-      return;
-    }
-    options.recordReconnectHostProbe?.({
-      sessionId: options.sessionId,
-      candidates: probeResults.map(({ candidate, reachable }) => ({
-        bridgeHost: candidate.bridgeHost,
-        bridgePort: candidate.bridgePort,
-        reachable,
-      })),
+    void Promise.all(
+      candidates.map(
+        async (candidate): Promise<{ candidate: ReconnectHostCandidate; reachable: boolean }> => {
+          try {
+            return {
+              candidate,
+              reachable: options.isManualClosed()
+                ? false
+                : await probe(candidate.bridgeHost, candidate.bridgePort),
+            };
+          } catch {
+            return { candidate, reachable: false };
+          }
+        },
+      ),
+    ).then((probeResults) => {
+      options.isManualClosed()
+        ? undefined
+        : options.recordReconnectHostProbe?.({
+            sessionId: options.sessionId,
+            candidates: probeResults.map(({ candidate, reachable }) => ({
+              bridgeHost: candidate.bridgeHost,
+              bridgePort: candidate.bridgePort,
+              reachable,
+            })),
+          });
     });
-  });
+  };
+  return candidates.length === 0
+    ? (options.queueReconnectTransportOpenIntent(options.sessionId, options.host), undefined)
+    : options.isManualClosed()
+      ? (options.deleteRuntime(), undefined)
+      : (runProbe(), undefined);
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import { FILE_HUB_T2S_PHYSICAL_ROOT } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
@@ -53,18 +54,14 @@ export function decideFileHubRootPath(input: FileHubRootResolutionInput): string
     hasMatchingConfigRoot: matchingConfigRoot.length > 0,
     isT2s: input.isT2s,
   });
-  switch (row.source) {
-    case 'storage-option-root':
-      return trimTrailingSlashes(storageOptionRoot);
-    case 'host-profile-root':
-      return trimTrailingSlashes(hostProfileRoot);
-    case 'config-default-root':
-      return trimTrailingSlashes(matchingConfigRoot);
-    case 't2s-default-root':
-      return FILE_HUB_T2S_PHYSICAL_ROOT;
-    case 'fallback-home-root':
-      return '~/zterm-hub';
-  }
+  const rootBySource: Record<typeof row.source, string> = {
+    'storage-option-root': trimTrailingSlashes(storageOptionRoot),
+    'host-profile-root': trimTrailingSlashes(hostProfileRoot),
+    'config-default-root': trimTrailingSlashes(matchingConfigRoot),
+    't2s-default-root': FILE_HUB_T2S_PHYSICAL_ROOT,
+    'fallback-home-root': '~/zterm-hub',
+  };
+  return rootBySource[row.source];
 }
 
 export type FileHubSourceDeviceLabel = 'HarmonyOS' | 'Android' | 'Web';
@@ -133,18 +130,13 @@ export function decideFileHubPreferredHost<T>(candidates: {
     hasT2s: candidates.t2s !== null,
     hasAnyHost: candidates.firstHost !== null,
   });
-  switch (row.source) {
-    case 'configured-option':
-      return candidates.configuredMatch;
-    case 'first-option':
-      return candidates.optionMatch;
-    case 'storage-flagged':
-      return candidates.storageFlagged;
-    case 't2s':
-      return candidates.t2s;
-    case 'first-host':
-      return candidates.firstHost;
-    case 'none':
-      return null;
-  }
+  const preferredBySource: Record<typeof row.source, T | null> = {
+    'configured-option': candidates.configuredMatch,
+    'first-option': candidates.optionMatch,
+    'storage-flagged': candidates.storageFlagged,
+    't2s': candidates.t2s,
+    'first-host': candidates.firstHost,
+    'none': null,
+  };
+  return preferredBySource[row.source];
 }
