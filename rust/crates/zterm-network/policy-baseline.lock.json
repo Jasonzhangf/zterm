@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-12-22.2",
+  "policy_version": "2026-12-22.3",
   "baseline_commit": "59658b28",
   "locked": true,
-  "lock_sha256": "39f32cdbdda29eefae708dff2409ce6b9cc85113fae77d12f17ceddb6ea53723",
+  "lock_sha256": "e09a05ad59f8963664231ebe4562634be4c5d6cc32a5c74b388cf29adc1c8925",
   "profile": {
     "ice": {
       "public_p2p_delay_ms": 0,
@@ -28,8 +28,8 @@
       "relay_multiplier_pct": 115,
       "wan_direct_multiplier_pct": 115,
       "lan_direct_multiplier_pct": 180,
-      "relay_max_sleep_ms": 10,
-      "wan_direct_max_sleep_ms": 8,
+      "relay_max_sleep_ms": 14,
+      "wan_direct_max_sleep_ms": 12,
       "lan_direct_max_sleep_ms": 3,
       "min_sleep_ms": 3
     },
@@ -45,21 +45,21 @@
       "min_floor_wan_atlas": 44000,
       "atlas_multiplier_pct": 120,
       "atlas_cap_bytes": 1200000,
-      "compact_idr_max_bps": 2000000,
+      "compact_idr_max_bps": 3500000,
       "compact_idr_window_ms": 200,
       "compact_idr_min_bytes": 28000,
-      "compact_idr_max_bytes": 85000,
+      "compact_idr_max_bytes": 80000,
       "compact_idr_multiplier_pct": 105,
-      "compact_idr_max_qp": 51
+      "compact_idr_max_qp": 44
     },
     "probe": {
-      "wan_clean_ticks_required": 6,
-      "wan_step_num": 112,
-      "wan_step_add_bps": 300000,
+      "wan_clean_ticks_required": 8,
+      "wan_step_num": 110,
+      "wan_step_add_bps": 250000,
       "wan_max_jitter_ms": 50,
-      "relay_clean_ticks_required": 8,
-      "relay_step_num": 110,
-      "relay_step_add_bps": 200000,
+      "relay_clean_ticks_required": 10,
+      "relay_step_num": 108,
+      "relay_step_add_bps": 150000,
       "relay_max_jitter_ms": 50,
       "lan_clean_ticks_required": 2,
       "lan_step_num": 135,

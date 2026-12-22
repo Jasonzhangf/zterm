@@ -27,6 +27,8 @@ import {
 import {
   applyVideoReceiverPlayoutBuffer,
   classifyIceCandidateDirectTier,
+  resolveDynamicPlayoutDelay,
+  type DynamicPlayoutDelayResult,
   type RemoteWindowPlayoutPathKind,
   type RemoteWindowQualityPreset,
 } from './remote-window-semantics';
@@ -251,14 +253,50 @@ interface PlayoutReceiverLike {
   readonly track?: { readonly kind?: string } | null;
 }
 
+export interface ReceiverPlayoutNetworkSample {
+  readonly jitterMs?: number | null;
+  readonly lossPct?: number | null;
+  readonly freezeDelta?: number | null;
+  readonly pliDelta?: number | null;
+  readonly framesDroppedDelta?: number | null;
+  readonly isMobileClient?: boolean;
+}
+
 export interface ReceiverPlayoutController {
   readonly pathKind: RemoteWindowPlayoutPathKind;
+  readonly currentDelayMs: number;
   /** `ontrack`: apply to the freshly negotiated video receiver. */
   applyToReceiver(receiver: unknown): void;
   /** Preset / game-mode change: re-apply to every live video receiver. */
   reapply(): void;
   /** Path change from stats; re-applies only when the path kind changes. */
   observePathKind(kind: RemoteWindowPlayoutPathKind): boolean;
+  /** Feeds one stats sample to the table-driven elastic playout buffer chip. */
+  observeNetworkSample(sample: ReceiverPlayoutNetworkSample): DynamicPlayoutDelayResult;
+}
+
+function writeReceiverDelayMs(receiver: unknown, delayMs: number): void {
+  if (!receiver || typeof receiver !== 'object') {
+    return;
+  }
+  const rtpReceiver = receiver as {
+    playoutDelayHint?: number | null;
+    jitterBufferTarget?: number | null;
+  };
+  try {
+    if ('playoutDelayHint' in rtpReceiver) {
+      rtpReceiver.playoutDelayHint = delayMs / 1000;
+    }
+  } catch {
+    // ignore unsupported WebRTC implementation
+  }
+  try {
+    if ('jitterBufferTarget' in rtpReceiver) {
+      rtpReceiver.jitterBufferTarget = Math.round(delayMs);
+    }
+  } catch {
+    // ignore unsupported WebRTC implementation
+  }
 }
 
 export function createReceiverPlayoutController(options: {
@@ -267,8 +305,12 @@ export function createReceiverPlayoutController(options: {
   readGameMode: () => boolean;
 }): ReceiverPlayoutController {
   let pathKind: RemoteWindowPlayoutPathKind = 'unknown';
+  let currentDelayMs = 0;
+  let cleanStreakTicks = 0;
   const applyToReceiver = (receiver: unknown) => {
-    applyVideoReceiverPlayoutBuffer(receiver, options.readPreset(), pathKind, options.readGameMode());
+    const delaySec = applyVideoReceiverPlayoutBuffer(receiver, options.readPreset(), pathKind, options.readGameMode());
+    currentDelayMs = Math.max(0, Math.round(delaySec * 1000));
+    cleanStreakTicks = 0;
   };
   const reapply = () => {
     for (const receiver of options.getReceivers() ?? []) {
@@ -279,6 +321,9 @@ export function createReceiverPlayoutController(options: {
     get pathKind() {
       return pathKind;
     },
+    get currentDelayMs() {
+      return currentDelayMs;
+    },
     applyToReceiver,
     reapply,
     observePathKind(kind) {
@@ -286,6 +331,30 @@ export function createReceiverPlayoutController(options: {
       pathKind = kind;
       reapply();
       return true;
+    },
+    observeNetworkSample(sample) {
+      const outcome = resolveDynamicPlayoutDelay({
+        pathKind,
+        isMobileClient: sample.isMobileClient === true,
+        gameMode: options.readGameMode(),
+        currentDelayMs,
+        cleanStreakTicks,
+        jitterMs: Number.isFinite(sample.jitterMs) ? Number(sample.jitterMs) : 0,
+        lossPct: Number.isFinite(sample.lossPct) ? Number(sample.lossPct) : 0,
+        freezeDelta: Number.isFinite(sample.freezeDelta) ? Math.max(0, Math.round(Number(sample.freezeDelta))) : 0,
+        pliDelta: Number.isFinite(sample.pliDelta) ? Math.max(0, Math.round(Number(sample.pliDelta))) : 0,
+        framesDroppedDelta: Number.isFinite(sample.framesDroppedDelta) ? Math.max(0, Math.round(Number(sample.framesDroppedDelta))) : 0,
+      });
+      cleanStreakTicks = outcome.nextCleanStreakTicks;
+      if (outcome.nextDelayMs !== currentDelayMs) {
+        currentDelayMs = outcome.nextDelayMs;
+        for (const receiver of options.getReceivers() ?? []) {
+          if ((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video') {
+            writeReceiverDelayMs(receiver, currentDelayMs);
+          }
+        }
+      }
+      return outcome;
     },
   };
 }

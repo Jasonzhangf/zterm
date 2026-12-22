@@ -360,12 +360,12 @@ pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
         is_atlas: Some(true),
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 150_000_000,
+            max_probe_bps: 12_000_000,
             max_probe_fps: 60,
             max_probe_jitter_ms: 50,
-            clean_ticks_required: 6,
-            step_num: 112,
-            step_add_bps: 300_000,
+            clean_ticks_required: 8,
+            step_num: 110,
+            step_add_bps: 250_000,
             lan_game_floor_bps: 2_000_000,
         },
     },
@@ -374,12 +374,12 @@ pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
         is_atlas: Some(false),
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 150_000_000,
+            max_probe_bps: 12_000_000,
             max_probe_fps: 60,
             max_probe_jitter_ms: 50,
-            clean_ticks_required: 6,
-            step_num: 112,
-            step_add_bps: 300_000,
+            clean_ticks_required: 8,
+            step_num: 110,
+            step_add_bps: 250_000,
             lan_game_floor_bps: 2_000_000,
         },
     },
@@ -388,12 +388,12 @@ pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
         is_atlas: None,
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 150_000_000,
+            max_probe_bps: 8_000_000,
             max_probe_fps: 60,
             max_probe_jitter_ms: 50,
-            clean_ticks_required: 8,
-            step_num: 110,
-            step_add_bps: 200_000,
+            clean_ticks_required: 10,
+            step_num: 108,
+            step_add_bps: 150_000,
             lan_game_floor_bps: 1_000_000,
         },
     },
@@ -1664,3 +1664,216 @@ pub const QOS_PROBE_AXIS_RULES: &[QosProbeAxisRule] = &[
 
 pub const QOS_FPS_LADDER: [u32; 13] = [5, 8, 10, 15, 20, 24, 30, 45, 60, 75, 90, 120, 144];
 pub const QOS_SAMPLING_LADDER: [u32; 6] = [50, 60, 70, 80, 90, 100];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SteadyGopRatePolicy {
+    pub gop_sec: u32,
+    pub headroom_pct: u32,
+    pub steady_ceiling_bps: u32,
+    pub idr_budget_window_ms: u32,
+    pub idr_min_bytes: u32,
+    pub idr_max_bytes: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SteadyGopRateRule {
+    pub path_class: NetworkPathClass,
+    pub is_mobile_client: Option<bool>,
+    pub game_mode: Option<bool>,
+    pub policy: SteadyGopRatePolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedSteadyGopRate {
+    pub gop_sec: u32,
+    pub effective_ceiling_bps: u32,
+    pub idr_max_bytes: u32,
+    pub idr_budget_window_ms: u32,
+}
+
+// Declarative steady-state GOP, rate-ceiling headroom and IDR byte-budget table.
+// Non-mobile fixed links prefer long GOP (8-10s) and conservative headroom below ISP policer cliffs.
+// @table:decisions object=VideoQos module=zterm_network
+pub const STREAM_STEADY_GOP_RATE_RULES: &[SteadyGopRateRule] = &[
+    SteadyGopRateRule {
+        path_class: NetworkPathClass::LanDirect,
+        is_mobile_client: None,
+        game_mode: Some(false),
+        policy: SteadyGopRatePolicy {
+            gop_sec: 10,
+            headroom_pct: 95,
+            steady_ceiling_bps: 80_000_000,
+            idr_budget_window_ms: 80,
+            idr_min_bytes: 60_000,
+            idr_max_bytes: 240_000,
+        },
+    },
+    SteadyGopRateRule {
+        path_class: NetworkPathClass::LanDirect,
+        is_mobile_client: None,
+        game_mode: Some(true),
+        policy: SteadyGopRatePolicy {
+            gop_sec: 8,
+            headroom_pct: 95,
+            steady_ceiling_bps: 80_000_000,
+            idr_budget_window_ms: 80,
+            idr_min_bytes: 60_000,
+            idr_max_bytes: 240_000,
+        },
+    },
+    SteadyGopRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        is_mobile_client: Some(false),
+        game_mode: None,
+        policy: SteadyGopRatePolicy {
+            gop_sec: 10,
+            headroom_pct: 80,
+            steady_ceiling_bps: 10_000_000,
+            idr_budget_window_ms: 80,
+            idr_min_bytes: 32_000,
+            idr_max_bytes: 85_000,
+        },
+    },
+    SteadyGopRateRule {
+        path_class: NetworkPathClass::WanDirect,
+        is_mobile_client: Some(true),
+        game_mode: None,
+        policy: SteadyGopRatePolicy {
+            gop_sec: 6,
+            headroom_pct: 75,
+            steady_ceiling_bps: 6_000_000,
+            idr_budget_window_ms: 60,
+            idr_min_bytes: 28_000,
+            idr_max_bytes: 65_000,
+        },
+    },
+    SteadyGopRateRule {
+        path_class: NetworkPathClass::Relay,
+        is_mobile_client: Some(false),
+        game_mode: None,
+        policy: SteadyGopRatePolicy {
+            gop_sec: 10,
+            headroom_pct: 80,
+            steady_ceiling_bps: 8_000_000,
+            idr_budget_window_ms: 80,
+            idr_min_bytes: 30_000,
+            idr_max_bytes: 75_000,
+        },
+    },
+    SteadyGopRateRule {
+        path_class: NetworkPathClass::Relay,
+        is_mobile_client: Some(true),
+        game_mode: None,
+        policy: SteadyGopRatePolicy {
+            gop_sec: 6,
+            headroom_pct: 75,
+            steady_ceiling_bps: 4_000_000,
+            idr_budget_window_ms: 60,
+            idr_min_bytes: 28_000,
+            idr_max_bytes: 55_000,
+        },
+    },
+];
+
+pub fn resolve_steady_gop_rate_policy_with(
+    rules: &[SteadyGopRateRule],
+    path_class: NetworkPathClass,
+    is_mobile_client: bool,
+    game_mode: bool,
+    measured_clean_bps: u32,
+) -> ResolvedSteadyGopRate {
+    let policy = lut::pla_unique(
+        rules,
+        |row| {
+            logic::and3(
+                cmp::eq(row.path_class, path_class),
+                row.is_mobile_client.is_none_or(|v| cmp::eq(v, is_mobile_client)),
+                row.game_mode.is_none_or(|v| cmp::eq(v, game_mode)),
+            )
+        },
+        |row| Ok(row.policy),
+    )
+    .expect("complete disjoint STREAM_STEADY_GOP_RATE_RULES");
+    let measured_cap = arith::scale_ratio_u32(measured_clean_bps, policy.headroom_pct as u64, 100, 0, 0, u32::MAX);
+    let effective_ceiling_bps = mux::mux2(
+        cmp::gt(measured_clean_bps, 0),
+        arith::min_u32(policy.steady_ceiling_bps, measured_cap),
+        policy.steady_ceiling_bps,
+    );
+    let bytes_per_sec = effective_ceiling_bps / 8;
+    let idr_max_bytes = arith::scale_ratio_u32(
+        bytes_per_sec,
+        policy.idr_budget_window_ms as u64,
+        1000,
+        0,
+        policy.idr_min_bytes,
+        policy.idr_max_bytes,
+    );
+    ResolvedSteadyGopRate {
+        gop_sec: policy.gop_sec,
+        effective_ceiling_bps,
+        idr_max_bytes,
+        idr_budget_window_ms: policy.idr_budget_window_ms,
+    }
+}
+
+pub fn resolve_steady_gop_rate_policy(
+    path_class: NetworkPathClass,
+    is_mobile_client: bool,
+    game_mode: bool,
+    measured_clean_bps: u32,
+) -> ResolvedSteadyGopRate {
+    resolve_steady_gop_rate_policy_with(
+        STREAM_STEADY_GOP_RATE_RULES,
+        path_class,
+        is_mobile_client,
+        game_mode,
+        measured_clean_bps,
+    )
+}
+
+#[cfg(test)]
+mod steady_gop_rate_tests {
+    use super::*;
+
+    #[test]
+    fn steady_gop_rate_table_covers_all_paths_and_clamps_measured_ceiling() {
+        let relay_desk = resolve_steady_gop_rate_policy(NetworkPathClass::Relay, false, false, 0);
+        assert_eq!(relay_desk.gop_sec, 10);
+        assert_eq!(relay_desk.effective_ceiling_bps, 8_000_000);
+        assert_eq!(relay_desk.idr_max_bytes, 75_000);
+
+        let relay_measured = resolve_steady_gop_rate_policy(NetworkPathClass::Relay, false, false, 8_000_000);
+        assert_eq!(relay_measured.effective_ceiling_bps, 6_400_000);
+        assert_eq!(relay_measured.idr_max_bytes, 64_000);
+
+        let relay_mobile = resolve_steady_gop_rate_policy(NetworkPathClass::Relay, true, false, 0);
+        assert_eq!(relay_mobile.gop_sec, 6);
+        assert_eq!(relay_mobile.effective_ceiling_bps, 4_000_000);
+
+        let lan_std = resolve_steady_gop_rate_policy(NetworkPathClass::LanDirect, false, false, 0);
+        assert_eq!(lan_std.gop_sec, 10);
+        assert_eq!(lan_std.effective_ceiling_bps, 80_000_000);
+    }
+
+    #[test]
+    fn swapping_steady_gop_rate_table_changes_output_purely_from_data() {
+        let custom: &[SteadyGopRateRule] = &[SteadyGopRateRule {
+            path_class: NetworkPathClass::Relay,
+            is_mobile_client: None,
+            game_mode: None,
+            policy: SteadyGopRatePolicy {
+                gop_sec: 12,
+                headroom_pct: 70,
+                steady_ceiling_bps: 7_000_000,
+                idr_budget_window_ms: 50,
+                idr_min_bytes: 20_000,
+                idr_max_bytes: 60_000,
+            },
+        }];
+        let out = resolve_steady_gop_rate_policy_with(custom, NetworkPathClass::Relay, false, false, 10_000_000);
+        assert_eq!(out.gop_sec, 12);
+        assert_eq!(out.effective_ceiling_bps, 7_000_000);
+        assert_eq!(out.idr_max_bytes, 43_750);
+    }
+}

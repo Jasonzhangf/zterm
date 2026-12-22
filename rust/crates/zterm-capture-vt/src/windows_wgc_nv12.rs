@@ -1318,10 +1318,10 @@ mod win_impl {
         let out_w = align_even_dim(params.out_w);
         let out_h = align_even_dim(params.out_h);
         let fps = params.fps.clamp(5, 144);
-        let gop_sec = if params.game_mode || params.bitrate_bps < 6_000_000 {
-            2
+        let gop_sec = if params.game_mode || params.bitrate_bps < 4_000_000 {
+            6
         } else {
-            params.keyframe_interval_sec.clamp(2, 4)
+            params.keyframe_interval_sec.clamp(4, 12)
         };
         let gop = (fps * gop_sec).max(fps * 2);
 

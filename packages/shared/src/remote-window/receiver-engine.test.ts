@@ -211,6 +211,28 @@ describe('receiver engine shells', () => {
     expect(classifyReceiverCandidatePathKind({ candidateType: 'host', ip: '10.0.0.2' }, { candidateType: 'relay' })).toBe('relay');
   });
 
+  it('expands dynamic elastic playout buffer on jitter/loss and recovers after clean ticks', () => {
+    const receiver = { track: { kind: 'video' }, playoutDelayHint: 0, jitterBufferTarget: 0 };
+    const controller = createReceiverPlayoutController({
+      getReceivers: () => [receiver],
+      readPreset: () => 'balanced',
+      readGameMode: () => false,
+    });
+    controller.observePathKind('relay');
+    expect(receiver.jitterBufferTarget).toBe(55);
+    controller.observeNetworkSample({ jitterMs: 22, lossPct: 0.0, isMobileClient: false });
+    expect(receiver.jitterBufferTarget).toBe(65);
+    controller.observeNetworkSample({ jitterMs: 2, lossPct: 3.5, isMobileClient: false });
+    expect(receiver.jitterBufferTarget).toBe(105);
+    expect(receiver.playoutDelayHint).toBe(0.105);
+    for (let i = 0; i < 3; i += 1) {
+      controller.observeNetworkSample({ jitterMs: 2, lossPct: 0, isMobileClient: false });
+    }
+    expect(receiver.jitterBufferTarget).toBe(105);
+    controller.observeNetworkSample({ jitterMs: 2, lossPct: 0, isMobileClient: false });
+    expect(receiver.jitterBufferTarget).toBe(97);
+  });
+
   it('sends media control only on an open drained channel', () => {
     const send = vi.fn();
     expect(sendReceiverMediaControl({ readyState: 'open', bufferedAmount: 0, send }, 'keyframe')).toBe(true);

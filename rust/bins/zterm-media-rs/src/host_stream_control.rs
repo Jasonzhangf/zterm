@@ -70,9 +70,10 @@ const RESOLUTION_MODE_OPTIONS: &[StaticOptionRow] = &[
 // @table:decisions object=HostStreamControl module=host_stream_control
 const GOP_OPTIONS: &[StaticOptionRow] = &[
     StaticOptionRow { value: "0", label: "跟随预设", description: None },
-    StaticOptionRow { value: "4", label: "4 秒", description: None },
     StaticOptionRow { value: "6", label: "6 秒", description: None },
     StaticOptionRow { value: "8", label: "8 秒", description: None },
+    StaticOptionRow { value: "10", label: "10 秒", description: None },
+    StaticOptionRow { value: "12", label: "12 秒", description: None },
 ];
 
 #[derive(Debug, Clone, Copy)]

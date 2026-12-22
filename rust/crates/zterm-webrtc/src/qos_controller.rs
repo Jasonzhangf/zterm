@@ -406,7 +406,7 @@ mod qos_tests {
             let _ = wan_atlas_qos.on_rtcp_sample(0, 10, 2_500_000, 30, now2);
             now2 += Duration::from_secs(10);
         }
-        assert!(wan_atlas_qos.current_bitrate_bps() > 25_000_000);
+        assert_eq!(wan_atlas_qos.current_bitrate_bps(), 12_000_000);
         assert_eq!(wan_atlas_qos.current_fps(), 60);
     }
 
@@ -432,8 +432,8 @@ mod qos_tests {
         // invests minute-scale clean probes into bitrate at 30 fps until quality saturation,
         // and only then unlocks 45 -> 60 fps Plus while letting bitrate climb past the old caps.
         for (path_class, expected_min_bps, expected_fps, ticks) in [
-            (NetworkPathClass::WanDirect, 30_000_000, 60, 1200),
-            (NetworkPathClass::Relay, 12_000_000, 60, 1200),
+            (NetworkPathClass::WanDirect, 12_000_000, 60, 1200),
+            (NetworkPathClass::Relay, 8_000_000, 60, 1200),
         ] {
             let mut qos = VideoQosController::with_path_class_and_preference(
                 4_000_000,
