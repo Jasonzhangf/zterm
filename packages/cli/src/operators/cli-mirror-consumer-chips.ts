@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliMirrorConsumerChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import type {
   BufferFrameAssemblyError,
 } from '../../../shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly.js';
@@ -67,58 +66,18 @@ interface ClassifiedMirrorEffectiveBoundsFacts {
   readonly bodyMatchesSessionEpoch: boolean;
 }
 
-export const CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS: CompositeChip<
+export const CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS: WasmCliMirrorConsumerChip<
   readonly CliMirrorEffectiveBoundsRow[],
   CliMirrorEffectiveBoundsHotInput,
   CliMirrorBoundsSource
-> = bindTypedChips(
-  'cli_mirror.effective_bounds.chips',
-  'mirror_bounds_authority_facts',
-  'mirror_bounds_source',
-  [
-    chip<
-      readonly CliMirrorEffectiveBoundsRow[],
-      CliMirrorEffectiveBoundsHotInput,
-      ClassifiedMirrorEffectiveBoundsFacts
-    >(
-      'classify_mirror_bounds_authority',
-      'mirror_bounds_authority_facts',
-      'classified_mirror_bounds_facts',
-      'Pure',
-      (_table, input) => ({
-        hasHead: input.hasHead,
-        headNotBehindCurrentBody:
-          input.hasHead
-          && (!input.bodyMatchesSessionEpoch || input.headRevision >= input.bodyRevision),
-        bodyMatchesSessionEpoch: input.bodyMatchesSessionEpoch,
-      }),
-    ),
-    chip<
-      readonly CliMirrorEffectiveBoundsRow[],
-      ClassifiedMirrorEffectiveBoundsFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliMirrorEffectiveBoundsRow[]; input: CliMirrorEffectiveBoundsHotInput },
       CliMirrorBoundsSource
-    >(
-      'decide_mirror_bounds_source',
-      'classified_mirror_bounds_facts',
-      'mirror_bounds_source',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.hasHead === facts.hasHead
-            && (
-              candidate.headNotBehindCurrentBody === undefined
-              || candidate.headNotBehindCurrentBody === facts.headNotBehindCurrentBody
-            )
-            && (
-              candidate.bodyMatchesSessionEpoch === undefined
-              || candidate.bodyMatchesSessionEpoch === facts.bodyMatchesSessionEpoch
-            ),
-        ).source,
-    ),
-  ],
-);
+    >('cli_mirror_effective_bounds', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Mirror Visible Buffer Request Route
@@ -180,57 +139,18 @@ interface ClassifiedMirrorVisibleRequestFacts {
   readonly needsTailRefresh: boolean;
 }
 
-export const CLI_MIRROR_VISIBLE_REQUEST_CHIPS: CompositeChip<
+export const CLI_MIRROR_VISIBLE_REQUEST_CHIPS: WasmCliMirrorConsumerChip<
   readonly CliMirrorVisibleRequestRow[],
   CliMirrorVisibleRequestHotInput,
   CliMirrorVisibleRequestRouteAction
-> = bindTypedChips(
-  'cli_mirror.visible_request_route.chips',
-  'mirror_visible_demand_facts',
-  'mirror_visible_request_route',
-  [
-    chip<
-      readonly CliMirrorVisibleRequestRow[],
-      CliMirrorVisibleRequestHotInput,
-      ClassifiedMirrorVisibleRequestFacts
-    >(
-      'classify_mirror_visible_demand_facts',
-      'mirror_visible_demand_facts',
-      'classified_mirror_visible_facts',
-      'Pure',
-      (_table, input) => ({
-        hasVisibleDemand: input.hasVisibleDemand,
-        hasHead: input.hasHead,
-        needsTailRefresh:
-          !input.bodyMatchesSessionEpoch || input.shouldPullFollowTail,
-      }),
-    ),
-    chip<
-      readonly CliMirrorVisibleRequestRow[],
-      ClassifiedMirrorVisibleRequestFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliMirrorVisibleRequestRow[]; input: CliMirrorVisibleRequestHotInput },
       CliMirrorVisibleRequestRouteAction
-    >(
-      'decide_mirror_visible_request_route',
-      'classified_mirror_visible_facts',
-      'mirror_visible_request_route',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.hasVisibleDemand === facts.hasVisibleDemand
-            && (
-              candidate.hasHead === undefined
-              || candidate.hasHead === facts.hasHead
-            )
-            && (
-              candidate.needsTailRefresh === undefined
-              || candidate.needsTailRefresh === facts.needsTailRefresh
-            ),
-        ).route,
-    ),
-  ],
-);
+    >('cli_mirror_visible_request', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Mirror Head Epoch Transition Policy
@@ -299,66 +219,18 @@ export interface CliMirrorHeadEpochOutput {
   readonly nextRejectedCeiling: number | null;
 }
 
-export const CLI_MIRROR_HEAD_EPOCH_CHIPS: CompositeChip<
+export const CLI_MIRROR_HEAD_EPOCH_CHIPS: WasmCliMirrorConsumerChip<
   readonly CliMirrorHeadEpochRow[],
   CliMirrorHeadEpochHotInput,
   CliMirrorHeadEpochOutput
-> = bindTypedChips(
-  'cli_mirror.head_epoch_transition.chips',
-  'mirror_head_revision_facts',
-  'mirror_head_epoch_transition',
-  [
-    chip<
-      readonly CliMirrorHeadEpochRow[],
-      CliMirrorHeadEpochHotInput,
-      ClassifiedMirrorHeadEpochFacts
-    >(
-      'classify_mirror_head_epoch_boundary',
-      'mirror_head_revision_facts',
-      'classified_mirror_head_epoch_facts',
-      'Pure',
-      (_table, input) => ({
-        startsNewEpoch: input.nextHeadRevision < input.resetBoundaryRevision,
-        hasPositiveCeiling: input.maxKnownRevision > 0,
-        clearsRejectedCeiling:
-          input.rejectedEpochRevisionCeiling !== null
-          && input.nextHeadRevision > input.rejectedEpochRevisionCeiling,
-        computedCeiling: input.maxKnownRevision > 0 ? input.maxKnownRevision : null,
-      }),
-    ),
-    chip<
-      readonly CliMirrorHeadEpochRow[],
-      ClassifiedMirrorHeadEpochFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliMirrorHeadEpochRow[]; input: CliMirrorHeadEpochHotInput },
       CliMirrorHeadEpochOutput
-    >(
-      'decide_mirror_head_epoch_transition',
-      'classified_mirror_head_epoch_facts',
-      'mirror_head_epoch_transition',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.startsNewEpoch === facts.startsNewEpoch
-            && (
-              candidate.hasPositiveCeiling === undefined
-              || candidate.hasPositiveCeiling === facts.hasPositiveCeiling
-            )
-            && (
-              candidate.clearsRejectedCeiling === undefined
-              || candidate.clearsRejectedCeiling === facts.clearsRejectedCeiling
-            ),
-        );
-        return {
-          action: row.action,
-          startsNewEpoch: facts.startsNewEpoch,
-          nextRejectedCeiling:
-            row.action === 'reset-epoch-with-ceiling' ? facts.computedCeiling : null,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_mirror_head_epoch', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Mirror Frame Rejection Policy
@@ -448,77 +320,15 @@ export interface CliMirrorFrameRejectionOutput {
   readonly repairStatus: 'unavailable' | 'dispatched' | 'pending' | null;
 }
 
-export const CLI_MIRROR_FRAME_REJECTION_CHIPS: CompositeChip<
+export const CLI_MIRROR_FRAME_REJECTION_CHIPS: WasmCliMirrorConsumerChip<
   readonly CliMirrorFrameRejectionRow[],
   CliMirrorFrameRejectionHotInput,
   CliMirrorFrameRejectionOutput
-> = bindTypedChips(
-  'cli_mirror.frame_rejection.chips',
-  'mirror_frame_rejection_facts',
-  'mirror_frame_rejection_plan',
-  [
-    chip<
-      readonly CliMirrorFrameRejectionRow[],
-      CliMirrorFrameRejectionHotInput,
-      ClassifiedMirrorFrameRejectionFacts
-    >(
-      'classify_mirror_frame_rejection_facts',
-      'mirror_frame_rejection_facts',
-      'classified_mirror_frame_rejection_facts',
-      'Pure',
-      (_table, input) => {
-        const targetRevision =
-          input.rejectionRepairRevision
-          ?? (input.headRevision !== null && input.headRevision > 0
-            ? input.headRevision
-            : null);
-        return {
-          isStaleFrame: input.rejectionError === 'stale-frame',
-          isOlderThanRecordedError:
-            input.currentErrorRevision !== null
-            && input.rejectionRepairRevision !== null
-            && input.rejectionRepairRevision < input.currentErrorRevision,
-          targetRevision,
-          hasRepairRange: input.hasRepairRange,
-          alreadyDispatchedForTarget:
-            targetRevision !== null
-            && input.dispatchedRevisions.includes(targetRevision),
-        };
-      },
-    ),
-    chip<
-      readonly CliMirrorFrameRejectionRow[],
-      ClassifiedMirrorFrameRejectionFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliMirrorFrameRejectionRow[]; input: CliMirrorFrameRejectionHotInput },
       CliMirrorFrameRejectionOutput
-    >(
-      'decide_mirror_frame_rejection_plan',
-      'classified_mirror_frame_rejection_facts',
-      'mirror_frame_rejection_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isStaleFrame === facts.isStaleFrame
-            && (
-              candidate.isOlderThanRecordedError === undefined
-              || candidate.isOlderThanRecordedError === facts.isOlderThanRecordedError
-            )
-            && (
-              candidate.hasRepairRange === undefined
-              || candidate.hasRepairRange === facts.hasRepairRange
-            )
-            && (
-              candidate.alreadyDispatchedForTarget === undefined
-              || candidate.alreadyDispatchedForTarget === facts.alreadyDispatchedForTarget
-            ),
-        );
-        return {
-          disposition: row.disposition,
-          targetRevision: facts.targetRevision,
-          repairStatus: row.repairStatus,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_mirror_frame_rejection', { table, input });
+  },
+};
