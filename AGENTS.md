@@ -38,6 +38,7 @@
 - `android/docs/decisions/2026-12-21-route-health-chips-truth.md`：traversal route-health key/过期/scope/RTT 平滑/失败状态芯片（`zterm-network` `route_health.rs`）与 `packages/shared/src/connection/traversal/route-health-cache.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-traversal-config-chips-truth.md`：traversal 路径优先级/传输模式/直连路径/tailscale/daemon scope/auto WS/ICE 配置芯片（`zterm-network` `traversal_config.rs`）与 `config.ts` / `network-target.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-22-file-transfer-resume-chips-truth.md`：resumable file-transfer proof/chunk 门禁/完成校验/resume 事件/进度/父目录策略芯片（`zterm-network` `file_transfer_resume.rs`）与 `file-transfer-resume.ts` WASM 薄壳边界
+- `android/docs/decisions/2026-12-22-route-selector-chips-truth.md`：traversal 候选 tier/health cost/cellular LAN 回避/最优路线选择策略芯片（`zterm-network` `route_selector.rs`）与 `route-selector.ts` / `policy.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-media-stage-pack-chips-truth.md`：桌面舞台非重叠排布纯策略（`zterm-media-rs` `stage_pack_chips.rs`）与 `virtual_stage.rs` 薄壳边界
 - `android/docs/decisions/2026-12-21-media-atlas-geometry-chips-truth.md`：Workspace Atlas 瓦片几何纯策略（`zterm-media-rs` `workspace_atlas_chips.rs`）与 `workspace_atlas.rs` 薄壳边界
 - `android/docs/decisions/2026-10-20-remote-cli.md`：remote CLI 架构、命令边界和平台阶段真源

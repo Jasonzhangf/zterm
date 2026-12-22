@@ -47,6 +47,10 @@ use zterm_network::route_health::{
     RouteHealthExpiredRequest, RouteHealthFailureStatusRequest, RouteHealthMatchesScopeRequest,
     RouteHealthSmoothRttRequest, DEFAULT_ROUTE_HEALTH_COLD_POLICY,
 };
+use zterm_network::route_selector::{
+    route_selector_select_route_chips, RouteSelectorRequest,
+    DEFAULT_ROUTE_SELECTOR_COLD_POLICY,
+};
 use zterm_network::traversal_config::{
     traversal_config_allowed_auto_ws_candidate_chips, traversal_config_direct_ice_servers_chips,
     traversal_config_endpoint_matches_daemon_chips, traversal_config_infer_direct_path_chips,
@@ -928,6 +932,12 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: RouteHealthBuildKeyRequest = parse(req)?;
             let out = route_health_build_key_chips()
                 .run(&DEFAULT_ROUTE_HEALTH_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "route_selector_select_route" => {
+            let req: RouteSelectorRequest = parse(req)?;
+            let out = route_selector_select_route_chips()
+                .run(&DEFAULT_ROUTE_SELECTOR_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_is_expired" => {

@@ -2567,6 +2567,16 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
         sealed_ref: "",
     },
     ChipRegistryRow {
+        chip_id: "route_selector.select_route",
+        tier: "L2",
+        cold_policy: "RouteSelectorColdPolicy",
+        in_port: "route_selector_request",
+        out_port: "route_selector_outcome",
+        effect: "Pure",
+        owner: "rust/crates/zterm-network/src/route_selector.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
         chip_id: "file_transfer_resume.accept_proof",
         tier: "L2",
         cold_policy: "FileTransferResumeColdPolicy",
