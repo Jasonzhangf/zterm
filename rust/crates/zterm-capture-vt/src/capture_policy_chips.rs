@@ -377,6 +377,7 @@ pub struct AtlasBudgetHotInput {
     pub ceiling_bps: u32,
     pub fps: u32,
     pub path_constrained: bool,
+    pub force_roi_secondary_fps: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -403,7 +404,7 @@ fn chip_classify_atlas_pressure(
     Ok(AtlasBudgetFacts {
         window: hot.window,
         exclusive: hot.exclusive,
-        constrained: rate_constrained || hot.path_constrained,
+        constrained: rate_constrained || hot.path_constrained || hot.force_roi_secondary_fps,
     })
 }
 
@@ -1107,6 +1108,7 @@ mod tests {
                         ceiling_bps: 3_000_000,
                         fps: 24,
                         path_constrained: false,
+                        force_roi_secondary_fps: false,
                     },
                 )
                 .unwrap(),
@@ -1126,6 +1128,7 @@ mod tests {
                         ceiling_bps: 3_000_000,
                         fps: 24,
                         path_constrained: true,
+                        force_roi_secondary_fps: false,
                     },
                 )
                 .unwrap(),
@@ -1149,6 +1152,7 @@ mod tests {
                     ceiling_bps: 3_000_000,
                     fps: 24,
                     path_constrained: false,
+                    force_roi_secondary_fps: false,
                 },
             )
             .unwrap()

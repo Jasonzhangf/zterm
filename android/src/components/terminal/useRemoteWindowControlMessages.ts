@@ -283,12 +283,15 @@ export function useRemoteWindowControlMessages({
             targetKind?: string;
             message?: string;
           };
+          if (p.streamId && activeStreamIdRef.current && p.streamId !== activeStreamIdRef.current) {
+            return;
+          }
           onNetworkPriorityPromptRef.current?.({
             streamId: String(p.streamId || activeStreamIdRef.current || ''),
             existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
             incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
             targetKind: p.targetKind,
-            message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
+            message: String(p.message || '当前这一路目标同时存在局域网与广域网连接，请选择本路以哪方为主（仅影响当前路）'),
           });
           return;
         }

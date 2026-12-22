@@ -1187,6 +1187,9 @@ pub struct CaptureVtSession {
     encoding_params: Mutex<(u32, u32, u32, bool)>,
     lan_subscribers: AtomicUsize,
     encoder_priority_mode: std::sync::atomic::AtomicU8,
+    atlas_strategy_code: std::sync::atomic::AtomicU8,
+    atlas_secondary_fps_divisor: AtomicU32,
+    atlas_allow_dynamic_scale: std::sync::atomic::AtomicBool,
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
     applied_sampling_scale_pct: AtomicU32,
@@ -1329,6 +1332,9 @@ impl CaptureVtSession {
                 )),
                 lan_subscribers: AtomicUsize::new(0),
                 encoder_priority_mode: std::sync::atomic::AtomicU8::new(0),
+                atlas_strategy_code: std::sync::atomic::AtomicU8::new(0),
+                atlas_secondary_fps_divisor: AtomicU32::new(1),
+                atlas_allow_dynamic_scale: std::sync::atomic::AtomicBool::new(false),
                 applied_bitrate_bps: AtomicU32::new(cfg.bitrate_bps),
                 applied_fps: AtomicU32::new(cfg.fps),
                 applied_sampling_scale_pct: AtomicU32::new(100),
@@ -1364,6 +1370,14 @@ impl CaptureVtSession {
 
     pub fn set_atlas_primary(&self, window: u32, exclusive: bool, path_constrained: bool) {
         self.update_atlas(|state| state.primary(window, exclusive, path_constrained));
+    }
+
+    pub fn set_atlas_strategy(&self, strategy_code: u8, secondary_fps_divisor: u32, allow_dynamic_scale: bool) {
+        let divisor = secondary_fps_divisor.max(1);
+        self.atlas_strategy_code.store(strategy_code, Ordering::Release);
+        self.atlas_secondary_fps_divisor.store(divisor, Ordering::Release);
+        self.atlas_allow_dynamic_scale.store(allow_dynamic_scale, Ordering::Release);
+        self.update_atlas(|state| state.set_strategy(strategy_code, divisor, allow_dynamic_scale));
     }
 
     pub fn inc_lan_subscribers(&self) -> usize {

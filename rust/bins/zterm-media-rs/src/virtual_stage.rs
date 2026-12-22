@@ -84,6 +84,7 @@ pub(crate) struct StageFontTierConfig {
     pub medium: StageTierDimensions,
     pub large: StageTierDimensions,
     pub atlas_primary_secondary_scaling: bool,
+    pub atlas_bandwidth_strategy: crate::workspace_atlas::AtlasBandwidthStrategy,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -101,6 +102,8 @@ struct RawStageFontTierConfig {
     xlarge: Option<StageTierDimensions>,
     #[serde(default = "default_atlas_primary_secondary_scaling")]
     atlas_primary_secondary_scaling: bool,
+    #[serde(default)]
+    atlas_bandwidth_strategy: Option<crate::workspace_atlas::AtlasBandwidthStrategy>,
 }
 
 impl From<RawStageFontTierConfig> for StageFontTierConfig {
@@ -127,12 +130,22 @@ impl From<RawStageFontTierConfig> for StageFontTierConfig {
                     .unwrap_or_else(|| StageFontTier::Large.default_dims()),
             )
         };
+        let atlas_bandwidth_strategy = raw.atlas_bandwidth_strategy.unwrap_or(
+            if raw.atlas_primary_secondary_scaling {
+                crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter
+            } else {
+                crate::workspace_atlas::AtlasBandwidthStrategy::UniformNative
+            },
+        );
+        let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_bandwidth_strategy);
         Self {
             active_tier: raw.active_tier,
             small,
             medium,
             large,
-            atlas_primary_secondary_scaling: raw.atlas_primary_secondary_scaling,
+            atlas_primary_secondary_scaling: spec.packing_mode
+                == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter,
+            atlas_bandwidth_strategy,
         }
     }
 }
@@ -145,6 +158,7 @@ impl Default for StageFontTierConfig {
             medium: StageFontTier::Medium.default_dims(),
             large: StageFontTier::Large.default_dims(),
             atlas_primary_secondary_scaling: true,
+            atlas_bandwidth_strategy: crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter,
         }
     }
 }
@@ -183,12 +197,17 @@ impl StageFontTierConfig {
 
     pub(crate) fn normalized(self) -> Self {
         let def = Self::default();
+        let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(
+            self.atlas_bandwidth_strategy,
+        );
         Self {
             active_tier: self.active_tier,
             small: Self::clamp_dims(self.small, def.small),
             medium: Self::clamp_dims(self.medium, def.medium),
             large: Self::clamp_dims(self.large, def.large),
-            atlas_primary_secondary_scaling: self.atlas_primary_secondary_scaling,
+            atlas_primary_secondary_scaling: spec.packing_mode
+                == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter,
+            atlas_bandwidth_strategy: self.atlas_bandwidth_strategy,
         }
     }
 
@@ -1065,6 +1084,7 @@ impl DesktopStageManager {
         medium: Option<StageTierDimensions>,
         large: Option<StageTierDimensions>,
         atlas_primary_secondary_scaling: Option<bool>,
+        atlas_bandwidth_strategy: Option<crate::workspace_atlas::AtlasBandwidthStrategy>,
     ) -> Vec<(i32, u32, f64, f64, f64, f64)> {
         let prev_small = self.config.small;
         let prev_tier = self.config.active_tier;
@@ -1093,8 +1113,18 @@ impl DesktopStageManager {
         if let Some(d) = large {
             next.large = d;
         }
-        if let Some(scaling) = atlas_primary_secondary_scaling {
+        if let Some(strategy) = atlas_bandwidth_strategy {
+            let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(strategy);
+            next.atlas_bandwidth_strategy = strategy;
+            next.atlas_primary_secondary_scaling = spec.packing_mode
+                == crate::workspace_atlas::AtlasPackingMode::PrimaryPlusQuarter;
+        } else if let Some(scaling) = atlas_primary_secondary_scaling {
             next.atlas_primary_secondary_scaling = scaling;
+            next.atlas_bandwidth_strategy = if scaling {
+                crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter
+            } else {
+                crate::workspace_atlas::AtlasBandwidthStrategy::UniformNative
+            };
         }
         self.config = next.normalized();
         self.config.save_persisted();
@@ -2081,6 +2111,7 @@ impl DesktopStageManager {
         json!({
             "activeTier": self.config.active_tier.wire_name(),
             "atlasPrimarySecondaryScaling": self.config.atlas_primary_secondary_scaling,
+            "atlasBandwidthStrategy": self.config.atlas_bandwidth_strategy.as_str(),
             "tiers": {
                 "small": { "width": self.config.small.width, "height": self.config.small.height },
                 "medium": { "width": self.config.medium.width, "height": self.config.medium.height },

@@ -131,7 +131,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   handoffPreviousInvalidatedRef: MutableRefObject<string | null>;
   ephemeralRecoverySmoothRef: MutableRefObject<boolean>;
   pendingIceTransportPolicyRef?: MutableRefObject<'all' | 'relay' | undefined>;
-  pendingNetworkPriorityPreferenceRef?: MutableRefObject<'lan' | 'wan' | null>;
+  pendingNetworkPriorityPreferenceRef?: MutableRefObject<{ targetId: string; preference: 'lan' | 'wan' } | null>;
   collectStreamStatsRef: MutableRefObject<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>;
   readMediaActivityRef?: MutableRefObject<(() => Promise<RemoteWindowMediaActivitySample | null>) | null>;
   setPlayoutPresetRef: MutableRefObject<((preset: RemoteWindowQualityPreset) => void) | null>;
@@ -537,9 +537,14 @@ export function useRemoteWindowStreamStarter({
       ...(evictStreamId ? { evictStreamId } : {}),
       ...(joinGroupId ? { joinGroupId } : {}),
       networkPathHint: requestedIceTransportPolicy === 'relay' ? 'wan' : 'lan',
-      ...(pendingNetworkPriorityPreferenceRef?.current
-        ? { networkPriorityPreference: pendingNetworkPriorityPreferenceRef.current }
-        : {}),
+      ...(() => {
+        const pending = pendingNetworkPriorityPreferenceRef?.current;
+        if (pending && pending.targetId === effectiveTarget.streamTargetId) {
+          pendingNetworkPriorityPreferenceRef.current = null;
+          return { networkPriorityPreference: pending.preference };
+        }
+        return {};
+      })(),
     })
       .then((focusResult) => {
         const committedResult = focusResult;

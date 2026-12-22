@@ -26,6 +26,10 @@ pub const ATLAS_SECONDARY_GRID_RULES: &[AtlasSecondaryGridRule] = &[
     AtlasSecondaryGridRule { secondary_count: 2, sec_cols: 1, sec_rows: 2 },
     AtlasSecondaryGridRule { secondary_count: 3, sec_cols: 2, sec_rows: 2 },
     AtlasSecondaryGridRule { secondary_count: 4, sec_cols: 2, sec_rows: 2 },
+    AtlasSecondaryGridRule { secondary_count: 5, sec_cols: 3, sec_rows: 2 },
+    AtlasSecondaryGridRule { secondary_count: 6, sec_cols: 3, sec_rows: 2 },
+    AtlasSecondaryGridRule { secondary_count: 7, sec_cols: 4, sec_rows: 2 },
+    AtlasSecondaryGridRule { secondary_count: 8, sec_cols: 4, sec_rows: 2 },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,9 +41,13 @@ pub struct AtlasUniformGridRule {
 // @table:decisions object=AtlasGeometryPolicy module=workspace_atlas_chips
 pub const ATLAS_UNIFORM_GRID_RULES: &[AtlasUniformGridRule] = &[
     AtlasUniformGridRule { member_count: 2, candidates: &[(2, 1), (1, 2)] },
-    AtlasUniformGridRule { member_count: 3, candidates: &[(3, 1), (2, 2)] },
-    AtlasUniformGridRule { member_count: 4, candidates: &[(2, 2)] },
-    AtlasUniformGridRule { member_count: 5, candidates: &[(3, 2)] },
+    AtlasUniformGridRule { member_count: 3, candidates: &[(3, 1), (2, 2), (1, 3)] },
+    AtlasUniformGridRule { member_count: 4, candidates: &[(2, 2), (4, 1)] },
+    AtlasUniformGridRule { member_count: 5, candidates: &[(3, 2), (2, 3)] },
+    AtlasUniformGridRule { member_count: 6, candidates: &[(3, 2), (2, 3)] },
+    AtlasUniformGridRule { member_count: 7, candidates: &[(4, 2), (3, 3)] },
+    AtlasUniformGridRule { member_count: 8, candidates: &[(4, 2), (3, 3)] },
+    AtlasUniformGridRule { member_count: 9, candidates: &[(3, 3)] },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,7 +154,7 @@ fn valid_members(members: &[AtlasMemberInput], primary: (i32, u32), max_native_a
             && member.native_w <= max_native_axis
             && member.native_h <= max_native_axis
     });
-    (2..=5).contains(&members.len()) && has_primary && dims_ok
+    (2..=9).contains(&members.len()) && has_primary && dims_ok
 }
 
 fn envelope_rule(cold: &AtlasGeometryColdPolicy) -> Result<AtlasEnvelopeRule, String> {

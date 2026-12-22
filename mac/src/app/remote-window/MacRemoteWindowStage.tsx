@@ -19,16 +19,22 @@ import {
   normalizeRemoteAppLaunchShortcuts,
   normalizeSyncedRemoteWindowShortcuts,
   projectTopRemoteAppLaunchShortcuts,
+  readAtlasBandwidthStrategy,
   readRemoteWindowKeyboardMode,
   readSavedVirtualDisplayDimensions,
+  readSelectedStageFontTier,
+  readStageFontTierConfig,
   recordRemoteAppLaunchUse,
   REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
   removeRemoteAppLaunchShortcut,
+  resolveAtlasBandwidthStrategySpec,
   resolveRemoteTiledViewerCropRect,
   upsertRemoteAppLaunchShortcut,
   validateVirtualDisplayDimensions,
   VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
   VIRTUAL_DISPLAY_SIZE_BOUNDS,
+  writeAtlasBandwidthStrategy,
+  writeAtlasPrimarySecondaryScaling,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   writeRemoteWindowKeyboardMode,
@@ -39,6 +45,7 @@ import {
   type RemoteWindowActiveEncoderGroup,
   type RemoteWindowDisplayMode,
   type RemoteWindowKeyboardMode,
+  type RemoteWindowQualityPreset,
   type RemoteWindowStreamTargetManifest,
   type SyncedRemoteWindowShortcutItem,
 } from '@zterm/shared';
@@ -174,6 +181,12 @@ export interface MacPanelTargetMenuState {
   displays: RemoteWindowStreamTargetManifest[];
   appTargets: RemoteWindowStreamTargetManifest[];
   activeGroups: RemoteWindowActiveEncoderGroup[];
+  qualityPreset?: RemoteWindowQualityPreset;
+  onChangeQualityPreset?: (preset: RemoteWindowQualityPreset) => void;
+  atlasBandwidthStrategy?: import('@zterm/shared').AtlasBandwidthStrategy;
+  onChangeAtlasBandwidthStrategy?: (strategy: import('@zterm/shared').AtlasBandwidthStrategy) => void;
+  canDetachStandalone?: boolean;
+  onDetachStandalone?: () => void;
   selectDisplay: (display: RemoteWindowStreamTargetManifest) => void;
   selectAppTarget: (target: RemoteWindowStreamTargetManifest, merge?: boolean) => void;
   joinGroup: (group: RemoteWindowActiveEncoderGroup, focusTargetId?: string) => void;
@@ -1210,11 +1223,43 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     const appTargets = snapshot.targets.filter(
       (t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0 && !isDesktopDisplayTarget(t),
     );
+    const canDetachStandalone = Boolean(
+      snapshot.phase === 'streaming'
+      && snapshot.activeTarget
+      && onDetachPanelStandaloneApp
+      && (effectiveTiledSlots.length > 1 || Boolean(slotCrop)),
+    );
     onPanelTargetMenuStateChangeRef.current?.({
       activeTarget: snapshot.activeTarget ?? null,
       displays,
       appTargets,
       activeGroups: snapshot.activeGroups,
+      qualityPreset: snapshot.qualityPreset,
+      onChangeQualityPreset: (preset) => {
+        clientRef.current?.setQualityPreset(preset, readSurfaceSize());
+      },
+      atlasBandwidthStrategy: (() => {
+        try {
+          return readAtlasBandwidthStrategy();
+        } catch {
+          return 'uniform-native';
+        }
+      })(),
+      onChangeAtlasBandwidthStrategy: (strategy) => {
+        const spec = resolveAtlasBandwidthStrategySpec(strategy);
+        writeAtlasBandwidthStrategy(strategy);
+        writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+        clientRef.current?.requestStageFontScale(
+          readSelectedStageFontTier(),
+          readStageFontTierConfig(),
+          spec.primarySecondaryScaling,
+          strategy,
+        );
+      },
+      canDetachStandalone,
+      onDetachStandalone: canDetachStandalone && snapshot.activeTarget && onDetachPanelStandaloneApp
+        ? () => onDetachPanelStandaloneApp(snapshot.activeTarget!)
+        : undefined,
       selectDisplay: (display) => {
         dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
         lastTiledSigRef.current = '';
@@ -1295,7 +1340,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         clientRef.current?.requestTargets();
       },
     });
-  }, [open, adjustKey, snapshot.activeTarget, snapshot.targets, snapshot.activeGroups]);
+  }, [open, adjustKey, snapshot.activeTarget, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, onDetachPanelStandaloneApp]);
 
   useEffect(() => () => {
     onPanelTargetMenuStateChangeRef.current?.(null);
@@ -2062,8 +2107,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 }}
                 onRefreshTargets={() => clientRef.current?.requestTargets()}
                 onStageRelayout={railAnchorRect ? undefined : () => void clientRef.current?.requestStageRelayout()}
-                onStageFontScaleChange={(tier, tiers, atlasPrimarySecondaryScaling) =>
-                  void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling)}
+                onStageFontScaleChange={(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy) =>
+                  void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy)}
                 onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
                 onStartStream={railAnchorRect ? undefined : () => {
                   if (snapshot.activeTarget) {

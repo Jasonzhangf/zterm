@@ -1,11 +1,16 @@
 import { useState, type CSSProperties } from 'react';
 import {
+  ATLAS_BANDWIDTH_STRATEGY_RULES,
   REMOTE_WINDOW_QUALITY_PRESETS,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
+  readAtlasBandwidthStrategy,
   readAtlasPrimarySecondaryScaling,
   readSelectedStageFontTier,
   readStageFontTierConfig,
+  resolveAtlasBandwidthStrategySpec,
+  writeAtlasBandwidthStrategy,
   writeAtlasPrimarySecondaryScaling,
+  type AtlasBandwidthStrategy,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
   type RemoteWindowDisplayMode,
@@ -121,6 +126,7 @@ export interface MacRemoteWindowControlCenterProps {
     tier: RemoteWindowStageFontTierId,
     tiers: RemoteWindowStageFontTierConfig,
     atlasPrimarySecondaryScaling?: boolean,
+    atlasBandwidthStrategy?: AtlasBandwidthStrategy,
   ) => void;
   onStopStream?: () => void;
   onStartStream?: () => void;
@@ -157,6 +163,9 @@ export function MacRemoteWindowControlCenter({
   const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
   const [atlasPrimarySecondaryScaling, setAtlasPrimarySecondaryScaling] = useState<boolean>(
     () => readAtlasPrimarySecondaryScaling(),
+  );
+  const [atlasStrategy, setAtlasStrategy] = useState<AtlasBandwidthStrategy>(
+    () => readAtlasBandwidthStrategy(),
   );
   const [diagRunning, setDiagRunning] = useState(false);
   const [diagReport, setDiagReport] = useState<FourLayerDiagnosticsReport | null>(
@@ -436,24 +445,38 @@ export function MacRemoteWindowControlCenter({
                   同步
                 </button>
               </div>
-              <div style={{ ...ROW_STYLE, gap: 6, paddingTop: 2 }}>
-                <span style={{ color: 'var(--shell-panelMuted)' }}>主清从缩（主窗高清 · 从窗缩放）</span>
-                <button
-                  type="button"
-                  data-testid="mac-atlas-primary-secondary-toggle"
-                  className="mac-secondary-button"
-                  disabled={!hasTransport}
-                  aria-pressed={atlasPrimarySecondaryScaling}
-                  onClick={() => {
-                    const next = !atlasPrimarySecondaryScaling;
-                    setAtlasPrimarySecondaryScaling(next);
-                    writeAtlasPrimarySecondaryScaling(next);
-                    onStageFontScaleChange(stageTier, stageTiers, next);
-                  }}
-                  style={{ fontSize: 11, padding: '2px 8px', ...toggleStyle(atlasPrimarySecondaryScaling) }}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 2 }}>
+                <span style={{ color: 'var(--shell-panelMuted)', fontSize: 11 }}>组合串流带宽策略</span>
+                <div
+                  data-testid="mac-atlas-strategy-selector"
+                  style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4 }}
                 >
-                  {atlasPrimarySecondaryScaling ? '已开启' : '全窗原画'}
-                </button>
+                  {ATLAS_BANDWIDTH_STRATEGY_RULES.map((rule) => {
+                    const active = atlasStrategy === rule.strategy;
+                    return (
+                      <button
+                        key={rule.strategy}
+                        type="button"
+                        data-testid={`mac-atlas-strategy-${rule.strategy}`}
+                        className="mac-secondary-button"
+                        disabled={!hasTransport}
+                        aria-pressed={active}
+                        title={rule.description}
+                        onClick={() => {
+                          const saved = writeAtlasBandwidthStrategy(rule.strategy);
+                          const spec = resolveAtlasBandwidthStrategySpec(saved);
+                          setAtlasStrategy(saved);
+                          setAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+                          writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+                          onStageFontScaleChange(stageTier, stageTiers, spec.primarySecondaryScaling, saved);
+                        }}
+                        style={{ fontSize: 10, padding: '3px 6px', ...toggleStyle(active) }}
+                      >
+                        {rule.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </>
           ) : null}

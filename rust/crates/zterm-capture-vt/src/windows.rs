@@ -631,6 +631,10 @@ struct WindowsCaptureInner {
     sampling_scale_pct: AtomicU32,
     lan_subscribers: AtomicUsize,
     encoder_priority_mode: AtomicU8,
+    atlas_primary_window_id: AtomicU32,
+    atlas_strategy_code: AtomicU8,
+    atlas_secondary_fps_divisor: AtomicU32,
+    atlas_allow_dynamic_scale: AtomicBool,
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
     last_restart_at: Mutex<Instant>,
@@ -1233,10 +1237,9 @@ fn feed_atlas_frames(
     let mut scratch_bmp: isize = 0;
     let mut scratch_w: i32 = 0;
     let mut scratch_h: i32 = 0;
+    let mut frame_counter: u64 = 0;
     let frame_period = Duration::from_micros(1_000_000 / u64::from(fps.clamp(5, 120)));
-
-    while !inner.stop_flag.load(Ordering::Relaxed) {
-        let tick_start = Instant::now();
+    {
         let slice = unsafe { std::slice::from_raw_parts_mut(bits_ptr, byte_len) };
         for px in slice.chunks_exact_mut(4) {
             px[0] = 0x1e;
@@ -1244,7 +1247,18 @@ fn feed_atlas_frames(
             px[2] = 0x17;
             px[3] = 0xff;
         }
+    }
+
+    while !inner.stop_flag.load(Ordering::Relaxed) {
+        let tick_start = Instant::now();
+        let divisor = u64::from(inner.atlas_secondary_fps_divisor.load(Ordering::Acquire).max(1));
+        let primary_wid = inner.atlas_primary_window_id.load(Ordering::Acquire);
+        let update_secondary = divisor <= 1 || frame_counter % divisor == 0;
+        frame_counter = frame_counter.wrapping_add(1);
         for &[_, wid, dx, dy, dw, dh] in &tiles {
+            if !update_secondary && primary_wid != 0 && wid != primary_wid {
+                continue;
+            }
             let hwnd = wid as isize;
             let mut win_rect = Rect::default();
             if unsafe {
@@ -1906,6 +1920,10 @@ impl CaptureVtSession {
             sampling_scale_pct: AtomicU32::new(100),
             lan_subscribers: AtomicUsize::new(0),
             encoder_priority_mode: AtomicU8::new(0),
+            atlas_primary_window_id: AtomicU32::new(0),
+            atlas_strategy_code: AtomicU8::new(0),
+            atlas_secondary_fps_divisor: AtomicU32::new(1),
+            atlas_allow_dynamic_scale: AtomicBool::new(false),
             applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
             applied_fps: AtomicU32::new(initial_fps),
             last_restart_at: Mutex::new(Instant::now()),
@@ -1961,8 +1979,15 @@ impl CaptureVtSession {
         covers_superset_window_pairs(tiles, windows)
     }
 
-    pub fn set_atlas_primary(&self, _window_id: u32, _exclusive: bool, _path_constrained: bool) -> bool {
+    pub fn set_atlas_primary(&self, window_id: u32, _exclusive: bool, _path_constrained: bool) -> bool {
+        self.inner.atlas_primary_window_id.store(window_id, Ordering::Release);
         true
+    }
+
+    pub fn set_atlas_strategy(&self, strategy_code: u8, secondary_fps_divisor: u32, allow_dynamic_scale: bool) {
+        self.inner.atlas_strategy_code.store(strategy_code, Ordering::Release);
+        self.inner.atlas_secondary_fps_divisor.store(secondary_fps_divisor.max(1), Ordering::Release);
+        self.inner.atlas_allow_dynamic_scale.store(allow_dynamic_scale, Ordering::Release);
     }
 
     pub fn update_atlas_tiles(&self, _new_tiles: &[[u32; 6]]) -> bool {
@@ -2517,6 +2542,10 @@ mod tests {
             sampling_scale_pct: AtomicU32::new(100),
             lan_subscribers: AtomicUsize::new(0),
             encoder_priority_mode: AtomicU8::new(0),
+            atlas_primary_window_id: AtomicU32::new(0),
+            atlas_strategy_code: AtomicU8::new(0),
+            atlas_secondary_fps_divisor: AtomicU32::new(1),
+            atlas_allow_dynamic_scale: AtomicBool::new(false),
             applied_bitrate_bps: AtomicU32::new(12_000_000),
             applied_fps: AtomicU32::new(60),
             last_restart_at: Mutex::new(Instant::now()),

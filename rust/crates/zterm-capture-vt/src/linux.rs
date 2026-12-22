@@ -24,6 +24,9 @@ struct LinuxCaptureInner {
     child: Mutex<Option<Child>>,
     lan_subscribers: AtomicUsize,
     encoder_priority_mode: AtomicU8,
+    atlas_strategy_code: AtomicU8,
+    atlas_secondary_fps_divisor: AtomicU32,
+    atlas_allow_dynamic_scale: AtomicBool,
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
     applied_sampling_scale_pct: AtomicU32,
@@ -593,6 +596,9 @@ impl CaptureVtSession {
             child: Mutex::new(None),
             lan_subscribers: AtomicUsize::new(0),
             encoder_priority_mode: AtomicU8::new(0),
+            atlas_strategy_code: AtomicU8::new(0),
+            atlas_secondary_fps_divisor: AtomicU32::new(1),
+            atlas_allow_dynamic_scale: AtomicBool::new(false),
             applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
             applied_fps: AtomicU32::new(initial_fps),
             applied_sampling_scale_pct: AtomicU32::new(100),
@@ -654,6 +660,12 @@ impl CaptureVtSession {
 
     pub fn set_encoder_priority_mode(&self, mode: u8) {
         self.inner.encoder_priority_mode.store(mode, Ordering::Release);
+    }
+
+    pub fn set_atlas_strategy(&self, strategy_code: u8, secondary_fps_divisor: u32, allow_dynamic_scale: bool) {
+        self.inner.atlas_strategy_code.store(strategy_code, Ordering::Release);
+        self.inner.atlas_secondary_fps_divisor.store(secondary_fps_divisor.max(1), Ordering::Release);
+        self.inner.atlas_allow_dynamic_scale.store(allow_dynamic_scale, Ordering::Release);
     }
 
     pub fn encoder_priority_mode(&self) -> u8 {

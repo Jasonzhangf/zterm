@@ -109,6 +109,7 @@ import {
   saveMacLayoutProfiles,
   setDefaultMacLayoutProfile,
   shouldPromptStartupRestore,
+  shouldUnpauseAllOnLocalProfileRestore,
   updateMacLayoutProfilePresentation,
   updateMacLayoutProfileSyncBinding,
   upsertMacLayoutProfile,
@@ -1612,6 +1613,11 @@ export function MacAppShell(props: MacAppShellProps) {
     if (!target) return;
     const nextWb = applyMacLayoutProfileToWorkbench(workbench, target);
     setWorkbench(nextWb);
+    if (shouldUnpauseAllOnLocalProfileRestore(true)) {
+      setPausedTabIds(new Set());
+      setStartupRestoreItems([]);
+      return;
+    }
     const items = extractRestorableItems(nextWb, hosts, appPreferences);
     const restoreDisposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
       {
@@ -2515,9 +2521,11 @@ export function MacAppShell(props: MacAppShellProps) {
         onOpenConnectionLauncher={openLauncher}
       >
         <button
-          className="mac-secondary-button"
+          className="mac-secondary-button mac-toolbar-tooltip-btn"
           type="button"
           data-testid="mac-save-layout-button"
+          data-tooltip="保存当前窗口全部机器的串流组合与终端布局"
+          title="保存当前窗口全部机器的串流组合与终端布局"
           onClick={() => {
             const store = workspaceStoreRef.current;
             if (store) {
@@ -2528,7 +2536,7 @@ export function MacAppShell(props: MacAppShellProps) {
             handleSaveLayoutProfile(defaultProfile?.name || '默认布局');
           }}
         >
-          {layoutSavedToast ? '✓ 已保存' : '保存布局'}
+          {layoutSavedToast ? '✓ 已保存' : '保存工作区'}
         </button>
         {(() => {
           const otaView = projectOtaButtonView(macOtaMemory, macOtaProgressLabel);

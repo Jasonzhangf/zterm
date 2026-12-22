@@ -22,7 +22,7 @@ export function useRemoteWindowRuntimeStatus(options: {
     ((target: any, targets: any[], epoch: number, intent?: 'direct-launch' | 'takeover') => void) | null
   >;
   streamRequestEpochRef: MutableRefObject<number>;
-  pendingNetworkPriorityPreferenceRef: MutableRefObject<'lan' | 'wan' | null>;
+  pendingNetworkPriorityPreferenceRef: MutableRefObject<{ targetId: string; preference: 'lan' | 'wan' } | null>;
 }) {
   const {
     activeSessionId,
@@ -83,7 +83,10 @@ export function useRemoteWindowRuntimeStatus(options: {
       return;
     }
     if (state.phase === 'targetLocked') {
-      pendingNetworkPriorityPreferenceRef.current = primaryNetwork;
+      pendingNetworkPriorityPreferenceRef.current = {
+        targetId: state.target.streamTargetId,
+        preference: primaryNetwork,
+      };
       startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current);
     }
   }, [activeSessionId, networkPriorityPrompt, pendingNetworkPriorityPreferenceRef, sendStageControl, startSelectedTargetRef, state, streamRequestEpochRef]);
