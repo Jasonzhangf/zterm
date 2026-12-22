@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Pure zero-IO declarative lifecycle FSM for resumable file upload/download transfers.
  * Strictly separates active resume (PAUSED -> TRANSFERRING) from error retry
@@ -149,23 +150,22 @@ export function evaluateFileTransferTransition(
       shouldFinalizeHandle: boolean;
     }
   >('file_transfer_transition', { memory, event, ctx });
-  if (!outcome.ok || !outcome.nextMemory) {
-    return {
-      ok: false,
-      reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
-    };
-  }
-  return {
-    ok: true,
-    plan: {
-      fromState: memory.state,
-      nextState: outcome.nextMemory.state,
-      eventType: event.type,
-      shouldFinalizeHandle: outcome.shouldFinalizeHandle,
-      reason: outcome.reason,
-      nextMemory: outcome.nextMemory,
-    },
-  };
+  return (!outcome.ok || !outcome.nextMemory)
+    ? {
+        ok: false,
+        reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
+      }
+    : {
+        ok: true,
+        plan: {
+          fromState: memory.state,
+          nextState: outcome.nextMemory.state,
+          eventType: event.type,
+          shouldFinalizeHandle: outcome.shouldFinalizeHandle,
+          reason: outcome.reason,
+          nextMemory: outcome.nextMemory,
+        },
+      };
 }
 
 export function applyFileTransferEvent(
@@ -174,6 +174,7 @@ export function applyFileTransferEvent(
   ctx: FileTransferEvalContext,
 ): { memory: FileTransferMemory; plan?: FileTransferTransitionPlan; refusedReason?: string } {
   const result = evaluateFileTransferTransition(memory, event, ctx);
-  if (!result.ok) return { memory, refusedReason: result.reason };
-  return { memory: result.plan.nextMemory, plan: result.plan };
+  return result.ok
+    ? { memory: result.plan.nextMemory, plan: result.plan }
+    : { memory, refusedReason: result.reason };
 }

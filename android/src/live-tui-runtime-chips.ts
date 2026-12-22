@@ -1,3 +1,4 @@
+// @policy-table
 import { type CompositeChip } from '@zterm/shared';
 import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
 

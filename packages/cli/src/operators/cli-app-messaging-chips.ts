@@ -1,3 +1,4 @@
+// @policy-table
 import type { AppErrorCode } from '../../../shared/src/connection/app-protocol.js';
 import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
 

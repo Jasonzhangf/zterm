@@ -1,3 +1,4 @@
+// @policy-table
 import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type {
@@ -42,20 +43,20 @@ export const CLIENT_PLATFORM_LABEL_TABLE: Readonly<
 
 export function isDiagnosticIpLiteral(host: string): boolean {
   const clean = host.replace(/^\[|\]$/g, '');
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) return true;
-  if (clean.includes(':')) return true;
-  return false;
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(clean) || clean.includes(':');
 }
 
 export function parseDiagnosticHostname(rawUrl: string | null | undefined): string | null {
   const trimmed = (rawUrl ?? '').trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`);
-    return parsed.hostname || null;
-  } catch {
-    return null;
-  }
+  const parse = (value: string): string | null => {
+    try {
+      const parsed = new URL(value.includes('://') ? value : `https://${value}`);
+      return parsed.hostname || null;
+    } catch {
+      return null;
+    }
+  };
+  return trimmed ? parse(trimmed) : null;
 }
 
 export function normalizeDiagnosticBaseUrl(rawUrl: string | null | undefined): string {
@@ -335,38 +336,31 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
       p2pReady,
       turnReady,
     } = input;
-    let relationshipSummary: string;
-    switch (kind) {
-      case 'all-unreachable':
-        relationshipSummary = `本机到 Relay 与 ${daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`;
-        break;
-      case 'daemon-offline-on-relay':
-        relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`;
-        break;
-      case 'direct-daemon-reachable': {
+    const summaryByKind: Record<DiagnosticTopologyRelationshipKind, () => string> = {
+      'all-unreachable': () =>
+        `本机到 Relay 与 ${daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`,
+      'daemon-offline-on-relay': () =>
+        `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`,
+      'direct-daemon-reachable': () => {
         const fastest = reachableDirectProbes[outcome.fastestProbeIndex ?? 0]!;
         const relaySuffix = relayDaemonObserved
-          ? relayDaemonOnline
-            ? ' · 双端已注册'
-            : ' · Daemon 未连 Relay'
+          ? (relayDaemonOnline ? ' · 双端已注册' : ' · Daemon 未连 Relay')
           : '';
-        relationshipSummary = `本机 → ${daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayHttpsOk ? `在线 (${relayHttpsRttMs ?? '--'}ms)` : '不可达'}${relaySuffix}。`;
-        break;
-      }
-      case 'relay-p2p-or-turn-reachable': {
+        return `本机 → ${daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayHttpsOk ? `在线 (${relayHttpsRttMs ?? '--'}ms)` : '不可达'}${relaySuffix}。`;
+      },
+      'relay-p2p-or-turn-reachable': () => {
         const avail = [
           p2pReady ? 'WebRTC P2P 打洞' : null,
           turnReady ? 'Relay TURN 中继' : null,
         ]
           .filter(Boolean)
           .join(' / ');
-        relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${daemonDisplayName} 在线；直连 IP 不可达，可通过 ${avail} 接入。`;
-        break;
-      }
-      case 'relay-only-no-data-channel':
-        relationshipSummary = `本机 → Relay ${relayHttpsOk ? '通' : '不通'}，但无可用直连或 WebRTC/TURN 通道到达 ${daemonDisplayName}。`;
-        break;
-    }
+        return `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${daemonDisplayName} 在线；直连 IP 不可达，可通过 ${avail} 接入。`;
+      },
+      'relay-only-no-data-channel': () =>
+        `本机 → Relay ${relayHttpsOk ? '通' : '不通'}，但无可用直连或 WebRTC/TURN 通道到达 ${daemonDisplayName}。`,
+    };
+    const relationshipSummary = summaryByKind[kind]();
     return { kind, relationshipSummary };
   },
 );

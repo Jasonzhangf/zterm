@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 import type { HostSharedGroupStatus } from '../connection/remote-window-shared-group-probe';
 

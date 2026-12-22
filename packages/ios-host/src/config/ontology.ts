@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=ios_host
 export const IOS_HOST_OBJECTS = Object.freeze([
   { object: 'IosHostGateway', idField: 'hostId', authorityStore: 'IosCapacitorAdapter', derivedViews: 'IosHostContract', owner: 'ios_host', stateful: true },

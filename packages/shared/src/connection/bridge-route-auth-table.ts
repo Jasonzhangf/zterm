@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export const BRIDGE_AUTH_CLOSE_CODE_TABLE = Object.freeze([

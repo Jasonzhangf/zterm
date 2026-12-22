@@ -1,3 +1,4 @@
+// @policy-table
 import {
   DEFAULT_FILE_HUB_TTL_MS,
   type FileHubDirectPath,

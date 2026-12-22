@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export type StreamRecoveryUserOp =

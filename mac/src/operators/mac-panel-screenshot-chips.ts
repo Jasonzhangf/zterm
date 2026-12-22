@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
 // @table:transitions object=PanelScreenshot module=mac.panel_screenshot initial=idle

@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 

@@ -1,3 +1,4 @@
+// @policy-table
 interface WasmChip<TTable, THotInput, TOutput> {
   run(table: TTable, input: THotInput): TOutput;
 }

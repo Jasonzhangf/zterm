@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Pure zero-IO OTA update delivery, download completion, and lifecycle FSM operator
  * for zterm Mac & Android updates. Runtime truth is owned by the pure Rust
@@ -238,24 +239,23 @@ export function evaluateAppUpdateOtaTransition(
       shouldReleaseLock: boolean;
     }
   >('app_update_ota_transition', { memory, event, ctx });
-  if (!outcome.ok || !outcome.nextMemory) {
-    return {
-      ok: false,
-      reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
-    };
-  }
-  return {
-    ok: true,
-    plan: {
-      fromState: memory.state,
-      nextState: outcome.nextMemory.state,
-      eventType: event.type,
-      shouldForceRelaunch: outcome.shouldForceRelaunch,
-      shouldReleaseLock: outcome.shouldReleaseLock,
-      reason: outcome.reason,
-      nextMemory: outcome.nextMemory,
-    },
-  };
+  return (!outcome.ok || !outcome.nextMemory)
+    ? {
+        ok: false,
+        reason: outcome.refusalReason || `${event.type} invalid in ${memory.state}`,
+      }
+    : {
+        ok: true,
+        plan: {
+          fromState: memory.state,
+          nextState: outcome.nextMemory.state,
+          eventType: event.type,
+          shouldForceRelaunch: outcome.shouldForceRelaunch,
+          shouldReleaseLock: outcome.shouldReleaseLock,
+          reason: outcome.reason,
+          nextMemory: outcome.nextMemory,
+        },
+      };
 }
 
 export function applyAppUpdateOtaEvent(
@@ -264,6 +264,7 @@ export function applyAppUpdateOtaEvent(
   ctx: AppUpdateOtaEvalContext,
 ): { memory: AppUpdateOtaMemory; plan?: AppUpdateOtaTransitionPlan; refusedReason?: string } {
   const result = evaluateAppUpdateOtaTransition(memory, event, ctx);
-  if (!result.ok) return { memory, refusedReason: result.reason };
-  return { memory: result.plan.nextMemory, plan: result.plan };
+  return result.ok
+    ? { memory: result.plan.nextMemory, plan: result.plan }
+    : { memory, refusedReason: result.reason };
 }

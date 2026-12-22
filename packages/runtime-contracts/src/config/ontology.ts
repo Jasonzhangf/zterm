@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=runtime_contracts
 export const RUNTIME_CONTRACT_OBJECTS = Object.freeze([
   { object: 'RuntimeContractBoundary', idField: 'packageId', authorityStore: 'memory', derivedViews: 'contracts', owner: 'runtime_contracts', stateful: false },

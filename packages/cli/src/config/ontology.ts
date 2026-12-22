@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=zterm_cli
 export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliProcess', idField: 'pid', authorityStore: 'main.ts', derivedViews: 'stdout', owner: 'cli', stateful: true },

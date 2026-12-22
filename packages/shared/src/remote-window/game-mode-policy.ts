@@ -1,3 +1,4 @@
+// @policy-table
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
 import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowInputEventPayload } from '../connection/protocol';
@@ -156,21 +157,20 @@ export function resolveGameModeCapturePolicy(gameMode: boolean): GameModeCapture
 }
 
 export function readClientTargetDisplayPixels(): { widthPx: number; heightPx: number } | null {
-  if (typeof window === 'undefined' || !window.screen) {
-    return null;
-  }
-  const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
-    ? window.devicePixelRatio
-    : 1;
-  const rawW = Number(window.screen.width) * dpr;
-  const rawH = Number(window.screen.height) * dpr;
-  if (!Number.isFinite(rawW) || !Number.isFinite(rawH) || rawW <= 0 || rawH <= 0) {
-    return null;
-  }
-  return {
-    widthPx: Math.round(rawW),
-    heightPx: Math.round(rawH),
-  };
+  const screen = typeof window === 'undefined' ? null : window.screen;
+  return screen ? (() => {
+    const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+      ? window.devicePixelRatio
+      : 1;
+    const rawW = Number(screen.width) * dpr;
+    const rawH = Number(screen.height) * dpr;
+    return Number.isFinite(rawW) && Number.isFinite(rawH) && rawW > 0 && rawH > 0
+      ? {
+          widthPx: Math.round(rawW),
+          heightPx: Math.round(rawH),
+        }
+      : null;
+  })() : null;
 }
 
 export function resolveGameModeCaptureBounds(options: {
@@ -258,19 +258,18 @@ export interface WebGamepadLike {
 export type RemoteGamepadInputEvent = Extract<RemoteWindowInputEventPayload['event'], { kind: 'gamepad' }>;
 
 export function normalizeGamepadAxis(value: number | undefined, invertY: boolean, deadzone = 0.08): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return 0;
-  }
-  const clamped = Math.max(-1, Math.min(1, value));
-  if (Math.abs(clamped) < deadzone) {
-    return 0;
-  }
-  const rescaled = ((Math.abs(clamped) - deadzone) / (1 - deadzone)) * Math.sign(clamped);
-  const oriented = invertY ? -rescaled : rescaled;
-  if (oriented >= 0) {
-    return Math.min(32767, Math.round(oriented * 32767));
-  }
-  return Math.max(-32768, Math.round(oriented * 32768));
+  return typeof value === 'number' && Number.isFinite(value)
+    ? (() => {
+        const clamped = Math.max(-1, Math.min(1, value));
+        const rescaled = ((Math.abs(clamped) - deadzone) / (1 - deadzone)) * Math.sign(clamped);
+        const oriented = invertY ? -rescaled : rescaled;
+        return Math.abs(clamped) < deadzone
+          ? 0
+          : oriented >= 0
+            ? Math.min(32767, Math.round(oriented * 32767))
+            : Math.max(-32768, Math.round(oriented * 32768));
+      })()
+    : 0;
 }
 
 export function projectWebGamepadToInputEvent(
@@ -302,14 +301,15 @@ export function areGamepadEventsEqual(
   a: RemoteGamepadInputEvent | null | undefined,
   b: RemoteGamepadInputEvent | null | undefined,
 ): boolean {
-  if (!a || !b) return false;
-  return a.padIndex === b.padIndex
-    && a.connected === b.connected
-    && a.buttons === b.buttons
-    && a.leftTrigger === b.leftTrigger
-    && a.rightTrigger === b.rightTrigger
-    && a.thumbLx === b.thumbLx
-    && a.thumbLy === b.thumbLy
-    && a.thumbRx === b.thumbRx
-    && a.thumbRy === b.thumbRy;
+  return a && b
+    ? a.padIndex === b.padIndex
+      && a.connected === b.connected
+      && a.buttons === b.buttons
+      && a.leftTrigger === b.leftTrigger
+      && a.rightTrigger === b.rightTrigger
+      && a.thumbLx === b.thumbLx
+      && a.thumbLy === b.thumbLy
+      && a.thumbRx === b.thumbRx
+      && a.thumbRy === b.thumbRy
+    : false;
 }
