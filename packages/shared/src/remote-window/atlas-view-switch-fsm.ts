@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowCanvasLayoutV1, RemoteWindowTiledLayout } from '../connection/remote-window-protocol';
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
@@ -85,36 +86,38 @@ export function resolveNearSquareGrid(
 ): { cols: number; rows: number } {
   const n = Math.max(1, Math.floor(windowCount));
   const tableHit = MULTI_WINDOW_SQUARE_PACK_TABLE.find((entry) => entry.count === n);
-  if (tableHit && Math.abs(cellW / Math.max(1, cellH) - 10 / 12) < 0.05) {
-    return { cols: tableHit.cols, rows: tableHit.rows };
-  }
-  const safeW = Math.max(1, cellW);
-  const safeH = Math.max(1, cellH);
-  let bestCols = 1;
-  let bestRows = n;
-  let bestScore = Number.POSITIVE_INFINITY;
-  for (let cols = 1; cols <= n; cols += 1) {
-    const rows = Math.ceil(n / cols);
-    const totalW = cols * safeW;
-    const totalH = rows * safeH;
-    const area = totalW * totalH;
-    const aspectPenalty = 1 + 0.35 * Math.abs(Math.log(totalW / totalH));
-    const score = area * aspectPenalty;
-    if (score < bestScore) {
-      bestScore = score;
-      bestCols = cols;
-      bestRows = rows;
-    }
-  }
-  return { cols: bestCols, rows: bestRows };
+  return tableHit && Math.abs(cellW / Math.max(1, cellH) - 10 / 12) < 0.05
+    ? { cols: tableHit.cols, rows: tableHit.rows }
+    : (() => {
+      const safeW = Math.max(1, cellW);
+      const safeH = Math.max(1, cellH);
+      let bestCols = 1;
+      let bestRows = n;
+      let bestScore = Number.POSITIVE_INFINITY;
+      for (let cols = 1; cols <= n; cols += 1) {
+        const rows = Math.ceil(n / cols);
+        const totalW = cols * safeW;
+        const totalH = rows * safeH;
+        const area = totalW * totalH;
+        const aspectPenalty = 1 + 0.35 * Math.abs(Math.log(totalW / totalH));
+        const score = area * aspectPenalty;
+        score < bestScore
+          ? (() => {
+            bestScore = score;
+            bestCols = cols;
+            bestRows = rows;
+          })()
+          : undefined;
+      }
+      return { cols: bestCols, rows: bestRows };
+    })();
 }
 
 export function isTargetInAtlasLayout(
   layout: RemoteWindowTiledLayout | null | undefined,
   targetId: string | null | undefined,
 ): boolean {
-  if (!layout || !targetId) return false;
-  return layout.slots.some((s) => s.targetId === targetId);
+  return !layout || !targetId ? false : layout.slots.some((s) => s.targetId === targetId);
 }
 
 /**
@@ -126,15 +129,10 @@ export function isAtlasSlotQuarterScaled(
   slots: ReadonlyArray<{ readonly width: number; readonly height: number }>,
   target: { readonly width: number; readonly height: number } | null | undefined,
 ): boolean {
-  if (!target || slots.length < 2) return false;
-  let maxW = 0;
-  let maxH = 0;
-  for (const slot of slots) {
-    if (slot.width > maxW) maxW = slot.width;
-    if (slot.height > maxH) maxH = slot.height;
-  }
-  if (maxW <= 0 || maxH <= 0) return false;
-  return target.width < maxW * 0.75 || target.height < maxH * 0.75;
+  const maxW = Math.max(0, ...slots.map((slot) => slot.width));
+  const maxH = Math.max(0, ...slots.map((slot) => slot.height));
+  return Boolean(target && slots.length >= 2 && maxW > 0 && maxH > 0)
+    && (target!.width < maxW * 0.75 || target!.height < maxH * 0.75);
 }
 
 export function createInitialAtlasViewMemory(): AtlasViewMemory {
@@ -404,10 +402,9 @@ export function applyAtlasViewSwitchEvent(
     table: ATLAS_VIEW_SWITCH_TRANSITION_TABLE,
     input: { memory, event },
   });
-  if (res.refusedReason) {
-    return { memory, actions: [], refusedReason: res.refusedReason };
-  }
-  return { memory: res.memory, actions: res.actions };
+  return res.refusedReason
+    ? { memory, actions: [], refusedReason: res.refusedReason }
+    : { memory: res.memory, actions: res.actions };
 }
 
 /**
@@ -449,65 +446,61 @@ export function projectTiledLayoutToCanvasLayout(
     allowedTargetIds?: ReadonlyArray<string>;
   },
 ): RemoteWindowCanvasLayoutV1 | null {
-  if (!tiledLayout || !Array.isArray(tiledLayout.slots) || tiledLayout.slots.length === 0) {
-    return null;
-  }
-  const allowedSet = options?.allowedTargetIds && options.allowedTargetIds.length > 0
-    ? new Set(options.allowedTargetIds)
-    : null;
-  const focusSlot = options?.focusTargetId
-    ? tiledLayout.slots.find((s) => s.targetId === options.focusTargetId)
-    : undefined;
-  const effectivePid = options?.activePid && options.activePid > 0
-    ? options.activePid
-    : (focusSlot && focusSlot.pid > 0 ? focusSlot.pid : null);
+  const hasSlots = Boolean(tiledLayout && Array.isArray(tiledLayout.slots) && tiledLayout.slots.length > 0);
+  return hasSlots ? (() => {
+    const layout = tiledLayout!;
+    const allowedSet = options?.allowedTargetIds && options.allowedTargetIds.length > 0
+      ? new Set(options.allowedTargetIds)
+      : null;
+    const focusSlot = options?.focusTargetId
+      ? layout.slots.find((s) => s.targetId === options.focusTargetId)
+      : undefined;
+    const effectivePid = options?.activePid && options.activePid > 0
+      ? options.activePid
+      : (focusSlot && focusSlot.pid > 0 ? focusSlot.pid : null);
 
-  // Strictly filter out any slots outside the current transmission page (e.g., unrelated apps).
-  const pageSlots = tiledLayout.slots.filter((slot) => {
-    if (allowedSet) {
-      return allowedSet.has(slot.targetId) || (effectivePid !== null && slot.pid === effectivePid);
-    }
-    if (effectivePid !== null) {
-      return slot.pid === effectivePid;
-    }
-    return true;
-  });
-  const effectiveSlots = pageSlots.length > 0 ? pageSlots : tiledLayout.slots;
-  const hasSubFrameCrop = effectiveSlots.some((s) => s.nw < 0.995 || s.nh < 0.995);
-  if (effectiveSlots.length < 2 && !hasSubFrameCrop) {
-    return null;
-  }
-  const atlasBoundsKnown = Boolean(
-    options?.atlasBounds
-    && options.atlasBounds.w > 0
-    && options.atlasBounds.h > 0,
-  );
-  const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
-  const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
-  const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
-    ? options.focusTargetId
-    : (effectiveSlots[0]?.targetId || '');
-  return {
-    version: 1,
-    layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
-    atlasBoundsKnown,
-    canvasSize: { width: canvasW, height: canvasH },
-    focusTargetId: resolvedFocusId,
-    windows: effectiveSlots.map((slot, idx) => {
-      const rect = {
-        x: Math.round(slot.nx * canvasW),
-        y: Math.round(slot.ny * canvasH),
-        width: Math.max(1, Math.round(slot.nw * canvasW)),
-        height: Math.max(1, Math.round(slot.nh * canvasH)),
-      };
+    // Strictly filter out any slots outside the current transmission page (e.g., unrelated apps).
+    const pageSlots = layout.slots.filter((slot) => (
+      allowedSet
+        ? (allowedSet.has(slot.targetId) || (effectivePid !== null && slot.pid === effectivePid))
+        : (effectivePid === null || slot.pid === effectivePid)
+    ));
+    const effectiveSlots = pageSlots.length > 0 ? pageSlots : layout.slots;
+    const hasSubFrameCrop = effectiveSlots.some((s) => s.nw < 0.995 || s.nh < 0.995);
+    return effectiveSlots.length < 2 && !hasSubFrameCrop ? null : (() => {
+      const atlasBoundsKnown = Boolean(
+        options?.atlasBounds
+        && options.atlasBounds.w > 0
+        && options.atlasBounds.h > 0,
+      );
+      const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
+      const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
+      const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
+        ? options.focusTargetId
+        : (effectiveSlots[0]?.targetId || '');
       return {
-        windowId: slot.targetId,
-        sourceRectTopLeftPx: rect,
-        canvasRectPx: rect,
-        zIndex: idx,
+        version: 1,
+        layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
+        atlasBoundsKnown,
+        canvasSize: { width: canvasW, height: canvasH },
+        focusTargetId: resolvedFocusId,
+        windows: effectiveSlots.map((slot, idx) => {
+          const rect = {
+            x: Math.round(slot.nx * canvasW),
+            y: Math.round(slot.ny * canvasH),
+            width: Math.max(1, Math.round(slot.nw * canvasW)),
+            height: Math.max(1, Math.round(slot.nh * canvasH)),
+          };
+          return {
+            windowId: slot.targetId,
+            sourceRectTopLeftPx: rect,
+            canvasRectPx: rect,
+            zIndex: idx,
+          };
+        }),
       };
-    }),
-  };
+    })();
+  })() : null;
 }
 
 export const ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE = 0.08;

@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useState } from 'react';
 import {
@@ -269,18 +270,21 @@ export function ConnectionsWorkspacePickerSection({
   const persistAppLaunchShortcuts = (next: RemoteAppLaunchShortcut[]) => {
     setAppLaunchShortcuts(next);
     try {
-      if (typeof window !== 'undefined') {
-        window.localStorage?.setItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY, JSON.stringify(next));
-      }
+      typeof window !== 'undefined'
+        ? window.localStorage?.setItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY, JSON.stringify(next))
+        : undefined;
     } catch {
       // ignore storage quota errors
     }
   };
   const triggerLaunchApp = (appName: string) => {
     const trimmed = appName.trim();
-    if (!trimmed || launchingTargetBusy || !onLaunchWorkspacePickerTarget) return;
-    persistAppLaunchShortcuts(recordRemoteAppLaunchUse(appLaunchShortcuts, trimmed));
-    onLaunchWorkspacePickerTarget({ kind: 'app', appName: trimmed });
+    !trimmed || launchingTargetBusy || !onLaunchWorkspacePickerTarget
+      ? undefined
+      : (() => {
+        persistAppLaunchShortcuts(recordRemoteAppLaunchUse(appLaunchShortcuts, trimmed));
+        onLaunchWorkspacePickerTarget({ kind: 'app', appName: trimmed });
+      })();
   };
   const { top: topAppLaunchShortcuts, rest: restAppLaunchShortcuts } = projectTopRemoteAppLaunchShortcuts(
     appLaunchShortcuts,
@@ -378,7 +382,7 @@ export function ConnectionsWorkspacePickerSection({
               )}
             </div>
           ) : (() => {
-            if (workspaceVirtualCandidate) return null;
+            return workspaceVirtualCandidate ? null : (() => {
             const visibleKinds = resolveVisiblePickerKinds({
               supportsStream: sourceSupportsStream,
               hasBrowserCapability: sourceHasBrowser ?? sourceSupportsStream,
@@ -386,9 +390,10 @@ export function ConnectionsWorkspacePickerSection({
             const visibleOptions = WORKSPACE_PICKER_KIND_OPTIONS.filter((opt) =>
               visibleKinds.includes(opt.id),
             );
-            if (visibleOptions.length === 0) return null;
-            if (visibleOptions.length === 1 && workspacePickerKind === visibleOptions[0]?.id) return null;
-            return (
+            return visibleOptions.length === 0
+              || (visibleOptions.length === 1 && workspacePickerKind === visibleOptions[0]?.id)
+              ? null
+              : (
               <div
                 data-testid="workspace-picker-types"
                 style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 8 }}
@@ -416,6 +421,7 @@ export function ConnectionsWorkspacePickerSection({
                 })}
               </div>
             );
+            })();
           })()}
           {tuiHost ? (
             <div style={{ display: 'grid', gap: 8 }}>
@@ -446,11 +452,9 @@ export function ConnectionsWorkspacePickerSection({
                         outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
                       }}
                       onClick={() => {
-                        if (multiSelectMode && onToggleBatchItem) {
-                          onToggleBatchItem({ key, category: 'tui', label, kind: 'tui-existing', host: tuiHost, sessionId: item.id });
-                        } else {
-                          onResumeSession?.(item.id);
-                        }
+                        multiSelectMode && onToggleBatchItem
+                          ? onToggleBatchItem({ key, category: 'tui', label, kind: 'tui-existing', host: tuiHost, sessionId: item.id })
+                          : onResumeSession?.(item.id);
                       }}
                     >
                       <span>{label}</span>
@@ -501,11 +505,9 @@ export function ConnectionsWorkspacePickerSection({
                           outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
                         }}
                         onClick={() => {
-                          if (multiSelectMode && onToggleBatchItem) {
-                            onToggleBatchItem({ key, category: 'tui', label: name, kind: 'tui-remote', host: tuiHost, sessionName: name });
-                          } else {
-                            onOpenSavedConnection?.(tuiHost, { name });
-                          }
+                          multiSelectMode && onToggleBatchItem
+                            ? onToggleBatchItem({ key, category: 'tui', label: name, kind: 'tui-remote', host: tuiHost, sessionName: name })
+                            : onOpenSavedConnection?.(tuiHost, { name });
                         }}
                       >
                         <span>{name}</span>
@@ -551,11 +553,9 @@ export function ConnectionsWorkspacePickerSection({
                       outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
                     }}
                     onClick={() => {
-                      if (multiSelectMode && onToggleBatchItem) {
-                        onToggleBatchItem({ key, category: 'tui', label: '新建终端会话', kind: 'tui-create', host: tuiHost });
-                      } else {
-                        onOpenSavedConnection?.(tuiHost, { create: true });
-                      }
+                      multiSelectMode && onToggleBatchItem
+                        ? onToggleBatchItem({ key, category: 'tui', label: '新建终端会话', kind: 'tui-create', host: tuiHost })
+                        : onOpenSavedConnection?.(tuiHost, { create: true });
                     }}
                   >
                     <span>新建终端会话</span>
@@ -767,10 +767,12 @@ export function ConnectionsWorkspacePickerSection({
                             placeholder="输入应用名称（如 Safari、Antigravity）"
                             onChange={(event) => setLaunchAppName(event.currentTarget.value)}
                             onKeyDown={(event) => {
-                              if (event.key === 'Enter' && launchAppName.trim() && !launchingTargetBusy) {
-                                triggerLaunchApp(launchAppName);
-                                setLaunchAppName('');
-                              }
+                              event.key === 'Enter' && launchAppName.trim() && !launchingTargetBusy
+                                ? (() => {
+                                  triggerLaunchApp(launchAppName);
+                                  setLaunchAppName('');
+                                })()
+                                : undefined;
                             }}
                             style={{
                               flex: '1 1 160px',
@@ -807,9 +809,12 @@ export function ConnectionsWorkspacePickerSection({
                             disabled={launchingTargetBusy || !launchAppName.trim()}
                             onClick={() => {
                               const name = launchAppName.trim();
-                              if (!name) return;
-                              triggerLaunchApp(name);
-                              setLaunchAppName('');
+                              name
+                                ? (() => {
+                                  triggerLaunchApp(name);
+                                  setLaunchAppName('');
+                                })()
+                                : undefined;
                             }}
                             style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
                           >
@@ -821,16 +826,19 @@ export function ConnectionsWorkspacePickerSection({
                             disabled={!launchAppName.trim()}
                             onClick={() => {
                               const name = launchAppName.trim();
-                              if (!name) return;
-                              persistAppLaunchShortcuts(
-                                upsertRemoteAppLaunchShortcut(appLaunchShortcuts, {
-                                  appName: name,
-                                  label: name,
-                                  shortcutKey: launchShortcutKey,
-                                }),
-                              );
-                              setLaunchAppName('');
-                              setLaunchShortcutKey('');
+                              name
+                                ? (() => {
+                                  persistAppLaunchShortcuts(
+                                    upsertRemoteAppLaunchShortcut(appLaunchShortcuts, {
+                                      appName: name,
+                                      label: name,
+                                      shortcutKey: launchShortcutKey,
+                                    }),
+                                  );
+                                  setLaunchAppName('');
+                                  setLaunchShortcutKey('');
+                                })()
+                                : undefined;
                             }}
                             style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
                           >
@@ -1025,8 +1033,7 @@ export function ConnectionsWorkspacePickerSection({
                       const adaptApps = (workspacePickerTargets ?? []).filter(
                         (item) => item.videoTarget.kind === 'app-window' && item.videoTarget.pid > 0,
                       );
-                      if (adaptApps.length === 0) return null;
-                      return (
+                      return adaptApps.length === 0 ? null : (
                         <label style={{ gridColumn: '1 / -1', display: 'grid', gap: 4 }}>
                           单 APP 适配（可选，放到此虚拟屏并撑满）
                           <select

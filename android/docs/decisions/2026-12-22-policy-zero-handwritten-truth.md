@@ -177,3 +177,18 @@
   - `android/src/lib/harmony-drop-bridge.ts`：drop target 释放、drop items 解析、桥接安装、fetch 失败抛错、text/media 解析与上传文件选择改三元/条件 IIFE。
   - `mac/src/app/operators/mac-host-visibility-policy.ts`：self/loopback 判定、平台分类、server directory 匹配、stream capability 解析与在线过滤改布尔/三元/空值合并。
 - 验证：`android` 7 个测试文件 41 passed；`mac` 2 个测试文件 14 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。
+
+## 第十五批：清零第五批带分支 TS 策略模块（2026-12-22）
+
+- 清零并纳入 `@policy-table` 门禁的 10 个 TS 模块（覆盖 shared / mac / android）：
+  - `packages/shared/src/remote-window/atlas-view-switch-fsm.ts`：近方形网格选择与最大槽位比较改布尔/IIFE，atlas 页面过滤与空布局拒收改三元链，保持原 slot 过滤和 canvas layout 输出形状。
+  - `packages/shared/src/remote-window/host-stream-control.ts`：control option/field、virtual display preset 与 descriptor 归一化改 record 守卫 IIFE，relay app 提取与 descriptor 相等判断改条件表达式。
+  - `packages/shared/src/connection/traversal/socket-helpers.ts`：ICE candidate 字段解析、socket 数据归一化、candidate 序列化、IPv6/Tailscale/RTC-direct 过滤、SSDP candidate 拒绝、timeout 选择与 close/http 分类改三元/布尔表达式。
+  - `packages/shared/src/remote-window/remote-audio-playback.ts`：上游 PCM16 帧编码、`ZAU1` 帧解析、AudioContext 生命周期、调度窗口与 PCM 播放/释放改三元/条件 IIFE，保持零拷贝对齐与溢出回退。
+  - `packages/shared/src/operators/file-hub-chips.ts`：manifest 过期过滤、share segment 校验、device/config 归一化、storage device 提取与合并、share 目录冲突命名、目录条目合入改数组过滤/三元链。
+  - `mac/src/app/operators/panel-screenshot-editor-policy.ts`：马赛克块、箭头/涂抹绘制、裁切与 canvas 上下文抛错、annotation 分派改三元/条件 IIFE。
+  - `mac/src/app/operators/panel-drop-policy.ts`：MIME 集归一化、drag item 事实折叠、overlay label 与 transfer payload 解析改 reduce/三元链，保持 pane tab/transfer/file/text 分类互斥语义。
+  - `android/src/pages/ConnectionsWorkspacePickerSection.tsx`：launch app 持久化与触发、picker kind IIFE、TUI 多选点击、Enter/添加/保存快捷键与 adapt app 列表改三元/条件表达式。
+  - `android/src/lib/workspace-split-tree.ts`：quad pane 压缩、布局校验抛错、quad 关闭 switch 与 split tree 同步/裁剪/投影改三元链与条件 IIFE，保持 invalid pane 抛错与 quad 稳定槽位语义。
+  - `android/src/pages/workspace-stream-target.ts`：应用身份比较、回收窗口 relink、terminal app 判定、虚拟屏 stream target 解析、viewport 测量与虚拟屏尺寸构造改三元/过滤归约。
+- 验证：`packages/shared` build 与 5 个测试文件 59 passed；`android` 3 个测试文件 15 passed；`mac` 2 个测试文件 11 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。

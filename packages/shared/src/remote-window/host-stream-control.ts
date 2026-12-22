@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 import type { RelayRegisteredApp } from '../connection/relay-directory';
 
@@ -63,112 +64,116 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizeControlOption(raw: unknown): HostStreamControlOption | null {
-  if (!isRecord(raw)) return null;
-  const value = typeof raw.value === 'string'
-    ? raw.value
-    : (typeof raw.value === 'number' || typeof raw.value === 'boolean' ? String(raw.value) : '');
-  const label = typeof raw.label === 'string' ? raw.label.trim() : '';
-  if (!value || !label) return null;
-  return {
-    value,
-    label,
-    ...(typeof raw.description === 'string' && raw.description.trim()
-      ? { description: raw.description.trim() }
-      : {}),
-    ...(typeof raw.disabled === 'boolean' ? { disabled: raw.disabled } : {}),
-  };
+  return isRecord(raw) ? (() => {
+    const value = typeof raw.value === 'string'
+      ? raw.value
+      : (typeof raw.value === 'number' || typeof raw.value === 'boolean' ? String(raw.value) : '');
+    const label = typeof raw.label === 'string' ? raw.label.trim() : '';
+    return value && label ? {
+      value,
+      label,
+      ...(typeof raw.description === 'string' && raw.description.trim()
+        ? { description: raw.description.trim() }
+        : {}),
+      ...(typeof raw.disabled === 'boolean' ? { disabled: raw.disabled } : {}),
+    } : null;
+  })() : null;
 }
 
 function normalizeControlField(raw: unknown): HostStreamControlField | null {
-  if (!isRecord(raw)) return null;
-  const key = typeof raw.key === 'string' ? raw.key.trim() : '';
-  const label = typeof raw.label === 'string' ? raw.label.trim() : '';
-  const scopeRaw = typeof raw.scope === 'string' ? raw.scope.trim() : '';
-  const scope: HostStreamControlScope =
-    scopeRaw === 'group' || scopeRaw === 'stream' || scopeRaw === 'host'
-      ? scopeRaw
-      : 'stream';
-  const kind: 'enum' | 'toggle' = raw.kind === 'toggle' ? 'toggle' : 'enum';
-  if (!key || !label) return null;
-  const options = Array.isArray(raw.options)
-    ? raw.options
-        .map(normalizeControlOption)
-        .filter((opt): opt is HostStreamControlOption => opt !== null)
-    : [];
-  const currentValueRaw = raw.currentValue;
-  const currentValue: string | boolean | number | null =
-    typeof currentValueRaw === 'string'
-    || typeof currentValueRaw === 'number'
-    || typeof currentValueRaw === 'boolean'
-      ? currentValueRaw
-      : null;
-  return {
-    key,
-    label,
-    scope,
-    kind,
-    options,
-    currentValue,
-  };
+  return isRecord(raw) ? (() => {
+    const key = typeof raw.key === 'string' ? raw.key.trim() : '';
+    const label = typeof raw.label === 'string' ? raw.label.trim() : '';
+    const scopeRaw = typeof raw.scope === 'string' ? raw.scope.trim() : '';
+    const scope: HostStreamControlScope =
+      scopeRaw === 'group' || scopeRaw === 'stream' || scopeRaw === 'host'
+        ? scopeRaw
+        : 'stream';
+    const kind: 'enum' | 'toggle' = raw.kind === 'toggle' ? 'toggle' : 'enum';
+    const options = Array.isArray(raw.options)
+      ? raw.options
+          .map(normalizeControlOption)
+          .filter((opt): opt is HostStreamControlOption => opt !== null)
+      : [];
+    const currentValueRaw = raw.currentValue;
+    const currentValue: string | boolean | number | null =
+      typeof currentValueRaw === 'string'
+      || typeof currentValueRaw === 'number'
+      || typeof currentValueRaw === 'boolean'
+        ? currentValueRaw
+        : null;
+    return key && label ? {
+      key,
+      label,
+      scope,
+      kind,
+      options,
+      currentValue,
+    } : null;
+  })() : null;
 }
 
 function normalizeVirtualDisplayPreset(raw: unknown): HostVirtualDisplayPreset | null {
-  if (!isRecord(raw)) return null;
-  const label = typeof raw.label === 'string' ? raw.label.trim() : '';
-  const width = typeof raw.width === 'number' && Number.isFinite(raw.width) ? Math.round(raw.width) : 0;
-  const height = typeof raw.height === 'number' && Number.isFinite(raw.height) ? Math.round(raw.height) : 0;
-  if (!label || width < 320 || height < 240) return null;
-  return { label, width, height };
+  return isRecord(raw) ? (() => {
+    const label = typeof raw.label === 'string' ? raw.label.trim() : '';
+    const width = typeof raw.width === 'number' && Number.isFinite(raw.width) ? Math.round(raw.width) : 0;
+    const height = typeof raw.height === 'number' && Number.isFinite(raw.height) ? Math.round(raw.height) : 0;
+    return label && width >= 320 && height >= 240 ? { label, width, height } : null;
+  })() : null;
 }
 
 export function normalizeHostStreamControlDescriptor(raw: unknown): HostStreamControlDescriptor | null {
-  if (!isRecord(raw)) return null;
-  const schemaVersion = typeof raw.schemaVersion === 'number' && Number.isFinite(raw.schemaVersion)
-    ? raw.schemaVersion
-    : 0;
-  if (schemaVersion < 1) return null;
-  const revision = typeof raw.revision === 'number' && Number.isFinite(raw.revision) ? raw.revision : 0;
-  const digest = typeof raw.digest === 'string' ? raw.digest.trim() : '';
-  const capabilities = Array.isArray(raw.capabilities)
-    ? raw.capabilities
-        .map((c) => (typeof c === 'string' ? c.trim() : ''))
-        .filter(Boolean)
-    : [];
-  const groupControls = Array.isArray(raw.groupControls)
-    ? raw.groupControls
-        .map(normalizeControlField)
-        .filter((field): field is HostStreamControlField => field !== null)
-    : [];
-  const streamControls = Array.isArray(raw.streamControls)
-    ? raw.streamControls
-        .map(normalizeControlField)
-        .filter((field): field is HostStreamControlField => field !== null)
-    : [];
-  const virtualDisplayPresets = Array.isArray(raw.virtualDisplayPresets)
-    ? raw.virtualDisplayPresets
-        .map(normalizeVirtualDisplayPreset)
-        .filter((preset): preset is HostVirtualDisplayPreset => preset !== null)
-    : [];
-  return {
-    schemaVersion,
-    revision,
-    digest,
-    capabilities,
-    groupControls,
-    streamControls,
-    virtualDisplayPresets,
-    ...(Array.isArray(raw.activeGroups) ? { activeGroups: raw.activeGroups } : {}),
-    ...(isRecord(raw.currentState) ? { currentState: raw.currentState } : {}),
-  };
+  return isRecord(raw) ? (() => {
+    const schemaVersion = typeof raw.schemaVersion === 'number' && Number.isFinite(raw.schemaVersion)
+      ? raw.schemaVersion
+      : 0;
+    return schemaVersion < 1 ? null : (() => {
+      const revision = typeof raw.revision === 'number' && Number.isFinite(raw.revision) ? raw.revision : 0;
+      const digest = typeof raw.digest === 'string' ? raw.digest.trim() : '';
+      const capabilities = Array.isArray(raw.capabilities)
+        ? raw.capabilities
+            .map((c) => (typeof c === 'string' ? c.trim() : ''))
+            .filter(Boolean)
+        : [];
+      const groupControls = Array.isArray(raw.groupControls)
+        ? raw.groupControls
+            .map(normalizeControlField)
+            .filter((field): field is HostStreamControlField => field !== null)
+        : [];
+      const streamControls = Array.isArray(raw.streamControls)
+        ? raw.streamControls
+            .map(normalizeControlField)
+            .filter((field): field is HostStreamControlField => field !== null)
+        : [];
+      const virtualDisplayPresets = Array.isArray(raw.virtualDisplayPresets)
+        ? raw.virtualDisplayPresets
+            .map(normalizeVirtualDisplayPreset)
+            .filter((preset): preset is HostVirtualDisplayPreset => preset !== null)
+        : [];
+      return {
+        schemaVersion,
+        revision,
+        digest,
+        capabilities,
+        groupControls,
+        streamControls,
+        virtualDisplayPresets,
+        ...(Array.isArray(raw.activeGroups) ? { activeGroups: raw.activeGroups } : {}),
+        ...(isRecord(raw.currentState) ? { currentState: raw.currentState } : {}),
+      };
+    })();
+  })() : null;
 }
 
 export function extractHostStreamControlFromRelayApps(
   apps: readonly RelayRegisteredApp[] | undefined | null,
 ): HostStreamControlDescriptor | null {
-  if (!Array.isArray(apps)) return null;
-  const mediaApp = apps.find((app) => app && app.appId === 'zterm-media' && app.status !== 'offline');
-  if (!mediaApp || !isRecord(mediaApp.metadata)) return null;
-  return normalizeHostStreamControlDescriptor(mediaApp.metadata.streamControl);
+  return Array.isArray(apps) ? (() => {
+    const mediaApp = apps.find((app) => app && app.appId === 'zterm-media' && app.status !== 'offline');
+    return mediaApp && isRecord(mediaApp.metadata)
+      ? normalizeHostStreamControlDescriptor(mediaApp.metadata.streamControl)
+      : null;
+  })() : null;
 }
 
 export function resolveHostStreamControlDescriptor(
@@ -198,10 +203,11 @@ export function areHostStreamControlsEqual(
   a?: HostStreamControlDescriptor | null,
   b?: HostStreamControlDescriptor | null,
 ): boolean {
-  if (!a && !b) return true;
-  if (!a || !b) return false;
-  if (a.digest && b.digest) {
-    return a.digest === b.digest && a.revision === b.revision;
-  }
-  return JSON.stringify(a) === JSON.stringify(b);
+  return !a && !b
+    ? true
+    : !a || !b
+      ? false
+      : a.digest && b.digest
+        ? a.digest === b.digest && a.revision === b.revision
+        : JSON.stringify(a) === JSON.stringify(b);
 }
