@@ -51,6 +51,7 @@
 - `android/docs/decisions/2026-12-22-cli-daemon-management-chips-truth.md`：CLI daemon public manifest/payload compat/Darwin helper probe/read-only preflight 去重为 `zterm-network::cli_daemon_management` Rust 编译期电路
 - `android/docs/decisions/2026-12-22-cli-terminal-session-chips-truth.md`：CLI 终端会话 local command route/connection event route/exit synthesis/stage failure policy 去重为 `zterm-network::cli_terminal_session` Rust 编译期电路
 - `android/docs/decisions/2026-12-22-android-traversal-relay-chips-truth.md`：Android traversal relay 的 15 条 server/store 决策电路去重为 `zterm-network::android_traversal_relay` Rust 编译期电路
+- `android/docs/decisions/2026-12-22-android-session-chips-truth.md`：Android session 上下文/缓冲区/传输的 31 条决策电路去重为 `zterm-network::android_session_chips` Rust 编译期电路，TS 仅留 WASM 薄壳
 - `android/docs/decisions/2026-12-22-receiver-engine-chips-truth.md`：Receiver engine stats fold/health/decode-stall/peer-lifecycle 去重为 `receiver_engine.rs` Rust 编译期电路，TS 薄壳直连 WASM
 - `android/docs/decisions/2026-12-22-recovery-gate-chips-truth.md`：Reconnect/keyframe recovery gate 去重为 `recovery_gate.rs` Rust 编译期电路，TS 薄壳直连 WASM 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-file-transfer-resume-chips-truth.md`：resumable file-transfer proof/chunk 门禁/完成校验/resume 事件/进度/父目录策略芯片（`zterm-network` `file_transfer_resume.rs`）与 `file-transfer-resume.ts` WASM 薄壳边界

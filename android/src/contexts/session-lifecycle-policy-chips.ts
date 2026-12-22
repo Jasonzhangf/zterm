@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmSessionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import type { ReconnectHostCandidate } from '../lib/reconnect-host-fallback';
 import { buildReconnectHostFallback } from '../lib/reconnect-host-fallback';
 import { probeHostReachable } from '../lib/reconnect-host-probe';
@@ -55,72 +54,11 @@ export interface SessionConnectReuseChipOutput {
   readonly purgeStaleOrOrphanedPendingIntent: boolean;
 }
 
-export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: CompositeChip<
-  typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
-  SessionConnectReuseChipInput,
-  SessionConnectReuseChipOutput
-> = bindTypedChips(
-  'session.connect_reuse_disposition.chips',
-  'transport_reuse_plan',
-  'connect_reuse_disposition',
-  [
-    chip<
-      typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
-      SessionConnectReuseChipInput,
-      {
-        readonly source: 'connect' | 'reconnect';
-        readonly reuseAction: 'reuse-open' | 'wait-existing-open' | 'skip' | 'rebuild';
-        readonly planReason: string;
-        readonly purgeStaleOrOrphanedPendingIntent: boolean;
-      }
-    >(
-      'inspect_transport_reuse_plan',
-      'transport_reuse_plan',
-      'normalized_reuse_plan',
-      'Pure',
-      (_ctx, input) => ({
-        source: input.source,
-        reuseAction: input.planAction,
-        planReason: input.planReason,
-        purgeStaleOrOrphanedPendingIntent:
-          input.pendingTransportOpenStale || input.planReason === 'orphaned-pending-open',
-      }),
-    ),
-    chip<
-      typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
-      {
-        readonly source: 'connect' | 'reconnect';
-        readonly reuseAction: 'reuse-open' | 'wait-existing-open' | 'skip' | 'rebuild';
-        readonly planReason: string;
-        readonly purgeStaleOrOrphanedPendingIntent: boolean;
-      },
-      SessionConnectReuseChipOutput
-    >(
-      'decide_connect_reuse_disposition',
-      'normalized_reuse_plan',
-      'connect_reuse_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          source: facts.source,
-          reuseAction: facts.reuseAction,
-        });
-        return {
-          disposition: row.disposition,
-          waitMessage:
-            row.disposition === 'reconnect-wait-existing'
-              ? facts.planReason === 'pending-open'
-                ? 'Waiting for existing websocket open'
-                : 'Waiting for existing websocket handshake'
-              : null,
-          purgeStaleOrOrphanedPendingIntent:
-            row.disposition === 'reconnect-schedule-new'
-            && facts.purgeStaleOrOrphanedPendingIntent,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: WasmSessionChip<typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE, SessionConnectReuseChipInput, SessionConnectReuseChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE; input: SessionConnectReuseChipInput }, SessionConnectReuseChipOutput>('android_session_session_connect_reuse', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Session Close Disposition Policy (@table:decisions + CompositeChip)
@@ -217,73 +155,11 @@ export interface SessionCloseDispositionOutput {
   readonly purgeSessionStores: boolean;
 }
 
-export const SESSION_CLOSE_DISPOSITION_CHIPS: CompositeChip<
-  typeof SESSION_CLOSE_DISPOSITION_TABLE,
-  SessionCloseDispositionInput,
-  SessionCloseDispositionOutput
-> = bindTypedChips(
-  'session.close_disposition.chips',
-  'session_close_context',
-  'session_close_disposition',
-  [
-    chip<
-      typeof SESSION_CLOSE_DISPOSITION_TABLE,
-      SessionCloseDispositionInput,
-      {
-        readonly preserveTargetTransport: boolean;
-        readonly canSendStopFrame: boolean;
-        readonly isLastTargetSession: boolean;
-      }
-    >(
-      'inspect_session_close_context',
-      'session_close_context',
-      'normalized_close_context',
-      'Pure',
-      (_ctx, input) => ({
-        preserveTargetTransport: input.preserveTargetTransport,
-        canSendStopFrame: input.socketOpen && input.channelMessageOpen,
-        isLastTargetSession: input.targetSessionCount <= 1,
-      }),
-    ),
-    chip<
-      typeof SESSION_CLOSE_DISPOSITION_TABLE,
-      {
-        readonly preserveTargetTransport: boolean;
-        readonly canSendStopFrame: boolean;
-        readonly isLastTargetSession: boolean;
-      },
-      SessionCloseDispositionOutput
-    >(
-      'decide_session_close_disposition',
-      'normalized_close_context',
-      'session_close_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          preserveTargetTransport: facts.preserveTargetTransport,
-          canSendStopFrame: facts.canSendStopFrame,
-          isLastTargetSession: facts.isLastTargetSession,
-        });
-        const stopFramePayload =
-          row.stopFrameKind === 'unsubscribe-body'
-            ? JSON.stringify({
-                type: 'body-subscription',
-                payload: { version: 1, subscribed: false },
-              })
-            : row.stopFrameKind === 'close-session'
-              ? JSON.stringify({ type: 'close' })
-              : null;
-        return {
-          stopFramePayload,
-          markManualClosed: row.markManualClosed,
-          shouldCloseSocket: row.shouldCloseSocket,
-          shouldCloseControlSocket: row.shouldCloseControlSocket,
-          purgeSessionStores: row.purgeSessionStores,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_CLOSE_DISPOSITION_CHIPS: WasmSessionChip<typeof SESSION_CLOSE_DISPOSITION_TABLE, SessionCloseDispositionInput, SessionCloseDispositionOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof SESSION_CLOSE_DISPOSITION_TABLE; input: SessionCloseDispositionInput }, SessionCloseDispositionOutput>('android_session_session_close_disposition', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Schedule Reconnect Gate (@table:decisions + CompositeChip)
@@ -365,77 +241,11 @@ export const SESSION_SCHEDULE_RECONNECT_COLD_SLOT = Object.freeze({
   maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
 });
 
-export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: CompositeChip<
-  typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
-  SessionScheduleReconnectGateInput,
-  SessionScheduleReconnectGateOutput
-> = bindTypedChips(
-  'session.schedule_reconnect_gate.chips',
-  'schedule_reconnect_request',
-  'schedule_reconnect_decision',
-  [
-    chip<
-      typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
-      SessionScheduleReconnectGateInput,
-      {
-        readonly blockedByManualOrHost: boolean;
-        readonly retryable: boolean;
-        readonly autoReconnectAllowed: boolean;
-        readonly nextAttempt: number;
-        readonly nextDelayMs: number | null;
-        readonly exceededMaxAttempts: boolean;
-      }
-    >(
-      'evaluate_reconnect_budget_and_eligibility',
-      'schedule_reconnect_request',
-      'evaluated_reconnect_eligibility',
-      'Pure',
-      (ctx, input) => {
-        const nextAttempt = input.resetAttempt ? 0 : input.existingAttempt;
-        const nextDelayMs = input.immediate ? 0 : input.existingNextDelayMs;
-        const maxAttempts = input.maxAttempts ?? ctx.maxReconnectAttempts;
-        return {
-          blockedByManualOrHost: input.isManualClosed || !input.hasTransportHost,
-          retryable: input.retryable,
-          autoReconnectAllowed: input.autoReconnectAllowed,
-          nextAttempt,
-          nextDelayMs,
-          exceededMaxAttempts: nextAttempt >= maxAttempts,
-        };
-      },
-    ),
-    chip<
-      typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
-      {
-        readonly blockedByManualOrHost: boolean;
-        readonly retryable: boolean;
-        readonly autoReconnectAllowed: boolean;
-        readonly nextAttempt: number;
-        readonly nextDelayMs: number | null;
-        readonly exceededMaxAttempts: boolean;
-      },
-      SessionScheduleReconnectGateOutput
-    >(
-      'decide_schedule_reconnect_action',
-      'evaluated_reconnect_eligibility',
-      'schedule_reconnect_decision',
-      'Pure',
-      (ctx, facts) => {
-        const row = l0TableDecide(ctx.table, {
-          blockedByManualOrHost: facts.blockedByManualOrHost,
-          retryable: facts.retryable,
-          autoReconnectAllowed: facts.autoReconnectAllowed,
-          exceededMaxAttempts: facts.exceededMaxAttempts,
-        });
-        return {
-          action: row.action,
-          nextAttempt: facts.nextAttempt,
-          nextDelayMs: facts.nextDelayMs,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: WasmSessionChip<typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT, SessionScheduleReconnectGateInput, SessionScheduleReconnectGateOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT; input: SessionScheduleReconnectGateInput }, SessionScheduleReconnectGateOutput>('android_session_session_schedule_reconnect', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Diagnostic Reconnect Host Probe Helper

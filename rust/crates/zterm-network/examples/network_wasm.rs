@@ -232,6 +232,29 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::android_session_chips::{
+    android_session_buffer_frame_repair_preflight_chips,
+    android_session_buffer_head_pull_plan_chips, android_session_buffer_post_apply_followup_chips,
+    android_session_buffer_pull_suppression_chips, android_session_buffer_sync_epoch_gate_chips,
+    android_session_frame_rejection_disposition_chips, android_session_full_tail_authority_chips,
+    android_session_mux_channel_close_chips, android_session_mux_channel_control_status_chips,
+    android_session_post_apply_visible_range_chips,
+    android_session_remote_window_media_ice_route_chips,
+    android_session_remote_window_payload_envelope_chips,
+    android_session_remote_window_stream_start_preflight_chips,
+    android_session_remote_window_transport_poll_chips,
+    android_session_session_close_disposition_chips, android_session_session_connect_reuse_chips,
+    android_session_session_http_transfer_eligibility_chips,
+    android_session_session_http_transfer_response_chips, android_session_session_image_paste_lane_chips,
+    android_session_session_live_buffer_admission_chips, android_session_session_mux_channel_opened_chips,
+    android_session_session_mux_open_intent_chips, android_session_session_mux_ready_dispatch_chips,
+    android_session_session_paste_transport_recovery_chips,
+    android_session_session_schedule_reconnect_chips, android_session_session_target_paste_receipt_chips,
+    android_session_target_mux_channel_failure_chips, android_session_target_network_probe_admission_chips,
+    android_session_target_network_probe_failure_route_chips,
+    android_session_target_network_signal_sweep_chips, android_session_target_socket_failure_route_chips,
+    SessionValueRequest, DEFAULT_ANDROID_SESSION_COLD_POLICY,
+};
 use zterm_network::android_traversal_relay::{
     android_relay_client_peer_admit_chips, android_relay_client_signal_forward_chips,
     android_relay_device_stream_frame_chips, android_relay_host_envelope_route_chips,
@@ -1677,6 +1700,161 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_daemon_management_readonly_preflight" => {
             let r: CliDaemonReadOnlyPreflightRequest = parse(req)?;
             let out: CliDaemonReadOnlyPreflightOutput = cli_daemon_management_readonly_preflight_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_remote_window_stream_start_preflight" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_remote_window_stream_start_preflight_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_target_network_probe_failure_route" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_target_network_probe_failure_route_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_http_transfer_eligibility" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_http_transfer_eligibility_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_paste_transport_recovery" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_paste_transport_recovery_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_remote_window_payload_envelope" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_remote_window_payload_envelope_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_http_transfer_response" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_http_transfer_response_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_target_network_probe_admission" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_target_network_probe_admission_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_buffer_frame_repair_preflight" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_buffer_frame_repair_preflight_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_remote_window_media_ice_route" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_remote_window_media_ice_route_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_live_buffer_admission" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_live_buffer_admission_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_remote_window_transport_poll" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_remote_window_transport_poll_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_target_paste_receipt" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_target_paste_receipt_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_frame_rejection_disposition" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_frame_rejection_disposition_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_target_socket_failure_route" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_target_socket_failure_route_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_target_network_signal_sweep" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_target_network_signal_sweep_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_buffer_post_apply_followup" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_buffer_post_apply_followup_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_schedule_reconnect" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_schedule_reconnect_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_mux_channel_control_status" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_mux_channel_control_status_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_target_mux_channel_failure" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_target_mux_channel_failure_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_mux_channel_opened" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_mux_channel_opened_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_mux_ready_dispatch" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_mux_ready_dispatch_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_close_disposition" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_close_disposition_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_post_apply_visible_range" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_post_apply_visible_range_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_image_paste_lane" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_image_paste_lane_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_buffer_pull_suppression" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_buffer_pull_suppression_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_mux_open_intent" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_mux_open_intent_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_buffer_sync_epoch_gate" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_buffer_sync_epoch_gate_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_buffer_head_pull_plan" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_buffer_head_pull_plan_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_session_connect_reuse" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_session_connect_reuse_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_full_tail_authority" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_full_tail_authority_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_session_mux_channel_close" => {
+            let r: SessionValueRequest = parse(req)?;
+            let out: serde_json::Value = android_session_mux_channel_close_chips().run(&DEFAULT_ANDROID_SESSION_COLD_POLICY, r)?;
             to_json(&out)
         }
         "android_relay_http_auth_gate" => {
