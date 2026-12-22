@@ -232,6 +232,15 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::cli_daemon_management::{
+    cli_daemon_management_native_probe_chips, cli_daemon_management_payload_compat_chips,
+    cli_daemon_management_public_manifest_chips, cli_daemon_management_readonly_preflight_chips,
+    CliDaemonNativeProbeOutput, CliDaemonNativeProbeRequest,
+    CliDaemonPayloadCompatOutput, CliDaemonPayloadCompatRequest,
+    CliDaemonPublicManifestOutput, CliDaemonPublicManifestRequest,
+    CliDaemonReadOnlyPreflightOutput, CliDaemonReadOnlyPreflightRequest,
+    DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY,
+};
 use zterm_network::cli_app_messaging::{
     cli_app_messaging_cli_error_code_chips, cli_app_messaging_file_chunk_step_chips,
     cli_app_messaging_file_start_continuation_chips, cli_app_messaging_frame_exit_code_chips,
@@ -1629,6 +1638,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_app_messaging_file_chunk_step" => {
             let r: CliAppFileChunkStepRequest = parse(req)?;
             let out: CliAppFileChunkStepOutput = cli_app_messaging_file_chunk_step_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_daemon_management_public_manifest" => {
+            let r: CliDaemonPublicManifestRequest = parse(req)?;
+            let out: CliDaemonPublicManifestOutput = cli_daemon_management_public_manifest_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_daemon_management_payload_compat" => {
+            let r: CliDaemonPayloadCompatRequest = parse(req)?;
+            let out: CliDaemonPayloadCompatOutput = cli_daemon_management_payload_compat_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_daemon_management_native_probe" => {
+            let r: CliDaemonNativeProbeRequest = parse(req)?;
+            let out: CliDaemonNativeProbeOutput = cli_daemon_management_native_probe_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_daemon_management_readonly_preflight" => {
+            let r: CliDaemonReadOnlyPreflightRequest = parse(req)?;
+            let out: CliDaemonReadOnlyPreflightOutput = cli_daemon_management_readonly_preflight_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_mirror_effective_bounds" => {
