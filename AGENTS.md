@@ -57,6 +57,7 @@
 - `android/docs/decisions/2026-12-22-android-workspace-chips-truth.md`：Android Workspace/Connections/Tmux/FileTransfer 的 51 处表决策迁入 `zterm-network::android_workspace_chips` 6 个 composite chips，TS 仅留冷表与 WASM 薄壳
 - `android/docs/decisions/2026-12-22-android-legacy-chips-truth.md`：Android 5 个 legacy `bindTypedChips` 文件（21 条电路）与 Remote Window/Terminal 残余表决策迁入 `zterm-network::android_workspace_chips` WASM 决策薄壳
 - `android/docs/decisions/2026-12-22-android-settings-filehub-controlcenter-chips-truth.md`：Android Settings/FileHub/ControlCenter/Misc 的 15 处表决策迁入 `zterm-network::android_workspace_chips` WASM 决策薄壳（新增 `state_fact_unique`）
+- `android/docs/decisions/2026-12-22-harmony-ios-host-chips-truth.md`：HarmonyOS 进入 AppSDK 治理单元（`harmony/.appsdk` + `harmony/src` 契约/Ontology）；iOS host 生命周期、AppState、IME、权限与控制字段检查迁入 5 个 `host_chips` WASM 芯片
 - `android/docs/decisions/2026-12-22-windows-android-policy-chips-truth.md`：Windows profile/workspace 纯策略迁入 5 个 `host_chips` WASM 芯片，Android route/connection state machine 纯策略表与判定在 `phase2_core.rs` 扩为受治理 4-slot 电路（foreground/mux/rank/probe/fast-relay/host-resolve/state-transition 7 个芯片）
 - `android/docs/decisions/2026-12-22-shared-business-table-chips-truth.md`：Shared 剩余 7 个业务表文件的决策迁入 `zterm-network::shared_business_chips` 与既有 workspace 表匹配芯片（终端缓存窗口/对齐/更新类型 3 个芯片 + 预览轨/图集/宿主控制/传输 Hub 表匹配），TS 不再直接 `decideRow`/`l0TableDecide`
 - `android/docs/decisions/2026-12-22-mac-window-layout-chips-truth.md`：macOS 窗口/布局 8 个纯算子与残余表策略迁入 `zterm-network::mac_chips` Rust 编译期电路，Electron 主进程经 dist 子路径消费 WASM，TS 仅留薄壳

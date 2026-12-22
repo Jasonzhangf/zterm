@@ -8,27 +8,13 @@ import type {
   RuntimeGateway,
   RuntimeSnapshot,
 } from '@zterm/runtime-contracts';
+import { IOS_CONTROL_PAYLOAD_CHIP, IOS_HOST_LIFECYCLE_SIGNAL_CHIP } from './operators/host-validation-chips.ts';
 
 export const IOS_COMMAND_CHANNEL = 'zterm:ios:command' as const;
 export const IOS_EVENT_CHANNEL = 'zterm:ios:event' as const;
 export const IOS_SNAPSHOT_CHANNEL = 'zterm:ios:snapshot' as const;
 
 const KNOWN_COMMANDS = new Set(['session.open', 'session.close', 'session.list']);
-const CONTROL_KEYS = new Set([
-  'connected',
-  'connectionType',
-  'connectivity',
-  'debug',
-  'health',
-  'metadata',
-  'provider',
-  'retry',
-  'scope',
-  'snapshot',
-  'stopless',
-  'servertool',
-  'transport',
-]);
 
 export interface IosCommandWire {
   readonly commandType: string;
@@ -63,15 +49,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function assertBusinessPayload(value: unknown, field: string): void {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => assertBusinessPayload(item, `${field}[${index}]`));
-    return;
-  }
-  if (!isRecord(value)) return;
-  for (const [key, child] of Object.entries(value)) {
-    if (CONTROL_KEYS.has(key)) throw new TypeError(`${field} contains control field: ${key}`);
-    assertBusinessPayload(child, `${field}.${key}`);
-  }
+  const validation = IOS_CONTROL_PAYLOAD_CHIP.run({ payload: value });
+  if (validation.ok) return;
+  const offendingField = validation.offendingPath ? `${field}.${validation.offendingPath}` : field;
+  throw new TypeError(`${offendingField} contains control field: ${validation.offendingKey}`);
 }
 
 function parseJson(value: string, field: string): Record<string, unknown> {
@@ -141,7 +122,7 @@ export function decodeIosSnapshot(value: string): IosSnapshotWire {
 export type IosLifecycleSignal = 'foreground-resume' | 'background-entered';
 
 export function isIosLifecycleSignal(value: unknown): value is IosLifecycleSignal {
-  return value === 'foreground-resume' || value === 'background-entered';
+  return IOS_HOST_LIFECYCLE_SIGNAL_CHIP.run({ value }).valid;
 }
 
 export class IosHostGateway implements RuntimeGateway {

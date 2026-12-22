@@ -3,6 +3,8 @@
  * Owns: typed permission state projection from Capacitor Permissions plugin.
  * Forbidden: raw native objects, UI truth, domain state, terminal data stream.
  */
+import { IOS_PERMISSION_VALIDATION_CHIP } from './operators/host-validation-chips.ts';
+
 export type IosPermissionKind = 'camera' | 'microphone' | 'location' | 'notification';
 
 export type IosPermissionState = 'granted' | 'denied' | 'prompt' | 'restricted';
@@ -17,19 +19,12 @@ export interface IosPermissionsBridge {
   request(permission: IosPermissionKind): Promise<IosPermissionState>;
 }
 
-const PERMISSION_KINDS = new Set<IosPermissionKind>(['camera', 'microphone', 'location', 'notification']);
-
 function isPermissionKind(value: unknown): value is IosPermissionKind {
-  return typeof value === 'string' && PERMISSION_KINDS.has(value as IosPermissionKind);
+  return IOS_PERMISSION_VALIDATION_CHIP.run({ field: 'kind', value }).valid;
 }
 
 function isPermissionState(value: unknown): value is IosPermissionState {
-  return (
-    value === 'granted' ||
-    value === 'denied' ||
-    value === 'prompt' ||
-    value === 'restricted'
-  );
+  return IOS_PERMISSION_VALIDATION_CHIP.run({ field: 'state', value }).valid;
 }
 
 export function validatePermissionKind(kind: unknown): IosPermissionKind {

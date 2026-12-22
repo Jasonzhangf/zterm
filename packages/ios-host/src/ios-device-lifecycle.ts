@@ -4,6 +4,10 @@
  * Forbidden: raw native objects, UI truth, domain state, terminal data stream.
  */
 import type { Disposable } from '@zterm/runtime-contracts';
+import {
+  IOS_APP_STATE_PROJECTION_CHIP,
+  IOS_DEVICE_LIFECYCLE_SIGNAL_CHIP,
+} from './operators/host-validation-chips.ts';
 
 export const IOS_LIFECYCLE_CHANNEL = 'zterm:ios:lifecycle' as const;
 
@@ -15,13 +19,7 @@ export type IosDeviceLifecycleSignal =
   | 'network-status-change';
 
 export function isIosDeviceLifecycleSignal(value: unknown): value is IosDeviceLifecycleSignal {
-  return (
-    value === 'foreground-resume' ||
-    value === 'background-entered' ||
-    value === 'memory-warning' ||
-    value === 'low-battery' ||
-    value === 'network-status-change'
-  );
+  return IOS_DEVICE_LIFECYCLE_SIGNAL_CHIP.run({ value }).valid;
 }
 
 /** Projects a Capacitor AppState change into a typed iOS device lifecycle signal. */
@@ -30,9 +28,16 @@ export function projectAppStateChange(appState: {
   isMultiTasking: boolean;
   batteryLevel?: number;
 }): IosDeviceLifecycleSignal {
-  if (!appState.isActive) return 'background-entered';
-  if (appState.batteryLevel !== undefined && appState.batteryLevel < 0.2) return 'low-battery';
-  return 'foreground-resume';
+  const hasState = typeof appState === 'object' && appState !== null;
+  if (!hasState) throw new TypeError('appState is required');
+  const projection = IOS_APP_STATE_PROJECTION_CHIP.run({
+    hasState,
+    isActive: appState.isActive === true,
+    batteryLevelPresent: appState.batteryLevel !== undefined,
+    batteryLevel: appState.batteryLevel ?? 0,
+  });
+  if (projection.invalid) throw new TypeError('appState is required');
+  return projection.signal;
 }
 
 export interface IosDeviceLifecycleBridge {
