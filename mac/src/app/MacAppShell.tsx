@@ -42,6 +42,7 @@ import {
 } from './runtime/MacRuntimeRegistry';
 import {
   buildMacServerDirectorySessionKey,
+  fetchMacHostHealthMediaLoad,
   fetchMacServerDirectoryLiveSessionSnapshot,
   projectMacServerDirectory,
   resolveMacServerDirectoryOpenIntent,
@@ -767,6 +768,7 @@ export function MacAppShell(props: MacAppShellProps) {
   const [macOtaProgressLabel, setMacOtaProgressLabel] = useState<string>('');
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
+  const [healthMediaAvailableByServerId, setHealthMediaAvailableByServerId] = useState<Record<string, boolean>>({});
   const [, setRuntimeEnsureRevision] = useState(0);
   useEffect(() => {
     if (props.__workbenchSetter) {
@@ -840,9 +842,52 @@ export function MacAppShell(props: MacAppShellProps) {
     relayDevices: relayAccount?.directory?.devices,
     liveSessions: Object.values(serverLiveSessions),
     refreshStates: serverRefreshStates,
+    healthMediaAvailableByServerId,
     openSessionKeys,
     selectedServerId,
-  }), [bridgeSettings, hosts, openSessionKeys, relayAccount?.directory?.devices, selectedServerId, serverLiveSessions, serverRefreshStates]);
+  }), [bridgeSettings, healthMediaAvailableByServerId, hosts, openSessionKeys, relayAccount?.directory?.devices, selectedServerId, serverLiveSessions, serverRefreshStates]);
+  const healthProbeKeySig = useMemo(
+    () => serverDirectoryProjection.servers
+      .filter((server) => server.isOnline && Boolean(server.targetHost?.trim()))
+      .map((server) => `${server.id}:${server.targetHost.trim()}:${server.targetPort || DEFAULT_BRIDGE_PORT}`)
+      .join('|'),
+    [serverDirectoryProjection.servers],
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof fetch !== 'function' || !healthProbeKeySig) return undefined;
+    const probeTargets = serverDirectoryServersRef.current.filter(
+      (server) => server.isOnline && Boolean(server.targetHost?.trim()),
+    );
+    if (probeTargets.length === 0) return undefined;
+    let cancelled = false;
+    const probeAll = async () => {
+      const updates: Record<string, boolean> = {};
+      await Promise.all(
+        probeTargets.map(async (server) => {
+          const load = await fetchMacHostHealthMediaLoad(server.targetHost, server.targetPort, 1500);
+          if (typeof load?.mediaAvailable === 'boolean') {
+            updates[server.id] = load.mediaAvailable;
+          }
+        }),
+      );
+      if (cancelled || Object.keys(updates).length === 0) return;
+      setHealthMediaAvailableByServerId((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [id, available] of Object.entries(updates)) {
+          if (next[id] !== available) {
+            next[id] = available;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+    void probeAll();
+    return () => {
+      cancelled = true;
+    };
+  }, [healthProbeKeySig]);
   useEffect(() => {
     const off = (window as unknown as { ztermMac?: { menu?: { onNewTab?: (cb: () => void) => () => void } } })
       .ztermMac?.menu?.onNewTab?.(() => {

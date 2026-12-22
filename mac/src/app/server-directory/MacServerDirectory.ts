@@ -7,7 +7,6 @@ import {
   fetchTmuxSessions,
   formatBridgeEndpoint,
   getResolvedSessionName,
-  resolveHostStreamCapability,
   sortBridgeServers,
   type BridgeServerPreset,
   type BridgeSettings,
@@ -16,7 +15,11 @@ import {
   type RelayDirectoryDevice,
   type RelayEndpointCandidate,
 } from '@zterm/shared';
-import { resolveMacHostOnlineStatus } from '../operators/mac-host-visibility-policy';
+import {
+  isLoopbackBridgeHost,
+  resolveHostStreamCapable,
+  resolveMacHostOnlineStatus,
+} from '../operators/mac-host-visibility-policy';
 
 export const macHostThumbnailSignalChannel = createTypedSignalChannel<void>();
 
@@ -48,6 +51,7 @@ export interface MacServerDirectoryServer {
   platform?: string;
   daemonVersion?: string;
   supportsStream: boolean;
+  healthMediaAvailable?: boolean;
   targetHost: string;
   targetPort: number;
   authToken?: string;
@@ -84,6 +88,7 @@ export interface MacServerDirectoryInput {
   relayDevices?: RelayDirectoryDevice[];
   liveSessions?: MacServerDirectoryLiveSessionSnapshot[];
   refreshStates?: Record<string, MacServerDirectoryRefreshState>;
+  healthMediaAvailableByServerId?: Readonly<Record<string, boolean | undefined>>;
   openSessionKeys?: string[];
   selectedServerId?: string | null;
 }
@@ -282,8 +287,10 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
     const projectedLiveSessions = collectLiveSessions(server.id, liveSessions, openSessionKeys);
     const refreshStatus = refreshStates[server.id]?.status;
     const hasRelayPresence = typeof relayMatch?.daemon?.presence?.connected === 'boolean';
+    const isLoopback = isLoopbackBridgeHost(server.targetHost);
     const isOnline = resolveMacHostOnlineStatus({
       refreshStatus: refreshStatus ?? 'idle',
+      isLoopback,
       hasRelayPresence,
       relayConnected: relayMatch?.daemon?.presence?.connected === true,
       hasOnlineTag: matchingHosts.some((host) => host.tags?.includes('online')),
@@ -292,18 +299,34 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       directoryIsOnline: false,
       hasLiveSessions: projectedLiveSessions.length > 0,
     });
-    const hasExplicitStreamCap = Boolean(
-      primaryHost?.streamControl
-      || primaryHost?.hostCapabilities?.some((cap) => {
-        const key = cap.trim().toLowerCase();
-        return key === 'remote-window-stream' || key === 'zterm-media';
-      }),
+    const healthMediaAvailable = input.healthMediaAvailableByServerId?.[server.id];
+    const capabilityHost: Host = primaryHost
+      ? {
+        ...primaryHost,
+        bridgeHost: primaryHost.bridgeHost || server.targetHost,
+        bridgePort: primaryHost.bridgePort || server.targetPort,
+        hostPlatform: platform,
+        hostAppVersion: daemonVersion,
+      }
+      : {
+        id: server.id,
+        createdAt: 0,
+        name: server.name || server.targetHost,
+        bridgeHost: server.targetHost,
+        bridgePort: server.targetPort,
+        sessionName: 'main',
+        authType: 'password',
+        tags: [],
+        pinned: false,
+        hostPlatform: platform,
+        hostAppVersion: daemonVersion,
+      };
+    const supportsStream = resolveHostStreamCapable(
+      capabilityHost,
+      undefined,
+      healthMediaAvailable,
+      relayMatch?.daemon?.apps,
     );
-    const supportsStream = resolveHostStreamCapability({
-      platform,
-      daemonVersion,
-      relayApps: relayMatch?.daemon?.apps,
-    }) || hasExplicitStreamCap;
     return {
       id: server.id,
       name: (server.name && server.name !== server.targetHost ? server.name : primaryHost?.name?.trim()) || server.targetHost,
@@ -312,6 +335,7 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       platform,
       daemonVersion,
       supportsStream,
+      ...(typeof healthMediaAvailable === 'boolean' ? { healthMediaAvailable } : {}),
       targetHost: server.targetHost,
       targetPort: server.targetPort,
       authToken: server.authToken,
