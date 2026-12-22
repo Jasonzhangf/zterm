@@ -46,6 +46,7 @@ pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
 pub mod cli_client;
 pub mod cli_hub;
+pub mod cli_sync;
 pub mod hub_policy;
 pub mod remote_window_stream;
 pub mod stream_recovery;

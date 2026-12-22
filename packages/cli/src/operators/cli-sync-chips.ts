@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliSyncChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Sync Publish File Delta Policy
@@ -65,59 +64,18 @@ interface ClassifiedCliSyncPublishEntryFacts {
   readonly matchesPrevDigestAndSize: boolean;
 }
 
-export const CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS: CompositeChip<
+export const CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS: WasmCliSyncChip<
   readonly CliSyncPublishEntryDiffRow[],
   CliSyncPublishEntryDiffHotInput,
   CliSyncPublishEntryAction
-> = bindTypedChips(
-  'cli_sync.publish_entry_diff.chips',
-  'sync_publish_entry_delta_facts',
-  'sync_publish_entry_action',
-  [
-    chip<
-      readonly CliSyncPublishEntryDiffRow[],
-      CliSyncPublishEntryDiffHotInput,
-      ClassifiedCliSyncPublishEntryFacts
-    >(
-      'classify_sync_publish_entry_delta',
-      'sync_publish_entry_delta_facts',
-      'classified_sync_publish_entry_facts',
-      'Pure',
-      (_table, input) => ({
-        force: input.force,
-        hasPrevEntry: input.hasPrevEntry,
-        matchesPrevDigestAndSize:
-          input.hasPrevEntry
-          && input.prevSha256 === input.currentSha256
-          && input.prevSize === input.currentSize,
-      }),
-    ),
-    chip<
-      readonly CliSyncPublishEntryDiffRow[],
-      ClassifiedCliSyncPublishEntryFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSyncPublishEntryDiffRow[]; input: CliSyncPublishEntryDiffHotInput },
       CliSyncPublishEntryAction
-    >(
-      'decide_sync_publish_entry_action',
-      'classified_sync_publish_entry_facts',
-      'sync_publish_entry_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.force === facts.force
-            && (
-              candidate.hasPrevEntry === undefined
-              || candidate.hasPrevEntry === facts.hasPrevEntry
-            )
-            && (
-              candidate.matchesPrevDigestAndSize === undefined
-              || candidate.matchesPrevDigestAndSize === facts.matchesPrevDigestAndSize
-            ),
-        ).action,
-    ),
-  ],
-);
+    >('cli_sync_publish_entry_diff', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Sync Pull File Disposition Policy
@@ -198,68 +156,18 @@ interface ClassifiedCliSyncPullEntryFacts {
   readonly cachedEntryMatchesStatAndSha: boolean;
 }
 
-export const CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS: CompositeChip<
+export const CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS: WasmCliSyncChip<
   readonly CliSyncPullEntryDispositionRow[],
   CliSyncPullEntryDispositionHotInput,
   CliSyncPullEntryDisposition
-> = bindTypedChips(
-  'cli_sync.pull_entry_disposition.chips',
-  'sync_pull_entry_local_facts',
-  'sync_pull_entry_disposition',
-  [
-    chip<
-      readonly CliSyncPullEntryDispositionRow[],
-      CliSyncPullEntryDispositionHotInput,
-      ClassifiedCliSyncPullEntryFacts
-    >(
-      'classify_sync_pull_entry_local_facts',
-      'sync_pull_entry_local_facts',
-      'classified_sync_pull_entry_facts',
-      'Pure',
-      (_table, input) => {
-        const localFileMatchesExpectedSize =
-          input.localIsFile && input.localSize === input.expectedSize;
-        return {
-          matchesPreservePattern: input.matchesPreservePattern,
-          force: input.force,
-          localFileMatchesExpectedSize,
-          cachedEntryMatchesStatAndSha:
-            localFileMatchesExpectedSize
-            && input.cachedSize === input.expectedSize
-            && input.cachedMtimeMs === input.localMtimeTruncMs
-            && input.cachedSha256 === input.expectedSha256,
-        };
-      },
-    ),
-    chip<
-      readonly CliSyncPullEntryDispositionRow[],
-      ClassifiedCliSyncPullEntryFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSyncPullEntryDispositionRow[]; input: CliSyncPullEntryDispositionHotInput },
       CliSyncPullEntryDisposition
-    >(
-      'decide_sync_pull_entry_disposition',
-      'classified_sync_pull_entry_facts',
-      'sync_pull_entry_disposition',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.matchesPreservePattern === facts.matchesPreservePattern
-            && (candidate.force === undefined || candidate.force === facts.force)
-            && (
-              candidate.localFileMatchesExpectedSize === undefined
-              || candidate.localFileMatchesExpectedSize
-                === facts.localFileMatchesExpectedSize
-            )
-            && (
-              candidate.cachedEntryMatchesStatAndSha === undefined
-              || candidate.cachedEntryMatchesStatAndSha
-                === facts.cachedEntryMatchesStatAndSha
-            ),
-        ).disposition,
-    ),
-  ],
-);
+    >('cli_sync_pull_entry_disposition', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Sync Pull Prune Policy
@@ -302,51 +210,18 @@ export interface CliSyncPullPruneHotInput {
   readonly matchesPreservePattern: boolean;
 }
 
-export const CLI_SYNC_PULL_PRUNE_POLICY_CHIPS: CompositeChip<
+export const CLI_SYNC_PULL_PRUNE_POLICY_CHIPS: WasmCliSyncChip<
   readonly CliSyncPullPruneRow[],
   CliSyncPullPruneHotInput,
   CliSyncPullPruneAction
-> = bindTypedChips(
-  'cli_sync.pull_prune_policy.chips',
-  'sync_pull_prune_facts',
-  'sync_pull_prune_action',
-  [
-    chip<
-      readonly CliSyncPullPruneRow[],
-      CliSyncPullPruneHotInput,
-      CliSyncPullPruneHotInput
-    >(
-      'normalize_sync_pull_prune_facts',
-      'sync_pull_prune_facts',
-      'classified_sync_pull_prune_facts',
-      'Pure',
-      (_table, input) => ({
-        presentInManifest: input.presentInManifest,
-        matchesPreservePattern: input.matchesPreservePattern,
-      }),
-    ),
-    chip<
-      readonly CliSyncPullPruneRow[],
-      CliSyncPullPruneHotInput,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSyncPullPruneRow[]; input: CliSyncPullPruneHotInput },
       CliSyncPullPruneAction
-    >(
-      'decide_sync_pull_prune_action',
-      'classified_sync_pull_prune_facts',
-      'sync_pull_prune_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.presentInManifest === facts.presentInManifest
-            && (
-              candidate.matchesPreservePattern === undefined
-              || candidate.matchesPreservePattern === facts.matchesPreservePattern
-            ),
-        ).action,
-    ),
-  ],
-);
+    >('cli_sync_pull_prune', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Sync OS Scheduler Backend Policy
@@ -403,59 +278,15 @@ export interface CliSyncOsSchedulerBackendOutput {
   readonly crontabIntervalMinutes: number;
 }
 
-export const CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS: CompositeChip<
+export const CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS: WasmCliSyncChip<
   readonly CliSyncOsSchedulerBackendRow[],
   CliSyncOsSchedulerBackendHotInput,
   CliSyncOsSchedulerBackendOutput
-> = bindTypedChips(
-  'cli_sync.os_scheduler_backend.chips',
-  'sync_os_scheduler_env_facts',
-  'sync_os_scheduler_backend_plan',
-  [
-    chip<
-      readonly CliSyncOsSchedulerBackendRow[],
-      CliSyncOsSchedulerBackendHotInput,
-      ClassifiedCliSyncOsSchedulerFacts
-    >(
-      'classify_sync_os_scheduler_env',
-      'sync_os_scheduler_env_facts',
-      'classified_sync_os_scheduler_facts',
-      'Pure',
-      (_table, input) => ({
-        skipByEnv: input.skipEnvFlag === '1',
-        isDarwinPlatform: input.platform === 'darwin',
-        launchdIntervalSeconds: Math.max(60, Math.round(input.intervalMinutes * 60)),
-        crontabIntervalMinutes: Math.max(
-          1,
-          Math.min(59, Math.round(input.intervalMinutes)),
-        ),
-      }),
-    ),
-    chip<
-      readonly CliSyncOsSchedulerBackendRow[],
-      ClassifiedCliSyncOsSchedulerFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSyncOsSchedulerBackendRow[]; input: CliSyncOsSchedulerBackendHotInput },
       CliSyncOsSchedulerBackendOutput
-    >(
-      'decide_sync_os_scheduler_backend_plan',
-      'classified_sync_os_scheduler_facts',
-      'sync_os_scheduler_backend_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.skipByEnv === facts.skipByEnv
-            && (
-              candidate.isDarwinPlatform === undefined
-              || candidate.isDarwinPlatform === facts.isDarwinPlatform
-            ),
-        );
-        return {
-          backend: row.backend,
-          launchdIntervalSeconds: facts.launchdIntervalSeconds,
-          crontabIntervalMinutes: facts.crontabIntervalMinutes,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_sync_os_scheduler_backend', { table, input });
+  },
+};

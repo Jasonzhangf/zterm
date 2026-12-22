@@ -15,7 +15,7 @@ import {
 } from './cli-sync-chips';
 
 describe('Wave 13 CLI Sync Chip Spec Conformance', () => {
-  it('enforces frozen Cold Tables and 2-stage Pure SESE graphs across all 4 CLI Sync circuits', () => {
+  it('keeps frozen Cold Tables across all 4 CLI Sync policies', () => {
     const tables = [
       CLI_SYNC_PUBLISH_ENTRY_DIFF_TABLE,
       CLI_SYNC_PULL_ENTRY_DISPOSITION_TABLE,
@@ -25,19 +25,6 @@ describe('Wave 13 CLI Sync Chip Spec Conformance', () => {
     for (const table of tables) {
       expect(Object.isFrozen(table)).toBe(true);
       expect(table.length).toBeGreaterThanOrEqual(3);
-    }
-
-    const circuits = [
-      CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS,
-      CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS,
-      CLI_SYNC_PULL_PRUNE_POLICY_CHIPS,
-      CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS,
-    ];
-    for (const circuit of circuits) {
-      const inspected = circuit.inspect();
-      expect(inspected.graph.nodes).toHaveLength(2);
-      expect(inspected.execution).toHaveLength(2);
-      expect(inspected.execution.every((step) => step.effect === 'Pure')).toBe(true);
     }
   });
 
