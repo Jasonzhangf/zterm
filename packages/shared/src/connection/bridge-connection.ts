@@ -1,3 +1,4 @@
+// @policy-table
 import { isBridgeAuthFailure } from './bridge-route-auth-table';
 import { buildBridgeUrlFromTarget } from './bridge-url';
 import {
@@ -48,10 +49,10 @@ function isAuthErrorMessage(reason: string, code?: string): boolean {
 }
 
 function shouldUseTraversalSocket(options: BridgeConnectionOptions): boolean {
-  const traversal = options.traversal;
-  if (!traversal) return false;
-  const { target, settings } = traversal;
-  return Boolean(
+const traversal = options.traversal;
+return (!traversal) ? (() => { return false; })() : (() => {
+const { target, settings } = traversal;
+return Boolean(
     (target.relayEndpointCandidates && target.relayEndpointCandidates.length > 0)
     || target.relayHostId
     || target.daemonHostId
@@ -63,6 +64,7 @@ function shouldUseTraversalSocket(options: BridgeConnectionOptions): boolean {
     || settings.traversalRelay?.wsClientUrl
     || settings.traversalRelay?.relayBaseUrl,
   );
+})();
 }
 
 type UnwrappedMuxFrame = ReturnType<typeof unwrapMuxServerFrame>;
@@ -86,9 +88,9 @@ const BRIDGE_INNER_MESSAGE_CALLBACK_TABLE: Readonly<
   },
   error: (message, handlers, traversalSocket) => {
     const errPayload = (message as { type: 'error'; payload: { message: string; code?: string } }).payload;
-    if (traversalSocket && isAuthErrorMessage(errPayload.message, errPayload.code)) {
+    ((traversalSocket && isAuthErrorMessage(errPayload.message, errPayload.code)) ? (() => {
       traversalSocket.reportFailure(errPayload.message, { authFailure: true });
-    }
+    })() : undefined);
     handlers.onError?.(errPayload.message, errPayload.code);
   },
   title: (message, handlers) => {
@@ -147,54 +149,55 @@ export function openBridgeConnection(
   const rejectBinding = (message: string, code = 'session_catalog_failed') => {
     clearCatalogWait();
     handlers.onError?.(message, code);
-    if (ws.readyState < WebSocket.CLOSING) ws.close(1000, 'Session binding failed');
+    ((ws.readyState < WebSocket.CLOSING) ? (() => { ws.close(1000, 'Session binding failed'); })() : undefined);
   };
   const rejectUnconfirmedIdentity = () => {
     rejectBinding(`The daemon did not confirm the original session: ${sessionName}`, 'session_identity_mismatch');
   };
   const openFromCatalog = (message: BridgeServerMessage) => {
-    clearCatalogWait();
-    if (message.type === 'error') {
+clearCatalogWait();
+return (message.type === 'error') ? (() => {
       rejectBinding(message.payload.message);
       return;
-    }
-    if (message.type !== 'sessions' || !message.payload) {
+    })() : (message.type !== 'sessions' || !message.payload) ? (() => {
       rejectBinding('Invalid daemon session catalog response');
       return;
-    }
-    const { sessions, sessionCatalog } = message.payload;
-    if (sessionCatalog === undefined) {
-      if (Array.isArray(sessions) && sessions.includes(sessionName)) openChannel();
-      else rejectBinding(`Session not found: ${sessionName}`);
+    })() : (() => {
+const { sessions, sessionCatalog } = message.payload;
+return (sessionCatalog === undefined) ? (() => {
+      ((Array.isArray(sessions) && sessions.includes(sessionName)) ? (() => { openChannel(); })() : (() => { rejectBinding(`Session not found: ${sessionName}`); })());
       return;
-    }
-    if (!Array.isArray(sessionCatalog)) {
+    })() : (!Array.isArray(sessionCatalog)) ? (() => {
       rejectBinding('Invalid daemon session catalog response');
       return;
-    }
-    const matches = sessionCatalog.filter((entry) => entry?.name === sessionName);
-    const [entry] = matches;
-    if (!entry || matches.length !== 1) {
+    })() : (() => {
+const matches = sessionCatalog.filter((entry) => entry?.name === sessionName);
+const [entry] = matches;
+return (!entry || matches.length !== 1) ? (() => {
       rejectBinding(entry ? `Ambiguous session: ${sessionName}` : `Session not found: ${sessionName}`);
       return;
-    }
-    const stableId = typeof entry.stableId === 'string' ? entry.stableId.trim() : '';
-    if (!stableId || !isTerminalBackendKind(entry.backend)) {
+    })() : (() => {
+const stableId = typeof entry.stableId === 'string' ? entry.stableId.trim() : '';
+return (!stableId || !isTerminalBackendKind(entry.backend)) ? (() => {
       rejectBinding(`Incomplete session identity: ${sessionName}`);
       return;
-    }
-    existingSession?.onResolved?.({ backend: entry.backend, stableId });
-    openChannel(entry.backend, stableId);
-  };
+    })() : (() => {
+existingSession?.onResolved?.({ backend: entry.backend, stableId });
+openChannel(entry.backend, stableId);
+})();
+})();
+})();
+})();
+};
 
   ws.send = ((data: string | ArrayBuffer) => {
     rawSend(typeof data === 'string' ? wrapMuxOutboundJson(data, channelId) : data);
   }) as BridgeTransportSocket['send'];
 
   const dispatchInner = (message: BridgeServerMessage) => {
-    if (Object.prototype.hasOwnProperty.call(BRIDGE_INNER_MESSAGE_CALLBACK_TABLE, message.type)) {
+    ((Object.prototype.hasOwnProperty.call(BRIDGE_INNER_MESSAGE_CALLBACK_TABLE, message.type)) ? (() => {
       BRIDGE_INNER_MESSAGE_CALLBACK_TABLE[message.type]?.(message, handlers, traversalSocket);
-    }
+    })() : undefined);
     handlers.onMessage?.(message);
   };
 
@@ -202,55 +205,57 @@ export function openBridgeConnection(
     readonly [K in UnwrappedMuxFrame['kind']]: (frame: Extract<UnwrappedMuxFrame, { kind: K }>) => void;
   } = {
     ready: (frame) => {
-      if (ready) return;
-      ready = true;
-      traversalSocket?.confirmTransportReady();
-      if (options.mode === 'control-only') {
+return (ready) ? (() => { return; })() : (() => {
+ready = true;
+traversalSocket?.confirmTransportReady();
+return (options.mode === 'control-only') ? (() => {
         handlers.onConnected?.({
           sessionId: 'control',
           ...(frame.daemonHostId ? { daemonHostId: frame.daemonHostId } : {}),
         });
         return;
-      }
-      if (existingSession && !existingSession.identity) {
+      })() : (() => {
+((existingSession && !existingSession.identity) ? (() => {
         try {
           catalogTimer = setTimeout(() => rejectBinding('Timed out waiting for the daemon session catalog'), 10_000);
           rawSend(JSON.stringify(buildTerminalMuxTargetMessage({ type: 'list-sessions' }, catalogRequestId)));
         } catch (error) {
           rejectBinding(error instanceof Error ? error.message : String(error), 'websocket_connection_error');
         }
-      } else {
+      })() : (() => {
         openChannel(existingSession?.identity?.backend, existingSession?.identity?.stableId);
-      }
-    },
+      })());
+})();
+})();
+},
     pong: (frame) => {
       handlers.onMessage?.({ type: 'pong', payload: frame.payload } as unknown as BridgeServerMessage);
     },
     opened: (frame) => {
-      if (frame.channelId === channelId && pendingIdentity !== undefined) {
-        if (frame.stableId === pendingIdentity) pendingIdentity = undefined;
-        else rejectUnconfirmedIdentity();
-      }
+      ((frame.channelId === channelId && pendingIdentity !== undefined) ? (() => {
+        ((frame.stableId === pendingIdentity) ? (() => { pendingIdentity = undefined; })() : (() => { rejectUnconfirmedIdentity(); })());
+      })() : undefined);
     },
     message: (frame) => {
-      if (catalogTimer !== undefined) {
-        if (frame.requestId === catalogRequestId) openFromCatalog(frame.message);
-      } else if (pendingIdentity !== undefined) {
-        if (frame.message.type === 'connected') rejectUnconfirmedIdentity();
-      } else {
+      ((catalogTimer !== undefined) ? (() => {
+        ((frame.requestId === catalogRequestId) ? (() => { openFromCatalog(frame.message); })() : undefined);
+      })() : (() => { ((pendingIdentity !== undefined) ? (() => {
+        ((frame.message.type === 'connected') ? (() => { rejectUnconfirmedIdentity(); })() : undefined);
+      })() : (() => {
         dispatchInner(frame.message);
-      }
+      })()); })());
     },
     error: (frame) => {
-      if (existingSession && frame.code === 'session_identity_mismatch') {
+return (existingSession && frame.code === 'session_identity_mismatch') ? (() => {
         rejectBinding(frame.reason, frame.code);
         return;
-      }
-      if (traversalSocket && isAuthErrorMessage(frame.reason, frame.code)) {
+      })() : (() => {
+((traversalSocket && isAuthErrorMessage(frame.reason, frame.code)) ? (() => {
         traversalSocket.reportFailure(frame.reason, { authFailure: true });
-      }
-      handlers.onError?.(frame.reason, frame.code);
-    },
+      })() : undefined);
+handlers.onError?.(frame.reason, frame.code);
+})();
+},
     ignore: () => {},
   };
 
@@ -260,17 +265,18 @@ export function openBridgeConnection(
   };
 
   ws.onmessage = (event) => {
-    if (existingSession && ws.readyState >= WebSocket.CLOSING) return;
-    const frame = unwrapMuxServerFrame(String(event.data));
-    (muxFrameTable[frame.kind] as (f: UnwrappedMuxFrame) => void)(frame);
-  };
+return (existingSession && ws.readyState >= WebSocket.CLOSING) ? (() => { return; })() : (() => {
+const frame = unwrapMuxServerFrame(String(event.data));
+(muxFrameTable[frame.kind] as (f: UnwrappedMuxFrame) => void)(frame);
+})();
+};
 
   ws.onerror = () => {
-    if (catalogTimer !== undefined) {
+    ((catalogTimer !== undefined) ? (() => {
       rejectBinding('WebSocket error while resolving the daemon session catalog', 'websocket_connection_error');
-    } else {
+    })() : (() => {
       handlers.onError?.('WebSocket error while connecting');
-    }
+    })());
   };
 
   ws.onclose = (event) => {

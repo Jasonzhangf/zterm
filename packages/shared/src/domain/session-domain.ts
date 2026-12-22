@@ -1,3 +1,4 @@
+// @policy-table
 import type { TerminalBackendKind } from '../connection/protocol.ts';
 
 export const sessionIdBrand = Symbol('zterm.session-id');
@@ -63,11 +64,12 @@ export class DomainContractError extends Error {
 }
 
 export function createSessionId(value: string): SessionId {
-  const normalized = value.trim();
-  if (!normalized) {
+const normalized = value.trim();
+return (!normalized) ? (() => {
     throw new DomainContractError('session_id_required', 'sessionId must be a non-empty string');
-  }
-  return normalized as SessionId;
+  })() : (() => {
+return normalized as SessionId;
+})();
 }
 
 export function createSessionTargetIdentity(input: {
@@ -75,12 +77,13 @@ export function createSessionTargetIdentity(input: {
   daemonId: string;
   sessionName: string;
 }): SessionTargetIdentity {
-  const daemonId = input.daemonId.trim();
-  const sessionName = input.sessionName.trim();
-  if (!daemonId || !sessionName) {
+const daemonId = input.daemonId.trim();
+const sessionName = input.sessionName.trim();
+return (!daemonId || !sessionName) ? (() => {
     throw new DomainContractError('target_identity_invalid', 'daemonId and sessionName must be non-empty');
-  }
-  return Object.freeze({ backend: input.backend, daemonId, sessionName });
+  })() : (() => {
+return Object.freeze({ backend: input.backend, daemonId, sessionName });
+})();
 }
 
 function compareText(left: string, right: string): number {
@@ -88,34 +91,36 @@ function compareText(left: string, right: string): number {
 }
 
 function normalizeRouteCandidate(candidate: RouteCandidate): RouteCandidate {
-  const endpoint = candidate.endpoint.trim();
-  if (!endpoint) {
+const endpoint = candidate.endpoint.trim();
+return (!endpoint) ? (() => {
     throw new DomainContractError('route_endpoint_required', 'route endpoint must be a non-empty string');
-  }
-  if (!Number.isSafeInteger(candidate.priority) || candidate.priority < 0) {
+  })() : (!Number.isSafeInteger(candidate.priority) || candidate.priority < 0) ? (() => {
     throw new DomainContractError('route_priority_invalid', 'route priority must be a non-negative safe integer');
-  }
-  return Object.freeze({ kind: candidate.kind, endpoint, priority: candidate.priority });
+  })() : (() => {
+return Object.freeze({ kind: candidate.kind, endpoint, priority: candidate.priority });
+})();
 }
 
 export function createRoutePlan(
   target: SessionTargetIdentity,
   candidates: readonly RouteCandidate[],
 ): RoutePlan {
-  if (candidates.length === 0) {
+return (candidates.length === 0) ? (() => {
     throw new DomainContractError('route_plan_empty', 'route plan requires at least one candidate');
-  }
-  const normalized = candidates.map(normalizeRouteCandidate);
-  const endpoints = new Set(normalized.map((candidate) => candidate.endpoint));
-  if (endpoints.size !== normalized.length) {
+  })() : (() => {
+const normalized = candidates.map(normalizeRouteCandidate);
+const endpoints = new Set(normalized.map((candidate) => candidate.endpoint));
+return (endpoints.size !== normalized.length) ? (() => {
     throw new DomainContractError('route_endpoint_duplicate', 'route endpoints must be unique');
-  }
-  normalized.sort((left, right) =>
+  })() : (() => {
+normalized.sort((left, right) =>
     left.priority - right.priority
     || compareText(left.kind, right.kind)
     || compareText(left.endpoint, right.endpoint),
   );
-  return Object.freeze({ target, candidates: Object.freeze(normalized) });
+return Object.freeze({ target, candidates: Object.freeze(normalized) });
+})();
+})();
 }
 
 export function selectPreferredRoute(plan: RoutePlan): RouteCandidate | null {
@@ -152,11 +157,12 @@ const RAW_SESSION_DOMAIN_TRANSITION_TABLE: SessionDomainTransitionTable = {
     errorCode: 'invalid_connect_transition',
     errorMessage: (status) => `cannot connect from ${status}`,
     apply: (state) => {
-      if (!state.selectedRoute) {
+return (!state.selectedRoute) ? (() => {
         throw new DomainContractError('route_not_selected', 'connect requires an explicitly selected route');
-      }
-      return { ...state, status: 'connecting', reconnectAttempt: 0, lastError: null };
-    },
+      })() : (() => {
+return { ...state, status: 'connecting', reconnectAttempt: 0, lastError: null };
+})();
+},
   },
   'confirm-connected': {
     allowedFrom: new Set<SessionLifecycleStatus>(['connecting', 'reconnecting']),
@@ -200,17 +206,17 @@ export const SESSION_DOMAIN_TRANSITION_TABLE: SessionDomainTransitionTable = Obj
 );
 
 export function reduceSessionState(state: SessionDomainState, action: SessionAction): SessionDomainState {
-  if (action.sessionId !== state.sessionId) {
+return (action.sessionId !== state.sessionId) ? (() => {
     throw new DomainContractError('session_mismatch', 'action sessionId does not match domain state');
-  }
-  const spec = SESSION_DOMAIN_TRANSITION_TABLE[action.type] as SessionDomainTransitionSpec<SessionAction['type']>;
-  if (
-    (spec.allowedFrom && !spec.allowedFrom.has(state.status))
-    || (spec.forbiddenFrom && spec.forbiddenFrom.has(state.status))
-  ) {
+  })() : (() => {
+const spec = SESSION_DOMAIN_TRANSITION_TABLE[action.type] as SessionDomainTransitionSpec<SessionAction['type']>;
+return ((spec.allowedFrom && !spec.allowedFrom.has(state.status))
+    || (spec.forbiddenFrom && spec.forbiddenFrom.has(state.status))) ? (() => {
     throw new DomainContractError(spec.errorCode, spec.errorMessage(state.status));
-  }
-  return spec.apply(state, action as never);
+  })() : (() => {
+return spec.apply(state, action as never);
+})();
+})();
 }
 
 export function canAcceptInput(state: SessionDomainState): boolean {

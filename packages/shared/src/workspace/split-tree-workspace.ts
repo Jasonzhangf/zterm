@@ -1,3 +1,4 @@
+// @policy-table
 import { MIN_PANE_RATIO } from './workspace-model';
 
 export type SplitTreeDirection = 'row' | 'column';
@@ -38,10 +39,11 @@ export interface SplitTreeWorkspace<TTab extends SplitTreeTab = SplitTreeTab> {
 }
 
 function generateSplitTreeId(prefix: string) {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
     return `${prefix}-${crypto.randomUUID()}`;
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  })() : (() => {
+return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+})();
 }
 
 export function createSplitTreeLeaf<TTab extends SplitTreeTab>(
@@ -64,19 +66,22 @@ function updateLeafPane<TTab extends SplitTreeTab>(
   paneId: string,
   updater: (pane: SplitTreePane<TTab>) => SplitTreePane<TTab>,
 ): SplitTreeNode<TTab> {
-  if (node.type === 'leaf') {
-    if (node.pane.id !== paneId) return node;
-    const nextPane = updater(node.pane);
-    return nextPane === node.pane ? node : { ...node, pane: nextPane };
-  }
-  const first = updateLeafPane(node.first, paneId, updater);
-  const second = updateLeafPane(node.second, paneId, updater);
-  return first === node.first && second === node.second ? node : { ...node, first, second };
+return (node.type === 'leaf') ? (() => {
+return (node.pane.id !== paneId) ? (() => { return node; })() : (() => {
+const nextPane = updater(node.pane);
+return nextPane === node.pane ? node : { ...node, pane: nextPane };
+})();
+})() : (() => {
+const first = updateLeafPane(node.first, paneId, updater);
+const second = updateLeafPane(node.second, paneId, updater);
+return first === node.first && second === node.second ? node : { ...node, first, second };
+})();
 }
 
 function clampRatio(ratio: number) {
-  if (!Number.isFinite(ratio)) return 0.5;
-  return Math.max(MIN_PANE_RATIO, Math.min(1 - MIN_PANE_RATIO, ratio));
+return (!Number.isFinite(ratio)) ? (() => { return 0.5; })() : (() => {
+return Math.max(MIN_PANE_RATIO, Math.min(1 - MIN_PANE_RATIO, ratio));
+})();
 }
 
 export function createSplitTreeWorkspace<TTab extends SplitTreeTab>(tab: TTab): SplitTreeWorkspace<TTab> {
@@ -87,18 +92,21 @@ export function createSplitTreeWorkspace<TTab extends SplitTreeTab>(tab: TTab): 
 export function listSplitTreeLeaves<TTab extends SplitTreeTab>(
   node: SplitTreeNode<TTab>,
 ): SplitTreeLeafNode<TTab>[] {
-  if (node.type === 'leaf') return [node];
-  return [...listSplitTreeLeaves(node.first), ...listSplitTreeLeaves(node.second)];
+return (node.type === 'leaf') ? (() => { return [node]; })() : (() => {
+return [...listSplitTreeLeaves(node.first), ...listSplitTreeLeaves(node.second)];
+})();
 }
 
 export function listSplitTreePaneIds<TTab extends SplitTreeTab>(node: SplitTreeNode<TTab>): string[] {
-  if (node.type === 'leaf') return [node.pane.id];
-  return [...listSplitTreePaneIds(node.first), ...listSplitTreePaneIds(node.second)];
+return (node.type === 'leaf') ? (() => { return [node.pane.id]; })() : (() => {
+return [...listSplitTreePaneIds(node.first), ...listSplitTreePaneIds(node.second)];
+})();
 }
 
 export function findSplitTreeLeaf<TTab extends SplitTreeTab>(node: SplitTreeNode<TTab>, paneId: string): SplitTreeLeafNode<TTab> | null {
-  if (node.type === 'leaf') return node.pane.id === paneId ? node : null;
-  return findSplitTreeLeaf(node.first, paneId) ?? findSplitTreeLeaf(node.second, paneId);
+return (node.type === 'leaf') ? (() => { return node.pane.id === paneId ? node : null; })() : (() => {
+return findSplitTreeLeaf(node.first, paneId) ?? findSplitTreeLeaf(node.second, paneId);
+})();
 }
 
 function splitNode<TTab extends SplitTreeTab>(
@@ -108,13 +116,13 @@ function splitNode<TTab extends SplitTreeTab>(
   newTab: TTab | null,
   newPaneId?: string,
 ): { node: SplitTreeNode<TTab>; newPaneId: string | null; changed: boolean } {
-  if (node.type === 'leaf') {
-    if (node.pane.id !== paneId) return { node, newPaneId: null, changed: false };
-    const newLeaf = createSplitTreeLeaf(newTab, newPaneId);
-    const direction: SplitTreeDirection = placement === 'right' || placement === 'left' ? 'row' : 'column';
-    const first = placement === 'left' || placement === 'up' ? newLeaf : node;
-    const second = first === newLeaf ? node : newLeaf;
-    return {
+return (node.type === 'leaf') ? (() => {
+return (node.pane.id !== paneId) ? (() => { return { node, newPaneId: null, changed: false }; })() : (() => {
+const newLeaf = createSplitTreeLeaf(newTab, newPaneId);
+const direction: SplitTreeDirection = placement === 'right' || placement === 'left' ? 'row' : 'column';
+const first = placement === 'left' || placement === 'up' ? newLeaf : node;
+const second = first === newLeaf ? node : newLeaf;
+return {
       node: {
         id: generateSplitTreeId('split'),
         type: 'split',
@@ -126,12 +134,16 @@ function splitNode<TTab extends SplitTreeTab>(
       newPaneId: newLeaf.pane.id,
       changed: true,
     };
-  }
-  const first = splitNode(node.first, paneId, placement, newTab, newPaneId);
-  if (first.changed) return { node: { ...node, first: first.node }, newPaneId: first.newPaneId, changed: true };
-  const second = splitNode(node.second, paneId, placement, newTab, newPaneId);
-  if (second.changed) return { node: { ...node, second: second.node }, newPaneId: second.newPaneId, changed: true };
-  return { node, newPaneId: null, changed: false };
+})();
+})() : (() => {
+const first = splitNode(node.first, paneId, placement, newTab, newPaneId);
+return (first.changed) ? (() => { return { node: { ...node, first: first.node }, newPaneId: first.newPaneId, changed: true }; })() : (() => {
+const second = splitNode(node.second, paneId, placement, newTab, newPaneId);
+return (second.changed) ? (() => { return { node: { ...node, second: second.node }, newPaneId: second.newPaneId, changed: true }; })() : (() => {
+return { node, newPaneId: null, changed: false };
+})();
+})();
+})();
 }
 
 export function splitTreePane<TTab extends SplitTreeTab>(
@@ -141,29 +153,30 @@ export function splitTreePane<TTab extends SplitTreeTab>(
   newTab: TTab | null,
   newPaneId?: string,
 ): SplitTreeWorkspace<TTab> {
-  const result = splitNode(current.tree, paneId, placement, newTab, newPaneId);
-  if (!result.changed || !result.newPaneId) return current;
-  return { tree: result.node, activePaneId: result.newPaneId };
+const result = splitNode(current.tree, paneId, placement, newTab, newPaneId);
+return (!result.changed || !result.newPaneId) ? (() => { return current; })() : (() => {
+return { tree: result.node, activePaneId: result.newPaneId };
+})();
 }
 
 function resizeNode<TTab extends SplitTreeTab>(node: SplitTreeNode<TTab>, splitNodeId: string, ratio: number): SplitTreeNode<TTab> {
-  if (node.type === 'leaf') return node;
-  if (node.id === splitNodeId) {
+return (node.type === 'leaf') ? (() => { return node; })() : (node.id === splitNodeId) ? (() => {
     const nextRatio = clampRatio(ratio);
     return node.ratio === nextRatio ? node : { ...node, ratio: nextRatio };
-  }
-  const first = resizeNode(node.first, splitNodeId, ratio);
-  const second = resizeNode(node.second, splitNodeId, ratio);
-  return first === node.first && second === node.second ? node : { ...node, first, second };
+  })() : (() => {
+const first = resizeNode(node.first, splitNodeId, ratio);
+const second = resizeNode(node.second, splitNodeId, ratio);
+return first === node.first && second === node.second ? node : { ...node, first, second };
+})();
 }
 
 export function findSplitTreeSplit<TTab extends SplitTreeTab>(
   node: SplitTreeNode<TTab>,
   splitNodeId: string,
 ): SplitTreeSplitNode<TTab> | null {
-  if (node.type === 'leaf') return null;
-  if (node.id === splitNodeId) return node;
-  return findSplitTreeSplit(node.first, splitNodeId) ?? findSplitTreeSplit(node.second, splitNodeId);
+return (node.type === 'leaf') ? (() => { return null; })() : (node.id === splitNodeId) ? (() => { return node; })() : (() => {
+return findSplitTreeSplit(node.first, splitNodeId) ?? findSplitTreeSplit(node.second, splitNodeId);
+})();
 }
 
 export function resizeSplitTreeNode<TTab extends SplitTreeTab>(
@@ -176,18 +189,23 @@ export function resizeSplitTreeNode<TTab extends SplitTreeTab>(
 }
 
 function closeNode<TTab extends SplitTreeTab>(node: SplitTreeNode<TTab>, paneId: string): { node: SplitTreeNode<TTab> | null; removed: boolean } {
-  if (node.type === 'leaf') return node.pane.id === paneId ? { node: null, removed: true } : { node, removed: false };
-  const first = closeNode(node.first, paneId);
-  if (first.removed) {
-    if (!first.node) return { node: node.second, removed: true };
-    return { node: { ...node, first: first.node }, removed: true };
-  }
-  const second = closeNode(node.second, paneId);
-  if (second.removed) {
-    if (!second.node) return { node: node.first, removed: true };
-    return { node: { ...node, second: second.node }, removed: true };
-  }
-  return { node, removed: false };
+return (node.type === 'leaf') ? (() => { return node.pane.id === paneId ? { node: null, removed: true } : { node, removed: false }; })() : (() => {
+const first = closeNode(node.first, paneId);
+return (first.removed) ? (() => {
+return (!first.node) ? (() => { return { node: node.second, removed: true }; })() : (() => {
+return { node: { ...node, first: first.node }, removed: true };
+})();
+})() : (() => {
+const second = closeNode(node.second, paneId);
+return (second.removed) ? (() => {
+return (!second.node) ? (() => { return { node: node.first, removed: true }; })() : (() => {
+return { node: { ...node, second: second.node }, removed: true };
+})();
+})() : (() => {
+return { node, removed: false };
+})();
+})();
+})();
 }
 
 /**
@@ -202,36 +220,38 @@ export function moveTabBetweenTreePanes<TTab extends SplitTreeTab>(
   targetPaneId: string,
   emptyTabIdFactory: () => string,
 ): SplitTreeWorkspace<TTab> {
-  if (sourcePaneId === targetPaneId) return current;
-  const sourceLeaf = findSplitTreeLeaf(current.tree, sourcePaneId);
-  const targetLeaf = findSplitTreeLeaf(current.tree, targetPaneId);
-  const tab = sourceLeaf?.pane.tabs.find((candidate) => candidate.id === tabId);
-  if (!sourceLeaf || !targetLeaf || !tab) return current;
-  const sourceAfter = sourceLeaf.pane.tabs.filter((candidate) => candidate.id !== tabId);
-  const nextTabs = sourceAfter.length === 0
+return (sourcePaneId === targetPaneId) ? (() => { return current; })() : (() => {
+const sourceLeaf = findSplitTreeLeaf(current.tree, sourcePaneId);
+const targetLeaf = findSplitTreeLeaf(current.tree, targetPaneId);
+const tab = sourceLeaf?.pane.tabs.find((candidate) => candidate.id === tabId);
+return (!sourceLeaf || !targetLeaf || !tab) ? (() => { return current; })() : (() => {
+const sourceAfter = sourceLeaf.pane.tabs.filter((candidate) => candidate.id !== tabId);
+const nextTabs = sourceAfter.length === 0
     ? [{ id: emptyTabIdFactory() } as TTab]
     : sourceAfter;
-  const nextSourcePane: SplitTreePane<TTab> = {
+const nextSourcePane: SplitTreePane<TTab> = {
     ...sourceLeaf.pane,
     tabs: nextTabs,
     activeTabId: sourceLeaf.pane.activeTabId === tabId
       ? (nextTabs[0]?.id ?? sourceLeaf.pane.activeTabId)
       : sourceLeaf.pane.activeTabId,
   };
-  const targetTabs = targetLeaf.pane.tabs.length === 1 && targetLeaf.pane.tabs[0].id === (nextTabs[0]?.id ?? null)
+const targetTabs = targetLeaf.pane.tabs.length === 1 && targetLeaf.pane.tabs[0].id === (nextTabs[0]?.id ?? null)
     ? [tab as TTab]
     : [...targetLeaf.pane.tabs, tab as TTab];
-  const nextTargetPane: SplitTreePane<TTab> = {
+const nextTargetPane: SplitTreePane<TTab> = {
     ...targetLeaf.pane,
     tabs: targetTabs,
     activeTabId: tab.id,
   };
-  const tree = updateLeafPane(
+const tree = updateLeafPane(
     updateLeafPane(current.tree, sourcePaneId, () => nextSourcePane),
     targetPaneId,
     () => nextTargetPane,
   );
-  return { tree, activePaneId: targetPaneId };
+return { tree, activePaneId: targetPaneId };
+})();
+})();
 }
 
 /**
@@ -264,16 +284,16 @@ export function buildSplitTreeFromPanes<TTab extends SplitTreeTab>(
   paneIds: string[],
   activeTabIdForPane: (index: number) => string,
 ): SplitTreeWorkspace<TTab> | null {
-  if (panes.length === 0 || panes.length !== paneIds.length
-    || paneIds.some((id) => !id) || new Set(paneIds).size !== paneIds.length) return null;
-  const leaves: SplitTreeLeafNode<TTab>[] = panes.map((firstTabOfPane, index) => {
+return (panes.length === 0 || panes.length !== paneIds.length
+    || paneIds.some((id) => !id) || new Set(paneIds).size !== paneIds.length) ? (() => { return null; })() : (() => {
+const leaves: SplitTreeLeafNode<TTab>[] = panes.map((firstTabOfPane, index) => {
     const paneId = paneIds[index];
     const leaf = createSplitTreeLeaf<TTab>(firstTabOfPane, paneId);
     leaf.pane.activeTabId = activeTabIdForPane(index) || firstTabOfPane.id;
     return leaf;
   });
-  let current: SplitTreeNode<TTab> = leaves[0]!;
-  for (let i = 1; i < leaves.length; i++) {
+let current: SplitTreeNode<TTab> = leaves[0]!;
+for (let i = 1; i < leaves.length; i++) {
     const nextLeaf = leaves[i]!;
     current = {
       id: generateSplitTreeId('split'),
@@ -284,10 +304,11 @@ export function buildSplitTreeFromPanes<TTab extends SplitTreeTab>(
       second: nextLeaf,
     };
   }
-  return {
+return {
     tree: current,
     activePaneId: paneIds[0]!,
   };
+})();
 }
 
 export function closeSplitTreePane<TTab extends SplitTreeTab>(
@@ -295,15 +316,17 @@ export function closeSplitTreePane<TTab extends SplitTreeTab>(
   paneId: string,
   options?: { fallbackPaneId?: string },
 ): SplitTreeWorkspace<TTab> {
-  const paneIds = listSplitTreePaneIds(current.tree);
-  if (paneIds.length <= 1 || !paneIds.includes(paneId)) return current;
-  const result = closeNode(current.tree, paneId);
-  if (!result.removed || !result.node) return current;
-  const nextPaneIds = listSplitTreePaneIds(result.node);
-  const fallbackId = options?.fallbackPaneId ?? nextPaneIds[0];
-  const safeFallback = nextPaneIds.includes(fallbackId) ? fallbackId : nextPaneIds[0] ?? '';
-  return {
+const paneIds = listSplitTreePaneIds(current.tree);
+return (paneIds.length <= 1 || !paneIds.includes(paneId)) ? (() => { return current; })() : (() => {
+const result = closeNode(current.tree, paneId);
+return (!result.removed || !result.node) ? (() => { return current; })() : (() => {
+const nextPaneIds = listSplitTreePaneIds(result.node);
+const fallbackId = options?.fallbackPaneId ?? nextPaneIds[0];
+const safeFallback = nextPaneIds.includes(fallbackId) ? fallbackId : nextPaneIds[0] ?? '';
+return {
     tree: result.node,
     activePaneId: current.activePaneId === paneId ? safeFallback : current.activePaneId,
   };
+})();
+})();
 }

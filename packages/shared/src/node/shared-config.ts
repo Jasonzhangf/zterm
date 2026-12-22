@@ -213,7 +213,7 @@ return { path: this.path, found: true, config: parsed };
       );
     } finally {
       for (let __policyOnce6 = (temporaryPath) ? 1 : 0; __policyOnce6-- > 0;) {
-        await rm(temporaryPath, { force: true }).catch(() => undefined);
+        await rm(temporaryPath!, { force: true }).catch(() => undefined);
       }
       await this.releaseLock(lock);
     }

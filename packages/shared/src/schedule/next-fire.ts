@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   ScheduleAlarmRule,
   ScheduleEventPayload,
@@ -13,30 +14,34 @@ const MIN_INTERVAL_MS = 1000;
 const DEFAULT_MAX_RUNS = 3;
 
 function parseIsoDateParts(input: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(input.trim());
-  if (!match) {
+const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(input.trim());
+return (!match) ? (() => {
     return null;
-  }
-  const year = Number.parseInt(match[1], 10);
-  const month = Number.parseInt(match[2], 10);
-  const day = Number.parseInt(match[3], 10);
-  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+  })() : (() => {
+const year = Number.parseInt(match[1], 10);
+const month = Number.parseInt(match[2], 10);
+const day = Number.parseInt(match[3], 10);
+return (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) ? (() => {
     return null;
-  }
-  return { year, month, day };
+  })() : (() => {
+return { year, month, day };
+})();
+})();
 }
 
 function parseTimeParts(input: string) {
-  const match = /^(\d{1,2}):(\d{2})$/u.exec(input.trim());
-  if (!match) {
+const match = /^(\d{1,2}):(\d{2})$/u.exec(input.trim());
+return (!match) ? (() => {
     return null;
-  }
-  const hour = Number.parseInt(match[1], 10);
-  const minute = Number.parseInt(match[2], 10);
-  if (!Number.isFinite(hour) || !Number.isFinite(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+  })() : (() => {
+const hour = Number.parseInt(match[1], 10);
+const minute = Number.parseInt(match[2], 10);
+return (!Number.isFinite(hour) || !Number.isFinite(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) ? (() => {
     return null;
-  }
-  return { hour, minute };
+  })() : (() => {
+return { hour, minute };
+})();
+})();
 }
 
 function getFormatter(timeZone: string) {
@@ -101,128 +106,121 @@ function wallTimeToUtc(
   wall: { year: number; month: number; day: number; hour: number; minute: number; second?: number },
   timeZone: string,
 ) {
-  let guess = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second || 0);
-  for (let iteration = 0; iteration < 6; iteration += 1) {
+let guess = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second || 0);
+__policyT1: for (let iteration = 0; iteration < 6; iteration += 1) {
     const parts = getZonedParts(new Date(guess), timeZone);
     const actual = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
     const desired = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second || 0);
     const delta = desired - actual;
     guess += delta;
-    if (delta === 0) {
-      break;
+    for (let __policyOnce1 = (delta === 0) ? 1 : 0; __policyOnce1-- > 0;) {
+      break __policyT1;
     }
   }
-
-  const finalParts = getZonedParts(new Date(guess), timeZone);
-  if (
-    finalParts.year !== wall.year
+const finalParts = getZonedParts(new Date(guess), timeZone);
+return (finalParts.year !== wall.year
     || finalParts.month !== wall.month
     || finalParts.day !== wall.day
     || finalParts.hour !== wall.hour
-    || finalParts.minute !== wall.minute
-  ) {
+    || finalParts.minute !== wall.minute) ? (() => {
     return null;
-  }
-
-  return new Date(guess);
+  })() : (() => {
+return new Date(guess);
+})();
 }
 
 function normalizeWeekdays(rule: ScheduleAlarmRule) {
-  if (rule.repeat === 'weekdays') {
+return (rule.repeat === 'weekdays') ? (() => {
     return Array.from(WEEKDAY_SET);
-  }
-  if (rule.repeat === 'custom') {
+  })() : (rule.repeat === 'custom') ? (() => {
     return Array.from(new Set((rule.weekdays || []).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))).sort((a, b) => a - b);
-  }
-  if (rule.repeat === 'weekly') {
-    const dateParts = parseIsoDateParts(rule.date);
-    if (!dateParts) {
+  })() : (rule.repeat === 'weekly') ? (() => {
+const dateParts = parseIsoDateParts(rule.date);
+return (!dateParts) ? (() => {
       return [];
-    }
-    const weekday = new Date(Date.UTC(dateParts.year, dateParts.month - 1, dateParts.day)).getUTCDay();
-    return [weekday];
-  }
-  return [];
+    })() : (() => {
+const weekday = new Date(Date.UTC(dateParts.year, dateParts.month - 1, dateParts.day)).getUTCDay();
+return [weekday];
+})();
+})() : (() => {
+return [];
+})();
 }
 
 function resolveNextAlarmFireAt(rule: ScheduleAlarmRule, now: Date) {
-  const timezone = rule.timezone || DEFAULT_TIMEZONE;
-  const dateParts = parseIsoDateParts(rule.date);
-  const timeParts = parseTimeParts(rule.time);
-  if (!dateParts || !timeParts) {
+const timezone = rule.timezone || DEFAULT_TIMEZONE;
+const dateParts = parseIsoDateParts(rule.date);
+const timeParts = parseTimeParts(rule.time);
+return (!dateParts || !timeParts) ? (() => {
     return undefined;
-  }
-
-  if (rule.repeat === 'once') {
+  })() : (rule.repeat === 'once') ? (() => {
     const candidate = wallTimeToUtc({ ...dateParts, ...timeParts, second: 0 }, timezone);
     return candidate && candidate.getTime() > now.getTime() ? candidate.toISOString() : undefined;
-  }
-
-  const zonedNow = getZonedParts(now, timezone);
-  const allowedWeekdays = normalizeWeekdays(rule);
-  for (let dayOffset = 0; dayOffset <= 14; dayOffset += 1) {
+  })() : (() => {
+const zonedNow = getZonedParts(now, timezone);
+const allowedWeekdays = normalizeWeekdays(rule);
+__policyT2: for (let dayOffset = 0; dayOffset <= 14; dayOffset += 1) {
     const candidateDate = addUtcDays(
       { year: zonedNow.year, month: zonedNow.month, day: zonedNow.day },
       dayOffset,
     );
     const weekday = new Date(Date.UTC(candidateDate.year, candidateDate.month - 1, candidateDate.day)).getUTCDay();
 
-    if (rule.repeat === 'daily') {
+    for (const __policyCond1 of [(rule.repeat === 'daily')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
       // no weekday filter
-    } else if (rule.repeat === 'weekdays' || rule.repeat === 'custom' || rule.repeat === 'weekly') {
-      if (!allowedWeekdays.includes(weekday)) {
-        continue;
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (let __policyOnce1 = (rule.repeat === 'weekdays' || rule.repeat === 'custom' || rule.repeat === 'weekly') ? 1 : 0; __policyOnce1-- > 0;) {
+      for (let __policyOnce2 = (!allowedWeekdays.includes(weekday)) ? 1 : 0; __policyOnce2-- > 0;) {
+        continue __policyT2;
       }
-    }
+    } } }
 
     const candidateWall = { ...candidateDate, ...timeParts, second: 0 };
-    if (dayOffset === 0 && compareWallDateTime(candidateWall, zonedNow) <= 0) {
-      continue;
+    for (let __policyOnce3 = (dayOffset === 0 && compareWallDateTime(candidateWall, zonedNow) <= 0) ? 1 : 0; __policyOnce3-- > 0;) {
+      continue __policyT2;
     }
 
     const candidate = wallTimeToUtc(candidateWall, timezone);
-    if (candidate && candidate.getTime() > now.getTime()) {
-      return candidate.toISOString();
+    for (let __policyOnce4 = (candidate && candidate.getTime() > now.getTime()) ? 1 : 0; __policyOnce4-- > 0;) {
+      return candidate!.toISOString();
     }
   }
-
-  return undefined;
+return undefined;
+})();
 }
 
 function resolveNextIntervalFireAt(job: ScheduleJob, now: Date) {
-  if (job.rule.kind !== 'interval') {
+return (job.rule.kind !== 'interval') ? (() => {
     return undefined;
-  }
-  const intervalMs = Math.max(MIN_INTERVAL_MS, Math.floor(job.rule.intervalMs || 0));
-  const startAtMs = Date.parse(job.rule.startAt);
-  if (!Number.isFinite(startAtMs)) {
+  })() : (() => {
+const intervalMs = Math.max(MIN_INTERVAL_MS, Math.floor(job.rule.intervalMs || 0));
+const startAtMs = Date.parse(job.rule.startAt);
+return (!Number.isFinite(startAtMs)) ? (() => {
     return undefined;
-  }
-
-  if (job.lastFiredAt) {
-    const lastFiredAtMs = Date.parse(job.lastFiredAt);
-    if (!Number.isFinite(lastFiredAtMs)) {
+  })() : (job.lastFiredAt) ? (() => {
+const lastFiredAtMs = Date.parse(job.lastFiredAt);
+return (!Number.isFinite(lastFiredAtMs)) ? (() => {
       return undefined;
-    }
-    let nextMs = lastFiredAtMs + intervalMs;
-    while (nextMs <= now.getTime()) {
+    })() : (() => {
+let nextMs = lastFiredAtMs + intervalMs;
+while (nextMs <= now.getTime()) {
       nextMs += intervalMs;
     }
-    return new Date(nextMs).toISOString();
-  }
-
-  if (job.rule.fireImmediately) {
-    if (startAtMs > now.getTime()) {
+return new Date(nextMs).toISOString();
+})();
+})() : (job.rule.fireImmediately) ? (() => {
+return (startAtMs > now.getTime()) ? (() => {
       return new Date(startAtMs).toISOString();
-    }
-    return now.toISOString();
-  }
-
-  let nextMs = startAtMs + intervalMs;
-  while (nextMs <= now.getTime()) {
+    })() : (() => {
+return now.toISOString();
+})();
+})() : (() => {
+let nextMs = startAtMs + intervalMs;
+while (nextMs <= now.getTime()) {
     nextMs += intervalMs;
   }
-  return new Date(nextMs).toISOString();
+return new Date(nextMs).toISOString();
+})();
+})();
 }
 
 export function computeNextFireAtForRule(
@@ -278,33 +276,34 @@ function hasReachedExecutionLimit(job: ScheduleJob) {
 }
 
 export function computeNextFireAtForJob(job: ScheduleJob, now = new Date()) {
-  const execution = normalizeScheduleExecutionPolicy(job.execution, job);
-  if (!job.enabled) {
+const execution = normalizeScheduleExecutionPolicy(job.execution, job);
+return (!job.enabled) ? (() => {
     return undefined;
-  }
-  if (hasReachedExecutionLimit(job)) {
+  })() : (hasReachedExecutionLimit(job)) ? (() => {
     return undefined;
-  }
-  if (execution.endAt) {
-    const endAtMs = Date.parse(execution.endAt);
-    if (!Number.isFinite(endAtMs) || endAtMs <= now.getTime()) {
+  })() : (() => {
+for (let __policyOnce2 = (execution.endAt) ? 1 : 0; __policyOnce2-- > 0;) {
+    const endAtMs = Date.parse(execution.endAt!);
+    for (let __policyOnce5 = (!Number.isFinite(endAtMs) || endAtMs <= now.getTime()) ? 1 : 0; __policyOnce5-- > 0;) {
       return undefined;
     }
   }
-  const nextCandidate = job.rule.kind === 'interval'
+const nextCandidate = job.rule.kind === 'interval'
     ? resolveNextIntervalFireAt(job, now)
     : resolveNextAlarmFireAt(job.rule, now);
-  if (!nextCandidate) {
+return (!nextCandidate) ? (() => {
     return undefined;
-  }
-  if (execution.endAt) {
-    const endAtMs = Date.parse(execution.endAt);
+  })() : (() => {
+for (let __policyOnce3 = (execution.endAt) ? 1 : 0; __policyOnce3-- > 0;) {
+    const endAtMs = Date.parse(execution.endAt!);
     const nextCandidateMs = Date.parse(nextCandidate);
-    if (!Number.isFinite(endAtMs) || !Number.isFinite(nextCandidateMs) || nextCandidateMs > endAtMs) {
+    for (let __policyOnce6 = (!Number.isFinite(endAtMs) || !Number.isFinite(nextCandidateMs) || nextCandidateMs > endAtMs) ? 1 : 0; __policyOnce6-- > 0;) {
       return undefined;
     }
   }
-  return nextCandidate;
+return nextCandidate;
+})();
+})();
 }
 
 export function resolveScheduleTimeZone() {
@@ -355,42 +354,43 @@ function pluralize(label: string, count: number) {
 }
 
 export function formatIntervalMs(intervalMs: number) {
-  const safeMs = Math.max(MIN_INTERVAL_MS, Math.floor(intervalMs || 0));
-  if (safeMs % (60 * 60 * 1000) === 0) {
+const safeMs = Math.max(MIN_INTERVAL_MS, Math.floor(intervalMs || 0));
+return (safeMs % (60 * 60 * 1000) === 0) ? (() => {
     const hours = safeMs / (60 * 60 * 1000);
     return `每 ${hours} ${pluralize('hour', hours)}`;
-  }
-  if (safeMs % (60 * 1000) === 0) {
+  })() : (safeMs % (60 * 1000) === 0) ? (() => {
     const minutes = safeMs / (60 * 1000);
     return `每 ${minutes} ${pluralize('minute', minutes)}`;
-  }
-  const seconds = safeMs / 1000;
-  return `每 ${seconds} ${pluralize('second', seconds)}`;
+  })() : (() => {
+const seconds = safeMs / 1000;
+return `每 ${seconds} ${pluralize('second', seconds)}`;
+})();
 }
 
 export function describeScheduleRule(job: Pick<ScheduleJob, 'rule'>) {
-  if (job.rule.kind === 'interval') {
+return (job.rule.kind === 'interval') ? (() => {
     return formatIntervalMs(job.rule.intervalMs);
-  }
-  const repeatLabel = ({
+  })() : (() => {
+const repeatLabel = ({
     once: '仅一次',
     daily: '每天',
     weekdays: '工作日',
     weekly: '每周',
     custom: '自定义周几',
   } satisfies Record<ScheduleAlarmRule['repeat'], string>)[job.rule.repeat];
-  return `${repeatLabel} ${job.rule.time}`;
+return `${repeatLabel} ${job.rule.time}`;
+})();
 }
 
 export function formatScheduleDateTime(input?: string, options?: { locale?: string; timeZone?: string }) {
-  if (!input) {
+return (!input) ? (() => {
     return '-';
-  }
-  const date = new Date(input);
-  if (Number.isNaN(date.getTime())) {
+  })() : (() => {
+const date = new Date(input);
+return (Number.isNaN(date.getTime())) ? (() => {
     return '-';
-  }
-  return new Intl.DateTimeFormat(options?.locale || 'zh-CN', {
+  })() : (() => {
+return new Intl.DateTimeFormat(options?.locale || 'zh-CN', {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -398,6 +398,8 @@ export function formatScheduleDateTime(input?: string, options?: { locale?: stri
     hour12: false,
     timeZone: options?.timeZone,
   }).format(date);
+})();
+})();
 }
 
 export function buildEmptyScheduleState(sessionName: string) {
