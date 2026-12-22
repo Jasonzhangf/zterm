@@ -270,8 +270,16 @@ impl WebRtcStreamSession {
         let initial_pacer_bps = shared_capture
             .as_ref()
             .or(owned_capture.as_ref())
-            .map(|c| c.max_bitrate_bps())
-            .unwrap_or(4_000_000);
+            .map(|c| {
+                let ceiling_fps_init = c.max_fps().clamp(5, 144);
+                let (startup_bps, _) = resolve_stream_startup_rate(
+                    classify_network_path(relay_only, false),
+                    preference,
+                    ceiling_fps_init > 60,
+                );
+                c.max_bitrate_bps().min(startup_bps).max(VideoQosController::FLOOR_BPS)
+            })
+            .unwrap_or(2_500_000);
         let pacer_bps = Arc::new(AtomicU64::new(compute_stream_pacer_bps(initial_pacer_bps, relay_only, false)));
         let is_connected = Arc::new(AtomicBool::new(false));
         let is_closed = Arc::new(AtomicBool::new(false));
@@ -868,7 +876,6 @@ impl WebRtcStreamSession {
             let wan_init_flag = Arc::clone(&wan_init_for_state);
             Box::pin(async move {
                 if s == RTCPeerConnectionState::Connected {
-                    connected_flag.store(true, Ordering::Release);
                     let mut lan_direct = false;
                     let mut relay_pair = relay_only;
                     if let Some(pc_ref) = pc_weak.upgrade() {
@@ -1029,12 +1036,17 @@ impl WebRtcStreamSession {
                                 }
                             }
                         }
-                        if !slot_connected.has_pending_keyframe() {
-                            if let Some(start_bps) = applied_wan_initial_cap {
-                                // Never replay a stale high-bitrate cached LAN IDR on a fresh non-LAN link.
-                                cap.force_recovery_keyframe(start_bps);
-                                tracing::info!(start_kbps = start_bps / 1000, "webrtc connected: forced compact recovery keyframe for non-LAN initial cap");
-                            } else if !lan_direct
+                        if let Some(start_bps) = applied_wan_initial_cap {
+                            // Discard any stale pre-connect high-bitrate IDR (e.g. 184 KB 33 Mbps frame)
+                            // before enabling the pump thread, then emit a single compact startup IDR.
+                            slot_connected.clear_and_await_keyframe();
+                            cap.force_recovery_keyframe(start_bps);
+                            tracing::info!(
+                                start_kbps = start_bps / 1000,
+                                "webrtc connected: cleared pre-connect queue and forced single compact recovery keyframe"
+                            );
+                        } else if !slot_connected.has_pending_keyframe() {
+                            if !lan_direct
                                 && cap
                                     .last_keyframe_len()
                                     .is_some_and(|b| b > NON_LAN_MAX_REPLAY_IDR_BYTES)
@@ -1048,6 +1060,7 @@ impl WebRtcStreamSession {
                             }
                         }
                     }
+                    connected_flag.store(true, Ordering::Release);
                 }
                 let _ = tx.send(WebRtcEvent::StateChanged(s));
             })

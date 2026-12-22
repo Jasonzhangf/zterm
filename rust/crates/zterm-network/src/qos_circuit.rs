@@ -1708,7 +1708,7 @@ mod tests {
         };
         assert_eq!(
             initial_encode_cap_chips().run(&cold, hot).unwrap(),
-            Some((4_000_000, 30, 100))
+            Some((2_500_000, 30, 100))
         );
     }
 
