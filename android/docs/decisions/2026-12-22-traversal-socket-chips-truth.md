@@ -31,7 +31,7 @@
   五个 `*_CHIPS.run(table, input)` 只做序列化 + `evalNetworkWasm` 薄壳，支持自定义
   cold-table 替换。移除了 `packages/shared/src/config/chip-registry.ts` 对应五条旧
   `.chips` 登记。
-- 其余四条 `traversal.{standard_message_route,standby_control_gate,race_fallback_gate,initial_event_route}` 仍为 TS `bindTypedChips`，留待下一波迁移。
+- 其余四条 `traversal.{standard_message_route,standby_control_gate,race_fallback_gate,initial_event_route}` 已在 Wave 41 迁入同一模块，见 `2026-12-22-traversal-socket-chips-wave41-truth.md`。
 - `socket.ts` 的 socket/timer/relay 编排保持 TS shell，不扩权、不改 terminal buffer/renderer 真源；
   `traversal-socket-chips.test.ts` 删除已不存在的 `.inspect()` 断言，其余意图测试通过。
 

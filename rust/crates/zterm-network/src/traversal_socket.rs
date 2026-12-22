@@ -754,6 +754,646 @@ pub fn traversal_initial_control_gate_chips() -> impl CompositeChip<
     )
 }
 
+// ---------------------------------------------------------------------------
+// 6. Standard backend message route
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandardMessageRouteRow {
+    pub is_inactive: bool,
+    #[serde(default)]
+    pub awaiting_race_ready: Option<bool>,
+    #[serde(default)]
+    pub is_valid_mux_ready_for_standby: Option<bool>,
+    #[serde(default)]
+    pub blocked_by_open_confirmation: Option<bool>,
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandardMessageRouteHotInput {
+    #[serde(default)]
+    pub is_advanced: bool,
+    #[serde(default)]
+    pub is_settled: bool,
+    #[serde(default)]
+    pub closed_by_client: bool,
+    #[serde(default)]
+    pub has_race_hello: bool,
+    #[serde(default)]
+    pub is_valid_mux_ready_for_standby: bool,
+    #[serde(default)]
+    pub require_open_confirmation: bool,
+    #[serde(default)]
+    pub is_provisional_attempt: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandardMessageRouteRequest {
+    #[serde(default)]
+    pub table: Vec<StandardMessageRouteRow>,
+    pub input: StandardMessageRouteHotInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandardMessageRouteOutcome {
+    pub action: String,
+}
+
+#[derive(Debug, Clone)]
+struct StandardMessageFacts {
+    table: Vec<StandardMessageRouteRow>,
+    is_inactive: bool,
+    awaiting_race_ready: bool,
+    is_valid_mux_ready_for_standby: bool,
+    blocked_by_open_confirmation: bool,
+}
+
+fn chip_classify_standard_message(
+    _: &TraversalSocketColdPolicy,
+    input: StandardMessageRouteRequest,
+) -> Result<StandardMessageFacts, String> {
+    let hot = input.input;
+    Ok(StandardMessageFacts {
+        table: input.table,
+        is_inactive: logic::or(
+            logic::and(hot.is_advanced, !hot.is_settled),
+            hot.closed_by_client,
+        ),
+        awaiting_race_ready: logic::and(hot.has_race_hello, !hot.is_settled),
+        is_valid_mux_ready_for_standby: hot.is_valid_mux_ready_for_standby,
+        blocked_by_open_confirmation: logic::and(
+            hot.require_open_confirmation,
+            logic::and(!hot.is_settled, !hot.is_provisional_attempt),
+        ),
+    })
+}
+
+fn chip_decide_standard_message(
+    _: &TraversalSocketColdPolicy,
+    facts: StandardMessageFacts,
+) -> Result<StandardMessageRouteOutcome, String> {
+    let row = facts
+        .table
+        .iter()
+        .find(|row| {
+            logic::and(
+                cmp::eq(row.is_inactive, facts.is_inactive),
+                logic::and(
+                    bool_wildcard(row.awaiting_race_ready, facts.awaiting_race_ready),
+                    logic::and(
+                        bool_wildcard(
+                            row.is_valid_mux_ready_for_standby,
+                            facts.is_valid_mux_ready_for_standby,
+                        ),
+                        bool_wildcard(
+                            row.blocked_by_open_confirmation,
+                            facts.blocked_by_open_confirmation,
+                        ),
+                    ),
+                ),
+            )
+        })
+        .ok_or_else(|| "standard message route table has no matching row".to_string())?;
+    Ok(StandardMessageRouteOutcome {
+        action: row.action.clone(),
+    })
+}
+
+#[compile_chips(typed)]
+pub fn traversal_standard_message_route_chips() -> impl CompositeChip<
+    TraversalSocketColdPolicy,
+    StandardMessageRouteRequest,
+    StandardMessageRouteOutcome,
+> {
+    StaticChain::bind_chips(
+        "traversal.standard_message_route",
+        "traversal_standard_message_route_request",
+        "traversal_standard_message_route_outcome",
+        [
+            Chip::new(
+                "classify_standard_message_facts",
+                "traversal_standard_message_route_request",
+                "classified_standard_message_facts",
+                Effect::Pure,
+                chip_classify_standard_message,
+            ),
+            Chip::new(
+                "decide_standard_message_action",
+                "classified_standard_message_facts",
+                "traversal_standard_message_route_outcome",
+                Effect::Pure,
+                chip_decide_standard_message,
+            ),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 7. Standby & race control gate
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandbyControlGateRow {
+    pub op: String,
+    pub has_standby_host_id: bool,
+    #[serde(default)]
+    pub has_pending_settle: Option<bool>,
+    #[serde(default)]
+    pub is_stage_open: Option<bool>,
+    #[serde(default)]
+    pub closed_by_client: Option<bool>,
+    #[serde(default)]
+    pub has_standby_routes: Option<bool>,
+    pub allowed: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandbyControlGateHotInput {
+    #[serde(default)]
+    pub op: String,
+    #[serde(default)]
+    pub has_standby_host_id: bool,
+    #[serde(default)]
+    pub has_pending_settle: bool,
+    #[serde(default)]
+    pub is_stage_open: bool,
+    #[serde(default)]
+    pub closed_by_client: bool,
+    #[serde(default)]
+    pub has_standby_routes: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandbyControlGateRequest {
+    #[serde(default)]
+    pub table: Vec<StandbyControlGateRow>,
+    pub input: StandbyControlGateHotInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandbyControlGateOutcome {
+    pub allowed: bool,
+}
+
+#[derive(Debug, Clone)]
+struct StandbyControlFacts {
+    table: Vec<StandbyControlGateRow>,
+    op: String,
+    has_standby_host_id: bool,
+    has_pending_settle: bool,
+    is_stage_open: bool,
+    closed_by_client: bool,
+    has_standby_routes: bool,
+}
+
+fn chip_classify_standby_control(
+    _: &TraversalSocketColdPolicy,
+    input: StandbyControlGateRequest,
+) -> Result<StandbyControlFacts, String> {
+    let hot = input.input;
+    Ok(StandbyControlFacts {
+        table: input.table,
+        op: hot.op,
+        has_standby_host_id: hot.has_standby_host_id,
+        has_pending_settle: hot.has_pending_settle,
+        is_stage_open: hot.is_stage_open,
+        closed_by_client: hot.closed_by_client,
+        has_standby_routes: hot.has_standby_routes,
+    })
+}
+
+fn chip_decide_standby_control(
+    _: &TraversalSocketColdPolicy,
+    facts: StandbyControlFacts,
+) -> Result<StandbyControlGateOutcome, String> {
+    let row = facts
+        .table
+        .iter()
+        .find(|row| {
+            logic::and(
+                cmp::eq(row.op.as_str(), facts.op.as_str()),
+                logic::and(
+                    cmp::eq(row.has_standby_host_id, facts.has_standby_host_id),
+                    logic::and(
+                        bool_wildcard(row.has_pending_settle, facts.has_pending_settle),
+                        logic::and(
+                            bool_wildcard(row.is_stage_open, facts.is_stage_open),
+                            logic::and(
+                                bool_wildcard(row.closed_by_client, facts.closed_by_client),
+                                bool_wildcard(row.has_standby_routes, facts.has_standby_routes),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        })
+        .ok_or_else(|| "standby control gate table has no matching row".to_string())?;
+    Ok(StandbyControlGateOutcome {
+        allowed: row.allowed,
+    })
+}
+
+#[compile_chips(typed)]
+pub fn traversal_standby_control_gate_chips() -> impl CompositeChip<
+    TraversalSocketColdPolicy,
+    StandbyControlGateRequest,
+    StandbyControlGateOutcome,
+> {
+    StaticChain::bind_chips(
+        "traversal.standby_control_gate",
+        "traversal_standby_control_gate_request",
+        "traversal_standby_control_gate_outcome",
+        [
+            Chip::new(
+                "normalize_standby_control_facts",
+                "traversal_standby_control_gate_request",
+                "normalized_standby_control_facts",
+                Effect::Pure,
+                chip_classify_standby_control,
+            ),
+            Chip::new(
+                "decide_standby_control_gate",
+                "normalized_standby_control_facts",
+                "traversal_standby_control_gate_outcome",
+                Effect::Pure,
+                chip_decide_standby_control,
+            ),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 8. Race fallback flush & confirmation promotion gate
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaceFallbackGateRow {
+    pub phase: String,
+    pub eligible: bool,
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaceFallbackGateHotInput {
+    #[serde(default)]
+    pub phase: String,
+    #[serde(default)]
+    pub has_race_hello: bool,
+    #[serde(default)]
+    pub winner_settled: bool,
+    #[serde(default)]
+    pub closed_by_client: bool,
+    #[serde(default)]
+    pub has_attempt: bool,
+    #[serde(default)]
+    pub attempt_settled: bool,
+    #[serde(default)]
+    pub attempt_advanced: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaceFallbackGateRequest {
+    #[serde(default)]
+    pub table: Vec<RaceFallbackGateRow>,
+    pub input: RaceFallbackGateHotInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaceFallbackGateOutcome {
+    pub action: String,
+}
+
+#[derive(Debug, Clone)]
+struct RaceFallbackFacts {
+    table: Vec<RaceFallbackGateRow>,
+    phase: String,
+    eligible: bool,
+}
+
+fn chip_classify_race_fallback(
+    _: &TraversalSocketColdPolicy,
+    input: RaceFallbackGateRequest,
+) -> Result<RaceFallbackFacts, String> {
+    let hot = input.input;
+    let flush_eligible = logic::and(
+        hot.has_race_hello,
+        logic::and(!hot.winner_settled, !hot.closed_by_client),
+    );
+    let attempt_eligible = logic::and(
+        hot.has_attempt,
+        logic::and(
+            !hot.attempt_settled,
+            logic::and(!hot.attempt_advanced, !hot.closed_by_client),
+        ),
+    );
+    let eligible = cmp::eq(hot.phase.as_str(), "flush-batch")
+        .then(|| flush_eligible)
+        .unwrap_or(attempt_eligible);
+    Ok(RaceFallbackFacts {
+        table: input.table,
+        phase: hot.phase,
+        eligible,
+    })
+}
+
+fn chip_decide_race_fallback(
+    _: &TraversalSocketColdPolicy,
+    facts: RaceFallbackFacts,
+) -> Result<RaceFallbackGateOutcome, String> {
+    let row = facts
+        .table
+        .iter()
+        .find(|row| {
+            logic::and(
+                cmp::eq(row.phase.as_str(), facts.phase.as_str()),
+                cmp::eq(row.eligible, facts.eligible),
+            )
+        })
+        .ok_or_else(|| "race fallback gate table has no matching row".to_string())?;
+    Ok(RaceFallbackGateOutcome {
+        action: row.action.clone(),
+    })
+}
+
+#[compile_chips(typed)]
+pub fn traversal_race_fallback_gate_chips() -> impl CompositeChip<
+    TraversalSocketColdPolicy,
+    RaceFallbackGateRequest,
+    RaceFallbackGateOutcome,
+> {
+    StaticChain::bind_chips(
+        "traversal.race_fallback_gate",
+        "traversal_race_fallback_gate_request",
+        "traversal_race_fallback_gate_outcome",
+        [
+            Chip::new(
+                "classify_race_fallback_eligibility",
+                "traversal_race_fallback_gate_request",
+                "classified_race_fallback_eligibility",
+                Effect::Pure,
+                chip_classify_race_fallback,
+            ),
+            Chip::new(
+                "decide_race_fallback_action",
+                "classified_race_fallback_eligibility",
+                "traversal_race_fallback_gate_outcome",
+                Effect::Pure,
+                chip_decide_race_fallback,
+            ),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 9. Initial attempt lifecycle event route
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialEventRouteRow {
+    pub event_kind: String,
+    #[serde(default)]
+    pub is_committed: Option<bool>,
+    #[serde(default)]
+    pub is_blocked: Option<bool>,
+    #[serde(default)]
+    pub has_current: Option<bool>,
+    #[serde(default)]
+    pub is_current: Option<bool>,
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialEventRouteHotInput {
+    #[serde(default)]
+    pub event_kind: String,
+    #[serde(default)]
+    pub transaction_state: String,
+    #[serde(default)]
+    pub closed_by_client: bool,
+    #[serde(default)]
+    pub has_current: bool,
+    #[serde(default)]
+    pub is_current: bool,
+    #[serde(default)]
+    pub settled: bool,
+    #[serde(default)]
+    pub advanced: bool,
+    #[serde(default)]
+    pub invalidated: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialEventRouteRequest {
+    #[serde(default)]
+    pub table: Vec<InitialEventRouteRow>,
+    pub input: InitialEventRouteHotInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitialEventRouteOutcome {
+    pub action: String,
+}
+
+#[derive(Debug, Clone)]
+struct InitialEventFacts {
+    table: Vec<InitialEventRouteRow>,
+    event_kind: String,
+    is_committed: bool,
+    is_blocked: bool,
+    has_current: bool,
+    is_current: bool,
+}
+
+fn chip_classify_initial_event(
+    _: &TraversalSocketColdPolicy,
+    input: InitialEventRouteRequest,
+) -> Result<InitialEventFacts, String> {
+    let hot = input.input;
+    let is_closed = cmp::eq(hot.transaction_state.as_str(), "closed");
+    let onopen = cmp::eq(hot.event_kind.as_str(), "onopen");
+    let onmessage = cmp::eq(hot.event_kind.as_str(), "onmessage");
+    let onclose = cmp::eq(hot.event_kind.as_str(), "onclose");
+    let onpath = cmp::eq(hot.event_kind.as_str(), "onpath");
+    let is_blocked = logic::or(
+        logic::and(onopen, logic::or(is_closed, hot.closed_by_client)),
+        logic::or(
+            logic::and(
+                onmessage,
+                logic::or(is_closed, logic::or(!hot.is_current, hot.advanced)),
+            ),
+            logic::or(
+                logic::and(
+                    onclose,
+                    logic::or(is_closed, logic::or(hot.settled, hot.advanced)),
+                ),
+                logic::and(
+                    onpath,
+                    logic::or(
+                        is_closed,
+                        logic::or(
+                            hot.closed_by_client,
+                            logic::or(hot.invalidated, hot.advanced),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    );
+    Ok(InitialEventFacts {
+        table: input.table,
+        event_kind: hot.event_kind,
+        is_committed: cmp::eq(hot.transaction_state.as_str(), "committed"),
+        is_blocked,
+        has_current: hot.has_current,
+        is_current: hot.is_current,
+    })
+}
+
+fn chip_decide_initial_event(
+    _: &TraversalSocketColdPolicy,
+    facts: InitialEventFacts,
+) -> Result<InitialEventRouteOutcome, String> {
+    let row = facts
+        .table
+        .iter()
+        .find(|row| {
+            logic::and(
+                cmp::eq(row.event_kind.as_str(), facts.event_kind.as_str()),
+                logic::and(
+                    bool_wildcard(row.is_committed, facts.is_committed),
+                    logic::and(
+                        bool_wildcard(row.is_blocked, facts.is_blocked),
+                        logic::and(
+                            bool_wildcard(row.has_current, facts.has_current),
+                            bool_wildcard(row.is_current, facts.is_current),
+                        ),
+                    ),
+                ),
+            )
+        })
+        .ok_or_else(|| "initial event route table has no matching row".to_string())?;
+    Ok(InitialEventRouteOutcome {
+        action: row.action.clone(),
+    })
+}
+
+#[compile_chips(typed)]
+pub fn traversal_initial_event_route_chips() -> impl CompositeChip<
+    TraversalSocketColdPolicy,
+    InitialEventRouteRequest,
+    InitialEventRouteOutcome,
+> {
+    StaticChain::bind_chips(
+        "traversal.initial_event_route",
+        "traversal_initial_event_route_request",
+        "traversal_initial_event_route_outcome",
+        [
+            Chip::new(
+                "classify_initial_event_generation_guard",
+                "traversal_initial_event_route_request",
+                "classified_initial_event_facts",
+                Effect::Pure,
+                chip_classify_initial_event,
+            ),
+            Chip::new(
+                "decide_initial_event_action",
+                "classified_initial_event_facts",
+                "traversal_initial_event_route_outcome",
+                Effect::Pure,
+                chip_decide_initial_event,
+            ),
+        ],
+    )
+}
+
+#[cfg(test)]
+mod tests_wave41 {
+    use super::*;
+
+    #[test]
+    fn standard_message_and_standby_gate_table_decisions() {
+        let message = traversal_standard_message_route_chips()
+            .run(
+                &DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY,
+                StandardMessageRouteRequest {
+                    table: vec![
+                        StandardMessageRouteRow { is_inactive: true, awaiting_race_ready: None, is_valid_mux_ready_for_standby: None, blocked_by_open_confirmation: None, action: "ignore".into() },
+                        StandardMessageRouteRow { is_inactive: false, awaiting_race_ready: Some(true), is_valid_mux_ready_for_standby: Some(false), blocked_by_open_confirmation: None, action: "fail-invalid-race-ready".into() },
+                        StandardMessageRouteRow { is_inactive: false, awaiting_race_ready: Some(true), is_valid_mux_ready_for_standby: Some(true), blocked_by_open_confirmation: None, action: "promote-race-winner-and-forward".into() },
+                        StandardMessageRouteRow { is_inactive: false, awaiting_race_ready: Some(false), is_valid_mux_ready_for_standby: None, blocked_by_open_confirmation: Some(true), action: "ignore".into() },
+                        StandardMessageRouteRow { is_inactive: false, awaiting_race_ready: Some(false), is_valid_mux_ready_for_standby: None, blocked_by_open_confirmation: Some(false), action: "forward".into() },
+                    ],
+                    input: StandardMessageRouteHotInput { is_advanced: false, is_settled: false, closed_by_client: false, has_race_hello: true, is_valid_mux_ready_for_standby: true, require_open_confirmation: true, is_provisional_attempt: false },
+                },
+            )
+            .unwrap();
+        assert_eq!(message.action, "promote-race-winner-and-forward");
+
+        let standby = traversal_standby_control_gate_chips()
+            .run(
+                &DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY,
+                StandbyControlGateRequest {
+                    table: vec![
+                        StandbyControlGateRow { op: "race-mux-hello".into(), has_standby_host_id: true, has_pending_settle: Some(true), is_stage_open: None, closed_by_client: None, has_standby_routes: None, allowed: true },
+                        StandbyControlGateRow { op: "probe-standby-paths".into(), has_standby_host_id: true, has_pending_settle: None, is_stage_open: Some(true), closed_by_client: None, has_standby_routes: None, allowed: true },
+                    ],
+                    input: StandbyControlGateHotInput { op: "probe-standby-paths".into(), has_standby_host_id: true, has_pending_settle: false, is_stage_open: true, closed_by_client: false, has_standby_routes: false },
+                },
+            )
+            .unwrap();
+        assert!(standby.allowed);
+    }
+
+    #[test]
+    fn race_fallback_and_initial_event_route_generation_guards() {
+        let race = traversal_race_fallback_gate_chips()
+            .run(
+                &DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY,
+                RaceFallbackGateRequest {
+                    table: vec![
+                        RaceFallbackGateRow { phase: "flush-batch".into(), eligible: false, action: "skip".into() },
+                        RaceFallbackGateRow { phase: "flush-batch".into(), eligible: true, action: "send-race-hello".into() },
+                        RaceFallbackGateRow { phase: "confirm-timeout-fail".into(), eligible: true, action: "fail-timed-out-provisional".into() },
+                    ],
+                    input: RaceFallbackGateHotInput { phase: "flush-batch".into(), has_race_hello: true, winner_settled: false, closed_by_client: false, has_attempt: true, attempt_settled: false, attempt_advanced: false },
+                },
+            )
+            .unwrap();
+        assert_eq!(race.action, "send-race-hello");
+
+        let event = traversal_initial_event_route_chips()
+            .run(
+                &DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY,
+                InitialEventRouteRequest {
+                    table: vec![
+                        InitialEventRouteRow { event_kind: "onpath".into(), is_committed: None, is_blocked: Some(false), has_current: None, is_current: Some(true), action: "record-and-apply-path".into() },
+                        InitialEventRouteRow { event_kind: "onpath".into(), is_committed: None, is_blocked: Some(false), has_current: None, is_current: Some(false), action: "record-path".into() },
+                    ],
+                    input: InitialEventRouteHotInput { event_kind: "onpath".into(), transaction_state: "active".into(), closed_by_client: false, has_current: true, is_current: true, settled: false, advanced: false, invalidated: false },
+                },
+            )
+            .unwrap();
+        assert_eq!(event.action, "record-and-apply-path");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
