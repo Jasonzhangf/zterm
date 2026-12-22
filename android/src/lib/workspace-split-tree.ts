@@ -1,4 +1,5 @@
-import { closeSplitTreePane, decideRow, distributeEvenPaneSizes, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeWorkspace, type SplitTreeLeafNode } from '@zterm/shared';
+import { decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
+import { closeSplitTreePane, distributeEvenPaneSizes, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeWorkspace, type SplitTreeLeafNode } from '@zterm/shared';
 import type { AndroidWorkspaceState, AndroidWorkspaceTab } from './types';
 
 export const MIN_QUAD_PANES = 2;
@@ -50,10 +51,7 @@ export function closeQuadPane(layout: AndroidWorkspaceState, id: string, draft =
   const closed = closedIndex >= 0 ? layout.panes[closedIndex] : undefined;
   if ((!layout.quadLayout && !draft) || !closed) return layout;
   const remaining = layout.panes.filter((pane) => pane.id !== id && pane.tabs.length > 0);
-  const plan = decideRow(
-    CLOSE_QUAD_ROWS,
-    (row) => remaining.length >= row.minRemaining && remaining.length <= row.maxRemaining,
-  );
+  const plan = decideWorkspaceRange(CLOSE_QUAD_ROWS, {}, remaining.length, 'minRemaining', 'maxRemaining');
   const nextActiveId = (list: AndroidWorkspaceState['panes']) =>
     list.some((pane) => pane.id === layout.activePaneId)
       ? layout.activePaneId

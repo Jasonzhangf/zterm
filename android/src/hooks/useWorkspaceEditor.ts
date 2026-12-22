@@ -1,5 +1,6 @@
+import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { decideRow, generateWorkspaceId, l0TableDecide } from '@zterm/shared';
+import { generateWorkspaceId } from '@zterm/shared';
 import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
 import { MAX_QUAD_PANES, MIN_QUAD_PANES, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import { workspaceComposition } from '../lib/workspace-composition';
@@ -68,7 +69,7 @@ const FLOW = [
 ] as const;
 
 export function workspaceBackAction(phase: Attempt['phase']) {
-  const action = l0TableDecide(FLOW, { from: phase, event: 'back' });
+  const action = decideWorkspaceExact(FLOW, { from: phase, event: 'back' });
   if (!('message' in action)) throw new Error('布局阶段缺少返回提示');
   return action;
 }
@@ -90,7 +91,7 @@ const TERMINAL_TARGET = [
 export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
   const occupied = layout.panes.filter(p => p.tabs.length);
   const focused = occupied.some(p => p.id === layout.activePaneId);
-  return l0TableDecide(PRIMARY, { occupied: Boolean(occupied.length), focused }).allow;
+  return decideWorkspaceExact(PRIMARY, { occupied: Boolean(occupied.length), focused }).allow;
 }
 
 // @table:decisions object=WorkspaceCommit module=workspace_editor
@@ -105,7 +106,7 @@ const DISPLAY = [
   { mode: 'left', enoughPanes: false, op: 'single' },
   { mode: 'bottom', enoughPanes: true, op: 'grid' },
   { mode: 'bottom', enoughPanes: false, op: 'single' },
-  { mode: undefined, enoughPanes: null, op: 'single' },
+  { mode: 'none', enoughPanes: null, op: 'single' },
 ] as const;
 
 // @table:decisions object=WorkspaceBinding module=workspace_editor
@@ -130,8 +131,7 @@ function boundPane(layout: AndroidWorkspaceState, selected: WorkspaceContent, av
   const missing = candidates.filter(({ saved }) => catalog && !catalog.some(item => sameWindow(saved, item))
     && sameApplication(saved, selected) === true);
   layout = releaseRecycledWindow(layout, selected);
-  const plan = decideRow(BIND_TARGET, row => row.exact === Boolean(exact)
-    && (row.uniqueMissing === null || row.uniqueMissing === (missing.length === 1)));
+  const plan = decideWorkspaceExact(BIND_TARGET, { exact: Boolean(exact), uniqueMissing: missing.length === 1 });
   switch (plan.op) {
     case 'refresh': return { layout, existing: exact!.pane };
     case 'reopen': return { layout, existing: missing[0]!.pane };
@@ -170,8 +170,7 @@ function draftLayout(layout: AndroidWorkspaceState) {
 
 function appliedLayout(layout: AndroidWorkspaceState) {
   const enoughPanes = layout.panes.length >= MIN_QUAD_PANES;
-  const display = decideRow(DISPLAY, row => row.mode === layout.quadLayout
-    && (row.enoughPanes === null || row.enoughPanes === enoughPanes));
+  const display = decideWorkspaceExact(DISPLAY, { mode: layout.quadLayout ?? 'none', enoughPanes });
   const main = layout.panes.find(pane => pane.id === layout.activePaneId);
   if (!main) throw new Error('主位已不存在');
   return reconcileWorkspaceSplitTree(display.op === 'single'
@@ -198,9 +197,11 @@ export function useWorkspaceEditor(
   const terminalTarget = useCallback((requested?: string) => {
     const target = latest.current;
     const matches = target === terminal && (requested === undefined || requested === target);
-    const plan = decideRow(TERMINAL_TARGET, row => row.editing === Boolean(current.current)
-      && (row.terminal === null || row.terminal === Boolean(target))
-      && (row.matches === null || row.matches === matches));
+    const plan = decideWorkspaceExact(TERMINAL_TARGET, {
+      editing: Boolean(current.current),
+      terminal: Boolean(target),
+      matches,
+    });
     return plan.allow ? target : undefined;
   }, [terminal]);
   function update(next?: Editor) {
@@ -220,7 +221,7 @@ export function useWorkspaceEditor(
     // Async callbacks are scoped to the exact outstanding request.
     if (data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.id)) return;
     const state = !prev ? 'live' : prev.attempt?.phase ?? (prev.pane ? 'picker' : 'overview');
-    const plan = decideRow(FLOW, row => row.from === state && row.event === event);
+    const plan = decideWorkspaceExact(FLOW, { from: state, event });
     switch (plan.op) {
       case 'copy':
       case 'copy-select': {
@@ -301,9 +302,7 @@ export function useWorkspaceEditor(
           panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
         }
         const occupied = panes.filter(p => p.tabs.length);
-        const binding = decideRow(BIND, row => occupied.length >= row.minCount
-          && occupied.length <= row.maxCount
-          && (row.mode === '*' || row.mode === layout.quadLayout));
+        const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
         const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
         update({ page: prev!.page, newTab: prev!.newTab, conflict: undefined, layout: { ...layout, panes: normalizedPanes,
           activePaneId: binding.focus === 'selected' ? boundPaneId : layout.activePaneId,
@@ -368,9 +367,7 @@ export function useWorkspaceEditor(
         const occupied = panes.filter(p => p.tabs.length);
         const activeIsOccupied = occupied.some(p => p.id === activePaneId);
         const nextActivePaneId = activeIsOccupied ? activePaneId : (firstFilledPaneId ?? occupied[0]?.id ?? activePaneId);
-        const binding = decideRow(BIND, row => occupied.length >= row.minCount
-          && occupied.length <= row.maxCount
-          && (row.mode === '*' || row.mode === layout.quadLayout));
+        const binding = decideWorkspaceRange(BIND, { mode: layout.quadLayout ?? 'none' }, occupied.length, 'minCount', 'maxCount');
         const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
         update({
           page: prev!.page,
@@ -397,9 +394,11 @@ export function useWorkspaceEditor(
         const layout = appliedLayout(prev!.layout);
         const next = workspaceComposition(layout, hosts);
         const old = workspaceComposition(page.layout, hosts);
-        const plan = decideRow(COMMIT, row => row.error === Boolean(next.error)
-          && (row.groups === null || (row.groups === 'some' ? next.groups.length > 0 : next.groups.length === row.groups))
-          && (row.changed === null || row.changed === (Boolean(prev!.newTab) || old.signature !== next.signature)));
+        const plan = decideWorkspaceExact(COMMIT, {
+          error: Boolean(next.error),
+          groups: next.groups.length > 0 ? 'some' : 0,
+          changed: Boolean(prev!.newTab) || old.signature !== next.signature,
+        });
         switch (plan.op) {
           case 'reject': update({ ...prev!, error: next.error }); break;
           case 'commit': update(); commit(layout, prev!.newTab); break;
@@ -408,9 +407,10 @@ export function useWorkspaceEditor(
             const isNewTab = Boolean(prev!.newTab);
             const groupsToPrepare = next.groups.filter((group) => {
               const unchangedInLive = oldSignatures.has(next.groupSignatures[group.id] ?? '');
-              return decideRow(CANDIDATE_GROUP_POLICY, (row) =>
-                row.newTab === isNewTab && (row.unchangedInLive === null || row.unchangedInLive === unchangedInLive),
-              ).op === 'prepare';
+              return decideWorkspaceExact(CANDIDATE_GROUP_POLICY, {
+                newTab: isNewTab,
+                unchangedInLive,
+              }).op === 'prepare';
             });
             if (groupsToPrepare.length === 0) {
               update();
@@ -483,9 +483,16 @@ export function useWorkspaceEditor(
     const nextPrimaryAlreadyResolved = lostPrimary
       && layout.activePaneId !== focused
       && remaining.some(pane => pane.id === layout.activePaneId);
-    const plan = decideRow(MUTATIONS, row => (row.changed === null || row.changed === (old.signature !== next.signature))
-      && row.lostPrimary === (lostPrimary && !nextPrimaryAlreadyResolved)
-      && (row.minCount === null || (remaining.length >= row.minCount && remaining.length <= row.maxCount!)));
+    const plan = decideWorkspaceRange(
+      MUTATIONS,
+      {
+        changed: old.signature !== next.signature,
+        lostPrimary: lostPrimary && !nextPrimaryAlreadyResolved,
+      },
+      remaining.length,
+      'minCount',
+      'maxCount',
+    );
     switch (plan.op) {
       case 'project': commit(layout); break;
       case 'confirm-only':
@@ -508,7 +515,7 @@ export function useWorkspaceEditor(
 // @table:decisions object=WorkspaceBinding module=workspace_editor
 const BIND = [
   { minCount: 1, maxCount: 1, mode: '*', focus: 'selected', orientation: 'retain' },
-  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: undefined, focus: 'retain', orientation: 'expand' },
+  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'none', focus: 'retain', orientation: 'expand' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'left', focus: 'retain', orientation: 'retain' },
   { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'bottom', focus: 'retain', orientation: 'retain' },
 ] as const;

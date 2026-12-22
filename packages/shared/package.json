@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./react/shell-palette": "./src/react/shell-palette.ts",
     "./workspace/workspace-focus": "./src/workspace/workspace-focus.ts",
+    "./workspace/workspace-policy-wasm": "./src/workspace/workspace-policy-wasm.ts",
     "./workspace/workspace-profile": "./src/workspace/workspace-profile.ts",
     "./workspace/synced-layout": "./src/workspace/synced-layout.ts",
     "./workspace/terminal-tab-wizard": "./src/workspace/terminal-tab-wizard.tsx",

@@ -1,6 +1,4 @@
-import {
-  l0TableDecide,
-} from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 // ---------------------------------------------------------------------------
 // 1. Tmux Picker Refresh Admission (@table:decisions + decideRow)
@@ -88,7 +86,7 @@ export function decideTmuxPickerRefreshAdmission(
         readonly relayEnabled: boolean;
         readonly hasAuthOrRelay: boolean;
       }): TmuxPickerRefreshAdmissionOutput => {
-        const row = l0TableDecide(TMUX_PICKER_REFRESH_ADMISSION_TABLE, {
+        const row = decideWorkspaceExact(TMUX_PICKER_REFRESH_ADMISSION_TABLE, {
           hasBridgeHostOrRelay: facts.hasBridgeHostOrRelay,
           relayEnabled: facts.relayEnabled,
           hasAuthOrRelay: facts.hasAuthOrRelay,
@@ -193,7 +191,7 @@ export function decideTmuxPickerCreateAdmission(
         readonly hasSessionName: boolean;
         readonly isHerdrBackend: boolean;
       }): TmuxPickerCreateSessionOutput => {
-        const row = l0TableDecide(TMUX_PICKER_CREATE_SESSION_TABLE, {
+        const row = decideWorkspaceExact(TMUX_PICKER_CREATE_SESSION_TABLE, {
           hasTargetRoute: facts.hasTargetRoute,
           hasSessionName: facts.hasSessionName,
           isHerdrBackend: facts.isHerdrBackend,
@@ -309,7 +307,7 @@ export function decideTmuxPickerRenameRoute(
         readonly isOpenTabKind: boolean;
         readonly nameChanged: boolean;
       }): TmuxPickerRenameSubmitOutput => ({
-        action: l0TableDecide(TMUX_PICKER_RENAME_SUBMIT_TABLE, {
+        action: decideWorkspaceExact(TMUX_PICKER_RENAME_SUBMIT_TABLE, {
           hasValidRenameInput: facts.hasValidRenameInput,
           isOpenTabKind: facts.isOpenTabKind,
           nameChanged: facts.nameChanged,
@@ -389,7 +387,7 @@ export interface TmuxPickerRowProjectionOutput {
 export function decideTmuxPickerRowProjection(
   facts: TmuxPickerRowProjectionInput,
 ): TmuxPickerRowProjectionOutput {
-  const row = l0TableDecide(TMUX_PICKER_ROW_VIEW_TABLE, {
+  const row = decideWorkspaceExact(TMUX_PICKER_ROW_VIEW_TABLE, {
     remotePresent: facts.remotePresent,
     hasOpenTab: facts.hasOpenTab,
   });

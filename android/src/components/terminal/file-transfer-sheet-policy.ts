@@ -1,6 +1,4 @@
-import {
-  l0TableDecide,
-} from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { FileEntry } from '../../lib/types';
 
 // ---------------------------------------------------------------------------
@@ -62,7 +60,7 @@ export function decideFileEntryOpenIntent(
   facts: FileEntryOpenIntentInput,
 ): FileEntryOpenIntentOutput {
   return {
-        intent: l0TableDecide(FILE_BROWSER_ENTRY_OPEN_TABLE, {
+        intent: decideWorkspaceExact(FILE_BROWSER_ENTRY_OPEN_TABLE, {
           isDirectory: facts.isDirectory,
           canPreviewText: facts.canPreviewText,
           browserMode: facts.browserMode,
@@ -216,7 +214,7 @@ export function decideFileVerificationFastPath(
         readonly remotePathAligned: boolean;
         readonly hasMatchingRemoteFile: boolean;
       }): FileVerificationFastPathOutput => {
-        const row = l0TableDecide(FILE_VERIFICATION_FAST_PATH_TABLE, {
+        const row = decideWorkspaceExact(FILE_VERIFICATION_FAST_PATH_TABLE, {
           isActiveWithTarget: facts.isActiveWithTarget,
           hasDaemonScope: facts.hasDaemonScope,
           hasExplicitByteSize: facts.hasExplicitByteSize,
@@ -334,7 +332,7 @@ export function decideFileRemotePanelState(
         readonly hasVisibleEntries: boolean;
         readonly remoteError: string;
       }): FileRemotePanelStateOutput => {
-        const row = l0TableDecide(FILE_REMOTE_PANEL_STATE_TABLE, {
+        const row = decideWorkspaceExact(FILE_REMOTE_PANEL_STATE_TABLE, {
           remoteLoading: facts.remoteLoading,
           hasRemoteError: facts.hasRemoteError,
           hasVisibleEntries: facts.hasVisibleEntries,
@@ -444,7 +442,7 @@ export function decideFileLocalPanelState(
         readonly hasLocalListError: boolean;
         readonly hasVisibleEntries: boolean;
       }): FileLocalPanelStateOutput => {
-        const row = l0TableDecide(FILE_LOCAL_PANEL_STATE_TABLE, {
+        const row = decideWorkspaceExact(FILE_LOCAL_PANEL_STATE_TABLE, {
           localLoading: facts.input.localLoading,
           permissionExplicitlyDenied: facts.permissionExplicitlyDenied,
           hasLocalListError: facts.hasLocalListError,

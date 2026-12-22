@@ -1,8 +1,7 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { ReactNode } from 'react';
 import {
-  decideRow,
   formatSupportedGroupMembers,
-  l0TableDecide,
   orderSupportedGroupsForPrompt,
   type RemoteWindowActiveEncoderGroup,
 } from '@zterm/shared';
@@ -153,19 +152,18 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
   const occupiedSlots = slots.filter(slot => slot.details);
   const count = occupiedSlots.length;
   const isQuad = layout.quadLayout !== undefined;
-  const slotVisibility = l0TableDecide(VISIBLE_SLOTS_POLICY, { quad: isQuad });
+  const slotVisibility = decideWorkspaceExact(VISIBLE_SLOTS_POLICY, { quad: isQuad });
   const visibleSlots = slotVisibility.mode === 'single'
     ? [primary ?? occupiedSlots[0] ?? slots[0]].filter(Boolean)
     : occupiedSlots;
   const isSingle = slotVisibility.mode === 'single';
   const canAddSlot = count < MAX_QUAD_PANES;
-  const apply = decideRow(APPLY_ROWS, row => row.quad === isQuad
-    && (row.multiple === null || row.multiple === (count > 1)));
+  const apply = decideWorkspaceExact(APPLY_ROWS, { quad: isQuad, multiple: count > 1 });
   const supportedGroups = conflict?.activeGroups?.length
     ? orderSupportedGroupsForPrompt(conflict.activeGroups)
     : [];
   const primarySupportedGroup = supportedGroups[0] ?? null;
-  const conflictUi = l0TableDecide(CONFLICT_UI_ROWS, {
+  const conflictUi = decideWorkspaceExact(CONFLICT_UI_ROWS, {
     hasError: Boolean(error),
     hasSupportedGroups: Boolean(primarySupportedGroup && onAcceptConflictGroup),
   });
@@ -223,11 +221,12 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
               </div>
             )}
             {visibleSlots.map(({ pane, number, details, main, mergeContent, machineKey }) => {
-              const row = decideRow(SLOT_ROWS, rule => rule.content === (details ? 'assigned' : 'empty')
-                && (rule.main === null || rule.main === main));
+              const row = decideWorkspaceExact(SLOT_ROWS, { content: details ? 'assigned' : 'empty', main });
               const sameHostMultiple = Boolean(machineKey && (machineEligibleCounts.get(machineKey) ?? 0) >= 2);
-              const { showToggle } = decideRow(SLOT_MERGE_TOGGLE_ROWS, rule => rule.eligible === Boolean(mergeContent)
-                && (rule.sameHostMultiple === null || rule.sameHostMultiple === sameHostMultiple));
+              const { showToggle } = decideWorkspaceExact(SLOT_MERGE_TOGGLE_ROWS, {
+                eligible: Boolean(mergeContent),
+                sameHostMultiple,
+              });
               return <article key={pane.id} aria-label={`第 ${number} 格`} data-main={main}>
                 <div className="wle-summary">
                   <span className="wle-number">{number}</span>

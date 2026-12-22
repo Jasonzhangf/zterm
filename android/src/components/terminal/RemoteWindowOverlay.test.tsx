@@ -6529,12 +6529,14 @@ describe('RemoteWindowOverlay', () => {
       expect(sendInput).not.toHaveBeenCalled();
     } finally { allow.plan = previous; mounted.unmount(); }
     startStream.mockClear();
-    const conflict = vi.spyOn(allow, 'when').mockReturnValue(true);
+    const rules = WORKSPACE_FOCUS_RULES as unknown as Array<{ condition: string; plan: unknown }>;
+    const duplicates = rules.map(rule => ({ ...rule }));
+    rules.push(...duplicates);
     try {
       expect(() => render(view())).toThrow('TABLE_RULE_AMBIGUOUS');
       expect(startStream).not.toHaveBeenCalled();
       expect(sendInput).not.toHaveBeenCalled();
-    } finally { conflict.mockRestore(); }
+    } finally { rules.splice(rules.length - duplicates.length, duplicates.length); }
   });
 
   it.each([false, true])('blocks keyboard and scheduled delivery during layout editing, workspace=%s', async workspace => {

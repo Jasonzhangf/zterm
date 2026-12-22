@@ -1,10 +1,8 @@
+import { decideWorkspaceExact, decideWorkspaceStreamMember } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  HOST_MAX_ATLAS_SLOTS,
-  decideRow,
   encoderBudgetConflictSignalChannel,
   isDesktopDisplayTarget,
-  l0TableDecide,
   sessionSemanticOwnersMatch,
   type EncoderBudgetConflictSignalPayload,
 } from '@zterm/shared';
@@ -79,35 +77,21 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
   select: () => void;
 };
 
-type MemberFacts = {
-  kind: Props['content']['kind']; count: number; slots: number[]; index: number;
-  target: RemoteWindowStreamTargetManifest | null; previous: RemoteWindowStreamTargetManifest[];
-  mode: 'single' | 'atlas';
-};
 // @table:decisions object=WorkspaceStreamSelection module=workspace-stream-pane
 const MEMBER_CHECKS = [
-  { issue: '分区仅支持同主机的 2 至 5 个窗口', pass: (f: MemberFacts) => (f.kind === 'stream' || f.kind === 'host-browser') && f.count >= 2 && f.count <= HOST_MAX_ATLAS_SLOTS },
-  { issue: '位置无效或重复，请重新选择', pass: (f: MemberFacts) => f.slots.length === f.count
-    && Number.isInteger(f.slots[f.index])
-    && f.slots[f.index] >= 1
-    && f.slots[f.index] <= HOST_MAX_ATLAS_SLOTS
-    && f.slots.indexOf(f.slots[f.index]) === f.index },
-  { issue: '主机返回的窗口像素尺寸不完整', pass: ({ target }: MemberFacts) =>
-    (target?.sourcePixelWidth === undefined && target?.sourcePixelHeight === undefined)
-    || [target?.sourcePixelWidth, target?.sourcePixelHeight].every(v => typeof v === 'number' && Number.isSafeInteger(v) && v > 0) },
-  { issue: '请选择单个应用窗口', pass: (f: MemberFacts) => f.target?.videoTarget.kind === 'app-window'
-    && !isDesktopDisplayTarget(f.target) && !f.target.compositeWindows?.length },
-  { issue: '无法识别这个窗口，请重新选择', pass: ({ target }: MemberFacts) => !!target && Number.isSafeInteger(target.videoTarget.pid)
-    && target.videoTarget.pid > 0 && /^[1-9]\d*$/.test(target.videoTarget.windowId)
-    && Number.isSafeInteger(Number(target.videoTarget.windowId)) },
-  { issue: '同一窗口已在其他格中', pass: (f: MemberFacts) => !f.previous.some(item => item.videoTarget.windowId === f.target?.videoTarget.windowId) },
-  { issue: '这个窗口无法与其他窗口一起显示，请换一个窗口', pass: (f: MemberFacts) => f.mode === 'single' || f.target?.workspaceAtlas === true },
-  { issue: '这个窗口无法放在指定位置，请换一个窗口', pass: (f: MemberFacts) => f.mode === 'single' || f.target?.workspaceAtlasSlots === true },
+  { issue: '分区仅支持同主机的 2 至 5 个窗口', check: 'kind-count' },
+  { issue: '位置无效或重复，请重新选择', check: 'slot-pattern' },
+  { issue: '主机返回的窗口像素尺寸不完整', check: 'pixel-size' },
+  { issue: '请选择单个应用窗口', check: 'app-window' },
+  { issue: '无法识别这个窗口，请重新选择', check: 'window-identity' },
+  { issue: '同一窗口已在其他格中', check: 'duplicate' },
+  { issue: '这个窗口无法与其他窗口一起显示，请换一个窗口', check: 'atlas-capable' },
+  { issue: '这个窗口无法放在指定位置，请换一个窗口', check: 'slot-capable' },
 ] as const;
 
-export const WORKSPACE_STREAM_SELECTION = MEMBER_CHECKS.flatMap(({ issue, pass }) => [
-  { issue, when: pass, op: 'bind' as const },
-  { issue, when: (facts: MemberFacts) => !pass(facts), op: 'reject' as const },
+export const WORKSPACE_STREAM_SELECTION = MEMBER_CHECKS.flatMap(({ issue, check }) => [
+  { issue, check, accept: true, op: 'bind' as const },
+  { issue, check, accept: false, op: 'reject' as const },
 ]);
 
 // @table:decisions object=WorkspaceHostDisplay module=workspace-stream-pane
@@ -130,15 +114,28 @@ function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[]
   const windows: RemoteWindowStreamTargetManifest[] = [];
   const hostHasMultiWindow = targets.some(item => item.workspaceAtlas === true);
   const hostHasPositions = targets.some(item => item.workspaceAtlasSlots === true);
-  const display = l0TableDecide(HOST_DISPLAY, { multi: hostHasMultiWindow, positions: hostHasPositions });
+  const display = decideWorkspaceExact(HOST_DISPLAY, { multi: hostHasMultiWindow, positions: hostHasPositions });
   if (display.mode === 'reject') throw new Error(display.issue);
   for (const [index, id] of ids.entries()) {
     const kind = kinds[index];
     const target = resolveWorkspaceStreamTarget(targets, id, kind, bindings[index], reserved);
     if (!target) continue;
-    const facts = { target, index, count: ids.length, slots, previous: windows, kind, mode: display.mode };
-    for (const check of MEMBER_CHECKS) {
-      const plan = decideRow(WORKSPACE_STREAM_SELECTION, row => row.issue === check.issue && row.when(facts));
+    const facts = {
+      target,
+      targetIsDesktop: isDesktopDisplayTarget(target),
+      index,
+      count: ids.length,
+      slots,
+      previous: windows,
+      kind,
+      mode: display.mode,
+    };
+    for (const [checkIndex, check] of MEMBER_CHECKS.entries()) {
+      const plan = decideWorkspaceStreamMember(WORKSPACE_STREAM_SELECTION, {
+        ...facts,
+        checkIndex,
+        issue: check.issue,
+      });
       if (plan.op === 'reject') throw new Error(`第 ${slots[index] ?? '?'} 格：${plan.issue}`);
     }
     windows.push(target);
@@ -422,8 +419,10 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
         streamOwner.current ??= workspaceCandidate ? `${slot}/candidate/${streamId}` : slot;
         // Fixed positions and host-side undo are independent capabilities.
         const transactions = (shared ?? [intent.target]).every(item => item.workspaceTransactions === true);
-        const policy = decideRow(PREPARATION, row => row.candidate === Boolean(workspaceCandidate)
-          && (row.transactions === null || row.transactions === transactions));
+        const policy = decideWorkspaceExact(PREPARATION, {
+          candidate: Boolean(workspaceCandidate),
+          transactions,
+        });
         if (policy.op !== 'live') {
           if (!onWorkspacePrepared) throw new Error('暂时无法应用布局，请重新打开布局设置');
           onWorkspacePrepared({

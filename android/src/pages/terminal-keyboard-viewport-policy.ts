@@ -1,5 +1,5 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
-  l0TableDecide,
   evalNetworkWasm,
 } from '@zterm/shared';
 
@@ -202,7 +202,7 @@ export const decideRemoteWindowKeyboardRequest = (
   input: RemoteWindowKeyboardRequestInput,
   table: readonly RemoteWindowKeyboardRequestRow[] = REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE,
 ): RemoteWindowKeyboardRequestAction =>
-  l0TableDecide(table, {
+  decideWorkspaceExact(table, {
     isComposerOwner: input.isComposerOwner,
     isAndroid: input.isAndroid,
     hasHarmonyRemoteIme: input.hasHarmonyRemoteIme,

@@ -1,5 +1,5 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
-  l0TableDecide,
   evalNetworkWasm,
 } from '@zterm/shared';
 
@@ -134,7 +134,7 @@ export interface TerminalSurfaceClickInput {
 
 export function decideTerminalSurfaceClickDisposition(input: TerminalSurfaceClickInput): TerminalSurfaceClickAction {
   const hasSession = Boolean(input.sessionId);
-  return l0TableDecide(TERMINAL_SURFACE_CLICK_TABLE, {
+  return decideWorkspaceExact(TERMINAL_SURFACE_CLICK_TABLE, {
     hasSession,
     previewProjection: input.previewProjection,
     allowDomFocus: input.allowDomFocus,

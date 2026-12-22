@@ -722,7 +722,7 @@ export function RemoteWindowBottomDocks({
     const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
       const pending = pendingDraftSendRef.current;
       const settlement = decideRemoteWindowDraftAckSettle({
-        pending,
+        pending: pending ? { text: pending.text, sequence: pending.sequence, targetId: pending.targetId } : null,
         ackSequence: detail?.sequence,
         ackStreamId: detail?.streamId,
         ackTargetId: detail?.targetId,

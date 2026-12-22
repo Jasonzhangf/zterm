@@ -1,5 +1,5 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useState } from 'react';
-import { l0TableDecide } from '@zterm/shared';
 import {
   RelayLayoutSyncClient,
   SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
@@ -329,7 +329,7 @@ export function WorkspaceLayoutLibrary({
         run(() => {
           const key = name.trim();
           const exists = listWorkspaceLayouts().includes(key);
-          const plan = l0TableDecide(SAVE_ROWS, { exists });
+          const plan = decideWorkspaceExact(SAVE_ROWS, { exists });
           if (plan.action === 'confirm') setPending(key);
           else save(key);
         });

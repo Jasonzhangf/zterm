@@ -1,9 +1,9 @@
+import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { CSSProperties } from 'react';
 import { MinimalIcon } from '../components/ambient';
 import { resolveRemoteWindowRestoreApp, type RemoteWindowHostAppRecord } from '../components/terminal/remote-window-overlay-storage';
 import {
   DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
-  decideRow,
   classifyDirectEndpointRouteKind,
   createStorageSchemaTable,
   formatRemoteWindowAppName,
@@ -294,7 +294,7 @@ export function resolveHomeStreamTarget(
   legacyDefault: () => RemoteWindowStreamTargetManifest | null,
 ): RemoteWindowStreamTargetManifest | null {
   const facts = { hasSuccessfulApp: Boolean(successfulApp), hasLegacySession: Boolean(legacySession), ordinaryEntry: true };
-  const source = decideRow(HOME_STREAM_RECOVERY_SOURCE_TABLE, row => facts[row.fact], 'ordered').op;
+  const source = decideWorkspaceFact(HOME_STREAM_RECOVERY_SOURCE_TABLE, facts).op;
   if (source === 'successful-app') {
     return resolveRemoteWindowRestoreApp(targets, successfulApp);
   }
@@ -410,7 +410,7 @@ export function resolveStreamMachineActivationAction(
     fallbackSelectUnprepared: ctx.fallbackSelectWhenUnprepared,
     unactionable: true,
   };
-  return decideRow(STREAM_MACHINE_ACTIVATION_TABLE, row => facts[row.fact], 'ordered').op;
+  return decideWorkspaceFact(STREAM_MACHINE_ACTIVATION_TABLE, facts).op;
 }
 
 export type StreamCatalogPostLoadLaunchMode = 'open-active-target' | 'resume-saved' | 'auto-enter-default' | 'none';
@@ -435,7 +435,7 @@ export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
     canAutoEnterDefault: ctx.canConnect && ctx.hasAutoEnter,
     stayInCatalog: true,
   };
-  return decideRow(STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE, row => facts[row.fact], 'ordered').op;
+  return decideWorkspaceFact(STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE, facts).op;
 }
 
 // Active health targetId is the manifest streamTargetId, scoped to its host.

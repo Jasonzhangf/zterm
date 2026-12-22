@@ -1,6 +1,6 @@
+import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   createDefaultWorkspaceState,
-  decideRow,
   distributeEvenPaneSizes,
   sessionSemanticOwnersMatch,
   type SplitTreeNode,
@@ -211,10 +211,10 @@ function extractConnectionRefTokens(ref: string): {
 
 // @table:decisions object=SyncedWindowGroupSync module=workspace_persistence
 const WORKSPACE_HOST_RESOLUTION_ROWS = [
-  { tier: 'id', matched: true },
-  { tier: 'canonical', matched: true },
-  { tier: 'endpoint', matched: true },
-  { tier: 'none', matched: null },
+  { tier: 'id', fact: 'id' },
+  { tier: 'canonical', fact: 'canonical' },
+  { tier: 'endpoint', fact: 'endpoint' },
+  { tier: 'none', fact: 'none' },
 ] as const;
 
 /** Resolves a persisted workspace connectionRef to its live Host record across id, canonical IDs, and endpoint IPs. */
@@ -252,11 +252,7 @@ export function resolveWorkspaceHostByConnectionRef(
     endpoint: endpointMatches.length === 1,
     none: true,
   } as const;
-  const decision = decideRow(
-    WORKSPACE_HOST_RESOLUTION_ROWS,
-    (row) => row.matched === null || matchedByTier[row.tier],
-    'ordered',
-  );
+  const decision = decideWorkspaceFact(WORKSPACE_HOST_RESOLUTION_ROWS, matchedByTier);
   switch (decision.tier) {
     case 'id':
       return byId;
