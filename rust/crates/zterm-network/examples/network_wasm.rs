@@ -51,6 +51,13 @@ use zterm_network::route_selector::{
     route_selector_select_route_chips, RouteSelectorRequest,
     DEFAULT_ROUTE_SELECTOR_COLD_POLICY,
 };
+use zterm_network::bridge_settings::{
+    bridge_settings_default_server_resolve_chips, bridge_settings_drawer_filter_mode_chips,
+    bridge_settings_server_canonical_score_chips, bridge_settings_server_name_normalize_chips,
+    BridgeDefaultServerResolveRequest, BridgeDrawerFilterModeRequest,
+    BridgeServerCanonicalScoreRequest, BridgeServerNameNormalizeRequest,
+    DEFAULT_BRIDGE_SETTINGS_COLD_POLICY,
+};
 use zterm_network::traversal_config::{
     traversal_config_allowed_auto_ws_candidate_chips, traversal_config_direct_ice_servers_chips,
     traversal_config_endpoint_matches_daemon_chips, traversal_config_infer_direct_path_chips,
@@ -938,6 +945,30 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: RouteSelectorRequest = parse(req)?;
             let out = route_selector_select_route_chips()
                 .run(&DEFAULT_ROUTE_SELECTOR_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "bridge_settings_server_name_normalize" => {
+            let req: BridgeServerNameNormalizeRequest = parse(req)?;
+            let out = bridge_settings_server_name_normalize_chips()
+                .run(&DEFAULT_BRIDGE_SETTINGS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "bridge_settings_server_canonical_score" => {
+            let req: BridgeServerCanonicalScoreRequest = parse(req)?;
+            let out = bridge_settings_server_canonical_score_chips()
+                .run(&DEFAULT_BRIDGE_SETTINGS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "bridge_settings_drawer_filter_mode" => {
+            let req: BridgeDrawerFilterModeRequest = parse(req)?;
+            let out = bridge_settings_drawer_filter_mode_chips()
+                .run(&DEFAULT_BRIDGE_SETTINGS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "bridge_settings_default_server_resolve" => {
+            let req: BridgeDefaultServerResolveRequest = parse(req)?;
+            let out = bridge_settings_default_server_resolve_chips()
+                .run(&DEFAULT_BRIDGE_SETTINGS_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_is_expired" => {

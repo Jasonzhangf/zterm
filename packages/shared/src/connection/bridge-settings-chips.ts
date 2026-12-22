@@ -1,5 +1,16 @@
-import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
+
+interface WasmBridgePolicyChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
+function runWasmBridgePolicy<TTable, THotInput, TOutput>(
+  op: string,
+  table: TTable,
+  input: THotInput,
+): TOutput {
+  return evalNetworkWasm<{ table: TTable; input: THotInput }, TOutput>(op, { table, input });
+}
 
 // ---------------------------------------------------------------------------
 // 1. Bridge Server Name Normalization Policy
@@ -73,99 +84,24 @@ export interface BridgeServerNameNormalizeHotInput {
   readonly daemonName?: string;
 }
 
-interface ClassifiedBridgeServerNameFacts {
-  readonly explicitName: string;
-  readonly stableDaemonName: string;
-  readonly trimmedTargetHost: string;
-  readonly hasStableDaemonName: boolean;
-  readonly hasExplicitName: boolean;
-  readonly isExplicitEndpointLike: boolean;
-  readonly hasTargetHost: boolean;
-}
-
 export interface BridgeServerNameNormalizeOutput {
   readonly source: BridgeServerNameSource;
   readonly normalizedName: string;
 }
 
-function classifyEndpointLikeServerName(name: string, targetHost: string): boolean {
-  const normalizedName = name.trim().toLowerCase();
-  const normalizedHost = targetHost.trim().toLowerCase();
-  return (
-    normalizedName === normalizedHost
-    || normalizedName === normalizedHost.replace(/^\[|\]$/g, '')
-    || /^\[?[0-9a-f:.]+\]?(:\d+)?$/i.test(normalizedName)
-  );
-}
-
-export const BRIDGE_SERVER_NAME_NORMALIZE_CHIPS: CompositeChip<
+export const BRIDGE_SERVER_NAME_NORMALIZE_CHIPS: WasmBridgePolicyChip<
   readonly BridgeServerNameNormalizeRow[],
   BridgeServerNameNormalizeHotInput,
   BridgeServerNameNormalizeOutput
-> = bindTypedChips(
-  'bridge_settings.server_name_normalize.chips',
-  'bridge_server_name_facts',
-  'bridge_server_name_plan',
-  [
-    chip<
+> = {
+  run(table, input) {
+    return runWasmBridgePolicy<
       readonly BridgeServerNameNormalizeRow[],
       BridgeServerNameNormalizeHotInput,
-      ClassifiedBridgeServerNameFacts
-    >(
-      'classify_bridge_server_name_facts',
-      'bridge_server_name_facts',
-      'classified_bridge_server_name_facts',
-      'Pure',
-      (_table, input) => {
-        const explicitName = input.name.trim();
-        const stableDaemonName = input.daemonName?.trim() || '';
-        const trimmedTargetHost = input.targetHost.trim();
-        const hasExplicitName = explicitName.length > 0;
-        return {
-          explicitName,
-          stableDaemonName,
-          trimmedTargetHost,
-          hasStableDaemonName: stableDaemonName.length > 0,
-          hasExplicitName,
-          isExplicitEndpointLike:
-            hasExplicitName
-            && classifyEndpointLikeServerName(explicitName, trimmedTargetHost),
-          hasTargetHost: trimmedTargetHost.length > 0,
-        };
-      },
-    ),
-    chip<
-      readonly BridgeServerNameNormalizeRow[],
-      ClassifiedBridgeServerNameFacts,
       BridgeServerNameNormalizeOutput
-    >(
-      'decide_bridge_server_name_source',
-      'classified_bridge_server_name_facts',
-      'bridge_server_name_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasStableDaemonName: facts.hasStableDaemonName,
-          hasExplicitName: facts.hasExplicitName,
-          isExplicitEndpointLike: facts.isExplicitEndpointLike,
-          hasTargetHost: facts.hasTargetHost,
-        });
-        const normalizedName =
-          row.source === 'stable-daemon-name'
-            ? facts.stableDaemonName
-            : row.source === 'explicit-name'
-              ? facts.explicitName
-              : row.source === 'target-host'
-                ? facts.trimmedTargetHost
-                : 'Server';
-        return {
-          source: row.source,
-          normalizedName,
-        };
-      },
-    ),
-  ],
-);
+    >('bridge_settings_server_name_normalize', table, input);
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Bridge Server Canonicality Score & Deduplication Policy
@@ -228,75 +164,24 @@ export interface BridgeServerCanonicalScoreHotInput {
   readonly existingScore: number | null;
 }
 
-interface ClassifiedBridgeServerCanonicalFacts {
-  readonly hasRelayDeviceId: boolean;
-  readonly hostIdMatchesDeviceId: boolean;
-  readonly nameMatchesDeviceName: boolean;
-  readonly existingScore: number | null;
-}
-
 export interface BridgeServerCanonicalScoreOutput {
   readonly score: number;
   readonly shouldStoreCandidate: boolean;
 }
 
-export const BRIDGE_SERVER_CANONICAL_SCORE_CHIPS: CompositeChip<
+export const BRIDGE_SERVER_CANONICAL_SCORE_CHIPS: WasmBridgePolicyChip<
   readonly BridgeServerCanonicalScoreRow[],
   BridgeServerCanonicalScoreHotInput,
   BridgeServerCanonicalScoreOutput
-> = bindTypedChips(
-  'bridge_settings.server_canonical_score.chips',
-  'bridge_server_canonical_facts',
-  'bridge_server_canonical_plan',
-  [
-    chip<
+> = {
+  run(table, input) {
+    return runWasmBridgePolicy<
       readonly BridgeServerCanonicalScoreRow[],
       BridgeServerCanonicalScoreHotInput,
-      ClassifiedBridgeServerCanonicalFacts
-    >(
-      'classify_bridge_server_canonical_facts',
-      'bridge_server_canonical_facts',
-      'classified_bridge_server_canonical_facts',
-      'Pure',
-      (_table, input) => {
-        const relayDeviceId = input.relayDeviceId?.trim() || '';
-        const relayHostId = input.relayHostId?.trim() || '';
-        const stableName = input.relayDeviceName?.trim() || '';
-        const hasRelayDeviceId = relayDeviceId.length > 0;
-        return {
-          hasRelayDeviceId,
-          hostIdMatchesDeviceId:
-            hasRelayDeviceId && relayHostId === relayDeviceId,
-          nameMatchesDeviceName:
-            stableName.length > 0 && input.serverName.trim() === stableName,
-          existingScore: input.existingScore,
-        };
-      },
-    ),
-    chip<
-      readonly BridgeServerCanonicalScoreRow[],
-      ClassifiedBridgeServerCanonicalFacts,
       BridgeServerCanonicalScoreOutput
-    >(
-      'decide_bridge_server_canonical_score',
-      'classified_bridge_server_canonical_facts',
-      'bridge_server_canonical_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasRelayDeviceId: facts.hasRelayDeviceId,
-          hostIdMatchesDeviceId: facts.hostIdMatchesDeviceId,
-          nameMatchesDeviceName: facts.nameMatchesDeviceName,
-        });
-        return {
-          score: row.score,
-          shouldStoreCandidate:
-            facts.existingScore === null || row.score > facts.existingScore,
-        };
-      },
-    ),
-  ],
-);
+    >('bridge_settings_server_canonical_score', table, input);
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Bridge Session Drawer Filter Mode Migration Policy
@@ -368,70 +253,24 @@ export interface BridgeDrawerFilterModeHotInput {
   readonly rawMode?: string;
 }
 
-interface ClassifiedBridgeDrawerFilterModeFacts {
-  readonly isObjectValue: boolean;
-  readonly modeToken: BridgeDrawerModeToken;
-}
-
 export interface BridgeDrawerFilterModeOutput {
   readonly includeFilter: boolean;
   readonly resolvedMode: BridgeDrawerResolvedFilterMode;
 }
 
-export const BRIDGE_DRAWER_FILTER_MODE_CHIPS: CompositeChip<
+export const BRIDGE_DRAWER_FILTER_MODE_CHIPS: WasmBridgePolicyChip<
   readonly BridgeDrawerFilterModeRow[],
   BridgeDrawerFilterModeHotInput,
   BridgeDrawerFilterModeOutput
-> = bindTypedChips(
-  'bridge_settings.drawer_filter_mode.chips',
-  'bridge_drawer_filter_mode_facts',
-  'bridge_drawer_filter_mode_plan',
-  [
-    chip<
+> = {
+  run(table, input) {
+    return runWasmBridgePolicy<
       readonly BridgeDrawerFilterModeRow[],
       BridgeDrawerFilterModeHotInput,
-      ClassifiedBridgeDrawerFilterModeFacts
-    >(
-      'classify_bridge_drawer_filter_mode_facts',
-      'bridge_drawer_filter_mode_facts',
-      'classified_bridge_drawer_filter_mode_facts',
-      'Pure',
-      (_table, input) => {
-        const modeToken: BridgeDrawerModeToken =
-          input.rawMode === 'only-master'
-          || input.rawMode === 'hide-worker'
-          || input.rawMode === 'hide-subagent'
-          || input.rawMode === 'all'
-            ? input.rawMode
-            : 'unknown';
-        return {
-          isObjectValue: input.isObjectValue,
-          modeToken,
-        };
-      },
-    ),
-    chip<
-      readonly BridgeDrawerFilterModeRow[],
-      ClassifiedBridgeDrawerFilterModeFacts,
       BridgeDrawerFilterModeOutput
-    >(
-      'decide_bridge_drawer_filter_mode',
-      'classified_bridge_drawer_filter_mode_facts',
-      'bridge_drawer_filter_mode_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isObjectValue: facts.isObjectValue,
-          modeToken: facts.modeToken,
-        });
-        return {
-          includeFilter: row.includeFilter,
-          resolvedMode: row.resolvedMode,
-        };
-      },
-    ),
-  ],
-);
+    >('bridge_settings_drawer_filter_mode', table, input);
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Bridge Default Server ID Resolution Policy
@@ -525,99 +364,25 @@ export interface BridgeDefaultServerResolveHotInput {
   readonly activeEndpointServerId?: string;
 }
 
-interface ClassifiedBridgeDefaultServerResolveFacts {
-  readonly rawDefaultId: string;
-  readonly aliasServerId: string;
-  readonly uniqueLegacyServerId: string;
-  readonly activeEndpointServerId: string;
-  readonly hasRawDefaultId: boolean;
-  readonly hasMatchingAliasId: boolean;
-  readonly hasMatchingDirectId: boolean;
-  readonly hasUniqueLegacyEndpointMatch: boolean;
-  readonly hasMatchingActiveEndpointId: boolean;
-}
-
 export interface BridgeDefaultServerResolveOutput {
   readonly source: BridgeDefaultServerResolutionSource;
   readonly defaultServerId: string | undefined;
 }
 
-export const BRIDGE_DEFAULT_SERVER_RESOLVE_CHIPS: CompositeChip<
+export const BRIDGE_DEFAULT_SERVER_RESOLVE_CHIPS: WasmBridgePolicyChip<
   readonly BridgeDefaultServerResolveRow[],
   BridgeDefaultServerResolveHotInput,
   BridgeDefaultServerResolveOutput
-> = bindTypedChips(
-  'bridge_settings.default_server_resolve.chips',
-  'bridge_default_server_resolve_facts',
-  'bridge_default_server_resolve_plan',
-  [
-    chip<
+> = {
+  run(table, input) {
+    const result = runWasmBridgePolicy<
       readonly BridgeDefaultServerResolveRow[],
       BridgeDefaultServerResolveHotInput,
-      ClassifiedBridgeDefaultServerResolveFacts
-    >(
-      'classify_bridge_default_server_resolve_facts',
-      'bridge_default_server_resolve_facts',
-      'classified_bridge_default_server_resolve_facts',
-      'Pure',
-      (_table, input) => {
-        const rawDefaultId = input.rawDefaultServerId?.trim() || '';
-        const aliasServerId = input.aliasServerId?.trim() || '';
-        const uniqueLegacyServerId =
-          input.legacyEndpointMatchCount === 1
-            ? input.firstLegacyMatchedServerId?.trim() || ''
-            : '';
-        const activeEndpointServerId = input.activeEndpointServerId?.trim() || '';
-        const hasRawDefaultId = rawDefaultId.length > 0;
-        return {
-          rawDefaultId,
-          aliasServerId,
-          uniqueLegacyServerId,
-          activeEndpointServerId,
-          hasRawDefaultId,
-          hasMatchingAliasId:
-            hasRawDefaultId
-            && aliasServerId.length > 0
-            && input.aliasPresentInMerged,
-          hasMatchingDirectId: hasRawDefaultId && input.directPresentInMerged,
-          hasUniqueLegacyEndpointMatch:
-            hasRawDefaultId && uniqueLegacyServerId.length > 0,
-          hasMatchingActiveEndpointId: activeEndpointServerId.length > 0,
-        };
-      },
-    ),
-    chip<
-      readonly BridgeDefaultServerResolveRow[],
-      ClassifiedBridgeDefaultServerResolveFacts,
-      BridgeDefaultServerResolveOutput
-    >(
-      'decide_bridge_default_server_id',
-      'classified_bridge_default_server_resolve_facts',
-      'bridge_default_server_resolve_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasRawDefaultId: facts.hasRawDefaultId,
-          hasMatchingAliasId: facts.hasMatchingAliasId,
-          hasMatchingDirectId: facts.hasMatchingDirectId,
-          hasUniqueLegacyEndpointMatch: facts.hasUniqueLegacyEndpointMatch,
-          hasMatchingActiveEndpointId: facts.hasMatchingActiveEndpointId,
-        });
-        const defaultServerId =
-          row.source === 'canonical-alias'
-            ? facts.aliasServerId || undefined
-            : row.source === 'direct-id'
-              ? facts.rawDefaultId || undefined
-              : row.source === 'unique-legacy-endpoint'
-                ? facts.uniqueLegacyServerId || undefined
-                : row.source === 'active-target-endpoint'
-                  ? facts.activeEndpointServerId || undefined
-                  : undefined;
-        return {
-          source: row.source,
-          defaultServerId,
-        };
-      },
-    ),
-  ],
-);
+      { source: BridgeDefaultServerResolutionSource; defaultServerId: string | null }
+    >('bridge_settings_default_server_resolve', table, input);
+    return {
+      source: result.source,
+      defaultServerId: result.defaultServerId ?? undefined,
+    };
+  },
+};
