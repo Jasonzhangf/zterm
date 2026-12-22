@@ -111,11 +111,8 @@ struct VirtualDisplayPresetRow {
 // @table:decisions object=HostStreamControl module=host_stream_control
 const VIRTUAL_DISPLAY_PRESET_ROWS: &[VirtualDisplayPresetRow] = &[
     VirtualDisplayPresetRow { label: "600×800（竖屏紧凑）", width: 600, height: 800 },
-    VirtualDisplayPresetRow { label: "720×960（竖屏标准）", width: 720, height: 960 },
-    VirtualDisplayPresetRow { label: "900×1200（竖屏大屏）", width: 900, height: 1200 },
+    VirtualDisplayPresetRow { label: "800×1000（竖屏标准）", width: 800, height: 1000 },
     VirtualDisplayPresetRow { label: "1080×1440（竖屏高清）", width: 1080, height: 1440 },
-    VirtualDisplayPresetRow { label: "1280×800（横屏标准）", width: 1280, height: 800 },
-    VirtualDisplayPresetRow { label: "1920×1080（横屏高清）", width: 1920, height: 1080 },
 ];
 
 fn resolve_os_capability_row(os: &str) -> OsStreamCapabilityRow {
