@@ -1817,6 +1817,10 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
     ChipRegistryRow { chip_id: "cli_sync.pull_entry_disposition", tier: "L2", cold_policy: "CliSyncColdPolicy", in_port: "sync_pull_entry_local_facts", out_port: "sync_pull_entry_disposition", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_sync.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "cli_sync.pull_prune_policy", tier: "L2", cold_policy: "CliSyncColdPolicy", in_port: "sync_pull_prune_facts", out_port: "sync_pull_prune_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_sync.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "cli_sync.os_scheduler_backend", tier: "L2", cold_policy: "CliSyncColdPolicy", in_port: "sync_os_scheduler_env_facts", out_port: "sync_os_scheduler_backend_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_sync.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_connection.target_response_settle", tier: "L2", cold_policy: "CliConnectionColdPolicy", in_port: "cli_target_response_context", out_port: "cli_target_response_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_connection.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_connection.mux_ready_admission", tier: "L2", cold_policy: "CliConnectionColdPolicy", in_port: "mux_ready_handshake_context", out_port: "mux_ready_admission_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_connection.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_connection.channel_opened_admission", tier: "L2", cold_policy: "CliConnectionColdPolicy", in_port: "channel_opened_frame_context", out_port: "channel_opened_admission_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_connection.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_connection.mux_error_disposition", tier: "L2", cold_policy: "CliConnectionColdPolicy", in_port: "mux_error_frame_context", out_port: "mux_error_disposition_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_connection.rs", sealed_ref: "" },
     ChipRegistryRow {
         chip_id: "hub.best_route",
         tier: "L2",
