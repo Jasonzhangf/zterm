@@ -3,7 +3,7 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import type { TerminalBufferPayload, TerminalCell } from './types';
 import { cellsToLine } from './terminal-buffer';
-import { replayBufferSyncHistory } from './terminal-buffer-replay';
+import { replayBufferSyncHistory } from './terminal-buffer';
 import { DEFAULT_TERMINAL_CACHE_LINES } from './mobile-config';
 
 interface ProbeHistoryEntry {

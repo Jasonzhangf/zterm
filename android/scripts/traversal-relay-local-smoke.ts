@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'timers/promises';
 import { WebSocket } from 'ws';
 import wrtc from '@roamhq/wrtc';
 import { buildTraversalPlan } from '../src/lib/traversal/config';
-import { selectBestTraversalRoute } from '../src/lib/traversal/route-selector';
+import { selectBestTraversalRoute } from '@zterm/shared/connection/traversal/route-selector';
 
 const { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } = wrtc as unknown as {
   RTCPeerConnection: typeof globalThis.RTCPeerConnection;

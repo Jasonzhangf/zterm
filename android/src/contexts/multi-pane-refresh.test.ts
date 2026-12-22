@@ -6,7 +6,7 @@ import { createSessionBufferState } from '../lib/terminal-buffer';
 import {
   createTerminalPerformanceTraceStore,
   summarizeTerminalPerformanceTrace,
-} from '../lib/terminal-performance-trace';
+} from '@zterm/shared/terminal/performance-trace';
 import type { Session } from '../lib/types';
 
 type TestSession = Session & { buffer: import('../lib/types').SessionBufferState };

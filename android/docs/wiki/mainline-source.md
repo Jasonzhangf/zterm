@@ -103,7 +103,7 @@ flowchart TD
   TransportOpen --> TransportReusePlan
   TransportOpen --> TraversalSocketFactory["src/contexts/session-context-infra-runtime.ts#buildTraversalSocketForHostRuntime"]
   TraversalSocketFactory --> TraversalSocket["src/lib/traversal/socket.ts#TraversalSocket"]
-  TraversalSocket --> TerminalTransportOut01RouteSelection["src/lib/traversal/route-selector.ts#selectBestTraversalRoute"]
+  TraversalSocket --> TerminalTransportOut01RouteSelection["packages/shared/src/connection/traversal/route-selector.ts#selectBestTraversalRoute"]
   TransportOpen --> TargetTransportRuntime["src/lib/session-transport-runtime.ts#target transport runtime"]
   TraversalSocket --> TargetTransportRuntime
   TargetTransportRuntime --> TargetHeartbeat["src/contexts/session-context-socket-runtime.ts#startSocketHeartbeat (target-keyed)"]

@@ -66,7 +66,6 @@
         "src/components/ambient/",
         "src/components/terminal/AttachmentDrawer.tsx",
         "src/components/terminal/RenameDialog.tsx",
-        "src/components/terminal/WindowGroupLayout.tsx",
         "src/components/terminal/ZtermDialog.test.tsx",
         "src/components/terminal/ZtermDialog.tsx",
         "src/components/terminal/attachment-drawer-helpers.ts",
@@ -77,7 +76,6 @@
         "src/lib/native-lifecycle-channel.ts",
         "src/lib/app-version.ts",
         "src/lib/browser-storage.ts",
-        "src/lib/dagpipe-bridge.ts",
         "src/lib/dagpipe-native-client.ts",
         "src/lib/dagpipe-types.ts",
         "src/lib/frozen-list-order.ts",
@@ -498,7 +496,6 @@
         "src/lib/android-permission-checklist.test.ts",
         "src/components/terminal/SessionScheduleSheet.tsx",
         "src/components/terminal/TerminalCornerActions.tsx",
-        "src/components/terminal/pane-android-adapter.ts",
         "src/hooks/useAppPageState.ts",
         "src/hooks/useAttachmentNotifications.ts",
         "src/hooks/useScreenOrientationLock.ts",
@@ -1153,7 +1150,6 @@
       "status": "active",
       "owned_paths": [
         "packages/shared/src/terminal/buffer-frame-assembly/",
-        "src/lib/buffer-frame-assembly/session-buffer-frame-assembly-state.ts",
         "src/lib/buffer-frame-assembly/session-buffer-frame-assembly.ts"
       ]
     },
@@ -1411,24 +1407,20 @@
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/terminal-shell-skin.test.ts",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/pages/useTerminalPageShellActionsRuntime.test.tsx"
+        "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
       ],
       "status": "active",
       "owned_paths": [
         "src/pages/TerminalPageStageShell.tsx",
         "src/pages/terminal-page-shell-ui.tsx",
         "src/hooks/useTerminalPipEligibility.ts",
-        "src/pages/useTerminalPageShellActionsRuntime.ts",
         "src/pages/useTerminalPageCopyRuntime.ts",
         "src/pages/terminal-copy-selection.ts",
-        "src/pages/terminal-page-quickbar-adapters.ts",
         "src/pages/TerminalConnectionStatusStrip.tsx",
         "src/pages/terminal-page-status-helpers.ts",
         "src/pages/terminal-page-render-keys.ts",
         "src/pages/terminal-page-debug-helpers.ts",
         "src/pages/terminal-keyboard-lift.ts",
-        "src/pages/TerminalPageQuickBarAssembly.tsx",
         "src/pages/TerminalPageCopyMenu.tsx",
         "src/components/terminal/ResourceBottomSheet.tsx",
         "src/components/terminal/ResourceBottomSheet.test.tsx",
@@ -1685,7 +1677,6 @@
         "src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx",
         "src/components/terminal/RemoteWindowVirtualControlPickerModal.tsx",
         "src/components/terminal/RemoteWindowVirtualControlWidgets.tsx",
-        "src/components/terminal/useRemoteWindowFloatingDock.tsx",
         "src/components/terminal/draggable-bubble-shared.ts",
         "src/contexts/session-context-remote-window-runtime.ts",
         "src/lib/remote-window-input-mapping.ts",
@@ -2166,9 +2157,7 @@
         "packages/shared/src/terminal/performance-trace.ts",
         "src/lib/connection-target.ts",
         "src/lib/terminal-buffer-debug.ts",
-        "src/lib/terminal-buffer-replay.ts",
         "src/lib/terminal-buffer.ts",
-        "src/lib/terminal-performance-trace.ts",
         "src/lib/terminal-shortcut-actions.ts",
         "src/lib/types.ts"
       ],
@@ -2557,7 +2546,6 @@
       "pending_resources": [],
       "public_interfaces": [
         "src/server/terminal-debug-runtime.ts",
-        "src/lib/terminal-performance-trace.ts",
         "src/lib/runtime-debug-http-exporter.ts"
       ],
       "forbidden_resources": [
@@ -2690,7 +2678,6 @@
         "src/lib/android-connection-service-socket.ts",
         "src/lib/connection-service/mux-frame-codec.ts",
         "src/plugins/AndroidConnectionServicePlugin.ts",
-        "src/contexts/android-connection-service-runtime.ts",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServicePlugin.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionCommand.java",

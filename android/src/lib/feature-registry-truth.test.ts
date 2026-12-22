@@ -58,8 +58,8 @@ const requiredCoveragePaths = [
   'src/contexts/session-context-buffer-runtime.ts',
   'src/hooks/useTerminalWorkspace.ts',
   'src/lib/terminal-layout-profile.ts',
-  'src/pages/useTerminalPageInteractionRuntime.ts',
-  'src/pages/useTerminalPageShellActionsRuntime.ts',
+  'src/pages/TerminalPage.tsx',
+  'src/pages/useTerminalPageQuickBarNode.ts',
   'src/pages/ConnectionsPage.tsx',
   'src/lib/file-transfer-message-runtime.ts',
 ] as const;
@@ -179,7 +179,7 @@ describe('feature registry truth gate', () => {
     const bufferContractOwners = [
       'packages/shared/src/connection/types.ts',
       'src/lib/wire-ingress/buffer-wire-normalize.ts',
-      'src/lib/buffer-frame-assembly/session-buffer-frame-assembly-state.ts',
+      'packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly-state.ts',
       'src/lib/buffer-frame-assembly/session-buffer-frame-assembly.ts',
       'src/contexts/session-context-buffer-runtime.ts',
       'src/lib/session-render-gate.ts',

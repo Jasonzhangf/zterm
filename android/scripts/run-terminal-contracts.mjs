@@ -33,7 +33,6 @@ const files = [
   'src/components/terminal/FileTransferSheet.test.tsx',
   'src/pages/TerminalPage.android-ime.test.tsx',
   'src/pages/TerminalPage.render-scope.test.tsx',
-  'src/pages/useTerminalPageShellActionsRuntime.test.tsx',
   'src/hooks/useTerminalWorkspace.test.tsx',
   'src/lib/workspace-persistence.test.ts',
   'src/lib/protocol-truth.test.ts',
