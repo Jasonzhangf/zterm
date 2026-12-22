@@ -2,6 +2,8 @@
 export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacWorkbench', idField: 'workbenchId', authorityStore: 'MacAppShell', derivedViews: 'MacPaneWorkbench', owner: 'mac_app', stateful: true },
   { object: 'PanelScreenshot', idField: 'requestId', authorityStore: 'MacPanelScreenshot.tsx', derivedViews: 'ScreenshotPreview', owner: 'mac.panel_screenshot', stateful: true },
+  { object: 'MacAppStreamMode', idField: 'mode', authorityStore: 'operators/mac-app-stream-mode-chips.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_app_stream_mode_chips', stateful: true },
+  { object: 'MacAppStreamModeTransition', idField: 'mode', authorityStore: 'operators/mac-app-stream-mode-chips.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_app_stream_mode_chips', stateful: false },
   { object: 'MacBridgeTransport', idField: 'connectionId', authorityStore: 'bridge-transport-table.ts', derivedViews: 'BridgeStatus', owner: 'bridge-transport-table', stateful: true },
   { object: 'MacRemoteWindowStage', idField: 'stageId', authorityStore: 'MacRemoteWindowStage', derivedViews: 'StageCanvas', owner: 'mac_stage', stateful: true },
   { object: 'MacRemoteWindowIceCandidatePolicy', idField: 'candidateId', authorityStore: 'operators/mac-remote-window-client-chips.ts', derivedViews: 'MacRemoteWindowClient', owner: 'mac_remote_window_client_chips', stateful: false },

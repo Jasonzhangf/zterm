@@ -72,6 +72,7 @@ pub mod client_transport_mux;
 pub mod ui_projection;
 pub mod route_fsm;
 pub mod scenario;
+pub mod policy_table;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use config::{

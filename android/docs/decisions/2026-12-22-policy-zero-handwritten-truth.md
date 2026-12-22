@@ -1,0 +1,42 @@
+# 策略零手写逻辑（chips-9）
+
+## 结论
+
+`chips-8` 把剩余本地表/FSM 调用迁入 WASM 芯片，但新增芯片内部仍用 `.then` / `.or_else`、闭包和手写 snapshot 修改表达策略。这不符合“所有策略都不能手写逻辑”。
+
+本批把 `chips-8` 新增的 7 个复合策略芯片改为**通用声明式表引擎 + 客户端冷表**：
+
+| 芯片 | 冷表位置 | 说明 |
+| --- | --- | --- |
+| `android_remote_window_dual_stream_transition` | `android/src/lib/remote-window-dual-stream-chips.ts` | 流确认/切换/接收 focus-ready/提交/失败/重置全部由 `REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE` 驱动 |
+| `android_remote_window_receiver_plan_reconcile` | `android/src/lib/remote-window-receiver-plan-chips.ts` | downgraded / exact-match 规则表 |
+| `android_remote_window_screenshot_preview_transition` | `android/src/lib/remote-screenshot-preview-chips.ts` | 截图预览生命周期与字段合并表 |
+| `android_connection_service_transition` | `android/src/lib/android-connection-service-chips.ts` | 连接服务 18 行事件/守卫/效果表，保留 retired generation、心跳与 backoff 语义 |
+| `mac_app_stream_mode_transition` | `mac/src/operators/mac-app-stream-mode-chips.ts` | App/Desktop/LayoutPreview/PanelAdjust 迁移表 |
+| `mac_app_stream_mode_enabled_ops` | `mac/src/operators/mac-app-stream-mode-chips.ts` | `MAC_APP_STREAM_MODE_ENABLED_OPS_RULES` 规则表 |
+| `shared_remote_window_atlas_view_switch` | `packages/shared/src/remote-window/atlas-view-switch-fsm.ts` | Atlas 视图切换迁移表；`ATLAS_VIEW_SWITCH_TRANSITION_TABLE` 为唯一迁移真源 |
+
+`mac_panel_screenshot.transition` 已是行查找表，无需改写。
+
+## 引擎
+
+新增 `rust/crates/zterm-network/src/policy_table.rs`（基础设施，非策略归属）：
+
+- `run_transition(context, table)`：按 `on` / `from` / `when` 选首行，支持 `matched` 覆盖与声明式 `effects`。
+- `pick_rule(context, rules)`：按 `when` 选首条规则并求值 `result`。
+- 表达式：`$get/$eq/$ne/$and/$or/$not/$if/$gt/$gte/$lt/$lte/$add/$sub/$max/$min/$floor/$len/$notEmpty/$firstNonEmptyString/$firstPositiveNumber/$firstNonNull/$contains/$containsField/$mapField/$take/$concat/$str`。
+- 效果：`set`（含 `omitNullKeys`）、`merge`、`delete`、`pushUnique`、`arrayUpsert`、`arrayUpdateOnly`、`arrayToggle`、`when`。
+- `defaults`：在首行匹配前为缺失/null 路径填充冷表默认值。
+
+所有 7 个芯片函数现在只负责取请求/调用引擎/组装输出，不再包含 `if`、`match`、`.then`、`.or_else` 或事件分支逻辑。策略改动只需改 TS 冷表，Rust 引擎与芯片无需变化。
+
+## 验证
+
+- `cargo test --manifest-path rust/Cargo.toml -p zterm-network policy_table::tests`：3 passed；其中 `policy_behavior_changes_with_cold_table_data_not_code` 证明换表即改行为。
+- `pnpm --dir packages/shared run build`：通过（重新生成 network WASM 与 TS dist）。
+- 定向 TS 测试：dual-stream 5/5、screenshot-preview 5/5、connection-service snapshot 8/8、mac app mode 3/3、MacPanelScreenshot 4/4、atlas FSM 10/10、receiver-engine 14/14。
+- 已知既有基线失败：`remote-window-receiver-runtime.test.ts` 的 `reports a confirmed receive-progressing but decode-stalled video pipeline once`（chips-8 之前已存在，与本批无关）。
+
+## 后续
+
+“所有策略都不能手写逻辑”同样适用于既有未表驱动层：Harmony ArkTS 策略与 Android Java 状态机/路由派生判定。它们不在本批 7 个芯片范围内，后续需按同一规则迁入表引擎或单一 Rust/WASM 真源；新增策略不得再以手写分支/闭包落地。

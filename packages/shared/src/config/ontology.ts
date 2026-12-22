@@ -4,6 +4,7 @@
 export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'SharedRuntime', idField: 'runtimeId', authorityStore: 'memory', derivedViews: 'shared', owner: 'shared', stateful: false },
   { object: 'AtlasViewSwitch', idField: 'switchId', authorityStore: 'atlas-view-switch-fsm', derivedViews: 'RemoteWindowStage', owner: 'atlas-view-switch-fsm', stateful: true },
+  { object: 'AtlasViewSwitchState', idField: 'switchId', authorityStore: 'atlas-view-switch-fsm', derivedViews: 'RemoteWindowStage', owner: 'atlas-view-switch-fsm', stateful: true },
   { object: 'StreamTargetRecoveryPolicy', idField: 'targetId', authorityStore: 'last-stream-target', derivedViews: 'RemoteWindowStage', owner: 'last-stream-target', stateful: false },
   { object: 'HostStreamCapability', idField: 'hostId', authorityStore: 'stream-capability', derivedViews: 'StreamCatalog', owner: 'remote-window', stateful: false },
   { object: 'HostStreamCatalog', idField: 'hostId', authorityStore: 'stream-capability', derivedViews: 'StreamCatalog', owner: 'remote-window', stateful: true },
