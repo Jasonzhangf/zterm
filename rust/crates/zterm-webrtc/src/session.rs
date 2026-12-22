@@ -115,6 +115,176 @@ enum VideoTrackSink {
 
 /// Dedicated low-latency WebRTC DataChannel label for binary PCM16LE audio.
 pub const AUDIO_DATA_CHANNEL_LABEL: &str = "zterm-audio";
+/// Dedicated unreliable, unordered WebRTC DataChannel label for multi-packet-size diagnostics.
+pub const DIAG_PROBE_DATA_CHANNEL_LABEL: &str = "zterm-diag-probe";
+/// 4-byte ASCII magic header (`"ZPRB"`) prefixing every binary packet-size probe frame.
+pub const DIAG_PROBE_MAGIC: [u8; 4] = *b"ZPRB";
+const DIAG_PROBE_MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiagProbeStartRequest {
+    pub probe_id: String,
+    pub packet_bytes: usize,
+    pub target_bps: u64,
+    pub duration_ms: u64,
+}
+
+fn fnv1a_32(input: &str) -> u32 {
+    let mut h: u32 = 2_166_136_261;
+    for b in input.as_bytes() {
+        h ^= u32::from(*b);
+        h = h.wrapping_mul(16_777_619);
+    }
+    h
+}
+
+pub fn build_zprb_probe_frame(probe_hash: u32, seq: u32, sent_us: u64, packet_bytes: usize) -> Bytes {
+    let size = packet_bytes.clamp(64, 1400);
+    let mut buf = vec![0u8; size];
+    buf[0..4].copy_from_slice(&DIAG_PROBE_MAGIC);
+    buf[4..8].copy_from_slice(&probe_hash.to_be_bytes());
+    buf[8..12].copy_from_slice(&seq.to_be_bytes());
+    buf[12..20].copy_from_slice(&sent_us.to_be_bytes());
+    Bytes::from(buf)
+}
+
+pub fn parse_diag_probe_start(raw: &[u8]) -> Option<DiagProbeStartRequest> {
+    let val: serde_json::Value = serde_json::from_slice(raw).ok()?;
+    if val.get("type")?.as_str()? != "diag-probe-start" {
+        return None;
+    }
+    let probe_id = val
+        .get("probeId")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("probe")
+        .to_string();
+    let packet_bytes = val
+        .get("packetBytes")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1150)
+        .clamp(64, 1400) as usize;
+    let target_bps = val
+        .get("targetBps")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(4_000_000)
+        .clamp(250_000, 20_000_000);
+    let duration_ms = val
+        .get("durationMs")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1200)
+        .clamp(300, 3000);
+    Some(DiagProbeStartRequest {
+        probe_id,
+        packet_bytes,
+        target_bps,
+        duration_ms,
+    })
+}
+
+async fn attach_diag_probe_channel(
+    pc: &Arc<RTCPeerConnection>,
+    is_closed: Arc<AtomicBool>,
+    is_relay_pair: Arc<AtomicBool>,
+    is_lan_direct: Arc<AtomicBool>,
+    relay_only: bool,
+    selected_pair_label: Arc<StdMutex<String>>,
+) -> anyhow::Result<Arc<RTCDataChannel>> {
+    let diag_dc = pc
+        .create_data_channel(
+            DIAG_PROBE_DATA_CHANNEL_LABEL,
+            Some(RTCDataChannelInit {
+                ordered: Some(false),
+                max_retransmits: Some(0),
+                ..Default::default()
+            }),
+        )
+        .await?;
+    let weak_dc = Arc::downgrade(&diag_dc);
+    let running = Arc::new(AtomicBool::new(false));
+    diag_dc.on_message(Box::new(move |msg: DataChannelMessage| {
+        if !msg.is_string {
+            return Box::pin(async {});
+        }
+        let Some(req) = parse_diag_probe_start(&msg.data) else {
+            return Box::pin(async {});
+        };
+        if running.swap(true, Ordering::AcqRel) {
+            return Box::pin(async {});
+        }
+        let weak_dc = weak_dc.clone();
+        let is_closed = Arc::clone(&is_closed);
+        let is_relay_pair = Arc::clone(&is_relay_pair);
+        let is_lan_direct = Arc::clone(&is_lan_direct);
+        let selected_pair_label = Arc::clone(&selected_pair_label);
+        let running_done = Arc::clone(&running);
+        tokio::spawn(async move {
+            let probe_hash = fnv1a_32(&req.probe_id);
+            let bytes_per_sec = (req.target_bps as f64) / 8.0;
+            let by_dur = ((bytes_per_sec * (req.duration_ms as f64 / 1000.0)) / (req.packet_bytes as f64))
+                .floor()
+                .max(1.0) as usize;
+            let by_cap = (DIAG_PROBE_MAX_TOTAL_BYTES / req.packet_bytes).max(1);
+            let total_frames = by_dur.min(by_cap);
+            let interval_us = ((req.packet_bytes as f64 / bytes_per_sec) * 1_000_000.0).max(200.0) as u64;
+            let started = Instant::now();
+            let mut sent_packets: u64 = 0;
+            let mut sent_bytes: u64 = 0;
+            for seq in 0..total_frames {
+                if is_closed.load(Ordering::Acquire) {
+                    break;
+                }
+                let Some(dc) = weak_dc.upgrade() else {
+                    break;
+                };
+                if dc.ready_state() != RTCDataChannelState::Open {
+                    break;
+                }
+                let target = started + Duration::from_micros(interval_us.saturating_mul(seq as u64));
+                let now = Instant::now();
+                if target > now {
+                    tokio::time::sleep(target - now).await;
+                }
+                let sent_us = started.elapsed().as_micros() as u64;
+                let frame = build_zprb_probe_frame(probe_hash, seq as u32, sent_us, req.packet_bytes);
+                if dc.send(&frame).await.is_err() {
+                    break;
+                }
+                sent_packets += 1;
+                sent_bytes += frame.len() as u64;
+            }
+            let elapsed_ms = (started.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0;
+            if let Some(dc) = weak_dc.upgrade() {
+                if dc.ready_state() == RTCDataChannelState::Open {
+                    let effective_relay = relay_only || is_relay_pair.load(Ordering::Acquire);
+                    let lan_direct = is_lan_direct.load(Ordering::Acquire);
+                    let path_class = classify_network_path(effective_relay, lan_direct).as_str();
+                    let pair = selected_pair_label
+                        .lock()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+                    let done_json = serde_json::json!({
+                        "type": "diag-probe-done",
+                        "probeId": req.probe_id,
+                        "packetBytes": req.packet_bytes,
+                        "targetBps": req.target_bps,
+                        "durationMs": req.duration_ms,
+                        "sentPackets": sent_packets,
+                        "sentBytes": sent_bytes,
+                        "elapsedMs": elapsed_ms,
+                        "selectedPair": pair,
+                        "pathClass": path_class,
+                    });
+                    let _ = dc.send_text(done_json.to_string()).await;
+                }
+            }
+            running_done.store(false, Ordering::Release);
+        });
+        Box::pin(async {})
+    }));
+    Ok(diag_dc)
+}
 /// 4-byte ASCII magic header (`"ZAU1"`) prefixing every binary audio frame.
 pub const AUDIO_FRAME_MAGIC: [u8; 4] = [0x5A, 0x41, 0x55, 0x31];
 /// 4-byte ASCII magic header (`"ZVM1"`) prefixing every upstream binary virtual mic frame.
@@ -193,6 +363,182 @@ impl Drop for WebRtcStreamSession {
 }
 
 impl WebRtcStreamSession {
+    pub async fn start_probe_only(
+        ice_servers_in: Vec<RemoteWindowIceServer>,
+        relay_only: bool,
+        event_tx: mpsc::UnboundedSender<WebRtcEvent>,
+    ) -> anyhow::Result<(Arc<Self>, String)> {
+        let is_connected = Arc::new(AtomicBool::new(false));
+        let is_closed = Arc::new(AtomicBool::new(false));
+        let video_paused = Arc::new(AtomicBool::new(true));
+        let is_lan_direct = Arc::new(AtomicBool::new(false));
+        let is_relay_pair = Arc::new(AtomicBool::new(relay_only));
+        let registered_lan_sub = Arc::new(AtomicBool::new(false));
+        let wan_init_override: Arc<StdMutex<Option<(u32, u32, u32)>>> = Arc::new(StdMutex::new(None));
+        let local_lan_prefixes = Arc::new(StdMutex::new(HashSet::new()));
+        let selected_pair_label = Arc::new(StdMutex::new(String::new()));
+        let m = MediaEngine::default();
+        let mut se = SettingEngine::default();
+        if !allow_ipv6_ice() {
+            se.set_network_types(vec![NetworkType::Udp4]);
+        }
+        se.set_ice_timeouts(
+            Some(Duration::from_secs(12)),
+            Some(Duration::from_secs(30)),
+            Some(Duration::from_secs(5)),
+        );
+        let api = APIBuilder::new()
+            .with_media_engine(m)
+            .with_setting_engine(se)
+            .build();
+        let ice_servers: Vec<RTCIceServer> = ice_servers_in
+            .into_iter()
+            .map(|s| RTCIceServer {
+                urls: s.urls,
+                username: s.username.unwrap_or_default(),
+                credential: s.credential.unwrap_or_default(),
+                ..Default::default()
+            })
+            .collect();
+        let config = RTCConfiguration {
+            ice_servers,
+            ice_transport_policy: if relay_only {
+                RTCIceTransportPolicy::Relay
+            } else {
+                RTCIceTransportPolicy::All
+            },
+            ..Default::default()
+        };
+        let pc = Arc::new(api.new_peer_connection(config).await?);
+        let audio_dc = attach_diag_probe_channel(
+            &pc,
+            Arc::clone(&is_closed),
+            Arc::clone(&is_relay_pair),
+            Arc::clone(&is_lan_direct),
+            relay_only,
+            Arc::clone(&selected_pair_label),
+        )
+        .await?;
+        let (audio_tx, _audio_rx) = mpsc::channel::<Bytes>(1);
+
+        let ice_tx = event_tx.clone();
+        let prefixes_for_local = Arc::clone(&local_lan_prefixes);
+        let connected_for_ice = Arc::clone(&is_connected);
+        let closed_for_ice = Arc::clone(&is_closed);
+        pc.on_ice_candidate(Box::new(move |c| {
+            let tx = ice_tx.clone();
+            let prefixes = Arc::clone(&prefixes_for_local);
+            let connected = Arc::clone(&connected_for_ice);
+            let closed = Arc::clone(&closed_for_ice);
+            Box::pin(async move {
+                if let Some(candidate) = c {
+                    if let Ok(json) = candidate.to_json() {
+                        if !allow_ipv6_ice() && is_ipv6_ice_candidate(&json.candidate) {
+                            return;
+                        }
+                        if let Some(prefix) = extract_host_private_lan_prefix(&json.candidate) {
+                            if let Ok(mut guard) = prefixes.lock() {
+                                guard.insert(prefix);
+                            }
+                        }
+                        let local_prefixes = prefixes.lock().map(|g| g.clone()).unwrap_or_default();
+                        let (cand_str, delay_ms) = prioritize_and_classify_ice_candidate(
+                            &json.candidate,
+                            &local_prefixes,
+                            relay_only,
+                        );
+                        let payload = RemoteWindowStreamIceCandidate {
+                            candidate: cand_str,
+                            sdp_mid: json.sdp_mid,
+                            sdp_m_line_index: json.sdp_mline_index,
+                            username_fragment: json.username_fragment,
+                        };
+                        if delay_ms > 0 {
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                                if connected.load(Ordering::Acquire) || closed.load(Ordering::Acquire) {
+                                    return;
+                                }
+                                let _ = tx.send(WebRtcEvent::IceCandidate(payload));
+                            });
+                        } else {
+                            let _ = tx.send(WebRtcEvent::IceCandidate(payload));
+                        }
+                    }
+                }
+            })
+        }));
+
+        let state_tx = event_tx.clone();
+        let connected_flag = Arc::clone(&is_connected);
+        let closed_flag = Arc::clone(&is_closed);
+        let lan_direct_flag = Arc::clone(&is_lan_direct);
+        let relay_pair_flag = Arc::clone(&is_relay_pair);
+        let pair_label_flag = Arc::clone(&selected_pair_label);
+        let pc_for_state = Arc::downgrade(&pc);
+        pc.on_peer_connection_state_change(Box::new(move |s| {
+            let tx = state_tx.clone();
+            let connected_flag = Arc::clone(&connected_flag);
+            let closed_flag = Arc::clone(&closed_flag);
+            let lan_direct_flag = Arc::clone(&lan_direct_flag);
+            let relay_pair_flag = Arc::clone(&relay_pair_flag);
+            let pair_label_flag = Arc::clone(&pair_label_flag);
+            let pc_weak = pc_for_state.clone();
+            Box::pin(async move {
+                if s == RTCPeerConnectionState::Closed || s == RTCPeerConnectionState::Failed {
+                    closed_flag.store(true, Ordering::Release);
+                    connected_flag.store(false, Ordering::Release);
+                } else if s == RTCPeerConnectionState::Connected {
+                    if let Some(pc_ref) = pc_weak.upgrade() {
+                        if let Some(pair) = pc_ref.sctp().transport().ice_transport().get_selected_candidate_pair().await {
+                            let pair_str = pair.to_string();
+                            let lan_direct = is_lan_direct_pair_str(&pair_str);
+                            let relay_pair = is_relay_pair_str(&pair_str);
+                            lan_direct_flag.store(lan_direct, Ordering::Release);
+                            relay_pair_flag.store(relay_pair, Ordering::Release);
+                            if let Ok(mut g) = pair_label_flag.lock() {
+                                *g = pair_str.clone();
+                            }
+                            tracing::info!(pair = %pair_str, lan_direct, relay_pair, relay_only, "webrtc probe-only connected");
+                        }
+                    }
+                    connected_flag.store(true, Ordering::Release);
+                }
+                let _ = tx.send(WebRtcEvent::StateChanged(s));
+            })
+        }));
+
+        let offer = pc.create_offer(None).await?;
+        let offer_sdp = offer.sdp.clone();
+        pc.set_local_description(offer).await?;
+
+        let session = Arc::new(Self {
+            pc,
+            audio_dc,
+            audio_tx,
+            capture: Mutex::new(None),
+            lan_capture: StdMutex::new(None),
+            active_cap: Arc::new(StdMutex::new(None)),
+            active_slot: Arc::new(StdMutex::new(LatestFrameSlot::new())),
+            slot_swap: Arc::new(StdMutex::new(None)),
+            wan_init_override,
+            sent: Arc::new(AtomicU64::new(0)),
+            pacer_bps: Arc::new(AtomicU64::new(0)),
+            relay_only,
+            is_connected,
+            is_closed,
+            video_paused,
+            is_lan_direct,
+            is_relay_pair,
+            registered_lan_sub,
+            local_lan_prefixes,
+            pending_candidates: Mutex::new(Vec::new()),
+            remote_desc_set: Mutex::new(false),
+            heartbeat_tracker: Arc::new(StdMutex::new(None)),
+        });
+        Ok((session, offer_sdp))
+    }
+
     pub async fn start_shared(
         shared_capture: Arc<CaptureVtSession>,
         codec: VideoCodec,
@@ -289,6 +635,7 @@ impl WebRtcStreamSession {
         let registered_lan_sub = Arc::new(AtomicBool::new(false));
         let wan_init_override: Arc<StdMutex<Option<(u32, u32, u32)>>> = Arc::new(StdMutex::new(None));
         let local_lan_prefixes = Arc::new(StdMutex::new(HashSet::new()));
+        let selected_pair_label = Arc::new(StdMutex::new(String::new()));
         let mut m = MediaEngine::default();
         if codec == VideoCodec::Hevc {
             m.register_default_codecs()?;
@@ -358,7 +705,10 @@ impl WebRtcStreamSession {
         }
         if ice_servers.is_empty() {
             ice_servers.push(RTCIceServer {
-                urls: vec!["stun:stun.cloudflare.com:3478".to_string()],
+                urls: vec![
+                    "stun:stun.chat.bilibili.com:3478".to_string(),
+                    "stun:stun.hitv.com:3478".to_string(),
+                ],
                 ..Default::default()
             });
         }
@@ -797,6 +1147,16 @@ impl WebRtcStreamSession {
             }
         });
 
+        let _diag_dc = attach_diag_probe_channel(
+            &pc,
+            Arc::clone(&is_closed),
+            Arc::clone(&is_relay_pair),
+            Arc::clone(&is_lan_direct),
+            relay_only,
+            Arc::clone(&selected_pair_label),
+        )
+        .await?;
+
         let ice_tx = event_tx.clone();
         let prefixes_for_local = Arc::clone(&local_lan_prefixes);
         let connected_for_ice = Arc::clone(&is_connected);
@@ -860,6 +1220,7 @@ impl WebRtcStreamSession {
         let connected_for_state = Arc::clone(&is_connected);
         let lan_direct_for_state = Arc::clone(&is_lan_direct);
         let relay_pair_for_state = Arc::clone(&is_relay_pair);
+        let pair_label_for_state = Arc::clone(&selected_pair_label);
         let pacer_for_state = Arc::clone(&pacer_bps);
         let wan_init_for_state = Arc::clone(&wan_init_override);
         let reg_lan_for_state = Arc::clone(&registered_lan_sub);
@@ -871,6 +1232,7 @@ impl WebRtcStreamSession {
             let connected_flag = Arc::clone(&connected_for_state);
             let lan_direct_flag = Arc::clone(&lan_direct_for_state);
             let relay_pair_flag = Arc::clone(&relay_pair_for_state);
+            let pair_label_flag_main = Arc::clone(&pair_label_for_state);
             let reg_lan_flag = Arc::clone(&reg_lan_for_state);
             let pacer_flag = Arc::clone(&pacer_for_state);
             let wan_init_flag = Arc::clone(&wan_init_for_state);
@@ -885,6 +1247,9 @@ impl WebRtcStreamSession {
                             lan_direct = !relay_pair && is_lan_direct_pair_str(&pair_text);
                             lan_direct_flag.store(lan_direct, Ordering::Release);
                             relay_pair_flag.store(relay_pair, Ordering::Release);
+                            if let Ok(mut g) = pair_label_flag_main.lock() {
+                                *g = pair_text.clone();
+                            }
                             let policy_lock = zterm_network::active_network_policy().short_sha256();
                             let selected_connect = zterm_network::transition_scenario_policy(
                                 zterm_network::ScenarioTransitionInput {
@@ -1801,5 +2166,28 @@ mod pause_tests {
             offer.sdp
         );
         let _ = offer_pc.close().await;
+    }
+
+    #[test]
+    fn diag_probe_frame_and_start_parser_clamp_bounds() {
+        let req = super::parse_diag_probe_start(
+            br#"{"type":"diag-probe-start","probeId":"p1","packetBytes":99999,"targetBps":999999999,"durationMs":50}"#,
+        )
+        .expect("valid probe start");
+        assert_eq!(req.probe_id, "p1");
+        assert_eq!(req.packet_bytes, 1400);
+        assert_eq!(req.target_bps, 20_000_000);
+        assert_eq!(req.duration_ms, 300);
+
+        let frame = super::build_zprb_probe_frame(0xdead_beef, 42, 123456, 768);
+        assert_eq!(frame.len(), 768);
+        assert_eq!(&frame[0..4], b"ZPRB");
+        assert_eq!(u32::from_be_bytes([frame[4], frame[5], frame[6], frame[7]]), 0xdead_beef);
+        assert_eq!(u32::from_be_bytes([frame[8], frame[9], frame[10], frame[11]]), 42);
+        assert_eq!(
+            u64::from_be_bytes([frame[12], frame[13], frame[14], frame[15], frame[16], frame[17], frame[18], frame[19]]),
+            123456
+        );
+        assert!(super::parse_diag_probe_start(br#"{"type":"other"}"#).is_none());
     }
 }

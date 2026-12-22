@@ -86,8 +86,11 @@ use zterm_network::socket_backends::{
 };
 use zterm_network::network_diagnostics::{
     network_diagnostics_dns_target_classify_chips, network_diagnostics_layer_status_rollup_chips,
+    network_diagnostics_measured_route_rank_chips, network_diagnostics_nat_hole_punch_chips,
+    network_diagnostics_packet_size_matrix_verdict_chips,
     network_diagnostics_report_upload_route_chips, network_diagnostics_topology_summary_chips,
-    DnsTargetRequest, LayerRollupRequest, ReportUploadRequest, TopologySummaryRequest,
+    DnsTargetRequest, LayerRollupRequest, MeasuredRouteRankRequest, NatHolePunchDiagnosisRequest,
+    PacketSizeMatrixVerdictRequest, ReportUploadRequest, TopologySummaryRequest,
     DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY,
 };
 use zterm_network::traversal_socket::{
@@ -1726,6 +1729,24 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "diagnostics_report_upload_route" => {
             let req: ReportUploadRequest = parse(req)?;
             let out = network_diagnostics_report_upload_route_chips()
+                .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "diagnostics_packet_size_matrix_verdict" => {
+            let req: PacketSizeMatrixVerdictRequest = parse(req)?;
+            let out = network_diagnostics_packet_size_matrix_verdict_chips()
+                .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "diagnostics_nat_hole_punch_diagnosis" => {
+            let req: NatHolePunchDiagnosisRequest = parse(req)?;
+            let out = network_diagnostics_nat_hole_punch_chips()
+                .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "diagnostics_measured_route_rank" => {
+            let req: MeasuredRouteRankRequest = parse(req)?;
+            let out = network_diagnostics_measured_route_rank_chips()
                 .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
             to_json(&out)
         }

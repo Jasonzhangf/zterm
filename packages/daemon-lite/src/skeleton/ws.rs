@@ -348,6 +348,7 @@ struct WsServerState {
     port: u16,
     updates_dir: PathBuf,
     diagnostics_dir: PathBuf,
+    relay_url: Option<String>,
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
@@ -1140,6 +1141,321 @@ async fn handle_diagnostics_report_post(
     }
 }
 
+const DAEMON_PROBE_MAX_BYTES: usize = 4 * 1024 * 1024;
+const DAEMON_PROBE_HEADER_BYTES: usize = 20;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProbeBurstQuery {
+    packet_bytes: Option<usize>,
+    target_kbps: Option<u64>,
+    duration_ms: Option<u64>,
+    probe_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RelayProbeProfileInput {
+    id: Option<String>,
+    packet_bytes: usize,
+    target_kbps: u64,
+    duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ProbeRelayBody {
+    relay_base_url: Option<String>,
+    profiles: Option<Vec<RelayProbeProfileInput>>,
+}
+
+fn fnv1a_32(input: &str) -> u32 {
+    let mut h: u32 = 2_166_136_261;
+    for b in input.as_bytes() {
+        h ^= u32::from(*b);
+        h = h.wrapping_mul(16_777_619);
+    }
+    h
+}
+
+pub(crate) fn build_zprb_frame(probe_hash: u32, seq: u32, sent_us: u64, packet_bytes: usize) -> Vec<u8> {
+    let size = packet_bytes.clamp(64, 1400);
+    let mut buf = vec![0u8; size];
+    buf[0..4].copy_from_slice(b"ZPRB");
+    buf[4..8].copy_from_slice(&probe_hash.to_be_bytes());
+    buf[8..12].copy_from_slice(&seq.to_be_bytes());
+    buf[12..20].copy_from_slice(&sent_us.to_be_bytes());
+    buf
+}
+
+fn clamp_probe_params(
+    packet_bytes: Option<usize>,
+    target_kbps: Option<u64>,
+    duration_ms: Option<u64>,
+) -> (usize, u64, u64, usize) {
+    let pkt = packet_bytes.unwrap_or(1150).clamp(64, 1400);
+    let kbps = target_kbps.unwrap_or(4000).clamp(250, 20_000);
+    let dur_ms = duration_ms.unwrap_or(1200).clamp(300, 3000);
+    let bytes_per_sec = (kbps as f64) * 1000.0 / 8.0;
+    let by_dur = ((bytes_per_sec * (dur_ms as f64 / 1000.0)) / (pkt as f64)).floor().max(1.0) as usize;
+    let by_cap = (DAEMON_PROBE_MAX_BYTES / pkt).max(1);
+    (pkt, kbps, dur_ms, by_dur.min(by_cap))
+}
+
+async fn handle_diagnostics_probe_burst_get(Query(q): Query<ProbeBurstQuery>) -> Response {
+    let (packet_bytes, target_kbps, _duration_ms, total_frames) =
+        clamp_probe_params(q.packet_bytes, q.target_kbps, q.duration_ms);
+    let probe_id = q
+        .probe_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let probe_hash = fnv1a_32(&probe_id);
+    let bytes_per_sec = (target_kbps as f64) * 1000.0 / 8.0;
+    let interval_us = ((packet_bytes as f64 / bytes_per_sec) * 1_000_000.0).max(250.0) as u64;
+
+    let stream = futures_util::stream::unfold(
+        (std::time::Instant::now(), 0usize),
+        move |(start, seq)| async move {
+            if seq >= total_frames {
+                return None;
+            }
+            let target = start + std::time::Duration::from_micros(interval_us.saturating_mul(seq as u64));
+            let now = std::time::Instant::now();
+            if target > now {
+                tokio::time::sleep(target - now).await;
+            }
+            let sent_us = start.elapsed().as_micros() as u64;
+            let frame = build_zprb_frame(probe_hash, seq as u32, sent_us, packet_bytes);
+            Some((
+                Ok::<axum::body::Bytes, std::convert::Infallible>(axum::body::Bytes::from(frame)),
+                (start, seq + 1),
+            ))
+        },
+    );
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header("x-accel-buffering", "no")
+        .header("x-zterm-probe-id", probe_id)
+        .header("x-zterm-packet-bytes", packet_bytes.to_string())
+        .header("x-zterm-planned-frames", total_frames.to_string())
+        .header("x-zterm-target-kbps", target_kbps.to_string())
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn run_relay_burst_probe_once(
+    client: &reqwest::Client,
+    relay_base_url: &str,
+    profile_id: &str,
+    packet_bytes: usize,
+    target_kbps: u64,
+    duration_ms: u64,
+) -> serde_json::Value {
+    let (pkt, kbps, dur, _planned) = clamp_probe_params(Some(packet_bytes), Some(target_kbps), Some(duration_ms));
+    let probe_id = format!("daemon-{}-{}", profile_id, uuid::Uuid::new_v4());
+    let base = relay_base_url.trim_end_matches('/');
+    let url = format!(
+        "{base}/api/diagnostics/probe-burst?packetBytes={pkt}&targetKbps={kbps}&durationMs={dur}&probeId={probe_id}"
+    );
+    let started = std::time::Instant::now();
+    let resp = match client.get(&url).send().await {
+        Ok(r) => r,
+        Err(err) => {
+            return json!({
+                "id": profile_id,
+                "ok": false,
+                "packetBytes": pkt,
+                "targetKbps": kbps,
+                "durationMs": dur,
+                "error": err.to_string(),
+            });
+        }
+    };
+    if !resp.status().is_success() {
+        return json!({
+            "id": profile_id,
+            "ok": false,
+            "packetBytes": pkt,
+            "targetKbps": kbps,
+            "durationMs": dur,
+            "error": format!("HTTP {}", resp.status()),
+        });
+    }
+    let planned_frames = resp
+        .headers()
+        .get("x-zterm-planned-frames")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+
+    let mut resp = resp;
+    let mut carry: Vec<u8> = Vec::with_capacity(pkt * 2);
+    let mut received_packets: u64 = 0;
+    let mut received_bytes: u64 = 0;
+    let mut out_of_order: u64 = 0;
+    let mut last_seq: Option<u32> = None;
+    let mut last_arrival_us: Option<f64> = None;
+    let mut last_sent_us: Option<u64> = None;
+    let mut jitter_ms: f64 = 0.0;
+    let mut max_gap_ms: f64 = 0.0;
+
+    loop {
+        let chunk_res = match resp.chunk().await {
+            Ok(Some(chunk)) => Ok(chunk),
+            Ok(None) => break,
+            Err(err) => Err(err),
+        };
+        match chunk_res {
+            Ok(chunk) => {
+                received_bytes += chunk.len() as u64;
+                carry.extend_from_slice(&chunk);
+                let arrival_us = started.elapsed().as_micros() as f64;
+                while carry.len() >= pkt {
+                    let frame: Vec<u8> = carry.drain(..pkt).collect();
+                    if frame.len() >= DAEMON_PROBE_HEADER_BYTES && &frame[0..4] == b"ZPRB" {
+                        let seq = u32::from_be_bytes([frame[8], frame[9], frame[10], frame[11]]);
+                        let sent_us = u64::from_be_bytes([
+                            frame[12], frame[13], frame[14], frame[15],
+                            frame[16], frame[17], frame[18], frame[19],
+                        ]);
+                        if let Some(prev) = last_seq {
+                            if seq <= prev {
+                                out_of_order += 1;
+                            }
+                        }
+                        last_seq = Some(seq);
+                        if let (Some(prev_arr), Some(prev_sent)) = (last_arrival_us, last_sent_us) {
+                            let gap_ms = ((arrival_us - prev_arr) / 1000.0).max(0.0);
+                            if gap_ms > max_gap_ms {
+                                max_gap_ms = gap_ms;
+                            }
+                            let d = (((arrival_us - prev_arr) - (sent_us.saturating_sub(prev_sent) as f64)).abs()) / 1000.0;
+                            jitter_ms += (d - jitter_ms) / 16.0;
+                        }
+                        last_arrival_us = Some(arrival_us);
+                        last_sent_us = Some(sent_us);
+                        received_packets += 1;
+                    }
+                }
+            }
+            Err(err) => {
+                return json!({
+                    "id": profile_id,
+                    "ok": false,
+                    "packetBytes": pkt,
+                    "targetKbps": kbps,
+                    "durationMs": dur,
+                    "error": err.to_string(),
+                });
+            }
+        }
+    }
+
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let goodput_mbps = if elapsed_ms > 0.0 {
+        (received_bytes as f64 * 8.0) / (elapsed_ms * 1000.0)
+    } else {
+        0.0
+    };
+    let sent_packets = planned_frames.max(received_packets);
+    let loss_pct = if sent_packets > 0 {
+        (((sent_packets.saturating_sub(received_packets)) as f64) * 100.0) / (sent_packets as f64)
+    } else {
+        0.0
+    };
+
+    json!({
+        "id": profile_id,
+        "ok": true,
+        "packetBytes": pkt,
+        "targetKbps": kbps,
+        "durationMs": dur,
+        "sentPackets": sent_packets,
+        "receivedPackets": received_packets,
+        "receivedBytes": received_bytes,
+        "outOfOrderCount": out_of_order,
+        "lossPct": (loss_pct * 100.0).round() / 100.0,
+        "goodputMbps": (goodput_mbps * 100.0).round() / 100.0,
+        "jitterMs": (jitter_ms * 10.0).round() / 10.0,
+        "maxGapMs": (max_gap_ms * 10.0).round() / 10.0,
+        "elapsedMs": (elapsed_ms * 10.0).round() / 10.0,
+    })
+}
+
+async fn handle_diagnostics_probe_relay_post(
+    State(state): State<WsServerState>,
+    body: Option<Json<ProbeRelayBody>>,
+) -> Response {
+    let payload = body.map(|b| b.0).unwrap_or_default();
+    let relay_url = payload
+        .relay_base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| state.relay_url.clone());
+    let Some(relay_base_url) = relay_url else {
+        return (
+            StatusCode::BAD_REQUEST,
+            [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+            Json(json!({ "ok": false, "error": "relayBaseUrl is not configured on daemon" })),
+        )
+            .into_response();
+    };
+    let profiles: Vec<(String, usize, u64, u64)> = match payload.profiles {
+        Some(list) if !list.is_empty() => list
+            .into_iter()
+            .take(6)
+            .enumerate()
+            .map(|(i, p)| {
+                let id = p.id.unwrap_or_else(|| format!("custom-{i}-{}b", p.packet_bytes));
+                (id, p.packet_bytes, p.target_kbps, p.duration_ms)
+            })
+            .collect(),
+        _ => vec![
+            ("small-4m".to_string(), 256, 4000, 1000),
+            ("medium-4m".to_string(), 768, 4000, 1000),
+            ("large-8m".to_string(), 1150, 8000, 1000),
+        ],
+    };
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+    {
+        Ok(c) => c,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                Json(json!({ "ok": false, "error": err.to_string() })),
+            )
+                .into_response();
+        }
+    };
+    let mut results = Vec::with_capacity(profiles.len());
+    for (id, pkt, kbps, dur) in profiles {
+        results.push(run_relay_burst_probe_once(&client, &relay_base_url, &id, pkt, kbps, dur).await);
+    }
+    (
+        StatusCode::OK,
+        [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+        Json(json!({
+            "ok": true,
+            "daemonHostId": state.daemon_host_id,
+            "relayBaseUrl": relay_base_url,
+            "results": results,
+        })),
+    )
+        .into_response()
+}
+
 pub fn build_daemon_router(
     cfg: &DaemonConfig,
     pty: Arc<PtyManager>,
@@ -1156,6 +1472,7 @@ pub fn build_daemon_router(
         port: cfg.port,
         updates_dir: cfg.zterm_dir.join("updates"),
         diagnostics_dir: cfg.zterm_dir.join("diagnostics"),
+        relay_url: cfg.relay.as_ref().map(|r| r.relay_url.clone()),
         pty,
         media,
         catalog,
@@ -1206,6 +1523,14 @@ pub fn build_daemon_router(
             post(handle_diagnostics_report_post)
                 .options(handle_cors_options)
                 .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/diagnostics/probe-burst",
+            get(handle_diagnostics_probe_burst_get).options(handle_cors_options),
+        )
+        .route(
+            "/api/v1/diagnostics/probe-relay",
+            post(handle_diagnostics_probe_relay_post).options(handle_cors_options),
         )
         .with_state(state)
         .merge(v1_router(public_v1))
@@ -1365,5 +1690,37 @@ mod tests {
         );
 
         let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn diagnostics_probe_burst_emits_bounded_zprb_frames() {
+        let (pkt, kbps, dur, planned) = clamp_probe_params(Some(99999), Some(999999), Some(10));
+        assert_eq!(pkt, 1400);
+        assert_eq!(kbps, 20_000);
+        assert_eq!(dur, 300);
+        assert!(planned >= 1);
+
+        let frame = build_zprb_frame(0x1234_5678, 7, 999, 256);
+        assert_eq!(frame.len(), 256);
+        assert_eq!(&frame[0..4], b"ZPRB");
+        assert_eq!(u32::from_be_bytes([frame[4], frame[5], frame[6], frame[7]]), 0x1234_5678);
+        assert_eq!(u32::from_be_bytes([frame[8], frame[9], frame[10], frame[11]]), 7);
+        assert_eq!(u64::from_be_bytes([frame[12], frame[13], frame[14], frame[15], frame[16], frame[17], frame[18], frame[19]]), 999);
+
+        let resp = handle_diagnostics_probe_burst_get(Query(ProbeBurstQuery {
+            packet_bytes: Some(256),
+            target_kbps: Some(1000),
+            duration_ms: Some(300),
+            probe_id: Some("unit-test".to_string()),
+        }))
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers().get("x-zterm-packet-bytes").and_then(|v| v.to_str().ok()),
+            Some("256")
+        );
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.expect("probe body");
+        assert!(body.len() >= 256 && body.len() % 256 == 0);
+        assert_eq!(&body[0..4], b"ZPRB");
     }
 }

@@ -2882,6 +2882,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "pipeline_runtime",
+ "serde_json",
  "thiserror",
  "tokio",
  "tracing",

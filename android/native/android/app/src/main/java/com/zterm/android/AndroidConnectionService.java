@@ -1912,8 +1912,8 @@ public class AndroidConnectionService extends Service {
                 }
             }
             for (String url : java.util.Arrays.asList(
-                "stun:stun.cloudflare.com:3478",
-                "stun:stun.l.google.com:19302")) {
+                "stun:stun.chat.bilibili.com:3478",
+                "stun:stun.hitv.com:3478")) {
                 servers.put(new JSONObject().put("urls", new JSONArray().put(url)));
             }
         }

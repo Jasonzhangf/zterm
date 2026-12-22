@@ -780,6 +780,7 @@ pub enum AbrLossDiagnosisTemplate {
     OvershootBufferbloat,
     RouteJitterCongestion,
     TransientStallKeyframe,
+    SuspectedRateOrBurstOvershoot,
     RandomNetworkLoss,
 }
 
@@ -795,6 +796,8 @@ pub struct AbrLossAttributionRow {
     pub is_route_degraded: Option<bool>,
     #[serde(default)]
     pub is_transient_playback_stall: Option<bool>,
+    #[serde(default)]
+    pub is_above_floor_rate: Option<bool>,
     pub attribution: AbrLossAttribution,
     pub diagnosis_template: AbrLossDiagnosisTemplate,
 }
@@ -807,6 +810,7 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         is_bitrate_overshoot: None,
         is_route_degraded: None,
         is_transient_playback_stall: None,
+        is_above_floor_rate: None,
         attribution: AbrLossAttribution::Healthy,
         diagnosis_template: AbrLossDiagnosisTemplate::HealthyWithCeiling,
     },
@@ -816,6 +820,7 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         is_bitrate_overshoot: None,
         is_route_degraded: None,
         is_transient_playback_stall: None,
+        is_above_floor_rate: None,
         attribution: AbrLossAttribution::Healthy,
         diagnosis_template: AbrLossDiagnosisTemplate::HealthyNoCeiling,
     },
@@ -825,6 +830,7 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         is_bitrate_overshoot: Some(true),
         is_route_degraded: None,
         is_transient_playback_stall: None,
+        is_above_floor_rate: None,
         attribution: AbrLossAttribution::BitrateOvershoot,
         diagnosis_template: AbrLossDiagnosisTemplate::OvershootOverCeiling,
     },
@@ -834,6 +840,7 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         is_bitrate_overshoot: Some(true),
         is_route_degraded: None,
         is_transient_playback_stall: None,
+        is_above_floor_rate: None,
         attribution: AbrLossAttribution::BitrateOvershoot,
         diagnosis_template: AbrLossDiagnosisTemplate::OvershootBufferbloat,
     },
@@ -843,6 +850,7 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         is_bitrate_overshoot: Some(false),
         is_route_degraded: Some(true),
         is_transient_playback_stall: None,
+        is_above_floor_rate: None,
         attribution: AbrLossAttribution::RouteDegraded,
         diagnosis_template: AbrLossDiagnosisTemplate::RouteJitterCongestion,
     },
@@ -852,7 +860,8 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         is_bitrate_overshoot: Some(false),
         is_route_degraded: Some(false),
         is_transient_playback_stall: Some(true),
-        attribution: AbrLossAttribution::NetworkLoss,
+        is_above_floor_rate: None,
+        attribution: AbrLossAttribution::RouteDegraded,
         diagnosis_template: AbrLossDiagnosisTemplate::TransientStallKeyframe,
     },
     AbrLossAttributionRow {
@@ -861,6 +870,17 @@ pub const CLIENT_LOSS_ATTRIBUTION_RULES: &[AbrLossAttributionRow] = &[
         is_bitrate_overshoot: Some(false),
         is_route_degraded: Some(false),
         is_transient_playback_stall: Some(false),
+        is_above_floor_rate: Some(true),
+        attribution: AbrLossAttribution::BitrateOvershoot,
+        diagnosis_template: AbrLossDiagnosisTemplate::SuspectedRateOrBurstOvershoot,
+    },
+    AbrLossAttributionRow {
+        congested: true,
+        has_ceiling_estimate: None,
+        is_bitrate_overshoot: Some(false),
+        is_route_degraded: Some(false),
+        is_transient_playback_stall: Some(false),
+        is_above_floor_rate: Some(false),
         attribution: AbrLossAttribution::NetworkLoss,
         diagnosis_template: AbrLossDiagnosisTemplate::RandomNetworkLoss,
     },
@@ -873,6 +893,7 @@ pub struct AbrLossAttributionThresholds {
     pub high_rate_bufferbloat_bps: f64,
     pub route_degraded_baseline_rtt_ms: f64,
     pub transient_stall_max_loss_pct: f64,
+    pub floor_rate_bps: f64,
 }
 
 impl Default for AbrLossAttributionThresholds {
@@ -882,6 +903,7 @@ impl Default for AbrLossAttributionThresholds {
             high_rate_bufferbloat_bps: 2_500_000.0,
             route_degraded_baseline_rtt_ms: 180.0,
             transient_stall_max_loss_pct: 0.5,
+            floor_rate_bps: 1_000_000.0,
         }
     }
 }
@@ -921,6 +943,7 @@ struct ClassifiedLossFacts {
     overshoot: bool,
     route_degraded: bool,
     transient_stall: bool,
+    above_floor_rate: bool,
 }
 
 fn chip_classify_loss_attribution(
@@ -950,6 +973,7 @@ fn chip_classify_loss_attribution(
             cmp::lt(input.ewma_loss_pct, t.transient_stall_max_loss_pct),
             cmp::lt(input.clamped_loss, t.transient_stall_max_loss_pct),
         ),
+        above_floor_rate: cmp::gt(input.current_bitrate_bps, t.floor_rate_bps),
     })
 }
 
@@ -966,10 +990,11 @@ fn chip_decide_loss_attribution(
                     r.has_ceiling_estimate.is_none_or(|e| cmp::eq(e, facts.has_ceiling)),
                     r.is_bitrate_overshoot.is_none_or(|e| cmp::eq(e, facts.overshoot)),
                 ),
-                logic::and(
+                logic::and3(
                     r.is_route_degraded.is_none_or(|e| cmp::eq(e, facts.route_degraded)),
                     r.is_transient_playback_stall
                         .is_none_or(|e| cmp::eq(e, facts.transient_stall)),
+                    r.is_above_floor_rate.is_none_or(|e| cmp::eq(e, facts.above_floor_rate)),
                 ),
             )
         },
@@ -1054,6 +1079,7 @@ fn format_loss_diagnosis(
         format!("策略码率过高引发缓冲膨胀: 请求 {req_mbps}Mbps，RTT 飙升至 {rtt}ms (基线 {base}ms)"),
         format!("当前线路抖动/拥塞: 低码率 {req_mbps}Mbps 下 RTT {rtt}ms (基线 {base}ms)，丢包 {clamped_loss}%"),
         format!("瞬时卡顿/关键帧恢复: 码率 {req_mbps}Mbps / RTT {rtt}ms，平滑丢包 {ewma_loss_pct}%"),
+        format!("疑似突发或码率偏高（建议运行大小包多路测速确认）: 码率 {req_mbps}Mbps / RTT {rtt}ms，平滑丢包 {ewma_loss_pct}%"),
         format!("底层网络随机丢包: 码率 {req_mbps}Mbps / RTT {rtt}ms 稳定，平滑丢包 {ewma_loss_pct}%"),
     ];
     templates[tpl as usize].clone()
@@ -2023,8 +2049,8 @@ pub struct ClientLinkTelemetryStatusRule {
 
 // @table:decisions object=ClientAbrPolicy module=zterm_network
 pub const CLIENT_LINK_TELEMETRY_STATUS_RULES: &[ClientLinkTelemetryStatusRule] = &[
-    ClientLinkTelemetryStatusRule { stalled: Some(true), high_loss: None, mild_degraded: None, waiting: None, kind: ClientLinkTelemetryKind::Stalled, attribution: AbrLossAttribution::NetworkLoss, status_label: "画面停滞" },
-    ClientLinkTelemetryStatusRule { stalled: Some(false), high_loss: Some(true), mild_degraded: None, waiting: None, kind: ClientLinkTelemetryKind::Congested, attribution: AbrLossAttribution::NetworkLoss, status_label: "拥塞丢包" },
+    ClientLinkTelemetryStatusRule { stalled: Some(true), high_loss: None, mild_degraded: None, waiting: None, kind: ClientLinkTelemetryKind::Stalled, attribution: AbrLossAttribution::RouteDegraded, status_label: "画面停滞" },
+    ClientLinkTelemetryStatusRule { stalled: Some(false), high_loss: Some(true), mild_degraded: None, waiting: None, kind: ClientLinkTelemetryKind::Congested, attribution: AbrLossAttribution::BitrateOvershoot, status_label: "拥塞丢包" },
     ClientLinkTelemetryStatusRule { stalled: Some(false), high_loss: Some(false), mild_degraded: Some(true), waiting: None, kind: ClientLinkTelemetryKind::Degraded, attribution: AbrLossAttribution::RouteDegraded, status_label: "轻度波动" },
     ClientLinkTelemetryStatusRule { stalled: Some(false), high_loss: Some(false), mild_degraded: Some(false), waiting: Some(true), kind: ClientLinkTelemetryKind::Waiting, attribution: AbrLossAttribution::Healthy, status_label: "等待画面" },
     ClientLinkTelemetryStatusRule { stalled: Some(false), high_loss: Some(false), mild_degraded: Some(false), waiting: Some(false), kind: ClientLinkTelemetryKind::Healthy, attribution: AbrLossAttribution::Healthy, status_label: "链路健康" },

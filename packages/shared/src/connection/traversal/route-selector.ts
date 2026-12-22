@@ -1,4 +1,8 @@
 import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
+import {
+  rankMeasuredRoutes,
+  type MeasuredRouteCandidateInput,
+} from '../../diagnostics/network-diagnostics-chips';
 import type {
   TraversalPlanCandidate,
   TraversalResolvedPath,
@@ -17,6 +21,7 @@ interface SelectTraversalRouteOptions {
   scope?: TraversalRouteHealthScope;
   traversalPathPriority?: TraversalResolvedPath[];
   networkKind?: 'wifi' | 'ethernet' | 'cellular' | 'unknown';
+  measuredRoutes?: Readonly<Record<string, Omit<MeasuredRouteCandidateInput, 'id' | 'pathKind'>>>;
 }
 
 interface WasmRouteDiagnostic {
@@ -78,6 +83,25 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
       ...(record ? { health: record } : {}),
     };
   });
+  const measured = options.measuredRoutes;
+  if (measured && options.candidates.length > 1) {
+    const scoredInputs = options.candidates
+      .map((candidate) => {
+        const key = candidate.id ?? candidate.endpoint;
+        const m = measured[key] ?? measured[candidate.path];
+        return m ? { id: key, pathKind: candidate.path, ...m, candidate } : null;
+      })
+      .filter((item): item is MeasuredRouteCandidateInput & { candidate: TraversalPlanCandidate } => item !== null);
+    if (scoredInputs.length > 0) {
+      const rankOutcome = rankMeasuredRoutes(scoredInputs);
+      const best = rankOutcome.bestId
+        ? scoredInputs.find((item) => item.id === rankOutcome.bestId && item.reachable)
+        : undefined;
+      if (best) {
+        return { selected: best.candidate, diagnostics };
+      }
+    }
+  }
   const selected = outcome.selectedIndex === null
     ? null
     : options.candidates[outcome.selectedIndex] ?? null;

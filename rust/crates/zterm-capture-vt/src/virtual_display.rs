@@ -321,11 +321,109 @@ pub fn decide_windows_single_vdd_plan(
         .unwrap_or(WindowsSingleVddPlan::CreateSingleVdd)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowsVddModeAttempt {
+    pub use_display_frequency: bool,
+    pub use_no_reset: bool,
+    pub set_primary_if_needed: bool,
+    pub orientation_dmdo: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowsVddModeAttemptRule {
+    pub is_portrait: Option<bool>,
+    pub attempt: WindowsVddModeAttempt,
+}
+
+// Declarative ordered attempt table for applying a Windows MttVDD display mode.
+// Landscape tries native DMDO_DEFAULT first; portrait also tries DMDO_90 fallback.
+// @table:decisions object=VirtualDisplay module=virtual_display
+pub(crate) const WINDOWS_VDD_MODE_ATTEMPT_TABLE: &[WindowsVddModeAttemptRule] = &[
+    WindowsVddModeAttemptRule {
+        is_portrait: None,
+        attempt: WindowsVddModeAttempt {
+            use_display_frequency: true,
+            use_no_reset: true,
+            set_primary_if_needed: true,
+            orientation_dmdo: 0,
+        },
+    },
+    WindowsVddModeAttemptRule {
+        is_portrait: None,
+        attempt: WindowsVddModeAttempt {
+            use_display_frequency: false,
+            use_no_reset: true,
+            set_primary_if_needed: true,
+            orientation_dmdo: 0,
+        },
+    },
+    WindowsVddModeAttemptRule {
+        is_portrait: None,
+        attempt: WindowsVddModeAttempt {
+            use_display_frequency: false,
+            use_no_reset: false,
+            set_primary_if_needed: false,
+            orientation_dmdo: 0,
+        },
+    },
+    WindowsVddModeAttemptRule {
+        is_portrait: Some(true),
+        attempt: WindowsVddModeAttempt {
+            use_display_frequency: false,
+            use_no_reset: true,
+            set_primary_if_needed: false,
+            orientation_dmdo: 1,
+        },
+    },
+    WindowsVddModeAttemptRule {
+        is_portrait: Some(true),
+        attempt: WindowsVddModeAttempt {
+            use_display_frequency: false,
+            use_no_reset: false,
+            set_primary_if_needed: false,
+            orientation_dmdo: 1,
+        },
+    },
+];
+
+pub fn select_windows_vdd_mode_attempts(width_px: u32, height_px: u32) -> Vec<WindowsVddModeAttempt> {
+    let is_portrait = width_px < height_px;
+    WINDOWS_VDD_MODE_ATTEMPT_TABLE
+        .iter()
+        .filter(|row| row.is_portrait.is_none_or(|p| p == is_portrait))
+        .map(|row| row.attempt)
+        .collect()
+}
+
+pub fn virtual_display_size_matches(
+    actual_w: f64,
+    actual_h: f64,
+    req_w: u32,
+    req_h: u32,
+) -> bool {
+    (actual_w - f64::from(req_w)).abs() <= 2.0 && (actual_h - f64::from(req_h)).abs() <= 2.0
+}
+
+pub fn can_reuse_vdd_fallback(
+    actual_w: f64,
+    actual_h: f64,
+    req_w: u32,
+    req_h: u32,
+) -> bool {
+    if actual_w < 320.0 || actual_h < 240.0 {
+        return false;
+    }
+    let req_portrait = req_w < req_h;
+    let actual_portrait = actual_w < actual_h;
+    req_portrait == actual_portrait
+}
+
 #[cfg(target_os = "windows")]
 pub mod windows_vdd {
     use super::{
-        decide_windows_display_topology, decide_windows_single_vdd_plan, VirtualDisplayBounds,
-        WindowsDisplayTopologyAction, WindowsSingleVddPlan,
+        can_reuse_vdd_fallback, decide_windows_display_topology, decide_windows_single_vdd_plan,
+        select_windows_vdd_mode_attempts, virtual_display_size_matches, VirtualDisplayBounds,
+        WindowsDisplayTopologyAction, WindowsSingleVddPlan, WindowsVddModeAttempt,
     };
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -334,10 +432,14 @@ pub mod windows_vdd {
     const DISPLAY_DEVICE_ATTACHED_TO_DESKTOP: u32 = 0x0000_0001;
     const DISPLAY_DEVICE_PRIMARY_DEVICE: u32 = 0x0000_0004;
     const DM_POSITION: u32 = 0x0000_0020;
+    const DM_DISPLAYORIENTATION: u32 = 0x0000_0080;
     const DM_BITSPERPEL: u32 = 0x0004_0000;
     const DM_PELSWIDTH: u32 = 0x0008_0000;
     const DM_PELSHEIGHT: u32 = 0x0010_0000;
     const DM_DISPLAYFREQUENCY: u32 = 0x0040_0000;
+    const DMDO_DEFAULT: u32 = 0;
+    const DMDO_90: u32 = 1;
+    const EDS_ROTATEDMODE: u32 = 0x0000_0004;
     const ENUM_CURRENT_SETTINGS: i32 = -1;
     const CDS_UPDATEREGISTRY: u32 = 0x0000_0001;
     const CDS_SET_PRIMARY: u32 = 0x0000_0010;
@@ -457,6 +559,12 @@ pub mod windows_vdd {
             lpsz_device_name: *const u16,
             i_mode_num: i32,
             lp_dev_mode: *mut DevModeW,
+        ) -> i32;
+        fn EnumDisplaySettingsExW(
+            lpsz_device_name: *const u16,
+            i_mode_num: i32,
+            lp_dev_mode: *mut DevModeW,
+            dw_flags: u32,
         ) -> i32;
         fn ChangeDisplaySettingsExW(
             lpsz_device_name: *const u16,
@@ -612,10 +720,19 @@ pub mod windows_vdd {
     }
 
     fn adapter_supports_mode(device_name: &str, width: u32, height: u32) -> bool {
+        adapter_supports_mode_ex(device_name, width, height, 0)
+    }
+
+    fn adapter_supports_mode_ex(device_name: &str, width: u32, height: u32, flags: u32) -> bool {
         let dev_wide = wide_nul(device_name);
         for mode_num in 0..512i32 {
             let mut dm = DevModeW::default();
-            if unsafe { EnumDisplaySettingsW(dev_wide.as_ptr(), mode_num, &mut dm) == 0 } {
+            let ok = if flags == 0 {
+                unsafe { EnumDisplaySettingsW(dev_wide.as_ptr(), mode_num, &mut dm) != 0 }
+            } else {
+                unsafe { EnumDisplaySettingsExW(dev_wide.as_ptr(), mode_num, &mut dm, flags) != 0 }
+            };
+            if !ok {
                 break;
             }
             if dm.dm_pels_width == width && dm.dm_pels_height == height {
@@ -623,6 +740,76 @@ pub mod windows_vdd {
             }
         }
         false
+    }
+
+    fn stage_monitor_mode_attempt(
+        device_name: &str,
+        pos_x: i32,
+        pos_y: i32,
+        width: u32,
+        height: u32,
+        refresh_hz: u32,
+        set_primary: bool,
+        attempt: WindowsVddModeAttempt,
+    ) -> i32 {
+        let dev_wide = wide_nul(device_name);
+        let mut dm = DevModeW::default();
+        dm.dm_position_x = pos_x;
+        dm.dm_position_y = pos_y;
+        dm.dm_bits_per_pel = 32;
+        dm.dm_pels_width = width;
+        dm.dm_pels_height = height;
+        dm.dm_display_orientation = if attempt.orientation_dmdo == DMDO_90 {
+            DMDO_90
+        } else {
+            DMDO_DEFAULT
+        };
+        let mut fields = DM_POSITION | DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYORIENTATION;
+        if attempt.use_display_frequency {
+            dm.dm_display_frequency = refresh_hz;
+            fields |= DM_DISPLAYFREQUENCY;
+        }
+        dm.dm_fields = fields;
+        let mut flags = CDS_UPDATEREGISTRY;
+        if attempt.use_no_reset {
+            flags |= CDS_NORESET;
+        }
+        if set_primary && attempt.set_primary_if_needed {
+            flags |= CDS_SET_PRIMARY;
+        }
+        let res = unsafe { ChangeDisplaySettingsExW(dev_wide.as_ptr(), &mut dm, 0, flags, 0) };
+        if res != DISP_CHANGE_SUCCESSFUL && res != DISP_CHANGE_RESTART {
+            tracing::warn!(
+                res,
+                width,
+                height,
+                refresh_hz,
+                set_primary,
+                orientation_dmdo = attempt.orientation_dmdo,
+                use_display_frequency = attempt.use_display_frequency,
+                use_no_reset = attempt.use_no_reset,
+                device_name,
+                "stage_monitor_mode_attempt failed"
+            );
+            return res;
+        }
+        if attempt.use_no_reset {
+            let commit = unsafe {
+                ChangeDisplaySettingsExW(std::ptr::null(), std::ptr::null_mut(), 0, 0, 0)
+            };
+            if commit != DISP_CHANGE_SUCCESSFUL && commit != DISP_CHANGE_RESTART {
+                tracing::warn!(
+                    commit,
+                    width,
+                    height,
+                    orientation_dmdo = attempt.orientation_dmdo,
+                    device_name,
+                    "commit_display_changes failed after staged mode"
+                );
+            }
+            return commit;
+        }
+        res
     }
 
     fn stage_monitor_mode(
@@ -642,8 +829,9 @@ pub mod windows_vdd {
         dm.dm_pels_width = width;
         dm.dm_pels_height = height;
         dm.dm_display_frequency = refresh_hz;
+        dm.dm_display_orientation = DMDO_DEFAULT;
         dm.dm_fields =
-            DM_POSITION | DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+            DM_POSITION | DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY | DM_DISPLAYORIENTATION;
         let flags = CDS_UPDATEREGISTRY
             | CDS_NORESET
             | if set_primary { CDS_SET_PRIMARY } else { 0 };
@@ -653,7 +841,7 @@ pub mod windows_vdd {
         }
         // Some MttVDD custom modes omit exact refresh-rate matching; retry without DM_DISPLAYFREQUENCY.
         dm.dm_display_frequency = 0;
-        dm.dm_fields = DM_POSITION | DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT;
+        dm.dm_fields = DM_POSITION | DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYORIENTATION;
         let retry = unsafe { ChangeDisplaySettingsExW(dev_wide.as_ptr(), &mut dm, 0, flags, 0) };
         if retry != DISP_CHANGE_SUCCESSFUL && retry != DISP_CHANGE_RESTART {
             tracing::warn!(
@@ -923,8 +1111,8 @@ pub mod windows_vdd {
             had_other_display: bool,
         ) -> Option<(u32, VirtualDisplayBounds)> {
             let is_primary_vdd = (dev_flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0;
-            let (pos_x, pos_y, set_primary) = if is_primary_vdd || !had_other_display {
-                (0, 0, is_primary_vdd)
+            let (pos_x, pos_y) = if is_primary_vdd || !had_other_display {
+                (0, 0)
             } else {
                 let adapters_now = enumerate_adapters();
                 let right_edge = adapters_now
@@ -935,37 +1123,68 @@ pub mod windows_vdd {
                     .map(|(_, _, _, b)| (b.x + b.width).round() as i32)
                     .max()
                     .unwrap_or(1920);
-                (right_edge, 0, false)
+                (right_edge, 0)
             };
+            // Only pass CDS_SET_PRIMARY when attaching a non-primary display as sole display.
+            let need_set_primary = !is_primary_vdd && !had_other_display;
+            let rotated_supported = width_px < height_px
+                && adapter_supports_mode_ex(dev_name, width_px, height_px, EDS_ROTATEDMODE);
+            let attempts = select_windows_vdd_mode_attempts(width_px, height_px);
+            tracing::info!(
+                dev_name,
+                is_primary_vdd,
+                need_set_primary,
+                rotated_supported,
+                width_px,
+                height_px,
+                hz,
+                "applying single MttVDD display mode"
+            );
 
-            let mut mode_ok = false;
-            for _ in 0..8 {
-                let staged = stage_monitor_mode(dev_name, pos_x, pos_y, width_px, height_px, hz, set_primary)
-                    && commit_display_changes();
-                if staged {
-                    mode_ok = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            if !mode_ok {
-                tracing::warn!(width_px, height_px, hz, dev_name, set_primary, "in-place mode switch failed on single MttVDD");
-                return None;
-            }
-            for _ in 0..30 {
-                let adapters = enumerate_adapters();
-                if let Some((_, _, flags, ab)) =
-                    adapters.into_iter().find(|(n, _, _, _)| n == dev_name)
+            for attempt in attempts {
+                if attempt.orientation_dmdo == DMDO_90
+                    && !rotated_supported
+                    && !adapter_supports_mode_ex(dev_name, height_px, width_px, 0)
                 {
-                    if (flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0 {
-                        if let Some(found) = Self::lookup_vdd_display(dev_name, ab) {
-                            return Some(found);
+                    continue;
+                }
+                let code = stage_monitor_mode_attempt(
+                    dev_name,
+                    pos_x,
+                    pos_y,
+                    width_px,
+                    height_px,
+                    hz,
+                    need_set_primary,
+                    attempt,
+                );
+                if code != DISP_CHANGE_SUCCESSFUL && code != DISP_CHANGE_RESTART {
+                    continue;
+                }
+                for _ in 0..30 {
+                    let adapters = enumerate_adapters();
+                    if let Some((_, _, flags, ab)) =
+                        adapters.into_iter().find(|(n, _, _, _)| n == dev_name)
+                    {
+                        if (flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+                            && virtual_display_size_matches(ab.width, ab.height, width_px, height_px)
+                        {
+                            if let Some(found) = Self::lookup_vdd_display(dev_name, ab) {
+                                tracing::info!(
+                                    dev_name,
+                                    actual_w = found.1.width,
+                                    actual_h = found.1.height,
+                                    orientation_dmdo = attempt.orientation_dmdo,
+                                    "single MttVDD mode verified"
+                                );
+                                return Some(found);
+                            }
                         }
                     }
+                    std::thread::sleep(Duration::from_millis(100));
                 }
-                std::thread::sleep(Duration::from_millis(100));
             }
-            tracing::warn!(width_px, height_px, dev_name, "single MttVDD attached but MonitorInfo lookup timed out");
+            tracing::warn!(width_px, height_px, hz, dev_name, "in-place mode switch failed to reach target dimensions on single MttVDD");
             None
         }
 
@@ -1083,23 +1302,64 @@ pub mod windows_vdd {
                     device_name: dev_name,
                 });
             }
-            // If the single virtual display is already attached, reuse it directly instead of failing connection!
+            // Retry once after ensuring both (w, h) and rotated (h, w) (for portrait) are registered + RELOAD_DRIVER.
+            if let Ok(xml) = std::fs::read_to_string(&xml_path) {
+                let mut next_xml = update_vdd_settings_xml(&xml, 1, Some((width_px, height_px, hz)));
+                if width_px < height_px {
+                    next_xml = update_vdd_settings_xml(&next_xml, 1, Some((height_px, width_px, hz)));
+                }
+                if std::fs::write(&xml_path, next_xml).is_ok() {
+                    let _ = write_pipe_command("RELOAD_DRIVER");
+                    for _ in 0..35 {
+                        let adapters = enumerate_adapters();
+                        if let Some(found) = Self::pick_single_vdd(&adapters) {
+                            if adapter_supports_mode(&found.0, width_px, height_px)
+                                || (width_px < height_px && adapter_supports_mode(&found.0, height_px, width_px))
+                            {
+                                break;
+                            }
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    if let Some((id, b)) =
+                        Self::apply_single_vdd_mode(&dev_name, dev_flags, width_px, height_px, hz, had_other_display)
+                    {
+                        return Some(Self {
+                            display_id: id,
+                            bounds: b,
+                            detach_on_drop: false,
+                            device_name: dev_name,
+                        });
+                    }
+                }
+            }
+            // Never silently return a landscape display when a portrait display was requested.
             if (dev_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0 {
                 if let Some((id, b)) = Self::lookup_vdd_display(&dev_name, dev_bounds) {
-                    tracing::warn!(
+                    if can_reuse_vdd_fallback(b.width, b.height, width_px, height_px) {
+                        tracing::warn!(
+                            dev_name,
+                            actual_w = b.width,
+                            actual_h = b.height,
+                            requested_w = width_px,
+                            requested_h = height_px,
+                            "mode change failed; reusing same-orientation attached single MttVDD"
+                        );
+                        return Some(Self {
+                            display_id: id,
+                            bounds: b,
+                            detach_on_drop: false,
+                            device_name: dev_name,
+                        });
+                    }
+                    tracing::error!(
                         dev_name,
                         actual_w = b.width,
                         actual_h = b.height,
                         requested_w = width_px,
                         requested_h = height_px,
-                        "mode change failed; reusing existing attached single MttVDD directly"
+                        "refusing to silently reuse opposite-orientation MttVDD display"
                     );
-                    return Some(Self {
-                        display_id: id,
-                        bounds: b,
-                        detach_on_drop: false,
-                        device_name: dev_name,
-                    });
                 }
             }
             None
@@ -1464,6 +1724,28 @@ mod vdd_xml_tests {
             decide_windows_display_topology(false, false, false, false),
             WindowsDisplayTopologyAction::KeepAsIs
         );
+    }
+
+    #[test]
+    fn windows_vdd_mode_attempts_include_dmdo90_only_for_portrait_and_reject_orientation_mismatch() {
+        use super::{
+            can_reuse_vdd_fallback, select_windows_vdd_mode_attempts, virtual_display_size_matches,
+        };
+        let landscape = select_windows_vdd_mode_attempts(1920, 1080);
+        assert!(landscape.iter().all(|a| a.orientation_dmdo == 0));
+        assert!(landscape.iter().any(|a| !a.use_no_reset && !a.set_primary_if_needed));
+
+        let portrait = select_windows_vdd_mode_attempts(800, 1000);
+        assert!(portrait.iter().any(|a| a.orientation_dmdo == 1));
+        assert!(portrait.iter().any(|a| a.orientation_dmdo == 0 && !a.use_no_reset));
+
+        assert!(!virtual_display_size_matches(3840.0, 2160.0, 800, 1000));
+        assert!(virtual_display_size_matches(800.0, 1000.0, 800, 1000));
+
+        assert!(!can_reuse_vdd_fallback(3840.0, 2160.0, 800, 1000));
+        assert!(!can_reuse_vdd_fallback(800.0, 1000.0, 1920, 1080));
+        assert!(can_reuse_vdd_fallback(600.0, 800.0, 800, 1000));
+        assert!(can_reuse_vdd_fallback(1920.0, 1080.0, 3840, 2160));
     }
 }
 

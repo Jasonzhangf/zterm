@@ -122,7 +122,7 @@ export function buildIceServersFromBridgeSettings(
     };
     pushStun(deriveRelayStunUrl(turnUrl, relayBaseUrl));
     pushStun('stun:stun.chat.bilibili.com:3478');
-    pushStun('stun:stun.cloudflare.com:3478');
+    pushStun('stun:stun.hitv.com:3478');
   }
   return servers;
 }
