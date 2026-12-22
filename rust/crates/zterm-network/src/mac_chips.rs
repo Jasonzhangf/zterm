@@ -7,6 +7,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{cmp, logic, lut};
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -38,7 +39,7 @@ fn rules_of(v: &Value) -> Vec<Value> { v.get("rules").and_then(Value::as_array).
 fn nonempty(s: &str) -> bool { !s.is_empty() }
 fn js_round(v: f64) -> f64 { (v + 0.5).floor() }
 fn js_num(v: f64) -> String {
-    (v == 0.0).then_some("0".to_string()).unwrap_or_else(|| format!("{}", v))
+    (v == 0.0).then_some("0".to_string()).unwrap_or(format!("{}", v))
 }
 fn pick_facts(table: &[Value], facts: &Value) -> Result<Value, String> {
     let entries: Vec<(String, Value)> = facts
@@ -66,7 +67,7 @@ fn decide_bridge_envelope(_: &MacColdPolicy, f: Value) -> Result<Value, String> 
     let is_plain = raw.is_object();
     let allow = jb(&f["table"], "allowEmptyObjectFallback");
     (is_plain || allow).then_some(()).ok_or_else(|| "MAC_BRIDGE_PAYLOAD_OBJECT_REQUIRED".to_string())?;
-    let payload = raw.is_object().then_some(raw).unwrap_or_else(|| json!({}));
+    let payload = raw.is_object().then_some(raw).unwrap_or(json!({}));
     Ok(json!({"type": f["type"], "payload": payload}))
 }
 
@@ -74,7 +75,7 @@ fn decide_bridge_envelope(_: &MacColdPolicy, f: Value) -> Result<Value, String> 
 fn classify_file_hub_view(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let count = ji(&i, "storageDeviceCount");
-    let bucket = (count == 0).then_some("zero").or_else(|| (count == 1).then_some("one")).unwrap_or("multi");
+    let bucket = (count == 0).then_some("zero").or((count == 1).then_some("one")).unwrap_or("multi");
     Ok(json!({"table": r.table, "storageCountBucket": bucket, "hasRegisterableHosts": ji(&i, "registerableHostCount") > 0, "registerOpen": jb(&i, "registerOpen")}))
 }
 fn decide_file_hub_view(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
@@ -90,7 +91,7 @@ fn classify_profile_sync_view(_: &MacColdPolicy, r: MacValueRequest) -> Result<V
 fn decide_profile_sync_view(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&table_of(&f), &json!({"signedIn": f["signedIn"], "hasCloudLayouts": f["hasCloudLayouts"]}))?;
     let uname = f.get("relayUsername").and_then(Value::as_str).filter(|s| nonempty(s));
-    let subtitle = uname.map(|n| format!("已登录：{}", n)).unwrap_or_else(|| "未登录，登录后自动同步全部设备".to_string());
+    let subtitle = uname.map(|n| format!("已登录：{}", n)).unwrap_or("未登录，登录后自动同步全部设备".to_string());
     Ok(json!({"signedIn": f["signedIn"], "accountSubtitle": subtitle, "accountButtonClass": row["accountButtonClass"], "accountButtonLabel": row["accountButtonLabel"], "cloudListState": row["listState"], "cloudEmptyMessage": row["emptyMessage"]}))
 }
 
@@ -122,7 +123,7 @@ fn classify_drag(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String>
     let dy = jf(&i, "dy");
     let crossed = (dx * dx + dy * dy).sqrt() >= threshold;
     let phase = js(&i, "phase");
-    let moved_after = (phase == "move").then(|| jb(&i, "alreadyMoved") || crossed).unwrap_or_else(|| jb(&i, "alreadyMoved"));
+    let moved_after = mux::mux2_lazy((phase == "move"), (), |_| jb(&i, "alreadyMoved") || crossed, |_| jb(&i, "alreadyMoved"));
     let nx = js_round(jf(&i, "originX") + dx);
     let ny = js_round(jf(&i, "originY") + dy);
     Ok(json!({"rules": r.table["rules"], "phase": phase, "pointerMatches": jb(&i, "pointerMatches"), "movedAfterEval": moved_after, "nextOffset": {"x": nx, "y": ny}}))
@@ -131,7 +132,7 @@ fn decide_drag_outcome(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&rules_of(&f), &json!({"phase": f["phase"], "pointerMatches": f["pointerMatches"], "movedAfterEval": f["movedAfterEval"]}))?;
     let outcome = row.get("outcome").cloned().unwrap_or(Value::Null);
     let emits = outcome.as_str() == Some("update-offset") || outcome.as_str() == Some("commit-offset-and-suppress-click");
-    Ok(json!({"outcome": outcome, "moved": f["movedAfterEval"], "nextOffset": emits.then(|| f["nextOffset"].clone()).unwrap_or(Value::Null)}))
+    Ok(json!({"outcome": outcome, "moved": f["movedAfterEval"], "nextOffset": mux::mux2_lazy(emits, (), |_| f["nextOffset"].clone(), |_| Value::Null)}))
 }
 
 // --- app shell ---
@@ -141,17 +142,17 @@ fn classify_ota_progress(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value,
     let has_pct = pct.is_some();
     let recv = of(&i, "receivedBytes").unwrap_or(0.0);
     let has_bytes = recv > 0.0;
-    let mb = has_bytes.then(|| format!("{:.1}", recv / 1_048_576.0)).unwrap_or_else(|| "0.0".to_string());
+    let mb = mux::mux2_lazy(has_bytes, (), |_| format!("{:.1}", recv / 1_048_576.0), |_| "0.0".to_string());
     Ok(json!({"table": r.table, "phase": i["phase"], "hasNumericPercent": has_pct, "hasPositiveBytes": has_bytes, "percentValue": pct, "receivedMegabytesText": mb}))
 }
 fn decide_ota_progress(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&table_of(&f), &json!({"phase": f["phase"], "hasNumericPercent": f["hasNumericPercent"], "hasPositiveBytes": f["hasPositiveBytes"]}))?;
     let label = row["labelFormat"].as_str().unwrap_or("");
     let pv = f.get("percentValue").and_then(Value::as_f64);
-    let label_text = (label == "downloading-percent").then(|| format!("下载中 {}%", pv.map(js_num).unwrap_or_else(|| "null".to_string())))
-        .or_else(|| (label == "downloading-megabytes").then(|| format!("下载中 {}MB", js(&f, "receivedMegabytesText"))))
-        .unwrap_or_else(|| js(&row, "staticLabel"));
-    let percent = (row["fsmEventKind"].as_str() == Some("DOWNLOAD_PROGRESS")).then(|| f["percentValue"].clone()).unwrap_or(Value::Null);
+    let label_text = mux::mux2_lazy((label == "downloading-percent"), (), |_| Some( format!("下载中 {}%", pv.map(js_num).unwrap_or("null".to_string()))), |_| None)
+        .or(mux::mux2_lazy((label == "downloading-megabytes"), (), |_| Some( format!("下载中 {}MB", js(&f, "receivedMegabytesText"))), |_| None))
+        .unwrap_or(js(&row, "staticLabel"));
+    let percent = mux::mux2_lazy((row["fsmEventKind"].as_str() == Some("DOWNLOAD_PROGRESS")), (), |_| f["percentValue"].clone(), |_| Value::Null);
     Ok(json!({"label": label_text, "fsmEventKind": row["fsmEventKind"], "percent": percent}))
 }
 fn classify_ota_check(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
@@ -186,7 +187,7 @@ fn classify_tab_runtime_ensure(_: &MacColdPolicy, r: MacValueRequest) -> Result<
     let i = r.input;
     let kind = js(&i, "tabKind");
     let cat = ["local-tmux", "remote-stream", "connection"].iter().find(|k| **k == kind).copied().unwrap_or("other");
-    let payload = (cat == "local-tmux").then(|| jb(&i, "hasLocalTmuxSession")).unwrap_or_else(|| jb(&i, "hasRemoteTarget"));
+    let payload = mux::mux2_lazy((cat == "local-tmux"), (), |_| jb(&i, "hasLocalTmuxSession"), |_| jb(&i, "hasRemoteTarget"));
     let should_connect = (!jb(&i, "activeTabPaused") && jb(&i, "isActiveTarget")) || jb(&i, "isVisibleStream");
     Ok(json!({"table": r.table, "hasRuntimeKey": jb(&i, "hasRuntimeKey"), "tabKindCategory": cat, "hasTargetPayload": payload, "shouldConnect": should_connect}))
 }
@@ -250,14 +251,14 @@ fn classify_ice_path(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, Str
     let rtype = os(&i, "remoteCandidateType");
     let relay = ctype.as_deref() == Some("relay") || rtype.as_deref() == Some("relay");
     let ip = os(&i, "remoteIp").filter(|s| nonempty(s))
-        .or_else(|| os(&i, "localIp").filter(|s| nonempty(s)))
+        .or(os(&i, "localIp").filter(|s| nonempty(s)))
         .unwrap_or_default().trim().to_lowercase();
     let has_ip = nonempty(&ip);
     let class = (!has_ip).then_some("public-ipv4")
-        .or_else(|| (ip.starts_with("fd7a:115c:a1e0:") || ip.starts_with("fd7a:")).then_some("tailscale-ipv6"))
-        .or_else(|| is_tailscale_ipv4(&ip).then_some("tailscale-ipv4"))
-        .or_else(|| (ip.starts_with("192.168.") || ip.starts_with("10.") || is_private_172(&ip)).then_some("private-lan"))
-        .or_else(|| ip.contains(':').then_some("generic-ipv6"))
+        .or((ip.starts_with("fd7a:115c:a1e0:") || ip.starts_with("fd7a:")).then_some("tailscale-ipv6"))
+        .or(is_tailscale_ipv4(&ip).then_some("tailscale-ipv4"))
+        .or((ip.starts_with("192.168.") || ip.starts_with("10.") || is_private_172(&ip)).then_some("private-lan"))
+        .or(ip.contains(':').then_some("generic-ipv6"))
         .unwrap_or("public-ipv4");
     let fallback = ctype.filter(|s| nonempty(s));
     Ok(json!({"table": r.table, "isRelayCandidate": relay, "hasIpAddress": has_ip, "ipClass": class, "fallbackCandidateType": fallback}))
@@ -265,13 +266,13 @@ fn classify_ice_path(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, Str
 fn decide_ice_path(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&table_of(&f), &json!({"isRelayCandidate": f["isRelayCandidate"], "hasIpAddress": f["hasIpAddress"], "ipClass": f["ipClass"]}))?;
     let use_fb = jb(&row, "useFallbackCandidateType");
-    Ok(use_fb.then(|| f["fallbackCandidateType"].clone()).unwrap_or_else(|| row["staticLabel"].clone()))
+    Ok(mux::mux2_lazy(use_fb, (), |_| f["fallbackCandidateType"].clone(), |_| row["staticLabel"].clone()))
 }
 fn classify_transport_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let next = os(&i, "nextStatus");
     let status = (next.as_deref() == Some("connected")).then_some("connected")
-        .or_else(|| (next.as_deref() == Some("error")).then_some("error")).unwrap_or("other");
+        .or((next.as_deref() == Some("error")).then_some("error")).unwrap_or("other");
     let peer_state = os(&i, "peerConnectionState");
     let ice_state = os(&i, "peerIceConnectionState");
     let dead_states = ["failed", "closed"];
@@ -319,7 +320,7 @@ fn decide_silent_recovery(_: &MacColdPolicy, f: Value) -> Result<Value, String> 
     let action = js(&row, "action");
     let raw = jf(&f, "rawRetryDelayMs");
     let min_delay = jf(&f, "minTransportReconnectDelayMs");
-    let delay = (action == "reconnect-transport-and-retry").then(|| min_delay.max(raw)).unwrap_or(raw);
+    let delay = mux::mux2_lazy((action == "reconnect-transport-and-retry"), (), |_| min_delay.max(raw), |_| raw);
     let trigger = action == "reconnect-transport-and-retry" || (action == "await-control-reconnect" && !jb(&f, "connIsConnecting") && jb(&f, "hasReconnectFn"));
     Ok(json!({"action": action, "retryDelayMs": delay, "triggerTransportReconnect": trigger}))
 }
@@ -365,52 +366,52 @@ fn compute_stage_viewport_metrics(_: &MacColdPolicy, f: Value) -> Result<Value, 
     let cold = &f["policy"];
     let i = &f["input"];
     let mode = js(&f, "mode");
-    let dpr = of(i, "dpr").filter(|x| *x > 0.0).unwrap_or_else(|| jf(cold, "defaultDpr"));
-    let pick_pos = |k: &str, d: &str| { let v = jf(i, k); (v != 0.0).then_some(v).unwrap_or_else(|| jf(cold, d)) };
+    let dpr = of(i, "dpr").filter(|x| *x > 0.0).unwrap_or(jf(cold, "defaultDpr"));
+    let pick_pos = |k: &str, d: &str| { let v = jf(i, k); (v != 0.0).then_some(v).unwrap_or(jf(cold, d)) };
     let preview_w = pick_pos("previewOrigWidth", "defaultPreviewWidth");
     let preview_h = pick_pos("previewOrigHeight", "defaultPreviewHeight");
     let vp_pad = jf(cold, "previewPaddingPx");
     let min_surface = jf(cold, "minSurfaceForPaddingPx");
-    let avail_w = (jf(i, "surfaceWidth") > min_surface).then(|| jf(i, "surfaceWidth") - vp_pad).unwrap_or(preview_w);
-    let avail_h = (jf(i, "surfaceHeight") > min_surface).then(|| jf(i, "surfaceHeight") - vp_pad).unwrap_or(preview_h);
+    let avail_w = mux::mux2_lazy((jf(i, "surfaceWidth") > min_surface), (), |_| jf(i, "surfaceWidth") - vp_pad, |_| preview_w);
+    let avail_h = mux::mux2_lazy((jf(i, "surfaceHeight") > min_surface), (), |_| jf(i, "surfaceHeight") - vp_pad, |_| preview_h);
     let raw_scale = (avail_w / preview_w).min(avail_h / preview_h);
-    let layout_scale = (js(i, "appScaleMode") == "actual").then(|| 1.0_f64.min(raw_scale)).unwrap_or(raw_scale);
+    let layout_scale = mux::mux2_lazy((js(i, "appScaleMode") == "actual"), (), |_| 1.0_f64.min(raw_scale), |_| raw_scale);
     let layout_w = jf(cold, "minPreviewWidthPx").max(js_round(preview_w * layout_scale));
     let layout_h = jf(cold, "minPreviewHeightPx").max(js_round(preview_h * layout_scale));
     let crop = i.get("viewerCropRect").filter(|c| !c.is_null());
     let has_crop = crop.is_some();
-    let cropped_branch = (mode == "cropped-aspect-box" && has_crop).then(|| {
+    let cropped_branch = mux::mux2_lazy((mode == "cropped-aspect-box" && has_crop), (), |_| Some( {
         let c = crop.unwrap();
         let nw = jf(c, "nw"); let nh = jf(c, "nh");
         let vw = jf(i, "videoWidth"); let vh = jf(i, "videoHeight");
         let active_w = jf(i, "activeSlotOrigWidth"); let active_h = jf(i, "activeSlotOrigHeight");
-        let rw = (vw > 0.0).then(|| js_round((vw * nw) / dpr)).unwrap_or(0.0);
-        let rh = (vh > 0.0).then(|| js_round((vh * nh) / dpr)).unwrap_or(0.0);
-        let orig_w = (rw != 0.0).then_some(rw).or_else(|| (active_w != 0.0).then_some(active_w)).unwrap_or_else(|| jf(cold, "defaultCropWidth"));
-        let orig_h = (rh != 0.0).then_some(rh).or_else(|| (active_h != 0.0).then_some(active_h)).unwrap_or_else(|| jf(cold, "defaultCropHeight"));
+        let rw = mux::mux2_lazy((vw > 0.0), (), |_| js_round((vw * nw) / dpr), |_| 0.0);
+        let rh = mux::mux2_lazy((vh > 0.0), (), |_| js_round((vh * nh) / dpr), |_| 0.0);
+        let orig_w = (rw != 0.0).then_some(rw).or((active_w != 0.0).then_some(active_w)).unwrap_or(jf(cold, "defaultCropWidth"));
+        let orig_h = (rh != 0.0).then_some(rh).or((active_h != 0.0).then_some(active_h)).unwrap_or(jf(cold, "defaultCropHeight"));
         let sw = jf(i, "surfaceWidth"); let sh = jf(i, "surfaceHeight");
         let raw_crop = ((sw > 0.0).then_some(sw).unwrap_or(orig_w) / orig_w).min((sh > 0.0).then_some(sh).unwrap_or(orig_h) / orig_h);
-        let s = jb(i, "isActual1to1").then(|| 1.0_f64.min(raw_crop)).unwrap_or(raw_crop);
+        let s = mux::mux2_lazy(jb(i, "isActual1to1"), (), |_| 1.0_f64.min(raw_crop), |_| raw_crop);
         (1.0_f64.max(js_round(orig_w * s)), 1.0_f64.max(js_round(orig_h * s)), s)
-    });
+    }), |_| None);
     let is_layout = mode == "layout-preview";
-    let box_w = is_layout.then_some(layout_w).or_else(|| cropped_branch.map(|b| b.0)).unwrap_or(preview_w);
-    let box_h = is_layout.then_some(layout_h).or_else(|| cropped_branch.map(|b| b.1)).unwrap_or(preview_h);
-    let scale = is_layout.then_some(layout_scale).or_else(|| cropped_branch.map(|b| b.2)).unwrap_or(1.0);
+    let box_w = is_layout.then_some(layout_w).or(cropped_branch.map(|b| b.0)).unwrap_or(preview_w);
+    let box_h = is_layout.then_some(layout_h).or(cropped_branch.map(|b| b.1)).unwrap_or(preview_h);
+    let scale = is_layout.then_some(layout_scale).or(cropped_branch.map(|b| b.2)).unwrap_or(1.0);
     let cropped_style = crop.map(|c| {
         let mut st = crop_style(c);
         st["objectFit"] = json!("fill");
         st
-    }).unwrap_or_else(|| json!({"objectFit": "fill"}));
+    }).unwrap_or(json!({"objectFit": "fill"}));
     let vw = jf(i, "videoWidth"); let vh = jf(i, "videoHeight");
     let aw = jf(i, "activeWindowWidth"); let ah = jf(i, "activeWindowHeight");
-    let logical_w = (vw > 0.0).then(|| js_round(vw / dpr)).or_else(|| (aw > 0.0).then(|| js_round(aw))).filter(|w| *w != 0.0);
-    let logical_h = (vh > 0.0).then(|| js_round(vh / dpr)).or_else(|| (ah > 0.0).then(|| js_round(ah))).filter(|h| *h != 0.0);
-    let uncropped = jb(i, "isActual1to1").then(|| json!({
-        "width": logical_w.map(|w| format!("{}px", js_num(w))).unwrap_or_else(|| "auto".to_string()),
-        "height": logical_h.map(|h| format!("{}px", js_num(h))).unwrap_or_else(|| "auto".to_string()),
+    let logical_w = mux::mux2_lazy((vw > 0.0), (), |_| Some( js_round(vw / dpr)), |_| None).or(mux::mux2_lazy((aw > 0.0), (), |_| Some( js_round(aw)), |_| None)).filter(|w| *w != 0.0);
+    let logical_h = mux::mux2_lazy((vh > 0.0), (), |_| Some( js_round(vh / dpr)), |_| None).or(mux::mux2_lazy((ah > 0.0), (), |_| Some( js_round(ah)), |_| None)).filter(|h| *h != 0.0);
+    let uncropped = mux::mux2_lazy(jb(i, "isActual1to1"), (), |_| json!({
+        "width": logical_w.map(|w| format!("{}px", js_num(w))).unwrap_or("auto".to_string()),
+        "height": logical_h.map(|h| format!("{}px", js_num(h))).unwrap_or("auto".to_string()),
         "maxWidth": "100%", "maxHeight": "100%", "objectFit": "contain", "objectPosition": "center center",
-    })).unwrap_or_else(|| json!({
+    }), |_| json!({
         "width": "100%", "height": "100%",
         "objectFit": (js(i, "displayMode") == "fill").then_some("cover").unwrap_or("contain"),
         "objectPosition": "center center",
@@ -420,9 +421,9 @@ fn compute_stage_viewport_metrics(_: &MacColdPolicy, f: Value) -> Result<Value, 
         st["pointerEvents"] = json!("none");
         st["zIndex"] = json!(2);
         st
-    }).unwrap_or_else(|| json!({"position": "absolute", "inset": 0, "pointerEvents": "none", "zIndex": 2}));
+    }).unwrap_or(json!({"position": "absolute", "inset": 0, "pointerEvents": "none", "zIndex": 2}));
     let fit = has_crop.then_some("fill")
-        .or_else(|| (!jb(i, "isActual1to1") && js(i, "displayMode") == "fill").then_some("cover"))
+        .or((!jb(i, "isActual1to1") && js(i, "displayMode") == "fill").then_some("cover"))
         .unwrap_or("contain");
     Ok(json!({
         "mode": mode, "previewOrigW": preview_w, "previewOrigH": preview_h,
@@ -476,13 +477,13 @@ fn compute_clamped_menu_styles(_: &MacColdPolicy, f: Value) -> Result<Value, Str
     let left_fallback = rail.map(|_| edge.max(rail_left.min(vw - (jf(cold, "targetMaxWidthPx") + edge)))).unwrap_or(edge);
     let top_fallback = rail.map(|_| edge.max((rail_bottom + rail_gap).min(vh - 428.0))).unwrap_or(56.0);
     let width_num = tp_num("width");
-    let max_width = width_num.map(|w| json!(w)).unwrap_or_else(|| json!(format!("calc(100vw - {}px)", js_num(edge * 2.0))));
-    let max_height = tp_num("maxHeight").map(|h| json!(h)).unwrap_or_else(|| json!(format!("{}vh", js_round(jf(cold, "targetMaxViewportHeightRatio") * 100.0))));
+    let max_width = width_num.map(|w| json!(w)).unwrap_or(json!(format!("calc(100vw - {}px)", js_num(edge * 2.0))));
+    let max_height = tp_num("maxHeight").map(|h| json!(h)).unwrap_or(json!(format!("{}vh", js_round(jf(cold, "targetMaxViewportHeightRatio") * 100.0))));
     let apps = json!({
         "position": "fixed",
         "left": tp_num("left").unwrap_or(left_fallback),
         "top": tp_num("top").unwrap_or(top_fallback),
-        "width": width_num.unwrap_or_else(|| jf(cold, "targetMaxWidthPx")),
+        "width": width_num.unwrap_or(jf(cold, "targetMaxWidthPx")),
         "maxWidth": max_width, "maxHeight": max_height,
     });
     Ok(json!({
@@ -500,52 +501,51 @@ fn classify_slot_crop(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, St
 }
 fn decide_slot_crop(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&rules_of(&f), &json!({"hasPropCrop": f["hasPropCrop"], "hasLiveCrop": f["hasLiveCrop"], "hasTargetCrop": f["hasTargetCrop"], "isFullFrame": f["isFullFrame"]}))?;
-    Ok(json!({"activeCrop": (js(&row, "source") != "none").then(|| f["raw"].clone()).unwrap_or(Value::Null), "source": row["source"]}))
+    Ok(json!({"activeCrop": mux::mux2_lazy((js(&row, "source") != "none"), (), |_| f["raw"].clone(), |_| Value::Null), "source": row["source"]}))
 }
 
 // --- ui hierarchy ---
 fn clip_text(raw: &str, max_chars: usize) -> String {
     let t = raw.trim();
-    (t.chars().count() <= max_chars).then(|| t.to_string())
-        .unwrap_or_else(|| format!("{}…", t.chars().take(4.max(max_chars.saturating_sub(1))).collect::<String>()))
+    mux::mux2_lazy((t.chars().count() <= max_chars), (), |_| t.to_string(), |_| format!("{}…", t.chars().take(4.max(max_chars.saturating_sub(1))).collect::<String>()))
 }
 fn strip_title_prefix(raw: &str, server: &str) -> String {
     raw.strip_prefix(server).and_then(|rest| rest.trim_start().strip_prefix('·').map(|r| r.trim_start().to_string()))
-        .unwrap_or_else(|| raw.to_string())
+        .unwrap_or(raw.to_string())
 }
 fn classify_pane_micro_header(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let cold = &r.table;
-    let kind = os(&i, "kind").unwrap_or_else(|| "empty".to_string());
+    let kind = os(&i, "kind").unwrap_or("empty".to_string());
     let raw_status = js(&i, "connectionStatus").to_lowercase();
     let conn = ["connected", "ready"].contains(&raw_status.as_str()).then_some("connected")
-        .or_else(|| ["connecting", "reconnecting"].contains(&raw_status.as_str()).then_some("connecting"))
-        .or_else(|| ["error", "failed"].contains(&raw_status.as_str()).then_some("error"))
+        .or(["connecting", "reconnecting"].contains(&raw_status.as_str()).then_some("connecting"))
+        .or(["error", "failed"].contains(&raw_status.as_str()).then_some("error"))
         .unwrap_or("idle");
     let raw_host = js(&i, "hostName").trim().to_string();
     let raw_target = js(&i, "sessionOrTargetLabel").trim().to_string();
     let raw_title = js(&i, "fallbackTitle").trim().to_string();
     let pane_idx = ji(&i, "paneIndex");
-    let split = raw_title.contains(" · ").then(|| {
+    let split = mux::mux2_lazy(raw_title.contains(" · "), (), |_| Some( {
         let mut it = raw_title.splitn(2, " · ");
         (it.next().unwrap_or("").trim().to_string(), it.next().unwrap_or("").trim().to_string())
-    });
+    }), |_| None);
     let mut server = raw_host.clone();
     let mut target = raw_target.clone();
     let need_split_server = nonempty(&server) == false;
     let apply_split = need_split_server && split.is_some();
-    let (s2, t2) = split.clone().unwrap_or_else(|| (String::new(), String::new()));
-    server = apply_split.then(|| s2.clone()).unwrap_or(server);
-    target = (nonempty(&target) == false && apply_split).then(|| t2.clone()).unwrap_or(target);
+    let (s2, t2) = split.clone().unwrap_or((String::new(), String::new()));
+    server = mux::mux2_lazy(apply_split, (), |_| s2.clone(), |_| server);
+    target = mux::mux2_lazy((nonempty(&target) == false && apply_split), (), |_| t2.clone(), |_| target);
     let kind_default_server = [("local-tmux", "本机"), ("web", "Web")].iter().find(|(k, _)| *k == kind).map(|(_, v)| v.to_string())
-        .or_else(|| (kind == "empty").then(|| format!("P{}", pane_idx)))
-        .unwrap_or_else(|| nonempty(&raw_title).then(|| raw_title.clone()).unwrap_or_else(|| format!("P{}", pane_idx)));
-    let server_final = nonempty(&server).then(|| server.clone()).unwrap_or(kind_default_server);
+        .or(mux::mux2_lazy((kind == "empty"), (), |_| Some( format!("P{}", pane_idx)), |_| None))
+        .unwrap_or(mux::mux2_lazy(nonempty(&raw_title), (), |_| raw_title.clone(), |_| format!("P{}", pane_idx)));
+    let server_final = mux::mux2_lazy(nonempty(&server), (), |_| server.clone(), |_| kind_default_server);
     let kind_default_target = [("remote-stream", "桌面/窗口"), ("connection", "main"), ("local-tmux", "tmux"), ("web", "浏览器")]
-        .iter().find(|(k, _)| *k == kind).map(|(_, v)| v.to_string()).unwrap_or_else(|| "选择服务器或应用".to_string());
+        .iter().find(|(k, _)| *k == kind).map(|(_, v)| v.to_string()).unwrap_or("选择服务器或应用".to_string());
     let target_from_title = strip_title_prefix(&raw_title, &server_final);
-    let target_final = nonempty(&target).then(|| target.clone())
-        .or_else(|| (nonempty(&raw_title) && raw_title != server_final).then(|| target_from_title.clone()))
+    let target_final = mux::mux2_lazy(nonempty(&target), (), |_| Some( target.clone()), |_| None)
+        .or(mux::mux2_lazy((nonempty(&raw_title) && raw_title != server_final), (), |_| Some( target_from_title.clone()), |_| None))
         .unwrap_or(kind_default_target);
     let max_seg = ji(cold, "maxSegmentChars").max(0) as usize;
     Ok(json!({
@@ -580,8 +580,8 @@ fn resolve_active_stage_corner(_: &MacColdPolicy, r: MacValueRequest) -> Result<
     let i = r.input;
     let current = i.get("currentOpenCorner").cloned().unwrap_or(Value::Null);
     let clicked = i.get("clickedCorner").cloned().unwrap_or(Value::Null);
-    let next = clicked.is_null().then(|| current.clone())
-        .or_else(|| (current == clicked).then(|| Value::Null))
+    let next = mux::mux2_lazy(clicked.is_null(), (), |_| Some( current.clone()), |_| None)
+        .or(mux::mux2_lazy((current == clicked), (), |_| Some( Value::Null), |_| None))
         .unwrap_or(clicked);
     let cw = jf(&i, "containerWidth"); let ch = jf(&i, "containerHeight");
     Ok(json!({"policy": r.table, "activeCorner": next, "containerWidth": (cw > 0.0).then_some(cw).unwrap_or(960.0), "containerHeight": (ch > 0.0).then_some(ch).unwrap_or(640.0)}))
@@ -601,8 +601,8 @@ fn compute_inward_corner_popover(_: &MacColdPolicy, f: Value) -> Result<Value, S
         let avail_h = jf(cold, "minMenuHeightPx").max(ch - (inset * 2.0 + cap + gap));
         let width = jf(&spec, "preferredWidthPx").min(avail_w);
         let max_height = jf(&spec, "preferredMaxHeightPx").min(avail_h);
-        let vertical = (js(&spec, "verticalEdge") == "top").then(|| json!({"top": cap + gap})).unwrap_or_else(|| json!({"bottom": cap + gap}));
-        let horizontal = (js(&spec, "horizontalEdge") == "left").then(|| json!({"left": 0})).unwrap_or_else(|| json!({"right": 0}));
+        let vertical = mux::mux2_lazy((js(&spec, "verticalEdge") == "top"), (), |_| json!({"top": cap + gap}), |_| json!({"bottom": cap + gap}));
+        let horizontal = mux::mux2_lazy((js(&spec, "horizontalEdge") == "left"), (), |_| json!({"left": 0}), |_| json!({"right": 0}));
         let mut st = serde_json::Map::new();
         st.insert("position".into(), json!("absolute"));
         vertical.as_object().iter().flat_map(|m| m.iter()).for_each(|(k, v)| { st.insert(k.clone(), v.clone()); });
@@ -722,7 +722,7 @@ fn decide_tab_move(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
 fn classify_workspace_tree_upgrade(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
     let active = jb(&i, "hasActivePaneIdOverride").then_some("override")
-        .or_else(|| jb(&i, "workspaceActivePanePresent").then_some("workspace-active"))
+        .or(jb(&i, "workspaceActivePanePresent").then_some("workspace-active"))
         .unwrap_or("first-pane-fallback");
     Ok(json!({"table": r.table, "hasPanes": ji(&i, "paneCount") > 0, "canReusePreviousTree": jb(&i, "hasPreviousTree") && jb(&i, "previousTreeLeafIdsMatchPanes"), "retainLastSplitBreadcrumb": jb(&i, "hasPreviousLastSplit") && jb(&i, "previousLastSplitNewPanePresent"), "activePaneSource": active}))
 }
@@ -740,7 +740,7 @@ fn decide_workspace_tab_creation(_: &MacColdPolicy, f: Value) -> Result<Value, S
     let row = pick_facts(&table_of(&f), &json!({"mode": f["mode"], "hasExplicitTitle": f["hasExplicitTitle"], "hasSessionName": f["hasSessionName"], "hasServerId": f["hasServerId"]}))?;
     let mode = js(&f, "mode");
     let kind = (mode == "local-tmux").then_some("local-tmux")
-        .or_else(|| jb(&f, "isRemoteStreamKind").then_some("remote-stream")).unwrap_or("remote");
+        .or(jb(&f, "isRemoteStreamKind").then_some("remote-stream")).unwrap_or("remote");
     Ok(json!({"resolvedKind": kind, "titleSource": row["titleSource"], "defaultFallbackTitle": row["defaultFallbackTitle"]}))
 }
 fn classify_workspace_tab_open(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
@@ -776,13 +776,13 @@ fn classify_diag_target_identity(_: &MacColdPolicy, r: MacValueRequest) -> Resul
 fn decide_diag_target_identity(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let i = &f["input"];
     let daemon = js(i, "mode") == "daemon-host-id";
-    let facts = daemon.then(|| json!({
+    let facts = mux::mux2_lazy(daemon, (), |_| json!({
         "mode": "daemon-host-id",
         "hasPrimaryMatch": jb(i, "hasMatchedServerDaemonHostId"),
         "hasSecondaryMatch": jb(i, "hasMatchedServerRelayHostId"),
         "hasTertiaryMatch": jb(i, "hasRawTargetHost") && !jb(i, "isRawIpHost"),
         "hasQuaternaryMatch": false,
-    })).unwrap_or_else(|| json!({
+    }), |_| json!({
         "mode": "target-label",
         "hasPrimaryMatch": jb(i, "hasMatchedServerName"),
         "hasSecondaryMatch": jb(i, "hasNonDesktopActiveTargetTitle"),
@@ -838,21 +838,21 @@ fn classify_rail_source(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, 
     let i = r.input;
     let label = js(&i, "activeSourceLabel").trim().to_string();
     let count = ji(&i, "selectedAppCount");
-    let bucket = (count >= 2).then_some("multi").or_else(|| (count == 1).then_some("one")).unwrap_or("zero");
+    let bucket = (count >= 2).then_some("multi").or((count == 1).then_some("one")).unwrap_or("zero");
     let layout = js(&i, "layout");
     let menu = jb(&i, "appsMenuOpen");
-    let active = (layout == "corner").then(|| menu).unwrap_or(menu || count > 0);
+    let active = mux::mux2_lazy((layout == "corner"), (), |_| menu, |_| menu || count > 0);
     Ok(json!({"table": r.table, "hasExplicitLabel": nonempty(&label), "trimmedLabel": label, "selectedAppCount": count, "appCountBucket": bucket, "layout": layout, "active": active}))
 }
 fn project_rail_source(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick_facts(&table_of(&f), &json!({"hasExplicitLabel": f["hasExplicitLabel"], "appCountBucket": f["appCountBucket"], "layout": f["layout"]}))?;
     let kind = js(&row, "labelKind");
     let count = ji(&f, "selectedAppCount");
-    let text = (kind == "explicit").then(|| js(&f, "trimmedLabel"))
-        .or_else(|| (kind == "multi-app").then(|| format!("拼图·{}", count)))
-        .or_else(|| (kind == "single-app").then(|| "单应用".to_string()))
-        .or_else(|| (kind == "corner-default").then(|| "目标".to_string()))
-        .unwrap_or_else(|| "选择来源".to_string());
+    let text = mux::mux2_lazy((kind == "explicit"), (), |_| Some( js(&f, "trimmedLabel")), |_| None)
+        .or(mux::mux2_lazy((kind == "multi-app"), (), |_| Some( format!("拼图·{}", count)), |_| None))
+        .or(mux::mux2_lazy((kind == "single-app"), (), |_| Some( "单应用".to_string()), |_| None))
+        .or(mux::mux2_lazy((kind == "corner-default"), (), |_| Some( "目标".to_string()), |_| None))
+        .unwrap_or("选择来源".to_string());
     Ok(json!({"text": text, "active": f["active"]}))
 }
 fn decide_rail_action_row(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
@@ -877,12 +877,12 @@ fn classify_rail_status(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, 
     let rtt = of(&i, "netStatsRttMs");
     let good = jf(policy, "goodMaxRttMs");
     let fair = jf(policy, "fairMaxRttMs");
-    let band = rtt.map_or("unknown", |x| (x <= good).then_some("good").or_else(|| (x <= fair).then_some("fair")).unwrap_or("poor"));
+    let band = rtt.map_or("unknown", |x| (x <= good).then_some("good").or((x <= fair).then_some("fair")).unwrap_or("poor"));
     let req_route = js(&i, "routePolicy");
     let route_key = ["direct-only", "relay-only"].iter().find(|x| **x == req_route).copied().unwrap_or("auto");
     Ok(json!({
         "policy": policy, "rttBand": band,
-        "rttLabel": rtt.map(|x| format!("{}ms", js_num(x))).unwrap_or_else(|| "网络".to_string()),
+        "rttLabel": rtt.map(|x| format!("{}ms", js_num(x))).unwrap_or("网络".to_string()),
         "routePolicy": route_key, "isNonAutoRoutePolicy": req_route != "auto",
         "routeMenuOpen": jb(&i, "routeMenuOpen"),
         "keyboardModeKey": (js(&i, "keyboardMode") == "hardware").then_some("hardware").unwrap_or("auto"),
@@ -900,7 +900,7 @@ fn project_rail_status(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
         "routeIconName": route_row["iconName"], "routeShortLabel": route_row["shortLabel"],
         "routeSidebarActive": jb(&f, "routeMenuOpen") || jb(&f, "isNonAutoRoutePolicy"),
         "keyboardLabel": kb_row["label"],
-        "keyboardTitle": corner.then(|| kb_row["cornerTitle"].clone()).unwrap_or_else(|| kb_row["sidebarTitle"].clone()),
+        "keyboardTitle": mux::mux2_lazy(corner, (), |_| kb_row["cornerTitle"].clone(), |_| kb_row["sidebarTitle"].clone()),
         "keyboardActive": kb_row["active"],
     }))
 }
@@ -913,17 +913,17 @@ fn build_rail_video_option_patch(_: &MacColdPolicy, f: Value) -> Result<Value, S
     let i = &f["input"];
     let kind = js(i, "kind");
     let preset_fps = 60.0_f64;
-    let patch = (kind == "quality-preset").then(|| json!({
+    let patch = mux::mux2_lazy((kind == "quality-preset"), (), |_| Some( json!({
         "qualityPreset": i["presetKey"], "maxBitrateBps": null, "keyframeIntervalSec": null,
         "preferredCodec": null, "maxFrameRateFps": preset_fps,
-    })).or_else(|| (kind == "resolution-mode").then(|| json!({"resolutionMode": i["resolutionMode"]})))
-    .or_else(|| (kind == "bitrate-cap").then(|| json!({"maxBitrateBps": (jf(i, "bps") > 0.0).then(|| i["bps"].clone()).unwrap_or(Value::Null)})))
-    .or_else(|| (kind == "frame-rate").then(|| json!({"maxFrameRateFps": i["fps"]})))
-    .or_else(|| (kind == "toggle-game-mode").then(|| {
+    })), |_| None).or(mux::mux2_lazy((kind == "resolution-mode"), (), |_| Some( json!({"resolutionMode": i["resolutionMode"]})), |_| None))
+    .or(mux::mux2_lazy((kind == "bitrate-cap"), (), |_| Some( json!({"maxBitrateBps": mux::mux2_lazy((jf(i, "bps") > 0.0), (), |_| i["bps"].clone(), |_| Value::Null)})), |_| None))
+    .or(mux::mux2_lazy((kind == "frame-rate"), (), |_| Some( json!({"maxFrameRateFps": i["fps"]})), |_| None))
+    .or(mux::mux2_lazy((kind == "toggle-game-mode"), (), |_| Some( {
         let next = !jb(i, "currentGameMode");
-        let fps = next.then(|| f["gameModeMaxFps"].clone()).unwrap_or(json!(preset_fps));
+        let fps = mux::mux2_lazy(next, (), |_| f["gameModeMaxFps"].clone(), |_| json!(preset_fps));
         json!({"gameMode": next, "maxFrameRateFps": fps})
-    }));
+    }), |_| None));
     Ok(patch.unwrap_or(Value::Null))
 }
 
@@ -966,14 +966,14 @@ fn recommend_layout_for(display: &Value) -> &'static str {
     let portrait = h > w || ph > pw;
     let wide = !portrait && (w >= 2560.0 || (pw >= 3440.0 && w >= 1920.0));
     portrait.then_some("split-vertical")
-        .or_else(|| wide.then_some("split-horizontal"))
+        .or(wide.then_some("split-horizontal"))
         .unwrap_or("single")
 }
 fn parse_display_preset(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let input = f.get("input").cloned().unwrap_or(Value::Null);
     let trimmed = input.get("raw").and_then(Value::as_str).map(str::trim).unwrap_or("");
     let valid = ["single", "split-horizontal", "split-vertical", "grid-2x2"].contains(&trimmed);
-    Ok(valid.then(|| json!(trimmed)).unwrap_or(Value::Null))
+    Ok(mux::mux2_lazy(valid, (), |_| json!(trimmed), |_| Value::Null))
 }
 fn recommend_display_pane_layout(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let input = f.get("input").cloned().unwrap_or(Value::Null);
@@ -984,17 +984,17 @@ fn build_display_projection_plan(_: &MacColdPolicy, f: Value) -> Result<Value, S
     let displays = input.get("displays").and_then(Value::as_array).cloned().unwrap_or_default();
     let selected: Vec<f64> = input.get("selectedDisplayIds").and_then(Value::as_array).cloned().unwrap_or_default()
         .iter().filter_map(Value::as_f64).collect();
-    let overrides = input.get("layoutOverrides").cloned().unwrap_or_else(|| json!({}));
+    let overrides = input.get("layoutOverrides").cloned().unwrap_or(json!({}));
     let entries: Vec<Value> = displays.iter().filter_map(|display| {
         let id = jf(display, "displayId");
         let wanted = selected.iter().any(|s| *s == id);
-        wanted.then(|| {
+        mux::mux2_lazy(wanted, (), |_| Some( {
             let override_preset = overrides.get(format!("{}", id)).and_then(Value::as_str).filter(|s| nonempty(s));
             let recommended = display.get("recommendedLayout").and_then(Value::as_str).filter(|s| nonempty(s));
-            let layout = override_preset.or(recommended).unwrap_or_else(|| recommend_layout_for(display));
+            let layout = override_preset.or(recommended).unwrap_or(recommend_layout_for(display));
             let projected = display.get("projectedWindowId").and_then(Value::as_str).filter(|s| nonempty(s))
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("display-proj-{}", id.trunc() as i64));
+                .unwrap_or(format!("display-proj-{}", id.trunc() as i64));
             json!({
                 "displayId": display["displayId"],
                 "windowId": projected,
@@ -1002,7 +1002,7 @@ fn build_display_projection_plan(_: &MacColdPolicy, f: Value) -> Result<Value, S
                 "bounds": display["workArea"],
                 "layoutPreset": layout,
             })
-        })
+        }), |_| None)
     }).collect();
     Ok(Value::Array(entries))
 }
@@ -1013,10 +1013,10 @@ fn resolve_display_window_action(_: &MacColdPolicy, f: Value) -> Result<Value, S
     let fullscreen = jb(&current, "fullScreen");
     let floating = jb(&current, "floating");
     let action = js(&input, "action");
-    let canonical = (action == "toggle-collapse").then(|| collapsed.then_some("expand").unwrap_or("collapse"))
-        .or_else(|| (action == "toggle-fullscreen").then(|| fullscreen.then_some("exit-fullscreen").unwrap_or("enter-fullscreen")))
-        .or_else(|| (action == "toggle-floating").then(|| floating.then_some("exit-floating").unwrap_or("enter-floating")))
-        .unwrap_or_else(|| action.as_str());
+    let canonical = mux::mux2_lazy((action == "toggle-collapse"), (), |_| Some( collapsed.then_some("expand").unwrap_or("collapse")), |_| None)
+        .or(mux::mux2_lazy((action == "toggle-fullscreen"), (), |_| Some( fullscreen.then_some("exit-fullscreen").unwrap_or("enter-fullscreen")), |_| None))
+        .or(mux::mux2_lazy((action == "toggle-floating"), (), |_| Some( floating.then_some("exit-floating").unwrap_or("enter-floating")), |_| None))
+        .unwrap_or(action.as_str());
     let rules = json!([
         {"on": "collapse", "nextCollapsed": true, "nextFullScreen": false, "fit": "never"},
         {"on": "expand", "nextCollapsed": false, "nextFullScreen": false, "fit": "always"},
@@ -1028,7 +1028,7 @@ fn resolve_display_window_action(_: &MacColdPolicy, f: Value) -> Result<Value, S
     ]);
     let rows = rules.as_array().cloned().unwrap_or_default();
     let matched = lut::lookup_unique(&rows, |row| js(row, "on") == canonical).ok();
-    let next = matched.cloned().unwrap_or_else(|| json!({
+    let next = matched.cloned().unwrap_or(json!({
         "nextCollapsed": collapsed, "nextFullScreen": fullscreen, "fit": "never"
     }));
     let fit_kind = js(&next, "fit");
@@ -1063,23 +1063,23 @@ fn resolve_pane_drop_zone(_: &MacColdPolicy, f: Value) -> Result<Value, String> 
     let nx = (jf(&input, "clientX") - jf(&rect, "left")) / width;
     let ny = (jf(&input, "clientY") - jf(&rect, "top")) / height;
     let t = of(&input, "edgeThreshold").unwrap_or(0.34);
-    let zone = valid.then(|| {
+    let zone = mux::mux2_lazy(valid, (), |_| {
         (nx < t).then_some("left")
-            .or_else(|| (nx > 1.0 - t).then_some("right"))
-            .or_else(|| (ny < t).then_some("up"))
-            .or_else(|| (ny > 1.0 - t).then_some("down"))
+            .or((nx > 1.0 - t).then_some("right"))
+            .or((ny < t).then_some("up"))
+            .or((ny > 1.0 - t).then_some("down"))
             .unwrap_or("center")
-    }).unwrap_or("center");
+    }, |_| "center");
     Ok(json!(zone))
 }
 fn resolve_pane_drop_preview(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let input = f.get("input").cloned().unwrap_or(Value::Null);
-    let table = input.get("table").cloned().unwrap_or_else(|| json!({}));
+    let table = input.get("table").cloned().unwrap_or(json!({}));
     let zone = js(&input, "zone");
     let picked = table.get(&zone).filter(|v| !v.is_null())
-        .or_else(|| table.get("center"))
+        .or(table.get("center"))
         .cloned()
-        .unwrap_or_else(|| json!({}));
+        .unwrap_or(json!({}));
     Ok(picked)
 }
 
@@ -1088,13 +1088,13 @@ fn pane_active_title(panes: &[Value], pane_id: &str) -> String {
     let tabs = pane.get("tabs").and_then(Value::as_array).cloned().unwrap_or_default();
     let active_id = js(&pane, "activeTabId");
     let active = tabs.iter().find(|t| js(t, "id") == active_id).cloned()
-        .or_else(|| tabs.first().cloned())
+        .or(tabs.first().cloned())
         .unwrap_or(Value::Null);
     let slot_title = active.get("remoteStreamSlot").and_then(|s| s.get("title")).and_then(Value::as_str).unwrap_or("");
     let title = active.get("title").and_then(Value::as_str).unwrap_or("");
-    nonempty(slot_title).then(|| slot_title.to_string())
-        .or_else(|| nonempty(title).then(|| title.to_string()))
-        .unwrap_or_else(|| "Panel".to_string())
+    mux::mux2_lazy(nonempty(slot_title), (), |_| Some( slot_title.to_string()), |_| None)
+        .or(mux::mux2_lazy(nonempty(title), (), |_| Some( title.to_string()), |_| None))
+        .unwrap_or("Panel".to_string())
 }
 fn pane_has_moved_tab(panes: &[Value], pane_id: &str, moved: Option<&str>) -> bool {
     let pane = panes.iter().find(|p| js(p, "id") == pane_id).cloned().unwrap_or(Value::Null);
@@ -1104,7 +1104,7 @@ fn pane_has_moved_tab(panes: &[Value], pane_id: &str, moved: Option<&str>) -> bo
 }
 fn walk_pane_tree(node: &Value, left: f64, top: f64, width: f64, height: f64, panes: &[Value], moved: Option<&str>, out: &mut Vec<Value>) {
     let leaf = js(node, "type") == "leaf";
-    leaf.then(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(leaf, (), |_| Some( {
         let pid = node.get("pane").map(|p| js(p, "id")).unwrap_or_default();
         out.push(json!({
             "paneId": pid,
@@ -1115,15 +1115,15 @@ fn walk_pane_tree(node: &Value, left: f64, top: f64, width: f64, height: f64, pa
             "height": height,
             "isMovedTarget": pane_has_moved_tab(panes, &pid, moved),
         }));
-    }).unwrap_or_else(|| {
+    }), |_| None), |value| value, || {
         let ratio = jf(node, "ratio").clamp(0.1, 0.9);
         let first = node.get("first").cloned().unwrap_or(Value::Null);
         let second = node.get("second").cloned().unwrap_or(Value::Null);
-        (js(node, "direction") == "row").then(|| {
+        mux::mux_opt_lazy(mux::mux2_lazy((js(node, "direction") == "row"), (), |_| Some( {
             let w1 = width * ratio;
             walk_pane_tree(&first, left, top, w1, height, panes, moved, out);
             walk_pane_tree(&second, left + w1, top, width - w1, height, panes, moved, out);
-        }).unwrap_or_else(|| {
+        }), |_| None), |value| value, || {
             let h1 = height * ratio;
             walk_pane_tree(&first, left, top, width, h1, panes, moved, out);
             walk_pane_tree(&second, left, top + h1, width, height - h1, panes, moved, out);
@@ -1132,15 +1132,15 @@ fn walk_pane_tree(node: &Value, left: f64, top: f64, width: f64, height: f64, pa
 }
 fn compute_pane_layout_rects(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
     let input = f.get("input").cloned().unwrap_or(Value::Null);
-    let state = input.get("state").cloned().unwrap_or_else(|| json!({}));
+    let state = input.get("state").cloned().unwrap_or(json!({}));
     let panes = state.pointer("/workspace/panes").and_then(Value::as_array).cloned().unwrap_or_default();
     let moved = input.get("movedTabId").and_then(Value::as_str).map(str::to_string).filter(|s| nonempty(s));
     let root = state.get("paneTreeRoot").cloned().unwrap_or(Value::Null);
     let has_root = root.is_object();
     let mut results: Vec<Value> = Vec::new();
-    has_root.then(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(has_root, (), |_| Some( {
         walk_pane_tree(&root, 0.0, 0.0, 1.0, 1.0, &panes, moved.as_deref(), &mut results);
-    }).unwrap_or_else(|| {
+    }), |_| None), |value| value, || {
         let pane_size = |p: &Value| of(p, "size").filter(|s| *s > 0.0).unwrap_or(1.0);
         let total_raw: f64 = panes.iter().map(pane_size).sum();
         let total = (total_raw > 0.0).then_some(total_raw).unwrap_or(1.0);
@@ -1164,16 +1164,16 @@ fn compute_pane_layout_rects(_: &MacColdPolicy, f: Value) -> Result<Value, Strin
 }
 
 fn clamp_floating_ratio(raw: f64) -> f64 {
-    (raw.is_finite() && raw > 0.0).then(|| 4.0_f64.min(0.25_f64.max(raw))).unwrap_or(1.6)
+    mux::mux2_lazy((raw.is_finite() && raw > 0.0), (), |_| 4.0_f64.min(0.25_f64.max(raw)), |_| 1.6)
 }
 fn floating_orientation_prefix(ratio: f64) -> (&'static str, &'static str) {
     (ratio < 0.95).then_some(("portrait", "竖屏"))
-        .or_else(|| (ratio > 1.05).then_some(("landscape", "横屏")))
+        .or((ratio > 1.05).then_some(("landscape", "横屏")))
         .unwrap_or(("square", "方屏"))
 }
 fn gcd_js(a: f64, b: f64) -> i64 {
     fn recurse(x: i64, y: i64) -> i64 {
-        (y != 0).then(|| recurse(y, x % y)).unwrap_or(x.max(1))
+        mux::mux2_lazy((y != 0), (), |_| recurse(y, x % y), |_| x.max(1))
     }
     recurse(a.round().abs() as i64, b.round().abs() as i64)
 }
@@ -1185,14 +1185,14 @@ fn format_floating_label(width: f64, height: f64, ratio: f64) -> String {
     let rw = (w / d).round();
     let rh = (h / d).round();
     let reduced_ok = rw <= 32.0 && rh <= 32.0;
-    let normalized = reduced_ok.then(|| format!("{}:{}", rw as i64, rh as i64)).unwrap_or_else(|| {
-        (ratio < 1.0).then(|| {
+    let normalized = mux::mux_opt_lazy(mux::mux2_lazy(reduced_ok, (), |_| Some( format!("{}:{}", rw as i64, rh as i64)), |_| None), |value| value, || {
+        mux::mux_opt_lazy(mux::mux2_lazy((ratio < 1.0), (), |_| Some( {
             let norm_h = js_round((10.0 / ratio) * 10.0) / 10.0;
-            let text = (norm_h.fract() == 0.0).then(|| format!("{}", norm_h as i64)).unwrap_or_else(|| format!("{:.1}", norm_h));
+            let text = mux::mux2_lazy((norm_h.fract() == 0.0), (), |_| format!("{}", norm_h as i64), |_| format!("{:.1}", norm_h));
             format!("10:{}", text)
-        }).unwrap_or_else(|| {
+        }), |_| None), |value| value, || {
             let norm_w = js_round(ratio * 10.0 * 10.0) / 10.0;
-            let text = (norm_w.fract() == 0.0).then(|| format!("{}", norm_w as i64)).unwrap_or_else(|| format!("{:.1}", norm_w));
+            let text = mux::mux2_lazy((norm_w.fract() == 0.0), (), |_| format!("{}", norm_w as i64), |_| format!("{:.1}", norm_w));
             format!("{}:10", text)
         })
     });
@@ -1217,9 +1217,9 @@ fn resolve_floating_aspect_chip(_: &MacColdPolicy, f: Value) -> Result<Value, St
     let input = f.get("input").cloned().unwrap_or(Value::Null);
     let picked = positive_pair(&input, "slotWidth", "slotHeight", 0.0)
         .map(|(w, h)| ("slot", w, h))
-        .or_else(|| positive_pair(&input, "videoWidth", "videoHeight", 0.0).map(|(w, h)| ("video", w, h)))
-        .or_else(|| positive_pair(&input, "targetWidth", "targetHeight", 0.0).map(|(w, h)| ("target-bounds", w, h)))
-        .or_else(|| positive_pair(&input, "domWidth", "domHeight", 40.0).map(|(w, h)| ("dom-rect", w, h)))
+        .or(positive_pair(&input, "videoWidth", "videoHeight", 0.0).map(|(w, h)| ("video", w, h)))
+        .or(positive_pair(&input, "targetWidth", "targetHeight", 0.0).map(|(w, h)| ("target-bounds", w, h)))
+        .or(positive_pair(&input, "domWidth", "domHeight", 40.0).map(|(w, h)| ("dom-rect", w, h)))
         .unwrap_or(("default", 800.0, 500.0));
     let (source, width, height) = picked;
     let raw = width / height;
@@ -1686,7 +1686,7 @@ fn mac_app_mode_transition(request: &MacValueRequest) -> Result<Value, String> {
     let table = request.table.clone();
     let input = request.input.clone();
     let (ctx, matched) = policy_table::run_transition(&input, &table)
-        .unwrap_or_else(|| (input.clone(), false));
+        .unwrap_or((input.clone(), false));
     let mut next = ctx.get("state").cloned().unwrap_or(Value::Null);
     next.as_object_mut().map(|obj| obj.remove("state"));
     Ok(json!({ "matched": matched, "next": next }))
@@ -1694,11 +1694,11 @@ fn mac_app_mode_transition(request: &MacValueRequest) -> Result<Value, String> {
 
 fn mac_app_mode_enabled_ops(request: &MacValueRequest) -> Result<Value, String> {
     let ops = request.table.get("ops").and_then(Value::as_array).cloned().unwrap_or_default();
-    let rules = request.table.get("rules").cloned().unwrap_or_else(|| json!([]));
+    let rules = request.table.get("rules").cloned().unwrap_or(json!([]));
     let mode = request.input.pointer("/state/mode").cloned().unwrap_or(Value::Null);
     let out = ops.iter().map(|row| {
         let ctx = json!({ "row": row, "mode": mode });
-        let verdict = policy_table::pick_rule(&ctx, &rules).unwrap_or_else(|| json!({}));
+        let verdict = policy_table::pick_rule(&ctx, &rules).unwrap_or(json!({}));
         let mut entry = Map::new();
         entry.insert("op".to_string(), row.get("op").cloned().unwrap_or(Value::Null));
         entry.insert("enabled".to_string(), verdict.get("enabled").cloned().unwrap_or(json!(false)));

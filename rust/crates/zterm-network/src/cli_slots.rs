@@ -24,7 +24,7 @@ fn decide_unique<F, O>(rows: &[F], pred: impl Fn(&F) -> bool, map: impl Fn(&F) -
 fn prefix_bucket(count: i64) -> String {
     (count == 1)
         .then_some("unique")
-        .or_else(|| (count > 1).then_some("multiple"))
+        .or((count > 1).then_some("multiple"))
         .unwrap_or("none")
         .to_string()
 }
@@ -382,10 +382,9 @@ fn decide_slot_preview(
         },
         |row| {
             let has_failure_code = facts.failure_code.as_deref().is_some_and(|code| !code.is_empty());
-            let error_code = (row.action == "fail-preview-identity-changed" && has_failure_code)
-                .then(|| facts.failure_code.clone())
+            let error_code = mux::mux2_lazy((row.action == "fail-preview-identity-changed" && has_failure_code), (), |_| Some( facts.failure_code.clone()), |_| None)
                 .flatten()
-                .or_else(|| row.default_error_code.clone());
+                .or(row.default_error_code.clone());
             CliSlotPreviewVerifyOutput {
                 action: row.action.clone(),
                 error_code,
@@ -473,7 +472,7 @@ fn classify_slot_mutation(
 ) -> Result<SlotMutationFacts, String> {
     let outcome_kind = (request.input.store_result_kind == "slot_missing")
         .then_some("slot_missing")
-        .or_else(|| (request.input.store_result_kind == "slot_changed").then_some("slot_changed"))
+        .or((request.input.store_result_kind == "slot_changed").then_some("slot_changed"))
         .unwrap_or("committed")
         .to_string();
     Ok(SlotMutationFacts {

@@ -10,6 +10,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic, lut};
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -351,8 +352,7 @@ fn atlas_grid(cold: &SyncedLayoutColdPolicy, request: &AtlasGridRequest) -> Opti
         logic::and(value >= 1.0, value <= HOST_MAX_ATLAS_SLOTS as f64),
     );
     let slot = value as u32;
-    valid_integer
-        .then(|| {
+    mux::mux2_lazy(valid_integer, (), |_| Some( {
             lut::ordered_rule_decide(
                 cold.atlas_grids,
                 |rule| logic::and(slot >= rule.min_slot, slot <= rule.max_slot),
@@ -360,7 +360,7 @@ fn atlas_grid(cold: &SyncedLayoutColdPolicy, request: &AtlasGridRequest) -> Opti
                 None,
             )
             .unwrap_or(None)
-        })
+        }), |_| None)
         .flatten()
 }
 
@@ -382,25 +382,25 @@ fn normalize_host_ref(host: &HostRef) -> HostRef {
 }
 
 fn host_field_matches(field: &str, ref_value: &Option<String>, host: &HostRef) -> bool {
-    let daemon_match = logic::and(field == "daemonHostId", ref_value.is_some()).then(|| {
+    let daemon_match = mux::mux2_lazy(logic::and(field == "daemonHostId", ref_value.is_some()), (), |_| {
         host.daemon_host_id
             .as_deref()
             .map(|value| !value.is_empty() && ref_value.as_deref() == Some(value))
             .unwrap_or(false)
-    }).unwrap_or(false);
-    let device_match = logic::and(field == "deviceId", ref_value.is_some()).then(|| {
+    }, |_| false);
+    let device_match = mux::mux2_lazy(logic::and(field == "deviceId", ref_value.is_some()), (), |_| {
         host.device_id
             .as_deref()
             .map(|value| !value.is_empty() && ref_value.as_deref() == Some(value))
             .unwrap_or(false)
-    }).unwrap_or(false);
-    let hostname_match = logic::and(field == "hostname", ref_value.is_some()).then(|| {
+    }, |_| false);
+    let hostname_match = mux::mux2_lazy(logic::and(field == "hostname", ref_value.is_some()), (), |_| {
         let target = ref_value.as_deref().unwrap_or("").trim().to_lowercase();
         host.hostname
             .as_deref()
             .map(|value| !value.is_empty() && identity::key_eq(value, &target))
             .unwrap_or(false)
-    }).unwrap_or(false);
+    }, |_| false);
     logic::or(logic::or(daemon_match, device_match), hostname_match)
 }
 
@@ -411,10 +411,9 @@ fn host_resolve(cold: &SyncedLayoutColdPolicy, request: &HostResolveRequest) -> 
     rules
         .into_iter()
         .find_map(|rule| {
-            let field_value = (rule.field == "daemonHostId")
-                .then(|| normalized.daemon_host_id.clone())
-                .or_else(|| (rule.field == "deviceId").then(|| normalized.device_id.clone()))
-                .or_else(|| (rule.field == "hostname").then(|| normalized.hostname.clone()))
+            let field_value = mux::mux2_lazy((rule.field == "daemonHostId"), (), |_| Some( normalized.daemon_host_id.clone()), |_| None)
+                .or(mux::mux2_lazy((rule.field == "deviceId"), (), |_| Some( normalized.device_id.clone()), |_| None))
+                .or(mux::mux2_lazy((rule.field == "hostname"), (), |_| Some( normalized.hostname.clone()), |_| None))
                 .flatten();
             request
                 .local_hosts
@@ -446,13 +445,13 @@ fn desktop_arrangement(
     let square = matched.geometry == "square-grid";
     let cols = fixed
         .then_some(1u32)
-        .or_else(|| single_row.then_some(count))
-        .or_else(|| square.then(|| ((count as f64).sqrt().ceil()) as u32))
+        .or(single_row.then_some(count))
+        .or(mux::mux2_lazy(square, (), |_| Some( ((count as f64).sqrt().ceil()) as u32), |_| None))
         .unwrap_or(1);
     let rows = fixed
         .then_some(1u32)
-        .or_else(|| single_row.then_some(1u32))
-        .or_else(|| square.then(|| count.div_ceil(cols)))
+        .or(single_row.then_some(1u32))
+        .or(mux::mux2_lazy(square, (), |_| Some( count.div_ceil(cols)), |_| None))
         .unwrap_or(1);
     DesktopArrangementOutcome {
         arrangement: matched.arrangement.to_string(),
@@ -473,25 +472,23 @@ fn phone_pool(request: &PhonePoolRequest) -> Vec<usize> {
         .unwrap_or(0);
     let mut chosen: HashSet<usize> = HashSet::new();
     let mut compact: Vec<usize> = Vec::new();
-    (!empty_or_zero).then(|| {
+    mux::mux2_lazy((!empty_or_zero), (), |_| Some( {
         chosen.insert(focus_index);
         for offset in 1..count {
             let right = focus_index + offset;
             let left = focus_index.saturating_sub(offset);
-            logic::and(chosen.len() < max_active, right < count).then(|| {
+            mux::mux2_lazy(logic::and(chosen.len() < max_active, right < count), (), |_| Some( {
                 chosen.insert(right);
-            });
-            logic::and(chosen.len() < max_active, focus_index >= offset).then(|| {
+            }), |_| None);
+            mux::mux2_lazy(logic::and(chosen.len() < max_active, focus_index >= offset), (), |_| Some( {
                 chosen.insert(left);
-            });
+            }), |_| None);
         }
         compact = (0..count)
             .filter(|index| chosen.contains(index))
             .collect::<Vec<_>>();
-    });
-    all_fit
-        .then(|| (0..count).collect::<Vec<_>>())
-        .unwrap_or(compact)
+    }), |_| None);
+    mux::mux2_lazy(all_fit, (), |_| (0..count).collect::<Vec<_>>(), |_| compact)
 }
 
 fn wildcard_matches(rule: Option<bool>, value: bool) -> bool {
@@ -542,7 +539,7 @@ fn sync_status(cold: &SyncedLayoutColdPolicy, request: &SyncStatusRequest) -> St
         |rule| Ok(rule.status.to_string()),
         "local-only".to_string(),
     )
-    .unwrap_or_else(|_| "local-only".to_string())
+    .unwrap_or("local-only".to_string())
 }
 
 fn upload_action(cold: &SyncedLayoutColdPolicy, request: &UploadActionRequest) -> String {
@@ -570,7 +567,7 @@ fn upload_action(cold: &SyncedLayoutColdPolicy, request: &UploadActionRequest) -
         |rule| Ok(rule.action.to_string()),
         "create-cloud".to_string(),
     )
-    .unwrap_or_else(|_| "create-cloud".to_string())
+    .unwrap_or("create-cloud".to_string())
 }
 
 fn download_action(cold: &SyncedLayoutColdPolicy, request: &DownloadActionRequest) -> String {
@@ -588,7 +585,7 @@ fn download_action(cold: &SyncedLayoutColdPolicy, request: &DownloadActionReques
         |rule| Ok(rule.action.to_string()),
         "create-local".to_string(),
     )
-    .unwrap_or_else(|_| "create-local".to_string())
+    .unwrap_or("create-local".to_string())
 }
 
 fn adaptive_stage(
@@ -616,9 +613,8 @@ fn adaptive_stage(
             logic::and(safe_width >= 600.0, safe_height >= 420.0),
         ),
     );
-    let width_class = desktop
-        .then(|| "desktop")
-        .or_else(|| tablet.then(|| "tablet"))
+    let width_class = mux::mux2_lazy(desktop, (), |_| Some( "desktop"), |_| None)
+        .or(mux::mux2_lazy(tablet, (), |_| Some( "tablet"), |_| None))
         .unwrap_or("phone");
     let saved_quad = request
         .saved_quad_layout
@@ -644,11 +640,10 @@ fn adaptive_stage(
     let is_tiled = matched.mode == "tiled-grid";
     let is_quad_left = matched.mode == "quad-left";
     let is_quad_bottom = matched.mode == "quad-bottom";
-    let quad_layout = is_tiled
-        .then(|| None)
-        .or_else(|| is_quad_left.then(|| Some("left".to_string())))
-        .or_else(|| is_quad_bottom.then(|| Some("bottom".to_string())))
-        .unwrap_or_else(|| saved_quad.map(str::to_string));
+    let quad_layout = mux::mux2_lazy(is_tiled, (), |_| Some( None), |_| None)
+        .or(mux::mux2_lazy(is_quad_left, (), |_| Some( Some("left".to_string())), |_| None))
+        .or(mux::mux2_lazy(is_quad_bottom, (), |_| Some( Some("bottom".to_string())), |_| None))
+        .unwrap_or(saved_quad.map(str::to_string));
     let use_saved_split_tree = matched.mode == "preserve" && saved_quad.is_none();
     AdaptiveStageOutcome {
         platform: matched.platform.to_string(),

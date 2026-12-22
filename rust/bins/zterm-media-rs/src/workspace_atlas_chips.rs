@@ -7,6 +7,7 @@
 //! envelope downscaling evaluate through `pipeline_runtime` chips with cold tables.
 
 use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 
 pub(crate) const MAX_ATLAS_AXIS: u32 = 4096;
@@ -223,7 +224,7 @@ fn compute_primary_secondary(facts: AtlasPrimarySecondaryFacts) -> Option<AtlasT
     for member in &request.members {
         let is_primary = (member.pid, member.window_id) == request.primary;
         let sec_index_for_member = sec_idx;
-        let _ = (!is_primary).then(|| sec_idx += 1);
+        let _ = mux::mux2_lazy((!is_primary), (), |_| Some( sec_idx += 1), |_| None);
         let native_primary_dims = (member.native_w, member.native_h);
         let scaled_primary_dims = (
             (((member.native_w as f64 * scale).round() as u32).max(2)).min(eff_primary_w),
@@ -279,7 +280,7 @@ fn chip_decide_primary_secondary(
     _cold: &AtlasGeometryColdPolicy,
     facts: AtlasPrimarySecondaryFacts,
 ) -> Result<Option<AtlasTileLayout>, String> {
-    Ok(facts.valid.then(|| compute_primary_secondary(facts)).flatten())
+    Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_primary_secondary(facts)), |_| None).flatten())
 }
 
 #[compile_chips(typed)]
@@ -341,10 +342,10 @@ fn compute_uniform_native(facts: AtlasUniformFacts) -> Option<AtlasTileLayout> {
         for (idx, member) in request.members.iter().enumerate() {
             let c = (idx as u32 % gcols) as usize;
             let r = (idx as u32 / gcols) as usize;
-            let _ = (r < grows as usize).then(|| {
+            let _ = mux::mux2_lazy((r < grows as usize), (), |_| Some( {
                 col_widths[c] = col_widths[c].max(even_ceil(member.native_w));
                 row_heights[r] = row_heights[r].max(even_ceil(member.native_h));
-            });
+            }), |_| None);
         }
         let raw_w = col_widths.iter().copied().try_fold(0u32, u32::checked_add)?;
         let raw_h = row_heights.iter().copied().try_fold(0u32, u32::checked_add)?;
@@ -354,9 +355,9 @@ fn compute_uniform_native(facts: AtlasUniformFacts) -> Option<AtlasTileLayout> {
             .min((envelope.max_pixels as f64 / (raw_w.max(1) as f64 * raw_h.max(1) as f64)).sqrt())
             .min(1.0);
         let should_update = usable && best.as_ref().is_none_or(|candidate| fit_scale > candidate.0 + 1e-6);
-        let _ = should_update.then(|| {
+        let _ = mux::mux2_lazy(should_update, (), |_| Some( {
             best = Some((fit_scale, gcols, grows, col_widths.clone(), row_heights.clone(), raw_w, raw_h));
-        });
+        }), |_| None);
     }
     let (scale, gcols, _grows, col_widths, row_heights, raw_w, raw_h) = best?;
     let within_envelope = raw_w <= envelope.max_axis
@@ -429,7 +430,7 @@ fn chip_decide_uniform_native(
     _cold: &AtlasGeometryColdPolicy,
     facts: AtlasUniformFacts,
 ) -> Result<Option<AtlasTileLayout>, String> {
-    Ok(facts.valid.then(|| compute_uniform_native(facts)).flatten())
+    Ok(mux::mux2_lazy(facts.valid, (), |_| Some( compute_uniform_native(facts)), |_| None).flatten())
 }
 
 #[compile_chips(typed)]

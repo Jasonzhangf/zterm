@@ -9,6 +9,7 @@ use crate::traversal_config::{TraversalPathRule, DEFAULT_TRAVERSAL_PATH_PRIORITY
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
@@ -96,11 +97,11 @@ fn normalize_priority(
         .iter()
         .filter(|path| known_path(cold, path.as_str()))
         .for_each(|path| {
-            (!next.contains(path)).then(|| next.push(path.clone()));
+            mux::mux2_lazy((!next.contains(path)), (), |_| Some( next.push(path.clone())), |_| None);
         });
     cold.default_path_priority.iter().for_each(|rule| {
         let path = rule.path.to_string();
-        (!next.contains(&path)).then(|| next.push(path));
+        mux::mux2_lazy((!next.contains(&path)), (), |_| Some( next.push(path)), |_| None);
     });
     next
 }
@@ -112,9 +113,8 @@ fn priority_index(priority: &[String], path: &str) -> Option<usize> {
 fn route_tier_index(priority: &[String], path: &str) -> usize {
     let is_ipv4 = cmp::eq(path, "ipv4");
     let is_ipv6 = cmp::eq(path, "ipv6");
-    let alternate = is_ipv4
-        .then(|| "ipv6")
-        .or_else(|| is_ipv6.then(|| "ipv4"));
+    let alternate = mux::mux2_lazy(is_ipv4, (), |_| Some( "ipv6"), |_| None)
+        .or(mux::mux2_lazy(is_ipv6, (), |_| Some( "ipv4"), |_| None));
     let indices = [
         priority_index(priority, path),
         alternate.and_then(|other| priority_index(priority, other)),
@@ -141,12 +141,11 @@ fn evaluate_health(health: Option<&RouteSelectorHealthInput>) -> (f64, Vec<Strin
         .and_then(|record| record.rtt_ms)
         .filter(|value| value.is_finite());
     valid_health.map_or_else(unknown_health, |record| {
-        let success_reason = success
-            .then(|| {
+        let success_reason = mux::mux2_lazy(success, (), |_| Some( {
                 let mut reasons = vec!["health:recent-success".to_string()];
                 reasons.extend(rtt.map(|value| vec![format!("rtt:{value}")]).unwrap_or_default());
                 reasons
-            })
+            }), |_| None)
             .unwrap_or_default();
         let rtt_bonus = rtt
             .map(|value| (value / 10.0).floor().max(0.0).min(100.0))
@@ -161,20 +160,17 @@ fn evaluate_health(health: Option<&RouteSelectorHealthInput>) -> (f64, Vec<Strin
             .as_deref()
             .filter(|text| !text.is_empty())
             .unwrap_or("auth failed");
-        success
-            .then(|| (-1000.0 + rtt_bonus, success_reason))
-            .or_else(|| {
-                auth_failure.then(|| {
+        mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux2_lazy(success, (), |_| Some( (-1000.0 + rtt_bonus, success_reason)), |_| None), |value| Some(value), || {
+                mux::mux2_lazy(auth_failure, (), |_| Some( {
                     (
                         900.0,
                         vec![format!("health:auth-failure:{auth_text}")],
                     )
-                })
+                }), |_| None)
+            }), |value| Some(value), || {
+                mux::mux2_lazy(failure, (), |_| Some( (500.0, vec![format!("health:failure:{error_text}")])), |_| None)
             })
-            .or_else(|| {
-                failure.then(|| (500.0, vec![format!("health:failure:{error_text}")]))
-            })
-            .unwrap_or_else(unknown_health)
+            .unwrap_or(unknown_health())
     })
 }
 
@@ -223,24 +219,19 @@ fn select_outcome(cold: &RouteSelectorColdPolicy, request: &RouteSelectorRequest
         .filter(|(_, diagnostic)| diagnostic.selectable)
         .map(|(index, _)| index)
         .collect();
-    let base_pool = selectable
-        .is_empty()
-        .then(|| (0..diagnostics.len()).collect::<Vec<usize>>())
-        .unwrap_or(selectable);
+    let base_pool = mux::mux2_lazy(selectable
+        .is_empty(), (), |_| (0..diagnostics.len()).collect::<Vec<usize>>(), |_| selectable);
     let cellular = cmp::eq(request.network_kind.as_deref().unwrap_or(""), "cellular");
-    let non_lan: Vec<usize> = cellular
-        .then(|| {
+    let non_lan: Vec<usize> = mux::mux2_lazy(cellular, (), |_| Some( {
             base_pool
                 .iter()
                 .copied()
                 .filter(|index| !cmp::eq(diagnostics[*index].path.as_str(), "lan"))
                 .collect::<Vec<usize>>()
-        })
+        }), |_| None)
         .unwrap_or_default();
-    let selection_pool = non_lan
-        .is_empty()
-        .then(|| base_pool)
-        .unwrap_or(non_lan);
+    let selection_pool = mux::mux2_lazy(non_lan
+        .is_empty(), (), |_| base_pool, |_| non_lan);
     let selected_index = selection_pool.into_iter().min_by(|left_index, right_index| {
         let left = &diagnostics[*left_index];
         let right = &diagnostics[*right_index];

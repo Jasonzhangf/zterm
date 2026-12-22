@@ -7,6 +7,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -72,8 +73,7 @@ fn row_matches_exact(row: &Value, facts: &Value) -> bool {
 }
 
 fn pick_exact_rows(rows: &[Value], facts: &Value, ordered: bool) -> Result<Value, String> {
-    let matched = ordered.then(|| lut::lookup_ordered(rows, |row| row_matches_exact(row, facts)))
-        .unwrap_or_else(|| lut::lookup_unique(rows, |row| row_matches_exact(row, facts)));
+    let matched = mux::mux2_lazy(ordered, (), |_| lut::lookup_ordered(rows, |row| row_matches_exact(row, facts)), |_| lut::lookup_unique(rows, |row| row_matches_exact(row, facts)));
     matched.cloned().map_err(|err| err.to_string())
 }
 
@@ -93,11 +93,9 @@ fn decide_fact(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, String
     let rows = table_of(&f);
     let flags = input_of(&f);
     lut::lookup_ordered(&rows, |row| {
-        js(row, "fact")
+        mux::mux2_lazy(js(row, "fact")
             .len()
-            .gt(&0)
-            .then(|| jb(&flags, js(row, "fact")))
-            .unwrap_or(false)
+            .gt(&0), (), |_| jb(&flags, js(row, "fact")), |_| false)
     })
     .cloned()
     .map_err(|err| err.to_string())
@@ -265,9 +263,7 @@ fn workspace_focus_conditions(facts: &Value) -> Value {
     let projected = live && slot_matches;
     let pending = phase == "targetLocked"
         && stream_id == focus_stream_id
-        && ((focus_phase == "focus-committed")
-            .then(|| active_target_id.len() > 0 && active_target_id != target_stream_id)
-            .unwrap_or_else(|| {
+        && (mux::mux_opt_lazy(mux::mux2_lazy((focus_phase == "focus-committed"), (), |_| Some( active_target_id.len() > 0 && active_target_id != target_stream_id), |_| None), |value| value, || {
                 pending_target_id.len() > 0 && (focus_phase != "error" || unresolved)
             }));
     let confirmed = phase == "targetLocked"
@@ -400,14 +396,14 @@ pub fn android_workspace_focus_chips() -> impl CompositeChip<AndroidWorkspaceCol
 
 
 fn decide_dual_stream(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
-    let table = request.get("table").cloned().unwrap_or_else(|| json!({}));
+    let table = request.get("table").cloned().unwrap_or(json!({}));
     let input = json!({
         "state": request.get("state").cloned().unwrap_or(Value::Null),
         "event": request.get("event").cloned().unwrap_or(Value::Null),
     });
     let out = policy_table::run_transition(&input, &table)
         .map(|(ctx, matched)| json!({"matched": matched, "next": ctx.get("state").cloned().unwrap_or(Value::Null)}))
-        .unwrap_or_else(|| json!({"matched": false, "next": input.get("state").cloned().unwrap_or(Value::Null)}));
+        .unwrap_or(json!({"matched": false, "next": input.get("state").cloned().unwrap_or(Value::Null)}));
     Ok(out)
 }
 
@@ -420,8 +416,8 @@ pub fn android_remote_window_dual_stream_transition_chips() -> impl CompositeChi
 }
 
 fn decide_receiver_media_plan(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
-    let rules = request.get("rules").cloned().unwrap_or_else(|| json!([]));
-    let input = request.get("input").cloned().unwrap_or_else(|| json!({}));
+    let rules = request.get("rules").cloned().unwrap_or(json!([]));
+    let input = request.get("input").cloned().unwrap_or(json!({}));
     policy_table::pick_rule(&input, &rules).ok_or_else(|| "UNMATCHED_RECEIVER_MEDIA_PLAN_RULE".to_string())
 }
 
@@ -434,7 +430,7 @@ pub fn android_remote_window_receiver_plan_reconcile_chips() -> impl CompositeCh
 }
 
 fn decide_remote_screenshot_preview(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
-    let table = request.get("table").cloned().unwrap_or_else(|| json!({}));
+    let table = request.get("table").cloned().unwrap_or(json!({}));
     let state = request.get("state").cloned().unwrap_or(Value::Null);
     let event = request.get("event").cloned().unwrap_or(Value::Null);
     let default_file = js(&request, "defaultFileName");
@@ -442,9 +438,9 @@ fn decide_remote_screenshot_preview(_: &AndroidWorkspaceColdPolicy, request: Val
     let out = policy_table::run_transition(&input, &table)
         .map(|(ctx, matched)| json!({
             "matched": matched,
-            "next": matched.then(|| ctx.get("state").cloned().unwrap_or(Value::Null)).unwrap_or_else(|| input.get("state").cloned().unwrap_or(Value::Null)),
+            "next": mux::mux2_lazy(matched, (), |_| ctx.get("state").cloned().unwrap_or(Value::Null), |_| input.get("state").cloned().unwrap_or(Value::Null)),
         }))
-        .unwrap_or_else(|| json!({"matched": false, "next": input.get("state").cloned().unwrap_or(Value::Null)}));
+        .unwrap_or(json!({"matched": false, "next": input.get("state").cloned().unwrap_or(Value::Null)}));
     Ok(out)
 }
 
@@ -457,7 +453,7 @@ pub fn android_remote_window_screenshot_preview_transition_chips() -> impl Compo
 }
 
 fn decide_connection_service_transition(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
-    let table = request.get("table").cloned().unwrap_or_else(|| json!({}));
+    let table = request.get("table").cloned().unwrap_or(json!({}));
     let memory = request.get("memory").cloned().unwrap_or(Value::Null);
     let event = request.get("event").cloned().unwrap_or(Value::Null);
     let ctx = request.get("ctx").cloned().unwrap_or(Value::Null);
@@ -465,9 +461,9 @@ fn decide_connection_service_transition(_: &AndroidWorkspaceColdPolicy, request:
     let out = policy_table::run_transition(&input, &table)
         .map(|(next, matched)| json!({
             "matched": matched,
-            "next": matched.then(|| next.get("memory").cloned().unwrap_or(Value::Null)).unwrap_or_else(|| input.get("memory").cloned().unwrap_or(Value::Null)),
+            "next": mux::mux2_lazy(matched, (), |_| next.get("memory").cloned().unwrap_or(Value::Null), |_| input.get("memory").cloned().unwrap_or(Value::Null)),
         }))
-        .unwrap_or_else(|| json!({"matched": false, "next": input.get("memory").cloned().unwrap_or(Value::Null)}));
+        .unwrap_or(json!({"matched": false, "next": input.get("memory").cloned().unwrap_or(Value::Null)}));
     Ok(out)
 }
 

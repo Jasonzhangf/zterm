@@ -682,7 +682,7 @@ pub fn should_lock_full_resolution(
         },
         |row| Ok(row.lock_full_resolution),
     )
-    .unwrap_or_else(|_| logic::or(is_fullscreen_display, shared_multi_subscriber))
+    .unwrap_or(logic::or(is_fullscreen_display, shared_multi_subscriber))
 }
 
 #[derive(Debug, Clone, Copy)]

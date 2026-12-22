@@ -309,11 +309,21 @@ pub fn evaluate_sample(
 }
 
 pub fn apply_qos_sample(memory: VideoQosMemory, sample: VideoQosSample) -> VideoQosPlan {
-    evaluate_sample(VIDEO_QOS_TRANSITION_SPEC, memory, sample).unwrap_or_else(|reason| {
+    let evaluation = evaluate_sample(VIDEO_QOS_TRANSITION_SPEC, memory, sample);
+    let ok = evaluation.is_ok();
+    let rejected_reason = evaluation.as_ref().err().cloned().unwrap_or_default();
+    let plan = evaluation.ok();
+    mux::mux2_owned(
+        ok,
+        plan.unwrap_or(VideoQosPlan {
+            next_memory: memory,
+            action: None,
+            reason: rejected_reason.clone(),
+        }),
         VideoQosPlan {
             next_memory: memory,
             action: None,
-            reason,
-        }
-    })
+            reason: rejected_reason,
+        },
+    )
 }

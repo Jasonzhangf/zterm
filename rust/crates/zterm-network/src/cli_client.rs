@@ -289,7 +289,7 @@ struct ExecSessionFacts {
 fn to_match_bucket(count: u64) -> String {
     (count == 1)
         .then_some("unique")
-        .or_else(|| (count > 1).then_some("multiple"))
+        .or((count > 1).then_some("multiple"))
         .unwrap_or("none")
         .to_string()
 }
@@ -297,7 +297,7 @@ fn to_match_bucket(count: u64) -> String {
 fn to_catalog_bucket(count: u64) -> String {
     (count == 0)
         .then_some("empty")
-        .or_else(|| (count == 1).then_some("single"))
+        .or((count == 1).then_some("single"))
         .unwrap_or("multiple")
         .to_string()
 }

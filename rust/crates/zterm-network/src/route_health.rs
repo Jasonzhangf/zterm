@@ -7,6 +7,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -128,18 +129,14 @@ pub struct RouteHealthFailureStatusOutcome {
 
 fn sanitize_key_part(value: Option<&str>) -> String {
     let trimmed = value.unwrap_or("").trim();
-    (!trimmed.is_empty())
-        .then(|| trimmed.to_string())
-        .unwrap_or_else(|| "-".to_string())
+    mux::mux2_lazy((!trimmed.is_empty()), (), |_| trimmed.to_string(), |_| "-".to_string())
 }
 
 fn build_key_value(scope: &RouteHealthScopeInput, candidate: &RouteHealthCandidateInput) -> String {
     let account = sanitize_key_part(scope.account_id.as_deref());
     let daemon = sanitize_key_part(scope.daemon_host_id.as_deref());
     let raw_id = candidate.id.as_deref().unwrap_or("");
-    let effective_id = (!raw_id.is_empty())
-        .then(|| raw_id.to_string())
-        .unwrap_or_else(|| format!("{}:{}", candidate.path, candidate.endpoint));
+    let effective_id = mux::mux2_lazy((!raw_id.is_empty()), (), |_| raw_id.to_string(), |_| format!("{}:{}", candidate.path, candidate.endpoint));
     let candidate_part = sanitize_key_part(Some(&effective_id));
     let generation_part = scope
         .network_generation
@@ -159,9 +156,7 @@ fn build_key_value(scope: &RouteHealthScopeInput, candidate: &RouteHealthCandida
 
 fn expired_value(cold: &RouteHealthColdPolicy, request: &RouteHealthExpiredRequest) -> bool {
     let is_failure = cmp::eq(request.status.as_str(), "failure");
-    let effective_ttl = is_failure
-        .then(|| request.ttl_ms.min(cold.failure_ttl_ms))
-        .unwrap_or(request.ttl_ms);
+    let effective_ttl = mux::mux2_lazy(is_failure, (), |_| request.ttl_ms.min(cold.failure_ttl_ms), |_| request.ttl_ms);
     (request.now_ms - request.updated_at) > effective_ttl
 }
 
@@ -187,8 +182,7 @@ fn smooth_rtt_value(
         cmp::eq(request.existing_status.as_deref().unwrap_or(""), "success"),
         logic::not(request.existing_expired),
     );
-    let previous = existing_ok
-        .then(|| finite_option(request.existing_rtt_ms))
+    let previous = mux::mux2_lazy(existing_ok, (), |_| Some( finite_option(request.existing_rtt_ms)), |_| None)
         .flatten();
     let current = finite_option(request.rtt_ms);
     current
@@ -432,10 +426,8 @@ fn chip_decide_failure_status(
     _cold: &RouteHealthColdPolicy,
     facts: FailureStatusFacts,
 ) -> Result<RouteHealthFailureStatusOutcome, String> {
-    let status = facts
-        .auth_failure
-        .then(|| "auth-failure".to_string())
-        .unwrap_or_else(|| "failure".to_string());
+    let status = mux::mux2_lazy(facts
+        .auth_failure, (), |_| "auth-failure".to_string(), |_| "failure".to_string());
     Ok(RouteHealthFailureStatusOutcome { status })
 }
 

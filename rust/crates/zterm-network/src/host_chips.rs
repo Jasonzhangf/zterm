@@ -3,6 +3,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -383,7 +384,7 @@ fn scan_ios_control_payload(_: &HostColdPolicy, r: HostValueRequest) -> Result<V
         let unseen = offending.is_none();
         offending = offending.or(hit.filter(|_| unseen));
         offending_path = offending_path.or(hit_path.filter(|_| unseen));
-        let mut children: Vec<(String, &Value)> = v
+        let mut children: Vec<(String, &Value)> = mux::mux_opt_lazy(v
             .as_object()
             .map(|obj| {
                 obj.iter()
@@ -392,8 +393,7 @@ fn scan_ios_control_payload(_: &HostColdPolicy, r: HostValueRequest) -> Result<V
                         (path, child)
                     })
                     .collect()
-            })
-            .unwrap_or_else(|| {
+            }), |value| value, || {
                 v.as_array()
                     .map(|items| {
                         items

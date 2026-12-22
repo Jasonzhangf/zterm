@@ -418,7 +418,7 @@ fn classify_frame_rejection(
     let input = request.input;
     let target_revision = input
         .rejection_repair_revision
-        .or_else(|| input.head_revision.filter(|revision| *revision > 0));
+        .or(input.head_revision.filter(|revision| *revision > 0));
     let is_older_than_recorded_error = input.current_error_revision.is_some()
         && input.rejection_repair_revision.is_some()
         && input.rejection_repair_revision < input.current_error_revision;

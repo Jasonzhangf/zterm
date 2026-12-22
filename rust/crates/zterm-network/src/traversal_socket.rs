@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -142,10 +143,8 @@ fn chip_assemble_candidate_batch(
         .iter()
         .filter(|diagnostic| diagnostic.selectable)
         .collect();
-    let pool: Vec<&CandidateBatchDiagnosticInput> = selectable
-        .is_empty()
-        .then(|| hot.diagnostics.iter().collect())
-        .unwrap_or(selectable);
+    let pool: Vec<&CandidateBatchDiagnosticInput> = mux::mux2_lazy(selectable
+        .is_empty(), (), |_| hot.diagnostics.iter().collect(), |_| selectable);
     let pool_candidate_indices: Vec<usize> = hot
         .remaining_candidates
         .iter()
@@ -160,7 +159,7 @@ fn chip_assemble_candidate_batch(
     let batch_indices = hot.selected.as_ref().map_or_else(Vec::new, |selected| {
         let selected_tier = selected_diagnostic(selected, &hot.diagnostics)
             .and_then(|diagnostic| diagnostic.tier_cost);
-        hot.has_standby_host_id.then(|| pool_candidate_indices.clone()).unwrap_or_else(|| {
+        mux::mux_opt_lazy(mux::mux2_lazy(hot.has_standby_host_id, (), |_| Some( pool_candidate_indices.clone()), |_| None), |value| value, || {
             selected_tier.map_or_else(
                 || {
                     hot.remaining_candidates
@@ -1099,9 +1098,7 @@ fn chip_classify_race_fallback(
             logic::and(!hot.attempt_advanced, !hot.closed_by_client),
         ),
     );
-    let eligible = cmp::eq(hot.phase.as_str(), "flush-batch")
-        .then(|| flush_eligible)
-        .unwrap_or(attempt_eligible);
+    let eligible = mux::mux2_lazy(cmp::eq(hot.phase.as_str(), "flush-batch"), (), |_| flush_eligible, |_| attempt_eligible);
     Ok(RaceFallbackFacts {
         table: input.table,
         phase: hot.phase,

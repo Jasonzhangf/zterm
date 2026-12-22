@@ -8,6 +8,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 
@@ -197,18 +198,12 @@ fn classify_cli_connection_event_facts(
         .then_some(input.event_type.as_str())
         .unwrap_or("other")
         .to_string();
-    let eligible_for_current_session = (event_kind == "channel-opened")
-        .then(|| input.matches_binding_session_and_stable_id && !input.has_opened_channel_id)
-        .or_else(|| {
-            (event_kind == "channel-message")
-                .then(|| input.matches_opened_channel_id && !input.is_input_ack_channel_message)
-        })
-        .or_else(|| {
-            (event_kind == "input-ack")
-                .then(|| input.matches_opened_channel_id && input.has_reliable_queue)
-        })
-        .or_else(|| {
-            (event_kind == "channel-closed").then(|| input.matches_opened_channel_id)
+    let eligible_for_current_session = mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux2_lazy((event_kind == "channel-opened"), (), |_| Some( input.matches_binding_session_and_stable_id && !input.has_opened_channel_id), |_| None), |value| Some(value), || {
+            mux::mux2_lazy((event_kind == "channel-message"), (), |_| Some( input.matches_opened_channel_id && !input.is_input_ack_channel_message), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((event_kind == "input-ack"), (), |_| Some( input.matches_opened_channel_id && input.has_reliable_queue), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((event_kind == "channel-closed"), (), |_| Some( input.matches_opened_channel_id), |_| None)
         })
         .unwrap_or(true);
     Ok(CliSessionConnectionEventFacts {
@@ -341,7 +336,7 @@ fn classify_cli_terminal_exit_facts(
     let input_failure_code = input
         .input_failure_code
         .filter(|code| !code.is_empty())
-        .unwrap_or_else(|| "unknown_error".to_string());
+        .unwrap_or("unknown_error".to_string());
     let cleanup_stages_label = input
         .cleanup_stages_csv
         .as_deref()
@@ -373,36 +368,30 @@ fn decide_cli_terminal_exit_result(
     let exit_code = (row.force_non_zero_exit && facts.base_exit_code == 0)
         .then_some(1)
         .unwrap_or(facts.base_exit_code);
-    let message = (row.message_source == "uncertain-input-failure")
-        .then(|| {
+    let message = mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux2_lazy((row.message_source == "uncertain-input-failure"), (), |_| Some( {
             format!(
                 "部分输入可能已被远端接受，结果未确认。已停止后续输入并断开。请检查远端状态后重连。原因：{}",
                 facts.input_failure_code
             )
-        })
-        .or_else(|| {
-            (row.message_source == "rejected-input-failure").then(|| {
-                facts
+        }), |_| None), |value| Some(value), || {
+            mux::mux2_lazy((row.message_source == "rejected-input-failure"), (), |_| Some( {
+                mux::mux_opt_lazy(facts
                     .input_failure_message
                     .clone()
-                    .filter(|message| !message.is_empty())
-                    .unwrap_or_else(|| {
+                    .filter(|message| !message.is_empty()), |value| value, || {
                         format!("输入未被接受（{}）。", facts.input_failure_code)
                     })
-            })
-        })
-        .or_else(|| {
-            (row.message_source == "terminal-or-cleanup-failure").then(|| {
-                facts.terminal_message.clone().unwrap_or_else(|| {
+            }), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((row.message_source == "terminal-or-cleanup-failure"), (), |_| Some( {
+                mux::mux_opt_lazy(facts.terminal_message.clone(), |value| value, || {
                     format!("本地终端恢复失败（{}）。", facts.cleanup_stages_label)
                 })
-            })
-        })
-        .or_else(|| {
-            (row.message_source != "uncertain-input-failure"
+            }), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((row.message_source != "uncertain-input-failure"
                 && row.message_source != "rejected-input-failure"
-                && row.message_source != "terminal-or-cleanup-failure")
-                .then(|| facts.terminal_message.clone())
+                && row.message_source != "terminal-or-cleanup-failure"), (), |_| Some( facts.terminal_message.clone()), |_| None)
                 .flatten()
         });
     Ok(CliSessionTerminalExitOutput { exit_code, message })
@@ -499,14 +488,13 @@ fn classify_cli_stage_failure_facts(
     let input = request.input;
     let signal = input.signal.as_deref();
     let stage = input.stage.as_deref();
-    let stage_key = (signal == Some("SIGINT"))
+    let stage_key = mux::mux_opt_lazy((signal == Some("SIGINT"))
         .then_some("signal-sigint")
-        .or_else(|| (signal == Some("SIGTERM")).then_some("signal-sigterm"))
-        .or_else(|| (signal == Some("SIGHUP")).then_some("signal-sighup"))
-        .or_else(|| {
+        .or((signal == Some("SIGTERM")).then_some("signal-sigterm"))
+        .or((signal == Some("SIGHUP")).then_some("signal-sighup")), |value| Some(value), || {
             (stage == Some("output") && input.is_epipe).then_some("output-epipe")
         })
-        .or_else(|| stage.filter(|name| NAMED_FAILURE_STAGES.contains(name)))
+        .or(stage.filter(|name| NAMED_FAILURE_STAGES.contains(name)))
         .unwrap_or("connection")
         .to_string();
     let safe_code = input
@@ -530,9 +518,7 @@ fn decide_cli_stage_failure_plan(
     let row = lut::lookup_unique(&facts.table, |row| row.stage_key == facts.stage_key)
         .map_err(|error| error.to_string())?;
     let message = row.message_prefix.as_ref().map(|prefix| {
-        row.include_safe_code
-            .then(|| format!("{prefix}（{}）。", facts.safe_code))
-            .unwrap_or_else(|| prefix.clone())
+        mux::mux2_lazy(row.include_safe_code, (), |_| format!("{prefix}（{}）。", facts.safe_code), |_| prefix.clone())
     });
     Ok(CliSessionStageFailureOutput {
         exit_code: row.exit_code,

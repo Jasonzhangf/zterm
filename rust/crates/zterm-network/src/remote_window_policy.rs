@@ -10,6 +10,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::logic;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -367,7 +368,7 @@ fn chip_decide_stream_catalog(
             )
         })
         .map(|rule| rule.to.to_string())
-        .unwrap_or_else(|| "discoverable".to_string());
+        .unwrap_or("discoverable".to_string());
     let available_operations = cold
         .catalog_operations
         .iter()
@@ -449,7 +450,7 @@ fn chip_classify_group_prompt_candidates(
     let mut candidates: Vec<GroupPromptCandidate> = Vec::new();
     for (index, group) in request.groups.into_iter().enumerate() {
         let is_new = logic::and(!group.group_id.is_empty(), !seen.contains(&group.group_id));
-        let _ = is_new.then(|| {
+        let _ = mux::mux2_lazy(is_new, (), |_| Some( {
             let suggested = group.suggested.unwrap_or(false);
             let rank = cold
                 .group_priority_rules
@@ -464,7 +465,7 @@ fn chip_classify_group_prompt_candidates(
                 rank,
                 subscriber_count: group.subscriber_count.unwrap_or(0.0),
             });
-        });
+        }), |_| None);
     }
     Ok(GroupPromptCandidates { candidates })
 }
@@ -671,7 +672,7 @@ fn chip_decide_group_member_sync(
         .as_ref()
         .filter(|active| incoming_set.contains(active.as_str()))
         .cloned()
-        .or_else(|| facts.clean_incoming.first().cloned());
+        .or(facts.clean_incoming.first().cloned());
     let accept_plan = GroupMemberSyncOutcome {
         member_ids: facts.clean_incoming.clone(),
         next_active_id: accept_next,
@@ -679,9 +680,8 @@ fn chip_decide_group_member_sync(
         changed: facts.accept_changed,
     };
 
-    let live_removed = facts
-        .drop_removed
-        .then(|| removed_from_current.clone())
+    let live_removed = mux::mux2_lazy(facts
+        .drop_removed, (), |_| Some( removed_from_current.clone()), |_| None)
         .unwrap_or_default();
     let surviving: Vec<String> = facts
         .clean_current
@@ -689,16 +689,14 @@ fn chip_decide_group_member_sync(
         .filter(|id| incoming_set.contains(id.as_str()))
         .cloned()
         .collect();
-    let live_members = facts
-        .drop_removed
-        .then(|| surviving)
-        .unwrap_or_else(|| facts.clean_current.clone());
+    let live_members = mux::mux2_lazy(facts
+        .drop_removed, (), |_| surviving, |_| facts.clean_current.clone());
 
     let active_removed = facts
         .active_id
         .as_ref()
         .filter(|active| live_removed.contains(active));
-    let next_surviving = active_removed
+    let next_surviving = mux::mux_opt_lazy(active_removed
         .map(|active| {
             let old_index = facts
                 .clean_current
@@ -711,9 +709,8 @@ fn chip_decide_group_member_sync(
                 .skip(old_index + 1)
                 .find(|id| incoming_set.contains(id.as_str()))
                 .cloned()
-                .or_else(|| live_members.first().cloned())
-        })
-        .unwrap_or_else(|| {
+                .or(live_members.first().cloned())
+        }), |value| value, || {
             let needs_fallback = logic::or(
                 facts.active_id.is_none(),
                 logic::and(
@@ -725,9 +722,7 @@ fn chip_decide_group_member_sync(
                         .unwrap_or(false),
                 ),
             );
-            needs_fallback
-                .then(|| live_members.first().cloned())
-                .unwrap_or_else(|| facts.active_id.clone())
+            mux::mux2_lazy(needs_fallback, (), |_| live_members.first().cloned(), |_| facts.active_id.clone())
         });
     let live_plan = GroupMemberSyncOutcome {
         member_ids: live_members,
@@ -736,10 +731,8 @@ fn chip_decide_group_member_sync(
         changed: !live_removed.is_empty(),
     };
 
-    Ok(facts
-        .replace_with_incoming
-        .then(|| accept_plan.clone())
-        .unwrap_or(live_plan))
+    Ok(mux::mux2_lazy(facts
+        .replace_with_incoming, (), |_| accept_plan.clone(), |_| live_plan))
 }
 
 #[compile_chips(typed)]

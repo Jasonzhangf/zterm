@@ -8,6 +8,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -17,9 +18,7 @@ pub const DEFAULT_RELIABLE_INPUT_COLD_POLICY: ReliableInputColdPolicy = Reliable
 
 fn decide_unique<T>(matches: Vec<&T>, clone_row: impl Fn(&T) -> T) -> Result<T, String> {
     let ambiguous = cmp::gt(matches.len() as i64, 1);
-    ambiguous
-        .then(|| Err("TABLE_RULE_AMBIGUOUS".to_string()))
-        .unwrap_or_else(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(ambiguous, (), |_| Some( Err("TABLE_RULE_AMBIGUOUS".to_string())), |_| None), |value| value, || {
             matches
                 .first()
                 .map(|row| clone_row(row))

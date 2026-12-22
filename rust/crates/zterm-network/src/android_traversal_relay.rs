@@ -7,6 +7,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -242,17 +243,14 @@ fn decide_client_peer(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> Resu
         },
         |row| {
             let action = str_at(row, "action");
-            let err = (action == "reject-unauthorized-client")
+            let err = mux::mux_opt_lazy((action == "reject-unauthorized-client")
                 .then_some("unauthorized relay client".to_string())
-                .or_else(|| (action == "reject-missing-host-id").then_some("hostId is required".to_string()))
-                .or_else(|| (action == "reject-missing-device-id").then_some("deviceId is required".to_string()))
-                .or_else(|| {
-                    (action == "reject-host-offline")
-                        .then(|| format!("host {host} is offline"))
+                .or((action == "reject-missing-host-id").then_some("hostId is required".to_string()))
+                .or((action == "reject-missing-device-id").then_some("deviceId is required".to_string())), |value| Some(value), || {
+                    mux::mux2_lazy((action == "reject-host-offline"), (), |_| Some( format!("host {host} is offline")), |_| None)
                 });
-            let close_reason = (action == "reject-host-offline")
-                .then(|| "host offline".to_string())
-                .or_else(|| err.clone());
+            let close_reason = mux::mux2_lazy((action == "reject-host-offline"), (), |_| Some( "host offline".to_string()), |_| None)
+                .or(err.clone());
             json!({
                 "action": action,
                 "rejectCloseCode": row.get("rejectCloseCode").cloned().unwrap_or(Value::Null),
@@ -467,9 +465,7 @@ fn classify_device_stream_frame(
     let frame_type = str_at(&input, "frameType");
     let connection_id = str_at(&input, "connectionDeviceId").trim().to_string();
     let payload_id = str_at(&input, "payloadDeviceId").trim().to_string();
-    let effective = (frame_type == "device-meta")
-        .then(|| (!payload_id.is_empty()).then(|| payload_id.clone()).unwrap_or_else(|| connection_id.clone()))
-        .unwrap_or_else(|| connection_id.clone());
+    let effective = mux::mux2_lazy((frame_type == "device-meta"), (), |_| mux::mux2_lazy((!payload_id.is_empty()), (), |_| payload_id.clone(), |_| connection_id.clone()), |_| connection_id.clone());
     let payload_matches = payload_id.is_empty() || payload_id == connection_id;
     Ok(json!({
         "table": request.table,
@@ -1070,8 +1066,8 @@ fn decide_token_retention(_: &AndroidTraversalRelayColdPolicy, facts: Value) -> 
             let action = str_at(row, "action");
             let retain = (action == "drop-invalid-bucket")
                 .then_some(0)
-                .or_else(|| (action == "prune-oldest-to-quota").then(|| int_at(&facts, "maxPerUser")))
-                .unwrap_or_else(|| int_at(&facts, "bucketLength"));
+                .or(mux::mux2_lazy((action == "prune-oldest-to-quota"), (), |_| Some( int_at(&facts, "maxPerUser")), |_| None))
+                .unwrap_or(int_at(&facts, "bucketLength"));
             json!({ "action": action, "retainCount": retain })
         },
     )

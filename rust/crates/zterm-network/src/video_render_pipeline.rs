@@ -234,11 +234,10 @@ fn enabled_guard_ok(kind: u8, memory: &VideoRenderPipelineMemory) -> bool {
 }
 
 fn enabled_reason(kind: u8, state: &str) -> String {
-    (kind == REASON_LIVE_FOCUS)
-        .then(|| format!("live focus inactive in {state}"))
-        .or_else(|| (kind == REASON_OVERVIEW_CROP).then(|| format!("overview crop inactive in {state}")))
-        .or_else(|| (kind == REASON_FROZEN_FRAME).then(|| format!("frozen frame unavailable in {state}")))
-        .or_else(|| (kind == REASON_ALREADY_IDLE).then(|| "already IDLE".to_string()))
+    mux::mux2_lazy((kind == REASON_LIVE_FOCUS), (), |_| Some( format!("live focus inactive in {state}")), |_| None)
+        .or(mux::mux2_lazy((kind == REASON_OVERVIEW_CROP), (), |_| Some( format!("overview crop inactive in {state}")), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_FROZEN_FRAME), (), |_| Some( format!("frozen frame unavailable in {state}")), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_ALREADY_IDLE), (), |_| Some( "already IDLE".to_string()), |_| None))
         .unwrap_or_default()
 }
 
@@ -262,8 +261,7 @@ fn chip_decide_enabled_ops(
             VideoRenderPipelineEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled)
-                    .then(|| enabled_reason(rule.reason, &request.memory.state)),
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( enabled_reason(rule.reason, &request.memory.state)), |_| None),
             }
         })
         .collect();
@@ -358,18 +356,18 @@ fn reduce_transition(
     let mut next = memory.clone();
     let is_action = |action: u8| rule.action == action;
 
-    let _ = is_action(ACTION_ATTACH).then(|| {
+    let _ = mux::mux2_lazy(is_action(ACTION_ATTACH), (), |_| Some( {
         next.state = rule.to.to_string();
         next.has_frozen_frame = event.has_frozen_frame.unwrap_or(false);
         next.entered_state_at_ms = now_ms;
         next.last_error = None;
-    });
-    let _ = is_action(ACTION_OVERVIEW).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_OVERVIEW), (), |_| Some( {
         next.state = rule.to.to_string();
         next.entered_state_at_ms = now_ms;
         next.last_error = None;
-    });
-    let _ = is_action(ACTION_DECODE_OK).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_DECODE_OK), (), |_| Some( {
         let target = rule.to.to_string();
         let state_changed = cmp::ne(memory.state.as_str(), target.as_str());
         next.state = target;
@@ -379,27 +377,27 @@ fn reduce_transition(
         next.has_frozen_frame = true;
         next.entered_state_at_ms = mux::mux2(state_changed, now_ms, memory.entered_state_at_ms);
         next.last_error = None;
-    });
-    let _ = is_action(ACTION_RECONNECT).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_RECONNECT), (), |_| Some( {
         next.state = rule.to.to_string();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_FAIL).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_FAIL), (), |_| Some( {
         next.state = rule.to.to_string();
         next.entered_state_at_ms = now_ms;
         next.last_error = event
             .message
             .clone()
-            .or_else(|| memory.last_error.clone());
-    });
-    let _ = is_action(ACTION_DETACH).then(|| {
+            .or(memory.last_error.clone());
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_DETACH), (), |_| Some( {
         next = initial_video_render_pipeline_memory(now_ms);
-    });
+    }), |_| None);
 
     let refused = is_action(ACTION_REFUSE);
     VideoRenderPipelineTransitionOutcome {
         memory: mux::mux2_owned(refused, memory.clone(), next),
-        refused_reason: refused.then(|| rule.refusal.to_string()),
+        refused_reason: mux::mux2_lazy(refused, (), |_| Some( rule.refusal.to_string()), |_| None),
     }
 }
 
@@ -420,20 +418,24 @@ fn chip_decide_transition(
         },
         |rule| Ok(*rule),
     );
-    let outcome = matched
-        .map(|rule| reduce_transition(&rule, &facts))
-        .or_else(|err| {
-            (err == "TABLE_NO_MATCH")
-                .then(|| VideoRenderPipelineTransitionOutcome {
+    let outcome = mux::mux_result_lazy(
+        matched,
+        |rule| Ok(reduce_transition(&rule, &facts)),
+        |err| {
+            mux::mux2_owned(
+                err == "TABLE_NO_MATCH",
+                Ok(VideoRenderPipelineTransitionOutcome {
                     memory: facts.memory.clone(),
                     refused_reason: Some(format!(
                         "event {} refused in state {}",
                         facts.event.event_type, facts.memory.state
                     )),
-                })
-                .ok_or(err)
-        })
-        .map_err(str::to_string)?;
+                }),
+                Err(err),
+            )
+        },
+    )
+    .map_err(str::to_string)?;
     Ok(outcome)
 }
 

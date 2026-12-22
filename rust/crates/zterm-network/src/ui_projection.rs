@@ -325,72 +325,63 @@ fn ota_label(kind: u8, request: &UiProjectionOtaButtonRequest) -> String {
         .as_deref()
         .filter(|text| !text.is_empty());
     let available = request.available_version.clone().unwrap_or_default();
-    (kind == LABEL_IDLE)
-        .then(|| {
+    mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux2_lazy((kind == LABEL_IDLE), (), |_| Some( {
             mux::mux2_owned(
                 has_version,
                 format!("检查更新 v{}", request.current_version),
                 "检查更新".to_string(),
             )
-        })
-        .or_else(|| (kind == LABEL_CHECKING).then(|| "检查中…".to_string()))
-        .or_else(|| {
-            (kind == LABEL_UP_TO_DATE).then(|| {
+        }), |_| None)
+        .or(mux::mux2_lazy((kind == LABEL_CHECKING), (), |_| Some( "检查中…".to_string()), |_| None)), |value| Some(value), || {
+            mux::mux2_lazy((kind == LABEL_UP_TO_DATE), (), |_| Some( {
                 mux::mux2_owned(
                     has_version,
                     format!("✓ v{} 最新", request.current_version),
                     "✓ 已是最新".to_string(),
                 )
-            })
-        })
-        .or_else(|| {
-            (kind == LABEL_UPDATE_AVAILABLE)
-                .then(|| format!("⬆ 升级 {available}").trim().to_string())
-        })
-        .or_else(|| {
-            (kind == LABEL_DOWNLOADING).then(|| {
+            }), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((kind == LABEL_UPDATE_AVAILABLE), (), |_| Some( format!("⬆ 升级 {available}").trim().to_string()), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((kind == LABEL_DOWNLOADING), (), |_| Some( {
                 mux::mux2_owned(
                     progress.is_some(),
                     progress.unwrap_or_default().to_string(),
                     format!("下载中 {}%", request.download_percent),
                 )
-            })
-        })
-        .or_else(|| {
-            (kind == LABEL_VERIFYING).then(|| {
+            }), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((kind == LABEL_VERIFYING), (), |_| Some( {
                 mux::mux2_owned(
                     progress.is_some(),
                     progress.unwrap_or_default().to_string(),
                     "解压校验中…".to_string(),
                 )
-            })
-        })
-        .or_else(|| {
-            (kind == LABEL_INSTALLING).then(|| {
+            }), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((kind == LABEL_INSTALLING), (), |_| Some( {
                 mux::mux2_owned(
                     progress.is_some(),
                     progress.unwrap_or_default().to_string(),
                     "安装中…".to_string(),
                 )
-            })
-        })
-        .or_else(|| {
-            (kind == LABEL_RESTARTING).then(|| {
+            }), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((kind == LABEL_RESTARTING), (), |_| Some( {
                 mux::mux2_owned(
                     progress.is_some(),
                     progress.unwrap_or_default().to_string(),
                     "正在自动重启…".to_string(),
                 )
-            })
-        })
-        .or_else(|| {
-            (kind == LABEL_ERROR).then(|| {
+            }), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy((kind == LABEL_ERROR), (), |_| Some( {
                 mux::mux2_owned(
                     has_version,
                     format!("重试更新 v{}", request.current_version),
                     "重试检查更新".to_string(),
                 )
-            })
+            }), |_| None)
         })
         .unwrap_or_default()
 }

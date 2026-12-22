@@ -212,9 +212,7 @@ fn read_strict_integer(value: Option<&Value>) -> Option<f64> {
 
 fn js_number_to_string(value: f64) -> String {
     let integer_like = value.fract() == 0.0 && value.abs() <= MAX_SAFE_INTEGER;
-    integer_like
-        .then(|| (value as i64).to_string())
-        .unwrap_or_else(|| format!("{value}"))
+    mux::mux2_lazy(integer_like, (), |_| (value as i64).to_string(), |_| format!("{value}"))
 }
 
 fn scalar_signature(value: Option<&Value>) -> String {
@@ -224,7 +222,7 @@ fn scalar_signature(value: Option<&Value>) -> String {
     as_string
         .or(as_bool)
         .or(as_number)
-        .unwrap_or_else(|| "null".to_string())
+        .unwrap_or("null".to_string())
 }
 
 fn cursor_signature(cursor: Option<&Value>) -> String {
@@ -312,7 +310,7 @@ fn rejected_frame_repair_range(
     current: Option<&FrameStateSummary>,
     payload: &Value,
 ) -> Option<FrameRepairRange> {
-    state_repair_range(current).or_else(|| payload_frame_repair_range(payload))
+    state_repair_range(current).or(payload_frame_repair_range(payload))
 }
 
 fn rejected(
@@ -333,7 +331,7 @@ fn reject_if(
     condition: bool,
     make: impl FnOnce() -> FrameAssemblyAction,
 ) -> Result<(), FrameAssemblyAction> {
-    condition.then(|| Err(make())).unwrap_or(Ok(()))
+    mux::mux2_lazy(condition, (), |_| Err(make()), |_| Ok(()))
 }
 
 // ---------------------------------------------------------------------------
@@ -353,7 +351,7 @@ fn validate_frame_chunk_metadata(payload: &Value) -> Option<ValidatedFrameChunk>
     let start_index = read_strict_integer(field(obj, "startIndex")).filter(|v| *v >= frame_start_index)?;
     let end_index = read_strict_integer(field(obj, "endIndex"))
         .filter(|v| *v > start_index && *v <= frame_end_index)?;
-    (frame_chunk_count <= frame_end_index - frame_start_index).then(|| ValidatedFrameChunk {
+    mux::mux2_lazy((frame_chunk_count <= frame_end_index - frame_start_index), (), |_| Some( ValidatedFrameChunk {
         frame_key: format!(
             "{}:{}:{}:{}:{}:{}",
             js_number_to_string(revision),
@@ -371,7 +369,7 @@ fn validate_frame_chunk_metadata(payload: &Value) -> Option<ValidatedFrameChunk>
         generated_at,
         start_index,
         end_index,
-    })
+    }), |_| None)
 }
 
 fn frame_metadata_exceeds_resource_limits(payload: &Value) -> bool {
@@ -489,22 +487,22 @@ fn expand_compact_line(line: &Value, cols: usize) -> Vec<Option<NormalizedCell>>
                     .and_then(|items| items.get(2))
                     .filter(|value| !value.is_null())
                     .cloned()
-                    .unwrap_or_else(|| json_number(COMPACT_DEFAULT_FG));
+                    .unwrap_or(json_number(COMPACT_DEFAULT_FG));
                 let bg = arr
                     .and_then(|items| items.get(3))
                     .filter(|value| !value.is_null())
                     .cloned()
-                    .unwrap_or_else(|| json_number(COMPACT_DEFAULT_BG));
+                    .unwrap_or(json_number(COMPACT_DEFAULT_BG));
                 let flags = arr
                     .and_then(|items| items.get(4))
                     .filter(|value| !value.is_null())
                     .cloned()
-                    .unwrap_or_else(|| json_number(COMPACT_DEFAULT_FLAGS));
+                    .unwrap_or(json_number(COMPACT_DEFAULT_FLAGS));
                 let mut cursor = start;
                 while cursor < end {
-                    (cursor >= 0 && (cursor as usize) < cols).then(|| {
+                    mux::mux2_lazy((cursor >= 0 && (cursor as usize) < cols), (), |_| Some( {
                         styles[cursor as usize] = (fg.clone(), bg.clone(), flags.clone());
-                    });
+                    }), |_| None);
                     cursor += 1;
                 }
             }
@@ -545,7 +543,7 @@ fn expand_compact_line(line: &Value, cols: usize) -> Vec<Option<NormalizedCell>>
             flags_v: Some(flags.clone()),
             width_v: Some(json_number(width as i64)),
         });
-        (width == 2 && col + 1 < cols).then(|| {
+        mux::mux2_lazy((width == 2 && col + 1 < cols), (), |_| Some( {
             cells[col + 1] = Some(NormalizedCell {
                 char_v: Some(json_number(32)),
                 fg_v: Some(fg.clone()),
@@ -553,7 +551,7 @@ fn expand_compact_line(line: &Value, cols: usize) -> Vec<Option<NormalizedCell>>
                 flags_v: Some(flags.clone()),
                 width_v: Some(json_number(0)),
             });
-        });
+        }), |_| None);
         col += width;
         index += 1;
     }
@@ -571,7 +569,7 @@ fn legacy_cells(value: Option<&Value>) -> Vec<Option<NormalizedCell>> {
 fn normalize_wire_line(line: &Value, cols: usize) -> Option<NormalizedLine> {
     let obj = line.as_object();
     let is_compact = field(obj, "t").and_then(Value::as_str).is_some();
-    let compact_line = is_compact.then(|| {
+    let compact_line = mux::mux2_lazy(is_compact, (), |_| Some( {
         let index = field(obj, "i")
             .and_then(Value::as_f64)
             .map(|value| value.floor().max(0.0))
@@ -580,8 +578,8 @@ fn normalize_wire_line(line: &Value, cols: usize) -> Option<NormalizedLine> {
             index,
             cells: expand_compact_line(line, cols),
         }
-    });
-    compact_line.or_else(|| {
+    }), |_| None);
+    mux::mux_opt_lazy(compact_line, |value| Some(value), || {
         let map = obj?;
         let raw_index = map.get("index").and_then(Value::as_f64).filter(|v| v.is_finite())?;
         Some(NormalizedLine {
@@ -722,7 +720,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
     let retained_current = current.filter(|_| !incoming_supersedes);
     let repair_revision = retained_current
         .map(|state| state.revision)
-        .or_else(|| payload_revision.filter(|revision| *revision > 0.0));
+        .or(payload_revision.filter(|revision| *revision > 0.0));
     let has_chunk_count_key = payload_obj.is_some_and(|map| map.contains_key("frameChunkCount"));
     let has_chunk_window_metadata = payload_obj.is_some_and(|map| {
         ["frameStartIndex", "frameEndIndex", "frameChunkIndex"]
@@ -824,7 +822,7 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
             invalid_chunk_revision,
         )
     })?;
-    let chunk = chunk.unwrap_or_else(|| unreachable!());
+    let chunk = mux::mux_opt_lazy(chunk, |value| value, || unreachable!());
 
     let mismatch_state = retained_current.filter(|state| state.frame_key != chunk.frame_key);
     let mismatch_stale = mismatch_state.is_some_and(|state| chunk.revision < state.revision);
@@ -846,12 +844,9 @@ fn decide_assemble(req: &FrameAssembleRequest) -> Result<FrameAssemblyAction, Fr
         )
     })?;
     let mismatch_newer = mismatch_state.is_some_and(|state| chunk.revision > state.revision);
-    let superseded_frame_key = mismatch_newer
-        .then(|| mismatch_state.map(|state| state.frame_key.clone()))
-        .flatten()
-        .or_else(|| {
-            incoming_supersedes
-                .then(|| current.map(|state| state.frame_key.clone()))
+    let superseded_frame_key = mux::mux_opt_lazy(mux::mux2_lazy(mismatch_newer, (), |_| Some( mismatch_state.map(|state| state.frame_key.clone())), |_| None)
+        .flatten(), |value| Some(value), || {
+            mux::mux2_lazy(incoming_supersedes, (), |_| Some( current.map(|state| state.frame_key.clone())), |_| None)
                 .flatten()
         });
     let effective_state: Option<&FrameStateSummary> =
@@ -1086,7 +1081,11 @@ fn chip_decide_frame_assemble_action(
     _cold: &TerminalColdPolicy,
     facts: FrameAssembleFacts,
 ) -> Result<FrameAssemblyAction, String> {
-    Ok(decide_assemble(&facts.request).unwrap_or_else(|action| action))
+    Ok(mux::mux_result_lazy(
+        decide_assemble(&facts.request),
+        |action| action,
+        |action| action,
+    ))
 }
 
 #[derive(Debug, Clone)]

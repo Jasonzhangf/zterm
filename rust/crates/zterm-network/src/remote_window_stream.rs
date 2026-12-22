@@ -8,6 +8,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 
@@ -163,12 +164,12 @@ fn reason_for_op(code: u8, memory: &StreamMemory, has_target: bool) -> String {
     let retry_reason = format!("cannot retry in {}", memory.state);
     (code == 0)
         .then_some(load_targets)
-        .or_else(|| (code == 1).then(|| (!has_target).then_some(start_no_target).unwrap_or(start_state)))
-        .or_else(|| (code == 2).then_some(switch_reason))
-        .or_else(|| (code == 3).then_some(takeover_reason))
-        .or_else(|| (code == 4).then_some(stop_reason))
-        .or_else(|| (code == 5).then_some(cleanup_reason))
-        .or_else(|| (code == 6).then(|| memory.occupied_by_other.then_some(occupied_reason).unwrap_or(retry_reason)))
+        .or(mux::mux2_lazy((code == 1), (), |_| Some( (!has_target).then_some(start_no_target).unwrap_or(start_state)), |_| None))
+        .or((code == 2).then_some(switch_reason))
+        .or((code == 3).then_some(takeover_reason))
+        .or((code == 4).then_some(stop_reason))
+        .or((code == 5).then_some(cleanup_reason))
+        .or(mux::mux2_lazy((code == 6), (), |_| Some( memory.occupied_by_other.then_some(occupied_reason).unwrap_or(retry_reason)), |_| None))
         .unwrap_or_default()
 }
 
@@ -187,7 +188,7 @@ fn chip_decide_enabled_ops(
             StreamEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: (!enabled).then(|| reason_for_op(rule.reason_code, &request.memory, request.has_target)),
+                reason: mux::mux2_lazy((!enabled), (), |_| Some( reason_for_op(rule.reason_code, &request.memory, request.has_target)), |_| None),
             }
         })
         .collect();
@@ -316,69 +317,61 @@ fn chip_decide_stream_transition(
         let to = rule.to.to_string();
         let start_target = facts.event.target_id.clone();
         let start_stream = facts.event.stream_id.clone();
-        let stop_reason = await_cleanup
-            .then(|| "等待远端确认释放串流资源".to_string())
-            .unwrap_or_else(|| "立即停止串流并回收资源".to_string());
-        let cleanup_reason = (event_type == "CLEANUP_CONFIRMED")
-            .then(|| "远端已确认释放资源".to_string())
-            .unwrap_or_else(|| "清理确认超时，强制收口回 IDLE".to_string());
+        let stop_reason = mux::mux2_lazy(await_cleanup, (), |_| "等待远端确认释放串流资源".to_string(), |_| "立即停止串流并回收资源".to_string());
+        let cleanup_reason = mux::mux2_lazy((event_type == "CLEANUP_CONFIRMED"), (), |_| "远端已确认释放资源".to_string(), |_| "清理确认超时，强制收口回 IDLE".to_string());
         let failure_message = facts
             .event
             .message
             .clone()
-            .unwrap_or_else(|| "stream error".to_string());
-        let reason = (rule.emit == 0).then(|| "加载可串流窗口列表".to_string());
-        let reason = reason.or_else(|| (rule.emit == 1).then(|| "窗口列表加载完成".to_string()));
-        let reason = reason.or_else(|| (rule.emit == 2).then(|| "强制接管并重建串流".to_string()));
-        let reason = reason.or_else(|| (rule.emit == 3).then(|| "开始建立远程窗口串流".to_string()));
-        let reason = reason.or_else(|| (rule.emit == 4).then(|| "切换远程窗口目标".to_string()));
-        let reason = reason.or_else(|| (rule.emit == 5).then(|| "信令协商完成，等待首帧视频".to_string()));
-        let reason = reason.or_else(|| (rule.emit == 6).then(|| "首帧已渲染，进入稳定串流".to_string()));
-        let reason = reason.or_else(|| (rule.emit == 7).then(|| "目标被其他设备占用，停止自动重试并等待用户决定是否接管".to_string()));
-        let reason = reason.or_else(|| (rule.emit == 8).then(|| failure_message.clone()));
-        let reason = reason.or_else(|| (rule.emit == 9).then(|| stop_reason.clone()));
-        let reason = reason.or_else(|| (rule.emit == 10).then(|| cleanup_reason.clone()));
-        let reason = reason.or_else(|| (rule.emit == 11).then(|| "从错误态重新建立串流".to_string())).unwrap_or_default();
+            .unwrap_or("stream error".to_string());
+        let reason = mux::mux2_lazy((rule.emit == 0), (), |_| Some( "加载可串流窗口列表".to_string()), |_| None);
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 1), (), |_| Some( "窗口列表加载完成".to_string()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 2), (), |_| Some( "强制接管并重建串流".to_string()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 3), (), |_| Some( "开始建立远程窗口串流".to_string()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 4), (), |_| Some( "切换远程窗口目标".to_string()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 5), (), |_| Some( "信令协商完成，等待首帧视频".to_string()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 6), (), |_| Some( "首帧已渲染，进入稳定串流".to_string()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 7), (), |_| Some( "目标被其他设备占用，停止自动重试并等待用户决定是否接管".to_string()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 8), (), |_| Some( failure_message.clone()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 9), (), |_| Some( stop_reason.clone()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 10), (), |_| Some( cleanup_reason.clone()), |_| None));
+        let reason = reason.or(mux::mux2_lazy((rule.emit == 11), (), |_| Some( "从错误态重新建立串流".to_string()), |_| None)).unwrap_or_default();
         let mut next = facts.memory.clone();
         next.state = to.clone();
         next.entered_state_at_ms = facts.now_ms;
         let is_start = logic::or(rule.emit == 2, rule.emit == 3);
-        let _ = is_start.then(|| {
+        let _ = mux::mux2_lazy(is_start, (), |_| Some( {
             next.active_target_id = start_target.clone();
             next.stream_id = start_stream.clone();
-        });
-        let _ = (rule.emit == 4).then(|| {
+        }), |_| None);
+        let _ = mux::mux2_lazy((rule.emit == 4), (), |_| Some( {
             next.active_target_id = start_target.clone();
             next.stream_id = start_stream.clone();
-        });
-        let _ = (rule.emit == 11).then(|| {
+        }), |_| None);
+        let _ = mux::mux2_lazy((rule.emit == 11), (), |_| Some( {
             next.active_target_id = start_target.clone();
             next.stream_id = start_stream.clone();
-        });
-        let _ = logic::or(logic::or(rule.emit == 2, logic::or(rule.emit == 3, logic::or(rule.emit == 4, rule.emit == 6))), logic::or(rule.emit == 11, logic::or(rule.emit == 8, logic::or(rule.emit == 9, rule.emit == 10))))
-            .then(|| next.occupied_by_other = false)
-            .or_else(|| (rule.emit == 7).then(|| next.occupied_by_other = true));
-        let _ = logic::or(rule.emit == 7, rule.emit == 8).then(|| next.stream_id = None);
-        let _ = (rule.emit == 9)
-            .then(|| {
-                next.stream_id = (to != "IDLE").then(|| next.stream_id.clone()).flatten();
-            });
-        let _ = (rule.emit == 10).then(|| next.stream_id = None);
-        let _ = logic::or(logic::or(rule.emit == 2, logic::or(rule.emit == 3, rule.emit == 4)), logic::or(rule.emit == 6, rule.emit == 11))
-            .then(|| next.error_message = None);
-        let _ = logic::or(logic::or(rule.emit == 0, rule.emit == 2), logic::or(logic::or(rule.emit == 3, rule.emit == 9), rule.emit == 10))
-            .then(|| next.error_message = None);
-        let _ = (rule.emit == 7).then(|| {
+        }), |_| None);
+        let _ = mux::mux2_lazy(logic::or(logic::or(rule.emit == 2, logic::or(rule.emit == 3, logic::or(rule.emit == 4, rule.emit == 6))), logic::or(rule.emit == 11, logic::or(rule.emit == 8, logic::or(rule.emit == 9, rule.emit == 10)))), (), |_| Some( next.occupied_by_other = false), |_| None)
+            .or(mux::mux2_lazy((rule.emit == 7), (), |_| Some( next.occupied_by_other = true), |_| None));
+        let _ = mux::mux2_lazy(logic::or(rule.emit == 7, rule.emit == 8), (), |_| Some( next.stream_id = None), |_| None);
+        let _ = mux::mux2_lazy((rule.emit == 9), (), |_| Some( {
+                next.stream_id = mux::mux2_lazy((to != "IDLE"), (), |_| Some( next.stream_id.clone()), |_| None).flatten();
+            }), |_| None);
+        let _ = mux::mux2_lazy((rule.emit == 10), (), |_| Some( next.stream_id = None), |_| None);
+        let _ = mux::mux2_lazy(logic::or(logic::or(rule.emit == 2, logic::or(rule.emit == 3, rule.emit == 4)), logic::or(rule.emit == 6, rule.emit == 11)), (), |_| Some( next.error_message = None), |_| None);
+        let _ = mux::mux2_lazy(logic::or(logic::or(rule.emit == 0, rule.emit == 2), logic::or(logic::or(rule.emit == 3, rule.emit == 9), rule.emit == 10)), (), |_| Some( next.error_message = None), |_| None);
+        let _ = mux::mux2_lazy((rule.emit == 7), (), |_| Some( {
             next.error_message = Some(
                 facts
                     .event
                     .message
                     .clone()
                     .filter(|message| !message.is_empty())
-                    .unwrap_or_else(|| "当前窗口正在被其他设备串流".to_string()),
+                    .unwrap_or("当前窗口正在被其他设备串流".to_string()),
             );
-        });
-        let _ = (rule.emit == 8).then(|| next.error_message = Some(failure_message.clone()));
+        }), |_| None);
+        let _ = mux::mux2_lazy((rule.emit == 8), (), |_| Some( next.error_message = Some(failure_message.clone())), |_| None);
         next.last_transition_reason = Some(reason.clone());
         StreamTransitionOutcome {
             ok: true,
@@ -454,7 +447,7 @@ fn chip_decide_legacy_phase(
         |rule| Ok(rule.phase.to_string()),
         "error".to_string(),
     )
-    .unwrap_or_else(|_| "error".to_string());
+    .unwrap_or("error".to_string());
     Ok(LegacyPhaseOutcome { phase })
 }
 

@@ -8,6 +8,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -87,11 +88,9 @@ fn matches_transition(
 
 fn reduce_transition(memory: &RecoveryMemory, spec: &TransitionSpecRow) -> TransitionEvaluation {
     let is_refuse = spec.refuse.is_some();
-    let next_state = spec.to.clone().unwrap_or_else(|| memory.state.clone());
+    let next_state = spec.to.clone().unwrap_or(memory.state.clone());
     let next_attempt = spec.reduce.as_deref().map_or(memory.attempt, |op| {
-        cmp::eq(op, "increment")
-            .then(|| memory.attempt + 1)
-            .unwrap_or(0)
+        mux::mux2_lazy(cmp::eq(op, "increment"), (), |_| memory.attempt + 1, |_| 0)
     });
     let reduced = RecoveryMemory {
         state: next_state,
@@ -99,7 +98,7 @@ fn reduce_transition(memory: &RecoveryMemory, spec: &TransitionSpecRow) -> Trans
     };
     TransitionEvaluation {
         matched: true,
-        memory: is_refuse.then(|| memory.clone()).unwrap_or(reduced),
+        memory: mux::mux2_lazy(is_refuse, (), |_| memory.clone(), |_| reduced),
         refused_reason: spec.refuse.clone(),
     }
 }

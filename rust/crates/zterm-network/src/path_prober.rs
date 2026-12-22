@@ -402,7 +402,7 @@ fn chip_apply_probe_record(
                 .error
                 .clone()
                 .filter(|e| !e.is_empty())
-                .unwrap_or_else(|| "probe failed".to_string()),
+                .unwrap_or("probe failed".to_string()),
         ),
         history: facts.history,
     };

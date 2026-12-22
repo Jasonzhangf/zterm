@@ -7,6 +7,7 @@
 //! `pipeline_runtime` chips with cold margin/gap thresholds.
 
 use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use std::collections::HashMap;
 
@@ -155,22 +156,22 @@ fn chip_pack_row_major(
 
     for window in facts.windows {
         let needs_wrap = (col > 0).then_some(cursor_x + window.w > max_x + 0.5).unwrap_or(false);
-        let _ = needs_wrap.then(|| {
+        let _ = mux::mux2_lazy(needs_wrap, (), |_| Some( {
             row += 1;
             col = 0;
             cursor_x = layout.main_x;
             cursor_y += row_max_h + rule.tile_gap;
             row_max_h = layout.slot_h;
-        });
+        }), |_| None);
         let overflows = (cursor_y + window.h > max_y + 0.5) || (cursor_x + window.w > max_x + 0.5);
-        let rect = (!overflows).then(|| StagePackRect {
+        let rect = mux::mux2_lazy((!overflows), (), |_| Some( StagePackRect {
             x: cursor_x,
             y: cursor_y,
             w: window.w,
             h: window.h,
             row,
             col,
-        });
+        }), |_| None);
         let is_placed = rect.is_some();
         let _ = rect.map(|placed_rect| {
             placed.push(PlacedStageWindow {
@@ -182,12 +183,12 @@ fn chip_pack_row_major(
             row_max_h = row_max_h.max(window.h);
             col += 1;
         });
-        let _ = (!is_placed).then(|| {
+        let _ = mux::mux2_lazy((!is_placed), (), |_| Some( {
             overflow.push(StageWindowKey {
                 pid: window.pid,
                 window_id: window.window_id,
             });
-        });
+        }), |_| None);
     }
     Ok(RowMajorPackOutcome { placed, overflow })
 }
@@ -275,7 +276,7 @@ fn slot_base_rect(
     let cols = layout.cols_per_row.max(1);
     let row = slot_index / cols;
     let col = slot_index % cols;
-    (slot_index < capacity).then(|| StagePackRect {
+    mux::mux2_lazy((slot_index < capacity), (), |_| Some( StagePackRect {
         x: layout.main_x + (col as f64) * (layout.slot_w + rule.tile_gap),
         y: layout.main_y
             + rule.top_menu_margin
@@ -284,7 +285,7 @@ fn slot_base_rect(
         h: layout.slot_h,
         row,
         col,
-    })
+    }), |_| None)
 }
 
 fn chip_prepare_fixed_slot_pack(
@@ -324,28 +325,26 @@ fn chip_pack_fixed_slots(
 
     for window in facts.windows {
         let rect = window.base.and_then(|base| {
-            let prev_row_bottom = (base.row > 0)
-                .then(|| {
+            let prev_row_bottom = mux::mux2_lazy((base.row > 0), (), |_| {
                     row_bottom_edge
                         .get(&(base.row - 1))
                         .map(|bottom| bottom + rule.tile_gap)
                         .unwrap_or(base.y)
-                })
-                .unwrap_or(base.y);
+                }, |_| base.y);
             let y = base.y.max(prev_row_bottom);
             let x = row_right_edge
                 .get(&base.row)
                 .map(|right| base.x.max(right + rule.tile_gap))
                 .unwrap_or(base.x);
             let fits = !(x + window.w > max_x + 0.5 || y + window.h > max_y + 0.5);
-            fits.then(|| StagePackRect {
+            mux::mux2_lazy(fits, (), |_| Some( StagePackRect {
                 x,
                 y,
                 w: window.w,
                 h: window.h,
                 row: base.row,
                 col: base.col,
-            })
+            }), |_| None)
         });
         let is_placed = rect.is_some();
         let _ = rect.map(|placed_rect| {
@@ -365,12 +364,12 @@ fn chip_pack_fixed_slots(
                 rect: placed_rect,
             });
         });
-        let _ = (!is_placed).then(|| {
+        let _ = mux::mux2_lazy((!is_placed), (), |_| Some( {
             overflow.push(StageWindowKey {
                 pid: window.pid,
                 window_id: window.window_id,
             });
-        });
+        }), |_| None);
     }
     Ok(FixedSlotPackOutcome { placed, overflow })
 }
