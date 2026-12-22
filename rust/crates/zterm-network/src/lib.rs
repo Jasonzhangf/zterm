@@ -53,6 +53,7 @@ pub mod cli_slot_cli;
 pub mod cli_account_client;
 pub mod cli_app_messaging;
 pub mod cli_daemon_management;
+pub mod cli_terminal_session;
 pub mod cli_sync;
 pub mod hub_policy;
 pub mod remote_window_stream;

@@ -232,6 +232,14 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::cli_terminal_session::{
+    cli_terminal_session_connection_event_chips, cli_terminal_session_exit_synthesis_chips,
+    cli_terminal_session_local_command_chips, cli_terminal_session_stage_failure_chips,
+    CliSessionConnectionEventRequest, CliSessionLocalCommandRouteOutput,
+    CliSessionLocalCommandRouteRequest, CliSessionStageFailureOutput,
+    CliSessionStageFailureRequest, CliSessionTerminalExitOutput,
+    CliSessionTerminalExitRequest, DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY,
+};
 use zterm_network::cli_daemon_management::{
     cli_daemon_management_native_probe_chips, cli_daemon_management_payload_compat_chips,
     cli_daemon_management_public_manifest_chips, cli_daemon_management_readonly_preflight_chips,
@@ -1658,6 +1666,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_daemon_management_readonly_preflight" => {
             let r: CliDaemonReadOnlyPreflightRequest = parse(req)?;
             let out: CliDaemonReadOnlyPreflightOutput = cli_daemon_management_readonly_preflight_chips().run(&DEFAULT_CLI_DAEMON_MANAGEMENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_terminal_session_local_command" => {
+            let r: CliSessionLocalCommandRouteRequest = parse(req)?;
+            let out: CliSessionLocalCommandRouteOutput = cli_terminal_session_local_command_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_terminal_session_connection_event" => {
+            let r: CliSessionConnectionEventRequest = parse(req)?;
+            let out: String = cli_terminal_session_connection_event_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_terminal_session_exit_synthesis" => {
+            let r: CliSessionTerminalExitRequest = parse(req)?;
+            let out: CliSessionTerminalExitOutput = cli_terminal_session_exit_synthesis_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_terminal_session_stage_failure" => {
+            let r: CliSessionStageFailureRequest = parse(req)?;
+            let out: CliSessionStageFailureOutput = cli_terminal_session_stage_failure_chips().run(&DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_mirror_effective_bounds" => {
