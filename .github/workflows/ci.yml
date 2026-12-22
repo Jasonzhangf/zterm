@@ -212,10 +212,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Fetch AppSDK 0.1.0019 / DAGPipe 0.4.0 SDK
+      - name: Fetch AppSDK 0.1.0031 / DAGPipe 0.4.0 SDK
         run: |
           git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout b2ef3b323718b2ed142a004e2fdfe24ab4473bc3
+          git -C "$RUNNER_TEMP/appsdk" checkout d2a0936ace2f31b556a3468b269fff819463410d
           echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/appsdk/dagpipe" >> "$GITHUB_ENV"
           DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
@@ -224,7 +224,7 @@ jobs:
           cargo install --path "$RUNNER_TEMP/appsdk/dagpipe" --locked
           cargo install --path "$RUNNER_TEMP/appsdk/rust" --locked
 
-      - name: Verify V1 and repo AppSDK 0.1.0019 contracts and ledgers
+      - name: Verify V1 and repo AppSDK 0.1.0031 contracts and ledgers
         run: |
           node ./scripts/check-v1-appsdk-governance.mjs --require-appsdk-cli
           node ./scripts/check-repo-appsdk-governance.mjs --require-appsdk-cli
@@ -286,11 +286,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Link AppSDK 0.1.0019 / DAGPipe 0.4.0 SDK for native streaming and daemon crates
+      - name: Link AppSDK 0.1.0031 / DAGPipe 0.4.0 SDK for native streaming and daemon crates
         if: ${{ needs.detect-changes.outputs.rust == 'true' }}
         run: |
           git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
-          git -C "$RUNNER_TEMP/appsdk" checkout b2ef3b323718b2ed142a004e2fdfe24ab4473bc3
+          git -C "$RUNNER_TEMP/appsdk" checkout d2a0936ace2f31b556a3468b269fff819463410d
           DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
       - name: Exercise native streaming tables, semantic chips, and daemon-lite

@@ -9,7 +9,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::operators::{cmp, logic, lut, mux};
+use pipeline_runtime::operators::{arith, cmp, logic, lut, mux};
 use serde::{Deserialize, Serialize};
 
 const STATE_FIT_WIDTH_CENTERED: &str = "FIT_WIDTH_CENTERED";
@@ -208,8 +208,7 @@ pub struct ViewportZoomPanTransitionOutcome {
 }
 
 fn clamp_f64(value: f64, min: f64, max: f64) -> f64 {
-    let lower = mux::mux2(cmp::lt(value, min), min, value);
-    mux::mux2(cmp::gt(lower, max), max, lower)
+    arith::clamp_f64(value, min, max)
 }
 
 fn resolve_base_state(display_mode: &str, scale: f64, ime_lift_px: f64) -> String {

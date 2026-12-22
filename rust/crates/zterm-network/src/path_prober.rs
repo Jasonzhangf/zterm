@@ -197,15 +197,15 @@ pub const DEFAULT_PATH_PROBER_COLD_POLICY: PathProberColdPolicy = PathProberCold
 };
 
 fn js_round(value: f64) -> f64 {
-    (value + 0.5).floor()
+    arith::round_decimals_f64(value, 0, arith::RoundMode::HalfTowardPosInf)
 }
 
 fn round_to_2(value: f64) -> f64 {
-    js_round(value * 100.0) / 100.0
+    arith::round_decimals_f64(value, 2, arith::RoundMode::HalfTowardPosInf)
 }
 
 fn clamp_f64(value: f64, low: f64, high: f64) -> f64 {
-    value.max(low).min(high)
+    arith::clamp_f64(value, low, high)
 }
 
 pub fn static_preference_weight(kind: MachinePathKind) -> f64 {

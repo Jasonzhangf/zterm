@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const EXPECTED_APPSDK_UPSTREAM_COMMIT = "b2ef3b323718b2ed142a004e2fdfe24ab4473bc3";
+export const EXPECTED_APPSDK_UPSTREAM_COMMIT = "d2a0936ace2f31b556a3468b269fff819463410d";
 export const EXPECTED_TABLE_ENGINE_REV = "ae45194cbfd7a55b6878e9078e9730a4e0630902";
 
 export const FORBIDDEN_LAYER_DIRS = new Set([

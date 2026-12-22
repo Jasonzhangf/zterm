@@ -1088,28 +1088,7 @@ fn playout_delay(cold: &RemoteWindowSemanticsColdPolicy, request: &PlayoutDelayR
 }
 
 fn parse_ipv4(ip: &str) -> Option<[u8; 4]> {
-    let parts: Vec<&str> = ip.split('.').collect();
-    (parts.len() == 4).then(|| {
-        let parsed: Vec<Option<u8>> = parts
-            .iter()
-            .map(|part| {
-                (!part.is_empty())
-                    .then(|| part.parse::<u8>().ok())
-                    .flatten()
-            })
-            .collect();
-        parsed
-            .iter()
-            .all(|octet| octet.is_some())
-            .then(|| {
-                [
-                    parsed[0].unwrap_or(0),
-                    parsed[1].unwrap_or(0),
-                    parsed[2].unwrap_or(0),
-                    parsed[3].unwrap_or(0),
-                ]
-            })
-    }).flatten()
+    pipeline_runtime::operators::parse_gate::parse_ipv4_octets(ip)
 }
 
 fn is_private_lan_ipv4(ip: &str) -> bool {

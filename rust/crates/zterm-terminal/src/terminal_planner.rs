@@ -10,7 +10,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
-use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::{logic, lut, range};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -190,19 +190,29 @@ fn sort_gap_ranges(ranges: Vec<TerminalGapRange>) -> Vec<TerminalGapRange> {
     sorted
 }
 
-fn fold_merge_gap_ranges(sorted: Vec<TerminalGapRange>) -> Vec<TerminalGapRange> {
-    let mut merged: Vec<TerminalGapRange> = Vec::new();
-    for range in sorted {
-        let start = range.start_index;
-        let end = range.end_index;
-        let merged_into_tail = merged.last_mut().and_then(|current| {
-            (start <= current.end_index).then(|| {
-                current.end_index = current.end_index.max(end);
-            })
-        });
-        merged_into_tail.unwrap_or_else(|| merged.push(range));
+fn to_range_u32(start_index: f64, end_index: f64) -> range::RangeU32 {
+    range::RangeU32::new(
+        start_index.max(0.0) as u32,
+        end_index.max(0.0) as u32,
+    )
+}
+
+fn from_range_u32(value: range::RangeU32) -> TerminalGapRange {
+    TerminalGapRange {
+        start_index: value.start as f64,
+        end_index: value.end as f64,
     }
-    merged
+}
+
+fn fold_merge_gap_ranges(sorted: Vec<TerminalGapRange>) -> Vec<TerminalGapRange> {
+    let ranges: Vec<range::RangeU32> = sorted
+        .iter()
+        .map(|range| to_range_u32(range.start_index, range.end_index))
+        .collect();
+    range::merge_ranges(&ranges)
+        .into_iter()
+        .map(from_range_u32)
+        .collect()
 }
 
 fn merge_gap_ranges_js(ranges: Vec<TerminalGapRange>) -> Vec<TerminalGapRange> {
@@ -224,18 +234,14 @@ fn collect_intersecting_gap_ranges_pure(
     start_index: f64,
     end_index: f64,
 ) -> Vec<TerminalGapRange> {
-    let active = end_index > start_index;
-    active
-        .then(|| {
-            gaps.iter()
-                .map(|range| TerminalGapRange {
-                    start_index: start_index.max(range.start_index),
-                    end_index: end_index.min(range.end_index),
-                })
-                .filter(|range| range.end_index > range.start_index)
-                .collect()
-        })
-        .unwrap_or_default()
+    let ranges: Vec<range::RangeU32> = gaps
+        .iter()
+        .map(|gap| to_range_u32(gap.start_index, gap.end_index))
+        .collect();
+    range::clip_ranges(&ranges, to_range_u32(start_index, end_index))
+        .into_iter()
+        .map(from_range_u32)
+        .collect()
 }
 
 fn resolve_requested_window_values(
