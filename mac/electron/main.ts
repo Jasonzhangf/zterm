@@ -1479,7 +1479,15 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
           mkdirSync(storagePaths.shareDir, { recursive: true });
           const existingStorage = readStorageGlobalClipboardEntries(storagePaths);
           const persistedRecord = persistGlobalClipboardAssetIfNeeded(normalized, storagePaths);
-          const nextStorage = mergeGlobalClipboardRecords([persistedRecord, ...existingStorage], GLOBAL_CLIPBOARD_MAX_ITEMS);
+          const nextStorage = mergeGlobalClipboardRecords([persistedRecord, ...existingStorage], GLOBAL_CLIPBOARD_MAX_ITEMS)
+            .map((entry) => (
+              entry.assetRelPath
+                ? (() => {
+                    const { imagePngBase64: _stripped, ...rest } = entry;
+                    return rest;
+                  })()
+                : entry
+            ));
           writeJsonArrayFile(storagePaths.filePath, nextStorage);
           mergedResult = mergeGlobalClipboardRecords(
             [normalized, ...nextLocal, ...readStorageGlobalClipboardEntries(storagePaths)],

@@ -331,4 +331,98 @@ describe('usePanelDropAndPaste', () => {
     expect(onDeliverText).toHaveBeenCalledWith('pasted text');
     expect(onFocusTarget).toHaveBeenCalledTimes(3);
   });
+
+  it('skips onPaste when event.defaultPrevented is already true', () => {
+    const onFocusTarget = vi.fn();
+    const onDeliverText = vi.fn();
+    const onDeliverImage = vi.fn();
+    const { result } = renderHook(() =>
+      usePanelDropAndPaste({
+        onFocusTarget,
+        onDeliverText,
+        onDeliverImage,
+      }),
+    );
+
+    const preventedEvent = {
+      ...createMockPasteEvent({
+        data: { 'text/plain': 'already handled' },
+      }),
+      defaultPrevented: true,
+    } as unknown as ReactClipboardEvent<HTMLElement> & {
+      preventDefault: ReturnType<typeof vi.fn>;
+    };
+
+    act(() => {
+      result.current.pasteHandler.onPaste(preventedEvent);
+    });
+
+    expect(preventedEvent.preventDefault).not.toHaveBeenCalled();
+    expect(onFocusTarget).not.toHaveBeenCalled();
+    expect(onDeliverText).not.toHaveBeenCalled();
+    expect(onDeliverImage).not.toHaveBeenCalled();
+  });
+
+  it('suppresses image drag overlay and ignores image drop/paste when allowImage is false', () => {
+    const onFocusTarget = vi.fn();
+    const onDeliverImage = vi.fn();
+    const onDeliverText = vi.fn();
+    const imageFile = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', {
+      type: 'image/png',
+    });
+
+    const { result } = renderHook(() =>
+      usePanelDropAndPaste({
+        targetTitle: 'Terminal',
+        allowImage: false,
+        onFocusTarget,
+        onDeliverImage,
+        onDeliverText,
+      }),
+    );
+
+    const dragEnter = createMockDragEvent({
+      types: ['Files'],
+      items: [{ kind: 'file', type: 'image/png' }],
+    });
+    const dragOver = createMockDragEvent({
+      types: ['Files'],
+      items: [{ kind: 'file', type: 'image/png' }],
+    });
+    const externalImageDrop = createMockDragEvent({
+      types: ['Files'],
+      files: [imageFile],
+    });
+    const hubImageDrop = createMockDragEvent({
+      types: [ZTERM_TRANSFER_ITEM_MIME],
+      data: {
+        [ZTERM_TRANSFER_ITEM_MIME]: JSON.stringify({
+          kind: 'image',
+          imagePngBase64: 'iVBORw0KGgo=',
+        }),
+      },
+    });
+    const imagePaste = createMockPasteEvent({
+      items: [{ kind: 'file', type: 'image/png', getAsFile: () => imageFile }],
+      data: { 'text/plain': 'should not fall through to text' },
+    });
+
+    act(() => {
+      result.current.dropHandlers.onDragEnter(dragEnter);
+      result.current.dropHandlers.onDragOver(dragOver);
+      result.current.dropHandlers.onDrop(externalImageDrop);
+      result.current.dropHandlers.onDrop(hubImageDrop);
+      result.current.pasteHandler.onPaste(imagePaste);
+    });
+
+    expect(result.current.dragActive).toBe(false);
+    expect(dragEnter.preventDefault).not.toHaveBeenCalled();
+    expect(dragOver.preventDefault).not.toHaveBeenCalled();
+    expect(externalImageDrop.preventDefault).not.toHaveBeenCalled();
+    expect(hubImageDrop.preventDefault).not.toHaveBeenCalled();
+    expect(imagePaste.preventDefault).not.toHaveBeenCalled();
+    expect(onFocusTarget).not.toHaveBeenCalled();
+    expect(onDeliverImage).not.toHaveBeenCalled();
+    expect(onDeliverText).not.toHaveBeenCalled();
+  });
 });

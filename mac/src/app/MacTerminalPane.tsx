@@ -39,6 +39,7 @@ import {
   type MacRemoteTiledSlotProp,
 } from './remote-window/MacRemoteWindowStage';
 import { PanelDropOverlay } from '../components/PanelDropOverlay';
+import { uploadFileToRemoteDownloads } from './remote-window/mac-remote-window-stage-helpers';
 import { usePanelDropAndPaste } from './remote-window/usePanelDropAndPaste';
 import { MacPanelScreenshot, type PanelScreenshotStream } from './MacPanelScreenshot';
 import { MinimalIcon } from '../components/MinimalIcon';
@@ -407,9 +408,76 @@ export function MacTerminalPane({
     setSwitchingHost((prev) => !prev);
   }, []);
 
+  const deliverTerminalExternalFile = useCallback(async (file: File) => {
+    if (!runtimeKey || !file) return;
+    if (activeTab?.kind === 'connection') {
+      const runtime = runtimeRegistry.getRuntime(runtimeKey);
+      if (!runtime) return;
+      const rawHost = activeTarget?.bridgeHost?.trim() || '';
+      const rawPort = activeTarget?.bridgePort;
+      const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+      const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
+        ? `http://${bracketedHost}:${rawPort}`
+        : undefined;
+      const httpToken = activeTarget?.authToken?.trim() || bridgeSettings.targetAuthToken?.trim() || undefined;
+      try {
+        const { remotePath } = await uploadFileToRemoteDownloads(
+          (msg) => runtime.sendRawJson(msg),
+          file,
+          { httpBaseUrl, httpToken },
+        );
+        runtimeRegistry.sendInput(runtimeKey, remotePath);
+      } catch {
+        // Explicit no-op on upload failure; never fabricate a wrong local path on a remote shell.
+      }
+      return;
+    }
+    const localPath = (file as File & { path?: string }).path || file.name;
+    if (localPath) {
+      runtimeRegistry.sendInput(runtimeKey, localPath);
+    }
+  }, [activeTab?.kind, activeTarget?.authToken, activeTarget?.bridgeHost, activeTarget?.bridgePort, bridgeSettings.targetAuthToken, runtimeKey, runtimeRegistry]);
+  const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string }) => {
+    if (!runtimeKey) return;
+    const fileHubApi = typeof window !== 'undefined'
+      ? (window as unknown as {
+          ztermMac?: {
+            fileHub?: {
+              fetchForDelivery?: (payload: { itemId: string; fileName?: string }) => Promise<{
+                ok: boolean;
+                fileName?: string;
+                mimeType?: string;
+                bytesBase64?: string;
+                localPath?: string;
+              }>;
+            };
+          };
+        }).ztermMac?.fileHub
+      : undefined;
+    if (!fileHubApi?.fetchForDelivery) return;
+    const fetched = await fileHubApi.fetchForDelivery({ itemId: item.itemId, fileName: item.fileName });
+    if (!fetched.ok) return;
+    if (activeTab?.kind === 'connection') {
+      if (!fetched.bytesBase64) return;
+      const binary = atob(fetched.bytesBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const fileName = fetched.fileName || item.fileName || 'transfer-file';
+      const mimeType = fetched.mimeType || item.mimeType || 'application/octet-stream';
+      await deliverTerminalExternalFile(new File([bytes], fileName, { type: mimeType }));
+      return;
+    }
+    const targetPath = fetched.localPath || fetched.fileName || item.fileName;
+    if (targetPath) {
+      runtimeRegistry.sendInput(runtimeKey, targetPath);
+    }
+  }, [activeTab?.kind, deliverTerminalExternalFile, runtimeKey, runtimeRegistry]);
   const terminalDnD = usePanelDropAndPaste({
     targetTitle: activeTab?.title || `P${paneIndex}`,
     disabled: activeTab?.kind === 'remote-stream' || !runtimeKey,
+    allowImage: false,
     onFocusTarget: () => {
       if (!isActivePane) onActivatePane(pane.id);
     },
@@ -419,17 +487,33 @@ export function MacTerminalPane({
       }
     },
     onDeliverExternalFile: (file) => {
-      if (runtimeKey && file.name) {
-        const localPath = (file as File & { path?: string }).path || file.name;
-        runtimeRegistry.sendInput(runtimeKey, localPath);
-      }
+      void deliverTerminalExternalFile(file);
     },
-    onDeliverHubFile: (_itemId, fileName) => {
-      if (runtimeKey && fileName) {
-        runtimeRegistry.sendInput(runtimeKey, fileName);
-      }
+    onDeliverHubFile: (itemId, fileName) => {
+      void deliverTerminalHubFile({ itemId, fileName });
     },
   });
+  const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
+  onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;
+  useEffect(() => {
+    if (activeTab?.kind === 'remote-stream') {
+      return undefined;
+    }
+    if (!runtimeKey || activeTab?.kind === 'empty' || activeTab?.kind === 'web') {
+      onRegisterDeliveryHandlerRef.current?.(pane.id, null);
+      return undefined;
+    }
+    onRegisterDeliveryHandlerRef.current?.(pane.id, {
+      targetTitle: activeTab?.title || `P${paneIndex}`,
+      canDeliverImage: false,
+      deliverText: (text) => {
+        if (text) runtimeRegistry.sendInput(runtimeKey, text);
+      },
+      deliverImage: () => {},
+      deliverFile: deliverTerminalHubFile,
+    });
+    return undefined;
+  }, [activeTab?.kind, activeTab?.title, deliverTerminalHubFile, pane.id, paneIndex, runtimeKey, runtimeRegistry]);
   const handleStreamDeliveryHandler = useCallback((handler: MacPanelDeliveryHandler | null) => {
     onRegisterDeliveryHandler?.(pane.id, handler);
   }, [onRegisterDeliveryHandler, pane.id]);

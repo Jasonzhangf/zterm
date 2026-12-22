@@ -550,6 +550,12 @@ export function useMacRemoteWindowInputHandlers({
 
   const handleImePaste = useCallback((e: ReactClipboardEvent<HTMLTextAreaElement>) => {
     if (!active || disabled) return;
+    const hasImageFile = Array.from(e.clipboardData?.items ?? []).some(
+      (item) => item.kind === 'file' && item.type.toLowerCase().startsWith('image/'),
+    );
+    if (hasImageFile) {
+      return;
+    }
     const text = e.clipboardData?.getData('text/plain');
     if (text) {
       e.preventDefault();

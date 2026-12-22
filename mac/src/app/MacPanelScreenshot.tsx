@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
-import { evaluateFsmTable, type FsmTransitionRow } from '@zterm/shared';
+import { ZTERM_TRANSFER_HUB_UPDATED_EVENT, evaluateFsmTable, type FsmTransitionRow } from '@zterm/shared';
 import {
   intersectScreenshotRects,
   type ScreenshotAppRegion,
@@ -88,7 +88,7 @@ const DEFAULT_ARROW_COLOR = '#fb5252';
 const DEFAULT_BOX_COLOR = '#fb5252';
 const DEFAULT_BRUSH_COLOR = '#0f172a';
 const DEFAULT_BRUSH_RADIUS = 14;
-const TRANSFER_HUB_UPDATED_EVENT = 'zterm:transfer-hub-updated';
+const TRANSFER_HUB_UPDATED_EVENT = ZTERM_TRANSFER_HUB_UPDATED_EVENT;
 
 function transformCropSelection(
   drag: CropDrag,
@@ -520,8 +520,7 @@ export function MacPanelScreenshot({
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
         localCopied = true;
       } else {
-        // captureRect IPC already populated native clipboard on Electron when no dedicated write bridge is mounted.
-        localCopied = true;
+        localCopied = false;
       }
     } catch {
       localCopied = false;

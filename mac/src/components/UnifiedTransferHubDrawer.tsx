@@ -25,9 +25,10 @@ export interface UnifiedTransferHubDrawerProps {
   onClose: () => void;
   onOpenSettings?: () => void;
   hosts?: readonly Host[];
-  onDeliverText?: (text: string) => void;
-  onDeliverImage?: (pngBase64: string) => void;
-  onDeliverFile?: (item: FileHubItem) => void;
+  requestedTab?: { readonly tab: TransferHubItemKind; readonly seq: number } | null;
+  onDeliverText?: (text: string) => boolean | void;
+  onDeliverImage?: (pngBase64: string) => boolean | void;
+  onDeliverFile?: (item: FileHubItem) => boolean | void;
   hasActiveTarget?: boolean;
   activeTargetTitle?: string;
 }
@@ -51,9 +52,9 @@ const STORAGE_KIND_LABELS: Readonly<Record<FileHubStorageKind, string>> = Object
 
 interface DeliveryDispatchContext {
   readonly payload: TransferHubDeliveryPayload;
-  readonly onDeliverText?: (text: string) => void;
-  readonly onDeliverImage?: (pngBase64: string) => void;
-  readonly onDeliverFile?: (item: FileHubItem) => void;
+  readonly onDeliverText?: (text: string) => boolean | void;
+  readonly onDeliverImage?: (pngBase64: string) => boolean | void;
+  readonly onDeliverFile?: (item: FileHubItem) => boolean | void;
   readonly fileItem?: FileHubItem;
 }
 
@@ -62,18 +63,15 @@ const DELIVERY_DISPATCH_TABLE: Readonly<
 > = Object.freeze({
   'paste-text-to-active-app': (ctx) => {
     if (ctx.payload.kind !== 'text' || !ctx.onDeliverText) return false;
-    ctx.onDeliverText(ctx.payload.text);
-    return true;
+    return ctx.onDeliverText(ctx.payload.text) !== false;
   },
   'paste-image-to-active-app': (ctx) => {
     if (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) return false;
-    ctx.onDeliverImage(ctx.payload.imagePngBase64);
-    return true;
+    return ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false;
   },
   'download-and-paste-path': (ctx) => {
     if (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) return false;
-    ctx.onDeliverFile(ctx.fileItem);
-    return true;
+    return ctx.onDeliverFile(ctx.fileItem) !== false;
   },
 });
 
@@ -126,13 +124,19 @@ export function UnifiedTransferHubDrawer({
   onClose,
   onOpenSettings,
   hosts = [],
+  requestedTab = null,
   onDeliverText,
   onDeliverImage,
   onDeliverFile,
   hasActiveTarget = true,
   activeTargetTitle,
 }: UnifiedTransferHubDrawerProps) {
-  const [activeTab, setActiveTab] = useState<TransferHubItemKind>('text');
+  const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
+  useEffect(() => {
+    if (requestedTab?.tab) {
+      setActiveTab(requestedTab.tab);
+    }
+  }, [requestedTab?.seq, requestedTab?.tab]);
   const [localClipItems, setLocalClipItems] = useState<ClipboardHistoryItem[]>([]);
   const [sharedClipItems, setSharedClipItems] = useState<ClipboardHistoryItem[]>([]);
   const [clipboardSyncedToStorage, setClipboardSyncedToStorage] = useState(false);
@@ -316,6 +320,10 @@ export function UnifiedTransferHubDrawer({
   };
 
   const handleDeliver = (payload: TransferHubDeliveryPayload, fileItem?: FileHubItem) => {
+    if (!hasActiveTarget) {
+      setErrorText('请先聚焦一个目标面板或远端应用。');
+      return;
+    }
     const rule = resolveTransferHubDelivery(payload.kind);
     const dispatched = DELIVERY_DISPATCH_TABLE[rule.deliveryAction]({
       payload,
@@ -325,7 +333,7 @@ export function UnifiedTransferHubDrawer({
       fileItem,
     });
     if (!dispatched) {
-      setErrorText(hasActiveTarget ? '当前面板暂未挂载投放回调。' : '请先聚焦一个目标面板或远端应用。');
+      setErrorText('当前面板不支持投放该类型内容。');
       return;
     }
     setErrorText(null);

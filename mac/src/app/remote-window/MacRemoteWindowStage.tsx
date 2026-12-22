@@ -306,6 +306,7 @@ function buildRemoteTargetChangeInfo(
 
 export interface MacPanelDeliveryHandler {
   readonly targetTitle: string;
+  readonly canDeliverImage?: boolean;
   readonly deliverText: (text: string) => void;
   readonly deliverImage: (pngBase64: string) => void;
   readonly deliverFile: (item: { itemId: string; fileName?: string; mimeType?: string }) => Promise<void> | void;

@@ -20,6 +20,7 @@ import {
 export interface UsePanelDropAndPasteOptions {
   readonly targetTitle?: string;
   readonly disabled?: boolean;
+  readonly allowImage?: boolean;
   readonly onFocusTarget?: () => void;
   readonly onDeliverText?: (text: string) => void | Promise<void>;
   readonly onDeliverImage?: (imagePngBase64: string) => void | Promise<void>;
@@ -130,12 +131,14 @@ function findFilesByKind(
 export function usePanelDropAndPaste({
   targetTitle,
   disabled = false,
+  allowImage = true,
   onFocusTarget,
   onDeliverText,
   onDeliverImage,
   onDeliverHubFile,
   onDeliverExternalFile,
 }: UsePanelDropAndPasteOptions): UsePanelDropAndPasteResult {
+  const imageAllowed = allowImage !== false;
   const dragDepthRef = useRef(0);
   const [dragActive, setDragActive] = useState(false);
   const [dragAction, setDragAction] = useState<PanelDropAction>('ignore');
@@ -157,6 +160,9 @@ export function usePanelDropAndPaste({
     const dataTransfer = event.dataTransfer;
     if (!dataTransfer) return;
     const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
+    if (action === 'paste-image' && !imageAllowed) {
+      return;
+    }
     if (!shouldShowPanelDropOverlay(action)) {
       return;
     }
@@ -164,13 +170,16 @@ export function usePanelDropAndPaste({
     dragDepthRef.current += 1;
     setDragAction(action);
     setDragActive(true);
-  }, [disabled]);
+  }, [disabled, imageAllowed]);
 
   const onDragOver = useCallback((event: ReactDragEvent<HTMLElement>) => {
     if (disabled) return;
     const dataTransfer = event.dataTransfer;
     if (!dataTransfer) return;
     const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
+    if (action === 'paste-image' && !imageAllowed) {
+      return;
+    }
     if (!shouldShowPanelDropOverlay(action)) {
       return;
     }
@@ -178,7 +187,7 @@ export function usePanelDropAndPaste({
     dataTransfer.dropEffect = 'copy';
     setDragAction((prev) => (prev === action ? prev : action));
     setDragActive((prev) => (prev ? prev : true));
-  }, [disabled]);
+  }, [disabled, imageAllowed]);
 
   const onDragLeave = useCallback((_event: ReactDragEvent<HTMLElement>) => {
     if (dragDepthRef.current <= 0) return;
@@ -201,6 +210,9 @@ export function usePanelDropAndPaste({
     const rawTransfer = dataTransfer.getData(ZTERM_TRANSFER_ITEM_MIME);
     const transferPayload = parseTransferDropPayload(rawTransfer);
     if (transferPayload) {
+      if (transferPayload.kind === 'image' && !imageAllowed) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       onFocusTarget?.();
@@ -216,6 +228,9 @@ export function usePanelDropAndPaste({
 
     const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);
     if (imageFile) {
+      if (!imageAllowed) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       onFocusTarget?.();
@@ -244,6 +259,7 @@ export function usePanelDropAndPaste({
     }
   }, [
     disabled,
+    imageAllowed,
     onDeliverExternalFile,
     onDeliverHubFile,
     onDeliverImage,
@@ -253,7 +269,7 @@ export function usePanelDropAndPaste({
   ]);
 
   const onPaste = useCallback((event: ReactClipboardEvent<HTMLElement>) => {
-    if (disabled) return;
+    if (disabled || event.defaultPrevented) return;
     if (isLocalNonImeEditableTarget(event.target)) {
       return;
     }
@@ -262,6 +278,9 @@ export function usePanelDropAndPaste({
 
     const { imageFile, nonImageFile } = findFilesByKind(clipboardData.items, clipboardData.files);
     if (imageFile) {
+      if (!imageAllowed) {
+        return;
+      }
       event.preventDefault();
       onFocusTarget?.();
       void readImageFileAsPngBase64(imageFile).then((base64) => {
@@ -285,7 +304,7 @@ export function usePanelDropAndPaste({
       onFocusTarget?.();
       void onDeliverText?.(plainText);
     }
-  }, [disabled, onDeliverExternalFile, onDeliverImage, onDeliverText, onFocusTarget]);
+  }, [disabled, imageAllowed, onDeliverExternalFile, onDeliverImage, onDeliverText, onFocusTarget]);
 
   const dropLabel = useMemo(
     () => (dragActive ? resolvePanelDropLabel(dragAction, targetTitle) : ''),
