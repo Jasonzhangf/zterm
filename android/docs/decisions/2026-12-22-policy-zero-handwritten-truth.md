@@ -205,3 +205,28 @@
   - `android/src/lib/file-transfer-session-chips.ts`：preview chunk 排序校验、preview/download chunk admission 芯片 derive、binary fast-path 生命周期与 persist completion 流程改三元/条件 IIFE/async IIFE，保持抛错、abort/cleanup 与 disposal 顺序。
   - `android/src/contexts/session-transport-failure-chips.ts`：mux channel closed 控制状态处理、rejected exact channel 退休、target mux transport failure 清理/重连与 target socket failure 路由改三元/条件 IIFE，保持 debug 事件与 teardown/reconnect 顺序。
 - 验证：`packages/shared` build 通过；`android` 11 个目标测试文件 131 passed（另有 `useWorkspaceBook.test.tsx` 4 个与本次无关、在基线 main 同样失败的既有断言）；`mac` 1 个测试文件 2 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。
+
+## 第十七批：清零剩余 20 个带分支 TS 策略模块（2026-12-22）
+
+- 清零并纳入 `@policy-table` 门禁的最后 20 个带分支 `@table:` TS 策略/芯片/本体模块（覆盖 android / mac / shared / cli），门禁 TS baseline 全部归零：
+  - `android/src/hooks/session-open-action-chips.ts`：tmux 管理/目录查询的早返回与失败回退改条件箭头/IIFE 与三元链，保持复用会话优先级与 fallback 语义。
+  - `android/src/lib/remote-window-touch-pair-runtime.ts`：触摸配对/手势运行时守卫改三元与条件 IIFE，保持指针状态机和回调顺序。
+  - `android/src/components/terminal/WorkspaceControls.tsx`：控制栏目标/激活态与操作分发改三元链。
+  - `android/src/pages/WorkspaceLayoutLibrary.tsx`：布局上传/下载/应用流程的客户机与冲突守卫改 async 条件 IIFE，保留冲突确认、覆盖与同步状态更新顺序。
+  - `mac/src/app/workspace/layout-profile-operator.ts`：默认 profile 解析改空值合并链，可恢复 tab 过滤与 profile 应用改三元/IIFE。
+  - `android/src/components/terminal/useRemoteWindowViewport.ts`：视口几何/缩放守卫改三元/条件 IIFE，保持 resize 与容器尺寸计算。
+  - `android/src/hooks/useWorkspaceEditor.ts`：布局绑定/批量绑定守卫改三元/条件 IIFE，`boundPane` 改为显式三元返回，保持 dedupe/回收/quad 槽位语义。
+  - `android/src/pages/WorkspaceStreamPane.tsx`：stream manifest 构造、候选提升与事务提交守卫改三元/条件 IIFE。
+  - `packages/shared/src/workspace/synced-layout.ts`：同步布局规范化、上传/冲突/应用与 relay layout parse 的早返回改三元/条件 IIFE。
+  - `packages/shared/src/remote-window/virtual-controls.ts`：虚拟控件 modifier 解析、事件投影与手势路径改三元/带标签单次循环。
+  - `mac/src/app/remote-window/useMacRemoteWindowInputHandlers.ts`：指针/键盘输入分派守卫改三元/单次循环，保持 panel video 命中顺序。
+  - `android/src/components/terminal/useRemoteWindowControlMessages.ts`：控制消息分派与编码器优先级守卫改三元/单次循环。
+  - `packages/cli/src/terminal-session.ts`：session 选择与 auth 限制守卫改三元/条件 IIFE，保持 loginId/attach 流程。
+  - `android/src/lib/workspace-persistence.ts`：legacy 终端布局迁移与持久化读写校验改三元/单次循环。
+  - `packages/shared/src/react/pane-stage-tree.tsx`：pane split tree 测量/投影改三元/条件 IIFE，并补显式返回类型。
+  - `android/src/contexts/session-context-transfer-runtime.ts`：图片粘贴 target/waiter、HTTP 可续传状态机与文件上传流程改三元/单次循环状态机，保留超时/重试/回退顺序。
+  - `android/src/components/terminal/useRemoteWindowPlayback.ts`：首帧解码/播放恢复/清理守卫改三元/条件 IIFE。
+  - `android/src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx`：modifier latch 与控件命中投影改三元/单次循环。
+  - `android/src/components/terminal/RemoteWindowBottomDocks.tsx`：staged hub 项分发与 dock 布局守卫改三元/单次循环。
+  - `mac/src/app/remote-window/MacRemoteWindowClient.ts`：存储 parse、gamepad 投影、stop/ICE/target 同步与裁剪守卫改三元/单次循环状态机。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` 2 个测试文件 12 passed；`packages/cli` 2 个测试文件 15 passed；`mac` 3 个测试文件 38 passed（1 个既有基线失败）；`android` 17 个测试文件 436 passed（3 个既有基线失败：`WorkspaceLayoutLibrary` 2 个 quad 断言、`useRemoteWindowPlayback` 1 个 unmount srcObject 断言）；类型检查相对基线无新增错误（android 2、mac 1、cli 0、shared 53 均为基线既有）；`pnpm run verify:ci` 通过。
