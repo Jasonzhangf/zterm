@@ -136,3 +136,16 @@
   - `packages/shared/src/remote-window/game-mode-policy.ts`：屏幕像素读取、轴归一化、事件相等判断改三元/布尔表达式。
 - 验证：`packages/shared` 目标 8 个测试文件 31 passed；`packages/cli` 目标 2 个测试文件 45 passed；`packages/cli` 与 `packages/shared` `tsc --noEmit` 通过；`pnpm run verify:local`/`verify:ci` 通过；`node scripts/check-zero-handwritten-policy.mjs` 保持 0 files / 0 tokens。
 - 剩余未纳入门禁的带分支 `@table:` TS 文件作为后续批次继续清理。
+
+## 第十二批：清零第二批带分支 TS 策略模块（2026-12-22）
+
+- 清零并纳入 `@policy-table` 门禁的 11 个 TS 模块（覆盖 shared / mac / android）：
+  - `android/src/components/terminal/remote-window-overlay-projection-policy.ts`：PIP 抑制与正常输出改三元选择。
+  - `android/src/lib/app-update-chips.ts`：Tailscale hostname 校验改布尔表达式。
+  - `android/src/pages/file-hub-drawer-policy.ts`：两处 `switch (row.source)` 改为按 source 键查对象表。
+  - `android/src/pages/settings-page-policy.ts`：manifest auto-sync 动作分支改为 `Record<action, nextDraft>` 表。
+  - `android/src/pages/workspace-tab-label.ts`：前缀/副标题剥离改条件赋值，标签来源选择改三元表达式。
+  - `android/src/contexts/session-lifecycle-policy-chips.ts`：reconnect host probe 的早返回与控制流分支改三元/IIFE。
+  - `mac/src/operators/mac-ui-hierarchy-chips.ts`、`mac/src/operators/mac-quickbar-chips.ts`、`mac/src/app/remote-window/mac-stage-context-menu-policy.ts`：文本裁剪、按键映射、麦克风徽标与舞台媒体矩形计算改三元/空值合并。
+  - `packages/shared/src/react/preview-rail-layout.ts`、`packages/shared/src/react/preview-rail-gesture.ts`：校验抛错、添加按钮布局、超滚动与重排判断改无分支表达式。
+- 验证：`packages/shared` preview-rail 2 文件 5 passed；`mac` 3 文件 12 passed；`android` 7 文件 29 passed；`pnpm run verify:ci` 通过；零手写门禁保持 0 files / 0 tokens。

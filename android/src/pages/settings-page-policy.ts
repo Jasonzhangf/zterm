@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { AppUpdatePreferences } from '../lib/app-update';
 import type { BridgeSettings } from '../lib/bridge-settings';
@@ -238,35 +239,28 @@ export function decideSettingsUpdateManifestSync(
           hasRelayCandidate: facts.hasRelayCandidate,
         });
 
-        if (row.action === 'preserve-current-draft') {
-          return {
-            action: row.action,
-            nextDraft: facts.input.currentDraft,
-          };
-        }
-        if (row.action === 'apply-tailscale-candidate' && facts.input.tailscaleCandidate) {
-          return {
-            action: row.action,
-            nextDraft: {
-              ...facts.input.propsPreferences,
-              manifestUrl: facts.input.tailscaleCandidate.manifestUrl,
-              manifestSource: facts.input.tailscaleCandidate.manifestSource,
-            },
-          };
-        }
-        if (row.action === 'apply-relay-candidate' && facts.input.relayCandidate) {
-          return {
-            action: row.action,
-            nextDraft: {
-              ...facts.input.propsPreferences,
-              manifestUrl: facts.input.relayCandidate.manifestUrl,
-              manifestSource: facts.input.relayCandidate.manifestSource,
-            },
-          };
-        }
+        const { input } = facts;
+        const nextDraftByAction: Record<typeof row.action, AppUpdatePreferences> = {
+          'preserve-current-draft': input.currentDraft,
+          'apply-tailscale-candidate': input.tailscaleCandidate
+            ? {
+                ...input.propsPreferences,
+                manifestUrl: input.tailscaleCandidate.manifestUrl,
+                manifestSource: input.tailscaleCandidate.manifestSource,
+              }
+            : input.propsPreferences,
+          'apply-relay-candidate': input.relayCandidate
+            ? {
+                ...input.propsPreferences,
+                manifestUrl: input.relayCandidate.manifestUrl,
+                manifestSource: input.relayCandidate.manifestSource,
+              }
+            : input.propsPreferences,
+          'fallback-props-preferences': input.propsPreferences,
+        };
         return {
           action: row.action,
-          nextDraft: facts.input.propsPreferences,
+          nextDraft: nextDraftByAction[row.action],
         };
       })(stage0);
 }
