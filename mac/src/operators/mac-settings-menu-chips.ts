@@ -1,11 +1,11 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+
 import type { SyncedLayoutSyncStatus } from '@zterm/shared/workspace/synced-layout';
 
+import { l0TableDecide, evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 // ---------------------------------------------------------------------------
 // 1. File Hub Storage View Mode & Action Guard Policy
 // ---------------------------------------------------------------------------
@@ -54,47 +54,15 @@ interface ClassifiedMacSettingsFileHubFacts {
   readonly registerOpen: boolean;
 }
 
-export const MAC_SETTINGS_FILE_HUB_VIEW_CHIPS: CompositeChip<
+export const MAC_SETTINGS_FILE_HUB_VIEW_CHIPS: WasmMacChip<
   readonly MacSettingsFileHubViewRow[],
   MacSettingsFileHubViewInput,
   MacSettingsFileHubViewProjection
-> = bindTypedChips(
-  'mac_settings_menu.file_hub_view.chips',
-  'settings_file_hub_view_input',
-  'settings_file_hub_view_projection',
-  [
-    chip<readonly MacSettingsFileHubViewRow[], MacSettingsFileHubViewInput, ClassifiedMacSettingsFileHubFacts>(
-      'classify_settings_file_hub_facts',
-      'settings_file_hub_view_input',
-      'classified_settings_file_hub_facts',
-      'Pure',
-      (_table, input) => ({
-        storageCountBucket: input.storageDeviceCount === 0 ? 'zero' : input.storageDeviceCount === 1 ? 'one' : 'multi',
-        hasRegisterableHosts: input.registerableHostCount > 0,
-        registerOpen: input.registerOpen,
-      }),
-    ),
-    chip<readonly MacSettingsFileHubViewRow[], ClassifiedMacSettingsFileHubFacts, MacSettingsFileHubViewProjection>(
-      'project_settings_file_hub_view',
-      'classified_settings_file_hub_facts',
-      'settings_file_hub_view_projection',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          storageCountBucket: facts.storageCountBucket,
-          hasRegisterableHosts: facts.hasRegisterableHosts,
-          registerOpen: facts.registerOpen,
-        });
-        return {
-          mode: row.mode,
-          showRegisterToggle: row.showRegisterToggle,
-          showRegisterForm: row.showRegisterForm,
-          registerToggleLabel: row.registerToggleLabel,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacSettingsFileHubViewRow[]; input: MacSettingsFileHubViewInput }, MacSettingsFileHubViewProjection>('mac_mac_settings_menu_file_hub_view', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 2. Profile & Cloud Sync View Policy
@@ -174,50 +142,15 @@ interface ClassifiedMacSettingsProfileSyncFacts {
   readonly relayUsername: string | null;
 }
 
-export const MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS: CompositeChip<
+export const MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS: WasmMacChip<
   readonly MacSettingsCloudViewRow[],
   MacSettingsProfileSyncViewInput,
   MacSettingsProfileSyncViewProjection
-> = bindTypedChips(
-  'mac_settings_menu.profile_sync_view.chips',
-  'settings_profile_sync_input',
-  'settings_profile_sync_projection',
-  [
-    chip<readonly MacSettingsCloudViewRow[], MacSettingsProfileSyncViewInput, ClassifiedMacSettingsProfileSyncFacts>(
-      'classify_settings_profile_sync_facts',
-      'settings_profile_sync_input',
-      'classified_settings_profile_sync_facts',
-      'Pure',
-      (_table, input) => ({
-        signedIn: Boolean(input.relayUsername),
-        hasCloudLayouts: input.cloudLayoutCount > 0,
-        relayUsername: input.relayUsername,
-      }),
-    ),
-    chip<readonly MacSettingsCloudViewRow[], ClassifiedMacSettingsProfileSyncFacts, MacSettingsProfileSyncViewProjection>(
-      'project_settings_profile_sync_view',
-      'classified_settings_profile_sync_facts',
-      'settings_profile_sync_projection',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          signedIn: facts.signedIn,
-          hasCloudLayouts: facts.hasCloudLayouts,
-        });
-        return {
-          signedIn: facts.signedIn,
-          accountSubtitle: facts.relayUsername
-            ? `已登录：${facts.relayUsername}`
-            : '未登录，登录后自动同步全部设备',
-          accountButtonClass: row.accountButtonClass,
-          accountButtonLabel: row.accountButtonLabel,
-          cloudListState: row.listState,
-          cloudEmptyMessage: row.emptyMessage,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacSettingsCloudViewRow[]; input: MacSettingsProfileSyncViewInput }, MacSettingsProfileSyncViewProjection>('mac_mac_settings_menu_profile_sync_view', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 3. Static option lists & lookup helpers for MacSettingsMenu

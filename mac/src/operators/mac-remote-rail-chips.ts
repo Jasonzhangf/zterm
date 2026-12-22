@@ -1,14 +1,10 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  REMOTE_WINDOW_QUALITY_PRESETS,
-  type CompositeChip,
-  type RemoteWindowKeyboardMode,
-  type RemoteWindowQualityPreset,
-  type RemoteWindowResolutionMode,
-} from '@zterm/shared';
+import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowKeyboardMode, type RemoteWindowQualityPreset, type RemoteWindowResolutionMode } from '@zterm/shared';
 
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 export type MacRailRoutePolicy = 'auto' | 'direct-only' | 'relay-only';
 export type MacRailRoutePolicyInput = MacRailRoutePolicy | 'webrtc-udp-ipv4' | 'webrtc-udp-ipv6';
 export type MacRailLayoutMode = 'corner' | 'sidebar';
@@ -73,59 +69,15 @@ interface ClassifiedMacRailSourceFacts {
   readonly active: boolean;
 }
 
-export const MAC_RAIL_SOURCE_LABEL_CHIPS: CompositeChip<
+export const MAC_RAIL_SOURCE_LABEL_CHIPS: WasmMacChip<
   readonly MacRailSourceLabelRow[],
   MacRailSourceLabelInput,
   MacRailSourceLabelProjection
-> = bindTypedChips(
-  'mac_remote_rail.source_label.chips',
-  'rail_source_label_input',
-  'rail_source_label_projection',
-  [
-    chip<readonly MacRailSourceLabelRow[], MacRailSourceLabelInput, ClassifiedMacRailSourceFacts>(
-      'classify_rail_source_facts',
-      'rail_source_label_input',
-      'classified_rail_source_facts',
-      'Pure',
-      (_table, input) => {
-        const trimmedLabel = input.activeSourceLabel?.trim() ?? '';
-        return {
-          hasExplicitLabel: trimmedLabel.length > 0,
-          trimmedLabel,
-          selectedAppCount: input.selectedAppCount,
-          appCountBucket: input.selectedAppCount >= 2 ? 'multi' : input.selectedAppCount === 1 ? 'one' : 'zero',
-          layout: input.layout,
-          active: input.layout === 'corner'
-            ? input.appsMenuOpen
-            : input.appsMenuOpen || input.selectedAppCount > 0,
-        };
-      },
-    ),
-    chip<readonly MacRailSourceLabelRow[], ClassifiedMacRailSourceFacts, MacRailSourceLabelProjection>(
-      'project_rail_source_label',
-      'classified_rail_source_facts',
-      'rail_source_label_projection',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasExplicitLabel: facts.hasExplicitLabel,
-          appCountBucket: facts.appCountBucket,
-          layout: facts.layout,
-        });
-        const text = row.labelKind === 'explicit'
-          ? facts.trimmedLabel
-          : row.labelKind === 'multi-app'
-            ? `拼图·${facts.selectedAppCount}`
-            : row.labelKind === 'single-app'
-              ? '单应用'
-              : row.labelKind === 'corner-default'
-                ? '目标'
-                : '选择来源';
-        return { text, active: facts.active };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRailSourceLabelRow[]; input: MacRailSourceLabelInput }, MacRailSourceLabelProjection>('mac_mac_remote_rail_source_label', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 2. Rail Action Routing Policy
@@ -166,40 +118,15 @@ export interface MacRailActionRoutePlan {
   readonly togglePanel: MacRailPanelTarget | null;
 }
 
-export const MAC_RAIL_ACTION_ROUTE_CHIPS: CompositeChip<
+export const MAC_RAIL_ACTION_ROUTE_CHIPS: WasmMacChip<
   readonly MacRailActionRouteRow[],
   MacRailActionRouteInput,
   MacRailActionRoutePlan
-> = bindTypedChips(
-  'mac_remote_rail.action_route.chips',
-  'rail_action_route_input',
-  'rail_action_route_plan',
-  [
-    chip<readonly MacRailActionRouteRow[], MacRailActionRouteInput, { readonly row: MacRailActionRouteRow; readonly hasAnchorRect: boolean }>(
-      'decide_rail_action_route_row',
-      'rail_action_route_input',
-      'rail_action_route_row',
-      'Pure',
-      (table, input) => ({
-        row: l0TableDecide(table, { actionId: input.actionId }),
-        hasAnchorRect: input.hasAnchorRect,
-      }),
-    ),
-    chip<readonly MacRailActionRouteRow[], { readonly row: MacRailActionRouteRow; readonly hasAnchorRect: boolean }, MacRailActionRoutePlan>(
-      'materialize_rail_action_route_plan',
-      'rail_action_route_row',
-      'rail_action_route_plan',
-      'Pure',
-      (_table, facts) => ({
-        actionId: facts.row.actionId,
-        shouldUpdateAnchor: facts.row.updateAnchor && facts.hasAnchorRect,
-        shouldCloseRailPanel: facts.row.closeRailPanel,
-        shouldDismissOuterMenus: facts.row.dismissOuterMenus,
-        togglePanel: facts.row.togglePanel,
-      }),
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRailActionRouteRow[]; input: MacRailActionRouteInput }, MacRailActionRoutePlan>('mac_mac_remote_rail_action_route', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 3. Status Tone & Display Metadata Policy
@@ -306,66 +233,15 @@ interface ClassifiedMacRailStatusFacts {
   readonly layout: MacRailLayoutMode;
 }
 
-export const MAC_RAIL_STATUS_TONE_CHIPS: CompositeChip<
+export const MAC_RAIL_STATUS_TONE_CHIPS: WasmMacChip<
   MacRailStatusToneColdPolicy,
   MacRailStatusToneInput,
   MacRailStatusToneProjection
-> = bindTypedChips(
-  'mac_remote_rail.status_tone.chips',
-  'rail_status_tone_input',
-  'rail_status_tone_projection',
-  [
-    chip<MacRailStatusToneColdPolicy, MacRailStatusToneInput, ClassifiedMacRailStatusFacts>(
-      'classify_rail_status_facts',
-      'rail_status_tone_input',
-      'classified_rail_status_facts',
-      'Pure',
-      (policy, input) => {
-        const rttBand: MacRailRttBand = input.netStatsRttMs == null
-          ? 'unknown'
-          : input.netStatsRttMs <= policy.goodMaxRttMs
-            ? 'good'
-            : input.netStatsRttMs <= policy.fairMaxRttMs
-              ? 'fair'
-              : 'poor';
-        const routePolicyKey: MacRailRoutePolicy =
-          input.routePolicy === 'direct-only' || input.routePolicy === 'relay-only'
-            ? input.routePolicy
-            : 'auto';
-        return {
-          rttBand,
-          rttLabel: input.netStatsRttMs != null ? `${input.netStatsRttMs}ms` : '网络',
-          routePolicy: routePolicyKey,
-          isNonAutoRoutePolicy: input.routePolicy !== 'auto',
-          routeMenuOpen: input.routeMenuOpen,
-          keyboardModeKey: input.keyboardMode === 'hardware' ? 'hardware' : 'auto',
-          layout: input.layout,
-        };
-      },
-    ),
-    chip<MacRailStatusToneColdPolicy, ClassifiedMacRailStatusFacts, MacRailStatusToneProjection>(
-      'project_rail_status_tones',
-      'classified_rail_status_facts',
-      'rail_status_tone_projection',
-      'Pure',
-      (policy, facts) => {
-        const rttRow = l0TableDecide(policy.rttTones, { rttBand: facts.rttBand });
-        const routeRow = l0TableDecide(policy.routeMeta, { policy: facts.routePolicy });
-        const kbRow = l0TableDecide(policy.keyboardMeta, { mode: facts.keyboardModeKey });
-        return {
-          rttColor: rttRow.color,
-          rttLabel: facts.rttLabel,
-          routeIconName: routeRow.iconName,
-          routeShortLabel: routeRow.shortLabel,
-          routeSidebarActive: facts.routeMenuOpen || facts.isNonAutoRoutePolicy,
-          keyboardLabel: kbRow.label,
-          keyboardTitle: facts.layout === 'corner' ? kbRow.cornerTitle : kbRow.sidebarTitle,
-          keyboardActive: kbRow.active,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: MacRailStatusToneColdPolicy; input: MacRailStatusToneInput }, MacRailStatusToneProjection>('mac_mac_remote_rail_status_tone', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 4. Video Option Update Policy
@@ -421,61 +297,15 @@ export interface MacRailVideoOptionPatch {
   readonly gameMode?: boolean;
 }
 
-export const MAC_RAIL_VIDEO_OPTION_CHIPS: CompositeChip<
+export const MAC_RAIL_VIDEO_OPTION_CHIPS: WasmMacChip<
   MacRailVideoOptionColdPolicy,
   MacRailVideoOptionInput,
   MacRailVideoOptionPatch
-> = bindTypedChips(
-  'mac_remote_rail.video_option_update.chips',
-  'rail_video_option_input',
-  'rail_video_option_patch',
-  [
-    chip<MacRailVideoOptionColdPolicy, MacRailVideoOptionInput, { readonly row: MacRailVideoOptionRow; readonly input: MacRailVideoOptionInput }>(
-      'decide_rail_video_option_row',
-      'rail_video_option_input',
-      'rail_video_option_row',
-      'Pure',
-      (policy, input) => ({
-        row: l0TableDecide(policy.rules, { kind: input.kind }),
-        input,
-      }),
-    ),
-    chip<MacRailVideoOptionColdPolicy, { readonly row: MacRailVideoOptionRow; readonly input: MacRailVideoOptionInput }, MacRailVideoOptionPatch>(
-      'build_rail_video_option_patch',
-      'rail_video_option_row',
-      'rail_video_option_patch',
-      'Pure',
-      (policy, facts) => {
-        const { input } = facts;
-        switch (input.kind) {
-          case 'quality-preset':
-            return {
-              qualityPreset: input.presetKey,
-              maxBitrateBps: null,
-              keyframeIntervalSec: null,
-              preferredCodec: null,
-              maxFrameRateFps: REMOTE_WINDOW_QUALITY_PRESETS[input.presetKey].targetFps as 15 | 24 | 30 | 60 | 90 | 120 | 144,
-            };
-          case 'resolution-mode':
-            return { resolutionMode: input.resolutionMode };
-          case 'bitrate-cap':
-            return { maxBitrateBps: input.bps > 0 ? input.bps : null };
-          case 'frame-rate':
-            return { maxFrameRateFps: input.fps };
-          case 'toggle-game-mode': {
-            const next = !input.currentGameMode;
-            return {
-              gameMode: next,
-              maxFrameRateFps: next
-                ? policy.gameModeMaxFps
-                : REMOTE_WINDOW_QUALITY_PRESETS[input.qualityPreset].targetFps as 15 | 24 | 30 | 60 | 90 | 120 | 144,
-            };
-          }
-        }
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: MacRailVideoOptionColdPolicy; input: MacRailVideoOptionInput }, MacRailVideoOptionPatch>('mac_mac_remote_rail_video_option_update', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // Static option tables consumed directly by RailPopovers

@@ -1,5 +1,10 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
 
+
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 // 1. Mac Shell OTA Install Progress Policy (4-Slot CompositeChip)
 export type MacShellOtaPhase = 'downloading' | 'extracting' | 'installing' | 'restarting';
 export type MacShellOtaFsmEventKind = 'DOWNLOAD_PROGRESS' | 'DOWNLOAD_COMPLETE' | 'EXTRACT_COMPLETE' | 'INSTALL_COMPLETE' | null;
@@ -36,60 +41,15 @@ export interface MacShellOtaProgressOutput {
   readonly percent: number | null;
 }
 
-export const MAC_SHELL_OTA_PROGRESS_CHIPS: CompositeChip<
+export const MAC_SHELL_OTA_PROGRESS_CHIPS: WasmMacChip<
   readonly MacShellOtaProgressRow[],
   MacShellOtaProgressHotInput,
   MacShellOtaProgressOutput
-> = bindTypedChips('mac_app_shell.ota_progress.chips', 'ota_progress_input', 'ota_progress_projection', [
-  chip<readonly MacShellOtaProgressRow[], MacShellOtaProgressHotInput, {
-    readonly phase: MacShellOtaPhase;
-    readonly hasNumericPercent: boolean;
-    readonly hasPositiveBytes: boolean;
-    readonly percentValue: number | null;
-    readonly receivedMegabytesText: string;
-  }>(
-    'classify_mac_ota_progress_facts', 'ota_progress_input', 'classified_ota_progress_facts', 'Pure',
-    (_table, input) => {
-      const hasNumericPercent = typeof input.percent === 'number';
-      const receivedBytes = typeof input.receivedBytes === 'number' ? input.receivedBytes : 0;
-      const hasPositiveBytes = receivedBytes > 0;
-      return {
-        phase: input.phase,
-        hasNumericPercent,
-        hasPositiveBytes,
-        percentValue: hasNumericPercent ? input.percent! : null,
-        receivedMegabytesText: hasPositiveBytes ? (receivedBytes / (1024 * 1024)).toFixed(1) : '0.0',
-      };
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacShellOtaProgressRow[]; input: MacShellOtaProgressHotInput }, MacShellOtaProgressOutput>('mac_mac_app_shell_ota_progress', { table, input });
     },
-  ),
-  chip<readonly MacShellOtaProgressRow[], {
-    readonly phase: MacShellOtaPhase;
-    readonly hasNumericPercent: boolean;
-    readonly hasPositiveBytes: boolean;
-    readonly percentValue: number | null;
-    readonly receivedMegabytesText: string;
-  }, MacShellOtaProgressOutput>(
-    'project_mac_ota_progress_output', 'classified_ota_progress_facts', 'ota_progress_projection', 'Pure',
-    (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.phase === facts.phase
-        && (c.hasNumericPercent === undefined || c.hasNumericPercent === facts.hasNumericPercent)
-        && (c.hasPositiveBytes === undefined || c.hasPositiveBytes === facts.hasPositiveBytes),
-      );
-      const label =
-        row.labelFormat === 'downloading-percent'
-          ? `下载中 ${facts.percentValue}%`
-          : row.labelFormat === 'downloading-megabytes'
-            ? `下载中 ${facts.receivedMegabytesText}MB`
-            : row.staticLabel;
-      return {
-        label,
-        fsmEventKind: row.fsmEventKind,
-        percent: row.fsmEventKind === 'DOWNLOAD_PROGRESS' ? facts.percentValue : null,
-      };
-    },
-  ),
-]);
+  };
 
 export function decideMacShellOtaProgress(
   table: readonly MacShellOtaProgressRow[],
@@ -122,28 +82,15 @@ export interface MacShellOtaCheckOutcomeHotInput {
   readonly manual: boolean;
 }
 
-export const MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS: CompositeChip<
+export const MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS: WasmMacChip<
   readonly MacShellOtaCheckOutcomeRow[],
   MacShellOtaCheckOutcomeHotInput,
   MacShellOtaCheckAction
-> = bindTypedChips('mac_app_shell.ota_check_outcome.chips', 'ota_check_input', 'ota_check_action', [
-  chip<readonly MacShellOtaCheckOutcomeRow[], MacShellOtaCheckOutcomeHotInput, { readonly isUpdateAvailableWithPackage: boolean; readonly manual: boolean; readonly isErrorStatus: boolean }>(
-    'classify_mac_ota_check_facts', 'ota_check_input', 'classified_ota_check_facts', 'Pure',
-    (_table, input) => ({
-      isUpdateAvailableWithPackage: input.status === 'update-available' && input.hasLatestPackage,
-      manual: input.manual,
-      isErrorStatus: input.status === 'error',
-    }),
-  ),
-  chip<readonly MacShellOtaCheckOutcomeRow[], { readonly isUpdateAvailableWithPackage: boolean; readonly manual: boolean; readonly isErrorStatus: boolean }, MacShellOtaCheckAction>(
-    'decide_mac_ota_check_action', 'classified_ota_check_facts', 'ota_check_action', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.isUpdateAvailableWithPackage === facts.isUpdateAvailableWithPackage
-      && (c.manual === undefined || c.manual === facts.manual)
-      && (c.isErrorStatus === undefined || c.isErrorStatus === facts.isErrorStatus),
-    ).action,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacShellOtaCheckOutcomeRow[]; input: MacShellOtaCheckOutcomeHotInput }, MacShellOtaCheckAction>('mac_mac_app_shell_ota_check_outcome', { table, input });
+    },
+  };
 
 export function decideMacShellOtaCheckOutcome(
   table: readonly MacShellOtaCheckOutcomeRow[],
@@ -177,28 +124,15 @@ export interface MacShellRestoreDispositionHotInput {
   readonly startupRestoreMode?: string | null;
 }
 
-export const MAC_SHELL_RESTORE_DISPOSITION_CHIPS: CompositeChip<
+export const MAC_SHELL_RESTORE_DISPOSITION_CHIPS: WasmMacChip<
   readonly MacShellRestoreDispositionRow[],
   MacShellRestoreDispositionHotInput,
   MacShellRestoreDisposition
-> = bindTypedChips('mac_app_shell.restore_disposition.chips', 'restore_disposition_input', 'restore_disposition_plan', [
-  chip<readonly MacShellRestoreDispositionRow[], MacShellRestoreDispositionHotInput, { readonly hasRestorableItems: boolean; readonly shouldPrompt: boolean; readonly isManualRestoreMode: boolean }>(
-    'classify_mac_restore_facts', 'restore_disposition_input', 'classified_restore_facts', 'Pure',
-    (_table, input) => ({
-      hasRestorableItems: input.restorableCount > 0,
-      shouldPrompt: input.shouldPrompt,
-      isManualRestoreMode: input.startupRestoreMode === 'manual',
-    }),
-  ),
-  chip<readonly MacShellRestoreDispositionRow[], { readonly hasRestorableItems: boolean; readonly shouldPrompt: boolean; readonly isManualRestoreMode: boolean }, MacShellRestoreDisposition>(
-    'decide_mac_restore_disposition', 'classified_restore_facts', 'restore_disposition_plan', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.hasRestorableItems === facts.hasRestorableItems
-      && (c.shouldPrompt === undefined || c.shouldPrompt === facts.shouldPrompt)
-      && (c.isManualRestoreMode === undefined || c.isManualRestoreMode === facts.isManualRestoreMode),
-    ).disposition,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacShellRestoreDispositionRow[]; input: MacShellRestoreDispositionHotInput }, MacShellRestoreDisposition>('mac_mac_app_shell_restore_disposition', { table, input });
+    },
+  };
 
 export function decideMacShellRestoreDisposition(
   table: readonly MacShellRestoreDispositionRow[],
@@ -236,28 +170,15 @@ export interface MacShellDraftSaveRouteHotInput {
   readonly connectAfterSave: boolean;
 }
 
-export const MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS: CompositeChip<
+export const MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS: WasmMacChip<
   readonly MacShellDraftSaveRouteRow[],
   MacShellDraftSaveRouteHotInput,
   MacShellDraftSaveAction
-> = bindTypedChips('mac_app_shell.draft_save_route.chips', 'draft_save_input', 'draft_save_action', [
-  chip<readonly MacShellDraftSaveRouteRow[], MacShellDraftSaveRouteHotInput, { readonly hasRequiredEndpointAndSession: boolean; readonly isEditingExistingHost: boolean; readonly connectAfterSave: boolean }>(
-    'classify_mac_draft_save_facts', 'draft_save_input', 'classified_draft_save_facts', 'Pure',
-    (_table, input) => ({
-      hasRequiredEndpointAndSession: input.bridgeHost.trim().length > 0 && input.sessionName.trim().length > 0,
-      isEditingExistingHost: typeof input.editingHostId === 'string' && input.editingHostId.trim().length > 0,
-      connectAfterSave: input.connectAfterSave,
-    }),
-  ),
-  chip<readonly MacShellDraftSaveRouteRow[], { readonly hasRequiredEndpointAndSession: boolean; readonly isEditingExistingHost: boolean; readonly connectAfterSave: boolean }, MacShellDraftSaveAction>(
-    'decide_mac_draft_save_action', 'classified_draft_save_facts', 'draft_save_action', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.hasRequiredEndpointAndSession === facts.hasRequiredEndpointAndSession
-      && (c.isEditingExistingHost === undefined || c.isEditingExistingHost === facts.isEditingExistingHost)
-      && (c.connectAfterSave === undefined || c.connectAfterSave === facts.connectAfterSave),
-    ).action,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacShellDraftSaveRouteRow[]; input: MacShellDraftSaveRouteHotInput }, MacShellDraftSaveAction>('mac_mac_app_shell_draft_save_route', { table, input });
+    },
+  };
 
 export function decideMacShellDraftSaveRoute(
   table: readonly MacShellDraftSaveRouteRow[],
@@ -307,48 +228,15 @@ export interface MacShellTabRuntimeEnsureOutput {
   readonly shouldConnect: boolean;
 }
 
-export const MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS: CompositeChip<
+export const MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS: WasmMacChip<
   readonly MacShellTabRuntimeEnsureRow[],
   MacShellTabRuntimeEnsureHotInput,
   MacShellTabRuntimeEnsureOutput
-> = bindTypedChips('mac_app_shell.tab_runtime_ensure.chips', 'tab_runtime_ensure_input', 'tab_runtime_ensure_plan', [
-  chip<readonly MacShellTabRuntimeEnsureRow[], MacShellTabRuntimeEnsureHotInput, {
-    readonly hasRuntimeKey: boolean;
-    readonly tabKindCategory: 'local-tmux' | 'remote-stream' | 'connection' | 'other';
-    readonly hasTargetPayload: boolean;
-    readonly shouldConnect: boolean;
-  }>(
-    'classify_mac_tab_runtime_ensure_facts', 'tab_runtime_ensure_input', 'classified_tab_runtime_ensure_facts', 'Pure',
-    (_table, input) => {
-      const tabKindCategory =
-        input.tabKind === 'local-tmux' || input.tabKind === 'remote-stream' || input.tabKind === 'connection'
-          ? input.tabKind
-          : 'other';
-      return {
-        hasRuntimeKey: input.hasRuntimeKey,
-        tabKindCategory,
-        hasTargetPayload: tabKindCategory === 'local-tmux' ? input.hasLocalTmuxSession : input.hasRemoteTarget,
-        shouldConnect: Boolean((!input.activeTabPaused && input.isActiveTarget) || input.isVisibleStream),
-      };
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacShellTabRuntimeEnsureRow[]; input: MacShellTabRuntimeEnsureHotInput }, MacShellTabRuntimeEnsureOutput>('mac_mac_app_shell_tab_runtime_ensure', { table, input });
     },
-  ),
-  chip<readonly MacShellTabRuntimeEnsureRow[], {
-    readonly hasRuntimeKey: boolean;
-    readonly tabKindCategory: 'local-tmux' | 'remote-stream' | 'connection' | 'other';
-    readonly hasTargetPayload: boolean;
-    readonly shouldConnect: boolean;
-  }, MacShellTabRuntimeEnsureOutput>(
-    'decide_mac_tab_runtime_ensure_plan', 'classified_tab_runtime_ensure_facts', 'tab_runtime_ensure_plan', 'Pure',
-    (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.hasRuntimeKey === facts.hasRuntimeKey
-        && (c.tabKindCategory === undefined || c.tabKindCategory === facts.tabKindCategory)
-        && (c.hasTargetPayload === undefined || c.hasTargetPayload === facts.hasTargetPayload),
-      );
-      return { action: row.action, connectionPlane: row.connectionPlane, shouldConnect: facts.shouldConnect };
-    },
-  ),
-]);
+  };
 
 // 6. Mac Shell Shared Workspace Save/Restore Route Policy (4-Slot CompositeChip for MacAppShell.tsx)
 export type MacShellSharedWorkspaceAction =
@@ -381,28 +269,12 @@ export interface MacShellSharedWorkspaceRouteOutput {
   readonly statusMessage: string;
 }
 
-export const MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS: CompositeChip<
+export const MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS: WasmMacChip<
   readonly MacShellSharedWorkspaceRouteRow[],
   MacShellSharedWorkspaceRouteInput,
   MacShellSharedWorkspaceRouteOutput
-> = bindTypedChips('mac_app_shell.shared_workspace_route.chips', 'shared_workspace_input', 'shared_workspace_plan', [
-  chip<readonly MacShellSharedWorkspaceRouteRow[], MacShellSharedWorkspaceRouteInput, { readonly hasStorage: boolean; readonly isSaveAction: boolean; readonly hasSavedProfile: boolean }>(
-    'classify_shared_workspace_facts', 'shared_workspace_input', 'classified_shared_workspace_facts', 'Pure',
-    (_table, input) => ({
-      hasStorage: input.hasStorage,
-      isSaveAction: input.action === 'save',
-      hasSavedProfile: input.hasSavedProfile,
-    }),
-  ),
-  chip<readonly MacShellSharedWorkspaceRouteRow[], { readonly hasStorage: boolean; readonly isSaveAction: boolean; readonly hasSavedProfile: boolean }, MacShellSharedWorkspaceRouteOutput>(
-    'decide_shared_workspace_route', 'classified_shared_workspace_facts', 'shared_workspace_plan', 'Pure',
-    (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.hasStorage === facts.hasStorage
-        && (c.isSaveAction === undefined || c.isSaveAction === facts.isSaveAction)
-        && (c.hasSavedProfile === undefined || c.hasSavedProfile === facts.hasSavedProfile),
-      );
-      return { routeAction: row.routeAction, statusMessage: row.statusMessage };
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacShellSharedWorkspaceRouteRow[]; input: MacShellSharedWorkspaceRouteInput }, MacShellSharedWorkspaceRouteOutput>('mac_mac_app_shell_shared_workspace_route', { table, input });
     },
-  ),
-]);
+  };

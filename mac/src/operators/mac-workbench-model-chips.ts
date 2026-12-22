@@ -1,4 +1,9 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 export type MacWorkbenchTabCloseAction =
   | 'noop-missing-tab' | 'reset-last-pane-with-empty-tab'
   | 'remove-pane-from-flat-workspace' | 'remove-pane-and-collapse-split-tree'
@@ -27,44 +32,15 @@ export interface MacWorkbenchTabCloseHotInput {
   readonly hasPaneTreeRoot: boolean;
   readonly closingActiveTab: boolean;
 }
-export const MAC_WORKBENCH_TAB_CLOSE_CHIPS: CompositeChip<
+export const MAC_WORKBENCH_TAB_CLOSE_CHIPS: WasmMacChip<
   readonly MacWorkbenchTabCloseRow[],
   MacWorkbenchTabCloseHotInput,
   MacWorkbenchTabCloseAction
-> = bindTypedChips('mac_workbench.tab_close.chips', 'workbench_tab_close_facts', 'workbench_tab_close_action', [
-  chip<readonly MacWorkbenchTabCloseRow[], MacWorkbenchTabCloseHotInput, {
-    readonly paneFound: boolean;
-    readonly isOnlyTabInPane: boolean;
-    readonly isOnlyPaneInWorkspace: boolean;
-    readonly hasPaneTreeRoot: boolean;
-    readonly closingActiveTab: boolean;
-  }>(
-    'classify_workbench_tab_close_facts', 'workbench_tab_close_facts', 'classified_workbench_tab_close_facts', 'Pure',
-    (_table, input) => ({
-      paneFound: input.paneFound,
-      isOnlyTabInPane: input.paneTabCount === 1,
-      isOnlyPaneInWorkspace: input.workspacePaneCount === 1,
-      hasPaneTreeRoot: input.hasPaneTreeRoot,
-      closingActiveTab: input.closingActiveTab,
-    }),
-  ),
-  chip<readonly MacWorkbenchTabCloseRow[], {
-    readonly paneFound: boolean;
-    readonly isOnlyTabInPane: boolean;
-    readonly isOnlyPaneInWorkspace: boolean;
-    readonly hasPaneTreeRoot: boolean;
-    readonly closingActiveTab: boolean;
-  }, MacWorkbenchTabCloseAction>(
-    'decide_workbench_tab_close_action', 'classified_workbench_tab_close_facts', 'workbench_tab_close_action', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.paneFound === facts.paneFound
-      && (c.isOnlyTabInPane === undefined || c.isOnlyTabInPane === facts.isOnlyTabInPane)
-      && (c.isOnlyPaneInWorkspace === undefined || c.isOnlyPaneInWorkspace === facts.isOnlyPaneInWorkspace)
-      && (c.hasPaneTreeRoot === undefined || c.hasPaneTreeRoot === facts.hasPaneTreeRoot)
-      && (c.closingActiveTab === undefined || c.closingActiveTab === facts.closingActiveTab),
-    ).action,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkbenchTabCloseRow[]; input: MacWorkbenchTabCloseHotInput }, MacWorkbenchTabCloseAction>('mac_mac_workbench_tab_close', { table, input });
+    },
+  };
 export type MacWorkbenchConnectionOpenAction =
   | 'activate-existing-connection-tab' | 'replace-pending-session-tab'
   | 'clear-stale-pending-replacement' | 'noop-missing-pane'
@@ -97,48 +73,15 @@ export interface MacWorkbenchConnectionOpenHotInput {
   readonly hasTargetPane: boolean;
   readonly activeTabKind?: string | null;
 }
-export const MAC_WORKBENCH_CONNECTION_OPEN_CHIPS: CompositeChip<
+export const MAC_WORKBENCH_CONNECTION_OPEN_CHIPS: WasmMacChip<
   readonly MacWorkbenchConnectionOpenRow[],
   MacWorkbenchConnectionOpenHotInput,
   MacWorkbenchConnectionOpenAction
-> = bindTypedChips('mac_workbench.connection_open_route.chips', 'workbench_connection_open_facts', 'workbench_connection_open_action', [
-  chip<readonly MacWorkbenchConnectionOpenRow[], MacWorkbenchConnectionOpenHotInput, {
-    readonly forceAppend: boolean;
-    readonly hasExistingMatchingConnectionTab: boolean;
-    readonly hasPendingReplacement: boolean;
-    readonly pendingReplacementValid: boolean;
-    readonly hasTargetPane: boolean;
-    readonly activeTabIsEmpty: boolean;
-  }>(
-    'classify_workbench_connection_open_facts', 'workbench_connection_open_facts', 'classified_workbench_connection_open_facts', 'Pure',
-    (_table, input) => ({
-      forceAppend: input.forceAppend,
-      hasExistingMatchingConnectionTab: input.hasExistingMatchingConnectionTab,
-      hasPendingReplacement: input.hasPendingReplacement,
-      pendingReplacementValid: input.pendingReplacementValid,
-      hasTargetPane: input.hasTargetPane,
-      activeTabIsEmpty: input.activeTabKind === 'empty',
-    }),
-  ),
-  chip<readonly MacWorkbenchConnectionOpenRow[], {
-    readonly forceAppend: boolean;
-    readonly hasExistingMatchingConnectionTab: boolean;
-    readonly hasPendingReplacement: boolean;
-    readonly pendingReplacementValid: boolean;
-    readonly hasTargetPane: boolean;
-    readonly activeTabIsEmpty: boolean;
-  }, MacWorkbenchConnectionOpenAction>(
-    'decide_workbench_connection_open_action', 'classified_workbench_connection_open_facts', 'workbench_connection_open_action', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.forceAppend === facts.forceAppend
-      && (c.hasExistingMatchingConnectionTab === undefined || c.hasExistingMatchingConnectionTab === facts.hasExistingMatchingConnectionTab)
-      && (c.hasPendingReplacement === undefined || c.hasPendingReplacement === facts.hasPendingReplacement)
-      && (c.pendingReplacementValid === undefined || c.pendingReplacementValid === facts.pendingReplacementValid)
-      && (c.hasTargetPane === undefined || c.hasTargetPane === facts.hasTargetPane)
-      && (c.activeTabIsEmpty === undefined || c.activeTabIsEmpty === facts.activeTabIsEmpty),
-    ).action,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkbenchConnectionOpenRow[]; input: MacWorkbenchConnectionOpenHotInput }, MacWorkbenchConnectionOpenAction>('mac_mac_workbench_connection_open_route', { table, input });
+    },
+  };
 export type MacWorkbenchTiledSyncAction =
   | 'noop-missing-source' | 'noop-already-unslotted'
   | 'collapse-followers-and-clear-primary' | 'update-followers-in-place' | 'rebuild-two-row-grid';
@@ -164,40 +107,15 @@ export interface MacWorkbenchTiledSyncHotInput {
   readonly existingFollowerCount: number;
   readonly allFollowerIdsMatch: boolean;
 }
-export const MAC_WORKBENCH_TILED_SYNC_CHIPS: CompositeChip<
+export const MAC_WORKBENCH_TILED_SYNC_CHIPS: WasmMacChip<
   readonly MacWorkbenchTiledSyncRow[],
   MacWorkbenchTiledSyncHotInput,
   MacWorkbenchTiledSyncAction
-> = bindTypedChips('mac_workbench.tiled_sync.chips', 'workbench_tiled_sync_facts', 'workbench_tiled_sync_action', [
-  chip<readonly MacWorkbenchTiledSyncRow[], MacWorkbenchTiledSyncHotInput, {
-    readonly hasSourcePaneAndTab: boolean;
-    readonly isMultiSlotLayout: boolean;
-    readonly hasAnySlotOrFollowersToClear: boolean;
-    readonly allFollowerIdsMatch: boolean;
-  }>(
-    'classify_workbench_tiled_sync_facts', 'workbench_tiled_sync_facts', 'classified_workbench_tiled_sync_facts', 'Pure',
-    (_table, input) => ({
-      hasSourcePaneAndTab: input.hasSourcePaneAndTab,
-      isMultiSlotLayout: input.slotCount >= 2,
-      hasAnySlotOrFollowersToClear: input.sourceHasSlot || input.existingFollowerCount > 0,
-      allFollowerIdsMatch: input.allFollowerIdsMatch,
-    }),
-  ),
-  chip<readonly MacWorkbenchTiledSyncRow[], {
-    readonly hasSourcePaneAndTab: boolean;
-    readonly isMultiSlotLayout: boolean;
-    readonly hasAnySlotOrFollowersToClear: boolean;
-    readonly allFollowerIdsMatch: boolean;
-  }, MacWorkbenchTiledSyncAction>(
-    'decide_workbench_tiled_sync_action', 'classified_workbench_tiled_sync_facts', 'workbench_tiled_sync_action', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.hasSourcePaneAndTab === facts.hasSourcePaneAndTab
-      && (c.isMultiSlotLayout === undefined || c.isMultiSlotLayout === facts.isMultiSlotLayout)
-      && (c.hasAnySlotOrFollowersToClear === undefined || c.hasAnySlotOrFollowersToClear === facts.hasAnySlotOrFollowersToClear)
-      && (c.allFollowerIdsMatch === undefined || c.allFollowerIdsMatch === facts.allFollowerIdsMatch),
-    ).action,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkbenchTiledSyncRow[]; input: MacWorkbenchTiledSyncHotInput }, MacWorkbenchTiledSyncAction>('mac_mac_workbench_tiled_sync', { table, input });
+    },
+  };
 export type MacWorkbenchTargetResolveSource =
   | 'reject-unsupported-tab-kind' | 'resolve-from-persisted-host'
   | 'resolve-from-draft-target' | 'reject-missing-target';
@@ -220,36 +138,15 @@ export interface MacWorkbenchTargetResolveHotInput {
   readonly persistedHostFound: boolean;
   readonly hasDraftTarget: boolean;
 }
-export const MAC_WORKBENCH_TARGET_RESOLVE_CHIPS: CompositeChip<
+export const MAC_WORKBENCH_TARGET_RESOLVE_CHIPS: WasmMacChip<
   readonly MacWorkbenchTargetResolveRow[],
   MacWorkbenchTargetResolveHotInput,
   MacWorkbenchTargetResolveSource
-> = bindTypedChips('mac_workbench.target_resolve.chips', 'workbench_tab_target_facts', 'workbench_tab_target_source', [
-  chip<readonly MacWorkbenchTargetResolveRow[], MacWorkbenchTargetResolveHotInput, {
-    readonly isRemoteTargetTabKind: boolean;
-    readonly canResolvePersistedHost: boolean;
-    readonly hasDraftTarget: boolean;
-  }>(
-    'classify_workbench_tab_target_facts', 'workbench_tab_target_facts', 'classified_workbench_tab_target_facts', 'Pure',
-    (_table, input) => ({
-      isRemoteTargetTabKind: input.tabKind === 'connection' || input.tabKind === 'remote-stream',
-      canResolvePersistedHost: input.hasPersistedHostId && input.persistedHostFound,
-      hasDraftTarget: input.hasDraftTarget,
-    }),
-  ),
-  chip<readonly MacWorkbenchTargetResolveRow[], {
-    readonly isRemoteTargetTabKind: boolean;
-    readonly canResolvePersistedHost: boolean;
-    readonly hasDraftTarget: boolean;
-  }, MacWorkbenchTargetResolveSource>(
-    'decide_workbench_tab_target_source', 'classified_workbench_tab_target_facts', 'workbench_tab_target_source', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.isRemoteTargetTabKind === facts.isRemoteTargetTabKind
-      && (c.canResolvePersistedHost === undefined || c.canResolvePersistedHost === facts.canResolvePersistedHost)
-      && (c.hasDraftTarget === undefined || c.hasDraftTarget === facts.hasDraftTarget),
-    ).source,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkbenchTargetResolveRow[]; input: MacWorkbenchTargetResolveHotInput }, MacWorkbenchTargetResolveSource>('mac_mac_workbench_target_resolve', { table, input });
+    },
+  };
 export type MacWorkbenchAppTabLifecycleAction =
   | 'sync-active-container' | 'noop-missing-app-tab' | 'switch-to-target-app-tab'
   | 'reset-single-fresh-app-tab' | 'remove-and-activate-neighbor' | 'remove-and-retain-active';
@@ -280,46 +177,15 @@ export interface MacWorkbenchAppTabLifecycleOutput {
   readonly action: MacWorkbenchAppTabLifecycleAction;
   readonly neighborIndex: number;
 }
-export const MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS: CompositeChip<
+export const MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS: WasmMacChip<
   readonly MacWorkbenchAppTabLifecycleRow[],
   MacWorkbenchAppTabLifecycleHotInput,
   MacWorkbenchAppTabLifecycleOutput
-> = bindTypedChips('mac_workbench.app_tab_lifecycle.chips', 'app_tab_lifecycle_facts', 'app_tab_lifecycle_plan', [
-  chip<readonly MacWorkbenchAppTabLifecycleRow[], MacWorkbenchAppTabLifecycleHotInput, {
-    readonly op: 'activate' | 'close';
-    readonly targetFound: boolean;
-    readonly isAlreadyActive: boolean;
-    readonly isSingleAppTab: boolean;
-    readonly neighborIndex: number;
-  }>(
-    'classify_app_tab_lifecycle_facts', 'app_tab_lifecycle_facts', 'classified_app_tab_lifecycle_facts', 'Pure',
-    (_table, input) => ({
-      op: input.op,
-      targetFound: input.targetIndex >= 0,
-      isAlreadyActive: input.isAlreadyActive,
-      isSingleAppTab: input.appTabCount <= 1,
-      neighborIndex: Math.max(0, Math.min(input.targetIndex, Math.max(0, input.appTabCount - 2))),
-    }),
-  ),
-  chip<readonly MacWorkbenchAppTabLifecycleRow[], {
-    readonly op: 'activate' | 'close';
-    readonly targetFound: boolean;
-    readonly isAlreadyActive: boolean;
-    readonly isSingleAppTab: boolean;
-    readonly neighborIndex: number;
-  }, MacWorkbenchAppTabLifecycleOutput>(
-    'decide_app_tab_lifecycle_plan', 'classified_app_tab_lifecycle_facts', 'app_tab_lifecycle_plan', 'Pure',
-    (table, facts) => ({
-      action: decideRow(table, (c) =>
-        c.op === facts.op
-        && (c.targetFound === undefined || c.targetFound === facts.targetFound)
-        && (c.isAlreadyActive === undefined || c.isAlreadyActive === facts.isAlreadyActive)
-        && (c.isSingleAppTab === undefined || c.isSingleAppTab === facts.isSingleAppTab),
-      ).action,
-      neighborIndex: facts.neighborIndex,
-    }),
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkbenchAppTabLifecycleRow[]; input: MacWorkbenchAppTabLifecycleHotInput }, MacWorkbenchAppTabLifecycleOutput>('mac_mac_workbench_app_tab_lifecycle', { table, input });
+    },
+  };
 export type MacWorkbenchPaneMutationAction =
   | 'noop-missing-pane'
   | 'replace-empty-tab-in-place' | 'reset-pane-to-single-tab'
@@ -348,44 +214,15 @@ export interface MacWorkbenchPaneMutationHotInput {
   readonly workspacePaneCount: number;
   readonly hasPaneTreeRoot: boolean;
 }
-export const MAC_WORKBENCH_PANE_MUTATION_CHIPS: CompositeChip<
+export const MAC_WORKBENCH_PANE_MUTATION_CHIPS: WasmMacChip<
   readonly MacWorkbenchPaneMutationRow[],
   MacWorkbenchPaneMutationHotInput,
   MacWorkbenchPaneMutationAction
-> = bindTypedChips('mac_workbench.pane_mutation.chips', 'pane_mutation_facts', 'pane_mutation_action', [
-  chip<readonly MacWorkbenchPaneMutationRow[], MacWorkbenchPaneMutationHotInput, {
-    readonly op: 'set-content' | 'close-pane';
-    readonly paneFound: boolean;
-    readonly activeTabIsEmpty: boolean;
-    readonly isOnlyPane: boolean;
-    readonly hasPaneTreeRoot: boolean;
-  }>(
-    'classify_pane_mutation_facts', 'pane_mutation_facts', 'classified_pane_mutation_facts', 'Pure',
-    (_table, input) => ({
-      op: input.op,
-      paneFound: input.paneFound,
-      activeTabIsEmpty: input.activeTabKind === 'empty',
-      isOnlyPane: input.workspacePaneCount <= 1,
-      hasPaneTreeRoot: input.hasPaneTreeRoot,
-    }),
-  ),
-  chip<readonly MacWorkbenchPaneMutationRow[], {
-    readonly op: 'set-content' | 'close-pane';
-    readonly paneFound: boolean;
-    readonly activeTabIsEmpty: boolean;
-    readonly isOnlyPane: boolean;
-    readonly hasPaneTreeRoot: boolean;
-  }, MacWorkbenchPaneMutationAction>(
-    'decide_pane_mutation_action', 'classified_pane_mutation_facts', 'pane_mutation_action', 'Pure',
-    (table, facts) => decideRow(table, (c) =>
-      c.paneFound === facts.paneFound
-      && (c.op === undefined || c.op === facts.op)
-      && (c.activeTabIsEmpty === undefined || c.activeTabIsEmpty === facts.activeTabIsEmpty)
-      && (c.isOnlyPane === undefined || c.isOnlyPane === facts.isOnlyPane)
-      && (c.hasPaneTreeRoot === undefined || c.hasPaneTreeRoot === facts.hasPaneTreeRoot),
-    ).action,
-  ),
-]);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkbenchPaneMutationRow[]; input: MacWorkbenchPaneMutationHotInput }, MacWorkbenchPaneMutationAction>('mac_mac_workbench_pane_mutation', { table, input });
+    },
+  };
 export type MacWorkbenchPaneSplitAction = 'noop-missing-pane' | 'noop-max-panes-reached' | 'split-and-swap-order' | 'split-keep-order';
 export interface MacWorkbenchPaneSplitRow {
   readonly targetFound: boolean;
@@ -412,24 +249,12 @@ export interface MacWorkbenchPaneSplitOutput {
   readonly action: MacWorkbenchPaneSplitAction;
   readonly baseDirection: 'right' | 'down';
 }
-export const MAC_WORKBENCH_PANE_SPLIT_CHIPS: CompositeChip<MacWorkbenchPaneSplitColdPolicy, MacWorkbenchPaneSplitHotInput, MacWorkbenchPaneSplitOutput> =
-  bindTypedChips('mac_workbench.pane_split.chips', 'pane_split_facts', 'pane_split_plan', [
-    chip('classify_pane_split_facts', 'pane_split_facts', 'classified_pane_split', 'Pure',
-      (cold: MacWorkbenchPaneSplitColdPolicy, h: MacWorkbenchPaneSplitHotInput) => ({
-        targetFound: h.targetFound,
-        exceedsLimit: !h.allowExceedMaxPanes && h.paneCount >= cold.maxWorkspacePanes,
-        prependInSplitNode: h.direction === 'left' || h.direction === 'up',
-        baseDirection: (h.direction === 'left' || h.direction === 'right' ? 'right' : 'down') as 'right' | 'down',
-      })),
-    chip('decide_pane_split_plan', 'classified_pane_split', 'pane_split_plan', 'Pure',
-      (cold: MacWorkbenchPaneSplitColdPolicy, f: { targetFound: boolean; exceedsLimit: boolean; prependInSplitNode: boolean; baseDirection: 'right' | 'down' }): MacWorkbenchPaneSplitOutput => ({
-        action: decideRow(cold.rules, (r) =>
-          r.targetFound === f.targetFound
-          && (r.exceedsLimit === undefined || r.exceedsLimit === f.exceedsLimit)
-          && (r.prependInSplitNode === undefined || r.prependInSplitNode === f.prependInSplitNode)).action,
-        baseDirection: f.baseDirection,
-      })),
-  ]);
+export const MAC_WORKBENCH_PANE_SPLIT_CHIPS: WasmMacChip<MacWorkbenchPaneSplitColdPolicy, MacWorkbenchPaneSplitHotInput, MacWorkbenchPaneSplitOutput> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: MacWorkbenchPaneSplitColdPolicy; input: MacWorkbenchPaneSplitHotInput }, MacWorkbenchPaneSplitOutput>('mac_mac_workbench_pane_split', { table, input });
+    },
+  };
 export type MacWorkbenchTabMoveAction =
   | 'noop-invalid-move'
   | 'move-refill-source-replace-target'
@@ -464,20 +289,9 @@ export interface MacWorkbenchTabMoveOutput {
   readonly refillSourceWithEmpty: boolean;
   readonly replaceTargetEmpty: boolean;
 }
-export const MAC_WORKBENCH_TAB_MOVE_CHIPS: CompositeChip<readonly MacWorkbenchTabMoveRow[], MacWorkbenchTabMoveHotInput, MacWorkbenchTabMoveOutput> =
-  bindTypedChips('mac_workbench.tab_move.chips', 'tab_move_facts', 'tab_move_plan', [
-    chip('classify_tab_move', 'tab_move_facts', 'classified_tab_move', 'Pure',
-      (_t: readonly MacWorkbenchTabMoveRow[], h: MacWorkbenchTabMoveHotInput) => ({
-        validMove: !h.samePane && h.hasSourceAndTargetPane && h.tabKind !== null && h.tabKind !== 'empty',
-        sourceBecomesEmpty: h.sourceTabCount <= 1,
-        targetHasSingleEmptyTab: h.targetHasSingleEmptyTab,
-      })),
-    chip('decide_tab_move', 'classified_tab_move', 'tab_move_plan', 'Pure',
-      (table: readonly MacWorkbenchTabMoveRow[], f: { validMove: boolean; sourceBecomesEmpty: boolean; targetHasSingleEmptyTab: boolean }): MacWorkbenchTabMoveOutput => {
-        const row = decideRow(table, (r) =>
-          r.validMove === f.validMove
-          && (r.sourceBecomesEmpty === undefined || r.sourceBecomesEmpty === f.sourceBecomesEmpty)
-          && (r.targetHasSingleEmptyTab === undefined || r.targetHasSingleEmptyTab === f.targetHasSingleEmptyTab));
-        return { action: row.action, refillSourceWithEmpty: row.refillSourceWithEmpty, replaceTargetEmpty: row.replaceTargetEmpty };
-      }),
-  ]);
+export const MAC_WORKBENCH_TAB_MOVE_CHIPS: WasmMacChip<readonly MacWorkbenchTabMoveRow[], MacWorkbenchTabMoveHotInput, MacWorkbenchTabMoveOutput> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkbenchTabMoveRow[]; input: MacWorkbenchTabMoveHotInput }, MacWorkbenchTabMoveOutput>('mac_mac_workbench_tab_move', { table, input });
+    },
+  };

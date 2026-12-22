@@ -274,6 +274,56 @@ use zterm_network::cli_terminal_session::{
     CliSessionStageFailureRequest, CliSessionTerminalExitOutput,
     CliSessionTerminalExitRequest, DEFAULT_CLI_TERMINAL_SESSION_COLD_POLICY,
 };
+use zterm_network::mac_chips::{
+    mac_mac_bridge_envelope_admit_chips,
+    mac_mac_app_shell_ota_progress_chips,
+    mac_mac_app_shell_ota_check_outcome_chips,
+    mac_mac_app_shell_restore_disposition_chips,
+    mac_mac_app_shell_draft_save_route_chips,
+    mac_mac_app_shell_tab_runtime_ensure_chips,
+    mac_mac_app_shell_shared_workspace_route_chips,
+    mac_mac_network_diagnostics_self_test_verdict_chips,
+    mac_mac_network_diagnostics_target_identity_chips,
+    mac_mac_network_diagnostics_upload_route_chips,
+    mac_mac_network_diagnostics_store_flush_and_cache_chips,
+    mac_mac_quickbar_shortcut_route_chips,
+    mac_mac_quickbar_button_action_chips,
+    mac_mac_quickbar_drag_commit_chips,
+    mac_mac_remote_rail_source_label_chips,
+    mac_mac_remote_rail_action_route_chips,
+    mac_mac_remote_rail_status_tone_chips,
+    mac_mac_remote_rail_video_option_update_chips,
+    mac_mac_remote_window_ice_candidate_policy_chips,
+    mac_mac_remote_window_ice_path_label_chips,
+    mac_mac_remote_window_transport_recovery_chips,
+    mac_mac_remote_window_stream_start_mode_chips,
+    mac_mac_remote_window_silent_recovery_chips,
+    mac_mac_remote_window_targets_catalog_chips,
+    mac_mac_remote_window_stop_settlement_chips,
+    mac_mac_remote_window_stage_viewport_geometry_chips,
+    mac_mac_remote_window_stage_intercepted_key_chips,
+    mac_mac_remote_window_stage_menu_anchor_chips,
+    mac_mac_remote_window_stage_slot_crop_chips,
+    mac_mac_settings_menu_file_hub_view_chips,
+    mac_mac_settings_menu_profile_sync_view_chips,
+    mac_mac_ui_hierarchy_pane_micro_header_chips,
+    mac_mac_ui_hierarchy_dual_switcher_route_chips,
+    mac_mac_ui_hierarchy_four_corner_capsule_chips,
+    mac_mac_ui_hierarchy_input_corner_tab_chips,
+    mac_mac_workbench_tab_close_chips,
+    mac_mac_workbench_connection_open_route_chips,
+    mac_mac_workbench_tiled_sync_chips,
+    mac_mac_workbench_target_resolve_chips,
+    mac_mac_workbench_app_tab_lifecycle_chips,
+    mac_mac_workbench_pane_mutation_chips,
+    mac_mac_workbench_pane_split_chips,
+    mac_mac_workbench_tab_move_chips,
+    mac_mac_workspace_store_tree_upgrade_chips,
+    mac_mac_workspace_store_tab_creation_chips,
+    mac_mac_workspace_store_tab_open_chips,
+    mac_mac_workspace_store_tab_close_chips,
+    MacValueRequest, DEFAULT_MAC_COLD_POLICY,
+};
 use zterm_network::cli_daemon_management::{
     cli_daemon_management_native_probe_chips, cli_daemon_management_payload_compat_chips,
     cli_daemon_management_public_manifest_chips, cli_daemon_management_readonly_preflight_chips,
@@ -413,6 +463,241 @@ fn to_json<T: serde::Serialize>(val: &T) -> Result<Vec<u8>, String> {
 
 fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
     match op {
+        "mac_mac_bridge_envelope_admit" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_bridge_envelope_admit_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_app_shell_ota_progress" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_app_shell_ota_progress_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_app_shell_ota_check_outcome" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_app_shell_ota_check_outcome_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_app_shell_restore_disposition" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_app_shell_restore_disposition_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_app_shell_draft_save_route" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_app_shell_draft_save_route_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_app_shell_tab_runtime_ensure" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_app_shell_tab_runtime_ensure_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_app_shell_shared_workspace_route" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_app_shell_shared_workspace_route_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_network_diagnostics_self_test_verdict" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_network_diagnostics_self_test_verdict_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_network_diagnostics_target_identity" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_network_diagnostics_target_identity_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_network_diagnostics_upload_route" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_network_diagnostics_upload_route_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_network_diagnostics_store_flush_and_cache" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_network_diagnostics_store_flush_and_cache_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_quickbar_shortcut_route" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_quickbar_shortcut_route_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_quickbar_button_action" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_quickbar_button_action_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_quickbar_drag_commit" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_quickbar_drag_commit_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_rail_source_label" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_rail_source_label_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_rail_action_route" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_rail_action_route_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_rail_status_tone" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_rail_status_tone_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_rail_video_option_update" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_rail_video_option_update_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_ice_candidate_policy" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_ice_candidate_policy_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_ice_path_label" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_ice_path_label_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_transport_recovery" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_transport_recovery_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_stream_start_mode" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_stream_start_mode_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_silent_recovery" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_silent_recovery_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_targets_catalog" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_targets_catalog_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_stop_settlement" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_stop_settlement_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_stage_viewport_geometry" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_stage_viewport_geometry_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_stage_intercepted_key" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_stage_intercepted_key_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_stage_menu_anchor" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_stage_menu_anchor_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_remote_window_stage_slot_crop" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_remote_window_stage_slot_crop_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_settings_menu_file_hub_view" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_settings_menu_file_hub_view_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_settings_menu_profile_sync_view" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_settings_menu_profile_sync_view_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_ui_hierarchy_pane_micro_header" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_ui_hierarchy_pane_micro_header_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_ui_hierarchy_dual_switcher_route" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_ui_hierarchy_dual_switcher_route_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_ui_hierarchy_four_corner_capsule" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_ui_hierarchy_four_corner_capsule_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_ui_hierarchy_input_corner_tab" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_ui_hierarchy_input_corner_tab_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_tab_close" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_tab_close_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_connection_open_route" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_connection_open_route_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_tiled_sync" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_tiled_sync_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_target_resolve" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_target_resolve_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_app_tab_lifecycle" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_app_tab_lifecycle_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_pane_mutation" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_pane_mutation_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_pane_split" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_pane_split_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workbench_tab_move" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workbench_tab_move_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workspace_store_tree_upgrade" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workspace_store_tree_upgrade_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workspace_store_tab_creation" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workspace_store_tab_creation_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workspace_store_tab_open" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workspace_store_tab_open_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_mac_workspace_store_tab_close" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_mac_workspace_store_tab_close_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
         "policy_info" => {
             let p = active_network_policy();
             to_json(&json!({

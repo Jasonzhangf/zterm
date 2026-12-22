@@ -1,10 +1,10 @@
-import {
-  bindTypedChips,
-  chip,
-  decideRow,
-  type CompositeChip,
-} from '@zterm/shared';
 
+
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 // ---------------------------------------------------------------------------
 // 1. Mac Workspace Store Pane Tree Upgrade & Active-Pane Resolution Policy
 //    Chip Spec §2.1 Cold Slot = readonly MacWorkspaceTreeUpgradeRow[]
@@ -69,65 +69,15 @@ export interface MacWorkspaceTreeUpgradeOutput {
   readonly activePaneSource: MacWorkspaceActivePaneSource;
 }
 
-export const MAC_WORKSPACE_TREE_UPGRADE_CHIPS: CompositeChip<
+export const MAC_WORKSPACE_TREE_UPGRADE_CHIPS: WasmMacChip<
   readonly MacWorkspaceTreeUpgradeRow[],
   MacWorkspaceTreeUpgradeHotInput,
   MacWorkspaceTreeUpgradeOutput
-> = bindTypedChips(
-  'mac_workspace_store.tree_upgrade.chips',
-  'mac_workspace_tree_upgrade_facts',
-  'mac_workspace_tree_upgrade_plan',
-  [
-    chip<
-      readonly MacWorkspaceTreeUpgradeRow[],
-      MacWorkspaceTreeUpgradeHotInput,
-      ClassifiedMacWorkspaceTreeUpgradeFacts
-    >(
-      'classify_mac_workspace_tree_upgrade_facts',
-      'mac_workspace_tree_upgrade_facts',
-      'classified_mac_workspace_tree_upgrade_facts',
-      'Pure',
-      (_table, input) => ({
-        hasPanes: input.paneCount > 0,
-        canReusePreviousTree:
-          input.hasPreviousTree && input.previousTreeLeafIdsMatchPanes,
-        retainLastSplitBreadcrumb:
-          input.hasPreviousLastSplit && input.previousLastSplitNewPanePresent,
-        activePaneSource: input.hasActivePaneIdOverride
-          ? 'override'
-          : input.workspaceActivePanePresent
-            ? 'workspace-active'
-            : 'first-pane-fallback',
-      }),
-    ),
-    chip<
-      readonly MacWorkspaceTreeUpgradeRow[],
-      ClassifiedMacWorkspaceTreeUpgradeFacts,
-      MacWorkspaceTreeUpgradeOutput
-    >(
-      'decide_mac_workspace_tree_upgrade',
-      'classified_mac_workspace_tree_upgrade_facts',
-      'mac_workspace_tree_upgrade_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasPanes === facts.hasPanes
-            && (
-              candidate.canReusePreviousTree === undefined
-              || candidate.canReusePreviousTree === facts.canReusePreviousTree
-            ),
-        );
-        return {
-          treeResolution: row.treeResolution,
-          retainLastSplitBreadcrumb: facts.retainLastSplitBreadcrumb,
-          activePaneSource: facts.activePaneSource,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkspaceTreeUpgradeRow[]; input: MacWorkspaceTreeUpgradeHotInput }, MacWorkspaceTreeUpgradeOutput>('mac_mac_workspace_store_tree_upgrade', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 2. Mac Workspace Store Tab Creation Title & Kind Fallback Policy
@@ -233,72 +183,15 @@ export interface MacWorkspaceTabCreationOutput {
   readonly defaultFallbackTitle: string;
 }
 
-export const MAC_WORKSPACE_TAB_CREATION_CHIPS: CompositeChip<
+export const MAC_WORKSPACE_TAB_CREATION_CHIPS: WasmMacChip<
   readonly MacWorkspaceTabCreationRow[],
   MacWorkspaceTabCreationHotInput,
   MacWorkspaceTabCreationOutput
-> = bindTypedChips(
-  'mac_workspace_store.tab_creation.chips',
-  'mac_workspace_tab_creation_facts',
-  'mac_workspace_tab_creation_plan',
-  [
-    chip<
-      readonly MacWorkspaceTabCreationRow[],
-      MacWorkspaceTabCreationHotInput,
-      ClassifiedMacWorkspaceTabCreationFacts
-    >(
-      'classify_mac_workspace_tab_creation_facts',
-      'mac_workspace_tab_creation_facts',
-      'classified_mac_workspace_tab_creation_facts',
-      'Pure',
-      (_table, input) => ({
-        mode: input.mode,
-        isRemoteStreamKind:
-          input.mode === 'remote'
-          && input.requestedRemoteKind === 'remote-stream',
-        hasExplicitTitle: input.trimmedTitleLength > 0,
-        hasSessionName: input.trimmedSessionNameLength > 0,
-        hasServerId: input.trimmedServerIdLength > 0,
-      }),
-    ),
-    chip<
-      readonly MacWorkspaceTabCreationRow[],
-      ClassifiedMacWorkspaceTabCreationFacts,
-      MacWorkspaceTabCreationOutput
-    >(
-      'decide_mac_workspace_tab_creation',
-      'classified_mac_workspace_tab_creation_facts',
-      'mac_workspace_tab_creation_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.mode === facts.mode
-            && candidate.hasExplicitTitle === facts.hasExplicitTitle
-            && (
-              candidate.hasSessionName === undefined
-              || candidate.hasSessionName === facts.hasSessionName
-            )
-            && (
-              candidate.hasServerId === undefined
-              || candidate.hasServerId === facts.hasServerId
-            ),
-        );
-        return {
-          resolvedKind:
-            facts.mode === 'local-tmux'
-              ? 'local-tmux'
-              : facts.isRemoteStreamKind
-                ? 'remote-stream'
-                : 'remote',
-          titleSource: row.titleSource,
-          defaultFallbackTitle: row.defaultFallbackTitle,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkspaceTabCreationRow[]; input: MacWorkspaceTabCreationHotInput }, MacWorkspaceTabCreationOutput>('mac_mac_workspace_store_tab_creation', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 3. Mac Workspace Store Tab Open Target & Empty-Tab Replacement Policy
@@ -382,65 +275,15 @@ export interface MacWorkspaceTabOpenOutput {
   readonly openAction: MacWorkspaceTabOpenAction;
 }
 
-export const MAC_WORKSPACE_TAB_OPEN_CHIPS: CompositeChip<
+export const MAC_WORKSPACE_TAB_OPEN_CHIPS: WasmMacChip<
   readonly MacWorkspaceTabOpenRow[],
   MacWorkspaceTabOpenHotInput,
   MacWorkspaceTabOpenOutput
-> = bindTypedChips(
-  'mac_workspace_store.tab_open.chips',
-  'mac_workspace_tab_open_facts',
-  'mac_workspace_tab_open_plan',
-  [
-    chip<
-      readonly MacWorkspaceTabOpenRow[],
-      MacWorkspaceTabOpenHotInput,
-      ClassifiedMacWorkspaceTabOpenFacts
-    >(
-      'classify_mac_workspace_tab_open_facts',
-      'mac_workspace_tab_open_facts',
-      'classified_mac_workspace_tab_open_facts',
-      'Pure',
-      (_table, input) => ({
-        requestedPaneFound: input.requestedPaneFound,
-        hasFallbackFirstPane: input.workspacePaneCount > 0,
-        canReplaceSingleEmptyTab:
-          !input.appendRequested
-          && input.targetPaneTabCount === 1
-          && input.firstTabKind === 'empty',
-      }),
-    ),
-    chip<
-      readonly MacWorkspaceTabOpenRow[],
-      ClassifiedMacWorkspaceTabOpenFacts,
-      MacWorkspaceTabOpenOutput
-    >(
-      'decide_mac_workspace_tab_open',
-      'classified_mac_workspace_tab_open_facts',
-      'mac_workspace_tab_open_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.requestedPaneFound === facts.requestedPaneFound
-            && (
-              candidate.hasFallbackFirstPane === undefined
-              || candidate.hasFallbackFirstPane === facts.hasFallbackFirstPane
-            )
-            && (
-              candidate.canReplaceSingleEmptyTab === undefined
-              || candidate.canReplaceSingleEmptyTab
-                === facts.canReplaceSingleEmptyTab
-            ),
-        );
-        return {
-          paneSource: row.paneSource,
-          openAction: row.openAction,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkspaceTabOpenRow[]; input: MacWorkspaceTabOpenHotInput }, MacWorkspaceTabOpenOutput>('mac_mac_workspace_store_tab_open', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 4. Mac Workspace Store Tab Close & Split Collapse Policy
@@ -516,59 +359,12 @@ interface ClassifiedMacWorkspaceStoreTabCloseFacts {
   readonly closingActiveTab: boolean;
 }
 
-export const MAC_WORKSPACE_STORE_TAB_CLOSE_CHIPS: CompositeChip<
+export const MAC_WORKSPACE_STORE_TAB_CLOSE_CHIPS: WasmMacChip<
   readonly MacWorkspaceStoreTabCloseRow[],
   MacWorkspaceStoreTabCloseHotInput,
   MacWorkspaceStoreTabCloseAction
-> = bindTypedChips(
-  'mac_workspace_store.tab_close.chips',
-  'mac_workspace_store_tab_close_facts',
-  'mac_workspace_store_tab_close_action',
-  [
-    chip<
-      readonly MacWorkspaceStoreTabCloseRow[],
-      MacWorkspaceStoreTabCloseHotInput,
-      ClassifiedMacWorkspaceStoreTabCloseFacts
-    >(
-      'classify_mac_workspace_store_tab_close_facts',
-      'mac_workspace_store_tab_close_facts',
-      'classified_mac_workspace_store_tab_close_facts',
-      'Pure',
-      (_table, input) => ({
-        paneFound: input.paneFound,
-        isLastTabInPane: input.paneTabCount === 1,
-        isLastPaneInWorkspace: input.workspacePaneCount === 1,
-        closingActiveTab: input.closingActiveTab,
-      }),
-    ),
-    chip<
-      readonly MacWorkspaceStoreTabCloseRow[],
-      ClassifiedMacWorkspaceStoreTabCloseFacts,
-      MacWorkspaceStoreTabCloseAction
-    >(
-      'decide_mac_workspace_store_tab_close_action',
-      'classified_mac_workspace_store_tab_close_facts',
-      'mac_workspace_store_tab_close_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.paneFound === facts.paneFound
-            && (
-              candidate.isLastTabInPane === undefined
-              || candidate.isLastTabInPane === facts.isLastTabInPane
-            )
-            && (
-              candidate.isLastPaneInWorkspace === undefined
-              || candidate.isLastPaneInWorkspace
-                === facts.isLastPaneInWorkspace
-            )
-            && (
-              candidate.closingActiveTab === undefined
-              || candidate.closingActiveTab === facts.closingActiveTab
-            ),
-        ).closeAction,
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacWorkspaceStoreTabCloseRow[]; input: MacWorkspaceStoreTabCloseHotInput }, MacWorkspaceStoreTabCloseAction>('mac_mac_workspace_store_tab_close', { table, input });
+    },
+  };

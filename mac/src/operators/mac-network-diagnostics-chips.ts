@@ -1,10 +1,10 @@
-import {
-  bindTypedChips,
-  chip,
-  decideRow,
-  type CompositeChip,
-} from '@zterm/shared';
 
+
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 // ---------------------------------------------------------------------------
 // 1. Mac Network Self-Test Probe Verdict & Detail Mode Policy
 //    Chip Spec §2.1 Cold Slot = readonly MacDiagSelfTestProbeVerdictRow[]
@@ -176,62 +176,15 @@ export interface MacDiagSelfTestProbeVerdictOutput {
   readonly detailMode: MacDiagSelfTestDetailMode;
 }
 
-export const MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS: CompositeChip<
+export const MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS: WasmMacChip<
   readonly MacDiagSelfTestProbeVerdictRow[],
   MacDiagSelfTestProbeVerdictHotInput,
   MacDiagSelfTestProbeVerdictOutput
-> = bindTypedChips(
-  'mac_network_diagnostics.self_test_verdict.chips',
-  'mac_diag_self_test_probe_facts',
-  'mac_diag_self_test_probe_verdict',
-  [
-    chip<
-      readonly MacDiagSelfTestProbeVerdictRow[],
-      MacDiagSelfTestProbeVerdictHotInput,
-      MacDiagSelfTestProbeVerdictHotInput
-    >(
-      'classify_mac_diag_self_test_probe_facts',
-      'mac_diag_self_test_probe_facts',
-      'classified_mac_diag_self_test_probe_facts',
-      'Pure',
-      (_table, input) => ({ ...input }),
-    ),
-    chip<
-      readonly MacDiagSelfTestProbeVerdictRow[],
-      MacDiagSelfTestProbeVerdictHotInput,
-      MacDiagSelfTestProbeVerdictOutput
-    >(
-      'decide_mac_diag_self_test_probe_verdict',
-      'classified_mac_diag_self_test_probe_facts',
-      'mac_diag_self_test_probe_verdict',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.probeKind === facts.probeKind
-            && (
-              candidate.hasPrerequisiteConfig === undefined
-              || candidate.hasPrerequisiteConfig === facts.hasPrerequisiteConfig
-            )
-            && (
-              candidate.hasRuntimeError === undefined
-              || candidate.hasRuntimeError === facts.hasRuntimeError
-            )
-            && (
-              candidate.targetConfirmed === undefined
-              || candidate.targetConfirmed === facts.targetConfirmed
-            ),
-        );
-        return {
-          ok: row.ok,
-          includeRtt: row.includeRtt,
-          detailMode: row.detailMode,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacDiagSelfTestProbeVerdictRow[]; input: MacDiagSelfTestProbeVerdictHotInput }, MacDiagSelfTestProbeVerdictOutput>('mac_mac_network_diagnostics_self_test_verdict', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 2. Mac Four-Layer Diagnostics Target Daemon Host & Label Resolution Policy
@@ -357,72 +310,15 @@ interface ClassifiedMacDiagTargetIdentityFacts {
   readonly hasQuaternaryMatch: boolean;
 }
 
-export const MAC_DIAG_TARGET_IDENTITY_CHIPS: CompositeChip<
+export const MAC_DIAG_TARGET_IDENTITY_CHIPS: WasmMacChip<
   readonly MacDiagTargetIdentityRow[],
   MacDiagTargetIdentityHotInput,
   MacDiagTargetIdentitySource
-> = bindTypedChips(
-  'mac_network_diagnostics.target_identity.chips',
-  'mac_diag_target_identity_facts',
-  'mac_diag_target_identity_source',
-  [
-    chip<
-      readonly MacDiagTargetIdentityRow[],
-      MacDiagTargetIdentityHotInput,
-      ClassifiedMacDiagTargetIdentityFacts
-    >(
-      'classify_mac_diag_target_identity_facts',
-      'mac_diag_target_identity_facts',
-      'classified_mac_diag_target_identity_facts',
-      'Pure',
-      (_table, input) =>
-        input.mode === 'daemon-host-id'
-          ? {
-              mode: 'daemon-host-id',
-              hasPrimaryMatch: input.hasMatchedServerDaemonHostId,
-              hasSecondaryMatch: input.hasMatchedServerRelayHostId,
-              hasTertiaryMatch: input.hasRawTargetHost && !input.isRawIpHost,
-              hasQuaternaryMatch: false,
-            }
-          : {
-              mode: 'target-label',
-              hasPrimaryMatch: input.hasMatchedServerName,
-              hasSecondaryMatch: input.hasNonDesktopActiveTargetTitle,
-              hasTertiaryMatch: input.hasDaemonBaseEndpoint,
-              hasQuaternaryMatch: input.hasRelayBaseEndpoint,
-            },
-    ),
-    chip<
-      readonly MacDiagTargetIdentityRow[],
-      ClassifiedMacDiagTargetIdentityFacts,
-      MacDiagTargetIdentitySource
-    >(
-      'decide_mac_diag_target_identity_source',
-      'classified_mac_diag_target_identity_facts',
-      'mac_diag_target_identity_source',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.mode === facts.mode
-            && candidate.hasPrimaryMatch === facts.hasPrimaryMatch
-            && (
-              candidate.hasSecondaryMatch === undefined
-              || candidate.hasSecondaryMatch === facts.hasSecondaryMatch
-            )
-            && (
-              candidate.hasTertiaryMatch === undefined
-              || candidate.hasTertiaryMatch === facts.hasTertiaryMatch
-            )
-            && (
-              candidate.hasQuaternaryMatch === undefined
-              || candidate.hasQuaternaryMatch === facts.hasQuaternaryMatch
-            ),
-        ).source,
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacDiagTargetIdentityRow[]; input: MacDiagTargetIdentityHotInput }, MacDiagTargetIdentitySource>('mac_mac_network_diagnostics_target_identity', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 3. Mac Diagnostics Report Upload Endpoint & Auth Token Precedence Policy
@@ -516,65 +412,15 @@ export interface MacDiagUploadRouteOutput {
   readonly enableRelayWsFallback: boolean;
 }
 
-export const MAC_DIAG_UPLOAD_ROUTE_CHIPS: CompositeChip<
+export const MAC_DIAG_UPLOAD_ROUTE_CHIPS: WasmMacChip<
   readonly MacDiagUploadRouteRow[],
   MacDiagUploadRouteHotInput,
   MacDiagUploadRouteOutput
-> = bindTypedChips(
-  'mac_network_diagnostics.upload_route.chips',
-  'mac_diag_upload_route_facts',
-  'mac_diag_upload_route_plan',
-  [
-    chip<
-      readonly MacDiagUploadRouteRow[],
-      MacDiagUploadRouteHotInput,
-      MacDiagUploadRouteHotInput
-    >(
-      'classify_mac_diag_upload_route_facts',
-      'mac_diag_upload_route_facts',
-      'classified_mac_diag_upload_route_facts',
-      'Pure',
-      (_table, input) => ({ ...input }),
-    ),
-    chip<
-      readonly MacDiagUploadRouteRow[],
-      MacDiagUploadRouteHotInput,
-      MacDiagUploadRouteOutput
-    >(
-      'decide_mac_diag_upload_route_plan',
-      'classified_mac_diag_upload_route_facts',
-      'mac_diag_upload_route_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasProvenReportEndpoint === facts.hasProvenReportEndpoint
-            && (
-              candidate.hasDaemonCandidateEndpoint === undefined
-              || candidate.hasDaemonCandidateEndpoint
-                === facts.hasDaemonCandidateEndpoint
-            )
-            && (
-              candidate.hasRelayBaseEndpoint === undefined
-              || candidate.hasRelayBaseEndpoint === facts.hasRelayBaseEndpoint
-            )
-            && (
-              candidate.selectedEndpointMatchesRelayBase === undefined
-              || candidate.selectedEndpointMatchesRelayBase
-                === facts.selectedEndpointMatchesRelayBase
-            ),
-        );
-        return {
-          endpointSource: row.endpointSource,
-          authTokenOrder: row.authTokenOrder,
-          enableRelayWsFallback:
-            facts.hasRelayWsEndpoint && facts.hasRelayAccessToken,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacDiagUploadRouteRow[]; input: MacDiagUploadRouteHotInput }, MacDiagUploadRouteOutput>('mac_mac_network_diagnostics_upload_route', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 4. Mac Diagnostics Store Disk-Flush Throttle & Host Reachability Cache Policy
@@ -692,77 +538,12 @@ interface ClassifiedMacDiagStorePolicyFacts {
   readonly shouldUpsertHostReachability: boolean;
 }
 
-export const MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS: CompositeChip<
+export const MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS: WasmMacChip<
   readonly MacDiagStoreFlushAndCacheRow[],
   MacDiagStoreFlushAndCacheHotInput,
   MacDiagStorePolicyAction
-> = bindTypedChips(
-  'mac_network_diagnostics.store_flush_and_cache.chips',
-  'mac_diag_store_policy_facts',
-  'mac_diag_store_policy_action',
-  [
-    chip<
-      readonly MacDiagStoreFlushAndCacheRow[],
-      MacDiagStoreFlushAndCacheHotInput,
-      ClassifiedMacDiagStorePolicyFacts
-    >(
-      'classify_mac_diag_store_policy_facts',
-      'mac_diag_store_policy_facts',
-      'classified_mac_diag_store_policy_facts',
-      'Pure',
-      (_table, input) => ({
-        mode: input.mode,
-        shouldFlushImmediately:
-          input.immediateFlushRequested
-          || input.elapsedSinceLastFlushMs >= 8000,
-        hasPendingFlushTimer: input.hasPendingFlushTimer,
-        reportFreshWithin5Min:
-          Number.isFinite(input.reportAgeMs)
-          && input.reportAgeMs <= 5 * 60 * 1000,
-        isValidDaemonHostCheck: input.isDaemonCheckId && input.hasParsedHost,
-        shouldUpsertHostReachability:
-          !input.hasExistingHostEntry
-          || (!input.existingHostOk && input.candidateCheckOk),
-      }),
-    ),
-    chip<
-      readonly MacDiagStoreFlushAndCacheRow[],
-      ClassifiedMacDiagStorePolicyFacts,
-      MacDiagStorePolicyAction
-    >(
-      'decide_mac_diag_store_policy_action',
-      'classified_mac_diag_store_policy_facts',
-      'mac_diag_store_policy_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.mode === facts.mode
-            && (
-              candidate.shouldFlushImmediately === undefined
-              || candidate.shouldFlushImmediately
-                === facts.shouldFlushImmediately
-            )
-            && (
-              candidate.hasPendingFlushTimer === undefined
-              || candidate.hasPendingFlushTimer === facts.hasPendingFlushTimer
-            )
-            && (
-              candidate.reportFreshWithin5Min === undefined
-              || candidate.reportFreshWithin5Min === facts.reportFreshWithin5Min
-            )
-            && (
-              candidate.isValidDaemonHostCheck === undefined
-              || candidate.isValidDaemonHostCheck
-                === facts.isValidDaemonHostCheck
-            )
-            && (
-              candidate.shouldUpsertHostReachability === undefined
-              || candidate.shouldUpsertHostReachability
-                === facts.shouldUpsertHostReachability
-            ),
-        ).action,
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacDiagStoreFlushAndCacheRow[]; input: MacDiagStoreFlushAndCacheHotInput }, MacDiagStorePolicyAction>('mac_mac_network_diagnostics_store_flush_and_cache', { table, input });
+    },
+  };
