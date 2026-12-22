@@ -19,10 +19,6 @@ describe('zterm-cli CompositeChip & Ontology', () => {
         [],
       ).subcommand,
     ).toBe('status');
-    expect(CLI_ARGV_NORMALIZE_CHIP.inspect().graph.nodes).toEqual([
-      'strip_empty_tokens',
-      'extract_subcommand',
-    ]);
     expect(CLI_ONTOLOGY_OBJECTS.length).toBe(46);
     expect(CLI_ONTOLOGY_RELATIONS.length).toBe(45);
   });

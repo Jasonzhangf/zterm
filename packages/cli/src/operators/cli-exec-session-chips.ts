@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliClientChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // CLI Exec Session Selection & Stale Slot Rebind Policy
@@ -154,78 +153,21 @@ export interface CliExecSessionSelectHotInput {
   readonly hasMainSession: boolean;
 }
 
-interface ClassifiedExecSessionSelectFacts {
-  readonly targetKind: CliExecTargetKind;
-  readonly explicitMatchBucket: CliExecMatchBucket;
-  readonly hasBoundExactMatch: boolean;
-  readonly boundNameMatchBucket: CliExecMatchBucket;
-  readonly catalogBucket: CliExecCatalogBucket;
-  readonly hasMainSession: boolean;
-}
 
 export interface CliExecSessionSelectOutput {
   readonly action: CliExecSessionSelectAction;
 }
 
-function toMatchBucket(count: number): CliExecMatchBucket {
-  if (count === 1) return 'unique';
-  if (count > 1) return 'multiple';
-  return 'none';
-}
 
-function toCatalogBucket(count: number): CliExecCatalogBucket {
-  if (count === 0) return 'empty';
-  if (count === 1) return 'single';
-  return 'multiple';
-}
-
-export const CLI_EXEC_SESSION_SELECT_CHIPS: CompositeChip<
+export const CLI_EXEC_SESSION_SELECT_CHIPS: WasmCliClientChip<
   readonly CliExecSessionSelectRow[],
   CliExecSessionSelectHotInput,
   CliExecSessionSelectOutput
-> = bindTypedChips(
-  'cli_exec.session_select.chips',
-  'cli_exec_session_select_facts',
-  'cli_exec_session_select_plan',
-  [
-    chip<
-      readonly CliExecSessionSelectRow[],
-      CliExecSessionSelectHotInput,
-      ClassifiedExecSessionSelectFacts
-    >(
-      'classify_cli_exec_session_select_facts',
-      'cli_exec_session_select_facts',
-      'classified_cli_exec_session_select_facts',
-      'Pure',
-      (_table, input) => ({
-        targetKind: input.targetKind,
-        explicitMatchBucket: toMatchBucket(input.explicitMatchCount),
-        hasBoundExactMatch: input.hasBoundExactMatch,
-        boundNameMatchBucket: toMatchBucket(input.boundNameMatchCount),
-        catalogBucket: toCatalogBucket(input.sessionCount),
-        hasMainSession: input.hasMainSession,
-      }),
-    ),
-    chip<
-      readonly CliExecSessionSelectRow[],
-      ClassifiedExecSessionSelectFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliExecSessionSelectRow[]; input: CliExecSessionSelectHotInput },
       CliExecSessionSelectOutput
-    >(
-      'decide_cli_exec_session_select_action',
-      'classified_cli_exec_session_select_facts',
-      'cli_exec_session_select_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          targetKind: facts.targetKind,
-          explicitMatchBucket: facts.explicitMatchBucket,
-          hasBoundExactMatch: facts.hasBoundExactMatch,
-          boundNameMatchBucket: facts.boundNameMatchBucket,
-          catalogBucket: facts.catalogBucket,
-          hasMainSession: facts.hasMainSession,
-        });
-        return { action: row.action };
-      },
-    ),
-  ],
-);
+    >('cli_exec_session_select', { table, input });
+  },
+};
