@@ -539,29 +539,17 @@ fn spawn_browser_process(spec: &BrowserSpec, path: &std::path::Path) -> Result<(
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = spec;
-        let mut display = std::env::var("DISPLAY").unwrap_or_default();
-        if display.trim().is_empty() && std::path::Path::new("/usr/bin/Xvfb").exists() {
-            let _ = Command::new("/usr/bin/Xvfb")
-                .args([":99", "-screen", "0", "1280x800x24", "-ac"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            std::env::set_var("DISPLAY", ":99");
-            display = ":99".to_string();
-        }
+        let display = zterm_capture_vt::ensure_live_x11_display().unwrap_or_else(|| ":99".to_string());
+        std::env::set_var("DISPLAY", &display);
         let is_root = is_linux_root_process();
         let home_dir = std::env::var("HOME").ok();
         let args = build_linux_browser_args(is_root, home_dir.as_deref());
         let mut cmd = Command::new(path);
         cmd.args(&args)
+            .env("DISPLAY", display.trim())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if !display.trim().is_empty() {
-            cmd.env("DISPLAY", display.trim());
-        }
         cmd.spawn()
             .map_err(|_| "自动启动浏览器失败，请检查浏览器或显示环境。")?;
         return Ok(());

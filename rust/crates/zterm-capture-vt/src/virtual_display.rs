@@ -1502,10 +1502,7 @@ mod linux_vdd {
             }
             let display_num = {
                 let guard = registry().lock().ok()?;
-                (100..=119).find(|n| {
-                    !guard.contains_key(n)
-                        && !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()
-                })?
+                (100..=119).find(|n| !guard.contains_key(n) && crate::try_reclaim_stale_x11_slot(*n))?
             };
             let disp_arg = format!(":{display_num}");
             let screen_arg = format!("{width_px}x{height_px}x24");
@@ -1527,7 +1524,7 @@ mod linux_vdd {
             let sock = format!("/tmp/.X11-unix/X{display_num}");
             let mut ready = false;
             for _ in 0..40 {
-                if Path::new(&sock).exists() {
+                if std::os::unix::net::UnixStream::connect(Path::new(&sock)).is_ok() {
                     ready = true;
                     break;
                 }

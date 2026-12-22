@@ -978,15 +978,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       }
     };
   }, [embedded, open, persistKey, sourcePersistKey, transport]);
-  useEffect(() => {
-    const client = clientRef.current;
-    if (!client) return;
-    client.setGlobalNetworkPriorityChangeHandler(onGlobalNetworkPriorityChange ?? null);
-    if (globalNetworkPriority) {
-      client.syncGlobalNetworkPriority(globalNetworkPriority.primaryNetwork, globalNetworkPriority.updatedAtMs);
-    }
-  }, [globalNetworkPriority, onGlobalNetworkPriorityChange, snapshot.streamId]);
-
   const hostCapsSig = (hostEndpoint?.hostCapabilities ?? []).join('|');
   const hostStreamControlSig = `${hostEndpoint?.streamControl?.digest ?? ''}:${hostEndpoint?.streamControl?.revision ?? 0}`;
   useEffect(() => {
@@ -4582,8 +4573,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 className="mac-corner-micro-capsule"
                 data-testid="mac-toggle-network-priority"
                 role="group"
-                aria-label="全局网络主策略"
-                title="全局网络主策略：局域网优先 / 广域网优先（全端同步，快捷键 ⌘⇧N 或 ⌥⇧N）"
+                aria-label="当前单元网络策略"
+                title="当前串流或共享组合的网络策略（仅影响当前可控单元，快捷键 ⌘⇧N 或 ⌥⇧N）"
               >
                 {([
                   { id: 'lan', label: '局域网优先' },
@@ -4609,7 +4600,10 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                         background: active ? 'var(--shell-panelActive)' : 'transparent',
                         color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
                         borderColor: 'transparent',
-                        fontWeight: active ? 650 : 500,
+                        fontWeight: active ? 600 : 500,
+                        textShadow: 'none',
+                        boxShadow: 'none',
+                        WebkitFontSmoothing: 'antialiased',
                       }}
                     >
                       {opt.label}

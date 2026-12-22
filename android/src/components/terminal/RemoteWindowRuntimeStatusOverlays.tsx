@@ -38,6 +38,18 @@ export function useRemoteWindowRuntimeStatus(options: {
   const [backgroundReconnectMessage, setBackgroundReconnectMessage] = useState<string | null>(null);
   const [activeNetworkPriority, setActiveNetworkPriority] = useState<'lan' | 'wan'>('wan');
   const activeNetworkPriorityUpdatedAtRef = useRef<number>(0);
+  const currentLockedStreamId = state.phase === 'targetLocked' ? state.streamId : null;
+  const currentLockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
+  const lastStreamIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentLockedStreamId && currentLockedStreamId !== lastStreamIdRef.current) {
+      lastStreamIdRef.current = currentLockedStreamId;
+      activeNetworkPriorityUpdatedAtRef.current = 0;
+      setActiveNetworkPriority('wan');
+    } else if (!currentLockedStreamId) {
+      lastStreamIdRef.current = null;
+    }
+  }, [currentLockedStreamId]);
   const applyNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
     if (updatedAtMs > 0 && activeNetworkPriorityUpdatedAtRef.current > 0 && updatedAtMs < activeNetworkPriorityUpdatedAtRef.current) {
       return;
@@ -47,25 +59,8 @@ export function useRemoteWindowRuntimeStatus(options: {
     }
     setActiveNetworkPriority(primaryNetwork);
   }, []);
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onPolicy = (event: Event) => {
-      const detail = (event as CustomEvent<{ primaryNetwork?: string; updatedAtMs?: number }>).detail;
-      if (detail && (detail.primaryNetwork === 'lan' || detail.primaryNetwork === 'wan')) {
-        applyNetworkPriorityLww(detail.primaryNetwork, typeof detail.updatedAtMs === 'number' ? detail.updatedAtMs : 0);
-      }
-    };
-    window.addEventListener('zterm:global-network-policy', onPolicy);
-    window.dispatchEvent(new CustomEvent('zterm:global-network-policy-fetch'));
-    return () => {
-      window.removeEventListener('zterm:global-network-policy', onPolicy);
-    };
-  }, [applyNetworkPriorityLww]);
   const stateRef = useRef(state);
   stateRef.current = state;
-
-  const currentLockedStreamId = state.phase === 'targetLocked' ? state.streamId : null;
-  const currentLockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
 
   useEffect(() => {
     if (!activeSessionId || !currentLockedStreamId || !sendStageControl) {
@@ -101,11 +96,6 @@ export function useRemoteWindowRuntimeStatus(options: {
     setNetworkPriorityPrompt(null);
     const updatedAtMs = Date.now();
     applyNetworkPriorityLww(primaryNetwork, updatedAtMs);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('zterm:global-network-policy-set', {
-        detail: { primaryNetwork, updatedAtMs },
-      }));
-    }
     if (!activeSessionId) return;
     const streamId = prompt?.streamId ?? (state.phase === 'targetLocked' ? state.streamId : '');
     if (state.phase === 'targetLocked' && streamId && sendStageControl) {

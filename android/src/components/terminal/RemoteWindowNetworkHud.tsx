@@ -69,8 +69,11 @@ const hudPillStyle = (active: boolean) => ({
   padding: '0 8px',
   borderRadius: 8,
   fontSize: 11,
-  fontWeight: 650,
+  fontWeight: active ? 600 : 500,
   whiteSpace: 'nowrap' as const,
+  textShadow: 'none',
+  boxShadow: 'none',
+  WebkitFontSmoothing: 'antialiased' as const,
   border: active ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
   background: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-surface)',
   color: active ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
@@ -156,6 +159,7 @@ export function RemoteWindowNetworkHud({
         color: 'var(--zterm-panel-text)',
         fontSize: 12,
         lineHeight: 1.5,
+        textShadow: 'none',
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
       }}
     >
@@ -198,7 +202,7 @@ export function RemoteWindowNetworkHud({
         >
           {onSelectNetworkPriority ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>网络主策略（全局同步）</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', textShadow: 'none' }}>当前单元网络策略</span>
               <div style={{ display: 'flex', gap: 4 }}>
                 {HUD_NETWORK_PRIORITY_OPTIONS.map((opt) => {
                   const active = activeNetworkPriority === opt.id;
