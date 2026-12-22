@@ -3,7 +3,9 @@ import { projectTiledLayoutToCanvasLayout } from './atlas-view-switch-fsm';
 import { resolveRemoteTiledViewerCropRect } from './remote-window-semantics';
 import {
   ATLAS_BANDWIDTH_STRATEGY_RULES,
+  ATLAS_STRATEGY_AXES_TABLE,
   createDefaultStageFontTierConfig,
+  decomposeAtlasBandwidthStrategy,
   DEFAULT_ATLAS_BANDWIDTH_STRATEGY,
   DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING,
   DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER,
@@ -14,6 +16,7 @@ import {
   normalizeStageFontTierId,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   resolveAtlasBandwidthStrategySpec,
+  resolveAtlasStrategyFromAxes,
   resolveStageFontTierDimensions,
   VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
   VIRTUAL_DISPLAY_DEFAULT_WIDTH,
@@ -92,12 +95,13 @@ describe('remote-window stage font tier config (small 1.0x / medium 0.8x / large
 });
 
 describe('atlas bandwidth strategy table', () => {
-  it('defines uniform-native plus 3 bandwidth/fps/resolution strategies', () => {
+  it('defines uniform-native plus 4 orthogonal/weak-net bandwidth/fps/resolution strategies', () => {
     expect(DEFAULT_ATLAS_BANDWIDTH_STRATEGY).toBe('uniform-native');
     expect(ATLAS_BANDWIDTH_STRATEGY_RULES.map((r) => r.strategy)).toEqual([
       'uniform-native',
       'primary-quarter',
       'primary-high-fps',
+      'primary-quarter-low-fps',
       'extreme-dynamic-scale',
     ]);
     expect(resolveAtlasBandwidthStrategySpec('primary-quarter')).toMatchObject({
@@ -113,6 +117,13 @@ describe('atlas bandwidth strategy table', () => {
       secondaryFpsDivisor: 3,
       allowDynamicResolutionScale: false,
     });
+    expect(resolveAtlasBandwidthStrategySpec('primary-quarter-low-fps')).toMatchObject({
+      packingMode: 'primary-quarter',
+      primarySecondaryScaling: true,
+      secondaryFpsThrottle: true,
+      secondaryFpsDivisor: 3,
+      allowDynamicResolutionScale: false,
+    });
     expect(resolveAtlasBandwidthStrategySpec('extreme-dynamic-scale')).toMatchObject({
       packingMode: 'primary-quarter',
       primarySecondaryScaling: true,
@@ -124,7 +135,21 @@ describe('atlas bandwidth strategy table', () => {
     expect(normalizeAtlasBandwidthStrategy(undefined, true)).toBe('primary-quarter');
     expect(normalizeAtlasBandwidthStrategy(undefined, false)).toBe('uniform-native');
     expect(normalizeAtlasBandwidthStrategy('primary_plus_quarter')).toBe('primary-quarter');
+    expect(normalizeAtlasBandwidthStrategy('quarter-low-fps')).toBe('primary-quarter-low-fps');
     expect(normalizeAtlasBandwidthStrategy('dynamic-scale')).toBe('extreme-dynamic-scale');
+  });
+
+  it('maps orthogonal scale and fps axes cleanly via ATLAS_STRATEGY_AXES_TABLE', () => {
+    expect(ATLAS_STRATEGY_AXES_TABLE).toHaveLength(8);
+    expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: false })).toBe('uniform-native');
+    expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: true, secondaryLowFps: false, dynamicWeakNetScale: false })).toBe('primary-quarter');
+    expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: false, secondaryLowFps: true, dynamicWeakNetScale: false })).toBe('primary-high-fps');
+    expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: true, secondaryLowFps: true, dynamicWeakNetScale: false })).toBe('primary-quarter-low-fps');
+    expect(resolveAtlasStrategyFromAxes({ secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: true })).toBe('extreme-dynamic-scale');
+
+    for (const strategy of ['uniform-native', 'primary-quarter', 'primary-high-fps', 'primary-quarter-low-fps', 'extreme-dynamic-scale'] as const) {
+      expect(resolveAtlasStrategyFromAxes(decomposeAtlasBandwidthStrategy(strategy))).toBe(strategy);
+    }
   });
 });
 

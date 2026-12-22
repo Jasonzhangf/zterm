@@ -57,6 +57,8 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacSettingsProfileSyncPolicy', idField: 'windowId', authorityStore: 'operators/mac-settings-menu-chips.ts', derivedViews: 'MacSettingsMenu', owner: 'mac_settings_menu_chips', stateful: false },
   { object: 'MacPaneHeaderPolicy', idField: 'actionId', authorityStore: 'operators/mac-pane-header-policy.ts', derivedViews: 'MacTerminalPane', owner: 'mac_pane_header_policy', stateful: false },
   { object: 'MacPaneSwitcherPolicy', idField: 'paneId', authorityStore: 'operators/mac-pane-header-policy.ts', derivedViews: 'MacTerminalPane', owner: 'mac_pane_header_policy', stateful: false },
+  { object: 'MacPaneSwitcherTierPolicy', idField: 'tier', authorityStore: 'operators/mac-pane-header-policy.ts', derivedViews: 'MacTerminalPane', owner: 'mac_pane_header_policy', stateful: false },
+  { object: 'MacTopRightStreamConfigPolicy', idField: 'scope', authorityStore: 'operators/mac-pane-header-policy.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_pane_header_policy', stateful: false },
   { object: 'MacWorkspaceLayoutProfilePolicy', idField: 'profileId', authorityStore: 'workspace/layout-profile-operator.ts', derivedViews: 'MacAppShell,MacNewTabHome', owner: 'mac_layout_profile_policy', stateful: false },
 ]);
 
@@ -118,5 +120,7 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacWorkbench', relation: 'projects_settings_profile_sync_view_via', to: 'MacSettingsProfileSyncPolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'governs_pane_header_actions_via', to: 'MacPaneHeaderPolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'governs_pane_switcher_scope_via', to: 'MacPaneSwitcherPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'governs_pane_switcher_tiers_via', to: 'MacPaneSwitcherTierPolicy', cardinality: '0..4', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'governs_top_right_stream_config_via', to: 'MacTopRightStreamConfigPolicy', cardinality: '0..2', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'restores_local_profiles_via', to: 'MacWorkspaceLayoutProfilePolicy', cardinality: '0..16', direction: 'downward' },
 ]);

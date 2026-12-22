@@ -92,7 +92,18 @@ export type AtlasBandwidthStrategy =
   | 'uniform-native'
   | 'primary-quarter'
   | 'primary-high-fps'
+  | 'primary-quarter-low-fps'
   | 'extreme-dynamic-scale';
+
+export interface AtlasStrategyAxes {
+  readonly secondaryQuarterScale: boolean;
+  readonly secondaryLowFps: boolean;
+  readonly dynamicWeakNetScale: boolean;
+}
+
+export interface AtlasStrategyAxesRule extends AtlasStrategyAxes {
+  readonly strategy: AtlasBandwidthStrategy;
+}
 
 export type AtlasPackingModeWire = 'uniform-native' | 'primary-quarter';
 
@@ -150,6 +161,18 @@ export const ATLAS_BANDWIDTH_STRATEGY_RULES: readonly AtlasBandwidthStrategyRule
     minDynamicScalePct: 100,
   },
   {
+    strategy: 'primary-quarter-low-fps',
+    label: '一大四小 · 从降帧',
+    shortLabel: '缩放+降帧',
+    description: '主窗口高清原画，辅助流缩为 1/4 面积并降低帧率节省带宽',
+    packingMode: 'primary-quarter',
+    primarySecondaryScaling: true,
+    secondaryFpsThrottle: true,
+    secondaryFpsDivisor: 3,
+    allowDynamicResolutionScale: false,
+    minDynamicScalePct: 100,
+  },
+  {
     strategy: 'extreme-dynamic-scale',
     label: '极弱网动态降分',
     shortLabel: '动态降分',
@@ -163,6 +186,18 @@ export const ATLAS_BANDWIDTH_STRATEGY_RULES: readonly AtlasBandwidthStrategyRule
   },
 ]);
 
+// @table:decisions object=AtlasBandwidthStrategyPolicy module=stage_layout_config
+export const ATLAS_STRATEGY_AXES_TABLE: readonly AtlasStrategyAxesRule[] = Object.freeze([
+  { secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: false, strategy: 'uniform-native' },
+  { secondaryQuarterScale: true, secondaryLowFps: false, dynamicWeakNetScale: false, strategy: 'primary-quarter' },
+  { secondaryQuarterScale: false, secondaryLowFps: true, dynamicWeakNetScale: false, strategy: 'primary-high-fps' },
+  { secondaryQuarterScale: true, secondaryLowFps: true, dynamicWeakNetScale: false, strategy: 'primary-quarter-low-fps' },
+  { secondaryQuarterScale: false, secondaryLowFps: false, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
+  { secondaryQuarterScale: true, secondaryLowFps: false, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
+  { secondaryQuarterScale: false, secondaryLowFps: true, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
+  { secondaryQuarterScale: true, secondaryLowFps: true, dynamicWeakNetScale: true, strategy: 'extreme-dynamic-scale' },
+]);
+
 const ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP: Readonly<Record<string, AtlasBandwidthStrategy>> = Object.freeze({
   'uniform-native': 'uniform-native',
   uniform_native: 'uniform-native',
@@ -174,10 +209,35 @@ const ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP: Readonly<Record<string, AtlasBandwidth
   'primary-high-fps': 'primary-high-fps',
   primary_high_fps: 'primary-high-fps',
   'high-primary-fps': 'primary-high-fps',
+  'primary-quarter-low-fps': 'primary-quarter-low-fps',
+  primary_quarter_low_fps: 'primary-quarter-low-fps',
+  'quarter-low-fps': 'primary-quarter-low-fps',
   'extreme-dynamic-scale': 'extreme-dynamic-scale',
   extreme_dynamic_scale: 'extreme-dynamic-scale',
   'dynamic-scale': 'extreme-dynamic-scale',
 });
+
+export function resolveAtlasStrategyFromAxes(axes: AtlasStrategyAxes): AtlasBandwidthStrategy {
+  const row = ATLAS_STRATEGY_AXES_TABLE.find(
+    (entry) =>
+      entry.secondaryQuarterScale === Boolean(axes.secondaryQuarterScale)
+      && entry.secondaryLowFps === Boolean(axes.secondaryLowFps)
+      && entry.dynamicWeakNetScale === Boolean(axes.dynamicWeakNetScale),
+  );
+  return row?.strategy ?? DEFAULT_ATLAS_BANDWIDTH_STRATEGY;
+}
+
+export function decomposeAtlasBandwidthStrategy(
+  strategy: AtlasBandwidthStrategy | string | null | undefined,
+  fallbackScalingBool?: boolean,
+): AtlasStrategyAxes {
+  const spec = resolveAtlasBandwidthStrategySpec(strategy, fallbackScalingBool);
+  return {
+    secondaryQuarterScale: spec.primarySecondaryScaling,
+    secondaryLowFps: spec.secondaryFpsThrottle,
+    dynamicWeakNetScale: spec.allowDynamicResolutionScale,
+  };
+}
 
 export function normalizeAtlasBandwidthStrategy(
   raw: unknown,
