@@ -49,5 +49,4 @@ export const CHIP_REGISTRY: readonly ChipRegistryRow[] = Object.freeze([
   { chipId: 'live_tui_runtime.profile_save_tab.chips', tier: 'L2', coldPolicy: 'readonly LiveTuiProfileSaveTabRow[]', inPort: 'live_tui_profile_save_tab_facts', outPort: 'live_tui_profile_save_tab_action', effect: 'Pure', owner: 'android/src/live-tui-runtime-chips.ts', sealedRef: '' },
   { chipId: 'live_tui_runtime.profile_restore_tab.chips', tier: 'L2', coldPolicy: 'readonly LiveTuiProfileRestoreTabRow[]', inPort: 'live_tui_profile_restore_tab_facts', outPort: 'live_tui_profile_restore_tab_action', effect: 'Pure', owner: 'android/src/live-tui-runtime-chips.ts', sealedRef: '' },
   { chipId: 'app_shell.deep_link_session_route.chips', tier: 'L2', coldPolicy: 'readonly AppDeepLinkSessionRouteRow[]', inPort: 'app_deep_link_facts', outPort: 'app_deep_link_plan', effect: 'Pure', owner: 'android/src/live-tui-runtime-chips.ts', sealedRef: '' },
-  { chipId: 'ios_host.bind_adapter', tier: 'L2', coldPolicy: 'IosBridgeBindingPolicy', inPort: 'raw_pair', outPort: 'verified_pair', effect: 'Pure', owner: 'packages/ios-host/src/operators/host-validation-chips.ts', sealedRef: '' },
 ]);

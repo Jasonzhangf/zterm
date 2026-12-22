@@ -113,3 +113,22 @@ pub fn host_ios_native_host_admit_bridges_chips() -> impl CompositeChip<HostCold
         Chip::new("verify_device_capability_bridges", "core_verified", "verified_deps", Effect::Pure, decide_ios_capability),
     ])
 }
+
+fn classify_ios_bridge_binding(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let is_obj = |v: &Value| v.is_object() || v.is_array();
+    is_obj(&r.input["bridge"]).then_some(()).ok_or_else(|| js(&r.table, "missingBridgeMessage"))?;
+    Ok(json!({"table": r.table, "pair": r.input}))
+}
+fn decide_ios_bridge_binding(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    let is_obj = |v: &Value| v.is_object() || v.is_array();
+    is_obj(&f["pair"]["transport"]).then_some(()).ok_or_else(|| js(&f["table"], "missingTransportMessage"))?;
+    Ok(f["pair"].clone())
+}
+
+#[compile_chips(typed)]
+pub fn host_ios_bridge_binding_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("ios_host.bind_adapter", "raw_pair", "verified_pair", [
+        Chip::new("verify_webview_bridge", "raw_pair", "bridge_checked", Effect::Pure, classify_ios_bridge_binding),
+        Chip::new("verify_host_transport", "bridge_checked", "verified_pair", Effect::Pure, decide_ios_bridge_binding),
+    ])
+}

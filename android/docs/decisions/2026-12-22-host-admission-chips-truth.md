@@ -5,13 +5,14 @@
 
 ## 结论
 
-Windows 与 iOS 剩余的 3 条 legacy `bindTypedChips` 电路已迁入
+Windows 与 iOS 剩余的 4 条 legacy `bindTypedChips` 电路已迁入
 `rust/crates/zterm-network/src/host_chips.rs`，由 `network_wasm` 导出 3 个句柄
 （`HostValueRequest { table, input }`，冷策略 `HostColdPolicy`）。
 
 - `windows.workspace.target_admit`：host/port 校验与默认 session 归一化。
 - `windows.remote_access_client`：pane 上限钳制、workspace fact 分类与 owner 行投影。
 - `ios.native_host.admit_bridges`：core transport bridge 与设备能力 bridge 的准入校验。
+- `ios_host.bind_adapter`：`packages/ios-host` WebView bridge 与 host transport 对象绑定校验。
 
 Windows/iOS TS 文件仅保留 `evalNetworkWasm` 薄壳与 `WasmHostChip` 接口；iOS 原生对象引用不进入 JSON，
 薄壳只传递 truthiness 投影并在校验通过后返回原 dep 引用。
