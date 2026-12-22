@@ -64,7 +64,10 @@ function collectRustPolicyCounts() {
   const counts = {};
   for (const file of walk(join(root, 'rust'), '.rs')) {
     const raw = readFileSync(file, 'utf8');
-    if (!raw.startsWith(PURE_CIRCUIT_HEADER)) continue;
+    const isMarkedPolicyFile = raw.startsWith(PURE_CIRCUIT_HEADER)
+      || raw.includes('@table:decisions')
+      || raw.includes('#[compile_chips');
+    if (!isMarkedPolicyFile) continue;
     const prod = raw.split('#[cfg(test)]')[0];
     const code = stripCommentsAndStrings(prod);
     const then = countToken(code, /\.then\(/g);
@@ -131,12 +134,37 @@ function collectMarkedPolicyCounts(dir, suffix, marker) {
   return counts;
 }
 
+function collectMarkedTsPolicyCounts() {
+  const counts = {};
+  const roots = [
+    ['android/src', '.ts'],
+    ['android/src', '.tsx'],
+    ['packages', '.ts'],
+    ['packages', '.tsx'],
+    ['mac/src', '.ts'],
+    ['win/src', '.ts'],
+  ];
+  for (const [dir, suffix] of roots) {
+    for (const file of walk(join(root, dir), suffix)) {
+      const rel = relative(root, file);
+      if (/\.(?:test|spec)\./.test(rel)) continue;
+      const raw = readFileSync(file, 'utf8');
+      if (!raw.split('\n').slice(0, 3).some((line) => line.trim() === '// @policy-table')) continue;
+      const code = stripJavaOrTsCommentsAndStrings(raw);
+      const token = countToken(code, /\b(?:if|else|switch)\b/g);
+      if (token > 0) counts[rel] = { total: token };
+    }
+  }
+  return counts;
+}
+
 const current = collectRustPolicyCounts();
 const currentJava = collectMarkedPolicyCounts('android/native/android/app/src/main/java', '.java', '// @policy-table');
 const currentArkts = { ...collectMarkedPolicyCounts('harmony', '.ets', '// @policy-table'), ...collectMarkedPolicyCounts('harmony', '.ts', '// @policy-table') };
+const currentTs = collectMarkedTsPolicyCounts();
 if (process.argv.includes('--update')) {
-  writeFileSync(baselinePath, `${JSON.stringify({ schema: 1, rustChipFiles: current, javaPolicyFiles: currentJava, arktsPolicyFiles: currentArkts }, null, 2)}\n`);
-  console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length} files)`);
+  writeFileSync(baselinePath, `${JSON.stringify({ schema: 2, rustPolicyFiles: current, javaPolicyFiles: currentJava, arktsPolicyFiles: currentArkts, tsPolicyFiles: currentTs }, null, 2)}\n`);
+  console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length}, ts=${Object.keys(currentTs).length} files)`);
   process.exit(0);
 }
 
@@ -145,9 +173,10 @@ if (!existsSync(baselinePath)) {
   process.exit(1);
 }
 const parsedBaseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
-const rustBaseline = parsedBaseline.rustChipFiles ?? {};
+const rustBaseline = parsedBaseline.rustPolicyFiles ?? parsedBaseline.rustChipFiles ?? {};
 const javaBaseline = parsedBaseline.javaPolicyFiles ?? {};
 const arktsBaseline = parsedBaseline.arktsPolicyFiles ?? {};
+const tsBaseline = parsedBaseline.tsPolicyFiles ?? {};
 const failures = [];
 function checkCounts(kind, currentCounts, baselineCounts) {
   for (const [file, counts] of Object.entries(currentCounts)) {
@@ -163,6 +192,7 @@ function checkCounts(kind, currentCounts, baselineCounts) {
 checkCounts('rust', current, rustBaseline);
 checkCounts('java', currentJava, javaBaseline);
 checkCounts('arkts', currentArkts, arktsBaseline);
+checkCounts('ts', currentTs, tsBaseline);
 if (failures.length > 0) {
   console.error('[zero-handwritten-policy] handwritten policy branches increased:');
   for (const line of failures) console.error(`  - ${line}`);
@@ -170,4 +200,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 function total(counts) { return Object.values(counts).reduce((sum, item) => sum + item.total, 0); }
-console.log(`[zero-handwritten-policy] ok (rust=${Object.keys(current).length} files/${total(current)} tokens, java=${Object.keys(currentJava).length} files/${total(currentJava)} tokens, arkts=${Object.keys(currentArkts).length} files/${total(currentArkts)} tokens; no regressions)`);
+console.log(`[zero-handwritten-policy] ok (rust=${Object.keys(current).length} files/${total(current)} tokens, java=${Object.keys(currentJava).length} files/${total(currentJava)} tokens, arkts=${Object.keys(currentArkts).length} files/${total(currentArkts)} tokens, ts=${Object.keys(currentTs).length} files/${total(currentTs)} tokens; no regressions)`);
