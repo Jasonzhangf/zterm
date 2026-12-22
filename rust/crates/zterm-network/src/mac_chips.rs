@@ -6,7 +6,7 @@
 //! zero handwritten conditional branching.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::{cmp, logic, lut};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1655,5 +1655,152 @@ pub fn mac_mac_floating_aspect_resolve_chips() -> impl CompositeChip<MacColdPoli
     StaticChain::bind_chips("mac_floating.aspect_resolve.chips", "mac_floating_aspect_resolve_request", "mac_floating_aspect_resolve_result", [
         Chip::new("to_value_resolve_mac_floating_aspect", "mac_floating_aspect_resolve_request", "mac_floating_aspect_resolve_request_value", Effect::Pure, mac_request_to_value),
         Chip::new("resolve_mac_floating_aspect", "mac_floating_aspect_resolve_request_value", "mac_floating_aspect_resolve_result", Effect::Pure, resolve_floating_aspect_chip),
+    ])
+}
+
+fn prepare_mac_panel_screenshot_transition(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
+    let state = js(&r.input, "state");
+    let action = js(&r.input, "action");
+    let rows = r.table.as_array().cloned().unwrap_or_default();
+    let matched = rows.iter().find(|row| {
+        logic::and(cmp::eq(js(row, "from").as_str(), state.as_str()), cmp::eq(js(row, "on").as_str(), action.as_str()))
+    });
+    let next_state = matched.map(|row| js(row, "to").to_string());
+    Ok(json!({"table": r.table, "matched": next_state.is_some(), "state": next_state}))
+}
+fn finalize_mac_panel_screenshot_transition(_: &MacColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({"matched": f["matched"], "state": f["state"]}))
+}
+
+#[compile_chips(typed)]
+pub fn mac_panel_screenshot_transition_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_panel_screenshot.transition", "mac_panel_screenshot_request", "mac_panel_screenshot_state", [
+        Chip::new("select_mac_panel_screenshot_transition", "mac_panel_screenshot_request", "mac_panel_screenshot_row", Effect::Pure, prepare_mac_panel_screenshot_transition),
+        Chip::new("resolve_mac_panel_screenshot_state", "mac_panel_screenshot_row", "mac_panel_screenshot_state", Effect::Pure, finalize_mac_panel_screenshot_transition),
+    ])
+}
+
+fn mac_app_mode_obj(state: &Value) -> serde_json::Map<String, Value> {
+    let mut out = state.as_object().cloned().unwrap_or_default();
+    out.remove("state");
+    out
+}
+
+fn mac_app_mode_result(out: serde_json::Map<String, Value>, matched: bool) -> Value {
+    json!({"matched": matched, "next": Value::Object(out)})
+}
+
+fn mac_app_mode_reset(mode: &str) -> Value {
+    json!({
+        "mode": mode,
+        "draftAppIds": [],
+        "previewTargets": [],
+        "previewSlots": [],
+        "returnState": {"mode": mode, "slots": []},
+    })
+}
+
+fn mac_app_mode_transition(request: Value) -> Value {
+    let state = request.get("state").cloned().unwrap_or(Value::Null);
+    let action = request.get("action").cloned().unwrap_or(Value::Null);
+    let mode = js(&state, "mode");
+    let at = js(&action, "type");
+    let mut out = mac_app_mode_obj(&state);
+    let open = (at == "OPEN_PICKER").then(|| {
+        let from_layout = mode == "LayoutPreview";
+        let return_state = from_layout.then(|| state.get("returnState").cloned().unwrap_or(Value::Null))
+            .unwrap_or_else(|| json!({"mode": js(&action, "currentMode"), "slots": action.get("currentSlots").cloned().unwrap_or(json!([]))}));
+        let preview_targets = state.get("previewTargets").and_then(Value::as_array).cloned().unwrap_or_default();
+        let draft = (from_layout && !preview_targets.is_empty()).then(|| {
+            Value::Array(preview_targets.iter().map(|t| json!(js(t, "streamTargetId"))).collect())
+        }).unwrap_or_else(|| {
+            let selected = action.get("currentSelectedIds").and_then(Value::as_array).cloned().unwrap_or_default();
+            Value::Array(selected.into_iter().take(8).collect())
+        });
+        out.insert("mode".into(), json!("AppPickerOpen"));
+        out.insert("draftAppIds".into(), draft);
+        out.insert("returnState".into(), return_state);
+        mac_app_mode_result(out.clone(), true)
+    });
+    let toggle = (at == "TOGGLE_DRAFT_APP" && mode == "AppPickerOpen").then(|| {
+        let target = js(&action, "targetId").to_string();
+        let draft = out.get("draftAppIds").and_then(Value::as_array).cloned().unwrap_or_default();
+        let exists = draft.iter().any(|v| v.as_str() == Some(target.as_str()));
+        let next = exists.then(|| draft.iter().filter(|v| v.as_str() != Some(target.as_str())).cloned().collect::<Vec<_>>())
+            .unwrap_or_else(|| {
+                let mut items = draft.clone();
+                items.push(json!(target));
+                items.into_iter().take(8).collect()
+            });
+        out.insert("draftAppIds".into(), Value::Array(next));
+        mac_app_mode_result(out.clone(), true)
+    });
+    let close = (at == "CANCEL_PICKER" && mode == "AppPickerOpen" || at == "EXIT_LAYOUT_PREVIEW" && mode == "LayoutPreview").then(|| {
+        let to = state.get("returnState").and_then(|r| r.get("mode")).and_then(Value::as_str).unwrap_or("DesktopStreaming").to_string();
+        let return_state = state.get("returnState").cloned().unwrap_or(Value::Null);
+        let mut next = serde_json::Map::new();
+        next.insert("mode".into(), json!(to));
+        next.insert("draftAppIds".into(), json!([]));
+        next.insert("previewTargets".into(), json!([]));
+        next.insert("previewSlots".into(), json!([]));
+        next.insert("returnState".into(), return_state);
+        mac_app_mode_result(next, true)
+    });
+    let layout = (at == "ENTER_LAYOUT_PREVIEW").then(|| {
+        let targets = action.get("targets").and_then(Value::as_array).cloned().unwrap_or_default();
+        let has_targets = !targets.is_empty();
+        out.insert("mode".into(), json!("LayoutPreview"));
+        out.insert("draftAppIds".into(), Value::Array(targets.iter().map(|t| json!(js(t, "streamTargetId"))).collect()));
+        out.insert("previewTargets".into(), Value::Array(targets));
+        out.insert("previewSlots".into(), action.get("slots").cloned().unwrap_or(json!([])));
+        mac_app_mode_result(out.clone(), has_targets)
+    });
+    let commit = (at == "COMMIT_APP_STREAM").then(|| mac_app_mode_result(mac_app_mode_reset("AppStreaming").as_object().cloned().unwrap_or_default(), true));
+    let desktop = (at == "SWITCH_TO_DESKTOP").then(|| mac_app_mode_result(mac_app_mode_reset("DesktopStreaming").as_object().cloned().unwrap_or_default(), true));
+    let enter_adjust = (at == "ENTER_PANEL_ADJUST" && mode == "AppStreaming").then(|| {
+        out.insert("mode".into(), json!("PanelAdjust"));
+        mac_app_mode_result(out.clone(), true)
+    });
+    let exit_adjust = (at == "EXIT_PANEL_ADJUST" && mode == "PanelAdjust").then(|| {
+        out.insert("mode".into(), json!("AppStreaming"));
+        mac_app_mode_result(out.clone(), true)
+    });
+    let sync = (at == "SYNC_EXTERNAL_MODE" && (mode == "DesktopStreaming" || mode == "AppStreaming")).then(|| {
+        let target = jb(&action, "isAppMode").then_some("AppStreaming").unwrap_or("DesktopStreaming");
+        let changed = mode != target;
+        out.insert("mode".into(), json!(target));
+        out.insert("returnState".into(), json!({"mode": target, "slots": []}));
+        mac_app_mode_result(out.clone(), changed)
+    });
+    layout.or(commit).or(desktop).or(open).or(toggle).or(close).or(enter_adjust).or(exit_adjust).or(sync)
+        .unwrap_or_else(|| mac_app_mode_result(mac_app_mode_obj(&state), false))
+}
+
+fn mac_app_mode_enabled_ops(request: Value) -> Value {
+    let table = request.get("table").and_then(Value::as_array).cloned().unwrap_or_default();
+    let state = request.get("state").cloned().unwrap_or(Value::Null);
+    let mode = js(&state, "mode");
+    Value::Array(table.iter().map(|row| {
+        let allowed = row.get("allowedStates").cloned().unwrap_or(Value::Null);
+        let allowed_ok = allowed.as_str().map(|s| s == "*").unwrap_or(false)
+            || allowed.as_array().map(|items| items.iter().any(|v| v.as_str() == Some(mode.as_str()))).unwrap_or(false);
+        allowed_ok.then(|| json!({"op": js(row, "op"), "enabled": true}))
+            .unwrap_or_else(|| json!({"op": js(row, "op"), "enabled": false, "reason": js(row, "disabledReason")}))
+    }).collect())
+}
+
+#[compile_chips(typed)]
+pub fn mac_app_stream_mode_transition_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_app_stream_mode.transition.chips", "mac_app_stream_mode_request", "mac_app_stream_mode_state", [
+        Chip::new("mac_app_stream_mode.classify", "mac_app_stream_mode_request", "mac_app_stream_mode_classified", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| Ok(r)),
+        Chip::new("mac_app_stream_mode.decide", "mac_app_stream_mode_classified", "mac_app_stream_mode_state", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| Ok(mac_app_mode_transition(r.input))),
+    ])
+}
+
+#[compile_chips(typed)]
+pub fn mac_app_stream_mode_enabled_ops_chips() -> impl CompositeChip<MacColdPolicy, MacValueRequest, Value> {
+    StaticChain::bind_chips("mac_app_stream_mode.enabled_ops.chips", "mac_app_stream_mode_ops_request", "mac_app_stream_mode_ops", [
+        Chip::new("mac_app_stream_mode_ops.classify", "mac_app_stream_mode_ops_request", "mac_app_stream_mode_ops_classified", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| Ok(r)),
+        Chip::new("mac_app_stream_mode_ops.decide", "mac_app_stream_mode_ops_classified", "mac_app_stream_mode_ops", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| Ok(mac_app_mode_enabled_ops(r.input))),
     ])
 }

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
-import { ZTERM_TRANSFER_HUB_UPDATED_EVENT, evaluateFsmTable, type FsmTransitionRow } from '@zterm/shared';
+import { ZTERM_TRANSFER_HUB_UPDATED_EVENT } from '@zterm/shared';
 import {
   intersectScreenshotRects,
   type ScreenshotAppRegion,
@@ -21,6 +21,7 @@ import {
   type ScreenshotPoint,
   type ScreenshotRemoteSyncStatus,
 } from './operators/panel-screenshot-editor-policy';
+import { runPanelScreenshotTransitionChip, type PanelScreenshotAction, type PanelScreenshotPhase } from '../operators/mac-panel-screenshot-chips';
 import './mac-panel-screenshot.css';
 
 export interface PanelScreenshotApi {
@@ -41,23 +42,8 @@ export interface PanelScreenshotStream {
   syncImageToRemoteClipboard: (pngBase64: string) => boolean;
 }
 
-// @table:transitions object=PanelScreenshot module=mac.panel_screenshot initial=idle
-const TRANSITIONS = Object.freeze([
-  { from: 'idle', op: 'edit', to: 'edit' },
-  { from: 'idle', op: 'apps', to: 'apps' },
-  { from: 'edit', op: 'apps', to: 'apps' },
-  { from: 'apps', op: 'select', to: 'edit' },
-  { from: 'apps', op: 'back', to: 'edit' },
-  { from: 'edit', op: 'confirm', to: 'capture' },
-  { from: 'capture', op: 'failed', to: 'edit' },
-  { from: 'capture', op: 'copied', to: 'idle' },
-  { from: 'apps', op: 'cancel', to: 'idle' },
-  { from: 'edit', op: 'cancel', to: 'idle' },
-] as const);
-type Phase = typeof TRANSITIONS[number]['from' | 'to'];
-type Action = typeof TRANSITIONS[number]['op'];
-const SCREENSHOT_FSM: readonly FsmTransitionRow<Phase, { state: Phase }, { type: Action }>[] =
-  TRANSITIONS.map(({ op, ...edge }) => ({ ...edge, on: op }));
+type Phase = PanelScreenshotPhase;
+type Action = PanelScreenshotAction;
 
 const HANDLES = [
   { id: 'nw', x: -1, y: -1 }, { id: 'n', x: 0, y: -1 }, { id: 'ne', x: 1, y: -1 },
@@ -288,10 +274,10 @@ export function MacPanelScreenshot({
   }, []);
 
   function transition(type: Action): boolean {
-    const result = evaluateFsmTable(SCREENSHOT_FSM, { state: phaseRef.current }, { type }, undefined);
-    if (!result.matched) return false;
-    phaseRef.current = result.memory.state;
-    setPhase(result.memory.state);
+    const next = runPanelScreenshotTransitionChip(phaseRef.current, type);
+    if (next === null) return false;
+    phaseRef.current = next;
+    setPhase(next);
     return true;
   }
 

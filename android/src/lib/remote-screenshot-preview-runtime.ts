@@ -1,8 +1,8 @@
-import {
-  evaluateFsmTable,
-  type FsmTransitionRow,
-} from '@zterm/shared';
 import type { RemoteScreenshotCapture, RemoteScreenshotStatusPayload } from './types';
+import {
+  runRemoteScreenshotPreviewTransitionChip,
+  type RemoteScreenshotFsmEvent,
+} from './remote-screenshot-preview-chips';
 
 export type RemoteScreenshotPreviewPhase =
   | 'request-sent'
@@ -193,123 +193,13 @@ export function resolveRemoteScreenshotQuickBarStatus(
   return REMOTE_SCREENSHOT_QUICKBAR_STATUS_TABLE[state.phase];
 }
 
-interface ScreenshotFsmMemory extends RemoteScreenshotPreviewState {
-  state: RemoteScreenshotPreviewPhase;
-}
-
-type ScreenshotFsmEvent =
-  | { type: 'PROGRESS'; progress: RemoteScreenshotStatusPayload; defaultFileName: string }
-  | { type: 'TRANSFER_COMPLETE'; capture: RemoteScreenshotCapture }
-  | { type: 'COMPLETE_CAPTURE'; capture: RemoteScreenshotCapture; previewUrl: string }
-  | { type: 'FAIL_CAPTURE'; errorMessage: string; defaultFileName: string }
-  | { type: 'BEGIN_SAVE' }
-  | { type: 'RESTORE_PREVIEW_READY' };
-
-export const REMOTE_SCREENSHOT_PREVIEW_TRANSITION_TABLE: readonly FsmTransitionRow<
-  RemoteScreenshotPreviewPhase,
-  ScreenshotFsmMemory,
-  ScreenshotFsmEvent
->[] = [
-  {
-    from: '*',
-    on: 'PROGRESS',
-    to: (_m, e) => (e as Extract<ScreenshotFsmEvent, { type: 'PROGRESS' }>).progress.phase,
-    reduce: (m, e, _ctx, to) => {
-      const ev = e as Extract<ScreenshotFsmEvent, { type: 'PROGRESS' }>;
-      return {
-        state: to,
-        phase: to,
-        fileName: ev.progress.fileName || m.fileName || ev.defaultFileName,
-        previewDataUrl: m.previewDataUrl || null,
-        rawDataBase64: m.rawDataBase64 || null,
-        receivedChunks: Math.max(0, Math.floor(ev.progress.receivedChunks || m.receivedChunks || 0)),
-        totalChunks: Math.max(0, Math.floor(ev.progress.totalChunks || m.totalChunks || 0)),
-        totalBytes: Math.max(0, Math.floor(ev.progress.totalBytes || m.totalBytes || 0)),
-        errorMessage: null,
-      };
-    },
-  },
-  {
-    from: '*',
-    on: 'TRANSFER_COMPLETE',
-    to: 'transfer-complete',
-    reduce: (m, e) => {
-      const ev = e as Extract<ScreenshotFsmEvent, { type: 'TRANSFER_COMPLETE' }>;
-      return {
-        ...m,
-        state: 'transfer-complete',
-        phase: 'transfer-complete',
-        fileName: ev.capture.fileName,
-        totalBytes: ev.capture.totalBytes,
-      };
-    },
-  },
-  {
-    from: '*',
-    on: 'COMPLETE_CAPTURE',
-    to: 'preview-ready',
-    reduce: (_m, e) => {
-      const ev = e as Extract<ScreenshotFsmEvent, { type: 'COMPLETE_CAPTURE' }>;
-      return {
-        state: 'preview-ready',
-        phase: 'preview-ready',
-        fileName: ev.capture.fileName,
-        previewDataUrl: ev.previewUrl,
-        rawDataBase64: ev.capture.dataBase64,
-        receivedChunks: undefined,
-        totalChunks: undefined,
-        totalBytes: ev.capture.totalBytes,
-        errorMessage: null,
-      };
-    },
-  },
-  {
-    from: '*',
-    on: 'FAIL_CAPTURE',
-    to: 'failed',
-    reduce: (m, e) => {
-      const ev = e as Extract<ScreenshotFsmEvent, { type: 'FAIL_CAPTURE' }>;
-      return {
-        state: 'failed',
-        phase: 'failed',
-        fileName: m.fileName || ev.defaultFileName,
-        previewDataUrl: null,
-        rawDataBase64: null,
-        receivedChunks: m.receivedChunks,
-        totalChunks: m.totalChunks,
-        totalBytes: m.totalBytes,
-        errorMessage: ev.errorMessage,
-      };
-    },
-  },
-  {
-    from: 'preview-ready',
-    on: 'BEGIN_SAVE',
-    to: 'saving',
-    reduce: (m) => ({ ...m, state: 'saving', phase: 'saving' }),
-  },
-  {
-    from: 'saving',
-    on: 'RESTORE_PREVIEW_READY',
-    to: 'preview-ready',
-    reduce: (m) => ({ ...m, state: 'preview-ready', phase: 'preview-ready' }),
-  },
-];
-
 function evalScreenshotTransition(
   current: RemoteScreenshotPreviewState | null,
-  event: ScreenshotFsmEvent,
+  event: RemoteScreenshotFsmEvent,
   defaultFileName: string,
 ): RemoteScreenshotPreviewState | null {
-  const base: ScreenshotFsmMemory = current
-    ? { ...current, state: current.phase }
-    : { state: 'request-sent', phase: 'request-sent', fileName: defaultFileName };
-  const result = evaluateFsmTable(REMOTE_SCREENSHOT_PREVIEW_TRANSITION_TABLE, base, event, undefined);
-  if (!result.matched || result.refusedReason !== undefined) {
-    return current;
-  }
-  const { state: _ignored, ...next } = result.memory;
-  return next;
+  // The preview phase transition table and reducers live in the Rust workspace chip.
+  return runRemoteScreenshotPreviewTransitionChip(current, event, defaultFileName);
 }
 
 export function createRemoteScreenshotPreviewRuntime(

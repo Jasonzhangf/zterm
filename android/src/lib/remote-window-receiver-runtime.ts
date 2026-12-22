@@ -1,5 +1,5 @@
-import { lookupRow } from '@zterm/shared';
 import { setConnectionTaskRequired } from './connection-task';
+import { reconcileReceiverMediaPlanChip } from './remote-window-receiver-plan-chips';
 import type {
   RemoteWindowStreamIceCandidatePayload,
   RemoteWindowStreamPurpose,
@@ -234,22 +234,6 @@ export const RECEIVER_TRACK_LANE_ADAPTER_TABLE: Readonly<Record<RemoteWindowVide
     },
   },
 });
-
-export const RECEIVER_MEDIA_PLAN_RECONCILE_TABLE = Object.freeze([
-  {
-    id: 'serverDowngradedToSingleFocus',
-    when: (ctx: { downgraded: boolean; startedPlan: string; expectedPlan: string }) => ctx.downgraded,
-    apply: (entry: ActiveRemoteWindowReceiverStream) => {
-      entry.needsOverview = false;
-      entry.requiredLaneRoles = ['focus'];
-    },
-  },
-  {
-    id: 'exactMatch',
-    when: (ctx: { downgraded: boolean; startedPlan: string; expectedPlan: string }) => ctx.startedPlan === ctx.expectedPlan,
-    apply: () => {},
-  },
-] as const);
 
 function normalizeLocalCandidate(candidate: RTCIceCandidate): RemoteWindowStreamIceCandidatePayload['candidate'] {
   const candidateLike = typeof candidate.toJSON === 'function'
@@ -912,11 +896,14 @@ export function createRemoteWindowReceiverRuntime(input?: {
         if (started.mediaPlanVersion !== mediaPlanContract.version) {
           throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
         }
-        const rule = lookupRow(RECEIVER_MEDIA_PLAN_RECONCILE_TABLE, row => row.when(planCtx));
-        if (!rule) {
+        const reconcile = reconcileReceiverMediaPlanChip(planCtx);
+        if (!reconcile.matched) {
           throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
         }
-        rule.apply(entry);
+        if (reconcile.ruleId === 'serverDowngradedToSingleFocus') {
+          entry.needsOverview = false;
+          entry.requiredLaneRoles = ['focus'];
+        }
         if (options.protocolVersion === 2) {
           if (!('offer' in started) || !Array.isArray(started.mediaBindings)
             || started.mediaBindings.length !== entry.requiredLaneRoles.length) {

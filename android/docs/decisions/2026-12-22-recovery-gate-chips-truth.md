@@ -30,7 +30,7 @@
 - 纯策略 owner：`rust/crates/zterm-network/src/recovery_gate.rs`；
   WASM dispatch：`rust/crates/zterm-network/examples/network_wasm.rs`；
   registry：`rust/bins/zterm-media-rs/src/ontology.rs`。
-- 不改 terminal buffer / renderer / FSM 编排壳；`l0-primitives.ts` 原语保留。
+- 不改 terminal buffer / renderer / FSM 编排壳；本地 `l0-primitives.ts` 已在 chips-8 清理中移除（AppSDK v0.1.0031 接管 L0）。
 - 同时清理 `l0-primitives.test.ts` 中依赖已删除 TS `.inspect()` 的
   L1 fan-in 测试块（Wave 43/44 迁除投影壳后的遗留）。
 

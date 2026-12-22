@@ -6,7 +6,7 @@
 ## 结论
 
 `packages/shared/src` 剩余业务表文件的表决策已全部迁出直接 TS 求值；除共享表引擎/原语核心
-（`fsm/table-engine.ts`、`fsm/chips.ts`、`operators/l0-primitives.ts`）外，业务 TS 不再直接调用
+（`fsm/table-engine.ts`、`fsm/chips.ts`）外，业务 TS 不再直接调用
 `decideRow` / `l0TableDecide` / `bindTypedChips`。
 
 - 新增 `rust/crates/zterm-network/src/shared_business_chips.rs` 与 3 个 Terminal 窗口芯片：
@@ -32,7 +32,7 @@
 
 - 纯策略 owner：`rust/crates/zterm-network/src/shared_business_chips.rs` 与既有 `android_workspace_chips.rs`
   通用表匹配芯片；共享 TS 只保留表常量、类型与 WASM 薄壳。
-- `l0-primitives.ts` 的 `l0RetryBackoffFold` 仍是 L0 原语层的通用重试退避折叠，不在业务表迁移范围。
+- 本地 `l0-primitives.ts` 已由 AppSDK `v0.1.0031` 通用 L0 算子取代并在 chips-8 清理中移除。
 - 预览布局的几何投影、React 状态与 DOM/指针事件仍留在 TS 壳层。
 
 ## 验证门禁

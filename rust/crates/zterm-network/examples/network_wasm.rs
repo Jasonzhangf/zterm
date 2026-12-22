@@ -248,7 +248,7 @@ use zterm_network::shared_remote_window_chips::{
     shared_remote_window_stage_side_gutter_chips,
     shared_remote_window_atlas_normalize_strategy_chips,
     shared_remote_window_atlas_strategy_spec_chips,
-    shared_remote_window_atlas_decompose_strategy_chips,
+    shared_remote_window_atlas_decompose_strategy_chips, shared_remote_window_atlas_view_switch_chips,
     shared_remote_window_atlas_from_axes_chips,
     shared_remote_window_stream_visibility_chips,
     shared_remote_window_thumbnail_projection_chips,
@@ -267,7 +267,8 @@ use zterm_network::host_chips::{
     host_windows_workspace_target_admit_chips, DEFAULT_HOST_COLD_POLICY, HostValueRequest,
 };
 use zterm_network::android_workspace_chips::{
-    android_remote_window_recovery_decide_chips,
+    android_connection_service_transition_chips,
+    android_remote_window_dual_stream_transition_chips, android_remote_window_receiver_plan_reconcile_chips, android_remote_window_recovery_decide_chips, android_remote_window_screenshot_preview_transition_chips,
     android_workspace_decide_exact_chips, android_workspace_decide_fact_chips,
     android_workspace_decide_ordered_chips, android_workspace_decide_range_chips,
     android_workspace_focus_chips, android_workspace_state_fact_chips, android_workspace_state_fact_unique_chips, android_workspace_stream_member_chips,
@@ -432,6 +433,7 @@ use zterm_network::mac_chips::{
     mac_mac_floating_orientation_chips,
     mac_mac_floating_format_label_chips,
     mac_mac_floating_aspect_resolve_chips,
+    mac_panel_screenshot_transition_chips, mac_app_stream_mode_enabled_ops_chips, mac_app_stream_mode_transition_chips,
     MacValueRequest, DEFAULT_MAC_COLD_POLICY,
 };
 use zterm_network::cli_daemon_management::{
@@ -866,6 +868,21 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "mac_mac_floating_format_label" => {
             let r: MacValueRequest = parse(req)?;
             let out: serde_json::Value = mac_mac_floating_format_label_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_app_stream_mode_transition" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_app_stream_mode_transition_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_app_stream_mode_enabled_ops" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_app_stream_mode_enabled_ops_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "mac_panel_screenshot_transition" => {
+            let r: MacValueRequest = parse(req)?;
+            let out: serde_json::Value = mac_panel_screenshot_transition_chips().run(&DEFAULT_MAC_COLD_POLICY, r)?;
             to_json(&out)
         }
         "mac_mac_floating_aspect_resolve" => {
@@ -2678,6 +2695,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let out: serde_json::Value = android_remote_window_recovery_decide_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, s)?;
             to_json(&out)
         }
+        "android_connection_service_transition" => {
+            let s: serde_json::Value = parse(req)?;
+            let out: serde_json::Value = android_connection_service_transition_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, s)?;
+            to_json(&out)
+        }
+        "android_remote_window_dual_stream_transition" => {
+            let s: serde_json::Value = parse(req)?;
+            let out: serde_json::Value = android_remote_window_dual_stream_transition_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, s)?;
+            to_json(&out)
+        }
+        "android_remote_window_receiver_plan_reconcile" => {
+            let s: serde_json::Value = parse(req)?;
+            let out: serde_json::Value = android_remote_window_receiver_plan_reconcile_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, s)?;
+            to_json(&out)
+        }
+        "android_remote_window_screenshot_preview_transition" => {
+            let s: serde_json::Value = parse(req)?;
+            let out: serde_json::Value = android_remote_window_screenshot_preview_transition_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, s)?;
+            to_json(&out)
+        }
         "android_terminal_terminal_keyboard_shell_height" => {
             let r: TerminalValueRequest = parse(req)?;
             let out: serde_json::Value = android_terminal_terminal_keyboard_shell_height_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
@@ -3026,6 +3063,11 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "shared_remote_window_atlas_strategy_spec" => {
             let r: SharedRemoteWindowValueRequest = parse(req)?;
             let out: serde_json::Value = shared_remote_window_atlas_strategy_spec_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_atlas_view_switch" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_atlas_view_switch_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
             to_json(&out)
         }
         "shared_remote_window_atlas_decompose_strategy" => {
