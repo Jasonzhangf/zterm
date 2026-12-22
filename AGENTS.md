@@ -45,6 +45,7 @@
 - `android/docs/decisions/2026-12-22-cli-mirror-consumer-chips-truth.md`：CLI mirror effective bounds/visible request/head epoch/frame rejection 去重为 `zterm-network::cli_mirror_consumer` Rust 编译期电路，CLI TS 薄壳直连 `network_wasm` 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-cli-slots-chips-truth.md`：CLI slot server/session match、preview verification、mutation outcome 去重为 `zterm-network::cli_slots` Rust 编译期电路，CLI TS 薄壳直连 `network_wasm` 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-appsdk-v0.1.0031-l0-adoption-truth.md`：AppSDK `v0.1.0031`（`d2a0936ac`，146 算子）基线切换与本地通用实现替换（range/parse_gate/arith L0 算子委托）
+- `android/docs/decisions/2026-12-22-cli-slot-cli-chips-truth.md`：CLI slot binding preflight/list projection/sync scope/set-preview 去重为 `zterm-network::cli_slot_cli` Rust 编译期电路，CLI TS 薄壳直连 `network_wasm` 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-receiver-engine-chips-truth.md`：Receiver engine stats fold/health/decode-stall/peer-lifecycle 去重为 `receiver_engine.rs` Rust 编译期电路，TS 薄壳直连 WASM
 - `android/docs/decisions/2026-12-22-recovery-gate-chips-truth.md`：Reconnect/keyframe recovery gate 去重为 `recovery_gate.rs` Rust 编译期电路，TS 薄壳直连 WASM 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-file-transfer-resume-chips-truth.md`：resumable file-transfer proof/chunk 门禁/完成校验/resume 事件/进度/父目录策略芯片（`zterm-network` `file_transfer_resume.rs`）与 `file-transfer-resume.ts` WASM 薄壳边界

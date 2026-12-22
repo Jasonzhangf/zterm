@@ -1829,6 +1829,10 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
     ChipRegistryRow { chip_id: "cli_slots.session_match", tier: "L2", cold_policy: "CliSlotsColdPolicy", in_port: "slot_session_match_facts", out_port: "slot_session_match_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_slots.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "cli_slots.preview_verification", tier: "L2", cold_policy: "CliSlotsColdPolicy", in_port: "slot_preview_verify_facts", out_port: "slot_preview_verify_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_slots.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "cli_slots.mutation_outcome", tier: "L2", cold_policy: "CliSlotsColdPolicy", in_port: "slot_mutation_outcome_facts", out_port: "slot_mutation_outcome_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_slots.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_slot_cli.binding_preflight", tier: "L2", cold_policy: "CliSlotCliColdPolicy", in_port: "cli_slot_binding_preflight_facts", out_port: "cli_slot_binding_preflight_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_slot_cli.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_slot_cli.list_projection", tier: "L2", cold_policy: "CliSlotCliColdPolicy", in_port: "cli_slot_list_projection_facts", out_port: "cli_slot_list_projection_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_slot_cli.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_slot_cli.sync_scope", tier: "L2", cold_policy: "CliSlotCliColdPolicy", in_port: "cli_slot_sync_scope_facts", out_port: "cli_slot_sync_scope_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_slot_cli.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_slot_cli.set_and_preview", tier: "L2", cold_policy: "CliSlotCliColdPolicy", in_port: "cli_slot_set_and_preview_facts", out_port: "cli_slot_set_and_preview_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_slot_cli.rs", sealed_ref: "" },
     ChipRegistryRow {
         chip_id: "hub.best_route",
         tier: "L2",
