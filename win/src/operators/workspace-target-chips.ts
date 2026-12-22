@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 import {
   WINDOWS_REMOTE_ACCESS_DECISION_ROWS,
