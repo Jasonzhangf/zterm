@@ -230,7 +230,21 @@ export interface TargetSocketFailureChipOutput {
 
 export const TARGET_SOCKET_FAILURE_ROUTE_CHIPS: WasmSessionChip<typeof TARGET_SOCKET_FAILURE_ROUTE_TABLE, TargetSocketFailureChipInput, TargetSocketFailureChipOutput> = {
   run(table, input) {
-    return evalNetworkWasm<{ table: typeof TARGET_SOCKET_FAILURE_ROUTE_TABLE; input: TargetSocketFailureChipInput }, TargetSocketFailureChipOutput>('android_session_target_socket_failure_route', { table, input });
+    return evalNetworkWasm<
+      {
+        table: typeof TARGET_SOCKET_FAILURE_ROUTE_TABLE;
+        input: { exactSocketMatch: boolean; sessionIds: readonly string[] };
+      },
+      TargetSocketFailureChipOutput
+    >('android_session_target_socket_failure_route', {
+      table,
+      input: {
+        exactSocketMatch: Boolean(
+          input.targetRuntime && input.targetRuntime.terminalTransport === input.failedSocket,
+        ),
+        sessionIds: input.targetRuntime?.sessionIds ?? [],
+      },
+    });
   },
 };
 
