@@ -59,6 +59,7 @@
 - `android/docs/decisions/2026-12-22-android-settings-filehub-controlcenter-chips-truth.md`：Android Settings/FileHub/ControlCenter/Misc 的 15 处表决策迁入 `zterm-network::android_workspace_chips` WASM 决策薄壳（新增 `state_fact_unique`）
 - `android/docs/decisions/2026-12-22-harmony-ios-host-chips-truth.md`：HarmonyOS 进入 AppSDK 治理单元（`harmony/.appsdk` + `harmony/src` 契约/Ontology）；iOS host 生命周期、AppState、IME、权限与控制字段检查迁入 5 个 `host_chips` WASM 芯片
 - `android/docs/decisions/2026-12-22-chips-8-legacy-cleanup-truth.md`：清理无消费者的 `l0-primitives.ts`/`chip-registry.ts`，并把剩余生产 TS FSM/表调用（Android connection service / dual stream / receiver plan / screenshot preview、Mac app stream mode / panel screenshot、Shared atlas view switch）迁入 `zterm-network` WASM 芯片。
+- `android/docs/decisions/2026-12-22-policy-zero-handwritten-truth.md`：策略决策不得手写分支/闭包逻辑；`zterm-network::policy_table` 提供通用声明式表达式与效果解释器，chips-8 新增的 7 个策略芯片改由 TS 冷表驱动，并新增“改表即改行为”测试。
 - `android/docs/decisions/2026-12-22-windows-android-policy-chips-truth.md`：Windows profile/workspace 纯策略迁入 5 个 `host_chips` WASM 芯片，Android route/connection state machine 纯策略表与判定在 `phase2_core.rs` 扩为受治理 4-slot 电路（foreground/mux/rank/probe/fast-relay/host-resolve/state-transition 7 个芯片）
 - `android/docs/decisions/2026-12-22-shared-business-table-chips-truth.md`：Shared 剩余 7 个业务表文件的决策迁入 `zterm-network::shared_business_chips` 与既有 workspace 表匹配芯片（终端缓存窗口/对齐/更新类型 3 个芯片 + 预览轨/图集/宿主控制/传输 Hub 表匹配），TS 不再直接 `decideRow`/`l0TableDecide`
 - `android/docs/decisions/2026-12-22-mac-window-layout-chips-truth.md`：macOS 窗口/布局 8 个纯算子与残余表策略迁入 `zterm-network::mac_chips` Rust 编译期电路，Electron 主进程经 dist 子路径消费 WASM，TS 仅留薄壳
@@ -110,6 +111,7 @@
 - `win/`：Windows remote-access 客户端 alpha；DAGPipe 真源为 `android/docs/dagpipe/windows-remote-access-client.graph.json`
 
 ## Hard Rules
+- 所有策略决策禁止手写分支/闭包/状态更新逻辑（Rust/TS/Java/ArkTS 一致）：决策必须落在声明式表、算子或受治理芯片中；新增/修改策略须通过换表行为测试或等价数据驱动证明，禁止用 `.then`/`.or_else`/`if`/`match`/lambda 伪造表驱动。
 - 不在本仓库复制或内嵌 runtime 源码
 - runtime 问题改 `../wterm`，app 问题改 `zterm`
 - 先审计节点笔记，再验证；无证据不宣称完成。有效证据直接复用，不重复确认/验证；只有代码、输入、配置、依赖、产物或必要环境变化，或证据缺失/冲突/过期，才重查受影响节点。

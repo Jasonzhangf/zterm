@@ -6,10 +6,12 @@
 //! Android workspace policies do not branch on tables in TypeScript.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::{cmp, lut};
+use pipeline_runtime::operators::lut;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+use crate::policy_table;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AndroidWorkspaceColdPolicy;
@@ -46,10 +48,6 @@ fn jf(v: &Value, key: &str) -> Option<f64> {
 
 fn ji(v: &Value, key: &str) -> i64 {
     v.get(key).and_then(Value::as_f64).map(|n| n as i64).unwrap_or(0)
-}
-
-fn nonempty(v: &Value, key: &str) -> bool {
-    js(v, key).len() > 0
 }
 
 fn truthy(v: &Value, key: &str) -> bool {
@@ -434,172 +432,16 @@ pub fn android_workspace_focus_chips() -> impl CompositeChip<AndroidWorkspaceCol
 }
 
 
-fn dual_obj(s: &Value) -> serde_json::Map<String, Value> {
-    s.as_object().cloned().unwrap_or_default()
-}
-
-fn dual_finish(out: serde_json::Map<String, Value>, matched: bool) -> Value {
-    json!({ "matched": matched, "next": Value::Object(out) })
-}
-
-fn dual_accept(s: &Value, ev: &Value) -> Value {
-    let r = ev.get("result").cloned().unwrap_or(Value::Null);
-    let target = js(&r, "targetId");
-    let stream = js(&r, "streamId");
-    let returned_stream = js(&r, "returnedStreamId");
-    let returned_target = r.get("returnedTargetId").and_then(Value::as_str);
-    let returned_offer = r.get("returnedOfferStreamId").and_then(Value::as_str);
-    let explicit = returned_target == Some(target)
-        && returned_offer == Some(stream)
-        && stream == returned_stream;
-    let legacy = !jb(&r, "atlas")
-        && jb(&r, "receiverAttached")
-        && returned_target.is_none()
-        && returned_offer.is_none();
-    let valid = !js(&r, "slotId").is_empty()
-        && !js(&r, "sessionId").is_empty()
-        && !target.is_empty()
-        && !stream.is_empty()
-        && stream == returned_stream
-        && (explicit || legacy);
-    let revision = ji(s, "revision") + 1;
-    let mut out = dual_obj(s);
-    out.insert("phase".into(), json!(valid.then_some("focus-committed").unwrap_or("error")));
-    out.insert("revision".into(), json!(revision));
-    out.insert("activeTargetId".into(), valid.then(|| json!(target)).unwrap_or(Value::Null));
-    out.insert("pendingTargetId".into(), Value::Null);
-    out.insert("focusStreamId".into(), valid.then(|| json!(stream)).unwrap_or(Value::Null));
-    out.insert("overviewCropTargetId".into(), Value::Null);
-    out.insert("error".into(), valid.then_some(Value::Null).unwrap_or_else(|| json!({"code": "workspace-stream-mismatch", "message": "串流确认与工作区目标不一致"})));
-    valid.then(|| out.insert("unresolvedAcceptance".into(), json!(false)));
-    (!valid).then(|| out.remove("workspaceReceipt"));
-    valid
-        .then(|| json!({"slotId": js(&r, "slotId"), "sessionId": js(&r, "sessionId"), "streamId": stream, "revision": revision}))
-        .map(|v| out.insert("workspaceReceipt".into(), v));
-    dual_finish(out, true)
-}
-
-fn dual_begin(s: &Value, ev: &Value) -> Value {
-    let target = js(ev, "targetId");
-    let empty = target.is_empty();
-    let mut out = dual_obj(s);
-    out.insert("phase".into(), json!(empty.then_some("error").unwrap_or("switch-requested")));
-    empty
-        .then(|| out.insert("error".into(), json!({"code": "invalid-focus-result", "message": "remote window switch target is empty"})))
-        .or_else(|| {
-            let revision = ji(s, "revision") + 1;
-            out.insert("phase".into(), json!("switch-requested"));
-            out.insert("revision".into(), json!(revision));
-            let unresolved = js(s, "phase") == "focus-updating" || jb(s, "unresolvedAcceptance");
-            out.insert("unresolvedAcceptance".into(), json!(unresolved));
-            out.insert("pendingTargetId".into(), json!(target));
-            out.insert("overviewCropTargetId".into(), Value::Null);
-            out.insert("error".into(), Value::Null);
-            None
-        });
-    dual_finish(out, true)
-}
-
-fn dual_show_overview(s: &Value, ev: &Value) -> Value {
-    let matches = s.get("pendingTargetId") == Some(&json!(js(ev, "targetId")));
-    let mut out = dual_obj(s);
-    matches
-        .then(|| {
-            out.insert("phase".into(), json!("overview-crop-visible"));
-            out.insert("overviewCropTargetId".into(), json!(js(ev, "cropTargetId")));
-        });
-    dual_finish(out, matches)
-}
-
-fn dual_mark_updating(s: &Value) -> Value {
-    let phase = js(s, "phase");
-    let matches = phase == "switch-requested" || phase == "overview-crop-visible";
-    let mut out = dual_obj(s);
-    matches.then(|| out.insert("phase".into(), json!("focus-updating")));
-    dual_finish(out, matches)
-}
-
-fn dual_accept_focus(s: &Value, ev: &Value) -> Value {
-    let r = ev.get("result").cloned().unwrap_or(Value::Null);
-    let stale = r.get("revision") != s.get("revision")
-        || r.get("targetId") != s.get("pendingTargetId")
-        || r.get("streamId") != s.get("focusStreamId");
-    let mut out = dual_obj(s);
-    let message = format!(
-        "ignored focus-ready revision={} target={} stream={}",
-        r.get("revision").map(|v| v.to_string()).unwrap_or_else(|| "undefined".into()),
-        r.get("targetId").and_then(Value::as_str).unwrap_or("undefined"),
-        r.get("streamId").and_then(Value::as_str).unwrap_or("undefined"),
-    );
-    stale
-        .then(|| out.insert("error".into(), json!({"code": "stale-focus-result", "message": message})))
-        .or_else(|| {
-            out.insert("phase".into(), json!("focus-ready"));
-            out.insert("error".into(), Value::Null);
-            None
-        });
-    dual_finish(out, true)
-}
-
-fn dual_commit(s: &Value) -> Value {
-    let pending = s.get("pendingTargetId").and_then(Value::as_str).unwrap_or("");
-    let matches = js(s, "phase") == "focus-ready" && !pending.is_empty();
-    let mut out = dual_obj(s);
-    matches.then(|| {
-        out.insert("phase".into(), json!("focus-committed"));
-        out.insert("activeTargetId".into(), json!(pending));
-        let revision = ji(s, "revision");
-        out.get("workspaceReceipt").cloned().and_then(|r| r.as_object().cloned()).map(|mut receipt| {
-            receipt.insert("revision".into(), json!(revision));
-            out.insert("workspaceReceipt".into(), Value::Object(receipt));
-        });
-        out.insert("unresolvedAcceptance".into(), json!(false));
-        out.insert("pendingTargetId".into(), Value::Null);
-        out.insert("overviewCropTargetId".into(), Value::Null);
-    });
-    dual_finish(out, matches)
-}
-
-fn dual_fail(s: &Value, ev: &Value) -> Value {
-    let mut out = dual_obj(s);
-    out.insert("phase".into(), json!("error"));
-    out.insert("error".into(), json!({"code": "focus-update-error", "message": js(ev, "message")}));
-    dual_finish(out, true)
-}
-
-fn dual_reset(s: &Value) -> Value {
-    let phase = js(s, "phase");
-    let resettable = phase == "switch-requested"
-        || phase == "overview-crop-visible"
-        || phase == "focus-updating"
-        || phase == "focus-ready"
-        || phase == "error";
-    let matches = resettable && !jb(s, "unresolvedAcceptance");
-    let mut out = dual_obj(s);
-    matches.then(|| {
-        out.insert("phase".into(), json!("focus-committed"));
-        out.insert("pendingTargetId".into(), Value::Null);
-        out.insert("overviewCropTargetId".into(), Value::Null);
-        out.insert("error".into(), Value::Null);
-    });
-    dual_finish(out, matches)
-}
-
 fn decide_dual_stream(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
-    let s = request.get("state").cloned().unwrap_or(Value::Null);
-    let ev = request.get("event").cloned().unwrap_or(Value::Null);
-    let et = js(&ev, "type");
-    let result = (et == "WORKSPACE_STREAM_ACCEPTED")
-        .then(|| dual_accept(&s, &ev))
-        .or_else(|| (et == "BEGIN_SWITCH").then(|| dual_begin(&s, &ev)))
-        .or_else(|| (et == "SHOW_OVERVIEW_CROP").then(|| dual_show_overview(&s, &ev)))
-        .or_else(|| (et == "MARK_FOCUS_UPDATING").then(|| dual_mark_updating(&s)))
-        .or_else(|| (et == "ACCEPT_FOCUS_READY").then(|| dual_accept_focus(&s, &ev)))
-        .or_else(|| (et == "COMMIT_FOCUS_PROJECTION").then(|| dual_commit(&s)))
-        .or_else(|| (et == "FAIL_SWITCH").then(|| dual_fail(&s, &ev)))
-        .or_else(|| (et == "RESET_SWITCH").then(|| dual_reset(&s)))
-        .unwrap_or_else(|| dual_finish(dual_obj(&s), false));
-    Ok(result)
+    let table = request.get("table").cloned().unwrap_or_else(|| json!({}));
+    let input = json!({
+        "state": request.get("state").cloned().unwrap_or(Value::Null),
+        "event": request.get("event").cloned().unwrap_or(Value::Null),
+    });
+    let out = policy_table::run_transition(&input, &table)
+        .map(|(ctx, matched)| json!({"matched": matched, "next": ctx.get("state").cloned().unwrap_or(Value::Null)}))
+        .unwrap_or_else(|| json!({"matched": false, "next": input.get("state").cloned().unwrap_or(Value::Null)}));
+    Ok(out)
 }
 
 #[compile_chips(typed)]
@@ -611,16 +453,9 @@ pub fn android_remote_window_dual_stream_transition_chips() -> impl CompositeChi
 }
 
 fn decide_receiver_media_plan(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
-    let downgraded = jb(&request, "downgraded");
-    let exact = cmp::eq(js(&request, "startedPlan"), js(&request, "expectedPlan"));
-    let matched = downgraded || exact;
-    let rule = downgraded.then_some("serverDowngradedToSingleFocus")
-        .or_else(|| exact.then_some("exactMatch"));
-    Ok(json!({
-        "matched": matched,
-        "ruleId": rule,
-        "downgraded": downgraded,
-    }))
+    let rules = request.get("rules").cloned().unwrap_or_else(|| json!([]));
+    let input = request.get("input").cloned().unwrap_or_else(|| json!({}));
+    policy_table::pick_rule(&input, &rules).ok_or_else(|| "UNMATCHED_RECEIVER_MEDIA_PLAN_RULE".to_string())
 }
 
 #[compile_chips(typed)]
@@ -631,132 +466,19 @@ pub fn android_remote_window_receiver_plan_reconcile_chips() -> impl CompositeCh
     ])
 }
 
-fn nonempty_str(v: Option<&Value>) -> Option<String> {
-    v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
-}
-
-fn positive_num(v: Option<&Value>) -> Option<f64> {
-    v.and_then(Value::as_f64).filter(|n| *n != 0.0)
-}
-
-fn screenshot_base(current: &Value, default_file: &str) -> serde_json::Map<String, Value> {
-    let current_obj = current.as_object().cloned().unwrap_or_default();
-    let mut out = current_obj;
-    out.get("phase").cloned().map(|phase| out.insert("phase".into(), phase));
-    current.as_object().is_some().then(|| out).unwrap_or_else(|| {
-        let mut m = serde_json::Map::new();
-        m.insert("phase".into(), json!("request-sent"));
-        m.insert("fileName".into(), json!(default_file));
-        m
-    })
-}
-
-fn screenshot_finish(out: serde_json::Map<String, Value>, matched: bool, current: &Value) -> Value {
-    json!({
-        "matched": matched,
-        "next": matched.then(|| Value::Object(out)).unwrap_or_else(|| current.clone()),
-    })
-}
-
-fn screenshot_progress(m: &mut serde_json::Map<String, Value>, ev: &Value, default_file: &str) -> Value {
-    let progress = ev.get("progress").cloned().unwrap_or(Value::Null);
-    let phase = js(&progress, "phase").to_string();
-    let fileName = nonempty_str(progress.get("fileName"))
-        .or_else(|| nonempty_str(m.get("fileName")))
-        .unwrap_or_else(|| default_file.to_string());
-    let received = positive_num(progress.get("receivedChunks"))
-        .or_else(|| positive_num(m.get("receivedChunks")))
-        .unwrap_or(0.0).max(0.0).floor();
-    let total_chunks = positive_num(progress.get("totalChunks"))
-        .or_else(|| positive_num(m.get("totalChunks")))
-        .unwrap_or(0.0).max(0.0).floor();
-    let total_bytes = positive_num(progress.get("totalBytes"))
-        .or_else(|| positive_num(m.get("totalBytes")))
-        .unwrap_or(0.0).max(0.0).floor();
-    let preview = m.get("previewDataUrl").cloned().filter(|v| !v.is_null() && v != &json!("")).unwrap_or(Value::Null);
-    let raw = m.get("rawDataBase64").cloned().filter(|v| !v.is_null() && v != &json!("")).unwrap_or(Value::Null);
-    let mut out = serde_json::Map::new();
-    out.insert("phase".into(), json!(phase));
-    out.insert("fileName".into(), json!(fileName));
-    out.insert("previewDataUrl".into(), preview);
-    out.insert("rawDataBase64".into(), raw);
-    out.insert("receivedChunks".into(), json!(received));
-    out.insert("totalChunks".into(), json!(total_chunks));
-    out.insert("totalBytes".into(), json!(total_bytes));
-    out.insert("errorMessage".into(), Value::Null);
-    Value::Object(out)
-}
-
-fn screenshot_transfer_complete(m: &mut serde_json::Map<String, Value>, ev: &Value) -> Value {
-    let capture = ev.get("capture").cloned().unwrap_or(Value::Null);
-    m.insert("phase".into(), json!("transfer-complete"));
-    m.insert("fileName".into(), json!(js(&capture, "fileName")));
-    m.insert("totalBytes".into(), capture.get("totalBytes").cloned().unwrap_or(Value::Null));
-    Value::Object(m.clone())
-}
-
-fn screenshot_complete_capture(ev: &Value) -> Value {
-    let capture = ev.get("capture").cloned().unwrap_or(Value::Null);
-    let mut out = serde_json::Map::new();
-    out.insert("phase".into(), json!("preview-ready"));
-    out.insert("fileName".into(), json!(js(&capture, "fileName")));
-    out.insert("previewDataUrl".into(), json!(js(ev, "previewUrl")));
-    out.insert("rawDataBase64".into(), capture.get("dataBase64").cloned().unwrap_or(Value::Null));
-    out.insert("totalBytes".into(), capture.get("totalBytes").cloned().unwrap_or(Value::Null));
-    out.insert("errorMessage".into(), Value::Null);
-    Value::Object(out)
-}
-
-fn screenshot_fail(m: &serde_json::Map<String, Value>, ev: &Value, default_file: &str) -> Value {
-    let fileName = nonempty_str(m.get("fileName")).unwrap_or_else(|| default_file.to_string());
-    let mut out = serde_json::Map::new();
-    out.insert("phase".into(), json!("failed"));
-    out.insert("fileName".into(), json!(fileName));
-    out.insert("previewDataUrl".into(), Value::Null);
-    out.insert("rawDataBase64".into(), Value::Null);
-    m.get("receivedChunks").cloned().filter(|v| !v.is_null()).map(|v| out.insert("receivedChunks".into(), v));
-    m.get("totalChunks").cloned().filter(|v| !v.is_null()).map(|v| out.insert("totalChunks".into(), v));
-    m.get("totalBytes").cloned().filter(|v| !v.is_null()).map(|v| out.insert("totalBytes".into(), v));
-    out.insert("errorMessage".into(), json!(js(ev, "errorMessage")));
-    Value::Object(out)
-}
-
 fn decide_remote_screenshot_preview(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
-    let current = request.get("state").cloned().unwrap_or(Value::Null);
-    let ev = request.get("event").cloned().unwrap_or(Value::Null);
-    let default_file = js(&request, "defaultFileName").to_string();
-    let et = js(&ev, "type");
-    let base = screenshot_base(&current, &default_file);
-    let phase = js(&Value::Object(base.clone()), "phase").to_string();
-    let progress = (et == "PROGRESS").then(|| {
-        let mut m = base.clone();
-        let next = screenshot_progress(&mut m, &ev, &default_file);
-        screenshot_finish(next.as_object().cloned().unwrap_or_default(), true, &current)
-    });
-    let transfer = (et == "TRANSFER_COMPLETE").then(|| {
-        let mut m = base.clone();
-        let next = screenshot_transfer_complete(&mut m, &ev);
-        screenshot_finish(next.as_object().cloned().unwrap_or_default(), true, &current)
-    });
-    let complete = (et == "COMPLETE_CAPTURE").then(|| {
-        let next = screenshot_complete_capture(&ev);
-        screenshot_finish(next.as_object().cloned().unwrap_or_default(), true, &current)
-    });
-    let fail = (et == "FAIL_CAPTURE").then(|| {
-        let next = screenshot_fail(&base, &ev, &default_file);
-        screenshot_finish(next.as_object().cloned().unwrap_or_default(), true, &current)
-    });
-    let begin_save = (et == "BEGIN_SAVE" && phase == "preview-ready").then(|| {
-        let mut m = base.clone();
-        m.insert("phase".into(), json!("saving"));
-        screenshot_finish(m, true, &current)
-    });
-    let restore = (et == "RESTORE_PREVIEW_READY" && phase == "saving").then(|| {
-        let mut m = base.clone();
-        m.insert("phase".into(), json!("preview-ready"));
-        screenshot_finish(m, true, &current)
-    });
-    Ok(progress.or(transfer).or(complete).or(fail).or(begin_save).or(restore).unwrap_or_else(|| screenshot_finish(serde_json::Map::new(), false, &current)))
+    let table = request.get("table").cloned().unwrap_or_else(|| json!({}));
+    let state = request.get("state").cloned().unwrap_or(Value::Null);
+    let event = request.get("event").cloned().unwrap_or(Value::Null);
+    let default_file = js(&request, "defaultFileName");
+    let input = json!({ "state": state, "event": event, "defaultFileName": default_file });
+    let out = policy_table::run_transition(&input, &table)
+        .map(|(ctx, matched)| json!({
+            "matched": matched,
+            "next": matched.then(|| ctx.get("state").cloned().unwrap_or(Value::Null)).unwrap_or_else(|| input.get("state").cloned().unwrap_or(Value::Null)),
+        }))
+        .unwrap_or_else(|| json!({"matched": false, "next": input.get("state").cloned().unwrap_or(Value::Null)}));
+    Ok(out)
 }
 
 #[compile_chips(typed)]
@@ -767,296 +489,19 @@ pub fn android_remote_window_screenshot_preview_transition_chips() -> impl Compo
     ])
 }
 
-fn conn_retired(memory: &Value) -> Vec<String> {
-    memory.get("retiredGenerations").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
-}
-
-fn conn_snapshot(memory: &Value) -> serde_json::Map<String, Value> {
-    memory.get("snapshot").and_then(Value::as_object).cloned().unwrap_or_default()
-}
-
-fn conn_obj(memory: &Value) -> serde_json::Map<String, Value> {
-    memory.as_object().cloned().unwrap_or_default()
-}
-
-fn conn_out(mut mem: serde_json::Map<String, Value>, snapshot: serde_json::Map<String, Value>, retired: Vec<String>, misses: i64) -> serde_json::Map<String, Value> {
-    mem.insert("snapshot".into(), Value::Object(snapshot));
-    mem.insert("retiredGenerations".into(), json!(retired));
-    mem.insert("consecutiveHeartbeatMisses".into(), json!(misses));
-    mem
-}
-
-fn conn_reset_snapshot(state: &str, target: Value, route: Value, next_retry: Value, last_activity: Value, error: Value) -> serde_json::Map<String, Value> {
-    let mut snap = serde_json::Map::new();
-    snap.insert("state".into(), json!(state));
-    snap.insert("generation".into(), Value::Null);
-    snap.insert("target".into(), target);
-    snap.insert("route".into(), route);
-    snap.insert("channels".into(), json!([]));
-    snap.insert("lastHeartbeatAt".into(), Value::Null);
-    snap.insert("lastActivityAt".into(), last_activity);
-    snap.insert("nextRetryAt".into(), next_retry);
-    snap.insert("error".into(), error);
-    snap.insert("muxReadyPayload".into(), Value::Null);
-    snap
-}
-
-fn conn_keep_or_null(snap: &serde_json::Map<String, Value>, key: &str) -> Value {
-    snap.get(key).cloned().filter(|v| !v.is_null()).unwrap_or(Value::Null)
-}
-
-fn conn_active_generation(snap: &serde_json::Map<String, Value>, retired: &[String], event: &Value) -> bool {
-    let generation = js(event, "generation");
-    !generation.is_empty()
-        && snap.get("generation").and_then(Value::as_str) == Some(generation)
-        && !retired.iter().any(|g| g.as_str() == generation)
-}
-
-fn conn_result(prev: &Value, memory: serde_json::Map<String, Value>, matched: bool) -> Value {
-    json!({"matched": matched, "next": matched.then(|| Value::Object(memory)).unwrap_or_else(|| prev.clone())})
-}
-
-fn conn_with_retired(mut retired: Vec<String>, generation: &str) -> Vec<String> {
-    (!generation.is_empty() && !retired.iter().any(|g| g == generation)).then(|| retired.push(generation.to_string()));
-    retired
-}
-
 fn decide_connection_service_transition(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
+    let table = request.get("table").cloned().unwrap_or_else(|| json!({}));
     let memory = request.get("memory").cloned().unwrap_or(Value::Null);
     let event = request.get("event").cloned().unwrap_or(Value::Null);
     let ctx = request.get("ctx").cloned().unwrap_or(Value::Null);
-    let now = jf(&ctx, "now").unwrap_or(0.0);
-    let threshold = ji(&ctx, "heartbeatMissesBeforeReconnect");
-    let et = js(&event, "type");
-    let state = js(&memory, "state").to_string();
-    let snap = conn_snapshot(&memory);
-    let retired = conn_retired(&memory);
-    let misses = ji(&memory, "consecutiveHeartbeatMisses");
-    let active = conn_active_generation(&snap, &retired, &event);
-    let connected = state == "mux-ready" || state == "channels-ready" || state == "healthy";
-    let current_generation = snap.get("generation").and_then(Value::as_str).unwrap_or("").to_string();
-
-    let bind = (et == "bind-target").then(|| {
-        let ev_target = event.get("target").cloned().unwrap_or(Value::Null);
-        let same = snap.get("target").and_then(|t| t.get("targetKey")).and_then(Value::as_str) == Some(js(&ev_target, "targetKey"))
-            && snap.get("target").map_or(false, |t| !t.is_null())
-            && state != "idle";
-        let next = same.then(|| conn_obj(&memory)).unwrap_or_else(|| {
-            let mut next_snap = conn_snapshot(&memory);
-            for key in ["state","generation","target","channels","lastHeartbeatAt","lastActivityAt","nextRetryAt","error","muxReadyPayload","resolvedPath","resolvedRelayTransport","resolvedEndpoint","selectedIcePair","transportFlow"] {
-                next_snap.remove(key);
-            }
-            let mut m = serde_json::Map::new();
-            m.insert("state".into(), json!("resolving-target"));
-            let full = json!({
-                "state": "resolving-target", "generation": null, "target": ev_target, "route": snap.get("route").cloned().unwrap_or(Value::Null),
-                "channels": [], "lastHeartbeatAt": null, "lastActivityAt": null, "nextRetryAt": null, "error": null,
-                "muxReadyPayload": null, "resolvedPath": null, "resolvedRelayTransport": null, "resolvedEndpoint": null,
-                "selectedIcePair": null, "transportFlow": null,
-            });
-            let full_obj = full.as_object().cloned().unwrap_or_default();
-            conn_out(m, full_obj, vec![], 0)
-        });
-        conn_result(&memory, next, true)
-    });
-
-    let route = (et == "set-route-policy").then(|| {
-        let policy = event.get("policy").cloned().unwrap_or(Value::Null);
-        let same = snap.get("route").cloned().unwrap_or(Value::Null) == policy;
-        let has_generation = !current_generation.is_empty() && state != "idle";
-        same.then(|| conn_result(&memory, conn_obj(&memory), true)).or_else(|| {
-            has_generation.then(|| {
-                let mut m = serde_json::Map::new();
-                m.insert("state".into(), json!("resolving-target"));
-                let mut next_snap = snap.clone();
-                next_snap.insert("route".into(), policy.clone());
-                next_snap.insert("state".into(), json!("resolving-target"));
-                next_snap.insert("generation".into(), Value::Null);
-                next_snap.insert("channels".into(), json!([]));
-                next_snap.insert("lastHeartbeatAt".into(), Value::Null);
-                next_snap.insert("lastActivityAt".into(), Value::Null);
-                next_snap.insert("nextRetryAt".into(), Value::Null);
-                next_snap.insert("error".into(), Value::Null);
-                next_snap.insert("transportFlow".into(), Value::Null);
-                conn_result(&memory, conn_out(m, next_snap, conn_with_retired(retired.clone(), &current_generation), 0), true)
-            }).or_else(|| {
-                let mut next_snap = snap.clone();
-                next_snap.insert("route".into(), policy.clone());
-                Some(conn_result(&memory, conn_out(conn_obj(&memory), next_snap, retired.clone(), misses), true))
-            })
-        }).unwrap()
-    });
-
-    let release = (et == "release-target").then(|| {
-        let route = conn_keep_or_null(&snap, "route");
-        let next_snap = conn_reset_snapshot("idle", Value::Null, route, Value::Null, Value::Null, Value::Null);
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("idle"));
-        conn_result(&memory, conn_out(m, next_snap, vec![], 0), true)
-    });
-
-    let opening = (et == "transport-opening" && (state == "resolving-target" || state == "backoff-reconnect") && !retired.iter().any(|g| g.as_str() == js(&event, "generation"))).then(|| {
-        let generation = js(&event, "generation");
-        let mut next_snap = snap.clone();
-        next_snap.insert("state".into(), json!("connecting"));
-        next_snap.insert("generation".into(), json!(generation));
-        next_snap.insert("error".into(), Value::Null);
-        next_snap.insert("nextRetryAt".into(), Value::Null);
-        next_snap.insert("transportFlow".into(), Value::Null);
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("connecting"));
-        conn_result(&memory, conn_out(m, next_snap, retired.clone(), 0), true)
-    });
-
-    let mux = (et == "mux-ready" && (state == "connecting" || state == "mux-ready") && active).then(|| {
-        let mut next_snap = snap.clone();
-        next_snap.insert("state".into(), json!("mux-ready"));
-        next_snap.insert("error".into(), Value::Null);
-        next_snap.insert("muxReadyPayload".into(), event.get("muxReadyPayload").cloned().unwrap_or(json!({})));
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("mux-ready"));
-        conn_result(&memory, conn_out(m, next_snap, retired.clone(), 0), true)
-    });
-
-    let channel_open = (et == "channel-opened" && connected && active).then(|| {
-        let channel_id = js(&event, "channelId");
-        let session_name = js(&event, "sessionName");
-        let stable_id = js(&event, "stableId");
-        let channels = snap.get("channels").and_then(Value::as_array).cloned().unwrap_or_default();
-        let has = channels.iter().any(|c| js(c, "channelId") == channel_id);
-        let next_channels: Vec<Value> = has.then(|| channels.iter().map(|c| {
-            (js(c, "channelId") == channel_id).then(|| {
-                let mut updated = c.as_object().cloned().unwrap_or_default();
-                (!session_name.is_empty()).then(|| updated.insert("sessionName".into(), json!(session_name)));
-                (!stable_id.is_empty()).then(|| updated.insert("stableId".into(), json!(stable_id)));
-                Value::Object(updated)
-            }).unwrap_or_else(|| c.clone())
-        }).collect()).unwrap_or_else(|| {
-            let mut items = channels;
-            let mut entry = serde_json::Map::new();
-            entry.insert("channelId".into(), json!(channel_id));
-            entry.insert("state".into(), json!("open"));
-            (!session_name.is_empty()).then(|| entry.insert("sessionName".into(), json!(session_name)));
-            (!stable_id.is_empty()).then(|| entry.insert("stableId".into(), json!(stable_id)));
-            items.push(Value::Object(entry));
-            items
-        });
-        let mut next_snap = snap.clone();
-        next_snap.insert("state".into(), json!("channels-ready"));
-        next_snap.insert("channels".into(), Value::Array(next_channels));
-        next_snap.insert("lastActivityAt".into(), json!(now));
-        next_snap.insert("error".into(), Value::Null);
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("channels-ready"));
-        conn_result(&memory, conn_out(m, next_snap, retired.clone(), misses), true)
-    });
-
-    let channel_close = (et == "channel-closed" && active).then(|| {
-        let channel_id = js(&event, "channelId");
-        let channels = snap.get("channels").and_then(Value::as_array).cloned().unwrap_or_default();
-        let next_channels: Vec<Value> = channels.iter().map(|c| {
-            (js(c, "channelId") == channel_id).then(|| {
-                let mut updated = c.as_object().cloned().unwrap_or_default();
-                updated.insert("state".into(), json!("closed"));
-                Value::Object(updated)
-            }).unwrap_or_else(|| c.clone())
-        }).collect();
-        let mut next_snap = snap.clone();
-        next_snap.insert("channels".into(), Value::Array(next_channels));
-        next_snap.insert("lastActivityAt".into(), json!(now));
-        conn_result(&memory, conn_out(conn_obj(&memory), next_snap, retired.clone(), misses), true)
-    });
-
-    let pong = (et == "heartbeat-pong" && connected && active).then(|| {
-        let at = event.get("at").cloned().unwrap_or(Value::Null);
-        let mut next_snap = snap.clone();
-        next_snap.insert("state".into(), json!("healthy"));
-        next_snap.insert("lastHeartbeatAt".into(), at.clone());
-        next_snap.insert("lastActivityAt".into(), at);
-        next_snap.insert("error".into(), Value::Null);
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("healthy"));
-        conn_result(&memory, conn_out(m, next_snap, retired.clone(), 0), true)
-    });
-
-    let activity = (et == "server-activity" && active).then(|| {
-        let mut next_snap = snap.clone();
-        next_snap.insert("lastActivityAt".into(), event.get("at").cloned().unwrap_or(Value::Null));
-        next_snap.insert("error".into(), Value::Null);
-        conn_result(&memory, conn_out(conn_obj(&memory), next_snap, retired.clone(), 0), true)
-    });
-
-    let missed = (et == "heartbeat-missed" && connected && active).then(|| {
-        let below = (misses + 1) < threshold;
-        below.then(|| conn_result(&memory, conn_out(conn_obj(&memory), snap.clone(), retired.clone(), misses + 1), true))
-            .unwrap_or_else(|| {
-                let generation = js(&event, "generation");
-                let next_snap = conn_reset_snapshot(
-                    "backoff-reconnect",
-                    conn_keep_or_null(&snap, "target"),
-                    conn_keep_or_null(&snap, "route"),
-                    json!(now + 1000.0),
-                    json!(now),
-                    json!({"code": "heartbeat-timeout", "message": "mux heartbeat budget exhausted"}),
-                );
-                let mut m = serde_json::Map::new();
-                m.insert("state".into(), json!("backoff-reconnect"));
-                conn_result(&memory, conn_out(m, next_snap, conn_with_retired(retired.clone(), &generation), 0), true)
-            })
-    });
-
-    let transport_fail = (et == "transport-failure" && active).then(|| {
-        let generation = js(&event, "generation");
-        let next_snap = conn_reset_snapshot(
-            "backoff-reconnect",
-            conn_keep_or_null(&snap, "target"),
-            conn_keep_or_null(&snap, "route"),
-            json!(now + 1000.0),
-            json!(now),
-            json!({"code": "transport", "message": js(&event, "message")}),
-        );
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("backoff-reconnect"));
-        conn_result(&memory, conn_out(m, next_snap, conn_with_retired(retired.clone(), &generation), 0), true)
-    });
-
-    let auth_fail = (et == "authentication-failure" && active).then(|| {
-        let generation = js(&event, "generation");
-        let mut next_snap = snap.clone();
-        next_snap.insert("state".into(), json!("authentication-error"));
-        next_snap.insert("generation".into(), Value::Null);
-        next_snap.insert("nextRetryAt".into(), Value::Null);
-        next_snap.insert("error".into(), json!({"code": "authentication", "message": js(&event, "message")}));
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("authentication-error"));
-        conn_result(&memory, conn_out(m, next_snap, conn_with_retired(retired.clone(), &generation), misses), true)
-    });
-
-    let terminal_fail = (et == "terminal-failure" && active).then(|| {
-        let generation = js(&event, "generation");
-        let mut next_snap = snap.clone();
-        next_snap.insert("state".into(), json!("terminal-error"));
-        next_snap.insert("generation".into(), Value::Null);
-        next_snap.insert("nextRetryAt".into(), Value::Null);
-        next_snap.insert("error".into(), json!({"code": "terminal", "message": js(&event, "message")}));
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("terminal-error"));
-        conn_result(&memory, conn_out(m, next_snap, conn_with_retired(retired.clone(), &generation), misses), true)
-    });
-
-    let reconnect = (et == "reconnect-attempt" && state == "backoff-reconnect" && active).then(|| {
-        let mut next_snap = snap.clone();
-        next_snap.insert("state".into(), json!("resolving-target"));
-        next_snap.insert("nextRetryAt".into(), Value::Null);
-        next_snap.insert("error".into(), Value::Null);
-        let mut m = serde_json::Map::new();
-        m.insert("state".into(), json!("resolving-target"));
-        conn_result(&memory, conn_out(m, next_snap, retired.clone(), misses), true)
-    });
-
-    Ok(bind.or(route).or(release).or(opening).or(mux).or(channel_open).or(channel_close).or(pong)
-        .or(activity).or(missed).or(transport_fail).or(auth_fail).or(terminal_fail).or(reconnect)
-        .unwrap_or_else(|| conn_result(&memory, conn_obj(&memory), false)))
+    let input = json!({ "memory": memory, "event": event, "ctx": ctx });
+    let out = policy_table::run_transition(&input, &table)
+        .map(|(next, matched)| json!({
+            "matched": matched,
+            "next": matched.then(|| next.get("memory").cloned().unwrap_or(Value::Null)).unwrap_or_else(|| input.get("memory").cloned().unwrap_or(Value::Null)),
+        }))
+        .unwrap_or_else(|| json!({"matched": false, "next": input.get("memory").cloned().unwrap_or(Value::Null)}));
+    Ok(out)
 }
 
 #[compile_chips(typed)]

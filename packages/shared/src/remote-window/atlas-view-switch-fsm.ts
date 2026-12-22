@@ -149,6 +149,241 @@ export function createInitialAtlasViewMemory(): AtlasViewMemory {
   };
 }
 
+const ATLAS_IN_LAYOUT = (targetExpr: unknown) => ({
+  $containsField: [{ $get: 'memory.atlasLayout.slots' }, 'targetId', targetExpr],
+}) as const;
+
+const ATLAS_EVENT_IN_LAYOUT = (targetExpr: unknown) => ({
+  $containsField: [{ $get: 'event.layout.slots' }, 'targetId', targetExpr],
+}) as const;
+
+const ATLAS_COMMITTED_PENDING_NONEMPTY = { $notEmpty: { $get: 'memory.pendingTargetId' } } as const;
+const ATLAS_COMMITTED_TARGET = {
+  $if: [
+    ATLAS_COMMITTED_PENDING_NONEMPTY,
+    { $get: 'memory.pendingTargetId' },
+    { $str: { $get: 'memory.activeTargetId' } },
+  ],
+} as const;
+const ATLAS_COMMITTED_HAS_TARGET = {
+  $containsField: [
+    { $get: 'event.layout.slots' },
+    'targetId',
+    ATLAS_COMMITTED_TARGET,
+  ],
+} as const;
+const ATLAS_COMMITTED_NEXT_TARGET = {
+  $if: [
+    { $containsField: [{ $get: 'event.layout.slots' }, 'targetId', { $get: 'memory.pendingTargetId' }] },
+    { $get: 'memory.pendingTargetId' },
+    { $get: 'memory.activeTargetId' },
+  ],
+} as const;
+
+// @table:transitions object=AtlasViewSwitchState module=shared.remote-window
+export const ATLAS_VIEW_SWITCH_TRANSITION_TABLE = Object.freeze({
+  eventPath: 'event.type',
+  statePath: 'memory.state',
+  rows: [
+    {
+      on: 'STREAM_STOPPED',
+      effects: [
+        {
+          op: 'set',
+          path: 'memory',
+          value: {
+            state: 'Unbound',
+            layoutRev: 0,
+            pendingLayoutRev: null,
+            activeTargetId: null,
+            pendingTargetId: null,
+            atlasLayout: null,
+            inputProjectionPaused: false,
+          },
+        },
+        { op: 'set', path: 'actions', value: [] },
+      ],
+    },
+    {
+      on: 'STREAM_STARTED',
+      effects: [
+        {
+          op: 'merge',
+          path: 'memory',
+          value: {
+            state: {
+              $if: [
+                ATLAS_EVENT_IN_LAYOUT({ $str: { $get: 'event.activeTargetId' } }),
+                'CroppedAppView',
+                'FullAtlasGridView',
+              ],
+            },
+            layoutRev: { $get: 'event.layoutRev' },
+            pendingLayoutRev: null,
+            activeTargetId: { $get: 'event.activeTargetId' },
+            pendingTargetId: null,
+            atlasLayout: { $get: 'event.layout' },
+            inputProjectionPaused: false,
+          },
+        },
+        {
+          op: 'set',
+          path: 'actions',
+          value: {
+            $if: [
+              ATLAS_EVENT_IN_LAYOUT({ $str: { $get: 'event.activeTargetId' } }),
+              [
+                {
+                  kind: 'commit-layout-crop',
+                  layoutRev: { $get: 'event.layoutRev' },
+                  targetId: { $str: { $get: 'event.activeTargetId' } },
+                },
+              ],
+              [{ kind: 'clear-crop-grid' }],
+            ],
+          },
+        },
+      ],
+    },
+    {
+      on: 'SELECT_APP',
+      when: {
+        $and: [
+          ATLAS_IN_LAYOUT({ $str: { $get: 'event.targetId' } }),
+          { $contains: [['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap'], { $get: 'memory.state' }] },
+        ],
+      },
+      effects: [
+        {
+          op: 'merge',
+          path: 'memory',
+          value: {
+            state: 'CroppedAppView',
+            activeTargetId: { $str: { $get: 'event.targetId' } },
+            pendingTargetId: null,
+            inputProjectionPaused: false,
+          },
+        },
+        {
+          op: 'set',
+          path: 'actions',
+          value: [{ kind: 'local-crop-switch', targetId: { $str: { $get: 'event.targetId' } } }],
+        },
+      ],
+    },
+    {
+      on: 'SELECT_APP',
+      when: {
+        $and: [
+          { $not: ATLAS_IN_LAYOUT({ $str: { $get: 'event.targetId' } }) },
+          { $contains: [['CroppedAppView', 'FullAtlasGridView'], { $get: 'memory.state' }] },
+        ],
+      },
+      effects: [
+        {
+          op: 'merge',
+          path: 'memory',
+          value: {
+            state: 'AwaitingSlotSwap',
+            pendingTargetId: { $str: { $get: 'event.targetId' } },
+          },
+        },
+        {
+          op: 'set',
+          path: 'actions',
+          value: [{ kind: 'request-slot-swap', targetId: { $str: { $get: 'event.targetId' } } }],
+        },
+      ],
+    },
+    {
+      on: 'ATLAS_EXPANDING',
+      effects: [
+        {
+          op: 'merge',
+          path: 'memory',
+          value: {
+            state: 'ReauthorizingPrimary',
+            pendingLayoutRev: { $get: 'event.nextLayoutRev' },
+            inputProjectionPaused: true,
+          },
+        },
+        {
+          op: 'set',
+          path: 'actions',
+          value: [{ kind: 'hold-primary-frame', nextLayoutRev: { $get: 'event.nextLayoutRev' } }],
+        },
+      ],
+    },
+    {
+      on: 'ATLAS_LAYOUT_COMMITTED',
+      when: { $gte: [{ $get: 'event.layoutRev' }, { $get: 'memory.layoutRev' }] },
+      effects: [
+        {
+          op: 'set',
+          path: 'memory',
+          value: {
+            state: {
+              $if: [ATLAS_COMMITTED_HAS_TARGET, 'CroppedAppView', 'FullAtlasGridView'],
+            },
+            layoutRev: { $get: 'event.layoutRev' },
+            pendingLayoutRev: null,
+            activeTargetId: ATLAS_COMMITTED_NEXT_TARGET,
+            pendingTargetId: null,
+            atlasLayout: { $get: 'event.layout' },
+            inputProjectionPaused: false,
+          },
+        },
+        {
+          op: 'set',
+          path: 'actions',
+          value: [
+            {
+              kind: 'commit-layout-crop',
+              layoutRev: { $get: 'event.layoutRev' },
+              targetId: {
+                $if: [ATLAS_COMMITTED_HAS_TARGET, ATLAS_COMMITTED_NEXT_TARGET, null],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      on: 'SELECT_MULTI_APP',
+      from: ['CroppedAppView', 'AwaitingSlotSwap'],
+      effects: [
+        {
+          op: 'merge',
+          path: 'memory',
+          value: {
+            state: 'FullAtlasGridView',
+            pendingTargetId: null,
+            inputProjectionPaused: false,
+          },
+        },
+        { op: 'set', path: 'actions', value: [{ kind: 'clear-crop-grid' }] },
+      ],
+    },
+    {
+      on: 'SWAP_TIMEOUT_OR_ERROR',
+      from: ['AwaitingSlotSwap', 'ReauthorizingPrimary'],
+      effects: [
+        {
+          op: 'merge',
+          path: 'memory',
+          value: {
+            state: 'CroppedAppView',
+            pendingTargetId: null,
+            pendingLayoutRev: null,
+            inputProjectionPaused: false,
+          },
+        },
+        { op: 'set', path: 'actions', value: [] },
+      ],
+    },
+  ],
+} as const);
+
 interface AtlasViewSwitchOutput {
   memory: AtlasViewMemory;
   actions: readonly AtlasViewAction[];
@@ -160,9 +395,15 @@ export function applyAtlasViewSwitchEvent(
   event: AtlasViewEvent,
 ): { memory: AtlasViewMemory; actions: readonly AtlasViewAction[]; refusedReason?: string } {
   const res = evalNetworkWasm<
-    { input: { memory: AtlasViewMemory; event: AtlasViewEvent } },
+    {
+      table: typeof ATLAS_VIEW_SWITCH_TRANSITION_TABLE;
+      input: { memory: AtlasViewMemory; event: AtlasViewEvent };
+    },
     AtlasViewSwitchOutput
-  >('shared_remote_window_atlas_view_switch', { input: { memory, event } });
+  >('shared_remote_window_atlas_view_switch', {
+    table: ATLAS_VIEW_SWITCH_TRANSITION_TABLE,
+    input: { memory, event },
+  });
   if (res.refusedReason) {
     return { memory, actions: [], refusedReason: res.refusedReason };
   }
