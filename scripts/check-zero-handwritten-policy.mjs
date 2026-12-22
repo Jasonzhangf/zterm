@@ -144,7 +144,9 @@ function collectMarkedTsPolicyCounts() {
     ['packages', '.ts'],
     ['packages', '.tsx'],
     ['mac/src', '.ts'],
+    ['mac/src', '.tsx'],
     ['win/src', '.ts'],
+    ['win/src', '.tsx'],
   ];
   for (const [dir, suffix] of roots) {
     for (const file of walk(join(root, dir), suffix)) {
