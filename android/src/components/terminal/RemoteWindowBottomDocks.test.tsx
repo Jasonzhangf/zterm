@@ -812,55 +812,85 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(restoredTextarea.value).toBe('after direct ime');
   });
 
-  it('summons only native IME in direct-IME mode on remote focus and input pill tap, while tools panel exposes direct-IME toggle and draft composer', () => {
+  it('focuses invisible direct-IME proxy on remote focus without opening composer, dispatches typing/IME/Backspace/Enter directly, and always opens composer on bottom-right input pill tap', () => {
     window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
     remoteWindowDirectImeSignalChannel.publish(true);
+    const sendInput = vi.fn().mockReturnValue(true);
     const onToggleCorner = vi.fn();
     const onInputExpandedChange = vi.fn();
     const props = createProps({
       workspace: true,
       openCorner: null,
       imeOpen: false,
+      sendInput,
       onToggleCorner,
       onInputExpandedChange,
     });
     const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
 
-    // Remote input focus under direct-IME opens native IME ONLY without popping up composer.
+    // Remote input focus under direct-IME focuses the invisible proxy and summons native IME ONLY without popping up composer.
     rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    const proxy = screen.getByTestId('remote-window-direct-ime-proxy') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(proxy);
+    expect(proxy.value).toBe('\u200b');
     expect(onInputExpandedChange).toHaveBeenCalledWith(false);
     expect(props.onRequestKeyboard).toHaveBeenCalledTimes(1);
     expect(Keyboard.show).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
     expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
 
-    // Bottom-right input icon tap under direct-IME summons ONLY native IME (never opens floating composer).
-    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
-    expect(onToggleCorner).not.toHaveBeenCalled();
-    expect(props.onRequestKeyboard).toHaveBeenCalledTimes(2);
-    expect(Keyboard.show).toHaveBeenCalledTimes(2);
-    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    // Direct typing and IME composition dispatch straight to sendInput and reset sentinel.
+    fireEvent.compositionStart(proxy);
+    fireEvent.change(proxy, { target: { value: '\u200bni' } });
+    expect(sendInput).not.toHaveBeenCalled();
+    fireEvent.change(proxy, { target: { value: '\u200b你好' } });
+    fireEvent.compositionEnd(proxy);
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', text: '你好' }),
+      }),
+    );
+    expect(proxy.value).toBe('\u200b');
 
-    // Tapping bottom-right input icon again while IME is open hides native IME.
-    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} imeOpen />);
-    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
-    expect(onToggleCorner).not.toHaveBeenCalled();
-    expect(Keyboard.hide).toHaveBeenCalled();
-    expect(ImeAnchor.hide).toHaveBeenCalled();
+    // Backspace deleting the sentinel sends remote Backspace key down+up.
+    sendInput.mockClear();
+    fireEvent.change(proxy, { target: { value: '' } });
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
+      }),
+    );
+    expect(proxy.value).toBe('\u200b');
 
-    // Tools panel exposes direct-IME toggle and explicit draft composer button.
-    rerender(<RemoteWindowBottomDocks {...props} openCorner="tools" onToggleOrientation={vi.fn()} />);
-    expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
-    expect(screen.getByTestId('remote-window-tools-direct-ime-toggle').getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByTestId('remote-window-tools-open-composer'));
+    // Enter key sends remote Enter.
+    sendInput.mockClear();
+    fireEvent.keyDown(proxy, { key: 'Enter' });
+    expect(sendInput).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' }),
+      }),
+    );
+
+    // Bottom-right input icon tap ALWAYS opens/toggles composer box even when direct-IME is active.
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
     expect(onToggleCorner).toHaveBeenCalledWith('input');
-    expect(screen.queryByTestId('remote-window-tools-orientation-toggle')).toBeNull();
-    expect(screen.getByTestId('remote-window-tools-collapse-bar')).toBeTruthy();
+    expect(document.activeElement).not.toBe(proxy);
 
     rerender(<RemoteWindowBottomDocks {...props} openCorner="input" remoteTextInputFocusNonce={1} />);
     expect(screen.getByTestId('remote-window-input-fav-dock')).toBeTruthy();
     expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
     expect(screen.getByTestId('remote-window-direct-ime-toggle')).toBeTruthy();
+
+    // Tools panel keeps Settings ('设置'), direct-IME toggle, and explicit draft composer button.
+    rerender(<RemoteWindowBottomDocks {...props} openCorner="tools" onToggleOrientation={vi.fn()} />);
+    expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
+    expect(screen.getByTestId('remote-window-tools-direct-ime-toggle').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('remote-window-tools-open-composer')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-tools-orientation-toggle')).toBeNull();
+    expect(screen.getByTestId('remote-window-tools-collapse-bar')).toBeTruthy();
 
     // Standalone (non-workspace) tools panel also keeps '设置'.
     rerender(<RemoteWindowBottomDocks {...props} workspace={false} openCorner="tools" onToggleOrientation={vi.fn()} />);

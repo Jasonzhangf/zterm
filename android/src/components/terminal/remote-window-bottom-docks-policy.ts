@@ -666,8 +666,6 @@ export function resolveRemoteWindowHostClipboardShortcuts(input: {
 
 export type RemoteWindowInputTriggerAction =
   | 'close-composer'
-  | 'hide-direct-ime'
-  | 'show-direct-ime'
   | 'open-composer';
 
 export interface RemoteWindowInputTriggerActionRow {
@@ -680,9 +678,7 @@ export interface RemoteWindowInputTriggerActionRow {
 // @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
 export const REMOTE_WINDOW_INPUT_TRIGGER_ACTION_TABLE: readonly RemoteWindowInputTriggerActionRow[] = Object.freeze([
   { inputOpen: true, directImeInput: undefined, imeOpen: undefined, action: 'close-composer' },
-  { inputOpen: false, directImeInput: true, imeOpen: true, action: 'hide-direct-ime' },
-  { inputOpen: false, directImeInput: true, imeOpen: false, action: 'show-direct-ime' },
-  { inputOpen: false, directImeInput: false, imeOpen: undefined, action: 'open-composer' },
+  { inputOpen: false, directImeInput: undefined, imeOpen: undefined, action: 'open-composer' },
 ]);
 
 export function decideRemoteWindowInputTriggerAction(input: {

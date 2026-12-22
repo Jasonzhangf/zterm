@@ -419,7 +419,7 @@ class KeyboardBridge {
 
   showRemoteIme(): void {
     const gen = ++this.sessionGen;
-    this.attachRemoteImeSession(gen).catch((error: Error) => {
+    this.showForEditor(gen, true).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot show remote ArkWeb keyboard: %{public}s', error.message);
     });
   }
@@ -532,7 +532,7 @@ class KeyboardBridge {
     this.listenersBound = true;
   }
 
-  private async showForEditor(gen: number): Promise<void> {
+  private async showForEditor(gen: number, isRemoteIme: boolean = false): Promise<void> {
     const controller = inputMethod.getController();
     if (this.nativeAttached) {
       this.detachIfNeeded();
@@ -540,6 +540,9 @@ class KeyboardBridge {
     try {
       await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
       if (gen !== this.sessionGen) return;
+      if (isRemoteIme) {
+        hilog.info(0x0000, 'ZTerm', 'showRemoteIme -> showTextInput succeeded');
+      }
       // ArkWeb focus updates from JS can commit one frame after the proxy call.
       if (typeof setTimeout === 'function') {
         await new Promise<void>((resolve) => {
@@ -559,6 +562,9 @@ class KeyboardBridge {
         if (gen !== this.sessionGen) return;
         try {
           await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
+          if (isRemoteIme) {
+            hilog.info(0x0000, 'ZTerm', 'showRemoteIme -> showTextInput succeeded');
+          }
           return;
         } catch (_retryError) {
           if (gen !== this.sessionGen) return;
