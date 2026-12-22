@@ -151,6 +151,8 @@ export function MacTerminalPane({
   paneFullscreen = false,
   onOpenFiles,
   onOpenTransferHub,
+  globalNetworkPriority,
+  onGlobalNetworkPriorityChange,
   onRegisterDeliveryHandler,
   pausedTabIds,
   onResumePausedTab,
@@ -231,6 +233,8 @@ export function MacTerminalPane({
   paneFullscreen?: boolean;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
+  globalNetworkPriority?: { primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null;
+  onGlobalNetworkPriorityChange?: (primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void;
   onRegisterDeliveryHandler?: (paneId: string, handler: MacPanelDeliveryHandler | null) => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
@@ -1963,6 +1967,8 @@ export function MacTerminalPane({
               }}
               onOpenFiles={onOpenFiles}
               onOpenTransferHub={onOpenTransferHub}
+              globalNetworkPriority={globalNetworkPriority}
+              onGlobalNetworkPriorityChange={onGlobalNetworkPriorityChange}
               onRegisterDeliveryHandler={handleStreamDeliveryHandler}
               onNonRenderedContextMenu={onNonRenderedContextMenu
                 ? (anchor) => onNonRenderedContextMenu(pane.id, activeTab.id, anchor)

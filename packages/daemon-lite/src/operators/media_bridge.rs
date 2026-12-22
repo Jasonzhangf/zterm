@@ -592,6 +592,34 @@ impl MediaBridge {
         Some((capabilities, stream_control, digest))
     }
 
+    pub async fn apply_network_priority(
+        &self,
+        primary_network: &str,
+        updated_at_ms: u64,
+    ) -> Result<(), String> {
+        let primary = primary_network.trim().to_ascii_lowercase();
+        if primary != "lan" && primary != "wan" {
+            return Err(format!("invalid primaryNetwork: {primary_network}"));
+        }
+        let url = format!("http://127.0.0.1:{}/api/network-priority", self.port);
+        let resp = self
+            .http_client
+            .post(&url)
+            .header("x-zterm-ipc-token", &self.ipc_token)
+            .json(&serde_json::json!({
+                "primaryNetwork": primary,
+                "updatedAtMs": updated_at_ms,
+            }))
+            .timeout(Duration::from_millis(2000))
+            .send()
+            .await
+            .map_err(|e| format!("failed to post network priority to media service: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("media service returned HTTP {}", resp.status()));
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     pub fn new_for_test_port(port: u16) -> Arc<Self> {
         Arc::new(Self {

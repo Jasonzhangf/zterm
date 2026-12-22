@@ -57,11 +57,14 @@ import {
 import { MAC_SHARED_GROUP_LAYOUTS_STORAGE_KEY } from './workspace/shared-group-layout-memory';
 import { MacServerDirectoryRail } from './server-directory/MacServerDirectoryRail';
 import {
+  fetchGlobalNetworkPolicy,
   loginMacRelayAccount,
   projectRelayDirectoryToHosts,
   readMacRelayAccount,
   refreshMacRelayAccount,
+  updateGlobalNetworkPolicy,
   writeMacRelayAccount,
+  type GlobalNetworkPriorityPolicy,
   type MacRelayAccountState,
 } from './server-directory/MacRelayAccount';
 import { MacRelayLoginModal } from './server-directory/MacRelayLoginModal';
@@ -757,6 +760,26 @@ export function MacAppShell(props: MacAppShellProps) {
   workbenchRef.current = workbench;
   const [relayLoginOpen, setRelayLoginOpen] = useState(false);
   const [relayAccount, setRelayAccount] = useState<MacRelayAccountState | null>(() => readMacRelayAccount());
+  const [globalNetworkPriority, setGlobalNetworkPriority] = useState<{ primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null>(null);
+  const applyGlobalNetworkPriorityLww = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
+    setGlobalNetworkPriority((prev) => {
+      if (prev && updatedAtMs > 0 && updatedAtMs < prev.updatedAtMs) {
+        return prev;
+      }
+      if (prev && prev.primaryNetwork === primaryNetwork && prev.updatedAtMs === updatedAtMs) {
+        return prev;
+      }
+      return { primaryNetwork, updatedAtMs: updatedAtMs > 0 ? updatedAtMs : Date.now() };
+    });
+  }, []);
+  const handleGlobalNetworkPriorityChange = useCallback((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => {
+    applyGlobalNetworkPriorityLww(primaryNetwork, updatedAtMs);
+    if (relayAccount?.relayBaseUrl && relayAccount?.accessToken) {
+      void updateGlobalNetworkPolicy(relayAccount, primaryNetwork, updatedAtMs)
+        .then((saved) => applyGlobalNetworkPriorityLww(saved.primaryNetwork, saved.updatedAtMs))
+        .catch((err) => { console.warn('[MacAppShell] failed syncing global network policy to relay:', err); });
+    }
+  }, [applyGlobalNetworkPriorityLww, relayAccount]);
   const [appTabMenu, setAppTabMenu] = useState<{ appTabId: string; left: number; top: number } | null>(null);
   const [renamingAppTabId, setRenamingAppTabId] = useState<string | null>(null);
   const [renamingAppTabTitle, setRenamingAppTabTitle] = useState('');
@@ -1838,6 +1861,11 @@ export function MacAppShell(props: MacAppShellProps) {
   const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
     const projected = projectRelayDirectoryToHosts(nextAccount.directory);
     for (const item of projected) {
+      const cs = item.streamControl?.currentState as { networkPriority?: unknown; networkPriorityUpdatedAtMs?: unknown } | undefined;
+      if (cs && (cs.networkPriority === 'lan' || cs.networkPriority === 'wan')) {
+        const ts = typeof cs.networkPriorityUpdatedAtMs === 'number' ? cs.networkPriorityUpdatedAtMs : 0;
+        if (ts > 0) applyGlobalNetworkPriorityLww(cs.networkPriority, ts);
+      }
       const existing = hosts.find(
         (h) =>
           (item.relayHostId && (h.relayHostId === item.relayHostId || h.daemonHostId === item.relayHostId))
@@ -1907,6 +1935,12 @@ export function MacAppShell(props: MacAppShellProps) {
       .then((fresh) => {
         setRelayAccount(fresh);
         syncRelayHosts(fresh);
+        return fetchGlobalNetworkPolicy(fresh);
+      })
+      .then((policy: GlobalNetworkPriorityPolicy | null) => {
+        if (policy) {
+          applyGlobalNetworkPriorityLww(policy.primaryNetwork, policy.updatedAtMs);
+        }
       })
       .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2504,6 +2538,8 @@ export function MacAppShell(props: MacAppShellProps) {
             onSplitAndBindPaneHost={handleSplitAndBindPaneHost}
             onOpenFiles={openFiles}
             onOpenTransferHub={() => setTransferHubOpen(true)}
+            globalNetworkPriority={globalNetworkPriority}
+            onGlobalNetworkPriorityChange={handleGlobalNetworkPriorityChange}
             onRegisterPaneDelivery={handleRegisterPaneDelivery}
             onOpenConnectionLauncher={openLauncher}
             onToggleConnectionHub={() => setConnectionHubOpen((prev) => !prev)}

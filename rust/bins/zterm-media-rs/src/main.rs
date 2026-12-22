@@ -21,7 +21,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use encoder_pool::{
     reconcile_shared_encoder, schedule_desktop_stage_release_if_unused, release_stream_owner,
@@ -207,6 +207,7 @@ async fn main() -> anyhow::Result<()> {
         atlas_metas: Mutex::new(HashMap::new()),
         encoder_starts: Default::default(),
         encoder_priority: Mutex::new(HashMap::new()),
+        global_network_priority: Mutex::new(encoder_pool::load_global_network_priority()),
         shared_encoder_applied: Mutex::new(HashMap::new()),
         original_window_bounds: Mutex::new(HashMap::new()),
         desktop_stage: Arc::new(std::sync::Mutex::new(DesktopStageManager::new())),
@@ -245,6 +246,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/status", get(status))
         .route("/api/targets", get(targets))
         .route("/api/dagpipe", get(dagpipe_inspect))
+        .route("/api/network-priority", post(set_network_priority))
         .route("/ws", get(ws_handler))
         .route("/", get(ws_handler))
         .with_state(state);
@@ -692,6 +694,44 @@ pub(crate) async fn collect_active_encoder_groups(
     groups
 }
 
+async fn set_network_priority(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    if let Some(expected) = state.ipc_token.as_deref() {
+        let provided = headers
+            .get("x-zterm-ipc-token")
+            .and_then(|v| v.to_str().ok());
+        if provided != Some(expected) {
+            return (StatusCode::UNAUTHORIZED, Json(json!({ "ok": false, "error": "unauthorized" })));
+        }
+    }
+    let primary_raw = body
+        .get("primaryNetwork")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let Some(primary_net) = encoder_pool::EncoderNetworkClass::from_wire(primary_raw) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "error": "primaryNetwork must be lan or wan" })),
+        );
+    };
+    let updated_at_ms = body
+        .get("updatedAtMs")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let active = encoder_pool::apply_global_network_priority(&state, primary_net, updated_at_ms, None).await;
+    (
+        StatusCode::OK,
+        Json(json!({
+            "ok": true,
+            "primaryNetwork": active.primary_network.as_str(),
+            "updatedAtMs": active.updated_at_ms,
+        })),
+    )
+}
+
 async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let max_uplink_mbps = encoder_pool::host_max_uplink_mbps();
     let applied_snapshot: HashMap<encoder_pool::EncoderKey, EncodingDemand> = {
@@ -949,33 +989,35 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     .get("primaryNetwork")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
-                let parsed = encoder_pool::EncoderNetworkClass::from_wire(primary_raw);
-                let mut applied_key: Option<encoder_pool::EncoderKey> = None;
-                if let Some(primary_net) = parsed {
-                    let guard = state.active_streams.lock().await;
-                    if let Some(active) = guard.get(&sid).filter(|s| s.owner_conn_id == conn_id) {
-                        active.last_heartbeat_at_ms.store(encoder_pool::current_epoch_ms(), Ordering::Relaxed);
-                        applied_key = Some(active.encoder_key);
-                    }
-                    drop(guard);
-                    if let Some(key) = applied_key {
-                        {
-                            let mut prio = state.encoder_priority.lock().await;
-                            let entry = prio.entry(key).or_default();
-                            entry.primary_network = Some(primary_net);
-                            entry.user_quality_leader_stream_id = None;
+                let updated_at_ms = payload
+                    .get("updatedAtMs")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                if let Some(primary_net) = encoder_pool::EncoderNetworkClass::from_wire(primary_raw) {
+                    if !sid.is_empty() {
+                        let guard = state.active_streams.lock().await;
+                        if let Some(active) = guard.get(&sid).filter(|s| s.owner_conn_id == conn_id) {
+                            active.last_heartbeat_at_ms.store(encoder_pool::current_epoch_ms(), Ordering::Relaxed);
                         }
-                        reconcile_shared_encoder(key, &state).await;
                     }
+                    let _ = encoder_pool::apply_global_network_priority(
+                        &state,
+                        primary_net,
+                        updated_at_ms,
+                        Some((&out_tx, &sid)),
+                    )
+                    .await;
+                } else {
+                    let _ = out_tx.send(json!({
+                        "type": "remote-window-encoder-priority-result",
+                        "payload": {
+                            "streamId": sid,
+                            "ok": false,
+                            "primaryNetwork": primary_raw,
+                            "reason": "invalid primaryNetwork",
+                        }
+                    }));
                 }
-                let _ = out_tx.send(json!({
-                    "type": "remote-window-encoder-priority-result",
-                    "payload": {
-                        "streamId": sid,
-                        "ok": applied_key.is_some() && parsed.is_some(),
-                        "primaryNetwork": parsed.map(|p| p.as_str()).unwrap_or(primary_raw),
-                    }
-                }));
             }
             "remote-window-stream-quality-request" => {
                 if payload.get("workspaceAction").is_some() {

@@ -1288,7 +1288,7 @@ pub mod windows_vdd {
                 }
             }
 
-            let Some((dev_name, dev_flags, dev_bounds)) = single_vdd else {
+            let Some((mut dev_name, mut dev_flags, mut dev_bounds)) = single_vdd else {
                 tracing::warn!(width_px, height_px, "no Windows MttVDD adapter found");
                 return None;
             };
@@ -1309,20 +1309,37 @@ pub mod windows_vdd {
                     next_xml = update_vdd_settings_xml(&next_xml, 1, Some((height_px, width_px, hz)));
                 }
                 if std::fs::write(&xml_path, next_xml).is_ok() {
+                    let old_dev_name = dev_name.clone();
                     let _ = write_pipe_command("RELOAD_DRIVER");
-                    for _ in 0..35 {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let mut reloaded_vdd: Option<(String, u32, VirtualDisplayBounds)> = None;
+                    for iter in 0..35 {
                         let adapters = enumerate_adapters();
                         if let Some(found) = Self::pick_single_vdd(&adapters) {
-                            if adapter_supports_mode(&found.0, width_px, height_px)
-                                || (width_px < height_px && adapter_supports_mode(&found.0, height_px, width_px))
-                            {
+                            let mode_ready = adapter_supports_mode(&found.0, width_px, height_px)
+                                || (width_px < height_px && adapter_supports_mode(&found.0, height_px, width_px));
+                            let replaced_or_settled = found.0 != old_dev_name || iter >= 8;
+                            reloaded_vdd = Some(found);
+                            if replaced_or_settled && mode_ready {
                                 break;
                             }
                         }
                         std::thread::sleep(Duration::from_millis(100));
                     }
+                    let (retry_dev_name, retry_dev_flags, retry_dev_bounds) =
+                        reloaded_vdd.unwrap_or_else(|| (dev_name.clone(), dev_flags, dev_bounds));
+                    let retry_adapters = enumerate_adapters();
+                    let retry_had_other_display = retry_adapters.iter().any(|(name, desc, flags, _)| {
+                        name != &retry_dev_name
+                            && (*flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+                            && (!is_vdd_adapter_string(desc)
+                                || (*flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
+                    });
+                    dev_name = retry_dev_name;
+                    dev_flags = retry_dev_flags;
+                    dev_bounds = retry_dev_bounds;
                     if let Some((id, b)) =
-                        Self::apply_single_vdd_mode(&dev_name, dev_flags, width_px, height_px, hz, had_other_display)
+                        Self::apply_single_vdd_mode(&dev_name, dev_flags, width_px, height_px, hz, retry_had_other_display)
                     {
                         return Some(Self {
                             display_id: id,

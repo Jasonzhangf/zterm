@@ -83,6 +83,69 @@ export function writeMacRelayAccount(state: MacRelayAccountState | null): void {
   MAC_RELAY_ACCOUNT_STORAGE_TABLE.account.write(state);
 }
 
+export interface GlobalNetworkPriorityPolicy {
+  schemaVersion: 1;
+  primaryNetwork: 'lan' | 'wan';
+  updatedAtMs: number;
+  updatedByDeviceId?: string;
+}
+
+export async function fetchGlobalNetworkPolicy(
+  account: Pick<MacRelayAccountState, 'relayBaseUrl' | 'accessToken'>,
+): Promise<GlobalNetworkPriorityPolicy | null> {
+  const response = await fetch(buildApiUrl(account.relayBaseUrl, 'api/network/policy'), {
+    headers: { authorization: `Bearer ${account.accessToken}` },
+  });
+  if (!response.ok) {
+    throw new Error(`fetchGlobalNetworkPolicy failed (${response.status})`);
+  }
+  const body = (await response.json()) as { ok?: boolean; policy?: GlobalNetworkPriorityPolicy | null };
+  const p = body.policy;
+  if (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) {
+    return null;
+  }
+  return {
+    schemaVersion: 1,
+    primaryNetwork: p.primaryNetwork,
+    updatedAtMs: Number(p.updatedAtMs) || 0,
+    ...(p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
+  };
+}
+
+export async function updateGlobalNetworkPolicy(
+  account: Pick<MacRelayAccountState, 'relayBaseUrl' | 'accessToken'>,
+  primaryNetwork: 'lan' | 'wan',
+  updatedAtMs: number,
+  updatedByDeviceId = 'zterm-mac-client',
+): Promise<GlobalNetworkPriorityPolicy> {
+  const response = await fetch(buildApiUrl(account.relayBaseUrl, 'api/network/policy'), {
+    method: 'PUT',
+    headers: {
+      authorization: `Bearer ${account.accessToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      primaryNetwork,
+      updatedAtMs,
+      updatedByDeviceId,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`updateGlobalNetworkPolicy failed (${response.status})`);
+  }
+  const body = (await response.json()) as { ok?: boolean; policy?: GlobalNetworkPriorityPolicy };
+  const p = body.policy;
+  if (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) {
+    return { schemaVersion: 1, primaryNetwork, updatedAtMs, updatedByDeviceId };
+  }
+  return {
+    schemaVersion: 1,
+    primaryNetwork: p.primaryNetwork,
+    updatedAtMs: Number(p.updatedAtMs) || updatedAtMs,
+    ...(p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
+  };
+}
+
 interface RelayAuthPayload {
   ok?: boolean;
   accessToken?: string;

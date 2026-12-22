@@ -102,6 +102,8 @@ interface MacPaneWorkbenchProps {
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
+  globalNetworkPriority?: { primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null;
+  onGlobalNetworkPriorityChange?: (primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void;
   onRegisterPaneDelivery?: (paneId: string, handler: MacPanelDeliveryHandler | null) => void;
   onOpenConnectionLauncher?: () => void;
   onToggleConnectionHub?: () => void;
@@ -169,6 +171,8 @@ export function MacPaneWorkbench({
   onSplitAndBindPaneHost,
   onOpenFiles,
   onOpenTransferHub,
+  globalNetworkPriority,
+  onGlobalNetworkPriorityChange,
   onRegisterPaneDelivery,
   windowFullScreen = false,
   onSetWindowFullScreen,
@@ -784,6 +788,8 @@ export function MacPaneWorkbench({
         paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}
         onOpenTransferHub={onOpenTransferHub}
+        globalNetworkPriority={globalNetworkPriority}
+        onGlobalNetworkPriorityChange={onGlobalNetworkPriorityChange}
         onRegisterDeliveryHandler={onRegisterPaneDelivery}
         pausedTabIds={pausedTabIds}
         onResumePausedTab={onResumePausedTab}

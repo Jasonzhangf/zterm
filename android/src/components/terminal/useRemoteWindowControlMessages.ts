@@ -104,6 +104,7 @@ export interface UseRemoteWindowControlMessagesOptions {
     targetKind?: string;
     message: string;
   }) => void;
+  onNetworkPriorityUpdated?: (primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void;
   onBackgroundReconnect?: (streamId: string, message: string) => void;
   onSharedGroupMembersChanged?: (members: readonly RemoteWindowActiveEncoderGroupMember[]) => void;
 }
@@ -251,6 +252,7 @@ export function useRemoteWindowControlMessages({
   setInputError,
   onUnlockRequired,
   onNetworkPriorityPrompt,
+  onNetworkPriorityUpdated,
   onBackgroundReconnect,
   onSharedGroupMembersChanged,
 }: UseRemoteWindowControlMessagesOptions): void {
@@ -262,6 +264,8 @@ export function useRemoteWindowControlMessages({
   useLayoutEffect(() => { inputActiveRef.current = inputActive; }, [inputActive]);
   const onNetworkPriorityPromptRef = useRef(onNetworkPriorityPrompt);
   useLayoutEffect(() => { onNetworkPriorityPromptRef.current = onNetworkPriorityPrompt; }, [onNetworkPriorityPrompt]);
+  const onNetworkPriorityUpdatedRef = useRef(onNetworkPriorityUpdated);
+  useLayoutEffect(() => { onNetworkPriorityUpdatedRef.current = onNetworkPriorityUpdated; }, [onNetworkPriorityUpdated]);
   const onBackgroundReconnectRef = useRef(onBackgroundReconnect);
   useLayoutEffect(() => { onBackgroundReconnectRef.current = onBackgroundReconnect; }, [onBackgroundReconnect]);
   if (!atlasTrackerRef.current) {
@@ -274,6 +278,22 @@ export function useRemoteWindowControlMessages({
     return onRemoteWindowMessage((msg) => {
       if (msg.type === 'remote-window-move-app-to-display-result') {
         publishMoveAppToDisplayResult(msg.payload);
+        return;
+      }
+      if (msg.type === 'remote-window-encoder-priority-result') {
+        const p = msg.payload as {
+          streamId?: string;
+          ok?: boolean;
+          primaryNetwork?: string;
+          updatedAtMs?: number;
+          global?: boolean;
+        };
+        if (p?.ok && (p.global || (p.streamId && p.streamId === activeStreamIdRef.current))) {
+          if (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan') {
+            const ts = typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0;
+            onNetworkPriorityUpdatedRef.current?.(p.primaryNetwork, ts);
+          }
+        }
         return;
       }
       if (msg.type === 'remote-window-error') {

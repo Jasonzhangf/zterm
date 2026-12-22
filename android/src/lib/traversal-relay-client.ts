@@ -46,11 +46,19 @@ interface RelayDebugRequestPayload {
   logLimit?: number;
 }
 
+export interface GlobalNetworkPriorityPolicy {
+  schemaVersion: 1;
+  primaryNetwork: 'lan' | 'wan';
+  updatedAtMs: number;
+  updatedByDeviceId?: string;
+}
+
 type RelayDeviceStreamMessage =
   | { type?: 'devices-snapshot' | 'device-updated'; payload?: { devices?: TraversalRelayDeviceSnapshot[] } }
   | { type?: 'directory-snapshot'; payload?: { directory?: unknown } }
   | { type?: 'control-pong'; payload?: { sentAt?: number; receivedAt?: number } }
   | { type?: 'relay-error'; reason?: string }
+  | { type?: 'global-network-policy-update'; payload?: Partial<GlobalNetworkPriorityPolicy> }
   | { type?: 'client-debug-request'; payload?: RelayDebugRequestPayload };
 
 export interface TraversalRelayAccountState {
@@ -566,6 +574,7 @@ export function connectTraversalRelayDevicesStream(options: {
   onDevices: (devices: TraversalRelayDeviceSnapshot[]) => void;
   onDirectory?: (directory: RelayAccountDirectory) => void;
   onControlPong?: (payload: { sentAt?: number; receivedAt?: number }) => void;
+  onGlobalNetworkPolicy?: (policy: GlobalNetworkPriorityPolicy) => void;
   onOpen?: () => void;
   onError?: (message: string) => void;
   onClose?: (event: CloseEvent) => void;
@@ -628,6 +637,20 @@ export function connectTraversalRelayDevicesStream(options: {
       }
       if (payload.type === 'control-pong') {
         options.onControlPong?.(payload.payload || {});
+        return;
+      }
+      if (payload.type === 'global-network-policy-update') {
+        const p = payload.payload;
+        if (p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan')) {
+          const policy: GlobalNetworkPriorityPolicy = {
+            schemaVersion: 1,
+            primaryNetwork: p.primaryNetwork,
+            updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : Date.now(),
+            ...(typeof p.updatedByDeviceId === 'string' && p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
+          };
+          notifyGlobalNetworkPolicyListeners(policy);
+          options.onGlobalNetworkPolicy?.(policy);
+        }
         return;
       }
       if (payload.type === 'relay-error') {
@@ -703,4 +726,115 @@ export function sendTraversalRelayClientDebugLogs(options: {
     },
   }));
   return true;
+}
+
+const globalNetworkPolicyListeners = new Set<(policy: GlobalNetworkPriorityPolicy) => void>();
+let latestGlobalNetworkPolicy: GlobalNetworkPriorityPolicy | null = null;
+
+function notifyGlobalNetworkPolicyListeners(policy: GlobalNetworkPriorityPolicy) {
+  if (latestGlobalNetworkPolicy && policy.updatedAtMs < latestGlobalNetworkPolicy.updatedAtMs) {
+    return;
+  }
+  latestGlobalNetworkPolicy = policy;
+  for (const listener of globalNetworkPolicyListeners) {
+    listener(policy);
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('zterm:global-network-policy', { detail: policy }));
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('zterm:global-network-policy-fetch', () => {
+    if (latestGlobalNetworkPolicy) {
+      window.dispatchEvent(new CustomEvent('zterm:global-network-policy', { detail: latestGlobalNetworkPolicy }));
+    }
+    void fetchTraversalRelayGlobalNetworkPolicy().catch(() => {});
+  });
+  window.addEventListener('zterm:global-network-policy-set', (event) => {
+    const detail = (event as CustomEvent<{ primaryNetwork?: 'lan' | 'wan'; updatedAtMs?: number }>).detail;
+    if (detail && (detail.primaryNetwork === 'lan' || detail.primaryNetwork === 'wan')) {
+      void updateTraversalRelayGlobalNetworkPolicy(detail.primaryNetwork, detail.updatedAtMs).catch(() => {});
+    }
+  });
+}
+
+export function getCachedGlobalNetworkPolicy(): GlobalNetworkPriorityPolicy | null {
+  return latestGlobalNetworkPolicy;
+}
+
+export function subscribeGlobalNetworkPolicy(
+  listener: (policy: GlobalNetworkPriorityPolicy) => void,
+): () => void {
+  globalNetworkPolicyListeners.add(listener);
+  if (latestGlobalNetworkPolicy) {
+    listener(latestGlobalNetworkPolicy);
+  }
+  return () => {
+    globalNetworkPolicyListeners.delete(listener);
+  };
+}
+
+export async function fetchTraversalRelayGlobalNetworkPolicy(
+  account?: Pick<TraversalRelayAccountState, 'relayBaseUrl' | 'accessToken'> | null,
+): Promise<GlobalNetworkPriorityPolicy | null> {
+  const target = account ?? readTraversalRelayAccountState();
+  if (!target?.relayBaseUrl || !target.accessToken) return null;
+  const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/policy'), {
+    headers: { Authorization: `Bearer ${target.accessToken}` },
+  });
+  if (!response.ok) return null;
+  const body = (await response.json()) as { ok?: boolean; policy?: Partial<GlobalNetworkPriorityPolicy> | null };
+  const p = body.policy;
+  if (!p || (p.primaryNetwork !== 'lan' && p.primaryNetwork !== 'wan')) return null;
+  const policy: GlobalNetworkPriorityPolicy = {
+    schemaVersion: 1,
+    primaryNetwork: p.primaryNetwork,
+    updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0,
+    ...(typeof p.updatedByDeviceId === 'string' && p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
+  };
+  notifyGlobalNetworkPolicyListeners(policy);
+  return policy;
+}
+
+export async function updateTraversalRelayGlobalNetworkPolicy(
+  primaryNetwork: 'lan' | 'wan',
+  updatedAtMs: number = Date.now(),
+  account?: TraversalRelayAccountState | null,
+): Promise<GlobalNetworkPriorityPolicy | null> {
+  const target = account ?? readTraversalRelayAccountState();
+  if (!target?.relayBaseUrl || !target.accessToken) return null;
+  const optimistic: GlobalNetworkPriorityPolicy = {
+    schemaVersion: 1,
+    primaryNetwork,
+    updatedAtMs,
+    ...(target.deviceId ? { updatedByDeviceId: target.deviceId } : {}),
+  };
+  notifyGlobalNetworkPolicyListeners(optimistic);
+  const response = await fetch(buildHttpUrl(target.relayBaseUrl, 'api/network/policy'), {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${target.accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      primaryNetwork,
+      updatedAtMs,
+      ...(target.deviceId ? { updatedByDeviceId: target.deviceId } : {}),
+    }),
+  });
+  if (!response.ok) return optimistic;
+  const body = (await response.json()) as { ok?: boolean; policy?: Partial<GlobalNetworkPriorityPolicy> };
+  const p = body.policy;
+  if (p && (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan')) {
+    const saved: GlobalNetworkPriorityPolicy = {
+      schemaVersion: 1,
+      primaryNetwork: p.primaryNetwork,
+      updatedAtMs: typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : updatedAtMs,
+      ...(typeof p.updatedByDeviceId === 'string' && p.updatedByDeviceId ? { updatedByDeviceId: p.updatedByDeviceId } : {}),
+    };
+    notifyGlobalNetworkPolicyListeners(saved);
+    return saved;
+  }
+  return optimistic;
 }

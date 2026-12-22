@@ -226,6 +226,228 @@ impl EncoderNetworkClass {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GlobalNetworkPriorityState {
+    pub(crate) primary_network: EncoderNetworkClass,
+    pub(crate) updated_at_ms: u64,
+}
+
+fn network_priority_policy_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var("USERPROFILE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("HOME").ok().filter(|s| !s.trim().is_empty()))?;
+    Some(std::path::PathBuf::from(home).join(".zterm").join("network-priority-policy.json"))
+}
+
+pub(crate) fn load_global_network_priority() -> Option<GlobalNetworkPriorityState> {
+    let path = network_priority_policy_path()?;
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let primary_network = parsed
+        .get("primaryNetwork")
+        .and_then(|v| v.as_str())
+        .and_then(EncoderNetworkClass::from_wire)?;
+    let updated_at_ms = parsed
+        .get("updatedAtMs")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    Some(GlobalNetworkPriorityState {
+        primary_network,
+        updated_at_ms,
+    })
+}
+
+pub(crate) fn save_global_network_priority(state: GlobalNetworkPriorityState) {
+    let Some(path) = network_priority_policy_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let body = serde_json::json!({
+        "schemaVersion": 1,
+        "primaryNetwork": state.primary_network.as_str(),
+        "updatedAtMs": state.updated_at_ms,
+    });
+    if let Ok(encoded) = serde_json::to_string_pretty(&body) {
+        if std::fs::write(&tmp, encoded).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
+pub(crate) async fn apply_global_network_priority(
+    state: &Arc<AppState>,
+    primary_net: EncoderNetworkClass,
+    updated_at_ms: u64,
+    requester: Option<(&OutboundWsTx, &str)>,
+) -> GlobalNetworkPriorityState {
+    let effective_ts = if updated_at_ms > 0 {
+        updated_at_ms
+    } else {
+        current_epoch_ms()
+    };
+    let (active, changed) = {
+        let mut global = state.global_network_priority.lock().await;
+        if let Some(current) = *global {
+            if current.updated_at_ms > effective_ts {
+                (current, false)
+            } else {
+                let next = GlobalNetworkPriorityState {
+                    primary_network: primary_net,
+                    updated_at_ms: effective_ts,
+                };
+                let changed = current.primary_network != next.primary_network
+                    || current.updated_at_ms != next.updated_at_ms;
+                *global = Some(next);
+                (next, changed)
+            }
+        } else {
+            let next = GlobalNetworkPriorityState {
+                primary_network: primary_net,
+                updated_at_ms: effective_ts,
+            };
+            *global = Some(next);
+            (next, true)
+        }
+    };
+
+    if changed {
+        save_global_network_priority(active);
+        state.stream_control_revision.fetch_add(1, Ordering::Relaxed);
+    }
+
+    let keys: Vec<EncoderKey> = {
+        let mut set: std::collections::HashSet<EncoderKey> = std::collections::HashSet::new();
+        {
+            let guard = state.active_streams.lock().await;
+            for s in guard.values() {
+                set.insert(s.encoder_key);
+            }
+        }
+        {
+            let encoders = state.shared_encoders.lock().await;
+            for k in encoders.keys() {
+                set.insert(*k);
+            }
+        }
+        set.into_iter().collect()
+    };
+
+    if !keys.is_empty() {
+        {
+            let mut prio = state.encoder_priority.lock().await;
+            for key in &keys {
+                let entry = prio.entry(*key).or_default();
+                entry.primary_network = Some(active.primary_network);
+                entry.user_quality_leader_stream_id = None;
+            }
+        }
+        reconcile_all_encoders(state).await;
+
+        let lan_stats_by_key: HashMap<EncoderKey, (u32, u32, usize)> = {
+            let guard = state.active_streams.lock().await;
+            let mut map: HashMap<EncoderKey, (u32, u32, usize)> = HashMap::new();
+            for s in guard.values().filter(|s| !s.video_paused && s.network_tier.is_lan()) {
+                let entry = map.entry(s.encoder_key).or_insert((0, 0, 0));
+                entry.0 = entry.0.max(s.demand.bitrate_bps);
+                entry.1 = entry.1.max(s.demand.fps);
+                entry.2 += 1;
+            }
+            map
+        };
+
+        let caps: Vec<(EncoderKey, Arc<CaptureVtSession>)> = {
+            let encoders = state.shared_encoders.lock().await;
+            encoders.iter().map(|(k, c)| (*k, Arc::clone(c))).collect()
+        };
+        for (key, cap) in caps {
+            let (lan_max_bps, lan_max_fps, lan_count) =
+                lan_stats_by_key.get(&key).copied().unwrap_or((0, 0, 0));
+            match active.primary_network {
+                EncoderNetworkClass::Lan => {
+                    let target_bps = if lan_max_bps > 0 {
+                        lan_max_bps
+                    } else {
+                        cap.max_bitrate_bps()
+                    };
+                    let target_fps = if lan_max_fps > 0 {
+                        lan_max_fps
+                    } else {
+                        cap.max_fps()
+                    };
+                    cap.set_lan_direct(true);
+                    cap.set_encoder_priority_mode(1);
+                    if lan_count > 0 {
+                        cap.set_lan_subscribers(lan_count);
+                    }
+                    cap.apply_congestion_encoding_with_scale(target_bps, target_fps, 100);
+                }
+                EncoderNetworkClass::Wan => {
+                    let (cur_bps, cur_fps, _) = cap.applied_encoding();
+                    let wan_bps = cur_bps.min(4_000_000).max(1_200_000);
+                    let wan_fps = cur_fps.min(30).max(15);
+                    cap.set_lan_direct(false);
+                    cap.set_encoder_priority_mode(2);
+                    cap.apply_congestion_encoding_with_scale(wan_bps, wan_fps, 100);
+                }
+            }
+        }
+    }
+
+    tracing::info!(
+        primary_network = active.primary_network.as_str(),
+        updated_at_ms = active.updated_at_ms,
+        changed,
+        encoder_count = keys.len(),
+        "applied global LWW network priority policy"
+    );
+
+    let targets: Vec<(String, OutboundWsTx)> = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .iter()
+            .map(|(sid, s)| (sid.clone(), s.out_tx.clone()))
+            .collect()
+    };
+    let mut notified_requester = false;
+    for (sid, tx) in targets {
+        if requester.is_some_and(|(_, rsid)| !rsid.is_empty() && rsid == sid) {
+            notified_requester = true;
+        }
+        let _ = tx.send(serde_json::json!({
+            "type": "remote-window-encoder-priority-result",
+            "payload": {
+                "streamId": sid,
+                "ok": true,
+                "primaryNetwork": active.primary_network.as_str(),
+                "updatedAtMs": active.updated_at_ms,
+                "global": true,
+            }
+        }));
+    }
+    if let Some((req_tx, req_sid)) = requester {
+        if !notified_requester {
+            let _ = req_tx.send(serde_json::json!({
+                "type": "remote-window-encoder-priority-result",
+                "payload": {
+                    "streamId": req_sid,
+                    "ok": true,
+                    "primaryNetwork": active.primary_network.as_str(),
+                    "updatedAtMs": active.updated_at_ms,
+                    "global": true,
+                }
+            }));
+        }
+    }
+
+    active
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct EncoderPriorityPolicy {
     pub(crate) primary_network: Option<EncoderNetworkClass>,
@@ -278,12 +500,12 @@ pub(crate) fn resolve_shared_encoder_leader_mode(
 }
 
 // (has_active_lan, has_active_wan) -> retain_explicit_primary
-// A LAN/WAN conflict preference ONLY lives while THAT specific EncoderKey has both an active LAN and WAN subscriber.
+// Explicit per-encoder LAN/WAN preference stays active while ANY subscriber remains on that EncoderKey.
 // @table:decisions object=HardwareEncoder module=encoder_pool
 const ENCODER_PRIORITY_LIFECYCLE_RULES: &[(bool, bool, bool)] = &[
     (true, true, true),
-    (true, false, false),
-    (false, true, false),
+    (true, false, true),
+    (false, true, true),
     (false, false, false),
 ];
 
@@ -623,6 +845,7 @@ pub(crate) struct AppState {
     pub atlas_metas: Mutex<HashMap<EncoderKey, crate::workspace_atlas::AtlasMeta>>,
     pub encoder_starts: std::sync::Mutex<EncoderStarts>,
     pub encoder_priority: Mutex<HashMap<EncoderKey, EncoderPriorityPolicy>>,
+    pub global_network_priority: Mutex<Option<GlobalNetworkPriorityState>>,
     pub shared_encoder_applied: Mutex<HashMap<EncoderKey, EncodingDemand>>,
     /// Original (width, height) of an app window before remote auto-resize,
     /// keyed by (pid, window_id). Restored when the last subscriber leaves.
@@ -1388,10 +1611,10 @@ mod tests {
     }
 
     #[test]
-    fn encoder_priority_lifecycle_retains_only_while_both_lan_and_wan_active() {
+    fn encoder_priority_lifecycle_retains_while_any_subscriber_active() {
         assert!(should_retain_encoder_priority(true, true));
-        assert!(!should_retain_encoder_priority(true, false));
-        assert!(!should_retain_encoder_priority(false, true));
+        assert!(should_retain_encoder_priority(true, false));
+        assert!(should_retain_encoder_priority(false, true));
         assert!(!should_retain_encoder_priority(false, false));
     }
 

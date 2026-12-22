@@ -32,6 +32,10 @@ import {
 } from './layout-sync-store';
 import { RelayFileHubConfigStore } from './file-hub-config-store';
 import {
+  RelayNetworkPolicyStore,
+  type GlobalNetworkPriorityPolicy,
+} from './network-policy-store';
+import {
   asString,
   clientPeerLeaseKey,
   deviceKey,
@@ -86,11 +90,12 @@ interface SignalMessage {
 }
 
 interface RelayHostEnvelope {
-  type: 'relay-ready' | 'relay-signal' | 'relay-peer-close' | 'relay-error' | 'directory-update';
+  type: 'relay-ready' | 'relay-signal' | 'relay-peer-close' | 'relay-error' | 'directory-update' | 'global-network-policy-update';
   peerId?: string;
   message?: SignalMessage;
   reason?: string;
   hostId?: string;
+  payload?: Record<string, unknown>;
   directory?: {
     endpoints?: RelayEndpointCandidate[];
     sessions?: RelayTmuxSessionSnapshot[];
@@ -188,6 +193,9 @@ const layoutSyncStore = new RelayLayoutSyncStore(
 );
 const fileHubConfigStore = new RelayFileHubConfigStore(
   join(dirname(STORE_PATH), 'file-hub-config.json'),
+);
+const networkPolicyStore = new RelayNetworkPolicyStore(
+  join(dirname(STORE_PATH), 'network-policy.json'),
 );
 const hosts = new Map<string, RelayHostConnection>();
 const clients = new Map<string, RelayClientConnection>();
@@ -785,6 +793,34 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
     },
   },
   {
+    id: 'network-policy-get', methods: ['GET'], exactPaths: ['/api/network/policy'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      serveJson(response, { ok: true, policy: networkPolicyStore.read(user.id) });
+    },
+  },
+  {
+    id: 'network-policy-put', methods: ['PUT'], exactPaths: ['/api/network/policy'], auth: 'bearer-strict',
+    bodySchema: {
+      allowedKeys: ['primaryNetwork', 'updatedAtMs', 'updatedByDeviceId'],
+      errorCode: 'invalid_network_policy',
+    },
+    handle: ({ response, user, body }) => {
+      try {
+        const result = networkPolicyStore.write(user.id, body);
+        if (result.applied) {
+          broadcastGlobalNetworkPolicy(user.id, result.policy);
+        }
+        serveJson(response, { ok: true, applied: result.applied, policy: result.policy });
+      } catch (error) {
+        throw new ApiRouteError(
+          400,
+          'invalid_network_policy',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    },
+  },
+  {
     id: 'devices-cleanup', methods: ['POST'], exactPaths: ['/api/devices/cleanup'], auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['deviceIds'], errorCode: 'invalid_device_set' },
     handle: ({ response, user, body }) => {
@@ -1134,6 +1170,26 @@ function clearIdleClientPeersForHost(userId: string, hostId: string, reason: str
   }
 }
 
+function broadcastGlobalNetworkPolicy(userId: string, policy: GlobalNetworkPriorityPolicy) {
+  const payload = policy as unknown as Record<string, unknown>;
+  for (const host of hosts.values()) {
+    if (host.userId === userId) {
+      sendHostEnvelope(host.socket, {
+        type: 'global-network-policy-update',
+        payload,
+      });
+    }
+  }
+  for (const stream of deviceStreams.values()) {
+    if (stream.userId === userId) {
+      sendDeviceEnvelope(stream.socket, {
+        type: 'global-network-policy-update',
+        payload,
+      });
+    }
+  }
+}
+
 function closeHost(host: RelayHostConnection, reason: string) {
   const key = hostKey(host.userId, host.hostId);
   if (hosts.get(key) !== host) {
@@ -1221,6 +1277,13 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
   });
   broadcastDevices(user.id);
   sendHostEnvelope(ws, { type: 'relay-ready', hostId });
+  const currentNetworkPolicy = networkPolicyStore.read(user.id);
+  if (currentNetworkPolicy) {
+    sendHostEnvelope(ws, {
+      type: 'global-network-policy-update',
+      payload: currentNetworkPolicy as unknown as Record<string, unknown>,
+    });
+  }
 
   ws.on('message', (raw) => {
     try {
@@ -1433,10 +1496,24 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
     type: 'directory-snapshot',
     payload: { directory: store.getAccountDirectory(user.id) },
   });
+  const initialNetworkPolicy = networkPolicyStore.read(user.id);
+  if (initialNetworkPolicy) {
+    sendDeviceEnvelope(ws, {
+      type: 'global-network-policy-update',
+      payload: initialNetworkPolicy as unknown as Record<string, unknown>,
+    });
+  }
 
   const sendDeviceSnapshots = () => {
     sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
     sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
+    const latestNetworkPolicy = networkPolicyStore.read(user.id);
+    if (latestNetworkPolicy) {
+      sendDeviceEnvelope(ws, {
+        type: 'global-network-policy-update',
+        payload: latestNetworkPolicy as unknown as Record<string, unknown>,
+      });
+    }
   };
 
   const evaluateDeviceFrame = (
@@ -1463,6 +1540,13 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
             connected: true,
           });
           broadcastDevices(user.id);
+          const reqNetworkPolicy = networkPolicyStore.read(user.id);
+          if (reqNetworkPolicy) {
+            sendDeviceEnvelope(ws, {
+              type: 'global-network-policy-update',
+              payload: reqNetworkPolicy as unknown as Record<string, unknown>,
+            });
+          }
           return;
         }
         sendDeviceSnapshots();

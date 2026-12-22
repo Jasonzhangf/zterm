@@ -986,7 +986,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setRemoteTextInputBlurNonce,
     setInputError,
     onUnlockRequired: handleUnlockRequired,
-    onNetworkPriorityPrompt: runtimeStatus.setNetworkPriorityPrompt,
+    onNetworkPriorityPrompt: runtimeStatus.setNetworkPriorityPrompt, onNetworkPriorityUpdated: runtimeStatus.applyNetworkPriorityLww,
     onBackgroundReconnect: runtimeStatus.handleBackgroundReconnect,
     onSharedGroupMembersChanged: onSharedGroupMembersChanged ? handleSharedGroupMembersChanged : undefined,
   });
@@ -1507,10 +1507,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     <>
       {startRefusedReason ? <div role="alert" data-testid="remote-window-start-refused" style={{ position: 'fixed', top: 60, left: 16, right: 16, zIndex: 10000, background: '#182230', color: '#fff', padding: 12 }}>{startRefusedReason}</div> : null}
       <RemoteWindowRuntimeStatusOverlays
-        backgroundReconnectMessage={runtimeStatus.backgroundReconnectMessage}
-        showReconnectingBadge={state.phase === 'targetLocked'}
-        networkPriorityPrompt={runtimeStatus.networkPriorityPrompt}
-        onChooseNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
+        backgroundReconnectMessage={runtimeStatus.backgroundReconnectMessage} showReconnectingBadge={state.phase === 'targetLocked'}
+        networkPriorityPrompt={runtimeStatus.networkPriorityPrompt} activeNetworkPriority={runtimeStatus.activeNetworkPriority}
+        onToggleNetworkPriority={runtimeStatus.handleToggleNetworkPriority} onChooseNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
       />
       <RemoteWindowFloatingEntryButtons
         embedded={embedded || workspacePane} browserEntryEnabled={browserEntryEnabled} phase={state.phase} bottomInsetPx={bottomInsetPx}
