@@ -64,3 +64,9 @@
 - `ImeAnchorInputLogic.java`：emit/reset 决策迁入 JSON 策略表 + enum action；新增纯编码算子 `ImeUtf8Chunker.java` 负责 UTF-8 分块。
 - `scripts/check-zero-handwritten-policy.mjs` 扩展：除 `@chip:circuit-pure` Rust 外，扫描前 3 行含 `// @policy-table` 的 Android Java 与 Harmony `.ets/.ts` 文件（剥离注释/字符串/文本块后统计 `if/else/switch`）；baseline 增加 `javaPolicyFiles`/`arktsPolicyFiles`，当前全空；人为插入 `if` 探针实测 exit=1。
 - 验证：`./gradlew :app:testDebugUnitTest --offline` 全通过（含新增 `AndroidPolicyTableTest`、`AndroidRoutePolicyTableTest` 行为等价与换表测试）；`pnpm run verify:local` 通过；`pnpm --dir android run test:feature-registry` 110 tests 通过。Harmony 当前仅壳层/UI，无独立 ArkTS 业务策略层，暂无 `@policy-table` 文件。
+
+## 第四批：全量 Rust 表/芯片文件与 TS policy 门禁覆盖（2026-12-22）
+
+- `scripts/check-zero-handwritten-policy.mjs` 不再只扫描 `@chip:circuit-pure` 文件：现在覆盖 `rust/**` 中所有带 `@chip:circuit-pure`、`@table:decisions` 或 `#[compile_chips]` 的文件，共 92 个 Rust 策略/芯片文件；以及 `android/src`、`packages`、`mac/src`、`win/src` 中前 3 行带 `// @policy-table` 的生产 TS/TSX 文件。
+- baseline 升级到 schema 2：`rustPolicyFiles` / `javaPolicyFiles` / `arktsPolicyFiles` / `tsPolicyFiles`。当前 Rust 基线为 20 个仍有旧分支的文件 / 558 tokens，Java/ArkTS/TS 为 0；任何新增手写分支都会直接失败。
+- 人为降低 `input_dispatch.rs` 基线并插入临时 TS `@policy-table` 探针均实测 exit=1；恢复后 `pnpm run verify:local` 通过。后续批次只允许逐文件降低 `rustPolicyFiles` 或 `tsPolicyFiles` 的基线，不允许新策略壳出网。
