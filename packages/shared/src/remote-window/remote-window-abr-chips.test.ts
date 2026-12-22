@@ -22,7 +22,7 @@ import {
 } from './remote-window-abr';
 
 describe('remote-window-abr-chips Chip Spec 4-slot Cold-Slot & threshold circuits', () => {
-  it('freezes all 4 Cold Tables & threshold slots and exposes 2-stage Pure chip graphs', () => {
+  it('freezes all 4 Cold Tables & threshold slots', () => {
     expect(Object.isFrozen(ABR_SMOOTH_BITRATE_SCALE_TABLE)).toBe(true);
     expect(Object.isFrozen(ABR_AUTO_ROUTE_SWITCH_TABLE)).toBe(true);
     expect(Object.isFrozen(ABR_AUTO_ROUTE_SWITCH_COLD_SLOT)).toBe(true);
@@ -32,16 +32,6 @@ describe('remote-window-abr-chips Chip Spec 4-slot Cold-Slot & threshold circuit
     expect(Object.isFrozen(ABR_STEP_PHASE_ACTION_TABLE)).toBe(true);
     expect(Object.isFrozen(ABR_STEP_PHASE_ACTION_COLD_SLOT.thresholds)).toBe(true);
 
-    for (const circuit of [
-      ABR_SMOOTH_BITRATE_SCALE_CHIPS,
-      ABR_AUTO_ROUTE_SWITCH_CHIPS,
-      ABR_LOSS_ATTRIBUTION_CHIPS,
-      ABR_STEP_PHASE_ACTION_CHIPS,
-    ]) {
-      const inspected = circuit.inspect();
-      expect(inspected.execution).toHaveLength(2);
-      expect(inspected.execution.every((stage) => stage.effect === 'Pure')).toBe(true);
-    }
   });
 
   it('proves swapping bitrate thresholds in ABR_SMOOTH_BITRATE_SCALE_TABLE flips resolution scale without modifying Chip code', () => {

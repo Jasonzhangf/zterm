@@ -6,7 +6,7 @@
  * `rust/crates/zterm-network/src/client_abr.rs`.
  */
 
-import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
+import type { CompositeChip } from '../fsm/chips';
 import { evalNetworkWasm } from './zterm-network-wasm';
 
 // ---------------------------------------------------------------------------
@@ -88,38 +88,24 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
   readonly AbrSmoothBitrateScaleRow[],
   AbrSmoothBitrateScaleHotInput,
   AbrSmoothBitrateScaleOutput
-> = bindTypedChips(
-  'remote_window_abr.smooth_scale.chips',
-  'abr_smooth_bitrate_facts',
-  'abr_smooth_bitrate_scale',
-  [
-    chip<readonly AbrSmoothBitrateScaleRow[], AbrSmoothBitrateScaleHotInput, AbrSmoothBitrateScaleHotInput>(
-      'classify_abr_smooth_bitrate_facts',
-      'abr_smooth_bitrate_facts',
-      'classified_abr_smooth_bitrate_facts',
-      'Pure',
-      (_table, input) => input,
-    ),
-    chip<readonly AbrSmoothBitrateScaleRow[], AbrSmoothBitrateScaleHotInput, AbrSmoothBitrateScaleOutput>(
-      'decide_abr_smooth_bitrate_scale',
-      'classified_abr_smooth_bitrate_facts',
-      'abr_smooth_bitrate_scale',
-      'Pure',
-      (table, input) =>
-        evalNetworkWasm<
-          AbrSmoothBitrateScaleHotInput & { rules: readonly AbrSmoothBitrateScaleRow[] },
-          AbrSmoothBitrateScaleOutput
-        >('abr_smooth_scale', {
-          preference: input.preference,
-          bitrateBps: Number.isFinite(input.bitrateBps) ? input.bitrateBps : 0,
-          atFinalStage: input.atFinalStage,
-          currentScale: input.currentScale,
-          rules: table,
-        }),
-    ),
-  ],
-);
+> = {
+  run(table, input): AbrSmoothBitrateScaleOutput {
+    return evalNetworkWasm<
+      AbrSmoothBitrateScaleHotInput & { rules: readonly AbrSmoothBitrateScaleRow[] },
+      AbrSmoothBitrateScaleOutput
+    >('abr_smooth_scale', {
+      preference: input.preference,
+      bitrateBps: Number.isFinite(input.bitrateBps) ? input.bitrateBps : 0,
+      atFinalStage: input.atFinalStage,
+      currentScale: input.currentScale,
+      rules: table,
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 2. Remote Window Auto-Route Relay TURN Switch Recommendation Policy
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 2. Remote Window Auto-Route Relay TURN Switch Recommendation Policy
 // ---------------------------------------------------------------------------
@@ -206,39 +192,25 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
   AbrAutoRouteSwitchColdSlot,
   AbrAutoRouteSwitchHotInput,
   AbrAutoRouteSwitchOutput
-> = bindTypedChips(
-  'remote_window_abr.auto_route_switch.chips',
-  'abr_auto_route_facts',
-  'abr_auto_route_recommendation',
-  [
-    chip<AbrAutoRouteSwitchColdSlot, AbrAutoRouteSwitchHotInput, AbrAutoRouteSwitchHotInput>(
-      'classify_abr_auto_route_facts',
-      'abr_auto_route_facts',
-      'classified_abr_auto_route_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<AbrAutoRouteSwitchColdSlot, AbrAutoRouteSwitchHotInput, AbrAutoRouteSwitchOutput>(
-      'decide_abr_auto_route_switch',
-      'classified_abr_auto_route_facts',
-      'abr_auto_route_recommendation',
-      'Pure',
-      (ctx, input) =>
-        evalNetworkWasm<
-          AbrAutoRouteSwitchHotInput & {
-            table: readonly AbrAutoRouteSwitchRow[];
-            thresholds: AbrAutoRouteSwitchThresholds;
-          },
-          AbrAutoRouteSwitchOutput
-        >('abr_auto_route_switch', {
-          ...input,
-          table: ctx.table,
-          thresholds: ctx.thresholds,
-        }),
-    ),
-  ],
-);
+> = {
+  run(ctx, input): AbrAutoRouteSwitchOutput {
+    return evalNetworkWasm<
+      AbrAutoRouteSwitchHotInput & {
+        table: readonly AbrAutoRouteSwitchRow[];
+        thresholds: AbrAutoRouteSwitchThresholds;
+      },
+      AbrAutoRouteSwitchOutput
+    >('abr_auto_route_switch', {
+      ...input,
+      table: ctx.table,
+      thresholds: ctx.thresholds,
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 3. Remote Window ABR Congestion & Loss Attribution Policy
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 3. Remote Window ABR Congestion & Loss Attribution Policy
 // ---------------------------------------------------------------------------
@@ -372,39 +344,25 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
   AbrLossAttributionColdSlot,
   AbrLossAttributionHotInput,
   AbrLossAttributionOutput
-> = bindTypedChips(
-  'remote_window_abr.loss_attribution.chips',
-  'abr_loss_attribution_facts',
-  'abr_loss_attribution_plan',
-  [
-    chip<AbrLossAttributionColdSlot, AbrLossAttributionHotInput, AbrLossAttributionHotInput>(
-      'classify_abr_loss_attribution_facts',
-      'abr_loss_attribution_facts',
-      'classified_abr_loss_attribution_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<AbrLossAttributionColdSlot, AbrLossAttributionHotInput, AbrLossAttributionOutput>(
-      'decide_abr_loss_attribution',
-      'classified_abr_loss_attribution_facts',
-      'abr_loss_attribution_plan',
-      'Pure',
-      (ctx, input) =>
-        evalNetworkWasm<
-          AbrLossAttributionHotInput & {
-            table: readonly AbrLossAttributionRow[];
-            thresholds: AbrLossAttributionThresholds;
-          },
-          AbrLossAttributionOutput
-        >('abr_loss_attribution', {
-          ...input,
-          table: ctx.table,
-          thresholds: ctx.thresholds,
-        }),
-    ),
-  ],
-);
+> = {
+  run(ctx, input): AbrLossAttributionOutput {
+    return evalNetworkWasm<
+      AbrLossAttributionHotInput & {
+        table: readonly AbrLossAttributionRow[];
+        thresholds: AbrLossAttributionThresholds;
+      },
+      AbrLossAttributionOutput
+    >('abr_loss_attribution', {
+      ...input,
+      table: ctx.table,
+      thresholds: ctx.thresholds,
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 4. Remote Window ABR Step Phase & Streak Confirmation Gate
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 4. Remote Window ABR Step Phase & Streak Confirmation Gate
 // ---------------------------------------------------------------------------
@@ -514,39 +472,25 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
   AbrStepPhaseActionColdSlot,
   AbrStepPhaseActionHotInput,
   AbrStepPhaseAction
-> = bindTypedChips(
-  'remote_window_abr.step_phase_action.chips',
-  'abr_step_phase_facts',
-  'abr_step_phase_action',
-  [
-    chip<AbrStepPhaseActionColdSlot, AbrStepPhaseActionHotInput, AbrStepPhaseActionHotInput>(
-      'classify_abr_step_phase_facts',
-      'abr_step_phase_facts',
-      'classified_abr_step_phase_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<AbrStepPhaseActionColdSlot, AbrStepPhaseActionHotInput, AbrStepPhaseAction>(
-      'decide_abr_step_phase_action',
-      'classified_abr_step_phase_facts',
-      'abr_step_phase_action',
-      'Pure',
-      (ctx, input) =>
-        evalNetworkWasm<
-          AbrStepPhaseActionHotInput & {
-            table: readonly AbrStepPhaseActionRow[];
-            thresholds: AbrStepPhaseThresholds;
-          },
-          AbrStepPhaseAction
-        >('abr_step_phase_action', {
-          ...input,
-          table: ctx.table,
-          thresholds: ctx.thresholds,
-        }),
-    ),
-  ],
-);
+> = {
+  run(ctx, input): AbrStepPhaseAction {
+    return evalNetworkWasm<
+      AbrStepPhaseActionHotInput & {
+        table: readonly AbrStepPhaseActionRow[];
+        thresholds: AbrStepPhaseThresholds;
+      },
+      AbrStepPhaseAction
+    >('abr_step_phase_action', {
+      ...input,
+      table: ctx.table,
+      thresholds: ctx.thresholds,
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 5. Client-Initiated Video Codec Negotiation Policy
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 5. Client-Initiated Video Codec Negotiation Policy
 // ---------------------------------------------------------------------------
@@ -630,38 +574,21 @@ export const CLIENT_CODEC_NEGOTIATION_CHIPS: CompositeChip<
   readonly ClientCodecNegotiationRow[],
   ClientCodecNegotiationHotInput,
   ClientCodecNegotiationOutput
-> = bindTypedChips(
-  'remote_window_abr.client_codec_negotiation.chips',
-  'client_codec_request',
-  'client_codec_negotiation',
-  [
-    chip<readonly ClientCodecNegotiationRow[], ClientCodecNegotiationHotInput, ClientCodecNegotiationHotInput>(
-      'classify_client_codec_request',
-      'client_codec_request',
-      'classified_client_codec_request',
-      'Pure',
-      (_table, input) => input,
-    ),
-    chip<readonly ClientCodecNegotiationRow[], ClientCodecNegotiationHotInput, ClientCodecNegotiationOutput>(
-      'decide_client_codec_negotiation',
-      'classified_client_codec_request',
-      'client_codec_negotiation',
-      'Pure',
-      (table, input) =>
-        evalNetworkWasm<
-          {
-            requestedPref: string | null;
-            runtimeSupportsHevc: boolean;
-            hostSupportsHevc?: boolean;
-            rules: readonly ClientCodecNegotiationRow[];
-          },
-          ClientCodecNegotiationOutput
-        >('abr_codec_negotiation', {
-          requestedPref: input.requestedPref ?? null,
-          runtimeSupportsHevc: Boolean(input.runtimeSupportsHevc),
-          hostSupportsHevc: input.hostSupportsHevc,
-          rules: table,
-        }),
-    ),
-  ],
-);
+> = {
+  run(table, input): ClientCodecNegotiationOutput {
+    return evalNetworkWasm<
+      {
+        requestedPref: string | null;
+        runtimeSupportsHevc: boolean;
+        hostSupportsHevc?: boolean;
+        rules: readonly ClientCodecNegotiationRow[];
+      },
+      ClientCodecNegotiationOutput
+    >('abr_codec_negotiation', {
+      requestedPref: input.requestedPref ?? null,
+      runtimeSupportsHevc: Boolean(input.runtimeSupportsHevc),
+      hostSupportsHevc: input.hostSupportsHevc,
+      rules: table,
+    });
+  },
+};
