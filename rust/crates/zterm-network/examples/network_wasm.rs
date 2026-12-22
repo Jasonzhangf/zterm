@@ -232,6 +232,14 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::cli_account_client::{
+    cli_account_client_http_response_gate_chips, cli_account_client_relay_url_validate_chips,
+    cli_account_client_slot_http_action_chips, cli_account_client_slot_server_error_chips,
+    CliAccountHttpResponseGateRequest, CliAccountRelayUrlValidateOutput,
+    CliAccountRelayUrlValidateRequest, CliAccountSlotHttpActionRequest,
+    CliAccountSlotServerErrorOutput, CliAccountSlotServerErrorRequest,
+    DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY,
+};
 use zterm_network::cli_slot_cli::{
     cli_slot_cli_binding_preflight_chips, cli_slot_cli_list_projection_chips,
     cli_slot_cli_set_and_preview_chips, cli_slot_cli_sync_scope_chips,
@@ -1574,6 +1582,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_slot_cli_set_and_preview" => {
             let r: CliSlotSetAndPreviewRequest = parse(req)?;
             let out: String = cli_slot_cli_set_and_preview_chips().run(&DEFAULT_CLI_SLOT_CLI_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_account_client_slot_server_error" => {
+            let r: CliAccountSlotServerErrorRequest = parse(req)?;
+            let out: CliAccountSlotServerErrorOutput = cli_account_client_slot_server_error_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_account_client_slot_http_action" => {
+            let r: CliAccountSlotHttpActionRequest = parse(req)?;
+            let out: String = cli_account_client_slot_http_action_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_account_client_http_response_gate" => {
+            let r: CliAccountHttpResponseGateRequest = parse(req)?;
+            let out: String = cli_account_client_http_response_gate_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_account_client_relay_url_validate" => {
+            let r: CliAccountRelayUrlValidateRequest = parse(req)?;
+            let out: CliAccountRelayUrlValidateOutput = cli_account_client_relay_url_validate_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_mirror_effective_bounds" => {

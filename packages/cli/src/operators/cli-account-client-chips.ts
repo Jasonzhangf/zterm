@@ -2,12 +2,11 @@ import type {
   AccountClientErrorCode,
   AccountClientStage,
 } from '../account-client.js';
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliAccountClientChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Account Slot Server Error Envelope & HTTP Status Match Policy
@@ -125,68 +124,18 @@ export interface CliAccountSlotServerErrorOutput {
   readonly resolvedCode: AccountClientErrorCode | null;
 }
 
-export const CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS: CompositeChip<
+export const CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountSlotServerErrorRow[],
   CliAccountSlotServerErrorHotInput,
   CliAccountSlotServerErrorOutput
-> = bindTypedChips(
-  'cli_account_client.slot_server_error.chips',
-  'account_slot_server_error_facts',
-  'account_slot_server_error_plan',
-  [
-    chip<
-      readonly CliAccountSlotServerErrorRow[],
-      CliAccountSlotServerErrorHotInput,
-      ClassifiedAccountSlotServerErrorFacts
-    >(
-      'classify_account_slot_server_error_facts',
-      'account_slot_server_error_facts',
-      'classified_account_slot_server_error_facts',
-      'Pure',
-      (_table, input) => {
-        const envelopeEligible =
-          input.isJsonContentType
-          && input.isErrorEnvelope
-          && typeof input.rawServerCode === 'string'
-          && input.rawServerCode.length > 0;
-        const candidateKey = envelopeEligible
-          ? (`${input.rawServerCode}:${input.httpStatus}` as KnownSlotServerErrorPairKey)
-          : 'unmatched';
-        return {
-          envelopeEligible,
-          matchedPairKey: KNOWN_SLOT_SERVER_ERROR_PAIRS.has(candidateKey)
-            ? candidateKey
-            : 'unmatched',
-        };
-      },
-    ),
-    chip<
-      readonly CliAccountSlotServerErrorRow[],
-      ClassifiedAccountSlotServerErrorFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAccountSlotServerErrorRow[]; input: CliAccountSlotServerErrorHotInput },
       CliAccountSlotServerErrorOutput
-    >(
-      'decide_account_slot_server_error',
-      'classified_account_slot_server_error_facts',
-      'account_slot_server_error_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.envelopeEligible === facts.envelopeEligible
-            && (
-              candidate.matchedPairKey === undefined
-              || candidate.matchedPairKey === facts.matchedPairKey
-            ),
-        );
-        return {
-          definitiveRejection: row.definitiveRejection,
-          resolvedCode: row.resolvedCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_account_client_slot_server_error', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Account Slot HTTP Recovery Action Policy
@@ -252,64 +201,18 @@ interface ClassifiedAccountSlotHttpActionFacts {
   readonly statusBucket: CliAccountSlotStatusBucket;
 }
 
-export const CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS: CompositeChip<
+export const CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountSlotHttpActionRow[],
   CliAccountSlotHttpActionHotInput,
   string
-> = bindTypedChips(
-  'cli_account_client.slot_http_action.chips',
-  'account_slot_http_action_facts',
-  'account_slot_http_action_text',
-  [
-    chip<
-      readonly CliAccountSlotHttpActionRow[],
-      CliAccountSlotHttpActionHotInput,
-      ClassifiedAccountSlotHttpActionFacts
-    >(
-      'classify_account_slot_http_action_facts',
-      'account_slot_http_action_facts',
-      'classified_account_slot_http_action_facts',
-      'Pure',
-      (_table, input) => {
-        const statusBucket: CliAccountSlotStatusBucket =
-          input.httpStatus === 401
-            ? '401'
-            : input.httpStatus === 400
-              ? '400'
-              : input.httpStatus === 409
-                ? '409'
-                : input.httpStatus === 413
-                  ? '413'
-                  : '503_or_other';
-        return {
-          isUncertainSlotWrite:
-            input.stage === 'slot-write' && !input.definitiveRejection,
-          statusBucket,
-        };
-      },
-    ),
-    chip<
-      readonly CliAccountSlotHttpActionRow[],
-      ClassifiedAccountSlotHttpActionFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAccountSlotHttpActionRow[]; input: CliAccountSlotHttpActionHotInput },
       string
-    >(
-      'decide_account_slot_http_action_text',
-      'classified_account_slot_http_action_facts',
-      'account_slot_http_action_text',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.isUncertainSlotWrite === facts.isUncertainSlotWrite
-            && (
-              candidate.statusBucket === undefined
-              || candidate.statusBucket === facts.statusBucket
-            ),
-        ).actionText,
-    ),
-  ],
-);
+    >('cli_account_client_slot_http_action', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Account HTTP Response Routing Gate Policy
@@ -384,67 +287,18 @@ interface ClassifiedAccountHttpResponseGateFacts {
   readonly responseOk: boolean;
 }
 
-export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS: CompositeChip<
+export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountHttpResponseGateRow[],
   CliAccountHttpResponseGateHotInput,
   CliAccountHttpResponseGateAction
-> = bindTypedChips(
-  'cli_account_client.http_response_gate.chips',
-  'account_http_response_gate_facts',
-  'account_http_response_gate_action',
-  [
-    chip<
-      readonly CliAccountHttpResponseGateRow[],
-      CliAccountHttpResponseGateHotInput,
-      ClassifiedAccountHttpResponseGateFacts
-    >(
-      'classify_account_http_response_gate_facts',
-      'account_http_response_gate_facts',
-      'classified_account_http_response_gate_facts',
-      'Pure',
-      (_table, input) => {
-        const isSlotStage =
-          input.stage === 'slot-read' || input.stage === 'slot-write';
-        return {
-          isSlotStage,
-          isNonSlotAuthStatus:
-            !isSlotStage
-            && (input.httpStatus === 401 || input.httpStatus === 403),
-          isSlotNotFoundStatus: isSlotStage && input.httpStatus === 404,
-          responseOk: input.responseOk,
-        };
-      },
-    ),
-    chip<
-      readonly CliAccountHttpResponseGateRow[],
-      ClassifiedAccountHttpResponseGateFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAccountHttpResponseGateRow[]; input: CliAccountHttpResponseGateHotInput },
       CliAccountHttpResponseGateAction
-    >(
-      'decide_account_http_response_gate_action',
-      'classified_account_http_response_gate_facts',
-      'account_http_response_gate_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.isNonSlotAuthStatus === facts.isNonSlotAuthStatus
-            && (
-              candidate.isSlotNotFoundStatus === undefined
-              || candidate.isSlotNotFoundStatus === facts.isSlotNotFoundStatus
-            )
-            && (
-              candidate.responseOk === undefined
-              || candidate.responseOk === facts.responseOk
-            )
-            && (
-              candidate.isSlotStage === undefined
-              || candidate.isSlotStage === facts.isSlotStage
-            ),
-        ).action,
-    ),
-  ],
-);
+    >('cli_account_client_http_response_gate', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Account Relay Base URL Validation Policy
@@ -516,7 +370,13 @@ export interface CliAccountRelayUrlValidateHotInput {
   readonly rawInput: unknown;
 }
 
-interface ClassifiedAccountRelayUrlFacts {
+export interface CliAccountRelayUrlValidateOutput {
+  readonly action: CliAccountRelayUrlValidateAction;
+  readonly errorMessage: string | null;
+  readonly normalizedUrl: string;
+}
+
+interface CliAccountRelayUrlValidateHostFacts {
   readonly hasNonEmptyString: boolean;
   readonly isParseableUrl: boolean;
   readonly isHttpOrHttpsProtocol: boolean;
@@ -524,106 +384,59 @@ interface ClassifiedAccountRelayUrlFacts {
   readonly normalizedUrl: string;
 }
 
-export interface CliAccountRelayUrlValidateOutput {
-  readonly action: CliAccountRelayUrlValidateAction;
-  readonly errorMessage: string | null;
-  readonly normalizedUrl: string;
+function classifyRelayUrlHostFacts(rawInput: unknown): CliAccountRelayUrlValidateHostFacts {
+  const hasNonEmptyString =
+    typeof rawInput === 'string' && rawInput.trim().length > 0;
+  if (!hasNonEmptyString) {
+    return {
+      hasNonEmptyString: false,
+      isParseableUrl: false,
+      isHttpOrHttpsProtocol: false,
+      hasNoQueryOrHash: false,
+      normalizedUrl: '',
+    };
+  }
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL((rawInput as string).trim());
+  } catch {
+    parsed = null;
+  }
+  if (!parsed) {
+    return {
+      hasNonEmptyString: true,
+      isParseableUrl: false,
+      isHttpOrHttpsProtocol: false,
+      hasNoQueryOrHash: false,
+      normalizedUrl: '',
+    };
+  }
+  const isHttpOrHttpsProtocol =
+    parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  const hasNoQueryOrHash =
+    parsed.search.length === 0 && parsed.hash.length === 0;
+  if (!parsed.pathname.endsWith('/')) {
+    parsed.pathname = `${parsed.pathname}/`;
+  }
+  return {
+    hasNonEmptyString: true,
+    isParseableUrl: true,
+    isHttpOrHttpsProtocol,
+    hasNoQueryOrHash,
+    normalizedUrl: parsed.toString(),
+  };
 }
 
-export const CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS: CompositeChip<
+export const CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountRelayUrlValidateRow[],
   CliAccountRelayUrlValidateHotInput,
   CliAccountRelayUrlValidateOutput
-> = bindTypedChips(
-  'cli_account_client.relay_url_validate.chips',
-  'account_relay_url_facts',
-  'account_relay_url_plan',
-  [
-    chip<
-      readonly CliAccountRelayUrlValidateRow[],
-      CliAccountRelayUrlValidateHotInput,
-      ClassifiedAccountRelayUrlFacts
-    >(
-      'classify_account_relay_url_facts',
-      'account_relay_url_facts',
-      'classified_account_relay_url_facts',
-      'Pure',
-      (_table, input) => {
-        const hasNonEmptyString =
-          typeof input.rawInput === 'string' && input.rawInput.trim().length > 0;
-        if (!hasNonEmptyString) {
-          return {
-            hasNonEmptyString: false,
-            isParseableUrl: false,
-            isHttpOrHttpsProtocol: false,
-            hasNoQueryOrHash: false,
-            normalizedUrl: '',
-          };
-        }
-        let parsed: URL | null = null;
-        try {
-          parsed = new URL((input.rawInput as string).trim());
-        } catch {
-          parsed = null;
-        }
-        if (!parsed) {
-          return {
-            hasNonEmptyString: true,
-            isParseableUrl: false,
-            isHttpOrHttpsProtocol: false,
-            hasNoQueryOrHash: false,
-            normalizedUrl: '',
-          };
-        }
-        const isHttpOrHttpsProtocol =
-          parsed.protocol === 'http:' || parsed.protocol === 'https:';
-        const hasNoQueryOrHash =
-          parsed.search.length === 0 && parsed.hash.length === 0;
-        if (!parsed.pathname.endsWith('/')) {
-          parsed.pathname = `${parsed.pathname}/`;
-        }
-        return {
-          hasNonEmptyString: true,
-          isParseableUrl: true,
-          isHttpOrHttpsProtocol,
-          hasNoQueryOrHash,
-          normalizedUrl: parsed.toString(),
-        };
-      },
-    ),
-    chip<
-      readonly CliAccountRelayUrlValidateRow[],
-      ClassifiedAccountRelayUrlFacts,
+> = {
+  run(table, input) {
+    const facts = classifyRelayUrlHostFacts(input.rawInput);
+    return evalNetworkWasm<
+      { table: readonly CliAccountRelayUrlValidateRow[]; input: CliAccountRelayUrlValidateHostFacts },
       CliAccountRelayUrlValidateOutput
-    >(
-      'decide_account_relay_url_validation',
-      'classified_account_relay_url_facts',
-      'account_relay_url_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasNonEmptyString === facts.hasNonEmptyString
-            && (
-              candidate.isParseableUrl === undefined
-              || candidate.isParseableUrl === facts.isParseableUrl
-            )
-            && (
-              candidate.isHttpOrHttpsProtocol === undefined
-              || candidate.isHttpOrHttpsProtocol === facts.isHttpOrHttpsProtocol
-            )
-            && (
-              candidate.hasNoQueryOrHash === undefined
-              || candidate.hasNoQueryOrHash === facts.hasNoQueryOrHash
-            ),
-        );
-        return {
-          action: row.action,
-          errorMessage: row.errorMessage,
-          normalizedUrl: facts.normalizedUrl,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_account_client_relay_url_validate', { table, input: facts });
+  },
+};
