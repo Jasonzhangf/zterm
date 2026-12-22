@@ -2030,6 +2030,9 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
     ChipRegistryRow { chip_id: "mac_floating.orientation.chips", tier: "L2", cold_policy: "MacColdPolicy", in_port: "mac_floating_orientation_request", out_port: "mac_floating_orientation_result", effect: "Pure", owner: "rust/crates/zterm-network/src/mac_chips.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "mac_floating.format_label.chips", tier: "L2", cold_policy: "MacColdPolicy", in_port: "mac_floating_format_label_request", out_port: "mac_floating_format_label_result", effect: "Pure", owner: "rust/crates/zterm-network/src/mac_chips.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "mac_floating.aspect_resolve.chips", tier: "L2", cold_policy: "MacColdPolicy", in_port: "mac_floating_aspect_resolve_request", out_port: "mac_floating_aspect_resolve_result", effect: "Pure", owner: "rust/crates/zterm-network/src/mac_chips.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "shared_business.terminal_cache_trim.chips", tier: "L2", cold_policy: "SharedBusinessColdPolicy", in_port: "shared_terminal_cache_trim_input", out_port: "shared_terminal_cache_trim_output", effect: "Pure", owner: "rust/crates/zterm-network/src/shared_business_chips.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "shared_business.terminal_local_window.chips", tier: "L2", cold_policy: "SharedBusinessColdPolicy", in_port: "shared_terminal_local_window_input", out_port: "shared_terminal_local_window_output", effect: "Pure", owner: "rust/crates/zterm-network/src/shared_business_chips.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "shared_business.terminal_update_kind.chips", tier: "L2", cold_policy: "SharedBusinessColdPolicy", in_port: "shared_terminal_update_kind_input", out_port: "shared_terminal_update_kind_output", effect: "Pure", owner: "rust/crates/zterm-network/src/shared_business_chips.rs", sealed_ref: "" },
     ChipRegistryRow {
         chip_id: "hub.best_route",
         tier: "L2",

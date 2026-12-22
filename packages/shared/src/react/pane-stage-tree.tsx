@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { l0TableDecide } from '../operators/l0-primitives';
+import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 import type { SplitTreeDirection, SplitTreeNode } from '../workspace/split-tree-workspace';
 import { PANE_TREE_LAYOUT, type PaneProfile } from './pane-profile';
 import type { PaneSlotDefinition } from './pane-stage';
@@ -87,7 +87,7 @@ const TREE_SEAM_POLICY_RULES: ReadonlyArray<{
 ];
 
 const resolveTreeSeamPolicy = (desktop: boolean) =>
-  l0TableDecide(TREE_SEAM_POLICY_RULES, { desktop });
+  decideWorkspaceExact(TREE_SEAM_POLICY_RULES, { desktop });
 
 const CLOSED_SEAM_COLOR = 'var(--zterm-divider, rgba(148, 163, 184, 0.34))';
 
@@ -597,7 +597,7 @@ export function PaneTreeStage<TTabId extends string>({
     const isReorderingThis = reorderState?.fromId === slotId;
     const fullyOutside = clipLeft + clipRight >= rect.width || clipTop + clipBottom >= rect.height;
     const partiallyClipped = clipLeft > 0 || clipRight > 0 || clipTop > 0 || clipBottom > 0;
-    const { mode } = l0TableDecide(SCROLLABLE_TILE_CLIP_RULES, {
+    const { mode } = decideWorkspaceExact(SCROLLABLE_TILE_CLIP_RULES, {
       reordering: isReorderingThis,
       fullyOutside,
       partiallyClipped,

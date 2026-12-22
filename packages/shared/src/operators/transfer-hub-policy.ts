@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
 export const ZTERM_TRANSFER_ITEM_MIME = 'application/x-zterm-transfer-item' as const;
 export const ZTERM_TRANSFER_HUB_UPDATED_EVENT = 'zterm:transfer-hub-updated' as const;
@@ -60,5 +60,5 @@ export const TRANSFER_HUB_ITEM_DELIVERY_RULES: readonly TransferHubItemDeliveryR
 ]);
 
 export function resolveTransferHubDelivery(kind: TransferHubItemKind): TransferHubItemDeliveryRule {
-  return decideRow(TRANSFER_HUB_ITEM_DELIVERY_RULES, (row) => row.kind === kind);
+  return decideWorkspaceExact(TRANSFER_HUB_ITEM_DELIVERY_RULES, { kind });
 }

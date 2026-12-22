@@ -1,4 +1,4 @@
-import { l0TableDecide } from '../operators/l0-primitives';
+import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
 export interface ProportionalRailRect {
   readonly left: number;
@@ -97,7 +97,7 @@ export function projectProportionalPreviewRail(params: {
     throw new Error(`A multi-pane focus layout requires one active pane and between 2 and ${maxSlots} slots`);
   }
 
-  const rule = l0TableDecide(PROPORTIONAL_PREVIEW_RAIL_RULES, { mode });
+  const rule = decideWorkspaceExact(PROPORTIONAL_PREVIEW_RAIL_RULES, { mode });
   const width = Math.max(0, stageWidth);
   const height = Math.max(0, stageHeight);
   const gap = Math.min(4, width / 8, height / 8);

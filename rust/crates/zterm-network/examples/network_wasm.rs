@@ -268,6 +268,12 @@ use zterm_network::android_workspace_chips::{
     android_workspace_focus_chips, android_workspace_state_fact_chips, android_workspace_state_fact_unique_chips, android_workspace_stream_member_chips,
     WorkspaceTableRequest, DEFAULT_ANDROID_WORKSPACE_COLD_POLICY,
 };
+use zterm_network::shared_business_chips::{
+    shared_business_terminal_cache_trim_chips,
+    shared_business_terminal_local_window_chips,
+    shared_business_terminal_update_kind_chips,
+    DEFAULT_SHARED_BUSINESS_COLD_POLICY,
+};
 use zterm_network::android_terminal_chips::{
     android_terminal_terminal_keyboard_shell_height_chips,
     android_terminal_terminal_keyboard_toggle_chips,
@@ -3030,6 +3036,21 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "ios_host_bind_adapter" => {
             let r: HostValueRequest = parse(req)?;
             let out: serde_json::Value = host_ios_bridge_binding_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_business_terminal_cache_trim" => {
+            let v: serde_json::Value = parse(req)?;
+            let out: serde_json::Value = shared_business_terminal_cache_trim_chips().run(&DEFAULT_SHARED_BUSINESS_COLD_POLICY, v)?;
+            to_json(&out)
+        }
+        "shared_business_terminal_local_window" => {
+            let v: serde_json::Value = parse(req)?;
+            let out: serde_json::Value = shared_business_terminal_local_window_chips().run(&DEFAULT_SHARED_BUSINESS_COLD_POLICY, v)?;
+            to_json(&out)
+        }
+        "shared_business_terminal_update_kind" => {
+            let v: serde_json::Value = parse(req)?;
+            let out: serde_json::Value = shared_business_terminal_update_kind_chips().run(&DEFAULT_SHARED_BUSINESS_COLD_POLICY, v)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-network wasm op: {other}")),

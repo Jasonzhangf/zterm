@@ -1,4 +1,4 @@
-import { l0TableDecide } from '../operators/l0-primitives';
+import { decideWorkspaceOrdered } from '../workspace/workspace-policy-wasm';
 
 export const PREVIEW_RAIL_LONG_PRESS_MS = 380;
 export const PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX = 8;
@@ -19,12 +19,12 @@ interface OverscrollRuleRow {
 
 // @table:decisions object=PreviewRailGesture module=zterm_shared
 const OVERSCROLL_RULES: readonly OverscrollRuleRow[] = Object.freeze([
-  { startedAtEdge: false, dominantPrimary: undefined, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null },
-  { startedAtEdge: true, dominantPrimary: false, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null },
-  { startedAtEdge: true, dominantPrimary: true, atStart: true, atEnd: undefined, pullingPositive: true, edge: 'start' },
-  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: true, pullingPositive: false, edge: 'end' },
-  { startedAtEdge: true, dominantPrimary: true, atStart: false, atEnd: undefined, pullingPositive: true, edge: null },
-  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: false, pullingPositive: false, edge: null },
+  { startedAtEdge: false, edge: null },
+  { startedAtEdge: true, dominantPrimary: false, edge: null },
+  { startedAtEdge: true, dominantPrimary: true, atStart: true, pullingPositive: true, edge: 'start' },
+  { startedAtEdge: true, dominantPrimary: true, atEnd: true, pullingPositive: false, edge: 'end' },
+  { startedAtEdge: true, dominantPrimary: true, atStart: false, pullingPositive: true, edge: null },
+  { startedAtEdge: true, dominantPrimary: true, atEnd: false, pullingPositive: false, edge: null },
 ]);
 
 export function resolvePreviewRailOverscroll(facts: {
@@ -43,17 +43,13 @@ export function resolvePreviewRailOverscroll(facts: {
   const absCross = Math.abs(deltaCrossPx);
   const dominantPrimary = absPrimary > PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX && absPrimary >= absCross * 1.6;
   const pullingPositive = deltaPrimaryPx > 0;
-  const { edge } = l0TableDecide(
-    OVERSCROLL_RULES,
-    {
-      startedAtEdge,
-      dominantPrimary,
-      atStart,
-      atEnd,
-      pullingPositive,
-    },
-    'ordered',
-  );
+  const { edge } = decideWorkspaceOrdered(OVERSCROLL_RULES, {
+    startedAtEdge,
+    dominantPrimary,
+    atStart,
+    atEnd,
+    pullingPositive,
+  });
   if (!edge) {
     return { edge: null, pullPx: 0, armed: false };
   }

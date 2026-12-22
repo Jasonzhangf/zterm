@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 import type { RelayRegisteredApp } from '../connection/relay-directory';
 
 export type HostStreamControlScope = 'group' | 'stream' | 'host';
@@ -177,12 +177,10 @@ export function resolveHostStreamControlDescriptor(
 ): HostStreamControlResolution {
   const hasLiveControl = Boolean(liveControl && liveControl.schemaVersion >= 1);
   const hasRelayControl = Boolean(relayHostControl && relayHostControl.schemaVersion >= 1);
-  const row = decideRow(
-    HOST_STREAM_CONTROL_SOURCE_TABLE,
-    (candidate) =>
-      candidate.hasLiveControl === hasLiveControl
-      && candidate.hasRelayControl === hasRelayControl,
-  );
+  const row = decideWorkspaceExact(HOST_STREAM_CONTROL_SOURCE_TABLE, {
+    hasLiveControl,
+    hasRelayControl,
+  });
   const descriptor =
     row.source === 'live-stream'
       ? (liveControl ?? null)

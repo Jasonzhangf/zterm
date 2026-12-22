@@ -1,9 +1,9 @@
 import {
-  decideRow,
   evaluateFsmTable,
   type FsmTransitionRow,
 } from '../fsm/table-engine';
 import type { RemoteWindowCanvasLayoutV1, RemoteWindowTiledLayout } from '../connection/remote-window-protocol';
+import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
 /**
  * Pure zero-IO declarative FSM + decision tables for Unified Stage Atlas streaming.
@@ -398,12 +398,12 @@ export function decideAtlasFrameCommitGate(
     || input.hasFreshFrame
     || input.freshFrameTimedOut;
 
-  const row = decideRow(ATLAS_FRAME_COMMIT_GATE_TABLE, (candidate) => (
-    candidate.dimsReady === dimsReady
-    && (candidate.aspectAligned === undefined || candidate.aspectAligned === aspectAligned)
-    && (candidate.transitionBlocked === undefined || candidate.transitionBlocked === transitionBlocked)
-    && (candidate.freshFrameSatisfied === undefined || candidate.freshFrameSatisfied === freshFrameSatisfied)
-  ));
+  const row = decideWorkspaceExact(ATLAS_FRAME_COMMIT_GATE_TABLE, {
+    dimsReady,
+    aspectAligned,
+    transitionBlocked,
+    freshFrameSatisfied,
+  });
   return {
     action: row.action,
     reason: row.reason,
