@@ -35,6 +35,7 @@ pub mod route_selector;
 pub mod bridge_endpoint;
 pub mod bridge_settings;
 pub mod connection_config_share;
+pub mod socket_backends;
 pub mod traversal_config;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
@@ -422,6 +423,7 @@ mod zero_branch_tests {
             ("bridge_settings.rs", include_str!("bridge_settings.rs")),
             ("bridge_endpoint.rs", include_str!("bridge_endpoint.rs")),
             ("connection_config_share.rs", include_str!("connection_config_share.rs")),
+            ("socket_backends.rs", include_str!("socket_backends.rs")),
         ];
         for (name, raw) in files {
             assert!(
