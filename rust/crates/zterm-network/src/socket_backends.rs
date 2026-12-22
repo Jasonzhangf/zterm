@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -273,13 +274,9 @@ fn chip_decide_resolved_route(
             )
         })
         .ok_or_else(|| "webrtc resolved route table has no matching row".to_string())?;
-    let next_path = row
-        .promote_to_rtc_relay
-        .then(|| "rtc-relay".to_string())
-        .unwrap_or_else(|| facts.current_resolved_path.clone());
-    let next_relay_transport = cmp::eq(row.relay_transport_update.as_str(), "preserve")
-        .then(|| facts.current_resolved_relay_transport.clone())
-        .unwrap_or_else(|| Some(row.relay_transport_update.clone()));
+    let next_path = mux::mux2_lazy(row
+        .promote_to_rtc_relay, (), |_| "rtc-relay".to_string(), |_| facts.current_resolved_path.clone());
+    let next_relay_transport = mux::mux2_lazy(cmp::eq(row.relay_transport_update.as_str(), "preserve"), (), |_| facts.current_resolved_relay_transport.clone(), |_| Some(row.relay_transport_update.clone()));
     Ok(WebRtcResolvedRouteOutcome {
         next_path,
         next_relay_transport,
@@ -372,9 +369,7 @@ fn chip_classify_connection_state(
             ),
         ),
     );
-    let state_bucket = known
-        .then(|| raw)
-        .unwrap_or_else(|| "other".to_string());
+    let state_bucket = mux::mux2_lazy(known, (), |_| raw, |_| "other".to_string());
     Ok(ConnectionStateFacts {
         table: input.table,
         state_bucket,
@@ -499,9 +494,7 @@ fn chip_classify_signal_frame(
             cmp::eq(raw_type.as_str(), "rtc-candidate"),
         ),
     );
-    let frame_kind = known
-        .then(|| raw_type)
-        .unwrap_or_else(|| "other".to_string());
+    let frame_kind = mux::mux2_lazy(known, (), |_| raw_type, |_| "other".to_string());
     let is_eligible_ice_candidate = logic::and(
         input.input.has_peer_connection,
         logic::and(

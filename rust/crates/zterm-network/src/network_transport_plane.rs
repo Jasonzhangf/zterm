@@ -257,16 +257,12 @@ fn op_guard_ok(kind: u8, memory: &NetworkTransportPlaneMemory) -> bool {
 }
 
 fn reason_for_op(kind: u8, state: &str) -> String {
-    (kind == REASON_FAST_DC_NOT_READY)
-        .then(|| format!("fast DC not ready ({state})"))
-        .or_else(|| (kind == REASON_CONTROL_WS_CLOSED).then(|| "control WS closed".to_string()))
-        .or_else(|| {
-            (kind == REASON_ALREADY_ON_DC)
-                .then(|| "already on DC or control WS closed".to_string())
+    mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux2_lazy((kind == REASON_FAST_DC_NOT_READY), (), |_| Some( format!("fast DC not ready ({state})")), |_| None)
+        .or(mux::mux2_lazy((kind == REASON_CONTROL_WS_CLOSED), (), |_| Some( "control WS closed".to_string()), |_| None)), |value| Some(value), || {
+            mux::mux2_lazy((kind == REASON_ALREADY_ON_DC), (), |_| Some( "already on DC or control WS closed".to_string()), |_| None)
         })
-        .or_else(|| (kind == REASON_NOT_BACKPRESSURED).then(|| "not backpressured".to_string()))
-        .or_else(|| {
-            (kind == REASON_ALREADY_DISCONNECTED).then(|| "already DISCONNECTED".to_string())
+        .or(mux::mux2_lazy((kind == REASON_NOT_BACKPRESSURED), (), |_| Some( "not backpressured".to_string()), |_| None)), |value| Some(value), || {
+            mux::mux2_lazy((kind == REASON_ALREADY_DISCONNECTED), (), |_| Some( "already DISCONNECTED".to_string()), |_| None)
         })
         .unwrap_or_default()
 }
@@ -291,8 +287,7 @@ fn chip_decide_enabled_ops(
             NetworkTransportPlaneEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled)
-                    .then(|| reason_for_op(rule.reason, &request.memory.state)),
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( reason_for_op(rule.reason, &request.memory.state)), |_| None),
             }
         })
         .collect();
@@ -349,30 +344,30 @@ fn reduce_transition(
     let mut next = memory.clone();
     let is_action = |action: u8| rule.action == action;
 
-    let _ = is_action(ACTION_CONTROL_WS_OPENED).then(|| {
+    let _ = mux::mux2_lazy(is_action(ACTION_CONTROL_WS_OPENED), (), |_| Some( {
         next.control_ws_open = true;
         next.last_transition_reason = Some("控制面 WebSocket 已连接".to_string());
-    });
-    let _ = is_action(ACTION_CONTROL_WS_CLOSED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_CONTROL_WS_CLOSED), (), |_| Some( {
         next.control_ws_open = false;
         next.last_transition_reason = Some("控制面 WebSocket 断开".to_string());
-    });
-    let _ = is_action(ACTION_FAST_DC_OPENED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_FAST_DC_OPENED), (), |_| Some( {
         next.fast_data_channel_open = true;
         next.buffered_bytes = 0.0;
         next.last_transition_reason = Some("低延迟小包 DataChannel 已就绪".to_string());
-    });
-    let _ = is_action(ACTION_RELIABLE_DC_OPENED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_RELIABLE_DC_OPENED), (), |_| Some( {
         next.reliable_data_channel_open = true;
         next.last_transition_reason = Some("可靠输入 DataChannel 已就绪".to_string());
-    });
-    let _ = is_action(ACTION_DC_CLOSED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_DC_CLOSED), (), |_| Some( {
         next.fast_data_channel_open = false;
         next.reliable_data_channel_open = false;
         next.buffered_bytes = 0.0;
         next.last_transition_reason = Some("DataChannel 已关闭，退回控制面 WS".to_string());
-    });
-    let _ = is_action(ACTION_BUFFERED_BYTES_UPDATED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_BUFFERED_BYTES_UPDATED), (), |_| Some( {
         let rounded = event
             .buffered_bytes
             .unwrap_or(memory.buffered_bytes)
@@ -388,10 +383,10 @@ fn reduce_transition(
             )
             .to_string(),
         );
-    });
-    let _ = is_action(ACTION_RESET).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_RESET), (), |_| Some( {
         next = initial_plane_memory(now_ms, memory.high_water_bytes);
-    });
+    }), |_| None);
 
     let reset = is_action(ACTION_RESET);
     let finalized = finalize_plane_memory(memory, next.clone(), now_ms);
@@ -412,9 +407,8 @@ fn chip_decide_transition(
     let matched = lut::lookup_unique(cold.transitions, |rule| {
         logic::and(rule.states.contains(&state), rule.op == event_type)
     });
-    let outcome = matched
-        .map(|rule| reduce_transition(rule, &facts))
-        .unwrap_or_else(|_| {
+    let outcome = mux::mux_result_lazy(matched
+        .map(|rule| reduce_transition(rule, &facts)), |value| value, |_err| {
             let active_lane = derive_active_lane(&facts.memory);
             NetworkTransportPlaneTransitionOutcome {
                 memory: facts.memory.clone(),

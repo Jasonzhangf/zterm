@@ -10,6 +10,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
@@ -260,23 +261,19 @@ fn normalize_path_value(input: &str) -> String {
         let parent = raw == "..";
         let dot_or_empty = raw.is_empty() || raw == ".";
         let can_pop = parent && parts.last().is_some_and(|last| *last != "..");
-        can_pop.then(|| {
+        mux::mux2_lazy(can_pop, (), |_| Some( {
             parts.pop();
-        });
+        }), |_| None);
         let keep_parent = parent && logic::not(can_pop) && logic::not(absolute);
         let push_raw = logic::not(dot_or_empty) && logic::not(parent);
-        (keep_parent || push_raw).then(|| parts.push(raw));
+        mux::mux2_lazy((keep_parent || push_raw), (), |_| Some( parts.push(raw)), |_| None);
         parts
     });
     let joined = parts.join("/");
-    absolute
-        .then(|| {
-            joined
-                .is_empty()
-                .then(|| "/".to_string())
-                .unwrap_or_else(|| format!("/{joined}"))
-        })
-        .unwrap_or_else(|| joined.is_empty().then(|| ".".to_string()).unwrap_or(joined))
+    mux::mux2_lazy(absolute, (), |_| {
+            mux::mux2_lazy(joined
+                .is_empty(), (), |_| "/".to_string(), |_| format!("/{joined}"))
+        }, |_| mux::mux2_lazy(joined.is_empty(), (), |_| ".".to_string(), |_| joined.clone()))
 }
 
 fn extension_value(file_name: &str) -> (String, Option<usize>) {
@@ -317,12 +314,12 @@ fn chip_classify_normalize_path(
         let parent = raw == "..";
         let dot_or_empty = raw.is_empty() || raw == ".";
         let can_pop = parent && parts.last().is_some_and(|last| last != "..");
-        can_pop.then(|| {
+        mux::mux2_lazy(can_pop, (), |_| Some( {
             parts.pop();
-        });
+        }), |_| None);
         let keep_parent = parent && logic::not(can_pop) && logic::not(absolute);
         let push_raw = logic::not(dot_or_empty) && logic::not(parent);
-        (keep_parent || push_raw).then(|| parts.push(raw.to_string()));
+        mux::mux2_lazy((keep_parent || push_raw), (), |_| Some( parts.push(raw.to_string())), |_| None);
         parts
     });
     Ok(NormalizePathFacts { absolute, parts })
@@ -333,15 +330,11 @@ fn chip_decide_normalize_path(
     facts: NormalizePathFacts,
 ) -> Result<FileBrowserPathOutcome, String> {
     let joined = facts.parts.join("/");
-    let path = facts
-        .absolute
-        .then(|| {
-            joined
-                .is_empty()
-                .then(|| "/".to_string())
-                .unwrap_or_else(|| format!("/{joined}"))
-        })
-        .unwrap_or_else(|| joined.is_empty().then(|| ".".to_string()).unwrap_or(joined));
+    let path = mux::mux2_lazy(facts
+        .absolute, (), |_| {
+            mux::mux2_lazy(joined
+                .is_empty(), (), |_| "/".to_string(), |_| format!("/{joined}"))
+        }, |_| mux::mux2_lazy(joined.is_empty(), (), |_| ".".to_string(), |_| joined.clone()));
     Ok(FileBrowserPathOutcome { path })
 }
 
@@ -389,7 +382,7 @@ fn chip_classify_join_path(
 ) -> Result<JoinPathFacts, String> {
     let child = input.child_name.trim().to_string();
     let invalid = logic::or3(child.is_empty(), child.contains('/'), child.contains('\\'));
-    let invalid_error = invalid.then(|| format!("Invalid file browser child name: {}", input.child_name));
+    let invalid_error = mux::mux2_lazy(invalid, (), |_| Some( format!("Invalid file browser child name: {}", input.child_name)), |_| None);
     let parent = normalize_path_value(&input.parent_path);
     Ok(JoinPathFacts {
         invalid_error,
@@ -403,14 +396,10 @@ fn chip_decide_join_path(
     facts: JoinPathFacts,
 ) -> Result<FileBrowserPathOutcome, String> {
     let error_result = facts.invalid_error.map(Err);
-    let outcome: Result<String, String> = error_result.unwrap_or_else(|| {
+    let outcome: Result<String, String> = mux::mux_opt_lazy(error_result, |value| value, || {
         let direct = logic::or(facts.parent.is_empty(), facts.parent == ".");
-        let joined = direct
-            .then(|| normalize_path_value(&facts.child))
-            .unwrap_or_else(|| {
-                (facts.parent == "/")
-                    .then(|| format!("/{}", facts.child))
-                    .unwrap_or_else(|| normalize_path_value(&format!("{}/{}", facts.parent, facts.child)))
+        let joined = mux::mux_opt_lazy(mux::mux2_lazy(direct, (), |_| Some( normalize_path_value(&facts.child)), |_| None), |value| value, || {
+                mux::mux2_lazy((facts.parent == "/"), (), |_| format!("/{}", facts.child), |_| normalize_path_value(&format!("{}/{}", facts.parent, facts.child)))
             });
         Ok(joined)
     });
@@ -476,14 +465,11 @@ fn chip_decide_parent_path(
     facts: ParentPathFacts,
 ) -> Result<FileBrowserParentPathOutcome, String> {
     let bare = facts.part_count <= 1;
-    let path = facts.terminal.then(|| None).unwrap_or_else(|| {
-        bare.then(|| facts.absolute.then(|| "/".to_string()))
-            .unwrap_or_else(|| {
+    let path = mux::mux_opt_lazy(mux::mux2_lazy(facts.terminal, (), |_| Some( None), |_| None), |value| value, || {
+        mux::mux_opt_lazy(mux::mux2_lazy(bare, (), |_| Some( mux::mux2_lazy(facts.absolute, (), |_| Some( "/".to_string()), |_| None)), |_| None), |value| value, || {
                 Some(
-                    facts
-                        .absolute
-                        .then(|| format!("/{}", facts.parent))
-                        .unwrap_or(facts.parent),
+                    mux::mux2_lazy(facts
+                        .absolute, (), |_| format!("/{}", facts.parent), |_| facts.parent.clone()),
                 )
             })
     });

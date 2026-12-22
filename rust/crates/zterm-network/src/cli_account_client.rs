@@ -91,13 +91,10 @@ fn classify_account_slot_server_error(
     let raw_code = input.raw_server_code.unwrap_or_default();
     let envelope_eligible =
         input.is_json_content_type && input.is_error_envelope && !raw_code.is_empty();
-    let candidate = envelope_eligible
-        .then(|| format!("{}:{}", raw_code, input.http_status))
+    let candidate = mux::mux2_lazy(envelope_eligible, (), |_| Some( format!("{}:{}", raw_code, input.http_status)), |_| None)
         .unwrap_or_default();
-    let matched_pair_key = KNOWN_SLOT_SERVER_ERROR_PAIRS
-        .contains(&candidate.as_str())
-        .then(|| candidate.clone())
-        .unwrap_or_else(|| "unmatched".to_string());
+    let matched_pair_key = mux::mux2_lazy(KNOWN_SLOT_SERVER_ERROR_PAIRS
+        .contains(&candidate.as_str()), (), |_| candidate.clone(), |_| "unmatched".to_string());
     Ok(AccountSlotServerErrorFacts {
         table: request.table,
         envelope_eligible,

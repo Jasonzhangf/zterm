@@ -9,6 +9,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{identity, logic};
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -330,22 +331,23 @@ fn normalize_key(raw: Option<&str>) -> String {
 
 fn normalize_bundle(raw: Option<&str>) -> String {
     let bundle = raw.unwrap_or("").trim().to_lowercase();
-    logic::or(!bundle.is_empty(), false)
-        .then(|| (bundle == "unknown-app").then(String::new).unwrap_or(bundle))
-        .unwrap_or_default()
+    mux::mux2_lazy(
+        logic::or(!bundle.is_empty(), false),
+        (),
+        |_| mux::mux2_owned(bundle == "unknown-app", String::new(), bundle),
+        |_| String::new(),
+    )
 }
 
 fn clean_app_name_candidate(value: Option<&str>) -> String {
     let trimmed = value.unwrap_or("").trim();
-    let core = trimmed
-        .contains(" · ")
-        .then(|| trimmed.split(" · ").next().unwrap_or("").trim())
-        .unwrap_or(trimmed);
+    let core = mux::mux2_lazy(trimmed
+        .contains(" · "), (), |_| trimmed.split(" · ").next().unwrap_or("").trim(), |_| trimmed);
     let lower = core.to_lowercase();
     let suffix_len = lower
         .ends_with(".app")
         .then_some(4usize)
-        .or_else(|| lower.ends_with(".exe").then_some(4usize))
+        .or(lower.ends_with(".exe").then_some(4usize))
         .unwrap_or(0usize);
     core[..core.len().saturating_sub(suffix_len)].trim().to_string()
 }
@@ -370,18 +372,16 @@ fn lookup_canonical_app_rule(
     bundle_id: Option<&str>,
 ) -> Option<&'static CanonicalAppAliasRule> {
     let cleaned_bundle = normalize_bundle(bundle_id);
-    let by_bundle = (!cleaned_bundle.is_empty())
-        .then(|| {
+    let by_bundle = mux::mux2_lazy((!cleaned_bundle.is_empty()), (), |_| Some( {
             cold.aliases
                 .iter()
                 .find(|rule| rule.bundle_ids.contains(&cleaned_bundle.as_str()))
-        })
+        }), |_| None)
         .flatten();
     let cleaned_name = clean_app_name_candidate(app_name_or_owner);
     let collapsed = collapse_app_token(&cleaned_name);
     let compact = remove_spaces(&collapsed);
-    let by_name = (!cleaned_name.is_empty())
-        .then(|| {
+    let by_name = mux::mux2_lazy((!cleaned_name.is_empty()), (), |_| Some( {
             cold.aliases.iter().find(|rule| {
                 rule.aliases.iter().any(|alias| {
                     let alias_collapsed = collapse_app_token(alias);
@@ -391,7 +391,7 @@ fn lookup_canonical_app_rule(
                     )
                 })
             })
-        })
+        }), |_| None)
         .flatten();
     by_bundle.or(by_name)
 }
@@ -430,9 +430,7 @@ fn extract_canonical_app_name(
     let fallback = by_bundle
         .map(|rule| rule.canonical_name.to_string())
         .unwrap_or_default();
-    logic::and(!cleaned.is_empty(), !is_meta_window_name(&cleaned))
-        .then(|| cleaned.clone())
-        .unwrap_or(fallback)
+    mux::mux2_lazy(logic::and(!cleaned.is_empty(), !is_meta_window_name(&cleaned)), (), |_| cleaned.clone(), |_| fallback)
 }
 
 fn normalize_canonical_app_name(
@@ -442,18 +440,16 @@ fn normalize_canonical_app_name(
 ) -> String {
     let rule = lookup_canonical_app_rule(cold, raw_name_or_owner, bundle_id);
     let cleaned = extract_canonical_app_name(cold, raw_name_or_owner, bundle_id);
-    rule.map(|r| r.canonical_key.to_string()).unwrap_or_else(|| {
-        (!cleaned.is_empty())
-            .then(|| collapse_app_token(&cleaned).replace(' ', "-"))
+    mux::mux_opt_lazy(rule.map(|r| r.canonical_key.to_string()), |value| value, || {
+        mux::mux2_lazy((!cleaned.is_empty()), (), |_| Some( collapse_app_token(&cleaned).replace(' ', "-")), |_| None)
             .unwrap_or_default()
     })
 }
 
 fn extract_tail_owner_from_title(title: Option<&str>) -> String {
     let raw = title.unwrap_or("").trim();
-    raw.rfind(" — ")
-        .map(|idx| raw[idx + " — ".len()..].trim().to_string())
-        .or_else(|| {
+    mux::mux_opt_lazy(raw.rfind(" — ")
+        .map(|idx| raw[idx + " — ".len()..].trim().to_string()), |value| Some(value), || {
             raw.rfind(" - ")
                 .map(|idx| raw[idx + " - ".len()..].trim().to_string())
         })
@@ -481,12 +477,11 @@ fn title_owner_prefix(title: Option<&str>) -> String {
 }
 
 fn explicit_app_raw(query: &CanonicalAppQuery) -> String {
-    query
+    mux::mux_opt_lazy(query
         .app_name
         .as_deref()
         .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
+        .filter(|value| !value.is_empty()), |value| Some(value), || {
             query
                 .owner_name
                 .as_deref()
@@ -494,7 +489,7 @@ fn explicit_app_raw(query: &CanonicalAppQuery) -> String {
                 .filter(|value| !value.is_empty())
         })
         .map(str::to_string)
-        .unwrap_or_else(|| title_owner_prefix(query.title.as_deref()))
+        .unwrap_or(title_owner_prefix(query.title.as_deref()))
 }
 
 fn app_identity_matches(
@@ -530,13 +525,12 @@ fn app_identity_matches(
         ),
     );
 
-    (!non_app)
-        .then(|| {
+    mux::mux2_lazy((!non_app), (), |_| Some( {
             both_keys
                 .then_some(identity::key_eq(&saved_key, &current_key))
-                .or_else(|| both_bundles.then_some(identity::key_eq(&saved_bundle, &current_bundle)))
-                .or_else(|| logic::or(tail_matches, title_only_matches).then_some(true))
-        })
+                .or(both_bundles.then_some(identity::key_eq(&saved_bundle, &current_bundle)))
+                .or(logic::or(tail_matches, title_only_matches).then_some(true))
+        }), |_| None)
         .flatten()
 }
 
@@ -636,8 +630,7 @@ fn resolve_canonical_app_target(
     });
 
     let target_ref = request.saved.target_ref.as_deref().unwrap_or("").trim();
-    let exact = (!target_ref.is_empty())
-        .then(|| {
+    let exact = mux::mux2_lazy((!target_ref.is_empty()), (), |_| Some( {
             eligible.iter().copied().find(|index| {
                 let target = &request.targets[*index];
                 logic::and(
@@ -646,7 +639,7 @@ fn resolve_canonical_app_target(
                         != Some(false),
                 )
             })
-        })
+        }), |_| None)
         .flatten();
     let exact_allowed = exact.filter(|index| {
         let is_offscreen = video_target(&request.targets[*index])
@@ -668,7 +661,7 @@ fn resolve_canonical_app_target(
                 .or(Some((index, score)))
         },
     );
-    exact_allowed.or_else(|| best.map(|(index, _)| index))
+    exact_allowed.or(best.map(|(index, _)| index))
 }
 
 fn video_title(target: &PolicyTarget) -> String {
@@ -832,9 +825,8 @@ fn evaluate_unique_target_match(
     let rules = (request.kind == "saved")
         .then_some(cold.saved_rules)
         .unwrap_or(cold.remembered_rules);
-    let tiers: Vec<(&str, Vec<usize>)> = (!active)
-        .then_some(Vec::new())
-        .unwrap_or_else(|| {
+    let tiers: Vec<(&str, Vec<usize>)> = mux::mux_opt_lazy((!active)
+        .then_some(Vec::new()), |value| value, || {
             rules
                 .iter()
                 .map(|rule| {
@@ -845,9 +837,7 @@ fn evaluate_unique_target_match(
                         .filter(|(_, target)| {
                             query
                                 .map(|q| {
-                                    (request.kind == "saved")
-                                        .then(|| saved_rule_matches(cold, rule.id, target, q))
-                                        .unwrap_or_else(|| remembered_rule_matches(cold, rule.id, target, q))
+                                    mux::mux2_lazy((request.kind == "saved"), (), |_| saved_rule_matches(cold, rule.id, target, q), |_| remembered_rule_matches(cold, rule.id, target, q))
                                 })
                                 .unwrap_or(false)
                         })
@@ -862,7 +852,7 @@ fn evaluate_unique_target_match(
         let unique = matches.len() == 1;
         TargetMatchOutcome {
             status: unique.then_some("matched").unwrap_or("ambiguous").to_string(),
-            target_index: unique.then(|| matches[0]),
+            target_index: mux::mux2_lazy(unique, (), |_| Some( matches[0]), |_| None),
             candidate_indices: (!unique).then_some(matches).unwrap_or_default(),
             rule_id: Some(rule_id.to_string()),
         }
@@ -945,17 +935,16 @@ fn selection_decision(
                 .unwrap_or(false)
         })
         .map(|rule| rule.op.to_string())
-        .unwrap_or_else(|| "await_user_selection".to_string());
-    let target_index = logic::or(
+        .unwrap_or("await_user_selection".to_string());
+    let target_index = mux::mux2_lazy(logic::or(
         op == "keep_active_target",
         logic::and(op == "select_remembered_target", remembered_outcome.status == "matched"),
-    )
-    .then(|| {
+    ), (), |_| Some( {
         logic::or(op == "keep_active_target", false)
             .then_some(listed_active)
             .flatten()
             .or(remembered_outcome.target_index)
-    })
+    }), |_| None)
     .flatten();
     SelectionDecisionOutcome { op, target_index }
 }
@@ -975,16 +964,14 @@ fn chip_decide_app_name(
     cold: &LastStreamTargetColdPolicy,
     request: AppNameRequest,
 ) -> Result<AppNameOutcome, String> {
-    let value = request
-        .normalize
-        .then(|| {
+    let value = mux::mux_opt_lazy(mux::mux2_lazy(request
+        .normalize, (), |_| Some( {
             normalize_canonical_app_name(
                 cold,
                 request.raw_name_or_owner.as_deref(),
                 request.bundle_id.as_deref(),
             )
-        })
-        .unwrap_or_else(|| {
+        }), |_| None), |value| value, || {
             extract_canonical_app_name(
                 cold,
                 request.raw_name_or_owner.as_deref(),

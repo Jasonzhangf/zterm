@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, parse_gate};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
@@ -116,7 +117,7 @@ pub struct BridgeEndpointResolvePlainOutcome {
 fn parse_raw_host_literal(raw: &str) -> (String, Option<i64>) {
     parse_gate::split_host_port(raw)
         .map(|(host, port)| (host.to_string(), port.map(i64::from)))
-        .unwrap_or_else(|| (raw.to_string(), None))
+        .unwrap_or((raw.to_string(), None))
 }
 
 #[derive(Debug, Clone)]
@@ -150,10 +151,8 @@ fn chip_assemble_plain_endpoint(
     facts: BridgeEndpointPlainFacts,
 ) -> Result<BridgeEndpointResolvePlainOutcome, String> {
     let effective_port = facts.embedded_port.unwrap_or(facts.normalized_port);
-    let display_endpoint = facts
-        .is_empty
-        .then(|| format!(":{}", facts.normalized_port))
-        .unwrap_or_else(|| format!("{}:{}", facts.normalized_host, effective_port));
+    let display_endpoint = mux::mux2_lazy(facts
+        .is_empty, (), |_| format!(":{}", facts.normalized_port), |_| format!("{}:{}", facts.normalized_host, effective_port));
     let key = display_endpoint.to_lowercase();
     Ok(BridgeEndpointResolvePlainOutcome {
         bridge_host: facts.bridge_host,

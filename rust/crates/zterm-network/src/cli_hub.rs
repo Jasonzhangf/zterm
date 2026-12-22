@@ -7,6 +7,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 
@@ -169,10 +170,9 @@ struct TtlParseFacts {
 
 fn parse_ttl_duration(trimmed: &str) -> Option<(String, f64)> {
     let units = [("s", 1_000u64), ("m", 60_000u64), ("h", 3_600_000u64), ("d", 86_400_000u64)];
-    let (unit, unit_ms) = (!trimmed.ends_with("ms"))
-        .then(|| units.iter().find_map(|(unit, unit_ms)| {
+    let (unit, unit_ms) = mux::mux2_lazy((!trimmed.ends_with("ms")), (), |_| Some( units.iter().find_map(|(unit, unit_ms)| {
             trimmed.strip_suffix(unit).map(|_| (*unit, *unit_ms))
-        }))
+        })), |_| None)
         .flatten()?;
     let total_ms = pipeline_runtime::operators::parse_gate::parse_duration_ms(trimmed, 0).ok()?;
     Some((unit.to_string(), total_ms as f64 / unit_ms as f64))
@@ -188,13 +188,13 @@ fn classify_ttl_parse(
     let duration = parse_ttl_duration(&trimmed);
     let token_kind = empty
         .then_some("empty".to_string())
-        .or_else(|| unlimited.then_some("unlimited".to_string()))
-        .or_else(|| duration.as_ref().map(|(kind, _)| kind.clone()))
-        .unwrap_or_else(|| "invalid".to_string());
+        .or(unlimited.then_some("unlimited".to_string()))
+        .or(duration.as_ref().map(|(kind, _)| kind.clone()))
+        .unwrap_or("invalid".to_string());
     let numeric_value = empty
         .then_some(1.0)
-        .or_else(|| unlimited.then_some(0.0))
-        .or_else(|| duration.as_ref().map(|(_, value)| *value))
+        .or(unlimited.then_some(0.0))
+        .or(duration.as_ref().map(|(_, value)| *value))
         .unwrap_or(0.0);
     Ok(TtlParseFacts {
         table: request.table,
@@ -214,7 +214,7 @@ fn decide_ttl_parse(
             let emits_ttl = row.mode == "default" || row.mode == "duration";
             CliHubTtlParseOutput {
                 mode: row.mode.clone(),
-                ttl_ms: emits_ttl.then(|| facts.numeric_value * row.multiplier_ms),
+                ttl_ms: mux::mux2_lazy(emits_ttl, (), |_| Some( facts.numeric_value * row.multiplier_ms), |_| None),
             }
         },
     )
@@ -440,17 +440,16 @@ fn is_tailscale_host(host: &str) -> bool {
 
 fn direct_path_from_hosts(hosts: &[String]) -> String {
     let active = hosts.iter().filter(|host| !host.is_empty());
-    active
+    mux::mux_opt_lazy(active
         .clone()
         .any(|host| is_lan_host(host))
-        .then_some("lan".to_string())
-        .or_else(|| {
+        .then_some("lan".to_string()), |value| Some(value), || {
             active
                 .clone()
                 .any(|host| is_tailscale_host(host))
                 .then_some("tailscale".to_string())
         })
-        .unwrap_or_else(|| "none".to_string())
+        .unwrap_or("none".to_string())
 }
 
 fn classify_option_value(
@@ -459,9 +458,7 @@ fn classify_option_value(
 ) -> Result<OptionClassifyFacts, String> {
     let input = request.input;
     let hosts = input.endpoint_hosts.unwrap_or_default();
-    let value = (input.domain == "direct-path")
-        .then(|| direct_path_from_hosts(&hosts))
-        .unwrap_or_else(|| input.raw_value.unwrap_or_default().trim().to_string());
+    let value = mux::mux2_lazy((input.domain == "direct-path"), (), |_| direct_path_from_hosts(&hosts), |_| input.raw_value.unwrap_or_default().trim().to_string());
     Ok(OptionClassifyFacts {
         table: request.table,
         domain: input.domain,

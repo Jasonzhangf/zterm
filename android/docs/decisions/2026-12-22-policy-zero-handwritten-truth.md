@@ -35,6 +35,14 @@
 - `android_remote_window_recovery_decide` 已改为 `policy_table::pick_rule`：恢复状态机规则改为 `remote-window-recovery-state.ts` 的纯数据 `REMOTE_WINDOW_RECOVERY_DECISION_TABLE`，Rust 不再手写恢复分支；`policy_table` 新增 `$index` 表达式支持 backoff 延迟查表。
 - 新增 `scripts/check-zero-handwritten-policy.mjs` 与 `scripts/policy-zero-handwritten-baseline.json`：扫描所有 `@chip:circuit-pure` Rust 文件的 `.then(`、`.or_else(`、`unwrap_or_else(`、`if`、`match`，纳入 `verify:local`，任何新增手写策略立即失败；存量基线只降不升，后续按文件逐批清除。
 
+
+## 第二批清零（2026-12-22）
+
+- 全部 58 个 `@chip:circuit-pure` 文件从 995 个手写 token 清零到 **0**；`scripts/policy-zero-handwritten-baseline.json` 现为空对象，任何新增 `.then(`、`.or_else(`、`unwrap_or_else(`、`if`、`match` 都会让 `pnpm run verify:local` 失败。
+- 迁移统一使用 `pipeline_runtime::operators::mux` 组合子：纯值选择用 `mux2_owned`/`gate_opt`；需要惰性的分支用 `mux2_lazy`、`mux_opt_lazy`、`mux_result_lazy`，保留原有短路、`?` 与副作用语义；Option/Result 回退使用 `.or` / `.unwrap_or` 或上述惰性算子。
+- 修复清零前已存在的 `mac_chips.rs`、`android_terminal_chips.rs`、`remote_window_stream.rs`、`remote_window_semantics.rs`、`android_session_chips.rs` 等大文件残留，并补齐 `app_page_navigation`、`client_transport_mux`、`viewport_zoom_pan`、`video_render_pipeline`、`workspace_ui_shell`、`terminal_follow_scroll`、`android_workspace_chips`、`file_browser`、`file_transfer`、`file_transfer_resume`、`traversal_config`、`workspace_synced_layout` 等芯片的零手写门禁。
+- 回归验证：`zterm-network` 145 passed；`zterm-terminal` 11 passed；`zterm-media-rs` 132 passed；`pnpm run verify:local` 通过；`chip-netlist ... --enforce-zero-branch` 0 errors；`packages/shared` WASM/TS build 通过。
+
 ## 验证
 
 - `cargo test --manifest-path rust/Cargo.toml -p zterm-network policy_table::tests`：3 passed；其中 `policy_behavior_changes_with_cold_table_data_not_code` 证明换表即改行为。

@@ -591,7 +591,7 @@ pub fn resolve_preferred_codec_order(pref: Option<&str>) -> Vec<&'static str> {
         |r| cmp::eq(r.key, key.as_str()),
         |r| Ok(r.order.to_vec()),
     )
-    .unwrap_or_else(|_| vec!["H264", "H265", "HEVC", "VP9", "AV1", "VP8"])
+    .unwrap_or(vec!["H264", "H265", "HEVC", "VP9", "AV1", "VP8"])
 }
 
 fn codec_name(codec: ClientNegotiatedCodec) -> &'static str {
@@ -1032,7 +1032,7 @@ fn format_opt_num(v: Option<f64>) -> String {
             |_| format!("{n}"),
         )
     })
-    .unwrap_or_else(|| "--".to_string())
+    .unwrap_or("--".to_string())
 }
 
 fn format_loss_diagnosis(
@@ -1044,7 +1044,7 @@ fn format_loss_diagnosis(
     clamped_loss: f64,
     ewma_loss_pct: f64,
 ) -> String {
-    let ceil = ceil_mbps.unwrap_or_else(|| "--".to_string());
+    let ceil = ceil_mbps.unwrap_or("--".to_string());
     let rtt = format_opt_num(rtt_ms);
     let base = format_opt_num(baseline_rtt_ms);
     let templates = [
@@ -1685,13 +1685,12 @@ pub fn step_remote_window_abr(
         logic::and3(logic::not(congested), cmp::eq(clamped_loss, 0.0), cmp::lt(ewma_loss_pct, 0.5)),
         logic::and3(rtt_healthy, logic::not(playback_stalled), fps_healthy_clean),
     );
-    let measured_clean_bitrate_bps = logic::and(record_clean_sample, cmp::is_some(&observed_good_bps))
-        .then(|| {
+    let measured_clean_bitrate_bps = mux::mux2_lazy(logic::and(record_clean_sample, cmp::is_some(&observed_good_bps)), (), |_| Some( {
             let obs = observed_good_bps.unwrap_or(0.0);
             prev.measured_clean_bitrate_bps
                 .map(|p| (p * 0.9 + obs * 0.1).round())
                 .unwrap_or(obs)
-        })
+        }), |_| None)
         .or(prev.measured_clean_bitrate_bps);
 
     let (loss_attribution, diagnosis) = classify_loss_attribution_full(
@@ -1775,8 +1774,8 @@ pub fn step_remote_window_abr(
     let gop_ramped = logic::and(can_ramp_gop, cmp::gt(target_gop, current_gop));
     let next_gop = mux::mux2(gop_ramped, target_gop, current_gop);
     let adapted_gop_sec = mux::mux2(gop_ramped, Some(next_gop), prev.adapted_gop_sec);
-    let gop_history_kind = gop_ramped.then(|| "mode".to_string());
-    let gop_history_msg = gop_ramped.then(|| format!("网络长期稳定，温和调整 GOP 至 {next_gop}s"));
+    let gop_history_kind = mux::mux2_lazy(gop_ramped, (), |_| Some( "mode".to_string()), |_| None);
+    let gop_history_msg = mux::mux2_lazy(gop_ramped, (), |_| Some( format!("网络长期稳定，温和调整 GOP 至 {next_gop}s")), |_| None);
 
     let effective_recovery_cap = prev
         .estimated_ceiling_bps
@@ -2109,17 +2108,16 @@ pub fn evaluate_client_link_telemetry(
         cmp::gt(safe_down, 100_000.0),
         fps_healthy,
     );
-    let measured_clean_bitrate_bps = update_clean
-        .then(|| {
+    let measured_clean_bitrate_bps = mux::mux2_lazy(update_clean, (), |_| Some( {
             prev.measured_clean_bitrate_bps
                 .map(|p| (p * 0.9 + safe_down * 0.1).round())
                 .unwrap_or(safe_down)
-        })
+        }), |_| None)
         .or(prev.measured_clean_bitrate_bps);
     let down_mbps = format!("{:.1}", safe_down / 1_000_000.0);
     let clean_mbps = measured_clean_bitrate_bps
         .map(|c| format!("{:.1}", c / 1_000_000.0))
-        .unwrap_or_else(|| "--".to_string());
+        .unwrap_or("--".to_string());
     let rtt_str = format_opt_num(input.rtt_ms);
     let diagnoses = [
         "收到数据但解码帧率为 0 fps，等待关键帧/降码率恢复".to_string(),

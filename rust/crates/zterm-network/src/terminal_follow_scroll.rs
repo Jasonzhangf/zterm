@@ -165,13 +165,10 @@ pub struct TerminalFollowScrollTransitionOutcome {
 }
 
 fn reason_for_op(kind: u8, state: &str) -> String {
-    (kind == REASON_SCROLL_TO_BOTTOM)
-        .then(|| format!("already following or settling ({state})"))
-        .or_else(|| (kind == REASON_ENTER_READING).then(|| format!("scroll locked in {state}")))
-        .or_else(|| (kind == REASON_BEGIN_LAYOUT_SETTLE).then(|| "already settling".to_string()))
-        .or_else(|| {
-            (kind == REASON_AUTO_FOLLOW_OUTPUT)
-                .then(|| format!("auto-follow paused in {state}"))
+    mux::mux_opt_lazy(mux::mux2_lazy((kind == REASON_SCROLL_TO_BOTTOM), (), |_| Some( format!("already following or settling ({state})")), |_| None)
+        .or(mux::mux2_lazy((kind == REASON_ENTER_READING), (), |_| Some( format!("scroll locked in {state}")), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_BEGIN_LAYOUT_SETTLE), (), |_| Some( "already settling".to_string()), |_| None)), |value| Some(value), || {
+            mux::mux2_lazy((kind == REASON_AUTO_FOLLOW_OUTPUT), (), |_| Some( format!("auto-follow paused in {state}")), |_| None)
         })
         .unwrap_or_default()
 }
@@ -195,8 +192,7 @@ fn chip_decide_enabled_ops(
             TerminalFollowScrollEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled)
-                    .then(|| reason_for_op(rule.reason, &request.memory.state)),
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( reason_for_op(rule.reason, &request.memory.state)), |_| None),
             }
         })
         .collect();
@@ -253,24 +249,24 @@ fn reduce_transition(
     let mut next = memory.clone();
     let is_action = |action: u8| rule.action == action;
 
-    let _ = is_action(ACTION_USER_SCROLL_UP).then(|| {
+    let _ = mux::mux2_lazy(is_action(ACTION_USER_SCROLL_UP), (), |_| Some( {
         next.state = STATE_USER_READING.to_string();
         next.render_bottom_index = event.render_bottom_index.unwrap_or(0.0);
         next.total_lines = event.total_lines.unwrap_or(0.0);
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_USER_SCROLL_TO_BOTTOM).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_USER_SCROLL_TO_BOTTOM), (), |_| Some( {
         let total = event.total_lines.unwrap_or(0.0);
         next.state = STATE_FOLLOWING_BOTTOM.to_string();
         next.render_bottom_index = total;
         next.total_lines = total;
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_PROGRAMMATIC_SCROLL_START).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_PROGRAMMATIC_SCROLL_START), (), |_| Some( {
         next.state = STATE_PROGRAMMATIC_SCROLLING.to_string();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_SCROLL_END).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_SCROLL_END), (), |_| Some( {
         let target = mux::mux2(
             event.at_bottom.unwrap_or(false),
             STATE_FOLLOWING_BOTTOM,
@@ -280,19 +276,19 @@ fn reduce_transition(
         next.render_bottom_index = event.render_bottom_index.unwrap_or(0.0);
         next.total_lines = event.total_lines.unwrap_or(0.0);
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_LAYOUT_SETTLE_START).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_LAYOUT_SETTLE_START), (), |_| Some( {
         next.state = STATE_LAYOUT_SETTLING.to_string();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_OUTPUT_APPENDED_FOLLOW).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_OUTPUT_APPENDED_FOLLOW), (), |_| Some( {
         let total = event.total_lines.unwrap_or(memory.total_lines);
         next.total_lines = total;
         next.render_bottom_index = total;
-    });
-    let _ = is_action(ACTION_OUTPUT_APPENDED_PRESERVE).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_OUTPUT_APPENDED_PRESERVE), (), |_| Some( {
         next.total_lines = event.total_lines.unwrap_or(memory.total_lines);
-    });
+    }), |_| None);
 
     TerminalFollowScrollTransitionOutcome {
         memory: next,
@@ -311,20 +307,24 @@ fn chip_decide_transition(
         |rule| logic::and(rule.states.contains(&state), rule.op == event_type),
         |rule| Ok(*rule),
     );
-    let outcome = matched
-        .map(|rule| reduce_transition(&rule, &facts))
-        .or_else(|err| {
-            (err == "TABLE_NO_MATCH")
-                .then(|| TerminalFollowScrollTransitionOutcome {
+    let outcome = mux::mux_result_lazy(
+        matched,
+        |rule| Ok(reduce_transition(&rule, &facts)),
+        |err| {
+            mux::mux2_owned(
+                err == "TABLE_NO_MATCH",
+                Ok(TerminalFollowScrollTransitionOutcome {
                     memory: facts.memory.clone(),
                     refused_reason: Some(format!(
                         "event {} refused in state {}",
                         facts.event.event_type, facts.memory.state
                     )),
-                })
-                .ok_or(err)
-        })
-        .map_err(str::to_string)?;
+                }),
+                Err(err),
+            )
+        },
+    )
+    .map_err(str::to_string)?;
     Ok(outcome)
 }
 

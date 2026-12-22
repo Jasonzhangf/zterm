@@ -180,7 +180,7 @@ fn chip_decide_enabled_ops(
             WorkspaceUiShellEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled).then(|| rule.disabled_reason.to_string()),
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( rule.disabled_reason.to_string()), |_| None),
             }
         })
         .collect();
@@ -237,51 +237,51 @@ fn reduce_transition(
     let mut next = memory.clone();
     let is_action = |action: u8| rule.action == action;
 
-    let _ = is_action(ACTION_OPEN_PANEL).then(|| {
+    let _ = mux::mux2_lazy(is_action(ACTION_OPEN_PANEL), (), |_| Some( {
         let panel = event
             .panel
             .clone()
-            .unwrap_or_else(|| STATE_NONE.to_string());
+            .unwrap_or(STATE_NONE.to_string());
         next.state = panel.clone();
         next.active_panel = panel;
         next.previous_panel = memory.active_panel.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_TOGGLE_PANEL).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_TOGGLE_PANEL), (), |_| Some( {
         let requested = event
             .panel
             .clone()
-            .unwrap_or_else(|| STATE_NONE.to_string());
+            .unwrap_or(STATE_NONE.to_string());
         let same_panel = cmp::eq(memory.active_panel.as_str(), requested.as_str());
         let toggled = mux::mux2_owned(same_panel, STATE_NONE.to_string(), requested);
         next.state = toggled.clone();
         next.active_panel = toggled;
         next.previous_panel = memory.active_panel.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_CLOSE_PANEL).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_CLOSE_PANEL), (), |_| Some( {
         next.state = STATE_NONE.to_string();
         next.active_panel = STATE_NONE.to_string();
         next.previous_panel = memory.active_panel.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_ENTER_PIP).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_ENTER_PIP), (), |_| Some( {
         next.state = STATE_PIP_COMPACT.to_string();
         next.active_panel = STATE_PIP_COMPACT.to_string();
         next.previous_panel = memory.active_panel.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_EXIT_PIP).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_EXIT_PIP), (), |_| Some( {
         next.state = STATE_NONE.to_string();
         next.active_panel = STATE_NONE.to_string();
         next.previous_panel = STATE_PIP_COMPACT.to_string();
         next.entered_state_at_ms = now_ms;
-    });
+    }), |_| None);
 
     let refused = is_action(ACTION_REFUSE);
     WorkspaceUiShellTransitionOutcome {
         memory: mux::mux2_owned(refused, memory.clone(), next),
-        refused_reason: refused.then(|| rule.refusal.to_string()),
+        refused_reason: mux::mux2_lazy(refused, (), |_| Some( rule.refusal.to_string()), |_| None),
     }
 }
 
@@ -294,20 +294,24 @@ fn chip_decide_transition(
     let matched = lut::lookup_unique(cold.transitions, |rule| {
         logic::and(rule.states.contains(&state), rule.op == event_type)
     });
-    let outcome = matched
-        .map(|rule| reduce_transition(rule, &facts))
-        .or_else(|err| {
-            (err == "TABLE_NO_MATCH")
-                .then(|| WorkspaceUiShellTransitionOutcome {
+    let outcome = mux::mux_result_lazy(
+        matched,
+        |rule| Ok(reduce_transition(rule, &facts)),
+        |err| {
+            mux::mux2_owned(
+                err == "TABLE_NO_MATCH",
+                Ok(WorkspaceUiShellTransitionOutcome {
                     memory: facts.memory.clone(),
                     refused_reason: Some(format!(
                         "event {} refused in state {}",
                         facts.event.event_type, facts.memory.state
                     )),
-                })
-                .ok_or(err)
-        })
-        .map_err(str::to_string)?;
+                }),
+                Err(err),
+            )
+        },
+    )
+    .map_err(str::to_string)?;
     Ok(outcome)
 }
 

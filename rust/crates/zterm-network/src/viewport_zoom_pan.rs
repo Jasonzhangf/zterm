@@ -261,12 +261,11 @@ fn enabled_reason(kind: u8, memory: &ViewportZoomPanMemory) -> String {
     let pip_locked = cmp::eq(memory.state.as_str(), STATE_PIP_LOCKED);
     let zoom_in_reason = mux::mux2(pip_locked, "locked in PiP", "at maxScale");
     let zoom_out_reason = mux::mux2(pip_locked, "locked in PiP", "at minScale");
-    (kind == REASON_ZOOM_IN)
-        .then(|| zoom_in_reason.to_string())
-        .or_else(|| (kind == REASON_ZOOM_OUT).then(|| zoom_out_reason.to_string()))
-        .or_else(|| (kind == REASON_PAN).then(|| "viewport fits without pan".to_string()))
-        .or_else(|| (kind == REASON_RESET).then(|| "already at baseline viewport".to_string()))
-        .or_else(|| (kind == REASON_SWITCH_MODE).then(|| "locked in PiP".to_string()))
+    mux::mux2_lazy((kind == REASON_ZOOM_IN), (), |_| Some( zoom_in_reason.to_string()), |_| None)
+        .or(mux::mux2_lazy((kind == REASON_ZOOM_OUT), (), |_| Some( zoom_out_reason.to_string()), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_PAN), (), |_| Some( "viewport fits without pan".to_string()), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_RESET), (), |_| Some( "already at baseline viewport".to_string()), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_SWITCH_MODE), (), |_| Some( "locked in PiP".to_string()), |_| None))
         .unwrap_or_default()
 }
 
@@ -291,7 +290,7 @@ fn chip_decide_enabled_ops(
             ViewportZoomPanEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled).then(|| enabled_reason(rule.reason, &request.memory)),
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( enabled_reason(rule.reason, &request.memory)), |_| None),
             }
         })
         .collect();
@@ -362,30 +361,30 @@ fn reduce_transition(
     let mut next = memory.clone();
     let is_action = |action: u8| rule.action == action;
 
-    let _ = is_action(ACTION_SET_PIP_LOCKED).then(|| {
+    let _ = mux::mux2_lazy(is_action(ACTION_SET_PIP_LOCKED), (), |_| Some( {
         next.state = STATE_PIP_LOCKED.to_string();
         next.scale = 1.0;
         next.pan_x = 0.0;
         next.pan_y = 0.0;
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_SET_PIP_RESTORE).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_SET_PIP_RESTORE), (), |_| Some( {
         next.state = resolve_base_state(&memory.display_mode, memory.scale, memory.ime_lift_px);
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_SET_DISPLAY_MODE).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_SET_DISPLAY_MODE), (), |_| Some( {
         let mode = event
             .mode
             .clone()
-            .unwrap_or_else(|| memory.display_mode.clone());
+            .unwrap_or(memory.display_mode.clone());
         next.display_mode = mode.clone();
         next.scale = 1.0;
         next.pan_x = 0.0;
         next.pan_y = 0.0;
         next.state = resolve_base_state(&mode, 1.0, memory.ime_lift_px);
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_ZOOM_TO).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_ZOOM_TO), (), |_| Some( {
         let scale = clamp_f64(
             event.scale.unwrap_or(memory.scale),
             memory.min_scale,
@@ -397,8 +396,8 @@ fn reduce_transition(
         next.pan_y = mux::mux2(keep_pan, event.pan_y.unwrap_or(memory.pan_y), 0.0);
         next.state = resolve_base_state(&memory.display_mode, scale, memory.ime_lift_px);
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_PAN_BY).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_PAN_BY), (), |_| Some( {
         let max_x = event.max_pan_x.unwrap_or(0.0).abs();
         let max_y = event.max_pan_y.unwrap_or(0.0).abs();
         next.pan_x = clamp_f64(
@@ -411,15 +410,15 @@ fn reduce_transition(
             -max_y,
             max_y,
         );
-    });
-    let _ = is_action(ACTION_RESET_VIEWPORT).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_RESET_VIEWPORT), (), |_| Some( {
         next.scale = 1.0;
         next.pan_x = 0.0;
         next.pan_y = 0.0;
         next.state = resolve_base_state(&memory.display_mode, 1.0, memory.ime_lift_px);
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_IME_LIFT_CHANGED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_IME_LIFT_CHANGED), (), |_| Some( {
         let rounded = event
             .ime_lift_px
             .unwrap_or(memory.ime_lift_px)
@@ -428,12 +427,12 @@ fn reduce_transition(
         next.ime_lift_px = lift;
         next.state = resolve_base_state(&memory.display_mode, memory.scale, lift);
         next.entered_state_at_ms = now_ms;
-    });
+    }), |_| None);
 
     let refused = is_action(ACTION_REFUSE);
     ViewportZoomPanTransitionOutcome {
         memory: mux::mux2_owned(refused, memory.clone(), next),
-        refused_reason: refused.then(|| rule.refusal.to_string()),
+        refused_reason: mux::mux2_lazy(refused, (), |_| Some( rule.refusal.to_string()), |_| None),
     }
 }
 
@@ -454,20 +453,24 @@ fn chip_decide_transition(
         },
         |rule| Ok(*rule),
     );
-    let outcome = matched
-        .map(|rule| reduce_transition(&rule, &facts))
-        .or_else(|err| {
-            (err == "TABLE_NO_MATCH")
-                .then(|| ViewportZoomPanTransitionOutcome {
+    let outcome = mux::mux_result_lazy(
+        matched,
+        |rule| Ok(reduce_transition(&rule, &facts)),
+        |err| {
+            mux::mux2_owned(
+                err == "TABLE_NO_MATCH",
+                Ok(ViewportZoomPanTransitionOutcome {
                     memory: facts.memory.clone(),
                     refused_reason: Some(format!(
                         "event {} refused in state {}",
                         facts.event.event_type, facts.memory.state
                     )),
-                })
-                .ok_or(err)
-        })
-        .map_err(str::to_string)?;
+                }),
+                Err(err),
+            )
+        },
+    )
+    .map_err(str::to_string)?;
     Ok(outcome)
 }
 

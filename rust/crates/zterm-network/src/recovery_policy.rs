@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 use crate::route_auth::endpoint_is_private_lan_or_loopback;
@@ -239,7 +240,7 @@ fn nonempty_or(value: Option<&String>, fallback: &str) -> String {
     value
         .filter(|text| !text.is_empty())
         .cloned()
-        .unwrap_or_else(|| fallback.to_string())
+        .unwrap_or(fallback.to_string())
 }
 
 fn failed_outcome(reason: &str, detail: String) -> RecoveryOutcome {
@@ -260,7 +261,7 @@ fn resolve_outcome_value(
     request: RecoveryResolveOutcomeRequest,
 ) -> RecoveryOutcome {
     let direct_ok = logic::and(request.direct_result.ok, !request.direct_base_url.is_empty());
-    let direct_winner = direct_ok.then(|| RecoveryOutcome {
+    let direct_winner = mux::mux2_lazy(direct_ok, (), |_| Some( RecoveryOutcome {
         winner: "direct-fast-ping".to_string(),
         direct_base_url: Some(request.direct_base_url.clone()),
         rtt_ms: Some(request.direct_result.rtt_ms),
@@ -269,8 +270,8 @@ fn resolve_outcome_value(
         direct_ping_error: None,
         reason: None,
         detail: None,
-    });
-    direct_winner.unwrap_or_else(|| {
+    }), |_| None);
+    mux::mux_opt_lazy(direct_winner, |value| value, || {
         request.relay_result.map_or_else(
             || {
                 failed_outcome(
@@ -282,17 +283,13 @@ fn resolve_outcome_value(
                 )
             },
             |relay| {
-                logic::not(relay.reachable)
-                    .then(|| {
+                mux::mux_opt_lazy(mux::mux2_lazy(logic::not(relay.reachable), (), |_| Some( {
                         failed_outcome(
                             "relay-unreachable",
                             nonempty_or(relay.error.as_ref(), "Relay 控制服务器不可达"),
                         )
-                    })
-                    .unwrap_or_else(|| {
-                        logic::not(relay.target_online)
-                            .then(|| failed_outcome("target-offline", "目标设备当前在 Relay 上离线".to_string()))
-                            .unwrap_or_else(|| {
+                    }), |_| None), |value| value, || {
+                        mux::mux_opt_lazy(mux::mux2_lazy(logic::not(relay.target_online), (), |_| Some( failed_outcome("target-offline", "目标设备当前在 Relay 上离线".to_string())), |_| None), |value| value, || {
                                 let viable = filter_endpoints_value(
                                     cold,
                                     &request.network_kind,
@@ -345,7 +342,7 @@ fn chip_classify_prepare_preflight(
         timeout_ms: requested_timeout.max(cold.defaults.min_timeout_ms),
         network_kind: input
             .network_kind
-            .unwrap_or_else(|| cold.defaults.unknown_network_kind.to_string()),
+            .unwrap_or(cold.defaults.unknown_network_kind.to_string()),
     })
 }
 

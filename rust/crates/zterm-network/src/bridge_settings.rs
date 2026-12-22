@@ -8,6 +8,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -34,7 +35,7 @@ fn endpoint_literal_like(name: &str) -> bool {
     let core = split.map(|(left, _)| left).unwrap_or(leading_stripped);
     let trailing = split.map(|(_, right)| right).unwrap_or("");
     let trailing_bracket = split.is_some();
-    let port_ok = trailing.is_empty().then(|| true).unwrap_or_else(|| {
+    let port_ok = mux::mux_opt_lazy(mux::mux2_lazy(trailing.is_empty(), (), |_| Some( true), |_| None), |value| value, || {
         trailing
             .strip_prefix(':')
             .map_or(false, |port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
@@ -133,11 +134,10 @@ fn server_name_value(facts: &BridgeServerNameFacts) -> Result<BridgeServerNameNo
         })
         .ok_or_else(|| "bridge server name table has no matching row".to_string())?;
     let source = row.source.clone();
-    let normalized_name = cmp::eq(source.as_str(), "stable-daemon-name")
-        .then(|| facts.stable_daemon_name.clone())
-        .or_else(|| cmp::eq(source.as_str(), "explicit-name").then(|| facts.explicit_name.clone()))
-        .or_else(|| cmp::eq(source.as_str(), "target-host").then(|| facts.trimmed_target_host.clone()))
-        .unwrap_or_else(|| "Server".to_string());
+    let normalized_name = mux::mux2_lazy(cmp::eq(source.as_str(), "stable-daemon-name"), (), |_| Some( facts.stable_daemon_name.clone()), |_| None)
+        .or(mux::mux2_lazy(cmp::eq(source.as_str(), "explicit-name"), (), |_| Some( facts.explicit_name.clone()), |_| None))
+        .or(mux::mux2_lazy(cmp::eq(source.as_str(), "target-host"), (), |_| Some( facts.trimmed_target_host.clone()), |_| None))
+        .unwrap_or("Server".to_string());
     Ok(BridgeServerNameNormalizeOutcome {
         source,
         normalized_name,
@@ -349,7 +349,7 @@ struct BridgeDefaultServerResolveFacts {
 }
 
 fn nonempty_option(value: &str) -> Option<String> {
-    (!value.is_empty()).then(|| value.to_string())
+    mux::mux2_lazy((!value.is_empty()), (), |_| Some( value.to_string()), |_| None)
 }
 
 fn default_server_value(
@@ -381,19 +381,12 @@ fn default_server_value(
         })
         .ok_or_else(|| "bridge default server table has no matching row".to_string())?;
     let source = row.source.clone();
-    let default_server_id = cmp::eq(source.as_str(), "canonical-alias")
-        .then(|| nonempty_option(facts.alias_server_id.as_str()))
-        .or_else(|| {
-            cmp::eq(source.as_str(), "direct-id")
-                .then(|| nonempty_option(facts.raw_default_id.as_str()))
-        })
-        .or_else(|| {
-            cmp::eq(source.as_str(), "unique-legacy-endpoint")
-                .then(|| nonempty_option(facts.unique_legacy_server_id.as_str()))
-        })
-        .or_else(|| {
-            cmp::eq(source.as_str(), "active-target-endpoint")
-                .then(|| nonempty_option(facts.active_endpoint_server_id.as_str()))
+    let default_server_id = mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux_opt_lazy(mux::mux2_lazy(cmp::eq(source.as_str(), "canonical-alias"), (), |_| Some( nonempty_option(facts.alias_server_id.as_str())), |_| None), |value| Some(value), || {
+            mux::mux2_lazy(cmp::eq(source.as_str(), "direct-id"), (), |_| Some( nonempty_option(facts.raw_default_id.as_str())), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy(cmp::eq(source.as_str(), "unique-legacy-endpoint"), (), |_| Some( nonempty_option(facts.unique_legacy_server_id.as_str())), |_| None)
+        }), |value| Some(value), || {
+            mux::mux2_lazy(cmp::eq(source.as_str(), "active-target-endpoint"), (), |_| Some( nonempty_option(facts.active_endpoint_server_id.as_str())), |_| None)
         })
         .flatten();
     Ok(BridgeDefaultServerResolveOutcome {
@@ -555,9 +548,7 @@ fn chip_classify_drawer_filter(
             ),
         ),
     );
-    let mode_token = known
-        .then(|| raw_mode)
-        .unwrap_or_else(|| "unknown".to_string());
+    let mode_token = mux::mux2_lazy(known, (), |_| raw_mode, |_| "unknown".to_string());
     Ok(DrawerFilterFacts(BridgeDrawerFilterModeFacts {
         table: input.table,
         is_object_value: input.input.is_object_value,
@@ -611,8 +602,7 @@ fn chip_classify_default_server(
 ) -> Result<DefaultServerFacts, String> {
     let raw_default_id = trimmed(input.input.raw_default_server_id.as_deref());
     let alias_server_id = trimmed(input.input.alias_server_id.as_deref());
-    let unique_legacy_server_id = cmp::eq(input.input.legacy_endpoint_match_count, 1)
-        .then(|| trimmed(input.input.first_legacy_matched_server_id.as_deref()))
+    let unique_legacy_server_id = mux::mux2_lazy(cmp::eq(input.input.legacy_endpoint_match_count, 1), (), |_| Some( trimmed(input.input.first_legacy_matched_server_id.as_deref())), |_| None)
         .unwrap_or_default();
     let active_endpoint_server_id = trimmed(input.input.active_endpoint_server_id.as_deref());
     let has_raw_default_id = !raw_default_id.is_empty();

@@ -7,6 +7,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -49,7 +50,7 @@ fn table_of(f: &Value) -> Vec<Value> { f["table"].as_array().cloned().unwrap_or_
 fn classify_frame_repair(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
     let i = r.input;
     let pending = jb(&i, "hasResource") && jb(&i, "hasErrorTruth") && js(&i, "repairStatus") == "pending" && jb(&i, "hasRepairRange");
-    let revision = oi(&i, "errorRevision").or_else(|| oi(&i, "liveHeadRevision").filter(|x| *x > 0));
+    let revision = oi(&i, "errorRevision").or(oi(&i, "liveHeadRevision").filter(|x| *x > 0));
     let resolved = revision.is_some();
     let already = revision.map_or(false, |rev| arr(&i, "dispatchedRevisions").iter().any(|v| v.as_f64().map(|x| x as i64) == Some(rev)));
     Ok(json!({"table": r.table, "pending": pending, "resolved": resolved, "already": already, "revision": null_or(revision)}))
@@ -103,13 +104,13 @@ fn classify_full_tail(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> R
     let multi = chunk_count.map_or(false, |c| c > 1) && fs.map_or(false, |x| x >= 0) && fe.map_or(false, |y| y > fs.unwrap_or(0)) && fc.map_or(false, |x| x >= 0 && x < chunk_count.unwrap_or(0)) && oi(&i, "generatedAt").map_or(false, |g| g > 0) && start.map_or(false, |s| s >= fs.unwrap_or(0)) && end.map_or(false, |e| e <= fe.unwrap_or(0)) && chunk_count.unwrap_or(0) <= fe.unwrap_or(0) - fs.unwrap_or(0);
     let s = start.unwrap_or(0); let e = end.unwrap_or(0);
     let multi_shape = chunk_count.map_or(false, |c| c >= 1) && (single || multi);
-    let shape = valid_window.then(|| {
-        (!has_meta).then(|| avs == Some(s) && ave == Some(e)).or_else(|| multi_shape.then(|| {
-            let ws = chunk_count.eq(&Some(1)).then_some(s).unwrap_or_else(|| fs.unwrap_or(0));
-            let we = chunk_count.eq(&Some(1)).then_some(e).unwrap_or_else(|| fe.unwrap_or(0));
+    let shape = mux::mux2_lazy(valid_window, (), |_| {
+        mux::mux2_lazy((!has_meta), (), |_| Some( avs == Some(s) && ave == Some(e)), |_| None).or(mux::mux2_lazy(multi_shape, (), |_| Some( {
+            let ws = chunk_count.eq(&Some(1)).then_some(s).unwrap_or(fs.unwrap_or(0));
+            let we = chunk_count.eq(&Some(1)).then_some(e).unwrap_or(fe.unwrap_or(0));
             avs == Some(ws) && ave == Some(we)
-        })).unwrap_or(false)
-    }).unwrap_or(false);
+        }), |_| None)).unwrap_or(false)
+    }, |_| false);
     let contiguous = valid_window && ji(&i, "normalizedLineCount") == end.unwrap_or(0) - start.unwrap_or(0) && jb(&i, "normalizedLinesContiguous");
     Ok(json!({"table": r.table, "older": valid_older, "window": valid_window, "shape": shape, "contiguous": contiguous}))
 }
@@ -137,11 +138,11 @@ fn vr_end(i: &Value) -> i64 {
     let dh = i.get("demandHead").and_then(|h| h.get("daemonHeadEndIndex")).and_then(Value::as_f64).filter(|x| *x != 0.0 && !x.is_nan());
     let bt = i["plannerBuffer"].get("bufferTailEndIndex").and_then(Value::as_f64).filter(|x| *x != 0.0 && !x.is_nan());
     let be = i["plannerBuffer"].get("endIndex").and_then(Value::as_f64).filter(|x| *x != 0.0 && !x.is_nan());
-    direct.unwrap_or_else(|| dh.or(bt).or(be).map(|x| x.floor().max(0.0) as i64).unwrap_or(0))
+    direct.unwrap_or(dh.or(bt).or(be).map(|x| x.floor().max(0.0) as i64).unwrap_or(0))
 }
 fn tail_target_end(i: &Value) -> i64 {
     i.get("demandHead").and_then(|h| h.get("daemonHeadEndIndex")).and_then(Value::as_f64).filter(|x| x.is_finite())
-        .map(|x| x.floor().max(0.0) as i64).unwrap_or_else(|| vr_end(i).max(0))
+        .map(|x| x.floor().max(0.0) as i64).unwrap_or(vr_end(i).max(0))
 }
 fn should_pull_follow(i: &Value) -> bool {
     let vp = vr_rows(i);
@@ -162,14 +163,14 @@ fn authoritative_available_end(i: &Value) -> Option<i64> {
     let lh_latest = lh.and_then(|h| h.get("latestEndIndex")).and_then(Value::as_f64).filter(|x| *x > 0.0).map(|x| x.floor().max(0.0) as i64);
     let dh = i.get("demandHead");
     let dh_active = on0(&dh.cloned().unwrap_or(Value::Null), "daemonHeadRevision") > 0 || on0(&dh.cloned().unwrap_or(Value::Null), "daemonHeadEndIndex") > 0;
-    let daemon = dh_active.then(|| on0(&dh.cloned().unwrap_or(Value::Null), "daemonHeadEndIndex"));
+    let daemon = mux::mux2_lazy(dh_active, (), |_| Some( on0(&dh.cloned().unwrap_or(Value::Null), "daemonHeadEndIndex")), |_| None);
     let bt = b.get("bufferTailEndIndex").and_then(Value::as_f64).filter(|x| *x > 0.0).map(|x| x.floor().max(0.0) as i64);
     let be = b.get("endIndex").and_then(Value::as_f64).filter(|x| *x > 0.0).map(|x| x.floor().max(0.0) as i64);
     lh_avail.or(lh_latest).or(daemon).or(bt).or(be)
 }
 fn needs_reading_repair(i: &Value) -> bool {
     let has_vr = i.get("visibleRange").map_or(false, |v| !v.is_null());
-    let active = has_vr.then(|| {
+    let active = mux::mux2_lazy(has_vr, (), |_| {
         let vp = vr_rows(i);
         let viewport_end = vr_end(i);
         let avail_start = n0(i.get("liveHead").filter(|v| !v.is_null()).and_then(|h| h.get("availableStartIndex")).and_then(Value::as_f64));
@@ -186,7 +187,7 @@ fn needs_reading_repair(i: &Value) -> bool {
             gs < ge && gs < vis_end && ge > vis_start
         });
         vis_end > vis_start && (local_start > vis_start || local_end < vis_end || gap)
-    }).unwrap_or(false);
+    }, |_| false);
     active
 }
 fn classify_head_pull(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
@@ -210,8 +211,8 @@ fn classify_head_pull(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> R
     let tail_refresh = has_vr && (jb(&i, "revisionResetDetected") || jb(&i, "localWindowInvalid") || jb(&i, "pendingResumeTailRefresh") || should_pull_follow(&i));
     let reading = has_vr && !tail_refresh && needs_reading_repair(&i);
     let reason = jb(&i, "revisionResetDetected").then_some("buffer-head-revision-reset")
-        .or_else(|| jb(&i, "localWindowInvalid").then_some("buffer-head-invalid-local-window"))
-        .or_else(|| jb(&i, "pendingResumeTailRefresh").then_some("buffer-head-resume-tail"))
+        .or(jb(&i, "localWindowInvalid").then_some("buffer-head-invalid-local-window"))
+        .or(jb(&i, "pendingResumeTailRefresh").then_some("buffer-head-resume-tail"))
         .unwrap_or("buffer-head-update");
     Ok(json!({"table": r.table, "hasVr": has_vr, "eligible": eligible, "passive": passive, "unchanged": unchanged, "tail": tail_refresh, "reading": reading, "vp": vp, "bootstrap": bootstrap, "reqStart": req_start, "reqEnd": req_end, "reason": reason}))
 }
@@ -258,7 +259,11 @@ fn request_sig(payload: &Value) -> String {
         start_index: on0(r, "startIndex"),
         end_index: on0(r, "endIndex"),
     }).collect();
-    ranges.is_empty().then(String::new).unwrap_or_else(|| serde_json::to_string(&ranges).unwrap_or_default())
+    mux::mux2_owned(
+        ranges.is_empty(),
+        String::new(),
+        serde_json::to_string(&ranges).unwrap_or_default(),
+    )
 }
 fn covers_request(pull: &Value, payload: &Value) -> bool {
     let known = on0(payload, "knownRevision");
@@ -324,7 +329,7 @@ fn classify_reuse(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Resul
 fn decide_reuse(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick(&table_of(&f), |x| x.get("source").and_then(Value::as_str).map_or(true, |s| s == js(&f, "source")) && x.get("reuseAction").and_then(Value::as_str).map_or(true, |s| s == js(&f, "action")))?;
     let d = js(&row, "disposition");
-    let wait = (d == "reconnect-wait-existing").then(|| (js(&f, "reason") == "pending-open").then_some("Waiting for existing websocket open").unwrap_or("Waiting for existing websocket handshake"));
+    let wait = mux::mux2_lazy((d == "reconnect-wait-existing"), (), |_| Some( (js(&f, "reason") == "pending-open").then_some("Waiting for existing websocket open").unwrap_or("Waiting for existing websocket handshake")), |_| None);
     Ok(json!({"disposition": d, "waitMessage": wait, "purgeStaleOrOrphanedPendingIntent": d == "reconnect-schedule-new" && jb(&f, "purge")}))
 }
 fn classify_close(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
@@ -334,14 +339,14 @@ fn classify_close(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Resul
 fn decide_close(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick(&table_of(&f), |x| rb(x, "preserveTargetTransport", jb(&f, "preserve")) && rb(x, "canSendStopFrame", jb(&f, "canStop")) && rb(x, "isLastTargetSession", jb(&f, "last")))?;
     let kind = js(&row, "stopFrameKind");
-    let payload = (kind == "unsubscribe-body").then(|| r#"{"type":"body-subscription","payload":{"version":1,"subscribed":false}}"#.to_string())
-        .or_else(|| (kind == "close-session").then(|| r#"{"type":"close"}"#.to_string()));
+    let payload = mux::mux2_lazy((kind == "unsubscribe-body"), (), |_| Some( r#"{"type":"body-subscription","payload":{"version":1,"subscribed":false}}"#.to_string()), |_| None)
+        .or(mux::mux2_lazy((kind == "close-session"), (), |_| Some( r#"{"type":"close"}"#.to_string()), |_| None));
     Ok(json!({"stopFramePayload": payload, "markManualClosed": row["markManualClosed"], "shouldCloseSocket": row["shouldCloseSocket"], "shouldCloseControlSocket": row["shouldCloseControlSocket"], "purgeSessionStores": row["purgeSessionStores"]}))
 }
 fn classify_reconnect(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
     let i = r.input;
-    let next = jb(&i, "resetAttempt").then_some(0).unwrap_or_else(|| ji(&i, "existingAttempt"));
-    let delay = jb(&i, "immediate").then_some(Some(0)).unwrap_or_else(|| oi(&i, "existingNextDelayMs"));
+    let next = jb(&i, "resetAttempt").then_some(0).unwrap_or(ji(&i, "existingAttempt"));
+    let delay = jb(&i, "immediate").then_some(Some(0)).unwrap_or(oi(&i, "existingNextDelayMs"));
     let ctx = r.table.get("maxReconnectAttempts").and_then(Value::as_f64).map(|x| x.floor() as i64).unwrap_or(0);
     let max = oi(&i, "maxAttempts").unwrap_or(ctx);
     Ok(json!({"table": r.table, "blocked": jb(&i, "isManualClosed") || !jb(&i, "hasTransportHost"), "retryable": jb(&i, "retryable"), "allowed": jb(&i, "autoReconnectAllowed"), "next": next, "delay": delay, "exceeded": next >= max}))
@@ -356,7 +361,7 @@ fn decide_reconnect(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, Str
 // --- remote window ---
 fn classify_transport_poll(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
     let i = r.input; let pending = ob(&i, "probePending") == Some(true);
-    let ready = jb(&i, "hasTerminalSocket").then(|| ji(&i, "terminalSocketReadyState") == 0).unwrap_or_else(|| jb(&i, "hasTargetSocket") && ji(&i, "targetSocketReadyState") == 0);
+    let ready = mux::mux2_lazy(jb(&i, "hasTerminalSocket"), (), |_| ji(&i, "terminalSocketReadyState") == 0, |_| jb(&i, "hasTargetSocket") && ji(&i, "targetSocketReadyState") == 0);
     let awaitable = pending || (jb(&i, "hasResource") && ready);
     let remaining = ji(&i, "deadlineMs") - ji(&i, "currentMs");
     let sleep = (remaining > 0).then_some(ji(&i, "pollIntervalMs").max(1).min(remaining.max(1))).unwrap_or(0);
@@ -368,7 +373,7 @@ fn decide_transport_poll(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value
     Ok(json!({"action": action, "sleepMs": (action == "sleep-and-retry").then_some(f["sleep"].clone()).unwrap_or(json!(0))}))
 }
 fn classify_ice(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let path = os(&i, "wsDiagnosticPath").filter(|x| !x.is_empty()).or_else(|| os(&i, "sessionResolvedPath")).unwrap_or_default();
+    let i = r.input; let path = os(&i, "wsDiagnosticPath").filter(|x| !x.is_empty()).or(os(&i, "sessionResolvedPath")).unwrap_or_default();
     Ok(json!({"table": r.table, "relayPolicy": os(&i, "requestedIcePolicy").as_deref() == Some("relay"), "directPath": path == "rtc-direct", "allPolicy": os(&i, "requestedIcePolicy").as_deref() == Some("all"), "relayPath": path == "rtc-relay"}))
 }
 fn decide_ice(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
@@ -407,7 +412,7 @@ fn classify_paste_receipt(_: &AndroidSessionColdPolicy, r: SessionValueRequest) 
     let pasted = sent && ft == "image-pasted" && pr.as_deref() == Some(exp.as_str());
     let ec = js(&i, "errorCode");
     let matching_err = sent && ft == "error" && ["paste_image_failed","paste_image_no_pending","herdr_file_transfer_unsupported"].contains(&ec.as_str()) && (pr.as_deref().map_or(true, |x| x.is_empty()) || pr.as_deref() == Some(exp.as_str()));
-    let resolved = os(&i, "errorMessage").filter(|x| !x.is_empty()).or_else(|| os(&i, "errorCode").filter(|x| !x.is_empty())).unwrap_or_else(|| "paste_image_failed".to_string());
+    let resolved = os(&i, "errorMessage").filter(|x| !x.is_empty()).or(os(&i, "errorCode").filter(|x| !x.is_empty())).unwrap_or("paste_image_failed".to_string());
     Ok(json!({"table": r.table, "sent": sent, "pasted": pasted, "error": matching_err, "resolved": resolved}))
 }
 fn decide_paste_receipt(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
@@ -427,8 +432,8 @@ fn classify_http_eligibility(_: &AndroidSessionColdPolicy, r: SessionValueReques
     let path = os(&i, "resolvedPath").unwrap_or_default();
     let reachable = jb(&i, "hasSession") && !host.is_empty() && valid_port && path != "rtc-relay" && path != "rtc-direct" && jb(&i, "hasFetchFn");
     let bracketed = host.contains(':') && !host.starts_with('[');
-    let rendered_host = bracketed.then(|| format!("[{host}]")).unwrap_or_else(|| host.clone());
-    let formatted = reachable.then(|| format!("{rendered_host}:{port}")).unwrap_or_default();
+    let rendered_host = mux::mux2_lazy(bracketed, (), |_| format!("[{host}]"), |_| host.clone());
+    let formatted = mux::mux2_lazy(reachable, (), |_| Some( format!("{rendered_host}:{port}")), |_| None).unwrap_or_default();
     Ok(json!({"table": r.table, "reachable": reachable, "exceeds": ji(&i, "totalBytes") > ji(&i, "chunkThresholdBytes"), "formatted": formatted}))
 }
 fn decide_http_eligibility(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
@@ -468,15 +473,14 @@ fn classify_socket_failure(_: &AndroidSessionColdPolicy, r: SessionValueRequest)
     let rt = i.get("targetRuntime").filter(|v| !v.is_null());
     let fs = i.get("failedSocket").cloned().unwrap_or(Value::Null);
     let exact = ob(&i, "exactSocketMatch")
-        .unwrap_or_else(|| rt.map_or(false, |t| t.get("terminalTransport").map_or(false, |v| v == &fs)));
-    let session_ids = i.get("sessionIds").or_else(|| rt.and_then(|t| t.get("sessionIds")));
-    let anchor = exact
-        .then(|| {
+        .unwrap_or(rt.map_or(false, |t| t.get("terminalTransport").map_or(false, |v| v == &fs)));
+    let session_ids = i.get("sessionIds").or(rt.and_then(|t| t.get("sessionIds")));
+    let anchor = mux::mux2_lazy(exact, (), |_| Some( {
             session_ids
                 .and_then(Value::as_array)
                 .and_then(|a| a.iter().find(|v| v.as_str().map_or(false, |s| !s.trim().is_empty())))
                 .cloned()
-        })
+        }), |_| None)
         .flatten();
     Ok(json!({"table": r.table, "exact": exact, "hasAnchor": anchor.is_some(), "anchor": anchor.unwrap_or(Value::Null)}))
 }
@@ -502,7 +506,7 @@ fn classify_open_intent(_: &AndroidSessionColdPolicy, r: SessionValueRequest) ->
 fn decide_open_intent(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick(&table_of(&f), |x| rb(x, "isRexBackend", jb(&f, "rex")) && rb(x, "hasIdentityDefined", jb(&f, "defined")) && rb(x, "isIdentityNonBlank", jb(&f, "nonBlank")) && rb(x, "hasBackendDefined", jb(&f, "backend")))?;
     let outcome = js(&row, "outcome");
-    let reason = (outcome == "reject-rex-missing-identity").then_some("missing-identity").or_else(|| (outcome == "reject-blank-identity").then_some("blank-identity")).or_else(|| (outcome == "reject-missing-backend").then_some("missing-backend"));
+    let reason = (outcome == "reject-rex-missing-identity").then_some("missing-identity").or((outcome == "reject-blank-identity").then_some("blank-identity")).or((outcome == "reject-missing-backend").then_some("missing-backend"));
     Ok(json!({"outcome": outcome, "failureReason": reason, "existingOnly": outcome == "admit-exact-existing"}))
 }
 fn classify_opened(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
@@ -526,14 +530,14 @@ fn classify_ready(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Resul
 fn decide_ready(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
     let row = pick(&table_of(&f), |x| rb(x, "hasPrioritySessionId", jb(&f, "hasPriority")) && rb(x, "hasOpeningChannels", jb(&f, "hasOpening")))?;
     let action = js(&row, "action");
-    let resolved = f.get("matched").filter(|v| !v.is_null()).or_else(|| f.get("first").filter(|v| !v.is_null())).cloned().unwrap_or(Value::Null);
-    let failure = (action == "fail-missing-priority-session").then_some("missing active session for terminal mux channel priority").or_else(|| (action == "fail-no-opening-channels").then_some("active session is not opening on terminal mux target"));
+    let resolved = f.get("matched").filter(|v| !v.is_null()).or(f.get("first").filter(|v| !v.is_null())).cloned().unwrap_or(Value::Null);
+    let failure = (action == "fail-missing-priority-session").then_some("missing active session for terminal mux channel priority").or((action == "fail-no-opening-channels").then_some("active session is not opening on terminal mux target"));
     Ok(json!({"action": action, "resolvedPrioritySessionId": resolved, "failureMessage": failure}))
 }
 
 // --- orchestration ---
 fn classify_signal_sweep(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let gen = i.get("networkGeneration").filter(|v| !v.is_null()).map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_else(|| "unknown".into());
+    let i = r.input; let gen = i.get("networkGeneration").filter(|v| !v.is_null()).map(|v| v.as_str().map(str::to_string).unwrap_or(v.to_string())).unwrap_or("unknown".into());
     Ok(json!({"table": r.table, "foreground": js(&i, "source") == "foreground-resume", "changed": ob(&i, "fingerprintChanged") == Some(true), "wake": ob(&i, "connected") == Some(true) || js(&i, "source") == "foreground-resume", "generationFailureMessage": format!("client network generation changed to {gen}")}))
 }
 fn decide_signal_sweep(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {

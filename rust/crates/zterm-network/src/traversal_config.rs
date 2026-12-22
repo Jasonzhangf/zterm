@@ -12,6 +12,7 @@ use crate::endpoint_host::{
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,11 +200,11 @@ fn normalize_path_priority(cold: &TraversalConfigColdPolicy, input: &[String]) -
         .iter()
         .filter(|path| known_path(cold, path.as_str()))
         .for_each(|path| {
-            (!next.contains(path)).then(|| next.push(path.clone()));
+            mux::mux2_lazy((!next.contains(path)), (), |_| Some( next.push(path.clone())), |_| None);
         });
     cold.default_path_priority.iter().for_each(|rule| {
         let path = rule.path.to_string();
-        (!next.contains(&path)).then(|| next.push(path));
+        mux::mux2_lazy((!next.contains(&path)), (), |_| Some( next.push(path)), |_| None);
     });
     next
 }
@@ -215,9 +216,11 @@ fn resolve_path_order_value(cold: &TraversalConfigColdPolicy, request: &Traversa
             .map(|rule| rule.path.to_string())
             .collect::<Vec<String>>()
     };
-    cmp::eq(request.mode.as_str(), "auto")
-        .then(default_paths)
-        .unwrap_or_else(|| normalize_path_priority(cold, request.path_priority.as_deref().unwrap_or(&[])))
+    mux::mux2_owned(
+        cmp::eq(request.mode.as_str(), "auto"),
+        default_paths(),
+        normalize_path_priority(cold, request.path_priority.as_deref().unwrap_or(&[])),
+    )
 }
 
 fn normalize_transport_mode_value(request: &TraversalTransportModeRequest) -> String {
@@ -225,10 +228,9 @@ fn normalize_transport_mode_value(request: &TraversalTransportModeRequest) -> St
     let settings = request.settings_mode.as_deref().unwrap_or("");
     let target_valid = logic::or(cmp::eq(target, "websocket"), cmp::eq(target, "webrtc"));
     let settings_valid = logic::or(cmp::eq(settings, "websocket"), cmp::eq(settings, "webrtc"));
-    target_valid
-        .then(|| target.to_string())
-        .or_else(|| settings_valid.then(|| settings.to_string()))
-        .unwrap_or_else(|| "auto".to_string())
+    mux::mux2_lazy(target_valid, (), |_| Some( target.to_string()), |_| None)
+        .or(mux::mux2_lazy(settings_valid, (), |_| Some( settings.to_string()), |_| None))
+        .unwrap_or("auto".to_string())
 }
 
 fn parse_ipv4_octets_pub(host: &str) -> Option<[u8; 4]> {
@@ -248,8 +250,7 @@ fn is_likely_ipv6_host_value(host: Option<&str>) -> bool {
     let lower = value.to_lowercase();
     let bracketed_raw = logic::and(value.starts_with('['), value.ends_with(']'));
     let has_scheme = lower.contains("://");
-    let scheme_host = has_scheme
-        .then(|| extract_url_host(value))
+    let scheme_host = mux::mux2_lazy(has_scheme, (), |_| Some( extract_url_host(value)), |_| None)
         .flatten()
         .map(|parsed| parsed.contains(':'))
         .unwrap_or(false);
@@ -269,19 +270,16 @@ fn infer_direct_path_value(cold: &TraversalConfigColdPolicy, host: Option<&str>)
         is_loopback_host_value(&cold.endpoint_host, Some(value)),
     );
     let ipv6 = is_likely_ipv6_host_value(Some(value));
-    let result = tailscale
-        .then(|| "tailscale".to_string())
-        .or_else(|| lan.then(|| "lan".to_string()))
-        .or_else(|| ipv6.then(|| "ipv6".to_string()))
-        .or_else(|| (!value.is_empty()).then(|| "ipv4".to_string()));
+    let result = mux::mux2_lazy(tailscale, (), |_| Some( "tailscale".to_string()), |_| None)
+        .or(mux::mux2_lazy(lan, (), |_| Some( "lan".to_string()), |_| None))
+        .or(mux::mux2_lazy(ipv6, (), |_| Some( "ipv6".to_string()), |_| None))
+        .or(mux::mux2_lazy((!value.is_empty()), (), |_| Some( "ipv4".to_string()), |_| None));
     result
 }
 
 fn endpoint_matches_daemon_value(request: &TraversalEndpointDaemonMatchRequest) -> bool {
     let target_relay = trimmed(request.target_relay_host_id.as_deref());
-    let target = (!target_relay.is_empty())
-        .then(|| target_relay.to_string())
-        .unwrap_or_else(|| trimmed(request.target_daemon_host_id.as_deref()).to_string());
+    let target = mux::mux2_lazy((!target_relay.is_empty()), (), |_| target_relay.to_string(), |_| trimmed(request.target_daemon_host_id.as_deref()).to_string());
     let endpoint = trimmed(request.endpoint_relay_host_id.as_deref());
     logic::or(
         logic::or(target.is_empty(), endpoint.is_empty()),
@@ -313,13 +311,10 @@ fn allowed_auto_ws_value(cold: &TraversalConfigColdPolicy, request: &TraversalAu
 
 fn derive_stun_url(turn_url: &str) -> Option<String> {
     let lower = turn_url.to_lowercase();
-    let without_scheme = lower
-        .starts_with("turns:")
-        .then(|| format!("stuns:{}", &turn_url["turns:".len()..]))
-        .or_else(|| {
-            lower
-                .starts_with("turn:")
-                .then(|| format!("stun:{}", &turn_url["turn:".len()..]))
+    let without_scheme = mux::mux_opt_lazy(mux::mux2_lazy(lower
+        .starts_with("turns:"), (), |_| Some( format!("stuns:{}", &turn_url["turns:".len()..])), |_| None), |value| Some(value), || {
+            mux::mux2_lazy(lower
+                .starts_with("turn:"), (), |_| Some( format!("stun:{}", &turn_url["turn:".len()..])), |_| None)
         });
     without_scheme
         .map(|value| value.split('?').next().unwrap_or("").to_string())
@@ -334,35 +329,27 @@ fn derive_stun_url(turn_url: &str) -> Option<String> {
 
 fn turn_ice_value(request: &TraversalTurnIceRequest) -> Option<TraversalIceServerOutcome> {
     let relay_url = trimmed(request.relay_turn_url.as_deref());
-    let turn_url = (!relay_url.is_empty())
-        .then(|| relay_url.to_string())
-        .unwrap_or_else(|| trimmed(request.turn_server_url.as_deref()).to_string());
+    let turn_url = mux::mux2_lazy((!relay_url.is_empty()), (), |_| relay_url.to_string(), |_| trimmed(request.turn_server_url.as_deref()).to_string());
     let relay_user = trimmed(request.relay_turn_username.as_deref());
-    let username = (!relay_user.is_empty())
-        .then(|| relay_user.to_string())
-        .or_else(|| {
+    let username = mux::mux_opt_lazy(mux::mux2_lazy((!relay_user.is_empty()), (), |_| Some( relay_user.to_string()), |_| None), |value| Some(value), || {
             let fallback = trimmed(request.turn_username.as_deref());
-            (!fallback.is_empty()).then(|| fallback.to_string())
+            mux::mux2_lazy((!fallback.is_empty()), (), |_| Some( fallback.to_string()), |_| None)
         });
     let relay_credential = request.relay_turn_credential.as_deref().unwrap_or("");
-    let credential = (!relay_credential.is_empty())
-        .then(|| relay_credential.to_string())
-        .or_else(|| {
+    let credential = mux::mux_opt_lazy(mux::mux2_lazy((!relay_credential.is_empty()), (), |_| Some( relay_credential.to_string()), |_| None), |value| Some(value), || {
             let fallback = request.turn_credential.as_deref().unwrap_or("");
-            (!fallback.is_empty()).then(|| fallback.to_string())
+            mux::mux2_lazy((!fallback.is_empty()), (), |_| Some( fallback.to_string()), |_| None)
         });
-    (!turn_url.is_empty()).then(|| TraversalIceServerOutcome {
+    mux::mux2_lazy((!turn_url.is_empty()), (), |_| Some( TraversalIceServerOutcome {
         urls: turn_url,
         username,
         credential,
-    })
+    }), |_| None)
 }
 
 fn direct_ice_value(cold: &TraversalConfigColdPolicy, request: &TraversalDirectIceRequest) -> Vec<TraversalIceServerOutcome> {
     let relay_url = trimmed(request.relay_turn_url.as_deref());
-    let turn_url = (!relay_url.is_empty())
-        .then(|| relay_url.to_string())
-        .unwrap_or_else(|| trimmed(request.turn_server_url.as_deref()).to_string());
+    let turn_url = mux::mux2_lazy((!relay_url.is_empty()), (), |_| relay_url.to_string(), |_| trimmed(request.turn_server_url.as_deref()).to_string());
     let derived = derive_stun_url(&turn_url).into_iter().map(|urls| TraversalIceServerOutcome {
         urls,
         username: None,

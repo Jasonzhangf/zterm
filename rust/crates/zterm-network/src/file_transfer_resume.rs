@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 pub const EMPTY_PREFIX_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -224,13 +225,10 @@ fn download_chunk_gate_value(request: &DownloadChunkGateRequest) -> DownloadChun
         .existing_data
         .as_deref()
         .map_or(false, |existing| existing == request.incoming_data.as_deref().unwrap_or("\u{0}"));
-    let duplicate_outcome = duplicate_same
-        .then(|| ignore_duplicate.clone())
-        .unwrap_or_else(|| reject_conflict.clone());
-    let existing_outcome = request
+    let duplicate_outcome = mux::mux2_lazy(duplicate_same, (), |_| ignore_duplicate.clone(), |_| reject_conflict.clone());
+    let existing_outcome = mux::mux2_lazy(request
         .existing_data
-        .is_some()
-        .then(|| duplicate_outcome);
+        .is_some(), (), |_| Some( duplicate_outcome), |_| None);
     let data_ok = logic::and(
         request.incoming_data.is_some(),
         request.decoded_length.is_some(),
@@ -243,20 +241,15 @@ fn download_chunk_gate_value(request: &DownloadChunkGateRequest) -> DownloadChun
             logic::and(request.total_bytes.is_some(), received + decoded <= total),
         )
     });
-    let fresh_outcome = data_ok
-        .then(|| size_ok.then(|| accept.clone()).unwrap_or_else(|| reject_too_large.clone()))
-        .unwrap_or_else(|| reject_data.clone());
+    let fresh_outcome = mux::mux2_lazy(data_ok, (), |_| mux::mux2_lazy(size_ok, (), |_| accept.clone(), |_| reject_too_large.clone()), |_| reject_data.clone());
     let valid_outcome = existing_outcome
-        .unwrap_or_else(|| fresh_outcome.clone());
-    index_ok
-        .then(|| valid_outcome)
-        .unwrap_or_else(|| reject_index.clone())
+        .unwrap_or(fresh_outcome.clone());
+    mux::mux2_lazy(index_ok, (), |_| valid_outcome, |_| reject_index.clone())
 }
 
 fn select_resume_event_value(state: &str) -> Option<String> {
-    cmp::eq(state, "PAUSED")
-        .then(|| "RESUME".to_string())
-        .or_else(|| cmp::eq(state, "ERROR").then(|| "RETRY".to_string()))
+    mux::mux2_lazy(cmp::eq(state, "PAUSED"), (), |_| Some( "RESUME".to_string()), |_| None)
+        .or(mux::mux2_lazy(cmp::eq(state, "ERROR"), (), |_| Some( "RETRY".to_string()), |_| None))
 }
 
 fn compute_percent_value(request: &ComputeTransferPercentRequest) -> f64 {
@@ -273,11 +266,9 @@ fn resolve_parent_directory_value(dir_path: &str) -> Option<String> {
     let parent = trimmed
         .rsplit_once('/')
         .map(|(head, _)| {
-            (!head.is_empty())
-                .then(|| head.to_string())
-                .unwrap_or_else(|| "/".to_string())
+            mux::mux2_lazy((!head.is_empty()), (), |_| head.to_string(), |_| "/".to_string())
         })
-        .unwrap_or_else(|| "/".to_string());
+        .unwrap_or("/".to_string());
     (!trimmed.is_empty()).then_some(parent)
 }
 

@@ -294,15 +294,12 @@ fn enabled_reason(
         "transport backpressured".to_string(),
         format!("transport={state}, channel={channel}"),
     );
-    (kind == OP_REASON_CONNECT)
-        .then(|| format!("already in {state}"))
-        .or_else(|| {
-            (kind == OP_REASON_OPEN_CHANNEL)
-                .then(|| format!("cannot open channel in transport={state}, channel={channel}"))
+    mux::mux_opt_lazy(mux::mux2_lazy((kind == OP_REASON_CONNECT), (), |_| Some( format!("already in {state}")), |_| None), |value| Some(value), || {
+            mux::mux2_lazy((kind == OP_REASON_OPEN_CHANNEL), (), |_| Some( format!("cannot open channel in transport={state}, channel={channel}")), |_| None)
         })
-        .or_else(|| (kind == OP_REASON_SEND_FRAME).then_some(send_reason))
-        .or_else(|| (kind == OP_REASON_CLOSE_CHANNEL).then(|| "channel not open".to_string()))
-        .or_else(|| (kind == OP_REASON_DISCONNECT).then(|| format!("already {state}")))
+        .or((kind == OP_REASON_SEND_FRAME).then_some(send_reason))
+        .or(mux::mux2_lazy((kind == OP_REASON_CLOSE_CHANNEL), (), |_| Some( "channel not open".to_string()), |_| None))
+        .or(mux::mux2_lazy((kind == OP_REASON_DISCONNECT), (), |_| Some( format!("already {state}")), |_| None))
         .unwrap_or_default()
 }
 
@@ -331,8 +328,7 @@ fn chip_decide_enabled_ops(
             ClientTransportMuxEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled)
-                    .then(|| enabled_reason(rule.reason, &request.memory, &request.ctx)),
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( enabled_reason(rule.reason, &request.memory, &request.ctx)), |_| None),
             }
         })
         .collect();
@@ -463,7 +459,7 @@ fn remove_channel(
 fn generation_label(generation: Option<f64>) -> String {
     generation
         .map(|value| format!("{value}"))
-        .unwrap_or_else(|| "?".to_string())
+        .unwrap_or("?".to_string())
 }
 
 fn reduce_transition(
@@ -481,7 +477,7 @@ fn reduce_transition(
     let mut should_drop_phantom_channel_id: Option<String> = None;
     let is_action = |action: u8| rule.action == action;
 
-    let _ = is_action(ACTION_CONNECT).then(|| {
+    let _ = mux::mux2_lazy(is_action(ACTION_CONNECT), (), |_| Some( {
         next.transport_state = rule.to.to_string();
         next.generation = memory.generation + 1.0;
         next.channels.clear();
@@ -489,24 +485,24 @@ fn reduce_transition(
         next.last_error = None;
         reason = "发起新一轮物理连接".to_string();
         should_reset_all_channels = true;
-    });
-    let _ = is_action(ACTION_TRANSPORT_OPENED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_TRANSPORT_OPENED), (), |_| Some( {
         next.transport_state = rule.to.to_string();
         next.entered_state_at_ms = now_ms;
         next.last_error = None;
         reason = "物理传输已建立".to_string();
-    });
-    let _ = is_action(ACTION_BACKPRESSURE_HIGH).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_BACKPRESSURE_HIGH), (), |_| Some( {
         next.transport_state = rule.to.to_string();
         next.entered_state_at_ms = now_ms;
         reason = "发送队列触及高水位，进入背压暂停下发（不重连）".to_string();
-    });
-    let _ = is_action(ACTION_BACKPRESSURE_CLEARED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_BACKPRESSURE_CLEARED), (), |_| Some( {
         next.transport_state = rule.to.to_string();
         next.entered_state_at_ms = now_ms;
         reason = "发送队列回落低水位，恢复发送".to_string();
-    });
-    let _ = is_action(ACTION_TRANSPORT_CLOSED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_TRANSPORT_CLOSED), (), |_| Some( {
         next.transport_state = rule.to.to_string();
         next.channels.clear();
         next.entered_state_at_ms = now_ms;
@@ -515,18 +511,18 @@ fn reduce_transition(
             .reason
             .clone()
             .filter(|text| !text.is_empty())
-            .unwrap_or_else(|| "物理传输已关闭，清空全部 mux channel".to_string());
+            .unwrap_or("物理传输已关闭，清空全部 mux channel".to_string());
         should_reset_all_channels = true;
-    });
-    let _ = is_action(ACTION_CHANNEL_OPEN_START).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_CHANNEL_OPEN_START), (), |_| Some( {
         next = set_channel_state(memory, &channel_id, CHANNEL_OPENING);
         reason = format!("打开 mux channel {channel_id}");
-    });
-    let _ = is_action(ACTION_CHANNEL_OPEN_ACK).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_CHANNEL_OPEN_ACK), (), |_| Some( {
         next = set_channel_state(memory, &channel_id, CHANNEL_OPEN);
         reason = format!("mux channel {channel_id} 已就绪");
-    });
-    let _ = is_action(ACTION_CHANNEL_OPEN_FAILED).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_CHANNEL_OPEN_FAILED), (), |_| Some( {
         next = remove_channel(memory, &channel_id);
         next.last_error = event.reason.clone();
         reason = format!(
@@ -534,16 +530,16 @@ fn reduce_transition(
             event.reason.clone().unwrap_or_default()
         );
         should_drop_phantom_channel_id =
-            logic::not(channel_id.is_empty()).then(|| channel_id.clone());
-    });
-    let _ = is_action(ACTION_CHANNEL_CLOSE).then(|| {
+            mux::mux2_lazy(logic::not(channel_id.is_empty()), (), |_| Some( channel_id.clone()), |_| None);
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_CHANNEL_CLOSE), (), |_| Some( {
         next = remove_channel(memory, &channel_id);
         reason = format!("关闭 mux channel {channel_id}");
-    });
+    }), |_| None);
 
     let stale = is_action(ACTION_STALE_REFUSE);
     let ok = logic::not(stale);
-    let plan = ok.then(|| ClientTransportMuxTransitionPlan {
+    let plan = mux::mux2_lazy(ok, (), |_| Some( ClientTransportMuxTransitionPlan {
         from_transport_state: memory.transport_state.clone(),
         next_transport_state: next.transport_state.clone(),
         event_type: event_type.to_string(),
@@ -551,17 +547,17 @@ fn reduce_transition(
         should_reset_all_channels,
         reason,
         next_memory: next,
-    });
+    }), |_| None);
     ClientTransportMuxTransitionOutcome {
         ok,
         plan,
-        reason: stale.then(|| {
+        reason: mux::mux2_lazy(stale, (), |_| Some( {
             format!(
                 "stale generation {} ignored (active generation {})",
                 generation_label(event.generation),
                 memory.generation
             )
-        }),
+        }), |_| None),
     }
 }
 
@@ -582,21 +578,25 @@ fn chip_decide_transition(
         },
         |rule| Ok(*rule),
     );
-    let outcome = matched
-        .map(|rule| reduce_transition(&rule, &facts))
-        .or_else(|err| {
-            (err == "TABLE_NO_MATCH")
-                .then(|| ClientTransportMuxTransitionOutcome {
+    let outcome = mux::mux_result_lazy(
+        matched,
+        |rule| Ok(reduce_transition(&rule, &facts)),
+        |err| {
+            mux::mux2_owned(
+                err == "TABLE_NO_MATCH",
+                Ok(ClientTransportMuxTransitionOutcome {
                     ok: false,
                     plan: None,
                     reason: Some(format!(
                         "{} invalid in {}",
                         facts.event.event_type, facts.memory.transport_state
                     )),
-                })
-                .ok_or(err)
-        })
-        .map_err(str::to_string)?;
+                }),
+                Err(err),
+            )
+        },
+    )
+    .map_err(str::to_string)?;
     Ok(outcome)
 }
 
