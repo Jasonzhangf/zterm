@@ -72,6 +72,17 @@ type HarmonyImeWindow = Window & {
   };
 };
 
+const DIRECT_IME_SENTINEL = '\u200b';
+
+function resetDirectImeProxyValue(el: HTMLTextAreaElement) {
+  el.value = DIRECT_IME_SENTINEL;
+  try {
+    el.setSelectionRange(1, 1);
+  } catch {
+    // ignore selection errors on detached inputs
+  }
+}
+
 function showKeyboard() {
   const bridge = keyboardBridge();
   if (bridge?.show) bridge.show();
@@ -300,6 +311,8 @@ export function RemoteWindowBottomDocks({
     lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
   }, [workspace, draftKey, streamId, remoteTextInputFocusNonce, remoteTextInputBlurNonce]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const directImeProxyRef = useRef<HTMLTextAreaElement>(null);
+  const directImeComposingRef = useRef(false);
   const composerComposingRef = useRef(false);
   const lastComposerEnterHandledAtRef = useRef(0);
   const focusComposerOnOpen = useRef(false);
@@ -342,6 +355,7 @@ export function RemoteWindowBottomDocks({
     if (!inputDockExpanded) {
       return undefined;
     }
+    directImeProxyRef.current?.blur();
     void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
     return () => {
       void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
@@ -351,11 +365,16 @@ export function RemoteWindowBottomDocks({
   const summonDirectImeOnly = useCallback(() => {
     setInputDockExpanded(false);
     setPcKeyboardOpen(false);
+    const proxy = directImeProxyRef.current;
+    if (proxy && !inputBlocked) {
+      resetDirectImeProxyValue(proxy);
+      proxy.focus({ preventScroll: true });
+    }
     onRequestKeyboard();
     const bridge = keyboardBridge();
     if (bridge?.showRemoteIme) bridge.showRemoteIme();
     else showKeyboard();
-  }, [onRequestKeyboard, setInputDockExpanded]);
+  }, [inputBlocked, onRequestKeyboard, setInputDockExpanded]);
 
   useLayoutEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
@@ -407,6 +426,7 @@ export function RemoteWindowBottomDocks({
         el.blur();
       }
     }
+    directImeProxyRef.current?.blur();
     void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
     if (directImeInputRef.current) {
       void ImeAnchor?.hide?.()?.catch?.(() => undefined);
@@ -1224,24 +1244,93 @@ export function RemoteWindowBottomDocks({
     setInputDockExpanded(true);
   };
 
+  const flushDirectImeProxy = useCallback((el: HTMLTextAreaElement) => {
+    if (inputBlocked || inputDockExpanded) {
+      resetDirectImeProxyValue(el);
+      return;
+    }
+    const targetId = activeTarget.streamTargetId;
+    const raw = el.value;
+    if (raw === '') {
+      if (activeSessionId && streamId && sendInput) {
+        sendInput(activeSessionId, {
+          streamId,
+          targetId,
+          event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
+        });
+        sendInput(activeSessionId, {
+          streamId,
+          targetId,
+          event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
+        });
+      }
+      resetDirectImeProxyValue(el);
+      return;
+    }
+    const text = raw.replace(/\u200b/g, '');
+    resetDirectImeProxyValue(el);
+    if (!text) return;
+    const textKind = classifyHarmonyImeText(text);
+    if (decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo') {
+      const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
+      if (body) {
+        queuedOfflineSendsRef.current.push({
+          draftKey,
+          text: body,
+          sequence: `ime-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          targetId,
+          appendEnter: textKind === 'text-with-trailing-enter',
+        });
+        setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
+      }
+      return;
+    }
+    if (textKind === 'enter-only') {
+      dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+      return;
+    }
+    if (textKind === 'text-with-trailing-enter') {
+      const body = text.replace(/[\r\n]+$/, '');
+      if (body) {
+        const sent = dispatchRemoteWindowStandaloneText({
+          activeSessionId,
+          streamId,
+          targetId,
+          text: body,
+          sendInput,
+        });
+        if (!sent) {
+          setDialogTransferStatus('发送失败，请检查远端连接');
+          return;
+        }
+      }
+      dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+      return;
+    }
+    const sent = dispatchRemoteWindowStandaloneText({
+      activeSessionId,
+      streamId,
+      targetId,
+      text,
+      sendInput,
+    });
+    if (!sent) {
+      setDialogTransferStatus('发送失败，请检查远端连接');
+    }
+  }, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, inputDockExpanded, sendInput, streamId]);
+
   const triggerInputCornerToggle = () => {
     const action = decideRemoteWindowInputTriggerAction({
       inputOpen: inputDockExpanded,
       directImeInput: directImeInputRef.current,
       imeOpen,
     });
-    if (action === 'show-direct-ime') {
-      summonDirectImeOnly();
-      return;
-    }
-    if (action === 'hide-direct-ime') {
-      hideKeyboard();
-      void ImeAnchor?.hide?.()?.catch?.(() => undefined);
-      return;
+    if (action === 'open-composer') {
+      directImeProxyRef.current?.blur();
     }
     if (onToggleCorner) {
       focusComposerRemoteTriggeredRef.current = false;
-      focusComposerOnOpen.current = true;
+      focusComposerOnOpen.current = action === 'open-composer';
       // Commit before the trusted tap returns. onRequestKeyboard targets
       // the terminal's direct IME anchor and would steal composer focus.
       flushSync(() => {
@@ -1353,6 +1442,79 @@ export function RemoteWindowBottomDocks({
 
   return (
     <>
+      <textarea
+        ref={directImeProxyRef}
+        data-testid="remote-window-direct-ime-proxy"
+        data-no-drag="true"
+        aria-hidden="true"
+        tabIndex={-1}
+        readOnly={Boolean(inputBlocked)}
+        defaultValue={DIRECT_IME_SENTINEL}
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoComplete="off"
+        spellCheck={false}
+        enterKeyHint="send"
+        inputMode="text"
+        onCompositionStart={() => {
+          directImeComposingRef.current = true;
+        }}
+        onCompositionEnd={(event) => {
+          directImeComposingRef.current = false;
+          flushDirectImeProxy(event.currentTarget);
+        }}
+        onChange={(event) => {
+          if (!directImeComposingRef.current) {
+            flushDirectImeProxy(event.currentTarget);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (directImeComposingRef.current || inputBlocked) return;
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            dispatchRemoteWindowStandaloneEnter({
+              activeSessionId,
+              streamId,
+              targetId: activeTarget.streamTargetId,
+              sendInput,
+            });
+            resetDirectImeProxyValue(event.currentTarget);
+          } else if (event.key === 'Backspace') {
+            event.preventDefault();
+            if (activeSessionId && streamId && sendInput) {
+              sendInput(activeSessionId, {
+                streamId,
+                targetId: activeTarget.streamTargetId,
+                event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
+              });
+              sendInput(activeSessionId, {
+                streamId,
+                targetId: activeTarget.streamTargetId,
+                event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
+              });
+            }
+            resetDirectImeProxyValue(event.currentTarget);
+          }
+        }}
+        style={{
+          position: 'fixed',
+          left: 0,
+          bottom: 0,
+          width: 1,
+          height: 1,
+          opacity: 0,
+          pointerEvents: 'none',
+          border: 0,
+          padding: 0,
+          margin: 0,
+          resize: 'none',
+          background: 'transparent',
+          color: 'transparent',
+          caretColor: 'transparent',
+          fontSize: 16,
+          zIndex: -1,
+        }}
+      />
       <input
         ref={dialogImageInputRef}
         type="file"
@@ -2344,7 +2506,7 @@ export function RemoteWindowBottomDocks({
                 type="button"
                 data-testid="remote-window-direct-ime-toggle"
                 aria-pressed={directImeInput}
-                title="开启后点击远端输入框或右下角输入图标仅弹系统输入法（可在工具中打开草稿输入框或关闭直输）"
+                title="开启后点击远端输入框仅弹系统输入法（点右下角输入图标仍打开此框）"
                 onClick={() => {
                   const next = !directImeInput;
                   setDirectImeInputPersisted(next);

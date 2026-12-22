@@ -610,7 +610,6 @@ pub(crate) fn requested_surface_lost(
         .ok()
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
 /// capacity-bounded row-major placement, LRU eviction, one-click relayout, and
 /// continuous bounds monitoring.
