@@ -185,6 +185,10 @@ import {
   type MacBindPaneHostMode,
 } from '../operators/mac-source-policy';
 import {
+  restoreMacSessionTwoLayer,
+  serializeMacSessionTwoLayer,
+} from './workspace/mac-session-layout-persistence';
+import {
   materializeMultiPaneBatchInWorkbench,
   type MacNewTabBatchItem,
   type MacNewTabBatchPreset,
@@ -333,78 +337,7 @@ const MAC_APP_TABS_LAST_SESSION_KEY = `${MAC_APP_TABS_LAYOUT_PREFIX}last-session
 const lastSavedAppTabsJsonByKey = new Map<string, string>();
 
 export function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs']>): NonNullable<MacWorkbenchState['appTabs']> {
-  // Strip ephemeral runtime tiled-slot crop rects on restart so Fullscreen Desktop
-  // is never cropped by a stale previous-session slot, and never restore fullscreen-app mode.
-  // Preserve per-pane remoteStreamTargetId / remoteStreamIsolation / remoteStreamSelectedTargetIds
-  // and keep remoteStreamSourceKey only when the referenced primary tab still exists.
-  return appTabs.map((appTab) => {
-    const validPrimaryTabIds = new Set(
-      appTab.workspace.panes.flatMap((pane) =>
-        pane.tabs
-          .filter((tab) => tab.kind === 'remote-stream' && !tab.remoteStreamSourceKey)
-          .map((tab) => tab.id),
-      ),
-    );
-    const sanitizeTab = (tab: MacWorkbenchTab): MacWorkbenchTab => {
-      if (tab.kind !== 'remote-stream') return tab;
-      const sourceKind = resolveMacRemoteStreamSourceKind(tab);
-      const isNonGroup = sourceKind !== 'group';
-      const keepSourceKey = Boolean(
-        !isNonGroup
-        && tab.remoteStreamSourceKey
-        && tab.remoteStreamIsolation !== 'standalone'
-        && validPrimaryTabIds.has(tab.remoteStreamSourceKey),
-      );
-      const preserveSingleSelection = sourceKind === 'standalone'
-        && (tab.remoteStreamSelectedTargetIds?.length ?? 0) === 1;
-      const preserveSingleApps = sourceKind === 'standalone'
-        && (tab.remoteStreamSelectedApps?.length ?? 0) === 1;
-      return {
-        ...tab,
-        remoteStreamSourceKind: sourceKind,
-        remoteStreamSlot: undefined,
-        remoteStreamSourceKey: keepSourceKey ? tab.remoteStreamSourceKey : undefined,
-        remoteStreamSelectedTargetIds: preserveSingleSelection
-          ? tab.remoteStreamSelectedTargetIds
-          : (isNonGroup || keepSourceKey) ? undefined : tab.remoteStreamSelectedTargetIds,
-        remoteStreamSelectedApps: preserveSingleApps
-          ? tab.remoteStreamSelectedApps
-          : (isNonGroup || keepSourceKey) ? undefined : tab.remoteStreamSelectedApps,
-        remoteStreamIsolation: isNonGroup ? 'standalone' : tab.remoteStreamIsolation,
-        remoteStreamMode: sourceKind === 'fullscreen'
-          ? 'desktop'
-          : (tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode),
-      };
-    };
-    const sanitizeTree = (node?: MacWorkbenchState['paneTreeRoot']): MacWorkbenchState['paneTreeRoot'] => {
-      if (!node) return node;
-      if (node.type === 'leaf') {
-        return {
-          ...node,
-          pane: {
-            ...node.pane,
-            tabs: node.pane.tabs.map(sanitizeTab),
-          },
-        };
-      }
-      return {
-        ...node,
-        first: sanitizeTree(node.first)!,
-        second: sanitizeTree(node.second)!,
-      };
-    };
-    return {
-      ...appTab,
-      paneTreeRoot: sanitizeTree(appTab.paneTreeRoot),
-      workspace: {
-        ...appTab.workspace,
-        panes: appTab.workspace.panes.map((pane) => ({
-          ...pane,
-          tabs: pane.tabs.map(sanitizeTab),
-        })),
-      },
-    };
-  });
+  return restoreMacSessionTwoLayer({ appTabs })?.appTabs ?? [];
 }
 function createMacAppTabsLayoutCell(windowId: string) {
   return createStorageSchemaTable({
@@ -414,11 +347,15 @@ function createMacAppTabsLayoutCell(windowId: string) {
       fallback: null as { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null,
       parse: (raw) => {
         if (!raw) return null;
-        const parsed = JSON.parse(raw) as { appTabs?: MacWorkbenchState['appTabs']; activeAppTabId?: string };
-        if (!Array.isArray(parsed?.appTabs) || parsed.appTabs.length === 0) return null;
-        return { appTabs: sanitizeRestoredAppTabs(parsed.appTabs), activeAppTabId: parsed.activeAppTabId };
+        return restoreMacSessionTwoLayer(JSON.parse(raw));
       },
-      serialize: (value) => (value ? JSON.stringify(value) : null),
+      serialize: (value) => {
+        if (!value?.appTabs?.length) return null;
+        return JSON.stringify(serializeMacSessionTwoLayer({
+          appTabs: value.appTabs,
+          activeAppTabId: value.activeAppTabId,
+        }));
+      },
     },
   }).layout;
 }
@@ -2194,17 +2131,18 @@ export function MacAppShell(props: MacAppShellProps) {
                 </div>
               );
             })}
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-app-tab-add"
+              aria-label="新建标签页"
+              title="新建标签页 (Cmd+T)"
+              style={{ flexShrink: 0 }}
+              onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
+            >
+              +
+            </button>
           </div>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-app-tab-add"
-            aria-label="新建标签页"
-            title="新建标签页 (Cmd+T)"
-            onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
-          >
-            +
-          </button>
         </div>
 
         <span className="mac-topbar-divider" aria-hidden="true" />
@@ -2225,66 +2163,6 @@ export function MacAppShell(props: MacAppShellProps) {
             <span className="mac-action-label">主机</span>
             <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
           </button>
-          {serverDirectoryProjection.servers.slice(0, 6).map((server) => {
-            const supportsStream = server.supportsStream ?? resolveHostStreamCapability({
-              platform: server.platform,
-              daemonVersion: server.daemonVersion,
-            });
-            const activePaneTarget = activeTab ? resolveTabTarget(activeTab, hosts) : undefined;
-            const isCurrentServer = Boolean(
-              (activeTab?.persistedHostId && (activeTab.persistedHostId === server.primaryHostId || activeTab.persistedHostId === server.id))
-              || (activePaneTarget && server.targetHost && activePaneTarget.bridgeHost === server.targetHost),
-            );
-            return (
-              <div
-                key={server.id}
-                className="mac-quick-server-pill"
-                data-testid={`mac-quick-server-pill-${server.id}`}
-                data-active={isCurrentServer ? 'true' : 'false'}
-              >
-                <button
-                  type="button"
-                  title={`${server.name} (${server.endpointLabel}) · 点击在当前分屏快速切换此服务器`}
-                  onClick={() => {
-                    setSelectedServerId(server.id);
-                    const hostObj = resolveHostForServer(server);
-                    const targetPaneId = workbench.workspace.activePaneId;
-                    const preferStream = supportsStream && (activeTab?.kind === 'remote-stream' || !activeTab);
-                    handleBindPaneHost(targetPaneId, hostObj, preferStream ? 'remote-stream' : 'tui');
-                  }}
-                >
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 999,
-                      background: server.isOnline ? '#22c55e' : '#64748b',
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span style={{ maxWidth: 88, overflow: 'hidden', textOverflow: 'ellipsis' }}>{server.name}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid={`mac-quick-server-split-${server.id}`}
-                  title={`在右侧新分屏打开 ${server.name} 的${supportsStream ? '桌面/应用' : '终端'}`}
-                  onClick={() => {
-                    setSelectedServerId(server.id);
-                    const hostObj = resolveHostForServer(server);
-                    handleSplitAndBindPaneHost(
-                      workbench.workspace.activePaneId,
-                      hostObj,
-                      supportsStream ? 'remote-stream' : 'tui',
-                    );
-                  }}
-                  style={{ opacity: 0.72, padding: '2px 4px', fontSize: 10 }}
-                >
-                  ◫
-                </button>
-              </div>
-            );
-          })}
         </div>
 
         <span className="mac-topbar-divider" aria-hidden="true" />

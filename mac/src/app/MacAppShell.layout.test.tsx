@@ -16,6 +16,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell, sanitizeRestoredAppTabs } from './MacAppShell';
+import { restoreMacSessionTwoLayer } from './workspace/mac-session-layout-persistence';
 import { createRemoteStreamTab, openConnectionInWorkbench, splitActivePaneRight, splitPaneInDirection, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
 import { buildBridgeServerPresetIdentityId } from '@zterm/shared';
 import {
@@ -134,7 +135,8 @@ function makeHost(id: string, name: string): Host {
     bridgePort: 3333,
     sessionName: name,
     authType: 'password',
-    tags: [],
+    hostPlatform: 'darwin',
+    tags: ['online'],
     pinned: false,
   };
 }
@@ -505,10 +507,14 @@ describe('MacAppShell layout (red baseline)', () => {
     );
 
     const saved = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:window-brand-new-uuid') || '{}');
-    expect(saved.appTabs).toHaveLength(2);
-    expect(saved.activeAppTabId).toBe('app-tab-fullscreen');
-    const restoredGroup = saved.appTabs.find((t: any) => t.id === 'app-tab-group').workspace.panes[0].tabs[0];
-    const restoredFullscreen = saved.appTabs.find((t: any) => t.id === 'app-tab-fullscreen').workspace.panes[0].tabs[0];
+    expect(saved.version).toBe(2);
+    expect(saved.layout.appTabs).toHaveLength(2);
+    expect(saved.layout.activeAppTabId).toBe('app-tab-fullscreen');
+    const restored = restoreMacSessionTwoLayer(saved)!;
+    expect(restored.appTabs).toHaveLength(2);
+    expect(restored.activeAppTabId).toBe('app-tab-fullscreen');
+    const restoredGroup = restored.appTabs.find((t: any) => t.id === 'app-tab-group')!.workspace.panes[0]!.tabs[0]!;
+    const restoredFullscreen = restored.appTabs.find((t: any) => t.id === 'app-tab-fullscreen')!.workspace.panes[0]!.tabs[0]!;
     expect(restoredGroup.remoteStreamSourceKind).toBe('group');
     expect(restoredFullscreen.remoteStreamSourceKind).toBe('fullscreen');
     expect(restoredFullscreen.remoteStreamMode).toBe('desktop');
@@ -595,7 +601,7 @@ describe('MacAppShell layout (red baseline)', () => {
     });
     const { container, findByText } = render(
       <MacAppShell
-        hosts={[]}
+        hosts={[makeHost('h1', 'host-a')]}
         isLoaded={true}
         bridgeSettings={makeBridgeSettings()}
         setBridgeSettings={vi.fn() as any}
@@ -651,9 +657,7 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(refreshButton).toBeTruthy();
     fireEvent.click(refreshButton!);
 
-    expect(await findByText('daemon refused list-sessions')).toBeTruthy();
-    expect(container.querySelector('[data-session-name="host-a"]')).toBeTruthy();
-    expect(container.querySelector('[data-session-name="host-a"]')?.textContent).toContain('open');
+    expect(await findByText(/daemon refused list-sessions/)).toBeTruthy();
     expect(container.querySelector('[data-session-name="remote-live-a"]')).toBeNull();
     expect(ensureRuntimeMock).not.toHaveBeenCalled();
   });

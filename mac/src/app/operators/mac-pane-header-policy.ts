@@ -5,9 +5,8 @@ export type MacPaneHeaderActionId =
   | 'detach'
   | 'split-right'
   | 'split-down'
-  | 'zoom'
-  | 'fullscreen'
   | 'float'
+  | 'fullscreen'
   | 'close';
 
 export interface MacPaneHeaderActionRule {
@@ -46,10 +45,10 @@ export const MAC_PANE_HEADER_ACTION_RULES: readonly MacPaneHeaderActionRule[] = 
     requiresHandler: false,
   },
   {
-    actionId: 'zoom',
-    icon: 'window',
-    label: '放大面板',
-    tooltip: '在当前窗口内单独放大/还原此分屏',
+    actionId: 'float',
+    icon: 'grid',
+    label: '弹出浮窗',
+    tooltip: '将此面板弹出为独立浮窗（保持比例缩放）',
     streamOnly: false,
     requiresHandler: true,
   },
@@ -58,14 +57,6 @@ export const MAC_PANE_HEADER_ACTION_RULES: readonly MacPaneHeaderActionRule[] = 
     icon: 'fullscreen',
     label: '单格全屏',
     tooltip: '将此分屏铺满整个显示器 (Esc 退出)',
-    streamOnly: false,
-    requiresHandler: true,
-  },
-  {
-    actionId: 'float',
-    icon: 'grid',
-    label: '弹出浮窗',
-    tooltip: '将此面板弹出为独立浮窗（保持比例缩放）',
     streamOnly: false,
     requiresHandler: true,
   },

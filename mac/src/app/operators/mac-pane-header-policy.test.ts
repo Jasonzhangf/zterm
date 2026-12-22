@@ -16,9 +16,8 @@ describe('mac pane header & switcher policies', () => {
       'detach',
       'split-right',
       'split-down',
-      'zoom',
-      'fullscreen',
       'float',
+      'fullscreen',
       'close',
     ]);
     for (const row of MAC_PANE_HEADER_ACTION_RULES) {

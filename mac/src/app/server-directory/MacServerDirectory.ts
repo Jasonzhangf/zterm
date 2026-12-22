@@ -16,6 +16,7 @@ import {
   type RelayDirectoryDevice,
   type RelayEndpointCandidate,
 } from '@zterm/shared';
+import { resolveMacHostOnlineStatus } from '../operators/mac-host-visibility-policy';
 
 export const macHostThumbnailSignalChannel = createTypedSignalChannel<void>();
 
@@ -266,9 +267,6 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
     const identity = describeBridgePresetIdentity(server);
     const matchingHosts = input.hosts.filter((host) => serverFromHost(host).id === server.id);
     const pinned = matchingHosts.some((host) => Boolean(host.pinned));
-    const isOnline = refreshStates[server.id]?.status === 'ready'
-      || matchingHosts.some((host) => host.tags?.includes('online'))
-      || !matchingHosts.some((host) => host.tags?.includes('offline'));
     const lastConnected = matchingHosts.reduce((max, host) => Math.max(max, host.lastConnected || 0), 0);
     const primaryHost = matchingHosts.find((host) => host.name?.trim()) ?? matchingHosts[0];
     const targetDaemonId = primaryHost?.daemonHostId || primaryHost?.relayHostId || server.relayHostId;
@@ -278,15 +276,34 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
         Boolean(d.daemon?.hostId && d.daemon.hostId === targetDaemonId)
         || Boolean(d.deviceId && d.deviceId === targetDeviceId),
     );
-    const platform = relayMatch?.platform;
-    const daemonVersion = relayMatch?.daemon?.version;
+    const platform = relayMatch?.platform ?? primaryHost?.hostPlatform;
+    const daemonVersion = relayMatch?.daemon?.version ?? primaryHost?.hostAppVersion;
+    const savedSessions = collectSavedSessions(server.id, input.hosts, openSessionKeys);
+    const projectedLiveSessions = collectLiveSessions(server.id, liveSessions, openSessionKeys);
+    const refreshStatus = refreshStates[server.id]?.status;
+    const hasRelayPresence = typeof relayMatch?.daemon?.presence?.connected === 'boolean';
+    const isOnline = resolveMacHostOnlineStatus({
+      refreshStatus: refreshStatus ?? 'idle',
+      hasRelayPresence,
+      relayConnected: relayMatch?.daemon?.presence?.connected === true,
+      hasOnlineTag: matchingHosts.some((host) => host.tags?.includes('online')),
+      hasOfflineTag: matchingHosts.some((host) => host.tags?.includes('offline')),
+      hasDirectoryOnline: false,
+      directoryIsOnline: false,
+      hasLiveSessions: projectedLiveSessions.length > 0,
+    });
+    const hasExplicitStreamCap = Boolean(
+      primaryHost?.streamControl
+      || primaryHost?.hostCapabilities?.some((cap) => {
+        const key = cap.trim().toLowerCase();
+        return key === 'remote-window-stream' || key === 'zterm-media';
+      }),
+    );
     const supportsStream = resolveHostStreamCapability({
       platform,
       daemonVersion,
       relayApps: relayMatch?.daemon?.apps,
-    });
-    const savedSessions = collectSavedSessions(server.id, input.hosts, openSessionKeys);
-    const projectedLiveSessions = collectLiveSessions(server.id, liveSessions, openSessionKeys);
+    }) || hasExplicitStreamCap;
     return {
       id: server.id,
       name: (server.name && server.name !== server.targetHost ? server.name : primaryHost?.name?.trim()) || server.targetHost,

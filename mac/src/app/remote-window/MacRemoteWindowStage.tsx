@@ -360,6 +360,7 @@ interface MacRemoteWindowStageProps {
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
   onRegisterDeliveryHandler?: (handler: MacPanelDeliveryHandler | null) => void;
+  onNonRenderedContextMenu?: (anchor: { left: number; top: number }) => void;
   onSwitchHost?: () => void;
   onSplitPane?: (direction: 'up' | 'down' | 'left' | 'right') => void;
   onClose: () => void;
@@ -434,7 +435,7 @@ function buildSizedVirtualDisplayTarget(
   };
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, onRegisterDeliveryHandler, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
     ?? (preferBrowserTarget
       ? 'browser'
@@ -539,6 +540,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     ? [...macTopLaunchShortcuts, ...macRestLaunchShortcuts]
     : macTopLaunchShortcuts;
   const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const croppedBoxRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
   const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() =>
     MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.read(),
@@ -1354,6 +1356,47 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const hostVirtualDisplayPresets = resolvedHostControl.status === 'host-authoritative'
     ? (resolvedHostControl.descriptor?.virtualDisplayPresets ?? [])
     : VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
+  const resolvePanelOwnTarget = (
+    explicitTarget?: RemoteWindowStreamTargetManifest | null,
+  ): RemoteWindowStreamTargetManifest | null => {
+    if (explicitTarget) return explicitTarget;
+    if (slotCrop?.targetId) {
+      const matched = snapshot.targets.find((t) => t.streamTargetId === slotCrop.targetId)
+        ?? snapshot.selectedTargets.find((t) => t.streamTargetId === slotCrop.targetId);
+      if (matched) return matched;
+      if (snapshot.activeTarget) {
+        return {
+          ...snapshot.activeTarget,
+          streamTargetId: slotCrop.targetId,
+          videoTarget: {
+            ...snapshot.activeTarget.videoTarget,
+            pid: slotCrop.pid || snapshot.activeTarget.videoTarget.pid,
+            windowId: slotCrop.windowId ? String(slotCrop.windowId) : snapshot.activeTarget.videoTarget.windowId,
+            title: slotCrop.title || snapshot.activeTarget.videoTarget.title,
+          },
+        };
+      }
+    }
+    return snapshot.activeTarget ?? null;
+  };
+  const detachOwnPanelFromGroup = (explicitTarget?: RemoteWindowStreamTargetManifest | null) => {
+    const panelTarget = resolvePanelOwnTarget(explicitTarget);
+    if (!panelTarget) return;
+    const readSurfaceSize = () => {
+      const rect = surfaceRef.current?.getBoundingClientRect();
+      return {
+        width: rect?.width && rect.width > 0 ? rect.width : 1920,
+        height: rect?.height && rect.height > 0 ? rect.height : 1080,
+      };
+    };
+    const remainingTargets = snapshot.selectedTargets.filter(
+      (t) => t.streamTargetId !== panelTarget.streamTargetId,
+    );
+    if (remainingTargets.length > 0) {
+      clientRef.current?.selectStreamTargets(remainingTargets, readSurfaceSize());
+    }
+    onDetachPanelStandaloneAppRef.current?.(panelTarget);
+  };
   const rejoinTargetToHostGroup = (target: RemoteWindowStreamTargetManifest) => {
     const readSurfaceSize = () => {
       const rect = surfaceRef.current?.getBoundingClientRect();
@@ -1477,8 +1520,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         );
       },
       canDetachStandalone,
-      onDetachStandalone: canDetachStandalone && snapshot.activeTarget
-        ? () => onDetachPanelStandaloneAppRef.current?.(snapshot.activeTarget!)
+      onDetachStandalone: canDetachStandalone && (slotCrop?.targetId || snapshot.activeTarget)
+        ? () => detachOwnPanelFromGroup()
         : undefined,
       canRejoinCombinedGroup,
       onRejoinCombinedGroup: canRejoinCombinedGroup && snapshot.activeTarget
@@ -1775,8 +1818,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     clientRef,
     surfaceRef,
     videoRef,
+    croppedBoxRef,
+    stageMode: stageViewport.mode,
     imeInputRef,
     onStageFocusedChange: setStageFocused,
+    onNonRenderedContextMenu,
   });
   useEffect(() => {
     if (!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen) return undefined;
@@ -3429,7 +3475,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           })()
         ) : stageViewport.mode === 'cropped-aspect-box' ? (
           <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-            <div data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0 }}>
+            <div ref={croppedBoxRef} data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0 }}>
               <video
                 ref={videoRef}
                 autoPlay
@@ -4684,7 +4730,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     </button>
                   );
                 }) : null}
-                {membershipAction.mode === 'detach' && snapshot.activeTarget && onDetachPanelStandaloneApp ? (
+                {membershipAction.mode === 'detach' && (slotCrop?.targetId || snapshot.activeTarget) && onDetachPanelStandaloneApp ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
@@ -4693,9 +4739,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     title={membershipAction.tooltip}
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (snapshot.activeTarget) {
-                        onDetachPanelStandaloneApp(snapshot.activeTarget);
-                      }
+                      detachOwnPanelFromGroup();
                     }}
                   >
                     {membershipAction.label}

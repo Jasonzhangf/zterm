@@ -34,6 +34,7 @@ import {
   createConnectionTab,
   createLocalTmuxTab,
   createRemoteStreamTab,
+  detachSinglePanelFromHostGroup,
   type MacRemoteStreamAppDescriptor,
   createWebTab,
   moveTabToPane,
@@ -143,6 +144,7 @@ interface MacPaneWorkbenchProps {
 
 
 interface MacPaneContextMenuState {
+  mode: 'tab' | 'split-surface';
   paneId: string;
   tabId: string;
   left: number;
@@ -205,54 +207,39 @@ export function MacPaneWorkbench({
       return workspace === prev.workspace ? prev : { ...prev, workspace };
     });
   }, [setWorkbench]);
-  const [requestedZoomedPaneId, setZoomedPaneId] = useState<string | null>(null);
   const [fullscreenPaneId, setFullscreenPaneId] = useState<string | null>(null);
-  const zoomedPaneId = requestedZoomedPaneId === activePaneId ? activePaneId : null;
   const activeFullscreenPaneId = fullscreenPaneId === activePaneId ? activePaneId : null;
   const prevWindowFullScreenRef = useRef(windowFullScreen);
   useEffect(() => {
-    if (requestedZoomedPaneId !== zoomedPaneId) setZoomedPaneId(null);
     if (fullscreenPaneId !== activeFullscreenPaneId) setFullscreenPaneId(null);
-  }, [requestedZoomedPaneId, zoomedPaneId, fullscreenPaneId, activeFullscreenPaneId]);
+  }, [fullscreenPaneId, activeFullscreenPaneId]);
   useEffect(() => {
     if (prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null) {
       setFullscreenPaneId(null);
-      setZoomedPaneId(null);
     }
     prevWindowFullScreenRef.current = windowFullScreen;
   }, [windowFullScreen, fullscreenPaneId]);
-  const handleTogglePaneZoom = useCallback((paneId: string) => {
-    handleActivatePane(paneId);
-    setFullscreenPaneId(null);
-    setZoomedPaneId((current) => current === paneId ? null : paneId);
-  }, [handleActivatePane]);
   const handleTogglePaneFullscreen = useCallback((paneId: string) => {
     if (fullscreenPaneId === paneId) {
       setFullscreenPaneId(null);
-      setZoomedPaneId(null);
       onSetWindowFullScreen?.(false);
       return;
     }
     handleActivatePane(paneId);
     setFullscreenPaneId(paneId);
-    setZoomedPaneId(paneId);
     onSetWindowFullScreen?.(true);
   }, [fullscreenPaneId, handleActivatePane, onSetWindowFullScreen]);
   useEffect(() => {
-    if (!zoomedPaneId && !activeFullscreenPaneId) return;
+    if (!activeFullscreenPaneId) return;
     const restoreOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
-        const wasFullscreen = activeFullscreenPaneId !== null;
-        setZoomedPaneId(null);
         setFullscreenPaneId(null);
-        if (wasFullscreen) {
-          onSetWindowFullScreen?.(false);
-        }
+        onSetWindowFullScreen?.(false);
       }
     };
     window.addEventListener('keydown', restoreOnEscape);
     return () => window.removeEventListener('keydown', restoreOnEscape);
-  }, [zoomedPaneId, activeFullscreenPaneId, onSetWindowFullScreen]);
+  }, [activeFullscreenPaneId, onSetWindowFullScreen]);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
   const [openSwitcherPaneId, setOpenSwitcherPaneId] = useState<string | null>(null);
   const handleToggleSwitcherPane = useCallback((paneId: string, open: boolean) => {
@@ -348,7 +335,11 @@ export function MacPaneWorkbench({
   }, [setWorkbench]);
 
   const handleContextMenuTab = useCallback((paneId: string, tabId: string, anchor: { left: number; top: number }) => {
-    setContextMenu({ paneId, tabId, left: anchor.left, top: anchor.top });
+    setContextMenu({ mode: 'tab', paneId, tabId, left: anchor.left, top: anchor.top });
+  }, []);
+
+  const handleNonRenderedStreamContextMenu = useCallback((paneId: string, tabId: string, anchor: { left: number; top: number }) => {
+    setContextMenu({ mode: 'split-surface', paneId, tabId, left: anchor.left, top: anchor.top });
   }, []);
 
   const [renamingPaneTab, setRenamingPaneTab] = useState<{ paneId: string; tabId: string; title: string } | null>(null);
@@ -418,20 +409,11 @@ export function MacPaneWorkbench({
       const tab = pane?.tabs.find((t) => t.id === tabId);
       const hostPrefix = tab?.draftTarget?.name?.trim() || tab?.draftTarget?.bridgeHost?.trim() || '';
       const nextTitle = hostPrefix ? `${hostPrefix} · ${label}` : label;
-      return updateRemoteStreamTabTarget(prev, paneId, tabId, {
+      return detachSinglePanelFromHostGroup(prev, paneId, tabId, {
         targetId: target.streamTargetId,
         ...(appName ? { appName } : {}),
         ...(appBundleId ? { appBundleId } : {}),
-        isolation: 'standalone',
-        selectedTargetIds: [target.streamTargetId],
-        selectedApps: [{
-          targetId: target.streamTargetId,
-          ...(appName ? { appName } : {}),
-          ...(appBundleId ? { appBundleId } : {}),
-          title: target.videoTarget.title || label,
-        }],
         title: nextTitle,
-        detachSource: true,
       });
     });
   }, [setWorkbench]);
@@ -782,15 +764,14 @@ export function MacPaneWorkbench({
         onCloseTab={handleCloseTab}
         onActivatePane={handleActivatePane}
         onContextMenuTab={handleContextMenuTab}
+        onNonRenderedContextMenu={handleNonRenderedStreamContextMenu}
         onRenameTab={handleRenameTab}
         onEmptyPaneClick={handleEmptyPaneClick}
         onSelectPaneContent={handleSelectPaneContent}
         onSplitPane={handleSplitPaneDirect}
-        onTogglePaneZoom={handleTogglePaneZoom}
         onTogglePaneFullscreen={handleTogglePaneFullscreen}
         onFloatPane={onFloatPane}
         onPaneContentAspectChange={onPaneContentAspectChange}
-        zoomed={zoomedPaneId === pane.id}
         paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}
         onOpenTransferHub={onOpenTransferHub}
@@ -846,7 +827,7 @@ export function MacPaneWorkbench({
       <div
         data-testid="mac-pane-workbench-surface"
         className={splitVisible && !workbench.paneTreeRoot ? 'mac-flat-stage' : undefined}
-        data-zoomed={Boolean(zoomedPaneId)}
+        data-zoomed={Boolean(activeFullscreenPaneId)}
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
       >
         <PaneStage
@@ -855,7 +836,7 @@ export function MacPaneWorkbench({
           slots={slots}
           splitTree={splitVisible ? workbench.paneTreeRoot ?? undefined : undefined}
           onSplitResize={handleTreePaneRatioChange}
-          zoomedPaneId={zoomedPaneId}
+          zoomedPaneId={activeFullscreenPaneId}
           onActivatePane={handleActivatePane}
           onPaneRatioChange={(event) => {
             setWorkbench((prev) => ({
@@ -944,7 +925,90 @@ export function MacPaneWorkbench({
           </div>
         ) : null}
       </div>
-      {contextMenu ? (
+      {contextMenu && contextMenu.mode === 'split-surface' ? (
+        <div
+          ref={contextMenuRef}
+          className="mac-pane-context-menu"
+          data-testid="mac-stream-split-context-menu"
+          style={{
+            left: `min(${contextMenu.left}px, 100vw - var(--menu-width) - 4px)`,
+            top: `min(${contextMenu.top}px, 100vh - var(--menu-height) - 4px)`,
+          }}
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-stream-context-split-right"
+            onClick={() => {
+              const current = contextMenu;
+              if (!current) return;
+              setContextMenu(null);
+              handleSplitPaneDirect(current.paneId, 'right');
+            }}
+          >
+            向右分屏
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-stream-context-split-down"
+            onClick={() => {
+              const current = contextMenu;
+              if (!current) return;
+              setContextMenu(null);
+              handleSplitPaneDirect(current.paneId, 'down');
+            }}
+          >
+            向下分屏
+          </button>
+          {onFloatPane ? (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="mac-stream-context-float"
+              onClick={() => {
+                const current = contextMenu;
+                if (!current) return;
+                setContextMenu(null);
+                const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
+                const tab = pane?.tabs.find((t) => t.id === current.tabId);
+                if (!tab || tab.kind === 'empty') return;
+                const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
+                const rect = el?.getBoundingClientRect();
+                const resolved = resolveFloatingContentAspect({
+                  slotWidth: tab.remoteStreamSlot?.origWidth,
+                  slotHeight: tab.remoteStreamSlot?.origHeight,
+                  domWidth: rect?.width,
+                  domHeight: rect?.height,
+                });
+                onFloatPane(current.paneId, {
+                  tab,
+                  aspectRatio: resolved.aspectRatio,
+                  contentWidth: resolved.contentWidth,
+                  contentHeight: resolved.contentHeight,
+                  orientation: resolved.orientation,
+                });
+              }}
+            >
+              弹出为独立浮窗
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="mac-stream-context-close"
+            onClick={() => {
+              const current = contextMenu;
+              if (!current) return;
+              setContextMenu(null);
+              handleCloseTab(current.paneId, current.tabId);
+            }}
+          >
+            关闭面板
+          </button>
+        </div>
+      ) : contextMenu ? (
         <div
           ref={contextMenuRef}
           className="mac-pane-context-menu"
