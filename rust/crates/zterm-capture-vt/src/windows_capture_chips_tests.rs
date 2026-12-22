@@ -44,29 +44,9 @@ fn has_pair(args: &[String], a: &str, b: &str) -> bool {
     args.windows(2).any(|w| w[0] == a && w[1] == b)
 }
 
-const GDI_1080: FfmpegInputSpec = FfmpegInputSpec::GdiGrab { cap_w: 1920, cap_h: 1080, x: 0, y: 0, shows_cursor: true };
-const DDA_1080_CPU: FfmpegInputSpec = FfmpegInputSpec::DdaGrab {
-    output_idx: 0,
-    cap_w: 1920,
-    cap_h: 1080,
-    crop_rel_x: 0,
-    crop_rel_y: 0,
-    display_w: 1920,
-    display_h: 1080,
-    shows_cursor: true,
-    gpu_zerocopy: false,
-};
-const DDA_1080_GPU: FfmpegInputSpec = FfmpegInputSpec::DdaGrab {
-    output_idx: 0,
-    cap_w: 1920,
-    cap_h: 1080,
-    crop_rel_x: 0,
-    crop_rel_y: 0,
-    display_w: 1920,
-    display_h: 1080,
-    shows_cursor: true,
-    gpu_zerocopy: true,
-};
+const GDI_1080: FfmpegInputSpec = FfmpegInputSpec::gdi_grab(1920, 1080, 0, 0, true);
+const DDA_1080_CPU: FfmpegInputSpec = FfmpegInputSpec::dda_grab(0, 1920, 1080, 0, 0, 1920, 1080, true, false);
+const DDA_1080_GPU: FfmpegInputSpec = FfmpegInputSpec::dda_grab(0, 1920, 1080, 0, 0, 1920, 1080, true, true);
 
 // ---------------------------------------------------------------------------------------------
 // Pinned ffmpeg args for the default tables (one per backend + each input kind).
@@ -99,7 +79,7 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
     assert_eq!(
         default_args(
             WindowsEncoderBackend::Qsv,
-            FfmpegInputSpec::GdiGrab { cap_w: 1920, cap_h: 1080, x: 1920, y: 0, shows_cursor: false },
+            FfmpegInputSpec::gdi_grab(1920, 1080, 1920, 0, false),
             (1920, 1080),
             60,
             12_000_000,
@@ -129,7 +109,7 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
     assert_eq!(
         default_args(
             WindowsEncoderBackend::Amf,
-            FfmpegInputSpec::RawPipeBgra { cap_w: 1800, cap_h: 2000 },
+            FfmpegInputSpec::raw_pipe_bgra(1800, 2000),
             (1200, 1334),
             30,
             6_000_000,
@@ -148,17 +128,7 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
     assert_eq!(
         default_args(
             WindowsEncoderBackend::MediaFoundation,
-            FfmpegInputSpec::DdaGrab {
-                output_idx: 1,
-                cap_w: 1280,
-                cap_h: 720,
-                crop_rel_x: 100,
-                crop_rel_y: 50,
-                display_w: 2560,
-                display_h: 1440,
-                shows_cursor: false,
-                gpu_zerocopy: false,
-            },
+            FfmpegInputSpec::dda_grab(1, 1280, 720, 100, 50, 2560, 1440, false, false),
             (960, 540),
             90,
             8_000_000,
@@ -176,7 +146,7 @@ fn default_table_pins_exact_ffmpeg_args_per_backend_and_input() {
     assert_eq!(
         default_args(
             WindowsEncoderBackend::Libx264,
-            FfmpegInputSpec::GdiGrab { cap_w: 3840, cap_h: 2160, x: 0, y: 0, shows_cursor: true },
+            FfmpegInputSpec::gdi_grab(3840, 2160, 0, 0, true),
             (3840, 2160),
             144,
             36_000_000,
@@ -204,17 +174,7 @@ fn legacy_spot_checks_still_hold() {
     // Ported from the Windows-only tests that previously lived in windows.rs.
     let qsv_4k = default_args(
         WindowsEncoderBackend::Qsv,
-        FfmpegInputSpec::DdaGrab {
-            output_idx: 0,
-            cap_w: 3840,
-            cap_h: 2160,
-            crop_rel_x: 0,
-            crop_rel_y: 0,
-            display_w: 3840,
-            display_h: 2160,
-            shows_cursor: true,
-            gpu_zerocopy: false,
-        },
+        FfmpegInputSpec::dda_grab(0, 3840, 2160, 0, 0, 3840, 2160, true, false),
         (3840, 2160),
         144,
         36_000_000,
@@ -224,7 +184,7 @@ fn legacy_spot_checks_still_hold() {
     assert!(qsv_4k.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("framerate=60")));
     let x264 = default_args(
         WindowsEncoderBackend::Libx264,
-        FfmpegInputSpec::RawPipeBgra { cap_w: 1920, cap_h: 1080 },
+        FfmpegInputSpec::raw_pipe_bgra(1920, 1080),
         (1920, 1080),
         30,
         4_000_000,
@@ -281,7 +241,7 @@ fn encoder_select_row_override_changes_backend() {
             force_software: Some(false),
             has_override: Some(false),
             has_probe_hit: Some(false),
-            source: WindowsEncoderSource::Fixed(WindowsEncoderBackend::MediaFoundation),
+            source: WindowsEncoderSource::fixed(WindowsEncoderBackend::MediaFoundation),
         },
     ];
     let cold = WindowsEncoderSelectColdPolicy { rules: NO_PROBE_FALLS_BACK_TO_MF, ..DEFAULT_WINDOWS_ENCODER_SELECT_COLD_POLICY };
@@ -312,7 +272,7 @@ fn encoder_profile_row_override_changes_emitted_args() {
         WINDOWS_ENCODER_PROFILE_TABLE[4],
     ];
     let cold = WindowsFfmpegArgsColdPolicy { profiles: AMF_NEEDS_NV12_AND_4K_CAP_30, ..DEFAULT_WINDOWS_FFMPEG_ARGS_COLD_POLICY };
-    let input = FfmpegInputSpec::GdiGrab { cap_w: 3840, cap_h: 2160, x: 0, y: 0, shows_cursor: false };
+    let input = FfmpegInputSpec::gdi_grab(3840, 2160, 0, 0, false);
     let before = default_args(WindowsEncoderBackend::Amf, input, (3840, 2160), 60, 20_000_000, 2, false);
     let after = args_for(&cold, WindowsEncoderBackend::Amf, input, (3840, 2160), 60, 20_000_000, 2, false);
     assert!(has_pair(&before, "-framerate", "60"));
@@ -454,17 +414,7 @@ fn display_input_default_table_picks_zero_copy_hwdownload_or_gdigrab() {
     // Crop forces hwdownload even on a zero-copy encoder.
     assert_eq!(
         display_input(cold, true, true, false, (1280, 720, 100, 50), Some(PRIMARY_1080)),
-        FfmpegInputSpec::DdaGrab {
-            output_idx: 0,
-            cap_w: 1280,
-            cap_h: 720,
-            crop_rel_x: 100,
-            crop_rel_y: 50,
-            display_w: 1920,
-            display_h: 1080,
-            shows_cursor: true,
-            gpu_zerocopy: false,
-        }
+        FfmpegInputSpec::dda_grab(0, 1280, 720, 100, 50, 1920, 1080, true, false)
     );
     // Not requested, or display missing -> gdigrab of the same region.
     assert_eq!(display_input(cold, false, true, false, full, Some(PRIMARY_1080)), GDI_1080);
@@ -483,14 +433,11 @@ fn display_input_row_override_changes_backend() {
     ];
     let cold = WindowsDisplayInputColdPolicy { rules: CROP_STAYS_ZERO_COPY };
     let cropped = (1280, 720, 100, 50);
-    assert!(matches!(
-        display_input(&DEFAULT_WINDOWS_DISPLAY_INPUT_COLD_POLICY, true, true, false, cropped, Some(PRIMARY_1080)),
-        FfmpegInputSpec::DdaGrab { gpu_zerocopy: false, .. }
-    ));
-    assert!(matches!(
-        display_input(&cold, true, true, false, cropped, Some(PRIMARY_1080)),
-        FfmpegInputSpec::GdiGrab { cap_w: 1280, cap_h: 720, x: 100, y: 50, .. }
-    ));
+    let dda = display_input(&DEFAULT_WINDOWS_DISPLAY_INPUT_COLD_POLICY, true, true, false, cropped, Some(PRIMARY_1080));
+    assert_eq!(dda.kind, FfmpegInputKind::DdaGrab);
+    assert!(!dda.gpu_zerocopy);
+    let gdi = display_input(&cold, true, true, false, cropped, Some(PRIMARY_1080));
+    assert_eq!(gdi, FfmpegInputSpec::gdi_grab(1280, 720, 100, 50, true));
 }
 
 // ---------------------------------------------------------------------------------------------

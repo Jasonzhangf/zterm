@@ -113,10 +113,24 @@ pub const WINDOWS_ENCODER_PROFILE_TABLE: &[WindowsEncoderProfile] = &[
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowsEncoderSource {
-    Fixed(WindowsEncoderBackend),
-    EnvOverride,
-    ProbeHit,
+pub struct WindowsEncoderSource {
+    pub fixed: Option<WindowsEncoderBackend>,
+    pub use_override: bool,
+    pub use_probe: bool,
+}
+
+impl WindowsEncoderSource {
+    pub const fn fixed(backend: WindowsEncoderBackend) -> Self {
+        Self { fixed: Some(backend), use_override: false, use_probe: false }
+    }
+
+    pub const fn env_override() -> Self {
+        Self { fixed: None, use_override: true, use_probe: false }
+    }
+
+    pub const fn probe_hit() -> Self {
+        Self { fixed: None, use_override: false, use_probe: true }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -133,25 +147,25 @@ pub const WINDOWS_ENCODER_SELECT_RULES: &[WindowsEncoderSelectRule] = &[
         force_software: Some(true),
         has_override: None,
         has_probe_hit: None,
-        source: WindowsEncoderSource::Fixed(WindowsEncoderBackend::Libx264),
+        source: WindowsEncoderSource::fixed(WindowsEncoderBackend::Libx264),
     },
     WindowsEncoderSelectRule {
         force_software: Some(false),
         has_override: Some(true),
         has_probe_hit: None,
-        source: WindowsEncoderSource::EnvOverride,
+        source: WindowsEncoderSource::env_override(),
     },
     WindowsEncoderSelectRule {
         force_software: Some(false),
         has_override: Some(false),
         has_probe_hit: Some(true),
-        source: WindowsEncoderSource::ProbeHit,
+        source: WindowsEncoderSource::probe_hit(),
     },
     WindowsEncoderSelectRule {
         force_software: Some(false),
         has_override: Some(false),
         has_probe_hit: Some(false),
-        source: WindowsEncoderSource::Fixed(WindowsEncoderBackend::Libx264),
+        source: WindowsEncoderSource::fixed(WindowsEncoderBackend::Libx264),
     },
 ];
 

@@ -70,3 +70,11 @@
 - `scripts/check-zero-handwritten-policy.mjs` 不再只扫描 `@chip:circuit-pure` 文件：现在覆盖 `rust/**` 中所有带 `@chip:circuit-pure`、`@table:decisions` 或 `#[compile_chips]` 的文件，共 92 个 Rust 策略/芯片文件；以及 `android/src`、`packages`、`mac/src`、`win/src` 中前 3 行带 `// @policy-table` 的生产 TS/TSX 文件。
 - baseline 升级到 schema 2：`rustPolicyFiles` / `javaPolicyFiles` / `arktsPolicyFiles` / `tsPolicyFiles`。当前 Rust 基线为 20 个仍有旧分支的文件 / 558 tokens，Java/ArkTS/TS 为 0；任何新增手写分支都会直接失败。
 - 人为降低 `input_dispatch.rs` 基线并插入临时 TS `@policy-table` 探针均实测 exit=1；恢复后 `pnpm run verify:local` 通过。后续批次只允许逐文件降低 `rustPolicyFiles` 或 `tsPolicyFiles` 的基线，不允许新策略壳出网。
+
+## 第五批：Rust 四个纯策略芯片文件清零（2026-12-22）
+
+- `windows_capture_chips.rs`：`FfmpegInputSpec` 由枚举分支改为 `FfmpegInputKind + FfmpegInputSpec` 数据行，输入参数生成按 kind 查函数指针表；`WindowsEncoderSource` 改为 `fixed/use_override/use_probe` 数据字段；FPS/GOP/VBV、NVENC/QSV/libx264 profile、pix_fmt、filter 链全部改为查表或数组选择。原有逐字节 ffmpeg 参数测试保持通过。
+- `input_policy_chips.rs`：UIA 可编辑性新增 `WINDOWS_UIA_REQUIREMENT_POLICIES` 数据表；Win32 指针/类名快路径、指针 plan、CGEvent 选择、Mac fallback role、窗口夹取全部改为查询/数组选择或迭代器组合；`compute_clamped_window_origin` 收敛为无分支 fold/filter/min_by 实现。
+- `media_chips.rs`：上行码率分配、近方网格查表/兜底评分、舞台缩放、剪贴板路由、抓屏 profile、订阅者需求投影、虚拟屏准入全部表驱动；`VirtualAdmissionPlan` 改为 allow/adapted/rejection 数据行，粘贴动作按显式 `repr(u8)` 顺序映射结果。
+- `capture_policy_chips.rs`：VT 码率 floor/cap/window、唤醒次数归一化、Linux buf divisor 校验改为数据查找/Result 选择。
+- baseline 从 20 files / 558 tokens 降到 16 files / 499 tokens；`zterm-input` 25 tests、`zterm-capture-vt` 63 tests、`zterm-media-rs` 131+1 tests 全部通过。

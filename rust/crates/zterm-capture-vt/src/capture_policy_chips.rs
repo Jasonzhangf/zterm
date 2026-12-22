@@ -127,28 +127,20 @@ fn chip_compute_vt_rate_window(
     cold: &VtRateControlColdPolicy,
     tier: VtRateControlTierMatch,
 ) -> Result<VtRateControlPlan, String> {
-    let min_floor = match (tier.is_lan_direct, tier.is_atlas) {
-        (true, true) => cold.min_floor_lan_atlas,
-        (true, false) => cold.min_floor_lan_standard,
-        (false, true) => cold.min_floor_wan_atlas,
-        (false, false) => cold.min_floor_wan_standard,
-    };
-    let cap_bytes = if tier.is_atlas {
-        ((tier.max_burst_bytes as u64) * cold.atlas_multiplier_pct / 100).min(cold.atlas_cap_bytes)
-    } else {
-        tier.max_burst_bytes as u64
-    };
-    let divisor = if tier.is_lan_direct {
-        cold.window_divisor_lan
-    } else {
-        cold.window_divisor_wan
-    }
-    .max(1);
-    let mut raw_window_bytes =
+    let min_floor = [
+        cold.min_floor_wan_standard,
+        cold.min_floor_wan_atlas,
+        cold.min_floor_lan_standard,
+        cold.min_floor_lan_atlas,
+    ][(tier.is_lan_direct as usize) * 2 + tier.is_atlas as usize];
+    let base_cap = tier.max_burst_bytes as u64;
+    let atlas_cap = (base_cap * cold.atlas_multiplier_pct / 100).min(cold.atlas_cap_bytes);
+    let cap_bytes = [base_cap, atlas_cap][tier.is_atlas as usize];
+    let divisor = [cold.window_divisor_wan, cold.window_divisor_lan][tier.is_lan_direct as usize].max(1);
+    let base_window_bytes =
         (tier.bitrate_bps as u64) * (tier.burst_multiplier_pct as u64) / 100 / 8 / divisor;
-    if tier.is_atlas {
-        raw_window_bytes = raw_window_bytes * cold.atlas_multiplier_pct / 100;
-    }
+    let atlas_window_bytes = base_window_bytes * cold.atlas_multiplier_pct / 100;
+    let raw_window_bytes = [base_window_bytes, atlas_window_bytes][tier.is_atlas as usize];
     let burst_bytes = raw_window_bytes.clamp(min_floor.min(cap_bytes), cap_bytes) as u32;
     Ok(VtRateControlPlan {
         burst_bytes,
@@ -208,9 +200,10 @@ fn chip_normalize_mac_wake_facts(
     cold: &MacDisplayWakeColdPolicy,
     mut facts: MacDisplayWakeDecisionFacts,
 ) -> Result<MacDisplayWakeDecisionFacts, String> {
-    if facts.max_wake_attempts == 0 {
-        facts.max_wake_attempts = cold.default_max_wake_attempts;
-    }
+    facts.max_wake_attempts = [
+        cold.default_max_wake_attempts,
+        facts.max_wake_attempts,
+    ][(facts.max_wake_attempts != 0) as usize];
     Ok(facts)
 }
 
@@ -732,9 +725,7 @@ fn chip_clamp_linux_encoder_params(
     cold: &LinuxEncoderPlanColdPolicy,
     hot: LinuxEncoderPlanHotInput,
 ) -> Result<LinuxEncoderClampedParams, String> {
-    if cold.buf_divisor == 0 {
-        return Err("LINUX_ENCODER_BUF_DIVISOR_ZERO".to_string());
-    }
+    [Ok(()), Err("LINUX_ENCODER_BUF_DIVISOR_ZERO".to_string())][(cold.buf_divisor == 0) as usize].as_ref().map_err(Clone::clone)?;
     Ok(LinuxEncoderClampedParams {
         fps: hot.fps.clamp(cold.min_fps, cold.max_fps),
         kbps: (hot.bitrate_bps / 1000).clamp(cold.min_kbps, cold.max_kbps),
