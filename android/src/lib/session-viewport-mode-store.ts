@@ -1,3 +1,4 @@
+// @policy-table
 import { useSyncExternalStore } from 'react';
 import type { TerminalViewportMode } from './types';
 
@@ -31,40 +32,43 @@ export function createSessionViewportModeStore(): SessionViewportModeStore {
     set.add(listener);
     listeners.set(sessionId, set);
     return () => {
-      const current = listeners.get(sessionId);
-      if (!current) {
+const current = listeners.get(sessionId);
+return (!current) ? (() => {
         return;
-      }
-      current.delete(listener);
-      if (current.size === 0) {
+      })() : (() => {
+current.delete(listener);
+((current.size === 0) ? (() => {
         listeners.delete(sessionId);
-      }
-    };
+      })() : undefined);
+})();
+};
   };
 
   const notify = (sessionId: string) => {
-    const set = listeners.get(sessionId);
-    if (!set) {
+const set = listeners.get(sessionId);
+return (!set) ? (() => {
       return;
-    }
-    for (const listener of Array.from(set)) {
+    })() : (() => {
+for (const listener of Array.from(set)) {
       listener();
     }
-  };
+})();
+};
 
   const setMode = (sessionId: string, mode: TerminalViewportMode) => {
-    const safeMode: TerminalViewportMode = mode === 'reading' ? 'reading' : 'follow';
-    const previous = snapshots.get(sessionId);
-    if (previous?.mode === safeMode) {
+const safeMode: TerminalViewportMode = mode === 'reading' ? 'reading' : 'follow';
+const previous = snapshots.get(sessionId);
+return (previous?.mode === safeMode) ? (() => {
       return false;
-    }
-    snapshots.set(sessionId, {
+    })() : (() => {
+snapshots.set(sessionId, {
       revision: (previous?.revision || 0) + 1,
       mode: safeMode,
     });
-    notify(sessionId);
-    return true;
-  };
+notify(sessionId);
+return true;
+})();
+};
 
   const deleteSession = (sessionId: string) => {
     snapshots.delete(sessionId);

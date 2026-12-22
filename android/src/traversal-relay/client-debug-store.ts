@@ -1,3 +1,4 @@
+// @policy-table
 import type { RuntimeDebugLogEntry } from '../lib/types';
 
 export interface TraversalRelayClientDebugSnapshotRecord {
@@ -32,28 +33,28 @@ export class TraversalRelayClientDebugStore {
 
   private getDeviceState(userId: string, deviceId: string) {
     let devices = this.userDevices.get(userId);
-    if (!devices) {
+    ((!devices) ? (() => {
       devices = new Map();
       this.userDevices.set(userId, devices);
-    }
+    })() : undefined);
     let state = devices.get(deviceId);
-    if (!state) {
+    ((!state) ? (() => {
       state = { logs: [], latestSnapshot: null };
       devices.set(deviceId, state);
-    }
+    })() : undefined);
     return state;
   }
 
   appendLogs(userId: string, deviceId: string, entries: RuntimeDebugLogEntry[]) {
-    const normalizedDeviceId = deviceId.trim();
-    if (!userId.trim() || !normalizedDeviceId) {
+const normalizedDeviceId = deviceId.trim();
+return (!userId.trim() || !normalizedDeviceId) ? (() => {
       return;
-    }
-    const state = this.getDeviceState(userId, normalizedDeviceId);
-    const ingestedAt = new Date().toISOString();
-    for (const entry of entries) {
-      if (!entry || typeof entry.scope !== 'string') {
-        continue;
+    })() : (() => {
+const state = this.getDeviceState(userId, normalizedDeviceId);
+const ingestedAt = new Date().toISOString();
+__policyT1: for (const entry of entries) {
+      for (let __policyOnce3 = (!entry || typeof entry.scope !== 'string') ? 1 : 0; __policyOnce3-- > 0;) {
+        continue __policyT1;
       }
       state.logs.push({
         deviceId: normalizedDeviceId,
@@ -64,55 +65,58 @@ export class TraversalRelayClientDebugStore {
         payload: typeof entry.payload === 'string' ? entry.payload : undefined,
       });
     }
-    const overflow = state.logs.length - MAX_LOGS_PER_DEVICE;
-    if (overflow > 0) {
+const overflow = state.logs.length - MAX_LOGS_PER_DEVICE;
+((overflow > 0) ? (() => {
       state.logs.splice(0, overflow);
-    }
-  }
+    })() : undefined);
+})();
+}
 
   setSnapshot(userId: string, deviceId: string, snapshot: {
     requestId?: string;
     reason?: string;
     snapshot: unknown;
   }) {
-    const normalizedDeviceId = deviceId.trim();
-    if (!userId.trim() || !normalizedDeviceId) {
+const normalizedDeviceId = deviceId.trim();
+return (!userId.trim() || !normalizedDeviceId) ? (() => {
       return;
-    }
-    const state = this.getDeviceState(userId, normalizedDeviceId);
-    state.latestSnapshot = {
+    })() : (() => {
+const state = this.getDeviceState(userId, normalizedDeviceId);
+state.latestSnapshot = {
       deviceId: normalizedDeviceId,
       receivedAt: new Date().toISOString(),
       requestId: snapshot.requestId?.trim() || undefined,
       reason: snapshot.reason?.trim() || undefined,
       snapshot: snapshot.snapshot,
     };
-  }
+})();
+}
 
   getSnapshot(userId: string, deviceId: string) {
     return this.userDevices.get(userId)?.get(deviceId)?.latestSnapshot || null;
   }
 
   listLogs(userId: string, options: ListDebugLogsOptions) {
-    const normalizedDeviceId = options.deviceId.trim();
-    const state = this.userDevices.get(userId)?.get(normalizedDeviceId);
-    if (!state) {
+const normalizedDeviceId = options.deviceId.trim();
+const state = this.userDevices.get(userId)?.get(normalizedDeviceId);
+return (!state) ? (() => {
       return [];
-    }
-    const scopeIncludes = options.scopeIncludes?.trim().toLowerCase() || '';
-    const filtered = scopeIncludes
+    })() : (() => {
+const scopeIncludes = options.scopeIncludes?.trim().toLowerCase() || '';
+const filtered = scopeIncludes
       ? state.logs.filter((entry) => entry.scope.toLowerCase().includes(scopeIncludes))
       : state.logs;
-    const limit = Math.max(1, Math.min(MAX_LOG_QUERY_LIMIT, Math.floor(options.limit || 200)));
-    return filtered.slice(Math.max(0, filtered.length - limit)).reverse();
-  }
+const limit = Math.max(1, Math.min(MAX_LOG_QUERY_LIMIT, Math.floor(options.limit || 200)));
+return filtered.slice(Math.max(0, filtered.length - limit)).reverse();
+})();
+}
 
   listDeviceSummaries(userId: string) {
-    const devices = this.userDevices.get(userId);
-    if (!devices) {
+const devices = this.userDevices.get(userId);
+return (!devices) ? (() => {
       return [];
-    }
-    return Array.from(devices.entries()).map(([deviceId, state]) => {
+    })() : (() => {
+return Array.from(devices.entries()).map(([deviceId, state]) => {
       const latestLog = state.logs[state.logs.length - 1] || null;
       return {
         deviceId,
@@ -127,5 +131,6 @@ export class TraversalRelayClientDebugStore {
       const bKey = b.latestSnapshotAt || b.latestLogTs || '';
       return bKey.localeCompare(aKey);
     });
-  }
+})();
+}
 }

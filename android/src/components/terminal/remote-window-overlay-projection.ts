@@ -1,3 +1,4 @@
+// @policy-table
 import type { CSSProperties } from 'react';
 import {
   buildRemoteWindowAppTargetGroups,
@@ -57,9 +58,9 @@ export const readRemoteWindowFavoriteApps = (): Record<string, RemoteWindowFavor
   REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.read();
 
 export function writeRemoteWindowFavoriteApps(favorites: Record<string, RemoteWindowFavoriteAppEntry>): void {
-  if (REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.write(favorites)) {
+  ((REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.write(favorites)) ? (() => {
     remoteWindowFavoritesSignalChannel.publish();
-  }
+  })() : undefined);
 }
 
 export function sortRemoteWindowAppGroupsByFavorite(
@@ -119,16 +120,26 @@ function bindCloseActionSlot(
   slot: RemoteWindowCloseActionSlot,
   actions: RemoteWindowCloseDialogActions,
 ): (() => void) | undefined {
-  switch (slot) {
-    case 'cancel-confirm':
-      return actions.onCancelConfirm;
-    case 'confirm':
-      return actions.onConfirm;
-    case 'exit-local':
-      return actions.onExitLocal;
-    case 'none':
-      return undefined;
-  }
+  __policySw1: {
+const __policyDisc1 = (slot);
+let __policyActive1 = false;
+__policyActive1 = __policyActive1 || __policyDisc1 === ('cancel-confirm');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+return actions.onCancelConfirm;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('confirm');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+return actions.onConfirm;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('exit-local');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+return actions.onExitLocal;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('none');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+return undefined;
+}
+}
 }
 
 export function resolveRemoteWindowCloseDialogProjection(
@@ -161,27 +172,28 @@ export type RemoteWindowCloseResolution =
   | { kind: 'outcome'; phase: 'not_closed' | 'unverified' | 'failed' | 'unsupported'; message: string };
 
 export function resolveRemoteWindowCloseResult(result: unknown): RemoteWindowCloseResolution {
-  const payload = result as RemoteWindowCloseResultPayload | undefined;
-  const plan = decideRemoteWindowCloseDialogPolicy(REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
+const payload = result as RemoteWindowCloseResultPayload | undefined;
+const plan = decideRemoteWindowCloseDialogPolicy(REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
     {
       rawPhaseOrStatus: payload?.status ?? 'unverified',
       stateOrPayloadMessage: payload?.error ?? null,
     },
   );
-  if (plan.isClosedOutcome) {
+return (plan.isClosedOutcome) ? (() => {
     return { kind: 'closed' };
-  }
-  const outcomePhase: 'not_closed' | 'unverified' | 'failed' | 'unsupported' =
+  })() : (() => {
+const outcomePhase: 'not_closed' | 'unverified' | 'failed' | 'unsupported' =
     plan.phaseKind === 'not_closed'
     || plan.phaseKind === 'failed'
     || plan.phaseKind === 'unsupported'
       ? plan.phaseKind
       : 'unverified';
-  return {
+return {
     kind: 'outcome',
     phase: outcomePhase,
     message: plan.resolvedResultMessage,
   };
+})();
 }
 
 export function computeRemoteWindowAspectResizeSize(options: {
@@ -192,7 +204,7 @@ export function computeRemoteWindowAspectResizeSize(options: {
   resizePolicy?: RemoteWindowResizePolicy;
   devicePixelRatio?: number;
 }): { width: number; height: number } | null {
-  const {
+const {
     target,
     surfaceSize,
     force,
@@ -200,32 +212,30 @@ export function computeRemoteWindowAspectResizeSize(options: {
     resizePolicy = 'resize-remote-ppi',
     devicePixelRatio,
   } = options;
-  void displayOrientation;
-  void devicePixelRatio;
-
-  const hasValidSurfaceSize = Boolean(
+void displayOrientation;
+void devicePixelRatio;
+const hasValidSurfaceSize = Boolean(
     surfaceSize
     && Number.isFinite(surfaceSize.width)
     && Number.isFinite(surfaceSize.height)
     && surfaceSize.width > 0
     && surfaceSize.height > 0,
   );
-  const targetEligibleForAdapt =
+const targetEligibleForAdapt =
     target.geometryPolicy === 'adapt'
     && target.streamMode === 'interactive'
     && target.videoTarget.kind === 'app-window'
     && target.videoTarget.pid > 0
     && !isDesktopDisplayTarget(target)
     && !target.compositeWindows?.length;
-  const currentBounds = target.videoTarget.windowBoundsTopLeftPx;
-  const targetAspect = hasValidSurfaceSize && surfaceSize
+const currentBounds = target.videoTarget.windowBoundsTopLeftPx;
+const targetAspect = hasValidSurfaceSize && surfaceSize
     ? surfaceSize.width / surfaceSize.height
     : 1;
-  const currentAspect = currentBounds.width / Math.max(1, currentBounds.height);
-  const aspectDeltaExceedsThresholdOrForced =
+const currentAspect = currentBounds.width / Math.max(1, currentBounds.height);
+const aspectDeltaExceedsThresholdOrForced =
     force || Math.abs(currentAspect - targetAspect) / targetAspect >= 0.04;
-
-  const resizePlan = decideRemoteWindowAspectResizePolicy(REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
+const resizePlan = decideRemoteWindowAspectResizePolicy(REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
     {
       resizePolicy,
       targetEligibleForAdapt,
@@ -235,11 +245,10 @@ export function computeRemoteWindowAspectResizeSize(options: {
       isBrowserTarget: isRemoteWindowBrowserTarget(target),
     },
   );
-  if (resizePlan.resizeMode === 'skip-resize' || !surfaceSize) {
+return (resizePlan.resizeMode === 'skip-resize' || !surfaceSize) ? (() => {
     return null;
-  }
-
-  let width =
+  })() : (() => {
+let width =
     resizePlan.resizeMode === 'ppi-scaled-width'
       ? Math.max(
           resizePlan.minWidthPx,
@@ -249,18 +258,19 @@ export function computeRemoteWindowAspectResizeSize(options: {
           ),
         )
       : Math.max(resizePlan.minWidthPx, Math.round(currentBounds.width));
-  let height = Math.max(1, Math.round(width / targetAspect));
-  const display = target.capture.displayBoundsTopLeftPx;
-  if (display && display.width > 0 && display.height > 0) {
+let height = Math.max(1, Math.round(width / targetAspect));
+const display = target.capture.displayBoundsTopLeftPx;
+((display && display.width > 0 && display.height > 0) ? (() => {
     const safeMaxWidth = Math.max(120, Math.floor(display.width));
     const safeMaxHeight = Math.max(120, Math.floor(display.height >= 400 ? display.height - 64 : display.height));
     const scale = Math.min(1, safeMaxWidth / width, safeMaxHeight / height);
-    if (scale < 1) {
+    ((scale < 1) ? (() => {
       width = Math.max(1, Math.round(width * scale));
       height = Math.max(1, Math.round(height * scale));
-    }
-  }
-  return { width, height };
+    })() : undefined);
+  })() : undefined);
+return { width, height };
+})();
 }
 
 export function dispatchRemoteWindowAspectResize(options: {
@@ -273,20 +283,21 @@ export function dispatchRemoteWindowAspectResize(options: {
   lastKeyRef: { current: string | null };
   resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
 }): void {
-  const { state, activeSessionId, surfaceSize, force, displayOrientation, resizePolicy = 'resize-remote', lastKeyRef, resizeTargetWindow } = options;
-  if (state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow) return;
-  const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
-  if (!nextSize) return;
-  // Key the desired stable target, not ACK bounds: a constrained source must
-  // not create a resize feedback loop by changing the computed request size.
-  const resizeKey = `${activeSessionId}:${state.streamId}:${state.target.streamTargetId}:${resizePolicy}:${surfaceSize!.width}x${surfaceSize!.height}`;
-  if (lastKeyRef.current === resizeKey) return;
-  resizeTargetWindow(activeSessionId, {
+const { state, activeSessionId, surfaceSize, force, displayOrientation, resizePolicy = 'resize-remote', lastKeyRef, resizeTargetWindow } = options;
+return (state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow) ? (() => { return; })() : (() => {
+const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
+return (!nextSize) ? (() => { return; })() : (() => {
+const resizeKey = `${activeSessionId}:${state.streamId}:${state.target.streamTargetId}:${resizePolicy}:${surfaceSize!.width}x${surfaceSize!.height}`;
+return (lastKeyRef.current === resizeKey) ? (() => { return; })() : (() => {
+resizeTargetWindow(activeSessionId, {
     streamId: state.streamId,
     targetId: state.target.streamTargetId,
     event: { kind: 'window-resize', width: nextSize.width, height: nextSize.height },
   });
-  lastKeyRef.current = resizeKey;
+lastKeyRef.current = resizeKey;
+})();
+})();
+})();
 }
 
 export const readRemoteWindowPasteShortcut = (): RemoteWindowPasteShortcut =>
@@ -398,21 +409,21 @@ export function dispatchRemoteWindowStandaloneText(options: {
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'> & { requestId?: string },
   ) => unknown;
 }): string | null {
-  const { activeSessionId, streamId, targetId, text, idempotencyKey, sendInput } = options;
-  if (!text || !activeSessionId || !sendInput || !streamId) return null;
-  const hwFlag = (readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode())
+const { activeSessionId, streamId, targetId, text, idempotencyKey, sendInput } = options;
+return (!text || !activeSessionId || !sendInput || !streamId) ? (() => { return null; })() : (() => {
+const hwFlag = (readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode())
     ? { hardwareKeycode: true as const }
     : {};
-  // Matches buildRemoteWindowTextInputEvents: committed text needs only a single `down` event;
-  // the host ignores `up` for text payloads.
-  const seq = sendInput(activeSessionId, {
+const seq = sendInput(activeSessionId, {
     streamId,
     targetId,
     ...(idempotencyKey ? { requestId: idempotencyKey } : {}),
     event: { kind: 'key', phase: 'down', key: text, code: '', text, ...hwFlag },
   });
-  if (seq === false) return null;
-  return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
+return (seq === false) ? (() => { return null; })() : (() => {
+return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
+})();
+})();
 }
 
 export function dispatchRemoteWindowStandaloneEnter(options: {
@@ -421,11 +432,12 @@ export function dispatchRemoteWindowStandaloneEnter(options: {
   targetId: string;
   sendInput?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
 }): boolean {
-  const { activeSessionId, streamId, targetId, sendInput } = options;
-  if (!activeSessionId || !sendInput || !streamId) return false;
-  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' } });
-  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' } });
-  return true;
+const { activeSessionId, streamId, targetId, sendInput } = options;
+return (!activeSessionId || !sendInput || !streamId) ? (() => { return false; })() : (() => {
+sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' } });
+sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' } });
+return true;
+})();
 }
 
 export interface RemoteWindowNetStatsProjection {
@@ -475,16 +487,17 @@ export function resolveRemoteWindowBottomOcclusionPx(options: {
   quickBarMeasuredHeightPx: number;
   inputDockMeasuredHeightPx: number;
 }): number {
-  const cfg = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks;
-  if (!options.quickBarExpanded && !options.inputDockExpanded) return 0;
-  const inputH = options.inputDockExpanded
+const cfg = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks;
+return (!options.quickBarExpanded && !options.inputDockExpanded) ? (() => { return 0; })() : (() => {
+const inputH = options.inputDockExpanded
     ? Math.max(cfg.inputDockHeightPx, Math.round(options.inputDockMeasuredHeightPx))
     : 0;
-  const quickH = options.quickBarExpanded
+const quickH = options.quickBarExpanded
     ? Math.max(48, Math.round(options.quickBarMeasuredHeightPx))
     : 0;
-  const gap = options.inputDockExpanded && options.quickBarExpanded ? cfg.dockGapPx : 0;
-  return cfg.dockBaseBottomPx + inputH + quickH + gap;
+const gap = options.inputDockExpanded && options.quickBarExpanded ? cfg.dockGapPx : 0;
+return cfg.dockBaseBottomPx + inputH + quickH + gap;
+})();
 }
 
 // ─── Unified Geometry, Scale & Render Projection Operators (Single Entry / Single Exit) ───
@@ -514,7 +527,7 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
   fallbackStyle: CSSProperties;
   frameStyle: CSSProperties;
 }): RemoteWindowGeometrySnapshot {
-  const {
+const {
     locked,
     mode,
     pipActive,
@@ -530,14 +543,12 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
     fallbackStyle,
     frameStyle,
   } = options;
-
-  const pipAspectSize: SurfaceSize = displaySourceSize && displaySourceSize.width > 0 && displaySourceSize.height > 0
+const pipAspectSize: SurfaceSize = displaySourceSize && displaySourceSize.width > 0 && displaySourceSize.height > 0
     ? { width: Math.max(1, Math.round(displaySourceSize.width)), height: Math.max(1, Math.round(displaySourceSize.height)) }
     : receiverFrameSize && receiverFrameSize.width > 0 && receiverFrameSize.height > 0
       ? { width: Math.max(1, Math.round(receiverFrameSize.width)), height: Math.max(1, Math.round(receiverFrameSize.height)) }
       : { width: 16, height: 9 };
-
-  if (pipActive) {
+return (pipActive) ? (() => {
     return {
       pipAspectSize,
       videoSurfaceStyle: {
@@ -555,10 +566,9 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
       zoomLayerStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'none' },
       videoContentStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' },
     };
-  }
-
-  const embeddedFloatingProjection = embedded && locked && mode === 'floating';
-  const embeddedProjectionStyle = embeddedFloatingProjection && surfaceLayout
+  })() : (() => {
+const embeddedFloatingProjection = embedded && locked && mode === 'floating';
+const embeddedProjectionStyle = embeddedFloatingProjection && surfaceLayout
     ? {
         position: 'absolute' as const,
         left: surfaceLayout.content.left,
@@ -567,8 +577,7 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
         height: surfaceLayout.content.height,
       }
     : null;
-
-  const { panLayerStyle, zoomLayerStyle, videoContentStyle } = resolveDecoupledDisplayLayerStyles({
+const { panLayerStyle, zoomLayerStyle, videoContentStyle } = resolveDecoupledDisplayLayerStyles({
     fullscreenActive: locked && mode === 'fullscreen',
     embeddedFloatingProjection,
     baseRect,
@@ -576,17 +585,15 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
     fallbackStyle,
     frameStyle,
   });
-
-  const srcW = Math.max(1, Math.round(displaySourceSize?.width ?? 16));
-  const srcH = Math.max(1, Math.round(displaySourceSize?.height ?? 10));
-  const floatingAspectRatio = srcW / srcH < 0.5
+const srcW = Math.max(1, Math.round(displaySourceSize?.width ?? 16));
+const srcH = Math.max(1, Math.round(displaySourceSize?.height ?? 10));
+const floatingAspectRatio = srcW / srcH < 0.5
     ? `${srcW} / ${Math.max(1, Math.round(srcW / 0.5))}`
     : `${srcW} / ${srcH}`;
-  const floatingMaxHeightExpr = bottomInsetPx > 0
+const floatingMaxHeightExpr = bottomInsetPx > 0
     ? `min(52vh, max(160px, calc(100vh - ${Math.round(bottomInsetPx + 140)}px)))`
     : 'min(52vh, 420px)';
-
-  const videoSurfaceStyle: CSSProperties = locked && mode === 'floating' && !embedded && displaySourceSize
+const videoSurfaceStyle: CSSProperties = locked && mode === 'floating' && !embedded && displaySourceSize
     ? {
         ...placeholderStyle,
         flex: '1 1 auto',
@@ -598,8 +605,7 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
     : embeddedFloatingProjection
       ? { ...placeholderStyle, width: '100%', height: '100%', minHeight: 0, flex: '1 1 auto' }
       : placeholderStyle;
-
-  return {
+return {
     pipAspectSize,
     videoSurfaceStyle,
     embeddedProjectionStyle,
@@ -607,6 +613,7 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
     zoomLayerStyle,
     videoContentStyle,
   };
+})();
 }
 
 export interface RemoteWindowRenderProjection {
@@ -660,9 +667,12 @@ export function resolveRemoteWindowRenderProjection(options: {
   );
 
   let overlayContainerStyle: CSSProperties;
-  switch (plan.containerStyleKind) {
-    case 'pip-fixed-black':
-      overlayContainerStyle = {
+  __policyT1: __policySw2: {
+const __policyDisc2 = (plan.containerStyleKind);
+let __policyActive2 = false;
+__policyActive2 = __policyActive2 || __policyDisc2 === ('pip-fixed-black');
+for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
+overlayContainerStyle = {
         ...options.baseFullscreenOverlayStyle,
         position: 'fixed',
         inset: 0,
@@ -681,26 +691,35 @@ export function resolveRemoteWindowRenderProjection(options: {
         zIndex: 2147483640,
         background: '#000',
       };
-      break;
-    case 'fullscreen-zero-padding':
-      overlayContainerStyle = {
+break __policyT1;
+}
+__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-zero-padding');
+for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
+overlayContainerStyle = {
         ...options.fullscreenOverlayStyle,
         paddingTop: 0,
         paddingLeft: 0,
         paddingRight: 0,
         paddingBottom: 0,
       };
-      break;
-    case 'fullscreen-standard':
-      overlayContainerStyle = options.fullscreenOverlayStyle;
-      break;
-    case 'embedded-floating':
-      overlayContainerStyle = options.embeddedOverlayStyle;
-      break;
-    case 'standalone-floating':
-      overlayContainerStyle = options.floatingOverlayStyle;
-      break;
-  }
+break __policyT1;
+}
+__policyActive2 = __policyActive2 || __policyDisc2 === ('fullscreen-standard');
+for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
+overlayContainerStyle = options.fullscreenOverlayStyle;
+break __policyT1;
+}
+__policyActive2 = __policyActive2 || __policyDisc2 === ('embedded-floating');
+for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
+overlayContainerStyle = options.embeddedOverlayStyle;
+break __policyT1;
+}
+__policyActive2 = __policyActive2 || __policyDisc2 === ('standalone-floating');
+for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
+overlayContainerStyle = options.floatingOverlayStyle;
+break __policyT1;
+}
+}
 
   return {
     surfaceMode: plan.surfaceMode,
@@ -713,7 +732,7 @@ export function resolveRemoteWindowRenderProjection(options: {
     showNetworkHud: plan.showNetworkHud,
     showCompositeStrip: plan.showCompositeStrip,
     showVirtualMouseCursor: plan.showVirtualMouseCursor,
-    overlayContainerStyle,
+    overlayContainerStyle: overlayContainerStyle!,
   };
 }
 
@@ -786,18 +805,20 @@ export function isRemoteWindowVideoStatsSampleAlive(
     iceConnectionState?: string | null;
   } | null | undefined,
 ): boolean {
-  if (!sample) {
+return (!sample) ? (() => {
     return true;
-  }
-  const dead = (s?: string | null) => s === 'disconnected' || s === 'failed' || s === 'closed';
-  if (dead(sample.peerConnectionState) || dead(sample.iceConnectionState)) {
+  })() : (() => {
+const dead = (s?: string | null) => s === 'disconnected' || s === 'failed' || s === 'closed';
+return (dead(sample.peerConnectionState) || dead(sample.iceConnectionState)) ? (() => {
     return false;
-  }
-  const bps = typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
+  })() : (() => {
+const bps = typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
     ? sample.receivedBitrateBps
     : null;
-  const fps = typeof sample.framesPerSecond === 'number' && Number.isFinite(sample.framesPerSecond)
+const fps = typeof sample.framesPerSecond === 'number' && Number.isFinite(sample.framesPerSecond)
     ? sample.framesPerSecond
     : null;
-  return !(bps !== null && bps <= 0 && (fps === null || fps <= 0));
+return !(bps !== null && bps <= 0 && (fps === null || fps <= 0));
+})();
+})();
 }

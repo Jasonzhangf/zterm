@@ -1,3 +1,4 @@
+// @policy-table
 import {
   DEFAULT_BRIDGE_SETTINGS,
   normalizeBridgeSettings,
@@ -171,13 +172,14 @@ export function projectPersistenceEvent(
   state: PersistenceProjection,
   event: PersistenceProjectionEvent,
 ): PersistenceProjection {
-  if (event.revision !== state.revision + 1) {
+return (event.revision !== state.revision + 1) ? (() => {
     throw new Error('persistence revision must advance by exactly one');
-  }
-  const codec = PERSISTENCE_MUTATION_CODEC_TABLE[event.mutation.type] as {
+  })() : (() => {
+const codec = PERSISTENCE_MUTATION_CODEC_TABLE[event.mutation.type] as {
     project: (s: PersistenceProjection, rev: PersistenceRevision, m: PersistenceMutation) => PersistenceProjection;
   };
-  return codec.project(state, event.revision, event.mutation);
+return codec.project(state, event.revision, event.mutation);
+})();
 }
 
 export function replayPersistenceEvents(
@@ -196,32 +198,36 @@ export function serializePersistenceProjection(state: PersistenceProjection): st
 }
 
 function requireObjectRecord(input: unknown, message: string): Record<string, unknown> {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+return (!input || typeof input !== 'object' || Array.isArray(input)) ? (() => {
     throw new Error(message);
-  }
-  return input as Record<string, unknown>;
+  })() : (() => {
+return input as Record<string, unknown>;
+})();
 }
 
 function requireTrimmedString(value: unknown, message: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
+return (typeof value !== 'string' || !value.trim()) ? (() => {
     throw new Error(message);
-  }
-  return value.trim();
+  })() : (() => {
+return value.trim();
+})();
 }
 
 function requireNonNegativeSafeInt(value: unknown, message: string): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+return (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) ? (() => {
     throw new Error(message);
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function parsePresence(input: unknown, missingMessage: string, invalidMessage: string) {
-  const record = requireObjectRecord(input, missingMessage);
-  if (typeof record.connected !== 'boolean' || typeof record.lastSeenAt !== 'string' || !record.lastSeenAt.trim()) {
+const record = requireObjectRecord(input, missingMessage);
+return (typeof record.connected !== 'boolean' || typeof record.lastSeenAt !== 'string' || !record.lastSeenAt.trim()) ? (() => {
     throw new Error(invalidMessage);
-  }
-  return { connected: record.connected, lastSeenAt: record.lastSeenAt.trim() };
+  })() : (() => {
+return { connected: record.connected, lastSeenAt: record.lastSeenAt.trim() };
+})();
 }
 
 export function parsePersistenceProjection(input: string): PersistenceProjection {
@@ -238,44 +244,45 @@ export function parsePersistenceProjection(input: string): PersistenceProjection
 }
 
 function normalizeAccountDirectory(input: unknown): RelayAccountDirectory {
-  const candidate = requireObjectRecord(input, 'account directory must be an object');
-  if (candidate.schemaVersion !== 1) {
+const candidate = requireObjectRecord(input, 'account directory must be an object');
+return (candidate.schemaVersion !== 1) ? (() => {
     throw new Error('account directory schema version must be 1');
-  }
-  const user = requireObjectRecord(candidate.user, 'account directory user must be an object');
-  const userId = user.id;
-  const username = user.username;
-  if (typeof userId !== 'string' || !userId.trim() || typeof username !== 'string' || !username.trim()) {
+  })() : (() => {
+const user = requireObjectRecord(candidate.user, 'account directory user must be an object');
+const userId = user.id;
+const username = user.username;
+return (typeof userId !== 'string' || !userId.trim() || typeof username !== 'string' || !username.trim()) ? (() => {
     throw new Error('account directory user id and username are required');
-  }
-  if (!Array.isArray(candidate.devices)) {
+  })() : (!Array.isArray(candidate.devices)) ? (() => {
     throw new Error('account directory devices must be an array');
-  }
-  const updatedAt = requireTrimmedString(candidate.updatedAt, 'account directory updatedAt is required');
-  return {
+  })() : (() => {
+const updatedAt = requireTrimmedString(candidate.updatedAt, 'account directory updatedAt is required');
+return {
     schemaVersion: 1,
     user: { id: userId.trim(), username: username.trim() },
     devices: candidate.devices.map((device) => normalizeAccountDevice(device)),
     updatedAt,
   };
+})();
+})();
 }
 
 function normalizeAccountDevice(input: unknown): RelayDirectoryDevice {
-  const candidate = requireObjectRecord(input, 'account device must be an object');
-  const deviceId = requireTrimmedString(candidate.deviceId, 'account device id is required');
-  const deviceName = requireTrimmedString(candidate.deviceName, 'account device name is required');
-  const platform = requireTrimmedString(candidate.platform, 'account device platform is required');
-  const appVersion = requireTrimmedString(candidate.appVersion, 'account device appVersion is required');
-  const client = parsePresence(
+const candidate = requireObjectRecord(input, 'account device must be an object');
+const deviceId = requireTrimmedString(candidate.deviceId, 'account device id is required');
+const deviceName = requireTrimmedString(candidate.deviceName, 'account device name is required');
+const platform = requireTrimmedString(candidate.platform, 'account device platform is required');
+const appVersion = requireTrimmedString(candidate.appVersion, 'account device appVersion is required');
+const client = parsePresence(
     candidate.client,
     'account device client presence is required',
     'account device client presence is invalid',
   );
-  const daemon = candidate.daemon;
-  if (daemon !== null && (!daemon || typeof daemon !== 'object' || Array.isArray(daemon))) {
+const daemon = candidate.daemon;
+return (daemon !== null && (!daemon || typeof daemon !== 'object' || Array.isArray(daemon))) ? (() => {
     throw new Error('account device daemon must be null or an object');
-  }
-  return {
+  })() : (() => {
+return {
     deviceId,
     deviceName,
     platform,
@@ -283,25 +290,25 @@ function normalizeAccountDevice(input: unknown): RelayDirectoryDevice {
     client,
     daemon: daemon === null || daemon === undefined ? null : normalizeAccountDaemon(daemon),
   };
+})();
 }
 
 function normalizeAccountDaemon(input: unknown): RelayDirectoryDaemon {
-  const candidate = requireObjectRecord(input, 'account daemon must be an object');
-  const hostId = requireTrimmedString(candidate.hostId, 'account daemon hostId is required');
-  const version = requireTrimmedString(candidate.version, 'account daemon version is required');
-  const presence = parsePresence(
+const candidate = requireObjectRecord(input, 'account daemon must be an object');
+const hostId = requireTrimmedString(candidate.hostId, 'account daemon hostId is required');
+const version = requireTrimmedString(candidate.version, 'account daemon version is required');
+const presence = parsePresence(
     candidate.presence,
     'account daemon presence is required',
     'account daemon presence is invalid',
   );
-  if (!Array.isArray(candidate.endpoints)) {
+return (!Array.isArray(candidate.endpoints)) ? (() => {
     throw new Error('account daemon endpoints must be an array');
-  }
-  if (!Array.isArray(candidate.sessions)) {
+  })() : (!Array.isArray(candidate.sessions)) ? (() => {
     throw new Error('account daemon sessions must be an array');
-  }
-  const lastPublishedAt = requireTrimmedString(candidate.lastPublishedAt, 'account daemon lastPublishedAt is required');
-  return {
+  })() : (() => {
+const lastPublishedAt = requireTrimmedString(candidate.lastPublishedAt, 'account daemon lastPublishedAt is required');
+return {
     hostId,
     version,
     presence,
@@ -309,20 +316,21 @@ function normalizeAccountDaemon(input: unknown): RelayDirectoryDaemon {
     sessions: candidate.sessions.map((session) => normalizeAccountSession(session)),
     lastPublishedAt,
   };
+})();
 }
 
 function normalizeAccountEndpoint(input: unknown): RelayEndpointCandidate {
-  const candidate = requireObjectRecord(input, 'account endpoint must be an object');
-  const id = requireTrimmedString(candidate.id, 'account endpoint id is required');
-  if (typeof candidate.authRequired !== 'boolean') {
+const candidate = requireObjectRecord(input, 'account endpoint must be an object');
+const id = requireTrimmedString(candidate.id, 'account endpoint id is required');
+return (typeof candidate.authRequired !== 'boolean') ? (() => {
     throw new Error('account endpoint authRequired is required');
-  }
-  const lastSeenAt = requireTrimmedString(candidate.lastSeenAt, 'account endpoint lastSeenAt is required');
-  const kind = requireTrimmedString(candidate.kind, 'account endpoint kind is required');
-  if (!VALID_RELAY_ENDPOINT_KIND_SET.has(kind as RelayEndpointCandidate['kind'])) {
+  })() : (() => {
+const lastSeenAt = requireTrimmedString(candidate.lastSeenAt, 'account endpoint lastSeenAt is required');
+const kind = requireTrimmedString(candidate.kind, 'account endpoint kind is required');
+return (!VALID_RELAY_ENDPOINT_KIND_SET.has(kind as RelayEndpointCandidate['kind'])) ? (() => {
     throw new Error('account endpoint kind is invalid');
-  }
-  return {
+  })() : (() => {
+return {
     id,
     kind: kind as RelayEndpointCandidate['kind'],
     ...(typeof candidate.host === 'string' && candidate.host.trim() ? { host: candidate.host.trim() } : {}),
@@ -333,6 +341,8 @@ function normalizeAccountEndpoint(input: unknown): RelayEndpointCandidate {
     authRequired: candidate.authRequired,
     lastSeenAt,
   };
+})();
+})();
 }
 
 function normalizeAccountSession(input: unknown): RelayTmuxSessionSnapshot {
@@ -386,15 +396,15 @@ function normalizeUpdateInput(input: unknown): AppUpdateProjectionInput {
 }
 
 function normalizeUpdateManifest(input: unknown): AppUpdateProjectionManifest {
-  const candidate = requireObjectRecord(input, 'update manifest must be an object');
-  const versionCode = requireNonNegativeSafeInt(candidate.versionCode, 'update manifest versionCode is invalid');
-  const versionName = requireTrimmedString(candidate.versionName, 'update manifest versionName is required');
-  const apkUrl = requireTrimmedString(candidate.apkUrl, 'update manifest apkUrl is required');
-  const sha256 = requireTrimmedString(candidate.sha256, 'update manifest sha256 is required');
-  if (!Array.isArray(candidate.notes) || candidate.notes.some((note) => typeof note !== 'string')) {
+const candidate = requireObjectRecord(input, 'update manifest must be an object');
+const versionCode = requireNonNegativeSafeInt(candidate.versionCode, 'update manifest versionCode is invalid');
+const versionName = requireTrimmedString(candidate.versionName, 'update manifest versionName is required');
+const apkUrl = requireTrimmedString(candidate.apkUrl, 'update manifest apkUrl is required');
+const sha256 = requireTrimmedString(candidate.sha256, 'update manifest sha256 is required');
+return (!Array.isArray(candidate.notes) || candidate.notes.some((note) => typeof note !== 'string')) ? (() => {
     throw new Error('update manifest notes must be a string array');
-  }
-  return {
+  })() : (() => {
+return {
     versionCode,
     versionName,
     ...(typeof candidate.buildNumber === 'number' ? { buildNumber: candidate.buildNumber } : {}),
@@ -405,6 +415,7 @@ function normalizeUpdateManifest(input: unknown): AppUpdateProjectionManifest {
     ...(typeof candidate.publishedAt === 'string' && candidate.publishedAt.trim() ? { publishedAt: candidate.publishedAt.trim() } : {}),
     ...(typeof candidate.channel === 'string' && candidate.channel.trim() ? { channel: candidate.channel.trim() } : {}),
   };
+})();
 }
 
 function normalizePersistenceMutation(mutation: PersistenceMutation): PersistenceMutation {

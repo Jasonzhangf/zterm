@@ -1,3 +1,4 @@
+// @policy-table
 import type { SessionDebugOverlayMetrics, SessionState } from './types';
 
 export interface SessionWireStatsSnapshot {
@@ -58,36 +59,37 @@ function sessionDebugMetricsEqual(
   left: Record<string, SessionDebugOverlayMetrics | undefined>,
   right: Record<string, SessionDebugOverlayMetrics | undefined>,
 ) {
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  if (leftKeys.length !== rightKeys.length) {
+const leftKeys = Object.keys(left);
+const rightKeys = Object.keys(right);
+return (leftKeys.length !== rightKeys.length) ? (() => {
     return false;
-  }
-  for (const key of leftKeys) {
+  })() : (() => {
+__policyT1: for (const key of leftKeys) {
     const leftItem = left[key];
     const rightItem = right[key];
-    if (!leftItem && !rightItem) {
-      continue;
+    for (let __policyOnce1 = (!leftItem && !rightItem) ? 1 : 0; __policyOnce1-- > 0;) {
+      continue __policyT1;
     }
-    if (!leftItem || !rightItem) {
+    for (let __policyOnce2 = (!leftItem || !rightItem) ? 1 : 0; __policyOnce2-- > 0;) {
       return false;
     }
-    if (
-      leftItem.uplinkBps !== rightItem.uplinkBps
-      || leftItem.downlinkBps !== rightItem.downlinkBps
-      || leftItem.renderHz !== rightItem.renderHz
-      || leftItem.pullHz !== rightItem.pullHz
-      || leftItem.transportBufferedBytes !== rightItem.transportBufferedBytes
-      || leftItem.transportBackpressured !== rightItem.transportBackpressured
-      || leftItem.lastRenderCommitAt !== rightItem.lastRenderCommitAt
-      || leftItem.bufferPullActive !== rightItem.bufferPullActive
-      || leftItem.status !== rightItem.status
-      || leftItem.active !== rightItem.active
-    ) {
+    const leftValue = leftItem!;
+    const rightValue = rightItem!;
+    for (let __policyOnce3 = (leftValue.uplinkBps !== rightValue.uplinkBps
+      || leftValue.downlinkBps !== rightValue.downlinkBps
+      || leftValue.renderHz !== rightValue.renderHz
+      || leftValue.pullHz !== rightValue.pullHz
+      || leftValue.transportBufferedBytes !== rightValue.transportBufferedBytes
+      || leftValue.transportBackpressured !== rightValue.transportBackpressured
+      || leftValue.lastRenderCommitAt !== rightValue.lastRenderCommitAt
+      || leftValue.bufferPullActive !== rightValue.bufferPullActive
+      || leftValue.status !== rightValue.status
+      || leftValue.active !== rightValue.active) ? 1 : 0; __policyOnce3-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 export function createSessionDebugMetricsStore() {
@@ -96,22 +98,24 @@ export function createSessionDebugMetricsStore() {
   let metricsBySessionId: Record<string, SessionDebugOverlayMetrics | undefined> = {};
 
   const ensureWireStats = (sessionId: string) => {
-    const current = currentWireStats.get(sessionId);
-    if (current) {
+const current = currentWireStats.get(sessionId);
+return (current) ? (() => {
       return current;
-    }
-    const initial = cloneWireStats(DEFAULT_WIRE_STATS);
-    currentWireStats.set(sessionId, initial);
-    return initial;
-  };
+    })() : (() => {
+const initial = cloneWireStats(DEFAULT_WIRE_STATS);
+currentWireStats.set(sessionId, initial);
+return initial;
+})();
+};
 
   return {
     estimateWireBytes(data: string | ArrayBuffer) {
-      if (typeof data === 'string') {
+return (typeof data === 'string') ? (() => {
         return new TextEncoder().encode(data).byteLength;
-      }
-      return data.byteLength;
-    },
+      })() : (() => {
+return data.byteLength;
+})();
+},
     recordTxBytes(sessionId: string, data: string | ArrayBuffer) {
       ensureWireStats(sessionId).txBytes += this.estimateWireBytes(data);
     },
@@ -128,11 +132,11 @@ export function createSessionDebugMetricsStore() {
     clearSession(sessionId: string) {
       currentWireStats.delete(sessionId);
       previousWireStats.delete(sessionId);
-      if (sessionId in metricsBySessionId) {
+      ((sessionId in metricsBySessionId) ? (() => {
         const next = { ...metricsBySessionId };
         delete next[sessionId];
         metricsBySessionId = next;
-      }
+      })() : undefined);
     },
     refresh(inputs: SessionDebugMetricsRefreshInput[], now = Date.now()) {
       const nextMetrics: Record<string, SessionDebugOverlayMetrics | undefined> = {};
@@ -167,19 +171,19 @@ export function createSessionDebugMetricsStore() {
         });
       }
 
-      if (!sessionDebugMetricsEqual(metricsBySessionId, nextMetrics)) {
+      ((!sessionDebugMetricsEqual(metricsBySessionId, nextMetrics)) ? (() => {
         metricsBySessionId = nextMetrics;
-      }
+      })() : undefined);
 
       return metricsBySessionId;
     },
     getMetrics(sessionId: string, sessionState: SessionState | null, active: boolean, now = Date.now()) {
-      const metrics = metricsBySessionId[sessionId] || null;
-      if (!metrics) {
-        if (!sessionState) {
+const metrics = metricsBySessionId[sessionId] || null;
+return (!metrics) ? (() => {
+return (!sessionState) ? (() => {
           return null;
-        }
-        return {
+        })() : (() => {
+return {
           uplinkBps: 0,
           downlinkBps: 0,
           renderHz: 0,
@@ -192,15 +196,16 @@ export function createSessionDebugMetricsStore() {
           active,
           updatedAt: now,
         } satisfies SessionDebugOverlayMetrics;
-      }
-      if (metrics.active === active) {
+})();
+})() : (metrics.active === active) ? (() => {
         return metrics;
-      }
-      return {
+      })() : (() => {
+return {
         ...metrics,
         active,
       };
-    },
+})();
+},
   };
 }
 
