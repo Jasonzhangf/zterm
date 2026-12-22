@@ -675,7 +675,7 @@ impl CaptureVtSession {
     }
 
     pub fn is_fullscreen_display(&self) -> bool {
-        self.inner.cfg.target_window_id == 0
+        self.inner.cfg.lock().unwrap().target_window_id == 0
     }
 
     pub fn tiles_cover_window_pairs(tiles: &[[u32; 6]], windows: &[(i32, u32)]) -> bool {
