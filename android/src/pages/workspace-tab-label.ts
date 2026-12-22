@@ -1,4 +1,4 @@
-import { l0TableDecide } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { WorkspaceContent } from '../lib/types';
 
 // @table:decisions object=WorkspaceTabLabel module=workspace_tab_label
@@ -42,7 +42,7 @@ export function formatCompactWorkspaceTabLabel(
 ): string {
   const isNonTui = Boolean(content && content.kind !== 'tui');
   const owner = isNonTui && content && 'ownerName' in content ? (content.ownerName?.trim() ?? '') : '';
-  const { source } = l0TableDecide(WORKSPACE_TAB_LABEL_RULES, {
+  const { source } = decideWorkspaceExact(WORKSPACE_TAB_LABEL_RULES, {
     kind: isNonTui ? 'non-tui' : 'tui',
     hasOwner: Boolean(isNonTui && owner),
   });

@@ -1,7 +1,7 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   HOST_MAX_ATLAS_SLOTS,
   PHONE_MAX_ACTIVE_STREAM_POOL,
-  decideRow,
   generateWorkspaceId,
   selectActivePhoneWindowPool,
   syncSharedGroupMemberSelection,
@@ -88,10 +88,12 @@ export function workspaceComposition(
     const previous = seen.get(key);
     const displayTarget = isDisplayTargetRef(targetRef);
     const isolated = Boolean(content && 'streamIsolation' in content && content.streamIsolation === 'solo');
-    const { action, kind: memberKind } = decideRow(GROUP_ROWS, row => row.kind === kind
-      && (row.duplicate === null || row.duplicate === (previous !== undefined))
-      && (row.display === null || row.display === displayTarget)
-      && (row.isolated === null || row.isolated === isolated));
+    const { action, kind: memberKind } = decideWorkspaceExact(GROUP_ROWS, {
+      kind,
+      duplicate: previous !== undefined,
+      display: displayTarget,
+      isolated,
+    });
     if (action === 'omit') continue;
     const slot = index + 1;
     if (action === 'reject') {

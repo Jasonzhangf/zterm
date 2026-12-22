@@ -1,5 +1,5 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
-  l0TableDecide,
   evalNetworkWasm,
 } from '@zterm/shared';
 import type { AndroidWorkspaceState, Session } from '../lib/types';
@@ -195,5 +195,5 @@ export function resolveTerminalSessionGroupSlot(
   sessionId: string,
 ): 'top' | 'center' | 'bottom' | null {
   const matchKey = slots.top === sessionId ? 'top' : slots.center === sessionId ? 'center' : slots.bottom === sessionId ? 'bottom' : 'none';
-  return l0TableDecide(TERMINAL_SESSION_GROUP_SLOT_TABLE, { matchKey }).slot;
+  return decideWorkspaceExact(TERMINAL_SESSION_GROUP_SLOT_TABLE, { matchKey }).slot;
 }

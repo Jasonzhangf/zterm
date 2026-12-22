@@ -261,6 +261,12 @@ use zterm_network::host_chips::{
     host_ios_bridge_binding_chips, host_ios_native_host_admit_bridges_chips, host_windows_remote_access_client_chips, host_windows_workspace_target_admit_chips,
     DEFAULT_HOST_COLD_POLICY, HostValueRequest,
 };
+use zterm_network::android_workspace_chips::{
+    android_workspace_decide_exact_chips, android_workspace_decide_fact_chips,
+    android_workspace_decide_ordered_chips, android_workspace_decide_range_chips,
+    android_workspace_focus_chips, android_workspace_stream_member_chips,
+    WorkspaceTableRequest, DEFAULT_ANDROID_WORKSPACE_COLD_POLICY,
+};
 use zterm_network::android_terminal_chips::{
     android_terminal_terminal_keyboard_shell_height_chips,
     android_terminal_terminal_keyboard_toggle_chips,
@@ -2534,6 +2540,36 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_group_member_sync" => {
             let r: GroupMemberSyncRequest = parse(req)?;
             let out = group_member_sync_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_workspace_decide_exact" => {
+            let r: WorkspaceTableRequest = parse(req)?;
+            let out: serde_json::Value = android_workspace_decide_exact_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_workspace_decide_ordered" => {
+            let r: WorkspaceTableRequest = parse(req)?;
+            let out: serde_json::Value = android_workspace_decide_ordered_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_workspace_decide_fact" => {
+            let r: WorkspaceTableRequest = parse(req)?;
+            let out: serde_json::Value = android_workspace_decide_fact_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_workspace_decide_range" => {
+            let r: WorkspaceTableRequest = parse(req)?;
+            let out: serde_json::Value = android_workspace_decide_range_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_workspace_stream_member" => {
+            let r: WorkspaceTableRequest = parse(req)?;
+            let out: serde_json::Value = android_workspace_stream_member_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "android_workspace_focus" => {
+            let r: WorkspaceTableRequest = parse(req)?;
+            let out: serde_json::Value = android_workspace_focus_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
             to_json(&out)
         }
         "android_terminal_terminal_keyboard_shell_height" => {

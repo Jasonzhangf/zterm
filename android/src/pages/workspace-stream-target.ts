@@ -1,8 +1,8 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
 import {
   canonicalAppIdentityMatches,
-  decideRow,
   isRemoteWindowBrowserTarget,
   resolveCanonicalAppTarget,
 } from '@zterm/shared';
@@ -141,9 +141,11 @@ export function resolveWorkspaceStreamTarget(
     reserved,
   });
   const available = canonicalCandidate !== null && (!exactOffScreen || canonicalCandidate.videoTarget.isOnScreen === true);
-  const rule = decideRow(APPLICATION_BINDINGS, row => row.exact === Math.min(exact.length, 2)
-    && (row.exactOffScreen === null || row.exactOffScreen === exactOffScreen)
-    && (row.available === null || row.available === available));
+  const rule = decideWorkspaceExact(APPLICATION_BINDINGS, {
+    exact: Math.min(exact.length, 2),
+    exactOffScreen,
+    available,
+  });
   switch (rule.action) {
     case 'keep': return exact[0]!;
     case 'rebind': return canonicalCandidate;

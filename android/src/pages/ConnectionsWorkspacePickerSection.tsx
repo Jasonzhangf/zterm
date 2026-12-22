@@ -1,8 +1,8 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useState } from 'react';
 import {
   createDefaultRemoteAppLaunchShortcuts,
   formatRemoteWindowAppName,
-  l0TableDecide,
   normalizeRemoteAppLaunchShortcuts,
   projectTopRemoteAppLaunchShortcuts,
   recordRemoteAppLaunchUse,
@@ -427,7 +427,7 @@ export function ConnectionsWorkspacePickerSection({
                 const canCloseTui = Boolean(
                   onCloseWorkspaceTuiSession
                   && tmuxName
-                  && l0TableDecide(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-tmux' }).canClose,
+                  && decideWorkspaceExact(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-tmux' }).canClose,
                 );
                 const closeKey = `${tuiHost.id}:${tmuxName}`;
                 return (
@@ -482,7 +482,7 @@ export function ConnectionsWorkspacePickerSection({
                   const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
                   const canCloseTui = Boolean(
                     onCloseWorkspaceTuiSession
-                    && l0TableDecide(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-tmux' }).canClose,
+                    && decideWorkspaceExact(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-tmux' }).canClose,
                   );
                   const closeKey = `${tuiHost.id}:${name}`;
                   return (
@@ -579,7 +579,7 @@ export function ConnectionsWorkspacePickerSection({
                       onCloseWorkspacePickerTarget
                       && target.videoTarget.kind === 'app-window'
                       && target.videoTarget.pid > 0
-                      && l0TableDecide(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-window' }).canClose,
+                      && decideWorkspaceExact(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-window' }).canClose,
                     );
                     return (
                       <div key={target.streamTargetId} style={{ position: 'relative', minWidth: 0 }}>

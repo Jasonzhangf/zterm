@@ -1,5 +1,6 @@
+import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useState } from 'react';
-import { decideRow, generateWorkspaceId } from '@zterm/shared';
+import { generateWorkspaceId } from '@zterm/shared';
 import {
   createEmptyWorkspaceBook, readPersistedWorkspace, readPersistedWorkspaceBook, persistWorkspaceBook, workspaceStreamMetadata,
 } from '../lib/workspace-persistence';
@@ -97,7 +98,7 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
     }
   }
   const facts = { exactWindow: !!exact, uniqueAppWindow: appWindows.size === 1, otherwise: true };
-  const { action } = decideRow(REOPEN, row => facts[row.fact], 'ordered');
+  const { action } = decideWorkspaceFact(REOPEN, facts);
   if (action !== 'append') {
     const slot = action === 'focus' ? exact! : appWindows.values().next().value!;
     return updateStreamSlot(book, slot, selected, slot.pane.id);

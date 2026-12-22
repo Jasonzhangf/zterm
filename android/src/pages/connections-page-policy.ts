@@ -1,7 +1,6 @@
+import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
-  decideRow,
   isDesktopDisplayTarget,
-  l0TableDecide,
   projectHostStreamCatalog,
   readRememberedStreamTarget,
   resolveStreamTargetSelectionDecision,
@@ -74,7 +73,7 @@ export const WORKSPACE_PICKER_SELECTION_MODE_TABLE: readonly {
 export function decideConnectionsWorkspacePickerSelectionMode(params: {
   readonly multiSelectEnabled: boolean;
 }): WorkspacePickerSelectionMode {
-  return l0TableDecide(WORKSPACE_PICKER_SELECTION_MODE_TABLE, {
+  return decideWorkspaceExact(WORKSPACE_PICKER_SELECTION_MODE_TABLE, {
     multiSelectEnabled: params.multiSelectEnabled,
   }).mode;
 }
@@ -449,7 +448,7 @@ export function decideConnectionsStreamCatalogPostLoad(
             consumeAutoEnter: true,
           };
         }
-        const row = l0TableDecide(STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, {
+        const row = decideWorkspaceExact(STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, {
           mode: gated.launchMode,
           ownerMatches,
           hasMatchedTarget: Boolean(matchedTarget),
@@ -486,7 +485,7 @@ export function decideConnectionsWorkspacePickerBack(
         hasSource: Boolean(input.hasSource),
         hasVirtualCandidate: Boolean(input.hasVirtualCandidate),
       }))(input);
-  return ((cursor: WorkspacePickerBackInput): WorkspacePickerBackDestination => l0TableDecide(WORKSPACE_PICKER_BACK_TABLE, {
+  return ((cursor: WorkspacePickerBackInput): WorkspacePickerBackDestination => decideWorkspaceExact(WORKSPACE_PICKER_BACK_TABLE, {
         source: cursor.hasSource,
         size: cursor.hasVirtualCandidate,
       }).to)(stage0);
@@ -505,12 +504,13 @@ export function decideConnectionsWorkspacePickerContent(
         ...input,
         activeSourceSessionCount: Math.max(0, Math.floor(input.activeSourceSessionCount)),
       }))(input);
-  return ((req: WorkspacePickerContentInput): WorkspacePickerContentAction => decideRow(WORKSPACE_CONTENT_TABLE, (row) => (
-        row.kind === req.selectedKind
-        && (row.list === undefined || row.list === req.canListWorkspaceSessions)
-        && req.activeSourceSessionCount >= row.min
-        && req.activeSourceSessionCount <= row.max
-      )).action)(stage0);
+  return ((req: WorkspacePickerContentInput): WorkspacePickerContentAction => decideWorkspaceRange(
+        WORKSPACE_CONTENT_TABLE,
+        { kind: req.selectedKind, list: req.canListWorkspaceSessions },
+        req.activeSourceSessionCount,
+        'min',
+        'max',
+      ).action)(stage0);
 }
 
 export interface WorkspaceTargetAdmissionInput {
@@ -553,7 +553,7 @@ export function decideConnectionsWorkspaceTargetAdmission(
         return { input, virtualSizeError: null, resolvedTarget };
       })(input);
   return ((stage: WorkspaceTargetValidationStage): WorkspaceTargetAdmissionOutput => {
-        const row = l0TableDecide(WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE, {
+        const row = decideWorkspaceExact(WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE, {
           hasSession: Boolean(stage.input.sessionId),
           hasVirtualSizeError: Boolean(stage.virtualSizeError),
           hasResolvedTarget: Boolean(stage.resolvedTarget),

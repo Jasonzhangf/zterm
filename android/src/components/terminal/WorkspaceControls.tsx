@@ -2,7 +2,6 @@ import {
   createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentPropsWithRef, type Dispatch, type ReactNode, type SetStateAction,
 } from 'react';
-import { decideRow } from '@zterm/shared';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
 import { RemoteWindowBottomDocks, type RemoteWindowBottomDocksProps } from './RemoteWindowBottomDocks';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
@@ -13,8 +12,8 @@ import {
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE } from '../../lib/remote-window-message-chips';
-import { isRemoteWindowInputSupported } from './remote-window-overlay-helpers';
 import type { UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
+import { decideWorkspaceExact, decideWorkspaceFocusTable } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 type Toolbar = ComponentPropsWithRef<typeof RemoteWindowLockedToolbar>;
 type Dock = RemoteWindowBottomDocksProps;
@@ -248,10 +247,10 @@ export function decideWorkspaceFocusErrorAction(error: unknown): 'recover-stream
     || classifiedReason === 'focus_timeout'
     || classifiedReason === 'transport_not_ready'
   ));
-  return decideRow(
-    WORKSPACE_FOCUS_ERROR_ACTION_ROWS,
-    row => row.recoverable === recoverable && (row.reason === null || row.reason === classifiedReason),
-  ).action;
+  return decideWorkspaceExact(WORKSPACE_FOCUS_ERROR_ACTION_ROWS, {
+    recoverable,
+    reason: classifiedReason,
+  }).action;
 }
 
 // Focus is exclusive across all receivers on one host. The selected atlas tile
@@ -413,8 +412,7 @@ const WORKSPACE_BACK = [
 ] as const;
 
 export function decideWorkspaceBack(editing: boolean, corner: boolean) {
-  return decideRow(WORKSPACE_BACK, row => row.editing === editing
-    && (row.corner === null || row.corner === corner)).action;
+  return decideWorkspaceExact(WORKSPACE_BACK, { editing, corner }).action;
 }
 
 const EMPTY_CONTROLS_SNAPSHOT: ControlsSnapshot = { toolbar: null, dock: null, version: 0 };
@@ -477,42 +475,28 @@ interface FocusFacts {
 const inactive = { controls: false, interact: false, input: false, pending: false, request: false };
 const readOnly = { ...inactive, controls: true, interact: true };
 const switching = { ...readOnly, pending: true };
-const selected = (f: FocusFacts) => !f.candidate && (!f.workspace || f.focused === true);
-const visible = (f: FocusFacts) => selected(f) && !f.blocked;
-const receiver = (f: FocusFacts) => f.state.phase === 'targetLocked' && !!f.session && !!f.state.streamId
-  && f.state.streamStatus !== 'error' && (!f.workspace || (f.state.streamStarted && !f.state.streamHandoff
-    && !!f.workspaceSlotId && f.focus.workspaceReceipt?.slotId === f.workspaceSlotId
-    && f.focus.workspaceReceipt.sessionId === f.session && f.focus.workspaceReceipt.streamId === f.state.streamId));
-const live = (f: FocusFacts) => visible(f) && receiver(f);
-const slotMatches = (f: FocusFacts) => !f.atlas || (!!f.requested && f.requested === f.slot && f.atlas.includes(f.requested));
-const projected = (f: FocusFacts) => live(f) && slotMatches(f);
-const pending = (f: FocusFacts) => f.state.phase === 'targetLocked' && f.state.streamId === f.focus.focusStreamId
-  && (f.focus.phase === 'focus-committed'
-    ? !!f.focus.activeTargetId && f.focus.activeTargetId !== f.state.target.streamTargetId
-    : !!f.focus.pendingTargetId && (f.focus.phase !== 'error' || f.focus.unresolvedAcceptance === true));
-const confirmed = (f: FocusFacts) => f.state.phase === 'targetLocked'
-  && (!f.atlas || f.requested === f.state.target.streamTargetId)
-  && f.focus.phase === 'focus-committed' && !f.focus.pendingTargetId && !f.focus.unresolvedAcceptance
-  && f.focus.focusStreamId === f.state.streamId && f.focus.activeTargetId === f.state.target.streamTargetId
-  && f.focus.workspaceReceipt?.revision === f.focus.revision;
-const bound = (f: FocusFacts) => projected(f) && (f.workspace ? confirmed(f) : !pending(f));
-const editable = (f: FocusFacts) => f.state.phase === 'targetLocked' && isRemoteWindowInputSupported(f.state.target);
+type WorkspaceFocusCondition =
+  | 'not-selected' | 'selected-blocked' | 'visible-no-receiver' | 'live-slot-mismatch'
+  | 'projected-workspace-atlas-unconfirmed'
+  | 'projected-workspace-no-atlas-unconfirmed-not-pending'
+  | 'projected-no-workspace-or-no-atlas-pending'
+  | 'bound-not-editable' | 'bound-editable';
 
-type WorkspaceFocusRule = { when: (facts: FocusFacts) => boolean; plan: typeof inactive };
+type WorkspaceFocusRule = { condition: WorkspaceFocusCondition; plan: typeof inactive };
 
 // @table:decisions object=WorkspaceFocus module=workspace-controls
 export const WORKSPACE_FOCUS_RULES: readonly WorkspaceFocusRule[] = [
-  { when: f => !selected(f), plan: inactive },
-  { when: f => selected(f) && !!f.blocked, plan: { ...inactive, controls: true } },
-  { when: f => visible(f) && !receiver(f), plan: readOnly },
-  { when: f => live(f) && !slotMatches(f), plan: switching },
-  { when: f => projected(f) && f.workspace && !!f.atlas && !confirmed(f), plan: { ...switching, request: true } },
-  { when: f => projected(f) && f.workspace && !f.atlas && !confirmed(f) && !pending(f), plan: readOnly },
-  { when: f => projected(f) && (!f.workspace || !f.atlas) && pending(f), plan: switching },
-  { when: f => bound(f) && !editable(f), plan: readOnly },
-  { when: f => bound(f) && editable(f), plan: { ...readOnly, input: true } },
+  { condition: 'not-selected', plan: inactive },
+  { condition: 'selected-blocked', plan: { ...inactive, controls: true } },
+  { condition: 'visible-no-receiver', plan: readOnly },
+  { condition: 'live-slot-mismatch', plan: switching },
+  { condition: 'projected-workspace-atlas-unconfirmed', plan: { ...switching, request: true } },
+  { condition: 'projected-workspace-no-atlas-unconfirmed-not-pending', plan: readOnly },
+  { condition: 'projected-no-workspace-or-no-atlas-pending', plan: switching },
+  { condition: 'bound-not-editable', plan: readOnly },
+  { condition: 'bound-editable', plan: { ...readOnly, input: true } },
 ];
 
 export function decideWorkspaceFocus(facts: FocusFacts) {
-  return decideRow(WORKSPACE_FOCUS_RULES, row => row.when(facts)).plan;
+  return decideWorkspaceFocusTable<WorkspaceFocusRule>(WORKSPACE_FOCUS_RULES, facts).plan;
 }
