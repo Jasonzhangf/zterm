@@ -169,9 +169,55 @@ function mergeServerPreset(
   };
 }
 
+function normalizeEndpointKey(host: string | undefined, port: number | undefined): string | null {
+  const trimmed = host?.trim().toLowerCase();
+  if (!trimmed) return null;
+  const effectivePort = typeof port === 'number' && Number.isFinite(port) && port > 0
+    ? Math.floor(port)
+    : DEFAULT_BRIDGE_PORT;
+  return `${trimmed}:${effectivePort}`;
+}
+
 function collectServers(settings: BridgeSettings, hosts: Host[]) {
+  const daemonCanonicalByEndpoint = new Map<string, BridgeServerPreset>();
+  hosts.forEach((host) => {
+    const daemonId = (host.daemonHostId || host.relayHostId)?.trim();
+    if (!daemonId) return;
+    const canonical = serverFromHost(host);
+    const endpoints: Array<[string | undefined, number | undefined]> = [
+      [host.bridgeHost, host.bridgePort],
+      [host.tailscaleHost, host.bridgePort],
+      [host.ipv4Host, host.bridgePort],
+      [host.ipv6Host, host.bridgePort],
+    ];
+    for (const candidate of host.relayEndpointCandidates ?? []) {
+      if (candidate.host) {
+        endpoints.push([candidate.host, candidate.port || host.bridgePort]);
+      }
+    }
+    for (const [epHost, epPort] of endpoints) {
+      const key = normalizeEndpointKey(epHost, epPort);
+      if (key && !daemonCanonicalByEndpoint.has(key)) {
+        daemonCanonicalByEndpoint.set(key, canonical);
+      }
+    }
+  });
   const servers = new Map<string, BridgeServerPreset>();
   settings.servers.forEach((server) => {
+    const endpointKey = !server.relayHostId ? normalizeEndpointKey(server.targetHost, server.targetPort) : null;
+    const canonical = endpointKey ? daemonCanonicalByEndpoint.get(endpointKey) : undefined;
+    if (canonical) {
+      const normalized: BridgeServerPreset = {
+        ...server,
+        id: canonical.id,
+        targetHost: canonical.targetHost,
+        targetPort: canonical.targetPort,
+        relayHostId: canonical.relayHostId,
+        relayDeviceId: server.relayDeviceId || canonical.relayDeviceId,
+      };
+      servers.set(canonical.id, mergeServerPreset(servers.get(canonical.id), normalized));
+      return;
+    }
     servers.set(server.id, mergeServerPreset(servers.get(server.id), server));
   });
   hosts.forEach((host) => {
@@ -280,6 +326,8 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       (d) =>
         Boolean(d.daemon?.hostId && d.daemon.hostId === targetDaemonId)
         || Boolean(d.deviceId && d.deviceId === targetDeviceId),
+    ) ?? (input.relayDevices ?? []).find(
+      (d) => Boolean(d.daemon?.endpoints?.some((e) => e.host === server.targetHost && (e.port || DEFAULT_BRIDGE_PORT) === server.targetPort)),
     );
     const platform = relayMatch?.platform ?? primaryHost?.hostPlatform;
     const daemonVersion = relayMatch?.daemon?.version ?? primaryHost?.hostAppVersion;

@@ -161,6 +161,23 @@ export function normalizeHost(input: unknown): Host | null {
     || relayEndpointCandidates?.find((entry) => entry.kind === 'tailscale' && typeof entry.host === 'string' && entry.host.trim())?.host?.trim()
     || '';
 
+  const rawHostCapabilities = (candidate as { hostCapabilities?: unknown }).hostCapabilities;
+  const hostCapabilities = Array.isArray(rawHostCapabilities)
+    ? rawHostCapabilities
+        .filter((cap): cap is string => typeof cap === 'string')
+        .map((cap) => cap.trim())
+        .filter(Boolean)
+    : undefined;
+  const rawStreamControl = (candidate as { streamControl?: unknown }).streamControl;
+  const streamControl = rawStreamControl && typeof rawStreamControl === 'object'
+    ? (rawStreamControl as Host['streamControl'])
+    : undefined;
+  const rawStorageProfile = (candidate as { storageProfile?: unknown }).storageProfile;
+  const storageProfile = rawStorageProfile && typeof rawStorageProfile === 'object'
+    ? (rawStorageProfile as Host['storageProfile'])
+    : undefined;
+  const isStorageDevice = (candidate as { isStorageDevice?: unknown }).isStorageDevice === true ? true : undefined;
+
   return {
     id: asString(candidate.id).trim() || buildId(),
     createdAt: asNumber(candidate.createdAt, Date.now()),
@@ -195,6 +212,12 @@ export function normalizeHost(input: unknown): Host | null {
         ? candidate.lastConnected
         : undefined,
     autoCommand: asString(candidate.autoCommand),
+    hostPlatform: asString((candidate as { hostPlatform?: unknown }).hostPlatform).trim() || undefined,
+    hostAppVersion: asString((candidate as { hostAppVersion?: unknown }).hostAppVersion).trim() || undefined,
+    ...(hostCapabilities && hostCapabilities.length > 0 ? { hostCapabilities } : {}),
+    ...(streamControl ? { streamControl } : {}),
+    ...(isStorageDevice ? { isStorageDevice } : {}),
+    ...(storageProfile ? { storageProfile } : {}),
   };
 }
 
