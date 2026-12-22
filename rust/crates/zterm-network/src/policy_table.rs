@@ -230,6 +230,15 @@ fn eval_op(op: &str, arg: &Value, ctx: &Value) -> Value {
             let count = args.get(1).and_then(as_num).unwrap_or(0.0).max(0.0) as usize;
             Value::Array(arr.into_iter().take(count).collect())
         }
+        "$index" => {
+            let args = eval_args(arg, ctx);
+            let arr = args.get(0).and_then(Value::as_array);
+            let index = args.get(1).and_then(as_num).unwrap_or(0.0);
+            arr.filter(|items| index >= 0.0)
+                .and_then(|items| items.get(index as usize))
+                .cloned()
+                .unwrap_or(Value::Null)
+        }
         "$str" => Value::String(eval_expr(arg, ctx).as_str().unwrap_or("").to_string()),
         "$concat" => {
             let args = eval_args(arg, ctx);
@@ -515,6 +524,12 @@ mod tests {
         ]);
         assert_eq!(pick_rule(&json!({ "n": 3 }), &rules).unwrap()["kind"], "large");
         assert_eq!(pick_rule(&json!({ "n": 1 }), &rules).unwrap()["kind"], "small");
+        let table = json!([
+            { "when": { "$gte": [{ "$get": "n" }, 8] }, "result": "exhausted" },
+            { "result": { "$index": [[80, 250, 600], { "$min": [2, { "$get": "n" }] }] } }
+        ]);
+        assert_eq!(pick_rule(&json!({ "n": 1 }), &table).unwrap(), json!(250));
+        assert_eq!(pick_rule(&json!({ "n": 8 }), &table).unwrap(), json!("exhausted"));
 
         let ctx = json!({ "items": [{ "id": "a", "state": "old" }], "incoming": "b" });
         let table = json!({ "rows": [{ "on": "UPSERT", "effects": [
