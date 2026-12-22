@@ -61,6 +61,7 @@ pub mod android_workspace_chips;
 pub mod host_chips;
 pub mod shared_remote_window_chips;
 pub mod mac_chips;
+pub mod shared_business_chips;
 pub mod cli_sync;
 pub mod hub_policy;
 pub mod remote_window_stream;
