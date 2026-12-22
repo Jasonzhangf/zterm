@@ -178,6 +178,8 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:file-hub:put', payload),
     get: (payload: { itemId: string; outDir?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:get', payload),
+    fetchForDelivery: (payload: { itemId: string; fileName?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:fetch-for-delivery', payload),
     rm: (payload: { itemId: string }) => ipcRenderer.invoke('zterm:file-hub:rm', payload),
     storageList: () => ipcRenderer.invoke('zterm:file-hub:storage-list'),
     storageRegister: (payload: {

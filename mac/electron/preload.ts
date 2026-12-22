@@ -316,6 +316,15 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:file-hub:put', payload) as Promise<{ ok: boolean; routePlan?: { route: string; label: string; usesT2sHub: boolean }; item?: unknown; error?: string }>,
     get: (payload: { itemId: string; outDir?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:get', payload) as Promise<{ ok: boolean; localPath?: string; error?: string }>,
+    fetchForDelivery: (payload: { itemId: string; fileName?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:fetch-for-delivery', payload) as Promise<{
+        ok: boolean;
+        fileName: string;
+        mimeType: string;
+        bytesBase64: string;
+        localPath?: string;
+        error?: string;
+      }>,
     rm: (payload: { itemId: string }) =>
       ipcRenderer.invoke('zterm:file-hub:rm', payload) as Promise<{ ok: boolean; removedId?: string; error?: string }>,
     storageList: () =>
@@ -408,10 +417,17 @@ contextBridge.exposeInMainWorld('ztermMac', {
         localItems: unknown[];
         sharedItems: unknown[];
         quickPhrases: unknown[];
+        syncedToStorage?: boolean;
         error?: string;
       }>,
     share: (item: unknown) =>
-      ipcRenderer.invoke('zterm:clipboard-hub:share', { item }) as Promise<{ ok: boolean; sharedItems?: unknown[]; error?: string }>,
+      ipcRenderer.invoke('zterm:clipboard-hub:share', { item }) as Promise<{
+        ok: boolean;
+        sharedItems?: unknown[];
+        syncedToStorage?: boolean;
+        storageError?: string;
+        error?: string;
+      }>,
     savePhrase: (payload: { phraseId?: string; title: string; content: string }) =>
       ipcRenderer.invoke('zterm:clipboard-hub:save-phrase', payload) as Promise<{ ok: boolean; quickPhrases?: unknown[]; error?: string }>,
     deletePhrase: (phraseId: string) =>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { uploadFileRevealChunks } from './mac-remote-window-stage-helpers';
+import { uploadFileRevealChunks, uploadFileToRemoteDownloads } from './mac-remote-window-stage-helpers';
 
 describe('uploadFileRevealChunks', () => {
   it('streams raw octet-stream over HTTP POST with bearer token without emitting WS chunks', async () => {
@@ -75,5 +75,89 @@ describe('uploadFileRevealChunks', () => {
     expect(name).toBe('retry.txt');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sent.map((m) => m.type)).toEqual(['file-upload-start', 'file-upload-chunk', 'file-upload-end']);
+  });
+});
+
+describe('uploadFileToRemoteDownloads', () => {
+  it('posts with revealInFileManager=false and extracts filePath from JSON response', async () => {
+    const sent: unknown[] = [];
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, filePath: '/Users/remote/Downloads/report.pdf' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const file = new File([new Uint8Array([10, 20, 30])], 'report.pdf', { type: 'application/pdf' });
+
+    const result = await uploadFileToRemoteDownloads(
+      (msg) => {
+        sent.push(msg);
+        return true;
+      },
+      file,
+      {
+        httpBaseUrl: 'http://192.168.0.50:3333',
+        httpToken: 'tok-123',
+        fetch: fetchMock as unknown as typeof fetch,
+      },
+    );
+
+    expect(result).toEqual({
+      fileName: 'report.pdf',
+      remotePath: '/Users/remote/Downloads/report.pdf',
+    });
+    const [urlStr] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const url = new URL(urlStr);
+    expect(url.pathname).toBe('/api/v1/remote-transfer');
+    expect(url.searchParams.get('revealInFileManager')).toBeNull();
+    expect(url.searchParams.get('targetDir')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('recognizes path, savedPath, and remotePath keys and falls back to ~/Downloads/<fileName>', async () => {
+    const file = new File([new Uint8Array([1])], 'bundle.tar.gz', { type: 'application/gzip' });
+    const sendNoop = () => true;
+
+    for (const [body, expectedPath] of [
+      [{ path: '/tmp/a/bundle.tar.gz' }, '/tmp/a/bundle.tar.gz'],
+      [{ savedPath: '/tmp/b/bundle.tar.gz' }, '/tmp/b/bundle.tar.gz'],
+      [{ remotePath: '/tmp/c/bundle.tar.gz' }, '/tmp/c/bundle.tar.gz'],
+      [{ ok: true }, '~/Downloads/bundle.tar.gz'],
+    ] as const) {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(body), { status: 200 }),
+      );
+      const res = await uploadFileToRemoteDownloads(sendNoop, file, {
+        httpBaseUrl: 'http://127.0.0.1:3333',
+        fetch: fetchMock as unknown as typeof fetch,
+      });
+      expect(res.remotePath).toBe(expectedPath);
+    }
+  });
+
+  it('falls back to WS chunked upload with revealInFileManager=false when HTTP fails', async () => {
+    const sent: Array<{ type?: string; payload?: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn().mockRejectedValue(new Error('network down'));
+    const file = new File([new TextEncoder().encode('abc')], 'clip.txt', { type: 'text/plain' });
+
+    const result = await uploadFileToRemoteDownloads(
+      (msg) => {
+        sent.push(msg as { type?: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      file,
+      {
+        httpBaseUrl: 'http://192.168.0.50:3333',
+        fetch: fetchMock as unknown as typeof fetch,
+      },
+    );
+
+    expect(result).toEqual({
+      fileName: 'clip.txt',
+      remotePath: '~/Downloads/clip.txt',
+    });
+    expect(sent.map((m) => m.type)).toEqual(['file-upload-start', 'file-upload-chunk', 'file-upload-end']);
+    expect(sent[0]?.payload?.revealInFileManager).toBe(false);
+    expect(sent[0]?.payload?.targetDir).toBe('');
   });
 });

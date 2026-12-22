@@ -252,15 +252,36 @@ export interface UploadFileRevealHttpOptions {
   readonly revealInFileManager?: boolean;
 }
 
-export async function uploadFileRevealChunks(
+function extractRemoteSavedPath(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return undefined;
+  }
+  const obj = payload as Record<string, unknown>;
+  for (const key of ['path', 'filePath', 'savedPath', 'remotePath'] as const) {
+    const value = obj[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
+function buildFallbackDownloadsPath(targetDir: string, fileName: string): string {
+  const cleanDir = targetDir.trim().replace(/[/\\]+$/, '');
+  return cleanDir ? `${cleanDir}/${fileName}` : `~/Downloads/${fileName}`;
+}
+
+async function uploadFileInternal(
   sendRawJson: (msg: unknown) => boolean,
   file: File,
-  options?: UploadFileRevealHttpOptions,
-): Promise<string> {
-  const requestId = `mac-reveal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  options: UploadFileRevealHttpOptions | undefined,
+  defaultReveal: boolean,
+  requestIdPrefix: string,
+): Promise<{ fileName: string; remotePath: string }> {
+  const requestId = `${requestIdPrefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const fileName = file.name || 'attachment';
   const targetDir = options?.targetDir ?? '';
-  const revealInFileManager = options?.revealInFileManager ?? true;
+  const revealInFileManager = options?.revealInFileManager ?? defaultReveal;
   const httpBaseUrl = options?.httpBaseUrl?.trim();
   const effectiveFetch = options?.fetch ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
 
@@ -292,7 +313,17 @@ export async function uploadFileRevealChunks(
         body: file,
       });
       if (response.ok) {
-        return fileName;
+        let savedPath: string | undefined;
+        try {
+          const json = (await response.json()) as unknown;
+          savedPath = extractRemoteSavedPath(json);
+        } catch {
+          savedPath = undefined;
+        }
+        return {
+          fileName,
+          remotePath: savedPath ?? buildFallbackDownloadsPath(targetDir, fileName),
+        };
       }
     } catch {
       // Fall back cleanly to WS chunked upload when direct HTTP endpoint fails before completion.
@@ -313,7 +344,37 @@ export async function uploadFileRevealChunks(
     sendRawJson({ type: 'file-upload-chunk', payload: { requestId, chunkIndex: i, dataBase64: btoa(binary) } });
   }
   sendRawJson({ type: 'file-upload-end', payload: { requestId } });
-  return fileName;
+  return {
+    fileName,
+    remotePath: buildFallbackDownloadsPath(targetDir, fileName),
+  };
+}
+
+export async function uploadFileRevealChunks(
+  sendRawJson: (msg: unknown) => boolean,
+  file: File,
+  options?: UploadFileRevealHttpOptions,
+): Promise<string> {
+  const result = await uploadFileInternal(sendRawJson, file, options, true, 'mac-reveal');
+  return result.fileName;
+}
+
+export async function uploadFileToRemoteDownloads(
+  sendRawJson: (msg: unknown) => boolean,
+  file: File,
+  options?: UploadFileRevealHttpOptions,
+): Promise<{ fileName: string; remotePath: string }> {
+  return uploadFileInternal(
+    sendRawJson,
+    file,
+    {
+      ...options,
+      targetDir: options?.targetDir ?? '',
+      revealInFileManager: options?.revealInFileManager ?? false,
+    },
+    false,
+    'mac-downloads',
+  );
 }
 export interface RightRailPopoverFrame {
   left: number;
