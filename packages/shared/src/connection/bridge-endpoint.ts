@@ -1,17 +1,24 @@
-import { DEFAULT_BRIDGE_PORT } from './mobile-config.ts';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 export interface BridgeEndpointLike {
   bridgeHost: string;
   bridgePort: number;
 }
 
-interface ParsedRawHostLiteral {
+interface BridgeEndpointPlainOutcome {
+  bridgeHost: string;
   normalizedHost: string;
-  embeddedPort: number | null;
+  effectivePort: number;
+  displayEndpoint: string;
+  key: string;
+  usesExplicitUrl: false;
 }
 
-function normalizeBridgePort(port: number) {
-  return Number.isFinite(port) && port > 0 ? Math.floor(port) : DEFAULT_BRIDGE_PORT;
+function normalizeBridgePort(port: number): number {
+  return evalNetworkWasm<{ port: number }, { port: number }>(
+    'bridge_endpoint_normalize_port',
+    { port },
+  ).port;
 }
 
 function buildUrlDisplay(url: URL) {
@@ -19,59 +26,11 @@ function buildUrlDisplay(url: URL) {
   return `${url.protocol}//${url.host}${path}`;
 }
 
-function parseRawHostLiteral(rawHost: string): ParsedRawHostLiteral {
-  if (!rawHost) {
-    return {
-      normalizedHost: rawHost,
-      embeddedPort: null,
-    };
-  }
-
-  if (rawHost.startsWith('[')) {
-    const bracketedMatch = rawHost.match(/^(\[[^\]]+\])(?::(\d+))?$/);
-    if (bracketedMatch) {
-      return {
-        normalizedHost: bracketedMatch[1],
-        embeddedPort: bracketedMatch[2] ? normalizeBridgePort(Number.parseInt(bracketedMatch[2], 10)) : null,
-      };
-    }
-  }
-
-  const colonMatches = rawHost.match(/:/g) || [];
-  if (colonMatches.length === 1) {
-    const separatorIndex = rawHost.lastIndexOf(':');
-    const hostLiteral = rawHost.slice(0, separatorIndex).trim();
-    const portLiteral = rawHost.slice(separatorIndex + 1).trim();
-    if (hostLiteral && /^\d+$/.test(portLiteral)) {
-      return {
-        normalizedHost: hostLiteral,
-        embeddedPort: normalizeBridgePort(Number.parseInt(portLiteral, 10)),
-      };
-    }
-  }
-
-  return {
-    normalizedHost: rawHost,
-    embeddedPort: null,
-  };
-}
-
 export function resolveBridgeEndpoint(target: BridgeEndpointLike) {
   const bridgeHost = target.bridgeHost.trim();
-  const normalizedPort = normalizeBridgePort(target.bridgePort);
-
-  if (!bridgeHost) {
-    return {
-      bridgeHost,
-      normalizedHost: bridgeHost,
-      effectivePort: normalizedPort,
-      displayEndpoint: `:${normalizedPort}`,
-      key: `:${normalizedPort}`.toLowerCase(),
-      usesExplicitUrl: false,
-    };
-  }
 
   if (/^wss?:\/\//i.test(bridgeHost)) {
+    const normalizedPort = normalizeBridgePort(target.bridgePort);
     try {
       const url = new URL(bridgeHost);
       if (!url.port) {
@@ -100,17 +59,13 @@ export function resolveBridgeEndpoint(target: BridgeEndpointLike) {
     }
   }
 
-  const parsedRawHost = parseRawHostLiteral(bridgeHost);
-  const effectivePort = parsedRawHost.embeddedPort ?? normalizedPort;
-  const displayEndpoint = `${parsedRawHost.normalizedHost}:${effectivePort}`;
-  return {
+  return evalNetworkWasm<
+    { bridgeHost: string; bridgePort: number },
+    BridgeEndpointPlainOutcome
+  >('bridge_endpoint_resolve_plain', {
     bridgeHost,
-    normalizedHost: parsedRawHost.normalizedHost,
-    effectivePort,
-    displayEndpoint,
-    key: displayEndpoint.toLowerCase(),
-    usesExplicitUrl: false,
-  };
+    bridgePort: target.bridgePort,
+  });
 }
 
 export function formatBridgeEndpointLabel(target: BridgeEndpointLike) {
