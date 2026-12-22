@@ -296,9 +296,11 @@ fn classify_epoch(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Resul
     let i = r.input;
     let wait = jb(&i, "hasRevisionResetExpectation") && jb(&i, "hasLowerRevisionPayload") && ji(&i, "localLineCount") > 0 && ji(&i, "incomingLineCount") == 0 && ji(&i, "incomingEndIndex") <= ji(&i, "incomingStartIndex");
     let stale = !jb(&i, "hasRevisionResetExpectation") && ji(&i, "localRevision") > 0 && ji(&i, "incomingRevision") < ji(&i, "localRevision");
-    let conflict = jb(&i, "hasSameRevisionOverwrite") && !jb(&i, "pendingSameRevisionRefreshPurpose");
+    let has_pending_refresh = ob(&i, "pendingSameRevisionRefreshPurpose").unwrap_or(false)
+        || os(&i, "pendingSameRevisionRefreshPurpose").map_or(false, |s| !s.trim().is_empty());
+    let conflict = jb(&i, "hasSameRevisionOverwrite") && !has_pending_refresh;
     let sparse = ji(&i, "localRevision") > 0 && ji(&i, "incomingRevision") > ji(&i, "localRevision") + 1 && jb(&i, "isSparseWindow");
-    let requested = jb(&i, "hasSameRevisionOverwrite") && jb(&i, "pendingSameRevisionRefreshPurpose");
+    let requested = jb(&i, "hasSameRevisionOverwrite") && has_pending_refresh;
     Ok(json!({"table": r.table, "wait": wait, "stale": stale, "conflict": conflict, "sparse": sparse, "requested": requested}))
 }
 fn decide_epoch(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
@@ -462,9 +464,20 @@ fn decide_control_status(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value
     Ok(row["outcome"].clone())
 }
 fn classify_socket_failure(_: &AndroidSessionColdPolicy, r: SessionValueRequest) -> Result<Value, String> {
-    let i = r.input; let rt = i.get("targetRuntime").filter(|v| !v.is_null()); let fs = i.get("failedSocket").cloned().unwrap_or(Value::Null);
-    let exact = rt.map_or(false, |t| t.get("terminalTransport").map_or(false, |v| v == &fs));
-    let anchor = exact.then(|| rt.and_then(|t| t.get("sessionIds")).and_then(Value::as_array).and_then(|a| a.iter().find(|v| v.as_str().map_or(false, |s| !s.trim().is_empty()))).cloned()).flatten();
+    let i = r.input;
+    let rt = i.get("targetRuntime").filter(|v| !v.is_null());
+    let fs = i.get("failedSocket").cloned().unwrap_or(Value::Null);
+    let exact = ob(&i, "exactSocketMatch")
+        .unwrap_or_else(|| rt.map_or(false, |t| t.get("terminalTransport").map_or(false, |v| v == &fs)));
+    let session_ids = i.get("sessionIds").or_else(|| rt.and_then(|t| t.get("sessionIds")));
+    let anchor = exact
+        .then(|| {
+            session_ids
+                .and_then(Value::as_array)
+                .and_then(|a| a.iter().find(|v| v.as_str().map_or(false, |s| !s.trim().is_empty())))
+                .cloned()
+        })
+        .flatten();
     Ok(json!({"table": r.table, "exact": exact, "hasAnchor": anchor.is_some(), "anchor": anchor.unwrap_or(Value::Null)}))
 }
 fn decide_socket_failure(_: &AndroidSessionColdPolicy, f: Value) -> Result<Value, String> {
