@@ -974,6 +974,18 @@ impl Drop for CaptureVtSession {
     }
 }
 
+pub fn set_privacy_screen_active(_active: bool) {}
+
+pub fn set_local_audio_muted(muted: bool) {
+    let val = if muted { "1" } else { "0" };
+    let _ = Command::new("pactl")
+        .args(["set-sink-mute", "@DEFAULT_SINK@", val])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 #[cfg(test)]
 mod x11_socket_tests {
     use super::*;

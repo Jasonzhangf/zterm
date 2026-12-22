@@ -730,6 +730,30 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     micSnapshot,
     micRef,
   });
+  const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(true);
+  const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
+  useEffect(() => {
+    const cs = snapshot.hostStreamControl?.currentState ?? hostEndpoint?.streamControl?.currentState;
+    if (cs && typeof cs.privacyScreen === 'boolean') {
+      setHostPrivacyScreen(cs.privacyScreen);
+    }
+    if (cs && typeof cs.muteLocalAudio === 'boolean') {
+      setHostMuteLocalAudio(cs.muteLocalAudio);
+    }
+  }, [snapshot.hostStreamControl?.currentState, hostEndpoint?.streamControl?.currentState]);
+  useEffect(() => {
+    if (!transport?.onServerMessage) return undefined;
+    return transport.onServerMessage((msg) => {
+      const typed = msg as { type?: string; payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean } };
+      if (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) return;
+      if (typeof typed.payload.privacyScreen === 'boolean') {
+        setHostPrivacyScreen(typed.payload.privacyScreen);
+      }
+      if (typeof typed.payload.muteLocalAudio === 'boolean') {
+        setHostMuteLocalAudio(typed.payload.muteLocalAudio);
+      }
+    });
+  }, [transport]);
   useEffect(() => {
     if (snapshot.phase === 'streaming') {
       hasEverStreamedRef.current = true;
@@ -2562,6 +2586,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 autoSyncClipboard={autoSyncClipboard}
                 autoVirtualMic={autoVirtualMic}
                 autoRemoteAudio={autoRemoteAudio}
+                hostPrivacyScreen={hostPrivacyScreen}
+                hostMuteLocalAudio={hostMuteLocalAudio}
                 hasTransport={Boolean(transport)}
                 onUpdateVideoOptions={(opts) => clientRef.current?.updateVideoOptions(opts, getSurfaceSize())}
                 onRoutePolicyChange={(nextPolicy) => {
@@ -2583,6 +2609,16 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                   const next = !autoRemoteAudio;
                   setAutoRemoteAudio(next);
                   writeAutoRemoteAudioEnabled(next);
+                }}
+                onToggleHostPrivacyScreen={() => {
+                  const next = !hostPrivacyScreen;
+                  setHostPrivacyScreen(next);
+                  transport?.sendRawJson({ type: 'remote-window-host-privacy-set', payload: { privacyScreen: next } });
+                }}
+                onToggleHostMuteLocalAudio={() => {
+                  const next = !hostMuteLocalAudio;
+                  setHostMuteLocalAudio(next);
+                  transport?.sendRawJson({ type: 'remote-window-host-privacy-set', payload: { muteLocalAudio: next } });
                 }}
                 onSyncClipboardNow={() => void syncLocalClipboardOnce(true)}
                 onSendKeyTap={railAnchorRect ? undefined : (key, mods) => clientRef.current?.sendKeyTap(key, mods)}
@@ -3842,20 +3878,40 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                                   gap: 6,
                                 }}
                                 onClick={() => {
+                                  const surface = getSurfaceSize();
+                                  const isAutoBrowser = win.videoTarget.windowId === 'browser:auto';
+                                  if (isAutoBrowser && virtualDisplayTemplate) {
+                                    const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+                                      ? Math.min(2, Math.max(1, window.devicePixelRatio))
+                                      : 1;
+                                    const rawW = Math.max(320, Math.round(Math.max(surface.width, 320) * dpr));
+                                    const rawH = Math.max(320, Math.round(Math.max(surface.height, 320) * dpr));
+                                    const longSide = Math.max(rawW, rawH);
+                                    const scale = longSide > 1280 ? 1280 / longSide : 1;
+                                    const w = Math.max(320, Math.round(rawW * scale)) & ~1;
+                                    const h = Math.max(320, Math.round(rawH * scale)) & ~1;
+                                    const sized = buildSizedVirtualDisplayTarget(virtualDisplayTemplate, w, h, win);
+                                    clientRef.current?.setStreamSourceKind('standalone');
+                                    onRemoteStreamTargetChangeRef.current?.(
+                                      buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'standalone'),
+                                    );
+                                    clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [win], fullscreenApp: false });
+                                    return;
+                                  }
                                   if (effectiveSourceKind === 'standalone') {
                                     clientRef.current?.setStreamSourceKind('standalone');
                                     onRemoteStreamTargetChangeRef.current?.(
                                       buildRemoteTargetChangeInfo(win, [win], 'standalone', 'standalone'),
                                     );
-                                    clientRef.current?.selectStreamTargets([win], getSurfaceSize());
+                                    clientRef.current?.selectStreamTargets([win], surface);
                                     return;
                                   }
                                   if (activeStatus.kind === 'app-group' && activeStatus.group && !activeStatus.group.suggested) {
                                     dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                                    clientRef.current?.joinActiveGroup(activeStatus.group, win.streamTargetId, getSurfaceSize());
+                                    clientRef.current?.joinActiveGroup(activeStatus.group, win.streamTargetId, surface);
                                     return;
                                   }
-                                  clientRef.current?.selectStreamTargets([win], getSurfaceSize());
+                                  clientRef.current?.selectStreamTargets([win], surface);
                                 }}
                               >
                                 <span style={{ minWidth: 0, flex: 1 }}>

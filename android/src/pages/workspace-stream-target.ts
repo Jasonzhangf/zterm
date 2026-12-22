@@ -164,19 +164,42 @@ export function validateWorkspaceVirtualDisplaySize(size: { width: number; heigh
   return DISPLAY_SIZE_MESSAGES[workspaceDisplaySize(size.width, size.height)];
 }
 
+export function measureStreamContainerViewport(el?: HTMLElement | null): { width: number; height: number } {
+  if (el && el.clientWidth > 100 && el.clientHeight > 100) {
+    return { width: el.clientWidth, height: el.clientHeight };
+  }
+  if (typeof document !== 'undefined') {
+    const candidate = document.querySelector<HTMLElement>(
+      '[data-testid="workspace-stream-pane"], [data-testid="remote-window-stage"]',
+    );
+    if (candidate && candidate.clientWidth > 100 && candidate.clientHeight > 100) {
+      return { width: candidate.clientWidth, height: candidate.clientHeight };
+    }
+  }
+  if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
+    return { width: window.innerWidth, height: window.innerHeight };
+  }
+  return { width: 412, height: 915 };
+}
+
 export function computePhoneVirtualDisplaySize(
-  viewportWidth: number,
-  viewportHeight: number,
+  containerWidth: number,
+  containerHeight: number,
 ): { width: number; height: number } {
-  const safeW = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 412;
-  const safeH = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 915;
-  const ratio = safeW / safeH;
-  const targetWidth = ratio >= 1 ? 900 : Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round((1950 * ratio) / 2) * 2);
-  const clampedWidth = Math.min(1440, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, targetWidth));
-  const targetHeight = ratio >= 1
-    ? 1950
-    : Math.min(2560, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round((clampedWidth / ratio) / 2) * 2));
-  return { width: clampedWidth - (clampedWidth % 2), height: targetHeight - (targetHeight % 2) };
+  const safeW = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : 412;
+  const safeH = Number.isFinite(containerHeight) && containerHeight > 0 ? containerHeight : 915;
+  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+    ? Math.min(2, Math.max(1, window.devicePixelRatio))
+    : 1;
+  const rawW = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeW * dpr));
+  const rawH = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(safeH * dpr));
+  const maxLong = 1280;
+  const minLong = 360;
+  const longSide = Math.max(rawW, rawH);
+  const scale = longSide > maxLong ? maxLong / longSide : (longSide < minLong ? minLong / longSide : 1);
+  const scaledW = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawW * scale)));
+  const scaledH = Math.min(maxLong, Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.round(rawH * scale)));
+  return { width: scaledW & ~1, height: scaledH & ~1 };
 }
 
 export function resolveWorkspaceVirtualDisplaySize(

@@ -16,6 +16,7 @@ import type { TerminalPageProps } from './terminal-page-types';
 import {
   computePhoneVirtualDisplaySize,
   isWorkspaceVirtualDisplayTarget,
+  measureStreamContainerViewport,
   resolveWorkspaceStreamTarget,
   resolveWorkspaceVirtualDisplaySize,
   type SavedApplication,
@@ -34,7 +35,6 @@ function adaptPhoneBrowserTargetIfNeeded(
     || kind !== 'host-browser'
     || resolvedTarget.videoTarget.windowId !== 'browser:auto'
     || typeof window === 'undefined'
-    || window.innerHeight <= window.innerWidth
   ) {
     return resolvedTarget;
   }
@@ -42,9 +42,10 @@ function adaptPhoneBrowserTargetIfNeeded(
   if (virtualTemplates.length !== 1) {
     return resolvedTarget;
   }
+  const container = measureStreamContainerViewport();
   return resolveWorkspaceVirtualDisplaySize(
     virtualTemplates[0]!,
-    computePhoneVirtualDisplaySize(window.innerWidth, window.innerHeight),
+    computePhoneVirtualDisplaySize(container.width, container.height),
     resolvedTarget,
   ) ?? resolvedTarget;
 }

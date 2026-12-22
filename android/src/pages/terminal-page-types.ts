@@ -205,7 +205,8 @@ export interface TerminalPageProps {
       | 'remote-window-stream-heartbeat'
       | 'remote-window-encoder-priority-request'
       | 'remote-audio-start'
-      | 'remote-audio-stop',
+      | 'remote-audio-stop'
+      | 'remote-window-host-privacy-set',
     payload: Record<string, unknown>,
   ) => boolean | void;
   onRemoteWindowMessage?: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;

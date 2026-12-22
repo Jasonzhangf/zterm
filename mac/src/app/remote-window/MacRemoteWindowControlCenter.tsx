@@ -100,6 +100,8 @@ export interface MacRemoteWindowControlCenterProps {
   autoSyncClipboard: boolean;
   autoVirtualMic: boolean;
   autoRemoteAudio: boolean;
+  hostPrivacyScreen?: boolean;
+  hostMuteLocalAudio?: boolean;
   hasTransport: boolean;
   onUpdateVideoOptions: (opts: {
     qualityPreset?: RemoteWindowQualityPreset;
@@ -117,6 +119,8 @@ export interface MacRemoteWindowControlCenterProps {
   onToggleClipboardSync: () => void;
   onToggleAutoVirtualMic: () => void;
   onToggleAutoRemoteAudio: () => void;
+  onToggleHostPrivacyScreen?: () => void;
+  onToggleHostMuteLocalAudio?: () => void;
   onSyncClipboardNow: () => void;
   onSendKeyTap?: (key: string, mods?: { metaKey?: boolean; shiftKey?: boolean; code?: string }) => void;
   onOpenFileTransfer?: () => void;
@@ -142,6 +146,8 @@ export function MacRemoteWindowControlCenter({
   autoSyncClipboard,
   autoVirtualMic,
   autoRemoteAudio,
+  hostPrivacyScreen = true,
+  hostMuteLocalAudio = true,
   hasTransport,
   onUpdateVideoOptions,
   onRoutePolicyChange,
@@ -150,6 +156,8 @@ export function MacRemoteWindowControlCenter({
   onToggleClipboardSync,
   onToggleAutoVirtualMic,
   onToggleAutoRemoteAudio,
+  onToggleHostPrivacyScreen,
+  onToggleHostMuteLocalAudio,
   onSyncClipboardNow,
   onSendKeyTap,
   onOpenFileTransfer,
@@ -647,6 +655,36 @@ export function MacRemoteWindowControlCenter({
               {autoRemoteAudio ? '已开启' : '已关闭'}
             </button>
           </label>
+
+          {onToggleHostPrivacyScreen ? (
+            <label style={ROW_STYLE}>
+              <span>主机隐私屏（串流时黑屏）</span>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-host-privacy-screen-toggle"
+                onClick={onToggleHostPrivacyScreen}
+                style={toggleStyle(hostPrivacyScreen)}
+              >
+                {hostPrivacyScreen ? '已开启' : '已关闭'}
+              </button>
+            </label>
+          ) : null}
+
+          {onToggleHostMuteLocalAudio ? (
+            <label style={ROW_STYLE}>
+              <span>静音主机本地外放</span>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-host-mute-local-audio-toggle"
+                onClick={onToggleHostMuteLocalAudio}
+                style={toggleStyle(hostMuteLocalAudio)}
+              >
+                {hostMuteLocalAudio ? '已开启' : '已关闭'}
+              </button>
+            </label>
+          ) : null}
         </>
       ) : null}
 

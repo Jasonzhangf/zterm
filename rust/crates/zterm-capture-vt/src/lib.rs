@@ -993,6 +993,26 @@ extern "C" {
     fn zterm_vt_switch_display(handle: *mut c_void, target_display_id: u32, width: u32, height: u32);
     fn zterm_vt_wait_for_startup(handle: *mut c_void, timeout_milliseconds: u32) -> bool;
     fn zterm_vt_stop(handle: *mut c_void);
+    fn zterm_vt_run_macos_main_loop();
+    fn zterm_vt_stop_macos_main_loop();
+    fn zterm_vt_set_privacy_screen_active(active: bool);
+    fn zterm_vt_set_local_audio_muted(muted: bool);
+}
+
+pub fn run_macos_main_loop() {
+    unsafe { zterm_vt_run_macos_main_loop() }
+}
+
+pub fn stop_macos_main_loop() {
+    unsafe { zterm_vt_stop_macos_main_loop() }
+}
+
+pub fn set_privacy_screen_active(active: bool) {
+    unsafe { zterm_vt_set_privacy_screen_active(active) }
+}
+
+pub fn set_local_audio_muted(muted: bool) {
+    unsafe { zterm_vt_set_local_audio_muted(muted) }
 }
 
 const ENCODER_WEDGE_TIMEOUT_MS: u64 = 5_000;
@@ -1818,7 +1838,42 @@ pub(crate) fn covers_superset_window_pairs(current: &[[u32; 6]], windows: &[(i32
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::CaptureVtSession;
+pub use macos::{
+    run_macos_main_loop, set_local_audio_muted, set_privacy_screen_active, stop_macos_main_loop,
+    CaptureVtSession,
+};
+
+#[cfg(not(target_os = "macos"))]
+pub fn run_macos_main_loop() {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn stop_macos_main_loop() {}
+
+#[cfg(target_os = "windows")]
+pub fn set_privacy_screen_active(active: bool) {
+    windows::set_privacy_screen_active(active);
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_privacy_screen_active(active: bool) {
+    linux::set_privacy_screen_active(active);
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+pub fn set_privacy_screen_active(_active: bool) {}
+
+#[cfg(target_os = "windows")]
+pub fn set_local_audio_muted(muted: bool) {
+    windows::set_local_audio_muted(muted);
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_local_audio_muted(muted: bool) {
+    linux::set_local_audio_muted(muted);
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+pub fn set_local_audio_muted(_muted: bool) {}
 
 #[cfg(test)]
 mod tests {

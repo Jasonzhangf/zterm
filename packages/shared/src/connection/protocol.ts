@@ -131,6 +131,7 @@ export type BridgeClientMessage =
   | { type: 'remote-window-move-app-to-display-request'; payload: { requestId: string; streamId: string; targetPid: number; targetWindowId: number; fullscreen?: boolean } }
   | { type: 'remote-audio-start'; payload?: Record<string, unknown> }
   | { type: 'remote-audio-stop'; payload?: Record<string, unknown> }
+  | { type: 'remote-window-host-privacy-set'; payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean } }
   | { type: 'remote-window-browser-user-agent-request'; payload: RemoteWindowBrowserUserAgentRequestPayload }
   | { type: 'remote-window-stream-start-request'; payload: RemoteWindowStreamStartRequestPayload }
   | { type: 'remote-window-stream-start-v2-request'; payload: RemoteWindowStreamStartRequestV2Payload }
@@ -321,6 +322,7 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
   'remote-window-stream-heartbeat',
   'remote-audio-start',
   'remote-audio-stop',
+  'remote-window-host-privacy-set',
   'virtual-mic-start',
   'virtual-mic-stop',
   'virtual-mic-audio',

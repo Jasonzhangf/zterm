@@ -413,11 +413,17 @@ fn is_uid_zero_in_proc_status(status: &str) -> bool {
 
 #[cfg(any(test, not(any(target_os = "macos", target_os = "windows"))))]
 fn build_linux_browser_args(is_root: bool, home_dir: Option<&str>) -> Vec<String> {
+    let plan = crate::linux_browser_policy::resolve_linux_browser_launch_plan(
+        1280,
+        720,
+        crate::linux_browser_pin::read_linux_browser_ua_profile_index(),
+    );
     let mut args = vec![
         "--new-window".to_string(),
         "--start-maximized".to_string(),
         "--window-position=0,0".to_string(),
         "--window-size=1920,1080".to_string(),
+        format!("--user-agent={}", plan.user_agent),
     ];
     if is_root {
         args.push("--no-sandbox".to_string());
@@ -443,17 +449,22 @@ pub fn build_linux_virtual_display_browser_args(
         .map(str::trim)
         .filter(|h| !h.is_empty())
         .unwrap_or("/root");
+    let plan = crate::linux_browser_policy::resolve_linux_browser_launch_plan(
+        width,
+        height,
+        crate::linux_browser_pin::read_linux_browser_ua_profile_index(),
+    );
     let mut args = vec![
         "--new-window".to_string(),
         "--no-first-run".to_string(),
         "--no-default-browser-check".to_string(),
+        "--disable-session-crashed-bubble".to_string(),
         "--window-position=0,0".to_string(),
-        format!("--window-size={width},{height}"),
+        format!("--window-size={},{}", plan.logical_w, plan.logical_h),
+        format!("--force-device-scale-factor={}", plan.scale_factor),
+        format!("--user-agent={}", plan.user_agent),
         format!("--user-data-dir={base_home}/.zterm/browser-profile-vdisp"),
     ];
-    if height > width || width <= 1080 {
-        args.push("--force-device-scale-factor=2".to_string());
-    }
     if is_root {
         args.push("--no-sandbox".to_string());
         args.push("--disable-dev-shm-usage".to_string());
@@ -474,13 +485,16 @@ pub fn launch_browser_on_linux_virtual_display(
     };
     let is_root = is_linux_root_process();
     let home_dir = std::env::var("HOME").ok();
-    let args = build_linux_virtual_display_browser_args(is_root, home_dir.as_deref(), width, height);
+    let base_home = home_dir.as_deref().unwrap_or("/root");
+    crate::linux_browser_pin::reset_vdisp_window_placement(base_home);
+    let (safe_w, safe_h) = crate::linux_browser_policy::resolve_linux_virtual_display_size(width, height);
+    let args = build_linux_virtual_display_browser_args(is_root, home_dir.as_deref(), safe_w, safe_h);
     tracing::info!(
         bundle_id = spec.app_bundle_id,
         owner_name = spec.owner_name,
         display_id,
-        width,
-        height,
+        width = safe_w,
+        height = safe_h,
         path = %path.display(),
         "launching browser inside Linux Xvfb phone virtual display"
     );
@@ -492,6 +506,7 @@ pub fn launch_browser_on_linux_virtual_display(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "在虚拟适配屏启动浏览器失败，请检查浏览器或显示环境。")?;
+    crate::linux_browser_pin::pin_linux_browser_window_async(display_id, safe_w, safe_h);
     std::thread::sleep(std::time::Duration::from_millis(500));
     Ok(())
 }
@@ -825,6 +840,7 @@ mod tests {
                 "--start-maximized",
                 "--window-position=0,0",
                 "--window-size=1920,1080",
+                &format!("--user-agent={}", crate::linux_browser_policy::LINUX_BROWSER_UA_PROFILES[0].user_agent),
                 "about:blank",
             ]
         );
@@ -848,11 +864,17 @@ mod tests {
         assert!(args.contains(&"--new-window".to_string()));
         assert!(args.contains(&"--no-first-run".to_string()));
         assert!(args.contains(&"--window-position=0,0".to_string()));
-        assert!(args.contains(&"--window-size=878,1950".to_string()));
-        assert!(args.contains(&"--force-device-scale-factor=2".to_string()));
+        assert!(args.contains(&"--window-size=576,1280".to_string()));
+        assert!(args.contains(&"--force-device-scale-factor=1".to_string()));
+        assert!(args.iter().any(|a| a.starts_with("--user-agent=") && a.contains("Mobile")));
         assert!(args.contains(&"--no-sandbox".to_string()));
         assert!(args.contains(&"--disable-dev-shm-usage".to_string()));
         assert!(args.contains(&"--user-data-dir=/root/.zterm/browser-profile-vdisp".to_string()));
         assert_eq!(args.last().map(String::as_str), Some("about:blank"));
+
+        let landscape_args = build_linux_virtual_display_browser_args(false, Some("/home/u"), 1440, 900);
+        assert!(landscape_args.contains(&"--window-size=640,400".to_string()));
+        assert!(landscape_args.contains(&"--force-device-scale-factor=2".to_string()));
+        assert!(landscape_args.iter().any(|a| a.starts_with("--user-agent=") && a.contains("Android 14")));
     }
 }
