@@ -183,16 +183,13 @@ fn has_non_empty_text(value: Option<&String>) -> bool {
 }
 
 fn reason_for_op(kind: u8, state: &str) -> String {
-    (kind == REASON_OPEN_TUI)
-        .then(|| format!("cannot open TUI directly from {state}"))
-        .or_else(|| (kind == REASON_OPEN_STREAM).then(|| format!("cannot open stream from {state}")))
-        .or_else(|| (kind == REASON_OPEN_SETTINGS).then(|| format!("settings unavailable in {state}")))
-        .or_else(|| {
-            (kind == REASON_OPEN_HOST_PROPS)
-                .then(|| format!("host editor only opens from CONNECTIONS ({state})"))
+    mux::mux_opt_lazy(mux::mux2_lazy((kind == REASON_OPEN_TUI), (), |_| Some( format!("cannot open TUI directly from {state}")), |_| None)
+        .or(mux::mux2_lazy((kind == REASON_OPEN_STREAM), (), |_| Some( format!("cannot open stream from {state}")), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_OPEN_SETTINGS), (), |_| Some( format!("settings unavailable in {state}")), |_| None)), |value| Some(value), || {
+            mux::mux2_lazy((kind == REASON_OPEN_HOST_PROPS), (), |_| Some( format!("host editor only opens from CONNECTIONS ({state})")), |_| None)
         })
-        .or_else(|| (kind == REASON_NOT_STREAM).then(|| "not in STREAM".to_string()))
-        .or_else(|| (kind == REASON_ALREADY_HOME).then(|| "already on CONNECTIONS".to_string()))
+        .or(mux::mux2_lazy((kind == REASON_NOT_STREAM), (), |_| Some( "not in STREAM".to_string()), |_| None))
+        .or(mux::mux2_lazy((kind == REASON_ALREADY_HOME), (), |_| Some( "already on CONNECTIONS".to_string()), |_| None))
         .unwrap_or_default()
 }
 
@@ -215,7 +212,7 @@ fn chip_decide_enabled_ops(
             AppPageNavEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled).then(|| reason_for_op(rule.reason, &request.memory.state)),
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( reason_for_op(rule.reason, &request.memory.state)), |_| None),
             }
         })
         .collect();
@@ -295,43 +292,43 @@ fn reduce_transition(
     let mut next = memory.clone();
     let is_action = |action: u8| rule.action == action;
 
-    let _ = is_action(ACTION_OPEN_TUI_SESSION).then(|| {
+    let _ = mux::mux2_lazy(is_action(ACTION_OPEN_TUI_SESSION), (), |_| Some( {
         next.state = rule.to.to_string();
         next.active_tui_session_id = event.session_id.clone();
         next.previous_state = memory.state.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_OPEN_STREAM).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_OPEN_STREAM), (), |_| Some( {
         next.state = rule.to.to_string();
         next.active_stream_session_id = event.stream_session_id.clone();
         next.previous_state = memory.state.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_CLOSE_STREAM).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_CLOSE_STREAM), (), |_| Some( {
         next.state = rule.to.to_string();
         next.active_stream_session_id = None;
         next.previous_state = memory.state.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_SWITCH_TO_TUI).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_SWITCH_TO_TUI), (), |_| Some( {
         next.state = rule.to.to_string();
         next.active_stream_session_id = None;
         next.active_tui_session_id = event.session_id.clone();
         next.previous_state = memory.state.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_OPEN_SETTINGS).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_OPEN_SETTINGS), (), |_| Some( {
         next.state = rule.to.to_string();
         next.previous_state = memory.state.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_OPEN_HOST_PROPS).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_OPEN_HOST_PROPS), (), |_| Some( {
         next.state = rule.to.to_string();
         next.editing_host_id = event.host_id.clone();
         next.previous_state = memory.state.clone();
         next.entered_state_at_ms = now_ms;
-    });
-    let _ = is_action(ACTION_BACK_TO_HOME).then(|| {
+    }), |_| None);
+    let _ = mux::mux2_lazy(is_action(ACTION_BACK_TO_HOME), (), |_| Some( {
         let from_stream = cmp::eq(memory.state.as_str(), STATE_STREAM);
         next.state = rule.to.to_string();
         next.active_stream_session_id =
@@ -339,12 +336,12 @@ fn reduce_transition(
         next.editing_host_id = None;
         next.previous_state = memory.state.clone();
         next.entered_state_at_ms = now_ms;
-    });
+    }), |_| None);
 
     let refused = is_action(ACTION_REFUSE);
     AppPageNavTransitionOutcome {
         memory: mux::mux2_owned(refused, memory.clone(), next),
-        refused_reason: refused.then(|| rule.refusal.to_string()),
+        refused_reason: mux::mux2_lazy(refused, (), |_| Some( rule.refusal.to_string()), |_| None),
     }
 }
 
@@ -361,20 +358,24 @@ fn chip_decide_transition(
             transition_guard_ok(rule.guard, &facts.event),
         )
     });
-    let outcome = matched
-        .map(|rule| reduce_transition(rule, &facts))
-        .or_else(|err| {
-            (err == "TABLE_NO_MATCH")
-                .then(|| AppPageNavTransitionOutcome {
+    let outcome = mux::mux_result_lazy(
+        matched,
+        |rule| Ok(reduce_transition(rule, &facts)),
+        |err| {
+            mux::mux2_owned(
+                err == "TABLE_NO_MATCH",
+                Ok(AppPageNavTransitionOutcome {
                     memory: facts.memory.clone(),
                     refused_reason: Some(format!(
                         "event {} refused in state {}",
                         facts.event.event_type, facts.memory.state
                     )),
-                })
-                .ok_or(err)
-        })
-        .map_err(str::to_string)?;
+                }),
+                Err(err),
+            )
+        },
+    )
+    .map_err(str::to_string)?;
     Ok(outcome)
 }
 

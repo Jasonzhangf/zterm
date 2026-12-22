@@ -3,6 +3,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -284,18 +285,18 @@ fn decide_stage_side_gutter(_: &SharedRemoteWindowColdPolicy, f: Value) -> Resul
 // --- atlas bandwidth strategy ---
 fn normalize_strategy(table: &Value, raw: &Value, fallback_scaling: Option<bool>) -> String {
     let candidate = raw.as_str().map(|s| s.trim().to_lowercase());
-    let aliases = table.get("aliases").cloned().unwrap_or_else(|| json!({}));
+    let aliases = table.get("aliases").cloned().unwrap_or(json!({}));
     let matched = candidate.and_then(|c| aliases.get(&c).and_then(Value::as_str).map(str::to_string));
-    matched.unwrap_or_else(|| {
+    mux::mux_opt_lazy(matched, |value| value, || {
         fallback_scaling.map_or("primary-high-fps".to_string(), |b| sel(b, "primary-quarter", "primary-high-fps").to_string())
     })
 }
 fn strategy_spec(table: &Value, strategy: &Value, fallback_scaling: Option<bool>) -> Value {
     let normalized = normalize_strategy(table, strategy, fallback_scaling);
-    let rules = table.get("rules").cloned().unwrap_or_else(|| json!([]));
+    let rules = table.get("rules").cloned().unwrap_or(json!([]));
     let rs = rows(&rules);
     rs.iter().find(|row| js(row, "strategy") == normalized).cloned()
-        .unwrap_or_else(|| rs.first().cloned().unwrap_or_else(|| json!({"strategy": "primary-high-fps"})))
+        .unwrap_or(rs.first().cloned().unwrap_or(json!({"strategy": "primary-high-fps"})))
 }
 fn classify_atlas_normalize(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
     Ok(json!({"strategy": normalize_strategy(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool))}))
@@ -622,9 +623,9 @@ fn decide_atlas_view_switch(_: &SharedRemoteWindowColdPolicy, request: SharedRem
     let out = policy_table::run_transition(&input, &request.table)
         .map(|(ctx, _)| json!({
             "memory": ctx.get("memory").cloned().unwrap_or(Value::Null),
-            "actions": ctx.get("actions").cloned().unwrap_or_else(|| json!([])),
+            "actions": ctx.get("actions").cloned().unwrap_or(json!([])),
         }))
-        .unwrap_or_else(|| json!({"memory": input.get("memory").cloned().unwrap_or(Value::Null), "actions": [], "refusedReason": "no-transition"}));
+        .unwrap_or(json!({"memory": input.get("memory").cloned().unwrap_or(Value::Null), "actions": [], "refusedReason": "no-transition"}));
     Ok(out)
 }
 

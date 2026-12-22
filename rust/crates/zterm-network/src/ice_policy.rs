@@ -35,15 +35,13 @@ pub fn extract_host_private_lan_prefix(candidate: &str) -> Option<[u8; 3]> {
         cmp::eq(parts.get(6).copied(), Some("typ")),
         cmp::eq(parts.get(7).copied(), Some("host")),
     );
-    valid_host
-        .then(|| parse_private_lan_ipv4(parts[4]))
+    mux::mux2_lazy(valid_host, (), |_| Some( parse_private_lan_ipv4(parts[4])), |_| None)
         .flatten()
         .map(|o| [o[0], o[1], o[2]])
 }
 
 pub fn extract_pair_endpoint_ip(side: &str) -> Option<&str> {
-    logic::not(side.contains(" relay "))
-        .then(|| {
+    mux::mux2_lazy(logic::not(side.contains(" relay ")), (), |_| Some( {
             side.split_whitespace().rev().find_map(|token| {
                 let clean = token.trim_matches(|c| logic::or3(cmp::eq(c, '('), cmp::eq(c, ')'), cmp::eq(c, ',')));
                 clean
@@ -51,7 +49,7 @@ pub fn extract_pair_endpoint_ip(side: &str) -> Option<&str> {
                     .map(|(ip_part, _port)| ip_part)
                     .filter(|ip_part| ip_part.parse::<std::net::Ipv4Addr>().is_ok())
             })
-        })
+        }), |_| None)
         .flatten()
 }
 
@@ -417,7 +415,7 @@ pub fn summarize_ice_candidate_for_log(candidate: &str) -> (String, String) {
         .position(|p| *p == "typ")
         .and_then(|idx| parts.get(idx + 1))
         .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_else(|| "unknown".to_string());
+        .unwrap_or("unknown".to_string());
     (typ, ip)
 }
 
@@ -444,8 +442,7 @@ pub fn prioritize_ice_candidate_with_policy(
         cmp::ge(parts.len(), 8),
         parts.first().is_some_and(|p| p.starts_with("candidate:")),
     );
-    valid_cand
-        .then(|| {
+    mux::mux2_lazy(valid_cand, (), |_| Some( {
             let typ = parts
                 .iter()
                 .position(|p| cmp::eq(*p, "typ"))
@@ -482,9 +479,9 @@ pub fn prioritize_ice_candidate_with_policy(
                     );
                     (rewritten, plan.delay_ms)
                 })
-        })
+        }), |_| None)
         .flatten()
-        .unwrap_or_else(|| (candidate.to_string(), 0))
+        .unwrap_or((candidate.to_string(), 0))
 }
 
 pub fn split_and_prioritize_sdp_candidates(
@@ -506,21 +503,21 @@ pub fn split_and_prioritize_sdp_candidates(
         let drop_v6 = logic::and3(is_cand, logic::not(allow_v6), is_ipv6_ice_candidate(stripped));
         let process_cand = logic::and(is_cand, logic::not(drop_v6));
         let keep_raw = logic::not(is_cand);
-        keep_raw.then(|| out.push_str(line));
-        process_cand.then(|| {
+        mux::mux2_lazy(keep_raw, (), |_| Some( out.push_str(line)), |_| None);
+        mux::mux2_lazy(process_cand, (), |_| Some( {
             let ending = &line[stripped.len()..];
             let (rewritten, delay_ms) =
                 prioritize_and_classify_ice_candidate(stripped, local_lan_prefixes, relay_only);
             let is_deferred = cmp::gt(delay_ms, 0);
-            is_deferred.then(|| {
+            mux::mux2_lazy(is_deferred, (), |_| Some( {
                 let raw_cand = rewritten.strip_prefix("a=").unwrap_or(&rewritten).to_string();
                 deferred.push((raw_cand, current_mid.clone(), delay_ms));
-            });
-            logic::not(is_deferred).then(|| {
+            }), |_| None);
+            mux::mux2_lazy(logic::not(is_deferred), (), |_| Some( {
                 out.push_str(&rewritten);
                 out.push_str(ending);
-            });
-        });
+            }), |_| None);
+        }), |_| None);
     }
     (out, deferred)
 }

@@ -3,6 +3,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -85,8 +86,7 @@ impl StageMemory {
             .into_iter()
             .filter_map(|(key, slot)| {
                 let name = key.strip_prefix("app:")?;
-                (!name.is_empty() && !name.starts_with("app-window:"))
-                    .then(|| (name.to_owned(), slot))
+                mux::mux2_lazy((!name.is_empty() && !name.starts_with("app-window:")), (), |_| Some( (name.to_owned(), slot)), |_| None)
             })
             .collect();
         let mut memory = Self::default();
@@ -115,11 +115,20 @@ impl StageMemory {
         protected: &HashSet<String>,
         visible: &HashSet<String>,
     ) -> Option<(usize, Option<String>)> {
-        self.assign_with(STAGE_ASSIGN_TRANSITIONS, app, capacity, protected, visible)
-            .unwrap_or_else(|reason| {
-                tracing::error!(reason, "Stage slot assignment rejected");
+        let assigned =
+            self.assign_with(STAGE_ASSIGN_TRANSITIONS, app, capacity, protected, visible);
+        mux::mux2_lazy(
+            assigned.is_ok(),
+            assigned,
+            |result| result.ok().unwrap_or(None),
+            |result| {
+                tracing::error!(
+                    reason = result.err().unwrap_or_default(),
+                    "Stage slot assignment rejected"
+                );
                 None
-            })
+            },
+        )
     }
 
     fn assign_with(

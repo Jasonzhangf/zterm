@@ -10,6 +10,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::operators::{logic, lut, range};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
@@ -217,9 +218,7 @@ fn fold_merge_gap_ranges(sorted: Vec<TerminalGapRange>) -> Vec<TerminalGapRange>
 
 fn merge_gap_ranges_js(ranges: Vec<TerminalGapRange>) -> Vec<TerminalGapRange> {
     let passthrough = ranges.len() <= 1;
-    passthrough
-        .then(|| ranges.clone())
-        .unwrap_or_else(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(passthrough, (), |_| Some( ranges.clone()), |_| None), |value| value, || {
             let normalized = ranges
                 .into_iter()
                 .map(|range| normalize_gap_range(&range))
@@ -329,9 +328,7 @@ fn chip_merge_sorted_gap_ranges(
 ) -> Result<Vec<TerminalGapRange>, String> {
     let GapMergeFacts { original, normalized } = facts;
     let passthrough = original.len() <= 1;
-    Ok(passthrough
-        .then(|| original.clone())
-        .unwrap_or_else(|| fold_merge_gap_ranges(normalized)))
+    Ok(mux::mux2_lazy(passthrough, (), |_| original.clone(), |_| fold_merge_gap_ranges(normalized)))
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -399,15 +396,14 @@ fn chip_filter_intersecting_ranges(
     _cold: &TerminalColdPolicy,
     facts: GapIntersectFacts,
 ) -> Result<Vec<TerminalGapRange>, String> {
-    Ok(facts
-        .active
-        .then(|| {
+    Ok(mux::mux2_lazy(facts
+        .active, (), |_| Some( {
             facts
                 .clipped
                 .into_iter()
                 .filter(|range| range.end_index > range.start_index)
                 .collect()
-        })
+        }), |_| None)
         .unwrap_or_default())
 }
 
@@ -713,30 +709,29 @@ fn chip_collect_visible_repair_ranges(
 ) -> Result<VisibleRepairFacts, String> {
     let active = params.visible_end_index > params.visible_start_index;
     let local_gaps = params.local_gap_ranges.unwrap_or_default();
-    let missing = active
-        .then(|| {
+    let missing = mux::mux2_lazy(active, (), |_| Some( {
             let mut ranges: Vec<TerminalGapRange> = Vec::new();
-            let before = (params.local_start_index > params.visible_start_index).then(|| {
+            let before = mux::mux2_lazy((params.local_start_index > params.visible_start_index), (), |_| Some( {
                 TerminalGapRange {
                     start_index: params.visible_start_index,
                     end_index: params.local_start_index.min(params.visible_end_index),
                 }
-            });
+            }), |_| None);
             before.map(|range| ranges.push(range));
             ranges.extend(collect_intersecting_gap_ranges_pure(
                 &local_gaps,
                 params.visible_start_index,
                 params.visible_end_index,
             ));
-            let after = (params.local_end_index < params.visible_end_index).then(|| {
+            let after = mux::mux2_lazy((params.local_end_index < params.visible_end_index), (), |_| Some( {
                 TerminalGapRange {
                     start_index: params.local_end_index.max(params.visible_start_index),
                     end_index: params.visible_end_index,
                 }
-            });
+            }), |_| None);
             after.map(|range| ranges.push(range));
             ranges
-        })
+        }), |_| None)
         .unwrap_or_default();
     Ok(VisibleRepairFacts { missing })
 }
@@ -945,32 +940,29 @@ fn chip_collect_reading_missing_parts(
 ) -> Result<ReadingMissingParts, String> {
     let active = params.visible_end_index > params.visible_start_index;
     let local_gaps = params.local_gap_ranges.unwrap_or_default();
-    let before = active
-        .then(|| {
-            (params.local_start_index > params.visible_start_index).then(|| TerminalGapRange {
+    let before = mux::mux2_lazy(active, (), |_| Some( {
+            mux::mux2_lazy((params.local_start_index > params.visible_start_index), (), |_| Some( TerminalGapRange {
                 start_index: params.visible_start_index,
                 end_index: params.local_start_index.min(params.visible_end_index),
-            })
-        })
+            }), |_| None)
+        }), |_| None)
         .flatten()
         .into_iter()
         .collect();
-    let inner = active
-        .then(|| {
+    let inner = mux::mux2_lazy(active, (), |_| Some( {
             collect_intersecting_gap_ranges_pure(
                 &local_gaps,
                 params.visible_start_index,
                 params.visible_end_index,
             )
-        })
+        }), |_| None)
         .unwrap_or_default();
-    let after = active
-        .then(|| {
-            (params.local_end_index < params.visible_end_index).then(|| TerminalGapRange {
+    let after = mux::mux2_lazy(active, (), |_| Some( {
+            mux::mux2_lazy((params.local_end_index < params.visible_end_index), (), |_| Some( TerminalGapRange {
                 start_index: params.local_end_index.max(params.visible_start_index),
                 end_index: params.visible_end_index,
-            })
-        })
+            }), |_| None)
+        }), |_| None)
         .flatten()
         .into_iter()
         .collect();
@@ -1073,7 +1065,7 @@ fn chip_serialize_repair_signature(
 ) -> Result<String, String> {
     let serialized = serde_json::to_string(&facts.ranges).map_err(|e| e.to_string())?;
     let empty = facts.ranges.is_empty();
-    Ok(empty.then(String::new).unwrap_or(serialized))
+    Ok(mux::mux2_owned(empty, String::new(), serialized))
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -1620,8 +1612,7 @@ fn chip_prepare_authoritative_end_inputs(
             .head_latest_end_index
             .filter(|v| *v > 0.0)
             .map(floor_nonneg_raw),
-        daemon_head: daemon_head_active
-            .then(|| floor_nonneg_raw(request.daemon_head_end_index.unwrap_or(0.0))),
+        daemon_head: mux::mux2_lazy(daemon_head_active, (), |_| Some( floor_nonneg_raw(request.daemon_head_end_index.unwrap_or(0.0))), |_| None),
         buffer_tail_end: request
             .buffer_tail_end_index
             .filter(|v| *v > 0.0)

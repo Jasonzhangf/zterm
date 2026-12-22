@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, parse_gate};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -209,7 +210,7 @@ fn strip_scheme(trimmed: &str, cold: &RouteAuthColdPolicy) -> String {
         .find(|rule| lower.starts_with(rule.prefix));
     matched
         .map(|rule| trimmed[rule.prefix.len()..].to_string())
-        .unwrap_or_else(|| trimmed.to_string())
+        .unwrap_or(trimmed.to_string())
 }
 
 fn authority_part(without_scheme: &str) -> &str {
@@ -231,15 +232,16 @@ fn host_from_authority(authority: &str) -> Option<String> {
 fn extract_host_value(trimmed: &str, lower_case: bool, cold: &RouteAuthColdPolicy) -> String {
     let without_scheme = strip_scheme(trimmed, cold);
     let authority = authority_part(&without_scheme);
-    let host = authority
-        .is_empty()
-        .then(String::new)
-        .map(Some)
-        .unwrap_or_else(|| host_from_authority(authority))
-        .unwrap_or_default();
-    host.is_empty()
-        .then(String::new)
-        .unwrap_or_else(|| lower_case.then(|| host.to_lowercase()).unwrap_or(host))
+    let host = mux::mux2_owned(
+        authority.is_empty(),
+        String::new(),
+        host_from_authority(authority).unwrap_or_default(),
+    );
+    mux::mux2_owned(
+        host.is_empty(),
+        String::new(),
+        mux::mux2_owned(lower_case, host.to_lowercase(), host),
+    )
 }
 
 fn is_tailscale_cgnat_ipv4(host: &str) -> bool {
@@ -471,21 +473,16 @@ fn chip_decide_extract_host(
     facts: ExtractHostFacts,
 ) -> Result<RouteAuthHostOutcome, String> {
     let authority = authority_part(&facts.without_scheme);
-    let host = authority
-        .is_empty()
-        .then(String::new)
-        .map(Some)
-        .unwrap_or_else(|| host_from_authority(authority))
-        .unwrap_or_default();
-    let host = host
-        .is_empty()
-        .then(String::new)
-        .unwrap_or_else(|| {
-            facts
-                .lower_case
-                .then(|| host.to_lowercase())
-                .unwrap_or(host)
-        });
+    let host = mux::mux2_owned(
+        authority.is_empty(),
+        String::new(),
+        host_from_authority(authority).unwrap_or_default(),
+    );
+    let host = mux::mux2_owned(
+        host.is_empty(),
+        String::new(),
+        mux::mux2_owned(facts.lower_case, host.to_lowercase(), host),
+    );
     Ok(RouteAuthHostOutcome { host })
 }
 

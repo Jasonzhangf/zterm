@@ -8,6 +8,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -105,7 +106,7 @@ fn fold_receiver_stats_deltas(
     previous.map_or_else(empty_deltas, |previous| {
         let prev = &previous.counters;
         let elapsed_ms = now_ms - previous.sampled_at_ms;
-        let rate_window_ms = cmp::gt(elapsed_ms, 0.0).then(|| elapsed_ms.max(MIN_RATE_WINDOW_MS));
+        let rate_window_ms = mux::mux2_lazy(cmp::gt(elapsed_ms, 0.0), (), |_| Some( elapsed_ms.max(MIN_RATE_WINDOW_MS)), |_| None);
         let rate = |current: Option<f64>, before: Option<f64>| {
             clamped_delta(current, before)
                 .zip(rate_window_ms)
@@ -113,8 +114,7 @@ fn fold_receiver_stats_deltas(
         };
         let received_delta = counter_delta(counters.packets_received, prev.packets_received);
         let lost_delta = counter_delta(counters.packets_lost, prev.packets_lost);
-        let packet_loss_ratio = cmp::gt(elapsed_ms, 0.0)
-            .then(|| received_delta.zip(lost_delta).map(|(received, lost)| (received, lost, received + lost)))
+        let packet_loss_ratio = mux::mux2_lazy(cmp::gt(elapsed_ms, 0.0), (), |_| Some( received_delta.zip(lost_delta).map(|(received, lost)| (received, lost, received + lost))), |_| None)
             .flatten()
             .filter(|(received, lost, total)| {
                 logic::and(
@@ -245,9 +245,7 @@ fn chip_fold_receiver_stats(
     request: ReceiverStatsRecoveryRequest,
 ) -> Result<ReceiverStatsFolded, String> {
     let table_empty = request.table.is_empty();
-    table_empty
-        .then(|| Err("RECEIVER_DECODE_STALL_EMPTY_COLD_TABLE".to_string()))
-        .unwrap_or_else(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(table_empty, (), |_| Some( Err("RECEIVER_DECODE_STALL_EMPTY_COLD_TABLE".to_string())), |_| None), |value| value, || {
             let deltas = fold_receiver_stats_deltas(
                 request.input.previous.as_ref(),
                 &request.input.counters,
@@ -269,10 +267,9 @@ fn chip_classify_receiver_decode_evidence(
     _: &ReceiverEngineColdPolicy,
     folded: ReceiverStatsFolded,
 ) -> Result<ReceiverDecodeFacts, String> {
-    let decoded = folded
+    let decoded = mux::mux2_lazy(folded
         .input
-        .armed
-        .then(|| folded.deltas.frames_decoded_delta)
+        .armed, (), |_| Some( folded.deltas.frames_decoded_delta), |_| None)
         .flatten();
     let receive_progressed = logic::and(
         !folded.input.track_ended,
@@ -285,9 +282,8 @@ fn chip_classify_receiver_decode_evidence(
     let evidence = decoded.map_or_else(
         || "decode-unknown".to_string(),
         |decoded| {
-            cmp::gt(decoded, 0.0)
-                .then_some("decode-progress")
-                .unwrap_or_else(|| {
+            mux::mux_opt_lazy(cmp::gt(decoded, 0.0)
+                .then_some("decode-progress"), |value| value, || {
                     logic::or(receive_progressed, distress)
                         .then_some("decode-stalled")
                         .unwrap_or("decode-idle")
@@ -296,18 +292,15 @@ fn chip_classify_receiver_decode_evidence(
         },
     );
     let stalled = cmp::eq(evidence.as_str(), "decode-stalled");
-    let stall_started_at_ms = stalled
-        .then(|| {
+    let stall_started_at_ms = mux::mux2_lazy(stalled, (), |_| Some( {
             folded
                 .input
                 .memory
                 .stall_started_at_ms
-                .or_else(|| folded.input.previous.as_ref().map(|previous| previous.sampled_at_ms))
+                .or(folded.input.previous.as_ref().map(|previous| previous.sampled_at_ms))
                 .unwrap_or(folded.input.now_ms)
-        });
-    let stalled_ticks = stalled
-        .then(|| folded.input.memory.stalled_ticks + 1)
-        .unwrap_or(0);
+        }), |_| None);
+    let stalled_ticks = mux::mux2_lazy(stalled, (), |_| folded.input.memory.stalled_ticks + 1, |_| 0);
     let stall_duration_ms = stall_started_at_ms.map_or(0.0, |started| {
         (folded.input.now_ms - started).max(0.0)
     });
@@ -346,13 +339,15 @@ fn chip_decide_receiver_decode_recovery(
         })
         .ok_or_else(|| "TABLE_NO_MATCH".to_string())?;
     let is_reset = cmp::eq(row.action.as_str(), "reset");
-    let memory = is_reset
-        .then(initial_decode_stall_memory)
-        .unwrap_or_else(|| ReceiverDecodeStallMemory {
+    let memory = mux::mux2_owned(
+        is_reset,
+        initial_decode_stall_memory(),
+        ReceiverDecodeStallMemory {
             stalled_ticks: facts.stalled_ticks,
             stall_started_at_ms: facts.stall_started_at_ms,
             escalated: logic::or(already_escalated, cmp::eq(row.action.as_str(), "escalate")),
-        });
+        },
+    );
     Ok(ReceiverStatsTickOutput {
         deltas: facts.folded.deltas,
         baseline: facts.folded.baseline,

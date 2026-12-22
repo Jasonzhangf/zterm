@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,10 +264,10 @@ fn reason_for_disabled_op(kind: u8, state: &str) -> String {
     let cancel = format!("cannot cancel in {state}");
     (kind == 0)
         .then_some(start)
-        .or_else(|| (kind == 1).then_some(pause))
-        .or_else(|| (kind == 2).then_some(resume))
-        .or_else(|| (kind == 3).then_some(retry))
-        .or_else(|| (kind == 4).then_some(cancel))
+        .or((kind == 1).then_some(pause))
+        .or((kind == 2).then_some(resume))
+        .or((kind == 3).then_some(retry))
+        .or((kind == 4).then_some(cancel))
         .unwrap_or_default()
 }
 
@@ -290,9 +291,9 @@ fn chip_decide_enabled_ops(
             FileTransferEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled).then(|| {
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( {
                     reason_for_disabled_op(rule.reason_kind, &request.memory.state)
-                }),
+                }), |_| None),
             }
         })
         .collect();
@@ -333,11 +334,14 @@ fn find_transition<'a>(
     state: &str,
     event_type: &str,
 ) -> Result<Option<&'a FileTransferTransitionRule>, String> {
-    lut::lookup_unique(cold.transitions, |rule| {
+    let matched = lut::lookup_unique(cold.transitions, |rule| {
         logic::and(rule.states.contains(&state), rule.op == event_type)
-    })
-    .map(Some)
-    .or_else(|err| (err == "TABLE_NO_MATCH").then_some(None).ok_or(err))
+    });
+    mux::mux_result_lazy(
+        matched,
+        |rule| Ok(Some(rule)),
+        |err| mux::mux2_owned(err == "TABLE_NO_MATCH", Ok(None), Err(err)),
+    )
     .map_err(str::to_string)
 }
 
@@ -367,31 +371,28 @@ fn chip_decide_transition(
             .event
             .message
             .clone()
-            .unwrap_or_else(|| "transfer failed".to_string());
-        let reason = (rule.effect == 8)
-            .then(|| failure_message.clone())
-            .unwrap_or_else(|| rule.reason.to_string());
+            .unwrap_or("transfer failed".to_string());
+        let reason = mux::mux2_lazy((rule.effect == 8), (), |_| failure_message.clone(), |_| rule.reason.to_string());
         next.last_transition_reason = Some(reason.clone());
-        let _ = (rule.effect == 0).then(|| {
+        let _ = mux::mux2_lazy((rule.effect == 0), (), |_| Some( {
             next.total_bytes = facts.event.total_bytes.unwrap_or(0.0).round().max(0.0);
             next.bytes_transferred = 0.0;
             next.error_message = None;
-        });
-        let _ = (rule.effect == 1).then(|| {
+        }), |_| None);
+        let _ = mux::mux2_lazy((rule.effect == 1), (), |_| Some( {
             let chunk_bytes = facts
                 .event
                 .bytes_transferred
                 .unwrap_or(next.bytes_transferred)
                 .round();
             next.bytes_transferred = next.bytes_transferred.max(chunk_bytes);
-        });
-        let _ = logic::or(rule.effect == 3, rule.effect == 4)
-            .then(|| next.error_message = None);
-        let _ = (rule.effect == 6).then(|| {
+        }), |_| None);
+        let _ = mux::mux2_lazy(logic::or(rule.effect == 3, rule.effect == 4), (), |_| Some( next.error_message = None), |_| None);
+        let _ = mux::mux2_lazy((rule.effect == 6), (), |_| Some( {
             next.bytes_transferred = next.bytes_transferred.max(next.total_bytes);
             next.error_message = None;
-        });
-        let _ = (rule.effect == 8).then(|| next.error_message = Some(failure_message));
+        }), |_| None);
+        let _ = mux::mux2_lazy((rule.effect == 8), (), |_| Some( next.error_message = Some(failure_message)), |_| None);
         FileTransferTransitionOutcome {
             ok: true,
             refusal_reason: None,

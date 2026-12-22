@@ -7,6 +7,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::lut;
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -45,7 +46,7 @@ fn pick_facts(table: &[Value], facts: &Value) -> Result<Value, String> {
 }
 fn js_round(v: f64) -> f64 { (v + 0.5).floor() }
 fn sel<T>(c: bool, a: T, b: T) -> T { c.then_some(a).unwrap_or(b) }
-fn sel_lazy<T>(c: bool, a: impl FnOnce() -> T, b: impl FnOnce() -> T) -> T { c.then(a).unwrap_or_else(b) }
+fn sel_lazy<T>(c: bool, a: impl FnOnce() -> T, b: impl FnOnce() -> T) -> T { mux::mux2_lazy(c, (), |_| a(), |_| b()) }
 fn num_css(v: f64) -> String { sel(v.fract() == 0.0, format!("{}", v as i64), format!("{}", v)) }
 fn num_label(n: f64) -> String { num_css(n) }
 fn nonempty(s: &str) -> bool { !s.is_empty() }
@@ -206,7 +207,7 @@ fn classify_quickbar_split(_: &AndroidTerminalColdPolicy, r: TerminalValueReques
     let i = r.input;
     let mut counts: Vec<f64> = Vec::new();
     arr(&i, "splitCountOptions").iter().filter_map(Value::as_f64).for_each(|n| {
-        (n.is_finite() && n >= 1.0 && !counts.iter().any(|x| *x == n)).then(|| counts.push(n));
+        mux::mux2_lazy((n.is_finite() && n >= 1.0 && !counts.iter().any(|x| *x == n)), (), |_| Some( counts.push(n)), |_| None);
     });
     counts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     Ok(json!({
@@ -282,7 +283,7 @@ fn norm_session_ids(i: &Value) -> Vec<String> {
     let ids = i.get("intent").and_then(|x| x.get("sessionIds")).and_then(Value::as_array).cloned().unwrap_or_default();
     ids.iter().filter_map(Value::as_str).for_each(|raw| {
         let t = raw.trim().to_string();
-        (!t.is_empty() && !out.contains(&t)).then(|| out.push(t));
+        mux::mux2_lazy((!t.is_empty() && !out.contains(&t)), (), |_| Some( out.push(t)), |_| None);
     });
     out
 }
@@ -333,11 +334,10 @@ fn classify_tab_swipe(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) ->
     let sid = js(&i, "sessionId");
     let cur = scoped.iter().position(|s| s.get("id").and_then(Value::as_str) == Some(sid.as_str()));
     let step = sel(direction == "previous", -1i64, 1i64);
-    let target: Option<String> = (!open_drawer).then(|| cur.and_then(|idx| {
+    let target: Option<String> = mux::mux2_lazy((!open_drawer), (), |_| Some( cur.and_then(|idx| {
         let next = idx as i64 + step;
-        (next >= 0 && (next as usize) < scoped.len())
-            .then(|| scoped[next as usize].get("id").and_then(Value::as_str).map(str::to_string)).flatten()
-    }).filter(|id| *id != sid)).flatten();
+        mux::mux2_lazy((next >= 0 && (next as usize) < scoped.len()), (), |_| Some( scoped[next as usize].get("id").and_then(Value::as_str).map(str::to_string)), |_| None).flatten()
+    }).filter(|id| *id != sid)), |_| None).flatten();
     Ok(json!({"table": r.table, "openDrawerOnPrevious": open_drawer, "targetSessionId": target}))
 }
 fn decide_tab_swipe(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
@@ -353,7 +353,7 @@ fn decide_tab_swipe(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, St
 
 fn split_leaves(node: &Value) -> Vec<Value> {
     let is_leaf = node.get("type").and_then(Value::as_str) == Some("leaf");
-    is_leaf.then(|| vec![node.clone()]).unwrap_or_else(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(is_leaf, (), |_| Some( vec![node.clone()]), |_| None), |value| value, || {
         let mut out = Vec::new();
         node.get("first").map(|first| out.extend(split_leaves(first)));
         node.get("second").map(|second| out.extend(split_leaves(second)));
@@ -364,48 +364,46 @@ fn split_leaf_pane_id(node: &Value) -> Option<&str> { node.get("pane")?.get("id"
 fn close_split_node(node: &Value, pane_id: &str) -> (Option<Value>, bool) {
     let is_leaf = node.get("type").and_then(Value::as_str) == Some("leaf");
     let leaf_result: (Option<Value>, bool) = sel(split_leaf_pane_id(node) == Some(pane_id), (None, true), (Some(node.clone()), false));
-    is_leaf.then_some(leaf_result).unwrap_or_else(|| {
+    mux::mux_opt_lazy(is_leaf.then_some(leaf_result), |value| value, || {
         let first = node.get("first").cloned().unwrap_or(Value::Null);
         let (nf, rf) = close_split_node(&first, pane_id);
-        rf.then(|| {
+        mux::mux_opt_lazy(mux::mux2_lazy(rf, (), |_| Some( {
             let modified = nf.map(|v| { let mut n = node.clone(); n["first"] = v; n });
-            (modified.or_else(|| node.get("second").cloned()), true)
-        }).unwrap_or_else(|| {
+            (modified.or(node.get("second").cloned()), true)
+        }), |_| None), |value| value, || {
             let second = node.get("second").cloned().unwrap_or(Value::Null);
             let (ns, rs) = close_split_node(&second, pane_id);
             let modified = ns.map(|v| { let mut n = node.clone(); n["second"] = v; n });
-            rs.then(|| (modified.or_else(|| node.get("first").cloned()), true))
-                .unwrap_or((Some(node.clone()), false))
+            mux::mux2_lazy(rs, (), |_| (modified.or(node.get("first").cloned()), true), |_| (Some(node.clone()), false))
         })
     })
 }
 fn split_node_at(node: &Value, pane_id: &str, new_pane: &Value, counter: &mut i64) -> (Value, bool) {
     let is_leaf = node.get("type").and_then(Value::as_str) == Some("leaf");
-    is_leaf.then(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(is_leaf, (), |_| Some( {
         sel_lazy(split_leaf_pane_id(node) == Some(pane_id), || {
             *counter += 1;
             let leaf = json!({"id": format!("leaf-{}", new_pane.get("id").and_then(Value::as_str).unwrap_or("pane")), "type": "leaf", "pane": new_pane});
             let split = json!({"id": format!("split-{}", counter), "type": "split", "direction": "row", "ratio": 0.5, "first": node, "second": leaf});
             (split, true)
         }, || (node.clone(), false))
-    }).unwrap_or_else(|| {
+    }), |_| None), |value| value, || {
         let first = node.get("first").cloned().unwrap_or(Value::Null);
         let (nf, changed) = split_node_at(&first, pane_id, new_pane, counter);
-        changed.then(|| { let mut n = node.clone(); n["first"] = nf; (n, true) }).unwrap_or_else(|| {
+        mux::mux_opt_lazy(mux::mux2_lazy(changed, (), |_| Some( { let mut n = node.clone(); n["first"] = nf; (n, true) }), |_| None), |value| value, || {
             let second = node.get("second").cloned().unwrap_or(Value::Null);
             let (ns, c2) = split_node_at(&second, pane_id, new_pane, counter);
-            c2.then(|| { let mut n = node.clone(); n["second"] = ns; (n, true) })
-                .unwrap_or((node.clone(), false))
+            mux::mux2_lazy(c2, (), |_| { let mut n = node.clone(); n["second"] = ns; (n, true) }, |_| (node.clone(), false))
         })
     })
 }
 fn project_tree(node: &Value, panes: &[Value]) -> Value {
     let is_leaf = node.get("type").and_then(Value::as_str) == Some("leaf");
-    is_leaf.then(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(is_leaf, (), |_| Some( {
         let id = node.get("pane").and_then(|p| p.get("id")).and_then(Value::as_str).unwrap_or("");
         let pane = panes.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(id)).cloned().unwrap_or(Value::Null);
         let mut n = node.clone(); n["pane"] = pane; n
-    }).unwrap_or_else(|| {
+    }), |_| None), |value| value, || {
         let mut n = node.clone();
         n["first"] = project_tree(&node["first"], panes);
         n["second"] = project_tree(&node["second"], panes);
@@ -416,11 +414,11 @@ fn reconcile_quad(next: &Value) -> Value {
     let panes = next["panes"].as_array().cloned().unwrap_or_default();
     let preferred = js(next, "activePaneId");
     let occupied: Vec<Value> = panes.iter().filter(|p| p.get("tabs").and_then(Value::as_array).map_or(false, |a| !a.is_empty())).cloned().collect();
-    let (mut kept, active) = (!occupied.is_empty()).then(|| {
+    let (mut kept, active) = mux::mux_opt_lazy(mux::mux2_lazy((!occupied.is_empty()), (), |_| Some( {
         let active = sel(occupied.iter().any(|p| p.get("id").and_then(Value::as_str) == Some(preferred.as_str())), preferred.clone(), js(&occupied[0], "id"));
         (occupied, active)
-    }).unwrap_or_else(|| {
-        let single = panes.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(preferred.as_str())).cloned().unwrap_or_else(|| panes[0].clone());
+    }), |_| None), |value| value, || {
+        let single = panes.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(preferred.as_str())).cloned().unwrap_or(panes[0].clone());
         let id = js(&single, "id");
         (vec![single], id)
     });
@@ -430,24 +428,24 @@ fn reconcile_quad(next: &Value) -> Value {
 }
 fn reconcile_workspace(next: Value) -> Value {
     let is_quad = next.get("quadLayout").map_or(false, |v| !v.is_null() && v != &Value::Bool(false));
-    is_quad.then(|| reconcile_quad(&next)).unwrap_or_else(|| {
+    mux::mux_opt_lazy(mux::mux2_lazy(is_quad, (), |_| Some( reconcile_quad(&next)), |_| None), |value| value, || {
         let panes = next["panes"].as_array().cloned().unwrap_or_default();
-        panes.is_empty().then(|| next.clone()).unwrap_or_else(|| {
+        mux::mux_opt_lazy(mux::mux2_lazy(panes.is_empty(), (), |_| Some( next.clone()), |_| None), |value| value, || {
             let mut tree = next.get("splitTree").filter(|v| !v.is_null()).cloned();
             split_leaves(tree.as_ref().unwrap_or(&Value::Null)).iter().for_each(|leaf| {
                 let id = split_leaf_pane_id(leaf).unwrap_or("").to_string();
                 let present = panes.iter().any(|p| p.get("id").and_then(Value::as_str) == Some(id.as_str()));
-                (!present && tree.is_some()).then(|| {
+                mux::mux2_lazy((!present && tree.is_some()), (), |_| Some( {
                     let (nt, removed) = close_split_node(tree.as_ref().unwrap(), &id);
-                    removed.then(|| { tree = nt; });
-                });
+                    mux::mux2_lazy(removed, (), |_| Some( { tree = nt; }), |_| None);
+                }), |_| None);
             });
-            let mut tree_val = tree.unwrap_or_else(|| json!({"id": format!("leaf-{}", js(&panes[0], "id")), "type": "leaf", "pane": panes[0]}));
+            let mut tree_val = tree.unwrap_or(json!({"id": format!("leaf-{}", js(&panes[0], "id")), "type": "leaf", "pane": panes[0]}));
             let mut counter = 0i64;
             panes.iter().for_each(|pane| {
                 let id = js(pane, "id");
                 let present = split_leaves(&tree_val).iter().any(|l| split_leaf_pane_id(l) == Some(id.as_str()));
-                (!present).then(|| {
+                mux::mux2_lazy((!present), (), |_| Some( {
                     split_leaves(&tree_val).last().cloned().map(|target| {
                         let target_id = split_leaf_pane_id(&target).unwrap_or("").to_string();
                         let first_tab = pane.get("tabs").and_then(Value::as_array).and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
@@ -455,9 +453,9 @@ fn reconcile_workspace(next: Value) -> Value {
                         let active_tab_id = pane.get("tabs").and_then(Value::as_array).and_then(|a| a.first()).and_then(|t| t.get("id")).and_then(Value::as_str).unwrap_or("");
                         let new_pane = json!({"id": id, "tabs": tabs, "activeTabId": active_tab_id});
                         let (nt, changed) = split_node_at(&tree_val, &target_id, &new_pane, &mut counter);
-                        changed.then(|| { tree_val = nt; });
+                        mux::mux2_lazy(changed, (), |_| Some( { tree_val = nt; }), |_| None);
                     });
-                });
+                }), |_| None);
             });
             let projected = project_tree(&tree_val, &panes);
             let out_panes: Vec<Value> = split_leaves(&projected).iter().map(|leaf| {
@@ -478,7 +476,7 @@ fn close_quad_pane(ws: &Value, pane_id: &str) -> Value {
     let panes = ws["panes"].as_array().cloned().unwrap_or_default();
     let closed_idx = panes.iter().position(|p| p.get("id").and_then(Value::as_str) == Some(pane_id));
     let has_quad = ws.get("quadLayout").map_or(false, |v| !v.is_null() && v != &Value::Bool(false));
-    (has_quad && closed_idx.is_some()).then(|| {
+    mux::mux2_lazy((has_quad && closed_idx.is_some()), (), |_| {
         let closed = panes[closed_idx.unwrap()].clone();
         let remaining: Vec<Value> = panes.iter().filter(|p| p.get("id").and_then(Value::as_str) != Some(pane_id) && p.get("tabs").and_then(Value::as_array).map_or(false, |a| !a.is_empty())).cloned().collect();
         sel_lazy(remaining.is_empty(), || {
@@ -500,12 +498,12 @@ fn close_quad_pane(ws: &Value, pane_id: &str) -> Value {
             out["activePaneId"] = json!(active_id);
             out
         }))
-    }).unwrap_or_else(|| ws.clone())
+    }, |_| ws.clone())
 }
 fn tab_switch_target(ws: &Value, active_session_id: &Value, sessions: &[Value]) -> Value {
     let panes = ws["panes"].as_array().cloned().unwrap_or_default();
     let active_pane_id = js(ws, "activePaneId");
-    let next = panes.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(active_pane_id.as_str())).cloned().unwrap_or_else(|| panes[0].clone());
+    let next = panes.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(active_pane_id.as_str())).cloned().unwrap_or(panes[0].clone());
     let tabs = next.get("tabs").and_then(Value::as_array).cloned().unwrap_or_default();
     let active_tab_id = js(&next, "activeTabId");
     tabs.iter().find(|t| t.get("id").and_then(Value::as_str) == Some(active_tab_id.as_str()))
@@ -519,7 +517,7 @@ fn tab_switch_target(ws: &Value, active_session_id: &Value, sessions: &[Value]) 
 }
 fn classify_pane_close(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
-    let ws = i.get("workspace").cloned().unwrap_or_else(|| json!({}));
+    let ws = i.get("workspace").cloned().unwrap_or(json!({}));
     let panes = ws["panes"].as_array().map_or(0, |a| a.len());
     let has_quad = ws.get("quadLayout").map_or(false, |v| !v.is_null() && v != &Value::Bool(false));
     let strategy = sel(has_quad, "quad-close", sel(panes == 1, "clear-single-pane", "prune-and-focus-retained"));
@@ -528,7 +526,7 @@ fn classify_pane_close(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -
 fn decide_pane_close(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, String> {
     let input = f["input"].clone();
     let pane_id = js(&input, "paneId");
-    let ws = input.get("workspace").cloned().unwrap_or_else(|| json!({}));
+    let ws = input.get("workspace").cloned().unwrap_or(json!({}));
     let sessions = arr(&input, "sessions").to_vec();
     let active = input.get("activeSessionId").cloned().unwrap_or(Value::Null);
     let strategy = js(&f, "strategy");
@@ -540,7 +538,7 @@ fn decide_pane_close(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, S
                 panes.iter().cloned().map(|mut p| { p["tabs"] = json!([]); p["activeTabId"] = json!(""); p }).collect()
             }, || panes.iter().filter(|p| p.get("id").and_then(Value::as_str) != Some(pane_id.as_str())).cloned().collect());
             let old_active = js(&ws, "activePaneId");
-            let next = processed.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(old_active.as_str())).cloned().unwrap_or_else(|| processed[0].clone());
+            let next = processed.iter().find(|p| p.get("id").and_then(Value::as_str) == Some(old_active.as_str())).cloned().unwrap_or(processed[0].clone());
             let next_id = js(&next, "id");
             let single = processed.len() == 1;
             let retained: Vec<Value> = sel_lazy(single, || {
@@ -874,11 +872,11 @@ fn decide_surface_layer(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     out.insert("mode".to_string(), row["mode"].clone());
     out.insert("touchAction".to_string(), row["touchAction"].clone());
     out.insert("zoomCssValue".to_string(), json!(sel(scaled, num_css(jf(&f, "visualScaleValue")), "1".to_string())));
-    scaled.then(|| { out.insert("zoomWillChange".to_string(), json!("transform")); });
-    shifted.then(|| {
+    mux::mux2_lazy(scaled, (), |_| Some( { out.insert("zoomWillChange".to_string(), json!("transform")); }), |_| None);
+    mux::mux2_lazy(shifted, (), |_| Some( {
         out.insert("gridTransform".to_string(), json!(format!("translateX(-{}px)", num_css(jf(&f, "horizontalShiftPx")))));
         out.insert("gridWillChange".to_string(), json!("transform"));
-    });
+    }), |_| None);
     Ok(Value::Object(out))
 }
 
@@ -924,7 +922,7 @@ fn decide_close_dialog(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     let fixed = row.get("fixedDialogMessage").filter(|v| v.is_string());
     let open = row.get("open").and_then(Value::as_bool).unwrap_or(false);
     let msg = f.get("stateOrPayloadMessage").filter(|v| v.is_string());
-    let dialog = fixed.or_else(|| open.then_some(msg).flatten());
+    let dialog = fixed.or(open.then_some(msg).flatten());
     dialog.map(|v| { out.insert("dialogMessage".to_string(), v.clone()); });
     row.get("confirmLabel").filter(|v| v.is_string()).map(|v| { out.insert("confirmLabel".to_string(), v.clone()); });
     row.get("cancelLabel").filter(|v| v.is_string()).map(|v| { out.insert("cancelLabel".to_string(), v.clone()); });
@@ -934,7 +932,7 @@ fn decide_close_dialog(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
     out.insert("confirmSlot".to_string(), row["confirmSlot"].clone());
     let prefer = row.get("preferPayloadErrorOnResult").and_then(Value::as_bool).unwrap_or(false);
     let truthy_msg = msg.filter(|v| v.as_str().map_or(false, |s| !s.is_empty()));
-    let resolved = sel(prefer, truthy_msg.cloned().unwrap_or_else(|| row["fallbackResultMessage"].clone()), row["fallbackResultMessage"].clone());
+    let resolved = sel(prefer, truthy_msg.cloned().unwrap_or(row["fallbackResultMessage"].clone()), row["fallbackResultMessage"].clone());
     out.insert("resolvedResultMessage".to_string(), resolved);
     Ok(Value::Object(out))
 }
@@ -963,11 +961,11 @@ fn decide_aspect_resize(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
 fn classify_controller_disposition(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
     let mut ids: Vec<String> = Vec::new();
-    jb(&i, "canStopStreams").then(|| {
+    mux::mux2_lazy(jb(&i, "canStopStreams"), (), |_| Some( {
         ["lockedStreamId", "canvasStreamId", "focusStreamId", "pendingFocusStreamId"].iter().for_each(|k| {
             os(&i, k).filter(|s| !s.is_empty() && !ids.contains(s)).map(|s| ids.push(s));
         });
-    });
+    }), |_| None);
     Ok(json!({
         "table": r.table,
         "browserRestrictedReject": jb(&i, "browserOnly") && !jb(&i, "isBrowserTarget"),
@@ -995,18 +993,18 @@ fn ctx_rows(ctx: &Value) -> Vec<Value> { ctx.get("table").and_then(Value::as_arr
 fn opt_f(v: &Value, k: &str) -> Option<f64> { v.get(k).and_then(Value::as_f64) }
 fn js_string(v: &Value) -> String {
     v.as_str().map(str::to_string)
-        .or_else(|| v.as_f64().map(num_css))
-        .or_else(|| v.as_bool().map(|b| b.to_string()))
-        .unwrap_or_else(|| sel(v.is_null(), "null".to_string(), String::new()))
+        .or(v.as_f64().map(num_css))
+        .or(v.as_bool().map(|b| b.to_string()))
+        .unwrap_or(sel(v.is_null(), "null".to_string(), String::new()))
 }
 fn join_item(v: Option<&Value>) -> String {
-    v.and_then(|x| x.as_str().map(str::to_string).or_else(|| x.as_f64().map(num_css)).or_else(|| x.as_bool().map(|b| b.to_string())))
+    v.and_then(|x| x.as_str().map(str::to_string).or(x.as_f64().map(num_css)).or(x.as_bool().map(|b| b.to_string())))
         .unwrap_or_default()
 }
 fn classify_input_enqueue(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
-    let payload = i.get("payload").cloned().unwrap_or_else(|| json!({}));
-    let event = payload.get("event").cloned().unwrap_or_else(|| json!({}));
+    let payload = i.get("payload").cloned().unwrap_or(json!({}));
+    let event = payload.get("event").cloned().unwrap_or(json!({}));
     let kind = js(&event, "kind");
     let is_continuous = kind == "scroll" || (kind == "pointer" && js(&event, "phase") == "move") || (kind == "gamepad" && jb(&event, "connected"));
     let now = jf(&i, "nowMs");
@@ -1015,10 +1013,10 @@ fn classify_input_enqueue(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest
     let mut base = payload.clone();
     base["deliveryKind"] = json!(sel(is_continuous, "sample", "action"));
     base["sampledAtMs"] = json!(sampled);
-    (!is_continuous).then(|| {
+    mux::mux2_lazy((!is_continuous), (), |_| Some( {
         let deadline = opt_f(&payload, "deadlineMs").unwrap_or(sampled + action_deadline);
         base["deadlineMs"] = json!(deadline);
-    });
+    }), |_| None);
     let explicit = os(&payload, "requestId").unwrap_or_default().trim().to_string();
     let seq = sel(!explicit.is_empty(), explicit, js(&i, "generatedSequence"));
     let control = json!({
@@ -1035,7 +1033,7 @@ fn classify_input_enqueue(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest
         join_item(payload.get("layoutGeneration")),
         join_item(event.get("kind")),
     ];
-    (kind == "gamepad").then(|| parts.push(js_string(event.get("padIndex").unwrap_or(&Value::Null))));
+    mux::mux2_lazy((kind == "gamepad"), (), |_| Some( parts.push(js_string(event.get("padIndex").unwrap_or(&Value::Null)))), |_| None);
     let continuous_key = parts.join("|");
     let existing_kind = i.get("existingContinuousPayload").and_then(|v| v.get("event")).map(|e| js(e, "kind")).unwrap_or_default();
     let can_coalesce = is_continuous && kind == "scroll" && existing_kind == "scroll";
@@ -1060,8 +1058,8 @@ fn decide_input_enqueue(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
     let base_kind = base.get("event").map(|e| js(e, "kind")).unwrap_or_default();
     let exist_kind = existing.get("event").map(|e| js(e, "kind")).unwrap_or_default();
     let mut normalized = base.clone();
-    (action == "coalesce-continuous-scroll" && base_kind == "scroll" && exist_kind == "scroll").then(|| {
-        let mut ev = base.get("event").cloned().unwrap_or_else(|| json!({}));
+    mux::mux2_lazy((action == "coalesce-continuous-scroll" && base_kind == "scroll" && exist_kind == "scroll"), (), |_| Some( {
+        let mut ev = base.get("event").cloned().unwrap_or(json!({}));
         let old_x = existing.get("event").and_then(|e| opt_f(e, "deltaX")).unwrap_or(0.0);
         let new_x = base.get("event").and_then(|e| opt_f(e, "deltaX")).unwrap_or(0.0);
         let old_y = existing.get("event").and_then(|e| opt_f(e, "deltaY")).unwrap_or(0.0);
@@ -1069,7 +1067,7 @@ fn decide_input_enqueue(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value
         ev["deltaX"] = json!(old_x + new_x);
         ev["deltaY"] = json!(old_y + new_y);
         normalized["event"] = ev;
-    });
+    }), |_| None);
     Ok(json!({"action": row["action"], "continuousKey": f["continuousKey"], "normalizedPayload": normalized, "control": f["control"]}))
 }
 
@@ -1092,7 +1090,7 @@ fn classify_input_ack(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) ->
             && js(&i, "ackTargetId") == js(&fl, "targetId")
             && (!jb(&i, "carriesGeometry") || js(&fl, "eventKind") == "window-resize")
             && (manifest.is_empty() || manifest == js(&fl, "targetId"));
-        let max_attempts = opt_f(&i, "maxAttempts").unwrap_or_else(|| jf(&ctx, "maxReliableAttempts"));
+        let max_attempts = opt_f(&i, "maxAttempts").unwrap_or(jf(&ctx, "maxReliableAttempts"));
         let attempt = jf(&fl, "attempt");
         let accepted = jb(&i, "ackAccepted");
         let can_retry = !accepted && jb(&i, "ackRetryable") && attempt < max_attempts;
@@ -1123,37 +1121,37 @@ fn decide_input_ack(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value, St
 
 fn json_to_num(v: Option<&Value>) -> Option<f64> {
     v.and_then(|x| x.as_f64()
-        .or_else(|| x.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
-        .or_else(|| x.as_bool().map(|b| sel(b, 1.0, 0.0)))
-        .or_else(|| x.is_null().then_some(0.0)))
-        .or_else(|| v.is_none().then_some(0.0))
+        .or(x.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        .or(x.as_bool().map(|b| sel(b, 1.0, 0.0)))
+        .or(x.is_null().then_some(0.0)))
+        .or(v.is_none().then_some(0.0))
 }
 fn val_eq_num(a: Option<&Value>, b: Option<&Value>) -> bool {
     json_to_num(a).zip(json_to_num(b)).map_or(false, |(x, y)| x == y)
 }
 fn atlas_grid_for_max(max_slot: f64) -> Option<(f64, f64)> {
     (max_slot >= 1.0 && max_slot <= 4.0).then_some((2.0, 2.0))
-        .or_else(|| ((max_slot - 5.0).abs() < f64::EPSILON).then_some((3.0, 2.0)))
+        .or(((max_slot - 5.0).abs() < f64::EPSILON).then_some((3.0, 2.0)))
 }
 
 fn classify_atlas_verify(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
-    let reply = i.get("reply").cloned().unwrap_or_else(|| json!({}));
+    let reply = i.get("reply").cloned().unwrap_or(json!({}));
     let stream_id = js(&i, "streamId");
     let raw_epoch = reply.get("workspaceEpoch").and_then(Value::as_str).unwrap_or("");
-    let reply_epoch: Option<String> = (reply.get("workspaceAttemptId").and_then(Value::as_str) == Some(stream_id.as_str()) && !raw_epoch.trim().is_empty()).then(|| raw_epoch.to_string());
+    let reply_epoch: Option<String> = mux::mux2_lazy((reply.get("workspaceAttemptId").and_then(Value::as_str) == Some(stream_id.as_str()) && !raw_epoch.trim().is_empty()), (), |_| Some( raw_epoch.to_string()), |_| None);
     let requested = i.get("selectedTargets").and_then(Value::as_array);
     let positions = i.get("workspaceAtlasSlots").and_then(Value::as_array);
     let layout = reply.get("tiledLayout").filter(|v| v.is_object());
     let confirmed = reply.get("workspaceAtlasSlots").and_then(Value::as_array);
     let expected_grid = positions.filter(|p| !p.is_empty()).and_then(|p| {
         let max = p.iter().filter_map(Value::as_f64).fold(f64::NEG_INFINITY, f64::max);
-        max.is_finite().then(|| atlas_grid_for_max(max)).flatten()
+        mux::mux2_lazy(max.is_finite(), (), |_| Some( atlas_grid_for_max(max)), |_| None).flatten()
     });
     let workspace_atlas = jb(&i, "workspaceAtlas");
     let topology = !workspace_atlas || {
         let checks = requested.is_some() && positions.is_some() && layout.is_some() && expected_grid.is_some() && confirmed.is_some();
-        checks.then(|| {
+        mux::mux2_lazy(checks, (), |_| {
             let req = requested.unwrap();
             let pos = positions.unwrap();
             let lay = layout.unwrap();
@@ -1164,15 +1162,15 @@ fn classify_atlas_verify(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest)
             let unique = {
                 let mut seen: Vec<Value> = Vec::new();
                 conf.iter().for_each(|c| {
-                    let key = c.as_f64().map(|x| json!(x.to_bits())).unwrap_or_else(|| c.clone());
-                    (!seen.contains(&key)).then(|| seen.push(key));
+                    let key = c.as_f64().map(|x| json!(x.to_bits())).unwrap_or(c.clone());
+                    mux::mux2_lazy((!seen.contains(&key)), (), |_| Some( seen.push(key)), |_| None);
                 });
                 seen.len() == req.len()
             };
             let base_ok = slots.is_some() && slots.map_or(false, |sl| sl.len() == req.len())
                 && conf.len() == req.len() && unique
                 && (cols - grid.0).abs() < f64::EPSILON && (rows - grid.1).abs() < f64::EPSILON;
-            base_ok.then(|| {
+            mux::mux2_lazy(base_ok, (), |_| {
                 let slot_list = slots.unwrap();
                 !slot_list.iter().enumerate().any(|(index, tile)| {
                     let confirmed_val = conf.get(index).cloned().unwrap_or(Value::Null);
@@ -1187,8 +1185,8 @@ fn classify_atlas_verify(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest)
                     let wid_ok = val_eq_num(tile.get("windowId"), member.get("videoTarget").and_then(|vt| vt.get("windowId")));
                     target_id != member_target || !pid_ok || !wid_ok
                 })
-            }).unwrap_or(false)
-        }).unwrap_or(false)
+            }, |_| false)
+        }, |_| false)
     };
     let mut facts = json!({
         "table": r.table,
@@ -1236,10 +1234,10 @@ fn finite_pos(v: &Value, k: &str) -> Option<f64> { of(v, k).filter(|x| x.is_fini
 fn finite_opt(v: &Value, k: &str) -> Option<f64> { of(v, k).filter(|x| x.is_finite()) }
 fn truthy(v: &Value) -> bool {
     v.as_bool()
-        .or_else(|| v.as_str().map(|s| !s.is_empty()))
-        .or_else(|| v.as_f64().map(|x| x != 0.0 && !x.is_nan()))
-        .or_else(|| v.as_array().map(|a| !a.is_empty()))
-        .unwrap_or_else(|| v.is_object())
+        .or(v.as_str().map(|s| !s.is_empty()))
+        .or(v.as_f64().map(|x| x != 0.0 && !x.is_nan()))
+        .or(v.as_array().map(|a| !a.is_empty()))
+        .unwrap_or(v.is_object())
 }
 fn classify_zoom_capture(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
@@ -1274,7 +1272,7 @@ fn decide_zoom_capture(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Value,
 
 fn classify_video_pressure(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
-    let sample = i.get("sample").cloned().unwrap_or_else(|| json!({}));
+    let sample = i.get("sample").cloned().unwrap_or(json!({}));
     let ctx = &r.table;
     let loss = finite_opt(&sample, "receivedPacketLossRatio");
     let dropped = finite_opt(&sample, "framesDropped");
@@ -1366,21 +1364,21 @@ fn decide_initial_network(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Val
 fn rect_obj(v: &Value) -> Value { json!({"x": jf(v, "x"), "y": jf(v, "y"), "width": jf(v, "width"), "height": jf(v, "height")}) }
 fn classify_surface_source(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
-    let target = i.get("target").cloned().unwrap_or_else(|| json!({}));
-    let vt = target.get("videoTarget").cloned().unwrap_or_else(|| json!({}));
+    let target = i.get("target").cloned().unwrap_or(json!({}));
+    let vt = target.get("videoTarget").cloned().unwrap_or(json!({}));
     let crop = vt.get("cropRectTopLeftPx").filter(|v| truthy(v));
-    let base = rect_obj(crop.unwrap_or_else(|| vt.get("windowBoundsTopLeftPx").unwrap_or(&Value::Null)));
+    let base = rect_obj(crop.unwrap_or(vt.get("windowBoundsTopLeftPx").unwrap_or(&Value::Null)));
     let layout = i.get("compositeLayout").filter(|v| !v.is_null());
     let slot = i.get("focusedWindowSlot").filter(|v| !v.is_null());
     let overview = jb(&i, "hasOverviewMediaStream");
-    let dual = (layout.is_some() && slot.is_some() && overview).then(|| {
+    let dual = mux::mux2_lazy((layout.is_some() && slot.is_some() && overview), (), |_| Some( {
         let slot_id = js(slot.unwrap(), "windowId");
         let cw = arr(&target, "compositeWindows").iter().find(|item| js(item, "windowId") == slot_id);
         let wr_from_cw = cw.and_then(|c| c.get("windowBoundsTopLeftPx")).filter(|v| truthy(v));
         let same = slot_id == js(&vt, "windowId");
-        let wr = wr_from_cw.or_else(|| same.then(|| vt.get("windowBoundsTopLeftPx")).flatten().filter(|v| truthy(v)));
+        let wr = wr_from_cw.or(mux::mux2_lazy(same, (), |_| Some( vt.get("windowBoundsTopLeftPx")), |_| None).flatten().filter(|v| truthy(v)));
         wr.map(rect_obj)
-    }).flatten();
+    }), |_| None).flatten();
     Ok(json!({
         "table": r.table,
         "base": base,
@@ -1408,8 +1406,7 @@ fn decide_surface_source(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
                 json!({"x": jf(&base, "x"), "y": jf(&base, "y"), "width": jf(&f["displaySourceSize"], "width"), "height": jf(&f["displaySourceSize"], "height")}),
                 rect_obj(&base))));
     let l = &f["compositeLayout"];
-    let crop = (!l.is_null() && !slot.is_null() && !jb(&f, "hasOverviewMediaStream") && jf(l, "canvasWidth") > 0.0 && jf(l, "canvasHeight") > 0.0)
-        .then(|| json!({"nx": jf(slot, "offsetX") / jf(l, "canvasWidth"), "ny": jf(slot, "offsetY") / jf(l, "canvasHeight"), "nw": jf(slot, "width") / jf(l, "canvasWidth"), "nh": jf(slot, "height") / jf(l, "canvasHeight")}));
+    let crop = mux::mux2_lazy((!l.is_null() && !slot.is_null() && !jb(&f, "hasOverviewMediaStream") && jf(l, "canvasWidth") > 0.0 && jf(l, "canvasHeight") > 0.0), (), |_| Some( json!({"nx": jf(slot, "offsetX") / jf(l, "canvasWidth"), "ny": jf(slot, "offsetY") / jf(l, "canvasHeight"), "nw": jf(slot, "width") / jf(l, "canvasWidth"), "nh": jf(slot, "height") / jf(l, "canvasHeight")})), |_| None);
     Ok(json!({"mode": row["mode"], "sourceRect": rect, "atlasNormCrop": crop.unwrap_or(Value::Null)}))
 }
 
@@ -1627,7 +1624,7 @@ fn decide_dock_occlusion(_: &AndroidTerminalColdPolicy, f: Value) -> Result<Valu
 fn classify_pc_key(_: &AndroidTerminalColdPolicy, r: TerminalValueRequest) -> Result<Value, String> {
     let i = r.input;
     let ex = i.get("explicitMods").filter(|v| truthy(v));
-    let sticky = i.get("stickyMods").cloned().unwrap_or_else(|| json!({}));
+    let sticky = i.get("stickyMods").cloned().unwrap_or(json!({}));
     let has_sticky = jb(&sticky, "ctrl") || jb(&sticky, "shift") || jb(&sticky, "alt") || jb(&sticky, "meta");
     let pick_mod = |k: &str| -> bool {
         ex.map_or_else(|| jb(&sticky, k), |e| jb(e, k))

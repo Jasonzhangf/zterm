@@ -81,9 +81,7 @@ fn classify_app_cli_error_code(
 ) -> Result<AppCliErrorCodeFacts, String> {
     let raw = request.input.raw_cli_code;
     let is_known_cli_code = KNOWN_APP_CLI_ERROR_CODES.contains(&raw.as_str());
-    let normalized_code = is_known_cli_code
-        .then(|| raw.clone())
-        .unwrap_or_else(|| "other".to_string());
+    let normalized_code = mux::mux2_lazy(is_known_cli_code, (), |_| raw.clone(), |_| "other".to_string());
     Ok(AppCliErrorCodeFacts {
         table: request.table,
         is_known_cli_code,

@@ -425,9 +425,8 @@ fn contains_ipv4_prefix_range(lower: &str, p0: u8, p1_lo: u8, p1_hi: u8) -> bool
         .windows(nbytes.len())
         .enumerate()
         .any(|(idx, win)| {
-            let boundary_ok = cmp::eq(idx, 0)
-                .then_some(true)
-                .unwrap_or_else(|| {
+            let boundary_ok = mux::mux_opt_lazy(cmp::eq(idx, 0)
+                .then_some(true), |value| value, || {
                     bytes
                         .get(idx.saturating_sub(1))
                         .is_some_and(|b| logic::not(b.is_ascii_alphanumeric()))
@@ -438,8 +437,7 @@ fn contains_ipv4_prefix_range(lower: &str, p0: u8, p1_lo: u8, p1_hi: u8) -> bool
                 .and_then(|pos| {
                     let slice = tail.get(..pos)?;
                     let ok_digits = logic::and(cmp::in_range_incl(pos, 1, 3), slice.iter().all(u8::is_ascii_digit));
-                    ok_digits
-                        .then(|| std::str::from_utf8(slice).ok().and_then(|s| s.parse::<u8>().ok()))
+                    mux::mux2_lazy(ok_digits, (), |_| Some( std::str::from_utf8(slice).ok().and_then(|s| s.parse::<u8>().ok())), |_| None)
                         .flatten()
                 })
                 .is_some_and(|oct| cmp::in_range_incl(oct, p1_lo, p1_hi));
@@ -451,9 +449,8 @@ fn contains_lan_ip_prefix(lower: &str) -> bool {
     let bytes = lower.as_bytes();
     let check_prefix = |prefix: &[u8]| {
         bytes.windows(prefix.len()).enumerate().any(|(idx, win)| {
-            let boundary_ok = cmp::eq(idx, 0)
-                .then_some(true)
-                .unwrap_or_else(|| {
+            let boundary_ok = mux::mux_opt_lazy(cmp::eq(idx, 0)
+                .then_some(true), |value| value, || {
                     bytes
                         .get(idx.saturating_sub(1))
                         .is_some_and(|b| logic::not(b.is_ascii_alphanumeric()))
@@ -736,8 +733,7 @@ pub fn enabled_client_route_operations(
         EnabledNetworkRouteOp {
             op: NetworkRouteOp::Start,
             enabled: start_ok,
-            reason: logic::not(start_ok)
-                .then(|| format!("cannot start in state {}", state_name(s))),
+            reason: mux::mux2_lazy(logic::not(start_ok), (), |_| Some( format!("cannot start in state {}", state_name(s))), |_| None),
         },
         EnabledNetworkRouteOp {
             op: NetworkRouteOp::ManualSwitchPolicy,
@@ -757,13 +753,12 @@ pub fn enabled_client_route_operations(
         EnabledNetworkRouteOp {
             op: NetworkRouteOp::RollbackSwitch,
             enabled: rollback_ok,
-            reason: logic::not(rollback_ok)
-                .then(|| format!("rollback only allowed in POST_SWITCH_VERIFY ({})", state_name(s))),
+            reason: mux::mux2_lazy(logic::not(rollback_ok), (), |_| Some( format!("rollback only allowed in POST_SWITCH_VERIFY ({})", state_name(s))), |_| None),
         },
         EnabledNetworkRouteOp {
             op: NetworkRouteOp::Stop,
             enabled: stop_ok,
-            reason: logic::not(stop_ok).then(|| "already IDLE".to_string()),
+            reason: mux::mux2_lazy(logic::not(stop_ok), (), |_| Some( "already IDLE".to_string()), |_| None),
         },
     ]
 }
@@ -870,8 +865,7 @@ fn chip_derive_post_transition_ice(
     input: ClientTransitionPlanInput,
 ) -> Result<ClientTransitionPlanFacts, String> {
     let accepted = logic::and(input.matched, cmp::is_none(&input.refused_reason));
-    let ice_transport_policy = accepted
-        .then(|| {
+    let ice_transport_policy = mux::mux2_lazy(accepted, (), |_| {
             eval_client_ice_policy(
                 ClientIcePolicyInput {
                     state: input.reduced_memory.state,
@@ -881,8 +875,7 @@ fn chip_derive_post_transition_ice(
             )
             .map(|o| o.ice_transport_policy)
             .unwrap_or(IceTransportPolicy::All)
-        })
-        .unwrap_or(IceTransportPolicy::All);
+        }, |_| IceTransportPolicy::All);
     Ok(ClientTransitionPlanFacts {
         input,
         accepted,
@@ -914,7 +907,7 @@ fn chip_decide_transition_plan(
         facts.input.event_type,
         state_name(facts.input.from_state)
     );
-    let action = facts.input.first_action.unwrap_or_else(|| ClientTransitionAction {
+    let action = facts.input.first_action.unwrap_or(ClientTransitionAction {
         reason: format!(
             "{} -> {}",
             state_name(facts.input.from_state),
@@ -924,12 +917,10 @@ fn chip_decide_transition_plan(
     });
     let mut next_memory = facts.input.reduced_memory;
     next_memory.last_transition_reason = Some(action.reason.clone());
-    Ok(refused
-        .then(|| NetworkRouteTransitionResult::Err {
+    Ok(mux::mux2_lazy(refused, (), |_| NetworkRouteTransitionResult::Err {
             ok: false,
             reason: facts.input.refused_reason.unwrap_or(default_refusal),
-        })
-        .unwrap_or_else(|| NetworkRouteTransitionResult::Ok {
+        }, |_| NetworkRouteTransitionResult::Ok {
             ok: true,
             plan: NetworkRouteTransitionPlan {
                 from_state: facts.input.from_state,
@@ -1314,7 +1305,7 @@ pub fn evaluate_client_route_transition(
         .map(|(rtt_ms, loss_pct, bw, deg, _)| {
             compute_post_switch_live_metrics(memory, rtt_ms, loss_pct, bw, deg, ctx.now_ms)
         })
-        .unwrap_or_else(|| (memory.path_scores.clone(), 0.0, 0.0));
+        .unwrap_or((memory.path_scores.clone(), 0.0, 0.0));
     let ps_outcome = memory
         .post_switch_guard
         .as_ref()
@@ -1466,14 +1457,14 @@ fn event_reason(event: &ClientNetworkRouteEvent) -> Option<String> {
 fn event_telemetry(event: &ClientNetworkRouteEvent) -> Option<(Option<f64>, f64, f64, bool, bool)> {
     serde_json::to_value(event).ok().and_then(|v| {
         let is_tel = cmp::eq(v.get("type").and_then(|t| t.as_str()), Some("TELEMETRY_SAMPLE"));
-        is_tel.then(|| {
+        mux::mux2_lazy(is_tel, (), |_| Some( {
             let rtt_ms = v.get("rttMs").and_then(|x| x.as_f64());
             let loss_pct = v.get("lossPct").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let bw = v.get("bandwidthBps").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let deg = v.get("routeDegraded").and_then(|x| x.as_bool()).unwrap_or(false);
             let stalled = v.get("mediaStalled").and_then(|x| x.as_bool()).unwrap_or(false);
             (rtt_ms, loss_pct, bw, deg, stalled)
-        })
+        }), |_| None)
     })
 }
 
@@ -1509,7 +1500,7 @@ fn apply_rule_id(
     ) -> (Option<String>, NetworkRouteMemory, Option<ClientTransitionAction>); 35] = [
         // 0: StartRefused
         |m, _, _, start_r, _, _, _, _, _, _, _, _| {
-            (Some(start_r.unwrap_or_else(|| "start disabled".to_string())), m.clone(), None)
+            (Some(start_r.unwrap_or("start disabled".to_string())), m.clone(), None)
         },
         // 1: StartOrRetry
         |m, _, ctx, _, _, ev_pol, _, _, _, _, _, _| {
@@ -1585,7 +1576,7 @@ fn apply_rule_id(
                 user_policy: pol,
                 active_path: mux::mux2(cmp::eq(next_state, NetworkRouteState::Idle), true, false)
                     .then_some(None)
-                    .unwrap_or_else(|| m.active_path.clone()),
+                    .unwrap_or(m.active_path.clone()),
                 entered_state_at_ms: ctx.now_ms,
                 attempt_in_phase: 0,
                 degraded_streak: 0,
@@ -1741,7 +1732,7 @@ fn apply_rule_id(
                 None,
                 next,
                 Some(ClientTransitionAction {
-                    reason: ev_r.unwrap_or_else(|| "控制面重连多次无响应".to_string()),
+                    reason: ev_r.unwrap_or("控制面重连多次无响应".to_string()),
                     ..ClientTransitionAction::default()
                 }),
             )
@@ -1829,7 +1820,7 @@ fn apply_rule_id(
                 None,
                 next,
                 Some(ClientTransitionAction {
-                    reason: ev_r.unwrap_or_else(|| {
+                    reason: mux::mux_opt_lazy(ev_r, |value| value, || {
                         format!("手动锁定模式 {} 建链失败", policy_name(m.user_policy))
                     }),
                     ..ClientTransitionAction::default()
@@ -1879,7 +1870,7 @@ fn apply_rule_id(
                 None,
                 next,
                 Some(ClientTransitionAction {
-                    reason: ev_r.unwrap_or_else(|| "已穷尽直连与 Relay 中继路径".to_string()),
+                    reason: ev_r.unwrap_or("已穷尽直连与 Relay 中继路径".to_string()),
                     ..ClientTransitionAction::default()
                 }),
             )
@@ -2070,7 +2061,7 @@ fn apply_rule_id(
         },
         // 26: TelemetryPostSwitchRollbackRefused
         |m, _, _, _, rb_r, _, _, _, _, _, _, _| {
-            (Some(rb_r.unwrap_or_else(|| "rollback disabled".to_string())), m.clone(), None)
+            (Some(rb_r.unwrap_or("rollback disabled".to_string())), m.clone(), None)
         },
         // 27: TelemetryPostSwitchRollback
         |m, _, ctx, _, _, _, _, _, _, scores, _, _| {
@@ -2100,7 +2091,7 @@ fn apply_rule_id(
         // 28: TelemetryPostSwitchObserving
         |m, _, _, _, _, _, _, _, _, scores, _, next_guard| {
             let next = NetworkRouteMemory {
-                post_switch_guard: next_guard.or_else(|| m.post_switch_guard.clone()),
+                post_switch_guard: next_guard.or(m.post_switch_guard.clone()),
                 path_scores: scores,
                 ..m.clone()
             };
@@ -2396,11 +2387,11 @@ pub fn select_best_client_route_candidate(
             let hist = req.path_scores.get(key).copied();
             let rtt = cand
                 .rtt_ms
-                .or_else(|| hist.map(|h| h.ewma_rtt_ms))
+                .or(hist.map(|h| h.ewma_rtt_ms))
                 .unwrap_or(cfg.default_rtt_ms);
             let loss = cand
                 .loss_pct
-                .or_else(|| hist.map(|h| h.ewma_loss_pct))
+                .or(hist.map(|h| h.ewma_loss_pct))
                 .unwrap_or(0.0);
             let base = cfg.path_priority.get(key).copied().unwrap_or(0.0);
             let rtt_pen = (rtt / cfg.rtt_penalty_divisor.max(1e-6)).min(cfg.max_rtt_penalty);

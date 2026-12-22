@@ -81,3 +81,11 @@
 - Android 定向测试：`terminal-buffer`、`terminal-performance-trace`、`route-selector`、`multi-pane-refresh` 共 46 tests 通过；`terminal-buffer-replay.evidence.test.ts` 因 worktree 缺 `android/evidence/daemon-mirror` 未运行（环境依赖）。
 - `pnpm run verify:local`：Full-repo AppSDK governance gate 通过（13 governed units，100% `@table:*` Ontology closure）。
 - `~/.local/bin/chip-netlist build --root . --strict --require-registry --enforce-reuse --enforce-zero-branch`：退出码 0，但 zero-branch 覆盖缺口见 P0。
+
+## 第二批零手写清零结果（2026-12-22）
+
+- **P0 Rust 部分关闭**：`@chip:circuit-pure` 手写策略 token 从 58 个文件 / 995 个降至 **0**；`scripts/policy-zero-handwritten-baseline.json` 已清空，ratchet gate 对任何新增手写分支立即失败。
+- 覆盖了原审计列出的全部头部文件：`mac_chips.rs`(164→0)、`android_terminal_chips.rs`(81→0)、`remote_window_stream.rs`(53→0)、`remote_window_semantics.rs`(49→0)、`android_session_chips.rs`(38→0)、`traversal_config.rs`(32→0)、`workspace_synced_layout.rs`(31→0)、`file_browser.rs`(26→0)、`last_stream_target.rs`/`client_transport_mux.rs`(各 25→0)。
+- 迁移方式：`mux2_owned` / `gate_opt` / `mux2_lazy` / `mux_opt_lazy` / `mux_result_lazy` 组合子替代 `.then` / `.or_else` / `unwrap_or_else`；`frame_assembly` 的 `?` 回退与 `unreachable!()` 保留惰性语义。
+- 验证：`zterm-network` 145 passed、`zterm-terminal` 11 passed、`zterm-media-rs` 132 passed、`pnpm run verify:local` 通过、`chip-netlist --strict --require-registry --enforce-reuse --enforce-zero-branch` 0 错误。
+- 仍未关闭的 P1：Java 原生策略文件（`AndroidRouteDecisionEngine.java` 等）与 Harmony ArkTS 策略层未在本批范围内；TS 历史注释清理与本地 vendor symlink 固化见前文。

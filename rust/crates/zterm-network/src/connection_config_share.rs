@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -106,12 +107,12 @@ fn parse_quick_action(item: &Value) -> Option<ConnectionShareQuickAction> {
     let label = trimmed_field(object, "label");
     let sequence = raw_string_field(object, "sequence");
     let order = finite_number_field(object, "order")?;
-    logic::and(!id.is_empty(), !label.is_empty()).then(|| ConnectionShareQuickAction {
+    mux::mux2_lazy(logic::and(!id.is_empty(), !label.is_empty()), (), |_| Some( ConnectionShareQuickAction {
         id,
         label,
         sequence,
         order,
-    })
+    }), |_| None)
 }
 
 fn parse_shortcut_action(item: &Value) -> Option<ConnectionShareShortcutAction> {
@@ -125,13 +126,13 @@ fn parse_shortcut_action(item: &Value) -> Option<ConnectionShareShortcutAction> 
         logic::or(cmp::eq(value, "top-scroll"), cmp::eq(value, "bottom-scroll"))
     });
     let valid_row = row.filter(|_| row_is_valid)?.to_string();
-    logic::and(!id.is_empty(), !label.is_empty()).then(|| ConnectionShareShortcutAction {
+    mux::mux2_lazy(logic::and(!id.is_empty(), !label.is_empty()), (), |_| Some( ConnectionShareShortcutAction {
         id,
         label,
         sequence,
         order,
         row: valid_row,
-    })
+    }), |_| None)
 }
 
 #[derive(Debug, Clone)]
@@ -285,12 +286,12 @@ fn chip_build_share_host(
     facts: ShareHostFacts,
 ) -> Result<ConnectionShareNormalizeHostOutcome, String> {
     let host = facts.candidate.as_ref().and_then(|object| {
-        facts.valid.then(|| {
+        mux::mux2_lazy(facts.valid, (), |_| Some( {
             let relay_host_id = trimmed_field(object, "relayHostId");
             let daemon_candidate = trimmed_field(object, "daemonHostId");
             let daemon_host_id = (!daemon_candidate.is_empty())
                 .then_some(daemon_candidate)
-                .or_else(|| optional_nonempty(relay_host_id.clone()));
+                .or(optional_nonempty(relay_host_id.clone()));
             let transport_mode = object
                 .get("transportMode")
                 .and_then(Value::as_str)
@@ -321,7 +322,7 @@ fn chip_build_share_host(
                     .unwrap_or(false),
                 auto_command: trimmed_field(object, "autoCommand"),
             }
-        })
+        }), |_| None)
     });
     Ok(ConnectionShareNormalizeHostOutcome {
         valid: facts.valid,

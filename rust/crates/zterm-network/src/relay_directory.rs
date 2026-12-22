@@ -9,6 +9,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{cmp, logic, lut};
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -138,7 +139,7 @@ fn non_empty(value: String) -> Option<String> {
 }
 
 fn or_now(value: String, now: &str) -> String {
-    non_empty(value).unwrap_or_else(|| now.to_string())
+    non_empty(value).unwrap_or(now.to_string())
 }
 
 fn as_boolean(value: Option<&Value>, fallback: bool) -> bool {
@@ -154,27 +155,23 @@ fn as_positive_integer(value: Option<&Value>) -> Option<u64> {
 
 fn js_number_string(n: f64) -> String {
     let integral = logic::and(n.is_finite(), logic::and(n.fract() == 0.0, n.abs() < 1e15));
-    integral
-        .then(|| format!("{}", n as i64))
-        .unwrap_or_else(|| format!("{n}"))
+    mux::mux2_lazy(integral, (), |_| format!("{}", n as i64), |_| format!("{n}"))
 }
 
 fn js_string_value(value: &Value) -> String {
-    value
+    mux::mux_opt_lazy(mux::mux_opt_lazy(value
         .as_str()
         .map(str::to_string)
-        .or_else(|| value.as_bool().map(|b| (b.then_some("true").unwrap_or("false")).to_string()))
-        .or_else(|| value.as_f64().map(js_number_string))
-        .or_else(|| {
+        .or(value.as_bool().map(|b| (b.then_some("true").unwrap_or("false")).to_string()))
+        .or(value.as_f64().map(js_number_string)), |value| Some(value), || {
             value
                 .as_array()
                 .map(|items| items.iter().map(|item| item.take_or_empty()).collect::<Vec<_>>().join(","))
-        })
-        .unwrap_or_else(|| {
+        }), |value| value, || {
             value
                 .is_null()
                 .then_some("null".to_string())
-                .unwrap_or_else(|| "[object Object]".to_string())
+                .unwrap_or("[object Object]".to_string())
         })
 }
 
@@ -184,9 +181,7 @@ trait JsArrayItemString {
 
 impl JsArrayItemString for Value {
     fn take_or_empty(&self) -> String {
-        self.is_null()
-            .then(String::new)
-            .unwrap_or_else(|| js_string_value(self))
+        mux::mux2_owned(self.is_null(), String::new(), js_string_value(self))
     }
 }
 
@@ -201,9 +196,7 @@ fn js_truthy_string(value: Option<&Value>) -> String {
         v.as_str() == Some(""),
         v.as_f64() == Some(0.0),
     );
-    falsy
-        .then(String::new)
-        .unwrap_or_else(|| js_string_value(v))
+    mux::mux2_owned(falsy, String::new(), js_string_value(v))
 }
 
 fn endpoint_kind_of(cold: &RelayDirectoryColdPolicy, value: Option<&Value>) -> Option<RelayEndpointKind> {
@@ -711,7 +704,7 @@ fn chip_project_relay_endpoints(
             .find(|value| !value.is_empty())
             .map(|value| value.as_str())
             .unwrap_or("");
-        let id = non_empty(row.id.clone()).unwrap_or_else(|| {
+        let id = mux::mux_opt_lazy(non_empty(row.id.clone()), |value| value, || {
             format!("{}:{fallback_target}", endpoint_kind_wire(cold, row.kind))
         });
         let fresh = logic::and(!id.is_empty(), !seen.contains(&id));
@@ -758,7 +751,7 @@ fn normalize_relay_endpoint_candidates_with(
             .map(|value| value.as_str())
             .unwrap_or("");
         let id = non_empty(as_string(candidate.get("id")))
-            .unwrap_or_else(|| format!("{}:{fallback_target}", endpoint_kind_wire(cold, kind)));
+            .unwrap_or(format!("{}:{fallback_target}", endpoint_kind_wire(cold, kind)));
         let fresh = logic::and(!id.is_empty(), !seen.contains(&id));
         let Some(()) = fresh.then_some(()) else {
             continue;
@@ -1009,7 +1002,7 @@ fn chip_project_relay_apps(
             .status
             .clone()
             .filter(|status| token_in(cold.app_statuses, status))
-            .unwrap_or_else(|| "online".to_string());
+            .unwrap_or("online".to_string());
         let mut capabilities: Vec<String> = Vec::new();
         for raw_cap in row.capabilities.as_deref().unwrap_or(&[]) {
             let cap = value_as_string(raw_cap);
@@ -1022,7 +1015,7 @@ fn chip_project_relay_apps(
         apps.push(RelayRegisteredApp {
             app_id: row.app_id,
             instance_id: row.instance_id,
-            version: non_empty(row.version).unwrap_or_else(|| "0.0.0".to_string()),
+            version: non_empty(row.version).unwrap_or("0.0.0".to_string()),
             protocol_version: as_positive_integer(row.protocol_version.as_ref()).unwrap_or(1),
             status,
             capabilities,
@@ -1203,7 +1196,7 @@ pub fn relay_filtered_directory(
     .expect("classify_relay_filter is total");
     chip_project_relay_filter(cold, facts)
         .map(|outcome| outcome.directory)
-        .unwrap_or_else(|_| directory.clone())
+        .unwrap_or(directory.clone())
 }
 
 #[cfg(test)]

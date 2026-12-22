@@ -7,6 +7,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut, parse_gate};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +103,7 @@ pub(crate) fn extract_url_host(value: &str) -> Option<String> {
 
 pub(crate) fn parse_endpoint_host_value(endpoint: Option<&str>) -> String {
     let value = endpoint.unwrap_or("").trim();
-    extract_url_host(value).unwrap_or_else(|| {
+    mux::mux_opt_lazy(extract_url_host(value), |value| value, || {
         value
             .split(':')
             .next()

@@ -463,7 +463,7 @@ fn classify_slot_set_and_preview(
             == input.expected_option_args_length,
         snapshot_status: input
             .snapshot_status
-            .unwrap_or_else(|| "available".to_string()),
+            .unwrap_or("available".to_string()),
     })
 }
 

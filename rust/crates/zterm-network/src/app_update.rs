@@ -9,6 +9,7 @@
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::mux;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,9 +421,9 @@ fn update_reason_for_op(kind: u8, state: &str) -> String {
     let not_error = format!("not in ERROR ({state})");
     (kind == 0)
         .then_some(busy)
-        .or_else(|| (kind == 1).then_some(no_install))
-        .or_else(|| (kind == 2).then_some(cannot_cancel))
-        .or_else(|| (kind == 3).then_some(not_error))
+        .or((kind == 1).then_some(no_install))
+        .or((kind == 2).then_some(cannot_cancel))
+        .or((kind == 3).then_some(not_error))
         .unwrap_or_default()
 }
 
@@ -452,9 +453,9 @@ fn chip_decide_update_enabled_ops(
             AppUpdateOtaEnabledOpOutcome {
                 op: rule.op.to_string(),
                 enabled,
-                reason: logic::not(enabled).then(|| {
+                reason: mux::mux2_lazy(logic::not(enabled), (), |_| Some( {
                     update_reason_for_op(rule.reason_kind, &request.memory.state)
-                }),
+                }), |_| None),
             }
         })
         .collect();
@@ -523,15 +524,18 @@ fn find_update_transition<'a>(
     event_type: &str,
     memory: &AppUpdateOtaMemory,
 ) -> Result<Option<&'a AppUpdateTransitionRule>, String> {
-    lut::lookup_unique(cold.transitions, |rule| {
+    let matched = lut::lookup_unique(cold.transitions, |rule| {
         logic::and3(
             rule.from == state,
             rule.op == event_type,
             update_guard_ok(rule.guard, memory),
         )
-    })
-    .map(Some)
-    .or_else(|err| (err == "TABLE_NO_MATCH").then_some(None).ok_or(err))
+    });
+    mux::mux_result_lazy(
+        matched,
+        |rule| Ok(Some(rule)),
+        |err| mux::mux2_owned(err == "TABLE_NO_MATCH", Ok(None), Err(err)),
+    )
     .map_err(str::to_string)
 }
 
@@ -546,21 +550,21 @@ fn chip_decide_update_transition(
             let now_ms = facts.now_ms;
             let mut next = facts.memory.clone();
             next.state = rule.to.to_string();
-            let _ = (rule.effect != 4).then(|| next.entered_state_at_ms = now_ms);
+            let _ = mux::mux2_lazy((rule.effect != 4), (), |_| Some( next.entered_state_at_ms = now_ms), |_| None);
             let base_reason = rule.reason.to_string();
             next.last_transition_reason = Some(base_reason);
-            let _ = (rule.effect == 0).then(|| {
+            let _ = mux::mux2_lazy((rule.effect == 0), (), |_| Some( {
                 next.error_message = None;
                 next.last_transition_reason = Some("检查最新版本中".to_string());
-            });
-            let _ = (rule.effect == 1).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 1), (), |_| Some( {
                 next.available_version = None;
                 next.available_version_code = None;
                 next.package_url = None;
                 next.error_message = None;
                 next.last_transition_reason = Some("当前已是最新版本".to_string());
-            });
-            let _ = (rule.effect == 2).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 2), (), |_| Some( {
                 let version_name = facts.event.version_name.clone().unwrap_or_default();
                 next.available_version = Some(version_name.clone());
                 next.available_version_code = Some(facts.event.version_code.unwrap_or(0));
@@ -568,18 +572,18 @@ fn chip_decide_update_transition(
                 next.download_percent = 0.0;
                 next.error_message = None;
                 next.last_transition_reason = Some(format!("发现新版本 {version_name}"));
-            });
-            let _ = (rule.effect == 3).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 3), (), |_| Some( {
                 let version = facts
                     .memory
                     .available_version
                     .clone()
-                    .unwrap_or_else(|| "null".to_string());
+                    .unwrap_or("null".to_string());
                 next.download_percent = 0.0;
                 next.error_message = None;
                 next.last_transition_reason = Some(format!("开始下载 {version}"));
-            });
-            let _ = (rule.effect == 4).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 4), (), |_| Some( {
                 let raw_percent = facts
                     .event
                     .percent
@@ -587,30 +591,30 @@ fn chip_decide_update_transition(
                 let percent = raw_percent.round().clamp(0.0, 100.0);
                 next.download_percent = percent;
                 next.last_transition_reason = Some(format!("下载进度 {percent}%"));
-            });
-            let _ = (rule.effect == 5).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 5), (), |_| Some( {
                 next.download_percent = 100.0;
                 next.last_transition_reason = Some("校验并解压安装包".to_string());
-            });
-            let _ = (rule.effect == 6).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 6), (), |_| Some( {
                 next.last_transition_reason = Some("安装新版本应用中".to_string());
-            });
-            let _ = (rule.effect == 7).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 7), (), |_| Some( {
                 next.last_transition_reason = Some("安装完成，强制重启到新版本".to_string());
-            });
-            let _ = (rule.effect == 8).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 8), (), |_| Some( {
                 next.download_percent = 0.0;
                 next.last_transition_reason = Some("已取消更新操作".to_string());
-            });
-            let _ = (rule.effect == 9).then(|| {
+            }), |_| None);
+            let _ = mux::mux2_lazy((rule.effect == 9), (), |_| Some( {
                 let message = facts
                     .event
                     .message
                     .clone()
-                    .unwrap_or_else(|| "update failed".to_string());
+                    .unwrap_or("update failed".to_string());
                 next.error_message = Some(message.clone());
                 next.last_transition_reason = Some(message.clone());
-            });
+            }), |_| None);
             let reason = next.last_transition_reason.clone().unwrap_or_default();
             AppUpdateOtaTransitionOutcome {
                 ok: true,

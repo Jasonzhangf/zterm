@@ -10,6 +10,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -532,7 +533,7 @@ fn target_source_rect(target: &SemanticsTarget) -> SemanticsRect {
         .video_target
         .crop_rect_top_left_px
         .clone()
-        .or_else(|| target.video_target.window_bounds_top_left_px.clone())
+        .or(target.video_target.window_bounds_top_left_px.clone())
         .unwrap_or_default()
 }
 
@@ -575,23 +576,21 @@ fn resolve_target_app_name(target: &SemanticsTarget) -> String {
     let is_iterm = vt.kind.as_deref().map(|kind| kind == "iterm2-pane").unwrap_or(false)
         || vt.app_bundle_id.as_deref().map(|id| id == "com.googlecode.iterm2").unwrap_or(false);
     let bundle = vt.app_bundle_id.as_deref().unwrap_or("").trim();
-    let bundle_segment = (!bundle.is_empty() && bundle != "unknown-app")
-        .then(|| bundle.split('.').last().unwrap_or("").trim().to_string())
+    let bundle_segment = mux::mux2_lazy((!bundle.is_empty() && bundle != "unknown-app"), (), |_| Some( bundle.split('.').last().unwrap_or("").trim().to_string()), |_| None)
         .filter(|segment| !segment.is_empty());
     let title = vt.title.as_deref().unwrap_or("");
-    (!owner.is_empty())
-        .then(|| owner.to_string())
-        .or_else(|| is_iterm.then(|| "iTerm2".to_string()))
+    mux::mux2_lazy((!owner.is_empty()), (), |_| Some( owner.to_string()), |_| None)
+        .or(mux::mux2_lazy(is_iterm, (), |_| Some( "iTerm2".to_string()), |_| None))
         .or(bundle_segment)
-        .or_else(|| (!title.is_empty()).then(|| title.to_string()))
-        .or_else(|| (!bundle.is_empty()).then(|| bundle.to_string()))
-        .unwrap_or_else(|| "App".to_string())
+        .or(mux::mux2_lazy((!title.is_empty()), (), |_| Some( title.to_string()), |_| None))
+        .or(mux::mux2_lazy((!bundle.is_empty()), (), |_| Some( bundle.to_string()), |_| None))
+        .unwrap_or("App".to_string())
 }
 
 fn resolve_group_id(target: &SemanticsTarget, group_by_pid: bool) -> Option<String> {
     let vt = &target.video_target;
     let is_app_window = vt.kind.as_deref().map(|kind| kind == "app-window").unwrap_or(false);
-    let by_pid = group_by_pid.then(|| {
+    let by_pid = mux::mux2_lazy(group_by_pid, (), |_| Some( {
         let bundle = vt
             .app_bundle_id
             .as_deref()
@@ -599,13 +598,12 @@ fn resolve_group_id(target: &SemanticsTarget, group_by_pid: bool) -> Option<Stri
             .unwrap_or("unknown-app");
         let pid = vt.pid.unwrap_or(0.0);
         format!("{bundle}:{pid}")
-    });
+    }), |_| None);
     let bundle = vt.app_bundle_id.as_deref().unwrap_or("").trim();
-    let by_bundle = (!bundle.is_empty()).then(|| format!("bundle:{bundle}"));
+    let by_bundle = mux::mux2_lazy((!bundle.is_empty()), (), |_| Some( format!("bundle:{bundle}")), |_| None);
     let owner = vt.owner_name.as_deref().unwrap_or("").trim();
-    let by_owner = (!owner.is_empty()).then(|| format!("owner:{owner}"));
-    is_app_window
-        .then(|| by_pid.or(by_bundle).or(by_owner))
+    let by_owner = mux::mux2_lazy((!owner.is_empty()), (), |_| Some( format!("owner:{owner}")), |_| None);
+    mux::mux2_lazy(is_app_window, (), |_| Some( by_pid.or(by_bundle).or(by_owner)), |_| None)
         .flatten()
 }
 
@@ -614,12 +612,10 @@ fn target_pixel_size(target: &SemanticsTarget) -> SurfaceSize {
         target.source_pixel_width.is_some(),
         target.source_pixel_height.is_some(),
     );
-    has_source
-        .then(|| SurfaceSize {
+    mux::mux_opt_lazy(mux::mux2_lazy(has_source, (), |_| Some( SurfaceSize {
             width: target.source_pixel_width.unwrap_or(0.0),
             height: target.source_pixel_height.unwrap_or(0.0),
-        })
-        .unwrap_or_else(|| {
+        }), |_| None), |value| value, || {
             let rect = target_source_rect(target);
             SurfaceSize {
                 width: rect.width,
@@ -633,11 +629,10 @@ fn group_label(target: &SemanticsTarget) -> String {
     let owner = vt.owner_name.as_deref().unwrap_or("").trim();
     let bundle = vt.app_bundle_id.as_deref().unwrap_or("").trim();
     let title = vt.title.as_deref().unwrap_or("");
-    (!owner.is_empty())
-        .then(|| owner.to_string())
-        .or_else(|| (!bundle.is_empty()).then(|| bundle.to_string()))
-        .or_else(|| (!title.is_empty()).then(|| title.to_string()))
-        .unwrap_or_else(|| target.stream_target_id.clone())
+    mux::mux2_lazy((!owner.is_empty()), (), |_| Some( owner.to_string()), |_| None)
+        .or(mux::mux2_lazy((!bundle.is_empty()), (), |_| Some( bundle.to_string()), |_| None))
+        .or(mux::mux2_lazy((!title.is_empty()), (), |_| Some( title.to_string()), |_| None))
+        .unwrap_or(target.stream_target_id.clone())
 }
 
 fn build_groups(request: &SemanticsGroupsRequest) -> SemanticsGroupsOutcome {
@@ -660,7 +655,7 @@ fn build_groups(request: &SemanticsGroupsRequest) -> SemanticsGroupsOutcome {
             .unwrap_or(false);
         group_id
             .and_then(|gid| {
-                groups
+                mux::mux_opt_lazy(groups
                     .iter_mut()
                     .find(|group| group.group_id == gid)
                     .map(|existing| {
@@ -668,8 +663,7 @@ fn build_groups(request: &SemanticsGroupsRequest) -> SemanticsGroupsOutcome {
                         existing.composite_target_index = existing
                             .composite_target_index
                             .or(composite.then_some(target_index));
-                    })
-                    .or_else(|| {
+                    }), |value| Some(value), || {
                         groups.push(SemanticsGroupOutcome {
                             group_id: gid,
                             label,
@@ -684,9 +678,8 @@ fn build_groups(request: &SemanticsGroupsRequest) -> SemanticsGroupsOutcome {
             })
             .map(|_| ());
     }
-    let sorted_groups = request
-        .sort_by_area
-        .then(|| {
+    let sorted_groups = mux::mux2_lazy(request
+        .sort_by_area, (), |_| {
             groups
                 .iter()
                 .cloned()
@@ -702,13 +695,12 @@ fn build_groups(request: &SemanticsGroupsRequest) -> SemanticsGroupsOutcome {
                         .target_indices
                         .first()
                         .map(|index| resolve_target_app_name(&request.targets[*index]))
-                        .unwrap_or_else(|| group.title.clone());
+                        .unwrap_or(group.title.clone());
                     group.title = primary_title;
                     group
                 })
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or(groups);
+        }, |_| groups.clone());
     SemanticsGroupsOutcome { groups: sorted_groups }
 }
 
@@ -733,18 +725,16 @@ fn display_source_size(request: &DisplaySourceSizeRequest) -> SurfaceSize {
     let frame = request.frame_size.as_ref().filter(|size| {
         logic::and(size.width > 0.0, size.height > 0.0)
     });
-    focused
+    mux::mux_opt_lazy(mux::mux_opt_lazy(focused
         .map(|slot| SurfaceSize {
             width: slot.width,
             height: slot.height,
-        })
-        .or_else(|| {
+        }), |value| Some(value), || {
             frame.map(|size| SurfaceSize {
                 width: size.width,
                 height: size.height,
             })
-        })
-        .unwrap_or_else(|| {
+        }), |value| value, || {
             let rect = target_source_rect(&request.target);
             SurfaceSize {
                 width: rect.width.round().max(1.0),
@@ -770,32 +760,23 @@ fn media_content_rect(request: &MediaContentRectRequest) -> Option<SemanticsRect
         ),
         logic::and(request.intrinsic_width > 0.0, request.intrinsic_height > 0.0),
     );
-    valid_media
-        .then(|| {
+    mux::mux2_lazy(valid_media, (), |_| Some( {
             let rect = media.cloned().unwrap_or_default();
             let box_aspect = rect.width / rect.height;
             let media_aspect = request.intrinsic_width / request.intrinsic_height;
             let use_width = logic::and(has_intrinsic, media_aspect > box_aspect);
             let use_height = logic::and(has_intrinsic, !(media_aspect > box_aspect));
-            let painted_width = use_height
-                .then(|| rect.height * media_aspect)
-                .unwrap_or(rect.width);
-            let painted_height = use_width
-                .then(|| rect.width / media_aspect)
-                .unwrap_or(rect.height);
-            let painted_left = use_height
-                .then(|| rect.left_px() + (rect.width - painted_width) / 2.0)
-                .unwrap_or(rect.left_px());
-            let painted_top = use_width
-                .then(|| rect.top_px() + (rect.height - painted_height) / 2.0)
-                .unwrap_or(rect.top_px());
+            let painted_width = mux::mux2_lazy(use_height, (), |_| rect.height * media_aspect, |_| rect.width);
+            let painted_height = mux::mux2_lazy(use_width, (), |_| rect.width / media_aspect, |_| rect.height);
+            let painted_left = mux::mux2_lazy(use_height, (), |_| rect.left_px() + (rect.width - painted_width) / 2.0, |_| rect.left_px());
+            let painted_top = mux::mux2_lazy(use_width, (), |_| rect.top_px() + (rect.height - painted_height) / 2.0, |_| rect.top_px());
             SemanticsRect {
                 x: painted_left - request.surface_left,
                 y: painted_top - request.surface_top,
                 width: painted_width,
                 height: painted_height,
             }
-        })
+        }), |_| None)
 }
 
 impl SemanticsRect {
@@ -846,19 +827,14 @@ fn zoomed_content_rect(request: &ZoomedContentRectRequest) -> ZoomedContentRectO
 fn canvas_pixel_size(request: &CanvasPixelSizeRequest) -> SurfaceSize {
     let safe_width = request.source_width.round().max(1.0);
     let safe_height = request.source_height.round().max(1.0);
-    let max_edge = request
+    let max_edge = mux::mux_opt_lazy(request
         .pip_active
-        .then_some(640.0)
-        .unwrap_or_else(|| {
-            request
-                .preserve_source_resolution
-                .then(|| safe_width.max(safe_height))
-                .unwrap_or(1920.0)
+        .then_some(640.0), |value| value, || {
+            mux::mux2_lazy(request
+                .preserve_source_resolution, (), |_| safe_width.max(safe_height), |_| 1920.0)
         });
     let source_max_edge = safe_width.max(safe_height);
-    let scale_down = (source_max_edge > max_edge)
-        .then(|| max_edge / source_max_edge)
-        .unwrap_or(1.0);
+    let scale_down = mux::mux2_lazy((source_max_edge > max_edge), (), |_| max_edge / source_max_edge, |_| 1.0);
     SurfaceSize {
         width: (safe_width * scale_down).round().max(1.0),
         height: (safe_height * scale_down).round().max(1.0),
@@ -884,12 +860,12 @@ fn normalized_point(request: &NormalizedPointRequest) -> Option<NormalizedPoint>
         logic::and(normalized_x >= 0.0, normalized_x <= 1.0),
         logic::and(normalized_y >= 0.0, normalized_y <= 1.0),
     );
-    logic::and(valid, in_bounds).then(|| NormalizedPoint {
+    mux::mux2_lazy(logic::and(valid, in_bounds), (), |_| Some( NormalizedPoint {
         x: request.source_rect.x + normalized_x * request.source_rect.width,
         y: request.source_rect.y + normalized_y * request.source_rect.height,
         normalized_x,
         normalized_y,
-    })
+    }), |_| None)
 }
 
 fn tiled_viewer_crop(request: &TiledViewerCropRequest) -> Option<NormalizedCropRect> {
@@ -917,7 +893,7 @@ fn tiled_viewer_crop(request: &TiledViewerCropRequest) -> Option<NormalizedCropR
                 logic::or(by_id, by_active)
             })
             .collect();
-        (!matched.is_empty()).then(|| {
+        mux::mux2_lazy((!matched.is_empty()), (), |_| Some( {
             let min_x = matched.iter().map(|slot| slot.nx).fold(1.0f64, f64::min);
             let min_y = matched.iter().map(|slot| slot.ny).fold(1.0f64, f64::min);
             let max_x = matched
@@ -940,7 +916,7 @@ fn tiled_viewer_crop(request: &TiledViewerCropRequest) -> Option<NormalizedCropR
                 nw,
                 nh,
             })
-        })?
+        }), |_| None)?
     })
 }
 
@@ -954,7 +930,7 @@ fn target_window_matches(active: Option<&ActiveTiledTarget>, slot: &TiledSlot) -
 fn parse_number_value(value: Option<&serde_json::Value>) -> f64 {
     value
         .and_then(|raw| {
-            raw.as_f64().or_else(|| {
+            mux::mux_opt_lazy(raw.as_f64(), |value| Some(value), || {
                 raw.as_str()
                     .and_then(|text| text.parse::<f64>().ok())
             })
@@ -996,10 +972,9 @@ fn preview_slots(request: &PreviewSlotsRequest) -> PreviewSlotsOutcome {
                 nh: 1.0 / safe_rows as f64,
                 orig_width,
                 orig_height,
-                title: (!owner.is_empty())
-                    .then(|| owner.to_string())
-                    .or_else(|| (!title.is_empty()).then(|| title.to_string()))
-                    .unwrap_or_else(|| "App".to_string()),
+                title: mux::mux2_lazy((!owner.is_empty()), (), |_| Some( owner.to_string()), |_| None)
+                    .or(mux::mux2_lazy((!title.is_empty()), (), |_| Some( title.to_string()), |_| None))
+                    .unwrap_or("App".to_string()),
             }
         })
         .collect();
@@ -1055,18 +1030,16 @@ fn stream_bitrate(cold: &RemoteWindowSemanticsColdPolicy, request: &StreamBitrat
         .then_some(height)
         .unwrap_or(2160.0)
         .clamp(240.0, 2160.0);
-    pixel_result.unwrap_or_else(|| {
+    mux::mux_opt_lazy(pixel_result, |value| value, || {
         pixel_budget_bitrate(cold, &request.preset, safe_width * safe_height, fps)
     })
 }
 
 fn playout_delay(cold: &RemoteWindowSemanticsColdPolicy, request: &PlayoutDelayRequest) -> f64 {
-    let path = cold
+    let path = mux::mux2_lazy(cold
         .playout_delays
         .iter()
-        .any(|rule| rule.path_kind == request.path_kind)
-        .then(|| request.path_kind.as_str())
-        .unwrap_or("unknown");
+        .any(|rule| rule.path_kind == request.path_kind), (), |_| request.path_kind.as_str(), |_| "unknown");
     let exact = lut::ordered_rule_decide(
         cold.playout_delays,
         |rule| logic::and(rule.path_kind == path, rule.preset == request.preset),
@@ -1074,8 +1047,7 @@ fn playout_delay(cold: &RemoteWindowSemanticsColdPolicy, request: &PlayoutDelayR
         None,
     )
     .unwrap_or(None);
-    exact
-        .or_else(|| {
+    mux::mux_opt_lazy(exact, |value| Some(value), || {
             lut::ordered_rule_decide(
                 cold.playout_delays,
                 |rule| logic::and(rule.path_kind == path, rule.preset == "balanced"),
@@ -1111,12 +1083,12 @@ fn is_tailscale_cgnat_ipv4(ip: &str) -> bool {
 fn same_ipv4_prefix24(a: &str, b: &str) -> bool {
     let pa: Vec<&str> = a.split('.').collect();
     let pb: Vec<&str> = b.split('.').collect();
-    logic::and(pa.len() == 4, pb.len() == 4).then(|| {
+    mux::mux2_lazy(logic::and(pa.len() == 4, pb.len() == 4), (), |_| {
         logic::and(
             logic::and(pa[0] == pb[0], pa[1] == pb[1]),
             pa[2] == pb[2],
         )
-    }).unwrap_or(false)
+    }, |_| false)
 }
 
 fn ice_condition_matches(
@@ -1206,12 +1178,12 @@ fn ice_direct_tier(
             delay_ms: preferred_private
                 .then_some(rule.preferred_private_delay_ms)
                 .unwrap_or(rule.delay_ms),
-            ip: (!ip.is_empty()).then(|| ip.clone()),
+            ip: mux::mux2_lazy((!ip.is_empty()), (), |_| Some( ip.clone()), |_| None),
         })
-        .unwrap_or_else(|| IceDirectTierOutcome {
+        .unwrap_or(IceDirectTierOutcome {
             tier: "unknown".to_string(),
             delay_ms: 0,
-            ip: (!ip.is_empty()).then(|| ip.clone()),
+            ip: mux::mux2_lazy((!ip.is_empty()), (), |_| Some( ip.clone()), |_| None),
         })
 }
 
