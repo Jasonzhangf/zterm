@@ -1,19 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveHostLauncherActions,
-  resolveHostSharedGroupCardVisibility,
   supportsRemoteWindowHost,
   type Host,
   type HostSharedGroupSummary,
 } from '@zterm/shared';
-import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
 import { summarizeMacLayoutProfile, type MacLayoutProfile } from './layout-profile-operator';
 import type { MacBindPaneHostMode } from '../../operators/mac-source-policy';
 import type { MacServerDirectoryServer } from '../server-directory/MacServerDirectory';
-import { filterOnlineStreamableHosts } from '../operators/mac-host-visibility-policy';
+import { filterOnlineStreamableHosts, type MacLocalHostIdentity } from '../operators/mac-host-visibility-policy';
 import {
-  dedupeCloudLayoutsPerHost,
-  resolveCloudLayoutHostKey,
   resolveMacNewTabLayout,
   type MacNewTabBatchItem,
   type MacNewTabBatchPreset,
@@ -23,7 +19,8 @@ export interface MacNewTabHomeProps {
   paneId: string;
   hosts: Host[];
   serverDirectoryServers?: readonly MacServerDirectoryServer[];
-  cloudLayouts?: readonly SyncedWindowGroup[];
+  localSelfIdentity?: MacLocalHostIdentity | null;
+  cloudLayouts?: readonly unknown[];
   hostSharedGroups?: Readonly<Record<string, HostSharedGroupSummary>>;
   layoutProfiles?: readonly MacLayoutProfile[];
   relayUsername?: string | null;
@@ -56,27 +53,11 @@ const PRESET_OPTIONS: ReadonlyArray<{ readonly value: MacNewTabBatchPreset; read
   { value: 'grid', label: '网格' },
 ]);
 
-function countCloudGroupPanes(group: SyncedWindowGroup): number {
-  const layout = group as unknown as {
-    panes?: unknown[];
-    windows?: Array<{ panes?: unknown[] }>;
-    appTabs?: Array<{ workspace?: { panes?: unknown[] } }>;
-  };
-  if (Array.isArray(layout.panes)) return layout.panes.length;
-  if (Array.isArray(layout.windows)) {
-    return layout.windows.reduce((sum, w) => sum + (Array.isArray(w?.panes) ? w.panes.length : 1), 0);
-  }
-  if (Array.isArray(layout.appTabs)) {
-    return layout.appTabs.reduce((sum, t) => sum + (Array.isArray(t?.workspace?.panes) ? t.workspace!.panes.length : 0), 0);
-  }
-  return 1;
-}
-
 export function MacNewTabHome({
   paneId,
   hosts,
   serverDirectoryServers = [],
-  cloudLayouts = [],
+  localSelfIdentity = null,
   hostSharedGroups = {},
   layoutProfiles = [],
   relayUsername = null,
@@ -134,7 +115,7 @@ export function MacNewTabHome({
   const containerIsPortrait = containerSize.height > containerSize.width;
 
   const mergedHosts = useMemo(() => {
-    const eligibleHosts = filterOnlineStreamableHosts(hosts, serverDirectoryServers);
+    const eligibleHosts = filterOnlineStreamableHosts(hosts, serverDirectoryServers, localSelfIdentity);
     const byId = new Map<string, { host: Host; online: boolean; sessions: string[]; endpoint: string }>();
     for (const host of eligibleHosts) {
       const dir = serverDirectoryServers.find(
@@ -151,37 +132,7 @@ export function MacNewTabHome({
       });
     }
     return Array.from(byId.values());
-  }, [hosts, serverDirectoryServers]);
-
-  const streamCapableHosts = useMemo(
-    () => mergedHosts.filter(({ host }) => supportsRemoteWindowHost(host)),
-    [mergedHosts],
-  );
-
-  const visibleSharedGroupHosts = useMemo(
-    () =>
-      streamCapableHosts.filter(({ host }) => {
-        const status = hostSharedGroups[host.id]?.status ?? 'none';
-        return resolveHostSharedGroupCardVisibility({
-          supportsStream: true,
-          groupStatus: status,
-        }).showInSharedSection;
-      }),
-    [hostSharedGroups, streamCapableHosts],
-  );
-
-  const visibleLegacyCloudLayouts = useMemo(() => {
-    const deduped = dedupeCloudLayoutsPerHost(cloudLayouts);
-    const activeHostKeys = new Set<string>();
-    for (const { host } of streamCapableHosts) {
-      const summary = hostSharedGroups[host.id];
-      if (!summary || (summary.status !== 'live' && summary.status !== 'saved')) continue;
-      if (host.daemonHostId?.trim()) activeHostKeys.add(`host:${host.daemonHostId.trim()}`);
-      if (host.relayDeviceId?.trim()) activeHostKeys.add(`host:${host.relayDeviceId.trim()}`);
-      if (host.bridgeHost?.trim()) activeHostKeys.add(`host:${host.bridgeHost.trim().toLowerCase()}`);
-    }
-    return deduped.filter((group) => !activeHostKeys.has(resolveCloudLayoutHostKey(group)));
-  }, [cloudLayouts, hostSharedGroups, streamCapableHosts]);
+  }, [hosts, localSelfIdentity, serverDirectoryServers]);
 
   const selectedKeys = useMemo(() => new Set(batchItems.map((i) => i.key)), [batchItems]);
 
@@ -394,128 +345,6 @@ export function MacNewTabHome({
         className="mac-new-tab-home__body"
         data-split-two-column={layout.splitTwoColumn ? 'true' : 'false'}
       >
-        {visibleSharedGroupHosts.length > 0 || visibleLegacyCloudLayouts.length > 0 ? (
-        <section
-          className="mac-new-tab-section"
-          data-testid="mac-new-tab-cloud-section"
-          aria-label="主机共享组合"
-        >
-          <div className="mac-new-tab-section__head">
-            <h3>
-              主机共享组合
-              <span className="mac-new-tab-section__hint"> · 每台主机唯一共享一组编码，任一端增删全局同步</span>
-            </h3>
-            <div className="mac-new-tab-section__actions">
-              {relayUsername ? (
-                <span className="mac-new-tab-badge is-online">{relayUsername}</span>
-              ) : onOpenRelayLogin ? (
-                <button
-                  type="button"
-                  className="mac-secondary-button mac-new-tab-mini-btn"
-                  onClick={onOpenRelayLogin}
-                >
-                  登录云端账号
-                </button>
-              ) : null}
-              {onRefreshHostSharedGroups || onRefreshCloudLayouts ? (
-                <button
-                  type="button"
-                  className="mac-secondary-button mac-new-tab-mini-btn"
-                  disabled={layoutSyncBusy}
-                  onClick={() => {
-                    onRefreshHostSharedGroups?.();
-                    onRefreshCloudLayouts?.();
-                  }}
-                >
-                  {layoutSyncBusy ? '刷新中…' : '刷新'}
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          <div
-            className="mac-new-tab-card-grid"
-            style={{ gridTemplateColumns: `repeat(${layout.cloudColumns}, minmax(0, 1fr))` }}
-          >
-            {visibleSharedGroupHosts.map(({ host, online }) => {
-              const summary = hostSharedGroups[host.id];
-              const isLive = summary?.status === 'live';
-              const isSaved = summary?.status === 'saved';
-              const isLoading = summary?.status === 'loading';
-              const memberNames = summary && summary.members.length > 0
-                ? summary.members.map((m) => m.title).join(' · ')
-                : '';
-              const badgeText = isLive
-                ? `正在共享编码 · ${summary.subscriberCount} 端`
-                : isSaved
-                  ? '已保存组合'
-                  : '';
-              const metaText = isLoading
-                ? '正在查询主机共享组合…'
-                : (isLive || isSaved) && memberNames
-                  ? memberNames
-                  : '该主机尚未建立共享组合，点击进入创建';
-              const buttonLabel = isLive ? '加入共享组合' : isSaved ? '恢复共享组合' : '打开组合';
-              return (
-                <div
-                  key={host.id}
-                  className="mac-new-tab-card"
-                  data-testid={`mac-new-tab-host-shared-group-${host.id}`}
-                >
-                  <div className="mac-new-tab-card__info">
-                    <div className="mac-new-tab-card__title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span
-                        className={`mac-new-tab-dot${online || isLive ? ' is-online' : ''}`}
-                        aria-hidden="true"
-                      />
-                      <span>{host.name || host.bridgeHost}</span>
-                      {badgeText ? (
-                        <span className={`mac-new-tab-badge${isLive ? ' is-online' : ''}`}>
-                          {badgeText}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="mac-new-tab-card__meta">{metaText}</div>
-                  </div>
-                  <button
-                    type="button"
-                    className={isLive || isSaved ? 'mac-primary-button mac-new-tab-mini-btn' : 'mac-secondary-button mac-new-tab-mini-btn'}
-                    data-testid={`mac-new-tab-open-shared-group-${host.id}`}
-                    onClick={() => handleHostAction(host, 'remote-stream')}
-                  >
-                    {buttonLabel}
-                  </button>
-                </div>
-              );
-            })}
-
-            {visibleLegacyCloudLayouts.map((group) => (
-              <div
-                key={group.id}
-                className="mac-new-tab-card"
-                data-testid={`mac-new-tab-cloud-layout-${group.id}`}
-              >
-                <div className="mac-new-tab-card__info">
-                  <div className="mac-new-tab-card__title">{group.name}</div>
-                  <div className="mac-new-tab-card__meta">
-                    云端同步 · v{group.version} · {countCloudGroupPanes(group)} 窗格
-                  </div>
-                </div>
-                {onOpenCloudLayout ? (
-                  <button
-                    type="button"
-                    className="mac-secondary-button mac-new-tab-mini-btn"
-                    onClick={() => onOpenCloudLayout(group.id)}
-                  >
-                    展开
-                  </button>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </section>
-        ) : null}
-
         {layoutProfiles.length > 0 && onOpenLocalProfile ? (
           <section
             className="mac-new-tab-section"
@@ -575,9 +404,10 @@ export function MacNewTabHome({
             {mergedHosts.map(({ host, online, sessions, endpoint }) => {
               const streamCapable = supportsRemoteWindowHost(host);
               const sharedStatus = hostSharedGroups[host.id]?.status;
+              const hasLiveGroup = sharedStatus === 'live';
               const launcherActions = resolveHostLauncherActions({
                 supportsStream: streamCapable,
-                hasLiveOrSavedGroup: sharedStatus === 'live' || sharedStatus === 'saved',
+                hasLiveOrSavedGroup: hasLiveGroup,
                 hasBrowserCapability: streamCapable,
               });
               const streamKey = `stream:${host.id}`;
@@ -599,34 +429,16 @@ export function MacNewTabHome({
                     <span className="mac-new-tab-card__meta">{endpoint}</span>
                   </div>
                   <div className="mac-new-tab-card__btns">
-                    <button
-                      type="button"
-                      className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && tuiSelected ? ' is-selected' : ''}`}
-                      data-testid={`mac-new-tab-host-tui-${host.id}`}
-                      onClick={() => handleHostAction(host, 'tui', sessions[0])}
-                    >
-                      {mode === 'multi' && tuiSelected ? '✓ TUI' : '终端 TUI'}
-                    </button>
                     {launcherActions.showStream ? (
                       <>
-                        {launcherActions.showSharedGroup ? (
-                          <button
-                            type="button"
-                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && streamSelected ? ' is-selected' : ''}`}
-                            data-testid={`mac-new-tab-host-stream-${host.id}`}
-                            onClick={() => handleHostAction(host, 'remote-stream')}
-                          >
-                            {mode === 'multi' && streamSelected ? '✓ 组合' : '共享组合'}
-                          </button>
-                        ) : null}
                         {launcherActions.showFullscreen ? (
                           <button
                             type="button"
-                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
+                            className={`mac-primary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
                             data-testid={`mac-new-tab-host-fullscreen-${host.id}`}
                             onClick={() => handleHostAction(host, 'stream:fullscreen')}
                           >
-                            {mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? '✓ 全屏' : '独立全屏'}
+                            {mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? '✓ 全屏' : '全屏桌面'}
                           </button>
                         ) : null}
                         {launcherActions.showStandalone ? (
@@ -636,7 +448,17 @@ export function MacNewTabHome({
                             data-testid={`mac-new-tab-host-standalone-${host.id}`}
                             onClick={() => handleHostAction(host, 'stream:standalone')}
                           >
-                            {mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? '✓ 应用' : '独立应用'}
+                            {mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? '✓ 独立' : '独立串流'}
+                          </button>
+                        ) : null}
+                        {hasLiveGroup && launcherActions.showSharedGroup ? (
+                          <button
+                            type="button"
+                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && streamSelected ? ' is-selected' : ''}`}
+                            data-testid={`mac-new-tab-host-stream-${host.id}`}
+                            onClick={() => handleHostAction(host, 'remote-stream')}
+                          >
+                            {mode === 'multi' && streamSelected ? '✓ 实时组合' : '加入实时组合'}
                           </button>
                         ) : null}
                         {launcherActions.showBrowser ? (
@@ -651,6 +473,14 @@ export function MacNewTabHome({
                         ) : null}
                       </>
                     ) : null}
+                    <button
+                      type="button"
+                      className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && tuiSelected ? ' is-selected' : ''}`}
+                      data-testid={`mac-new-tab-host-tui-${host.id}`}
+                      onClick={() => handleHostAction(host, 'tui', sessions[0])}
+                    >
+                      {mode === 'multi' && tuiSelected ? '✓ TUI' : '终端 TUI'}
+                    </button>
                   </div>
                   {sessions.length > 0 ? (
                     <div className="mac-new-tab-card__sessions">

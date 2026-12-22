@@ -435,22 +435,36 @@ describe('MacServerDirectory projection', () => {
         },
       },
     ] as any;
-    const projection = projectMacServerDirectory({
+    const projectionOnMba = projectMacServerDirectory({
       bridgeSettings: settings,
       hosts,
       relayDevices,
+      localSelfIdentity: { daemonHostId: 'macbookair' },
     });
-    const studioEntries = projection.servers.filter(
+    const studioEntries = projectionOnMba.servers.filter(
       (s) => s.name === 'Mac Studio' || s.daemonHostId === 'mac-studio' || s.targetHost === '192.168.0.3' || s.targetHost === '100.66.1.82',
     );
     expect(studioEntries).toHaveLength(1);
     expect(studioEntries[0].isOnline).toBe(true);
     expect(studioEntries[0].supportsStream).toBe(true);
 
-    const visibleIds = filterOnlineStreamableHosts(hosts, projection.servers).map((h) => h.id);
-    expect(visibleIds).toEqual([
-      'local-1',
+    expect(
+      filterOnlineStreamableHosts(hosts, projectionOnMba.servers, { daemonHostId: 'macbookair' }).map((h) => h.id),
+    ).toEqual([
       'mac-studio-host',
+      'hw-host',
+      'node-wu-host',
+    ]);
+
+    const projectionOnStudio = projectMacServerDirectory({
+      bridgeSettings: settings,
+      hosts,
+      relayDevices,
+      localSelfIdentity: { daemonHostId: 'mac-studio' },
+    });
+    expect(
+      filterOnlineStreamableHosts(hosts, projectionOnStudio.servers, { daemonHostId: 'mac-studio' }).map((h) => h.id),
+    ).toEqual([
       'mba-host',
       'hw-host',
       'node-wu-host',

@@ -1957,10 +1957,6 @@ export class MacRemoteWindowClient {
           ? activeGroups.find((g) => g.kind === 'app-group' && !g.suggested && g.members.length >= 2)
           : undefined;
         const liveServerGroupTargets = liveServerGroup ? resolveCatalogGroupTargets(liveServerGroup) : [];
-        const savedServerGroup = !streamId && !liveServerGroup
-          ? activeGroups.find((g) => g.kind === 'app-group' && g.suggested === true && g.groupId.startsWith('saved-app-group:') && g.members.length >= 2)
-          : undefined;
-        const savedServerGroupTargets = savedServerGroup ? resolveCatalogGroupTargets(savedServerGroup) : [];
         const preferredSelected: RemoteWindowStreamTargetManifest[] = [];
         if (!streamId && this.preferredSelectedApps.length >= 2) {
           const reserved = new Set<string>();
@@ -1996,27 +1992,22 @@ export class MacRemoteWindowClient {
         // @table:decisions object=MacRemoteWindowTargetsCatalogPolicy module=MacRemoteWindowClient
         const initialGroupSourceRules: readonly {
           readonly liveGroupReady: boolean | undefined;
-          readonly savedGroupReady: boolean | undefined;
           readonly localMultiReady: boolean | undefined;
-          readonly source: 'live-server-group' | 'saved-server-group' | 'local-multi' | 'none';
+          readonly source: 'live-server-group' | 'local-multi' | 'none';
         }[] = [
-          { liveGroupReady: true, savedGroupReady: undefined, localMultiReady: undefined, source: 'live-server-group' },
-          { liveGroupReady: false, savedGroupReady: true, localMultiReady: undefined, source: 'saved-server-group' },
-          { liveGroupReady: false, savedGroupReady: false, localMultiReady: true, source: 'local-multi' },
-          { liveGroupReady: false, savedGroupReady: false, localMultiReady: false, source: 'none' },
+          { liveGroupReady: true, localMultiReady: undefined, source: 'live-server-group' },
+          { liveGroupReady: false, localMultiReady: true, source: 'local-multi' },
+          { liveGroupReady: false, localMultiReady: false, source: 'none' },
         ];
         const initialGroupSource = decideWorkspaceExact(initialGroupSourceRules, {
           liveGroupReady: allowGroupRestore && !hasExplicitSingleTarget && liveServerGroupTargets.length >= 2 && (allowGroupRestore || hasLocalMultiPreference),
-          savedGroupReady: allowGroupRestore && !hasExplicitSingleTarget && savedServerGroupTargets.length >= 2,
           localMultiReady: allowGroupRestore && preferredSelected.length >= 2,
         }).source;
         const chosenGroupTargets = initialGroupSource === 'live-server-group'
           ? liveServerGroupTargets
           : initialGroupSource === 'local-multi'
             ? preferredSelected
-            : initialGroupSource === 'saved-server-group'
-              ? savedServerGroupTargets
-              : [];
+            : [];
         const chosenJoinGroupId = initialGroupSource === 'live-server-group'
           ? liveServerGroup?.groupId
           : undefined;
@@ -2041,26 +2032,36 @@ export class MacRemoteWindowClient {
             ?? targets.find((t) => isRemoteWindowBrowserTarget(t))
             ?? null)
           : null;
+        const exactPreferredTarget = !streamId && this.preferredTargetId
+          ? (targets.find((t) => t.streamTargetId === this.preferredTargetId) ?? null)
+          : null;
         const focusedGroupMember = chosenGroupTargets.length >= 2 && this.preferredTargetId
           ? chosenGroupTargets.find((t) => t.streamTargetId === this.preferredTargetId)
           : undefined;
         const nextTarget = !streamId && targets.length > 0
-          ? (displayMatch
-            ?? browserMatch
-            ?? (chosenGroupTargets.length >= 2 ? (focusedGroupMember ?? chosenGroupTargets[0]!) : null)
-            ?? resolveStreamTargetSelectionDecision({
-              targets,
-              activeTargetId: activeTarget?.streamTargetId
-                ?? preferredAppMatch?.streamTargetId
-                ?? this.preferredTargetId
-                ?? null,
-              remembered: sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
-                ? null
-                : readRememberedStreamTarget(this.hostStorageKey),
-              explicitlyStopped,
-              allowDefaultFallback: this.autoStartDefaultTarget || seenDisplayKeys.size === 1,
-              pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
-            }))
+          ? (sourceBehavior.preferDisplayTarget
+              ? displayMatch
+              : sourceBehavior.preferBrowserTarget
+                ? browserMatch
+                : chosenGroupTargets.length >= 2
+                  ? (focusedGroupMember ?? chosenGroupTargets[0]!)
+                  : !this.autoStartDefaultTarget
+                    ? (activeTarget && targets.some((t) => t.streamTargetId === activeTarget.streamTargetId)
+                        ? targets.find((t) => t.streamTargetId === activeTarget.streamTargetId) ?? null
+                        : (preferredAppMatch ?? exactPreferredTarget ?? null))
+                    : resolveStreamTargetSelectionDecision({
+                        targets,
+                        activeTargetId: activeTarget?.streamTargetId
+                          ?? preferredAppMatch?.streamTargetId
+                          ?? this.preferredTargetId
+                          ?? null,
+                        remembered: sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
+                          ? null
+                          : readRememberedStreamTarget(this.hostStorageKey),
+                        explicitlyStopped,
+                        allowDefaultFallback: this.autoStartDefaultTarget,
+                        pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
+                      }))
           : null;
         const disposition = MAC_RW_TARGETS_CATALOG_CHIPS.run(MAC_RW_TARGETS_CATALOG_TABLE, {
           targetCount: targets.length,

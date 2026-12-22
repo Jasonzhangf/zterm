@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeServerMessage, RemoteWindowStreamTargetManifest } from '@zterm/shared';
 import { writeMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import { MacRemoteWindowClient } from './MacRemoteWindowClient';
+import { normalizeBindPaneHostMode } from '../../operators/mac-source-policy';
 
 function makeTarget(id: string, kind: 'desktop' | 'app-window'): RemoteWindowStreamTargetManifest {
   return {
@@ -1441,7 +1442,7 @@ describe('MacRemoteWindowClient', () => {
     }
   });
 
-  it('auto-joins live server shared group and falls back to saved-app-group when preferSharedGroupRestore is enabled', async () => {
+  it('auto-joins live server shared group but never auto-restores saved-app-group', async () => {
     let receive: (msg: BridgeServerMessage) => void | Promise<void> = () => {};
     const sent: Array<Record<string, any>> = [];
     const appA = makeTarget('100', 'app-window');
@@ -1519,56 +1520,11 @@ describe('MacRemoteWindowClient', () => {
         },
       } as unknown as BridgeServerMessage);
       const restoreMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
-      expect(restoreMsg).toBeTruthy();
-      expect(restoreMsg?.payload?.joinGroupId).toBeUndefined();
-      expect(restoreClient.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual(['100', '200']);
+      expect(restoreMsg).toBeUndefined();
+      expect(restoreClient.getSnapshot().phase).toBe('idle');
+      expect(restoreClient.getSnapshot().activeTarget).toBeNull();
     } finally {
       restoreClient.dispose();
-    }
-
-    // Host's canonical saved-app-group overrides stale local preferredSelectedApps when preferSharedGroupRestore is true.
-    const appC = makeTarget('300', 'app-window');
-    appC.videoTarget.pid = 30;
-    appC.videoTarget.ownerName = 'Finder';
-    appC.videoTarget.title = 'Finder';
-    sent.length = 0;
-    const overrideClient = new MacRemoteWindowClient(
-      {
-        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
-        onServerMessage: (fn) => { receive = fn; return () => {}; },
-      },
-      false,
-      'host-shared-saved-overrides-local',
-      undefined,
-      undefined,
-      undefined,
-      [
-        { appName: 'Safari', title: 'Safari' },
-        { appName: 'Finder', title: 'Finder' },
-      ],
-      true,
-    );
-    try {
-      await receive({
-        type: 'remote-window-targets-response',
-        payload: {
-          targets: [appA, appB, appC],
-          activeGroups: [{
-            groupId: 'saved-app-group:host-canonical',
-            kind: 'app-group',
-            suggested: true,
-            members: [
-              { targetId: '100', pid: 10, windowId: '100', title: 'Safari' },
-              { targetId: '200', pid: 20, windowId: '200', title: 'iTerm2' },
-            ],
-          }],
-        },
-      } as unknown as BridgeServerMessage);
-      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
-      expect(startMsg).toBeTruthy();
-      expect(overrideClient.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual(['100', '200']);
-    } finally {
-      overrideClient.dispose();
     }
   });
 
@@ -1654,6 +1610,65 @@ describe('MacRemoteWindowClient', () => {
     } finally {
       standaloneClient.dispose();
     }
+
+    // Embedded standalone with NO explicit target stays idle (shows picker, never auto-starts).
+    sent.length = 0;
+    const standalonePickerClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'standalone-picker-idle',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'standalone',
+      ['codec:h264'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [display, appA, appB], activeGroups: [liveGroup] },
+      } as unknown as BridgeServerMessage);
+      expect(sent.find((m) => m.type === 'remote-window-stream-start-v2-request')).toBeUndefined();
+      expect(standalonePickerClient.getSnapshot().phase).toBe('idle');
+      expect(standalonePickerClient.getSnapshot().activeTarget).toBeNull();
+    } finally {
+      standalonePickerClient.dispose();
+    }
+
+    // Embedded fullscreen with NO display target NEVER falls back to an app window.
+    sent.length = 0;
+    const fsNoDisplayClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'fullscreen-never-app-fallback',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'fullscreen',
+      ['codec:h264'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [appA, appB], activeGroups: [liveGroup] },
+      } as unknown as BridgeServerMessage);
+      expect(sent.find((m) => m.type === 'remote-window-stream-start-v2-request')).toBeUndefined();
+      expect(fsNoDisplayClient.getSnapshot().phase).toBe('idle');
+      expect(fsNoDisplayClient.getSnapshot().activeTarget).toBeNull();
+    } finally {
+      fsNoDisplayClient.dispose();
+    }
+
+    // Generic 'remote-stream' defaults to 'fullscreen' (never 'group').
+    expect(normalizeBindPaneHostMode('remote-stream')).toBe('fullscreen');
   });
 
   it('keeps setHostCapabilities idempotent and avoids emitting redundant snapshots', () => {

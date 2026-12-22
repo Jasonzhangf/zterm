@@ -5,6 +5,7 @@ import {
   filterOnlineStreamableServers,
   findMatchingServerDirectoryEntry,
   isLoopbackBridgeHost,
+  isSelfOrLoopbackHost,
   MAC_HOST_LISTING_VISIBILITY_RULES,
   MAC_HOST_ONLINE_RULES,
   MAC_HOST_STREAM_CAPABILITY_RULES,
@@ -104,7 +105,7 @@ describe('mac-host-visibility-policy', () => {
     expect(resolveMacHostListingVisibility({ isOnline: false, supportsStream: false }).visible).toBe(false);
 
     const localHost = makeHost({ id: 'local', bridgeHost: '127.0.0.1', tags: [] });
-    const macStudio = makeHost({ id: 'mac-studio', bridgeHost: '100.66.1.82', hostPlatform: '', hostAppVersion: '0.1.6', tags: ['online'] });
+    const macStudio = makeHost({ id: 'mac-studio', daemonHostId: 'mac-studio', bridgeHost: '100.66.1.82', hostPlatform: '', hostAppVersion: '0.1.6', tags: ['online'] });
     const macbookair = makeHost({ id: 'macbookair', bridgeHost: '100.86.84.63', hostPlatform: 'macOS arm64', tags: ['online'] });
     const jasonHwDesktop = makeHost({ id: 'jason-hw-desktop', bridgeHost: '100.75.122.121', hostPlatform: 'Windows x64', tags: ['online'] });
     const nodeWu = makeHost({ id: 'node-wu', bridgeHost: '100.90.124.7', hostPlatform: 'Windows x64', tags: ['online'] });
@@ -121,8 +122,12 @@ describe('mac-host-visibility-policy', () => {
     const jasonAiDesktopOffline = makeHost({ id: 'Jason-AIDesktop', hostPlatform: 'Windows x64', tags: ['offline'] });
     const macbookAirOffline = makeHost({ id: 'MacBook Air', hostPlatform: 'macOS arm64', tags: ['offline'] });
 
-    expect(resolveHostStreamCapable(localHost)).toBe(true);
+    expect(resolveHostStreamCapable(localHost)).toBe(false);
+    expect(isSelfOrLoopbackHost({ bridgeHost: '127.0.0.1' })).toBe(true);
+    expect(isSelfOrLoopbackHost({ bridgeHost: '100.66.1.82', daemonHostId: 'mac-studio' }, { daemonHostId: 'mac-studio' })).toBe(true);
+    expect(isSelfOrLoopbackHost({ bridgeHost: '100.86.84.63', daemonHostId: 'macbookair' }, { daemonHostId: 'mac-studio' })).toBe(false);
     expect(resolveHostStreamCapable(macStudio)).toBe(true);
+    expect(resolveHostStreamCapable(macStudio, undefined, undefined, undefined, { daemonHostId: 'mac-studio' })).toBe(false);
     expect(resolveHostStreamCapable(macbookair)).toBe(true);
     expect(resolveHostStreamCapable(jasonHwDesktop)).toBe(true);
     expect(resolveHostStreamCapable(nodeWu)).toBe(true);
@@ -182,7 +187,6 @@ describe('mac-host-visibility-policy', () => {
       macbookAirOffline,
       onlineLinuxWithStreamCap,
     ], serverDir).map((h) => h.id)).toEqual([
-      'local',
       'mac-studio',
       'macbookair',
       'jason-hw-desktop',
@@ -192,11 +196,13 @@ describe('mac-host-visibility-policy', () => {
     ]);
 
     expect(filterOnlineStreamableServers([
-      { id: 's1', isOnline: true, supportsStream: true },
+      { id: 's1', isOnline: true, supportsStream: true, targetHost: '100.86.84.63', daemonHostId: 'macbookair' },
+      { id: 's-self', isOnline: true, supportsStream: true, targetHost: '100.66.1.82', daemonHostId: 'mac-studio' },
+      { id: 's-loop', isOnline: true, supportsStream: true, targetHost: '127.0.0.1' },
       { id: 's2', isOnline: false, supportsStream: true },
       { id: 's3', isOnline: true, supportsStream: false },
       { id: 's4', isOnline: true, supportsStream: true },
-    ], { s4: { mediaAvailable: false } }).map((s) => s.id)).toEqual(['s1']);
+    ], { s4: { mediaAvailable: false }, 's-loop': { mediaAvailable: true } }, { daemonHostId: 'mac-studio' }).map((s) => s.id)).toEqual(['s1']);
   });
 
   it('prefers primary/daemon matches and keeps relay-connected hosts online over direct refresh errors', () => {

@@ -38,6 +38,9 @@ export type MacBindPaneHostMode =
 export interface MacStreamSourceBehaviorRow {
   readonly sourceKind: MacRemoteStreamSourceKind;
   readonly allowAutoJoinSharedGroup: boolean;
+  readonly allowAutoJoinSavedServerGroup: boolean;
+  readonly allowAutoFallbackToApp: boolean;
+  readonly requireExplicitTargetWhenEmbedded: boolean;
   readonly allowTiledFollowerSync: boolean;
   readonly persistSharedGroupLayout: boolean;
   readonly preferDisplayTarget: boolean;
@@ -51,6 +54,9 @@ export const MAC_STREAM_SOURCE_BEHAVIOR_RULES: readonly MacStreamSourceBehaviorR
   {
     sourceKind: 'group',
     allowAutoJoinSharedGroup: true,
+    allowAutoJoinSavedServerGroup: false,
+    allowAutoFallbackToApp: false,
+    requireExplicitTargetWhenEmbedded: false,
     allowTiledFollowerSync: true,
     persistSharedGroupLayout: true,
     preferDisplayTarget: false,
@@ -61,6 +67,9 @@ export const MAC_STREAM_SOURCE_BEHAVIOR_RULES: readonly MacStreamSourceBehaviorR
   {
     sourceKind: 'standalone',
     allowAutoJoinSharedGroup: false,
+    allowAutoJoinSavedServerGroup: false,
+    allowAutoFallbackToApp: false,
+    requireExplicitTargetWhenEmbedded: true,
     allowTiledFollowerSync: false,
     persistSharedGroupLayout: false,
     preferDisplayTarget: false,
@@ -71,6 +80,9 @@ export const MAC_STREAM_SOURCE_BEHAVIOR_RULES: readonly MacStreamSourceBehaviorR
   {
     sourceKind: 'fullscreen',
     allowAutoJoinSharedGroup: false,
+    allowAutoJoinSavedServerGroup: false,
+    allowAutoFallbackToApp: false,
+    requireExplicitTargetWhenEmbedded: false,
     allowTiledFollowerSync: false,
     persistSharedGroupLayout: false,
     preferDisplayTarget: true,
@@ -81,6 +93,9 @@ export const MAC_STREAM_SOURCE_BEHAVIOR_RULES: readonly MacStreamSourceBehaviorR
   {
     sourceKind: 'browser',
     allowAutoJoinSharedGroup: false,
+    allowAutoJoinSavedServerGroup: false,
+    allowAutoFallbackToApp: false,
+    requireExplicitTargetWhenEmbedded: false,
     allowTiledFollowerSync: false,
     persistSharedGroupLayout: false,
     preferDisplayTarget: false,
@@ -162,8 +177,8 @@ export function normalizeBindPaneHostMode(
   mode: MacBindPaneHostMode,
 ): 'tui' | MacRemoteStreamSourceKind {
   if (mode === 'tui') return 'tui';
-  if (mode === 'stream:fullscreen') return 'fullscreen';
+  if (mode === 'stream:group') return 'group';
   if (mode === 'stream:standalone') return 'standalone';
   if (mode === 'browser' || mode === 'web') return 'browser';
-  return 'group';
+  return 'fullscreen';
 }

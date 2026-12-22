@@ -68,8 +68,7 @@ describe('MacNewTabHome', () => {
     expect(screen.getByTestId('mac-empty-pane-chooser-p1').getAttribute('data-layout-mode')).toBe('narrow');
   });
 
-  it('shows cloud-synced layouts and allows one-shot multi-pane batch expansion', () => {
-    const onOpenCloudLayout = vi.fn();
+  it('hides cloud shared-group auto-restore and allows one-shot multi-pane batch expansion', () => {
     const onCommitMultiPaneBatch = vi.fn();
     const onOpenConnectionLauncher = vi.fn();
     const onOpenNewTab = vi.fn();
@@ -87,14 +86,12 @@ describe('MacNewTabHome', () => {
         onBindHost={vi.fn()}
         onOpenConnectionLauncher={onOpenConnectionLauncher}
         onOpenNewTab={onOpenNewTab}
-        onOpenCloudLayout={onOpenCloudLayout}
         onCommitMultiPaneBatch={onCommitMultiPaneBatch}
       />,
     );
 
-    expect(screen.getByTestId('mac-new-tab-cloud-layout-cloud-1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '展开' }));
-    expect(onOpenCloudLayout).toHaveBeenCalledWith('cloud-1');
+    expect(screen.queryByTestId('mac-new-tab-cloud-section')).toBeNull();
+    expect(screen.queryByTestId('mac-new-tab-cloud-layout-cloud-1')).toBeNull();
 
     fireEvent.click(screen.getByTestId('mac-new-tab-add-host'));
     expect(onOpenConnectionLauncher).toHaveBeenCalledTimes(1);
@@ -119,11 +116,24 @@ describe('MacNewTabHome', () => {
     expect(preset).toBe('horizontal');
   });
 
-  it('shows one canonical shared group card per stream-capable host and deduplicates/hides superseded cloud layouts', () => {
+  it('defaults host stream actions to fullscreen desktop, hides self/loopback/offline/linux, and omits saved shared groups', () => {
     const studioHost: Host = {
       ...makeHost('h-studio', 'Mac Studio'),
       daemonHostId: 'mac-studio',
       bridgeHost: '100.66.1.82',
+      hostPlatform: 'darwin',
+      tags: ['online'],
+    };
+    const mbaHost: Host = {
+      ...makeHost('h-mba', 'macbookair'),
+      daemonHostId: 'macbookair',
+      bridgeHost: '100.86.84.63',
+      hostPlatform: 'darwin',
+      tags: ['online'],
+    };
+    const loopHost: Host = {
+      ...makeHost('h-loop', 'localhost'),
+      bridgeHost: '127.0.0.1',
       hostPlatform: 'darwin',
       tags: ['online'],
     };
@@ -146,49 +156,14 @@ describe('MacNewTabHome', () => {
       hostPlatform: 'linux',
       tags: ['online'],
     };
-    const olderStudioCloud = {
-      id: 'cloud-studio-v1',
-      name: 'Studio Old',
-      version: 1,
-      updatedAt: 1000,
-      primaryItemId: 'i1',
-      items: [{ id: 'i1', host: { daemonHostId: 'mac-studio', hostname: '100.66.1.82' }, target: { kind: 'window', appName: 'Safari' } }],
-    } as unknown as SyncedWindowGroup;
-    const newerOtherCloudV1 = {
-      id: 'cloud-other-v1',
-      name: 'Other v1',
-      version: 1,
-      updatedAt: 2000,
-      primaryItemId: 'i1',
-      items: [{ id: 'i1', host: { daemonHostId: 'linux-box', hostname: '100.77.0.9' }, target: { kind: 'terminal', sessionName: 'main' } }],
-    } as unknown as SyncedWindowGroup;
-    const newerOtherCloudV2 = {
-      id: 'cloud-other-v2',
-      name: 'Other v2',
-      version: 2,
-      updatedAt: 3000,
-      primaryItemId: 'i1',
-      items: [{ id: 'i1', host: { daemonHostId: 'linux-box', hostname: '100.77.0.9' }, target: { kind: 'terminal', sessionName: 'main' } }],
-    } as unknown as SyncedWindowGroup;
     const onBindHost = vi.fn();
 
     render(
       <MacNewTabHome
         paneId="p1"
-        hosts={[studioHost, otherHost, offlineMac, linuxHost]}
-        cloudLayouts={[olderStudioCloud, newerOtherCloudV1, newerOtherCloudV2]}
+        hosts={[studioHost, mbaHost, loopHost, otherHost, offlineMac, linuxHost]}
+        localSelfIdentity={{ daemonHostId: 'mac-studio' }}
         hostSharedGroups={{
-          'h-studio': {
-            status: 'live',
-            groupId: 'app-group:-10:1:0',
-            title: 'App 组合 (2 个窗口)',
-            subscriberCount: 2,
-            members: [
-              { targetId: 't1', title: 'Safari' },
-              { targetId: 't2', title: 'iTerm2' },
-            ],
-            checkedAt: 5000,
-          },
           'h-win': {
             status: 'saved',
             groupId: 'saved-app-group:abc',
@@ -211,22 +186,21 @@ describe('MacNewTabHome', () => {
       />,
     );
 
-    const studioCard = screen.getByTestId('mac-new-tab-host-shared-group-h-studio');
-    expect(studioCard.textContent).toContain('Safari · iTerm2');
-    expect(studioCard.textContent).toContain('正在共享编码 · 2 端');
-    fireEvent.click(screen.getByTestId('mac-new-tab-open-shared-group-h-studio'));
-    expect(onBindHost).toHaveBeenCalledWith(studioHost, 'remote-stream');
-
-    const winCard = screen.getByTestId('mac-new-tab-host-shared-group-h-win');
-    expect(winCard.textContent).toContain('Chrome · WeChat');
-    expect(winCard.textContent).toContain('已保存组合');
-
+    expect(screen.queryByTestId('mac-new-tab-cloud-section')).toBeNull();
+    expect(screen.queryByTestId('mac-new-tab-host-h-studio')).toBeNull();
+    expect(screen.queryByTestId('mac-new-tab-host-h-loop')).toBeNull();
     expect(screen.queryByTestId('mac-new-tab-host-h-offline')).toBeNull();
     expect(screen.queryByTestId('mac-new-tab-host-h-linux')).toBeNull();
-    // Legacy cloud layout for Mac Studio is hidden because Mac Studio has a canonical host shared group.
-    expect(screen.queryByTestId('mac-new-tab-cloud-layout-cloud-studio-v1')).toBeNull();
-    // Multiple legacy cloud layouts for the same other host collapse to the single newest version.
-    expect(screen.queryByTestId('mac-new-tab-cloud-layout-cloud-other-v1')).toBeNull();
-    expect(screen.getByTestId('mac-new-tab-cloud-layout-cloud-other-v2')).toBeTruthy();
+    expect(screen.getByTestId('mac-new-tab-host-h-mba')).toBeTruthy();
+    expect(screen.getByTestId('mac-new-tab-host-h-win')).toBeTruthy();
+
+    // Saved shared groups are NOT shown on host cards.
+    expect(screen.queryByTestId('mac-new-tab-host-stream-h-win')).toBeNull();
+
+    // Default stream button launches fullscreen desktop; standalone button launches standalone picker.
+    fireEvent.click(screen.getByTestId('mac-new-tab-host-fullscreen-h-mba'));
+    expect(onBindHost).toHaveBeenCalledWith(mbaHost, 'stream:fullscreen');
+    fireEvent.click(screen.getByTestId('mac-new-tab-host-standalone-h-mba'));
+    expect(onBindHost).toHaveBeenCalledWith(mbaHost, 'stream:standalone');
   });
 });

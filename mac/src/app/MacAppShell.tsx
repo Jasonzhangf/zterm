@@ -43,12 +43,18 @@ import {
 import {
   buildMacServerDirectorySessionKey,
   fetchMacHostHealthMediaLoad,
+  fetchMacLocalDaemonIdentity,
   fetchMacServerDirectoryLiveSessionSnapshot,
   projectMacServerDirectory,
   resolveMacServerDirectoryOpenIntent,
   type MacServerDirectoryLiveSessionSnapshot,
   type MacServerDirectoryRefreshState,
 } from './server-directory/MacServerDirectory';
+import {
+  isSelfOrLoopbackHost,
+  type MacLocalHostIdentity,
+} from './operators/mac-host-visibility-policy';
+import { MAC_SHARED_GROUP_LAYOUTS_STORAGE_KEY } from './workspace/shared-group-layout-memory';
 import { MacServerDirectoryRail } from './server-directory/MacServerDirectoryRail';
 import {
   loginMacRelayAccount,
@@ -769,6 +775,28 @@ export function MacAppShell(props: MacAppShellProps) {
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
   const [healthMediaAvailableByServerId, setHealthMediaAvailableByServerId] = useState<Record<string, boolean>>({});
+  const [localSelfIdentity, setLocalSelfIdentity] = useState<MacLocalHostIdentity | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    try {
+      const clearFlagKey = 'zterm:mac-cleared-shared-groups:v1';
+      if (!window.localStorage.getItem(clearFlagKey)) {
+        window.localStorage.removeItem(MAC_SHARED_GROUP_LAYOUTS_STORAGE_KEY);
+        window.localStorage.setItem(clearFlagKey, '1');
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+    let cancelled = false;
+    void fetchMacLocalDaemonIdentity(1200).then((identity) => {
+      if (!cancelled && identity) {
+        setLocalSelfIdentity(identity);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [, setRuntimeEnsureRevision] = useState(0);
   useEffect(() => {
     if (props.__workbenchSetter) {
@@ -843,9 +871,10 @@ export function MacAppShell(props: MacAppShellProps) {
     liveSessions: Object.values(serverLiveSessions),
     refreshStates: serverRefreshStates,
     healthMediaAvailableByServerId,
+    localSelfIdentity,
     openSessionKeys,
     selectedServerId,
-  }), [bridgeSettings, healthMediaAvailableByServerId, hosts, openSessionKeys, relayAccount?.directory?.devices, selectedServerId, serverLiveSessions, serverRefreshStates]);
+  }), [bridgeSettings, healthMediaAvailableByServerId, hosts, localSelfIdentity, openSessionKeys, relayAccount?.directory?.devices, selectedServerId, serverLiveSessions, serverRefreshStates]);
   const healthProbeKeySig = useMemo(
     () => serverDirectoryProjection.servers
       .filter((server) => server.isOnline && Boolean(server.targetHost?.trim()))
@@ -1074,13 +1103,19 @@ export function MacAppShell(props: MacAppShellProps) {
     upsertDirectoryServerHost(server, { name: nextName });
   };
   const openUnifiedRemoteStream = (target: EditableHost, persistedHostId?: string) => {
+    if (isSelfOrLoopbackHost(target, localSelfIdentity)) {
+      throw new Error('不允许本机回环串流自己，请选择其他在线机器');
+    }
     setWorkbench((current) => openRemoteStreamAsAppTab(current, target, hosts, persistedHostId));
   };
   const handleBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
+    const normalized = normalizeBindPaneHostMode(mode);
+    if (normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity)) {
+      throw new Error('不允许本机回环串流自己，请选择其他在线机器');
+    }
     const target = toEditableHost(host);
     const persisted = rememberTarget(target);
     if (persisted?.ok === false) throw persisted.error;
-    const normalized = normalizeBindPaneHostMode(mode);
     if (normalized !== 'tui') {
       setWorkbench((current) => setPaneContentTab(
         current,
@@ -1097,12 +1132,19 @@ export function MacAppShell(props: MacAppShellProps) {
       return openConnectionInWorkbench(focused, target, { persistedHostId: host.id, append: false });
     });
   };
-  const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => {
+  const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: MacBindPaneHostMode) => {
+    const normalized = normalizeBindPaneHostMode(mode);
+    if (normalized !== 'tui' && isSelfOrLoopbackHost(host, localSelfIdentity)) {
+      throw new Error('不允许本机回环串流自己，请选择其他在线机器');
+    }
     const target = toEditableHost(host);
     const persisted = rememberTarget(target);
     if (persisted?.ok === false) throw persisted.error;
-    const nextTab = mode === 'remote-stream'
-      ? createRemoteStreamTab(target, host.id)
+    const nextTab = normalized !== 'tui'
+      ? createRemoteStreamTab(target, host.id, {
+          sourceKind: normalized,
+          ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
+        })
       : createConnectionTab(target, host.id);
     setWorkbench((current) => {
       const afterSplit = splitPaneInDirection(current, paneId, 'right');
@@ -2415,6 +2457,7 @@ export function MacAppShell(props: MacAppShellProps) {
       >
         <MacServerDirectoryRail
           projection={serverDirectoryProjection}
+          localSelfIdentity={localSelfIdentity}
           onOpenSession={(srvId, sessName, append) => {
             handleOpenServerDirectorySession(srvId, sessName, append);
             setServerDrawerOpen(false);
@@ -2470,6 +2513,7 @@ export function MacAppShell(props: MacAppShellProps) {
             onFloatPane={handleFloatPane}
             onPaneContentAspectChange={handlePaneContentAspectChange}
             serverDirectoryServers={serverDirectoryProjection.servers}
+            localSelfIdentity={localSelfIdentity}
             cloudLayouts={cloudLayouts}
             hostSharedGroups={hostSharedGroups}
             layoutProfiles={layoutProfiles}

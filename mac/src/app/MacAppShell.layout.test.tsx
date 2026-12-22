@@ -131,7 +131,7 @@ function makeHost(id: string, name: string): Host {
   return {
     id,
     name,
-    bridgeHost: '127.0.0.1',
+    bridgeHost: '100.64.0.10',
     bridgePort: 3333,
     sessionName: name,
     authType: 'password',
@@ -142,19 +142,19 @@ function makeHost(id: string, name: string): Host {
 }
 
 function makeBridgeSettings(): BridgeSettings {
-  const serverId = buildBridgeServerPresetIdentityId('127.0.0.1', 3333);
+  const serverId = buildBridgeServerPresetIdentityId('100.64.0.10', 3333);
   return {
     defaultServerId: serverId,
     servers: [
       {
         id: serverId,
-        name: 'Local daemon',
-        targetHost: '127.0.0.1',
+        name: 'Remote daemon',
+        targetHost: '100.64.0.10',
         targetPort: 3333,
         authToken: 'token-a',
       },
     ],
-    targetHost: '127.0.0.1',
+    targetHost: '100.64.0.10',
     targetPort: 3333,
     targetAuthToken: 'token-a',
     terminalThemeId: 'default',
@@ -165,7 +165,7 @@ function makeBridgeSettings(): BridgeSettings {
 function makeTarget(name: string): EditableHost {
   return {
     name,
-    bridgeHost: '127.0.0.1',
+    bridgeHost: '100.64.0.10',
     bridgePort: 3333,
     sessionName: name,
     authType: 'password',
@@ -328,13 +328,13 @@ describe('MacAppShell layout (red baseline)', () => {
 
     expect(ensureRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'remote',
-      runtimeKey: 'remote:127.0.0.1:3333:a',
+      runtimeKey: 'remote:100.64.0.10:3333:a',
     }), { connect: false });
     expect(ensureRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'remote',
-      runtimeKey: 'remote:127.0.0.1:3333:b',
+      runtimeKey: 'remote:100.64.0.10:3333:b',
     }), { connect: true });
-    expect(setActiveRuntimeKeyMock).toHaveBeenCalledWith('remote:127.0.0.1:3333:b');
+    expect(setActiveRuntimeKeyMock).toHaveBeenCalledWith('remote:100.64.0.10:3333:b');
   });
 
   it('records alpha smoke active-only runtime decisions only when diagnostics are enabled', () => {
@@ -346,12 +346,12 @@ describe('MacAppShell layout (red baseline)', () => {
 
     expect((window as any).__ztermAlphaSmoke.runtimeEnsureCalls).toEqual([
       expect.objectContaining({
-        runtimeKey: 'remote:127.0.0.1:3333:a',
+        runtimeKey: 'remote:100.64.0.10:3333:a',
         sessionName: 'a',
         connect: false,
       }),
       expect.objectContaining({
-        runtimeKey: 'remote:127.0.0.1:3333:b',
+        runtimeKey: 'remote:100.64.0.10:3333:b',
         sessionName: 'b',
         connect: true,
       }),
@@ -562,7 +562,7 @@ describe('MacAppShell layout (red baseline)', () => {
   });
 
   it('refreshes one server directory group into live session projection without opening workspace tabs', async () => {
-    const serverId = buildBridgeServerPresetIdentityId('127.0.0.1', 3333);
+    const serverId = buildBridgeServerPresetIdentityId('100.64.0.10', 3333);
     fetchLiveSnapshotMock.mockResolvedValue({
       serverId,
       sessionNames: ['remote-live-a', 'remote-live-b'],
@@ -594,7 +594,7 @@ describe('MacAppShell layout (red baseline)', () => {
   });
 
   it('opens a live server rail session only after refresh plus explicit click', async () => {
-    const serverId = buildBridgeServerPresetIdentityId('127.0.0.1', 3333);
+    const serverId = buildBridgeServerPresetIdentityId('100.64.0.10', 3333);
     fetchLiveSnapshotMock.mockResolvedValue({
       serverId,
       sessionNames: ['remote-live-a'],
@@ -625,9 +625,9 @@ describe('MacAppShell layout (red baseline)', () => {
 
     await waitFor(() => expect(ensureRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'remote',
-      runtimeKey: 'remote:127.0.0.1:3333:remote-live-a',
+      runtimeKey: 'remote:100.64.0.10:3333:remote-live-a',
       target: expect.objectContaining({
-        bridgeHost: '127.0.0.1',
+        bridgeHost: '100.64.0.10',
         bridgePort: 3333,
         sessionName: 'remote-live-a',
         authToken: 'token-a',
@@ -636,7 +636,7 @@ describe('MacAppShell layout (red baseline)', () => {
   });
 
   it('shows server refresh errors without clearing saved open sessions or converting failure to empty success', async () => {
-    const serverId = buildBridgeServerPresetIdentityId('127.0.0.1', 3333);
+    const serverId = buildBridgeServerPresetIdentityId('100.64.0.10', 3333);
     fetchLiveSnapshotMock.mockRejectedValue(new Error('daemon refused list-sessions'));
     const state = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('host-a'));
     ensureRuntimeMock.mockClear();
