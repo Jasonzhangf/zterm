@@ -1,6 +1,5 @@
-import { bindTypedChips, chip, type CompositeChip } from '../../fsm/chips';
+import type { CompositeChip } from '../../fsm/chips';
 import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
-import { l0TableDecide } from '../../operators/l0-primitives';
 import type { TraversalPlanCandidate } from './types';
 // 1. Traversal Candidate Batch Plan (@table:decisions + CompositeChip)
 export interface TraversalRouteSelectionDiagnosticFact {
@@ -425,57 +424,14 @@ export const TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS: CompositeChip<
   typeof TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE,
   TraversalStandardMessageRouteInput,
   TraversalStandardMessageAction
-> = bindTypedChips(
-  'traversal.standard_message_route.chips',
-  'standard_backend_message_context',
-  'standard_backend_message_action',
-  [
-    chip<
-      typeof TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE,
-      TraversalStandardMessageRouteInput,
-      {
-        readonly isInactive: boolean;
-        readonly awaitingRaceReady: boolean;
-        readonly isValidMuxReadyForStandby: boolean;
-        readonly blockedByOpenConfirmation: boolean;
-      }
-    >(
-      'classify_standard_message_facts',
-      'standard_backend_message_context',
-      'classified_standard_message_facts',
-      'Pure',
-      (_table, input) => ({
-        isInactive: (input.isAdvanced && !input.isSettled) || input.closedByClient,
-        awaitingRaceReady: input.hasRaceHello && !input.isSettled,
-        isValidMuxReadyForStandby: input.isValidMuxReadyForStandby,
-        blockedByOpenConfirmation:
-          input.requireOpenConfirmation && !input.isSettled && !input.isProvisionalAttempt,
-      }),
-    ),
-    chip<
-      typeof TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE,
-      {
-        readonly isInactive: boolean;
-        readonly awaitingRaceReady: boolean;
-        readonly isValidMuxReadyForStandby: boolean;
-        readonly blockedByOpenConfirmation: boolean;
-      },
-      TraversalStandardMessageAction
-    >(
-      'decide_standard_message_action',
-      'classified_standard_message_facts',
-      'standard_backend_message_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          isInactive: facts.isInactive,
-          awaitingRaceReady: facts.awaitingRaceReady,
-          isValidMuxReadyForStandby: facts.isValidMuxReadyForStandby,
-          blockedByOpenConfirmation: facts.blockedByOpenConfirmation,
-        }).action,
-    ),
-  ],
-);
+> = {
+  run(table, input): TraversalStandardMessageAction {
+    return evalNetworkWasm<
+      { table: typeof TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE; input: TraversalStandardMessageRouteInput },
+      { action: TraversalStandardMessageAction }
+    >('traversal_standard_message_route', { table, input }).action;
+  },
+};
 
 // 7. Traversal Standby & Race Control Gate (@table:decisions + CompositeChip)
 export type TraversalStandbyControlOp =
@@ -523,43 +479,14 @@ export const TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS: CompositeChip<
   typeof TRAVERSAL_STANDBY_CONTROL_GATE_TABLE,
   TraversalStandbyControlGateInput,
   boolean
-> = bindTypedChips(
-  'traversal.standby_control_gate.chips',
-  'standby_control_facts',
-  'standby_control_allowed',
-  [
-    chip<
-      typeof TRAVERSAL_STANDBY_CONTROL_GATE_TABLE,
-      TraversalStandbyControlGateInput,
-      TraversalStandbyControlGateInput
-    >(
-      'normalize_standby_control_facts',
-      'standby_control_facts',
-      'normalized_standby_control_facts',
-      'Pure',
-      (_table, input) => input,
-    ),
-    chip<
-      typeof TRAVERSAL_STANDBY_CONTROL_GATE_TABLE,
-      TraversalStandbyControlGateInput,
-      boolean
-    >(
-      'decide_standby_control_gate',
-      'normalized_standby_control_facts',
-      'standby_control_allowed',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          op: facts.op,
-          hasStandbyHostId: facts.hasStandbyHostId,
-          hasPendingSettle: facts.hasPendingSettle,
-          isStageOpen: facts.isStageOpen,
-          closedByClient: facts.closedByClient,
-          hasStandbyRoutes: facts.hasStandbyRoutes,
-        }).allowed,
-    ),
-  ],
-);
+> = {
+  run(table, input): boolean {
+    return evalNetworkWasm<
+      { table: typeof TRAVERSAL_STANDBY_CONTROL_GATE_TABLE; input: TraversalStandbyControlGateInput },
+      { allowed: boolean }
+    >('traversal_standby_control_gate', { table, input }).allowed;
+  },
+};
 
 // 8. Traversal Race Fallback Flush & Confirmation Promotion Gate (@table:decisions + CompositeChip)
 export type TraversalRaceFallbackPhase =
@@ -607,48 +534,14 @@ export const TRAVERSAL_RACE_FALLBACK_GATE_CHIPS: CompositeChip<
   typeof TRAVERSAL_RACE_FALLBACK_GATE_TABLE,
   TraversalRaceFallbackGateInput,
   TraversalRaceFallbackAction
-> = bindTypedChips(
-  'traversal.race_fallback_gate.chips',
-  'race_fallback_context',
-  'race_fallback_action',
-  [
-    chip<
-      typeof TRAVERSAL_RACE_FALLBACK_GATE_TABLE,
-      TraversalRaceFallbackGateInput,
-      { readonly phase: TraversalRaceFallbackPhase; readonly eligible: boolean }
-    >(
-      'classify_race_fallback_eligibility',
-      'race_fallback_context',
-      'classified_race_fallback_eligibility',
-      'Pure',
-      (_table, input) => {
-        const eligible =
-          input.phase === 'flush-batch'
-            ? input.hasRaceHello && !input.winnerSettled && !input.closedByClient
-            : input.hasAttempt
-              && !input.attemptSettled
-              && !input.attemptAdvanced
-              && !input.closedByClient;
-        return { phase: input.phase, eligible };
-      },
-    ),
-    chip<
-      typeof TRAVERSAL_RACE_FALLBACK_GATE_TABLE,
-      { readonly phase: TraversalRaceFallbackPhase; readonly eligible: boolean },
-      TraversalRaceFallbackAction
-    >(
-      'decide_race_fallback_action',
-      'classified_race_fallback_eligibility',
-      'race_fallback_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          phase: facts.phase,
-          eligible: facts.eligible,
-        }).action,
-    ),
-  ],
-);
+> = {
+  run(table, input): TraversalRaceFallbackAction {
+    return evalNetworkWasm<
+      { table: typeof TRAVERSAL_RACE_FALLBACK_GATE_TABLE; input: TraversalRaceFallbackGateInput },
+      { action: TraversalRaceFallbackAction }
+    >('traversal_race_fallback_gate', { table, input }).action;
+  },
+};
 
 // 9. Traversal Initial Attempt Lifecycle Event Route (@table:decisions + CompositeChip)
 export type TraversalInitialEventKind =
@@ -710,71 +603,11 @@ export const TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS: CompositeChip<
   typeof TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE,
   TraversalInitialEventRouteInput,
   TraversalInitialEventAction
-> = bindTypedChips(
-  'traversal.initial_event_route.chips',
-  'initial_attempt_event_context',
-  'initial_attempt_event_action',
-  [
-    chip<
-      typeof TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE,
-      TraversalInitialEventRouteInput,
-      {
-        readonly eventKind: TraversalInitialEventKind;
-        readonly isCommitted: boolean;
-        readonly isBlocked: boolean;
-        readonly hasCurrent: boolean;
-        readonly isCurrent: boolean;
-      }
-    >(
-      'classify_initial_event_generation_guard',
-      'initial_attempt_event_context',
-      'classified_initial_event_facts',
-      'Pure',
-      (_table, input) => {
-        const isCommitted = input.transactionState === 'committed';
-        const isClosed = input.transactionState === 'closed';
-        const isBlocked =
-          input.eventKind === 'onopen'
-            ? isClosed || input.closedByClient
-            : input.eventKind === 'onmessage'
-              ? isClosed || !input.isCurrent || input.advanced
-              : input.eventKind === 'onclose'
-                ? isClosed || input.settled || input.advanced
-                : input.eventKind === 'onpath'
-                  ? isClosed || input.closedByClient || input.invalidated || input.advanced
-                  : false;
-        return {
-          eventKind: input.eventKind,
-          isCommitted,
-          isBlocked,
-          hasCurrent: input.hasCurrent,
-          isCurrent: input.isCurrent,
-        };
-      },
-    ),
-    chip<
-      typeof TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE,
-      {
-        readonly eventKind: TraversalInitialEventKind;
-        readonly isCommitted: boolean;
-        readonly isBlocked: boolean;
-        readonly hasCurrent: boolean;
-        readonly isCurrent: boolean;
-      },
-      TraversalInitialEventAction
-    >(
-      'decide_initial_event_action',
-      'classified_initial_event_facts',
-      'initial_attempt_event_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          eventKind: facts.eventKind,
-          isCommitted: facts.isCommitted,
-          isBlocked: facts.isBlocked,
-          hasCurrent: facts.hasCurrent,
-          isCurrent: facts.isCurrent,
-        }).action,
-    ),
-  ],
-);
+> = {
+  run(table, input): TraversalInitialEventAction {
+    return evalNetworkWasm<
+      { table: typeof TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE; input: TraversalInitialEventRouteInput },
+      { action: TraversalInitialEventAction }
+    >('traversal_initial_event_route', { table, input }).action;
+  },
+};
