@@ -298,9 +298,11 @@ impl WebRtcStreamSession {
         }));
         let mut se = SettingEngine::default();
         if !allow_ipv6_ice() {
-            // Prefer stable IPv4 paths (LAN / Tailscale / IPv4 srflx / IPv4 TURN) and avoid
-            // high-loss/flapping IPv6 candidate pairs unless explicitly opted in.
-            se.set_network_types(vec![NetworkType::Udp4, NetworkType::Tcp4]);
+            // Prefer UDP-only IPv4 paths (LAN / P2P srflx / Tailscale / TURN) so ICE does not
+            // waste pair-check budget on `tcp4 host ...:9` candidates during hole punching.
+            se.set_network_types(vec![NetworkType::Udp4]);
+        } else {
+            se.set_network_types(vec![NetworkType::Udp4, NetworkType::Udp6]);
         }
         let api = APIBuilder::new()
             .with_media_engine(m)
@@ -330,6 +332,22 @@ impl WebRtcStreamSession {
             })
             .filter(|s| !s.urls.is_empty())
             .collect();
+        if !relay_only {
+            let mut seen_stun: HashSet<String> = ice_servers
+                .iter()
+                .flat_map(|s| s.urls.iter())
+                .map(|u| u.trim().to_ascii_lowercase())
+                .collect();
+            for rule in zterm_network::traversal_config::PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS {
+                let key = rule.url.trim().to_ascii_lowercase();
+                if seen_stun.insert(key) {
+                    ice_servers.push(RTCIceServer {
+                        urls: vec![rule.url.to_string()],
+                        ..Default::default()
+                    });
+                }
+            }
+        }
         if ice_servers.is_empty() {
             ice_servers.push(RTCIceServer {
                 urls: vec!["stun:stun.cloudflare.com:3478".to_string()],
@@ -791,8 +809,9 @@ impl WebRtcStreamSession {
                         let guard_snapshot = prefixes.lock().map(|g| g.clone()).unwrap_or_default();
                         let (candidate, raw_delay_ms) =
                             prioritize_and_classify_ice_candidate(&json.candidate, &guard_snapshot, relay_only);
-                        // Emit local srflx/prflx/Tailscale immediately at t=0ms so UDP hole punching
-                        // and Tailscale CGNAT race cleanly before delayed relay (1800ms).
+                        // Emit same-subnet LAN and srflx/prflx immediately at t=0ms so UDP hole
+                        // punching races uncontested before delayed Tailscale (600ms) and TURN
+                        // relay (1500ms).
                         let (cand_typ, cand_ip) = summarize_ice_candidate_for_log(&candidate);
                         let is_p2p = cand_typ == "srflx" || cand_typ == "prflx";
                         let delay_ms = if is_p2p { 0 } else { raw_delay_ms };

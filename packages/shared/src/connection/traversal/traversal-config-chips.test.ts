@@ -65,6 +65,7 @@ describe('traversal config WASM policy', () => {
       },
     })).toEqual([
       { urls: 'stun:relay.example:3478' },
+      { urls: 'stun:stun.chat.bilibili.com:3478' },
       { urls: 'stun:stun.cloudflare.com:3478' },
     ]);
   });

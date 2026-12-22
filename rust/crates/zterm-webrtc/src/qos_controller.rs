@@ -587,7 +587,7 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(ts.1, 0);
+        assert_eq!(ts.1, 600);
         assert!(ts.0.contains(" 1850000000 100.86.84.63 "));
 
         let ts_wan = prioritize_and_classify_ice_candidate(
@@ -595,7 +595,7 @@ mod qos_tests {
             &HashSet::new(),
             false,
         );
-        assert_eq!(ts_wan.1, 0);
+        assert_eq!(ts_wan.1, 600);
         assert!(ts_wan.0.contains(" 1850000000 100.86.84.63 "));
 
         let relay = prioritize_and_classify_ice_candidate(
@@ -603,8 +603,8 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(relay.1, 900);
-        assert!(srflx.1 == 0 && ts.1 == 0 && relay.1 == 900);
+        assert_eq!(relay.1, 1500);
+        assert!(srflx.1 == 0 && ts.1 == 600 && relay.1 == 1500);
 
         assert!(is_lan_direct_pair_str("(local) udp host 192.168.99.120:62129 <-> (remote) udp host 192.168.99.214:53624"));
         assert!(!is_lan_direct_pair_str("(local) udp host 100.75.122.121:62127 <-> (remote) udp host 100.86.84.63:52272"));
