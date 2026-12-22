@@ -774,28 +774,16 @@ struct VirtualDisplaySubscriberRankRule {
     priority_tier: u8,
 }
 
-// (is_focused, !video_paused, is_lan_direct) -> virtual display resolution priority tier (lower wins)
+// Last-writer-wins virtual display resolution policy: whoever requested a size change most recently takes effect.
 // @table:decisions object=VirtualDisplay module=virtual_display
 const VIRTUAL_DISPLAY_RESIZE_POLICY_RULES: &[VirtualDisplaySubscriberRankRule] = &[
     VirtualDisplaySubscriberRankRule {
-        when: |f| f.is_focused && !f.video_paused && f.is_lan_direct,
+        when: |f| !f.video_paused,
         priority_tier: 0,
     },
     VirtualDisplaySubscriberRankRule {
-        when: |f| f.is_focused && !f.video_paused && !f.is_lan_direct,
-        priority_tier: 1,
-    },
-    VirtualDisplaySubscriberRankRule {
-        when: |f| !f.is_focused && !f.video_paused && f.is_lan_direct,
-        priority_tier: 2,
-    },
-    VirtualDisplaySubscriberRankRule {
-        when: |f| !f.is_focused && !f.video_paused && !f.is_lan_direct,
-        priority_tier: 3,
-    },
-    VirtualDisplaySubscriberRankRule {
         when: |_| true,
-        priority_tier: 4,
+        priority_tier: 0,
     },
 ];
 
@@ -1055,10 +1043,10 @@ mod tests {
     }
 
     #[test]
-    fn virtual_display_resize_policy_ranks_active_lan_then_active_wan_then_recency() {
-        let lan_focused = (
-            1920,
-            1200,
+    fn virtual_display_resize_policy_is_last_writer_wins() {
+        let lan_focused_old = (
+            600,
+            800,
             VirtualDisplaySubscriberRankFacts {
                 is_focused: true,
                 video_paused: false,
@@ -1066,9 +1054,9 @@ mod tests {
             },
             100,
         );
-        let phone_focused = (
-            1280,
+        let phone_focused_newer = (
             800,
+            1000,
             VirtualDisplaySubscriberRankFacts {
                 is_focused: true,
                 video_paused: false,
@@ -1076,31 +1064,24 @@ mod tests {
             },
             200,
         );
-        let lan_unfocused = (
-            1920,
-            1200,
+        let unfocused_newest = (
+            1080,
+            1440,
             VirtualDisplaySubscriberRankFacts {
                 is_focused: false,
                 video_paused: false,
-                is_lan_direct: true,
+                is_lan_direct: false,
             },
             300,
         );
-        // Active LAN beats active WAN even if WAN interacted more recently.
+        // Newer WAN change immediately overrides older LAN/focused size (last-writer-wins).
         assert_eq!(
-            select_virtual_display_target_size(&[phone_focused, lan_focused]),
-            Some((1920, 1200))
+            select_virtual_display_target_size(&[phone_focused_newer, lan_focused_old]),
+            Some((800, 1000))
         );
-        // Active WAN beats unfocused background LAN!
         assert_eq!(
-            select_virtual_display_target_size(&[lan_unfocused, phone_focused]),
-            Some((1280, 800))
-        );
-        // Between two equally ranked focused clients, more recently active wins.
-        let newer_phone = (1170, 2532, phone_focused.2, 500);
-        assert_eq!(
-            select_virtual_display_target_size(&[phone_focused, newer_phone]),
-            Some((1170, 2532))
+            select_virtual_display_target_size(&[lan_focused_old, phone_focused_newer, unfocused_newest]),
+            Some((1080, 1440))
         );
     }
 

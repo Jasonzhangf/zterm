@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-12-22.1",
+  "policy_version": "2026-12-22.2",
   "baseline_commit": "59658b28",
   "locked": true,
-  "lock_sha256": "fee7ac27f7bb9e88abf1c7432039f190bc9c299b85046e8b3de554c276769762",
+  "lock_sha256": "39f32cdbdda29eefae708dff2409ce6b9cc85113fae77d12f17ceddb6ea53723",
   "profile": {
     "ice": {
       "public_p2p_delay_ms": 0,
@@ -16,8 +16,8 @@
       "tailscale_host_priority": 1850000000
     },
     "pacer": {
-      "relay_burst_bytes": 16000,
-      "wan_direct_burst_bytes": 32000,
+      "relay_burst_bytes": 10000,
+      "wan_direct_burst_bytes": 12000,
       "lan_direct_burst_bytes": 96000,
       "relay_floor_bps": 650000,
       "wan_direct_floor_bps": 1000000,
@@ -25,8 +25,8 @@
       "relay_cap_bps": 200000000,
       "wan_direct_cap_bps": 200000000,
       "lan_direct_cap_bps": 140000000,
-      "relay_multiplier_pct": 135,
-      "wan_direct_multiplier_pct": 150,
+      "relay_multiplier_pct": 115,
+      "wan_direct_multiplier_pct": 115,
       "lan_direct_multiplier_pct": 180,
       "relay_max_sleep_ms": 10,
       "wan_direct_max_sleep_ms": 8,
@@ -56,19 +56,19 @@
       "wan_clean_ticks_required": 6,
       "wan_step_num": 112,
       "wan_step_add_bps": 300000,
-      "wan_max_jitter_ms": 20,
+      "wan_max_jitter_ms": 50,
       "relay_clean_ticks_required": 8,
       "relay_step_num": 110,
       "relay_step_add_bps": 200000,
-      "relay_max_jitter_ms": 20,
+      "relay_max_jitter_ms": 50,
       "lan_clean_ticks_required": 2,
       "lan_step_num": 135,
       "lan_step_add_bps": 4000000
     },
     "startup": {
-      "wan_default_bps": 4000000,
+      "wan_default_bps": 2500000,
       "wan_default_fps": 30,
-      "wan_smooth_bps": 2500000,
+      "wan_smooth_bps": 2000000,
       "relay_default_bps": 1500000,
       "relay_default_fps": 24,
       "relay_smooth_bps": 1000000,

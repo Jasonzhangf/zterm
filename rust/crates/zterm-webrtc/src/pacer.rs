@@ -92,8 +92,6 @@ impl Interceptor for RtpPacerInterceptor {
         writer: Arc<dyn RTPWriter + Send + Sync>,
     ) -> Arc<dyn RTPWriter + Send + Sync> {
         if info.mime_type.to_lowercase().starts_with("video/") {
-            let effective_relay = self.relay_only || self.is_relay_pair.load(Ordering::Relaxed);
-            let burst_bytes = resolve_pacer_policy(effective_relay, false).burst_bytes;
             Arc::new(PacedRtpWriter {
                 inner: writer,
                 pacer_bps: Arc::clone(&self.pacer_bps),
@@ -101,7 +99,9 @@ impl Interceptor for RtpPacerInterceptor {
                 is_relay_pair: Arc::clone(&self.is_relay_pair),
                 relay_only: self.relay_only,
                 state: Arc::new(Mutex::new(PacerBucket {
-                    tokens_bytes: burst_bytes,
+                    // Cold-start empty bucket so packet #1 of the startup IDR is paced smoothly
+                    // instead of dumping an instant full-burst spike onto the WAN/Relay link.
+                    tokens_bytes: 0.0,
                     last_refill: Instant::now(),
                 })),
             })
@@ -199,7 +199,7 @@ mod tests {
         let default_plan = network_pacer_chips()
             .run(&default_pacer_cold_policy(), hot)
             .unwrap();
-        assert_eq!(default_plan.pacer_bps, 6_000_000);
+        assert_eq!(default_plan.pacer_bps, 4_600_000);
         assert!(!default_plan.policy.bypass);
 
         static WAN_BYPASS_RULES: &[PacerPolicyRule] = &[PacerPolicyRule {
@@ -246,9 +246,9 @@ mod tests {
         assert_eq!(compute_stream_pacer_bps(500_000, false, false), 1_000_000);
         assert_eq!(compute_stream_pacer_bps(300_000, false, false), 1_000_000);
         assert_eq!(compute_stream_pacer_bps(400_000, true, false), 650_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 675_000);
-        assert_eq!(compute_stream_pacer_bps(60_000_000, false, false), 90_000_000);
-        assert_eq!(compute_stream_pacer_bps(60_000_000, true, false), 81_000_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 650_000);
+        assert_eq!(compute_stream_pacer_bps(60_000_000, false, false), 69_000_000);
+        assert_eq!(compute_stream_pacer_bps(60_000_000, true, false), 69_000_000);
     }
 
     #[test]

@@ -2743,11 +2743,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                   )}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                     {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => {
-                      const testId = preset.id === '4k-3840x2160'
-                        ? 'mac-virtual-preset-4k'
-                        : preset.id === 'landscape-1280x800'
-                          ? 'mac-virtual-preset-extend'
-                          : `mac-virtual-preset-${preset.id}`;
+                      const testId = `mac-virtual-preset-${preset.id}`;
                       const active =
                         String(preset.width) === virtualWidth
                         && String(preset.height) === virtualHeight;

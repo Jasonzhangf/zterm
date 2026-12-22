@@ -256,7 +256,7 @@ async fn gather_stun_srflx_addrs(
             mapped_addrs.push(mapped);
         }
     }
-    for (i, host) in ["stun.cloudflare.com:3478"].iter().enumerate() {
+    for (i, host) in ["stun.chat.bilibili.com:3478", "stun.hitv.com:3478"].iter().enumerate() {
         if let Some(mapped) = probe_stun_srflx(sock, host, (i + 1) as u8).await {
             if !mapped_addrs.contains(&mapped) {
                 mapped_addrs.push(mapped);

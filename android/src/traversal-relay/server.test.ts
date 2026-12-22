@@ -467,4 +467,30 @@ describe('traversal relay server directory contract', () => {
     const rustWebrtc = readFileSync(join(process.cwd(), '../packages/daemon-lite/src/skeleton/webrtc.rs'), 'utf8');
     expect(rustWebrtc).toContain('rtc-init');
   });
+
+  it('serves bounded ZPRB packet-size probe burst GET and POST endpoints', async () => {
+    const relay = await startRelayServer();
+    try {
+      const getResp = await fetch(`${relay.baseUrl}/api/diagnostics/probe-burst?packetBytes=256&targetKbps=1000&durationMs=300&probeId=test-1`);
+      expect(getResp.status).toBe(200);
+      expect(getResp.headers.get('x-zterm-packet-bytes')).toBe('256');
+      const buf = Buffer.from(await getResp.arrayBuffer());
+      expect(buf.length % 256).toBe(0);
+      expect(buf.length).toBeGreaterThanOrEqual(256);
+      expect(buf.subarray(0, 4).toString('ascii')).toBe('ZPRB');
+
+      const uploadBuf = Buffer.alloc(4096, 0x42);
+      const postResp = await fetch(`${relay.baseUrl}/api/diagnostics/probe-burst`, {
+        method: 'POST',
+        body: uploadBuf,
+      });
+      expect(postResp.status).toBe(200);
+      const postJson = (await postResp.json()) as { ok: boolean; receivedBytes: number; goodputMbps: number };
+      expect(postJson.ok).toBe(true);
+      expect(postJson.receivedBytes).toBe(4096);
+      expect(postJson.goodputMbps).toBeGreaterThan(0);
+    } finally {
+      await stopRelayServer(relay.child, relay.tempRoot);
+    }
+  }, 15_000);
 });

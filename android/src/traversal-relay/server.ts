@@ -385,10 +385,133 @@ interface RelayHttpRouteRow {
   readonly handle: (ctx: RelayHttpRouteCtx) => Promise<void> | void;
 }
 
+const RELAY_PROBE_MAX_BYTES = 4 * 1024 * 1024;
+const RELAY_PROBE_MAX_CONCURRENT = 4;
+let activeRelayProbeCount = 0;
+
+function clampProbeInt(raw: string | null, fallback: number, min: number, max: number): number {
+  const n = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function hashProbeId(probeId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < probeId.length; i += 1) {
+    h ^= probeId.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function buildZprbFrame(probeIdHash: number, seq: number, sentUs: bigint, packetBytes: number): Buffer {
+  const buf = Buffer.alloc(packetBytes);
+  buf.write('ZPRB', 0, 'ascii');
+  buf.writeUInt32BE(probeIdHash >>> 0, 4);
+  buf.writeUInt32BE(seq >>> 0, 8);
+  buf.writeBigUInt64BE(sentUs, 12);
+  return buf;
+}
+
+async function handleDiagnosticsProbeBurstGet(url: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  if (activeRelayProbeCount >= RELAY_PROBE_MAX_CONCURRENT) {
+    serveJson(response, { ok: false, error: 'too_many_concurrent_probes' }, 429);
+    return;
+  }
+  const packetBytes = clampProbeInt(url.searchParams.get('packetBytes'), 1150, 64, 1400);
+  const targetKbps = clampProbeInt(url.searchParams.get('targetKbps'), 4000, 250, 20000);
+  const durationMs = clampProbeInt(url.searchParams.get('durationMs'), 1200, 300, 3000);
+  const probeId = asString(url.searchParams.get('probeId')) || randomUUID();
+  const probeHash = hashProbeId(probeId);
+  const bytesPerSec = (targetKbps * 1000) / 8;
+  const maxFramesByDuration = Math.max(1, Math.floor((bytesPerSec * (durationMs / 1000)) / packetBytes));
+  const maxFramesByCap = Math.max(1, Math.floor(RELAY_PROBE_MAX_BYTES / packetBytes));
+  const totalFrames = Math.min(maxFramesByDuration, maxFramesByCap);
+  const intervalMs = Math.max(0.25, (packetBytes / bytesPerSec) * 1000);
+
+  activeRelayProbeCount += 1;
+  let aborted = false;
+  request.on('close', () => { aborted = true; });
+  try {
+    writeCorsHeaders(response);
+    response.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Cache-Control': 'no-store',
+      'X-Accel-Buffering': 'no',
+      'X-Zterm-Probe-Id': probeId,
+      'X-Zterm-Packet-Bytes': String(packetBytes),
+      'X-Zterm-Planned-Frames': String(totalFrames),
+      'X-Zterm-Target-Kbps': String(targetKbps),
+    });
+    const startNs = process.hrtime.bigint();
+    for (let seq = 0; seq < totalFrames; seq += 1) {
+      if (aborted || response.destroyed) break;
+      const nowNs = process.hrtime.bigint();
+      const targetNs = startNs + BigInt(Math.round(seq * intervalMs * 1_000_000));
+      const waitMs = Number(targetNs - nowNs) / 1_000_000;
+      if (waitMs >= 1) {
+        await new Promise((r) => setTimeout(r, Math.floor(waitMs)));
+      }
+      if (aborted || response.destroyed) break;
+      const sentUs = process.hrtime.bigint() / 1000n;
+      const frame = buildZprbFrame(probeHash, seq, sentUs, packetBytes);
+      response.write(frame);
+    }
+    if (!response.destroyed) response.end();
+  } finally {
+    activeRelayProbeCount = Math.max(0, activeRelayProbeCount - 1);
+  }
+}
+
+async function handleDiagnosticsProbeBurstPost(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  if (activeRelayProbeCount >= RELAY_PROBE_MAX_CONCURRENT) {
+    serveJson(response, { ok: false, error: 'too_many_concurrent_probes' }, 429);
+    return;
+  }
+  activeRelayProbeCount += 1;
+  try {
+    const startNs = process.hrtime.bigint();
+    let totalBytes = 0;
+    let chunks = 0;
+    await new Promise<void>((resolveDone, rejectDone) => {
+      request.on('data', (chunk: Buffer) => {
+        totalBytes += chunk.length;
+        chunks += 1;
+        if (totalBytes > RELAY_PROBE_MAX_BYTES) {
+          request.destroy();
+          resolveDone();
+        }
+      });
+      request.on('end', () => resolveDone());
+      request.on('error', (err) => rejectDone(err));
+    });
+    const elapsedMs = Math.max(1, Number(process.hrtime.bigint() - startNs) / 1_000_000);
+    const cappedBytes = Math.min(totalBytes, RELAY_PROBE_MAX_BYTES);
+    const goodputMbps = (cappedBytes * 8) / (elapsedMs * 1000);
+    serveJson(response, {
+      ok: true,
+      receivedBytes: cappedBytes,
+      chunks,
+      elapsedMs: Number(elapsedMs.toFixed(1)),
+      goodputMbps: Number(goodputMbps.toFixed(2)),
+    });
+  } finally {
+    activeRelayProbeCount = Math.max(0, activeRelayProbeCount - 1);
+  }
+}
+
 const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
   {
     id: 'health', methods: ['GET'], exactPaths: ['/health'], auth: 'public',
     handle: ({ request, response }) => serveJson(response, buildHealthSnapshot(request)),
+  },
+  {
+    id: 'diagnostics-probe-burst-get', methods: ['GET'], exactPaths: ['/api/diagnostics/probe-burst'], auth: 'public',
+    handle: async ({ request, response, url }) => { await handleDiagnosticsProbeBurstGet(url, request, response); },
+  },
+  {
+    id: 'diagnostics-probe-burst-post', methods: ['POST'], exactPaths: ['/api/diagnostics/probe-burst'], auth: 'public',
+    handle: async ({ request, response }) => { await handleDiagnosticsProbeBurstPost(request, response); },
   },
   {
     id: 'updates-manifest', methods: ['GET', 'HEAD'], exactPaths: ['/updates/latest.json'], auth: 'public',

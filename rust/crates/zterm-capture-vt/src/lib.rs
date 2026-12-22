@@ -761,6 +761,15 @@ impl LatestFrameSlot {
             .map(|guard| guard.queue.iter().any(|frame| frame.is_keyframe))
             .unwrap_or(false)
     }
+
+    /// Drops any pre-connect/stale queued frames (such as an oversized pre-connect IDR)
+    /// and gates P-frames until the next fresh keyframe arrives.
+    pub fn clear_and_await_keyframe(&self) {
+        let mut guard = self.inner.lock().unwrap();
+        guard.queue.clear();
+        guard.awaiting_keyframe = true;
+        guard.request_keyframe = false;
+    }
 }
 
 #[cfg(test)]
@@ -811,6 +820,23 @@ mod slot_tests {
         assert_eq!(first.pts_us, 1);
         let next = slot.take_blocking(|| slot.push(mk_frame(100, true))).unwrap();
         assert_eq!(next.pts_us, 100);
+    }
+
+    #[test]
+    fn clear_and_await_keyframe_drops_stale_idr_and_waits_for_fresh_keyframe() {
+        let slot = LatestFrameSlot::new();
+        slot.push(mk_frame(1, true));
+        slot.push(mk_frame(2, false));
+        assert!(slot.has_pending_keyframe());
+        slot.clear_and_await_keyframe();
+        assert!(!slot.has_pending_keyframe());
+        slot.push(mk_frame(3, false));
+        assert!(!slot.has_pending_keyframe());
+        slot.push(mk_frame(4, true));
+        assert!(slot.has_pending_keyframe());
+        let first = slot.take_blocking(|| panic!("should receive fresh keyframe")).unwrap();
+        assert!(first.is_keyframe);
+        assert_eq!(first.pts_us, 4);
     }
 
     #[test]

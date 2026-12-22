@@ -477,12 +477,22 @@ mod qos_tests {
         // 1-2% loss (fraction_lost=5 -> 1%) locks learned ceiling without cutting or ramping.
         assert_eq!(qos.on_rtcp_sample(5, 10, 10_000_000, 30, t0), None);
         assert_eq!(qos.reg.learned_ceiling(), Some(6_000_000));
-        // Moderate jitter (35ms, 0% loss) refreshes the early brake lock.
-        assert_eq!(qos.on_rtcp_sample(0, 35, 10_000_000, 30, t0 + Duration::from_secs(4)), None);
+        // Moderate jitter (60ms in 55..=90ms, 0% loss) refreshes the early brake lock.
+        assert_eq!(qos.on_rtcp_sample(0, 60, 10_000_000, 30, t0 + Duration::from_secs(4)), None);
         assert_eq!(qos.reg.learned_ceiling(), Some(6_000_000));
         // Even clean low-jitter right after stays capped at 6 Mbps during the 35s hold window.
         assert_eq!(qos.on_rtcp_sample(0, 10, 10_000_000, 30, t0 + Duration::from_secs(12)), None);
         assert_eq!(qos.current_bitrate_bps(), 6_000_000);
+        // Jitter <= 50ms with 0% loss must NOT trigger early brake on a fresh controller.
+        let mut clean_qos = VideoQosController::with_path_class_and_preference(
+            6_000_000,
+            30,
+            NetworkPathClass::WanDirect,
+            VideoQualityPreference::Balanced,
+        );
+        clean_qos.enable_adaptive_ceiling_probe(true);
+        assert_eq!(clean_qos.on_rtcp_sample(0, 35, 10_000_000, 30, t0), None);
+        assert_eq!(clean_qos.reg.learned_ceiling(), None);
     }
 
     #[test]
@@ -633,14 +643,15 @@ mod qos_tests {
         assert_eq!(relay_policy.floor_bps, pacer_cfg.relay_floor_bps);
         assert_eq!(relay_policy.cap_bps, pacer_cfg.relay_cap_bps);
 
-        // Dynamic anti-burst pacing: WAN floor 1 Mbps (1.50x, uncapped up to 200 Mbps),
-        // Relay floor 650 kbps (1.35x, uncapped up to 200 Mbps).
-        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 1_800_000);
-        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 6_000_000);
-        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_620_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 675_000);
+        // Dynamic anti-burst pacing: WAN floor 1 Mbps (1.15x, uncapped up to 200 Mbps),
+        // Relay floor 650 kbps (1.15x, uncapped up to 200 Mbps).
+        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 1_380_000);
+        assert_eq!(compute_stream_pacer_bps(2_500_000, false, false), 2_875_000);
+        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 4_600_000);
+        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_380_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 650_000);
         assert_eq!(compute_stream_pacer_bps(300_000, true, false), 650_000);
-        assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 4_050_000);
+        assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 3_450_000);
         assert!(compute_stream_pacer_bps(20_000_000, false, true) >= 36_000_000);
     }
 
@@ -660,39 +671,39 @@ mod qos_tests {
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Balanced),
-            Some((4_000_000, 30, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Balanced),
-            Some((4_000_000, 30, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Quality),
-            Some((4_000_000, 30, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Quality),
-            Some((4_000_000, 30, 100))
+            Some((2_500_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, false, VideoQualityPreference::Smooth),
-            Some((2_500_000, 30, 100))
+            Some((2_000_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, false, VideoQualityPreference::Smooth),
-            Some((2_500_000, 30, 100))
+            Some((2_000_000, 30, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, true, VideoQualityPreference::Smooth),
-            Some((2_500_000, 60, 100))
+            Some((2_000_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, false, true, VideoQualityPreference::Balanced),
-            Some((4_000_000, 60, 100))
+            Some((2_500_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, false, true, true, VideoQualityPreference::Quality),
-            Some((4_000_000, 60, 100))
+            Some((2_500_000, 60, 100))
         );
         assert_eq!(
             resolve_initial_encode_cap(false, true, true, false, VideoQualityPreference::Quality),
@@ -1219,10 +1230,10 @@ mod qos_tests {
         assert_eq!(resolve_stream_startup_rate(NetworkPathClass::Relay, VideoQualityPreference::Smooth, false), (1_000_000, 20));
         assert_eq!(resolve_stream_startup_rate(NetworkPathClass::Relay, VideoQualityPreference::Balanced, false), (1_500_000, 24));
         assert_eq!(resolve_stream_startup_rate(NetworkPathClass::Relay, VideoQualityPreference::Quality, false), (1_500_000, 24));
-        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Smooth, false), (2_500_000, 30));
-        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced, false), (4_000_000, 30));
-        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Quality, false), (4_000_000, 30));
-        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced, true), (4_000_000, 60));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Smooth, false), (2_000_000, 30));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced, false), (2_500_000, 30));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Quality, false), (2_500_000, 30));
+        assert_eq!(resolve_stream_startup_rate(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced, true), (2_500_000, 60));
         assert_eq!(resolve_stream_startup_rate(NetworkPathClass::LanDirect, VideoQualityPreference::Balanced, false), (12_000_000, 60));
         assert_eq!(resolve_stream_startup_rate(NetworkPathClass::LanDirect, VideoQualityPreference::Quality, true), (16_000_000, 60));
 

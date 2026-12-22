@@ -136,7 +136,7 @@ async fn main() -> anyhow::Result<()> {
     #[cfg(windows)]
     {
         let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| "zterm_media_rs=info,zterm_webrtc=info,webrtc=warn".into());
+            .unwrap_or_else(|_| "zterm_media_rs=info,zterm_webrtc=info,zterm_capture_vt=info,webrtc=warn".into());
         let file = std::env::var_os("USERPROFILE").and_then(|profile| {
             let log_dir = std::path::PathBuf::from(profile).join(".zterm").join("logs");
             let _ = std::fs::create_dir_all(&log_dir);
@@ -162,7 +162,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "zterm_media_rs=info,zterm_webrtc=info,webrtc=warn".into()),
+                .unwrap_or_else(|_| "zterm_media_rs=info,zterm_webrtc=info,zterm_capture_vt=info,webrtc=warn".into()),
         )
         .init();
 

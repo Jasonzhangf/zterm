@@ -570,7 +570,7 @@ describe('remote-window-abr shared operators', () => {
       decoderStalled: false,
     });
     expect(congested.statusLabel).toBe('拥塞丢包');
-    expect(congested.attribution).toBe('network-loss');
+    expect(congested.attribution).toBe('bitrate-overshoot');
     expect(congested.diagnosis).toContain('1.2Mbps');
     expect(congested.state.measuredCleanBitrateBps).toBeNull();
     tel = congested.state;

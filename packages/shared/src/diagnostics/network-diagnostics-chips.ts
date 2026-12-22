@@ -457,3 +457,130 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
     }).strategy;
   },
 );
+
+// ---------------------------------------------------------------------------
+// 5. Multi-Packet-Size Probe Matrix Verdict (WASM-backed)
+// ---------------------------------------------------------------------------
+
+export type PacketSizeProbeTier = 'small' | 'medium' | 'large' | 'mtu-edge';
+
+export interface PacketSizeProbeProfile {
+  readonly id: string;
+  readonly tier: PacketSizeProbeTier;
+  readonly label: string;
+  readonly packetBytes: number;
+  readonly targetKbps: number;
+  readonly durationMs: number;
+}
+
+export const PACKET_SIZE_PROBE_PROFILE_TABLE: readonly PacketSizeProbeProfile[] = Object.freeze([
+  { id: 'small-4m', tier: 'small', label: '小包 256B @ 4M', packetBytes: 256, targetKbps: 4000, durationMs: 1200 },
+  { id: 'medium-4m', tier: 'medium', label: '中包 768B @ 4M', packetBytes: 768, targetKbps: 4000, durationMs: 1200 },
+  { id: 'large-4m', tier: 'large', label: '大包 1150B @ 4M', packetBytes: 1150, targetKbps: 4000, durationMs: 1200 },
+  { id: 'large-8m', tier: 'large', label: '大包 1150B @ 8M', packetBytes: 1150, targetKbps: 8000, durationMs: 1200 },
+  { id: 'mtu-edge-4m', tier: 'mtu-edge', label: 'MTU 边缘 1380B @ 4M', packetBytes: 1380, targetKbps: 4000, durationMs: 1200 },
+]);
+
+export type PacketSizeMatrixVerdictKind =
+  | 'healthy'
+  | 'mtu-or-fragmentation-drop'
+  | 'rate-cap-or-burst-overshoot'
+  | 'route-jitter-instability'
+  | 'underlying-link-loss';
+
+export interface PacketSizeMatrixVerdictInput {
+  readonly smallLossPct: number;
+  readonly mediumLossPct: number;
+  readonly largeLossPct: number;
+  readonly mtuEdgeLossPct: number;
+  readonly lowRateLossPct: number;
+  readonly highRateLossPct: number;
+  readonly jitterMs: number;
+  readonly maxGapMs: number;
+}
+
+export interface PacketSizeMatrixVerdictOutcome {
+  readonly kind: PacketSizeMatrixVerdictKind;
+  readonly label: string;
+  readonly detail: string;
+}
+
+export function evaluatePacketSizeMatrixVerdict(
+  input: PacketSizeMatrixVerdictInput,
+): PacketSizeMatrixVerdictOutcome {
+  return evalNetworkWasm<
+    { input: PacketSizeMatrixVerdictInput },
+    PacketSizeMatrixVerdictOutcome
+  >('diagnostics_packet_size_matrix_verdict', { input });
+}
+
+// ---------------------------------------------------------------------------
+// 6. RFC 5780 NAT Diagnosis & Measurement-Driven Route Ranking (WASM-backed)
+// ---------------------------------------------------------------------------
+
+export type NatHolePunchDiagnosisKind =
+  | 'direct-reachable'
+  | 'stun-fake-ip-poisoned'
+  | 'double-nat-or-restricted-drop'
+  | 'symmetric-rotating-port'
+  | 'full-cone-or-port-preserving'
+  | 'relay-required';
+
+export interface NatHolePunchDiagnosisInput {
+  readonly directUdpSucceeded: boolean;
+  readonly stunFakeIpDetected: boolean;
+  readonly stunReachable: boolean;
+  readonly portChangesByDest: boolean;
+  readonly ipChangesByDest: boolean;
+  readonly unsolicitedInboundDropped: boolean;
+}
+
+export interface NatHolePunchDiagnosisOutcome {
+  readonly kind: NatHolePunchDiagnosisKind;
+  readonly label: string;
+  readonly detail: string;
+}
+
+export function evaluateNatHolePunchDiagnosis(
+  input: NatHolePunchDiagnosisInput,
+): NatHolePunchDiagnosisOutcome {
+  return evalNetworkWasm<
+    { input: NatHolePunchDiagnosisInput },
+    NatHolePunchDiagnosisOutcome
+  >('diagnostics_nat_hole_punch_diagnosis', { input });
+}
+
+export interface MeasuredRouteCandidateInput {
+  readonly id: string;
+  readonly pathKind: string;
+  readonly measuredGoodputKbps: number;
+  readonly lossPct: number;
+  readonly rttMs: number;
+  readonly probeAgeMs: number;
+  readonly reachable: boolean;
+}
+
+export interface MeasuredRouteScoredCandidate {
+  readonly id: string;
+  readonly pathKind: string;
+  readonly score: number;
+  readonly fresh: boolean;
+  readonly reachable: boolean;
+  readonly measuredGoodputKbps: number;
+  readonly lossPct: number;
+  readonly rttMs: number;
+}
+
+export interface MeasuredRouteRankOutcome {
+  readonly bestId?: string;
+  readonly ranked: MeasuredRouteScoredCandidate[];
+}
+
+export function rankMeasuredRoutes(
+  candidates: readonly MeasuredRouteCandidateInput[],
+): MeasuredRouteRankOutcome {
+  return evalNetworkWasm<
+    { candidates: readonly MeasuredRouteCandidateInput[] },
+    MeasuredRouteRankOutcome
+  >('diagnostics_measured_route_rank', { candidates });
+}

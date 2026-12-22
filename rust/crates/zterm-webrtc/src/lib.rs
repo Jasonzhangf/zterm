@@ -20,7 +20,9 @@ pub use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 
 pub use session::{
-    parse_virtual_mic_pcm_frame, WebRtcStreamSession, VIRTUAL_MIC_FRAME_MAGIC,
+    build_zprb_probe_frame, parse_diag_probe_start, parse_virtual_mic_pcm_frame,
+    DiagProbeStartRequest, WebRtcStreamSession, DIAG_PROBE_DATA_CHANNEL_LABEL,
+    VIRTUAL_MIC_FRAME_MAGIC,
 };
 pub use zterm_network::{resolve_initial_encode_cap, VideoQualityPreference};
 

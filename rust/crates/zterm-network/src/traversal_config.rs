@@ -38,7 +38,7 @@ pub struct TraversalStunHostRule {
 // @table:decisions object=TraversalStunHostRule module=zterm_network
 pub const PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS: &[TraversalStunHostRule] = &[
     TraversalStunHostRule { url: "stun:stun.chat.bilibili.com:3478" },
-    TraversalStunHostRule { url: "stun:stun.cloudflare.com:3478" },
+    TraversalStunHostRule { url: "stun:stun.hitv.com:3478" },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -570,6 +570,6 @@ mod tests {
         let direct = traversal_config_direct_ice_servers_chips()
             .run(&DEFAULT_TRAVERSAL_CONFIG_COLD_POLICY, TraversalDirectIceRequest { relay_turn_url: Some("TURNS:relay.example:5349?transport=udp".into()), turn_server_url: None })
             .unwrap();
-        assert_eq!(direct.servers.iter().map(|s| s.urls.as_str()).collect::<Vec<_>>(), vec!["stuns:relay.example:5349", "stun:stun.chat.bilibili.com:3478", "stun:stun.cloudflare.com:3478"]);
+        assert_eq!(direct.servers.iter().map(|s| s.urls.as_str()).collect::<Vec<_>>(), vec!["stuns:relay.example:5349", "stun:stun.chat.bilibili.com:3478", "stun:stun.hitv.com:3478"]);
     }
 }

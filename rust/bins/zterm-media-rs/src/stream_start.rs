@@ -786,6 +786,7 @@ mod source_tests {
                 audio_enabled: None,
                 network_path_hint: None,
                 network_priority_preference: None,
+                probe_only: None,
                 video_profile: zterm_protocol::RemoteWindowVideoProfile {
                     preferred_codec: None,
                     supported_codecs: None,
@@ -2707,6 +2708,157 @@ pub(crate) async fn handle_start_v2(
     state: &Arc<AppState>,
     out_tx: &crate::encoder_pool::OutboundWsTx,
 ) {
+    // Lightweight probe-only WebRTC DataChannel session (zero capture, zero encoder).
+    if req.probe_only == Some(true) {
+        let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
+        if relay_only && !has_udp_media_turn(&req.ice_servers) {
+            let _ = out_tx.send(json!({
+                "type": "remote-window-error",
+                "payload": {
+                    "requestId": req.request_id,
+                    "streamId": req.stream_id,
+                    "code": "remote_window_turn_unavailable",
+                    "message": "中继测速需要可用的 UDP TURN 服务器。",
+                }
+            }));
+            return;
+        }
+        let (ev_tx, ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
+        let (webrtc, offer_sdp) = match WebRtcStreamSession::start_probe_only(
+            req.ice_servers.clone(),
+            relay_only,
+            ev_tx,
+        )
+        .await
+        {
+            Ok(res) => res,
+            Err(err) => {
+                reject_unavailable_source(&req, out_tx, &format!("探针 WebRTC 创建失败：{err}"));
+                return;
+            }
+        };
+        let encoder_key = EncoderKey {
+            target_pid: -99,
+            target_window_id: 0,
+            target_display_id: 0,
+            codec_id: 0,
+        };
+        let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
+        let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(
+            crate::encoder_pool::current_epoch_ms(),
+        ));
+        let remote_audio_enabled = Arc::new(AtomicBool::new(false));
+        let audio_subscription = AudioSubscriptionGuard {
+            stream_id: req.stream_id.clone(),
+            epoch,
+            registry: Arc::clone(&state.audio_subscribers),
+        };
+        webrtc.set_heartbeat_tracker(Arc::clone(&last_heartbeat_at_ms));
+        {
+            let mut guard = state.active_streams.lock().await;
+            guard.insert(
+                req.stream_id.clone(),
+                ActiveStreamOwner {
+                    ime_click_revision: 0,
+                    #[cfg(target_os = "macos")]
+                    source_slot: std::sync::Weak::new(),
+                    overview: false,
+                    workspace_attempt: None,
+                    workspace_atlas: None,
+                    adapt_geometry: false,
+                    owner_conn_id: conn_id,
+                    slot_key: format!("{conn_id}:probe:{}", req.stream_id),
+                    epoch,
+                    encoder_key,
+                    crop_rect: None,
+                    display_bounds: None,
+                    staged_slots: Vec::new(),
+                    requested_windows: Vec::new(),
+                    focused_pid: -99,
+                    focused_window_id: 0,
+                    target_id: "probe:zterm-diag".to_string(),
+                    target_title: "WebRTC 链路探针".to_string(),
+                    relay_only,
+                    network_tier: if relay_only {
+                        crate::encoder_pool::SubscriberNetworkTier::Relay
+                    } else {
+                        crate::encoder_pool::SubscriberNetworkTier::WanDirect
+                    },
+                    quality_lane: EncoderQualityLane::Smooth,
+                    client_class: crate::encoder_pool::SubscriberClientClass::Desktop,
+                    requested_virtual_size: None,
+                    last_active_ms: 0,
+                    last_heartbeat_at_ms,
+                    canvas_width: 0,
+                    canvas_height: 0,
+                    is_focused: false,
+                    video_paused: true,
+                    demand: EncodingDemand {
+                        bitrate_bps: 0,
+                        fps: 0,
+                        gop: 10,
+                        shows_cursor: false,
+                        game_mode: false,
+                    },
+                    webrtc: Arc::clone(&webrtc),
+                    out_tx: out_tx.clone(),
+                    remote_audio_enabled,
+                    _audio_subscription: audio_subscription,
+                    _virtual_app_placements: Vec::new(),
+                    _virtual_display: None,
+                },
+            );
+        }
+        let offer_msg = RemoteWindowStreamOfferPayload {
+            request_id: req.request_id.clone(),
+            stream_id: req.stream_id.clone(),
+            purpose: req.purpose.clone(),
+            media_plan: "single-focus".to_string(),
+            media_plan_version: 2,
+            target_id: "probe:zterm-diag".to_string(),
+            offer: RemoteWindowStreamRtcDescription {
+                sdp_type: "offer".to_string(),
+                sdp: offer_sdp,
+            },
+            media_bindings: vec![RemoteWindowStreamMediaBinding {
+                role: "focus".to_string(),
+                epoch: epoch as u32,
+                media_stream_id: req.stream_id.clone(),
+                track_id: "probe-only".to_string(),
+            }],
+            capture: RemoteWindowStreamCaptureInfo {
+                source: "Probe".to_string(),
+                frame_width: 0,
+                frame_height: 0,
+                frame_rate: 0,
+                target_kind: "probe".to_string(),
+            },
+            tiled_layout: None,
+            transport: RemoteWindowStreamTransportInfo {
+                kind: "webrtc-probe".to_string(),
+            },
+        };
+        let _ = out_tx.send(json!({
+            "type": "remote-window-stream-offer-v2",
+            "payload": offer_msg,
+        }));
+        spawn_webrtc_event_loop(
+            conn_id,
+            epoch,
+            req.stream_id,
+            encoder_key,
+            false,
+            relay_only,
+            None,
+            Arc::clone(state),
+            out_tx.clone(),
+            webrtc,
+            Arc::new(AtomicBool::new(false)),
+            ev_rx,
+        );
+        return;
+    }
+
     // Explicit zero-copy fan-out join into an active encoder group.
     if let Some(join_group_id) = req
         .join_group_id
@@ -3561,6 +3713,48 @@ pub(crate) async fn handle_start_v2(
                 }
             };
             if reused {
+                let (cur_w, cur_h) = lease.pixel_size();
+                if cur_w.abs_diff(width) > 2 || cur_h.abs_diff(height) > 2 {
+                    let has_other_vdd_stream = {
+                        let guard = state.active_streams.lock().await;
+                        guard
+                            .iter()
+                            .any(|(sid, s)| sid.as_str() != req.stream_id.as_str() && s._virtual_display.is_some())
+                    };
+                    if !has_other_vdd_stream {
+                        let lease_clone = Arc::clone(&lease);
+                        let _resize_guard = state.virtual_display_resize_gate.lock().await;
+                        match tokio::task::spawn_blocking(move || lease_clone.swap_resolution(width, height)).await {
+                            Ok(Ok(Some((new_id, new_bounds, old_display)))) => {
+                                if let Some(old) = old_display {
+                                    drop(old);
+                                }
+                                tracing::info!(
+                                    req_w = width,
+                                    req_h = height,
+                                    prev_w = cur_w,
+                                    prev_h = cur_h,
+                                    new_id,
+                                    bounds_w = new_bounds.2,
+                                    bounds_h = new_bounds.3,
+                                    "resized reused virtual display to match requested dimensions"
+                                );
+                            }
+                            Ok(Ok(None)) => {}
+                            Ok(Err(message)) => {
+                                drop(lease);
+                                reject_unavailable_source(&req, out_tx, message);
+                                return;
+                            }
+                            Err(err) => {
+                                drop(lease);
+                                tracing::error!(%err, "virtual display resize task failed");
+                                reject_unavailable_source(&req, out_tx, "虚拟扩展屏分辨率调整任务中断。");
+                                return;
+                            }
+                        }
+                    }
+                }
                 focused_app_override = lease.first_app_target();
             } else {
                 let mut linux_virtual_browser_launched = false;
@@ -5005,7 +5199,7 @@ pub(crate) async fn handle_start_v2(
                     if adapt_geometry { Some("adapt") } else { Some("preserve") },
                 ),
                 requested_virtual_size,
-                last_active_ms: if claim { now_ms } else { 0 },
+                last_active_ms: if claim || requested_virtual_size.is_some() { now_ms } else { 0 },
                 last_heartbeat_at_ms: Arc::clone(&last_heartbeat_at_ms),
                 canvas_width: canvas_w,
                 canvas_height: canvas_h,
@@ -5022,6 +5216,9 @@ pub(crate) async fn handle_start_v2(
         );
     }
     drop(transition);
+    if requested_virtual_size.is_some() {
+        crate::virtual_display::reconcile_virtual_display_size(&state).await;
+    }
     if decide_shared_group_mutation(
         workspace,
         !candidate,

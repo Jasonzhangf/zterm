@@ -40,12 +40,8 @@ export const VIRTUAL_DISPLAY_DEFAULT_HEIGHT = 800;
 // @table:ui object=VirtualDisplaySizeValidation kind=resolution_presets module=stage_layout_config
 export const VIRTUAL_DISPLAY_RESOLUTION_PRESETS: readonly VirtualDisplayResolutionPreset[] = Object.freeze([
   { id: 'portrait-600x800', label: '竖屏 600×800', width: 600, height: 800, orientation: 'portrait', isDefault: true },
-  { id: 'portrait-720x960', label: '竖屏 720×960', width: 720, height: 960, orientation: 'portrait', isDefault: false },
-  { id: 'portrait-900x1200', label: '竖屏 900×1200', width: 900, height: 1200, orientation: 'portrait', isDefault: false },
+  { id: 'portrait-800x1000', label: '竖屏 800×1000', width: 800, height: 1000, orientation: 'portrait', isDefault: false },
   { id: 'portrait-1080x1440', label: '竖屏 1080×1440', width: 1080, height: 1440, orientation: 'portrait', isDefault: false },
-  { id: 'portrait-1200x1600', label: '竖屏 1200×1600', width: 1200, height: 1600, orientation: 'portrait', isDefault: false },
-  { id: 'landscape-1280x800', label: '横屏 1280×800', width: 1280, height: 800, orientation: 'landscape', isDefault: false },
-  { id: '4k-3840x2160', label: '4K 3840×2160', width: 3840, height: 2160, orientation: 'landscape', isDefault: false },
 ]);
 
 /** Canonical APP window aspect ratio: 10:12 (width / height). */
