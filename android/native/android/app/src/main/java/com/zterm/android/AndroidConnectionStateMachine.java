@@ -1,49 +1,25 @@
+// @policy-table
 package com.zterm.android;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Pure table-driven AndroidConnectionService state machine.
  *
- * All transitions are declared in the static TRANSITIONS table and evaluated
- * fail-closed via evaluateTable(): undeclared (state, event) edges or stale
- * generations return false with zero side effects.
+ * Transition selection (from-state, event, guard) is declared in the JSON
+ * policy table and evaluated fail-closed by {@link AndroidPolicyTable}.
+ * Action values map to typed effects below; effects hold only mechanical
+ * snapshot projection and side-effect dispatch.
  */
 public final class AndroidConnectionStateMachine {
     public interface Listener {
         void onSnapshot(AndroidConnectionServiceSnapshot snapshot);
-    }
-
-    private interface Guard {
-        boolean test(MachineState machine, AndroidConnectionServiceEvent event, long nowMillis);
-    }
-
-    private interface Reducer {
-        void apply(MachineState machine, AndroidConnectionServiceEvent event, long nowMillis);
-    }
-
-    private static final class TransitionRule {
-        final Set<AndroidConnectionServiceSnapshot.State> fromStates; // null = wildcard '*'
-        final AndroidConnectionServiceEvent.Type on;
-        final Guard guard;
-        final Reducer reduce;
-
-        TransitionRule(
-            Set<AndroidConnectionServiceSnapshot.State> fromStates,
-            AndroidConnectionServiceEvent.Type on,
-            Guard guard,
-            Reducer reduce) {
-            this.fromStates = fromStates;
-            this.on = on;
-            this.guard = guard;
-            this.reduce = reduce;
-        }
     }
 
     private static final class MachineState {
@@ -54,39 +30,39 @@ public final class AndroidConnectionStateMachine {
 
     private static final int HEARTBEAT_MISSES_BEFORE_RECONNECT = 3;
     private static final long INITIAL_BACKOFF_MS = 1_000L;
+    private static final String CONNECTED_STATES = "['MUX_READY', 'CHANNELS_READY', 'HEALTHY']";
 
-    private static final Set<AndroidConnectionServiceSnapshot.State> ANY_STATE = null;
-    private static final Set<AndroidConnectionServiceSnapshot.State> CONNECTED_STATES =
-        Collections.unmodifiableSet(EnumSet.of(
-            AndroidConnectionServiceSnapshot.State.MUX_READY,
-            AndroidConnectionServiceSnapshot.State.CHANNELS_READY,
-            AndroidConnectionServiceSnapshot.State.HEALTHY));
-    private static final Set<AndroidConnectionServiceSnapshot.State> OPENING_ALLOWED_STATES =
-        Collections.unmodifiableSet(EnumSet.of(
-            AndroidConnectionServiceSnapshot.State.RESOLVING_TARGET,
-            AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT));
-    private static final Set<AndroidConnectionServiceSnapshot.State> MUX_READY_ALLOWED_STATES =
-        Collections.unmodifiableSet(EnumSet.of(
-            AndroidConnectionServiceSnapshot.State.CONNECTING,
-            AndroidConnectionServiceSnapshot.State.MUX_READY));
-    private static final Set<AndroidConnectionServiceSnapshot.State> BACKOFF_ONLY =
-        Collections.unmodifiableSet(EnumSet.of(
-            AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT));
+    private static final AndroidPolicyTable POLICY = AndroidPolicyTable.fromJson("""
+        {
+          "transitions": {
+            "rows": [
+              {"when": "eventType == 'BIND_TARGET' && targetPresent", "result": "BIND_TARGET"},
+              {"when": "eventType == 'SET_ROUTE_POLICY' && policyPresent", "result": "SET_ROUTE_POLICY"},
+              {"when": "eventType == 'RELEASE_TARGET'", "result": "RELEASE_TARGET"},
+              {"when": "eventType == 'TRANSPORT_OPENING' && state in ['RESOLVING_TARGET', 'BACKOFF_RECONNECT'] && generationNotNull && generationNotRetired", "result": "TRANSPORT_OPENING"},
+              {"when": "eventType == 'MUX_READY' && state in ['CONNECTING', 'MUX_READY'] && activeGeneration", "result": "MUX_READY"},
+              {"when": "eventType == 'CHANNEL_OPENED' && state in CONNECTED_STATES && activeGeneration && channelIdPresent && sessionNamePresent", "result": "CHANNEL_OPENED"},
+              {"when": "eventType == 'CHANNEL_CLOSED' && activeGeneration && channelIdPresent", "result": "CHANNEL_CLOSED"},
+              {"when": "eventType == 'HEARTBEAT_PONG' && state in CONNECTED_STATES && activeGeneration", "result": "HEARTBEAT_PONG"},
+              {"when": "eventType == 'SERVER_ACTIVITY' && state in CONNECTED_STATES && activeGeneration", "result": "SERVER_ACTIVITY"},
+              {"when": "eventType == 'TRANSPORT_RESOLVED' && activeGeneration", "result": "TRANSPORT_RESOLVED"},
+              {"when": "eventType == 'TRANSPORT_FLOW_CHANGED' && activeGeneration", "result": "TRANSPORT_FLOW_CHANGED"},
+              {"when": "eventType == 'HEARTBEAT_MISSED' && state in CONNECTED_STATES && activeGeneration && heartbeatBelowThreshold", "result": "HEARTBEAT_MISSED_INCREMENT"},
+              {"when": "eventType == 'HEARTBEAT_MISSED' && state in CONNECTED_STATES && activeGeneration", "result": "HEARTBEAT_MISSED_RETIRE"},
+              {"when": "eventType == 'TRANSPORT_FAILURE' && activeGeneration", "result": "TRANSPORT_FAILURE"},
+              {"when": "eventType == 'AUTHENTICATION_FAILURE' && activeGeneration", "result": "AUTHENTICATION_FAILURE"},
+              {"when": "eventType == 'TERMINAL_FAILURE' && activeGeneration", "result": "TERMINAL_FAILURE"},
+              {"when": "eventType == 'RECONNECT_ATTEMPT' && state == 'BACKOFF_RECONNECT'", "result": "RESOLVE_TARGET"},
+              {"when": "eventType == 'BACKOFF_TIMER_FIRED' && state == 'BACKOFF_RECONNECT'", "result": "RESOLVE_TARGET"}
+            ]
+          }
+        }
+        """.replace("CONNECTED_STATES", CONNECTED_STATES));
 
-    private static final Guard ALWAYS = (m, e, now) -> true;
-    private static final Guard ACTIVE_GENERATION = (m, e, now) ->
-        e.generation != null
-            && m.snapshot.generation != null
-            && m.snapshot.generation.equals(e.generation)
-            && !m.retiredGenerations.contains(e.generation);
-
-    private static final List<TransitionRule> TRANSITIONS = Collections.unmodifiableList(Arrays.asList(
-        // BIND_TARGET
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.BIND_TARGET,
-            (m, e, now) -> e.target != null,
-            (m, e, now) -> {
+    private enum TransitionAction {
+        BIND_TARGET {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.snapshot = new AndroidConnectionServiceSnapshot.Builder(
                     AndroidConnectionServiceSnapshot.State.RESOLVING_TARGET)
                     .target(e.target)
@@ -98,23 +74,17 @@ public final class AndroidConnectionStateMachine {
                     .build();
                 m.retiredGenerations.clear();
                 m.consecutiveHeartbeatMisses = 0;
-            }),
-
-        // SET_ROUTE_POLICY
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.SET_ROUTE_POLICY,
-            (m, e, now) -> e.policy != null,
-            (m, e, now) -> {
+            }
+        },
+        SET_ROUTE_POLICY {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.snapshot = m.snapshot.toBuilder().route(e.policy).build();
-            }),
-
-        // RELEASE_TARGET
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.RELEASE_TARGET,
-            ALWAYS,
-            (m, e, now) -> {
+            }
+        },
+        RELEASE_TARGET {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 AndroidConnectionServiceRoutePolicy route = m.snapshot.route;
                 m.snapshot = new AndroidConnectionServiceSnapshot.Builder(
                     AndroidConnectionServiceSnapshot.State.IDLE)
@@ -126,14 +96,11 @@ public final class AndroidConnectionStateMachine {
                     .build();
                 m.retiredGenerations.clear();
                 m.consecutiveHeartbeatMisses = 0;
-            }),
-
-        // TRANSPORT_OPENING
-        new TransitionRule(
-            OPENING_ALLOWED_STATES,
-            AndroidConnectionServiceEvent.Type.TRANSPORT_OPENING,
-            (m, e, now) -> e.generation != null && !m.retiredGenerations.contains(e.generation),
-            (m, e, now) -> {
+            }
+        },
+        TRANSPORT_OPENING {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.consecutiveHeartbeatMisses = 0;
                 AndroidConnectionServiceSnapshot updated = m.snapshot.toBuilder()
                     .generation(e.generation)
@@ -147,14 +114,11 @@ public final class AndroidConnectionStateMachine {
                     .selectedIcePairJson(null)
                     .build();
                 m.snapshot = copyWithState(updated, AndroidConnectionServiceSnapshot.State.CONNECTING);
-            }),
-
-        // MUX_READY
-        new TransitionRule(
-            MUX_READY_ALLOWED_STATES,
-            AndroidConnectionServiceEvent.Type.MUX_READY,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        MUX_READY {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.consecutiveHeartbeatMisses = 0;
                 m.snapshot = copyWithState(
                     m.snapshot.toBuilder()
@@ -162,70 +126,58 @@ public final class AndroidConnectionStateMachine {
                         .muxReadyPayloadJson(e.muxReadyPayloadJson)
                         .build(),
                     AndroidConnectionServiceSnapshot.State.MUX_READY);
-            }),
-
-        // CHANNEL_OPENED
-        new TransitionRule(
-            CONNECTED_STATES,
-            AndroidConnectionServiceEvent.Type.CHANNEL_OPENED,
-            (m, e, now) -> ACTIVE_GENERATION.test(m, e, now)
-                && e.channelId != null && !e.channelId.trim().isEmpty()
-                && e.sessionName != null && !e.sessionName.trim().isEmpty(),
-            (m, e, now) -> {
-                List<AndroidConnectionServiceSnapshot.Channel> channels = new ArrayList<>(m.snapshot.channels);
-                int idx = 0;
-                while (idx < channels.size() && !channels.get(idx).channelId.equals(e.channelId)) {
-                    idx += 1;
-                }
+            }
+        },
+        CHANNEL_OPENED {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
+                List<AndroidConnectionServiceSnapshot.Channel> current = m.snapshot.channels;
+                int matchIndex = IntStream.range(0, current.size())
+                    .filter(index -> current.get(index).channelId.equals(e.channelId))
+                    .findFirst()
+                    .orElse(current.size());
                 AndroidConnectionServiceSnapshot.Channel opened = new AndroidConnectionServiceSnapshot.Channel(
                     e.channelId,
                     AndroidConnectionServiceSnapshot.Channel.State.OPEN,
                     e.sessionName,
                     e.stableId);
-                if (idx == channels.size()) {
-                    channels.add(opened);
-                } else {
-                    channels.set(idx, opened);
-                }
+                int nextSize = current.size() + (matchIndex == current.size() ? 1 : 0);
+                List<AndroidConnectionServiceSnapshot.Channel> channels = IntStream.range(0, nextSize)
+                    .mapToObj(index -> index == matchIndex ? opened : current.get(index))
+                    .collect(Collectors.toList());
+                long activityAt = Optional.ofNullable(e.atMillis).orElse(now);
                 m.snapshot = copyWithState(
                     m.snapshot.toBuilder()
                         .channels(channels)
-                        .lastActivityAt(e.atMillis == null ? now : e.atMillis)
+                        .lastActivityAt(activityAt)
                         .error(null)
                         .build(),
                     AndroidConnectionServiceSnapshot.State.CHANNELS_READY);
-            }),
-
-        // CHANNEL_CLOSED
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.CHANNEL_CLOSED,
-            (m, e, now) -> ACTIVE_GENERATION.test(m, e, now)
-                && e.channelId != null && !e.channelId.trim().isEmpty(),
-            (m, e, now) -> {
-                List<AndroidConnectionServiceSnapshot.Channel> closedChannels = new ArrayList<>();
-                for (AndroidConnectionServiceSnapshot.Channel ch : m.snapshot.channels) {
-                    if (ch.channelId.equals(e.channelId)) {
-                        closedChannels.add(new AndroidConnectionServiceSnapshot.Channel(
+            }
+        },
+        CHANNEL_CLOSED {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
+                List<AndroidConnectionServiceSnapshot.Channel> closedChannels = m.snapshot.channels.stream()
+                    .map(ch -> ch.channelId.equals(e.channelId)
+                        ? new AndroidConnectionServiceSnapshot.Channel(
                             ch.channelId,
                             AndroidConnectionServiceSnapshot.Channel.State.CLOSED,
                             ch.sessionName,
-                            ch.stableId));
-                    } else {
-                        closedChannels.add(ch);
-                    }
-                }
-                m.snapshot = m.snapshot.toBuilder().channels(closedChannels).lastActivityAt(now).build();
-            }),
-
-        // HEARTBEAT_PONG
-        new TransitionRule(
-            CONNECTED_STATES,
-            AndroidConnectionServiceEvent.Type.HEARTBEAT_PONG,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+                            ch.stableId)
+                        : ch)
+                    .collect(Collectors.toList());
+                m.snapshot = m.snapshot.toBuilder()
+                    .channels(closedChannels)
+                    .lastActivityAt(now)
+                    .build();
+            }
+        },
+        HEARTBEAT_PONG {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.consecutiveHeartbeatMisses = 0;
-                long pongAt = e.atMillis == null ? now : e.atMillis;
+                long pongAt = Optional.ofNullable(e.atMillis).orElse(now);
                 m.snapshot = copyWithState(
                     m.snapshot.toBuilder()
                         .lastHeartbeatAt(pongAt)
@@ -233,27 +185,21 @@ public final class AndroidConnectionStateMachine {
                         .error(null)
                         .build(),
                     AndroidConnectionServiceSnapshot.State.HEALTHY);
-            }),
-
-        // SERVER_ACTIVITY
-        new TransitionRule(
-            CONNECTED_STATES,
-            AndroidConnectionServiceEvent.Type.SERVER_ACTIVITY,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        SERVER_ACTIVITY {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.consecutiveHeartbeatMisses = 0;
                 m.snapshot = m.snapshot.toBuilder()
-                    .lastActivityAt(e.atMillis == null ? now : e.atMillis)
+                    .lastActivityAt(Optional.ofNullable(e.atMillis).orElse(now))
                     .error(null)
                     .build();
-            }),
-
-        // TRANSPORT_RESOLVED
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.TRANSPORT_RESOLVED,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        TRANSPORT_RESOLVED {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.snapshot = m.snapshot.toBuilder()
                     .resolvedPath(e.resolvedPath)
                     .resolvedRelayTransport(e.resolvedRelayTransport)
@@ -261,35 +207,25 @@ public final class AndroidConnectionStateMachine {
                     .routeDiagnostics(m.snapshot.routeDiagnostics)
                     .selectedIcePairJson(e.selectedIcePairJson)
                     .build();
-            }),
-
-        // TRANSPORT_FLOW_CHANGED
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.TRANSPORT_FLOW_CHANGED,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        TRANSPORT_FLOW_CHANGED {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.snapshot = m.snapshot.toBuilder()
                     .transportFlow(e.flowObservation)
                     .build();
-            }),
-
-        // HEARTBEAT_MISSED (below threshold: increment only)
-        new TransitionRule(
-            CONNECTED_STATES,
-            AndroidConnectionServiceEvent.Type.HEARTBEAT_MISSED,
-            (m, e, now) -> ACTIVE_GENERATION.test(m, e, now)
-                && (m.consecutiveHeartbeatMisses + 1) < HEARTBEAT_MISSES_BEFORE_RECONNECT,
-            (m, e, now) -> {
+            }
+        },
+        HEARTBEAT_MISSED_INCREMENT {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.consecutiveHeartbeatMisses += 1;
-            }),
-
-        // HEARTBEAT_MISSED (threshold reached -> BACKOFF_RECONNECT)
-        new TransitionRule(
-            CONNECTED_STATES,
-            AndroidConnectionServiceEvent.Type.HEARTBEAT_MISSED,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        HEARTBEAT_MISSED_RETIRE {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.retiredGenerations.add(e.generation);
                 m.consecutiveHeartbeatMisses = 0;
                 m.snapshot = new AndroidConnectionServiceSnapshot.Builder(
@@ -301,14 +237,11 @@ public final class AndroidConnectionStateMachine {
                     .error(new AndroidConnectionServiceSnapshot.ErrorValue(
                         "heartbeat-timeout", "mux heartbeat budget exhausted"))
                     .build();
-            }),
-
-        // TRANSPORT_FAILURE -> BACKOFF_RECONNECT
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.TRANSPORT_FAILURE,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        TRANSPORT_FAILURE {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.retiredGenerations.add(e.generation);
                 m.consecutiveHeartbeatMisses = 0;
                 m.snapshot = new AndroidConnectionServiceSnapshot.Builder(
@@ -321,14 +254,11 @@ public final class AndroidConnectionStateMachine {
                         "transport", safeMessage(e.message, "physical transport failed")))
                     .routeDiagnostics(e.routeDiagnostics)
                     .build();
-            }),
-
-        // AUTHENTICATION_FAILURE -> AUTHENTICATION_ERROR
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.AUTHENTICATION_FAILURE,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        AUTHENTICATION_FAILURE {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.retiredGenerations.add(e.generation);
                 m.consecutiveHeartbeatMisses = 0;
                 m.snapshot = copyWithState(
@@ -339,14 +269,11 @@ public final class AndroidConnectionStateMachine {
                             "authentication", safeMessage(e.message, "authentication rejected")))
                         .build(),
                     AndroidConnectionServiceSnapshot.State.AUTHENTICATION_ERROR);
-            }),
-
-        // TERMINAL_FAILURE -> TERMINAL_ERROR
-        new TransitionRule(
-            ANY_STATE,
-            AndroidConnectionServiceEvent.Type.TERMINAL_FAILURE,
-            ACTIVE_GENERATION,
-            (m, e, now) -> {
+            }
+        },
+        TERMINAL_FAILURE {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
                 m.retiredGenerations.add(e.generation);
                 m.consecutiveHeartbeatMisses = 0;
                 m.snapshot = copyWithState(
@@ -357,28 +284,19 @@ public final class AndroidConnectionStateMachine {
                             "terminal", safeMessage(e.message, "terminal failure")))
                         .build(),
                     AndroidConnectionServiceSnapshot.State.TERMINAL_ERROR);
-            }),
+            }
+        },
+        RESOLVE_TARGET {
+            @Override
+            void apply(MachineState m, AndroidConnectionServiceEvent e, long now) {
+                m.snapshot = copyWithState(
+                    m.snapshot.toBuilder().nextRetryAt(null).error(null).build(),
+                    AndroidConnectionServiceSnapshot.State.RESOLVING_TARGET);
+            }
+        };
 
-        // RECONNECT_ATTEMPT / BACKOFF_TIMER_FIRED -> RESOLVING_TARGET
-        new TransitionRule(
-            BACKOFF_ONLY,
-            AndroidConnectionServiceEvent.Type.RECONNECT_ATTEMPT,
-            ALWAYS,
-            (m, e, now) -> {
-                m.snapshot = copyWithState(
-                    m.snapshot.toBuilder().nextRetryAt(null).error(null).build(),
-                    AndroidConnectionServiceSnapshot.State.RESOLVING_TARGET);
-            }),
-        new TransitionRule(
-            BACKOFF_ONLY,
-            AndroidConnectionServiceEvent.Type.BACKOFF_TIMER_FIRED,
-            ALWAYS,
-            (m, e, now) -> {
-                m.snapshot = copyWithState(
-                    m.snapshot.toBuilder().nextRetryAt(null).error(null).build(),
-                    AndroidConnectionServiceSnapshot.State.RESOLVING_TARGET);
-            })
-    ));
+        abstract void apply(MachineState m, AndroidConnectionServiceEvent e, long now);
+    }
 
     private final Listener listener;
     private final MachineState machine = new MachineState();
@@ -393,9 +311,10 @@ public final class AndroidConnectionStateMachine {
 
     public synchronized void injectRouteDiagnostics(
         List<AndroidConnectionServiceSnapshot.RouteDiagnostic> diagnostics) {
-        if (diagnostics == null) return;
-        machine.snapshot = machine.snapshot.toBuilder().routeDiagnostics(diagnostics).build();
-        publish();
+        Optional.ofNullable(diagnostics).ifPresent(values -> {
+            machine.snapshot = machine.snapshot.toBuilder().routeDiagnostics(values).build();
+            publish();
+        });
     }
 
     public synchronized List<AndroidConnectionServiceSnapshot.RouteDiagnostic> routeDiagnostics() {
@@ -403,20 +322,40 @@ public final class AndroidConnectionStateMachine {
     }
 
     /**
-     * Evaluates the static TRANSITIONS table fail-closed.
+     * Evaluates the declarative transition table fail-closed.
      * @return true if a rule matched and transitioned; false with zero side effects otherwise.
      */
     public synchronized boolean dispatch(AndroidConnectionServiceEvent event, long nowMillis) {
-        if (event == null || event.type == null) return false;
-        for (TransitionRule rule : TRANSITIONS) {
-            if (rule.on != event.type) continue;
-            if (rule.fromStates != null && !rule.fromStates.contains(machine.snapshot.state)) continue;
-            if (!rule.guard.test(machine, event, nowMillis)) continue;
-            rule.reduce.apply(machine, event, nowMillis);
-            publish();
-            return true;
-        }
-        return false;
+        return Optional.ofNullable(event)
+            .filter(e -> e.type != null)
+            .flatMap(e -> POLICY.tryAction("transitions", transitionFacts(machine, e)))
+            .map(TransitionAction::valueOf)
+            .map(action -> {
+                action.apply(machine, event, nowMillis);
+                publish();
+                return true;
+            })
+            .orElse(false);
+    }
+
+    private static Map<String, Object> transitionFacts(MachineState m, AndroidConnectionServiceEvent e) {
+        boolean generationNotNull = e.generation != null;
+        boolean snapshotGenerationNotNull = m.snapshot.generation != null;
+        boolean generationNotRetired = generationNotNull && !m.retiredGenerations.contains(e.generation);
+        boolean activeGeneration = snapshotGenerationNotNull && generationNotRetired
+            && m.snapshot.generation.equals(e.generation);
+        return AndroidRouteHostFacts.facts(
+            "state", m.snapshot.state.name(),
+            "eventType", e.type.name(),
+            "targetPresent", e.target != null,
+            "policyPresent", e.policy != null,
+            "generationNotNull", generationNotNull,
+            "generationNotRetired", generationNotRetired,
+            "activeGeneration", activeGeneration,
+            "channelIdPresent", e.channelId != null && !e.channelId.trim().isEmpty(),
+            "sessionNamePresent", e.sessionName != null && !e.sessionName.trim().isEmpty(),
+            "heartbeatBelowThreshold", (m.consecutiveHeartbeatMisses + 1) < HEARTBEAT_MISSES_BEFORE_RECONNECT
+        );
     }
 
     private static AndroidConnectionServiceSnapshot copyWithState(
@@ -442,10 +381,12 @@ public final class AndroidConnectionStateMachine {
     }
 
     private static String safeMessage(String message, String fallback) {
-        return message == null || message.trim().isEmpty() ? fallback : message;
+        return Optional.ofNullable(message)
+            .filter(value -> !value.trim().isEmpty())
+            .orElse(fallback);
     }
 
     private void publish() {
-        if (listener != null) listener.onSnapshot(machine.snapshot);
+        Optional.ofNullable(listener).ifPresent(sink -> sink.onSnapshot(machine.snapshot));
     }
 }

@@ -89,3 +89,4 @@
 - 迁移方式：`mux2_owned` / `gate_opt` / `mux2_lazy` / `mux_opt_lazy` / `mux_result_lazy` 组合子替代 `.then` / `.or_else` / `unwrap_or_else`；`frame_assembly` 的 `?` 回退与 `unreachable!()` 保留惰性语义。
 - 验证：`zterm-network` 145 passed、`zterm-terminal` 11 passed、`zterm-media-rs` 132 passed、`pnpm run verify:local` 通过、`chip-netlist --strict --require-registry --enforce-reuse --enforce-zero-branch` 0 错误。
 - 仍未关闭的 P1：Java 原生策略文件（`AndroidRouteDecisionEngine.java` 等）与 Harmony ArkTS 策略层未在本批范围内；TS 历史注释清理与本地 vendor symlink 固化见前文。
+- **P1 Java 部分已关闭（第三批）**：`AndroidRouteDecisionEngine.java`、`AndroidConnectionStateMachine.java`、`AndroidConnectionServiceRoutePolicy.java`、`ImeAnchorInputLogic.java` 已全部迁入 `AndroidPolicyTable` JSON 策略表并标记 `// @policy-table`；`check-zero-handwritten-policy.mjs` 扩展 Java/ArkTS 扫描，基线为空；Java 全量单测与 `verify:local` 通过。Harmony 仍无独立 ArkTS 业务策略层。
