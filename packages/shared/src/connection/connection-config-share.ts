@@ -1,6 +1,7 @@
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { resolveEffectiveBridgePort, resolveNormalizedBridgeHost } from './bridge-endpoint';
 import type { EditableHost } from './types';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 
 const CONNECTION_SHARE_KIND = 'zterm.connection-config';
 const CONNECTION_SHARE_SCHEMA_VERSION = 1;
@@ -43,67 +44,44 @@ export type ConnectionConfigShareParseResult =
     }
   | { ok: false; error: string };
 
-function asString(value: unknown) {
-  return typeof value === 'string' ? value.trim() : '';
+interface WasmShareActionsOutcome {
+  quickActions: ConnectionConfigShareQuickAction[];
+  shortcutActions: ConnectionConfigShareShortcutAction[];
 }
 
-function asNumber(value: unknown, fallback: number) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+function normalizeShareActions(quickActionsInput: unknown, shortcutActionsInput: unknown): WasmShareActionsOutcome {
+  return evalNetworkWasm<
+    { quickActions: unknown; shortcutActions: unknown },
+    WasmShareActionsOutcome
+  >('connection_share_normalize_actions', {
+    quickActions: quickActionsInput ?? null,
+    shortcutActions: shortcutActionsInput ?? null,
+  });
 }
 
-function asTags(value: unknown) {
-  return Array.isArray(value)
-    ? value.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
-    : [];
+interface WasmShareHost {
+  name: string;
+  bridgeHost: string;
+  bridgePort: number;
+  daemonHostId: string | null;
+  sessionName: string;
+  authToken: string;
+  relayHostId: string | null;
+  relayDeviceId: string | null;
+  tailscaleHost: string | null;
+  ipv6Host: string | null;
+  ipv4Host: string | null;
+  signalUrl: string | null;
+  transportMode: 'auto' | 'websocket' | 'webrtc';
+  authType: 'password';
+  tags: string[];
+  pinned: boolean;
+  autoCommand: string;
 }
 
-function normalizeQuickActions(input: unknown): ConnectionConfigShareQuickAction[] {
-  if (!Array.isArray(input)) {
-    return [];
-  }
-  return input
-    .map((item) => {
-      if (!item || typeof item !== 'object') {
-        return null;
-      }
-      const candidate = item as Partial<ConnectionConfigShareQuickAction>;
-      const id = asString(candidate.id);
-      const label = asString(candidate.label);
-      const sequence = typeof candidate.sequence === 'string' ? candidate.sequence : '';
-      const order = asNumber(candidate.order, Number.NaN);
-      if (!id || !label || !Number.isFinite(order)) {
-        return null;
-      }
-      return { id, label, sequence, order };
-    })
-    .filter((item): item is ConnectionConfigShareQuickAction => item !== null)
-    .sort((left, right) => left.order - right.order);
-}
-
-function normalizeShortcutActions(input: unknown): ConnectionConfigShareShortcutAction[] {
-  if (!Array.isArray(input)) {
-    return [];
-  }
-  return input
-    .map((item) => {
-      if (!item || typeof item !== 'object') {
-        return null;
-      }
-      const candidate = item as Partial<ConnectionConfigShareShortcutAction>;
-      const id = asString(candidate.id);
-      const label = asString(candidate.label);
-      const sequence = typeof candidate.sequence === 'string' ? candidate.sequence : '';
-      const order = asNumber(candidate.order, Number.NaN);
-      const row = candidate.row === 'top-scroll' || candidate.row === 'bottom-scroll'
-        ? candidate.row
-        : null;
-      if (!id || !label || !Number.isFinite(order) || !row) {
-        return null;
-      }
-      return { id, label, sequence, order, row };
-    })
-    .filter((item): item is ConnectionConfigShareShortcutAction => item !== null)
-    .sort((left, right) => left.order - right.order);
+interface WasmShareHostOutcome {
+  valid: boolean;
+  host: WasmShareHost | null;
 }
 
 function toBase64Url(value: string) {
@@ -137,49 +115,55 @@ function fromBase64Url(value: string) {
 }
 
 export function normalizeConnectionConfigShareHost(input: unknown): EditableHost | null {
-  if (!input || typeof input !== 'object') {
-    return null;
-  }
-  const candidate = input as Partial<EditableHost>;
-  const name = asString(candidate.name);
-  const rawBridgeHost = asString(candidate.bridgeHost);
+  const candidate = input !== null && typeof input === 'object'
+    ? input as Partial<EditableHost>
+    : null;
+  const rawBridgeHost = candidate && typeof candidate.bridgeHost === 'string'
+    ? candidate.bridgeHost.trim()
+    : '';
+  const rawBridgePort = candidate
+    && typeof candidate.bridgePort === 'number'
+    && Number.isFinite(candidate.bridgePort)
+    ? candidate.bridgePort
+    : DEFAULT_BRIDGE_PORT;
   const bridgePort = resolveEffectiveBridgePort({
     bridgeHost: rawBridgeHost,
-    bridgePort: asNumber(candidate.bridgePort, DEFAULT_BRIDGE_PORT),
+    bridgePort: rawBridgePort,
   });
   const bridgeHost = resolveNormalizedBridgeHost({
     bridgeHost: rawBridgeHost,
     bridgePort,
   });
-
-  if (!name || !bridgeHost) {
-    return null;
-  }
-
-  const relayHostId = asString(candidate.relayHostId);
-  const daemonHostId = asString(candidate.daemonHostId) || relayHostId;
-
-  return {
-    name,
+  const outcome = evalNetworkWasm<
+    { candidate: unknown; bridgeHost: string; bridgePort: number },
+    WasmShareHostOutcome
+  >('connection_share_normalize_host_fields', {
+    candidate: input ?? null,
     bridgeHost,
     bridgePort,
-    daemonHostId: daemonHostId || undefined,
-    sessionName: asString(candidate.sessionName),
-    authToken: asString(candidate.authToken),
-    relayHostId: relayHostId || undefined,
-    relayDeviceId: asString(candidate.relayDeviceId) || undefined,
-    tailscaleHost: asString(candidate.tailscaleHost) || undefined,
-    ipv6Host: asString(candidate.ipv6Host) || undefined,
-    ipv4Host: asString(candidate.ipv4Host) || undefined,
-    signalUrl: asString(candidate.signalUrl) || undefined,
-    transportMode:
-      candidate.transportMode === 'websocket' || candidate.transportMode === 'webrtc'
-        ? candidate.transportMode
-        : 'auto',
-    authType: 'password',
-    tags: asTags(candidate.tags),
-    pinned: candidate.pinned === true,
-    autoCommand: asString(candidate.autoCommand),
+  });
+  if (!outcome.valid || !outcome.host) {
+    return null;
+  }
+  const host = outcome.host;
+  return {
+    name: host.name,
+    bridgeHost: host.bridgeHost,
+    bridgePort: host.bridgePort,
+    daemonHostId: host.daemonHostId ?? undefined,
+    sessionName: host.sessionName,
+    authToken: host.authToken,
+    relayHostId: host.relayHostId ?? undefined,
+    relayDeviceId: host.relayDeviceId ?? undefined,
+    tailscaleHost: host.tailscaleHost ?? undefined,
+    ipv6Host: host.ipv6Host ?? undefined,
+    ipv4Host: host.ipv4Host ?? undefined,
+    signalUrl: host.signalUrl ?? undefined,
+    transportMode: host.transportMode,
+    authType: host.authType,
+    tags: host.tags,
+    pinned: host.pinned,
+    autoCommand: host.autoCommand,
     lastConnected: undefined,
     password: undefined,
     privateKey: undefined,
@@ -200,13 +184,14 @@ export function buildConnectionConfigSharePayload(options: {
   if (hosts.length === 0 || hosts.length !== sourceHosts.length) {
     throw new Error('invalid connection config share hosts');
   }
+  const actions = normalizeShareActions(options.quickActions, options.shortcutActions);
   return {
     kind: CONNECTION_SHARE_KIND,
     schemaVersion: CONNECTION_SHARE_SCHEMA_VERSION,
     exportedAt: options.exportedAt,
     hosts,
-    quickActions: normalizeQuickActions(options.quickActions),
-    shortcutActions: normalizeShortcutActions(options.shortcutActions),
+    quickActions: actions.quickActions,
+    shortcutActions: actions.shortcutActions,
   };
 }
 
@@ -298,9 +283,7 @@ export function parseConnectionConfigShareLink(input: string): ConnectionConfigS
   if (hosts.length !== rawHosts.length) {
     return { ok: false, error: 'connection share payload host is invalid' };
   }
-  const quickActions = normalizeQuickActions(candidate.quickActions);
-  const shortcutActions = normalizeShortcutActions(candidate.shortcutActions);
-
+  const actions = normalizeShareActions(candidate.quickActions, candidate.shortcutActions);
   return {
     ok: true,
     payload: {
@@ -308,12 +291,12 @@ export function parseConnectionConfigShareLink(input: string): ConnectionConfigS
       schemaVersion: CONNECTION_SHARE_SCHEMA_VERSION,
       exportedAt: candidate.exportedAt,
       hosts,
-      quickActions,
-      shortcutActions,
+      quickActions: actions.quickActions,
+      shortcutActions: actions.shortcutActions,
     },
     hosts,
     host: hosts[0]!,
-    quickActions,
-    shortcutActions,
+    quickActions: actions.quickActions,
+    shortcutActions: actions.shortcutActions,
   };
 }
