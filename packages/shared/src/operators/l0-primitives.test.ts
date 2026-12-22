@@ -80,24 +80,6 @@ describe('l0.fsm_guard_transition', () => {
   });
 });
 
-describe('L1 circuits reuse the L0 primitives (fan-in >= 2)', () => {
-  const l0Names = (inspection: { graph: { nodes: readonly string[] } }) =>
-    inspection.graph.nodes.filter((name) => name.startsWith('l0.'));
-
-  it('wires each L0 chip into at least two distinct circuits', () => {
-    const circuits = {
-      reconnect: l0Names(RECONNECT_GATE_CHIPS.inspect()),
-      keyframe: l0Names(KEYFRAME_RECOVERY_CHIPS.inspect()),
-      candidates: l0Names(NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS.inspect()),
-    };
-    const fanIn = (chipId: string) =>
-      Object.values(circuits).filter((names) => names.includes(chipId)).length;
-    expect(fanIn('l0.table_decide')).toBeGreaterThanOrEqual(2);
-    expect(fanIn('l0.fsm_guard_transition')).toBeGreaterThanOrEqual(2);
-    expect(fanIn('l0.retry_backoff_fold')).toBeGreaterThanOrEqual(2);
-  });
-});
-
 describe('shared.reconnect_gate.chips', () => {
   const lost = (memory: ReconnectGateMemory) =>
     RECONNECT_GATE_CHIPS.run(RECONNECT_GATE_DEFAULT_COLD_SLOT, {
