@@ -1000,11 +1000,12 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             active.last_heartbeat_at_ms.store(encoder_pool::current_epoch_ms(), Ordering::Relaxed);
                         }
                     }
-                    let _ = encoder_pool::apply_global_network_priority(
+                    let _ = encoder_pool::apply_encoder_network_priority_for_stream(
                         &state,
+                        &sid,
                         primary_net,
                         updated_at_ms,
-                        Some((&out_tx, &sid)),
+                        (&out_tx, &sid),
                     )
                     .await;
                 } else {

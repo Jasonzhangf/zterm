@@ -871,7 +871,7 @@ pub const APP_WINDOW_CAPTURE_AVAILABLE: bool = !cfg!(target_os = "linux");
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::CaptureVtSession;
+pub use linux::{ensure_live_x11_display, try_reclaim_stale_x11_slot, CaptureVtSession};
 
 #[cfg(target_os = "windows")]
 mod windows;

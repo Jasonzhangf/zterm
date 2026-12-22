@@ -1,4 +1,5 @@
 use crate::virtual_stage::DesktopStageManager;
+use pipeline_runtime::operators::{arith, cmp, mux};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -368,34 +369,7 @@ pub(crate) async fn apply_global_network_priority(
         for (key, cap) in caps {
             let (lan_max_bps, lan_max_fps, lan_count) =
                 lan_stats_by_key.get(&key).copied().unwrap_or((0, 0, 0));
-            match active.primary_network {
-                EncoderNetworkClass::Lan => {
-                    let target_bps = if lan_max_bps > 0 {
-                        lan_max_bps
-                    } else {
-                        cap.max_bitrate_bps()
-                    };
-                    let target_fps = if lan_max_fps > 0 {
-                        lan_max_fps
-                    } else {
-                        cap.max_fps()
-                    };
-                    cap.set_lan_direct(true);
-                    cap.set_encoder_priority_mode(1);
-                    if lan_count > 0 {
-                        cap.set_lan_subscribers(lan_count);
-                    }
-                    cap.apply_congestion_encoding_with_scale(target_bps, target_fps, 100);
-                }
-                EncoderNetworkClass::Wan => {
-                    let (cur_bps, cur_fps, _) = cap.applied_encoding();
-                    let wan_bps = cur_bps.min(4_000_000).max(1_200_000);
-                    let wan_fps = cur_fps.min(30).max(15);
-                    cap.set_lan_direct(false);
-                    cap.set_encoder_priority_mode(2);
-                    cap.apply_congestion_encoding_with_scale(wan_bps, wan_fps, 100);
-                }
-            }
+            apply_network_priority_to_capture(&cap, active.primary_network, lan_max_bps, lan_max_fps, lan_count);
         }
     }
 
@@ -446,6 +420,137 @@ pub(crate) async fn apply_global_network_priority(
     }
 
     active
+}
+
+fn apply_network_priority_to_capture(
+    cap: &Arc<CaptureVtSession>,
+    primary_net: EncoderNetworkClass,
+    lan_max_bps: u32,
+    lan_max_fps: u32,
+    lan_count: usize,
+) {
+    let is_lan = cmp::eq(primary_net, EncoderNetworkClass::Lan);
+    let (cur_bps, cur_fps, _) = cap.applied_encoding();
+    let lan_bps = mux::mux2(cmp::gt(lan_max_bps, 0), lan_max_bps, cap.max_bitrate_bps());
+    let lan_fps = mux::mux2(cmp::gt(lan_max_fps, 0), lan_max_fps, cap.max_fps());
+    let wan_bps = arith::clamp_u32(cur_bps, 1_200_000, 4_000_000);
+    let wan_fps = arith::clamp_u32(cur_fps, 15, 30);
+    let target_bps = mux::mux2(is_lan, lan_bps, wan_bps);
+    let target_fps = mux::mux2(is_lan, lan_fps, wan_fps);
+    let mode = mux::mux2(is_lan, 1u8, 2u8);
+    cap.set_lan_direct(is_lan);
+    cap.set_encoder_priority_mode(mode);
+    let _ = mux::mux2_lazy(
+        is_lan && cmp::gt(lan_count, 0),
+        (),
+        |_| cap.set_lan_subscribers(lan_count),
+        |_| (),
+    );
+    cap.apply_congestion_encoding_with_scale(target_bps, target_fps, 100);
+}
+
+pub(crate) async fn apply_encoder_network_priority_for_stream(
+    state: &Arc<AppState>,
+    stream_id: &str,
+    primary_net: EncoderNetworkClass,
+    updated_at_ms: u64,
+    requester: (&OutboundWsTx, &str),
+) -> bool {
+    let target_key = {
+        let guard = state.active_streams.lock().await;
+        guard.get(stream_id).map(|s| s.encoder_key)
+    };
+    let Some(target_key) = target_key else {
+        let _ = requester.0.send(serde_json::json!({
+            "type": "remote-window-encoder-priority-result",
+            "payload": {
+                "streamId": requester.1,
+                "ok": false,
+                "primaryNetwork": primary_net.as_str(),
+                "reason": "stream not found",
+                "global": false,
+            }
+        }));
+        return false;
+    };
+
+    let effective_ts = mux::mux2(cmp::gt(updated_at_ms, 0), updated_at_ms, current_epoch_ms());
+
+    {
+        let mut prio = state.encoder_priority.lock().await;
+        let entry = prio.entry(target_key).or_default();
+        entry.primary_network = Some(primary_net);
+        entry.user_quality_leader_stream_id = None;
+    }
+
+    reconcile_all_encoders(state).await;
+
+    let (lan_max_bps, lan_max_fps, lan_count) = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .values()
+            .filter(|s| s.encoder_key == target_key && !s.video_paused && s.network_tier.is_lan())
+            .fold((0u32, 0u32, 0usize), |acc, s| {
+                (acc.0.max(s.demand.bitrate_bps), acc.1.max(s.demand.fps), acc.2 + 1)
+            })
+    };
+
+    let cap = {
+        let encoders = state.shared_encoders.lock().await;
+        encoders.get(&target_key).map(Arc::clone)
+    };
+    let _ = cap.as_ref().map(|c| {
+        apply_network_priority_to_capture(c, primary_net, lan_max_bps, lan_max_fps, lan_count)
+    });
+
+    tracing::info!(
+        stream_id,
+        primary_network = primary_net.as_str(),
+        updated_at_ms = effective_ts,
+        target_pid = target_key.target_pid,
+        target_window_id = target_key.target_window_id,
+        "applied per-unit network priority policy"
+    );
+
+    let targets: Vec<(String, OutboundWsTx)> = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .iter()
+            .filter(|(_, s)| s.encoder_key == target_key)
+            .map(|(sid, s)| (sid.clone(), s.out_tx.clone()))
+            .collect()
+    };
+    let notified_requester = targets.iter().fold(false, |seen, (sid, tx)| {
+        let _ = tx.send(serde_json::json!({
+            "type": "remote-window-encoder-priority-result",
+            "payload": {
+                "streamId": sid,
+                "ok": true,
+                "primaryNetwork": primary_net.as_str(),
+                "updatedAtMs": effective_ts,
+                "global": false,
+            }
+        }));
+        seen || (!requester.1.is_empty() && requester.1 == sid)
+    });
+    let _ = mux::mux2_lazy(
+        !notified_requester,
+        (),
+        |_| {
+            let _ = requester.0.send(serde_json::json!({
+                "type": "remote-window-encoder-priority-result",
+                "payload": {
+                    "streamId": requester.1,
+                    "ok": true,
+                    "primaryNetwork": primary_net.as_str(),
+                    "updatedAtMs": effective_ts,
+                    "global": false,
+                }
+            }));
+        },
+        |_| (),
+    );
+    true
 }
 
 #[derive(Debug, Clone, Default)]

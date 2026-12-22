@@ -80,24 +80,49 @@ fn command_in_path(bin: &str) -> bool {
     std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file())
 }
 
+fn is_x11_socket_live_path(path: &Path) -> bool {
+    std::os::unix::net::UnixStream::connect(path).is_ok()
+}
+
+fn is_x11_socket_live(num: u32) -> bool {
+    let sock = format!("/tmp/.X11-unix/X{num}");
+    is_x11_socket_live_path(Path::new(&sock))
+}
+
+fn resolve_xvfb_bin() -> Option<&'static str> {
+    if command_in_path("Xvfb") {
+        Some("Xvfb")
+    } else if Path::new("/usr/bin/Xvfb").is_file() {
+        Some("/usr/bin/Xvfb")
+    } else {
+        None
+    }
+}
+
 fn ensure_managed_xvfb() -> Option<String> {
-    if Path::new("/tmp/.X11-unix/X99").exists() {
+    if is_x11_socket_live(99) {
         return Some(":99".to_string());
     }
-    if !command_in_path("Xvfb") {
-        return None;
-    }
+    let xvfb_bin = resolve_xvfb_bin()?;
     let lock = MANAGED_XVFB.get_or_init(|| Mutex::new(None));
     let mut guard = lock.lock().unwrap();
     if let Some(ref mut child) = *guard {
         if let Ok(None) = child.try_wait() {
-            if Path::new("/tmp/.X11-unix/X99").exists() {
+            if is_x11_socket_live(99) {
                 return Some(":99".to_string());
             }
         }
     }
-    let child = Command::new("Xvfb")
-        .args([":99", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"])
+    let stale_sock = Path::new("/tmp/.X11-unix/X99");
+    if stale_sock.exists() && !is_x11_socket_live_path(stale_sock) {
+        let _ = std::fs::remove_file(stale_sock);
+    }
+    let stale_lock = Path::new("/tmp/.X99-lock");
+    if stale_lock.exists() {
+        let _ = std::fs::remove_file(stale_lock);
+    }
+    let child = Command::new(xvfb_bin)
+        .args([":99", "-screen", "0", "1920x1080x24", "-ac", "-nolisten", "tcp"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -105,7 +130,7 @@ fn ensure_managed_xvfb() -> Option<String> {
         .ok()?;
     *guard = Some(child);
     for _ in 0..20 {
-        if Path::new("/tmp/.X11-unix/X99").exists() {
+        if is_x11_socket_live(99) {
             return Some(":99".to_string());
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -113,17 +138,18 @@ fn ensure_managed_xvfb() -> Option<String> {
     None
 }
 
-fn discover_live_x11_display() -> String {
+fn find_existing_live_x11_display() -> Option<String> {
     if let Ok(disp) = std::env::var("DISPLAY") {
         let trimmed = disp.trim();
         if !trimmed.is_empty() {
-            if let Some(num) = trimmed.strip_prefix(':').and_then(|s| s.split('.').next()) {
-                let sock = format!("/tmp/.X11-unix/X{num}");
-                if Path::new(&sock).exists() {
-                    return trimmed.to_string();
+            if let Some(num_str) = trimmed.strip_prefix(':').and_then(|s| s.split('.').next()) {
+                if let Ok(num) = num_str.parse::<u32>() {
+                    if is_x11_socket_live(num) {
+                        return Some(trimmed.to_string());
+                    }
                 }
             } else {
-                return trimmed.to_string();
+                return Some(trimmed.to_string());
             }
         }
     }
@@ -134,16 +160,40 @@ fn discover_live_x11_display() -> String {
             let s = name.to_string_lossy();
             if let Some(rest) = s.strip_prefix('X') {
                 if let Ok(n) = rest.parse::<u32>() {
-                    nums.push(n);
+                    if is_x11_socket_live(n) {
+                        nums.push(n);
+                    }
                 }
             }
         }
     }
     nums.sort_unstable();
-    if let Some(n) = nums.first() {
-        return format!(":{n}");
+    nums.first().map(|n| format!(":{n}"))
+}
+
+pub fn ensure_live_x11_display() -> Option<String> {
+    find_existing_live_x11_display().or_else(ensure_managed_xvfb)
+}
+
+pub fn try_reclaim_stale_x11_slot(num: u32) -> bool {
+    let sock_path = format!("/tmp/.X11-unix/X{num}");
+    let sock = Path::new(&sock_path);
+    if sock.exists() {
+        if is_x11_socket_live_path(sock) {
+            return false;
+        }
+        let _ = std::fs::remove_file(sock);
     }
-    ensure_managed_xvfb().unwrap_or_else(|| ":99".to_string())
+    let lock_path = format!("/tmp/.X{num}-lock");
+    let lock = Path::new(&lock_path);
+    if lock.exists() {
+        let _ = std::fs::remove_file(lock);
+    }
+    true
+}
+
+fn discover_live_x11_display() -> String {
+    ensure_live_x11_display().unwrap_or_else(|| ":99".to_string())
 }
 
 fn discover_xauthority() -> Option<String> {
@@ -921,5 +971,27 @@ impl Drop for CaptureVtSession {
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod x11_socket_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_stale_unix_socket_and_accepts_live_listener() {
+        let dir = std::env::temp_dir().join(format!("zterm-x11-sock-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock_path = dir.join("X100");
+        {
+            let listener = std::os::unix::net::UnixListener::bind(&sock_path).unwrap();
+            assert!(is_x11_socket_live_path(&sock_path));
+            drop(listener);
+        }
+        // Socket file still exists after listener drops, so connect must report stale/false.
+        assert!(sock_path.exists());
+        assert!(!is_x11_socket_live_path(&sock_path));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

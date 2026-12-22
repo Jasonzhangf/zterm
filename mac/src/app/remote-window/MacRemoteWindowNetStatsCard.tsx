@@ -107,7 +107,7 @@ export function MacRemoteWindowNetStatsCard({
         <div
           data-testid="mac-net-stats-priority-group"
           role="group"
-          aria-label="网络主策略（全局同步）"
+          aria-label="当前单元网络策略"
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -116,7 +116,7 @@ export function MacRemoteWindowNetStatsCard({
             borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
           }}
         >
-          <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.78 }}>网络主策略（全局同步）</span>
+          <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.78, textShadow: 'none' }}>当前单元网络策略</span>
           <div style={{ display: 'flex', gap: 4 }}>
             {NETWORK_PRIORITY_OPTIONS.map((opt) => {
               const active = activeNetworkPriority === opt.id;
@@ -135,9 +135,12 @@ export function MacRemoteWindowNetStatsCard({
                     padding: '0 8px',
                     borderRadius: 8,
                     fontSize: 11,
-                    fontWeight: active ? 650 : 500,
+                    fontWeight: active ? 600 : 500,
                     whiteSpace: 'nowrap',
                     cursor: 'pointer',
+                    textShadow: 'none',
+                    boxShadow: 'none',
+                    WebkitFontSmoothing: 'antialiased',
                     background: active ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
                     color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
                     border: active

@@ -53,12 +53,17 @@ pub fn set_active_x11_display(display: Option<String>) {
     }
 }
 
+fn is_x11_socket_live(num: u32) -> bool {
+    let sock = format!("/tmp/.X11-unix/X{num}");
+    std::os::unix::net::UnixStream::connect(std::path::Path::new(&sock)).is_ok()
+}
+
 fn discover_live_x11_display() -> String {
     if let Some(lock) = ACTIVE_X11_DISPLAY_OVERRIDE.get() {
         if let Ok(guard) = lock.lock() {
             if let Some(ref disp) = *guard {
-                if let Some(num) = disp.strip_prefix(':').and_then(|s| s.split('.').next()) {
-                    if std::path::Path::new(&format!("/tmp/.X11-unix/X{num}")).exists() {
+                if let Some(num) = disp.strip_prefix(':').and_then(|s| s.split('.').next()).and_then(|s| s.parse::<u32>().ok()) {
+                    if is_x11_socket_live(num) {
                         return disp.clone();
                     }
                 }
@@ -68,7 +73,15 @@ fn discover_live_x11_display() -> String {
     if let Ok(disp) = std::env::var("DISPLAY") {
         let trimmed = disp.trim();
         if !trimmed.is_empty() {
-            return trimmed.to_string();
+            if let Some(num_str) = trimmed.strip_prefix(':').and_then(|s| s.split('.').next()) {
+                if let Ok(num) = num_str.parse::<u32>() {
+                    if is_x11_socket_live(num) {
+                        return trimmed.to_string();
+                    }
+                }
+            } else {
+                return trimmed.to_string();
+            }
         }
     }
     let mut nums: Vec<u32> = Vec::new();
@@ -78,7 +91,9 @@ fn discover_live_x11_display() -> String {
             let s = name.to_string_lossy();
             if let Some(rest) = s.strip_prefix('X') {
                 if let Ok(n) = rest.parse::<u32>() {
-                    nums.push(n);
+                    if is_x11_socket_live(n) {
+                        nums.push(n);
+                    }
                 }
             }
         }

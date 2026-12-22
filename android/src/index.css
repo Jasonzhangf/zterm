@@ -978,3 +978,9 @@ html[data-zterm-pip="1"] [data-testid="terminal-corner-actions"],
 html[data-zterm-pip="1"] [data-testid="terminal-status-strip"] {
   display: none !important;
 }
+
+/* Keep Network HUD text razor-sharp without skeuomorphic drop-shadow ghosting */
+[data-testid="remote-window-network-hud"],
+[data-testid="remote-window-network-hud"] button {
+  text-shadow: none !important;
+}

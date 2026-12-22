@@ -288,7 +288,7 @@ export function useRemoteWindowControlMessages({
           updatedAtMs?: number;
           global?: boolean;
         };
-        if (p?.ok && (p.global || (p.streamId && p.streamId === activeStreamIdRef.current))) {
+        if (p?.ok && p.streamId && p.streamId === activeStreamIdRef.current) {
           if (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan') {
             const ts = typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0;
             onNetworkPriorityUpdatedRef.current?.(p.primaryNetwork, ts);

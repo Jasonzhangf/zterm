@@ -636,13 +636,6 @@ export class MacRemoteWindowClient {
       return;
     }
     this.setSnapshot({ hostStreamControl: normalized });
-    const cs = normalized?.currentState as { networkPriority?: unknown; networkPriorityUpdatedAtMs?: unknown } | undefined;
-    if (cs && (cs.networkPriority === 'lan' || cs.networkPriority === 'wan')) {
-      const ts = typeof cs.networkPriorityUpdatedAtMs === 'number' && Number.isFinite(cs.networkPriorityUpdatedAtMs)
-        ? cs.networkPriorityUpdatedAtMs
-        : 0;
-      this.syncGlobalNetworkPriority(cs.networkPriority, ts);
-    }
   }
 
   setGlobalNetworkPriorityChangeHandler(
@@ -1412,13 +1405,12 @@ export class MacRemoteWindowClient {
       activeNetworkPriority: primaryNetwork,
       activeNetworkPriorityUpdatedAtMs: updatedAtMs,
     });
-    this.onGlobalNetworkPriorityChange?.(primaryNetwork, updatedAtMs);
     if (this.snapshot.streamId && this.snapshot.phase === 'streaming') {
       this.transport.sendRawJson({
         type: 'remote-window-encoder-priority-request',
         payload: { streamId: this.snapshot.streamId, primaryNetwork, updatedAtMs },
       });
-      this.recordHistory('mode', primaryNetwork === 'lan' ? '已切换：局域网为主（全局同步）' : '已切换：广域网为主（全局同步）');
+      this.recordHistory('mode', primaryNetwork === 'lan' ? '已切换：局域网优先（当前单元）' : '已切换：广域网优先（当前单元）');
       return;
     }
     if (this.snapshot.activeTarget) {
@@ -2376,7 +2368,7 @@ export class MacRemoteWindowClient {
         } | undefined;
         if (!p?.ok) return;
         const matchesStream = Boolean(p.streamId && p.streamId === this.snapshot.streamId);
-        if (!p.global && !matchesStream) return;
+        if (!matchesStream) return;
         if (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan') {
           const ts = typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0;
           this.syncGlobalNetworkPriority(p.primaryNetwork, ts);
