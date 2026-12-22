@@ -63,6 +63,11 @@ use zterm_network::connection_config_share::{
     ConnectionShareNormalizeActionsRequest, ConnectionShareNormalizeHostRequest,
     DEFAULT_CONNECTION_SHARE_COLD_POLICY,
 };
+use zterm_network::bridge_endpoint::{
+    bridge_endpoint_normalize_port_chips, bridge_endpoint_resolve_plain_chips,
+    BridgeEndpointNormalizePortRequest, BridgeEndpointResolvePlainRequest,
+    DEFAULT_BRIDGE_ENDPOINT_COLD_POLICY,
+};
 use zterm_network::traversal_config::{
     traversal_config_allowed_auto_ws_candidate_chips, traversal_config_direct_ice_servers_chips,
     traversal_config_endpoint_matches_daemon_chips, traversal_config_infer_direct_path_chips,
@@ -986,6 +991,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: ConnectionShareNormalizeHostRequest = parse(req)?;
             let out = connection_share_normalize_host_chips()
                 .run(&DEFAULT_CONNECTION_SHARE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "bridge_endpoint_normalize_port" => {
+            let req: BridgeEndpointNormalizePortRequest = parse(req)?;
+            let out = bridge_endpoint_normalize_port_chips()
+                .run(&DEFAULT_BRIDGE_ENDPOINT_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "bridge_endpoint_resolve_plain" => {
+            let req: BridgeEndpointResolvePlainRequest = parse(req)?;
+            let out = bridge_endpoint_resolve_plain_chips()
+                .run(&DEFAULT_BRIDGE_ENDPOINT_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_is_expired" => {
