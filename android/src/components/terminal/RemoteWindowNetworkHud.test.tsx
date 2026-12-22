@@ -128,4 +128,46 @@ describe('RemoteWindowNetworkHud quick controls', () => {
     expect(screen.getByText(/58 FPS/)).toBeTruthy();
     expect(screen.queryByText(/解码 60/)).toBeNull();
   });
+
+  it('renders global network priority segmented switch with unambiguous active state', () => {
+    const onSelectNetworkPriority = vi.fn();
+    const { rerender } = render(
+      <RemoteWindowNetworkHud
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={null}
+        targetBitrateBps={null}
+        activeNetworkPriority="wan"
+        onSelectNetworkPriority={onSelectNetworkPriority}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const lanBtn = screen.getByTestId('remote-window-network-hud-priority-lan');
+    const wanBtn = screen.getByTestId('remote-window-network-hud-priority-wan');
+    expect(lanBtn.textContent).toBe('局域网优先');
+    expect(wanBtn.textContent).toBe('广域网优先');
+    expect(lanBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(wanBtn.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(lanBtn);
+    expect(onSelectNetworkPriority).toHaveBeenCalledWith('lan');
+
+    rerender(
+      <RemoteWindowNetworkHud
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={null}
+        targetBitrateBps={null}
+        activeNetworkPriority="lan"
+        onSelectNetworkPriority={onSelectNetworkPriority}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('remote-window-network-hud-priority-lan').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('remote-window-network-hud-priority-wan').getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-priority-wan'));
+    expect(onSelectNetworkPriority).toHaveBeenCalledWith('wan');
+  });
 });

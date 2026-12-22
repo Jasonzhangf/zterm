@@ -1446,7 +1446,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         sample={state.streamStatus === 'error' && !receiverMediaStream ? null : lastStatsSample} renderedFps={renderedFps} frameSize={receiverFrameSize} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null}
         preference={qualitySettings.preference} onPreferenceChange={(next) => commitQualitySettings({ preference: next, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })}
         bitrateTier={bitrateTier} onBitrateTierChange={toolbarProps?.onSelectQualityDirection}
-        networkRouteControls={networkRouteControls} videoRouteMode={videoRouteMode}
+        networkRouteControls={networkRouteControls} videoRouteMode={videoRouteMode} activeNetworkPriority={runtimeStatus.activeNetworkPriority} onSelectNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
         onVideoRouteModeChange={(nextMode) => { setVideoRouteMode(nextMode); pendingIceTransportPolicyRef.current = nextMode === 'relay' ? 'relay' : 'all'; if (state.phase === 'targetLocked') startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current); }}
         onOpenSettings={() => { setNetworkHudOpen(false); if (!streamStatusOpen) toggleStreamStatus(); }} onClose={() => setNetworkHudOpen(false)} /> : null}
       {renderProjection.showFloatingResizeHandles ? (
@@ -1508,8 +1508,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       {startRefusedReason ? <div role="alert" data-testid="remote-window-start-refused" style={{ position: 'fixed', top: 60, left: 16, right: 16, zIndex: 10000, background: '#182230', color: '#fff', padding: 12 }}>{startRefusedReason}</div> : null}
       <RemoteWindowRuntimeStatusOverlays
         backgroundReconnectMessage={runtimeStatus.backgroundReconnectMessage} showReconnectingBadge={state.phase === 'targetLocked'}
-        networkPriorityPrompt={runtimeStatus.networkPriorityPrompt} activeNetworkPriority={runtimeStatus.activeNetworkPriority}
-        onToggleNetworkPriority={runtimeStatus.handleToggleNetworkPriority} onChooseNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
+        networkPriorityPrompt={runtimeStatus.networkPriorityPrompt} onChooseNetworkPriority={runtimeStatus.handleChooseNetworkPriority}
       />
       <RemoteWindowFloatingEntryButtons
         embedded={embedded || workspacePane} browserEntryEnabled={browserEntryEnabled} phase={state.phase} bottomInsetPx={bottomInsetPx}

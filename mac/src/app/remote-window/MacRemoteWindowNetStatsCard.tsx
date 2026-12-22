@@ -48,6 +48,11 @@ export interface MacRemoteWindowLocalInterface {
   kind: string;
 }
 
+const NETWORK_PRIORITY_OPTIONS: readonly { readonly id: 'lan' | 'wan'; readonly label: string }[] = [
+  { id: 'lan', label: '局域网优先' },
+  { id: 'wan', label: '广域网优先' },
+];
+
 export interface MacRemoteWindowNetStatsCardProps {
   style: CSSProperties;
   netStats: MacRemoteWindowNetStats | null;
@@ -58,6 +63,8 @@ export interface MacRemoteWindowNetStatsCardProps {
   history: readonly MacConnectionHistoryEntry[];
   localInterfaces?: readonly MacRemoteWindowLocalInterface[];
   onSelectLocalIp?: (ip: string | null) => void;
+  activeNetworkPriority?: 'lan' | 'wan';
+  onSelectNetworkPriority?: (next: 'lan' | 'wan') => void;
 }
 
 export function MacRemoteWindowNetStatsCard({
@@ -70,6 +77,8 @@ export function MacRemoteWindowNetStatsCard({
   history,
   localInterfaces = [],
   onSelectLocalIp,
+  activeNetworkPriority = 'wan',
+  onSelectNetworkPriority,
 }: MacRemoteWindowNetStatsCardProps) {
   const presetMeta = REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset];
   return (
@@ -94,6 +103,55 @@ export function MacRemoteWindowNetStatsCard({
       }}
     >
       <strong style={{ fontSize: 13 }}>实时网络状态</strong>
+      {onSelectNetworkPriority ? (
+        <div
+          data-testid="mac-net-stats-priority-group"
+          role="group"
+          aria-label="网络主策略（全局同步）"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            paddingBottom: 6,
+            borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
+          }}
+        >
+          <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.78 }}>网络主策略（全局同步）</span>
+          <div style={{ display: 'flex', gap: 4 }}>
+            {NETWORK_PRIORITY_OPTIONS.map((opt) => {
+              const active = activeNetworkPriority === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`mac-net-stats-priority-${opt.id}`}
+                  aria-pressed={active}
+                  onClick={() => onSelectNetworkPriority(opt.id)}
+                  style={{
+                    flex: '1 1 0',
+                    minWidth: 0,
+                    minHeight: 28,
+                    height: 28,
+                    padding: '0 8px',
+                    borderRadius: 8,
+                    fontSize: 11,
+                    fontWeight: active ? 650 : 500,
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                    background: active ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                    color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
+                    border: active
+                      ? '1px solid transparent'
+                      : '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <span style={{ opacity: 0.75 }}>下行带宽</span>
         <span>{netStats ? `${(netStats.downlinkBps / 1_000_000).toFixed(2)} Mbps` : '--'}</span>
