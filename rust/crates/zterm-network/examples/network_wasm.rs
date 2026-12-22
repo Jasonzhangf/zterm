@@ -232,6 +232,13 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::cli_app_messaging::{
+    cli_app_messaging_cli_error_code_chips, cli_app_messaging_file_chunk_step_chips,
+    cli_app_messaging_file_start_continuation_chips, cli_app_messaging_frame_exit_code_chips,
+    CliAppCliErrorCodeRequest, CliAppFileChunkStepOutput, CliAppFileChunkStepRequest,
+    CliAppFileStartContinuationOutput, CliAppFileStartContinuationRequest,
+    CliAppFrameExitCodeRequest, DEFAULT_CLI_APP_MESSAGING_COLD_POLICY,
+};
 use zterm_network::cli_account_client::{
     cli_account_client_http_response_gate_chips, cli_account_client_relay_url_validate_chips,
     cli_account_client_slot_http_action_chips, cli_account_client_slot_server_error_chips,
@@ -1602,6 +1609,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_account_client_relay_url_validate" => {
             let r: CliAccountRelayUrlValidateRequest = parse(req)?;
             let out: CliAccountRelayUrlValidateOutput = cli_account_client_relay_url_validate_chips().run(&DEFAULT_CLI_ACCOUNT_CLIENT_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_app_messaging_cli_error_code" => {
+            let r: CliAppCliErrorCodeRequest = parse(req)?;
+            let out: String = cli_app_messaging_cli_error_code_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_app_messaging_frame_exit_code" => {
+            let r: CliAppFrameExitCodeRequest = parse(req)?;
+            let out: i64 = cli_app_messaging_frame_exit_code_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_app_messaging_file_start_continuation" => {
+            let r: CliAppFileStartContinuationRequest = parse(req)?;
+            let out: CliAppFileStartContinuationOutput = cli_app_messaging_file_start_continuation_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_app_messaging_file_chunk_step" => {
+            let r: CliAppFileChunkStepRequest = parse(req)?;
+            let out: CliAppFileChunkStepOutput = cli_app_messaging_file_chunk_step_chips().run(&DEFAULT_CLI_APP_MESSAGING_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_mirror_effective_bounds" => {
