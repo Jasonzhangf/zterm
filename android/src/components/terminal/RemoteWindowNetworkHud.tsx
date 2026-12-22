@@ -50,6 +50,11 @@ const HUD_NETWORK_PRIORITY_OPTIONS: readonly { readonly id: 'lan' | 'wan'; reado
   { id: 'wan', label: '广域网优先' },
 ];
 
+const HUD_STREAM_ISOLATION_OPTIONS: readonly { readonly id: 'shared' | 'solo'; readonly label: string; readonly isSolo: boolean }[] = [
+  { id: 'shared', label: '共享组合', isSolo: false },
+  { id: 'solo', label: '独立单流', isSolo: true },
+];
+
 const HUD_TIER_OPTIONS: readonly { readonly id: RemoteWindowBitrateTier; readonly label: string }[] = [
   { id: 'ultra-good', label: '高清' },
   { id: 'good', label: '均衡' },
@@ -129,7 +134,15 @@ export function RemoteWindowNetworkHud({
   const rtt = typeof sample?.rttMs === 'number' && Number.isFinite(sample.rttMs)
     ? `${Math.round(sample.rttMs)} ms`
     : '--';
-  const hasQuickControls = Boolean(onSelectNetworkPriority || onBitrateTierChange || onPreferenceChange || networkRouteControls || onVideoRouteModeChange || onOpenSettings);
+  const hasQuickControls = Boolean(
+    onSelectNetworkPriority
+    || networkRouteControls?.streamIsolation
+    || onBitrateTierChange
+    || onPreferenceChange
+    || networkRouteControls
+    || onVideoRouteModeChange
+    || onOpenSettings,
+  );
   const resolvedPath = networkRouteControls?.resolvedPath ?? '';
   const controlProjection = projectControlConnectionRoute(resolvedPath);
   const videoProjection = projectVideoConnectionRoute(sample, videoRouteMode);
@@ -213,6 +226,30 @@ export function RemoteWindowNetworkHud({
                       data-testid={`remote-window-network-hud-priority-${opt.id}`}
                       aria-pressed={active}
                       onClick={() => onSelectNetworkPriority(opt.id)}
+                      style={hudPillStyle(active)}
+                    >
+                      {opt.label}
+                    </AmbientButton>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {networkRouteControls?.streamIsolation ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--zterm-panel-muted)', textShadow: 'none' }}>当前码流模式</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {HUD_STREAM_ISOLATION_OPTIONS.map((opt) => {
+                  const active = networkRouteControls.streamIsolation!.isSolo === opt.isSolo;
+                  return (
+                    <AmbientButton
+                      key={opt.id}
+                      type="button"
+                      data-testid={`remote-window-network-hud-isolation-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (!active) networkRouteControls.streamIsolation!.onToggle();
+                      }}
                       style={hudPillStyle(active)}
                     >
                       {opt.label}

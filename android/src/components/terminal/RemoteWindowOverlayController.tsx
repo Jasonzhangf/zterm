@@ -1472,7 +1472,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           displayOrientation={displayOrientation}
           onToggleOrientation={toolbarProps?.onToggleOrientation}
           landscapeFloating={landscapeFullscreen}
-          activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets}
+          activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets} browserOnly={browserOnly}
           imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={effectivePasteShortcut}
           quickBarExpanded={quickBarExpanded} onToggleQuickBar={() => setQuickBarExpanded((v) => !v)}
           quickBarPillButtonRef={quickBarPill.buttonRef} quickBarPillHandlers={quickBarPill.handlers}

@@ -32,7 +32,7 @@ pub struct LinuxBrowserScaleRule {
 // @table:decisions object=LinuxBrowserPolicy module=linux_browser_policy
 pub const LINUX_BROWSER_SCALE_RULES: &[LinuxBrowserScaleRule] = &[
     LinuxBrowserScaleRule {
-        min_width_for_2x: 720,
+        min_width_for_2x: 640,
         min_logical_w: 320,
         min_logical_h: 240,
     },
@@ -189,6 +189,15 @@ mod tests {
         assert_eq!((plan.logical_w, plan.logical_h), (640, 400));
         assert!(plan.user_agent.contains("Android 14"));
         assert!(plan.user_agent.contains("Mobile"));
+
+        // Portrait 676x1280 and 824x1230 containers render crisp 2x mobile layout.
+        let portrait_676 = resolve_linux_browser_launch_plan(676, 1280, 0);
+        assert_eq!(portrait_676.scale_factor, 2);
+        assert_eq!((portrait_676.logical_w, portrait_676.logical_h), (338, 640));
+
+        let portrait_824 = resolve_linux_browser_launch_plan(824, 1230, 0);
+        assert_eq!(portrait_824.scale_factor, 2);
+        assert_eq!((portrait_824.logical_w, portrait_824.logical_h), (412, 614));
 
         // Zero inputs fall back to table defaults.
         assert_eq!(resolve_linux_virtual_display_size(0, 0), (720, 1280));

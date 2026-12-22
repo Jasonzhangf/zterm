@@ -169,17 +169,32 @@ export function measureStreamContainerViewport(el?: HTMLElement | null): { width
     return { width: el.clientWidth, height: el.clientHeight };
   }
   if (typeof document !== 'undefined') {
-    const candidate = document.querySelector<HTMLElement>(
-      '[data-testid="workspace-stream-pane"], [data-testid="remote-window-stage"]',
+    const candidates = document.querySelectorAll<HTMLElement>(
+      '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
     );
-    if (candidate && candidate.clientWidth > 100 && candidate.clientHeight > 100) {
-      return { width: candidate.clientWidth, height: candidate.clientHeight };
+    let best: { width: number; height: number; area: number } | null = null;
+    for (const candidate of Array.from(candidates)) {
+      const width = candidate.clientWidth;
+      const height = candidate.clientHeight;
+      if (width > 100 && height > 100) {
+        const area = width * height;
+        if (!best || area > best.area) {
+          best = { width, height, area };
+        }
+      }
+    }
+    if (best) {
+      return { width: best.width, height: best.height };
     }
   }
   if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
-    return { width: window.innerWidth, height: window.innerHeight };
+    const isPortraitPhone = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+    return {
+      width: window.innerWidth,
+      height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
+    };
   }
-  return { width: 412, height: 915 };
+  return { width: 412, height: 614 };
 }
 
 export function computePhoneVirtualDisplaySize(
