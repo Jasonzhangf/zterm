@@ -1,10 +1,9 @@
+import type { RemoteWindowStreamTargetManifest } from '@zterm/shared';
 import {
-  evaluateEnabledOpsTable,
-  evaluateFsmTable,
-  type FsmEnabledOpRow,
-  type FsmTransitionRow,
-  type RemoteWindowStreamTargetManifest,
-} from '@zterm/shared';
+  runMacAppStreamModeEnabledOpsChip,
+  runMacAppStreamModeTransitionChip,
+  type MacAppStreamEnabledOpRow,
+} from '../../operators/mac-app-stream-mode-chips';
 
 export interface MacRemoteTiledSlotSpec {
   targetId: string;
@@ -71,13 +70,7 @@ export type MacAppStreamModeAction =
   | { type: 'EXIT_PANEL_ADJUST' }
   | { type: 'SYNC_EXTERNAL_MODE'; isAppMode: boolean };
 
-type MacAppModeTableMemory = MacAppStreamModeState & { state: MacAppStreamMode };
-
-export const MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
-  MacAppStreamMode,
-  MacAppModeTableMemory,
-  MacAppStreamModeOp
->[] = [
+export const MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE: readonly MacAppStreamEnabledOpRow[] = [
   { op: 'openPicker', allowedStates: '*', disabledReason: 'picker unavailable' },
   { op: 'toggleDraftApp', allowedStates: ['AppPickerOpen'], disabledReason: 'picker closed' },
   { op: 'cancelPicker', allowedStates: ['AppPickerOpen'], disabledReason: 'picker closed' },
@@ -87,126 +80,6 @@ export const MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   { op: 'switchToDesktop', allowedStates: '*', disabledReason: 'cannot switch to desktop' },
   { op: 'enterPanelAdjust', allowedStates: ['AppStreaming'], disabledReason: 'panel adjust only in AppStreaming' },
   { op: 'exitPanelAdjust', allowedStates: ['PanelAdjust'], disabledReason: 'not in PanelAdjust' },
-];
-
-export const MAC_APP_STAGE_MODE_TRANSITION_TABLE: readonly FsmTransitionRow<
-  MacAppStreamMode,
-  MacAppModeTableMemory,
-  MacAppStreamModeAction,
-  undefined
->[] = [
-  {
-    from: '*',
-    on: 'OPEN_PICKER',
-    to: 'AppPickerOpen',
-    reduce: (m, a) => {
-      if (a.type !== 'OPEN_PICKER') return m;
-      const returnState = m.mode === 'LayoutPreview'
-        ? m.returnState
-        : { mode: a.currentMode, slots: a.currentSlots };
-      const draftAppIds = m.mode === 'LayoutPreview' && m.previewTargets.length > 0
-        ? m.previewTargets.map((t) => t.streamTargetId)
-        : a.currentSelectedIds.slice(0, 8);
-      return { ...m, state: 'AppPickerOpen', mode: 'AppPickerOpen', draftAppIds, returnState };
-    },
-  },
-  {
-    from: 'AppPickerOpen',
-    on: 'TOGGLE_DRAFT_APP',
-    to: 'AppPickerOpen',
-    reduce: (m, a) => {
-      if (a.type !== 'TOGGLE_DRAFT_APP') return m;
-      const exists = m.draftAppIds.includes(a.targetId);
-      const nextDraft = exists
-        ? m.draftAppIds.filter((id) => id !== a.targetId)
-        : [...m.draftAppIds, a.targetId].slice(0, 8);
-      return { ...m, draftAppIds: nextDraft };
-    },
-  },
-  {
-    from: ['AppPickerOpen', 'LayoutPreview'],
-    on: ['CANCEL_PICKER', 'EXIT_LAYOUT_PREVIEW'],
-    guard: (m, a) => (
-      (m.mode === 'AppPickerOpen' && a.type === 'CANCEL_PICKER')
-      || (m.mode === 'LayoutPreview' && a.type === 'EXIT_LAYOUT_PREVIEW')
-    ),
-    to: (m) => m.returnState.mode,
-    reduce: (m, _a, _c, to) => ({
-      state: to,
-      mode: to,
-      draftAppIds: [],
-      previewTargets: [],
-      previewSlots: [],
-      returnState: m.returnState,
-    }),
-  },
-  {
-    from: '*',
-    on: 'ENTER_LAYOUT_PREVIEW',
-    guard: (_m, a) => a.type === 'ENTER_LAYOUT_PREVIEW' && a.targets.length > 0,
-    to: 'LayoutPreview',
-    reduce: (m, a) => {
-      if (a.type !== 'ENTER_LAYOUT_PREVIEW') return m;
-      return {
-        ...m,
-        state: 'LayoutPreview',
-        mode: 'LayoutPreview',
-        draftAppIds: a.targets.map((t) => t.streamTargetId),
-        previewTargets: a.targets,
-        previewSlots: a.slots,
-      };
-    },
-  },
-  {
-    from: '*',
-    on: 'COMMIT_APP_STREAM',
-    to: 'AppStreaming',
-    reduce: () => ({
-      state: 'AppStreaming',
-      mode: 'AppStreaming',
-      draftAppIds: [],
-      previewTargets: [],
-      previewSlots: [],
-      returnState: { mode: 'AppStreaming', slots: [] },
-    }),
-  },
-  {
-    from: '*',
-    on: 'SWITCH_TO_DESKTOP',
-    to: 'DesktopStreaming',
-    reduce: () => ({
-      state: 'DesktopStreaming',
-      mode: 'DesktopStreaming',
-      draftAppIds: [],
-      previewTargets: [],
-      previewSlots: [],
-      returnState: { mode: 'DesktopStreaming', slots: [] },
-    }),
-  },
-  {
-    from: 'AppStreaming',
-    on: 'ENTER_PANEL_ADJUST',
-    to: 'PanelAdjust',
-    reduce: (m) => ({ ...m, state: 'PanelAdjust', mode: 'PanelAdjust' }),
-  },
-  {
-    from: 'PanelAdjust',
-    on: 'EXIT_PANEL_ADJUST',
-    to: 'AppStreaming',
-    reduce: (m) => ({ ...m, state: 'AppStreaming', mode: 'AppStreaming' }),
-  },
-  {
-    from: ['DesktopStreaming', 'AppStreaming'],
-    on: 'SYNC_EXTERNAL_MODE',
-    guard: (m, a) => a.type === 'SYNC_EXTERNAL_MODE' && m.mode !== (a.isAppMode ? 'AppStreaming' : 'DesktopStreaming'),
-    to: (_m, a) => (a.type === 'SYNC_EXTERNAL_MODE' && a.isAppMode ? 'AppStreaming' : 'DesktopStreaming'),
-    reduce: (m, _a, _c, to) => ({
-      ...m,
-      state: to,
-      mode: to,
-      returnState: { mode: to as 'DesktopStreaming' | 'AppStreaming', slots: [] },
-    }),
-  },
 ];
 
 export function createInitialMacAppStreamModeState(
@@ -222,28 +95,15 @@ export function createInitialMacAppStreamModeState(
 }
 
 export function enabledMacAppStreamModeOperations(state: MacAppStreamModeState) {
-  return evaluateEnabledOpsTable(
-    MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE,
-    { ...state, state: state.mode },
-    undefined,
-  );
+  return runMacAppStreamModeEnabledOpsChip(MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE, state);
 }
 
 export function reduceMacAppStreamModeState(
   state: MacAppStreamModeState,
   action: MacAppStreamModeAction,
 ): MacAppStreamModeState {
-  const result = evaluateFsmTable(
-    MAC_APP_STAGE_MODE_TRANSITION_TABLE,
-    { ...state, state: state.mode },
-    action,
-    undefined,
-  );
-  if (!result.matched || result.refusedReason !== undefined) {
-    return state;
-  }
-  const { state: _drop, ...nextState } = result.memory;
-  return nextState;
+  const result = runMacAppStreamModeTransitionChip(state, action);
+  return result.matched ? result.next : state;
 }
 
 export function isRemoteInputLockedForMode(mode: MacAppStreamMode): boolean {

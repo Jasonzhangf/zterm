@@ -612,3 +612,125 @@ pub fn shared_remote_window_virtual_display_validation_chips() -> impl Composite
         Chip::new("decide_virtual_display_validation", "classified_virtual_display_validation", "virtual_display_validation_error", Effect::Pure, decide_virtual_display_validation),
     ])
 }
+
+fn atlas_target_in_layout(layout: Option<&Value>, target: &str) -> bool {
+    !target.is_empty() && layout
+        .and_then(|l| l.get("slots"))
+        .and_then(Value::as_array)
+        .map(|slots| slots.iter().any(|s| js(s, "targetId") == target))
+        .unwrap_or(false)
+}
+
+fn atlas_refused(memory: &Value) -> Value {
+    json!({"memory": memory, "actions": [], "refusedReason": "no-transition"})
+}
+
+fn atlas_state_of(memory: &Value) -> String { js(memory, "state") }
+
+fn atlas_apply_transition(memory: &Value, event: &Value) -> Value {
+    let et = js(event, "type");
+    let state = atlas_state_of(memory);
+    let mut mem = memory.as_object().cloned().unwrap_or_default();
+    let stopped = (et == "STREAM_STOPPED").then(|| {
+        json!({"memory": {
+            "state": "Unbound", "layoutRev": 0, "pendingLayoutRev": null, "activeTargetId": null,
+            "pendingTargetId": null, "atlasLayout": null, "inputProjectionPaused": false,
+        }, "actions": []})
+    });
+    let started = (et == "STREAM_STARTED").then(|| {
+        let active = js(event, "activeTargetId");
+        let layout = event.get("layout").cloned().unwrap_or(Value::Null);
+        let in_layout = atlas_target_in_layout(Some(&layout), &active);
+        let to = sel(in_layout, "CroppedAppView", "FullAtlasGridView");
+        let actions = sel(
+            in_layout,
+            json!([{ "kind": "commit-layout-crop", "layoutRev": jf(event, "layoutRev"), "targetId": active }]),
+            json!([{ "kind": "clear-crop-grid" }]),
+        );
+        mem.insert("state".into(), json!(to));
+        mem.insert("layoutRev".into(), json!(jf(event, "layoutRev")));
+        mem.insert("pendingLayoutRev".into(), Value::Null);
+        mem.insert("activeTargetId".into(), event.get("activeTargetId").cloned().unwrap_or(Value::Null));
+        mem.insert("pendingTargetId".into(), Value::Null);
+        mem.insert("atlasLayout".into(), layout);
+        mem.insert("inputProjectionPaused".into(), json!(false));
+        json!({"memory": Value::Object(mem.clone()), "actions": actions})
+    });
+    let select_app = (et == "SELECT_APP").then(|| {
+        let target = js(event, "targetId");
+        let layout = memory.get("atlasLayout").cloned().unwrap_or(Value::Null);
+        let in_layout = atlas_target_in_layout(Some(&layout), &target);
+        let can_switch = state == "CroppedAppView" || state == "FullAtlasGridView" || state == "AwaitingSlotSwap";
+        let can_swap = state == "CroppedAppView" || state == "FullAtlasGridView";
+        let matched = (in_layout && can_switch) || (!in_layout && can_swap);
+        matched.then(|| {
+            in_layout.then(|| {
+                let to = "CroppedAppView";
+                mem.insert("state".into(), json!(to));
+                mem.insert("activeTargetId".into(), json!(target));
+                mem.insert("pendingTargetId".into(), Value::Null);
+                mem.insert("inputProjectionPaused".into(), json!(false));
+                json!({"memory": Value::Object(mem.clone()), "actions": [{"kind": "local-crop-switch", "targetId": target}]})
+            }).unwrap_or_else(|| {
+                mem.insert("state".into(), json!("AwaitingSlotSwap"));
+                mem.insert("pendingTargetId".into(), json!(target));
+                json!({"memory": Value::Object(mem.clone()), "actions": [{"kind": "request-slot-swap", "targetId": target}]})
+            })
+        })
+    }).flatten();
+    let expanding = (et == "ATLAS_EXPANDING").then(|| {
+        mem.insert("state".into(), json!("ReauthorizingPrimary"));
+        mem.insert("pendingLayoutRev".into(), event.get("nextLayoutRev").cloned().unwrap_or(Value::Null));
+        mem.insert("inputProjectionPaused".into(), json!(true));
+        json!({"memory": Value::Object(mem.clone()), "actions": [{"kind": "hold-primary-frame", "nextLayoutRev": jf(event, "nextLayoutRev")}]})
+    });
+    let committed = (et == "ATLAS_LAYOUT_COMMITTED" && jf(event, "layoutRev") >= jf(memory, "layoutRev")).then(|| {
+        let layout = event.get("layout").cloned().unwrap_or(Value::Null);
+        let pending = memory.get("pendingTargetId").and_then(Value::as_str).unwrap_or("").to_string();
+        let active_old = memory.get("activeTargetId").cloned().unwrap_or(Value::Null);
+        let active_str = active_old.as_str().unwrap_or("").to_string();
+        let commit_target = sel(!pending.is_empty(), pending.clone(), active_str.clone());
+        let has_target = atlas_target_in_layout(Some(&layout), &commit_target);
+        let to = sel(has_target, "CroppedAppView", "FullAtlasGridView");
+        let next_target = sel(atlas_target_in_layout(Some(&layout), &pending), json!(pending), active_old.clone());
+        let action_target_after = sel(to == "CroppedAppView", next_target.clone(), Value::Null);
+        mem.clear();
+        mem.insert("state".into(), json!(to));
+        mem.insert("layoutRev".into(), json!(jf(event, "layoutRev")));
+        mem.insert("pendingLayoutRev".into(), Value::Null);
+        mem.insert("activeTargetId".into(), next_target);
+        mem.insert("pendingTargetId".into(), Value::Null);
+        mem.insert("atlasLayout".into(), layout);
+        mem.insert("inputProjectionPaused".into(), json!(false));
+        json!({"memory": Value::Object(mem.clone()), "actions": [{"kind": "commit-layout-crop", "layoutRev": jf(event, "layoutRev"), "targetId": action_target_after}]})
+    });
+    let multi = (et == "SELECT_MULTI_APP" && (state == "CroppedAppView" || state == "AwaitingSlotSwap")).then(|| {
+        mem.insert("state".into(), json!("FullAtlasGridView"));
+        mem.insert("pendingTargetId".into(), Value::Null);
+        mem.insert("inputProjectionPaused".into(), json!(false));
+        json!({"memory": Value::Object(mem.clone()), "actions": [{"kind": "clear-crop-grid"}]})
+    });
+    let swap_fail = (et == "SWAP_TIMEOUT_OR_ERROR" && (state == "AwaitingSlotSwap" || state == "ReauthorizingPrimary")).then(|| {
+        mem.insert("state".into(), json!("CroppedAppView"));
+        mem.insert("pendingTargetId".into(), Value::Null);
+        mem.insert("pendingLayoutRev".into(), Value::Null);
+        mem.insert("inputProjectionPaused".into(), json!(false));
+        json!({"memory": Value::Object(mem.clone()), "actions": []})
+    });
+    stopped.or(started).or(select_app).or(expanding).or(committed).or(multi).or(swap_fail)
+        .unwrap_or_else(|| atlas_refused(memory))
+}
+
+fn decide_atlas_view_switch(_: &SharedRemoteWindowColdPolicy, request: SharedRemoteWindowValueRequest) -> Result<Value, String> {
+    let memory = request.input.get("memory").cloned().unwrap_or(Value::Null);
+    let event = request.input.get("event").cloned().unwrap_or(Value::Null);
+    Ok(atlas_apply_transition(&memory, &event))
+}
+
+#[compile_chips(typed)]
+pub fn shared_remote_window_atlas_view_switch_chips() -> impl CompositeChip<SharedRemoteWindowColdPolicy, SharedRemoteWindowValueRequest, Value> {
+    StaticChain::bind_chips("shared_remote_window_atlas_view_switch.chips", "atlas_view_switch_request", "atlas_view_switch_result", [
+        Chip::new("shared_remote_window_atlas_view_switch.classify", "atlas_view_switch_request", "atlas_view_switch_classified", Effect::Pure, |_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest| Ok(r)),
+        Chip::new("shared_remote_window_atlas_view_switch.decide", "atlas_view_switch_classified", "atlas_view_switch_result", Effect::Pure, decide_atlas_view_switch),
+    ])
+}

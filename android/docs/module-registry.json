@@ -1763,7 +1763,8 @@
         "src/lib/remote-window-overlay-chips.ts",
         "src/contexts/session-remote-window-chips.ts",
         "src/components/terminal/remote-window-stream-starter-chips.ts",
-        "src/components/terminal/remote-window-overlay-projection-policy.ts"
+        "src/components/terminal/remote-window-overlay-projection-policy.ts",
+        "src/lib/remote-window-receiver-plan-chips.ts"
       ]
     },
     {
@@ -1842,7 +1843,8 @@
         "src/lib/plugin-file-browser/",
         "src/lib/file-transfer-session-chips.ts",
         "src/components/terminal/file-transfer-sheet-policy.ts",
-        "src/contexts/session-transfer-chips.ts"
+        "src/contexts/session-transfer-chips.ts",
+        "src/lib/remote-screenshot-preview-chips.ts"
       ]
     },
     {
@@ -2629,7 +2631,8 @@
       "status": "active",
       "owned_paths": [
         "src/lib/remote-window-dual-stream-runtime.ts",
-        "src/lib/remote-window-dual-stream-runtime.test.ts"
+        "src/lib/remote-window-dual-stream-runtime.test.ts",
+        "src/lib/remote-window-dual-stream-chips.ts"
       ]
     },
     {
@@ -2694,7 +2697,8 @@
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceRoutePolicy.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceTarget.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidRtcTransportBackend.java",
-        "docs/testing/android-notification-session-actions-test-design.md"
+        "docs/testing/android-notification-session-actions-test-design.md",
+        "src/lib/android-connection-service-chips.ts"
       ]
     },
     {

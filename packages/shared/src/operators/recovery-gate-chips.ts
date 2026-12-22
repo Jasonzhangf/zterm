@@ -6,13 +6,33 @@
  *
  * The guarded transition specs, backoff rows and command rows are cold data
  * sent to the zero-import WASM module; the public plan changes when a row is
- * overridden. The legacy function-valued `transitions` stay exported for the
- * `l0.fsm_guard_transition` primitive tests.
+ * overridden. The legacy function-valued `transitions` stay exported as typed
+ * cold-slot data only; policy evaluation lives in the Rust/WASM circuit.
  */
 import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import type { FsmTableEvalResult, FsmTransitionRow } from '../fsm/table-engine';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
-import type { L0FsmGuardInput, L0RetryBackoffRow } from './l0-primitives';
+
+export interface ReconnectGateBackoffRowSpec<TAction extends string = string> {
+  /** First attempt number (inclusive) this row covers. */
+  readonly minAttempt: number;
+  /** Last attempt number (inclusive); `undefined` means unbounded. */
+  readonly maxAttempt: number | undefined;
+  readonly action: TAction;
+  readonly baseDelayMs: number;
+  readonly multiplier: number;
+  readonly maxDelayMs: number;
+}
+
+export interface RecoveryGateGuardInput<
+  TMemory extends { state: string },
+  TEvent extends { type: string },
+  TCtx = undefined,
+> {
+  readonly memory: TMemory;
+  readonly event: TEvent;
+  readonly ctx: TCtx;
+}
 
 // ---------------------------------------------------------------------------
 // 1. Reconnect gate
@@ -35,8 +55,8 @@ export type ReconnectGateRow = FsmTransitionRow<
   ReconnectGateMemory,
   ReconnectGateEvent
 >;
-export type ReconnectGateBackoffRow = L0RetryBackoffRow<ReconnectGateAction>;
-export type ReconnectGateRequest = L0FsmGuardInput<ReconnectGateMemory, ReconnectGateEvent>;
+export type ReconnectGateBackoffRow = ReconnectGateBackoffRowSpec<ReconnectGateAction>;
+export type ReconnectGateRequest = RecoveryGateGuardInput<ReconnectGateMemory, ReconnectGateEvent>;
 export type ReconnectGateEvaluation = FsmTableEvalResult<ReconnectGateState, ReconnectGateMemory>;
 
 export interface ReconnectGatePlan {
@@ -170,8 +190,8 @@ export type KeyframeRecoveryRow = FsmTransitionRow<
   KeyframeRecoveryMemory,
   KeyframeRecoveryEvent
 >;
-export type KeyframeRecoveryBackoffRow = L0RetryBackoffRow<KeyframeRecoveryAction>;
-export type KeyframeRecoveryRequest = L0FsmGuardInput<KeyframeRecoveryMemory, KeyframeRecoveryEvent>;
+export type KeyframeRecoveryBackoffRow = ReconnectGateBackoffRowSpec<KeyframeRecoveryAction>;
+export type KeyframeRecoveryRequest = RecoveryGateGuardInput<KeyframeRecoveryMemory, KeyframeRecoveryEvent>;
 export type KeyframeRecoveryEvaluation = FsmTableEvalResult<
   KeyframeRecoveryState,
   KeyframeRecoveryMemory
