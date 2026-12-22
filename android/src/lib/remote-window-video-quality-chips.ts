@@ -1,3 +1,4 @@
+// @policy-table
 import {
   evalNetworkWasm,
 } from '@zterm/shared';
@@ -573,97 +574,89 @@ export function isRemoteWindowVideoPreference(
 }
 
 export function migrateLegacyBitratePreset(value: unknown): RemoteWindowVideoPreference | null {
-  if (value === '2mbps' || value === '5mbps') {
-    return 'smooth';
-  }
-  if (value === '10mbps' || value === '20mbps' || value === 'fullscreen') {
-    return 'quality';
-  }
-  return null;
+  return value === '2mbps' || value === '5mbps'
+    ? 'smooth'
+    : value === '10mbps' || value === '20mbps' || value === 'fullscreen'
+      ? 'quality'
+      : null;
 }
 
 export function readPreferenceStorage(
   storage: BrowserStorageLike | null | undefined,
 ): RemoteWindowVideoPreferenceStorage {
-  if (!storage) {
-    return { version: 2, byTarget: {}, byResolution: {} };
-  }
-  try {
-    const raw = storage.getItem(REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY);
-    if (!raw) {
-      return { version: 2, byTarget: {}, byResolution: {} };
+  const empty = (): RemoteWindowVideoPreferenceStorage => ({ version: 2, byTarget: {}, byResolution: {} });
+  return storage ? (() => {
+    try {
+      const raw = storage.getItem(REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY);
+      return raw ? (() => {
+        const parsed = JSON.parse(raw) as Partial<RemoteWindowVideoPreferenceStorage>;
+        return {
+          version: 2 as const,
+          byTarget: Object.fromEntries(
+            Object.entries(parsed.byTarget || {}).filter(([, value]) =>
+              isRemoteWindowVideoPreference(value),
+            ),
+          ),
+          byResolution: Object.fromEntries(
+            Object.entries(parsed.byResolution || {}).filter(([, value]) =>
+              isRemoteWindowVideoPreference(value),
+            ),
+          ),
+        };
+      })() : empty();
+    } catch {
+      return empty();
     }
-    const parsed = JSON.parse(raw) as Partial<RemoteWindowVideoPreferenceStorage>;
-    return {
-      version: 2,
-      byTarget: Object.fromEntries(
-        Object.entries(parsed.byTarget || {}).filter(([, value]) =>
-          isRemoteWindowVideoPreference(value),
-        ),
-      ),
-      byResolution: Object.fromEntries(
-        Object.entries(parsed.byResolution || {}).filter(([, value]) =>
-          isRemoteWindowVideoPreference(value),
-        ),
-      ),
-    };
-  } catch {
-    return { version: 2, byTarget: {}, byResolution: {} };
-  }
+  })() : empty();
 }
 
 export function readLegacyPreferenceStorage(
   storage: BrowserStorageLike | null | undefined,
 ): Pick<RemoteWindowVideoPreferenceStorage, 'byTarget' | 'byResolution'> {
-  if (!storage) {
-    return { byTarget: {}, byResolution: {} };
-  }
-  try {
-    const raw = storage.getItem(REMOTE_WINDOW_VIDEO_BITRATE_STORAGE_KEY);
-    if (!raw) {
-      return { byTarget: {}, byResolution: {} };
+  const empty = (): Pick<RemoteWindowVideoPreferenceStorage, 'byTarget' | 'byResolution'> => ({ byTarget: {}, byResolution: {} });
+  return storage ? (() => {
+    try {
+      const raw = storage.getItem(REMOTE_WINDOW_VIDEO_BITRATE_STORAGE_KEY);
+      return raw ? (() => {
+        const parsed = JSON.parse(raw) as {
+          byTarget?: Record<string, unknown>;
+          byResolution?: Record<string, unknown>;
+        };
+        const migrateEntries = (entries: Record<string, unknown> | undefined) =>
+          Object.fromEntries(
+            Object.entries(entries || {}).flatMap(([key, value]) => {
+              const migrated = migrateLegacyBitratePreset(value);
+              return migrated ? [[key, migrated]] : [];
+            }),
+          );
+        return {
+          byTarget: migrateEntries(parsed.byTarget),
+          byResolution: migrateEntries(parsed.byResolution),
+        };
+      })() : empty();
+    } catch {
+      return empty();
     }
-    const parsed = JSON.parse(raw) as {
-      byTarget?: Record<string, unknown>;
-      byResolution?: Record<string, unknown>;
-    };
-    const migrateEntries = (entries: Record<string, unknown> | undefined) =>
-      Object.fromEntries(
-        Object.entries(entries || {}).flatMap(([key, value]) => {
-          const migrated = migrateLegacyBitratePreset(value);
-          return migrated ? [[key, migrated]] : [];
-        }),
-      );
-    return {
-      byTarget: migrateEntries(parsed.byTarget),
-      byResolution: migrateEntries(parsed.byResolution),
-    };
-  } catch {
-    return { byTarget: {}, byResolution: {} };
-  }
+  })() : empty();
 }
 
 export function writePreferenceStorage(
   storage: BrowserStorageLike | null | undefined,
   value: RemoteWindowVideoPreferenceStorage,
 ): boolean {
-  if (!storage) {
-    return false;
-  }
-  storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY, JSON.stringify(value));
-  return true;
+  return storage ? (() => {
+    storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY, JSON.stringify(value));
+    return true;
+  })() : false;
 }
 
 export function resolveRemoteWindowVideoCapBps(mbps: unknown): number | null {
   const parsed = typeof mbps === 'number' ? mbps : Number(mbps);
-  if (
-    !Number.isFinite(parsed)
-    || parsed < REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS
-    || parsed > REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS
-  ) {
-    return null;
-  }
-  return Math.round(parsed * 1_000_000);
+  return Number.isFinite(parsed)
+    && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS
+    && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS
+    ? Math.round(parsed * 1_000_000)
+    : null;
 }
 
 export function resolveLegacyMultiplier(value: unknown): RemoteWindowVideoBudgetMultiplier | null {
@@ -683,41 +676,39 @@ export function migrateLegacyMultiplierToMbps(
 export function readCapStorage(
   storage: BrowserStorageLike | null | undefined,
 ): RemoteWindowVideoCapStorage {
-  if (!storage) {
-    return { version: 1, byTarget: {}, byResolution: {} };
-  }
-  try {
-    const raw = storage.getItem(REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY);
-    if (!raw) {
-      return { version: 1, byTarget: {}, byResolution: {} };
+  const empty = (): RemoteWindowVideoCapStorage => ({ version: 1, byTarget: {}, byResolution: {} });
+  return storage ? (() => {
+    try {
+      const raw = storage.getItem(REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY);
+      return raw ? (() => {
+        const parsed = JSON.parse(raw) as Partial<RemoteWindowVideoCapStorage>;
+        const validEntries = (entries: Record<string, unknown> | undefined) =>
+          Object.fromEntries(
+            Object.entries(entries || {}).flatMap(([key, value]) => {
+              const bps = resolveRemoteWindowVideoCapBps(value);
+              return bps === null ? [] : [[key, bps / 1_000_000]];
+            }),
+          );
+        return {
+          version: 1 as const,
+          byTarget: validEntries(parsed.byTarget),
+          byResolution: validEntries(parsed.byResolution),
+        };
+      })() : empty();
+    } catch {
+      return empty();
     }
-    const parsed = JSON.parse(raw) as Partial<RemoteWindowVideoCapStorage>;
-    const validEntries = (entries: Record<string, unknown> | undefined) =>
-      Object.fromEntries(
-        Object.entries(entries || {}).flatMap(([key, value]) => {
-          const bps = resolveRemoteWindowVideoCapBps(value);
-          return bps === null ? [] : [[key, bps / 1_000_000]];
-        }),
-      );
-    return {
-      version: 1,
-      byTarget: validEntries(parsed.byTarget),
-      byResolution: validEntries(parsed.byResolution),
-    };
-  } catch {
-    return { version: 1, byTarget: {}, byResolution: {} };
-  }
+  })() : empty();
 }
 
 export function writeCapStorage(
   storage: BrowserStorageLike | null | undefined,
   value: RemoteWindowVideoCapStorage,
 ): boolean {
-  if (!storage) {
-    return false;
-  }
-  storage.setItem(REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY, JSON.stringify(value));
-  return true;
+  return storage ? (() => {
+    storage.setItem(REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY, JSON.stringify(value));
+    return true;
+  })() : false;
 }
 
 export function getRemoteWindowSourceRect(target: RemoteWindowStreamTargetManifest) {

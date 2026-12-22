@@ -165,3 +165,15 @@
   - `mac/src/operators/mac-new-tab-home-policy.ts`：split tree 构建、batch item tab 映射、cloud layout host key 与去重改三元/条件替换。
   - `packages/shared/src/remote-window/stage-layout-config.ts`：字体档位归一化、尺寸 clamp、旧/新配置解析、存储布尔 parse 与活跃屏页面判定改三元/布尔表达式。
 - 验证：`packages/shared` stage-layout 9 passed；`mac` 2 文件 9 passed；`android` 8 文件 41 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。
+
+## 第十四批：清零第四批带分支 TS 策略模块（2026-12-22）
+
+- `scripts/check-zero-handwritten-policy.mjs`：TS 策略 token 统计规则改为忽略 `$if` 声明式表达式键（`(?<![$\w])(?:if|else|switch)\b`），避免把表表达式 DSL 误判为手写 `if`。据此给 4 个仅含 `$if` 的纯策略模块补充 `// @policy-table` 标记：`android/src/components/terminal/remote-window-recovery-state.ts`、`android/src/lib/android-connection-service-chips.ts`、`android/src/lib/remote-screenshot-preview-chips.ts`、`mac/src/operators/mac-app-stream-mode-chips.ts`。
+- 清零并纳入 `@policy-table` 门禁的其余 6 个带分支模块：
+  - `android/src/traversal-relay/relay-server-chips.ts`：静态 update 文件响应由早返回改为按 plan.action 三元/条件 IIFE，保持 404/416/206/全量分支与 omitBody 语义。
+  - `android/src/lib/control-center/client-control-center.ts`：permission guard、重复注册抛错、dagpipe gate preflight、admission decision `switch` 改为 `Record<ControlAdmissionOp, handler>`、deadline 分支与 audit 裁剪改三元/条件表达式。
+  - `android/src/lib/remote-window-video-quality-chips.ts`：bitrate preset 迁移、preference/cap 存储读写与 cap BPS 校验改三元/条件 IIFE。
+  - `android/src/lib/foreground-resume-telemetry.ts`：WS 状态标签 `switch` 改映射表，各 resume 状态更新入口的 epoch 守卫改条件表达式。
+  - `android/src/lib/harmony-drop-bridge.ts`：drop target 释放、drop items 解析、桥接安装、fetch 失败抛错、text/media 解析与上传文件选择改三元/条件 IIFE。
+  - `mac/src/app/operators/mac-host-visibility-policy.ts`：self/loopback 判定、平台分类、server directory 匹配、stream capability 解析与在线过滤改布尔/三元/空值合并。
+- 验证：`android` 7 个测试文件 41 passed；`mac` 2 个测试文件 14 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。

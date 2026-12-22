@@ -153,7 +153,8 @@ function collectMarkedTsPolicyCounts() {
       const raw = readFileSync(file, 'utf8');
       if (!raw.split('\n').slice(0, 3).some((line) => line.trim() === '// @policy-table')) continue;
       const code = stripJavaOrTsCommentsAndStrings(raw);
-      const token = countToken(code, /\b(?:if|else|switch)\b/g);
+      // `$if` is a declarative table-expression key, not a JS branch keyword.
+      const token = countToken(code, /(?<![$\w])(?:if|else|switch)\b/g);
       if (token > 0) counts[rel] = { total: token };
     }
   }
