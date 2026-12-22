@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, type CompositeChip } from '@zterm/runtime-contracts';
+import { evalNetworkWasm } from '@zterm/shared/remote-window/zterm-network-wasm';
 
 export interface IosNativeBridgeDeps<B, T, L, P, I> {
   readonly bridge: B;
@@ -20,33 +20,19 @@ export const IOS_NATIVE_BRIDGE_ADMISSION_POLICY: IosNativeBridgeAdmissionPolicy 
 
 type AnyIosNativeBridgeDeps = IosNativeBridgeDeps<unknown, unknown, unknown, unknown, unknown>;
 
-export const IOS_NATIVE_BRIDGE_ADMISSION_CHIP: CompositeChip<
+export const IOS_NATIVE_BRIDGE_ADMISSION_CHIP: WasmHostChip<
   IosNativeBridgeAdmissionPolicy,
   AnyIosNativeBridgeDeps,
   AnyIosNativeBridgeDeps
-> = bindTypedChips('ios.native_host.admit_bridges', 'raw_deps', 'verified_deps', [
-  chip(
-    'verify_core_transport_bridges',
-    'raw_deps',
-    'core_verified',
-    'Pure',
-    (policy: IosNativeBridgeAdmissionPolicy, deps: AnyIosNativeBridgeDeps) => {
-      if (!deps.bridge || !deps.transport) {
-        throw new TypeError(policy.coreErrorMessage);
-      }
-      return deps;
-    },
-  ),
-  chip(
-    'verify_device_capability_bridges',
-    'core_verified',
-    'verified_deps',
-    'Pure',
-    (policy: IosNativeBridgeAdmissionPolicy, deps: AnyIosNativeBridgeDeps) => {
-      if (!deps.lifecycleBridge || !deps.permissionsBridge || !deps.imeBridge) {
-        throw new TypeError(policy.capabilityErrorMessage);
-      }
-      return deps;
-    },
-  ),
-]);
+> = {
+  run(table, input) {
+    const payload = Object.fromEntries(
+      Object.entries(input).map(([key, value]) => [key, value ? {} : null]),
+    );
+    evalNetworkWasm<unknown, unknown>('ios.native_host.admit_bridges', { table, input: payload });
+    return input;
+  },
+};
+interface WasmHostChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}

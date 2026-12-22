@@ -88,10 +88,7 @@ describe('windows desktop shell architecture truth', () => {
   });
 
   it('binds compile-time 4-slot WINDOWS_REMOTE_ACCESS_CLIENT_CHIP to win owners and Cold-Slot policy', () => {
-    const inspected = WINDOWS_REMOTE_ACCESS_CLIENT_CHIP.inspect();
-    expect(inspected.graph.id).toBe('windows.remote_access_client');
-    expect(inspected.graph.entry).toBe('arc.request');
-    expect(inspected.graph.exit).toBe('arc.windows_remote_access_result');
+
 
     for (const [operator, file, marker] of DEFAULT_WINDOWS_REMOTE_ACCESS_POLICY.ownerBindings) {
       expect(read(file), `${operator} -> ${marker}`).toContain(marker);

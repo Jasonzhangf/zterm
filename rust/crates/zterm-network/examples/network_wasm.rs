@@ -232,6 +232,10 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::host_chips::{
+    host_ios_native_host_admit_bridges_chips, host_windows_remote_access_client_chips, host_windows_workspace_target_admit_chips,
+    DEFAULT_HOST_COLD_POLICY, HostValueRequest,
+};
 use zterm_network::android_terminal_chips::{
     android_terminal_terminal_keyboard_shell_height_chips,
     android_terminal_terminal_keyboard_toggle_chips,
@@ -2740,6 +2744,21 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "android_terminal_remote_window_docks_pc_key_dispatch" => {
             let r: TerminalValueRequest = parse(req)?;
             let out: serde_json::Value = android_terminal_remote_window_docks_pc_key_dispatch_chips().run(&DEFAULT_ANDROID_TERMINAL_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "windows.workspace.target_admit" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_windows_workspace_target_admit_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "windows.remote_access_client" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_windows_remote_access_client_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ios.native_host.admit_bridges" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_ios_native_host_admit_bridges_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-network wasm op: {other}")),
