@@ -53,3 +53,14 @@
 ## 后续
 
 “所有策略都不能手写逻辑”同样适用于既有未表驱动层：Harmony ArkTS 策略与 Android Java 状态机/路由派生判定。它们不在本批 7 个芯片范围内，后续需按同一规则迁入表引擎或单一 Rust/WASM 真源；新增策略不得再以手写分支/闭包落地。
+
+## 第三批清零：Android Java 策略层 + 门禁扩展（2026-12-22）
+
+- 新增纯 JSON 声明式策略引擎 `AndroidPolicyTable.java`：支持 `derive` 派生事实（固定点解析依赖）、有序 `when -> result/action` 规则行、表达式（布尔/比较/`== != in`/括号/列表/`{"fact":"name"}`），缺事实或未匹配 fail-closed 抛错；FSM 用 `tryAction` 返回空。
+- 抽出 Java L0 解析算子 `AndroidRouteHostFacts.java`（IPv4 数值解析、私网/回环判定、Tailscale 判定、同子网 LAN 解析、facts 构造），仅做无策略值分类，不承载决策分支。
+- `AndroidRouteDecisionEngine.java`：networkRetire、sendAdmission、muxError、routeBandwidthRank、fastPathRelay、probeUpgrade、hostFor、sendRetryPrecheck、rtcFlowDrain、foregroundResume 全部迁入 JSON 策略表，移除了原 `DEFAULT_*` 行类与手写分支；`AndroidConnectionService.java` 同步移除旧表入参。
+- `AndroidConnectionStateMachine.java`：`(state, event, guard) -> action` 以 JSON `transitions` 表声明，effects 收口到 enum 抽象方法，派发为 `Optional + tryAction`。
+- `AndroidConnectionServiceRoutePolicy.java`：wire 名/路径枚举表驱动，`toJson/fromJson` 由枚举表决定。
+- `ImeAnchorInputLogic.java`：emit/reset 决策迁入 JSON 策略表 + enum action；新增纯编码算子 `ImeUtf8Chunker.java` 负责 UTF-8 分块。
+- `scripts/check-zero-handwritten-policy.mjs` 扩展：除 `@chip:circuit-pure` Rust 外，扫描前 3 行含 `// @policy-table` 的 Android Java 与 Harmony `.ets/.ts` 文件（剥离注释/字符串/文本块后统计 `if/else/switch`）；baseline 增加 `javaPolicyFiles`/`arktsPolicyFiles`，当前全空；人为插入 `if` 探针实测 exit=1。
+- 验证：`./gradlew :app:testDebugUnitTest --offline` 全通过（含新增 `AndroidPolicyTableTest`、`AndroidRoutePolicyTableTest` 行为等价与换表测试）；`pnpm run verify:local` 通过；`pnpm --dir android run test:feature-registry` 110 tests 通过。Harmony 当前仅壳层/UI，无独立 ArkTS 业务策略层，暂无 `@policy-table` 文件。

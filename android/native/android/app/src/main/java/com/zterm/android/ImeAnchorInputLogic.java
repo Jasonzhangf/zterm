@@ -1,10 +1,17 @@
+// @policy-table
 package com.zterm.android;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Optional;
 
+/**
+ * IME editable-snapshot to committed-input policy owner. Emit/reset decisions
+ * are declared in the JSON policy table; UTF-8 chunk boundaries are delegated
+ * to the pure {@link ImeUtf8Chunker} operator.
+ */
 class ImeAnchorInputLogic {
     static final int MAX_EMIT_INPUT_BYTES = 16 * 1024;
 
@@ -38,37 +45,83 @@ class ImeAnchorInputLogic {
         }
     }
 
+    private static final AndroidPolicyTable POLICY = AndroidPolicyTable.fromJson("""
+        {
+          "editableChanged": {
+            "rows": [
+              {"when": "textEmpty || hasComposingText", "result": "NONE"},
+              {"when": "true", "result": "EMIT"}
+            ]
+          },
+          "commit": {
+            "rows": [
+              {"when": "textEmpty", "result": "RESET_ONLY"},
+              {"when": "true", "result": "EMIT"}
+            ]
+          }
+        }
+        """);
+
+    private enum EditableAction {
+        NONE {
+            @Override
+            List<Event> apply(ImeAnchorInputLogic logic, String text) {
+                return Collections.emptyList();
+            }
+        },
+        EMIT {
+            @Override
+            List<Event> apply(ImeAnchorInputLogic logic, String text) {
+                return logic.emitCommittedText(text);
+            }
+        };
+
+        abstract List<Event> apply(ImeAnchorInputLogic logic, String text);
+    }
+
+    private enum CommitAction {
+        RESET_ONLY {
+            @Override
+            List<Event> apply(ImeAnchorInputLogic logic, String text) {
+                logic.reset();
+                return Collections.emptyList();
+            }
+        },
+        EMIT {
+            @Override
+            List<Event> apply(ImeAnchorInputLogic logic, String text) {
+                return logic.emitCommittedText(text);
+            }
+        };
+
+        abstract List<Event> apply(ImeAnchorInputLogic logic, String text);
+    }
+
     private String lastEditableText = "";
     private boolean composing = false;
 
     List<Event> onEditableChanged(String currentText, boolean hasComposingText) {
-        String nextText = currentText == null ? "" : currentText;
+        String nextText = Optional.ofNullable(currentText).orElse("");
         lastEditableText = nextText;
         composing = hasComposingText;
-
-        if (nextText.isEmpty() || hasComposingText) {
-            return Collections.emptyList();
-        }
-
-        return emitCommittedText(nextText);
+        Map<String, Object> facts = AndroidRouteHostFacts.facts(
+            "textEmpty", nextText.isEmpty(),
+            "hasComposingText", hasComposingText
+        );
+        EditableAction action = EditableAction.valueOf(POLICY.action("editableChanged", facts));
+        return action.apply(this, nextText);
     }
 
     List<Event> onCommitText(String committedText) {
-        String text = committedText == null ? "" : committedText;
-        if (text.isEmpty()) {
-            reset();
-            return Collections.emptyList();
-        }
-        return emitCommittedText(text);
+        String text = Optional.ofNullable(committedText).orElse("");
+        return CommitAction.valueOf(POLICY.action("commit", AndroidRouteHostFacts.facts("textEmpty", text.isEmpty())))
+            .apply(this, text);
     }
 
     List<Event> onFinishComposingText(String editableText) {
-        String text = editableText == null ? "" : editableText;
-        if (text.isEmpty()) {
-            reset();
-            return Collections.emptyList();
-        }
-        return emitCommittedText(text);
+        String text = Optional.ofNullable(editableText).orElse("");
+        return CommitAction.valueOf(POLICY.action("commit", AndroidRouteHostFacts.facts("textEmpty", text.isEmpty())))
+            .apply(this, text);
     }
 
     void reset() {
@@ -89,39 +142,10 @@ class ImeAnchorInputLogic {
     private List<Event> emitCommittedText(String text) {
         reset();
         List<Event> events = new ArrayList<>();
-        for (String chunk : splitUtf8Chunks(text, MAX_EMIT_INPUT_BYTES)) {
+        for (String chunk : ImeUtf8Chunker.split(text, MAX_EMIT_INPUT_BYTES)) {
             events.add(Event.emitInput(chunk));
         }
         events.add(Event.clearEditable());
         return events;
-    }
-
-    private static List<String> splitUtf8Chunks(String text, int maxBytes) {
-        if (maxBytes < 4) {
-            throw new IllegalArgumentException("terminal input chunk size must be at least 4 UTF-8 bytes");
-        }
-        if (text.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<String> chunks = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        int currentBytes = 0;
-        for (int index = 0; index < text.length();) {
-            int codePoint = text.codePointAt(index);
-            String codePointText = new String(Character.toChars(codePoint));
-            int codePointBytes = codePointText.getBytes(StandardCharsets.UTF_8).length;
-            if (currentBytes > 0 && currentBytes + codePointBytes > maxBytes) {
-                chunks.add(current.toString());
-                current.setLength(0);
-                currentBytes = 0;
-            }
-            current.append(codePointText);
-            currentBytes += codePointBytes;
-            index += Character.charCount(codePoint);
-        }
-        if (current.length() > 0) {
-            chunks.add(current.toString());
-        }
-        return chunks;
     }
 }

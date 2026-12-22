@@ -2523,7 +2523,7 @@ public class AndroidConnectionService extends Service {
             long rtcCtrlBuffered = rtcCtrlOpen ? currentRtc.bufferedAmount(AndroidRtcTransportBackend.LANE_CONTROL) : 0L;
             AndroidRouteDecisionEngine.SendAdmissionAction admission =
                 AndroidRouteDecisionEngine.decideSendAdmission(
-                    AndroidRouteDecisionEngine.DEFAULT_SEND_ADMISSION_TABLE, SEND_FLOW_HIGH_WATER_BYTES,
+                    SEND_FLOW_HIGH_WATER_BYTES,
                     stopped, requireOpenedChannel, hasSafeCh,
                     hasSafeCh && desiredChannels.containsKey(safeChannelId),
                     hasSafeCh && isChannelOpened(channelId), isChannelInputSendable(channelId, frame),
@@ -3612,7 +3612,6 @@ public class AndroidConnectionService extends Service {
                 && stateMachine.readSnapshot().state == AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT;
             AndroidRouteDecisionEngine.NetworkRetireAction action =
                 AndroidRouteDecisionEngine.decideNetworkRetireAction(
-                    AndroidRouteDecisionEngine.DEFAULT_NETWORK_RETIRE_TABLE,
                     reason, generation != null, inBackoff,
                     networkCallback != null, activeDefaultNetwork != null);
             if (action == AndroidRouteDecisionEngine.NetworkRetireAction.IMMEDIATE_RECONNECT_FROM_BACKOFF) {

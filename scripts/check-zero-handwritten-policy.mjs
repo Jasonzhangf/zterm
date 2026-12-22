@@ -9,7 +9,7 @@ const PURE_CIRCUIT_HEADER = `// ${'@chip'}:${'circuit-pure'}`;
 
 function walk(dir, suffix, out = []) {
   for (const name of readdirSync(dir)) {
-    if (name === 'target' || name === 'node_modules' || name === '.git') continue;
+    if (name === 'target' || name === 'node_modules' || name === '.git' || name === 'build' || name === '.gradle') continue;
     const path = join(dir, name);
     const stat = statSync(path);
     if (stat.isDirectory()) walk(path, suffix, out);
@@ -76,10 +76,67 @@ function collectRustPolicyCounts() {
   return counts;
 }
 
+function stripJavaOrTsCommentsAndStrings(src) {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    if (src[i] === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i += 1;
+      continue;
+    }
+    if (src[i] === '/' && src[i + 1] === '*') {
+      i += 2;
+      while (i + 1 < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') out += '\n';
+        i += 1;
+      }
+      i += 2;
+      continue;
+    }
+    if (src.startsWith('"""', i)) {
+      i += 3;
+      while (i + 2 < src.length && !src.startsWith('"""', i)) {
+        if (src[i] === '\n') out += '\n';
+        i += 1;
+      }
+      i += 3;
+      continue;
+    }
+    if (src[i] === '"' || src[i] === '\'') {
+      const quote = src[i];
+      i += 1;
+      while (i < src.length) {
+        if (src[i] === '\\') { i += 2; continue; }
+        if (src[i] === quote) { i += 1; break; }
+        if (src[i] === '\n') out += '\n';
+        i += 1;
+      }
+      continue;
+    }
+    out += src[i];
+    i += 1;
+  }
+  return out;
+}
+
+function collectMarkedPolicyCounts(dir, suffix, marker) {
+  const counts = {};
+  for (const file of walk(join(root, dir), suffix)) {
+    const raw = readFileSync(file, 'utf8');
+    if (!raw.split('\n').slice(0, 3).some((line) => line.trim() === marker)) continue;
+    const code = stripJavaOrTsCommentsAndStrings(raw);
+    const token = countToken(code, /\b(?:if|else|switch)\b/g);
+    if (token > 0) counts[relative(root, file)] = { total: token };
+  }
+  return counts;
+}
+
 const current = collectRustPolicyCounts();
+const currentJava = collectMarkedPolicyCounts('android/native/android/app/src/main/java', '.java', '// @policy-table');
+const currentArkts = { ...collectMarkedPolicyCounts('harmony', '.ets', '// @policy-table'), ...collectMarkedPolicyCounts('harmony', '.ts', '// @policy-table') };
 if (process.argv.includes('--update')) {
-  writeFileSync(baselinePath, `${JSON.stringify({ schema: 1, rustChipFiles: current }, null, 2)}\n`);
-  console.log(`[zero-handwritten-policy] baseline updated (${Object.keys(current).length} files)`);
+  writeFileSync(baselinePath, `${JSON.stringify({ schema: 1, rustChipFiles: current, javaPolicyFiles: currentJava, arktsPolicyFiles: currentArkts }, null, 2)}\n`);
+  console.log(`[zero-handwritten-policy] baseline updated (rust=${Object.keys(current).length}, java=${Object.keys(currentJava).length}, arkts=${Object.keys(currentArkts).length} files)`);
   process.exit(0);
 }
 
@@ -87,20 +144,30 @@ if (!existsSync(baselinePath)) {
   console.error('[zero-handwritten-policy] missing baseline file; run with --update after an intentional migration');
   process.exit(1);
 }
-const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')).rustChipFiles ?? {};
+const parsedBaseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+const rustBaseline = parsedBaseline.rustChipFiles ?? {};
+const javaBaseline = parsedBaseline.javaPolicyFiles ?? {};
+const arktsBaseline = parsedBaseline.arktsPolicyFiles ?? {};
 const failures = [];
-for (const [file, counts] of Object.entries(current)) {
-  const allowed = baseline[file]?.total ?? 0;
-  if (counts.total > allowed) {
-    failures.push(`${file}: ${counts.total} > baseline ${allowed} (then=${counts.then}, or_else=${counts.orElse}, if/match=${counts.branch})`);
+function checkCounts(kind, currentCounts, baselineCounts) {
+  for (const [file, counts] of Object.entries(currentCounts)) {
+    const allowed = baselineCounts[file]?.total ?? 0;
+    if (counts.total > allowed) {
+      const detail = counts.then === undefined
+        ? `if/else/switch=${counts.total}`
+        : `then=${counts.then}, or_else=${counts.orElse}, if/match=${counts.branch}`;
+      failures.push(`${kind} ${file}: ${counts.total} > baseline ${allowed} (${detail})`);
+    }
   }
 }
+checkCounts('rust', current, rustBaseline);
+checkCounts('java', currentJava, javaBaseline);
+checkCounts('arkts', currentArkts, arktsBaseline);
 if (failures.length > 0) {
   console.error('[zero-handwritten-policy] handwritten policy branches increased:');
   for (const line of failures) console.error(`  - ${line}`);
   console.error('Move the policy into a declarative table/operator chip before committing.');
   process.exit(1);
 }
-const remaining = Object.values(current).reduce((sum, item) => sum + item.total, 0);
-const known = Object.values(baseline).reduce((sum, item) => sum + item.total, 0);
-console.log(`[zero-handwritten-policy] ok (${Object.keys(current).length} chip files, ${remaining}/${known} baseline tokens; no regressions)`);
+function total(counts) { return Object.values(counts).reduce((sum, item) => sum + item.total, 0); }
+console.log(`[zero-handwritten-policy] ok (rust=${Object.keys(current).length} files/${total(current)} tokens, java=${Object.keys(currentJava).length} files/${total(currentJava)} tokens, arkts=${Object.keys(currentArkts).length} files/${total(currentArkts)} tokens; no regressions)`);

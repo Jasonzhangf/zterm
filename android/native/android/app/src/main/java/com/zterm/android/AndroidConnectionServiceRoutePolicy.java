@@ -1,14 +1,17 @@
+// @policy-table
 package com.zterm.android;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
  * Typed route policy. Manual chooses one of {@link Path}; auto leaves path
- * selection to the service-side resolver.
+ * selection to the service-side resolver. Wire parsing is table-driven by
+ * enum wire names rather than handwritten branch chains.
  */
 public final class AndroidConnectionServiceRoutePolicy {
     public enum Path {
@@ -40,17 +43,35 @@ public final class AndroidConnectionServiceRoutePolicy {
         }
 
         public static Path fromWireName(String name) {
-            Path resolved = name == null ? null : BY_WIRE_TABLE.get(name);
-            if (resolved == null) {
-                throw new IllegalArgumentException("unknown route path: " + name);
-            }
-            return resolved;
+            return Optional.ofNullable(name)
+                .map(BY_WIRE_TABLE::get)
+                .orElseThrow(() -> new IllegalArgumentException("unknown route path: " + name));
         }
     }
 
     public enum Mode {
-        AUTO("auto"),
-        MANUAL("manual");
+        AUTO("auto") {
+            @Override
+            AndroidConnectionServiceRoutePolicy create(JSONObject json) {
+                return auto();
+            }
+        },
+        MANUAL("manual") {
+            @Override
+            AndroidConnectionServiceRoutePolicy create(JSONObject json) {
+                return manual(Path.fromWireName(json.optString("path", "")));
+            }
+        };
+
+        private static final Map<String, Mode> BY_WIRE_TABLE;
+
+        static {
+            Map<String, Mode> table = new HashMap<>();
+            for (Mode candidate : values()) {
+                table.put(candidate.wire, candidate);
+            }
+            BY_WIRE_TABLE = Collections.unmodifiableMap(table);
+        }
 
         private final String wire;
 
@@ -61,6 +82,8 @@ public final class AndroidConnectionServiceRoutePolicy {
         public String wireName() {
             return wire;
         }
+
+        abstract AndroidConnectionServiceRoutePolicy create(JSONObject json);
     }
 
     public final Mode mode;
@@ -76,28 +99,30 @@ public final class AndroidConnectionServiceRoutePolicy {
     }
 
     public static AndroidConnectionServiceRoutePolicy manual(Path path) {
-        if (path == null) {
-            throw new IllegalArgumentException("manual policy requires a path");
-        }
-        return new AndroidConnectionServiceRoutePolicy(Mode.MANUAL, path);
+        Path requiredPath = Optional.ofNullable(path)
+            .orElseThrow(() -> new IllegalArgumentException("manual policy requires a path"));
+        return new AndroidConnectionServiceRoutePolicy(Mode.MANUAL, requiredPath);
     }
 
     public JSONObject toJson() throws JSONException {
         JSONObject json = new JSONObject();
         json.put("mode", mode.wireName());
-        if (path != null) json.put("path", path.wireName());
+        Optional.ofNullable(path).map(Path::wireName).ifPresent(name -> {
+            try {
+                json.put("path", name);
+            } catch (JSONException error) {
+                throw new IllegalStateException(error);
+            }
+        });
         return json;
     }
 
     public static AndroidConnectionServiceRoutePolicy fromJson(JSONObject json) throws JSONException {
-        if (json == null) {
-            throw new IllegalArgumentException("route policy missing");
-        }
-        String mode = json.optString("mode", "");
-        if (Mode.AUTO.wireName().equals(mode)) return auto();
-        if (Mode.MANUAL.wireName().equals(mode)) {
-            return manual(Path.fromWireName(json.optString("path", "")));
-        }
-        throw new IllegalArgumentException("invalid route policy mode: " + mode);
+        JSONObject requiredJson = Optional.ofNullable(json)
+            .orElseThrow(() -> new IllegalArgumentException("route policy missing"));
+        String modeName = requiredJson.optString("mode", "");
+        return Optional.ofNullable(Mode.BY_WIRE_TABLE.get(modeName))
+            .orElseThrow(() -> new IllegalArgumentException("invalid route policy mode: " + modeName))
+            .create(requiredJson);
     }
 }
