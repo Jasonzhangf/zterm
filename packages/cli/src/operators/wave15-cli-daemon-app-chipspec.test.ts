@@ -69,9 +69,6 @@ describe('Wave 15 CLI Daemon Management & App Messaging Chip Spec Circuits', () 
       action: 'accept-public-manifest',
       errorCode: null,
     });
-    expect(CLI_DAEMON_PUBLIC_MANIFEST_CHIPS.inspect().graph.nodes).toHaveLength(
-      2,
-    );
   });
 
   it('evaluates payload ABI compatibility and swaps ABI tolerance via Cold-Table slot', () => {

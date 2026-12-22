@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliDaemonManagementChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Daemon Public Manifest Validation Policy
@@ -89,95 +88,23 @@ export interface CliDaemonPublicManifestHotInput {
   readonly runtimeDependencyCount: number;
 }
 
-interface ClassifiedDaemonPublicManifestFacts {
-  readonly hasValidPackageIdentityAndBins: boolean;
-  readonly matchesRequestedVersion: boolean;
-  readonly hasExactOptionalPayloadsAtVersion: boolean;
-  readonly hasZeroRuntimeDependencies: boolean;
-}
-
 export interface CliDaemonPublicManifestOutput {
   readonly action: CliDaemonPublicManifestAction;
   readonly errorCode: CliDaemonPublicManifestErrorCode | null;
 }
 
-export const CLI_DAEMON_PUBLIC_MANIFEST_CHIPS: CompositeChip<
+export const CLI_DAEMON_PUBLIC_MANIFEST_CHIPS: WasmCliDaemonManagementChip<
   readonly CliDaemonPublicManifestRow[],
   CliDaemonPublicManifestHotInput,
   CliDaemonPublicManifestOutput
-> = bindTypedChips(
-  'cli_daemon_management.public_manifest_validation.chips',
-  'daemon_public_manifest_facts',
-  'daemon_public_manifest_plan',
-  [
-    chip<
-      readonly CliDaemonPublicManifestRow[],
-      CliDaemonPublicManifestHotInput,
-      ClassifiedDaemonPublicManifestFacts
-    >(
-      'classify_daemon_public_manifest_facts',
-      'daemon_public_manifest_facts',
-      'classified_daemon_public_manifest_facts',
-      'Pure',
-      (_table, input) => {
-        const hasValidPackageIdentityAndBins =
-          input.packageNameMatches
-          && input.hasVersionString
-          && input.hasZtermDaemonBin
-          && input.hasWtermBin;
-        const matchesRequestedVersion =
-          !input.requestedVersion
-          || input.requestedVersion === 'latest'
-          || input.manifestVersion === input.requestedVersion;
-        return {
-          hasValidPackageIdentityAndBins,
-          matchesRequestedVersion,
-          hasExactOptionalPayloadsAtVersion:
-            input.optionalPayloadsMatchExpectedSet
-            && input.allOptionalPayloadsMatchManifestVersion,
-          hasZeroRuntimeDependencies: input.runtimeDependencyCount === 0,
-        };
-      },
-    ),
-    chip<
-      readonly CliDaemonPublicManifestRow[],
-      ClassifiedDaemonPublicManifestFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliDaemonPublicManifestRow[]; input: CliDaemonPublicManifestHotInput },
       CliDaemonPublicManifestOutput
-    >(
-      'decide_daemon_public_manifest_validation',
-      'classified_daemon_public_manifest_facts',
-      'daemon_public_manifest_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasValidPackageIdentityAndBins
-              === facts.hasValidPackageIdentityAndBins
-            && (
-              candidate.matchesRequestedVersion === undefined
-              || candidate.matchesRequestedVersion
-                === facts.matchesRequestedVersion
-            )
-            && (
-              candidate.hasExactOptionalPayloadsAtVersion === undefined
-              || candidate.hasExactOptionalPayloadsAtVersion
-                === facts.hasExactOptionalPayloadsAtVersion
-            )
-            && (
-              candidate.hasZeroRuntimeDependencies === undefined
-              || candidate.hasZeroRuntimeDependencies
-                === facts.hasZeroRuntimeDependencies
-            ),
-        );
-        return {
-          action: row.action,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_daemon_management_public_manifest', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Daemon Payload Compatibility Policy
@@ -322,101 +249,23 @@ export interface CliDaemonPayloadCompatHotInput {
   readonly hasMissingComponent: boolean;
 }
 
-interface ClassifiedDaemonPayloadCompatFacts {
-  readonly payloadIdentityMatches: boolean;
-  readonly hasPayloadManifest: boolean;
-  readonly manifestSchemaAndIdentityValid: boolean;
-  readonly platformMatches: boolean;
-  readonly nodeVersionSatisfied: boolean;
-  readonly nodeAbiMatches: boolean;
-  readonly allComponentsPresent: boolean;
-}
-
 export interface CliDaemonPayloadCompatOutput {
   readonly action: CliDaemonPayloadCompatAction;
   readonly errorCode: CliDaemonPayloadCompatErrorCode | null;
 }
 
-export const CLI_DAEMON_PAYLOAD_COMPAT_CHIPS: CompositeChip<
+export const CLI_DAEMON_PAYLOAD_COMPAT_CHIPS: WasmCliDaemonManagementChip<
   readonly CliDaemonPayloadCompatRow[],
   CliDaemonPayloadCompatHotInput,
   CliDaemonPayloadCompatOutput
-> = bindTypedChips(
-  'cli_daemon_management.payload_compatibility.chips',
-  'daemon_payload_compat_facts',
-  'daemon_payload_compat_plan',
-  [
-    chip<
-      readonly CliDaemonPayloadCompatRow[],
-      CliDaemonPayloadCompatHotInput,
-      ClassifiedDaemonPayloadCompatFacts
-    >(
-      'classify_daemon_payload_compat_facts',
-      'daemon_payload_compat_facts',
-      'classified_daemon_payload_compat_facts',
-      'Pure',
-      (_table, input) => ({
-        payloadIdentityMatches: input.payloadIdentityMatches,
-        hasPayloadManifest: input.hasPayloadManifest,
-        manifestSchemaAndIdentityValid:
-          input.schemaVersion === 1
-          && input.manifestNameMatchesPayload
-          && input.manifestVersionMatchesPublic,
-        platformMatches:
-          input.manifestOsMatchesHost && input.manifestArchMatchesHost,
-        nodeVersionSatisfied: input.nodeVersionSatisfied,
-        nodeAbiMatches: input.manifestNodeAbi === input.hostNodeAbi,
-        allComponentsPresent: !input.hasMissingComponent,
-      }),
-    ),
-    chip<
-      readonly CliDaemonPayloadCompatRow[],
-      ClassifiedDaemonPayloadCompatFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliDaemonPayloadCompatRow[]; input: CliDaemonPayloadCompatHotInput },
       CliDaemonPayloadCompatOutput
-    >(
-      'decide_daemon_payload_compatibility',
-      'classified_daemon_payload_compat_facts',
-      'daemon_payload_compat_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.payloadIdentityMatches === facts.payloadIdentityMatches
-            && (
-              candidate.hasPayloadManifest === undefined
-              || candidate.hasPayloadManifest === facts.hasPayloadManifest
-            )
-            && (
-              candidate.manifestSchemaAndIdentityValid === undefined
-              || candidate.manifestSchemaAndIdentityValid
-                === facts.manifestSchemaAndIdentityValid
-            )
-            && (
-              candidate.platformMatches === undefined
-              || candidate.platformMatches === facts.platformMatches
-            )
-            && (
-              candidate.nodeVersionSatisfied === undefined
-              || candidate.nodeVersionSatisfied === facts.nodeVersionSatisfied
-            )
-            && (
-              candidate.nodeAbiMatches === undefined
-              || candidate.nodeAbiMatches === facts.nodeAbiMatches
-            )
-            && (
-              candidate.allComponentsPresent === undefined
-              || candidate.allComponentsPresent === facts.allComponentsPresent
-            ),
-        );
-        return {
-          action: row.action,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_daemon_management_payload_compat', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Daemon Native & Darwin Helper Probe Policy
@@ -496,81 +345,23 @@ export interface CliDaemonNativeProbeHotInput {
   readonly helperOutputMentionsScreenRecording: boolean;
 }
 
-interface ClassifiedDaemonNativeProbeFacts {
-  readonly nativeModulesLoaded: boolean;
-  readonly isDarwinPlatform: boolean;
-  readonly helperProbeSucceeded: boolean;
-  readonly isScreenRecordingPermissionExit: boolean;
-}
-
 export interface CliDaemonNativeProbeOutput {
   readonly action: CliDaemonNativeProbeAction;
   readonly errorCode: CliDaemonNativeProbeErrorCode | null;
 }
 
-export const CLI_DAEMON_NATIVE_PROBE_CHIPS: CompositeChip<
+export const CLI_DAEMON_NATIVE_PROBE_CHIPS: WasmCliDaemonManagementChip<
   readonly CliDaemonNativeProbeRow[],
   CliDaemonNativeProbeHotInput,
   CliDaemonNativeProbeOutput
-> = bindTypedChips(
-  'cli_daemon_management.darwin_helper_probe.chips',
-  'daemon_native_probe_facts',
-  'daemon_native_probe_plan',
-  [
-    chip<
-      readonly CliDaemonNativeProbeRow[],
-      CliDaemonNativeProbeHotInput,
-      ClassifiedDaemonNativeProbeFacts
-    >(
-      'classify_daemon_native_probe_facts',
-      'daemon_native_probe_facts',
-      'classified_daemon_native_probe_facts',
-      'Pure',
-      (_table, input) => ({
-        nativeModulesLoaded: input.nativeModulesLoaded,
-        isDarwinPlatform: input.platform === 'darwin',
-        helperProbeSucceeded: input.helperProbeSucceeded,
-        isScreenRecordingPermissionExit:
-          input.helperExitCode === 5
-          && input.helperOutputMentionsScreenRecording,
-      }),
-    ),
-    chip<
-      readonly CliDaemonNativeProbeRow[],
-      ClassifiedDaemonNativeProbeFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliDaemonNativeProbeRow[]; input: CliDaemonNativeProbeHotInput },
       CliDaemonNativeProbeOutput
-    >(
-      'decide_daemon_native_probe_outcome',
-      'classified_daemon_native_probe_facts',
-      'daemon_native_probe_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.nativeModulesLoaded === facts.nativeModulesLoaded
-            && (
-              candidate.isDarwinPlatform === undefined
-              || candidate.isDarwinPlatform === facts.isDarwinPlatform
-            )
-            && (
-              candidate.helperProbeSucceeded === undefined
-              || candidate.helperProbeSucceeded === facts.helperProbeSucceeded
-            )
-            && (
-              candidate.isScreenRecordingPermissionExit === undefined
-              || candidate.isScreenRecordingPermissionExit
-                === facts.isScreenRecordingPermissionExit
-            ),
-        );
-        return {
-          action: row.action,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_daemon_management_native_probe', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Daemon Read-Only Command Preflight Policy
@@ -666,64 +457,15 @@ export interface CliDaemonReadOnlyPreflightOutput {
   readonly errorCode: CliDaemonReadOnlyPreflightErrorCode | null;
 }
 
-export const CLI_DAEMON_READONLY_PREFLIGHT_CHIPS: CompositeChip<
+export const CLI_DAEMON_READONLY_PREFLIGHT_CHIPS: WasmCliDaemonManagementChip<
   readonly CliDaemonReadOnlyPreflightRow[],
   CliDaemonReadOnlyPreflightHotInput,
   CliDaemonReadOnlyPreflightOutput
-> = bindTypedChips(
-  'cli_daemon_management.readonly_command_preflight.chips',
-  'daemon_readonly_preflight_facts',
-  'daemon_readonly_preflight_plan',
-  [
-    chip<
-      readonly CliDaemonReadOnlyPreflightRow[],
-      CliDaemonReadOnlyPreflightHotInput,
-      CliDaemonReadOnlyPreflightHotInput
-    >(
-      'classify_daemon_readonly_preflight_facts',
-      'daemon_readonly_preflight_facts',
-      'classified_daemon_readonly_preflight_facts',
-      'Pure',
-      (_table, input) => ({
-        phase: input.phase,
-        hasZtermHome: input.hasZtermHome,
-        hasLegacyWtermHome: input.hasLegacyWtermHome,
-        hasEntryBinary: input.hasEntryBinary,
-      }),
-    ),
-    chip<
-      readonly CliDaemonReadOnlyPreflightRow[],
-      CliDaemonReadOnlyPreflightHotInput,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliDaemonReadOnlyPreflightRow[]; input: CliDaemonReadOnlyPreflightHotInput },
       CliDaemonReadOnlyPreflightOutput
-    >(
-      'decide_daemon_readonly_preflight_action',
-      'classified_daemon_readonly_preflight_facts',
-      'daemon_readonly_preflight_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.phase === facts.phase
-            && (
-              candidate.hasZtermHome === undefined
-              || candidate.hasZtermHome === facts.hasZtermHome
-            )
-            && (
-              candidate.hasLegacyWtermHome === undefined
-              || candidate.hasLegacyWtermHome === facts.hasLegacyWtermHome
-            )
-            && (
-              candidate.hasEntryBinary === undefined
-              || candidate.hasEntryBinary === facts.hasEntryBinary
-            ),
-        );
-        return {
-          action: row.action,
-          state: row.state,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_daemon_management_readonly_preflight', { table, input });
+  },
+};
