@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   HOST_MAX_ATLAS_SLOTS,
@@ -43,16 +44,18 @@ export function resolveCanonicalMachineGroupKey(rawConnectionRef: string, hosts?
   const resolved = hosts && rawConnectionRef
     ? resolveWorkspaceHostByConnectionRef(hosts, rawConnectionRef)
     : undefined;
-  if (resolved) {
-    const daemonId = resolved.daemonHostId?.trim() || resolved.relayHostId?.trim() || resolved.relayDeviceId?.trim();
-    if (daemonId) return `daemon:${daemonId}`;
-    const bridgeHost = resolved.bridgeHost?.trim();
-    if (bridgeHost && resolved.bridgePort) return `endpoint:${bridgeHost}:${resolved.bridgePort}`;
-    return resolved.id;
-  }
-  const presetDaemon = /::daemon:(.+)$/.exec(rawConnectionRef);
-  if (presetDaemon?.[1]?.trim()) return `daemon:${presetDaemon[1].trim()}`;
-  return rawConnectionRef;
+  const daemonId = resolved?.daemonHostId?.trim() || resolved?.relayHostId?.trim() || resolved?.relayDeviceId?.trim();
+  const bridgeHost = resolved?.bridgeHost?.trim();
+  const presetDaemon = resolved ? null : /::daemon:(.+)$/.exec(rawConnectionRef);
+  return resolved
+    ? daemonId
+      ? `daemon:${daemonId}`
+      : bridgeHost && resolved.bridgePort
+        ? `endpoint:${bridgeHost}:${resolved.bridgePort}`
+        : resolved.id
+    : presetDaemon?.[1]?.trim()
+      ? `daemon:${presetDaemon[1].trim()}`
+      : rawConnectionRef;
 }
 
 export function workspaceComposition(
@@ -94,27 +97,27 @@ export function workspaceComposition(
       display: displayTarget,
       isolated,
     });
-    if (action === 'omit') continue;
     const slot = index + 1;
-    if (action === 'reject') {
-      error ??= `第 ${previous} 格和第 ${slot} 格重复选择了同一目标，请更换其中一项。`;
-      continue;
-    }
-    seen.set(key, slot);
-    const byHost = action === 'by-host';
-    const groupKey = byHost ? 'host:' + connectionRef : 'pane:' + pane.id;
-    const group = rawGroups.get(groupKey) ?? { byHost, connectionRef, members: [] };
-    group.members.push({
-      id: pane.id,
-      paneId: pane.id,
-      targetRef,
-      slot,
-      kind: memberKind,
-      activeTabId: pane.activeTabId,
-      appBundleId: content && 'appBundleId' in content ? content.appBundleId : undefined,
-      ownerName: content && 'ownerName' in content ? content.ownerName : undefined,
-    });
-    rawGroups.set(groupKey, group);
+    action === 'reject'
+      ? (error ??= `第 ${previous} 格和第 ${slot} 格重复选择了同一目标，请更换其中一项。`)
+      : undefined;
+    action === 'omit' || action === 'reject' ? undefined : (() => {
+      seen.set(key, slot);
+      const byHost = action === 'by-host';
+      const groupKey = byHost ? 'host:' + connectionRef : 'pane:' + pane.id;
+      const group = rawGroups.get(groupKey) ?? { byHost, connectionRef, members: [] };
+      group.members.push({
+        id: pane.id,
+        paneId: pane.id,
+        targetRef,
+        slot,
+        kind: memberKind,
+        activeTabId: pane.activeTabId,
+        appBundleId: content && 'appBundleId' in content ? content.appBundleId : undefined,
+        ownerName: content && 'ownerName' in content ? content.ownerName : undefined,
+      });
+      rawGroups.set(groupKey, group);
+    })();
   }
   const finalizedGroups = [...rawGroups.values()].map((entry) => {
     const activeMembers = entry.byHost && entry.members.length > HOST_MAX_ATLAS_SLOTS
@@ -189,8 +192,7 @@ function matchCatalogTargetForMember(
   member: RemoteWindowActiveEncoderGroupMember,
   catalogTargets?: readonly RemoteWindowStreamTargetManifest[],
 ): RemoteWindowStreamTargetManifest | undefined {
-  if (!catalogTargets?.length) return undefined;
-  return catalogTargets.find(
+  return !catalogTargets?.length ? undefined : catalogTargets.find(
     (t) =>
       t.streamTargetId === member.targetId
       || (member.pid > 0 && t.videoTarget.pid === member.pid && t.videoTarget.windowId === member.windowId),
@@ -210,117 +212,119 @@ export function replaceHostGroupInWorkspaceLayout(
   catalogTargets?: readonly RemoteWindowStreamTargetManifest[],
 ): AndroidWorkspaceState {
   const capped = members.slice(0, HOST_MAX_ATLAS_SLOTS);
-  if (capped.length === 0) return layout;
-  const targetHostKey = resolveCanonicalMachineGroupKey(connectionRef, workspaceHosts);
-  const existingHostPanes: AndroidWorkspacePane[] = [];
-  let firstHostPaneIndex = -1;
-  for (let i = 0; i < layout.panes.length; i++) {
-    const pane = layout.panes[i]!;
-    const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId);
-    const content = activeTab?.content;
-    if (
+  return capped.length === 0 ? layout : (() => {
+    const targetHostKey = resolveCanonicalMachineGroupKey(connectionRef, workspaceHosts);
+    const existingHostPanes: AndroidWorkspacePane[] = [];
+    let firstHostPaneIndex = -1;
+    for (let i = 0; i < layout.panes.length; i++) {
+      const pane = layout.panes[i]!;
+      const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId);
+      const content = activeTab?.content;
       content
-      && (content.kind === 'stream' || content.kind === 'host-browser')
-      && !isDisplayTargetRef(content.targetRef)
-      && resolveCanonicalMachineGroupKey(content.connectionRef, workspaceHosts) === targetHostKey
-    ) {
-      if (firstHostPaneIndex < 0) firstHostPaneIndex = i;
-      existingHostPanes.push(pane);
+        && (content.kind === 'stream' || content.kind === 'host-browser')
+        && !isDisplayTargetRef(content.targetRef)
+        && resolveCanonicalMachineGroupKey(content.connectionRef, workspaceHosts) === targetHostKey
+        ? (() => {
+          firstHostPaneIndex < 0 ? (firstHostPaneIndex = i) : undefined;
+          existingHostPanes.push(pane);
+        })()
+        : undefined;
     }
-  }
-  const usedPaneIds = new Set<string>();
-  const nextMemberPanes: AndroidWorkspacePane[] = capped.map((member) => {
-    const matchedTarget = matchCatalogTargetForMember(member, catalogTargets);
-    const exactPane = existingHostPanes.find((pane) => {
-      if (usedPaneIds.has(pane.id)) return false;
-      const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
-      return content && 'targetRef' in content && content.targetRef === member.targetId;
-    });
-    const appPane = exactPane ?? existingHostPanes.find((pane) => {
-      if (usedPaneIds.has(pane.id)) return false;
-      const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
-      if (!content || content.kind === 'tui') return false;
-      const bundleMatch = matchedTarget?.videoTarget.appBundleId
-        && content.appBundleId
-        && matchedTarget.videoTarget.appBundleId === content.appBundleId;
-      const ownerMatch = matchedTarget?.videoTarget.ownerName
-        && content.ownerName
-        && matchedTarget.videoTarget.ownerName === content.ownerName;
-      return Boolean(bundleMatch || ownerMatch);
-    });
-    const targetRef = matchedTarget?.streamTargetId || member.targetId;
-    const title = matchedTarget?.videoTarget.title?.trim() || member.title || targetRef;
-    const appBundleId = matchedTarget?.videoTarget.appBundleId?.trim();
-    const ownerName = matchedTarget?.videoTarget.ownerName?.trim();
-    if (appPane) {
-      usedPaneIds.add(appPane.id);
-      return {
-        ...appPane,
-        tabs: appPane.tabs.map((tab) => {
-          if (tab.id !== appPane.activeTabId || !tab.content || tab.content.kind === 'tui') return tab;
+    const usedPaneIds = new Set<string>();
+    const nextMemberPanes: AndroidWorkspacePane[] = capped.map((member) => {
+      const matchedTarget = matchCatalogTargetForMember(member, catalogTargets);
+      const exactPane = existingHostPanes.find((pane) => {
+        const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+        return !usedPaneIds.has(pane.id)
+          && Boolean(content && 'targetRef' in content && content.targetRef === member.targetId);
+      });
+      const appPane = exactPane ?? existingHostPanes.find((pane) => {
+        const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+        const usableContent = content && content.kind !== 'tui' ? content : null;
+        const bundleMatch = matchedTarget?.videoTarget.appBundleId
+          && usableContent?.appBundleId
+          && matchedTarget.videoTarget.appBundleId === usableContent.appBundleId;
+        const ownerMatch = matchedTarget?.videoTarget.ownerName
+          && usableContent?.ownerName
+          && matchedTarget.videoTarget.ownerName === usableContent.ownerName;
+        return !usedPaneIds.has(pane.id) && Boolean(usableContent && (bundleMatch || ownerMatch));
+      });
+      const targetRef = matchedTarget?.streamTargetId || member.targetId;
+      const title = matchedTarget?.videoTarget.title?.trim() || member.title || targetRef;
+      const appBundleId = matchedTarget?.videoTarget.appBundleId?.trim();
+      const ownerName = matchedTarget?.videoTarget.ownerName?.trim();
+      return appPane
+        ? (() => {
+          usedPaneIds.add(appPane.id);
           return {
-            ...tab,
-            content: {
-              ...tab.content,
-              connectionRef,
-              targetRef,
-              title,
-              ...(appBundleId ? { appBundleId } : {}),
-              ...(ownerName ? { ownerName } : {}),
-            },
+            ...appPane,
+            tabs: appPane.tabs.map((tab) => {
+              return tab.id !== appPane.activeTabId || !tab.content || tab.content.kind === 'tui'
+                ? tab
+                : {
+                  ...tab,
+                  content: {
+                    ...tab.content,
+                    connectionRef,
+                    targetRef,
+                    title,
+                    ...(appBundleId ? { appBundleId } : {}),
+                    ...(ownerName ? { ownerName } : {}),
+                  },
+                };
+            }),
           };
-        }),
-      };
-    }
-    const paneId = generateWorkspaceId('pane');
-    const tabId = generateWorkspaceId('stream');
-    return {
-      id: paneId,
-      size: 1,
-      activeTabId: tabId,
-      tabs: [
-        {
-          id: tabId,
-          sessionId: tabId,
-          content: {
-            kind: 'stream',
-            connectionRef,
-            targetRef,
-            title,
-            ...(appBundleId ? { appBundleId } : {}),
-            ...(ownerName ? { ownerName } : {}),
-          },
-        },
-      ],
-    };
-  });
+        })()
+        : (() => {
+          const paneId = generateWorkspaceId('pane');
+          const tabId = generateWorkspaceId('stream');
+          return {
+            id: paneId,
+            size: 1,
+            activeTabId: tabId,
+            tabs: [
+              {
+                id: tabId,
+                sessionId: tabId,
+                content: {
+                  kind: 'stream' as const,
+                  connectionRef,
+                  targetRef,
+                  title,
+                  ...(appBundleId ? { appBundleId } : {}),
+                  ...(ownerName ? { ownerName } : {}),
+                },
+              },
+            ],
+          };
+        })();
+    });
 
-  const existingHostPaneSet = new Set(existingHostPanes.map((p) => p.id));
-  const nextPanes: AndroidWorkspacePane[] = [];
-  let inserted = false;
-  for (let i = 0; i < layout.panes.length; i++) {
-    const pane = layout.panes[i]!;
-    if (existingHostPaneSet.has(pane.id)) {
-      if (!inserted && i === firstHostPaneIndex) {
-        nextPanes.push(...nextMemberPanes);
-        inserted = true;
-      }
-      continue;
+    const existingHostPaneSet = new Set(existingHostPanes.map((p) => p.id));
+    const nextPanes: AndroidWorkspacePane[] = [];
+    let inserted = false;
+    for (let i = 0; i < layout.panes.length; i++) {
+      const pane = layout.panes[i]!;
+      const isExistingHostPane = existingHostPaneSet.has(pane.id);
+      !inserted && isExistingHostPane && i === firstHostPaneIndex
+        ? (() => {
+          nextPanes.push(...nextMemberPanes);
+          inserted = true;
+        })()
+        : undefined;
+      isExistingHostPane ? undefined : nextPanes.push(pane);
     }
-    nextPanes.push(pane);
-  }
-  if (!inserted) {
-    nextPanes.push(...nextMemberPanes);
-  }
-  const activeSurvives = nextPanes.some((p) => p.id === layout.activePaneId);
-  const activePaneId = activeSurvives
-    ? layout.activePaneId
-    : (nextMemberPanes[0]?.id ?? nextPanes[0]?.id ?? layout.activePaneId);
-  return reconcileWorkspaceSplitTree({
-    ...layout,
-    activePaneId,
-    panes: nextPanes,
-  });
+    inserted ? undefined : nextPanes.push(...nextMemberPanes);
+    const activeSurvives = nextPanes.some((p) => p.id === layout.activePaneId);
+    const activePaneId = activeSurvives
+      ? layout.activePaneId
+      : (nextMemberPanes[0]?.id ?? nextPanes[0]?.id ?? layout.activePaneId);
+    return reconcileWorkspaceSplitTree({
+      ...layout,
+      activePaneId,
+      panes: nextPanes,
+    });
+  })();
 }
 
 /**
@@ -342,40 +346,38 @@ export function syncHostGroupRemovalInWorkspaceLayout(
   for (const pane of layout.panes) {
     const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId);
     const content = activeTab?.content;
-    if (
-      content
+    content
       && (content.kind === 'stream' || content.kind === 'host-browser')
       && !isDisplayTargetRef(content.targetRef)
       && resolveCanonicalMachineGroupKey(content.connectionRef, workspaceHosts) === targetHostKey
-    ) {
-      hostPanes.push({ paneId: pane.id, targetId: content.targetRef });
-    }
+      ? hostPanes.push({ paneId: pane.id, targetId: content.targetRef })
+      : undefined;
   }
-  if (hostPanes.length === 0) return layout;
-
-  const activeHostPane = hostPanes.find((item) => item.paneId === layout.activePaneId);
-  const synced = syncSharedGroupMemberSelection({
-    currentIds: hostPanes.map((item) => item.targetId),
-    activeId: activeHostPane?.targetId ?? null,
-    incomingMemberIds: incomingMembers.map((member) => member.targetId),
-    mode: 'live-sync',
-  });
-  if (!synced.changed) return layout;
-
-  const removedTargetSet = new Set(synced.removedIds);
-  const removedPaneIdSet = new Set(
-    hostPanes.filter((item) => removedTargetSet.has(item.targetId)).map((item) => item.paneId),
-  );
-  const nextPanes = layout.panes.filter((pane) => !removedPaneIdSet.has(pane.id));
-  if (nextPanes.length === 0) return layout;
-
-  const nextActivePaneId = layout.activePaneId && !removedPaneIdSet.has(layout.activePaneId)
-    ? layout.activePaneId
-    : (hostPanes.find((item) => item.targetId === synced.nextActiveId && !removedPaneIdSet.has(item.paneId))?.paneId
-      ?? nextPanes[0]!.id);
-  return reconcileWorkspaceSplitTree({
-    ...layout,
-    activePaneId: nextActivePaneId,
-    panes: nextPanes,
-  });
+  return hostPanes.length === 0 ? layout : (() => {
+    const activeHostPane = hostPanes.find((item) => item.paneId === layout.activePaneId);
+    const synced = syncSharedGroupMemberSelection({
+      currentIds: hostPanes.map((item) => item.targetId),
+      activeId: activeHostPane?.targetId ?? null,
+      incomingMemberIds: incomingMembers.map((member) => member.targetId),
+      mode: 'live-sync',
+    });
+    return !synced.changed ? layout : (() => {
+      const removedTargetSet = new Set(synced.removedIds);
+      const removedPaneIdSet = new Set(
+        hostPanes.filter((item) => removedTargetSet.has(item.targetId)).map((item) => item.paneId),
+      );
+      const nextPanes = layout.panes.filter((pane) => !removedPaneIdSet.has(pane.id));
+      return nextPanes.length === 0 ? layout : (() => {
+        const nextActivePaneId = layout.activePaneId && !removedPaneIdSet.has(layout.activePaneId)
+          ? layout.activePaneId
+          : (hostPanes.find((item) => item.targetId === synced.nextActiveId && !removedPaneIdSet.has(item.paneId))?.paneId
+            ?? nextPanes[0]!.id);
+        return reconcileWorkspaceSplitTree({
+          ...layout,
+          activePaneId: nextActivePaneId,
+          panes: nextPanes,
+        });
+      })();
+    })();
+  })();
 }

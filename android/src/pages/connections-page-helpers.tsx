@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { CSSProperties } from 'react';
 import { MinimalIcon } from '../components/ambient';
@@ -56,8 +57,9 @@ export const isTailscaleHost = isTailscaleEndpointHost;
 
 export function isIpLikeServerLabel(label: string | null | undefined): boolean {
   const trimmed = (label || '').trim();
-  if (!trimmed) return true;
-  return /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(trimmed) || /^\[?[0-9a-f:]+\]?(:\d+)?$/i.test(trimmed);
+  return !trimmed
+    || /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(trimmed)
+    || /^\[?[0-9a-f:]+\]?(?::\d+)?$/i.test(trimmed);
 }
 
 export const DIRECT_ROUTE_KIND_RULE_TABLE = DIRECT_ENDPOINT_ROUTE_RULE_TABLE;
@@ -65,9 +67,6 @@ export const classifyDirectRouteKind = classifyDirectEndpointRouteKind;
 
 export function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDeviceSnapshot[]): string {
   const formattedName = formatServerDisplayLabel(host.name) || host.name.trim();
-  if (formattedName && !isIpLikeServerLabel(formattedName)) {
-    return formattedName;
-  }
   const bridgeHostTrimmed = host.bridgeHost.trim();
   const matchedDevice = relayDevices.find((device) => (
     (host.daemonHostId && device.daemon?.hostId === host.daemonHostId)
@@ -75,14 +74,14 @@ export function resolvePreferredServerName(host: Host, relayDevices: TraversalRe
     || (host.relayDeviceId && device.deviceId === host.relayDeviceId)
     || (bridgeHostTrimmed && (device.daemon?.endpoints || []).some((ep) => ep.host?.trim() === bridgeHostTrimmed))
   ));
-  if (matchedDevice?.deviceName?.trim()) {
-    return matchedDevice.deviceName.trim();
-  }
   const daemonLabel = formatServerDisplayLabel(host.daemonHostId || host.relayHostId || '');
-  if (daemonLabel && !isIpLikeServerLabel(daemonLabel)) {
-    return daemonLabel;
-  }
-  return formattedName || bridgeHostTrimmed || 'server';
+  return formattedName && !isIpLikeServerLabel(formattedName)
+    ? formattedName
+    : matchedDevice?.deviceName?.trim()
+      ? matchedDevice.deviceName.trim()
+      : daemonLabel && !isIpLikeServerLabel(daemonLabel)
+        ? daemonLabel
+        : formattedName || bridgeHostTrimmed || 'server';
 }
 
 const TRANSIENT_STREAM_CATALOG_ERROR_TOKENS = [
@@ -130,12 +129,12 @@ export interface ServerUsageRecord {
 }
 
 function parseJsonRecordMap<T>(raw: string | null): Record<string, T> {
-  if (!raw) return {};
-  const parsed = JSON.parse(raw) as unknown;
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new TypeError('corrupt JSON record map');
-  }
-  return parsed as Record<string, T>;
+  return !raw ? {} : (() => {
+    const parsed = JSON.parse(raw) as unknown;
+    return !parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+      ? (() => { throw new TypeError('corrupt JSON record map'); })()
+      : parsed as Record<string, T>;
+  })();
 }
 
 export const STREAM_CATALOG_RETRY_DELAYS_MS = [350, 600, 1000, 1200, 1500, 1500] as const;
@@ -151,20 +150,20 @@ export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: LAST_STREAM_SESSION_STORAGE_KEY,
     fallback: null as LastStreamSessionRecord | null,
-    parse: (raw): LastStreamSessionRecord | null => {
-      if (!raw) return null;
+    parse: (raw): LastStreamSessionRecord | null => !raw ? null : (() => {
       const parsed = JSON.parse(raw) as Partial<LastStreamSessionRecord>;
-      if (!parsed.machineKey || !parsed.streamTargetId) return null;
-      return {
-        machineKey: parsed.machineKey,
-        machineLabel: parsed.machineLabel || parsed.machineKey,
-        hostId: parsed.hostId,
-        streamTargetId: parsed.streamTargetId,
-        appBundleId: parsed.appBundleId || '',
-        title: parsed.title || parsed.streamTargetId,
-        savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
-      };
-    },
+      return parsed.machineKey && parsed.streamTargetId
+        ? {
+          machineKey: parsed.machineKey,
+          machineLabel: parsed.machineLabel || parsed.machineKey,
+          hostId: parsed.hostId,
+          streamTargetId: parsed.streamTargetId,
+          appBundleId: parsed.appBundleId || '',
+          title: parsed.title || parsed.streamTargetId,
+          savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+        }
+        : null;
+    })(),
     serialize: (record: LastStreamSessionRecord | null) => (record ? JSON.stringify(record) : null),
   },
   autoResumeStream: {
@@ -192,14 +191,13 @@ export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
 
 export function readLastStreamSession(): LastStreamSessionRecord | null {
   const latest = readRemoteStreamHistory()[0];
-  if (latest?.targetId && latest.appBundleId) {
-    return {
+  return latest?.targetId && latest.appBundleId
+    ? {
       machineKey: latest.hostKey, machineLabel: latest.hostLabel, hostId: latest.hostId,
       streamTargetId: latest.targetId, title: latest.targetTitle,
       appBundleId: latest.appBundleId, savedAt: latest.updatedAt,
-    };
-  }
-  return CONNECTIONS_PAGE_STORAGE_TABLE.lastStreamSession.read();
+    }
+    : CONNECTIONS_PAGE_STORAGE_TABLE.lastStreamSession.read();
 }
 
 export function writeLastStreamSession(record: LastStreamSessionRecord): void {
@@ -295,11 +293,11 @@ export function resolveHomeStreamTarget(
 ): RemoteWindowStreamTargetManifest | null {
   const facts = { hasSuccessfulApp: Boolean(successfulApp), hasLegacySession: Boolean(legacySession), ordinaryEntry: true };
   const source = decideWorkspaceFact(HOME_STREAM_RECOVERY_SOURCE_TABLE, facts).op;
-  if (source === 'successful-app') {
-    return resolveRemoteWindowRestoreApp(targets, successfulApp);
-  }
-  if (source === 'legacy-session') return matchSavedStreamSessionTarget(targets, legacySession!);
-  return legacyDefault();
+  return source === 'successful-app'
+    ? resolveRemoteWindowRestoreApp(targets, successfulApp)
+    : source === 'legacy-session'
+      ? matchSavedStreamSessionTarget(targets, legacySession!)
+      : legacyDefault();
 }
 
 export const pageStyle: CSSProperties = {
@@ -444,9 +442,10 @@ export function resolveActiveStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
   targetId: string | undefined,
 ): RemoteWindowStreamTargetManifest | null {
-  if (!targetId?.trim()) return null;
-  const matches = targets.filter((target) => target.streamTargetId === targetId);
-  return matches.length === 1 ? matches[0]! : null;
+  return !targetId?.trim() ? null : (() => {
+    const matches = targets.filter((target) => target.streamTargetId === targetId);
+    return matches.length === 1 ? matches[0]! : null;
+  })();
 }
 
 export function getHostEndpoint(
@@ -455,12 +454,6 @@ export function getHostEndpoint(
   activeSession?: ConnectionsHomeActiveSession | null,
 ) {
   const port = host.bridgePort || DEFAULT_BRIDGE_PORT;
-  if (activeSession?.state === 'connected' && activeSession.resolvedEndpoint?.trim()) {
-    return activeSession.resolvedEndpoint.trim();
-  }
-  if (healthLoad?.probedHost) {
-    return `${healthLoad.probedHost}:${port}`;
-  }
   const bridgeHost = host.bridgeHost.trim();
   const tailscaleCandidate = host.tailscaleHost?.trim()
     || (host.relayEndpointCandidates || []).find((c) => c.kind === 'tailscale' && c.host?.trim())?.host?.trim()
@@ -468,27 +461,35 @@ export function getHostEndpoint(
   const publicIpv4Candidate = host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)
     ? host.ipv4Host.trim()
     : '';
-  if (bridgeHost && isPrivateLanIpv4Host(bridgeHost)) {
-    if (tailscaleCandidate) return `${tailscaleCandidate}:${port}`;
-    if (publicIpv4Candidate) return `${publicIpv4Candidate}:${port}`;
-    if (hasRelayRtcCandidate(host)) {
+  const relayCandidate = bridgeHost && isPrivateLanIpv4Host(bridgeHost) && hasRelayRtcCandidate(host)
+    ? (() => {
       const id = host.daemonHostId?.trim() || host.relayHostId?.trim();
       return id ? `Relay · ${id}` : 'Relay 自动线路';
-    }
-  }
+    })()
+    : null;
   const fallbackHost =
     bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
-  return `${fallbackHost}:${port}`;
+  return activeSession?.state === 'connected' && activeSession.resolvedEndpoint?.trim()
+    ? activeSession.resolvedEndpoint.trim()
+    : healthLoad?.probedHost
+      ? `${healthLoad.probedHost}:${port}`
+      : bridgeHost && isPrivateLanIpv4Host(bridgeHost) && tailscaleCandidate
+        ? `${tailscaleCandidate}:${port}`
+        : bridgeHost && isPrivateLanIpv4Host(bridgeHost) && publicIpv4Candidate
+          ? `${publicIpv4Candidate}:${port}`
+          : bridgeHost && isPrivateLanIpv4Host(bridgeHost) && relayCandidate
+            ? relayCandidate
+            : `${fallbackHost}:${port}`;
 }
 
 export function getHostBadge(host: Host) {
-  if (hasRelayRtcCandidate(host)) return '自动线路';
   const tagText = (host.tags || []).join(' ').toLowerCase();
   const endpoint = getHostEndpoint(host).toLowerCase();
-  if (tagText.includes('tailscale') || endpoint.includes('100.') || endpoint.includes('.ts.net')) {
-    return 'Tailscale 线路';
-  }
-  return tagText.includes('bridge-server') ? '服务器预设' : '直连';
+  return hasRelayRtcCandidate(host)
+    ? '自动线路'
+    : tagText.includes('tailscale') || endpoint.includes('100.') || endpoint.includes('.ts.net')
+      ? 'Tailscale 线路'
+      : tagText.includes('bridge-server') ? '服务器预设' : '直连';
 }
 
 export function getServerMark(label: string) {

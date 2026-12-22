@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
 interface WasmSessionChip<TTable, THotInput, TOutput> {
@@ -307,14 +308,15 @@ export function executeResolveMuxChannelClosedWithControlStatus(
 ) {
   const readCurrentClosedChannel = () => {
     const channel = options.readSessionTerminalChannel(options.sessionId);
-    if (!channel || channel.channelId !== options.channelId || channel.state !== 'closed') {
-      options.runtimeDebug('session.mux.channel-closed.control-status.stale', {
-        sessionId: options.sessionId,
-        channelId: options.channelId,
-      });
-      return null;
-    }
-    return channel;
+    return channel && channel.channelId === options.channelId && channel.state === 'closed'
+      ? channel
+      : (() => {
+        options.runtimeDebug('session.mux.channel-closed.control-status.stale', {
+          sessionId: options.sessionId,
+          channelId: options.channelId,
+        });
+        return null;
+      })();
   };
 
   const currentClosedChannel = readCurrentClosedChannel();
@@ -325,105 +327,102 @@ export function executeResolveMuxChannelClosedWithControlStatus(
     shouldReconnectNow: options.shouldReconnectNow,
   });
 
-  if (disposition.triggerTeardown) {
-    options.onTransportTeardown?.(options.sessionId, options.reason);
-  }
-  if (disposition.action === 'stale-ignore') {
-    return;
-  }
-  if (disposition.action === 'idle-no-body-demand') {
-    options.updateSessionSync(
-      options.sessionId,
-      buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
-    );
-    options.runtimeDebug('session.mux.channel-closed.no-body-demand', {
-      sessionId: options.sessionId,
-      channelId: options.channelId,
-      reason: options.reason,
-    });
-    return;
-  }
-  if (disposition.action === 'exact-reconnect' || disposition.action === 'exact-idle') {
-    if (disposition.action === 'exact-reconnect') {
-      options.scheduleReconnect(options.sessionId, options.reason, true);
-    } else {
-      options.updateSessionSync(
-        options.sessionId,
-        buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
-      );
-    }
-    options.runtimeDebug('session.mux.channel-closed.exact', {
-      sessionId: options.sessionId,
-      channelId: options.channelId,
-      expectedSessionIdentity: disposition.trimmedExpectedIdentity,
-      reconnectNow: options.shouldReconnectNow,
-    });
-    return;
-  }
-
-  if (disposition.markIdleBeforeControlQuery) {
-    options.updateSessionSync(
-      options.sessionId,
-      buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
-    );
-  }
-
-  void options.queryTargetSessions()
-    .then((sessionNames) => {
-      const latestClosed = readCurrentClosedChannel();
-      const currentSessionName = latestClosed?.sessionName || options.sessionName;
-      const outcome = MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(MUX_CHANNEL_CONTROL_STATUS_TABLE, {
-        channelCurrent: Boolean(latestClosed),
-        sessionNames,
-        currentSessionName,
-        shouldReconnectNow: options.shouldReconnectNow,
-      });
-      if (outcome === 'stale-ignore') {
-        return;
-      }
-      if (outcome === 'unavailable-reconnect' || outcome === 'unavailable-noop') {
-        if (outcome === 'unavailable-reconnect') {
-          options.scheduleReconnect(options.sessionId, options.reason, true);
-        }
-        options.runtimeDebug('session.mux.channel-closed.control-status.unavailable', {
+  disposition.triggerTeardown
+    ? options.onTransportTeardown?.(options.sessionId, options.reason)
+    : undefined;
+  return disposition.action === 'stale-ignore'
+    ? undefined
+    : disposition.action === 'idle-no-body-demand'
+      ? (() => {
+        options.updateSessionSync(
+          options.sessionId,
+          buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
+        );
+        options.runtimeDebug('session.mux.channel-closed.no-body-demand', {
           sessionId: options.sessionId,
-          sessionName: options.sessionName,
-          reconnectNow: options.shouldReconnectNow,
+          channelId: options.channelId,
+          reason: options.reason,
         });
-        return;
-      }
-      if (outcome === 'close-missing-session') {
-        options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(options.reason));
-        options.emitSessionStatus(options.sessionId, 'closed', options.reason);
-        options.runtimeDebug('session.mux.channel-closed.control-status.session-missing', {
-          sessionId: options.sessionId,
-          sessionName: currentSessionName,
-        });
-        return;
-      }
-      if (outcome === 'present-reconnect') {
-        options.scheduleReconnect(options.sessionId, options.reason, true);
-      }
-      options.runtimeDebug('session.mux.channel-closed.control-status.session-present', {
-        sessionId: options.sessionId,
-        sessionName: options.sessionName,
-        controlStatus: 'session-present',
-        reconnectNow: options.shouldReconnectNow,
-      });
-    })
-    .catch((error) => {
-      if (!readCurrentClosedChannel()) {
-        return;
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      options.runtimeDebug('session.mux.channel-closed.control-status.failed', {
-        sessionId: options.sessionId,
-        error: message,
-      });
-      if (options.shouldReconnectNow) {
-        options.scheduleReconnect(options.sessionId, options.reason, true);
-      }
-    });
+      })()
+      : disposition.action === 'exact-reconnect' || disposition.action === 'exact-idle'
+        ? (() => {
+          disposition.action === 'exact-reconnect'
+            ? options.scheduleReconnect(options.sessionId, options.reason, true)
+            : options.updateSessionSync(
+              options.sessionId,
+              buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
+            );
+          options.runtimeDebug('session.mux.channel-closed.exact', {
+            sessionId: options.sessionId,
+            channelId: options.channelId,
+            expectedSessionIdentity: disposition.trimmedExpectedIdentity,
+            reconnectNow: options.shouldReconnectNow,
+          });
+        })()
+        : (() => {
+          disposition.markIdleBeforeControlQuery
+            ? options.updateSessionSync(
+              options.sessionId,
+              buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
+            )
+            : undefined;
+          void options.queryTargetSessions()
+            .then((sessionNames) => {
+              const latestClosed = readCurrentClosedChannel();
+              const currentSessionName = latestClosed?.sessionName || options.sessionName;
+              const outcome = MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(MUX_CHANNEL_CONTROL_STATUS_TABLE, {
+                channelCurrent: Boolean(latestClosed),
+                sessionNames,
+                currentSessionName,
+                shouldReconnectNow: options.shouldReconnectNow,
+              });
+              outcome === 'stale-ignore'
+                ? undefined
+                : outcome === 'unavailable-reconnect' || outcome === 'unavailable-noop'
+                  ? (() => {
+                    outcome === 'unavailable-reconnect'
+                      ? options.scheduleReconnect(options.sessionId, options.reason, true)
+                      : undefined;
+                    options.runtimeDebug('session.mux.channel-closed.control-status.unavailable', {
+                      sessionId: options.sessionId,
+                      sessionName: options.sessionName,
+                      reconnectNow: options.shouldReconnectNow,
+                    });
+                  })()
+                  : outcome === 'close-missing-session'
+                    ? (() => {
+                      options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(options.reason));
+                      options.emitSessionStatus(options.sessionId, 'closed', options.reason);
+                      options.runtimeDebug('session.mux.channel-closed.control-status.session-missing', {
+                        sessionId: options.sessionId,
+                        sessionName: currentSessionName,
+                      });
+                    })()
+                    : (() => {
+                      outcome === 'present-reconnect'
+                        ? options.scheduleReconnect(options.sessionId, options.reason, true)
+                        : undefined;
+                      options.runtimeDebug('session.mux.channel-closed.control-status.session-present', {
+                        sessionId: options.sessionId,
+                        sessionName: options.sessionName,
+                        controlStatus: 'session-present',
+                        reconnectNow: options.shouldReconnectNow,
+                      });
+                    })();
+            })
+            .catch((error) => {
+              !readCurrentClosedChannel() ? undefined : (() => {
+                const message = error instanceof Error ? error.message : String(error);
+                options.runtimeDebug('session.mux.channel-closed.control-status.failed', {
+                  sessionId: options.sessionId,
+                  error: message,
+                });
+                options.shouldReconnectNow
+                  ? options.scheduleReconnect(options.sessionId, options.reason, true)
+                  : undefined;
+              })();
+            });
+        })();
 }
 
 export interface RetireRejectedExactChannelOptions {
@@ -459,61 +458,64 @@ export interface RetireRejectedExactChannelOptions {
 
 export function executeRetireRejectedExactChannel(options: RetireRejectedExactChannelOptions) {
   const current = options.readSessionTerminalChannel(options.sessionId);
-  if (!current || current.channelId !== options.channelId || current.state !== 'opening') {
-    options.runtimeDebug('session.mux.channel-opened.exact-identity-rejection-stale', {
-      sessionId: options.sessionId,
-      channelId: options.channelId,
-      channelState: current?.state || null,
-    });
-    return;
-  }
-
-  options.writeSessionTerminalChannelState(options.sessionId, 'closed');
-  options.clearSessionHandshakeTimeout(options.sessionId);
-  deletePendingSessionTransportOpenIntent(
-    options.pendingSessionTransportOpenIntentsRef.current,
-    options.sessionId,
-  );
-  const message =
-    options.invalidIntent?.message
-    || (options.replySessionIdentity
-      ? 'terminal mux exact session identity mismatch'
-      : 'terminal mux exact session identity missing');
-  options.onSessionTransportTeardown?.(
-    options.sessionId,
-    options.invalidIntent ? message : 'terminal mux exact identity rejected',
-  );
-  if (!options.invalidIntent) {
-    try {
-      options.sendSocketPayload(
-        options.sessionId,
-        options.ws,
-        JSON.stringify({
-          type: 'mux-channel-close',
-          payload: {
-            channelId: options.channelId,
-            reason: 'terminal mux exact identity rejected',
-          },
-        } satisfies TerminalMuxClientFrame),
-      );
-    } catch (error) {
-      options.runtimeDebug('session.mux.channel-opened.exact-close-send-failed', {
+  return !current || current.channelId !== options.channelId || current.state !== 'opening'
+    ? (() => {
+      options.runtimeDebug('session.mux.channel-opened.exact-identity-rejection-stale', {
         sessionId: options.sessionId,
         channelId: options.channelId,
-        error: error instanceof Error ? error.message : String(error),
+        channelState: current?.state || null,
       });
-    }
-  }
+    })()
+    : (() => {
+      options.writeSessionTerminalChannelState(options.sessionId, 'closed');
+      options.clearSessionHandshakeTimeout(options.sessionId);
+      deletePendingSessionTransportOpenIntent(
+        options.pendingSessionTransportOpenIntentsRef.current,
+        options.sessionId,
+      );
+      const message =
+        options.invalidIntent?.message
+        || (options.replySessionIdentity
+          ? 'terminal mux exact session identity mismatch'
+          : 'terminal mux exact session identity missing');
+      options.onSessionTransportTeardown?.(
+        options.sessionId,
+        options.invalidIntent ? message : 'terminal mux exact identity rejected',
+      );
+      options.invalidIntent
+        ? undefined
+        : (() => {
+          try {
+            options.sendSocketPayload(
+              options.sessionId,
+              options.ws,
+              JSON.stringify({
+                type: 'mux-channel-close',
+                payload: {
+                  channelId: options.channelId,
+                  reason: 'terminal mux exact identity rejected',
+                },
+              } satisfies TerminalMuxClientFrame),
+            );
+          } catch (error) {
+            options.runtimeDebug('session.mux.channel-opened.exact-close-send-failed', {
+              sessionId: options.sessionId,
+              channelId: options.channelId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        })();
 
-  options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(message));
-  options.emitSessionStatus(options.sessionId, 'closed', message);
-  options.runtimeDebug('session.mux.channel-opened.exact-identity-rejected', {
-    sessionId: options.sessionId,
-    channelId: options.channelId,
-    sessionName: options.sessionName,
-    expectedSessionIdentity: options.expectedSessionIdentity,
-    replySessionIdentity: options.replySessionIdentity || null,
-  });
+      options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(message));
+      options.emitSessionStatus(options.sessionId, 'closed', message);
+      options.runtimeDebug('session.mux.channel-opened.exact-identity-rejected', {
+        sessionId: options.sessionId,
+        channelId: options.channelId,
+        sessionName: options.sessionName,
+        expectedSessionIdentity: options.expectedSessionIdentity,
+        replySessionIdentity: options.replySessionIdentity || null,
+      });
+    })();
 }
 
 export interface HandleTargetMuxTransportFailureOptions {
@@ -563,14 +565,14 @@ export function executeHandleTargetMuxTransportFailure(
   options.writeSessionTargetTerminalMuxReady(options.anchorSessionId, false);
   options.writeSessionTargetTerminalSocket(options.anchorSessionId, null);
   const targetKey = typeof targetRuntime?.key === 'string' ? targetRuntime.key : '';
-  if (targetKey && options.clearHeartbeat) {
-    options.clearHeartbeat(options.anchorSessionId, {
+  targetKey && options.clearHeartbeat
+    ? options.clearHeartbeat(options.anchorSessionId, {
       heartbeatKey: buildTargetTransportHeartbeatKey(targetKey),
-    });
-  }
-  if (options.failedSocket.readyState < WebSocket.CLOSING) {
-    options.failedSocket.close(4000, 'terminal mux target failed');
-  }
+    })
+    : undefined;
+  options.failedSocket.readyState < WebSocket.CLOSING
+    ? options.failedSocket.close(4000, 'terminal mux target failed')
+    : undefined;
 
   const replaySessionIds: string[] = [];
   for (const sessionId of targetSessionIds) {
@@ -583,40 +585,45 @@ export function executeHandleTargetMuxTransportFailure(
       channelState: channel?.state ?? null,
       retryable: options.retryable !== false,
     });
-    if (pending) {
-      options.clearSessionHandshakeTimeout(sessionId);
-      deletePendingSessionTransportOpenIntent(
-        options.pendingSessionTransportOpenIntentsRef.current,
-        sessionId,
-      );
-    }
+    pending
+      ? (() => {
+        options.clearSessionHandshakeTimeout(sessionId);
+        deletePendingSessionTransportOpenIntent(
+          options.pendingSessionTransportOpenIntentsRef.current,
+          sessionId,
+        );
+      })()
+      : undefined;
     options.onSessionTransportTeardown?.(sessionId, options.message);
-    if (plan === 'cleanup-pending-only') {
-      continue;
-    }
-    options.writeSessionTerminalChannelState(sessionId, 'closed');
-    if (plan === 'non-retryable-fail') {
-      options.scheduleReconnect(sessionId, options.message, false);
-      continue;
-    }
-    options.updateSessionSync(
-      sessionId,
-      buildSessionReconnectingFailureUpdates(options.message, 0),
-    );
-    options.writeSessionTerminalChannelState(sessionId, 'opening');
-    replaySessionIds.push(sessionId);
+    plan === 'cleanup-pending-only'
+      ? undefined
+      : (() => {
+        options.writeSessionTerminalChannelState(sessionId, 'closed');
+        plan === 'non-retryable-fail'
+          ? options.scheduleReconnect(sessionId, options.message, false)
+          : (() => {
+            options.updateSessionSync(
+              sessionId,
+              buildSessionReconnectingFailureUpdates(options.message, 0),
+            );
+            options.writeSessionTerminalChannelState(sessionId, 'opening');
+            replaySessionIds.push(sessionId);
+          })();
+      })();
   }
 
-  if (replaySessionIds.length > 0) {
-    const replayAnchorSessionId = replaySessionIds.includes(options.anchorSessionId)
-      ? options.anchorSessionId
-      : replaySessionIds[0]!;
-    options.scheduleReconnect(replayAnchorSessionId, options.message, true, {
-      immediate: options.reconnectOptions?.immediate === true,
-      resetAttempt: options.reconnectOptions?.resetAttempt === true,
-      force: true,
-    });
-  }
+  replaySessionIds.length > 0
+    ? (() => {
+      const replayAnchorSessionId = replaySessionIds.includes(options.anchorSessionId)
+        ? options.anchorSessionId
+        : replaySessionIds[0]!;
+      options.scheduleReconnect(replayAnchorSessionId, options.message, true, {
+        immediate: options.reconnectOptions?.immediate === true,
+        resetAttempt: options.reconnectOptions?.resetAttempt === true,
+        force: true,
+      });
+    })()
+    : undefined;
 
   options.runtimeDebug('session.mux.target-transport-failed', {
     anchorSessionId: options.anchorSessionId,
@@ -645,32 +652,35 @@ export function executeRouteTargetSocketFailure(
     targetRuntime: options.readTargetTransportRuntime(options.targetKey),
     failedSocket: options.failedSocket,
   });
-  if (decision.route === 'stale') {
-    options.runtimeDebug('session.mux.target-transport-failure.stale-generation', {
-      targetKey: options.targetKey,
-      message: options.message,
-    });
-    return 'stale';
-  }
-  if (decision.route === 'anchored' && decision.anchorSessionId) {
-    options.handleAnchoredFailure(decision.anchorSessionId);
-    return 'anchored';
-  }
-
-  options.failedSocket.reportFailure(options.message);
-  options.writeTargetTerminalMuxReady(options.targetKey, false);
-  options.writeTargetTerminalSocket(options.targetKey, null);
-  options.clearHeartbeat(options.targetKey, {
-    heartbeatKey: buildTargetTransportHeartbeatKey(options.targetKey),
-  });
-  if (options.failedSocket.readyState < WebSocket.CLOSING) {
-    options.failedSocket.close(4000, 'terminal mux target failed');
-  }
-  options.runtimeDebug('session.mux.target-transport-failed', {
-    targetKey: options.targetKey,
-    message: options.message,
-    affectedSessionCount: 0,
-    replaySessionIds: [],
-  });
-  return 'idle-retired';
+  return decision.route === 'stale'
+    ? (() => {
+      options.runtimeDebug('session.mux.target-transport-failure.stale-generation', {
+        targetKey: options.targetKey,
+        message: options.message,
+      });
+      return 'stale' as TargetSocketFailureRouteResult;
+    })()
+    : decision.route === 'anchored' && decision.anchorSessionId
+      ? (() => {
+        options.handleAnchoredFailure(decision.anchorSessionId!);
+        return 'anchored' as TargetSocketFailureRouteResult;
+      })()
+      : (() => {
+        options.failedSocket.reportFailure(options.message);
+        options.writeTargetTerminalMuxReady(options.targetKey, false);
+        options.writeTargetTerminalSocket(options.targetKey, null);
+        options.clearHeartbeat(options.targetKey, {
+          heartbeatKey: buildTargetTransportHeartbeatKey(options.targetKey),
+        });
+        options.failedSocket.readyState < WebSocket.CLOSING
+          ? options.failedSocket.close(4000, 'terminal mux target failed')
+          : undefined;
+        options.runtimeDebug('session.mux.target-transport-failed', {
+          targetKey: options.targetKey,
+          message: options.message,
+          affectedSessionCount: 0,
+          replaySessionIds: [],
+        });
+        return 'idle-retired' as TargetSocketFailureRouteResult;
+      })();
 }

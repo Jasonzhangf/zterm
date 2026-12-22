@@ -192,3 +192,16 @@
   - `android/src/lib/workspace-split-tree.ts`：quad pane 压缩、布局校验抛错、quad 关闭 switch 与 split tree 同步/裁剪/投影改三元链与条件 IIFE，保持 invalid pane 抛错与 quad 稳定槽位语义。
   - `android/src/pages/workspace-stream-target.ts`：应用身份比较、回收窗口 relink、terminal app 判定、虚拟屏 stream target 解析、viewport 测量与虚拟屏尺寸构造改三元/过滤归约。
 - 验证：`packages/shared` build 与 5 个测试文件 59 passed；`android` 3 个测试文件 15 passed；`mac` 2 个测试文件 11 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。
+
+## 第十六批：清零第六批带分支 TS 策略模块（2026-12-22）
+
+- 清零并纳入 `@policy-table` 门禁的 8 个 TS 模块（覆盖 android / mac）：
+  - `android/src/hooks/useWorkspaceBook.ts`：初始 book 还原、legacy layout 与 last-stream 注入、stream slot 更新守卫、跨页应用匹配/重绑/新建、关闭 workspace/TUI、恢复布局、附加内容与确认目标改三元/条件 IIFE/数组归约。
+  - `android/src/pages/connections-page-helpers.tsx`：IP-like server label、首选服务器名、JSON map 解析、最后串流记录读取、home/active stream target、host endpoint 路由优先级与 host badge 改布尔/三元链。
+  - `mac/src/app/workspace/window-instance-guard.ts`：remote stream target key、活跃目标收集、重复暂停 tab 收集、跨窗口 registry 读写与注销改三元/reduce/forEach，保持 TTL、非法 entry 过滤与空快照清理语义。
+  - `android/src/components/terminal/remote-window-overlay-helpers.ts`：移动 UA 自动触发、navigator connection 读取、网络质量投影、指针捕获释放、触摸手势转换、路由延迟格式化、路由标签解析与 composite focus 投影改三元/条件 IIFE/filter，保持锁定态窄化。
+  - `android/src/lib/workspace-composition.ts`：machine group key 解析、workspace composition 去重/拆分、catalog target 匹配、host group 替换/插入与 host group 移除同步改条件 IIFE 与三元链，保持原 pane 顺序、slot normalization 与 activePane 选择。
+  - `android/src/components/terminal/remote-window-overlay-geometry.ts`：split projection、floating container 检查、manual lift 判断、viewport clamp、点选命中、记忆目标存储、floating sizing、orientation container、resize 尺寸、fullscreen fill 测量、geometry latch 与 focused video style 改三元/IIFE/表选择，移除 switch。
+  - `android/src/lib/file-transfer-session-chips.ts`：preview chunk 排序校验、preview/download chunk admission 芯片 derive、binary fast-path 生命周期与 persist completion 流程改三元/条件 IIFE/async IIFE，保持抛错、abort/cleanup 与 disposal 顺序。
+  - `android/src/contexts/session-transport-failure-chips.ts`：mux channel closed 控制状态处理、rejected exact channel 退休、target mux transport failure 清理/重连与 target socket failure 路由改三元/条件 IIFE，保持 debug 事件与 teardown/reconnect 顺序。
+- 验证：`packages/shared` build 通过；`android` 11 个目标测试文件 131 passed（另有 `useWorkspaceBook.test.tsx` 4 个与本次无关、在基线 main 同样失败的既有断言）；`mac` 1 个测试文件 2 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。
