@@ -259,6 +259,8 @@ use zterm_network::shared_remote_window_chips::{
 };
 use zterm_network::host_chips::{
     host_ios_bridge_binding_chips, host_ios_native_host_admit_bridges_chips,
+    ios_device_app_state_chips, ios_host_control_payload_chips, ios_host_lifecycle_signal_chips,
+    ios_ime_project_context_chips, ios_permissions_validate_chips,
     host_windows_profile_normalize_chips, host_windows_profile_validate_chips,
     host_windows_remote_access_client_chips, host_windows_workspace_close_plan_chips,
     host_windows_workspace_move_plan_chips, host_windows_workspace_open_plan_chips,
@@ -3064,6 +3066,31 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "ios_host_bind_adapter" => {
             let r: HostValueRequest = parse(req)?;
             let out: serde_json::Value = host_ios_bridge_binding_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ios.host.lifecycle_signal" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = ios_host_lifecycle_signal_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ios.device.app_state" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = ios_device_app_state_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ios.ime.project_context" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = ios_ime_project_context_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ios.permissions.validate" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = ios_permissions_validate_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ios.host.control_payload" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = ios_host_control_payload_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
             to_json(&out)
         }
         "shared_business_terminal_cache_trim" => {

@@ -3,6 +3,8 @@
  * Owns: typed IME state projection from Capacitor Keyboard/Keyboard plugin.
  * Forbidden: raw native objects, UI truth, domain state, terminal data stream.
  */
+import { IOS_IME_CONTEXT_CHIP } from './operators/host-validation-chips.ts';
+
 export type IosImeVisibility = 'visible' | 'hidden';
 
 export interface IosImeContext {
@@ -23,28 +25,15 @@ export function projectImeContext(
   keyboardHeight: number,
   inputMode: string,
 ): IosImeContext {
-  if (!Number.isSafeInteger(keyboardHeight) || keyboardHeight < 0) {
+  const projection = IOS_IME_CONTEXT_CHIP.run({ isShowing: isShowing === true, keyboardHeight, inputMode });
+  if (projection.invalid) {
     throw new TypeError(`keyboardHeight must be a non-negative safe integer: ${String(keyboardHeight)}`);
   }
   return {
-    visibility: isShowing ? 'visible' : 'hidden',
-    keyboardHeight,
-    inputMode: normalizeInputMode(inputMode),
+    visibility: projection.visibility,
+    keyboardHeight: projection.keyboardHeight,
+    inputMode: projection.inputMode,
   };
-}
-
-function normalizeInputMode(value: string): IosImeContext['inputMode'] {
-  const map: Record<string, IosImeContext['inputMode']> = {
-    default: 'text',
-    text: 'text',
-    decimal: 'numeric',
-    numeric: 'numeric',
-    tel: 'tel',
-    search: 'text',
-    email: 'email',
-    url: 'url',
-  };
-  return map[value] ?? 'text';
 }
 
 export function createIosImeManager(bridge: IosImeBridge) {

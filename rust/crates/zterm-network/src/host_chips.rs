@@ -269,3 +269,154 @@ pub fn host_windows_workspace_move_plan_chips() -> impl CompositeChip<HostColdPo
         Chip::new("commit_move_tab_plan", "move_admission", "workspace_move_plan", Effect::Pure, decide_windows_workspace_move),
     ])
 }
+
+fn prepare_ios_lifecycle_signal(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let value = r.input.get("value").cloned().unwrap_or(Value::Null);
+    let valid = value.as_str().map_or(false, |s| {
+        r.table["signals"].as_array().map_or(false, |signals| signals.iter().any(|item| item.as_str() == Some(s)))
+    });
+    Ok(json!({"table": r.table, "valid": valid}))
+}
+fn finalize_ios_lifecycle_signal(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({"valid": f["valid"]}))
+}
+
+#[compile_chips(typed)]
+pub fn ios_host_lifecycle_signal_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("ios.host.lifecycle_signal", "ios_lifecycle_request", "ios_lifecycle_validation", [
+        Chip::new("validate_ios_lifecycle_signal", "ios_lifecycle_request", "ios_lifecycle_fact", Effect::Pure, prepare_ios_lifecycle_signal),
+        Chip::new("resolve_ios_lifecycle_validation", "ios_lifecycle_fact", "ios_lifecycle_validation", Effect::Pure, finalize_ios_lifecycle_signal),
+    ])
+}
+
+fn classify_ios_app_state(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let has_state = r.input.get("hasState").and_then(Value::as_bool).unwrap_or(false);
+    let is_active = r.input.get("isActive").and_then(Value::as_bool).unwrap_or(false);
+    let battery_present = r.input.get("batteryLevelPresent").and_then(Value::as_bool).unwrap_or(false);
+    let battery = jf(&r.input, "batteryLevel");
+    let threshold = jf(&r.table, "lowBatteryThreshold");
+    let inactive = !has_state || !is_active;
+    let low = has_state && is_active && battery_present && battery < threshold;
+    let signal = sel(
+        inactive,
+        js(&r.table, "backgroundSignal"),
+        sel(low, js(&r.table, "lowBatterySignal"), js(&r.table, "foregroundSignal")),
+    );
+    Ok(json!({"invalid": !has_state, "signal": signal}))
+}
+fn decide_ios_app_state(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({"invalid": f["invalid"], "signal": f["signal"]}))
+}
+
+#[compile_chips(typed)]
+pub fn ios_device_app_state_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("ios.device.app_state", "ios_app_state_request", "ios_app_state_projection", [
+        Chip::new("classify_ios_app_state", "ios_app_state_request", "ios_app_state_fact", Effect::Pure, classify_ios_app_state),
+        Chip::new("resolve_ios_app_state_signal", "ios_app_state_fact", "ios_app_state_projection", Effect::Pure, decide_ios_app_state),
+    ])
+}
+
+fn classify_ios_ime_context(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let is_showing = r.input.get("isShowing").and_then(Value::as_bool).unwrap_or(false);
+    let raw_height = jf(&r.input, "keyboardHeight");
+    let valid_height = raw_height.fract() == 0.0 && raw_height >= 0.0 && raw_height <= 9_007_199_254_740_991.0;
+    let raw_mode = js(&r.input, "inputMode");
+    let default_mode = js(&r.table, "defaultMode");
+    let mapped_mode = r.table["modes"].get(raw_mode.as_str()).and_then(Value::as_str).map(str::to_string).unwrap_or(default_mode);
+    Ok(json!({
+        "invalid": !valid_height,
+        "visibility": sel(is_showing, "visible", "hidden"),
+        "keyboardHeight": raw_height as i64,
+        "inputMode": mapped_mode,
+    }))
+}
+fn decide_ios_ime_context(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({
+        "invalid": f["invalid"],
+        "visibility": f["visibility"],
+        "keyboardHeight": f["keyboardHeight"],
+        "inputMode": f["inputMode"],
+    }))
+}
+
+#[compile_chips(typed)]
+pub fn ios_ime_project_context_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("ios.ime.project_context", "ios_ime_request", "ios_ime_context", [
+        Chip::new("classify_ios_ime_context", "ios_ime_request", "ios_ime_context_fact", Effect::Pure, classify_ios_ime_context),
+        Chip::new("resolve_ios_ime_context", "ios_ime_context_fact", "ios_ime_context", Effect::Pure, decide_ios_ime_context),
+    ])
+}
+
+fn classify_ios_permission(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let field = js(&r.input, "field");
+    let value = r.input.get("value").cloned().unwrap_or(Value::Null);
+    let allowed = sel(field == "kind", r.table["kinds"].clone(), r.table["states"].clone());
+    let valid = value.as_str().map_or(false, |s| {
+        allowed.as_array().map_or(false, |items| items.iter().any(|item| item.as_str() == Some(s)))
+    });
+    Ok(json!({"valid": valid, "value": value}))
+}
+fn decide_ios_permission(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({"valid": f["valid"], "value": f["value"]}))
+}
+
+#[compile_chips(typed)]
+pub fn ios_permissions_validate_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("ios.permissions.validate", "ios_permission_request", "ios_permission_validation", [
+        Chip::new("classify_ios_permission", "ios_permission_request", "ios_permission_fact", Effect::Pure, classify_ios_permission),
+        Chip::new("resolve_ios_permission_validation", "ios_permission_fact", "ios_permission_validation", Effect::Pure, decide_ios_permission),
+    ])
+}
+
+fn scan_ios_control_payload(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let keys: Vec<&str> = r.table["controlKeys"].as_array().map_or(Vec::new(), |items| {
+        items.iter().filter_map(Value::as_str).collect()
+    });
+    let mut offending: Option<String> = None;
+    let mut offending_path: Option<String> = None;
+    let mut stack: Vec<(String, &Value)> = vec![(String::new(), &r.input["payload"])];
+    while let Some((base, v)) = stack.pop() {
+        let hit = v.as_object().and_then(|obj| {
+            obj.keys().find(|k| keys.contains(&k.as_str())).cloned()
+        });
+        let hit_path = hit.as_ref().map(|_| base.clone());
+        let unseen = offending.is_none();
+        offending = offending.or(hit.filter(|_| unseen));
+        offending_path = offending_path.or(hit_path.filter(|_| unseen));
+        let mut children: Vec<(String, &Value)> = v
+            .as_object()
+            .map(|obj| {
+                obj.iter()
+                    .map(|(k, child)| {
+                        let path = sel(base.is_empty(), k.clone(), format!("{base}.{k}"));
+                        (path, child)
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|| {
+                v.as_array()
+                    .map(|items| {
+                        items
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, child)| (format!("{base}[{idx}]"), child))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            });
+        stack.append(&mut children);
+    }
+    Ok(json!({"table": r.table, "offendingKey": offending, "offendingPath": offending_path}))
+}
+fn decide_ios_control_payload(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    let key = f["offendingKey"].clone();
+    Ok(json!({"ok": key.is_null(), "offendingKey": key, "offendingPath": f["offendingPath"]}))
+}
+
+#[compile_chips(typed)]
+pub fn ios_host_control_payload_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("ios.host.control_payload", "ios_control_payload_request", "ios_control_payload_validation", [
+        Chip::new("scan_ios_control_payload", "ios_control_payload_request", "ios_control_payload_fact", Effect::Pure, scan_ios_control_payload),
+        Chip::new("resolve_ios_control_payload", "ios_control_payload_fact", "ios_control_payload_validation", Effect::Pure, decide_ios_control_payload),
+    ])
+}
