@@ -309,6 +309,19 @@ fn decide_state_fact(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, 
     .map_err(|err| err.to_string())
 }
 
+fn decide_state_fact_unique(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, String> {
+    let rows = table_of(&f);
+    let input = input_of(&f);
+    let state = js(&input, "state");
+    let flags = input.get("facts").cloned().unwrap_or(Value::Null);
+    lut::lookup_unique(&rows, |row| {
+        let row_state = js(row, "state");
+        (row_state == "any" || row_state == state) && jb(&flags, js(row, "fact"))
+    })
+    .cloned()
+    .map_err(|err| err.to_string())
+}
+
 fn recovery_decision(phase: &str, delay_ms: Value, reset_attempt: bool, retry_now: bool) -> Value {
     json!({
         "phase": phase,
@@ -396,6 +409,13 @@ pub fn android_workspace_state_fact_chips() -> impl CompositeChip<AndroidWorkspa
     StaticChain::bind_chips("android_workspace.state_fact.chips", "workspace_state_fact_request", "workspace_state_fact_row", [
         Chip::new("android_workspace.state_fact.classify", "workspace_state_fact_request", "workspace_classified_state_fact_request", Effect::Pure, classify_table),
         Chip::new("android_workspace.state_fact.decide", "workspace_classified_state_fact_request", "workspace_state_fact_row", Effect::Pure, decide_state_fact),
+    ])
+}
+#[compile_chips(typed)]
+pub fn android_workspace_state_fact_unique_chips() -> impl CompositeChip<AndroidWorkspaceColdPolicy, WorkspaceTableRequest, Value> {
+    StaticChain::bind_chips("android_workspace.state_fact_unique.chips", "workspace_state_fact_unique_request", "workspace_state_fact_unique_row", [
+        Chip::new("android_workspace.state_fact_unique.classify", "workspace_state_fact_unique_request", "workspace_classified_state_fact_unique_request", Effect::Pure, classify_table),
+        Chip::new("android_workspace.state_fact_unique.decide", "workspace_classified_state_fact_unique_request", "workspace_state_fact_unique_row", Effect::Pure, decide_state_fact_unique),
     ])
 }
 #[compile_chips(typed)]

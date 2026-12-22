@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { l0TableDecide } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type ForegroundResumePhase =
   | 'idle'
@@ -29,7 +29,7 @@ export const FOREGROUND_RESUME_PHASE_LABELS: readonly ForegroundResumePhaseLabel
 ]);
 
 export function resolveForegroundResumePhaseLabel(phase: ForegroundResumePhase): string {
-  return l0TableDecide(FOREGROUND_RESUME_PHASE_LABELS, { phase }).label;
+  return decideWorkspaceExact(FOREGROUND_RESUME_PHASE_LABELS, { phase }).label;
 }
 
 export interface ForegroundResumeLocalStates {

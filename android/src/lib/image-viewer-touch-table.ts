@@ -1,4 +1,4 @@
-import { decideRow } from '@zterm/shared';
+import { decideWorkspaceStateFactUnique } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export interface TouchPointClientLike {
   readonly clientX: number;
@@ -131,5 +131,5 @@ export function resolveAttachmentBatchDownloadAction(ctx: {
     canFetchOriginal: !ctx.hasOriginalUrl && ctx.canFetch,
     unavailable: !ctx.hasOriginalUrl && !ctx.canFetch,
   };
-  return decideRow(ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE, row => facts[row.fact]).op;
+  return decideWorkspaceStateFactUnique(ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE, 'selected', facts).op;
 }

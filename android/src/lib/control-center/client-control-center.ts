@@ -1,4 +1,4 @@
-import { decideRow } from '@zterm/shared';
+import { decideWorkspaceExact, decideWorkspaceStateFactUnique } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   errorControlOutcome,
   createControlErrorChain,
@@ -122,19 +122,14 @@ interface ControlAdmissionFacts {
   readonly deadlineValid: boolean;
 }
 
-function evalPermissionGuard(
-  guard: PermissionGuardId,
+function permissionGuardFor(
   requiredCapability: ControlCapabilityId,
   capabilities: readonly ControlCapabilityId[],
-): boolean {
-  switch (guard) {
-    case 'no_capability_required':
-      return requiredCapability.length === 0;
-    case 'subject_holds_required_capability':
-      return requiredCapability.length > 0 && capabilities.includes(requiredCapability);
-    case 'subject_missing_required_capability':
-      return requiredCapability.length > 0 && !capabilities.includes(requiredCapability);
-  }
+): PermissionGuardId {
+  if (requiredCapability.length === 0) return 'no_capability_required';
+  return capabilities.includes(requiredCapability)
+    ? 'subject_holds_required_capability'
+    : 'subject_missing_required_capability';
 }
 
 export function authorizeControlCapability(
@@ -147,48 +142,37 @@ export function authorizeControlCapability(
     : capabilities.includes(requiredCapability)
       ? 'capability_gated_command_authorized'
       : 'capability_gated_command_missing_cap';
-  const matched = decideRow(
-    permissionRows,
-    (row) =>
-      row.actor === 'client_subject' &&
-      row.channel === 'control_center' &&
-      row.target === target &&
-      evalPermissionGuard(row.guard, requiredCapability, capabilities),
-  );
+  const matched = decideWorkspaceExact(permissionRows, {
+    actor: 'client_subject',
+    channel: 'control_center',
+    target,
+    guard: permissionGuardFor(requiredCapability, capabilities),
+  });
   return matched.effect === 'allow';
 }
 
-function admissionFactHolds(
-  fact: ControlAdmissionFact,
-  facts: ControlAdmissionFacts,
-): boolean {
+function admissionFactFlags(facts: ControlAdmissionFacts): Record<ControlAdmissionFact, boolean> {
   const routed = facts.identityValid && facts.ownerRegistered;
   const authorized = routed && facts.dagpipeAllowed && facts.capabilityAllowed;
-  switch (fact) {
-    case 'missing_identity':
-      return !facts.identityValid;
-    case 'unregistered_owner':
-      return facts.identityValid && !facts.ownerRegistered;
-    case 'dagpipe_denied':
-      return routed && !facts.dagpipeAllowed;
-    case 'capability_denied':
-      return routed && facts.dagpipeAllowed && !facts.capabilityAllowed;
-    case 'duplicate_idempotency_key':
-      return authorized && facts.isDuplicate;
-    case 'invalid_deadline':
-      return authorized && !facts.isDuplicate && !facts.deadlineValid;
-    case 'admitted':
-      return authorized && !facts.isDuplicate && facts.deadlineValid;
-  }
+  return {
+    missing_identity: !facts.identityValid,
+    unregistered_owner: facts.identityValid && !facts.ownerRegistered,
+    dagpipe_denied: routed && !facts.dagpipeAllowed,
+    capability_denied: routed && facts.dagpipeAllowed && !facts.capabilityAllowed,
+    duplicate_idempotency_key: authorized && facts.isDuplicate,
+    invalid_deadline: authorized && !facts.isDuplicate && !facts.deadlineValid,
+    admitted: authorized && !facts.isDuplicate && facts.deadlineValid,
+  };
 }
 
 export function decideControlAdmission(
   facts: ControlAdmissionFacts,
   decisionRows: readonly ControlAdmissionDecisionRow[] = CONTROL_COMMAND_ADMISSION_ROWS,
 ): ControlAdmissionOp {
-  return decideRow(
+  return decideWorkspaceStateFactUnique(
     decisionRows,
-    (row) => row.state === 'ingress' && admissionFactHolds(row.fact, facts),
+    'ingress',
+    admissionFactFlags(facts),
   ).op;
 }
 

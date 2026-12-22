@@ -23,6 +23,16 @@ export function decideWorkspaceStateFact<Row>(
   );
 }
 
+export function decideWorkspaceStateFactUnique<Row>(
+  table: readonly Row[],
+  state: string,
+  flags: Record<string, boolean>,
+): Row {
+  return evalNetworkWasm<{ table: readonly Row[]; input: { state: string; facts: Record<string, boolean> } }, Row>(
+    'android_workspace_state_fact_unique', { table, input: { state, facts: flags } },
+  );
+}
+
 export function decideWorkspaceFact<Row>(table: readonly Row[], flags: Record<string, boolean>): Row {
   return evalNetworkWasm<{ table: readonly Row[]; input: Record<string, boolean> }, Row>(
     'android_workspace_decide_fact', { table, input: flags },

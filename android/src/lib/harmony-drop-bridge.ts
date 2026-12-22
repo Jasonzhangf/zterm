@@ -1,4 +1,5 @@
-import { createTypedSignalChannel, decideRow } from '@zterm/shared';
+import { createTypedSignalChannel } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type HarmonyDropItem =
   | {
@@ -40,12 +41,10 @@ export function decideSuperHubDropRoute(
   hasActiveRemoteWindow: boolean,
   choice: SuperHubDropRouteChoice,
 ): SuperHubDropRouteOutcome {
-  return decideRow(
-    SUPERHUB_DROP_ROUTE_RULES,
-    (row) =>
-      row.choice === choice
-      && (row.hasActiveRemoteWindow === null || row.hasActiveRemoteWindow === hasActiveRemoteWindow),
-  ).outcome;
+  return decideWorkspaceExact(SUPERHUB_DROP_ROUTE_RULES, {
+    hasActiveRemoteWindow,
+    choice,
+  }).outcome;
 }
 
 interface NativeDropBridge {

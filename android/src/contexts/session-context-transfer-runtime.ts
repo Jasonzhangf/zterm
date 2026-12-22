@@ -1,4 +1,4 @@
-import { decideRow } from '@zterm/shared';
+import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE,
   DIRECT_HTTP_TRANSFER_RESPONSE_TABLE,
@@ -493,23 +493,22 @@ const HTTP_STATUS_QUERY_TIMEOUT_MS = 3_000;
 const HTTP_TRANSFER_TIMEOUT_POLICY = [
   {
     state: 'final-chunk',
-    when: (facts: { isInitialAttempt: boolean; isFinal: boolean }) => facts.isFinal,
+    isFinal: true,
     timeoutMs: 25_000,
   },
   {
     state: 'initial-chunk',
-    when: (facts: { isInitialAttempt: boolean; isFinal: boolean }) => facts.isInitialAttempt,
+    isInitialAttempt: true,
     timeoutMs: 10_000,
   },
   {
     state: 'resume-chunk',
-    when: () => true,
     timeoutMs: 20_000,
   },
 ] as const;
 
 function resolveHttpTransferTimeoutMs(facts: { isInitialAttempt: boolean; isFinal: boolean }): number {
-  return decideRow(HTTP_TRANSFER_TIMEOUT_POLICY, (row) => row.when(facts), 'ordered').timeoutMs;
+  return decideWorkspaceOrdered(HTTP_TRANSFER_TIMEOUT_POLICY, facts).timeoutMs;
 }
 
 function isDirectTcpTransferPath(resolvedPath: Session['resolvedPath'] | undefined): boolean {
