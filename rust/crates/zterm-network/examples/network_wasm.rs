@@ -265,7 +265,7 @@ use zterm_network::android_workspace_chips::{
     android_remote_window_recovery_decide_chips,
     android_workspace_decide_exact_chips, android_workspace_decide_fact_chips,
     android_workspace_decide_ordered_chips, android_workspace_decide_range_chips,
-    android_workspace_focus_chips, android_workspace_state_fact_chips, android_workspace_stream_member_chips,
+    android_workspace_focus_chips, android_workspace_state_fact_chips, android_workspace_state_fact_unique_chips, android_workspace_stream_member_chips,
     WorkspaceTableRequest, DEFAULT_ANDROID_WORKSPACE_COLD_POLICY,
 };
 use zterm_network::android_terminal_chips::{
@@ -2578,6 +2578,12 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let out: serde_json::Value = android_workspace_state_fact_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
             to_json(&out)
         }
+        "android_workspace_state_fact_unique" => {
+            let r: WorkspaceTableRequest = parse(req)?;
+            let out: serde_json::Value = android_workspace_state_fact_unique_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+
         "android_remote_window_recovery_decide" => {
             let s: serde_json::Value = parse(req)?;
             let out: serde_json::Value = android_remote_window_recovery_decide_chips().run(&DEFAULT_ANDROID_WORKSPACE_COLD_POLICY, s)?;

@@ -1,6 +1,4 @@
-import {
-  l0TableDecide,
-} from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { AppUpdatePreferences } from '../lib/app-update';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import type { AppUpdateManifestCandidate } from '../lib/plugin-settings-update/settings-update-contract';
@@ -106,7 +104,7 @@ export function decideSettingsDiagUploadTarget(
         };
       })(input);
   return ((facts: NormalizedDiagUploadFacts): SettingsDiagUploadTargetOutput => {
-        const row = l0TableDecide(SETTINGS_DIAG_UPLOAD_TARGET_TABLE, {
+        const row = decideWorkspaceExact(SETTINGS_DIAG_UPLOAD_TARGET_TABLE, {
           isRelayTarget: facts.isRelayTarget,
           hasRelayWsChannel: facts.hasRelayWsChannel,
         });
@@ -233,7 +231,7 @@ export function decideSettingsUpdateManifestSync(
         readonly hasTailscaleCandidate: boolean;
         readonly hasRelayCandidate: boolean;
       }): SettingsUpdateManifestSyncOutput => {
-        const row = l0TableDecide(SETTINGS_UPDATE_MANIFEST_SYNC_TABLE, {
+        const row = decideWorkspaceExact(SETTINGS_UPDATE_MANIFEST_SYNC_TABLE, {
           userEditedInSession: facts.input.userEditedInSession,
           pinnedByUserOrSelection: facts.pinnedByUserOrSelection,
           hasTailscaleCandidate: facts.hasTailscaleCandidate,
@@ -310,7 +308,7 @@ export function decideSettingsLivePreviewReconcile(
   facts: SettingsLivePreviewReconcileInput,
 ): SettingsLivePreviewReconcileOutput {
   return {
-        action: l0TableDecide(SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE, {
+        action: decideWorkspaceExact(SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE, {
           hasLivePreviewPatch: facts.hasLivePreviewPatch,
         }).action,
       };
@@ -367,7 +365,7 @@ export interface SettingsSaveCommitOutput {
 export function decideSettingsSaveCommitResult(
   facts: SettingsSaveCommitInput,
 ): SettingsSaveCommitOutput {
-  const row = l0TableDecide(SETTINGS_SAVE_COMMIT_TABLE, {
+  const row = decideWorkspaceExact(SETTINGS_SAVE_COMMIT_TABLE, {
     bridgeSaveOk: facts.bridgeSaveOk,
     updateSaveOk: facts.updateSaveOk,
   });

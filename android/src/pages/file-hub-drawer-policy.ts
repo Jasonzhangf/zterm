@@ -1,7 +1,5 @@
-import {
-  FILE_HUB_T2S_PHYSICAL_ROOT,
-  l0TableDecide,
-} from '@zterm/shared';
+import { FILE_HUB_T2S_PHYSICAL_ROOT } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export type FileHubRootSourceKind =
   | 'storage-option-root'
@@ -49,7 +47,7 @@ export function decideFileHubRootPath(input: FileHubRootResolutionInput): string
   const storageOptionRoot = input.storageOptionRoot?.trim() || '';
   const hostProfileRoot = input.hostProfileRoot?.trim() || '';
   const matchingConfigRoot = input.matchingConfigRoot?.trim() || '';
-  const row = l0TableDecide(FILE_HUB_ROOT_SOURCE_TABLE, {
+  const row = decideWorkspaceExact(FILE_HUB_ROOT_SOURCE_TABLE, {
     hasStorageOptionRoot: storageOptionRoot.length > 0,
     hasHostProfileRoot: hostProfileRoot.length > 0,
     hasMatchingConfigRoot: matchingConfigRoot.length > 0,
@@ -91,7 +89,7 @@ export function decideFileHubSourceDeviceLabel(facts: {
   readonly hasHarmonyUserAgent: boolean;
   readonly androidShareSupported: boolean;
 }): FileHubSourceDeviceLabel {
-  return l0TableDecide(FILE_HUB_SOURCE_DEVICE_TABLE, facts).label;
+  return decideWorkspaceExact(FILE_HUB_SOURCE_DEVICE_TABLE, facts).label;
 }
 
 export type FileHubPreferredHostSource =
@@ -128,7 +126,7 @@ export function decideFileHubPreferredHost<T>(candidates: {
   readonly t2s: T | null;
   readonly firstHost: T | null;
 }): T | null {
-  const row = l0TableDecide(FILE_HUB_PREFERRED_HOST_TABLE, {
+  const row = decideWorkspaceExact(FILE_HUB_PREFERRED_HOST_TABLE, {
     hasConfiguredMatch: candidates.configuredMatch !== null,
     hasOptionMatch: candidates.optionMatch !== null,
     hasStorageFlagged: candidates.storageFlagged !== null,

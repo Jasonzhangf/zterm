@@ -30,7 +30,7 @@
  */
 
 import type { SessionPullPurpose } from './session-pull-state-helpers';
-import { decideRow } from '@zterm/shared';
+import { decideWorkspaceExact, decideWorkspaceStateFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export interface PendingInputTailRefreshState {
   requestedAt: number;
@@ -94,8 +94,10 @@ export const VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC = [
 
 type LedgerOp = typeof VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC[number]['op'];
 function transition(status: VisibleNonGapRepairStatus, op: LedgerOp) {
-  return decideRow(VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC,
-    row => row.from === status && row.op === op).to;
+  return decideWorkspaceExact(VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, {
+    from: status,
+    op,
+  }).to;
 }
 
 // @table:decisions object=VisibleNonGapRepairPolicy module=session-tail-refresh-store
@@ -115,7 +117,7 @@ export function isVisibleNonGapRepairInFlight(
     withinFreshDispatchWindow: entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs,
     default: true,
   };
-  return decideRow(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, row => facts[row.fact], 'ordered').op === 'suppress_duplicate_dispatch';
+  return decideWorkspaceStateFact(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, entry.status, facts).op === 'suppress_duplicate_dispatch';
 }
 
 export function canFulfillVisibleNonGapRepair(entry: VisibleNonGapRepairLedgerState): boolean {
