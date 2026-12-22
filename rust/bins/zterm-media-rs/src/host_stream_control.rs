@@ -170,6 +170,10 @@ pub(crate) struct HostStreamControlInput<'a> {
     pub active_gop_sec: u32,
     pub network_priority: Option<&'a str>,
     pub network_priority_updated_at_ms: u64,
+    pub privacy_screen: bool,
+    pub mute_local_audio: bool,
+    pub privacy_curtain_active: bool,
+    pub local_audio_muted: bool,
 }
 
 pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>) -> Value {
@@ -304,6 +308,10 @@ pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>)
         "keyframeIntervalSec": input.active_gop_sec,
         "networkPriority": input.network_priority,
         "networkPriorityUpdatedAtMs": input.network_priority_updated_at_ms,
+        "privacyScreen": input.privacy_screen,
+        "muteLocalAudio": input.mute_local_audio,
+        "privacyCurtainActive": input.privacy_curtain_active,
+        "localAudioMuted": input.local_audio_muted,
     });
 
     let digest_material = json!({
@@ -369,6 +377,7 @@ pub(crate) async fn snapshot_host_stream_control(
         .stream_control_revision
         .load(std::sync::atomic::Ordering::Relaxed);
     let global_net = *state.global_network_priority.lock().await;
+    let privacy = state.privacy_audio.snapshot();
 
     build_host_stream_control_json(&HostStreamControlInput {
         os: std::env::consts::OS,
@@ -386,6 +395,10 @@ pub(crate) async fn snapshot_host_stream_control(
         active_gop_sec: 0,
         network_priority: global_net.map(|g| g.primary_network.as_str()),
         network_priority_updated_at_ms: global_net.map(|g| g.updated_at_ms).unwrap_or(0),
+        privacy_screen: privacy.privacy_screen,
+        mute_local_audio: privacy.mute_local_audio,
+        privacy_curtain_active: privacy.privacy_curtain_active,
+        local_audio_muted: privacy.local_audio_muted,
     })
 }
 
@@ -410,6 +423,10 @@ mod tests {
             active_gop_sec: 0,
             network_priority: None,
             network_priority_updated_at_ms: 0,
+            privacy_screen: true,
+            mute_local_audio: true,
+            privacy_curtain_active: false,
+            local_audio_muted: false,
         }
     }
 

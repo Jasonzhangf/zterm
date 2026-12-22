@@ -30,6 +30,7 @@ import {
 import type { Host, RemoteWindowStreamTargetManifest, TraversalRelayDeviceSnapshot } from '../lib/types';
 import {
   computePhoneVirtualDisplaySize,
+  measureStreamContainerViewport,
   isRemoteWindowTerminalAppTarget,
   isWorkspaceVirtualDisplayTarget,
   VIRTUAL_DISPLAY_TARGET_TITLE,
@@ -939,9 +940,8 @@ export function ConnectionsPage({
     }
     if (action === 'standalone-virtual-display') {
       const virtualTemplate = (currentStreamTargets ?? []).find(isWorkspaceVirtualDisplayTarget) ?? null;
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 412;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 915;
-      const phoneSize = computePhoneVirtualDisplaySize(vw, vh);
+      const container = measureStreamContainerViewport();
+      const phoneSize = computePhoneVirtualDisplaySize(container.width, container.height);
       const adapted = virtualTemplate
         ? resolveWorkspaceVirtualDisplaySize(virtualTemplate, phoneSize, resolvedTarget)
         : null;
@@ -1121,9 +1121,8 @@ export function ConnectionsPage({
 
   const setWorkspaceVirtualPreset = (preset: string) => {
     if (preset === 'phone') {
-      const vw = typeof window !== 'undefined' ? window.innerWidth : 412;
-      const vh = typeof window !== 'undefined' ? window.innerHeight : 915;
-      const phoneSize = computePhoneVirtualDisplaySize(vw, vh);
+      const container = measureStreamContainerViewport();
+      const phoneSize = computePhoneVirtualDisplaySize(container.width, container.height);
       setWorkspaceVirtualWidth(String(phoneSize.width));
       setWorkspaceVirtualHeight(String(phoneSize.height));
       setWorkspaceVirtualError(null);

@@ -103,7 +103,7 @@ const OVERLAY_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
     fallback: 'resize-remote-ppi' as 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote',
     allowed: ['resize-remote', 'resize-remote-ppi', 'preserve-remote'] as const,
   },
-  audioEnabled: { kind: 'boolean', key: REMOTE_WINDOW_AUDIO_ENABLED_STORAGE_KEY, fallback: false },
+  audioEnabled: { kind: 'boolean', key: REMOTE_WINDOW_AUDIO_ENABLED_STORAGE_KEY, fallback: true },
   networkHudOpen: { kind: 'boolean', key: REMOTE_WINDOW_NETWORK_HUD_STORAGE_KEY, fallback: false },
 });
 

@@ -164,6 +164,7 @@ export interface RemoteWindowMorePanelProps {
     atlasPrimarySecondaryScaling?: boolean,
     atlasBandwidthStrategy?: AtlasBandwidthStrategy,
   ) => void;
+  onHostPrivacyChange?: (patch: { privacyScreen?: boolean; muteLocalAudio?: boolean }) => void;
   connectedGamepads?: ConnectedGamepadSummary[];
   onGameModeChange?: (enabled: boolean) => void;
   networkRouteControls?: RemoteWindowNetworkRouteControls;
@@ -207,6 +208,7 @@ export function RemoteWindowMorePanel({
   onVideoCodecChange,
   onStageRelayout,
   onStageFontScaleChange,
+  onHostPrivacyChange,
   connectedGamepads = [],
   onGameModeChange,
   networkRouteControls,
@@ -260,6 +262,8 @@ export function RemoteWindowMorePanel({
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
+  const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(true);
+  const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
   useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
   const [keyboardMode, setKeyboardMode] = useState<RemoteWindowKeyboardMode>(() =>
     readRemoteWindowKeyboardMode(),
@@ -858,6 +862,34 @@ export function RemoteWindowMorePanel({
               }}
             />
           </div>
+          {onHostPrivacyChange ? (
+            <>
+              <div style={styles.moreField}>
+                <span>主机隐私屏</span>
+                <MenuToggleButton
+                  testId="android-host-privacy-screen-toggle"
+                  active={hostPrivacyScreen}
+                  onClick={() => {
+                    const next = !hostPrivacyScreen;
+                    setHostPrivacyScreen(next);
+                    onHostPrivacyChange({ privacyScreen: next });
+                  }}
+                />
+              </div>
+              <div style={styles.moreField}>
+                <span>静音主机外放</span>
+                <MenuToggleButton
+                  testId="android-host-mute-local-audio-toggle"
+                  active={hostMuteLocalAudio}
+                  onClick={() => {
+                    const next = !hostMuteLocalAudio;
+                    setHostMuteLocalAudio(next);
+                    onHostPrivacyChange({ muteLocalAudio: next });
+                  }}
+                />
+              </div>
+            </>
+          ) : null}
           {browserMode && onBrowserUserAgentChange ? (
             <label style={styles.moreField}>
               <span>浏览器排版</span>

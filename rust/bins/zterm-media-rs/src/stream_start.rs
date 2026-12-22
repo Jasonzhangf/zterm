@@ -2747,7 +2747,9 @@ pub(crate) async fn handle_start_v2(
         let last_heartbeat_at_ms = Arc::new(std::sync::atomic::AtomicU64::new(
             crate::encoder_pool::current_epoch_ms(),
         ));
-        let remote_audio_enabled = Arc::new(AtomicBool::new(false));
+        let remote_audio_enabled = Arc::new(AtomicBool::new(
+            crate::stream_privacy_policy::resolve_default_remote_audio_enabled(req.audio_enabled),
+        ));
         let audio_subscription = AudioSubscriptionGuard {
             stream_id: req.stream_id.clone(),
             epoch,
@@ -2939,7 +2941,8 @@ pub(crate) async fn handle_start_v2(
                 demand,
             )) = joined
             {
-                let audio_default = req.audio_enabled.unwrap_or(false);
+                let audio_default =
+                    crate::stream_privacy_policy::resolve_default_remote_audio_enabled(req.audio_enabled);
                 let existing_group_codec = if encoder_key.codec_id == 1 {
                     crate::media_chips::ExistingGroupCodec::Hevc
                 } else {
@@ -3213,6 +3216,7 @@ pub(crate) async fn handle_start_v2(
                         );
                     }
                     reconcile_shared_encoder(encoder_key, state).await;
+                    crate::host_privacy_audio::reconcile_state(state).await;
                     reconcile_atlas_packing_mode(encoder_key, state, Some(&req.stream_id)).await;
                     if let Some(active) = state.active_streams.lock().await.get(&req.stream_id) {
                         let (synced_w, synced_h, synced_layout) = sync_offer_atlas_from_active(
@@ -3703,6 +3707,8 @@ pub(crate) async fn handle_start_v2(
             }
         }
         Some(CaptureSource::VirtualDisplay(width, height)) => {
+            #[cfg(target_os = "linux")]
+            let (width, height) = crate::linux_browser_policy::resolve_linux_virtual_display_size(width, height);
             requested_virtual_size = Some((width, height));
             let result = state.virtual_display_manager.acquire_or_create(width, height).await;
             let (lease, reused) = match result {
@@ -3729,6 +3735,17 @@ pub(crate) async fn handle_start_v2(
                                 if let Some(old) = old_display {
                                     drop(old);
                                 }
+                                let preferred_bundle = req
+                                    .selected_targets
+                                    .first()
+                                    .and_then(|t| t.video_target.app_bundle_id.clone());
+                                crate::linux_browser_pin::relaunch_browser_after_linux_swap(
+                                    matches!(virtual_adapted_app, Some(VirtualAdaptedTarget::AutoLaunchBrowser)),
+                                    preferred_bundle,
+                                    new_id,
+                                    width,
+                                    height,
+                                );
                                 tracing::info!(
                                     req_w = width,
                                     req_h = height,
@@ -3937,14 +3954,19 @@ pub(crate) async fn handle_start_v2(
     let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
     let high_fps_or_game = game_mode || req.video_profile.max_frame_rate_fps >= 60;
     let max_allowed_bps = resolve_stream_max_bitrate_cap(relay_only, is_smooth, high_fps_or_game);
-    let (capture_width, capture_height) = fit_capture_resolution_for_host(
-        req.video_profile.max_capture_width,
-        req.video_profile.max_capture_height,
-        display_bounds,
-        is_smooth,
-        relay_only,
-        target_display_id != 0 || (target_window_id == 0 && !workspace),
-    );
+    let (capture_width, capture_height) =
+        crate::linux_browser_policy::select_linux_virtual_display_capture_size(
+            cfg!(target_os = "linux"),
+            requested_virtual_size,
+            fit_capture_resolution_for_host(
+                req.video_profile.max_capture_width,
+                req.video_profile.max_capture_height,
+                display_bounds,
+                is_smooth,
+                relay_only,
+                target_display_id != 0 || (target_window_id == 0 && !workspace),
+            ),
+        );
     let pixels = (capture_width as u64) * (capture_height as u64);
     let effective_bitrate_bps = initial_bitrate(workspace, pixels, req.video_profile.max_bitrate_bps, max_allowed_bps);
     let lane = classify_encoder_quality_lane(relay_only, is_smooth, effective_bitrate_bps);
@@ -4048,7 +4070,7 @@ pub(crate) async fn handle_start_v2(
                     target_display_id,
                     None,
                     fallback_demand,
-                    req.audio_enabled.unwrap_or(false),
+                    crate::stream_privacy_policy::resolve_default_remote_audio_enabled(req.audio_enabled),
                 )
                 .await
                 {
@@ -4714,7 +4736,8 @@ pub(crate) async fn handle_start_v2(
         .min(init_fps_cap.unwrap_or(144));
     let initial_capture_bitrate_bps = init_bps_cap
         .map_or(effective_bitrate_bps, |cap| effective_bitrate_bps.min(cap));
-    let audio_default = req.audio_enabled.unwrap_or(false);
+    let audio_default =
+                    crate::stream_privacy_policy::resolve_default_remote_audio_enabled(req.audio_enabled);
     if let Err(reason) = authorize_capture() {
         reject_unavailable_source(&req, out_tx, reason);
         return;
@@ -5234,6 +5257,7 @@ pub(crate) async fn handle_start_v2(
         );
     }
     drop(transition);
+    crate::host_privacy_audio::reconcile_state(state).await;
     let unit_primary = state
         .encoder_priority
         .lock()

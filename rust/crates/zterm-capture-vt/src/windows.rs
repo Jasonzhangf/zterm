@@ -1684,6 +1684,533 @@ const IID_IAUDIO_CAPTURE_CLIENT: AudioGuid = AudioGuid {
     data3: 0x48A0,
     data4: [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17],
 };
+const IID_IAUDIO_ENDPOINT_VOLUME: AudioGuid = AudioGuid {
+    data1: 0x5CDF_2C82,
+    data2: 0x841E,
+    data3: 0x4546,
+    data4: [0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A],
+};
+const IID_IUNKNOWN: AudioGuid = AudioGuid {
+    data1: 0x0000_0000,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const IID_IAGILE_OBJECT: AudioGuid = AudioGuid {
+    data1: 0x94EA_2B94,
+    data2: 0xE9CC,
+    data3: 0x49E0,
+    data4: [0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90],
+};
+const IID_IACTIVATE_AUDIO_INTERFACE_COMPLETION_HANDLER: AudioGuid = AudioGuid {
+    data1: 0x41D9_49AB,
+    data2: 0x9862,
+    data3: 0x444A,
+    data4: [0x80, 0xF6, 0xC2, 0x61, 0x33, 0x4D, 0xA5, 0xEB],
+};
+
+#[inline]
+fn audio_guid_eq(a: &AudioGuid, b: &AudioGuid) -> bool {
+    a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
+}
+
+#[repr(C)]
+struct AudioClientProcessLoopbackParams {
+    target_process_id: u32,
+    process_loopback_mode: u32,
+}
+
+#[repr(C)]
+struct AudioClientActivationParams {
+    activation_type: u32,
+    process_loopback_params: AudioClientProcessLoopbackParams,
+}
+
+#[repr(C)]
+struct BlobPropVariant {
+    vt: u16,
+    reserved1: u16,
+    reserved2: u16,
+    reserved3: u16,
+    cb_size: u32,
+    _pad: u32,
+    p_blob_data: *mut u8,
+}
+
+#[repr(C)]
+struct ActivateHandlerVtbl {
+    query_interface: extern "system" fn(
+        *mut ActivateHandlerObj,
+        *const AudioGuid,
+        *mut *mut core::ffi::c_void,
+    ) -> i32,
+    add_ref: extern "system" fn(*mut ActivateHandlerObj) -> u32,
+    release: extern "system" fn(*mut ActivateHandlerObj) -> u32,
+    activate_completed: extern "system" fn(*mut ActivateHandlerObj, *mut core::ffi::c_void) -> i32,
+}
+
+#[repr(C)]
+struct ActivateHandlerObj {
+    vtbl: *const ActivateHandlerVtbl,
+    refs: AtomicU32,
+    event: std::sync::atomic::AtomicIsize,
+}
+
+extern "system" fn activate_handler_qi(
+    this: *mut ActivateHandlerObj,
+    riid: *const AudioGuid,
+    ppv: *mut *mut core::ffi::c_void,
+) -> i32 {
+    unsafe {
+        if ppv.is_null() {
+            return 0x8000_4003_u32 as i32; // E_POINTER
+        }
+        *ppv = core::ptr::null_mut();
+        if riid.is_null() {
+            return 0x8000_4002_u32 as i32; // E_NOINTERFACE
+        }
+        let g = &*riid;
+        if audio_guid_eq(g, &IID_IUNKNOWN)
+            || audio_guid_eq(g, &IID_IAGILE_OBJECT)
+            || audio_guid_eq(g, &IID_IACTIVATE_AUDIO_INTERFACE_COMPLETION_HANDLER)
+        {
+            *ppv = this as *mut core::ffi::c_void;
+            (*this).refs.fetch_add(1, Ordering::Relaxed);
+            return 0;
+        }
+        0x8000_4002_u32 as i32
+    }
+}
+
+extern "system" fn activate_handler_add_ref(this: *mut ActivateHandlerObj) -> u32 {
+    unsafe { (*this).refs.fetch_add(1, Ordering::Relaxed) + 1 }
+}
+
+extern "system" fn activate_handler_release(this: *mut ActivateHandlerObj) -> u32 {
+    unsafe {
+        let prev = (*this).refs.fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            let _ = Box::from_raw(this);
+            return 0;
+        }
+        prev.saturating_sub(1)
+    }
+}
+
+extern "system" fn activate_handler_completed(
+    this: *mut ActivateHandlerObj,
+    _op: *mut core::ffi::c_void,
+) -> i32 {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetEvent(h_event: isize) -> i32;
+    }
+    unsafe {
+        let ev = (*this).event.load(Ordering::Acquire);
+        if ev != 0 {
+            let _ = SetEvent(ev);
+        }
+    }
+    0
+}
+
+static ACTIVATE_HANDLER_VTBL: ActivateHandlerVtbl = ActivateHandlerVtbl {
+    query_interface: activate_handler_qi,
+    add_ref: activate_handler_add_ref,
+    release: activate_handler_release,
+    activate_completed: activate_handler_completed,
+};
+
+unsafe fn try_open_process_loopback_client() -> Option<(WasapiComPtr, WaveFormatEx)> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryA(name: *const u8) -> isize;
+        fn GetProcAddress(module: isize, proc_name: *const u8) -> *const core::ffi::c_void;
+        fn CreateEventW(
+            attrs: *const core::ffi::c_void,
+            manual_reset: i32,
+            initial_state: i32,
+            name: *const u16,
+        ) -> isize;
+        fn WaitForSingleObject(handle: isize, ms: u32) -> u32;
+        fn GetCurrentProcessId() -> u32;
+    }
+    type ActivateAsyncFn = extern "system" fn(
+        *const u16,
+        *const AudioGuid,
+        *mut BlobPropVariant,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> i32;
+
+    let mmdev = LoadLibraryA(b"mmdevapi.dll\0".as_ptr());
+    if mmdev == 0 {
+        return None;
+    }
+    let sym = GetProcAddress(mmdev, b"ActivateAudioInterfaceAsync\0".as_ptr());
+    if sym.is_null() {
+        return None;
+    }
+    let activate_async: ActivateAsyncFn = core::mem::transmute(sym);
+    let event = CreateEventW(core::ptr::null(), 1, 0, core::ptr::null());
+    if event == 0 {
+        return None;
+    }
+    let handler = Box::into_raw(Box::new(ActivateHandlerObj {
+        vtbl: &ACTIVATE_HANDLER_VTBL,
+        refs: AtomicU32::new(1),
+        event: std::sync::atomic::AtomicIsize::new(event),
+    }));
+    let mut params = AudioClientActivationParams {
+        activation_type: 1, // AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK
+        process_loopback_params: AudioClientProcessLoopbackParams {
+            target_process_id: GetCurrentProcessId(),
+            process_loopback_mode: 1, // PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE
+        },
+    };
+    let mut pv = BlobPropVariant {
+        vt: 65, // VT_BLOB
+        reserved1: 0,
+        reserved2: 0,
+        reserved3: 0,
+        cb_size: core::mem::size_of::<AudioClientActivationParams>() as u32,
+        _pad: 0,
+        p_blob_data: (&mut params as *mut AudioClientActivationParams).cast::<u8>(),
+    };
+    // "VAD\\Process_Loopback" UTF-16 null-terminated
+    let dev_path: Vec<u16> = "VAD\\Process_Loopback".encode_utf16().chain(Some(0)).collect();
+    let mut async_op_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+    let hr = activate_async(
+        dev_path.as_ptr(),
+        &IID_IAUDIO_CLIENT,
+        &mut pv,
+        handler as *mut core::ffi::c_void,
+        &mut async_op_raw,
+    );
+    if hr < 0 || async_op_raw.is_null() {
+        activate_handler_release(handler);
+        CloseHandle(event);
+        tracing::warn!(hr, "ActivateAudioInterfaceAsync(Process_Loopback) failed; falling back to device loopback");
+        return None;
+    }
+    let async_op = WasapiComPtr(async_op_raw);
+    let wait_res = WaitForSingleObject(event, 2000);
+    // Clear event handle atomically before closing so late completion cannot signal closed handle.
+    (*handler).event.store(0, Ordering::Release);
+    CloseHandle(event);
+    activate_handler_release(handler);
+    if wait_res != 0 {
+        tracing::warn!(wait_res, "Process_Loopback activation timed out; falling back to device loopback");
+        return None;
+    }
+    let op_vtbl = *(async_op.0 as *const *const *const core::ffi::c_void);
+    let get_activate_result: extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut i32,
+        *mut *mut core::ffi::c_void,
+    ) -> i32 = core::mem::transmute(*op_vtbl.add(3));
+    let mut activate_hr: i32 = -1;
+    let mut client_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+    if get_activate_result(async_op.0, &mut activate_hr, &mut client_raw) < 0
+        || activate_hr < 0
+        || client_raw.is_null()
+    {
+        tracing::warn!(activate_hr, "Process_Loopback GetActivateResult failed; falling back to device loopback");
+        return None;
+    }
+    let wfx = WaveFormatEx {
+        w_format_tag: 3, // WAVE_FORMAT_IEEE_FLOAT
+        n_channels: 2,
+        n_samples_per_sec: 48_000,
+        n_avg_bytes_per_sec: 48_000 * 2 * 4,
+        n_block_align: 8,
+        w_bits_per_sample: 32,
+        cb_size: 0,
+    };
+    Some((WasapiComPtr(client_raw), wfx))
+}
+
+struct LocalAudioMuteState {
+    muted_by_us: bool,
+    saved_mute: i32,
+}
+
+static WINDOWS_LOCAL_AUDIO_MUTE_STATE: OnceLock<Mutex<LocalAudioMuteState>> = OnceLock::new();
+
+pub fn set_local_audio_muted(muted: bool) {
+    let lock = WINDOWS_LOCAL_AUDIO_MUTE_STATE.get_or_init(|| {
+        Mutex::new(LocalAudioMuteState {
+            muted_by_us: false,
+            saved_mute: 0,
+        })
+    });
+    let Ok(mut state) = lock.lock() else {
+        return;
+    };
+    let Some(_com) = WasapiComInit::init() else {
+        return;
+    };
+    unsafe {
+        let mut enum_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if CoCreateInstance(
+            &CLSID_MM_DEVICE_ENUMERATOR,
+            core::ptr::null(),
+            0x17,
+            &IID_IMM_DEVICE_ENUMERATOR,
+            &mut enum_raw,
+        ) < 0
+            || enum_raw.is_null()
+        {
+            return;
+        }
+        let enumerator = WasapiComPtr(enum_raw);
+        let enum_vtbl = *(enumerator.0 as *const *const *const core::ffi::c_void);
+        let get_default_endpoint: extern "system" fn(
+            *mut core::ffi::c_void,
+            u32,
+            u32,
+            *mut *mut core::ffi::c_void,
+        ) -> i32 = core::mem::transmute(*enum_vtbl.add(4));
+        let mut dev_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if get_default_endpoint(enumerator.0, 0, 1, &mut dev_raw) < 0 || dev_raw.is_null() {
+            return;
+        }
+        let device = WasapiComPtr(dev_raw);
+        let dev_vtbl = *(device.0 as *const *const *const core::ffi::c_void);
+        let activate: extern "system" fn(
+            *mut core::ffi::c_void,
+            *const AudioGuid,
+            u32,
+            *const core::ffi::c_void,
+            *mut *mut core::ffi::c_void,
+        ) -> i32 = core::mem::transmute(*dev_vtbl.add(3));
+        let mut vol_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if activate(
+            device.0,
+            &IID_IAUDIO_ENDPOINT_VOLUME,
+            0x17,
+            core::ptr::null(),
+            &mut vol_raw,
+        ) < 0
+            || vol_raw.is_null()
+        {
+            return;
+        }
+        let endpoint_vol = WasapiComPtr(vol_raw);
+        let vtbl = *(endpoint_vol.0 as *const *const *const core::ffi::c_void);
+        // IAudioEndpointVolume vtable: SetMute = 14, GetMute = 15.
+        let set_mute: extern "system" fn(
+            *mut core::ffi::c_void,
+            i32,
+            *const AudioGuid,
+        ) -> i32 = core::mem::transmute(*vtbl.add(14));
+        let get_mute: extern "system" fn(*mut core::ffi::c_void, *mut i32) -> i32 =
+            core::mem::transmute(*vtbl.add(15));
+        if muted {
+            if !state.muted_by_us {
+                let mut prev: i32 = 0;
+                let _ = get_mute(endpoint_vol.0, &mut prev);
+                state.saved_mute = prev;
+                state.muted_by_us = true;
+            }
+            let hr = set_mute(endpoint_vol.0, 1, core::ptr::null());
+            tracing::info!(hr, prev_mute = state.saved_mute, "Windows local audio endpoint muted");
+        } else {
+            let target = if state.muted_by_us { state.saved_mute } else { 0 };
+            let hr = set_mute(endpoint_vol.0, target, core::ptr::null());
+            state.muted_by_us = false;
+            tracing::info!(hr, restored_mute = target, "Windows local audio endpoint restored");
+        }
+    }
+}
+
+struct PrivacyWindowHandle {
+    thread_id: u32,
+}
+
+static WINDOWS_PRIVACY_WINDOW: OnceLock<Mutex<Option<PrivacyWindowHandle>>> = OnceLock::new();
+
+pub fn set_privacy_screen_active(active: bool) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn PostThreadMessageW(id_thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
+    }
+    const WM_APP_SHOW: u32 = 0x8000 + 1;
+    const WM_APP_HIDE: u32 = 0x8000 + 2;
+
+    let slot = WINDOWS_PRIVACY_WINDOW.get_or_init(|| Mutex::new(None));
+    let Ok(mut guard) = slot.lock() else {
+        return;
+    };
+    if guard.is_none() {
+        if !active {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<u32>();
+        std::thread::Builder::new()
+            .name("zterm-privacy-curtain".into())
+            .spawn(move || run_windows_privacy_curtain_thread(tx))
+            .ok();
+        if let Ok(tid) = rx.recv_timeout(Duration::from_secs(2)) {
+            if tid != 0 {
+                *guard = Some(PrivacyWindowHandle { thread_id: tid });
+            }
+        }
+    }
+    if let Some(handle) = guard.as_ref() {
+        let msg = if active { WM_APP_SHOW } else { WM_APP_HIDE };
+        unsafe {
+            let _ = PostThreadMessageW(handle.thread_id, msg, 0, 0);
+        }
+    }
+}
+
+fn run_windows_privacy_curtain_thread(ready_tx: std::sync::mpsc::Sender<u32>) {
+    #[repr(C)]
+    struct WndClassW {
+        style: u32,
+        lpfn_wnd_proc: extern "system" fn(isize, u32, usize, isize) -> isize,
+        cb_cls_extra: i32,
+        cb_wnd_extra: i32,
+        h_instance: isize,
+        h_icon: isize,
+        h_cursor: isize,
+        hbr_background: isize,
+        lpsz_menu_name: *const u16,
+        lpsz_class_name: *const u16,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct Msg {
+        hwnd: isize,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        pt: Point,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn RegisterClassW(wc: *const WndClassW) -> u16;
+        fn CreateWindowExW(
+            ex_style: u32,
+            class_name: *const u16,
+            window_name: *const u16,
+            style: u32,
+            x: i32,
+            y: i32,
+            w: i32,
+            h: i32,
+            parent: isize,
+            menu: isize,
+            instance: isize,
+            param: *mut core::ffi::c_void,
+        ) -> isize;
+        fn SetLayeredWindowAttributes(hwnd: isize, cr_key: u32, alpha: u8, flags: u32) -> i32;
+        fn SetWindowDisplayAffinity(hwnd: isize, affinity: u32) -> i32;
+        fn SetWindowPos(hwnd: isize, insert_after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+        fn ShowWindow(hwnd: isize, cmd_show: i32) -> i32;
+        fn GetMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
+        fn TranslateMessage(msg: *const Msg) -> i32;
+        fn DispatchMessageW(msg: *const Msg) -> isize;
+        fn PeekMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32, remove: u32) -> i32;
+    }
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn GetStockObject(obj: i32) -> isize;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> isize;
+        fn GetCurrentThreadId() -> u32;
+    }
+    extern "system" fn wnd_proc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize {
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    const WS_POPUP: u32 = 0x8000_0000;
+    const WS_EX_LAYERED: u32 = 0x0008_0000;
+    const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
+    const WS_EX_TOPMOST: u32 = 0x0000_0008;
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+    const LWA_ALPHA: u32 = 0x0000_0002;
+    const WDA_EXCLUDEFROMCAPTURE: u32 = 0x0000_0011;
+    const BLACK_BRUSH: i32 = 4;
+    const SM_XVIRTUALSCREEN: i32 = 76;
+    const SM_YVIRTUALSCREEN: i32 = 77;
+    const SM_CXVIRTUALSCREEN: i32 = 78;
+    const SM_CYVIRTUALSCREEN: i32 = 79;
+    const SW_HIDE: i32 = 0;
+    const SW_SHOWNOACTIVATE: i32 = 4;
+    const HWND_TOPMOST: isize = -1;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const WM_APP_SHOW: u32 = 0x8000 + 1;
+    const WM_APP_HIDE: u32 = 0x8000 + 2;
+
+    unsafe {
+        let mut msg = Msg::default();
+        // Force creation of the thread message queue before sending thread_id.
+        let _ = PeekMessageW(&mut msg, 0, 0, 0, 0);
+        let hinst = GetModuleHandleW(core::ptr::null());
+        let class_name: Vec<u16> = "ZTermPrivacyCurtain".encode_utf16().chain(Some(0)).collect();
+        let wc = WndClassW {
+            style: 0,
+            lpfn_wnd_proc: wnd_proc,
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance: hinst,
+            h_icon: 0,
+            h_cursor: 0,
+            hbr_background: GetStockObject(BLACK_BRUSH),
+            lpsz_menu_name: core::ptr::null(),
+            lpsz_class_name: class_name.as_ptr(),
+        };
+        let _ = RegisterClassW(&wc);
+        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(640);
+        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(480);
+        let hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            class_name.as_ptr(),
+            class_name.as_ptr(),
+            WS_POPUP,
+            vx,
+            vy,
+            vw,
+            vh,
+            0,
+            0,
+            hinst,
+            core::ptr::null_mut(),
+        );
+        if hwnd == 0 {
+            let _ = ready_tx.send(0);
+            return;
+        }
+        let _ = SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        let affinity_ok = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        tracing::info!(hwnd, affinity_ok, vx, vy, vw, vh, "Windows privacy curtain initialized");
+        let _ = ready_tx.send(GetCurrentThreadId());
+
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+            if msg.message == WM_APP_SHOW {
+                let cx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                let cy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                let cw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(640);
+                let ch = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(480);
+                let _ = SetWindowPos(hwnd, HWND_TOPMOST, cx, cy, cw, ch, SWP_NOACTIVATE);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            } else if msg.message == WM_APP_HIDE {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            } else {
+                let _ = TranslateMessage(&msg);
+                let _ = DispatchMessageW(&msg);
+            }
+        }
+    }
+}
 
 struct WasapiComPtr(*mut core::ffi::c_void);
 
@@ -1780,49 +2307,78 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
         return;
     };
     unsafe {
-        let mut enum_raw: *mut core::ffi::c_void = core::ptr::null_mut();
-        if CoCreateInstance(
-            &CLSID_MM_DEVICE_ENUMERATOR,
-            core::ptr::null(),
-            0x17, // CLSCTX_ALL
-            &IID_IMM_DEVICE_ENUMERATOR,
-            &mut enum_raw,
-        ) < 0
-            || enum_raw.is_null()
-        {
-            tracing::warn!("WASAPI IMMDeviceEnumerator unavailable; continuing video without audio");
-            return;
-        }
-        let enumerator = WasapiComPtr(enum_raw);
-        let enum_vtbl = *(enumerator.0 as *const *const *const core::ffi::c_void);
-        let get_default_endpoint: extern "system" fn(
-            *mut core::ffi::c_void,
-            u32,
-            u32,
-            *mut *mut core::ffi::c_void,
-        ) -> i32 = core::mem::transmute(*enum_vtbl.add(4));
-        let mut dev_raw: *mut core::ffi::c_void = core::ptr::null_mut();
-        if get_default_endpoint(enumerator.0, 0, 1, &mut dev_raw) < 0 || dev_raw.is_null() {
-            tracing::warn!("WASAPI default render audio endpoint unavailable");
-            return;
-        }
-        let device = WasapiComPtr(dev_raw);
-        let dev_vtbl = *(device.0 as *const *const *const core::ffi::c_void);
-        let activate: extern "system" fn(
-            *mut core::ffi::c_void,
-            *const AudioGuid,
-            u32,
-            *const core::ffi::c_void,
-            *mut *mut core::ffi::c_void,
-        ) -> i32 = core::mem::transmute(*dev_vtbl.add(3));
-        let mut client_raw: *mut core::ffi::c_void = core::ptr::null_mut();
-        if activate(device.0, &IID_IAUDIO_CLIENT, 0x17, core::ptr::null(), &mut client_raw) < 0
-            || client_raw.is_null()
-        {
-            tracing::warn!("WASAPI IAudioClient activation failed");
-            return;
-        }
-        let client = WasapiComPtr(client_raw);
+        let process_loopback = try_open_process_loopback_client();
+        let (client, wfx, is_float32, init_flags) = if let Some((pl_client, pl_wfx)) = process_loopback {
+            // AUDCLNT_STREAMFLAGS_LOOPBACK | AUTOCONVERTPCM | SRC_DEFAULT_QUALITY
+            (pl_client, pl_wfx, true, 0x0002_0000_u32 | 0x8000_0000_u32 | 0x0800_0000_u32)
+        } else {
+            let mut enum_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+            if CoCreateInstance(
+                &CLSID_MM_DEVICE_ENUMERATOR,
+                core::ptr::null(),
+                0x17, // CLSCTX_ALL
+                &IID_IMM_DEVICE_ENUMERATOR,
+                &mut enum_raw,
+            ) < 0
+                || enum_raw.is_null()
+            {
+                tracing::warn!("WASAPI IMMDeviceEnumerator unavailable; continuing video without audio");
+                return;
+            }
+            let enumerator = WasapiComPtr(enum_raw);
+            let enum_vtbl = *(enumerator.0 as *const *const *const core::ffi::c_void);
+            let get_default_endpoint: extern "system" fn(
+                *mut core::ffi::c_void,
+                u32,
+                u32,
+                *mut *mut core::ffi::c_void,
+            ) -> i32 = core::mem::transmute(*enum_vtbl.add(4));
+            let mut dev_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+            if get_default_endpoint(enumerator.0, 0, 1, &mut dev_raw) < 0 || dev_raw.is_null() {
+                tracing::warn!("WASAPI default render audio endpoint unavailable");
+                return;
+            }
+            let device = WasapiComPtr(dev_raw);
+            let dev_vtbl = *(device.0 as *const *const *const core::ffi::c_void);
+            let activate: extern "system" fn(
+                *mut core::ffi::c_void,
+                *const AudioGuid,
+                u32,
+                *const core::ffi::c_void,
+                *mut *mut core::ffi::c_void,
+            ) -> i32 = core::mem::transmute(*dev_vtbl.add(3));
+            let mut client_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+            if activate(device.0, &IID_IAUDIO_CLIENT, 0x17, core::ptr::null(), &mut client_raw) < 0
+                || client_raw.is_null()
+            {
+                tracing::warn!("WASAPI IAudioClient activation failed");
+                return;
+            }
+            let client = WasapiComPtr(client_raw);
+            let client_vtbl = *(client.0 as *const *const *const core::ffi::c_void);
+            let get_mix_format: extern "system" fn(
+                *mut core::ffi::c_void,
+                *mut *mut WaveFormatEx,
+            ) -> i32 = core::mem::transmute(*client_vtbl.add(8));
+            let mut mix_fmt: *mut WaveFormatEx = core::ptr::null_mut();
+            if get_mix_format(client.0, &mut mix_fmt) < 0 || mix_fmt.is_null() {
+                tracing::warn!("WASAPI GetMixFormat failed");
+                return;
+            }
+            let wfx = *mix_fmt;
+            let is_float32 = if wfx.w_format_tag == 3 {
+                true
+            } else if wfx.w_format_tag == 0xFFFE && wfx.cb_size >= 22 {
+                // SubFormat GUID offset in WAVEFORMATEXTENSIBLE is +24 bytes from start (+20..24 data1)
+                let sub_data1 = *((mix_fmt as *const u8).add(24) as *const u32);
+                sub_data1 == 3
+            } else {
+                false
+            };
+            CoTaskMemFree(mix_fmt as *const core::ffi::c_void);
+            (client, wfx, is_float32, 0x0002_0000_u32)
+        };
+        let is_process_loopback = (init_flags & 0x8000_0000_u32) != 0;
         let client_vtbl = *(client.0 as *const *const *const core::ffi::c_void);
         let initialize: extern "system" fn(
             *mut core::ffi::c_void,
@@ -1833,10 +2389,6 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
             *const WaveFormatEx,
             *const AudioGuid,
         ) -> i32 = core::mem::transmute(*client_vtbl.add(3));
-        let get_mix_format: extern "system" fn(
-            *mut core::ffi::c_void,
-            *mut *mut WaveFormatEx,
-        ) -> i32 = core::mem::transmute(*client_vtbl.add(8));
         let start_client: extern "system" fn(*mut core::ffi::c_void) -> i32 =
             core::mem::transmute(*client_vtbl.add(10));
         let stop_client: extern "system" fn(*mut core::ffi::c_void) -> i32 =
@@ -1847,35 +2399,18 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
             *mut *mut core::ffi::c_void,
         ) -> i32 = core::mem::transmute(*client_vtbl.add(14));
 
-        let mut mix_fmt: *mut WaveFormatEx = core::ptr::null_mut();
-        if get_mix_format(client.0, &mut mix_fmt) < 0 || mix_fmt.is_null() {
-            tracing::warn!("WASAPI GetMixFormat failed");
-            return;
-        }
-        let wfx = *mix_fmt;
-        let is_float32 = if wfx.w_format_tag == 3 {
-            true
-        } else if wfx.w_format_tag == 0xFFFE && wfx.cb_size >= 22 {
-            // SubFormat GUID offset in WAVEFORMATEXTENSIBLE is +24 bytes from start (+20..24 data1)
-            let sub_data1 = *((mix_fmt as *const u8).add(24) as *const u32);
-            sub_data1 == 3
-        } else {
-            false
-        };
         // Initialize 100ms shared loopback buffer (1_000_000 100ns units).
-        const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
         let init_hr = initialize(
             client.0,
             0,
-            AUDCLNT_STREAMFLAGS_LOOPBACK,
+            init_flags,
             1_000_000,
             0,
-            mix_fmt,
+            &wfx,
             core::ptr::null(),
         );
-        CoTaskMemFree(mix_fmt as *const core::ffi::c_void);
         if init_hr < 0 {
-            tracing::warn!(init_hr, "WASAPI Initialize loopback failed");
+            tracing::warn!(init_hr, is_process_loopback, "WASAPI Initialize loopback failed");
             return;
         }
         let mut cap_raw: *mut core::ffi::c_void = core::ptr::null_mut();
@@ -1902,13 +2437,22 @@ fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPc
             tracing::warn!("WASAPI Start failed");
             return;
         }
-        tracing::info!(
-            channels = wfx.n_channels,
-            sample_rate = wfx.n_samples_per_sec,
-            bits = wfx.w_bits_per_sample,
-            is_float32,
-            "WASAPI loopback audio capture started"
-        );
+        if is_process_loopback {
+            tracing::info!(
+                channels = wfx.n_channels,
+                sample_rate = wfx.n_samples_per_sec,
+                bits = wfx.w_bits_per_sample,
+                "WASAPI process-loopback audio capture started (mute-independent)"
+            );
+        } else {
+            tracing::info!(
+                channels = wfx.n_channels,
+                sample_rate = wfx.n_samples_per_sec,
+                bits = wfx.w_bits_per_sample,
+                is_float32,
+                "WASAPI loopback audio capture started"
+            );
+        }
         let mut pcm_out: Vec<i16> = Vec::with_capacity(1024);
         const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x2;
         while !inner.stop_flag.load(Ordering::Relaxed) {

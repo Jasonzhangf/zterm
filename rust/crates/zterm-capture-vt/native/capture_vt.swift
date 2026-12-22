@@ -1,4 +1,6 @@
 import AppKit
+import AudioToolbox
+import CoreAudio
 import Foundation
 import CoreImage
 import CoreGraphics
@@ -1431,7 +1433,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                     reportError("Capture display unavailable")
                     return
                 }
-                filter = SCContentFilter(display: display, excludingWindows: [])
+                filter = SCContentFilter(display: display, excludingWindows: ztermPrivacyExcludedWindows(content.windows))
                 if outW == 0 || outH == 0 {
                     let scale = displayScaleFactor(displayId: display.displayID)
                     let crop = cropW > 0 && cropH > 0
@@ -1520,6 +1522,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             )
             startedStream = true
             lock.unlock()
+            PrivacyCurtainController.shared.registerSession(self)
             if windowBinding != nil {
                 startGeometrySyncIfNeeded()
             }
@@ -2056,10 +2059,12 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         Task {
             do {
                 var matchedDisplay: SCDisplay? = nil
+                var matchedWindows: [SCWindow] = []
                 for _ in 0..<8 {
                     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                     if let disp = content.displays.first(where: { $0.displayID == nextDisplayId }) {
                         matchedDisplay = disp
+                        matchedWindows = content.windows
                         break
                     }
                     try? await Task.sleep(nanoseconds: 100_000_000)
@@ -2072,7 +2077,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                     reportError("switchDisplay: display \(nextDisplayId) unavailable")
                     return
                 }
-                let newFilter = SCContentFilter(display: disp, excludingWindows: [])
+                let newFilter = SCContentFilter(display: disp, excludingWindows: ztermPrivacyExcludedWindows(matchedWindows))
                 try await scStream.updateContentFilter(newFilter)
                 self.lock.lock()
                 let stillCurrent = !self.stopped && self.stream === scStream && self.switchEpoch == myEpoch
@@ -2136,7 +2141,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                     newFilter = binding.filter
                     newBinding = binding
                 } else if let display = content.displays.first {
-                    newFilter = SCContentFilter(display: display, excludingWindows: [])
+                    newFilter = SCContentFilter(display: display, excludingWindows: ztermPrivacyExcludedWindows(content.windows))
                     newBinding = nil
                 } else {
                     reportError("switchTarget: no matching window or display for pid=\(nextPid) win=\(nextWindowId)")
@@ -2159,6 +2164,40 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             } catch {
                 reportError("ScreenCaptureKit switchTarget failed: \(error.localizedDescription)")
             }
+        }
+    }
+
+    func refreshDisplayFilterForPrivacy() {
+        lock.lock()
+        guard !stopped, let scStream = stream, tiles.isEmpty, singleWindowBinding == nil else {
+            lock.unlock()
+            return
+        }
+        let dispId = self.targetDisplayId
+        let myEpoch = self.switchEpoch
+        lock.unlock()
+        Task {
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else {
+                return
+            }
+            guard let display = (dispId != 0
+                ? content.displays.first(where: { $0.displayID == dispId })
+                : content.displays.first)
+            else { return }
+            self.lock.lock()
+            let valid = !self.stopped && self.stream === scStream && self.switchEpoch == myEpoch && self.singleWindowBinding == nil
+            self.lock.unlock()
+            guard valid else { return }
+            let excluded = ztermPrivacyExcludedWindows(content.windows)
+            let newFilter = SCContentFilter(display: display, excludingWindows: excluded)
+            do {
+                try await scStream.updateContentFilter(newFilter)
+                self.lock.lock()
+                if !self.stopped && self.stream === scStream && self.switchEpoch == myEpoch {
+                    self.activeFilter = newFilter
+                }
+                self.lock.unlock()
+            } catch {}
         }
     }
 
@@ -2221,6 +2260,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         if dispAssert != 0 {
             zterm_power_release_assertion(dispAssert)
         }
+        PrivacyCurtainController.shared.unregisterSession(self)
         let closing = atlasSources + [scStream].compactMap { $0 }
         if !closing.isEmpty {
             let sem = DispatchSemaphore(value: 0)
@@ -2939,6 +2979,9 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
         else { continue }
         if width < 200 || height < 160 { continue }
         let pid = pidNumber.intValue
+        if pid == Int(getpid()) { continue }
+        let rawWinNum = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0
+        if rawWinNum != 0 && PrivacyCurtainController.shared.isPrivacyWindow(rawWinNum) { continue }
         guard let runningApp = NSRunningApplication(processIdentifier: pid_t(pid)),
               runningApp.activationPolicy == .regular
         else { continue }
@@ -2994,4 +3037,312 @@ public func zterm_free_cstring(ptr: UnsafeMutablePointer<CChar>?) {
     if let ptr = ptr {
         free(ptr)
     }
+}
+
+private final class WeakCaptureSessionBox {
+    weak var value: CaptureVtContext?
+    init(_ value: CaptureVtContext) { self.value = value }
+}
+
+private final class PrivacyCurtainController {
+    static let shared = PrivacyCurtainController()
+    private let lock = NSLock()
+    private var windows: [NSWindow] = []
+    private var privacyWindowIDs = Set<UInt32>()
+    private var sessions: [WeakCaptureSessionBox] = []
+
+    func registerSession(_ session: CaptureVtContext) {
+        lock.lock()
+        sessions.removeAll { $0.value == nil || $0.value === session }
+        sessions.append(WeakCaptureSessionBox(session))
+        lock.unlock()
+    }
+
+    func unregisterSession(_ session: CaptureVtContext) {
+        lock.lock()
+        sessions.removeAll { $0.value == nil || $0.value === session }
+        lock.unlock()
+    }
+
+    private func notifyActiveSessions() {
+        lock.lock()
+        sessions.removeAll { $0.value == nil }
+        let active = sessions.compactMap { $0.value }
+        lock.unlock()
+        for session in active {
+            session.refreshDisplayFilterForPrivacy()
+        }
+    }
+
+    func isPrivacyWindow(_ windowId: UInt32) -> Bool {
+        lock.lock()
+        let hit = privacyWindowIDs.contains(windowId)
+        lock.unlock()
+        return hit
+    }
+
+    func excludedWindows(in allWindows: [SCWindow]) -> [SCWindow] {
+        let myPid = getpid()
+        lock.lock()
+        let ids = privacyWindowIDs
+        lock.unlock()
+        return allWindows.filter { win in
+            ids.contains(win.windowID) || win.owningApplication?.processID == myPid
+        }
+    }
+
+    func setActive(_ active: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if active {
+                self.showCurtainsOnMain()
+            } else {
+                self.hideCurtainsOnMain()
+            }
+        }
+    }
+
+    private func showCurtainsOnMain() {
+        hideCurtainsOnMain()
+        var created: [NSWindow] = []
+        var ids = Set<UInt32>()
+        for screen in NSScreen.screens {
+            let num = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            if num != 0 && CGDisplayVendorNumber(num) == 0x5A54 && CGDisplayModelNumber(num) == 1 {
+                continue
+            }
+            let win = NSWindow(
+                contentRect: screen.frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            win.setFrame(screen.frame, display: true)
+            win.backgroundColor = .black
+            win.isOpaque = true
+            win.hasShadow = false
+            win.ignoresMouseEvents = true
+            win.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) - 1)
+            win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            win.sharingType = .none
+            win.isReleasedWhenClosed = false
+            let label = NSTextField(labelWithString: "ZTerm 隐私屏已开启")
+            label.textColor = NSColor(white: 1.0, alpha: 0.14)
+            label.font = NSFont.systemFont(ofSize: 18, weight: .medium)
+            label.alignment = .center
+            label.sizeToFit()
+            let content = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            label.frame = NSRect(
+                x: (content.bounds.width - label.frame.width) / 2,
+                y: (content.bounds.height - label.frame.height) / 2,
+                width: label.frame.width,
+                height: label.frame.height
+            )
+            label.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+            content.addSubview(label)
+            win.contentView = content
+            win.orderFrontRegardless()
+            created.append(win)
+            if win.windowNumber > 0 {
+                ids.insert(UInt32(win.windowNumber))
+            }
+        }
+        lock.lock()
+        self.windows = created
+        self.privacyWindowIDs = ids
+        lock.unlock()
+        notifyActiveSessions()
+        fputs("[zterm-capture-vt] privacy curtain shown count=\(created.count) ids=\(ids)\n", stderr)
+    }
+
+    private func hideCurtainsOnMain() {
+        lock.lock()
+        let existing = self.windows
+        self.windows = []
+        self.privacyWindowIDs.removeAll()
+        lock.unlock()
+        for win in existing {
+            win.orderOut(nil)
+            win.close()
+        }
+        if !existing.isEmpty {
+            notifyActiveSessions()
+            fputs("[zterm-capture-vt] privacy curtain hidden count=\(existing.count)\n", stderr)
+        }
+    }
+}
+
+private func ztermPrivacyExcludedWindows(_ allWindows: [SCWindow]) -> [SCWindow] {
+    return PrivacyCurtainController.shared.excludedWindows(in: allWindows)
+}
+
+private final class LocalAudioMuteController {
+    static let shared = LocalAudioMuteController()
+    private let lock = NSLock()
+    private var isMutedByUs = false
+    private var savedDeviceId: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
+    private var savedHadMuteProp = false
+    private var savedMuteVal: UInt32 = 0
+    private var savedHadVolumeProp = false
+    private var savedVolume: Float32 = 1.0
+
+    private func defaultOutputDevice() -> AudioObjectID {
+        var dev = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let err = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev)
+        return err == noErr ? dev : AudioObjectID(kAudioObjectUnknown)
+    }
+
+    private func setMute(_ device: AudioObjectID, _ element: AudioObjectPropertyElement, _ val: UInt32) -> Bool {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: element
+        )
+        guard AudioObjectHasProperty(device, &addr) else { return false }
+        var settable = DarwinBoolean(false)
+        guard AudioObjectIsPropertySettable(device, &addr, &settable) == noErr, settable.boolValue else { return false }
+        var v = val
+        return AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &v) == noErr
+    }
+
+    private func readMute(_ device: AudioObjectID) -> UInt32? {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(device, &addr) else { return nil }
+        var val: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &val) == noErr ? val : nil
+    }
+
+    private func readVolume(_ device: AudioObjectID) -> Float32? {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(device, &addr) else { return nil }
+        var val: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        return AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &val) == noErr ? val : nil
+    }
+
+    private func setVolume(_ device: AudioObjectID, _ val: Float32) -> Bool {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectHasProperty(device, &addr) else { return false }
+        var settable = DarwinBoolean(false)
+        guard AudioObjectIsPropertySettable(device, &addr, &settable) == noErr, settable.boolValue else { return false }
+        var v = val
+        return AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(MemoryLayout<Float32>.size), &v) == noErr
+    }
+
+    func setMuted(_ muted: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        if muted {
+            if isMutedByUs { return }
+            let dev = defaultOutputDevice()
+            guard dev != AudioObjectID(kAudioObjectUnknown) else { return }
+            savedDeviceId = dev
+            if let prevMute = readMute(dev) {
+                savedHadMuteProp = true
+                savedMuteVal = prevMute
+            } else {
+                savedHadMuteProp = false
+                savedMuteVal = 0
+            }
+            if let prevVol = readVolume(dev) {
+                savedHadVolumeProp = true
+                savedVolume = prevVol
+            } else {
+                savedHadVolumeProp = false
+                savedVolume = 1.0
+            }
+            let okMain = setMute(dev, kAudioObjectPropertyElementMain, 1)
+            let okL = setMute(dev, 1, 1)
+            let okR = setMute(dev, 2, 1)
+            if !okMain && !okL && !okR && savedHadVolumeProp {
+                _ = setVolume(dev, 0.0)
+            }
+            isMutedByUs = true
+            fputs("[zterm-capture-vt] local audio muted dev=\(dev) okMain=\(okMain) okL=\(okL) okR=\(okR)\n", stderr)
+        } else {
+            let dev = savedDeviceId != AudioObjectID(kAudioObjectUnknown) ? savedDeviceId : defaultOutputDevice()
+            guard dev != AudioObjectID(kAudioObjectUnknown) else {
+                isMutedByUs = false
+                return
+            }
+            if isMutedByUs {
+                if savedHadMuteProp {
+                    _ = setMute(dev, kAudioObjectPropertyElementMain, savedMuteVal)
+                    _ = setMute(dev, 1, savedMuteVal)
+                    _ = setMute(dev, 2, savedMuteVal)
+                } else {
+                    _ = setMute(dev, kAudioObjectPropertyElementMain, 0)
+                }
+                if savedHadVolumeProp {
+                    _ = setVolume(dev, savedVolume)
+                }
+            } else {
+                // Crash-recovery best effort: clear mute flag.
+                _ = setMute(dev, kAudioObjectPropertyElementMain, 0)
+                _ = setMute(dev, 1, 0)
+                _ = setMute(dev, 2, 0)
+            }
+            isMutedByUs = false
+            savedDeviceId = AudioObjectID(kAudioObjectUnknown)
+            fputs("[zterm-capture-vt] local audio restored dev=\(dev)\n", stderr)
+        }
+    }
+}
+
+@_cdecl("zterm_vt_run_macos_main_loop")
+public func zterm_vt_run_macos_main_loop() {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    app.run()
+}
+
+@_cdecl("zterm_vt_stop_macos_main_loop")
+public func zterm_vt_stop_macos_main_loop() {
+    DispatchQueue.main.async {
+        let app = NSApplication.shared
+        app.stop(nil)
+        let ev = NSEvent.otherEvent(
+            with: .applicationDefined,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            subtype: 0,
+            data1: 0,
+            data2: 0
+        )
+        if let ev = ev {
+            app.postEvent(ev, atStart: true)
+        }
+    }
+}
+
+@_cdecl("zterm_vt_set_privacy_screen_active")
+public func zterm_vt_set_privacy_screen_active(_ active: Bool) {
+    PrivacyCurtainController.shared.setActive(active)
+}
+
+@_cdecl("zterm_vt_set_local_audio_muted")
+public func zterm_vt_set_local_audio_muted(_ muted: Bool) {
+    LocalAudioMuteController.shared.setMuted(muted)
 }

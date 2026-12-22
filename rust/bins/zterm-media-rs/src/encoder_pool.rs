@@ -967,6 +967,7 @@ pub(crate) struct AppState {
     pub input: InputExecutor,
     pub vmic: VirtualMicManager,
     pub audio_subscribers: AudioSubscriberRegistry,
+    pub privacy_audio: crate::host_privacy_audio::HostPrivacyAudioManager,
 }
 
 /// Shared encoder demand = table-declared per-lane fold over every subscriber demand
@@ -1581,6 +1582,7 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
     }
+    crate::host_privacy_audio::reconcile_state(state).await;
     if has_stage_keys {
         schedule_desktop_stage_release_if_unused(state).await;
         return release == Ok(false);

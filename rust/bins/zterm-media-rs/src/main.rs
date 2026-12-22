@@ -3,13 +3,17 @@
 mod browser_launch;
 mod encoder_fsm;
 mod encoder_pool;
+mod host_privacy_audio;
 mod host_stream_control;
 mod input_dispatch;
 mod input_dispatch_policy;
+mod linux_browser_pin;
+mod linux_browser_policy;
 mod media_chips;
 mod ontology;
 mod stage_fsm;
 mod stage_pack_chips;
+mod stream_privacy_policy;
 mod stream_start;
 mod virtual_stage;
 mod virtual_display;
@@ -130,8 +134,11 @@ fn resolve_media_ipc_token() -> Option<String> {
     None
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    host_privacy_audio::run_with_platform_main_loop(async_main())
+}
+
+async fn async_main() -> anyhow::Result<()> {
     #[cfg(windows)]
     enable_windows_dpi_awareness();
 
@@ -223,6 +230,7 @@ async fn main() -> anyhow::Result<()> {
         input: InputExecutor::spawn(),
         vmic: VirtualMicManager::new(),
         audio_subscribers: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        privacy_audio: host_privacy_audio::HostPrivacyAudioManager::new(),
     });
 
     // Pre-warm window target catalog in the background on startup so the first
@@ -249,6 +257,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/targets", get(targets))
         .route("/api/dagpipe", get(dagpipe_inspect))
         .route("/api/network-priority", post(set_network_priority))
+        .route("/api/host-privacy", post(host_privacy_audio::set_host_privacy_http))
         .route("/ws", get(ws_handler))
         .route("/", get(ws_handler))
         .with_state(state);
@@ -353,6 +362,8 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    // Release privacy screen curtain and local speaker mute unconditionally on exit.
+    shutdown_state.privacy_audio.force_release();
     // Release only windows explicitly borrowed from the Dock.
     let ds = Arc::clone(&shutdown_state.desktop_stage);
     let _ = tokio::task::spawn_blocking(move || {
@@ -821,6 +832,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "activeGroups": active_groups,
         "desktopStage": desktop_stage_json,
         "streamControl": stream_control,
+        "hostPrivacy": host_privacy_audio::snapshot_json(state.privacy_audio.snapshot()),
         "networkPolicy": zterm_network::build_status_json(),
     });
     #[cfg(windows)]
@@ -2810,7 +2822,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     }
                 }
             }
-            _ => {}
+            other => {
+                host_privacy_audio::handle_host_privacy_ws_if_matching(other, &envelope, &state, &out_tx).await;
+            }
         }
     }
 
@@ -2831,6 +2845,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     for removed in owned {
         release_stream_owner(removed, &state).await;
     }
+    host_privacy_audio::reconcile_state(&state).await;
     writer.abort();
 }
 

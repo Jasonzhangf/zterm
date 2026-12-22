@@ -96,7 +96,7 @@ export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
   autoRemoteAudio: {
     kind: 'boolean',
     key: AUTO_REMOTE_AUDIO_STORAGE_KEY,
-    fallback: false,
+    fallback: true,
   },
   networkHudOpen: {
     kind: 'boolean',

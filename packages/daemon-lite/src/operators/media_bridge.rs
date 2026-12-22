@@ -44,6 +44,7 @@ const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "virtual-mic-ptt-up",
     "remote-audio-start",
     "remote-audio-stop",
+    "remote-window-host-privacy-set",
 ];
 
 pub fn is_media_message(msg_type: &str) -> bool {
@@ -59,6 +60,7 @@ const TARGET_LANE_MEDIA_REPLY_TYPES: &[&str] = &[
     "virtual-mic-state",
     "remote-audio-state",
     "remote-audio-data",
+    "remote-window-host-privacy-state",
     "remote-window-atlas-layout",
     "remote-window-atlas-expanding",
     "remote-window-stream-offer-v2",

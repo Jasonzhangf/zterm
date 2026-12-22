@@ -54,6 +54,7 @@ export const OPERATION_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'virtual-mic-ptt-up',
   'remote-audio-start',
   'remote-audio-stop',
+  'remote-window-host-privacy-set',
 ]);
 
 export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
