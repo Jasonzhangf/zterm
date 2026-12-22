@@ -176,7 +176,7 @@ export const TERMINAL_WORKSPACE_RESTORE_CHIPS: WasmTerminalChip<readonly Termina
   },
 };
 
-// 5. Terminal Session Group Slot Lookup (1-Step decideRow UI Table)
+// 5. Terminal Session Group Slot Lookup (1-Step decideWorkspaceExact UI Table)
 export interface TerminalSessionGroupSlotRow {
   readonly matchKey: 'top' | 'center' | 'bottom' | 'none';
   readonly slot: 'top' | 'center' | 'bottom' | null;

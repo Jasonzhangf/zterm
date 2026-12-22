@@ -2,7 +2,7 @@ import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-w
 import type { FileEntry } from '../../lib/types';
 
 // ---------------------------------------------------------------------------
-// 1. File Browser Entry Open Disposition (@table:decisions + decideRow)
+// 1. File Browser Entry Open Disposition (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type FileEntryOpenIntent =
@@ -69,7 +69,7 @@ export function decideFileEntryOpenIntent(
 }
 
 // ---------------------------------------------------------------------------
-// 2. File Verification Fast-Path Policy (@table:decisions + decideRow)
+// 2. File Verification Fast-Path Policy (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type FileVerificationFastPathAction =
@@ -252,7 +252,7 @@ export function decideFileVerificationFastPath(
 }
 
 // ---------------------------------------------------------------------------
-// 3. File Remote Panel State Projection (@table:decisions + decideRow)
+// 3. File Remote Panel State Projection (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type FileRemotePanelViewState =
@@ -347,7 +347,7 @@ export function decideFileRemotePanelState(
 }
 
 // ---------------------------------------------------------------------------
-// 4. File Local Panel State Projection (@table:decisions + decideRow)
+// 4. File Local Panel State Projection (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type FileLocalPanelViewState =

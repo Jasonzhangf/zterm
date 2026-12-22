@@ -124,7 +124,7 @@ export function decideRemoteWindowAspectResizePolicy(
   return REMOTE_WINDOW_ASPECT_RESIZE_CHIPS.run(table, input);
 }
 
-// 3. Remote Window Render Surface & Overlay Chrome Visibility Policy (direct decideRow)
+// 3. Remote Window Render Surface & Overlay Chrome Visibility Policy (direct decideWorkspaceExact)
 export type RemoteWindowRenderSurfaceMode = 'pip-pure-video' | 'fullscreen' | 'floating' | 'embedded';
 export type RemoteWindowOverlayContainerStyleKind =
   | 'pip-fixed-black' | 'fullscreen-zero-padding' | 'fullscreen-standard' | 'embedded-floating' | 'standalone-floating';
@@ -212,7 +212,7 @@ export function decideRemoteWindowRenderSurface(
   };
 }
 
-// 4. Remote Window Locked Slice & Phase Traits Projection Policy (direct decideRow)
+// 4. Remote Window Locked Slice & Phase Traits Projection Policy (direct decideWorkspaceExact)
 export interface RemoteWindowLockedSlicePhaseRow {
   readonly phase: 'closed' | 'targetEnumerating' | 'pickerOpen' | 'targetLocked';
   readonly isLocked: boolean;

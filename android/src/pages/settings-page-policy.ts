@@ -4,7 +4,7 @@ import type { BridgeSettings } from '../lib/bridge-settings';
 import type { AppUpdateManifestCandidate } from '../lib/plugin-settings-update/settings-update-contract';
 
 // ---------------------------------------------------------------------------
-// 1. Settings Diagnostics Upload Target Plan (@table:decisions + decideRow)
+// 1. Settings Diagnostics Upload Target Plan (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type SettingsDiagUploadPlanKind =
@@ -132,7 +132,7 @@ export function decideSettingsDiagUploadTarget(
 }
 
 // ---------------------------------------------------------------------------
-// 2. Settings Update Manifest Auto-Sync (@table:decisions + decideRow)
+// 2. Settings Update Manifest Auto-Sync (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type SettingsUpdateManifestSyncAction =
@@ -272,7 +272,7 @@ export function decideSettingsUpdateManifestSync(
 }
 
 // ---------------------------------------------------------------------------
-// 3. Settings Live Preview Reconcile Policy (@table:decisions + decideRow)
+// 3. Settings Live Preview Reconcile Policy (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type SettingsLivePreviewReconcileAction =
@@ -315,7 +315,7 @@ export function decideSettingsLivePreviewReconcile(
 }
 
 // ---------------------------------------------------------------------------
-// 4. Settings Save Commit Disposition (@table:decisions + decideRow)
+// 4. Settings Save Commit Disposition (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type SettingsSaveCommitOutcome =

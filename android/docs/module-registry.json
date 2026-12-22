@@ -2154,7 +2154,6 @@
       ],
       "status": "active",
       "owned_paths": [
-        "packages/shared/src/terminal/performance-trace.ts",
         "src/lib/connection-target.ts",
         "src/lib/terminal-buffer-debug.ts",
         "src/lib/terminal-buffer.ts",
@@ -2562,7 +2561,6 @@
       ],
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
-        "src/lib/terminal-performance-trace.test.ts",
         "src/lib/runtime-debug-http-exporter.test.ts"
       ],
       "status": "active",

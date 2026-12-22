@@ -90,3 +90,11 @@
 - 验证：`zterm-network` 145 passed、`zterm-terminal` 11 passed、`zterm-media-rs` 132 passed、`pnpm run verify:local` 通过、`chip-netlist --strict --require-registry --enforce-reuse --enforce-zero-branch` 0 错误。
 - 仍未关闭的 P1：Java 原生策略文件（`AndroidRouteDecisionEngine.java` 等）与 Harmony ArkTS 策略层未在本批范围内；TS 历史注释清理与本地 vendor symlink 固化见前文。
 - **P1 Java 部分已关闭（第三批）**：`AndroidRouteDecisionEngine.java`、`AndroidConnectionStateMachine.java`、`AndroidConnectionServiceRoutePolicy.java`、`ImeAnchorInputLogic.java` 已全部迁入 `AndroidPolicyTable` JSON 策略表并标记 `// @policy-table`；`check-zero-handwritten-policy.mjs` 扩展 Java/ArkTS 扫描，基线为空；Java 全量单测与 `verify:local` 通过。Harmony 仍无独立 ArkTS 业务策略层。
+
+
+## P1/P2 收尾（2026-12-22）
+
+- **P1 TS 历史注释关闭**：6 个 `*-policy.ts` 中 16 处 `decideRow` 历史注释已改为当前真实入口 `decideWorkspaceExact`；生产 TS `decideRow` 调用数为 0。
+- **死导出清理**：`packages/shared/src/terminal/performance-trace.ts` 仅剩测试引用、无生产消费者，已删除文件、package export、对应测试与多 pane 测试中的孤立断言；同步清理 module/resource registry、mainline call map、`mainline-source.md` 与生成 HTML 中的 `PerformanceTrace` 节点/引用，确认 `bridge-url.ts`、`terminal/visible-range.ts`、`workspace/terminal-tab-wizard.tsx` 均有生产消费者，保留为公共契约。
+- **Wiki 生成器修复**：`android/scripts/build-function-wiki.mjs` 支持 mermaid `-. "label" .->` 虚线标注边，`docs:function-wiki` 可正常重建 `mainline-source.html`。
+- **P2 vendor SDK 探针**：`android/scripts/ensure-dagpipe-sdk.sh` 在链接前校验 `src/ontology/operators.rs` 含 `clamp_f64`（AppSDK v0.1.0031+）；旧 SDK 会明确报错并拒绝复用。本机 `~/.local/share/dagpipe/sdk` 已同步到当前 AppSDK dagpipe 源码，脚本实测通过；伪旧 SDK 实测 exit 1。

@@ -1,7 +1,7 @@
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 // ---------------------------------------------------------------------------
-// 1. Tmux Picker Refresh Admission (@table:decisions + decideRow)
+// 1. Tmux Picker Refresh Admission (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRefreshAdmissionAction =
@@ -100,7 +100,7 @@ export function decideTmuxPickerRefreshAdmission(
 }
 
 // ---------------------------------------------------------------------------
-// 2. Tmux Picker Create Session Policy (@table:decisions + decideRow)
+// 2. Tmux Picker Create Session Policy (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerCreateSessionAction =
@@ -205,7 +205,7 @@ export function decideTmuxPickerCreateAdmission(
 }
 
 // ---------------------------------------------------------------------------
-// 3. Tmux Picker Rename Submit Route (@table:decisions + decideRow)
+// 3. Tmux Picker Rename Submit Route (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRenameSubmitAction =
@@ -317,7 +317,7 @@ export function decideTmuxPickerRenameRoute(
 }
 
 // ---------------------------------------------------------------------------
-// 4. Tmux Picker Unified Row View Projection (@table:decisions + decideRow)
+// 4. Tmux Picker Unified Row View Projection (@table:decisions + decideWorkspaceExact)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRowClickMode =

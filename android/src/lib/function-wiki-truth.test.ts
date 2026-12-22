@@ -53,7 +53,7 @@ describe('function wiki truth gate', () => {
     expect(html).toContain('<h2>Android Mainline</h2>');
     expect(html).toContain('<h2>Daemon Mainline</h2>');
     expect(html).toContain('<h2>CLI Mainline</h2>');
-    expect(html).toContain('AppSdkPrebuildGate');
+    expect(html).toContain('DevCLI');
   });
 
   it('keeps daemon and cli function ids in the function map', () => {

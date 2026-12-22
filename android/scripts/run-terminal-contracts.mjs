@@ -59,7 +59,6 @@ const files = [
   'src/lib/session-runtime-cadence.test.ts',
   'src/lib/session-render-gate.test.ts',
   'src/lib/session-render-buffer-store.test.ts',
-  'src/lib/terminal-performance-trace.test.ts',
 ];
 
 const result = spawnSync(
