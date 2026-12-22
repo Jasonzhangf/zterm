@@ -11,23 +11,6 @@ import {
 } from './cli-connection-chips.js';
 
 describe('Wave 8E @zterm/cli connection compile-time CompositeChip circuits', () => {
-  it('compiles all 4 CLI connection CompositeChips with deterministic linear SESE topologies', () => {
-    const circuits = [
-      CLI_TARGET_RESPONSE_SETTLE_CHIPS,
-      CLI_MUX_READY_ADMISSION_CHIPS,
-      CLI_CHANNEL_OPENED_ADMISSION_CHIPS,
-      CLI_MUX_ERROR_DISPOSITION_CHIPS,
-    ];
-
-    for (const circuit of circuits) {
-      const inspected = circuit.inspect();
-      expect(inspected.graph.nodes.length).toBeGreaterThanOrEqual(2);
-      expect(inspected.execution.length).toBe(inspected.graph.nodes.length);
-      expect(inspected.execution[0]?.input).toBe(inspected.graph.entry);
-      expect(inspected.execution.at(-1)?.output).toBe(inspected.graph.exit);
-    }
-  });
-
   it('settles target responses including snapshot identity verification and protocol mismatch', () => {
     expect(
       CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(CLI_TARGET_RESPONSE_COLD_SLOT, {

@@ -211,6 +211,12 @@ use zterm_network::cli_sync::{
     CliSyncPublishEntryDiffRequest, CliSyncPullEntryDispositionRequest,
     CliSyncPullPruneRequest, DEFAULT_CLI_SYNC_COLD_POLICY,
 };
+use zterm_network::cli_connection::{
+    cli_connection_channel_opened_admission_chips, cli_connection_mux_error_disposition_chips,
+    cli_connection_mux_ready_admission_chips, cli_connection_target_response_settle_chips,
+    CliChannelOpenedAdmissionRequest, CliMuxErrorDispositionRequest, CliMuxReadyAdmissionRequest,
+    CliTargetResponseRequest, DEFAULT_CLI_CONNECTION_COLD_POLICY,
+};
 use zterm_network::hub_policy::{
     hub_best_route_chips, hub_clipboard_filter_chips, hub_clipboard_idempotent_sync_chips,
     hub_storage_selection_chips, BestRouteRequest, ClipboardFilterRequest,
@@ -1506,6 +1512,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_hub_option_classify" => {
             let r: CliHubOptionClassifyRequest = parse(req)?;
             let out = cli_hub_option_classify_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_connection_target_response_settle" => {
+            let r: CliTargetResponseRequest = parse(req)?;
+            let out: String = cli_connection_target_response_settle_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_connection_mux_ready_admission" => {
+            let r: CliMuxReadyAdmissionRequest = parse(req)?;
+            let out: String = cli_connection_mux_ready_admission_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_connection_channel_opened_admission" => {
+            let r: CliChannelOpenedAdmissionRequest = parse(req)?;
+            let out: String = cli_connection_channel_opened_admission_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_connection_mux_error_disposition" => {
+            let r: CliMuxErrorDispositionRequest = parse(req)?;
+            let out: String = cli_connection_mux_error_disposition_chips().run(&DEFAULT_CLI_CONNECTION_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_sync_publish_entry_diff" => {

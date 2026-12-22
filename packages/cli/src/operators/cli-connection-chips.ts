@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliConnectionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import type {
   AttemptFailure,
   AttemptId,
@@ -148,88 +147,26 @@ export const CLI_TARGET_RESPONSE_COLD_SLOT = Object.freeze({
   catalogRequestKinds: SESSION_CATALOG_REQUEST_KIND_SET,
 });
 
-export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: CompositeChip<
+export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: WasmCliConnectionChip<
   typeof CLI_TARGET_RESPONSE_COLD_SLOT,
   CliTargetResponseChipInput,
   CliTargetResponseSettlementAction
-> = bindTypedChips(
-  'cli.target_response_settle.chips',
-  'cli_target_response_context',
-  'cli_target_response_action',
-  [
-    chip<
-      typeof CLI_TARGET_RESPONSE_COLD_SLOT,
-      CliTargetResponseChipInput,
+> = {
+  run(coldSlot, input) {
+    return evalNetworkWasm<
       {
-        readonly isServerError: boolean;
-        readonly isCatalogSessions: boolean;
-        readonly isSnapshotIdentityMismatch: boolean;
-        readonly isValidSnapshotResult: boolean;
-      }
-    >(
-      'classify_target_response_payload',
-      'cli_target_response_context',
-      'classified_target_response',
-      'Pure',
-      (ctx, input) => {
-        const isServerError = input.message.type === 'error';
-        const isCatalogSessions =
-          ctx.catalogRequestKinds.has(input.requestKind)
-          && input.message.type === 'sessions';
-        const isSnapshotPayload =
-          input.requestKind === 'snapshot'
-          && input.message.type === 'terminal-snapshot-result';
-        const isSnapshotIdentityMismatch =
-          isSnapshotPayload
-          && input.message.type === 'terminal-snapshot-result'
-          && input.message.payload.status === 'available'
-          && (
-            input.message.payload.stableId !== input.expectedStableId
-            || input.message.payload.backend !== input.expectedBackend
-          );
-        return {
-          isServerError,
-          isCatalogSessions,
-          isSnapshotIdentityMismatch,
-          isValidSnapshotResult: isSnapshotPayload && !isSnapshotIdentityMismatch,
-        };
-      },
-    ),
-    chip<
-      typeof CLI_TARGET_RESPONSE_COLD_SLOT,
-      {
-        readonly isServerError: boolean;
-        readonly isCatalogSessions: boolean;
-        readonly isSnapshotIdentityMismatch: boolean;
-        readonly isValidSnapshotResult: boolean;
+        table: readonly CliTargetResponseDecisionRow[];
+        catalogRequestKinds: readonly string[];
+        input: CliTargetResponseChipInput;
       },
       CliTargetResponseSettlementAction
-    >(
-      'decide_target_response_settlement',
-      'classified_target_response',
-      'cli_target_response_action',
-      'Pure',
-      (ctx, facts) =>
-        decideRow(
-          ctx.table,
-          (row) =>
-            row.isServerError === facts.isServerError
-            && (
-              row.isCatalogSessions === undefined
-              || row.isCatalogSessions === facts.isCatalogSessions
-            )
-            && (
-              row.isSnapshotIdentityMismatch === undefined
-              || row.isSnapshotIdentityMismatch === facts.isSnapshotIdentityMismatch
-            )
-            && (
-              row.isValidSnapshotResult === undefined
-              || row.isValidSnapshotResult === facts.isValidSnapshotResult
-            ),
-        ).action,
-    ),
-  ],
-);
+    >('cli_connection_target_response_settle', {
+      table: coldSlot.table,
+      catalogRequestKinds: [...coldSlot.catalogRequestKinds],
+      input,
+    });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Mux Ready Admission (@table:decisions + CompositeChip)
@@ -274,64 +211,18 @@ export interface CliMuxReadyAdmissionInput {
   readonly actualDaemonHostId?: string;
 }
 
-export const CLI_MUX_READY_ADMISSION_CHIPS: CompositeChip<
+export const CLI_MUX_READY_ADMISSION_CHIPS: WasmCliConnectionChip<
   typeof CLI_MUX_READY_ADMISSION_TABLE,
   CliMuxReadyAdmissionInput,
   CliMuxReadyAdmissionAction
-> = bindTypedChips(
-  'cli.mux_ready_admission.chips',
-  'mux_ready_handshake_context',
-  'mux_ready_admission_action',
-  [
-    chip<
-      typeof CLI_MUX_READY_ADMISSION_TABLE,
-      CliMuxReadyAdmissionInput,
-      {
-        readonly isExpectedAttemptState: boolean;
-        readonly isHostIdentityMatched: boolean;
-      }
-    >(
-      'inspect_mux_ready_handshake_guards',
-      'mux_ready_handshake_context',
-      'mux_ready_guard_facts',
-      'Pure',
-      (_ctx, input) => ({
-        isExpectedAttemptState:
-          input.attemptId === input.currentAttemptId
-          && !input.readyCommitted
-          && (
-            input.state === 'awaiting-mux-ready'
-            || (input.helloSendInFlight && input.state === 'mux-hello')
-          ),
-        isHostIdentityMatched:
-          !input.actualDaemonHostId
-          || input.actualDaemonHostId === input.expectedDaemonHostId,
-      }),
-    ),
-    chip<
-      typeof CLI_MUX_READY_ADMISSION_TABLE,
-      {
-        readonly isExpectedAttemptState: boolean;
-        readonly isHostIdentityMatched: boolean;
-      },
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliMuxReadyAdmissionRow[]; input: CliMuxReadyAdmissionInput },
       CliMuxReadyAdmissionAction
-    >(
-      'decide_mux_ready_admission',
-      'mux_ready_guard_facts',
-      'mux_ready_admission_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(table,
-          (row) =>
-            row.isExpectedAttemptState === facts.isExpectedAttemptState
-            && (
-              row.isHostIdentityMatched === undefined
-              || row.isHostIdentityMatched === facts.isHostIdentityMatched
-            ),
-        ).action,
-    ),
-  ],
-);
+    >('cli_connection_mux_ready_admission', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Channel Opened Admission (@table:decisions + CompositeChip)
@@ -374,53 +265,18 @@ export interface CliChannelOpenedAdmissionInput {
   readonly actualStableId?: string;
 }
 
-export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: CompositeChip<
+export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: WasmCliConnectionChip<
   typeof CLI_CHANNEL_OPENED_ADMISSION_TABLE,
   CliChannelOpenedAdmissionInput,
   CliChannelOpenedAdmissionAction
-> = bindTypedChips(
-  'cli.channel_opened_admission.chips',
-  'channel_opened_frame_context',
-  'channel_opened_admission_action',
-  [
-    chip<
-      typeof CLI_CHANNEL_OPENED_ADMISSION_TABLE,
-      CliChannelOpenedAdmissionInput,
-      { readonly hasPendingOpen: boolean; readonly identityMatches: boolean }
-    >(
-      'verify_opened_channel_identity',
-      'channel_opened_frame_context',
-      'verified_channel_identity',
-      'Pure',
-      (_ctx, input) => ({
-        hasPendingOpen: input.hasPendingOpen,
-        identityMatches:
-          input.hasPendingOpen
-          && input.actualStableId === input.expectedStableId
-          && input.actualSessionName === input.expectedSessionName,
-      }),
-    ),
-    chip<
-      typeof CLI_CHANNEL_OPENED_ADMISSION_TABLE,
-      { readonly hasPendingOpen: boolean; readonly identityMatches: boolean },
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliChannelOpenedAdmissionRow[]; input: CliChannelOpenedAdmissionInput },
       CliChannelOpenedAdmissionAction
-    >(
-      'decide_channel_opened_admission',
-      'verified_channel_identity',
-      'channel_opened_admission_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(table,
-          (row) =>
-            row.hasPendingOpen === facts.hasPendingOpen
-            && (
-              row.identityMatches === undefined
-              || row.identityMatches === facts.identityMatches
-            ),
-        ).action,
-    ),
-  ],
-);
+    >('cli_connection_channel_opened_admission', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Mux Error Disposition (@table:decisions + CompositeChip)
@@ -460,47 +316,15 @@ export interface CliMuxErrorDispositionInput {
   readonly state: SessionConnectionState;
 }
 
-export const CLI_MUX_ERROR_DISPOSITION_CHIPS: CompositeChip<
+export const CLI_MUX_ERROR_DISPOSITION_CHIPS: WasmCliConnectionChip<
   typeof CLI_MUX_ERROR_DISPOSITION_TABLE,
   CliMuxErrorDispositionInput,
   CliMuxErrorDispositionAction
-> = bindTypedChips(
-  'cli.mux_error_disposition.chips',
-  'mux_error_frame_context',
-  'mux_error_disposition_action',
-  [
-    chip<
-      typeof CLI_MUX_ERROR_DISPOSITION_TABLE,
-      CliMuxErrorDispositionInput,
-      { readonly hasPendingChannelOpen: boolean; readonly isConnectionReady: boolean }
-    >(
-      'inspect_mux_error_routing_scope',
-      'mux_error_frame_context',
-      'mux_error_routing_facts',
-      'Pure',
-      (_ctx, input) => ({
-        hasPendingChannelOpen: input.hasPendingChannelOpenForId,
-        isConnectionReady: input.state === 'ready',
-      }),
-    ),
-    chip<
-      typeof CLI_MUX_ERROR_DISPOSITION_TABLE,
-      { readonly hasPendingChannelOpen: boolean; readonly isConnectionReady: boolean },
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliMuxErrorDispositionRow[]; input: CliMuxErrorDispositionInput },
       CliMuxErrorDispositionAction
-    >(
-      'decide_mux_error_disposition',
-      'mux_error_routing_facts',
-      'mux_error_disposition_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(table,
-          (row) =>
-            row.hasPendingChannelOpen === facts.hasPendingChannelOpen
-            && (
-              row.isConnectionReady === undefined
-              || row.isConnectionReady === facts.isConnectionReady
-            ),
-        ).action,
-    ),
-  ],
-);
+    >('cli_connection_mux_error_disposition', { table, input });
+  },
+};
