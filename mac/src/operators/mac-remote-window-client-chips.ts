@@ -1,5 +1,10 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
 
+
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 export type MacRemoteWindowRoutePolicyMode = 'auto' | 'webrtc-udp-ipv4' | 'webrtc-udp-ipv6' | 'direct-only' | 'relay-only';
 export type MacRemoteWindowPhase = 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error';
 
@@ -48,40 +53,12 @@ interface ClassifiedMacRwIceCandidateFacts {
   readonly isIpv6: boolean;
 }
 
-export const MAC_RW_ICE_CANDIDATE_POLICY_CHIPS: CompositeChip<readonly MacRwIceCandidatePolicyRow[], MacRwIceCandidatePolicyHotInput, boolean> =
-  bindTypedChips('mac_remote_window.ice_candidate_policy.chips', 'ice_candidate_route_facts', 'ice_candidate_allowed', [
-    chip('parse_ice_candidate_route_traits', 'ice_candidate_route_facts', 'classified_ice_candidate_traits', 'Pure',
-      (_t: readonly MacRwIceCandidatePolicyRow[], input: MacRwIceCandidatePolicyHotInput): ClassifiedMacRwIceCandidateFacts => {
-        const trimmed = input.candidateStr.trim();
-        const normalizedPolicy = KNOWN_ROUTE_POLICIES.has(input.routePolicy) ? input.routePolicy : 'auto';
-        if (!trimmed) {
-          return { isEmpty: true, routePolicy: normalizedPolicy, isPlainUdpIpv4NonTailscale: false, isDirectUdpIpv6: false, isDirectIpv4: false, isRelay: false, isIpv6: false };
-        }
-        const parts = trimmed.split(/\s+/);
-        const proto = (parts[2] || '').toLowerCase();
-        const ip = parts[4] || '';
-        const isIpv6 = ip.includes(':');
-        const isRelay = trimmed.includes(' typ relay');
-        const isTailscale = TAILSCALE_CGNAT_REGEX.test(ip);
-        return {
-          isEmpty: false, routePolicy: normalizedPolicy,
-          isPlainUdpIpv4NonTailscale: proto === 'udp' && !isIpv6 && !isRelay && !isTailscale,
-          isDirectUdpIpv6: proto === 'udp' && isIpv6 && !isRelay,
-          isDirectIpv4: !isRelay && !isIpv6, isRelay, isIpv6,
-        };
-      }),
-    chip('decide_ice_candidate_route_admission', 'classified_ice_candidate_traits', 'ice_candidate_allowed', 'Pure',
-      (table: readonly MacRwIceCandidatePolicyRow[], facts: ClassifiedMacRwIceCandidateFacts): boolean =>
-        decideRow(table, (row) =>
-          row.isEmpty === facts.isEmpty
-          && (row.routePolicy === undefined || row.routePolicy === facts.routePolicy)
-          && (row.isPlainUdpIpv4NonTailscale === undefined || row.isPlainUdpIpv4NonTailscale === facts.isPlainUdpIpv4NonTailscale)
-          && (row.isDirectUdpIpv6 === undefined || row.isDirectUdpIpv6 === facts.isDirectUdpIpv6)
-          && (row.isDirectIpv4 === undefined || row.isDirectIpv4 === facts.isDirectIpv4)
-          && (row.isRelay === undefined || row.isRelay === facts.isRelay)
-          && (row.isIpv6 === undefined || row.isIpv6 === facts.isIpv6),
-        ).allowed),
-  ]);
+export const MAC_RW_ICE_CANDIDATE_POLICY_CHIPS: WasmMacChip<readonly MacRwIceCandidatePolicyRow[], MacRwIceCandidatePolicyHotInput, boolean> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRwIceCandidatePolicyRow[]; input: MacRwIceCandidatePolicyHotInput }, boolean>('mac_mac_remote_window_ice_candidate_policy', { table, input });
+    },
+  };
 
 export type MacRwIceIpClass = 'tailscale-ipv6' | 'tailscale-ipv4' | 'private-lan' | 'generic-ipv6' | 'public-ipv4';
 
@@ -118,29 +95,12 @@ interface ClassifiedMacRwIcePathFacts {
   readonly fallbackCandidateType: string | null;
 }
 
-export const MAC_RW_ICE_PATH_LABEL_CHIPS: CompositeChip<readonly MacRwIcePathLabelRow[], MacRwIcePathLabelHotInput, string | null> =
-  bindTypedChips('mac_remote_window.ice_path_label.chips', 'ice_pair_address_facts', 'ice_pair_path_label', [
-    chip('extract_ice_pair_network_traits', 'ice_pair_address_facts', 'classified_ice_pair_traits', 'Pure',
-      (_t: readonly MacRwIcePathLabelRow[], input: MacRwIcePathLabelHotInput): ClassifiedMacRwIcePathFacts => {
-        const isRelayCandidate = input.candidateType === 'relay' || input.remoteCandidateType === 'relay';
-        const ip = (input.remoteIp || input.localIp || '').trim().toLowerCase();
-        if (!ip) return { isRelayCandidate, hasIpAddress: false, ipClass: 'public-ipv4', fallbackCandidateType: input.candidateType || null };
-        const ipClass: MacRwIceIpClass =
-          ip.startsWith('fd7a:115c:a1e0:') || ip.startsWith('fd7a:') ? 'tailscale-ipv6'
-            : TAILSCALE_CGNAT_REGEX.test(ip) ? 'tailscale-ipv4'
-              : ip.startsWith('192.168.') || ip.startsWith('10.') || PRIVATE_172_REGEX.test(ip) ? 'private-lan'
-                : ip.includes(':') ? 'generic-ipv6' : 'public-ipv4';
-        return { isRelayCandidate, hasIpAddress: true, ipClass, fallbackCandidateType: input.candidateType || null };
-      }),
-    chip('decide_ice_pair_path_label', 'classified_ice_pair_traits', 'ice_pair_path_label', 'Pure',
-      (table: readonly MacRwIcePathLabelRow[], facts: ClassifiedMacRwIcePathFacts): string | null => {
-        const row = decideRow(table, (c) =>
-          c.isRelayCandidate === facts.isRelayCandidate
-          && (c.hasIpAddress === undefined || c.hasIpAddress === facts.hasIpAddress)
-          && (c.ipClass === undefined || c.ipClass === facts.ipClass));
-        return row.useFallbackCandidateType ? facts.fallbackCandidateType : row.staticLabel;
-      }),
-  ]);
+export const MAC_RW_ICE_PATH_LABEL_CHIPS: WasmMacChip<readonly MacRwIcePathLabelRow[], MacRwIcePathLabelHotInput, string | null> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRwIcePathLabelRow[]; input: MacRwIcePathLabelHotInput }, string | null>('mac_mac_remote_window_ice_path_label', { table, input });
+    },
+  };
 
 export type MacRwTransportRecoveryAction = 'noop' | 'request-targets' | 'restart-stream' | 'surface-transport-error';
 
@@ -191,33 +151,12 @@ export interface MacRwTransportRecoveryOutput {
   readonly resetRouteMemory: boolean;
 }
 
-export const MAC_RW_TRANSPORT_RECOVERY_CHIPS: CompositeChip<readonly MacRwTransportRecoveryRow[], MacRwTransportRecoveryHotInput, MacRwTransportRecoveryOutput> =
-  bindTypedChips('mac_remote_window.transport_recovery.chips', 'transport_status_transition_facts', 'transport_recovery_plan', [
-    chip('classify_transport_recovery_facts', 'transport_status_transition_facts', 'classified_transport_recovery_facts', 'Pure',
-      (_t: readonly MacRwTransportRecoveryRow[], input: MacRwTransportRecoveryHotInput): ClassifiedMacRwTransportRecoveryFacts => {
-        const statusClass = input.nextStatus === 'connected' ? 'connected' : input.nextStatus === 'error' ? 'error' : 'other';
-        const peerDeadOrMissing = !input.hasPeerConnection
-          || input.peerConnectionState === 'failed' || input.peerConnectionState === 'closed'
-          || input.peerIceConnectionState === 'failed' || input.peerIceConnectionState === 'closed';
-        return {
-          statusClass, userStopped: input.userStopped,
-          needsTargetCatalogReload: input.phase === 'loading-targets' || (input.phase === 'error' && !input.hasActiveTarget),
-          needsDeadStreamRestart: input.hasActiveTarget && (input.phase === 'error' || input.phase === 'connecting' || input.phase === 'streaming') && peerDeadOrMissing,
-          canSurfaceTransportError: !input.hasPeerConnection && input.phase !== 'streaming',
-          routeMemoryResetEligible: input.routeState === 'IDLE' || input.routeState === 'FAILED_EXHAUSTED' || input.routeState === 'FALLBACK_RELAY',
-        };
-      }),
-    chip('decide_transport_recovery_action', 'classified_transport_recovery_facts', 'transport_recovery_plan', 'Pure',
-      (table: readonly MacRwTransportRecoveryRow[], facts: ClassifiedMacRwTransportRecoveryFacts): MacRwTransportRecoveryOutput => {
-        const row = decideRow(table, (c) =>
-          c.statusClass === facts.statusClass
-          && (c.userStopped === undefined || c.userStopped === facts.userStopped)
-          && (c.needsTargetCatalogReload === undefined || c.needsTargetCatalogReload === facts.needsTargetCatalogReload)
-          && (c.needsDeadStreamRestart === undefined || c.needsDeadStreamRestart === facts.needsDeadStreamRestart)
-          && (c.canSurfaceTransportError === undefined || c.canSurfaceTransportError === facts.canSurfaceTransportError));
-        return { action: row.action, resetRouteMemory: row.allowRouteMemoryReset && facts.routeMemoryResetEligible };
-      }),
-  ]);
+export const MAC_RW_TRANSPORT_RECOVERY_CHIPS: WasmMacChip<readonly MacRwTransportRecoveryRow[], MacRwTransportRecoveryHotInput, MacRwTransportRecoveryOutput> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRwTransportRecoveryRow[]; input: MacRwTransportRecoveryHotInput }, MacRwTransportRecoveryOutput>('mac_mac_remote_window_transport_recovery', { table, input });
+    },
+  };
 
 export type MacRwStreamStartExecutionMode = 'reject-op-disabled' | 'local-atlas-crop-switch' | 'hot-switch-desktop-target' | 'cold-start-v2';
 
@@ -260,27 +199,12 @@ interface ClassifiedMacRwStreamStartModeFacts {
   readonly canHotSwitchDesktop: boolean;
 }
 
-export const MAC_RW_STREAM_START_MODE_CHIPS: CompositeChip<readonly MacRwStreamStartModeRow[], MacRwStreamStartModeHotInput, MacRwStreamStartExecutionMode> =
-  bindTypedChips('mac_remote_window.stream_start_mode.chips', 'stream_start_transition_facts', 'stream_start_execution_mode', [
-    chip('classify_stream_start_transition_facts', 'stream_start_transition_facts', 'classified_stream_start_mode_facts', 'Pure',
-      (_t: readonly MacRwStreamStartModeRow[], input: MacRwStreamStartModeHotInput): ClassifiedMacRwStreamStartModeFacts => {
-        const liveStreamingWithPeer = !input.takeover && input.phase === 'streaming' && input.hasStreamId && input.hasPeerConnection;
-        return {
-          opPermitted: input.opPermitted,
-          canLocalAtlasCropSwitch: liveStreamingWithPeer && !input.targetIsDesktopDisplay && input.effectiveSelectedCount <= 1 && input.targetInTiledSlots,
-          canHotSwitchDesktop:
-            liveStreamingWithPeer && !input.isAppStream && !input.wantFullscreenApp
-            && input.snapshotSelectedCount === 0 && input.hasPrevTarget && input.targetChangedFromPrev
-            && input.targetIsDesktopDisplay && !input.targetWindowIsDisplayPrefix && !input.prevWindowIsDisplayPrefix,
-        };
-      }),
-    chip('decide_stream_start_execution_mode', 'classified_stream_start_mode_facts', 'stream_start_execution_mode', 'Pure',
-      (table: readonly MacRwStreamStartModeRow[], facts: ClassifiedMacRwStreamStartModeFacts): MacRwStreamStartExecutionMode =>
-        decideRow(table, (c) =>
-          c.opPermitted === facts.opPermitted
-          && (c.canLocalAtlasCropSwitch === undefined || c.canLocalAtlasCropSwitch === facts.canLocalAtlasCropSwitch)
-          && (c.canHotSwitchDesktop === undefined || c.canHotSwitchDesktop === facts.canHotSwitchDesktop)).mode),
-  ]);
+export const MAC_RW_STREAM_START_MODE_CHIPS: WasmMacChip<readonly MacRwStreamStartModeRow[], MacRwStreamStartModeHotInput, MacRwStreamStartExecutionMode> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRwStreamStartModeRow[]; input: MacRwStreamStartModeHotInput }, MacRwStreamStartExecutionMode>('mac_mac_remote_window_stream_start_mode', { table, input });
+    },
+  };
 
 export type MacRwSilentRecoveryAction = 'noop-user-stopped' | 'await-control-reconnect' | 'reconnect-transport-and-retry' | 'delayed-stream-retry' | 'exhausted-error';
 
@@ -349,32 +273,12 @@ export interface MacRwSilentRecoveryOutput {
   readonly triggerTransportReconnect: boolean;
 }
 
-export const MAC_RW_SILENT_RECOVERY_CHIPS: CompositeChip<MacRwSilentRecoveryColdPolicy, MacRwSilentRecoveryHotInput, MacRwSilentRecoveryOutput> =
-  bindTypedChips('mac_remote_window.silent_recovery.chips', 'silent_recovery_facts', 'silent_recovery_plan', [
-    chip('classify_silent_recovery_state', 'silent_recovery_facts', 'classified_silent_recovery', 'Pure',
-      (_c: MacRwSilentRecoveryColdPolicy, input: MacRwSilentRecoveryHotInput): ClassifiedMacRwSilentRecoveryFacts => ({
-        userStopped: input.userStopped,
-        controlDisconnected: Boolean(input.connStatus && input.connStatus !== 'connected'),
-        connIsConnecting: input.connStatus === 'connecting',
-        canRestartRoute: input.hasActiveTarget && Boolean(input.routeNextState && input.routeNextState !== 'FAILED_EXHAUSTED' && input.routeRestartStream),
-        shouldReconnectTransport: (input.forceTransportReconnect || input.routeReconnectControl) && input.hasReconnectFn,
-        rawRetryDelayMs: input.routeRetryDelayMs,
-        hasReconnectFn: input.hasReconnectFn,
-      })),
-    chip('decide_silent_recovery_plan', 'classified_silent_recovery', 'silent_recovery_plan', 'Pure',
-      (cold: MacRwSilentRecoveryColdPolicy, facts: ClassifiedMacRwSilentRecoveryFacts): MacRwSilentRecoveryOutput => {
-        const row = decideRow(cold.rules, (r) =>
-          r.userStopped === facts.userStopped
-          && (r.controlDisconnected === undefined || r.controlDisconnected === facts.controlDisconnected)
-          && (r.canRestartRoute === undefined || r.canRestartRoute === facts.canRestartRoute)
-          && (r.shouldReconnectTransport === undefined || r.shouldReconnectTransport === facts.shouldReconnectTransport));
-        const retryDelayMs = row.action === 'reconnect-transport-and-retry'
-          ? Math.max(cold.minTransportReconnectDelayMs, facts.rawRetryDelayMs) : facts.rawRetryDelayMs;
-        const triggerTransportReconnect = row.action === 'reconnect-transport-and-retry'
-          || (row.action === 'await-control-reconnect' && !facts.connIsConnecting && facts.hasReconnectFn);
-        return { action: row.action, retryDelayMs, triggerTransportReconnect };
-      }),
-  ]);
+export const MAC_RW_SILENT_RECOVERY_CHIPS: WasmMacChip<MacRwSilentRecoveryColdPolicy, MacRwSilentRecoveryHotInput, MacRwSilentRecoveryOutput> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: MacRwSilentRecoveryColdPolicy; input: MacRwSilentRecoveryHotInput }, MacRwSilentRecoveryOutput>('mac_mac_remote_window_silent_recovery', { table, input });
+    },
+  };
 
 export type MacRwTargetsCatalogDisposition = 'error-empty-catalog' | 'refresh-live-stream-targets' | 'keep-stopped-catalog' | 'auto-start-resolved-target' | 'idle-await-selection';
 
@@ -409,21 +313,12 @@ interface ClassifiedMacRwTargetsCatalogFacts {
   readonly hasResolvedTarget: boolean;
 }
 
-export const MAC_RW_TARGETS_CATALOG_CHIPS: CompositeChip<readonly MacRwTargetsCatalogRow[], MacRwTargetsCatalogHotInput, MacRwTargetsCatalogDisposition> =
-  bindTypedChips('mac_remote_window.targets_catalog.chips', 'targets_catalog_facts', 'targets_catalog_disposition', [
-    chip('classify_targets_catalog_facts', 'targets_catalog_facts', 'classified_targets_catalog', 'Pure',
-      (_t: readonly MacRwTargetsCatalogRow[], input: MacRwTargetsCatalogHotInput): ClassifiedMacRwTargetsCatalogFacts => ({
-        isEmptyCatalog: input.targetCount === 0, hasLiveStream: input.hasStreamId,
-        explicitlyStopped: input.phase === 'stopped', hasResolvedTarget: input.hasResolvedTarget,
-      })),
-    chip('decide_targets_catalog_disposition', 'classified_targets_catalog', 'targets_catalog_disposition', 'Pure',
-      (table: readonly MacRwTargetsCatalogRow[], facts: ClassifiedMacRwTargetsCatalogFacts): MacRwTargetsCatalogDisposition =>
-        decideRow(table, (r) =>
-          (r.hasLiveStream === undefined || r.hasLiveStream === facts.hasLiveStream)
-          && (r.isEmptyCatalog === undefined || r.isEmptyCatalog === facts.isEmptyCatalog)
-          && (r.explicitlyStopped === undefined || r.explicitlyStopped === facts.explicitlyStopped)
-          && (r.hasResolvedTarget === undefined || r.hasResolvedTarget === facts.hasResolvedTarget)).disposition),
-  ]);
+export const MAC_RW_TARGETS_CATALOG_CHIPS: WasmMacChip<readonly MacRwTargetsCatalogRow[], MacRwTargetsCatalogHotInput, MacRwTargetsCatalogDisposition> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRwTargetsCatalogRow[]; input: MacRwTargetsCatalogHotInput }, MacRwTargetsCatalogDisposition>('mac_mac_remote_window_targets_catalog', { table, input });
+    },
+  };
 
 export type MacRwStopSettlementAction = 'ignore-non-terminal' | 'complete-local-stop' | 'recover-unexpected-remote-stop' | 'reset-idle-after-stop';
 export interface MacRwStopSettlementRow {
@@ -441,22 +336,11 @@ export const MAC_RW_STOP_STATUS_SETTLEMENT_TABLE: readonly MacRwStopSettlementRo
 ]);
 export interface MacRwStopSettlementInput { readonly status: string; readonly localStopPending: boolean; readonly hasActiveTarget: boolean; readonly disposed: boolean; }
 export interface MacRwStopSettlementOutput { readonly action: MacRwStopSettlementAction; readonly isTerminalStopStatus: boolean; }
-export const MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS: CompositeChip<readonly MacRwStopSettlementRow[], MacRwStopSettlementInput, MacRwStopSettlementOutput> =
-  bindTypedChips('mac_remote_window.stop_settlement.chips', 'stream_stop_facts', 'stream_stop_settlement', [
-    chip('classify_stream_stop_status', 'stream_stop_facts', 'classified_stream_stop', 'Pure',
-      (_t: readonly MacRwStopSettlementRow[], h: MacRwStopSettlementInput) => ({
-        isTerminalStopStatus: h.status === 'stopping' || h.status === 'cleanup-pending' || h.status === 'released' || h.status === 'absent' || h.status === 'stopped',
-        localStopPending: h.localStopPending,
-        canSilentRecover: h.hasActiveTarget && !h.disposed,
-      })),
-    chip('decide_stream_stop_settlement', 'classified_stream_stop', 'stream_stop_settlement', 'Pure',
-      (table: readonly MacRwStopSettlementRow[], f: { isTerminalStopStatus: boolean; localStopPending: boolean; canSilentRecover: boolean }): MacRwStopSettlementOutput => ({
-        action: decideRow(table, (r) =>
-          r.isTerminalStopStatus === f.isTerminalStopStatus
-          && (r.localStopPending === undefined || r.localStopPending === f.localStopPending)
-          && (r.canSilentRecover === undefined || r.canSilentRecover === f.canSilentRecover)).action,
-        isTerminalStopStatus: f.isTerminalStopStatus,
-      })),
-  ]);
+export const MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS: WasmMacChip<readonly MacRwStopSettlementRow[], MacRwStopSettlementInput, MacRwStopSettlementOutput> =
+  {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacRwStopSettlementRow[]; input: MacRwStopSettlementInput }, MacRwStopSettlementOutput>('mac_mac_remote_window_stop_settlement', { table, input });
+    },
+  };
 export const decideMacRwStopStatusSettlement = (input: MacRwStopSettlementInput, table: readonly MacRwStopSettlementRow[] = MAC_RW_STOP_STATUS_SETTLEMENT_TABLE): MacRwStopSettlementOutput =>
   MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS.run(table, input);
