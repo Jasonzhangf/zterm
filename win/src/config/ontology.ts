@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=zterm_win
 export const WIN_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'WindowsWorkbench', idField: 'workspaceId', authorityStore: 'windows-workspace.ts', derivedViews: 'WindowsDesktopApp', owner: 'win_workspace', stateful: true },

@@ -1,3 +1,4 @@
+// @policy-table
 import { type CompositeChip, type ChipInspection } from '@zterm/runtime-contracts';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm.js';
 
@@ -82,13 +83,13 @@ type WasmDecisionTableContext = {
 };
 
 function wasmDecisionTableOf(context: unknown): readonly unknown[] {
-  if (Array.isArray(context)) return context;
-  if (context && typeof context === 'object') {
-    const typed = context as WasmDecisionTableContext;
-    if (Array.isArray(typed.table)) return typed.table;
-    if (Array.isArray(typed.rules)) return typed.rules;
-  }
-  return [];
+  const typed = context && typeof context === 'object' ? context as WasmDecisionTableContext : undefined;
+  const candidates: readonly unknown[] = [
+    Array.isArray(context) ? context as readonly unknown[] : undefined,
+    typed?.table,
+    typed?.rules,
+  ].flatMap((candidate) => Array.isArray(candidate) ? [candidate as readonly unknown[]] : []);
+  return (candidates[0] as readonly unknown[] | undefined) ?? [];
 }
 
 export function bindWasmDecisionChips<C, I, F extends object, R, O>(
