@@ -1,3 +1,4 @@
+// @policy-table
 import { decideMacExactStrictNull, decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export const ZTERM_TRANSFER_ITEM_MIME = 'application/x-zterm-transfer-item';
@@ -180,15 +181,13 @@ interface NormalizedDragFacts {
 }
 
 function normalizeMimeSet(types?: Iterable<string> | ArrayLike<string> | null): Set<string> {
-  const result = new Set<string>();
-  if (!types) return result;
-  const list = Array.from(types);
-  for (const entry of list) {
-    if (typeof entry === 'string') {
-      result.add(entry.trim().toLowerCase());
-    }
-  }
-  return result;
+  return new Set(
+    types
+      ? Array.from(types)
+          .filter((entry): entry is string => typeof entry === 'string')
+          .map((entry) => entry.trim().toLowerCase())
+      : [],
+  );
 }
 
 function extractDragFacts(
@@ -197,41 +196,35 @@ function extractDragFacts(
   transferKind?: TransferDropKind | null,
 ): NormalizedDragFacts {
   const typeSet = normalizeMimeSet(types);
-  let hasImageFile = false;
-  let hasNonImageFile = false;
-  let hasItemPlainText = false;
-  let hasItemPaneTab = false;
-  let hasItemTransfer = false;
-
-  if (items) {
-    const itemList = Array.from(items);
-    for (const item of itemList) {
-      const kind = typeof item?.kind === 'string' ? item.kind.trim().toLowerCase() : '';
-      const mime = typeof item?.type === 'string' ? item.type.trim().toLowerCase() : '';
-      if (mime === ZTERM_PANE_TAB_MIME) {
-        hasItemPaneTab = true;
-      } else if (mime === ZTERM_TRANSFER_ITEM_MIME) {
-        hasItemTransfer = true;
-      } else if (kind === 'file') {
-        if (mime.startsWith('image/')) {
-          hasImageFile = true;
-        } else {
-          hasNonImageFile = true;
-        }
-      } else if (kind === 'string' && mime === 'text/plain') {
-        hasItemPlainText = true;
-      }
-    }
-  }
+  const itemFacts = (items ? Array.from(items) : []).reduce((facts, item) => {
+    const kind = typeof item?.kind === 'string' ? item.kind.trim().toLowerCase() : '';
+    const mime = typeof item?.type === 'string' ? item.type.trim().toLowerCase() : '';
+    const isPaneTab = mime === ZTERM_PANE_TAB_MIME;
+    const isTransfer = mime === ZTERM_TRANSFER_ITEM_MIME;
+    const isFile = !isPaneTab && !isTransfer && kind === 'file';
+    return {
+      hasItemPaneTab: facts.hasItemPaneTab || isPaneTab,
+      hasItemTransfer: facts.hasItemTransfer || isTransfer,
+      hasImageFile: facts.hasImageFile || (isFile && mime.startsWith('image/')),
+      hasNonImageFile: facts.hasNonImageFile || (isFile && !mime.startsWith('image/')),
+      hasItemPlainText: facts.hasItemPlainText || (kind === 'string' && mime === 'text/plain'),
+    };
+  }, {
+    hasItemPaneTab: false,
+    hasItemTransfer: false,
+    hasImageFile: false,
+    hasNonImageFile: false,
+    hasItemPlainText: false,
+  });
 
   return {
-    hasPaneTab: typeSet.has(ZTERM_PANE_TAB_MIME) || hasItemPaneTab,
-    hasTransferItem: typeSet.has(ZTERM_TRANSFER_ITEM_MIME) || hasItemTransfer || Boolean(transferKind),
+    hasPaneTab: typeSet.has(ZTERM_PANE_TAB_MIME) || itemFacts.hasItemPaneTab,
+    hasTransferItem: typeSet.has(ZTERM_TRANSFER_ITEM_MIME) || itemFacts.hasItemTransfer || Boolean(transferKind),
     transferKind: transferKind ?? null,
-    hasImageFile,
-    hasNonImageFile,
+    hasImageFile: itemFacts.hasImageFile,
+    hasNonImageFile: itemFacts.hasNonImageFile,
     hasFilesType: typeSet.has('files'),
-    hasPlainText: typeSet.has('text/plain') || hasItemPlainText,
+    hasPlainText: typeSet.has('text/plain') || itemFacts.hasItemPlainText,
   };
 }
 
@@ -261,11 +254,8 @@ export function shouldShowPanelDropOverlay(action: PanelDropAction): boolean {
 
 export function resolvePanelDropLabel(action: PanelDropAction, targetTitle?: string): string {
   const row = decideWorkspaceExact(PANEL_DROP_ACTION_META, { action });
-  if (!row.showOverlay || !row.labelTemplate) {
-    return '';
-  }
   const target = targetTitle?.trim() || '当前面板';
-  return row.labelTemplate.replace('{target}', target);
+  return row.showOverlay && row.labelTemplate ? row.labelTemplate.replace('{target}', target) : '';
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -273,43 +263,39 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 export function parseTransferDropPayload(rawJson: string | null | undefined): TransferDropPayload | null {
-  if (typeof rawJson !== 'string' || rawJson.trim().length === 0) {
-    return null;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== 'object') {
-    return null;
-  }
-  const record = parsed as Record<string, unknown>;
-  if (record.kind === 'text' && isNonEmptyString(record.text)) {
-    return { kind: 'text', text: record.text };
-  }
-  if (record.kind === 'image' && isNonEmptyString(record.imagePngBase64) && record.imagePngBase64.trim().length > 0) {
-    return {
-      kind: 'image',
-      imagePngBase64: record.imagePngBase64,
-      ...(typeof record.label === 'string' ? { label: record.label } : {}),
-    };
-  }
-  if (
-    record.kind === 'file'
-    && isNonEmptyString(record.itemId)
-    && record.itemId.trim().length > 0
-    && isNonEmptyString(record.fileName)
-    && record.fileName.trim().length > 0
-  ) {
-    return {
-      kind: 'file',
-      itemId: record.itemId,
-      fileName: record.fileName,
-      ...(typeof record.bytes === 'number' && Number.isFinite(record.bytes) ? { bytes: record.bytes } : {}),
-      ...(typeof record.mimeType === 'string' ? { mimeType: record.mimeType } : {}),
-    };
-  }
-  return null;
+  const parsed = typeof rawJson === 'string' && rawJson.trim().length > 0
+    ? (() => {
+      try {
+        return JSON.parse(rawJson) as unknown;
+      } catch {
+        return null;
+      }
+    })()
+    : null;
+  const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
+  return !record
+    ? null
+    : record.kind === 'text' && isNonEmptyString(record.text)
+      ? { kind: 'text', text: record.text }
+      : record.kind === 'image'
+        && isNonEmptyString(record.imagePngBase64)
+        && record.imagePngBase64.trim().length > 0
+        ? {
+          kind: 'image',
+          imagePngBase64: record.imagePngBase64,
+          ...(typeof record.label === 'string' ? { label: record.label } : {}),
+        }
+        : record.kind === 'file'
+          && isNonEmptyString(record.itemId)
+          && record.itemId.trim().length > 0
+          && isNonEmptyString(record.fileName)
+          && record.fileName.trim().length > 0
+          ? {
+            kind: 'file',
+            itemId: record.itemId,
+            fileName: record.fileName,
+            ...(typeof record.bytes === 'number' && Number.isFinite(record.bytes) ? { bytes: record.bytes } : {}),
+            ...(typeof record.mimeType === 'string' ? { mimeType: record.mimeType } : {}),
+          }
+          : null;
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
@@ -13,10 +14,9 @@ type AppRef = SavedApplication & { targetRef: string };
 export function sameApplication(saved: AppRef, current: AppRef): boolean | undefined {
   const sb = saved.appBundleId?.trim().toLowerCase();
   const cb = current.appBundleId?.trim().toLowerCase();
-  if (sb && cb && sb !== 'unknown-app' && cb !== 'unknown-app' && sb !== cb) {
-    return false;
-  }
-  return canonicalAppIdentityMatches(saved, current);
+  return sb && cb && sb !== 'unknown-app' && cb !== 'unknown-app' && sb !== cb
+    ? false
+    : canonicalAppIdentityMatches(saved, current);
 }
 
 export function releaseRecycledWindow(layout: AndroidWorkspaceState, selected: AppRef & { connectionRef: string }) {
@@ -24,10 +24,16 @@ export function releaseRecycledWindow(layout: AndroidWorkspaceState, selected: A
   const panes = layout.panes.map(pane => {
     const active = pane.tabs.find(tab => tab.id === pane.activeTabId);
     const saved = active?.content;
-    if (!active || !saved || saved.kind === 'tui' || saved.connectionRef !== selected.connectionRef
-      || saved.targetRef !== selected.targetRef || sameApplication(saved, selected) !== false) return pane;
-    return { ...pane, tabs: pane.tabs.map(tab => tab !== active ? tab : { ...tab,
-      content: { ...saved, targetRef: 'app-binding:' + tab.id } }) };
+    return active && saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef
+      && saved.targetRef === selected.targetRef && sameApplication(saved, selected) === false
+      ? {
+        ...pane,
+        tabs: pane.tabs.map(tab => tab !== active ? tab : {
+          ...tab,
+          content: { ...saved, targetRef: 'app-binding:' + tab.id },
+        }),
+      }
+      : pane;
   });
   return { ...layout, panes };
 }
@@ -52,10 +58,9 @@ const TERMINAL_APP_BUNDLE_IDS = new Set([
 
 /** Identifies live terminal application windows (such as iTerm2) selectable under TUI. */
 export function isRemoteWindowTerminalAppTarget(target: RemoteWindowStreamTargetManifest): boolean {
-  if (isWorkspaceVirtualDisplayTarget(target)) return false;
-  if (target.videoTarget.kind === 'iterm2-pane') return true;
-  const bundleId = target.videoTarget.appBundleId?.trim() || '';
-  return TERMINAL_APP_BUNDLE_IDS.has(bundleId);
+  return !isWorkspaceVirtualDisplayTarget(target)
+    && (target.videoTarget.kind === 'iterm2-pane'
+      || TERMINAL_APP_BUNDLE_IDS.has(target.videoTarget.appBundleId?.trim() || ''));
 }
 
 export const WORKSPACE_PICKER_KIND_OPTIONS = Object.freeze([
@@ -99,58 +104,70 @@ export function resolveWorkspaceStreamTarget(
   saved?: SavedApplication,
   reserved: ReadonlySet<string> = new Set(),
 ): RemoteWindowStreamTargetManifest | null {
-  if (streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)) {
-    const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
-    const templates = targets.filter(isWorkspaceVirtualDisplayTarget);
-    if (!size || templates.length !== 1) return null;
-    const template = templates[0]!;
-    if (saved?.adaptedAppRef) {
-      const adaptedApp = resolveWorkspaceStreamTarget(
-        targets,
-        saved.adaptedAppRef,
-        kind,
-        {
-          appBundleId: saved.adaptedAppBundleId,
-          ownerName: saved.adaptedAppOwnerName,
-          title: saved.adaptedAppTitle,
+  return streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)
+    ? (() => {
+      const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
+      const templates = targets.filter(isWorkspaceVirtualDisplayTarget);
+      return !size || templates.length !== 1 ? null : (() => {
+        const template = templates[0]!;
+        return saved?.adaptedAppRef ? (() => {
+          const adaptedApp = resolveWorkspaceStreamTarget(
+            targets,
+            saved!.adaptedAppRef!,
+            kind,
+            {
+              appBundleId: saved!.adaptedAppBundleId,
+              ownerName: saved!.adaptedAppOwnerName,
+              title: saved!.adaptedAppTitle,
+            },
+            reserved,
+          );
+          return adaptedApp
+            ? resolveWorkspaceVirtualDisplaySize(
+              template,
+              { width: Number(size![1]), height: Number(size![2]) },
+              adaptedApp,
+            )
+            : null;
+        })() : kind === 'stream' ? (() => {
+          const resized = resolveWorkspaceVirtualDisplaySize(
+            template,
+            { width: Number(size![1]), height: Number(size![2]) },
+          );
+          return resized && template.streamTargetId === streamTargetId ? template : resized;
+        })() : null;
+      })();
+    })()
+    : (() => {
+      const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
+      const identity = (t: RemoteWindowStreamTargetManifest) =>
+        sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
+      const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
+      const exactOffScreen = exact.length === 1 && exact[0]!.videoTarget.isOnScreen === false;
+      // The host lists windows front-to-back. Keep distinct live siblings reserved
+      // for their own slots. Never substitute a desktop, composite or another host.
+      const canonicalCandidate = resolveCanonicalAppTarget({
+        saved: {
+          targetRef: streamTargetId,
+          appBundleId: saved?.appBundleId || (exact.length === 1 ? exact[0]!.videoTarget.appBundleId : undefined),
+          ownerName: saved?.ownerName || (exact.length === 1 ? exact[0]!.videoTarget.ownerName : undefined),
+          title: saved?.title,
         },
+        targets: eligible,
         reserved,
-      );
-      if (!adaptedApp) return null;
-      return resolveWorkspaceVirtualDisplaySize(template, { width: Number(size[1]), height: Number(size[2]) }, adaptedApp);
-    }
-    if (kind !== 'stream') return null;
-    const resized = resolveWorkspaceVirtualDisplaySize(template, { width: Number(size[1]), height: Number(size[2]) });
-    return resized && template.streamTargetId === streamTargetId ? template : resized;
-  }
-  const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
-  const identity = (t: RemoteWindowStreamTargetManifest) =>
-    sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
-  const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
-  const exactOffScreen = exact.length === 1 && exact[0]!.videoTarget.isOnScreen === false;
-  // The host lists windows front-to-back. Keep distinct live siblings reserved
-  // for their own slots. Never substitute a desktop, composite or another host.
-  const canonicalCandidate = resolveCanonicalAppTarget({
-    saved: {
-      targetRef: streamTargetId,
-      appBundleId: saved?.appBundleId || (exact.length === 1 ? exact[0]!.videoTarget.appBundleId : undefined),
-      ownerName: saved?.ownerName || (exact.length === 1 ? exact[0]!.videoTarget.ownerName : undefined),
-      title: saved?.title,
-    },
-    targets: eligible,
-    reserved,
-  });
-  const available = canonicalCandidate !== null && (!exactOffScreen || canonicalCandidate.videoTarget.isOnScreen === true);
-  const rule = decideWorkspaceExact(APPLICATION_BINDINGS, {
-    exact: Math.min(exact.length, 2),
-    exactOffScreen,
-    available,
-  });
-  switch (rule.action) {
-    case 'keep': return exact[0]!;
-    case 'rebind': return canonicalCandidate;
-    case 'missing': return null;
-  }
+      });
+      const available = canonicalCandidate !== null && (!exactOffScreen || canonicalCandidate.videoTarget.isOnScreen === true);
+      const rule = decideWorkspaceExact(APPLICATION_BINDINGS, {
+        exact: Math.min(exact.length, 2),
+        exactOffScreen,
+        available,
+      });
+      return rule.action === 'keep'
+        ? exact[0]!
+        : rule.action === 'rebind'
+          ? canonicalCandidate
+          : null;
+    })();
 }
 
 const DISPLAY_SIZE_MESSAGES = [
@@ -165,36 +182,37 @@ export function validateWorkspaceVirtualDisplaySize(size: { width: number; heigh
 }
 
 export function measureStreamContainerViewport(el?: HTMLElement | null): { width: number; height: number } {
-  if (el && el.clientWidth > 100 && el.clientHeight > 100) {
-    return { width: el.clientWidth, height: el.clientHeight };
-  }
-  if (typeof document !== 'undefined') {
-    const candidates = document.querySelectorAll<HTMLElement>(
-      '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
-    );
-    let best: { width: number; height: number; area: number } | null = null;
-    for (const candidate of Array.from(candidates)) {
-      const width = candidate.clientWidth;
-      const height = candidate.clientHeight;
-      if (width > 100 && height > 100) {
-        const area = width * height;
-        if (!best || area > best.area) {
-          best = { width, height, area };
-        }
-      }
-    }
-    if (best) {
-      return { width: best.width, height: best.height };
-    }
-  }
-  if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
-    const isPortraitPhone = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
-    return {
-      width: window.innerWidth,
-      height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
-    };
-  }
-  return { width: 412, height: 614 };
+  return el && el.clientWidth > 100 && el.clientHeight > 100
+    ? { width: el.clientWidth, height: el.clientHeight }
+    : (() => {
+      const measuredBest = typeof document === 'undefined' ? null : (() => {
+        const candidates = document.querySelectorAll<HTMLElement>(
+          '[data-testid="workspace-stream-pane"], [data-pane-active] .workspace-pane:not([data-preview]), .workspace-pane:not([data-preview]), [data-testid="remote-window-stage"]',
+        );
+        return Array.from(candidates)
+          .map((candidate) => {
+            const width = candidate.clientWidth;
+            const height = candidate.clientHeight;
+            return { width, height, area: width * height };
+          })
+          .filter((candidate) => candidate.width > 100 && candidate.height > 100)
+          .reduce<{ width: number; height: number; area: number } | null>(
+            (best, candidate) => (!best || candidate.area > best.area ? candidate : best),
+            null,
+          );
+      })();
+      return measuredBest
+        ? { width: measuredBest.width, height: measuredBest.height }
+        : typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0
+          ? (() => {
+            const isPortraitPhone = window.innerWidth <= 600 && window.innerHeight > window.innerWidth;
+            return {
+              width: window.innerWidth,
+              height: isPortraitPhone ? Math.max(320, Math.round(window.innerHeight * 0.67)) : window.innerHeight,
+            };
+          })()
+          : { width: 412, height: 614 };
+    })();
 }
 
 export function computePhoneVirtualDisplaySize(
@@ -222,28 +240,29 @@ export function resolveWorkspaceVirtualDisplaySize(
   size: { width: number; height: number },
   adaptedAppTarget?: RemoteWindowStreamTargetManifest | null,
 ): RemoteWindowStreamTargetManifest | null {
-  if (!isWorkspaceVirtualDisplayTarget(target) || validateWorkspaceVirtualDisplaySize(size)) return null;
-  const { width, height } = size;
-  const windowId = `${VIRTUAL_DISPLAY_TARGET_PREFIX}${width}x${height}`;
-  const bounds = { ...target.videoTarget.windowBoundsTopLeftPx, width, height };
-  const resolvedApp = adaptedAppTarget
-    && adaptedAppTarget.videoTarget.kind === 'app-window'
-    && (adaptedAppTarget.videoTarget.pid > 0 || adaptedAppTarget.videoTarget.windowId === 'browser:auto')
-    ? adaptedAppTarget
-    : undefined;
-  return {
-    ...target,
-    capture: { ...target.capture, displayBoundsTopLeftPx: bounds },
-    streamTargetId: `app-window:0:${windowId}`,
-    videoTarget: {
-      ...target.videoTarget,
-      windowId,
-      title: resolvedApp
-        ? `${VIRTUAL_DISPLAY_TARGET_TITLE} · ${resolvedApp.videoTarget.ownerName || resolvedApp.videoTarget.title}`
-        : VIRTUAL_DISPLAY_TARGET_TITLE,
-      windowBoundsTopLeftPx: bounds,
-      cropRectTopLeftPx: { x: 0, y: 0, width, height },
-    },
-    ...(resolvedApp ? { adaptedAppTarget: resolvedApp } : { adaptedAppTarget: undefined }),
-  };
+  return !isWorkspaceVirtualDisplayTarget(target) || validateWorkspaceVirtualDisplaySize(size) ? null : (() => {
+    const { width, height } = size;
+    const windowId = `${VIRTUAL_DISPLAY_TARGET_PREFIX}${width}x${height}`;
+    const bounds = { ...target.videoTarget.windowBoundsTopLeftPx, width, height };
+    const resolvedApp = adaptedAppTarget
+      && adaptedAppTarget.videoTarget.kind === 'app-window'
+      && (adaptedAppTarget.videoTarget.pid > 0 || adaptedAppTarget.videoTarget.windowId === 'browser:auto')
+      ? adaptedAppTarget
+      : undefined;
+    return {
+      ...target,
+      capture: { ...target.capture, displayBoundsTopLeftPx: bounds },
+      streamTargetId: `app-window:0:${windowId}`,
+      videoTarget: {
+        ...target.videoTarget,
+        windowId,
+        title: resolvedApp
+          ? `${VIRTUAL_DISPLAY_TARGET_TITLE} · ${resolvedApp.videoTarget.ownerName || resolvedApp.videoTarget.title}`
+          : VIRTUAL_DISPLAY_TARGET_TITLE,
+        windowBoundsTopLeftPx: bounds,
+        cropRectTopLeftPx: { x: 0, y: 0, width, height },
+      },
+      ...(resolvedApp ? { adaptedAppTarget: resolvedApp } : { adaptedAppTarget: undefined }),
+    };
+  })();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import { isTailscaleEndpointHost } from '../bridge-route-auth-table';
 import type {
   AttemptFailure,
@@ -46,12 +47,13 @@ export function computeTraversalReconnectDelay(attempt: number) {
 }
 
 export function parseRtcCandidateField(payload: { candidate?: string; address?: string }, offset: -2 | 0) {
-  if (typeof payload.address === 'string' && payload.address.trim()) {
-    return payload.address.trim();
-  }
-  const parts = String(payload.candidate || '').split(' ');
-  const typIndex = parts.indexOf('typ');
-  return typIndex <= 0 ? '' : parts[typIndex + offset] || '';
+  return typeof payload.address === 'string' && payload.address.trim()
+    ? payload.address.trim()
+    : (() => {
+      const parts = String(payload.candidate || '').split(' ');
+      const typIndex = parts.indexOf('typ');
+      return typIndex <= 0 ? '' : parts[typIndex + offset] || '';
+    })();
 }
 
 export function rtcCandidateAddress(payload: { candidate?: string; address?: string }) {
@@ -65,23 +67,21 @@ export function rtcCandidateType(payload: { candidate?: string }) {
 }
 
 export function normalizeSocketMessageData(data: string | ArrayBuffer | Uint8Array) {
-  if (typeof data === 'string' || data instanceof ArrayBuffer) {
-    return data;
-  }
-  return Uint8Array.from(data).buffer;
+  return typeof data === 'string' || data instanceof ArrayBuffer
+    ? data
+    : Uint8Array.from(data).buffer;
 }
 
 export function serializeIceCandidate(candidate: TraversalIceCandidateLike): TraversalIceCandidateInit {
-  if (typeof candidate.toJSON === 'function') {
-    return candidate.toJSON();
-  }
-  return {
-    candidate: candidate.candidate,
-    sdpMid: candidate.sdpMid,
-    sdpMLineIndex: candidate.sdpMLineIndex,
-    usernameFragment: candidate.usernameFragment,
-    address: candidate.address,
-  };
+  return typeof candidate.toJSON === 'function'
+    ? candidate.toJSON()
+    : {
+      candidate: candidate.candidate,
+      sdpMid: candidate.sdpMid,
+      sdpMLineIndex: candidate.sdpMLineIndex,
+      usernameFragment: candidate.usernameFragment,
+      address: candidate.address,
+    };
 }
 
 export function isTailscaleIceAddress(value?: string) {
@@ -95,40 +95,34 @@ export function isTailscaleIceCandidate(payload: { candidate?: string; address?:
 }
 
 function isIpv6IceCandidate(payload: { candidate?: string; address?: string }) {
-  if (typeof payload.address === 'string' && payload.address.includes(':')) {
-    return true;
-  }
   const raw = typeof payload.candidate === 'string' ? payload.candidate.trim() : '';
-  if (!raw) return false;
-  const parts = raw.split(/\s+/);
-  return typeof parts[4] === 'string' && parts[4].includes(':');
+  const parts = raw ? raw.split(/\s+/) : [];
+  return (typeof payload.address === 'string' && payload.address.includes(':'))
+    || (raw !== '' && typeof parts[4] === 'string' && parts[4].includes(':'));
 }
 
 const ALLOWED_RTC_DIRECT_CANDIDATE_TYPES: ReadonlySet<string> = new Set(['host', 'srflx', 'prflx']);
 
 function isAllowedRtcDirectCandidatePayload(payload: { candidate?: string; address?: string }): boolean {
-  if (isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload)) {
-    return false;
-  }
   const type = rtcCandidateType(payload);
-  return !type || ALLOWED_RTC_DIRECT_CANDIDATE_TYPES.has(type);
+  return !(isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload))
+    && (!type || ALLOWED_RTC_DIRECT_CANDIDATE_TYPES.has(type));
 }
 
 export function shouldSignalIceCandidate(plan: TraversalPlanCandidate, payload: { candidate?: string; address?: string }) {
-  if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') return true;
-  return isAllowedRtcDirectCandidatePayload(payload);
+  return plan.kind !== 'rtc' || plan.path !== 'rtc-direct' || isAllowedRtcDirectCandidatePayload(payload);
 }
 
 export function shouldAcceptIceCandidate(plan: TraversalPlanCandidate, payload: { candidate?: string; address?: string }) {
-  if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') return true;
-  return isAllowedRtcDirectCandidatePayload(payload);
+  return plan.kind !== 'rtc' || plan.path !== 'rtc-direct' || isAllowedRtcDirectCandidatePayload(payload);
 }
 
 export function stripRtcDirectSdp(sdp: string) {
-  if (typeof sdp !== 'string') return sdp;
-  return sdp.split(/\r?\n/).filter((line) => (
-    !line.startsWith('a=candidate:') || isAllowedRtcDirectCandidatePayload({ candidate: line.slice(2) })
-  )).join('\r\n');
+  return typeof sdp !== 'string'
+    ? sdp
+    : sdp.split(/\r?\n/).filter((line) => (
+      !line.startsWith('a=candidate:') || isAllowedRtcDirectCandidatePayload({ candidate: line.slice(2) })
+    )).join('\r\n');
 }
 
 export type Backend = {
@@ -158,10 +152,11 @@ export function buildInitialRtcAttemptCandidate(
 ) {
   const signalUrl = new URL(candidate.signalUrl);
   const baseClientIdentity = signalUrl.searchParams.get('deviceId')?.trim() || '';
-  if (!baseClientIdentity) {
-    throw new Error('bound-initial RTC signaling URL requires a nonempty deviceId client identity');
-  }
-  signalUrl.searchParams.set('deviceId', `cli:${baseClientIdentity}:attempt:${attemptId}`);
+  baseClientIdentity
+    ? signalUrl.searchParams.set('deviceId', `cli:${baseClientIdentity}:attempt:${attemptId}`)
+    : (() => {
+      throw new Error('bound-initial RTC signaling URL requires a nonempty deviceId client identity');
+    })();
   return {
     ...candidate,
     signalUrl: signalUrl.toString(),
@@ -169,15 +164,13 @@ export function buildInitialRtcAttemptCandidate(
 }
 
 export function resolveCandidateTimeoutMs(candidate: TraversalPlanCandidate, health: TraversalRouteHealthRecord | null) {
-  if (candidate.kind === 'ws') {
-    return candidate.path === 'tailscale' ? TAILSCALE_WS_CANDIDATE_TIMEOUT_MS : WS_CANDIDATE_TIMEOUT_MS;
-  }
-  if (candidate.path === 'rtc-direct') {
-    return health?.status === 'failure'
-      ? RTC_DIRECT_FAILURE_RETRY_TIMEOUT_MS
-      : RTC_DIRECT_CANDIDATE_TIMEOUT_MS;
-  }
-  return RTC_RELAY_CANDIDATE_TIMEOUT_MS;
+  return candidate.kind === 'ws'
+    ? (candidate.path === 'tailscale' ? TAILSCALE_WS_CANDIDATE_TIMEOUT_MS : WS_CANDIDATE_TIMEOUT_MS)
+    : candidate.path === 'rtc-direct'
+      ? (health?.status === 'failure'
+        ? RTC_DIRECT_FAILURE_RETRY_TIMEOUT_MS
+        : RTC_DIRECT_CANDIDATE_TIMEOUT_MS)
+      : RTC_RELAY_CANDIDATE_TIMEOUT_MS;
 }
 
 export const ADVANCE_SYSTEM_CODES = new Set([
@@ -225,17 +218,21 @@ export const INITIAL_FAILURE_SPEC_TABLE: {
   },
   'ws-close': {
     classify: (f, { advance, terminate }) => {
-      if (f.code === 1006) return advance;
-      if (f.code === 4001) return terminate('auth');
-      if (f.code !== undefined && PROTOCOL_CLOSE_CODES.has(f.code)) return terminate('protocol');
-      return terminate('unknown');
+      return f.code === 1006
+        ? advance
+        : f.code === 4001
+          ? terminate('auth')
+          : f.code !== undefined && PROTOCOL_CLOSE_CODES.has(f.code)
+            ? terminate('protocol')
+            : terminate('unknown');
     },
     describe: (f) => f.reason || `websocket close ${f.code ?? 'unknown'}`,
   },
   http: {
     classify: (f, { terminate }) => {
-      if (f.status === 401 || f.status === 403) return terminate('auth');
-      return f.status === undefined ? terminate('unknown') : terminate('service');
+      return f.status === 401 || f.status === 403
+        ? terminate('auth')
+        : f.status === undefined ? terminate('unknown') : terminate('service');
     },
     describe: (f) => `HTTP ${f.status ?? 'unknown'}`,
   },

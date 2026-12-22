@@ -1,3 +1,4 @@
+// @policy-table
 import type { CompositeChip } from '../fsm/chips.js';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { RelayDirectoryDevice } from '../connection/relay-directory.js';
@@ -186,11 +187,11 @@ export function pruneExpiredFileHubManifest(
   manifest: FileHubManifest,
   nowMs = Date.now(),
 ): FileHubManifest {
-  const active = manifest.items.filter((item) => {
-    if (!item.expiresAt) return true;
-    const exp = Date.parse(item.expiresAt);
-    return Number.isNaN(exp) || exp > nowMs;
-  });
+  const active = manifest.items.filter((item) => (
+    !item.expiresAt
+    || Number.isNaN(Date.parse(item.expiresAt))
+    || Date.parse(item.expiresAt) > nowMs
+  ));
   return {
     schemaVersion: 'zterm-file-hub/v1',
     updatedAt: manifest.updatedAt,
@@ -334,10 +335,13 @@ export const FILE_HUB_STORAGE_SELECTION_CHIP = {
 
 function normalizeShareSegment(shareDirName?: string | null): string {
   const cleaned = (shareDirName ?? '').trim().replace(/^[/\\]+|[/\\]+$/g, '');
-  if (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('/') || cleaned.includes('\\')) {
-    return FILE_HUB_SHARE_DIR_NAME;
-  }
-  return cleaned;
+  return !cleaned
+    || cleaned === '.'
+    || cleaned === '..'
+    || cleaned.includes('/')
+    || cleaned.includes('\\')
+    ? FILE_HUB_SHARE_DIR_NAME
+    : cleaned;
 }
 
 function normalizeStorageKind(kind: unknown): FileHubStorageKind {
@@ -345,8 +349,7 @@ function normalizeStorageKind(kind: unknown): FileHubStorageKind {
 }
 
 function trimOptionalText(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
+  const trimmed = typeof value === 'string' ? value.trim() : '';
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
@@ -365,51 +368,57 @@ function normalizeStorageDeviceOption(
   raw: unknown,
   fallbackSource: 'daemon-registered' | 'account-configured' = 'account-configured',
 ): FileHubStorageDeviceOption | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  const deviceId = trimOptionalText(obj.deviceId);
-  const defaultRootPath = trimOptionalText(obj.defaultRootPath);
-  if (!deviceId || !defaultRootPath) return null;
-  const displayName = trimOptionalText(obj.displayName) ?? deviceId;
-  const daemonHostId = trimOptionalText(obj.daemonHostId);
-  const localMountPath = trimOptionalText(obj.localMountPath);
-  const source =
-    obj.source === 'daemon-registered' || obj.source === 'account-configured'
-      ? obj.source
-      : fallbackSource;
-  return {
-    deviceId,
-    ...(daemonHostId ? { daemonHostId } : {}),
-    displayName,
-    storageKind: normalizeStorageKind(obj.storageKind),
-    defaultRootPath,
-    shareDirName: normalizeShareSegment(trimOptionalText(obj.shareDirName)),
-    ...(localMountPath ? { localMountPath } : {}),
-    ...(typeof obj.connected === 'boolean' ? { connected: obj.connected } : {}),
-    source,
-  };
+  return !raw || typeof raw !== 'object' || Array.isArray(raw) ? null : (() => {
+    const obj = raw as Record<string, unknown>;
+    const deviceId = trimOptionalText(obj.deviceId);
+    const defaultRootPath = trimOptionalText(obj.defaultRootPath);
+    return !deviceId || !defaultRootPath ? null : (() => {
+      const displayName = trimOptionalText(obj.displayName) ?? deviceId;
+      const daemonHostId = trimOptionalText(obj.daemonHostId);
+      const localMountPath = trimOptionalText(obj.localMountPath);
+      const source =
+        obj.source === 'daemon-registered' || obj.source === 'account-configured'
+          ? obj.source
+          : fallbackSource;
+      return {
+        deviceId,
+        ...(daemonHostId ? { daemonHostId } : {}),
+        displayName,
+        storageKind: normalizeStorageKind(obj.storageKind),
+        defaultRootPath,
+        shareDirName: normalizeShareSegment(trimOptionalText(obj.shareDirName)),
+        ...(localMountPath ? { localMountPath } : {}),
+        ...(typeof obj.connected === 'boolean' ? { connected: obj.connected } : {}),
+        source,
+      };
+    })();
+  })();
 }
 
 export function parseAccountFileHubConfig(input: unknown): AccountFileHubConfig {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new Error('AccountFileHubConfig must be an object');
-  }
+  !input || typeof input !== 'object' || Array.isArray(input)
+    ? (() => {
+      throw new Error('AccountFileHubConfig must be an object');
+    })()
+    : undefined;
   const obj = input as Record<string, unknown>;
-  if (obj.schemaVersion !== undefined && obj.schemaVersion !== FILE_HUB_CONFIG_SCHEMA_VERSION) {
-    throw new Error(`Unsupported FileHubConfig schemaVersion: ${String(obj.schemaVersion)}`);
-  }
+  obj.schemaVersion !== undefined && obj.schemaVersion !== FILE_HUB_CONFIG_SCHEMA_VERSION
+    ? (() => {
+      throw new Error(`Unsupported FileHubConfig schemaVersion: ${String(obj.schemaVersion)}`);
+    })()
+    : undefined;
   const defaultStorageDeviceId = trimOptionalText(obj.defaultStorageDeviceId);
   const defaultStorageRoot = trimOptionalText(obj.defaultStorageRoot);
   const localMountRoot = trimOptionalText(obj.localMountRoot);
   const shareDirName = normalizeShareSegment(trimOptionalText(obj.shareDirName));
   const rawDevices = Array.isArray(obj.registeredStorageDevices) ? obj.registeredStorageDevices : [];
   const deduped = new Map<string, FileHubStorageDeviceOption>();
-  for (const item of rawDevices) {
-    const normalized = normalizeStorageDeviceOption(item, 'account-configured');
-    if (normalized) {
+  rawDevices
+    .map((item) => normalizeStorageDeviceOption(item, 'account-configured'))
+    .filter((normalized): normalized is FileHubStorageDeviceOption => normalized !== null)
+    .forEach((normalized) => {
       deduped.set(normalized.deviceId, normalized);
-    }
-  }
+    });
   const updatedAt = trimOptionalText(obj.updatedAt) ?? new Date().toISOString();
   return {
     schemaVersion: FILE_HUB_CONFIG_SCHEMA_VERSION,
@@ -431,26 +440,30 @@ export function extractStorageDeviceFromRelayDevice(
       app.appId === FILE_HUB_STORAGE_APP_ID ||
       (Array.isArray(app.capabilities) && app.capabilities.includes(FILE_HUB_STORAGE_CAPABILITY)),
   );
-  if (!storageApp) return null;
-  const meta = (storageApp.metadata && typeof storageApp.metadata === 'object' ? storageApp.metadata : {}) as Record<string, unknown>;
-  const defaultRootPath =
-    trimOptionalText(meta.defaultStorageRoot) ??
-    trimOptionalText(meta.defaultRootPath) ??
-    trimOptionalText(meta.rootPath);
-  if (!defaultRootPath) return null;
-  const label = trimOptionalText(meta.label);
-  const mountHint = trimOptionalText(meta.mountHint) ?? trimOptionalText(meta.localMountPath);
-  return {
-    deviceId: device.deviceId,
-    ...(device.daemon?.hostId ? { daemonHostId: device.daemon.hostId } : {}),
-    displayName: label ?? (device.deviceName?.trim() || device.deviceId),
-    storageKind: normalizeStorageKind(meta.storageKind),
-    defaultRootPath,
-    shareDirName: normalizeShareSegment(trimOptionalText(meta.shareSubdir) ?? trimOptionalText(meta.shareDirName)),
-    ...(mountHint ? { localMountPath: mountHint } : {}),
-    connected: Boolean(device.daemon?.presence.connected),
-    source: 'daemon-registered',
-  };
+  return !storageApp ? null : (() => {
+    const meta = (storageApp.metadata && typeof storageApp.metadata === 'object'
+      ? storageApp.metadata
+      : {}) as Record<string, unknown>;
+    const defaultRootPath =
+      trimOptionalText(meta.defaultStorageRoot) ??
+      trimOptionalText(meta.defaultRootPath) ??
+      trimOptionalText(meta.rootPath);
+    return !defaultRootPath ? null : (() => {
+      const label = trimOptionalText(meta.label);
+      const mountHint = trimOptionalText(meta.mountHint) ?? trimOptionalText(meta.localMountPath);
+      return {
+        deviceId: device.deviceId,
+        ...(device.daemon?.hostId ? { daemonHostId: device.daemon.hostId } : {}),
+        displayName: label ?? (device.deviceName?.trim() || device.deviceId),
+        storageKind: normalizeStorageKind(meta.storageKind),
+        defaultRootPath,
+        shareDirName: normalizeShareSegment(trimOptionalText(meta.shareSubdir) ?? trimOptionalText(meta.shareDirName)),
+        ...(mountHint ? { localMountPath: mountHint } : {}),
+        connected: Boolean(device.daemon?.presence.connected),
+        source: 'daemon-registered',
+      };
+    })();
+  })();
 }
 
 export function mergeFileHubStorageDeviceOptions(
@@ -462,12 +475,10 @@ export function mergeFileHubStorageDeviceOptions(
     directoryDevices.map((device) => [device.deviceId, device]),
   );
 
-  for (const device of directoryDevices) {
+  directoryDevices.forEach((device) => {
     const extracted = extractStorageDeviceFromRelayDevice(device);
-    if (extracted) {
-      merged.set(extracted.deviceId, extracted);
-    }
-  }
+    extracted ? merged.set(extracted.deviceId, extracted) : undefined;
+  });
 
   for (const configured of config?.registeredStorageDevices ?? []) {
     const liveDevice = directoryById.get(configured.deviceId);
@@ -488,8 +499,7 @@ export function mergeFileHubStorageDeviceOptions(
 export function resolveFileHubShareDir(storageRoot: string, shareDirName?: string | null): string {
   const trimmedRoot = storageRoot.trim().replace(/[/\\]+$/, '');
   const shareSegment = normalizeShareSegment(shareDirName);
-  if (!trimmedRoot) return shareSegment;
-  return `${trimmedRoot}/${shareSegment}`;
+  return trimmedRoot ? `${trimmedRoot}/${shareSegment}` : shareSegment;
 }
 
 export function buildFileHubShareRelPath(
@@ -503,17 +513,13 @@ export function buildFileHubShareRelPath(
   const safeBase = rawBase === '.' || rawBase === '..' || !rawBase ? `file-${itemId.slice(-6)}` : rawBase;
   const candidate = `${shareSegment}/${safeBase}`;
   const conflict = existingItems.some((item) => item.hubRelPath === candidate);
-  if (!conflict) {
-    return candidate;
-  }
-  const dotIdx = safeBase.lastIndexOf('.');
-  const suffix = itemId.replace(/[^a-zA-Z0-9]/g, '').slice(-6) || 'dup';
-  if (dotIdx > 0) {
-    const stem = safeBase.slice(0, dotIdx);
-    const ext = safeBase.slice(dotIdx);
-    return `${shareSegment}/${stem}-${suffix}${ext}`;
-  }
-  return `${shareSegment}/${safeBase}-${suffix}`;
+  return !conflict ? candidate : (() => {
+    const dotIdx = safeBase.lastIndexOf('.');
+    const suffix = itemId.replace(/[^a-zA-Z0-9]/g, '').slice(-6) || 'dup';
+    return dotIdx > 0
+      ? `${shareSegment}/${safeBase.slice(0, dotIdx)}-${suffix}${safeBase.slice(dotIdx)}`
+      : `${shareSegment}/${safeBase}-${suffix}`;
+  })();
 }
 
 export interface FileHubDirectoryEntry {
@@ -537,37 +543,36 @@ export function mergeFileHubManifestWithShareEntries(
   const nowMs = options.nowMs ?? Date.now();
   const byRelPath = new Set<string>();
   const merged: FileHubItem[] = [...manifestItems];
-  for (const item of manifestItems) {
-    if (item.hubRelPath) {
-      byRelPath.add(item.hubRelPath);
-    }
-  }
-  for (const entry of entries) {
-    if (entry.isDir) continue;
+  manifestItems.forEach((item) => {
+    item.hubRelPath ? byRelPath.add(item.hubRelPath) : undefined;
+  });
+  entries.filter((entry) => !entry.isDir).forEach((entry) => {
     const rawName = entry.name?.trim().split(/[/\\]/).pop() ?? '';
-    if (!rawName || rawName === '.' || rawName === '..' || rawName === FILE_HUB_MANIFEST_NAME) {
-      continue;
-    }
+    const validName = Boolean(rawName)
+      && rawName !== '.'
+      && rawName !== '..'
+      && rawName !== FILE_HUB_MANIFEST_NAME;
     const relPath = `${shareSegment}/${rawName}`;
-    if (byRelPath.has(relPath)) continue;
-    byRelPath.add(relPath);
-    const mtimeMs = typeof entry.mtimeMs === 'number' && Number.isFinite(entry.mtimeMs) && entry.mtimeMs > 0
-      ? entry.mtimeMs
-      : nowMs;
-    merged.push({
-      itemId: `share:${rawName}`,
-      fileName: rawName,
-      bytes: typeof entry.size === 'number' && Number.isFinite(entry.size) && entry.size >= 0 ? entry.size : 0,
-      sha256: '',
-      sourceDevice: options.storageDeviceId?.trim() || '共享目录',
-      targetDevices: ['*'],
-      route: 't2s-shared-hub',
-      storageKind: 't2s-hub',
-      ...(options.storageDeviceId ? { storageDeviceId: options.storageDeviceId } : {}),
-      ...(options.storageRoot ? { storageRoot: options.storageRoot } : {}),
-      hubRelPath: relPath,
-      createdAt: new Date(mtimeMs).toISOString(),
-    });
-  }
+    validName && !byRelPath.has(relPath) ? (() => {
+      byRelPath.add(relPath);
+      const mtimeMs = typeof entry.mtimeMs === 'number' && Number.isFinite(entry.mtimeMs) && entry.mtimeMs > 0
+        ? entry.mtimeMs
+        : nowMs;
+      merged.push({
+        itemId: `share:${rawName}`,
+        fileName: rawName,
+        bytes: typeof entry.size === 'number' && Number.isFinite(entry.size) && entry.size >= 0 ? entry.size : 0,
+        sha256: '',
+        sourceDevice: options.storageDeviceId?.trim() || '共享目录',
+        targetDevices: ['*'],
+        route: 't2s-shared-hub',
+        storageKind: 't2s-hub',
+        ...(options.storageDeviceId ? { storageDeviceId: options.storageDeviceId } : {}),
+        ...(options.storageRoot ? { storageRoot: options.storageRoot } : {}),
+        hubRelPath: relPath,
+        createdAt: new Date(mtimeMs).toISOString(),
+      });
+    })() : undefined;
+  });
   return merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
