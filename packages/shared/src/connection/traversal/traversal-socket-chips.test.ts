@@ -38,28 +38,6 @@ function makeCandidate(
 }
 
 describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circuits', () => {
-  it('compiles all 9 traversal socket CompositeChips with deterministic linear SESE topologies', () => {
-    const circuits = [
-      TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS,
-      TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS,
-      TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS,
-      TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS,
-      TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS,
-      TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS,
-      TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS,
-      TRAVERSAL_RACE_FALLBACK_GATE_CHIPS,
-      TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS,
-    ];
-
-    for (const circuit of circuits) {
-      const inspected = circuit.inspect();
-      expect(inspected.graph.nodes.length).toBeGreaterThanOrEqual(2);
-      expect(inspected.execution.length).toBe(inspected.graph.nodes.length);
-      expect(inspected.execution[0]?.input).toBe(inspected.graph.entry);
-      expect(inspected.execution.at(-1)?.output).toBe(inspected.graph.exit);
-    }
-  });
-
   it('plans tier-scoped vs standby-monitored candidate batches and terminal empty actions', () => {
     const directA = makeCandidate('c1', 'ws', 'direct', 'ws://192.168.1.2:7681');
     const directB = makeCandidate('c2', 'ws', 'direct', 'ws://192.168.1.3:7681');

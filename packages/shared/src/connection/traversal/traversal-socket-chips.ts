@@ -1,4 +1,5 @@
 import { bindTypedChips, chip, type CompositeChip } from '../../fsm/chips';
+import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 import { l0TableDecide } from '../../operators/l0-primitives';
 import type { TraversalPlanCandidate } from './types';
 // 1. Traversal Candidate Batch Plan (@table:decisions + CompositeChip)
@@ -57,90 +58,42 @@ export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: CompositeChip<
   typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
   TraversalCandidateBatchPlanInput,
   TraversalCandidateBatchPlanOutput
-> = bindTypedChips(
-  'traversal.candidate_batch_plan.chips',
-  'traversal_route_selection',
-  'traversal_candidate_batch_plan',
-  [
-    chip<
-      typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
-      TraversalCandidateBatchPlanInput,
-      {
-        readonly batch: TraversalPlanCandidate[];
-        readonly hasNonEmptyBatch: boolean;
-        readonly boundInitial: boolean;
-      }
-    >(
-      'assemble_tier_or_standby_candidate_batch',
-      'traversal_route_selection',
-      'assembled_candidate_batch',
-      'Pure',
-      (_ctx, input) => {
-        const { selected } = input;
-        if (selected === null) {
-          return {
-            batch: [],
-            hasNonEmptyBatch: false,
-            boundInitial: input.boundInitial,
-          };
-        }
-        const selectableDiagnostics = input.diagnostics.filter((item) => item.selectable);
-        const pool =
-          selectableDiagnostics.length > 0 ? selectableDiagnostics : input.diagnostics;
-        const poolIds = new Set(pool.map((item) => item.candidateId));
-        const poolCandidates = input.remainingCandidates.filter((item) =>
-          poolIds.has(item.id),
-        );
-        const selectedDiagnostic = input.diagnostics.find(
-          (item) =>
-            item.candidateId === selected.id
-            && item.path === selected.path
-            && item.endpoint === selected.endpoint,
-        );
-        const selectedTierCost = selectedDiagnostic?.tierCost;
-        const batch = input.hasStandbyHostId
-          ? [...poolCandidates]
-          : selectedTierCost === undefined
-            ? poolCandidates.filter((item) => item.id === selected.id)
-            : poolCandidates.filter((item) => {
-                const diagnostic = input.diagnostics.find(
-                  (candidate) =>
-                    candidate.candidateId === item.id
-                    && candidate.path === item.path
-                    && candidate.endpoint === item.endpoint,
-                );
-                return diagnostic?.tierCost === selectedTierCost;
-              });
-        return {
-          batch,
-          hasNonEmptyBatch: batch.length > 0,
-          boundInitial: input.boundInitial,
-        };
-      },
-    ),
-    chip<
-      typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
-      {
-        readonly batch: TraversalPlanCandidate[];
-        readonly hasNonEmptyBatch: boolean;
-        readonly boundInitial: boolean;
-      },
-      TraversalCandidateBatchPlanOutput
-    >(
-      'decide_candidate_batch_dispatch',
-      'assembled_candidate_batch',
+> = {
+  run(table, input): TraversalCandidateBatchPlanOutput {
+    const outcome = evalNetworkWasm<{
+      table: typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE;
+      input: {
+        selected: { id?: string; path: TraversalPlanCandidate['path']; endpoint: string } | null;
+        diagnostics: readonly TraversalRouteSelectionDiagnosticFact[];
+        remainingCandidates: readonly { id?: string; path: TraversalPlanCandidate['path']; endpoint: string }[];
+        hasStandbyHostId: boolean;
+        boundInitial: boolean;
+      };
+    }, { action: TraversalCandidateBatchPlanAction; batchIndices: number[] }>(
       'traversal_candidate_batch_plan',
-      'Pure',
-      (table, assembled) => ({
-        action: l0TableDecide(table, {
-          hasNonEmptyBatch: assembled.hasNonEmptyBatch,
-          boundInitial: assembled.boundInitial,
-        }).action,
-        batch: assembled.batch,
-      }),
-    ),
-  ],
-);
+      {
+        table,
+        input: {
+          selected: input.selected === null
+            ? null
+            : { id: input.selected.id, path: input.selected.path, endpoint: input.selected.endpoint },
+          diagnostics: input.diagnostics,
+          remainingCandidates: input.remainingCandidates.map((candidate) => ({
+            id: candidate.id,
+            path: candidate.path,
+            endpoint: candidate.endpoint,
+          })),
+          hasStandbyHostId: input.hasStandbyHostId,
+          boundInitial: input.boundInitial,
+        },
+      },
+    );
+    return {
+      action: outcome.action,
+      batch: outcome.batchIndices.map((index) => input.remainingCandidates[index]!),
+    };
+  },
+};
 // 2. Traversal Standard Candidate Open Route (@table:decisions + CompositeChip)
 export type TraversalStandardOpenAction =
   | 'ignore-inactive-open'
@@ -203,56 +156,14 @@ export const TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS: CompositeChip<
   typeof TRAVERSAL_STANDARD_OPEN_TABLE,
   TraversalStandardOpenInput,
   TraversalStandardOpenAction
-> = bindTypedChips(
-  'traversal.standard_open_route.chips',
-  'standard_backend_open_context',
-  'standard_backend_open_action',
-  [
-    chip<
-      typeof TRAVERSAL_STANDARD_OPEN_TABLE,
-      TraversalStandardOpenInput,
-      {
-        readonly isAttemptInactive: boolean;
-        readonly hasRaceHello: boolean;
-        readonly requireOpenConfirmation: boolean;
-        readonly hasPendingSettle: boolean;
-      }
-    >(
-      'normalize_standard_open_state',
-      'standard_backend_open_context',
-      'normalized_standard_open_state',
-      'Pure',
-      (_ctx, input) => ({
-        isAttemptInactive: input.isAdvanced || input.closedByClient,
-        hasRaceHello: input.hasRaceHello,
-        requireOpenConfirmation: input.requireOpenConfirmation,
-        hasPendingSettle: input.hasPendingSettle,
-      }),
-    ),
-    chip<
-      typeof TRAVERSAL_STANDARD_OPEN_TABLE,
-      {
-        readonly isAttemptInactive: boolean;
-        readonly hasRaceHello: boolean;
-        readonly requireOpenConfirmation: boolean;
-        readonly hasPendingSettle: boolean;
-      },
-      TraversalStandardOpenAction
-    >(
-      'decide_standard_open_action',
-      'normalized_standard_open_state',
-      'standard_backend_open_action',
-      'Pure',
-      (table, state) =>
-        l0TableDecide(table, {
-          isAttemptInactive: state.isAttemptInactive,
-          hasRaceHello: state.hasRaceHello,
-          requireOpenConfirmation: state.requireOpenConfirmation,
-          hasPendingSettle: state.hasPendingSettle,
-        }).action,
-    ),
-  ],
-);
+> = {
+  run(table, input): TraversalStandardOpenAction {
+    return evalNetworkWasm<
+      { table: typeof TRAVERSAL_STANDARD_OPEN_TABLE; input: TraversalStandardOpenInput },
+      { action: TraversalStandardOpenAction }
+    >('traversal_standard_open_route', { table, input }).action;
+  },
+};
 // 3. Traversal Standard Candidate Close Route (@table:decisions + CompositeChip)
 export type TraversalStandardCloseAction =
   | 'ignore-superseded-close'
@@ -314,56 +225,14 @@ export const TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS: CompositeChip<
   typeof TRAVERSAL_STANDARD_CLOSE_TABLE,
   TraversalStandardCloseInput,
   TraversalStandardCloseAction
-> = bindTypedChips(
-  'traversal.standard_close_route.chips',
-  'standard_backend_close_context',
-  'standard_backend_close_action',
-  [
-    chip<
-      typeof TRAVERSAL_STANDARD_CLOSE_TABLE,
-      TraversalStandardCloseInput,
-      {
-        readonly isSupersededUnsettled: boolean;
-        readonly isSettled: boolean;
-        readonly closedByClient: boolean;
-        readonly autoReconnect: boolean;
-      }
-    >(
-      'normalize_standard_close_state',
-      'standard_backend_close_context',
-      'normalized_standard_close_state',
-      'Pure',
-      (_ctx, input) => ({
-        isSupersededUnsettled: input.isAdvanced && !input.isSettled,
-        isSettled: input.isSettled,
-        closedByClient: input.closedByClient,
-        autoReconnect: input.autoReconnect,
-      }),
-    ),
-    chip<
-      typeof TRAVERSAL_STANDARD_CLOSE_TABLE,
-      {
-        readonly isSupersededUnsettled: boolean;
-        readonly isSettled: boolean;
-        readonly closedByClient: boolean;
-        readonly autoReconnect: boolean;
-      },
-      TraversalStandardCloseAction
-    >(
-      'decide_standard_close_action',
-      'normalized_standard_close_state',
-      'standard_backend_close_action',
-      'Pure',
-      (table, state) =>
-        l0TableDecide(table, {
-          isSupersededUnsettled: state.isSupersededUnsettled,
-          isSettled: state.isSettled,
-          closedByClient: state.closedByClient,
-          autoReconnect: state.autoReconnect,
-        }).action,
-    ),
-  ],
-);
+> = {
+  run(table, input): TraversalStandardCloseAction {
+    return evalNetworkWasm<
+      { table: typeof TRAVERSAL_STANDARD_CLOSE_TABLE; input: TraversalStandardCloseInput },
+      { action: TraversalStandardCloseAction }
+    >('traversal_standard_close_route', { table, input }).action;
+  },
+};
 // 4. Traversal Bound-Initial Failure Fallback (@table:decisions + CompositeChip)
 export type TraversalInitialFailureFallbackAction =
   | 'advance-to-fallback'
@@ -428,66 +297,35 @@ export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS: CompositeChip<
   typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
   TraversalInitialFailureFallbackInput,
   TraversalInitialFailureFallbackOutput
-> = bindTypedChips(
-  'traversal.initial_failure_fallback.chips',
-  'initial_attempt_failure_context',
-  'initial_attempt_failure_settlement',
-  [
-    chip<
-      typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
-      TraversalInitialFailureFallbackInput,
-      {
-        readonly failureAction: 'advance' | 'terminate';
-        readonly isAuthTermination: boolean;
-        readonly canFallbackPastDirectWsAuth: boolean;
-      }
-    >(
-      'inspect_direct_ws_unauthenticated_rtc_escape',
-      'initial_attempt_failure_context',
-      'inspected_initial_failure_facts',
-      'Pure',
-      (_ctx, input) => {
-        const isAuthTermination =
-          input.failureAction === 'terminate' && input.failureCategory === 'auth';
-        const canFallbackPastDirectWsAuth =
-          input.candidateKind === 'ws'
-          && isAuthTermination
-          && !hasNonEmptyTokenQueryParam(input.candidateUrl)
-          && input.hasRtcCandidateInPlan;
-        return {
-          failureAction: input.failureAction,
-          isAuthTermination,
-          canFallbackPastDirectWsAuth,
-        };
+> = {
+  run(table, input): TraversalInitialFailureFallbackOutput {
+    const outcome = evalNetworkWasm<{
+      table: typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE;
+      input: {
+        candidateKind: TraversalInitialFailureFallbackInput['candidateKind'];
+        candidateUrl: string;
+        failureAction: TraversalInitialFailureFallbackInput['failureAction'];
+        failureCategory?: string;
+        hasRtcCandidateInPlan: boolean;
+        hasNonEmptyTokenQueryParam: boolean;
+      };
+    }, TraversalInitialFailureFallbackOutput>('traversal_initial_failure_fallback', {
+      table,
+      input: {
+        candidateKind: input.candidateKind,
+        candidateUrl: input.candidateUrl,
+        failureAction: input.failureAction,
+        failureCategory: input.failureCategory,
+        hasRtcCandidateInPlan: input.hasRtcCandidateInPlan,
+        hasNonEmptyTokenQueryParam: hasNonEmptyTokenQueryParam(input.candidateUrl),
       },
-    ),
-    chip<
-      typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
-      {
-        readonly failureAction: 'advance' | 'terminate';
-        readonly isAuthTermination: boolean;
-        readonly canFallbackPastDirectWsAuth: boolean;
-      },
-      TraversalInitialFailureFallbackOutput
-    >(
-      'decide_initial_failure_settlement',
-      'inspected_initial_failure_facts',
-      'initial_attempt_failure_settlement',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          failureAction: facts.failureAction,
-          isAuthTermination: facts.isAuthTermination,
-          canFallbackPastDirectWsAuth: facts.canFallbackPastDirectWsAuth,
-        });
-        return {
-          action: row.action,
-          recordAuthFailure: row.recordAuthFailure,
-        };
-      },
-    ),
-  ],
-);
+    });
+    return {
+      action: outcome.action,
+      recordAuthFailure: outcome.recordAuthFailure,
+    };
+  },
+};
 export interface TraversalInitialControlGateRow {
   readonly eligibleActiveAttempt: boolean;
   readonly satisfiesOpenRequirement: boolean | undefined;
@@ -509,20 +347,14 @@ export interface TraversalInitialControlGateInput {
   readonly opened: boolean;
   readonly requireOpened: boolean;
 }
-export const TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS: CompositeChip<readonly TraversalInitialControlGateRow[], TraversalInitialControlGateInput, boolean> =
-  bindTypedChips('traversal.initial_control_gate.chips', 'initial_control_facts', 'initial_control_allowed', [
-    chip('classify_initial_control_gate', 'initial_control_facts', 'classified_initial_control', 'Pure',
-      (_t: readonly TraversalInitialControlGateRow[], h: TraversalInitialControlGateInput) => ({
-        eligibleActiveAttempt: h.transactionState === 'active' && !h.closedByClient && h.currentAttemptId !== null && h.currentAttemptId === h.requestedAttemptId && !h.settled && !h.advanced,
-        satisfiesOpenRequirement: !h.requireOpened || h.opened,
-      })),
-    chip('decide_initial_control_gate', 'classified_initial_control', 'initial_control_allowed', 'Pure',
-      (table: readonly TraversalInitialControlGateRow[], f: { eligibleActiveAttempt: boolean; satisfiesOpenRequirement: boolean }): boolean =>
-        l0TableDecide(table, {
-          eligibleActiveAttempt: f.eligibleActiveAttempt,
-          satisfiesOpenRequirement: f.satisfiesOpenRequirement,
-        }).allowed),
-  ]);
+export const TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS: CompositeChip<readonly TraversalInitialControlGateRow[], TraversalInitialControlGateInput, boolean> = {
+  run(table, input): boolean {
+    return evalNetworkWasm<
+      { table: readonly TraversalInitialControlGateRow[]; input: TraversalInitialControlGateInput },
+      { allowed: boolean }
+    >('traversal_initial_control_gate', { table, input }).allowed;
+  },
+};
 
 // 6. Traversal Standard Message Route (@table:decisions + CompositeChip)
 export type TraversalStandardMessageAction =

@@ -74,6 +74,13 @@ use zterm_network::socket_backends::{
     WebRtcConnectionStateRequest, WebRtcReadyStateRequest, WebRtcResolvedRouteRequest,
     WebRtcSignalFrameRequest, DEFAULT_SOCKET_BACKENDS_COLD_POLICY,
 };
+use zterm_network::traversal_socket::{
+    traversal_candidate_batch_plan_chips, traversal_initial_control_gate_chips,
+    traversal_initial_failure_fallback_chips, traversal_standard_close_route_chips,
+    traversal_standard_open_route_chips, CandidateBatchPlanRequest, InitialControlGateRequest,
+    InitialFailureFallbackRequest, StandardCloseRequest, StandardOpenRequest,
+    DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY,
+};
 use zterm_network::traversal_config::{
     traversal_config_allowed_auto_ws_candidate_chips, traversal_config_direct_ice_servers_chips,
     traversal_config_endpoint_matches_daemon_chips, traversal_config_infer_direct_path_chips,
@@ -1033,6 +1040,36 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: WebRtcSignalFrameRequest = parse(req)?;
             let out = socket_backends_webrtc_signal_frame_chips()
                 .run(&DEFAULT_SOCKET_BACKENDS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_candidate_batch_plan" => {
+            let req: CandidateBatchPlanRequest = parse(req)?;
+            let out = traversal_candidate_batch_plan_chips()
+                .run(&DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_standard_open_route" => {
+            let req: StandardOpenRequest = parse(req)?;
+            let out = traversal_standard_open_route_chips()
+                .run(&DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_standard_close_route" => {
+            let req: StandardCloseRequest = parse(req)?;
+            let out = traversal_standard_close_route_chips()
+                .run(&DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_initial_failure_fallback" => {
+            let req: InitialFailureFallbackRequest = parse(req)?;
+            let out = traversal_initial_failure_fallback_chips()
+                .run(&DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "traversal_initial_control_gate" => {
+            let req: InitialControlGateRequest = parse(req)?;
+            let out = traversal_initial_control_gate_chips()
+                .run(&DEFAULT_TRAVERSAL_SOCKET_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_is_expired" => {
