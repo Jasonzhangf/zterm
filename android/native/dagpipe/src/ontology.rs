@@ -192,6 +192,10 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("TerminalFollowScrollTargetPolicy", "sessionId", "terminal-view-policy", "TerminalView", "terminal_view_policy", false),
     ObjectRule::new("AndroidSendRetryPolicy", "policyId", "phase2_core::ANDROID_SEND_RETRY_TABLE", "ConnectionSnapshot", "connection_service", false),
     ObjectRule::new("AndroidRtcFlowDrainPolicy", "policyId", "phase2_core::ANDROID_RTC_FLOW_DRAIN_TABLE", "ConnectionSnapshot", "connection_service", false),
+    ObjectRule::new("AndroidForegroundResumePolicy", "policyId", "phase2_core::ANDROID_FOREGROUND_RESUME_TABLE", "ConnectionSnapshot", "connection_service", false),
+    ObjectRule::new("AndroidMuxErrorDispositionPolicy", "policyId", "phase2_core::ANDROID_MUX_ERROR_DISPOSITION_TABLE", "ConnectionSnapshot", "connection_service", false),
+    ObjectRule::new("AndroidRouteBandwidthRankPolicy", "policyId", "phase2_core::ANDROID_ROUTE_BANDWIDTH_RANK_TABLE", "ConnectionSnapshot", "connection_service", false),
+    ObjectRule::new("AndroidStateTransitionPolicy", "policyId", "phase2_core::ANDROID_CONNECTION_STATE_TRANSITIONS", "ConnectionSnapshot", "connection_service", false),
     ObjectRule::new("QuickBarRowLayoutPolicy", "sessionId", "terminal-quickbar-policy", "TerminalQuickBar", "terminal_quickbar_policy", false),
 ];
 
@@ -1197,7 +1201,7 @@ mod tests {
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
         assert_eq!(inspected["objects"].as_array().unwrap().len(), OBJECTS.len());
         assert_eq!(inspected["relations"].as_array().unwrap().len(), RELATIONS.len());
-        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 20);
+        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 27);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
 
         // Prove Cold-Slot swap flips control_command_chips decision without touching Chip code
@@ -1377,6 +1381,76 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
         cold_policy: "AndroidRtcFlowDrainColdPolicy",
         in_port: "rtc_flow_drain_facts",
         out_port: "rtc_flow_drain_action",
+        effect: "Pure",
+        owner: "android/native/dagpipe/src/phase2_core.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "android.connection_service.foreground_resume.chips",
+        tier: "L2",
+        cold_policy: "AndroidForegroundResumeColdPolicy",
+        in_port: "foreground_resume_facts",
+        out_port: "foreground_resume_action",
+        effect: "Pure",
+        owner: "android/native/dagpipe/src/phase2_core.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "android.connection_service.mux_error_disposition.chips",
+        tier: "L2",
+        cold_policy: "AndroidMuxErrorColdPolicy",
+        in_port: "mux_error_facts",
+        out_port: "mux_error_disposition",
+        effect: "Pure",
+        owner: "android/native/dagpipe/src/phase2_core.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "android.route.bandwidth_rank.chips",
+        tier: "L2",
+        cold_policy: "AndroidRouteRankColdPolicy",
+        in_port: "route_rank_facts",
+        out_port: "route_rank_value",
+        effect: "Pure",
+        owner: "android/native/dagpipe/src/phase2_core.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "android.route.probe_upgrade.chips",
+        tier: "L2",
+        cold_policy: "AndroidRouteRankColdPolicy",
+        in_port: "route_probe_facts",
+        out_port: "route_probe_allowed",
+        effect: "Pure",
+        owner: "android/native/dagpipe/src/phase2_core.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "android.route.fast_path_relay.chips",
+        tier: "L2",
+        cold_policy: "AndroidRouteRankColdPolicy",
+        in_port: "route_fast_relay_facts",
+        out_port: "route_fast_relay_allowed",
+        effect: "Pure",
+        owner: "android/native/dagpipe/src/phase2_core.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "android.route.host_resolve.chips",
+        tier: "L2",
+        cold_policy: "AndroidRouteRankColdPolicy",
+        in_port: "route_host_request",
+        out_port: "resolved_host",
+        effect: "Pure",
+        owner: "android/native/dagpipe/src/phase2_core.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "android.connection_service.state_transition.chips",
+        tier: "L2",
+        cold_policy: "AndroidStateTransitionColdPolicy",
+        in_port: "state_transition_facts",
+        out_port: "state_transition_decision",
         effect: "Pure",
         owner: "android/native/dagpipe/src/phase2_core.rs",
         sealed_ref: "",

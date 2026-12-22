@@ -1,5 +1,10 @@
 import { createStorageSchemaTable, DEFAULT_BRIDGE_PORT, type StorageLike } from '@zterm/shared';
 import type { WindowsTerminalTarget } from './windows-terminal-session';
+import {
+  WINDOWS_PROFILE_NORMALIZE_CHIP,
+  WINDOWS_PROFILE_VALIDATION_CHIP,
+  type WindowsProfileValidationPolicy,
+} from './operators/workspace-target-chips';
 
 export interface WindowsConnectionProfile {
   id: string;
@@ -52,24 +57,39 @@ export function createWindowsProfileId() {
   return `profile-${crypto.randomUUID()}`;
 }
 
+const WINDOWS_PROFILE_MAX_PORT = 65535;
+const WINDOWS_PROFILE_VALIDATION_POLICY: WindowsProfileValidationPolicy = Object.freeze({
+  minPort: 1,
+  maxPort: WINDOWS_PROFILE_MAX_PORT,
+  errors: Object.freeze({
+    host: '主机不能为空',
+    port: '端口必须是 1-65535 的整数',
+    session: 'Session 不能为空',
+  }),
+});
+
 export function normalizeWindowsProfile(input: Partial<WindowsConnectionProfile> & { name: string; bridgeHost: string; bridgePort: number; sessionName: string }): WindowsConnectionProfile {
+  const normalized = WINDOWS_PROFILE_NORMALIZE_CHIP.run(
+    {
+      fallbackId: input.id || createWindowsProfileId(),
+      defaultName: 'local',
+      defaultPort: DEFAULT_BRIDGE_PORT,
+      maxPort: WINDOWS_PROFILE_MAX_PORT,
+    },
+    input,
+  );
   return {
-    id: input.id || createWindowsProfileId(),
-    name: input.name.trim() || 'local',
-    bridgeHost: input.bridgeHost.trim(),
-    bridgePort: input.bridgePort > 0 && input.bridgePort <= 65535 ? Math.floor(input.bridgePort) : DEFAULT_BRIDGE_PORT,
-    authToken: input.authToken || undefined,
-    sessionName: input.sessionName.trim(),
+    id: normalized.id,
+    name: normalized.name,
+    bridgeHost: normalized.bridgeHost,
+    bridgePort: normalized.bridgePort,
+    authToken: normalized.authToken ?? undefined,
+    sessionName: normalized.sessionName,
   };
 }
 
 export function validateWindowsProfile(profile: Pick<WindowsConnectionProfile, 'bridgeHost' | 'bridgePort' | 'sessionName'>): string | null {
-  if (!profile.bridgeHost.trim()) return '主机不能为空';
-  if (!Number.isInteger(profile.bridgePort) || profile.bridgePort < 1 || profile.bridgePort > 65535) {
-    return '端口必须是 1-65535 的整数';
-  }
-  if (!profile.sessionName.trim()) return 'Session 不能为空';
-  return null;
+  return WINDOWS_PROFILE_VALIDATION_CHIP.run(WINDOWS_PROFILE_VALIDATION_POLICY, profile).error;
 }
 
 export const WINDOWS_PROFILE_STORAGE_TABLE = createStorageSchemaTable({

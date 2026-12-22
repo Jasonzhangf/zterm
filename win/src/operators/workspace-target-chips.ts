@@ -84,3 +84,137 @@ export const WINDOWS_REMOTE_ACCESS_CLIENT_CHIP: WasmHostChip<
     );
   },
 };
+
+export interface WindowsProfileNormalizePolicy {
+  readonly fallbackId: string;
+  readonly defaultName: string;
+  readonly defaultPort: number;
+  readonly maxPort: number;
+}
+
+export interface WindowsProfileNormalizeRequest {
+  readonly id?: string;
+  readonly name: string;
+  readonly bridgeHost: string;
+  readonly bridgePort: number;
+  readonly authToken?: string;
+  readonly sessionName: string;
+}
+
+export interface NormalizedWindowsProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly bridgeHost: string;
+  readonly bridgePort: number;
+  readonly authToken: string | null;
+  readonly sessionName: string;
+}
+
+export const WINDOWS_PROFILE_NORMALIZE_CHIP: WasmHostChip<
+  WindowsProfileNormalizePolicy,
+  WindowsProfileNormalizeRequest,
+  NormalizedWindowsProfile
+> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: WindowsProfileNormalizePolicy; input: WindowsProfileNormalizeRequest }, NormalizedWindowsProfile>(
+      'windows.profile.normalize',
+      { table, input },
+    );
+  },
+};
+
+export interface WindowsProfileValidationPolicy {
+  readonly minPort: number;
+  readonly maxPort: number;
+  readonly errors: { readonly host: string; readonly port: string; readonly session: string };
+}
+
+export interface WindowsProfileValidationRequest {
+  readonly bridgeHost: string;
+  readonly bridgePort: number;
+  readonly sessionName: string;
+}
+
+export interface WindowsProfileValidationResult {
+  readonly ok: boolean;
+  readonly error: string | null;
+}
+
+export const WINDOWS_PROFILE_VALIDATION_CHIP: WasmHostChip<
+  WindowsProfileValidationPolicy,
+  WindowsProfileValidationRequest,
+  WindowsProfileValidationResult
+> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: WindowsProfileValidationPolicy; input: WindowsProfileValidationRequest }, WindowsProfileValidationResult>(
+      'windows.profile.validate',
+      { table, input },
+    );
+  },
+};
+
+export interface WindowsWorkspaceOpenPlanRequest {
+  readonly tabCount: number;
+  readonly firstTargetNull: boolean;
+}
+
+export interface WindowsWorkspaceOpenPlan {
+  readonly replaceEmpty: boolean;
+  readonly append: boolean;
+}
+
+export const WINDOWS_WORKSPACE_OPEN_PLAN_CHIP: WasmHostChip<Record<string, never>, WindowsWorkspaceOpenPlanRequest, WindowsWorkspaceOpenPlan> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: Record<string, never>; input: WindowsWorkspaceOpenPlanRequest }, WindowsWorkspaceOpenPlan>(
+      'windows.workspace.open_plan',
+      { table, input },
+    );
+  },
+};
+
+export interface WindowsWorkspaceClosePlanRequest {
+  readonly paneTabCount: number;
+  readonly closingActive: boolean;
+  readonly closingIndex: number;
+  readonly remainingCount: number;
+}
+
+export interface WindowsWorkspaceClosePlan {
+  readonly closePane: boolean;
+  readonly nextActiveIndex: number;
+}
+
+export const WINDOWS_WORKSPACE_CLOSE_PLAN_CHIP: WasmHostChip<Record<string, never>, WindowsWorkspaceClosePlanRequest, WindowsWorkspaceClosePlan> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: Record<string, never>; input: WindowsWorkspaceClosePlanRequest }, WindowsWorkspaceClosePlan>(
+      'windows.workspace.close_plan',
+      { table, input },
+    );
+  },
+};
+
+export interface WindowsWorkspaceMovePlanRequest {
+  readonly samePane: boolean;
+  readonly sourceFound: boolean;
+  readonly targetFound: boolean;
+  readonly tabFound: boolean;
+  readonly tabHasTarget: boolean;
+  readonly remainingSourceCount: number;
+  readonly targetTabCount: number;
+  readonly targetFirstTabIsEmpty: boolean;
+}
+
+export interface WindowsWorkspaceMovePlan {
+  readonly allowed: boolean;
+  readonly sourceNeedsEmpty: boolean;
+  readonly replaceTargetEmpty: boolean;
+}
+
+export const WINDOWS_WORKSPACE_MOVE_PLAN_CHIP: WasmHostChip<Record<string, never>, WindowsWorkspaceMovePlanRequest, WindowsWorkspaceMovePlan> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: Record<string, never>; input: WindowsWorkspaceMovePlanRequest }, WindowsWorkspaceMovePlan>(
+      'windows.workspace.move_plan',
+      { table, input },
+    );
+  },
+};
