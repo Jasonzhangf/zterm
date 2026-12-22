@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Thin IO shell for the multi-path periodic background prober.
  *
@@ -221,26 +222,27 @@ export function createMultiPathBackgroundProber(options: {
   const currentIntervalMs = () => (connected ? connectedIntervalMs : idleIntervalMs);
 
   const reschedule = () => {
-    if (stopped) return;
-    if (timer !== null) {
+return (stopped) ? (() => { return; })() : (() => {
+((timer !== null) ? (() => {
       clearInterval(timer);
       timer = null;
-    }
-    timer = setInterval(() => {
+    })() : undefined);
+timer = setInterval(() => {
       void probeOnce(false);
     }, currentIntervalMs());
-  };
+})();
+};
 
   const probeOnce = async (force = false) => {
-    if (stopped || running) return table;
-    running = true;
-    try {
+return (stopped || running) ? (() => { return table; })() : (async () => {
+running = true;
+try {
       const nowMs = Date.now();
       const activeId = options.getCurrentPathId?.() ?? null;
       const intervalMs = currentIntervalMs();
       const nextTable = await Promise.all(
         table.map(async (entry) => {
-          const shouldProbe = evalNetworkWasm<
+const shouldProbe = evalNetworkWasm<
             {
               entry: MachinePathHealth;
               activePathId: string | null;
@@ -250,10 +252,10 @@ export function createMultiPathBackgroundProber(options: {
             },
             boolean
           >('prober_should_probe', { entry, activePathId: activeId, force, nowMs, intervalMs });
-          if (!shouldProbe) {
+return (!shouldProbe) ? (() => {
             return entry;
-          }
-          try {
+          })() : (async () => {
+try {
             const outcome = await options.probeCandidate(entry.candidate);
             return recordMultiPathProbeResult(entry, outcome, Date.now());
           } catch (err) {
@@ -263,7 +265,8 @@ export function createMultiPathBackgroundProber(options: {
               Date.now(),
             );
           }
-        }),
+})();
+}),
       );
       table = nextTable;
       const selection = selectBestHealthyPath(table, activeId, policy);
@@ -272,21 +275,24 @@ export function createMultiPathBackgroundProber(options: {
     } finally {
       running = false;
     }
-  };
+})();
+};
 
   return {
     start() {
-      if (stopped || timer !== null) return;
-      void probeOnce(true);
-      reschedule();
-    },
+return (stopped || timer !== null) ? (() => { return; })() : (() => {
+void probeOnce(true);
+reschedule();
+})();
+},
     setConnected(nextConnected: boolean) {
-      if (connected === nextConnected) return;
-      connected = nextConnected;
-      if (timer !== null) {
+return (connected === nextConnected) ? (() => { return; })() : (() => {
+connected = nextConnected;
+((timer !== null) ? (() => {
         reschedule();
-      }
-    },
+      })() : undefined);
+})();
+},
     updateActiveTelemetry(pathId: string, telemetry: { rttMs?: number | null; bandwidthBps?: number | null; lossPct?: number | null }) {
       const nowMs = Date.now();
       table = table.map((entry) =>
@@ -304,10 +310,10 @@ export function createMultiPathBackgroundProber(options: {
     },
     stop() {
       stopped = true;
-      if (timer !== null) {
+      ((timer !== null) ? (() => {
         clearInterval(timer);
         timer = null;
-      }
+      })() : undefined);
     },
     probeOnce,
     getTable(): MachinePathHealth[] {

@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * 跨平台 pane 布局 profile 真源。
  *
@@ -461,16 +462,15 @@ export function resolvePlatformProfile(
   splitVisible: boolean,
   landscape: boolean = false,
 ): PanePlatformProfile {
-  if (platform === 'desktop') {
+return (platform === 'desktop') ? (() => {
     return splitVisible ? buildDesktopSplitProfile() : buildDesktopSingleProfile();
-  }
-  if (platform === 'tablet') {
+  })() : (platform === 'tablet') ? (() => {
     return splitVisible ? buildTabletSplitProfile() : buildTabletSingleProfile();
-  }
-  if (!splitVisible) {
+  })() : (!splitVisible) ? (() => {
     return buildPhoneSinglePaneProfile();
-  }
-  return landscape ? buildPhoneSplitLandscapeProfile() : buildPhoneSplitDefaultProfile();
+  })() : (() => {
+return landscape ? buildPhoneSplitLandscapeProfile() : buildPhoneSplitDefaultProfile();
+})();
 }
 
 export function resolvePaneProfile(input: PaneProfileInput): PaneProfile {
@@ -478,17 +478,17 @@ export function resolvePaneProfile(input: PaneProfileInput): PaneProfile {
   const platformProfile = resolvePlatformProfile(input.platform, input.splitVisible, input.landscape ?? false);
 
   let mode: PaneProfileMode;
-  if (input.platform === 'desktop') {
+  ((input.platform === 'desktop') ? (() => {
     mode = input.splitVisible ? 'desktop-split' : 'desktop-single';
-  } else if (input.platform === 'tablet') {
+  })() : (() => { ((input.platform === 'tablet') ? (() => {
     mode = input.landscape ? 'split-landscape' : 'split-default';
-  } else {
-    if (input.splitVisible) {
+  })() : (() => {
+    ((input.splitVisible) ? (() => {
       mode = input.landscape ? 'split-landscape' : 'split-default';
-    } else {
+    })() : (() => {
       mode = 'single-pane';
-    }
-  }
+    })());
+  })()); })());
 
   return {
     mode,

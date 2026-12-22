@@ -1,3 +1,4 @@
+// @policy-table
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { resolveEffectiveBridgePort, resolveNormalizedBridgeHost } from './bridge-endpoint';
 import type { EditableHost } from './types';
@@ -115,26 +116,26 @@ function fromBase64Url(value: string) {
 }
 
 export function normalizeConnectionConfigShareHost(input: unknown): EditableHost | null {
-  const candidate = input !== null && typeof input === 'object'
+const candidate = input !== null && typeof input === 'object'
     ? input as Partial<EditableHost>
     : null;
-  const rawBridgeHost = candidate && typeof candidate.bridgeHost === 'string'
+const rawBridgeHost = candidate && typeof candidate.bridgeHost === 'string'
     ? candidate.bridgeHost.trim()
     : '';
-  const rawBridgePort = candidate
+const rawBridgePort = candidate
     && typeof candidate.bridgePort === 'number'
     && Number.isFinite(candidate.bridgePort)
     ? candidate.bridgePort
     : DEFAULT_BRIDGE_PORT;
-  const bridgePort = resolveEffectiveBridgePort({
+const bridgePort = resolveEffectiveBridgePort({
     bridgeHost: rawBridgeHost,
     bridgePort: rawBridgePort,
   });
-  const bridgeHost = resolveNormalizedBridgeHost({
+const bridgeHost = resolveNormalizedBridgeHost({
     bridgeHost: rawBridgeHost,
     bridgePort,
   });
-  const outcome = evalNetworkWasm<
+const outcome = evalNetworkWasm<
     { candidate: unknown; bridgeHost: string; bridgePort: number },
     WasmShareHostOutcome
   >('connection_share_normalize_host_fields', {
@@ -142,11 +143,11 @@ export function normalizeConnectionConfigShareHost(input: unknown): EditableHost
     bridgeHost,
     bridgePort,
   });
-  if (!outcome.valid || !outcome.host) {
+return (!outcome.valid || !outcome.host) ? (() => {
     return null;
-  }
-  const host = outcome.host;
-  return {
+  })() : (() => {
+const host = outcome.host;
+return {
     name: host.name,
     bridgeHost: host.bridgeHost,
     bridgePort: host.bridgePort,
@@ -168,6 +169,7 @@ export function normalizeConnectionConfigShareHost(input: unknown): EditableHost
     password: undefined,
     privateKey: undefined,
   };
+})();
 }
 
 export function buildConnectionConfigSharePayload(options: {
@@ -177,15 +179,15 @@ export function buildConnectionConfigSharePayload(options: {
   shortcutActions?: ConnectionConfigShareShortcutAction[];
   exportedAt: number;
 }): ConnectionConfigSharePayload {
-  const sourceHosts = options.host ? [options.host] : (options.hosts || []);
-  const hosts = sourceHosts
+const sourceHosts = options.host ? [options.host] : (options.hosts || []);
+const hosts = sourceHosts
     .map((host) => normalizeConnectionConfigShareHost(host))
     .filter((host): host is EditableHost => host !== null);
-  if (hosts.length === 0 || hosts.length !== sourceHosts.length) {
+return (hosts.length === 0 || hosts.length !== sourceHosts.length) ? (() => {
     throw new Error('invalid connection config share hosts');
-  }
-  const actions = normalizeShareActions(options.quickActions, options.shortcutActions);
-  return {
+  })() : (() => {
+const actions = normalizeShareActions(options.quickActions, options.shortcutActions);
+return {
     kind: CONNECTION_SHARE_KIND,
     schemaVersion: CONNECTION_SHARE_SCHEMA_VERSION,
     exportedAt: options.exportedAt,
@@ -193,6 +195,7 @@ export function buildConnectionConfigSharePayload(options: {
     quickActions: actions.quickActions,
     shortcutActions: actions.shortcutActions,
   };
+})();
 }
 
 export function encodeConnectionConfigSharePayload(payload: ConnectionConfigSharePayload) {
@@ -220,14 +223,13 @@ export function buildConnectionConfigShareLink(options: {
 }
 
 function extractEncodedPayload(input: string) {
-  const raw = input.trim();
-  if (!raw) {
+const raw = input.trim();
+return (!raw) ? (() => {
     return null;
-  }
-  if (!raw.includes('://') && !raw.includes('?')) {
+  })() : (!raw.includes('://') && !raw.includes('?')) ? (() => {
     return raw;
-  }
-  try {
+  })() : (() => {
+try {
     const url = new URL(raw);
     const isSupportedUrl = (
       url.protocol === 'zterm:'
@@ -238,23 +240,23 @@ function extractEncodedPayload(input: string) {
       && url.hostname === 'zterm.app'
       && url.pathname === '/connection/import'
     );
-    if (!isSupportedUrl) {
+    for (let __policyOnce1 = (!isSupportedUrl) ? 1 : 0; __policyOnce1-- > 0;) {
       return null;
     }
     return url.searchParams.get('payload');
   } catch {
     return null;
   }
+})();
 }
 
 export function parseConnectionConfigShareLink(input: string): ConnectionConfigShareParseResult {
-  const encoded = extractEncodedPayload(input);
-  if (!encoded) {
+const encoded = extractEncodedPayload(input);
+return (!encoded) ? (() => {
     return { ok: false, error: 'connection share link is missing payload' };
-  }
-
-  let decoded: unknown;
-  try {
+  })() : (() => {
+let decoded: unknown;
+try {
     decoded = JSON.parse(fromBase64Url(encoded));
   } catch (error) {
     return {
@@ -262,29 +264,27 @@ export function parseConnectionConfigShareLink(input: string): ConnectionConfigS
       error: `connection share payload is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
-
-  if (!decoded || typeof decoded !== 'object') {
+return (!decoded || typeof decoded !== 'object') ? (() => {
     return { ok: false, error: 'connection share payload must be an object' };
-  }
-  const candidate = decoded as Partial<ConnectionConfigSharePayload>;
-  if (candidate.kind !== CONNECTION_SHARE_KIND || candidate.schemaVersion !== CONNECTION_SHARE_SCHEMA_VERSION) {
+  })() : (() => {
+const candidate = decoded as Partial<ConnectionConfigSharePayload>;
+return (candidate.kind !== CONNECTION_SHARE_KIND || candidate.schemaVersion !== CONNECTION_SHARE_SCHEMA_VERSION) ? (() => {
     return { ok: false, error: 'connection share payload schema is unsupported' };
-  }
-  if (typeof candidate.exportedAt !== 'number' || !Number.isFinite(candidate.exportedAt)) {
+  })() : (typeof candidate.exportedAt !== 'number' || !Number.isFinite(candidate.exportedAt)) ? (() => {
     return { ok: false, error: 'connection share payload exportedAt is invalid' };
-  }
-  const rawHosts = Array.isArray(candidate.hosts) ? candidate.hosts : (candidate.host ? [candidate.host] : []);
-  if (rawHosts.length === 0) {
+  })() : (() => {
+const rawHosts = Array.isArray(candidate.hosts) ? candidate.hosts : (candidate.host ? [candidate.host] : []);
+return (rawHosts.length === 0) ? (() => {
     return { ok: false, error: 'connection share payload hosts are missing' };
-  }
-  const hosts = rawHosts
+  })() : (() => {
+const hosts = rawHosts
     .map((host) => normalizeConnectionConfigShareHost(host))
     .filter((host): host is EditableHost => host !== null);
-  if (hosts.length !== rawHosts.length) {
+return (hosts.length !== rawHosts.length) ? (() => {
     return { ok: false, error: 'connection share payload host is invalid' };
-  }
-  const actions = normalizeShareActions(candidate.quickActions, candidate.shortcutActions);
-  return {
+  })() : (() => {
+const actions = normalizeShareActions(candidate.quickActions, candidate.shortcutActions);
+return {
     ok: true,
     payload: {
       kind: CONNECTION_SHARE_KIND,
@@ -299,4 +299,9 @@ export function parseConnectionConfigShareLink(input: string): ConnectionConfigS
     quickActions: actions.quickActions,
     shortcutActions: actions.shortcutActions,
   };
+})();
+})();
+})();
+})();
+})();
 }

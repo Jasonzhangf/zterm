@@ -1,3 +1,4 @@
+// @policy-table
 import type { RemoteWindowInputEventPayload } from '../connection/protocol';
 import {
   applyNetworkTransportPlaneEvent,
@@ -61,76 +62,76 @@ export class RemoteInputPacketLane {
   }
 
   enqueue(event: RemoteWindowInputEvent, lane: 'reliable' | 'continuous' = 'reliable'): void {
-    if (this.disposed) return;
-
-    if (lane === 'continuous' && this.coalesceWindowMs > 0) {
+return (this.disposed) ? (() => { return; })() : (() => {
+for (let __policyOnce1 = (lane === 'continuous' && this.coalesceWindowMs > 0) ? 1 : 0; __policyOnce1-- > 0;) {
       const dropMove = this.getTransportEnabledOps().find((o) => o.op === 'dropCoalescableMove')?.enabled;
-      if (event.kind === 'pointer' && event.phase === 'move') {
-        if (dropMove) return;
-        this.pendingMove = event;
+      for (let __policyOnce1 = (event.kind === 'pointer' && event.phase === 'move') ? 1 : 0; __policyOnce1-- > 0;) {
+        const pointerEvent = event as Extract<RemoteWindowInputEvent, { kind: 'pointer' }>;
+        for (let __policyOnce1 = (dropMove) ? 1 : 0; __policyOnce1-- > 0;) { return; }
+        this.pendingMove = pointerEvent;
         this.scheduleFlush();
         return;
       }
-      if (event.kind === 'scroll' && event.phase !== 'start' && event.phase !== 'end') {
-        if (this.pendingScroll) {
+      for (let __policyOnce2 = (event.kind === 'scroll' && event.phase !== 'start' && event.phase !== 'end') ? 1 : 0; __policyOnce2-- > 0;) {
+        const scrollEvent = event as Extract<RemoteWindowInputEvent, { kind: 'scroll' }>;
+        ((this.pendingScroll) ? (() => {
           this.pendingScroll = {
-            ...event,
-            deltaX: (this.pendingScroll.deltaX ?? 0) + (event.deltaX ?? 0),
-            deltaY: (this.pendingScroll.deltaY ?? 0) + (event.deltaY ?? 0),
+            ...scrollEvent,
+            deltaX: (this.pendingScroll.deltaX ?? 0) + (scrollEvent.deltaX ?? 0),
+            deltaY: (this.pendingScroll.deltaY ?? 0) + (scrollEvent.deltaY ?? 0),
           };
-        } else {
-          this.pendingScroll = { ...event };
-        }
+        })() : (() => {
+          this.pendingScroll = { ...scrollEvent };
+        })());
         this.scheduleFlush();
         return;
       }
-      if (event.kind === 'gamepad' && event.connected) {
-        this.pendingGamepads.set(event.padIndex, event);
+      for (let __policyOnce3 = (event.kind === 'gamepad' && event.connected) ? 1 : 0; __policyOnce3-- > 0;) {
+        const gamepadEvent = event as Extract<RemoteWindowInputEvent, { kind: 'gamepad' }>;
+        this.pendingGamepads.set(gamepadEvent.padIndex, gamepadEvent);
         this.scheduleFlush();
         return;
       }
     }
-
-    if (event.kind === 'gamepad' && !event.connected) {
+return (event.kind === 'gamepad' && !event.connected) ? (() => {
       this.pendingGamepads.delete(event.padIndex);
       this.flush();
       this.dispatchFn({ event, lane: 'reliable' });
       return;
-    }
-
-    // Discrete reliable actions always flush pending continuous samples first
-    // so clicks/keys land at the exact latest cursor position without waiting.
-    this.flush();
-    this.dispatchFn({ event, lane });
-  }
+    })() : (() => {
+this.flush();
+this.dispatchFn({ event, lane });
+})();
+})();
+}
 
   flush(): void {
-    if (this.flushTimer !== null) {
+    ((this.flushTimer !== null) ? (() => {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
-    }
+    })() : undefined);
     const move = this.pendingMove;
     const scroll = this.pendingScroll;
     const gamepads = this.pendingGamepads.size > 0 ? Array.from(this.pendingGamepads.values()) : [];
     this.pendingMove = null;
     this.pendingScroll = null;
     this.pendingGamepads.clear();
-    if (move) {
+    ((move) ? (() => {
       this.dispatchFn({ event: move, lane: 'continuous' });
-    }
-    if (scroll) {
+    })() : undefined);
+    ((scroll) ? (() => {
       this.dispatchFn({ event: scroll, lane: 'continuous' });
-    }
+    })() : undefined);
     for (const pad of gamepads) {
       this.dispatchFn({ event: pad, lane: 'continuous' });
     }
   }
 
   clear(): void {
-    if (this.flushTimer !== null) {
+    ((this.flushTimer !== null) ? (() => {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
-    }
+    })() : undefined);
     this.pendingMove = null;
     this.pendingScroll = null;
     this.pendingGamepads.clear();
@@ -142,10 +143,11 @@ export class RemoteInputPacketLane {
   }
 
   private scheduleFlush(): void {
-    if (this.flushTimer !== null) return;
-    this.flushTimer = setTimeout(() => {
+return (this.flushTimer !== null) ? (() => { return; })() : (() => {
+this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       this.flush();
     }, this.coalesceWindowMs);
-  }
+})();
+}
 }

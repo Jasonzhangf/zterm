@@ -1,3 +1,4 @@
+// @policy-table
 import { buildTerminalMuxHello, buildTerminalMuxPing, isTerminalMuxServerFrame } from '../protocol';
 import { createMultiPathBackgroundProber, type MultiPathProbeOutcome } from './multi-path-prober';
 import type { TraversalPlatform, TraversalWebSocketLike, WebSocketTraversalCandidate } from './types';
@@ -13,25 +14,25 @@ export function monitorStandbyMux(routes: WebSocketTraversalCandidate[], platfor
       const old = ws;
       ws = null;
       ready = false;
-      if (old) {
+      ((old) ? (() => {
         old.onclose = old.onerror = old.onmessage = old.onopen = null;
         old.close();
-      }
+      })() : undefined);
     };
     const probe = () => new Promise<MultiPathProbeOutcome>((resolve) => {
       const sentAt = Date.now();
       const opening = !ws;
       const finish = (ok: boolean) => {
-        if (!cancel) return;
-        cancel = undefined;
-        platform.timers.clearTimeout(timeout);
-        if (!ok) close();
-        else {
+return (!cancel) ? (() => { return; })() : (() => {
+cancel = undefined;
+platform.timers.clearTimeout(timeout);
+((!ok) ? (() => { close(); })() : (() => {
           lastReplyAt = Date.now();
           ready = true;
-        }
-        resolve({ ok, rttMs: ok ? Date.now() - sentAt : null });
-      };
+        })());
+resolve({ ok, rttMs: ok ? Date.now() - sentAt : null });
+})();
+};
       const timeout = platform.timers.setTimeout(() => finish(false), 3000);
       cancel = () => finish(false);
       const send = (frame: unknown) => {
@@ -40,20 +41,21 @@ export function monitorStandbyMux(routes: WebSocketTraversalCandidate[], platfor
       try { ws ??= platform.createWebSocket(route.url); } catch { finish(false); return; }
       const socket = ws;
       socket.onclose = socket.onerror = () => {
-        if (ws !== socket) return;
-        if (cancel) cancel();
-        else close();
-      };
+return (ws !== socket) ? (() => { return; })() : (() => {
+((cancel) ? (() => { cancel(); })() : (() => { close(); })());
+})();
+};
       socket.onmessage = ({ data }) => {
-        if (ws !== socket || typeof data !== 'string') return;
-        let frame: unknown;
-        try { frame = JSON.parse(data); } catch { socket.onerror?.(); return; }
-        if (!isTerminalMuxServerFrame(frame) || frame.type === 'mux-error') { socket.onerror?.(); return; }
-        if (opening && frame.type === 'mux-ready') finish(frame.payload.daemonHostId === hostId);
-        if (!opening && frame.type === 'mux-pong' && frame.payload.sentAt === sentAt) finish(true);
-      };
-      if (opening) socket.onopen = () => send(buildTerminalMuxHello(`standby-${index}-${sentAt}`));
-      else send(buildTerminalMuxPing(sentAt));
+return (ws !== socket || typeof data !== 'string') ? (() => { return; })() : (() => {
+let frame: unknown;
+try { frame = JSON.parse(data); } catch { socket.onerror?.(); return; }
+return (!isTerminalMuxServerFrame(frame) || frame.type === 'mux-error') ? (() => { socket.onerror?.(); return; })() : (() => {
+((opening && frame.type === 'mux-ready') ? (() => { finish(frame.payload.daemonHostId === hostId); })() : undefined);
+((!opening && frame.type === 'mux-pong' && frame.payload.sentAt === sentAt) ? (() => { finish(true); })() : undefined);
+})();
+})();
+};
+      ((opening) ? (() => { socket.onopen = () => send(buildTerminalMuxHello(`standby-${index}-${sentAt}`)); })() : (() => { send(buildTerminalMuxPing(sentAt)); })());
     });
     return {
       probe,

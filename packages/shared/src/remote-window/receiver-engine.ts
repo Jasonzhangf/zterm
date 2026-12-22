@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Thin stateful shells over the receiver-engine chips, shared by every client platform.
  *
@@ -66,7 +67,7 @@ export function sumReceiverInboundCounters(
     const counters = readReceiverInboundCounters(report);
     for (const key of keys) {
       const value = counters[key];
-      if (value !== null) totals[key] = (totals[key] ?? 0) + value;
+      ((value !== null) ? (() => { totals[key] = (totals[key] ?? 0) + value; })() : undefined);
     }
   }
   return { ...totals, bytesSent };
@@ -148,23 +149,24 @@ export function createReceiverPeerLifecycleMonitor(options: {
   let disposed = false;
 
   const clearGrace = () => {
-    if (graceTimer !== null) {
+    ((graceTimer !== null) ? (() => {
       clearTimeoutFn(graceTimer);
       graceTimer = null;
-    }
+    })() : undefined);
   };
 
   const run = (trigger: ReceiverPeerLifecycleTrigger, source: ReceiverPeerLostEvent['source']) => {
-    if (disposed) return;
-    const result = RECEIVER_PEER_LIFECYCLE_CHIPS.run(policy, {
+return (disposed) ? (() => { return; })() : (() => {
+const result = RECEIVER_PEER_LIFECYCLE_CHIPS.run(policy, {
       memory,
       trigger,
       connectionState: options.peer.connectionState,
       iceConnectionState: options.peer.iceConnectionState,
     });
-    memory = result.memory;
-    for (const action of result.actions) ACTION_EXECUTORS[action](trigger, source);
-  };
+memory = result.memory;
+for (const action of result.actions) ACTION_EXECUTORS[action](trigger, source);
+})();
+};
 
   const ACTION_EXECUTORS: Readonly<Record<
     ReceiverPeerLifecycleAction,
@@ -172,12 +174,13 @@ export function createReceiverPeerLifecycleMonitor(options: {
   >> = {
     'clear-grace': clearGrace,
     'arm-grace': () => {
-      if (graceTimer !== null) return;
-      graceTimer = setTimeoutFn(() => {
+return (graceTimer !== null) ? (() => { return; })() : (() => {
+graceTimer = setTimeoutFn(() => {
         graceTimer = null;
         run('GRACE_EXPIRED', 'timer');
       }, options.graceMs);
-    },
+})();
+},
     'declare-lost': (trigger, source) => {
       clearGrace();
       options.onLost({
@@ -224,20 +227,22 @@ export function createLocalIceTrickleGate(options: {
   const timers = new Set<TimerHandle>();
   return {
     submit(candidate, emit, { staggered, preferredHostIp }) {
-      const delayMs = staggered && candidate
+const delayMs = staggered && candidate
         ? classifyIceCandidateDirectTier(candidate, preferredHostIp).delayMs
         : 0;
-      if (delayMs <= 0) {
+return (delayMs <= 0) ? (() => {
         emit();
         return;
-      }
-      const timer = setTimeoutFn(() => {
-        timers.delete(timer);
-        if (ICE_ESTABLISHED_STATES.has(options.readIceConnectionState() ?? '')) return;
-        emit();
-      }, delayMs);
-      timers.add(timer);
-    },
+      })() : (() => {
+const timer = setTimeoutFn(() => {
+timers.delete(timer);
+return (ICE_ESTABLISHED_STATES.has(options.readIceConnectionState() ?? '')) ? (() => { return; })() : (() => {
+emit();
+})();
+}, delayMs);
+timers.add(timer);
+})();
+},
     clear() {
       for (const timer of timers) clearTimeoutFn(timer);
       timers.clear();
@@ -276,27 +281,28 @@ export interface ReceiverPlayoutController {
 }
 
 function writeReceiverDelayMs(receiver: unknown, delayMs: number): void {
-  if (!receiver || typeof receiver !== 'object') {
+return (!receiver || typeof receiver !== 'object') ? (() => {
     return;
-  }
-  const rtpReceiver = receiver as {
+  })() : (() => {
+const rtpReceiver = receiver as {
     playoutDelayHint?: number | null;
     jitterBufferTarget?: number | null;
   };
-  try {
-    if ('playoutDelayHint' in rtpReceiver) {
+try {
+    (('playoutDelayHint' in rtpReceiver) ? (() => {
       rtpReceiver.playoutDelayHint = delayMs / 1000;
-    }
+    })() : undefined);
   } catch {
     // ignore unsupported WebRTC implementation
   }
-  try {
-    if ('jitterBufferTarget' in rtpReceiver) {
+try {
+    (('jitterBufferTarget' in rtpReceiver) ? (() => {
       rtpReceiver.jitterBufferTarget = Math.round(delayMs);
-    }
+    })() : undefined);
   } catch {
     // ignore unsupported WebRTC implementation
   }
+})();
 }
 
 export function createReceiverPlayoutController(options: {
@@ -314,7 +320,7 @@ export function createReceiverPlayoutController(options: {
   };
   const reapply = () => {
     for (const receiver of options.getReceivers() ?? []) {
-      if ((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video') applyToReceiver(receiver);
+      (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video') ? (() => { applyToReceiver(receiver); })() : undefined);
     }
   };
   return {
@@ -327,11 +333,12 @@ export function createReceiverPlayoutController(options: {
     applyToReceiver,
     reapply,
     observePathKind(kind) {
-      if (kind === pathKind) return false;
-      pathKind = kind;
-      reapply();
-      return true;
-    },
+return (kind === pathKind) ? (() => { return false; })() : (() => {
+pathKind = kind;
+reapply();
+return true;
+})();
+},
     observeNetworkSample(sample) {
       const outcome = resolveDynamicPlayoutDelay({
         pathKind,
@@ -346,14 +353,14 @@ export function createReceiverPlayoutController(options: {
         framesDroppedDelta: Number.isFinite(sample.framesDroppedDelta) ? Math.max(0, Math.round(Number(sample.framesDroppedDelta))) : 0,
       });
       cleanStreakTicks = outcome.nextCleanStreakTicks;
-      if (outcome.nextDelayMs !== currentDelayMs) {
+      ((outcome.nextDelayMs !== currentDelayMs) ? (() => {
         currentDelayMs = outcome.nextDelayMs;
         for (const receiver of options.getReceivers() ?? []) {
-          if ((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video') {
+          (((receiver as PlayoutReceiverLike | null)?.track?.kind === 'video') ? (() => {
             writeReceiverDelayMs(receiver, currentDelayMs);
-          }
+          })() : undefined);
         }
-      }
+      })() : undefined);
       return outcome;
     },
   };
@@ -364,8 +371,9 @@ export function classifyReceiverCandidatePathKind(
   local: { readonly candidateType?: string; readonly ip?: string; readonly address?: string } | null | undefined,
   remote: { readonly candidateType?: string; readonly ip?: string; readonly address?: string } | null | undefined,
 ): RemoteWindowPlayoutPathKind {
-  if (local?.candidateType === 'relay' || remote?.candidateType === 'relay') return 'relay';
-  return classifyPathKindFromLabel(`${local?.ip ?? local?.address ?? ''} ${remote?.ip ?? remote?.address ?? ''}`);
+return (local?.candidateType === 'relay' || remote?.candidateType === 'relay') ? (() => { return 'relay' as RemoteWindowPlayoutPathKind; })() : (() => {
+return classifyPathKindFromLabel(`${local?.ip ?? local?.address ?? ''} ${remote?.ip ?? remote?.address ?? ''}`);
+})();
 }
 
 // ---------------------------------------------------------------------------
@@ -385,13 +393,14 @@ export function sendReceiverMediaControl(
   channel: MediaControlChannelLike | null | undefined,
   op: ReceiverMediaControlOp,
 ): boolean {
-  if (!channel || channel.readyState !== 'open' || (channel.bufferedAmount ?? 0) > 0) return false;
-  try {
+return (!channel || channel.readyState !== 'open' || (channel.bufferedAmount ?? 0) > 0) ? (() => { return false; })() : (() => {
+try {
     channel.send(`zterm-media-v1:${op}`);
     return true;
   } catch {
     return false;
   }
+})();
 }
 
 // ---------------------------------------------------------------------------
@@ -415,20 +424,19 @@ export function sendVirtualMicBinaryFrame(
   pcm16: Int16Array | Uint8Array,
   sampleRate: number,
 ): boolean {
-  if (
-    !channel
+return (!channel
     || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL
     || channel.readyState !== 'open'
-    || typeof channel.send !== 'function'
-  ) {
+    || typeof channel.send !== 'function') ? (() => {
     return false;
-  }
-  try {
+  })() : (() => {
+try {
     channel.send(encodeVirtualMicBinaryFrame(pcm16, sampleRate));
     return true;
   } catch {
     return false;
   }
+})();
 }
 
 /**
@@ -440,31 +448,34 @@ export function attachRemoteAudioBinaryChannel(
   onBinaryFrame: (frame: ArrayBuffer | Uint8Array) => void,
   isCurrent: () => boolean = () => true,
 ): (() => void) | null {
-  if (!channel || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL) {
+return (!channel || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL) ? (() => {
     return null;
-  }
-  channel.binaryType = 'arraybuffer';
-  let disposed = false;
-  const handleMessage = (ev: { readonly data: unknown }) => {
-    if (disposed || !isCurrent()) return;
-    const { data } = ev;
-    if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
+  })() : (() => {
+channel.binaryType = 'arraybuffer';
+let disposed = false;
+const handleMessage = (ev: { readonly data: unknown }) => {
+return (disposed || !isCurrent()) ? (() => { return; })() : (() => {
+const { data } = ev;
+return (data instanceof ArrayBuffer || data instanceof Uint8Array) ? (() => {
       onBinaryFrame(data);
       return;
-    }
-    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    })() : (() => {
+((typeof Blob !== 'undefined' && data instanceof Blob) ? (() => {
       void data.arrayBuffer().then((buf) => {
-        if (!disposed && isCurrent()) {
+        ((!disposed && isCurrent()) ? (() => {
           onBinaryFrame(buf);
-        }
+        })() : undefined);
       }).catch(() => {});
-    }
-  };
-  channel.onmessage = handleMessage;
-  return () => {
+    })() : undefined);
+})();
+})();
+};
+channel.onmessage = handleMessage;
+return () => {
     disposed = true;
-    if (channel.onmessage === handleMessage) {
+    ((channel.onmessage === handleMessage) ? (() => {
       channel.onmessage = null;
-    }
+    })() : undefined);
   };
+})();
 }

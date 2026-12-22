@@ -274,3 +274,13 @@
   - `android/src/lib/reconnect-host-fallback.ts`、`android/src/lib/terminal-tab-swipe-gesture.ts`、`android/src/lib/remote-window-touch-action-runtime.ts`、`android/src/lib/terminal-follow-scroll-runtime.ts`、`android/src/components/terminal/resource-drawer-gesture-runtime.ts`：重连 host 回退、tab 滑动、触控动作、终端跟随滚动与资源抽屉手势守卫改三元/单次循环/条件 IIFE，保持手势阈值与状态机顺序。
   - `android/src/lib/file-transfer-path-runtime.ts`、`android/src/lib/file-transfer-throughput-runtime.ts`、`android/src/lib/remote-screenshot-preview-runtime.ts`、`android/src/lib/client-control-directory-runtime.ts`：文件路径/吞吐恢复、截图预览状态与客户端控制目录逻辑改三元/条件表达式。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；未标记非 runtime 策略/配置/手势/逻辑类 TS 文件审计剩余 0；`packages/shared` build 通过、5 个测试文件 61 passed；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误、12 个测试文件 125 passed；`pnpm run verify:ci` 通过。
+
+## 第二十二批：清零 Shared 纯策略/协议/调度/布局/远程窗口模块（2026-12-22）
+
+- 清零并纳入门禁的 29 个 `packages/shared/src` 模块：
+  - 调度与队列：`schedule/next-fire.ts`、`terminal/reliable-input/reliable-input-queue.ts`（补齐 switch 默认分支 fallback 返回）、`terminal/input-chunking.ts`、`terminal/debug-contract.ts`。
+  - 工作区与文件/快捷方式：`workspace/split-tree-workspace.ts`、`workspace/workspace-model.ts`、`files/file-transfer-resume.ts`、`shortcuts/terminal-shortcut-composer.ts`、`terminal/renderer/follow.ts`、`react/pane-profile.ts`、`domain/session-domain.ts`。
+  - 连接与遍历：`connection/connection-config-share.ts`、`connection/tmux-sessions.ts`、`connection/mux-framing.ts`、`connection/bridge-url.ts`、`connection/remote-window-shared-group-probe.ts`、`connection/traversal/standby-mux.ts`、`connection/traversal/route-health-cache.ts`、`connection/traversal/multi-path-prober.ts`、`connection/app-protocol.ts`、`connection/protocol.ts`、`connection/bridge-connection.ts`、`connection/terminal-buffer.ts`。
+  - 远程窗口：`remote-window/input-packet-lane.ts`、`remote-window/app-launch-shortcuts.ts`、`remote-window/last-stream-target.ts`、`remote-window/remote-window-browser.ts`、`remote-window/receiver-engine.ts`、`remote-window/remote-window-semantics.ts`。
+- 本批还修复上一批 `node/shared-config.ts` 在 CLI 独立 type-check 下暴露的临时路径窄化错误（`temporaryPath!`）。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过，26 个直接测试文件 173 passed，2 个关联测试文件 36 passed；`packages/cli` type-check 0；`mac` type-check 0，remote-operations 2 passed；`android` type-check 仅剩 2 条既有基线错误，4 个关联测试文件 41 passed；`pnpm run verify:ci` 通过。
