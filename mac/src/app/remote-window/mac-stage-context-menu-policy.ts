@@ -1,3 +1,4 @@
+// @policy-table
 import { resolveRenderedMediaContentRect } from '@zterm/shared';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 
@@ -68,34 +69,33 @@ export function resolveStageRenderedMediaRect(input: {
   readonly videoWidth: number;
   readonly videoHeight: number;
 }): ViewportClientRect | null {
-  if (
-    input.stageMode === 'cropped-aspect-box'
+  const croppedRect = input.stageMode === 'cropped-aspect-box'
     && input.croppedBoxRect
     && input.croppedBoxRect.width > 0
     && input.croppedBoxRect.height > 0
-  ) {
-    return input.croppedBoxRect;
-  }
-  if (
-    input.surfaceRect
+    ? input.croppedBoxRect
+    : null;
+  const contentRect = input.surfaceRect
     && input.videoRect
     && input.videoWidth > 0
     && input.videoHeight > 0
-  ) {
-    const contentRect = resolveRenderedMediaContentRect(
-      input.surfaceRect,
-      input.videoRect,
-      input.videoWidth,
-      input.videoHeight,
-    );
-    if (contentRect && contentRect.width > 0 && contentRect.height > 0) {
-      return {
+    ? resolveRenderedMediaContentRect(
+        input.surfaceRect,
+        input.videoRect,
+        input.videoWidth,
+        input.videoHeight,
+      )
+    : null;
+  const renderedRect = input.surfaceRect
+    && contentRect
+    && contentRect.width > 0
+    && contentRect.height > 0
+    ? {
         left: input.surfaceRect.left + contentRect.left,
         top: input.surfaceRect.top + contentRect.top,
         width: contentRect.width,
         height: contentRect.height,
-      };
-    }
-  }
-  return null;
+      }
+    : null;
+  return croppedRect ?? renderedRect ?? null;
 }

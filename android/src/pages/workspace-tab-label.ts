@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { WorkspaceContent } from '../lib/types';
 
@@ -23,15 +24,11 @@ const SUBTITLE_SEPARATORS = [' · ', ' — ', ' - '] as const;
 function stripToAppName(raw: string | undefined): string {
   let text = (raw ?? '').trim();
   for (const prefix of VIRTUAL_DISPLAY_PREFIXES) {
-    if (text.startsWith(prefix)) {
-      text = text.slice(prefix.length).trim();
-    }
+    text = text.startsWith(prefix) ? text.slice(prefix.length).trim() : text;
   }
   for (const sep of SUBTITLE_SEPARATORS) {
     const idx = text.indexOf(sep);
-    if (idx > 0) {
-      text = text.slice(0, idx).trim();
-    }
+    text = idx > 0 ? text.slice(0, idx).trim() : text;
   }
   return text;
 }
@@ -46,12 +43,10 @@ export function formatCompactWorkspaceTabLabel(
     kind: isNonTui ? 'non-tui' : 'tui',
     hasOwner: Boolean(isNonTui && owner),
   });
-  if (source === 'owner') {
-    return stripToAppName(owner) || owner;
-  }
-  if (source === 'content-title' && content && content.kind !== 'tui') {
-    const appTitle = stripToAppName(content.title);
-    if (appTitle) return appTitle;
-  }
-  return stripToAppName(fallbackTitle) || fallbackTitle.trim();
+  const appTitle = source === 'content-title' && content && content.kind !== 'tui'
+    ? stripToAppName(content.title)
+    : '';
+  return source === 'owner'
+    ? (stripToAppName(owner) || owner)
+    : appTitle || stripToAppName(fallbackTitle) || fallbackTitle.trim();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceOrdered } from '../workspace/workspace-policy-wasm';
 
 export const PREVIEW_RAIL_LONG_PRESS_MS = 380;
@@ -50,16 +51,15 @@ export function resolvePreviewRailOverscroll(facts: {
     atEnd,
     pullingPositive,
   });
-  if (!edge) {
-    return { edge: null, pullPx: 0, armed: false };
-  }
   const effectiveDelta = Math.max(0, absPrimary - PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX);
   const rawPull = Math.min(PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX, effectiveDelta * 0.42);
-  return {
-    edge,
-    pullPx: rawPull,
-    armed: rawPull >= PREVIEW_RAIL_OVERSCROLL_ARM_PX,
-  };
+  return edge
+    ? {
+        edge,
+        pullPx: rawPull,
+        armed: rawPull >= PREVIEW_RAIL_OVERSCROLL_ARM_PX,
+      }
+    : { edge: null, pullPx: 0, armed: false };
 }
 
 export function resolvePreviewRailReorderTarget(params: {
@@ -69,10 +69,9 @@ export function resolvePreviewRailReorderTarget(params: {
   fromIndex: number;
 }): number {
   const { itemCount, stepPx, pointerTrackOffsetPx, fromIndex } = params;
-  if (itemCount <= 1 || stepPx <= 0 || !Number.isFinite(pointerTrackOffsetPx)) {
-    return Math.max(0, Math.min(Math.max(0, itemCount - 1), fromIndex));
-  }
-  return Math.max(0, Math.min(itemCount - 1, Math.floor(pointerTrackOffsetPx / stepPx)));
+  return itemCount <= 1 || stepPx <= 0 || !Number.isFinite(pointerTrackOffsetPx)
+    ? Math.max(0, Math.min(Math.max(0, itemCount - 1), fromIndex))
+    : Math.max(0, Math.min(itemCount - 1, Math.floor(pointerTrackOffsetPx / stepPx)));
 }
 
 export function reorderArrayItemById<T extends { id: string }>(
@@ -80,15 +79,14 @@ export function reorderArrayItemById<T extends { id: string }>(
   fromId: string,
   toId: string,
 ): T[] {
-  if (fromId === toId) return [...items];
   const fromIndex = items.findIndex((item) => item.id === fromId);
   const toIndex = items.findIndex((item) => item.id === toId);
-  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) {
-    return [...items];
-  }
+  const canMove = fromId !== toId
+    && fromIndex >= 0
+    && toIndex >= 0
+    && fromIndex !== toIndex;
   const next = [...items];
-  const [moved] = next.splice(fromIndex, 1);
-  if (!moved) return [...items];
-  next.splice(toIndex, 0, moved);
-  return next;
+  const [moved] = canMove ? next.splice(fromIndex, 1) : [];
+  moved ? next.splice(toIndex, 0, moved) : undefined;
+  return canMove && moved ? next : [...items];
 }

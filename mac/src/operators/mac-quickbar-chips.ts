@@ -1,3 +1,4 @@
+// @policy-table
 import { REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS, REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS } from '@zterm/shared';
 
 import { evalNetworkWasm } from '@zterm/shared';
@@ -205,11 +206,14 @@ export const MAC_QUICKBAR_DRAG_CHIPS: WasmMacChip<
 // ---------------------------------------------------------------------------
 
 export function keyToDomCode(rawKey: string): string {
-  if (rawKey === ' ') return 'Space';
   const trimmed = rawKey.trim();
-  if (/^[a-zA-Z]$/.test(trimmed)) return `Key${trimmed.toUpperCase()}`;
-  if (/^[0-9]$/.test(trimmed)) return `Digit${trimmed}`;
-  return trimmed;
+  return rawKey === ' '
+    ? 'Space'
+    : /^[a-zA-Z]$/.test(trimmed)
+      ? `Key${trimmed.toUpperCase()}`
+      : /^[0-9]$/.test(trimmed)
+        ? `Digit${trimmed}`
+        : trimmed;
 }
 
 export function formatShortcutDraftLabel(draft: {
@@ -225,7 +229,5 @@ export function formatShortcutDraftLabel(draft: {
 }
 
 export function resolveQuickBarMicBadge(micPending: boolean, micActive: boolean): string | null {
-  if (micPending) return '…';
-  if (micActive) return '开';
-  return null;
+  return micPending ? '…' : micActive ? '开' : null;
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   type AppUpdateOtaState,
   type CompositeChip,
@@ -170,17 +171,16 @@ export const APP_UPDATE_CANDIDATE_PRIORITY_TABLE: readonly AppUpdateCandidatePri
 
 function isTailscaleHostname(hostname: string): boolean {
   const host = hostname.trim().toLowerCase();
-  if (host.endsWith('.ts.net') || host.includes('tailnet')) {
-    return true;
-  }
   const parts = host.split('.').map((part) => Number.parseInt(part, 10));
-  return (
-    parts.length === 4
-    && parts.every((part) => Number.isFinite(part) && part >= 0 && part <= 255)
-    && parts[0] === 100
-    && parts[1] >= 64
-    && parts[1] <= 127
-  );
+  return host.endsWith('.ts.net')
+    || host.includes('tailnet')
+    || (
+      parts.length === 4
+      && parts.every((part) => Number.isFinite(part) && part >= 0 && part <= 255)
+      && parts[0] === 100
+      && parts[1] >= 64
+      && parts[1] <= 127
+    );
 }
 
 export interface AppUpdateCandidatePriorityHotInput {

@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 
 export interface ProportionalRailRect {
@@ -70,10 +71,14 @@ export interface ProportionalPreviewRailResult {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const raiseIf = (condition: boolean, message: string): void => {
+  condition ? (() => { throw new Error(message); })() : undefined;
+};
 
 export function normalizePreviewSourceAspect(raw: number | undefined, fallback = 1): number {
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return fallback;
-  return clamp(raw, 0.35, 3.2);
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+    ? clamp(raw, 0.35, 3.2)
+    : fallback;
 }
 
 export function projectProportionalPreviewRail(params: {
@@ -93,9 +98,10 @@ export function projectProportionalPreviewRail(params: {
     maxSlots = 16,
   } = params;
   const mainIndex = slots.findIndex((slot) => slot.isActive);
-  if (mainIndex < 0 || slots.length < 2 || slots.length > maxSlots) {
-    throw new Error(`A multi-pane focus layout requires one active pane and between 2 and ${maxSlots} slots`);
-  }
+  raiseIf(
+    mainIndex < 0 || slots.length < 2 || slots.length > maxSlots,
+    `A multi-pane focus layout requires one active pane and between 2 and ${maxSlots} slots`,
+  );
 
   const rule = decideWorkspaceExact(PROPORTIONAL_PREVIEW_RAIL_RULES, { mode });
   const width = Math.max(0, stageWidth);
@@ -140,13 +146,13 @@ export function projectProportionalPreviewRail(params: {
     };
   });
 
-  let addButtonRect: ProportionalRailRect | null = null;
-  if (showAddButton && slots.length < maxSlots) {
-    addButtonRect = mode === 'bottom'
-      ? { left: cursor, top: 0, width: rule.addTileLengthPx, height: railThickness }
-      : { left: 0, top: cursor, width: railThickness, height: rule.addTileLengthPx };
-    cursor += rule.addTileLengthPx + gap;
-  }
+  const hasAddButton = showAddButton && slots.length < maxSlots;
+  const addButtonRect: ProportionalRailRect | null = hasAddButton
+    ? (mode === 'bottom'
+        ? { left: cursor, top: 0, width: rule.addTileLengthPx, height: railThickness }
+        : { left: 0, top: cursor, width: railThickness, height: rule.addTileLengthPx })
+    : null;
+  cursor += hasAddButton ? rule.addTileLengthPx + gap : 0;
 
   const contentSpan = Math.max(0, cursor - gap);
   const scrollable = contentSpan > primaryViewport + 1;

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   evalNetworkWasm,
 } from '@zterm/shared';
@@ -188,16 +189,8 @@ export function decideRemoteWindowRenderSurface(
     embedded: facts.embedded,
     landscapeFullscreen: facts.landscapeFullscreen,
   });
-  if (row.suppressAllChromeForPip) {
-    return {
-      surfaceMode: row.surfaceMode, containerStyleKind: row.containerStyleKind, quickBarSuppressed: true,
-      showLockedToolbar: false, showBottomDock: false, showFloatingResizeHandles: false,
-      showDesktopCandidatePill: false, showDesktopCandidateLayer: false, showNetworkHud: false,
-      showCompositeStrip: false, showVirtualMouseCursor: false,
-    };
-  }
   const locked = facts.phase === 'targetLocked';
-  return {
+  const normalOutput: RemoteWindowRenderSurfaceOutput = {
     surfaceMode: row.surfaceMode,
     containerStyleKind: row.containerStyleKind,
     quickBarSuppressed: !facts.embedded && (facts.phase === 'targetEnumerating' || facts.phase === 'pickerOpen' || (locked && facts.mode === 'fullscreen')),
@@ -210,6 +203,13 @@ export function decideRemoteWindowRenderSurface(
     showCompositeStrip: facts.hasCompositeLayout && !facts.hasLockedAppWindowGroup,
     showVirtualMouseCursor: facts.inputModeIsMouse,
   };
+  const pipSuppressedOutput: RemoteWindowRenderSurfaceOutput = {
+    surfaceMode: row.surfaceMode, containerStyleKind: row.containerStyleKind, quickBarSuppressed: true,
+    showLockedToolbar: false, showBottomDock: false, showFloatingResizeHandles: false,
+    showDesktopCandidatePill: false, showDesktopCandidateLayer: false, showNetworkHud: false,
+    showCompositeStrip: false, showVirtualMouseCursor: false,
+  };
+  return row.suppressAllChromeForPip ? pipSuppressedOutput : normalOutput;
 }
 
 // 4. Remote Window Locked Slice & Phase Traits Projection Policy (direct decideWorkspaceExact)

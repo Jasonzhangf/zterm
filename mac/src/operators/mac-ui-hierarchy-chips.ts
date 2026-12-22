@@ -1,3 +1,4 @@
+// @policy-table
 import type { CSSProperties } from 'react';
 
 
@@ -105,8 +106,9 @@ export interface MacPaneMicroHeaderProjection {
 
 function clipText(raw: string, maxChars: number): string {
   const trimmed = raw.trim();
-  if (trimmed.length <= maxChars) return trimmed;
-  return `${trimmed.slice(0, Math.max(4, maxChars - 1))}…`;
+  return trimmed.length <= maxChars
+    ? trimmed
+    : `${trimmed.slice(0, Math.max(4, maxChars - 1))}…`;
 }
 
 export const MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS: WasmMacChip<
