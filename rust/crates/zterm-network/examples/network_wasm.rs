@@ -258,8 +258,11 @@ use zterm_network::shared_remote_window_chips::{
     DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, SharedRemoteWindowValueRequest,
 };
 use zterm_network::host_chips::{
-    host_ios_bridge_binding_chips, host_ios_native_host_admit_bridges_chips, host_windows_remote_access_client_chips, host_windows_workspace_target_admit_chips,
-    DEFAULT_HOST_COLD_POLICY, HostValueRequest,
+    host_ios_bridge_binding_chips, host_ios_native_host_admit_bridges_chips,
+    host_windows_profile_normalize_chips, host_windows_profile_validate_chips,
+    host_windows_remote_access_client_chips, host_windows_workspace_close_plan_chips,
+    host_windows_workspace_move_plan_chips, host_windows_workspace_open_plan_chips,
+    host_windows_workspace_target_admit_chips, DEFAULT_HOST_COLD_POLICY, HostValueRequest,
 };
 use zterm_network::android_workspace_chips::{
     android_remote_window_recovery_decide_chips,
@@ -2916,6 +2919,31 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "windows.remote_access_client" => {
             let r: HostValueRequest = parse(req)?;
             let out: serde_json::Value = host_windows_remote_access_client_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "windows.profile.normalize" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_windows_profile_normalize_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "windows.profile.validate" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_windows_profile_validate_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "windows.workspace.open_plan" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_windows_workspace_open_plan_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "windows.workspace.close_plan" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_windows_workspace_close_plan_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "windows.workspace.move_plan" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_windows_workspace_move_plan_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
             to_json(&out)
         }
         "ios.native_host.admit_bridges" => {

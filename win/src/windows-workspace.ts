@@ -12,6 +12,13 @@ import {
   type WorkspaceState,
 } from '@zterm/shared';
 import type { WindowsTerminalTarget } from './windows-terminal-session';
+import {
+  WINDOWS_WORKSPACE_CLOSE_PLAN_CHIP,
+  WINDOWS_WORKSPACE_MOVE_PLAN_CHIP,
+  WINDOWS_WORKSPACE_OPEN_PLAN_CHIP,
+} from './operators/workspace-target-chips';
+
+const WINDOWS_WORKSPACE_PLAN_TABLE = Object.freeze({});
 
 export interface WindowsWorkspaceTab {
   id: string;
@@ -93,10 +100,13 @@ export function openWindowsWorkspaceTab(
 ): WindowsWorkspaceState {
   const tab = createWindowsTargetTab(target);
   return updateWorkspacePane(workspace, workspace.activePaneId, (pane) => {
-    const replaceEmpty = pane.tabs.length === 1 && pane.tabs[0]?.target === null;
+    const plan = WINDOWS_WORKSPACE_OPEN_PLAN_CHIP.run(WINDOWS_WORKSPACE_PLAN_TABLE, {
+      tabCount: pane.tabs.length,
+      firstTargetNull: pane.tabs[0]?.target === null,
+    });
     return {
       ...pane,
-      tabs: replaceEmpty ? [tab] : [...pane.tabs, tab],
+      tabs: plan.replaceEmpty ? [tab] : [...pane.tabs, tab],
       activeTabId: tab.id,
     };
   });
@@ -128,10 +138,13 @@ export function openWindowsWorkspaceTabInPane(
   if (!pane) return workspace;
   const tab = createWindowsTargetTab(target);
   const next = updateWorkspacePane(workspace, pane.id, (current) => {
-    const replaceEmpty = current.tabs.length === 1 && current.tabs[0]?.target === null;
+    const plan = WINDOWS_WORKSPACE_OPEN_PLAN_CHIP.run(WINDOWS_WORKSPACE_PLAN_TABLE, {
+      tabCount: current.tabs.length,
+      firstTargetNull: current.tabs[0]?.target === null,
+    });
     return {
       ...current,
-      tabs: replaceEmpty ? [tab] : [...current.tabs, tab],
+      tabs: plan.replaceEmpty ? [tab] : [...current.tabs, tab],
       activeTabId: tab.id,
     };
   });
@@ -175,16 +188,25 @@ export function moveWindowsWorkspaceTab(
   tabId: string,
   targetPaneId: string,
 ): WindowsWorkspaceState {
-  if (sourcePaneId === targetPaneId) return workspace;
   const sourcePane = workspace.panes.find((candidate) => candidate.id === sourcePaneId);
   const targetPane = workspace.panes.find((candidate) => candidate.id === targetPaneId);
   const tab = sourcePane?.tabs.find((candidate) => candidate.id === tabId);
-  if (!sourcePane || !targetPane || !tab) return workspace;
-  if (!tab.target) return workspace;
+  const remainingSource = sourcePane?.tabs.filter((candidate) => candidate.id !== tabId) ?? [];
+  const plan = WINDOWS_WORKSPACE_MOVE_PLAN_CHIP.run(WINDOWS_WORKSPACE_PLAN_TABLE, {
+    samePane: sourcePaneId === targetPaneId,
+    sourceFound: sourcePane !== undefined,
+    targetFound: targetPane !== undefined,
+    tabFound: tab !== undefined,
+    tabHasTarget: tab?.target != null,
+    remainingSourceCount: remainingSource.length,
+    targetTabCount: targetPane?.tabs.length ?? 0,
+    targetFirstTabIsEmpty: targetPane?.tabs.length === 1 && targetPane.tabs[0]?.target === null,
+  });
+  if (!plan.allowed || !tab) return workspace;
 
   let next = updateWorkspacePane(workspace, sourcePaneId, (current) => {
     const remaining = current.tabs.filter((candidate) => candidate.id !== tabId);
-    if (remaining.length === 0) {
+    if (plan.sourceNeedsEmpty) {
       const empty = createWindowsEmptyTab();
       return { ...current, tabs: [empty], activeTabId: empty.id };
     }
@@ -195,9 +217,7 @@ export function moveWindowsWorkspaceTab(
     };
   });
   next = updateWorkspacePane(next, targetPaneId, (current) => {
-    const tabs = current.tabs.length === 1 && current.tabs[0]?.target === null
-      ? [tab]
-      : [...current.tabs, tab];
+    const tabs = plan.replaceTargetEmpty ? [tab] : [...current.tabs, tab];
     return { ...current, tabs, activeTabId: tab.id };
   });
   return setActivePane(next, targetPaneId);
@@ -216,9 +236,13 @@ export function closeWindowsWorkspaceTab(
   return updateWorkspacePane(workspace, paneId, (current) => {
     const index = current.tabs.findIndex((tab) => tab.id === tabId);
     const tabs = current.tabs.filter((tab) => tab.id !== tabId);
-    const activeTabId = current.activeTabId === tabId
-      ? tabs[Math.min(index, tabs.length - 1)]!.id
-      : current.activeTabId;
+    const plan = WINDOWS_WORKSPACE_CLOSE_PLAN_CHIP.run(WINDOWS_WORKSPACE_PLAN_TABLE, {
+      paneTabCount: current.tabs.length,
+      closingActive: current.activeTabId === tabId,
+      closingIndex: index,
+      remainingCount: tabs.length,
+    });
+    const activeTabId = plan.nextActiveIndex >= 0 ? tabs[plan.nextActiveIndex]!.id : current.activeTabId;
     return { ...current, tabs, activeTabId };
   });
 }

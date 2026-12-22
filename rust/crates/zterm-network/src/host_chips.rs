@@ -132,3 +132,140 @@ pub fn host_ios_bridge_binding_chips() -> impl CompositeChip<HostColdPolicy, Hos
         Chip::new("verify_host_transport", "bridge_checked", "verified_pair", Effect::Pure, decide_ios_bridge_binding),
     ])
 }
+
+fn prepare_windows_profile(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let fallback_id = js(&r.table, "fallbackId");
+    let id = sel(js(&r.input, "id").is_empty(), fallback_id, js(&r.input, "id"));
+    let raw_name = js(&r.input, "name");
+    let name = sel(raw_name.trim().is_empty(), js(&r.table, "defaultName"), raw_name.trim().to_string());
+    let host = js(&r.input, "bridgeHost").trim().to_string();
+    let port = jf(&r.input, "bridgePort");
+    let max_port = jf(&r.table, "maxPort");
+    let port_ok = port > 0.0 && port <= max_port;
+    let bridge_port = sel(port_ok, port.floor() as i64, jf(&r.table, "defaultPort") as i64);
+    let raw_token = js(&r.input, "authToken");
+    let auth_token = sel(raw_token.is_empty(), Value::Null, json!(raw_token));
+    Ok(json!({
+        "id": id,
+        "name": name,
+        "bridgeHost": host,
+        "bridgePort": bridge_port,
+        "authToken": auth_token,
+        "sessionName": js(&r.input, "sessionName").trim(),
+    }))
+}
+fn finalize_windows_profile(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({
+        "id": f["id"],
+        "name": f["name"],
+        "bridgeHost": f["bridgeHost"],
+        "bridgePort": f["bridgePort"],
+        "authToken": f["authToken"],
+        "sessionName": f["sessionName"],
+    }))
+}
+
+#[compile_chips(typed)]
+pub fn host_windows_profile_normalize_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("windows.profile.normalize", "profile_request", "normalized_profile", [
+        Chip::new("normalize_profile_fields", "profile_request", "profile_fields", Effect::Pure, prepare_windows_profile),
+        Chip::new("assemble_normalized_profile", "profile_fields", "normalized_profile", Effect::Pure, finalize_windows_profile),
+    ])
+}
+
+fn inspect_windows_profile_validation(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let host_blank = js(&r.input, "bridgeHost").trim().is_empty();
+    let port = jf(&r.input, "bridgePort");
+    let min_port = jf(&r.table, "minPort");
+    let max_port = jf(&r.table, "maxPort");
+    let port_ok = port.fract() == 0.0 && port >= min_port && port <= max_port;
+    let session_blank = js(&r.input, "sessionName").trim().is_empty();
+    let code = sel(host_blank, "host", sel(!port_ok, "port", sel(session_blank, "session", "")));
+    Ok(json!({"table": r.table, "code": code}))
+}
+fn decide_windows_profile_validation(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    let code = js(&f, "code");
+    let error = sel(code.is_empty(), Value::Null, f["table"]["errors"].get(code.as_str()).cloned().unwrap_or(Value::Null));
+    Ok(json!({"ok": code.is_empty(), "error": error}))
+}
+
+#[compile_chips(typed)]
+pub fn host_windows_profile_validate_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("windows.profile.validate", "profile_validate_request", "profile_validation", [
+        Chip::new("classify_profile_error", "profile_validate_request", "profile_error_code", Effect::Pure, inspect_windows_profile_validation),
+        Chip::new("resolve_profile_error_message", "profile_error_code", "profile_validation", Effect::Pure, decide_windows_profile_validation),
+    ])
+}
+
+fn inspect_windows_workspace_open(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let tab_count = jf(&r.input, "tabCount");
+    let first_target_null = r.input.get("firstTargetNull").and_then(Value::as_bool).unwrap_or(false);
+    let replace_empty = tab_count == 1.0 && first_target_null;
+    Ok(json!({"replaceEmpty": replace_empty, "tabCount": tab_count, "firstTargetNull": first_target_null}))
+}
+fn decide_windows_workspace_open(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({"replaceEmpty": f["replaceEmpty"], "append": !f["replaceEmpty"].as_bool().unwrap_or(false)}))
+}
+
+#[compile_chips(typed)]
+pub fn host_windows_workspace_open_plan_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("windows.workspace.open_plan", "workspace_open_request", "workspace_open_plan", [
+        Chip::new("detect_empty_tab_replacement", "workspace_open_request", "open_replacement_fact", Effect::Pure, inspect_windows_workspace_open),
+        Chip::new("commit_open_tab_plan", "open_replacement_fact", "workspace_open_plan", Effect::Pure, decide_windows_workspace_open),
+    ])
+}
+
+fn inspect_windows_workspace_close(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let pane_tab_count = jf(&r.input, "paneTabCount");
+    let closing_active = r.input.get("closingActive").and_then(Value::as_bool).unwrap_or(false);
+    let closing_index = jf(&r.input, "closingIndex");
+    let remaining_count = jf(&r.input, "remainingCount");
+    let close_pane = pane_tab_count <= 1.0;
+    let next_index = sel(closing_active && remaining_count > 0.0, closing_index.min(remaining_count - 1.0) as i64, -1);
+    Ok(json!({"closePane": close_pane, "nextActiveIndex": next_index}))
+}
+fn decide_windows_workspace_close(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({"closePane": f["closePane"], "nextActiveIndex": f["nextActiveIndex"]}))
+}
+
+#[compile_chips(typed)]
+pub fn host_windows_workspace_close_plan_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("windows.workspace.close_plan", "workspace_close_request", "workspace_close_plan", [
+        Chip::new("select_close_transition", "workspace_close_request", "close_transition", Effect::Pure, inspect_windows_workspace_close),
+        Chip::new("commit_close_tab_plan", "close_transition", "workspace_close_plan", Effect::Pure, decide_windows_workspace_close),
+    ])
+}
+
+fn inspect_windows_workspace_move(_: &HostColdPolicy, r: HostValueRequest) -> Result<Value, String> {
+    let same_pane = r.input.get("samePane").and_then(Value::as_bool).unwrap_or(false);
+    let source_found = r.input.get("sourceFound").and_then(Value::as_bool).unwrap_or(false);
+    let target_found = r.input.get("targetFound").and_then(Value::as_bool).unwrap_or(false);
+    let tab_found = r.input.get("tabFound").and_then(Value::as_bool).unwrap_or(false);
+    let tab_has_target = r.input.get("tabHasTarget").and_then(Value::as_bool).unwrap_or(false);
+    let remaining_source = jf(&r.input, "remainingSourceCount");
+    let target_count = jf(&r.input, "targetTabCount");
+    let target_first_empty = r.input.get("targetFirstTabIsEmpty").and_then(Value::as_bool).unwrap_or(false);
+    let allowed = !same_pane && source_found && target_found && tab_found && tab_has_target;
+    let source_needs_empty = allowed && remaining_source <= 0.0;
+    let replace_target_empty = allowed && target_count == 1.0 && target_first_empty;
+    Ok(json!({
+        "allowed": allowed,
+        "sourceNeedsEmpty": source_needs_empty,
+        "replaceTargetEmpty": replace_target_empty,
+    }))
+}
+fn decide_windows_workspace_move(_: &HostColdPolicy, f: Value) -> Result<Value, String> {
+    Ok(json!({
+        "allowed": f["allowed"],
+        "sourceNeedsEmpty": f["sourceNeedsEmpty"],
+        "replaceTargetEmpty": f["replaceTargetEmpty"],
+    }))
+}
+
+#[compile_chips(typed)]
+pub fn host_windows_workspace_move_plan_chips() -> impl CompositeChip<HostColdPolicy, HostValueRequest, Value> {
+    StaticChain::bind_chips("windows.workspace.move_plan", "workspace_move_request", "workspace_move_plan", [
+        Chip::new("evaluate_move_admission", "workspace_move_request", "move_admission", Effect::Pure, inspect_windows_workspace_move),
+        Chip::new("commit_move_tab_plan", "move_admission", "workspace_move_plan", Effect::Pure, decide_windows_workspace_move),
+    ])
+}
