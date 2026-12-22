@@ -3090,9 +3090,22 @@ pub(crate) async fn handle_start_v2(
                         .as_deref()
                         .and_then(crate::encoder_pool::EncoderNetworkClass::from_wire);
                     if let Some(pref) = requested_priority {
+                        let active = crate::encoder_pool::apply_global_network_priority(
+                            &state,
+                            pref,
+                            0,
+                            None,
+                        )
+                        .await;
                         let mut prio = state.encoder_priority.lock().await;
-                        prio.entry(encoder_key).or_default().primary_network = Some(pref);
+                        prio.entry(encoder_key).or_default().primary_network =
+                            Some(active.primary_network);
                     } else if !overview {
+                        if let Some(global) = *state.global_network_priority.lock().await {
+                            let mut prio = state.encoder_priority.lock().await;
+                            prio.entry(encoder_key).or_default().primary_network =
+                                Some(global.primary_network);
+                        }
                         if let Some(incoming_class) = incoming_hint_class {
                             let existing_primary = state
                                 .encoder_priority
@@ -5158,6 +5171,8 @@ pub(crate) async fn handle_start_v2(
             .and_then(crate::encoder_pool::EncoderNetworkClass::from_wire)
         {
             state.encoder_priority.lock().await.entry(encoder_key).or_default().primary_network = Some(pref);
+        } else if let Some(global) = *state.global_network_priority.lock().await {
+            state.encoder_priority.lock().await.entry(encoder_key).or_default().primary_network = Some(global.primary_network);
         }
         let initial_network_tier = if relay_only {
             crate::encoder_pool::SubscriberNetworkTier::Relay
@@ -5216,6 +5231,18 @@ pub(crate) async fn handle_start_v2(
         );
     }
     drop(transition);
+    if let Some(global) = *state.global_network_priority.lock().await {
+        let _ = out_tx.send(json!({
+            "type": "remote-window-encoder-priority-result",
+            "payload": {
+                "streamId": req.stream_id,
+                "ok": true,
+                "primaryNetwork": global.primary_network.as_str(),
+                "updatedAtMs": global.updated_at_ms,
+                "global": true,
+            }
+        }));
+    }
     if requested_virtual_size.is_some() {
         crate::virtual_display::reconcile_virtual_display_size(&state).await;
     }

@@ -517,6 +517,16 @@ pub async fn run_relay_loop(
                                             rtc_peers.close_peer(pid).await;
                                         }
                                     }
+                                    "global-network-policy-update" => {
+                                        if let Some((primary_net, updated_at_ms)) = parse_global_network_policy_update(&parsed) {
+                                            let media_clone = Arc::clone(&media);
+                                            tokio::spawn(async move {
+                                                if let Err(err) = media_clone.apply_network_priority(&primary_net, updated_at_ms).await {
+                                                    eprintln!("failed to apply global network policy ({primary_net}): {err}");
+                                                }
+                                            });
+                                        }
+                                    }
                                     "relay-error" => {
                                         eprintln!("relay error: {parsed}");
                                     }
@@ -542,10 +552,48 @@ pub async fn run_relay_loop(
     }
 }
 
+fn parse_global_network_policy_update(envelope: &Value) -> Option<(String, u64)> {
+    let payload = envelope.get("payload")?;
+    let primary = payload
+        .get("primaryNetwork")
+        .and_then(Value::as_str)?
+        .trim()
+        .to_ascii_lowercase();
+    if primary != "lan" && primary != "wan" {
+        return None;
+    }
+    let updated_at_ms = payload
+        .get("updatedAtMs")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    Some((primary, updated_at_ms))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::StorageConfig;
+
+    #[test]
+    fn parses_global_network_policy_update_envelope() {
+        let ok = json!({
+            "type": "global-network-policy-update",
+            "payload": {
+                "schemaVersion": 1,
+                "primaryNetwork": "WAN",
+                "updatedAtMs": 123456789
+            }
+        });
+        assert_eq!(
+            parse_global_network_policy_update(&ok),
+            Some(("wan".to_string(), 123456789))
+        );
+        let bad = json!({
+            "type": "global-network-policy-update",
+            "payload": { "primaryNetwork": "invalid" }
+        });
+        assert_eq!(parse_global_network_policy_update(&bad), None);
+    }
 
     #[test]
     fn storage_registered_app_emits_zterm_storage_metadata() {

@@ -11,11 +11,12 @@ interface SignalMessage {
 }
 
 interface RelayHostEnvelope {
-  type: 'relay-ready' | 'relay-signal' | 'relay-peer-close' | 'relay-error' | 'directory-update';
+  type: 'relay-ready' | 'relay-signal' | 'relay-peer-close' | 'relay-error' | 'directory-update' | 'global-network-policy-update';
   peerId?: string;
   message?: SignalMessage;
   reason?: string;
   hostId?: string;
+  payload?: Record<string, unknown>;
   directory?: {
     endpoints?: RelayEndpointCandidate[];
     sessions?: RelayTmuxSessionSnapshot[];
@@ -24,7 +25,7 @@ interface RelayHostEnvelope {
 }
 
 interface DevicePresenceOutputEnvelope {
-  type: 'devices-snapshot' | 'device-updated' | 'directory-snapshot' | 'control-pong' | 'relay-error' | 'client-debug-request';
+  type: 'devices-snapshot' | 'device-updated' | 'directory-snapshot' | 'control-pong' | 'relay-error' | 'client-debug-request' | 'global-network-policy-update';
   payload?: Record<string, unknown>;
   reason?: string;
 }
@@ -38,7 +39,7 @@ export function asString(value: unknown) {
 export function writeCorsHeaders(response: ServerResponse) {
   response.setHeader('Access-Control-Allow-Origin', '*');
   response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,DELETE,OPTIONS');
 }
 
 export function serveJson(

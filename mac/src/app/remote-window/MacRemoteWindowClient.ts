@@ -362,6 +362,8 @@ export interface MacRemoteWindowSessionSnapshot {
   hostUnlock: MacRemoteWindowHostUnlockState | null;
   encoderConflict: MacRemoteWindowEncoderConflictState | null;
   networkPriorityPrompt?: MacRemoteWindowNetworkPriorityPrompt | null;
+  activeNetworkPriority?: 'lan' | 'wan';
+  activeNetworkPriorityUpdatedAtMs?: number;
   hostCapabilities?: readonly string[];
   hostStreamControl?: HostStreamControlDescriptor | null;
 }
@@ -573,10 +575,13 @@ export class MacRemoteWindowClient {
       encoderConflict: null,
       reconnecting: false,
       networkPriorityPrompt: null,
+      activeNetworkPriority: 'wan',
+      activeNetworkPriorityUpdatedAtMs: 0,
     };
   })();
   private streamSourceKind: MacRemoteStreamSourceKind;
   private hostCapabilities: readonly string[];
+  private onGlobalNetworkPriorityChange: ((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void) | null = null;
   constructor(
     transport: MacRemoteWindowTransportPort,
     private readonly autoStartDefaultTarget = true,
@@ -631,6 +636,36 @@ export class MacRemoteWindowClient {
       return;
     }
     this.setSnapshot({ hostStreamControl: normalized });
+    const cs = normalized?.currentState as { networkPriority?: unknown; networkPriorityUpdatedAtMs?: unknown } | undefined;
+    if (cs && (cs.networkPriority === 'lan' || cs.networkPriority === 'wan')) {
+      const ts = typeof cs.networkPriorityUpdatedAtMs === 'number' && Number.isFinite(cs.networkPriorityUpdatedAtMs)
+        ? cs.networkPriorityUpdatedAtMs
+        : 0;
+      this.syncGlobalNetworkPriority(cs.networkPriority, ts);
+    }
+  }
+
+  setGlobalNetworkPriorityChangeHandler(
+    handler: ((primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void) | null,
+  ) {
+    this.onGlobalNetworkPriorityChange = handler;
+  }
+
+  syncGlobalNetworkPriority(primaryNetwork: 'lan' | 'wan', updatedAtMs: number) {
+    const currentTs = this.snapshot.activeNetworkPriorityUpdatedAtMs ?? 0;
+    if (updatedAtMs > 0 && currentTs > 0 && updatedAtMs < currentTs) {
+      return;
+    }
+    if (
+      this.snapshot.activeNetworkPriority === primaryNetwork
+      && (updatedAtMs <= 0 || updatedAtMs === currentTs)
+    ) {
+      return;
+    }
+    this.setSnapshot({
+      activeNetworkPriority: primaryNetwork,
+      ...(updatedAtMs > 0 ? { activeNetworkPriorityUpdatedAtMs: updatedAtMs } : {}),
+    });
   }
 
   setPreferredTarget(
@@ -1209,6 +1244,7 @@ export class MacRemoteWindowClient {
       error: '',
       encoderConflict: null,
       networkPriorityPrompt: null,
+      activeNetworkPriority: 'wan',
     });
     const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
     const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
@@ -1370,14 +1406,19 @@ export class MacRemoteWindowClient {
     primaryNetwork: 'lan' | 'wan',
     surfaceSize: { width: number; height: number },
   ) {
-    const prompt = this.snapshot.networkPriorityPrompt;
-    this.setSnapshot({ networkPriorityPrompt: null });
-    if (prompt?.streamId && this.snapshot.streamId === prompt.streamId && this.snapshot.phase === 'streaming') {
+    const updatedAtMs = Date.now();
+    this.setSnapshot({
+      networkPriorityPrompt: null,
+      activeNetworkPriority: primaryNetwork,
+      activeNetworkPriorityUpdatedAtMs: updatedAtMs,
+    });
+    this.onGlobalNetworkPriorityChange?.(primaryNetwork, updatedAtMs);
+    if (this.snapshot.streamId && this.snapshot.phase === 'streaming') {
       this.transport.sendRawJson({
         type: 'remote-window-encoder-priority-request',
-        payload: { streamId: prompt.streamId, primaryNetwork },
+        payload: { streamId: this.snapshot.streamId, primaryNetwork, updatedAtMs },
       });
-      this.recordHistory('mode', primaryNetwork === 'lan' ? '已选择以局域网为主' : '已选择以广域网为主');
+      this.recordHistory('mode', primaryNetwork === 'lan' ? '已切换：局域网为主（全局同步）' : '已切换：广域网为主（全局同步）');
       return;
     }
     if (this.snapshot.activeTarget) {
@@ -1386,6 +1427,12 @@ export class MacRemoteWindowClient {
         selectedTargets: this.snapshot.selectedTargets.length > 0 ? this.snapshot.selectedTargets : undefined,
       });
     }
+  }
+  toggleEncoderNetworkPriority(
+    surfaceSize: { width: number; height: number },
+  ) {
+    const next: 'lan' | 'wan' = this.snapshot.activeNetworkPriority === 'lan' ? 'wan' : 'lan';
+    this.chooseEncoderNetworkPriority(next, surfaceSize);
   }
   setQualityPreset(
     preset: RemoteWindowQualityPreset,
@@ -1877,7 +1924,7 @@ export class MacRemoteWindowClient {
         }
         const liveControl = normalizeHostStreamControlDescriptor(typed.payload?.streamControl);
         if (liveControl) {
-          this.setSnapshot({ hostStreamControl: liveControl });
+          this.setHostStreamControl(liveControl);
         }
       },
     },
@@ -2306,6 +2353,25 @@ export class MacRemoteWindowClient {
             }
           }
           this.setSnapshot({ tiledLayout: nextTiledLayout, atlasBounds: nextAtlasBounds, atlasLayoutRev: nextRev, atlasExpanding: false });
+        }
+      },
+    },
+    {
+      on: 'remote-window-encoder-priority-result',
+      handle: (typed) => {
+        const p = typed.payload as {
+          streamId?: string;
+          ok?: boolean;
+          primaryNetwork?: string;
+          updatedAtMs?: number;
+          global?: boolean;
+        } | undefined;
+        if (!p?.ok) return;
+        const matchesStream = Boolean(p.streamId && p.streamId === this.snapshot.streamId);
+        if (!p.global && !matchesStream) return;
+        if (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan') {
+          const ts = typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0;
+          this.syncGlobalNetworkPriority(p.primaryNetwork, ts);
         }
       },
     },

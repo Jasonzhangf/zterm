@@ -91,7 +91,7 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
         const m = measured[key] ?? measured[candidate.path];
         return m ? { id: key, pathKind: candidate.path, ...m, candidate } : null;
       })
-      .filter((item): item is MeasuredRouteCandidateInput & { candidate: TraversalPlanCandidate } => item !== null);
+      .filter((item): item is NonNullable<typeof item> => item !== null);
     if (scoredInputs.length > 0) {
       const rankOutcome = rankMeasuredRoutes(scoredInputs);
       const best = rankOutcome.bestId

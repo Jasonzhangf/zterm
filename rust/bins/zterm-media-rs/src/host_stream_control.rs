@@ -167,6 +167,8 @@ pub(crate) struct HostStreamControlInput<'a> {
     pub active_resolution_mode: &'a str,
     pub active_codec: &'a str,
     pub active_gop_sec: u32,
+    pub network_priority: Option<&'a str>,
+    pub network_priority_updated_at_ms: u64,
 }
 
 pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>) -> Value {
@@ -299,6 +301,8 @@ pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>)
         "resolutionMode": input.active_resolution_mode,
         "preferredCodec": input.active_codec,
         "keyframeIntervalSec": input.active_gop_sec,
+        "networkPriority": input.network_priority,
+        "networkPriorityUpdatedAtMs": input.network_priority_updated_at_ms,
     });
 
     let digest_material = json!({
@@ -363,6 +367,7 @@ pub(crate) async fn snapshot_host_stream_control(
     let revision = state
         .stream_control_revision
         .load(std::sync::atomic::Ordering::Relaxed);
+    let global_net = *state.global_network_priority.lock().await;
 
     build_host_stream_control_json(&HostStreamControlInput {
         os: std::env::consts::OS,
@@ -378,6 +383,8 @@ pub(crate) async fn snapshot_host_stream_control(
         active_resolution_mode: "native",
         active_codec,
         active_gop_sec: 0,
+        network_priority: global_net.map(|g| g.primary_network.as_str()),
+        network_priority_updated_at_ms: global_net.map(|g| g.updated_at_ms).unwrap_or(0),
     })
 }
 
@@ -400,6 +407,8 @@ mod tests {
             active_resolution_mode: "native",
             active_codec: "preset",
             active_gop_sec: 0,
+            network_priority: None,
+            network_priority_updated_at_ms: 0,
         }
     }
 

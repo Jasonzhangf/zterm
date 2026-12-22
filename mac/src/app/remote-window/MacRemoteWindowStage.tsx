@@ -360,6 +360,8 @@ interface MacRemoteWindowStageProps {
   onPanelTargetMenuStateChange?: (state: MacPanelTargetMenuState | null) => void;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
+  globalNetworkPriority?: { primaryNetwork: 'lan' | 'wan'; updatedAtMs: number } | null;
+  onGlobalNetworkPriorityChange?: (primaryNetwork: 'lan' | 'wan', updatedAtMs: number) => void;
   onRegisterDeliveryHandler?: (handler: MacPanelDeliveryHandler | null) => void;
   onNonRenderedContextMenu?: (anchor: { left: number; top: number }) => void;
   onSwitchHost?: () => void;
@@ -438,7 +440,7 @@ function buildSizedVirtualDisplayTarget(
   };
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
     ?? (preferBrowserTarget
       ? 'browser'
@@ -770,6 +772,19 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     rw.setShortcutCapture?.(true);
     let suppressedCmdVUp = false;
     const off = rw.onInterceptedKey((p) => {
+      const isPriorityShortcut =
+        p.phase === 'down'
+        && (p.metaKey || p.ctrlKey || p.altKey)
+        && p.shiftKey
+        && (p.code === 'KeyN' || p.key.toLowerCase() === 'n');
+      if (isPriorityShortcut) {
+        const rect = videoRef.current?.getBoundingClientRect();
+        clientRef.current?.toggleEncoderNetworkPriority({
+          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+        });
+        return;
+      }
       const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
       const isCmdV = p.metaKey && !p.ctrlKey && !p.altKey && !p.shiftKey && (p.code === 'KeyV' || p.key.toLowerCase() === 'v');
       if (isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode) {
@@ -963,6 +978,15 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       }
     };
   }, [embedded, open, persistKey, sourcePersistKey, transport]);
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!client) return;
+    client.setGlobalNetworkPriorityChangeHandler(onGlobalNetworkPriorityChange ?? null);
+    if (globalNetworkPriority) {
+      client.syncGlobalNetworkPriority(globalNetworkPriority.primaryNetwork, globalNetworkPriority.updatedAtMs);
+    }
+  }, [globalNetworkPriority, onGlobalNetworkPriorityChange, snapshot.streamId]);
+
   const hostCapsSig = (hostEndpoint?.hostCapabilities ?? []).join('|');
   const hostStreamControlSig = `${hostEndpoint?.streamControl?.digest ?? ''}:${hostEndpoint?.streamControl?.revision ?? 0}`;
   useEffect(() => {
@@ -2126,6 +2150,21 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         return;
       }
       if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'q') return;
+      if (
+        snapshot.phase === 'streaming'
+        && (e.metaKey || e.ctrlKey || e.altKey)
+        && e.shiftKey
+        && (e.code === 'KeyN' || e.key.toLowerCase() === 'n')
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = videoRef.current?.getBoundingClientRect();
+        clientRef.current?.toggleEncoderNetworkPriority({
+          width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+          height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+        });
+        return;
+      }
       if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'CapsLock') {
         focusImeInput();
         return;
@@ -4537,6 +4576,20 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                   onClick={() => void toggleFullscreen()}
                 >退出全屏</button>
               ) : null}
+              <button
+                type="button"
+                className={snapshot.activeNetworkPriority === 'lan' ? 'mac-primary-button mac-remote-stage-corner-entry' : 'mac-secondary-button mac-remote-stage-corner-entry'}
+                data-testid="mac-toggle-network-priority"
+                title="快速切换网络主策略：局域网为主 / 广域网为主（快捷键 ⌘⇧N 或 ⌥⇧N，仅影响当前这一路）"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rect = videoRef.current?.getBoundingClientRect();
+                  clientRef.current?.toggleEncoderNetworkPriority({
+                    width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
+                    height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
+                  });
+                }}
+              >{snapshot.activeNetworkPriority === 'lan' ? 'LAN为主' : 'WAN为主'}</button>
               <button
                 ref={streamConfigBtnRef}
                 type="button"

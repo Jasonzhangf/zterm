@@ -143,7 +143,7 @@ export type BridgeClientMessage =
   | { type: 'remote-window-unlock-status-request'; payload: RemoteWindowUnlockStatusRequestPayload }
   | { type: 'remote-window-unlock-request'; payload: RemoteWindowUnlockRequestPayload }
   | { type: 'remote-window-stream-quality-request'; payload: RemoteWindowStreamQualityRequestPayload }
-  | { type: 'remote-window-encoder-priority-request'; payload: { streamId: string; primaryNetwork: 'lan' | 'wan' } }
+  | { type: 'remote-window-encoder-priority-request'; payload: { streamId: string; primaryNetwork: 'lan' | 'wan'; updatedAtMs?: number } }
   | { type: 'remote-window-stream-heartbeat'; payload: { streamId: string; ts?: number } }
   | {
       type: 'remote-window-input';
@@ -238,7 +238,7 @@ export type BridgeServerControlMessage =
       switched: boolean; reason: string;
     } }
   | { type: 'remote-window-stream-quality-result'; payload: RemoteWindowStreamQualityResultPayload }
-  | { type: 'remote-window-encoder-priority-result'; payload: { streamId: string; ok: boolean; primaryNetwork: 'lan' | 'wan'; reason?: string } }
+  | { type: 'remote-window-encoder-priority-result'; payload: { streamId: string; ok: boolean; primaryNetwork: 'lan' | 'wan'; updatedAtMs?: number; global?: boolean; reason?: string } }
   | { type: 'remote-window-stream-heartbeat-ack'; payload: { streamId: string; ts: number } }
   | {
       type: 'remote-window-input-ack';
