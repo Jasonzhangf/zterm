@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(s2.next_state, ScenarioFsmState::S2WanDirectFullscreen);
         assert_eq!(s2.vt_window_ms, 250);
         assert_eq!(s2.compact_idr_plan.window_ms, 200);
-        assert_eq!(s2.probe_clean_ticks_required, 6);
+        assert_eq!(s2.probe_clean_ticks_required, 8);
 
         // S3: Shared LAN + WAN -> WAN leads by default
         let s3 = transition_scenario_policy(ScenarioTransitionInput {
@@ -925,7 +925,7 @@ mod tests {
         });
         assert_eq!(s5.next_state, ScenarioFsmState::S5RelayMobileAtlas);
         assert_eq!(s5.pacer_floor_bps, 650_000);
-        assert_eq!(s5.probe_clean_ticks_required, 8);
+        assert_eq!(s5.probe_clean_ticks_required, 10);
 
         // S6: Congestion -> recovery -> clean return
         let s6 = transition_scenario_policy(ScenarioTransitionInput {

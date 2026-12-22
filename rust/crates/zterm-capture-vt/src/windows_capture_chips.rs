@@ -432,8 +432,8 @@ pub const DEFAULT_WINDOWS_FFMPEG_ARGS_COLD_POLICY: WindowsFfmpegArgsColdPolicy =
     uhd_pixels: 3840 * 2160,
     nvenc_high_fps_threshold: 60,
     short_gop_below_bps: 6_000_000,
-    short_gop_sec: 2,
-    max_gop_sec: 4,
+    short_gop_sec: 6,
+    max_gop_sec: 10,
 };
 
 #[derive(Debug, Clone, Copy)]

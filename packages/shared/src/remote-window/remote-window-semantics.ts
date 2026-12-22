@@ -177,6 +177,34 @@ function evalPlayoutDelay(
   ).delaySec;
 }
 
+export interface DynamicPlayoutDelayInput {
+  readonly pathKind: RemoteWindowPlayoutPathKind;
+  readonly isMobileClient: boolean;
+  readonly gameMode: boolean;
+  readonly currentDelayMs: number;
+  readonly cleanStreakTicks: number;
+  readonly jitterMs: number;
+  readonly lossPct: number;
+  readonly freezeDelta: number;
+  readonly pliDelta: number;
+  readonly framesDroppedDelta: number;
+}
+
+export interface DynamicPlayoutDelayResult {
+  readonly nextDelayMs: number;
+  readonly nextCleanStreakTicks: number;
+  readonly mode: string;
+}
+
+export function resolveDynamicPlayoutDelay(
+  input: DynamicPlayoutDelayInput,
+): DynamicPlayoutDelayResult {
+  return evalNetworkWasm<DynamicPlayoutDelayInput, DynamicPlayoutDelayResult>(
+    'window_dynamic_playout_delay',
+    input,
+  );
+}
+
 export function applyVideoReceiverPlayoutBuffer(
   receiver: unknown,
   preset: RemoteWindowQualityPreset | 'quality' = 'balanced',

@@ -9,7 +9,7 @@
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::{arith, cmp, logic, lut};
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
@@ -106,10 +106,49 @@ pub const ICE_DIRECT_TIER_RULES: &[IceDirectTierRule] = &[
     IceDirectTierRule { tier: "relay",           condition: 4, delay_ms: 1500, preferred_private_delay_ms: 1500 },
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DynamicPlayoutDelayRule {
+    pub path_kind: &'static str,
+    pub is_mobile_client: Option<bool>,
+    pub game_mode: Option<bool>,
+    pub base_delay_ms: u32,
+    pub mild_delay_ms: u32,
+    pub heavy_delay_ms: u32,
+    pub max_delay_ms: u32,
+    pub step_down_ms: u32,
+    pub clean_ticks_to_recover: u32,
+    pub mild_jitter_ms: f64,
+    pub heavy_jitter_ms: f64,
+    pub mild_loss_pct: f64,
+    pub heavy_loss_pct: f64,
+}
+
+// Elastic receiver playout buffer table: absorbs bursts/jitter/NACK before cutting bitrate or forcing PLI.
+// @table:decisions object=RemoteWindowDynamicPlayoutDelay module=zterm_network
+pub const DYNAMIC_PLAYOUT_DELAY_RULES: &[DynamicPlayoutDelayRule] = &[
+    // Game mode locks low latency across all paths.
+    DynamicPlayoutDelayRule { path_kind: "lan", is_mobile_client: None, game_mode: Some(true), base_delay_ms: 0, mild_delay_ms: 0, heavy_delay_ms: 0, max_delay_ms: 0, step_down_ms: 0, clean_ticks_to_recover: 1, mild_jitter_ms: 999.0, heavy_jitter_ms: 999.0, mild_loss_pct: 100.0, heavy_loss_pct: 100.0 },
+    DynamicPlayoutDelayRule { path_kind: "tailscale", is_mobile_client: None, game_mode: Some(true), base_delay_ms: 8, mild_delay_ms: 8, heavy_delay_ms: 8, max_delay_ms: 8, step_down_ms: 0, clean_ticks_to_recover: 1, mild_jitter_ms: 999.0, heavy_jitter_ms: 999.0, mild_loss_pct: 100.0, heavy_loss_pct: 100.0 },
+    DynamicPlayoutDelayRule { path_kind: "p2p", is_mobile_client: None, game_mode: Some(true), base_delay_ms: 8, mild_delay_ms: 8, heavy_delay_ms: 8, max_delay_ms: 8, step_down_ms: 0, clean_ticks_to_recover: 1, mild_jitter_ms: 999.0, heavy_jitter_ms: 999.0, mild_loss_pct: 100.0, heavy_loss_pct: 100.0 },
+    DynamicPlayoutDelayRule { path_kind: "relay", is_mobile_client: None, game_mode: Some(true), base_delay_ms: 16, mild_delay_ms: 16, heavy_delay_ms: 16, max_delay_ms: 16, step_down_ms: 0, clean_ticks_to_recover: 1, mild_jitter_ms: 999.0, heavy_jitter_ms: 999.0, mild_loss_pct: 100.0, heavy_loss_pct: 100.0 },
+    DynamicPlayoutDelayRule { path_kind: "unknown", is_mobile_client: None, game_mode: Some(true), base_delay_ms: 16, mild_delay_ms: 16, heavy_delay_ms: 16, max_delay_ms: 16, step_down_ms: 0, clean_ticks_to_recover: 1, mild_jitter_ms: 999.0, heavy_jitter_ms: 999.0, mild_loss_pct: 100.0, heavy_loss_pct: 100.0 },
+    // Standard interactive desktop / mobile elastic buffers.
+    DynamicPlayoutDelayRule { path_kind: "lan", is_mobile_client: None, game_mode: Some(false), base_delay_ms: 4, mild_delay_ms: 12, heavy_delay_ms: 24, max_delay_ms: 32, step_down_ms: 4, clean_ticks_to_recover: 2, mild_jitter_ms: 8.0, heavy_jitter_ms: 20.0, mild_loss_pct: 0.5, heavy_loss_pct: 2.0 },
+    DynamicPlayoutDelayRule { path_kind: "tailscale", is_mobile_client: Some(false), game_mode: Some(false), base_delay_ms: 20, mild_delay_ms: 55, heavy_delay_ms: 95, max_delay_ms: 110, step_down_ms: 8, clean_ticks_to_recover: 4, mild_jitter_ms: 12.0, heavy_jitter_ms: 35.0, mild_loss_pct: 0.5, heavy_loss_pct: 3.0 },
+    DynamicPlayoutDelayRule { path_kind: "p2p", is_mobile_client: Some(false), game_mode: Some(false), base_delay_ms: 20, mild_delay_ms: 55, heavy_delay_ms: 95, max_delay_ms: 110, step_down_ms: 8, clean_ticks_to_recover: 4, mild_jitter_ms: 12.0, heavy_jitter_ms: 35.0, mild_loss_pct: 0.5, heavy_loss_pct: 3.0 },
+    DynamicPlayoutDelayRule { path_kind: "tailscale", is_mobile_client: Some(true), game_mode: Some(false), base_delay_ms: 25, mild_delay_ms: 50, heavy_delay_ms: 80, max_delay_ms: 90, step_down_ms: 6, clean_ticks_to_recover: 5, mild_jitter_ms: 15.0, heavy_jitter_ms: 40.0, mild_loss_pct: 0.8, heavy_loss_pct: 3.5 },
+    DynamicPlayoutDelayRule { path_kind: "p2p", is_mobile_client: Some(true), game_mode: Some(false), base_delay_ms: 25, mild_delay_ms: 50, heavy_delay_ms: 80, max_delay_ms: 90, step_down_ms: 6, clean_ticks_to_recover: 5, mild_jitter_ms: 15.0, heavy_jitter_ms: 40.0, mild_loss_pct: 0.8, heavy_loss_pct: 3.5 },
+    DynamicPlayoutDelayRule { path_kind: "relay", is_mobile_client: Some(false), game_mode: Some(false), base_delay_ms: 30, mild_delay_ms: 65, heavy_delay_ms: 105, max_delay_ms: 120, step_down_ms: 8, clean_ticks_to_recover: 4, mild_jitter_ms: 15.0, heavy_jitter_ms: 40.0, mild_loss_pct: 0.5, heavy_loss_pct: 3.0 },
+    DynamicPlayoutDelayRule { path_kind: "unknown", is_mobile_client: Some(false), game_mode: Some(false), base_delay_ms: 30, mild_delay_ms: 65, heavy_delay_ms: 105, max_delay_ms: 120, step_down_ms: 8, clean_ticks_to_recover: 4, mild_jitter_ms: 15.0, heavy_jitter_ms: 40.0, mild_loss_pct: 0.5, heavy_loss_pct: 3.0 },
+    DynamicPlayoutDelayRule { path_kind: "relay", is_mobile_client: Some(true), game_mode: Some(false), base_delay_ms: 35, mild_delay_ms: 65, heavy_delay_ms: 95, max_delay_ms: 100, step_down_ms: 6, clean_ticks_to_recover: 5, mild_jitter_ms: 18.0, heavy_jitter_ms: 45.0, mild_loss_pct: 1.0, heavy_loss_pct: 4.0 },
+    DynamicPlayoutDelayRule { path_kind: "unknown", is_mobile_client: Some(true), game_mode: Some(false), base_delay_ms: 35, mild_delay_ms: 65, heavy_delay_ms: 95, max_delay_ms: 100, step_down_ms: 6, clean_ticks_to_recover: 5, mild_jitter_ms: 18.0, heavy_jitter_ms: 45.0, mild_loss_pct: 1.0, heavy_loss_pct: 4.0 },
+];
+
 #[derive(Debug, Clone, Copy)]
 pub struct RemoteWindowSemanticsColdPolicy {
     pub pixel_budgets: &'static [PixelBudgetPresetSpec],
     pub playout_delays: &'static [PlayoutDelayRule],
+    pub dynamic_playout_delays: &'static [DynamicPlayoutDelayRule],
     pub ice_tiers: &'static [IceDirectTierRule],
 }
 
@@ -117,6 +156,7 @@ pub const DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY: RemoteWindowSemanticsCold
     RemoteWindowSemanticsColdPolicy {
         pixel_budgets: PIXEL_BUDGET_PRESET_TABLE,
         playout_delays: PLAYOUT_DELAY_RULES,
+        dynamic_playout_delays: DYNAMIC_PLAYOUT_DELAY_RULES,
         ice_tiers: ICE_DIRECT_TIER_RULES,
     };
 
@@ -505,6 +545,38 @@ pub struct PlayoutDelayRequest {
 #[serde(rename_all = "camelCase")]
 pub struct PlayoutDelayOutcome {
     pub delay_sec: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicPlayoutDelayRequest {
+    pub path_kind: String,
+    #[serde(default)]
+    pub is_mobile_client: bool,
+    #[serde(default)]
+    pub game_mode: bool,
+    #[serde(default)]
+    pub current_delay_ms: u32,
+    #[serde(default)]
+    pub clean_streak_ticks: u32,
+    #[serde(default)]
+    pub jitter_ms: f64,
+    #[serde(default)]
+    pub loss_pct: f64,
+    #[serde(default)]
+    pub freeze_delta: u32,
+    #[serde(default)]
+    pub pli_delta: u32,
+    #[serde(default)]
+    pub frames_dropped_delta: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DynamicPlayoutDelayOutcome {
+    pub next_delay_ms: u32,
+    pub next_clean_streak_ticks: u32,
+    pub mode: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1820,4 +1892,219 @@ pub fn ice_direct_tier_chips() -> impl CompositeChip<
             ),
         ],
     )
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DynamicPlayoutFacts {
+    rule: DynamicPlayoutDelayRule,
+    current_delay_ms: u32,
+    clean_streak_ticks: u32,
+    is_heavy: bool,
+    is_mild: bool,
+}
+
+fn chip_prepare_dynamic_playout_delay(
+    cold: &RemoteWindowSemanticsColdPolicy,
+    request: DynamicPlayoutDelayRequest,
+) -> Result<DynamicPlayoutFacts, String> {
+    let has_path = cold
+        .dynamic_playout_delays
+        .iter()
+        .any(|row| row.path_kind == request.path_kind);
+    let path = mux::mux2(has_path, request.path_kind.as_str(), "unknown");
+    let rule = lut::pla_unique(
+        cold.dynamic_playout_delays,
+        |row| {
+            logic::and3(
+                row.path_kind == path,
+                row.is_mobile_client.is_none_or(|v| cmp::eq(v, request.is_mobile_client)),
+                row.game_mode.is_none_or(|v| cmp::eq(v, request.game_mode)),
+            )
+        },
+        |row| Ok(*row),
+    )?;
+    let jitter = arith::clamp_f64(request.jitter_ms, 0.0, 5000.0);
+    let loss = arith::clamp_f64(request.loss_pct, 0.0, 100.0);
+    let is_heavy = logic::or3(
+        cmp::ge(jitter, rule.heavy_jitter_ms),
+        cmp::ge(loss, rule.heavy_loss_pct),
+        cmp::gt(request.freeze_delta, 0),
+    );
+    let is_mild = logic::or3(
+        cmp::ge(jitter, rule.mild_jitter_ms),
+        cmp::ge(loss, rule.mild_loss_pct),
+        cmp::gt(request.pli_delta.saturating_add(request.frames_dropped_delta), 0),
+    );
+    Ok(DynamicPlayoutFacts {
+        rule,
+        current_delay_ms: request.current_delay_ms,
+        clean_streak_ticks: request.clean_streak_ticks,
+        is_heavy,
+        is_mild,
+    })
+}
+
+fn chip_decide_dynamic_playout_delay(
+    _cold: &RemoteWindowSemanticsColdPolicy,
+    facts: DynamicPlayoutFacts,
+) -> Result<DynamicPlayoutDelayOutcome, String> {
+    let r = facts.rule;
+    let clamped_current = arith::clamp_u32(facts.current_delay_ms, r.base_delay_ms, r.max_delay_ms);
+    let expanded_heavy = arith::clamp_u32(
+        arith::max_u32(clamped_current, r.heavy_delay_ms),
+        r.base_delay_ms,
+        r.max_delay_ms,
+    );
+    let expanded_mild = arith::clamp_u32(
+        arith::max_u32(clamped_current, r.mild_delay_ms),
+        r.base_delay_ms,
+        r.max_delay_ms,
+    );
+    let is_clean = logic::and(logic::not(facts.is_heavy), logic::not(facts.is_mild));
+    let next_streak_raw = facts.clean_streak_ticks.saturating_add(1);
+    let can_recover = logic::and(is_clean, cmp::ge(next_streak_raw, r.clean_ticks_to_recover));
+    let stepped_down = arith::clamp_u32(
+        clamped_current.saturating_sub(r.step_down_ms),
+        r.base_delay_ms,
+        r.max_delay_ms,
+    );
+    let clean_next_delay = mux::mux2(can_recover, stepped_down, clamped_current);
+    let next_delay_ms = mux::priority_mux(
+        [(facts.is_heavy, expanded_heavy), (facts.is_mild, expanded_mild)],
+        clean_next_delay,
+    );
+    let next_clean_streak_ticks = mux::priority_mux(
+        [(facts.is_heavy, 0u32), (facts.is_mild, 0u32), (can_recover, 0u32)],
+        next_streak_raw,
+    );
+    let mode = mux::priority_mux(
+        [
+            (facts.is_heavy, "expand-heavy"),
+            (facts.is_mild, "expand-mild"),
+            (can_recover, "recover-step"),
+        ],
+        "hold",
+    );
+    Ok(DynamicPlayoutDelayOutcome {
+        next_delay_ms,
+        next_clean_streak_ticks,
+        mode: mode.to_string(),
+    })
+}
+
+#[compile_chips(typed)]
+pub fn dynamic_playout_delay_chips() -> impl CompositeChip<
+    RemoteWindowSemanticsColdPolicy,
+    DynamicPlayoutDelayRequest,
+    DynamicPlayoutDelayOutcome,
+> {
+    StaticChain::bind_chips(
+        "window.dynamic_playout_delay",
+        "dynamic_playout_request",
+        "dynamic_playout_outcome",
+        [
+            Chip::new(
+                "prepare_dynamic_playout_delay",
+                "dynamic_playout_request",
+                "dynamic_playout_facts",
+                Effect::Pure,
+                chip_prepare_dynamic_playout_delay,
+            ),
+            Chip::new(
+                "decide_dynamic_playout_delay",
+                "dynamic_playout_facts",
+                "dynamic_playout_outcome",
+                Effect::Pure,
+                chip_decide_dynamic_playout_delay,
+            ),
+        ],
+    )
+}
+
+#[cfg(test)]
+mod dynamic_playout_delay_tests {
+    use super::*;
+
+    #[test]
+    fn elastic_playout_expands_on_jitter_loss_and_recovers_after_clean_streak() {
+        let req = |cur: u32, streak: u32, jitter: f64, loss: f64, freeze: u32| DynamicPlayoutDelayRequest {
+            path_kind: "relay".to_string(),
+            is_mobile_client: false,
+            game_mode: false,
+            current_delay_ms: cur,
+            clean_streak_ticks: streak,
+            jitter_ms: jitter,
+            loss_pct: loss,
+            freeze_delta: freeze,
+            pli_delta: 0,
+            frames_dropped_delta: 0,
+        };
+        let mild = dynamic_playout_delay_chips()
+            .run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, req(30, 0, 20.0, 0.0, 0))
+            .unwrap();
+        assert_eq!(mild.next_delay_ms, 65);
+        assert_eq!(mild.next_clean_streak_ticks, 0);
+        assert_eq!(mild.mode, "expand-mild");
+
+        let heavy = dynamic_playout_delay_chips()
+            .run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, req(65, 2, 0.0, 3.5, 0))
+            .unwrap();
+        assert_eq!(heavy.next_delay_ms, 105);
+        assert_eq!(heavy.mode, "expand-heavy");
+
+        let hold = dynamic_playout_delay_chips()
+            .run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, req(105, 1, 2.0, 0.0, 0))
+            .unwrap();
+        assert_eq!(hold.next_delay_ms, 105);
+        assert_eq!(hold.next_clean_streak_ticks, 2);
+        assert_eq!(hold.mode, "hold");
+
+        let recover = dynamic_playout_delay_chips()
+            .run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, req(105, 3, 2.0, 0.0, 0))
+            .unwrap();
+        assert_eq!(recover.next_delay_ms, 97);
+        assert_eq!(recover.next_clean_streak_ticks, 0);
+        assert_eq!(recover.mode, "recover-step");
+    }
+
+    #[test]
+    fn swapping_dynamic_playout_table_changes_behavior_purely_from_data() {
+        let custom_rows: &[DynamicPlayoutDelayRule] = &[DynamicPlayoutDelayRule {
+            path_kind: "relay",
+            is_mobile_client: None,
+            game_mode: None,
+            base_delay_ms: 40,
+            mild_delay_ms: 88,
+            heavy_delay_ms: 140,
+            max_delay_ms: 160,
+            step_down_ms: 12,
+            clean_ticks_to_recover: 2,
+            mild_jitter_ms: 10.0,
+            heavy_jitter_ms: 30.0,
+            mild_loss_pct: 1.0,
+            heavy_loss_pct: 5.0,
+        }];
+        let custom = RemoteWindowSemanticsColdPolicy {
+            dynamic_playout_delays: custom_rows,
+            ..DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY
+        };
+        let out = dynamic_playout_delay_chips()
+            .run(
+                &custom,
+                DynamicPlayoutDelayRequest {
+                    path_kind: "relay".to_string(),
+                    is_mobile_client: false,
+                    game_mode: false,
+                    current_delay_ms: 40,
+                    clean_streak_ticks: 0,
+                    jitter_ms: 15.0,
+                    loss_pct: 0.0,
+                    freeze_delta: 0,
+                    pli_delta: 0,
+                    frames_dropped_delta: 0,
+                },
+            )
+            .unwrap();
+        assert_eq!(out.next_delay_ms, 88);
+    }
 }

@@ -1277,6 +1277,14 @@ export function createRemoteWindowReceiverRuntime(input?: {
       sample.framesDropped = tick.deltas.framesDroppedDelta;
       sample.freezeCount = tick.deltas.freezeDelta;
       sample.jitterBufferDelayMs = tick.deltas.jitterBufferDelayMs;
+      entry.playout.observeNetworkSample({
+        jitterMs: tick.deltas.jitterBufferDelayMs,
+        lossPct: tick.deltas.packetLossRatio === null ? 0 : tick.deltas.packetLossRatio * 100,
+        freezeDelta: tick.deltas.freezeDelta,
+        pliDelta: tick.deltas.pliDelta,
+        framesDroppedDelta: tick.deltas.framesDroppedDelta,
+        isMobileClient: true,
+      });
       if (tick.action === 'request-keyframe') {
         requestMediaActivity(entry, 'keyframe');
       } else if (tick.action === 'escalate') {

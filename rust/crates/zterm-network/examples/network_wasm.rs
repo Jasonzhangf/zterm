@@ -188,13 +188,14 @@ use zterm_network::last_stream_target::{
 };
 use zterm_network::remote_window_semantics::{
     aspect_rect_chips, canvas_pixel_size_chips, default_target_chips, display_source_size_chips,
-    ice_direct_tier_chips, media_content_rect_chips, normalized_point_chips,
-    playout_delay_chips, preview_slots_chips, semantics_groups_chips, stream_bitrate_chips,
-    target_semantics_chips, tiled_viewer_crop_chips, zoomed_content_rect_chips,
-    AspectRectRequest, CanvasPixelSizeRequest, DefaultTargetRequest, DisplaySourceSizeRequest,
-    IceDirectTierRequest, MediaContentRectRequest, NormalizedPointRequest, PlayoutDelayRequest,
-    PreviewSlotsRequest, SemanticsGroupsRequest, StreamBitrateRequest, TargetSemanticsRequest,
-    TiledViewerCropRequest, ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
+    dynamic_playout_delay_chips, ice_direct_tier_chips, media_content_rect_chips,
+    normalized_point_chips, playout_delay_chips, preview_slots_chips, semantics_groups_chips,
+    stream_bitrate_chips, target_semantics_chips, tiled_viewer_crop_chips,
+    zoomed_content_rect_chips, AspectRectRequest, CanvasPixelSizeRequest, DefaultTargetRequest,
+    DisplaySourceSizeRequest, DynamicPlayoutDelayRequest, IceDirectTierRequest,
+    MediaContentRectRequest, NormalizedPointRequest, PlayoutDelayRequest, PreviewSlotsRequest,
+    SemanticsGroupsRequest, StreamBitrateRequest, TargetSemanticsRequest, TiledViewerCropRequest,
+    ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
 };
 use zterm_network::cli_client::{
     cli_auth_bootstrap_chips, cli_argv_normalize_chips, cli_exec_session_select_chips,
@@ -2633,6 +2634,11 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_playout_delay" => {
             let r: PlayoutDelayRequest = parse(req)?;
             let out = playout_delay_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_dynamic_playout_delay" => {
+            let r: DynamicPlayoutDelayRequest = parse(req)?;
+            let out = dynamic_playout_delay_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
             to_json(&out)
         }
         "window_ice_direct_tier" => {

@@ -4732,13 +4732,31 @@ pub(crate) async fn handle_start_v2(
         reject_unavailable_source(&req, out_tx, reason);
         return;
     }
+    let steady_path_class = zterm_network::classify_network_path(relay_only, init_is_lan_direct);
+    let steady_is_mobile = crate::encoder_pool::classify_subscriber_client_class(
+        req.client_instance_id.as_deref(),
+        if adapt_geometry { Some("adapt") } else { Some("preserve") },
+    ) == crate::encoder_pool::SubscriberClientClass::Mobile;
+    let steady_gop_rate = zterm_network::resolve_steady_gop_rate_policy(
+        steady_path_class,
+        steady_is_mobile,
+        game_mode,
+        0,
+    );
+    let default_gop_sec = steady_gop_rate.gop_sec;
+    let resolved_gop_sec = req
+        .video_profile
+        .keyframe_interval_sec
+        .filter(|&v| v > 0)
+        .unwrap_or(default_gop_sec)
+        .clamp(1, 30);
     let capture_cfg = CaptureConfig {
         codec,
         width: final_width,
         height: final_height,
         fps: initial_fps,
-        bitrate_bps: initial_capture_bitrate_bps,
-        keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(20).clamp(1, 30),
+        bitrate_bps: initial_capture_bitrate_bps.min(steady_gop_rate.effective_ceiling_bps),
+        keyframe_interval_sec: resolved_gop_sec,
         target_pid,
         target_window_id,
         target_display_id,

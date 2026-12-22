@@ -1537,6 +1537,14 @@ export class MacRemoteWindowClient {
       }
       this.lastPathLabel = pathLabel;
       this.playout.observePathKind(pathLabel ? classifyPathKindFromLabel(pathLabel) : 'unknown');
+      this.playout.observeNetworkSample({
+        jitterMs: deltas.jitterBufferDelayMs,
+        lossPct: packetLossPct,
+        freezeDelta: deltas.freezeDelta,
+        pliDelta: deltas.pliDelta,
+        framesDroppedDelta: deltas.framesDroppedDelta,
+        isMobileClient: false,
+      });
       this.statsRecoveryExecutors[tick.action]();
       this.maybeAdaptBitrateForNetwork(
         packetLossPct,
