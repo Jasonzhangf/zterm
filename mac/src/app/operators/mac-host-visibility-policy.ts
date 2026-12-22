@@ -30,10 +30,10 @@ export interface MacHostOnlineRule {
 // @table:decisions object=MacHostOnlinePolicy module=mac_host_visibility_policy
 export const MAC_HOST_ONLINE_RULES: readonly MacHostOnlineRule[] = Object.freeze([
   { refreshStatus: 'ready', isOnline: true },
-  { refreshStatus: 'error', isOnline: false },
-  { isLoopback: true, isOnline: true },
   { hasRelayPresence: true, relayConnected: true, isOnline: true },
   { hasRelayPresence: true, relayConnected: false, isOnline: false },
+  { refreshStatus: 'error', isOnline: false },
+  { isLoopback: true, isOnline: true },
   { hasDirectoryOnline: true, directoryIsOnline: true, isOnline: true },
   { hasDirectoryOnline: true, directoryIsOnline: false, isOnline: false },
   { hasOfflineTag: true, isOnline: false },
@@ -147,6 +147,8 @@ export function resolveMacHostListingVisibility(input: {
 export interface MacHostDirectoryLike {
   readonly id: string;
   readonly primaryHostId?: string;
+  readonly daemonHostId?: string;
+  readonly relayHostId?: string;
   readonly targetHost: string;
   readonly targetPort: number;
   readonly platform?: string;
@@ -158,18 +160,28 @@ export interface MacHostDirectoryLike {
 }
 
 const STREAM_CAPABILITY_KEYS = new Set(['remote-window-stream', 'zterm-media']);
+const LITE_OR_ROUTER_NAME_RE = /\blite-|openwrt/i;
 
 export function findMatchingServerDirectoryEntry(
   host: Host,
   serverDirectoryServers?: readonly MacHostDirectoryLike[],
 ): MacHostDirectoryLike | undefined {
   if (!serverDirectoryServers || serverDirectoryServers.length === 0) return undefined;
-  return serverDirectoryServers.find(
-    (s) =>
-      s.primaryHostId === host.id
-      || s.id === host.id
-      || (Boolean(s.targetHost) && s.targetHost === host.bridgeHost && s.targetPort === host.bridgePort),
+  const byPrimary = serverDirectoryServers.find((s) => s.primaryHostId === host.id);
+  if (byPrimary) return byPrimary;
+  const byId = serverDirectoryServers.find((s) => s.id === host.id);
+  if (byId) return byId;
+  const hostDaemonId = (host.daemonHostId || host.relayHostId)?.trim();
+  if (hostDaemonId) {
+    const byDaemon = serverDirectoryServers.find(
+      (s) => (s.daemonHostId || s.relayHostId)?.trim() === hostDaemonId,
+    );
+    if (byDaemon) return byDaemon;
+  }
+  const byEndpoint = serverDirectoryServers.filter(
+    (s) => Boolean(s.targetHost) && s.targetHost === host.bridgeHost && s.targetPort === host.bridgePort,
   );
+  return byEndpoint.find((s) => s.isOnline) ?? byEndpoint[0];
 }
 
 export function resolveHostStreamCapable(
@@ -185,6 +197,7 @@ export function resolveHostStreamCapable(
   const isLiteOrRouter = normalizedVersion.startsWith('lite-')
     || Boolean(host.tags?.includes('lite'))
     || platformClass.isOpenWrt
+    || LITE_OR_ROUTER_NAME_RE.test(host.name || '')
     || !supportsRemoteWindowHost({
       hostPlatform: platform,
       hostAppVersion: daemonVersion,

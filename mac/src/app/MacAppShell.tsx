@@ -864,7 +864,10 @@ export function MacAppShell(props: MacAppShellProps) {
       const updates: Record<string, boolean> = {};
       await Promise.all(
         probeTargets.map(async (server) => {
-          const load = await fetchMacHostHealthMediaLoad(server.targetHost, server.targetPort, 1500);
+          const load = (await fetchMacHostHealthMediaLoad(server.targetHost, server.targetPort, 1500))
+            ?? (server.tailscaleHost?.trim() && server.tailscaleHost.trim() !== server.targetHost.trim()
+              ? await fetchMacHostHealthMediaLoad(server.tailscaleHost, server.targetPort, 1500)
+              : null);
           if (typeof load?.mediaAvailable === 'boolean') {
             updates[server.id] = load.mediaAvailable;
           }
@@ -1800,6 +1803,9 @@ export function MacAppShell(props: MacAppShellProps) {
           || Boolean(item.relayEndpointCandidates?.some((c) => c.host && c.host === h.bridgeHost && (c.port || DEFAULT_BRIDGE_PORT) === h.bridgePort)),
       );
       if (existing) {
+        const relayManagedTags = new Set(['relay', 'online', 'offline', 'lite']);
+        const userTags = (existing.tags ?? []).filter((tag) => !relayManagedTags.has(tag));
+        const mergedTags = Array.from(new Set([...userTags, ...(item.tags ?? [])]));
         const nextUpdates = {
           name: item.name,
           bridgeHost: item.bridgeHost || existing.bridgeHost,
@@ -1809,6 +1815,10 @@ export function MacAppShell(props: MacAppShellProps) {
           relayDeviceId: item.relayDeviceId,
           relayHostId: item.relayHostId,
           daemonHostId: item.daemonHostId,
+          tailscaleHost: item.tailscaleHost || existing.tailscaleHost,
+          hostPlatform: item.hostPlatform || existing.hostPlatform,
+          hostAppVersion: item.hostAppVersion || existing.hostAppVersion,
+          tags: mergedTags,
           relayEndpointCandidates: item.relayEndpointCandidates,
           hostCapabilities: item.hostCapabilities,
           streamControl: item.streamControl,
@@ -1816,6 +1826,8 @@ export function MacAppShell(props: MacAppShellProps) {
         const prevCaps = existing.hostCapabilities ?? [];
         const nextCaps = nextUpdates.hostCapabilities ?? [];
         const sameCaps = prevCaps.length === nextCaps.length && prevCaps.every((c, i) => c === nextCaps[i]);
+        const prevTags = existing.tags ?? [];
+        const sameTags = prevTags.length === mergedTags.length && prevTags.every((t, i) => t === mergedTags[i]);
         const sameCandidates = JSON.stringify(existing.relayEndpointCandidates ?? []) === JSON.stringify(nextUpdates.relayEndpointCandidates ?? []);
         const sameStreamControl = (
           existing.streamControl?.digest === nextUpdates.streamControl?.digest
@@ -1830,6 +1842,10 @@ export function MacAppShell(props: MacAppShellProps) {
           && existing.relayDeviceId === nextUpdates.relayDeviceId
           && existing.relayHostId === nextUpdates.relayHostId
           && existing.daemonHostId === nextUpdates.daemonHostId
+          && existing.tailscaleHost === nextUpdates.tailscaleHost
+          && existing.hostPlatform === nextUpdates.hostPlatform
+          && existing.hostAppVersion === nextUpdates.hostAppVersion
+          && sameTags
           && sameCaps
           && sameCandidates
           && sameStreamControl

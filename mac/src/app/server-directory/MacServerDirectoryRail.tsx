@@ -82,7 +82,10 @@ export function MacServerDirectoryRail({
       const updates: Record<string, MacHostHealthMediaLoad> = {};
       await Promise.all(
         probeable.map(async (server) => {
-          const load = await fetchMacHostHealthMediaLoad(server.targetHost, server.targetPort, 1500);
+          const load = (await fetchMacHostHealthMediaLoad(server.targetHost, server.targetPort, 1500))
+            ?? (server.tailscaleHost?.trim() && server.tailscaleHost.trim() !== server.targetHost.trim()
+              ? await fetchMacHostHealthMediaLoad(server.tailscaleHost, server.targetPort, 1500)
+              : null);
           if (load) {
             updates[server.id] = load;
           }

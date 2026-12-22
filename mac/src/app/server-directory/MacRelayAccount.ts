@@ -236,7 +236,10 @@ export function projectRelayDirectoryToHosts(
     const defaultSession = daemon.sessions.find((s) => s.name)?.name || 'main';
     const isOnline = daemon.presence?.connected !== false;
     const isLite = (device.appVersion || '').trim().toLowerCase().startsWith('lite-')
-      || (device.platform || '').trim().toLowerCase().includes('openwrt');
+      || (daemon.version || '').trim().toLowerCase().startsWith('lite-')
+      || (device.platform || '').trim().toLowerCase().includes('openwrt')
+      || /\blite-/i.test(device.deviceName || '')
+      || /openwrt/i.test(device.deviceName || '');
     const authToken = endpoint.authToken
       || daemon.endpoints.find((candidate) => candidate.authToken)?.authToken
       || '';

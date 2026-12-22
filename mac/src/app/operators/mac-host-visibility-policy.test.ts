@@ -3,6 +3,7 @@ import type { Host } from '@zterm/shared';
 import {
   filterOnlineStreamableHosts,
   filterOnlineStreamableServers,
+  findMatchingServerDirectoryEntry,
   isLoopbackBridgeHost,
   MAC_HOST_LISTING_VISIBILITY_RULES,
   MAC_HOST_ONLINE_RULES,
@@ -196,5 +197,58 @@ describe('mac-host-visibility-policy', () => {
       { id: 's3', isOnline: true, supportsStream: false },
       { id: 's4', isOnline: true, supportsStream: true },
     ], { s4: { mediaAvailable: false } }).map((s) => s.id)).toEqual(['s1']);
+  });
+
+  it('prefers primary/daemon matches and keeps relay-connected hosts online over direct refresh errors', () => {
+    expect(resolveMacHostOnlineStatus({
+      refreshStatus: 'error',
+      hasRelayPresence: true,
+      relayConnected: true,
+      hasOnlineTag: false,
+      hasOfflineTag: false,
+      hasDirectoryOnline: false,
+      directoryIsOnline: false,
+      hasLiveSessions: false,
+    })).toBe(true);
+
+    const studioHost = makeHost({
+      id: 'mac-studio-host',
+      name: 'Mac Studio',
+      bridgeHost: '192.168.0.3',
+      daemonHostId: 'mac-studio',
+      relayHostId: 'mac-studio',
+      tags: ['relay'],
+    });
+    const staleEntry = {
+      id: '192.168.0.3:3333',
+      targetHost: '192.168.0.3',
+      targetPort: 3333,
+      supportsStream: false,
+      isOnline: false,
+    };
+    const canonicalEntry = {
+      id: '192.168.0.3:3333::daemon:mac-studio',
+      primaryHostId: 'mac-studio-host',
+      daemonHostId: 'mac-studio',
+      targetHost: '192.168.0.3',
+      targetPort: 3333,
+      supportsStream: true,
+      isOnline: true,
+    };
+    expect(findMatchingServerDirectoryEntry(studioHost, [staleEntry, canonicalEntry])?.id).toBe(canonicalEntry.id);
+
+    const hostWithoutPrimary = makeHost({
+      id: 'other-studio-ref',
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      daemonHostId: 'mac-studio',
+      tags: ['relay'],
+    });
+    expect(findMatchingServerDirectoryEntry(hostWithoutPrimary, [staleEntry, canonicalEntry])?.id).toBe(canonicalEntry.id);
+
+    const liteByName = makeHost({ id: 'officewrt-legacy', name: 'officewrt | OpenWrt x86_64 | ash | lite-0.1.6', tags: ['relay', 'online'] });
+    const liteVersionByName = makeHost({ id: 'z4pro-legacy', name: 'z4pro | Debian x64 | bash | lite-0.1.6', tags: ['relay', 'online'] });
+    expect(resolveHostStreamCapable(liteByName)).toBe(false);
+    expect(resolveHostStreamCapable(liteVersionByName)).toBe(false);
   });
 });
