@@ -38,6 +38,7 @@
 - `android/docs/decisions/2026-12-21-route-health-chips-truth.md`：traversal route-health key/过期/scope/RTT 平滑/失败状态芯片（`zterm-network` `route_health.rs`）与 `packages/shared/src/connection/traversal/route-health-cache.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-21-traversal-config-chips-truth.md`：traversal 路径优先级/传输模式/直连路径/tailscale/daemon scope/auto WS/ICE 配置芯片（`zterm-network` `traversal_config.rs`）与 `config.ts` / `network-target.ts` WASM 薄壳边界
 - `android/docs/decisions/2026-12-22-reliable-input-queue-chips-truth.md`：Reliable input CLI no-replay/policy application/pump transport gate/ACK admission 去重为 `zterm-terminal::reliable_input` Rust 编译期电路，TS 薄壳直连 `terminal_wasm`
+- `android/docs/decisions/2026-12-22-cli-hub-chips-truth.md`：CLI Hub command dispatch/TTL parse/backend admission/option classify 去重为 `zterm-network::cli_hub` Rust 编译期电路，CLI TS 薄壳直连 `network_wasm` 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-receiver-engine-chips-truth.md`：Receiver engine stats fold/health/decode-stall/peer-lifecycle 去重为 `receiver_engine.rs` Rust 编译期电路，TS 薄壳直连 WASM
 - `android/docs/decisions/2026-12-22-recovery-gate-chips-truth.md`：Reconnect/keyframe recovery gate 去重为 `recovery_gate.rs` Rust 编译期电路，TS 薄壳直连 WASM 并保留冷表覆盖
 - `android/docs/decisions/2026-12-22-file-transfer-resume-chips-truth.md`：resumable file-transfer proof/chunk 门禁/完成校验/resume 事件/进度/父目录策略芯片（`zterm-network` `file_transfer_resume.rs`）与 `file-transfer-resume.ts` WASM 薄壳边界

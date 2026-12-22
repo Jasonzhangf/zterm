@@ -1,15 +1,14 @@
 import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import {
   DEFAULT_FILE_HUB_TTL_MS,
   type FileHubDirectPath,
   type FileHubRoutePreference,
   type FileHubStorageKind,
 } from '../../../shared/src/operators/file-hub-chips.js';
-import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliHubChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Hub Command & Subcommand Dispatch Policy
@@ -84,44 +83,18 @@ export interface CliHubCommandDispatchOutput {
   readonly action: CliHubCommandAction;
 }
 
-export const CLI_HUB_COMMAND_DISPATCH_CHIPS: CompositeChip<
+export const CLI_HUB_COMMAND_DISPATCH_CHIPS: WasmCliHubChip<
   readonly CliHubCommandDispatchRow[],
   CliHubCommandDispatchInput,
   CliHubCommandDispatchOutput
-> = bindTypedChips(
-  'cli_hub.command_dispatch.chips',
-  'cli_hub_command_dispatch_facts',
-  'cli_hub_command_dispatch_plan',
-  [
-    chip<
-      readonly CliHubCommandDispatchRow[],
-      CliHubCommandDispatchInput,
-      { readonly scope: CliHubCommandScope; readonly subcommand: string }
-    >(
-      'normalize_cli_hub_subcommand',
-      'cli_hub_command_dispatch_facts',
-      'normalized_cli_hub_subcommand',
-      'Pure',
-      (_table, input) => ({
-        scope: input.scope,
-        subcommand: (input.subcommand ?? '').trim(),
-      }),
-    ),
-    chip<
-      readonly CliHubCommandDispatchRow[],
-      { readonly scope: CliHubCommandScope; readonly subcommand: string },
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliHubCommandDispatchRow[]; input: CliHubCommandDispatchInput },
       CliHubCommandDispatchOutput
-    >(
-      'l0.table_decide',
-      'normalized_cli_hub_subcommand',
-      'cli_hub_command_dispatch_plan',
-      'Pure',
-      (table, facts) => ({
-        action: l0TableDecide(table, facts, 'ordered').action,
-      }),
-    ),
-  ],
-);
+    >('cli_hub_command_dispatch', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Hub TTL Parse Policy
@@ -156,69 +129,19 @@ export interface CliHubTtlParseOutput {
   readonly ttlMs: number | undefined;
 }
 
-interface ClassifiedCliHubTtlFacts {
-  readonly tokenKind: CliHubTtlPolicyRow['tokenKind'];
-  readonly numericValue: number;
-}
 
-export const CLI_HUB_TTL_PARSE_CHIPS: CompositeChip<
+export const CLI_HUB_TTL_PARSE_CHIPS: WasmCliHubChip<
   readonly CliHubTtlPolicyRow[],
   CliHubTtlParseInput,
   CliHubTtlParseOutput
-> = bindTypedChips(
-  'cli_hub.ttl_parse.chips',
-  'cli_hub_ttl_raw_input',
-  'cli_hub_ttl_parse_plan',
-  [
-    chip<
-      readonly CliHubTtlPolicyRow[],
-      CliHubTtlParseInput,
-      ClassifiedCliHubTtlFacts
-    >(
-      'classify_cli_hub_ttl_token',
-      'cli_hub_ttl_raw_input',
-      'classified_cli_hub_ttl_facts',
-      'Pure',
-      (_table, input) => {
-        if (!input.raw) {
-          return { tokenKind: 'empty', numericValue: 1 };
-        }
-        const trimmed = input.raw.trim().toLowerCase();
-        if (trimmed === '0' || trimmed === 'none' || trimmed === 'never') {
-          return { tokenKind: 'unlimited', numericValue: 0 };
-        }
-        const match = /^(\d+)(s|m|h|d)$/.exec(trimmed);
-        if (!match) {
-          return { tokenKind: 'invalid', numericValue: 0 };
-        }
-        return {
-          tokenKind: match[2] as 's' | 'm' | 'h' | 'd',
-          numericValue: Number(match[1]),
-        };
-      },
-    ),
-    chip<
-      readonly CliHubTtlPolicyRow[],
-      ClassifiedCliHubTtlFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliHubTtlPolicyRow[]; input: CliHubTtlParseInput },
       CliHubTtlParseOutput
-    >(
-      'l0.table_decide',
-      'classified_cli_hub_ttl_facts',
-      'cli_hub_ttl_parse_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, { tokenKind: facts.tokenKind });
-        return {
-          mode: row.mode,
-          ttlMs:
-            row.mode === 'default' || row.mode === 'duration'
-              ? facts.numericValue * row.multiplierMs
-              : undefined,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_hub_ttl_parse', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Hub Storage Backend Admission Policy
@@ -324,60 +247,19 @@ export interface CliHubBackendAdmissionInput {
   readonly hasEffectiveRoot: boolean;
 }
 
-interface ClassifiedCliHubBackendFacts {
-  readonly useExplicitOverride: boolean;
-  readonly useAccessibleLocalMount: boolean;
-  readonly isUnconfigured: boolean;
-  readonly hasAccount: boolean;
-  readonly serverConnected: boolean;
-  readonly hasEffectiveRoot: boolean;
-}
 
-export const CLI_HUB_BACKEND_ADMISSION_CHIPS: CompositeChip<
+export const CLI_HUB_BACKEND_ADMISSION_CHIPS: WasmCliHubChip<
   readonly CliHubBackendAdmissionRow[],
   CliHubBackendAdmissionInput,
   { readonly decision: CliHubBackendDecision }
-> = bindTypedChips(
-  'cli_hub.backend_admission.chips',
-  'cli_hub_backend_admission_facts',
-  'cli_hub_backend_admission_plan',
-  [
-    chip<
-      readonly CliHubBackendAdmissionRow[],
-      CliHubBackendAdmissionInput,
-      ClassifiedCliHubBackendFacts
-    >(
-      'classify_cli_hub_backend_facts',
-      'cli_hub_backend_admission_facts',
-      'classified_cli_hub_backend_facts',
-      'Pure',
-      (_table, input) => ({
-        useExplicitOverride:
-          input.selection === 'explicit-mount-override' && input.hasExplicitOverride,
-        useAccessibleLocalMount:
-          input.hasAccessibleLocalMount
-          && (!input.hasRequestedDeviceId || input.candidateHasLocalMountPath),
-        isUnconfigured: input.selection === 'unconfigured' && !input.hasTargetDeviceId,
-        hasAccount: input.hasAccount,
-        serverConnected: input.serverConnected,
-        hasEffectiveRoot: input.hasEffectiveRoot,
-      }),
-    ),
-    chip<
-      readonly CliHubBackendAdmissionRow[],
-      ClassifiedCliHubBackendFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliHubBackendAdmissionRow[]; input: CliHubBackendAdmissionInput },
       { readonly decision: CliHubBackendDecision }
-    >(
-      'l0.table_decide',
-      'classified_cli_hub_backend_facts',
-      'cli_hub_backend_admission_plan',
-      'Pure',
-      (table, facts) => ({
-        decision: l0TableDecide(table, facts).decision,
-      }),
-    ),
-  ],
-);
+    >('cli_hub_backend_admission', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Hub Option & Direct Path Classification Policy
@@ -421,59 +303,19 @@ export interface CliHubOptionClassifyOutput {
   readonly normalized: string;
 }
 
-const LAN_IP_PATTERN = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/;
-const TAILSCALE_IP_PATTERN = /^100\./;
 
-export const CLI_HUB_OPTION_CLASSIFY_CHIPS: CompositeChip<
+export const CLI_HUB_OPTION_CLASSIFY_CHIPS: WasmCliHubChip<
   readonly CliHubOptionClassifyRow[],
   CliHubOptionClassifyInput,
   CliHubOptionClassifyOutput
-> = bindTypedChips(
-  'cli_hub.option_classify.chips',
-  'cli_hub_option_classify_facts',
-  'cli_hub_option_classify_plan',
-  [
-    chip<
-      readonly CliHubOptionClassifyRow[],
-      CliHubOptionClassifyInput,
-      { readonly domain: CliHubOptionClassifyRow['domain']; readonly value: string }
-    >(
-      'normalize_cli_hub_option_value',
-      'cli_hub_option_classify_facts',
-      'normalized_cli_hub_option_value',
-      'Pure',
-      (_table, input) => {
-        if (input.domain === 'direct-path') {
-          const hosts = (input.endpointHosts ?? []).filter((h) => h.length > 0);
-          const value: FileHubDirectPath = hosts.some((h) => LAN_IP_PATTERN.test(h))
-            ? 'lan'
-            : hosts.some((h) => TAILSCALE_IP_PATTERN.test(h))
-              ? 'tailscale'
-              : 'none';
-          return { domain: input.domain, value };
-        }
-        return { domain: input.domain, value: (input.rawValue ?? '').trim() };
-      },
-    ),
-    chip<
-      readonly CliHubOptionClassifyRow[],
-      { readonly domain: CliHubOptionClassifyRow['domain']; readonly value: string },
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliHubOptionClassifyRow[]; input: CliHubOptionClassifyInput },
       CliHubOptionClassifyOutput
-    >(
-      'l0.table_decide',
-      'normalized_cli_hub_option_value',
-      'cli_hub_option_classify_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, facts, 'ordered');
-        return {
-          accepted: row.accepted,
-          normalized: row.normalized,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_hub_option_classify', { table, input });
+  },
+};
 
 export function isCliHubRoutePreference(value: string): value is FileHubRoutePreference {
   const result = CLI_HUB_OPTION_CLASSIFY_CHIPS.run(CLI_HUB_OPTION_CLASSIFY_TABLE, {

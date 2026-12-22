@@ -1,4 +1,6 @@
-import type { CompositeChip } from '../../fsm/chips';
+interface WasmChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 import type { TraversalPlanCandidate } from './types';
 // 1. Traversal Candidate Batch Plan (@table:decisions + CompositeChip)
@@ -53,7 +55,7 @@ export interface TraversalCandidateBatchPlanOutput {
   readonly action: TraversalCandidateBatchPlanAction;
   readonly batch: TraversalPlanCandidate[];
 }
-export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: CompositeChip<
+export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: WasmChip<
   typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
   TraversalCandidateBatchPlanInput,
   TraversalCandidateBatchPlanOutput
@@ -151,7 +153,7 @@ export interface TraversalStandardOpenInput {
   readonly requireOpenConfirmation: boolean;
   readonly hasPendingSettle: boolean;
 }
-export const TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS: CompositeChip<
+export const TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS: WasmChip<
   typeof TRAVERSAL_STANDARD_OPEN_TABLE,
   TraversalStandardOpenInput,
   TraversalStandardOpenAction
@@ -220,7 +222,7 @@ export interface TraversalStandardCloseInput {
   readonly closedByClient: boolean;
   readonly autoReconnect: boolean;
 }
-export const TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS: CompositeChip<
+export const TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS: WasmChip<
   typeof TRAVERSAL_STANDARD_CLOSE_TABLE,
   TraversalStandardCloseInput,
   TraversalStandardCloseAction
@@ -292,7 +294,7 @@ function hasNonEmptyTokenQueryParam(rawUrl: string): boolean {
     return false;
   }
 }
-export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS: CompositeChip<
+export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS: WasmChip<
   typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
   TraversalInitialFailureFallbackInput,
   TraversalInitialFailureFallbackOutput
@@ -346,7 +348,7 @@ export interface TraversalInitialControlGateInput {
   readonly opened: boolean;
   readonly requireOpened: boolean;
 }
-export const TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS: CompositeChip<readonly TraversalInitialControlGateRow[], TraversalInitialControlGateInput, boolean> = {
+export const TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS: WasmChip<readonly TraversalInitialControlGateRow[], TraversalInitialControlGateInput, boolean> = {
   run(table, input): boolean {
     return evalNetworkWasm<
       { table: readonly TraversalInitialControlGateRow[]; input: TraversalInitialControlGateInput },
@@ -420,7 +422,7 @@ export interface TraversalStandardMessageRouteInput {
   readonly isProvisionalAttempt: boolean;
 }
 
-export const TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS: CompositeChip<
+export const TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS: WasmChip<
   typeof TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE,
   TraversalStandardMessageRouteInput,
   TraversalStandardMessageAction
@@ -475,7 +477,7 @@ export interface TraversalStandbyControlGateInput {
   readonly hasStandbyRoutes: boolean;
 }
 
-export const TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS: CompositeChip<
+export const TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS: WasmChip<
   typeof TRAVERSAL_STANDBY_CONTROL_GATE_TABLE,
   TraversalStandbyControlGateInput,
   boolean
@@ -530,7 +532,7 @@ export interface TraversalRaceFallbackGateInput {
   readonly attemptAdvanced: boolean;
 }
 
-export const TRAVERSAL_RACE_FALLBACK_GATE_CHIPS: CompositeChip<
+export const TRAVERSAL_RACE_FALLBACK_GATE_CHIPS: WasmChip<
   typeof TRAVERSAL_RACE_FALLBACK_GATE_TABLE,
   TraversalRaceFallbackGateInput,
   TraversalRaceFallbackAction
@@ -599,7 +601,7 @@ export interface TraversalInitialEventRouteInput {
   readonly invalidated: boolean;
 }
 
-export const TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS: CompositeChip<
+export const TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS: WasmChip<
   typeof TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE,
   TraversalInitialEventRouteInput,
   TraversalInitialEventAction

@@ -1,4 +1,6 @@
-import type { CompositeChip } from '../../fsm/chips';
+interface WasmChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import { evalTerminalWasm } from '../zterm-terminal-wasm';
 
 // ---------------------------------------------------------------------------
@@ -78,7 +80,7 @@ export interface ReliableInputCliNoReplayOutput {
   readonly failureStage: ReliableInputCliNoReplayFailureStage | null;
 }
 
-export const RELIABLE_INPUT_CLI_NO_REPLAY_POLICY_CHIPS: CompositeChip<
+export const RELIABLE_INPUT_CLI_NO_REPLAY_POLICY_CHIPS: WasmChip<
   readonly ReliableInputCliNoReplayRow[],
   ReliableInputCliNoReplayHotInput,
   ReliableInputCliNoReplayOutput
@@ -168,7 +170,7 @@ export interface ReliableInputPolicyApplicationOutput {
   readonly immediatePumpOnRetry: boolean;
 }
 
-export const RELIABLE_INPUT_POLICY_APPLICATION_CHIPS: CompositeChip<
+export const RELIABLE_INPUT_POLICY_APPLICATION_CHIPS: WasmChip<
   readonly ReliableInputPolicyApplicationRow[],
   ReliableInputPolicyApplicationHotInput,
   ReliableInputPolicyApplicationOutput
@@ -289,7 +291,7 @@ export interface ReliableInputPumpTransportGateOutput {
   readonly postGenAction: ReliableInputPumpPostGenAction;
 }
 
-export const RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS: CompositeChip<
+export const RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS: WasmChip<
   readonly ReliableInputPumpTransportGateRow[],
   ReliableInputPumpTransportGateHotInput,
   ReliableInputPumpTransportGateOutput
@@ -409,7 +411,7 @@ export interface ReliableInputAckAdmissionOutput {
   readonly fixedReason: string | null;
 }
 
-export const RELIABLE_INPUT_ACK_ADMISSION_CHIPS: CompositeChip<
+export const RELIABLE_INPUT_ACK_ADMISSION_CHIPS: WasmChip<
   readonly ReliableInputAckAdmissionRow[],
   ReliableInputAckAdmissionHotInput,
   ReliableInputAckAdmissionOutput
