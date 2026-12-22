@@ -11,3 +11,4 @@ pub mod remote_window_catalog;
 pub mod tmux;
 pub mod transfer;
 pub mod windows_unlock;
+pub mod windows_unlock_policy;

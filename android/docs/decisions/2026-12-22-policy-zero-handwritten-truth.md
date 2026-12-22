@@ -78,3 +78,12 @@
 - `media_chips.rs`：上行码率分配、近方网格查表/兜底评分、舞台缩放、剪贴板路由、抓屏 profile、订阅者需求投影、虚拟屏准入全部表驱动；`VirtualAdmissionPlan` 改为 allow/adapted/rejection 数据行，粘贴动作按显式 `repr(u8)` 顺序映射结果。
 - `capture_policy_chips.rs`：VT 码率 floor/cap/window、唤醒次数归一化、Linux buf divisor 校验改为数据查找/Result 选择。
 - baseline 从 20 files / 558 tokens 降到 16 files / 499 tokens；`zterm-input` 25 tests、`zterm-capture-vt` 63 tests、`zterm-media-rs` 131+1 tests 全部通过。
+
+## 第六批：Rust 策略/I/O 混写壳拆分（2026-12-22）
+
+- `packages/daemon-lite/src/operators/windows_unlock_policy.rs`：`windows_unlock.rs` 的策略表、消息路由/分类/决策芯片全部抽到纯策略模块，I/O 壳通过 `pub use` 保持对外接口；`CredentialPersistRule` 增加 `use_once_file` / `enable_autologon` 数据字段，`chip_classify_unlock_request` 与持久化落盘改用数据选择，移除 `if remember` / `match persist_mode`。
+- `packages/daemon-lite/src/operators/file_hub_policy.rs`：把 `file_hub.rs` 的 backend selection / upload mode 两张决策表及纯选择函数合入既有 policy 模块，I/O 壳仅保留 re-export。
+- `rust/bins/zterm-media-rs/src/workspace_atlas_policy.rs`：抽出 `ATLAS_GRID_RULES`、带宽策略表、packing mode 表；`AtlasBandwidthStrategy` 的 wire 解析/名称/编码改为别名表 + `repr(u8)` 索引，网格解析新增 `resolve_atlas_grid`；shell 通过 `pub(crate) use` 保持原接口。
+- `rust/bins/zterm-media-rs/src/input_dispatch_policy.rs`：抽出 `TRANSFER_GRANTS`、`REGISTERED_WINDOW_RESIZE_POLICY_RULES`、`INPUT_GRANTS`、`DESKTOP_CLICK_FOCUS_RULES` 与 `map_ptt_key`；PTT 键位映射改为查表。
+- baseline 从 16 files / 499 tokens 降到 14 files / 360 tokens（`input_dispatch.rs` 111→0、`workspace_atlas.rs` 23→0 退出扫描）。
+- 验证：`cargo test --manifest-path rust/Cargo.toml -p zterm-media-rs` 131 passed / 3 ignored；`cargo test --manifest-path packages/daemon-lite/Cargo.toml` 59 passed。

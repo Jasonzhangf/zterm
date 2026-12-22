@@ -2,28 +2,22 @@
   "schema": 2,
   "rustPolicyFiles": {
     "rust/bins/zterm-media-rs/src/browser_launch.rs": {
-      "total": 41,
-      "then": 0,
-      "orElse": 0,
-      "branch": 41
-    },
-    "rust/bins/zterm-media-rs/src/encoder_pool.rs": {
-      "total": 33,
+      "total": 40,
       "then": 0,
       "orElse": 1,
-      "branch": 32
+      "branch": 39
+    },
+    "rust/bins/zterm-media-rs/src/encoder_pool.rs": {
+      "total": 29,
+      "then": 0,
+      "orElse": 1,
+      "branch": 28
     },
     "rust/bins/zterm-media-rs/src/host_stream_control.rs": {
       "total": 7,
       "then": 0,
       "orElse": 1,
       "branch": 6
-    },
-    "rust/bins/zterm-media-rs/src/input_dispatch.rs": {
-      "total": 111,
-      "then": 0,
-      "orElse": 1,
-      "branch": 110
     },
     "rust/bins/zterm-media-rs/src/main.rs": {
       "total": 45,
@@ -60,12 +54,6 @@
       "then": 0,
       "orElse": 0,
       "branch": 3
-    },
-    "rust/bins/zterm-media-rs/src/workspace_atlas.rs": {
-      "total": 23,
-      "then": 0,
-      "orElse": 2,
-      "branch": 21
     },
     "rust/bins/zterm-media-rs/src/workspace_attempt.rs": {
       "total": 15,
