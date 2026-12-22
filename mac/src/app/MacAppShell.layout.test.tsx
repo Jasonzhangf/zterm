@@ -441,6 +441,80 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(window.localStorage.getItem(LEGACY_SHELL_WORKSPACE_STORAGE_KEY)).toBeNull();
   });
 
+  it('restores all app tabs including fullscreen display and multi-app group across random windowId restarts', () => {
+    const host = makeHost('h-studio', 'Studio');
+    window.localStorage.setItem(
+      'zterm:mac-app-tabs-layout:v1:last-session',
+      JSON.stringify({
+        activeAppTabId: 'app-tab-fullscreen',
+        appTabs: [
+          {
+            id: 'app-tab-group',
+            title: 'Studio · Group',
+            workspace: {
+              activePaneId: 'pane-g',
+              panes: [{
+                id: 'pane-g',
+                size: 1,
+                activeTabId: 'tab-g',
+                tabs: [{
+                  id: 'tab-g',
+                  kind: 'remote-stream',
+                  title: 'Studio · Group',
+                  persistedHostId: host.id,
+                  remoteStreamSourceKind: 'group',
+                  remoteStreamIsolation: 'merged',
+                  remoteStreamSelectedTargetIds: ['app-window:10:101', 'app-window:20:202'],
+                }],
+              }],
+            },
+          },
+          {
+            id: 'app-tab-fullscreen',
+            title: 'Studio · 全屏',
+            workspace: {
+              activePaneId: 'pane-f',
+              panes: [{
+                id: 'pane-f',
+                size: 1,
+                activeTabId: 'tab-f',
+                tabs: [{
+                  id: 'tab-f',
+                  kind: 'remote-stream',
+                  title: 'Studio · 全屏',
+                  persistedHostId: host.id,
+                  remoteStreamTargetId: 'app-window:0:display:1',
+                }],
+              }],
+            },
+          },
+        ],
+      }),
+    );
+
+    render(
+      <MacAppShell
+        windowId="window-brand-new-uuid"
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+      />,
+    );
+
+    const saved = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:window-brand-new-uuid') || '{}');
+    expect(saved.appTabs).toHaveLength(2);
+    expect(saved.activeAppTabId).toBe('app-tab-fullscreen');
+    const restoredGroup = saved.appTabs.find((t: any) => t.id === 'app-tab-group').workspace.panes[0].tabs[0];
+    const restoredFullscreen = saved.appTabs.find((t: any) => t.id === 'app-tab-fullscreen').workspace.panes[0].tabs[0];
+    expect(restoredGroup.remoteStreamSourceKind).toBe('group');
+    expect(restoredFullscreen.remoteStreamSourceKind).toBe('fullscreen');
+    expect(restoredFullscreen.remoteStreamMode).toBe('desktop');
+    expect(restoredFullscreen.remoteStreamIsolation).toBe('standalone');
+  });
+
   it('restores a shared workspace into the current app tab while retaining the other app tab', async () => {
     renderShell(createInitialWorkbenchState());
     fireEvent.click(screen.getByTestId('mac-settings-button'));

@@ -1123,3 +1123,89 @@ it('toggles corner menus reliably across repeated clicks, cross-switches in 1 cl
   fireEvent.pointerDown(getByTestId('mac-remote-window-surface'), { button: 0, pointerId: 10 });
   expect(queryByTestId('mac-corner-input-popover')).toBeNull();
 });
+
+it('never auto-joins a live app group for a restored fullscreen display tab and skips steady-state video drawImage readback', async () => {
+  const h = harness();
+  const displayTarget: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:0:display:1',
+    videoTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:1', title: 'Main Display' },
+    inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:1' },
+    focusPolicy: 'none',
+    inputRoute: 'cg-event',
+    capture: { source: 'ScreenCaptureKit', width: 1920, height: 1080, frameRate: 60 },
+  };
+  const winA: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:10:101',
+    videoTarget: { kind: 'app-window', pid: 10, windowId: '101', ownerName: 'Chrome', title: 'Chrome' },
+    inputTarget: { kind: 'app-window', pid: 10, windowId: '101' },
+    focusPolicy: 'activate-app',
+    inputRoute: 'accessibility',
+    capture: { source: 'ScreenCaptureKit', width: 900, height: 1000, frameRate: 30 },
+    workspaceAtlas: true,
+    workspaceAtlasSlots: true,
+  };
+  const winB: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:20:202',
+    videoTarget: { kind: 'app-window', pid: 20, windowId: '202', ownerName: 'Antigravity', title: 'Antigravity' },
+    inputTarget: { kind: 'app-window', pid: 20, windowId: '202' },
+    focusPolicy: 'activate-app',
+    inputRoute: 'accessibility',
+    capture: { source: 'ScreenCaptureKit', width: 900, height: 1000, frameRate: 30 },
+    workspaceAtlas: true,
+    workspaceAtlasSlots: true,
+  };
+  const activeGroups: RemoteWindowActiveEncoderGroup[] = [
+    {
+      groupId: 'app-group:-10:1:0',
+      kind: 'app-group',
+      title: 'App Group',
+      subscriberCount: 1,
+      streamIds: ['live-group-stream'],
+      width: 1800,
+      height: 1000,
+      fps: 30,
+      bitrateBps: 8_000_000,
+      members: [
+        { targetId: winA.streamTargetId, pid: 10, windowId: '101', title: 'Chrome' },
+        { targetId: winB.streamTargetId, pid: 20, windowId: '202', title: 'Antigravity' },
+      ],
+    },
+  ];
+  const drawImageSpy = vi.fn();
+  const origGetContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+    clearRect: vi.fn(),
+    drawImage: drawImageSpy,
+  })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  vi.useFakeTimers();
+  try {
+    const view = render(
+      <MacRemoteWindowStage
+        open
+        embedded
+        persistKey="fullscreen-display-restore"
+        dedicatedTargetId="app-window:0:display:1"
+        transport={h.transport}
+        onClose={() => {}}
+      />,
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    h.emit({ type: 'remote-window-targets-response', payload: { targets: [displayTarget, winA, winB], activeGroups } });
+    const startReq = h.frames('remote-window-stream-start-v2-request').at(-1);
+    expect(startReq).toBeTruthy();
+    expect((startReq!.payload.target as RemoteWindowStreamTargetManifest).streamTargetId).toBe('app-window:0:display:1');
+    expect(startReq!.payload.joinGroupId).toBeUndefined();
+    expect(startReq!.payload.selectedTargets ?? []).toEqual([]);
+
+    const video = view.container.querySelector('video')!;
+    Object.defineProperty(video, 'readyState', { configurable: true, value: 2 });
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1920 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1080 });
+    fireEvent.loadedMetadata(video);
+    fireEvent(video, new Event('resize'));
+    expect(drawImageSpy).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    HTMLCanvasElement.prototype.getContext = origGetContext;
+  }
+});
