@@ -273,10 +273,22 @@ pub fn validate_floor_invariants(profile: &NetworkPolicyPayload) -> Result<(), V
             profile.probe.wan_clean_ticks_required
         ));
     }
-    if profile.ice.tailscale_delay_ms != 0 {
+    if profile.ice.public_p2p_delay_ms != 0 {
         violations.push(format!(
-            "ice.tailscale_delay_ms={} != 0",
+            "ice.public_p2p_delay_ms={} != 0",
+            profile.ice.public_p2p_delay_ms
+        ));
+    }
+    if profile.ice.tailscale_delay_ms > 1200 {
+        violations.push(format!(
+            "ice.tailscale_delay_ms={} > 1200",
             profile.ice.tailscale_delay_ms
+        ));
+    }
+    if profile.ice.tailscale_delay_ms >= profile.ice.relay_delay_ms {
+        violations.push(format!(
+            "ice.tailscale_delay_ms={} >= relay_delay_ms={}",
+            profile.ice.tailscale_delay_ms, profile.ice.relay_delay_ms
         ));
     }
     if profile.ice.public_p2p_priority <= profile.ice.tailscale_host_priority {
@@ -452,9 +464,17 @@ mod tests {
         relay1500k.pacer.relay_floor_bps = 1_500_000;
         assert!(validate_floor_invariants(&relay1500k).is_err());
 
-        let mut ts800 = lock_file.profile;
-        ts800.ice.tailscale_delay_ms = 800;
-        assert!(validate_floor_invariants(&ts800).is_err());
+        let mut ts_too_slow = lock_file.profile;
+        ts_too_slow.ice.tailscale_delay_ms = 2000;
+        assert!(validate_floor_invariants(&ts_too_slow).is_err());
+
+        let mut p2p_delayed = lock_file.profile;
+        p2p_delayed.ice.public_p2p_delay_ms = 100;
+        assert!(validate_floor_invariants(&p2p_delayed).is_err());
+
+        let mut ts_after_relay = lock_file.profile;
+        ts_after_relay.ice.tailscale_delay_ms = lock_file.profile.ice.relay_delay_ms;
+        assert!(validate_floor_invariants(&ts_after_relay).is_err());
 
         let mut probe20 = lock_file.profile;
         probe20.probe.wan_clean_ticks_required = 20;

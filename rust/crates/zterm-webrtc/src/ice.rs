@@ -25,12 +25,13 @@ mod tests {
     const TS_CANDIDATE: &str = "candidate:1 1 udp 2122260223 100.86.84.63 52272 typ host generation 0";
 
     #[test]
-    fn public_p2p_and_tailscale_host_are_released_immediately_with_public_p2p_priority() {
+    fn public_p2p_releases_before_delayed_tailscale_and_relay() {
         let cfg = zterm_network::active_network_policy().profile.ice;
         let lan: HashSet<[u8; 3]> = [[192, 168, 99]].into_iter().collect();
         let (ts, ts_delay) = prioritize_and_classify_ice_candidate(TS_CANDIDATE, &lan, false);
         assert!(ts.contains(&format!(" {} 100.86.84.63 ", cfg.tailscale_host_priority)));
         assert_eq!(ts_delay, cfg.tailscale_delay_ms);
+        assert_eq!(ts_delay, 600);
         let (srflx, srflx_delay) = prioritize_and_classify_ice_candidate(
             "candidate:4 1 udp 1686052607 120.229.5.224 54321 typ srflx raddr 192.168.99.14 rport 50000",
             &lan,
@@ -38,6 +39,7 @@ mod tests {
         );
         assert!(srflx.contains(&format!(" {} ", cfg.public_p2p_priority)));
         assert_eq!(srflx_delay, cfg.public_p2p_delay_ms);
+        assert_eq!(srflx_delay, 0);
         let (same, _) = prioritize_and_classify_ice_candidate(
             "candidate:2 1 udp 2122260223 192.168.99.14 50000 typ host",
             &lan,
@@ -45,6 +47,7 @@ mod tests {
         );
         assert!(same.contains(&format!(" {} ", cfg.same_subnet_lan_priority)));
         assert!(cfg.tailscale_host_priority < cfg.public_p2p_priority);
+        assert!(cfg.public_p2p_delay_ms < cfg.tailscale_delay_ms && cfg.tailscale_delay_ms < cfg.relay_delay_ms);
         assert!(cfg.public_p2p_priority < cfg.other_lan_priority && cfg.other_lan_priority < cfg.same_subnet_lan_priority);
     }
 
@@ -84,7 +87,7 @@ mod tests {
     #[test]
     fn ice_typ_row_override_changes_relay_stagger() {
         let relay = "candidate:3 1 udp 16777215 159.75.134.56 3478 typ relay raddr 0.0.0.0 rport 0";
-        assert_eq!(prioritize_and_classify_ice_candidate(relay, &HashSet::new(), false).1, 900);
+        assert_eq!(prioritize_and_classify_ice_candidate(relay, &HashSet::new(), false).1, 1500);
         static RELAY_AS_OTHER: &[IceTypRule] = &[IceTypRule { typ: "host", class: IceTypClass::Host }];
         let cold = IceScheduleColdPolicy {
             typ_rules: RELAY_AS_OTHER,

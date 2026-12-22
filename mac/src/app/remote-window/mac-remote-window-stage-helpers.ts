@@ -111,7 +111,18 @@ export function buildIceServersFromBridgeSettings(
     });
   }
   if (routePolicy !== 'relay-only') {
-    servers.push({ urls: [deriveRelayStunUrl(turnUrl, relayBaseUrl) ?? 'stun:stun.cloudflare.com:3478'] });
+    const seen = new Set<string>();
+    const pushStun = (url: string | null | undefined) => {
+      const normalized = url?.trim();
+      if (!normalized) return;
+      const key = normalized.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      servers.push({ urls: [normalized] });
+    };
+    pushStun(deriveRelayStunUrl(turnUrl, relayBaseUrl));
+    pushStun('stun:stun.chat.bilibili.com:3478');
+    pushStun('stun:stun.cloudflare.com:3478');
   }
   return servers;
 }

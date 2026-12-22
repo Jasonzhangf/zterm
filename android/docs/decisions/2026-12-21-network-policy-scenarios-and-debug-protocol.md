@@ -1,6 +1,6 @@
 # Network Policy Scenarios, FSM Selection, Lock Contract & Debug Protocol
 
-Status: Active (locked baseline `59658b28` / PR #649, SHA-256 `f2de3f46bc6b9b8a581789f911d7cb405963c4cf4369eb21849915f058d4ab24`).
+Status: Active (locked baseline `2026-12-22.1`, SHA-256 `fee7ac27f7bb9e88abf1c7432039f190bc9c299b85046e8b3de554c276769762`; prior baseline `59658b28` / PR #649).
 Owner: `rust/crates/zterm-network` (standalone, zero-IO, chip-compiled Rust crate).
 
 ## 1. Why This Exists
@@ -56,7 +56,7 @@ All 7 pure policy circuit files in `rust/crates/zterm-network/src/` (`scenario.r
   2. `vt_rate.window_divisor_wan >= 4` (<= 250 ms) and `min_floor_wan_atlas <= 64_000`
   3. `vt_rate.compact_idr_window_ms <= 250` and `compact_idr_max_bytes <= 90_000`
   4. `pacer.relay_floor_bps <= 900_000` and `pacer.min_sleep_ms >= 2`
-  5. `probe.wan_clean_ticks_required <= 12`, `ice.tailscale_delay_ms == 0`, and `ice.public_p2p_priority > ice.tailscale_host_priority`
+  5. `probe.wan_clean_ticks_required <= 12`, `ice.public_p2p_delay_ms == 0`, `ice.tailscale_delay_ms <= 1200`, `ice.tailscale_delay_ms < ice.relay_delay_ms`, and `ice.public_p2p_priority > ice.tailscale_host_priority`
 - Optional controlled override file: `~/.zterm/network-policy.json` (or `ZTERM_NETWORK_POLICY_PATH`).
   - Must provide non-empty `override_reason`, non-empty `scenario_scope`, and satisfy all floor invariants (unless `allow_floor_override: true` is explicitly set for a deliberate experiment).
   - Any invalid or floor-violating override fails closed back to the locked baseline and reports `lockStatus = "OVERRIDE_REJECTED_FALLBACK_TO_LOCKED"` plus `rejectedReason` in `/api/status#networkPolicy`.

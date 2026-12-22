@@ -98,11 +98,11 @@ pub struct IceDirectTierRule {
 
 // @table:decisions object=RemoteWindowIceDirectTier module=zterm_network
 pub const ICE_DIRECT_TIER_RULES: &[IceDirectTierRule] = &[
-    IceDirectTierRule { tier: "same-subnet-lan", condition: 0, delay_ms: 0, preferred_private_delay_ms: 0 },
-    IceDirectTierRule { tier: "other-lan", condition: 1, delay_ms: 0, preferred_private_delay_ms: 60 },
-    IceDirectTierRule { tier: "srflx", condition: 2, delay_ms: 80, preferred_private_delay_ms: 80 },
-    IceDirectTierRule { tier: "tailscale", condition: 3, delay_ms: 0, preferred_private_delay_ms: 50 },
-    IceDirectTierRule { tier: "relay", condition: 4, delay_ms: 900, preferred_private_delay_ms: 900 },
+    IceDirectTierRule { tier: "same-subnet-lan", condition: 0, delay_ms: 0,    preferred_private_delay_ms: 0 },
+    IceDirectTierRule { tier: "other-lan",       condition: 1, delay_ms: 50,   preferred_private_delay_ms: 60 },
+    IceDirectTierRule { tier: "srflx",           condition: 2, delay_ms: 0,    preferred_private_delay_ms: 80 },
+    IceDirectTierRule { tier: "tailscale",       condition: 3, delay_ms: 600,  preferred_private_delay_ms: 600 },
+    IceDirectTierRule { tier: "relay",           condition: 4, delay_ms: 1500, preferred_private_delay_ms: 1500 },
 ];
 
 #[derive(Debug, Clone, Copy)]

@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-12-21.1",
+  "policy_version": "2026-12-22.1",
   "baseline_commit": "59658b28",
   "locked": true,
-  "lock_sha256": "f2de3f46bc6b9b8a581789f911d7cb405963c4cf4369eb21849915f058d4ab24",
+  "lock_sha256": "fee7ac27f7bb9e88abf1c7432039f190bc9c299b85046e8b3de554c276769762",
   "profile": {
     "ice": {
       "public_p2p_delay_ms": 0,
-      "tailscale_delay_ms": 0,
-      "relay_delay_ms": 900,
+      "tailscale_delay_ms": 600,
+      "relay_delay_ms": 1500,
       "other_lan_delay_ms": 50,
       "same_subnet_lan_priority": 2130706431,
       "other_lan_priority": 2050000000,
