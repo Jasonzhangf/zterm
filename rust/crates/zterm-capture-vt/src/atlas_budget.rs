@@ -10,6 +10,10 @@ pub(crate) struct AtlasBudget {
     ceiling_bps: u32,
     fps: u32,
     path_constrained: bool,
+    force_roi_secondary_fps: bool,
+    strategy_code: u8,
+    secondary_fps_divisor: u32,
+    allow_dynamic_scale: bool,
     applied: Option<(u32, bool)>,
 }
 
@@ -22,8 +26,25 @@ impl AtlasBudget {
             ceiling_bps: bps,
             fps,
             path_constrained: false,
+            force_roi_secondary_fps: false,
+            strategy_code: 0,
+            secondary_fps_divisor: 1,
+            allow_dynamic_scale: false,
             applied: None,
         }
+    }
+
+    pub fn set_strategy(
+        &mut self,
+        strategy_code: u8,
+        secondary_fps_divisor: u32,
+        allow_dynamic_scale: bool,
+    ) -> Option<(u32, bool)> {
+        self.strategy_code = strategy_code;
+        self.secondary_fps_divisor = secondary_fps_divisor.max(1);
+        self.allow_dynamic_scale = allow_dynamic_scale;
+        self.force_roi_secondary_fps = secondary_fps_divisor > 1;
+        self.change()
     }
 
     pub fn primary(&mut self, window: u32, exclusive: bool, path_constrained: bool) -> Option<(u32, bool)> {
@@ -52,6 +73,7 @@ impl AtlasBudget {
                     ceiling_bps: self.ceiling_bps,
                     fps: self.fps,
                     path_constrained: self.path_constrained,
+                    force_roi_secondary_fps: self.force_roi_secondary_fps,
                 },
             )
             .expect("complete unique atlas bandwidth rules");
@@ -93,4 +115,13 @@ fn roi_engages_on_constrained_path_only_when_exclusive() {
     assert_eq!(budget.primary(21, true, false), Some((21, false)));
     assert_eq!(budget.primary(21, true, true), Some((21, true)));
     assert_eq!(budget.primary(21, false, true), Some((21, false)));
+}
+
+#[test]
+fn strategy_forces_secondary_fps_throttle_when_divisor_gt_one() {
+    let mut budget = AtlasBudget::new(16_000_000, 30);
+    assert_eq!(budget.primary(21, true, false), Some((21, false)));
+    assert_eq!(budget.set_strategy(2, 3, false), Some((21, true)));
+    assert_eq!(budget.set_strategy(0, 1, false), Some((21, false)));
+    assert_eq!(budget.set_strategy(3, 4, true), Some((21, true)));
 }

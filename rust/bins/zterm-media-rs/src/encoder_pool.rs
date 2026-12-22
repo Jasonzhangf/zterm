@@ -277,6 +277,25 @@ pub(crate) fn resolve_shared_encoder_leader_mode(
     .expect("complete disjoint SHARED_ENCODER_PRIORITY_LEADER_RULES")[0]
 }
 
+// (has_active_lan, has_active_wan) -> retain_explicit_primary
+// A LAN/WAN conflict preference ONLY lives while THAT specific EncoderKey has both an active LAN and WAN subscriber.
+// @table:decisions object=HardwareEncoder module=encoder_pool
+const ENCODER_PRIORITY_LIFECYCLE_RULES: &[(bool, bool, bool)] = &[
+    (true, true, true),
+    (true, false, false),
+    (false, true, false),
+    (false, false, false),
+];
+
+pub(crate) fn should_retain_encoder_priority(has_active_lan: bool, has_active_wan: bool) -> bool {
+    appsdk_table_engine::find_rule(ENCODER_PRIORITY_LIFECYCLE_RULES, |r| {
+        r.0 == has_active_lan && r.1 == has_active_wan
+    })
+    .ok()
+    .flatten()
+    .is_some_and(|r| r.2)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct EncoderKey {
     pub target_pid: i32,
@@ -882,7 +901,43 @@ fn resolve_priority_mode_from_primary(primary: Option<EncoderNetworkClass>) -> u
 
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
     let max_uplink_bps = host_max_uplink_bps();
-    let priority_map = state.encoder_priority.lock().await.clone();
+    let atlas_strategy_spec = state
+        .desktop_stage
+        .lock()
+        .ok()
+        .map(|g| {
+            crate::workspace_atlas::resolve_atlas_bandwidth_strategy(
+                g.font_tier_config().atlas_bandwidth_strategy,
+            )
+        });
+    let mut cleared_priority_keys: Vec<EncoderKey> = Vec::new();
+    let priority_map = {
+        let guard = state.active_streams.lock().await;
+        let mut net_presence: HashMap<EncoderKey, (bool, bool)> = HashMap::new();
+        for s in guard.values() {
+            if s.video_paused {
+                continue;
+            }
+            let entry = net_presence.entry(s.encoder_key).or_insert((false, false));
+            if s.network_tier.is_lan() {
+                entry.0 = true;
+            } else {
+                entry.1 = true;
+            }
+        }
+        let mut prio = state.encoder_priority.lock().await;
+        for (key, policy) in prio.iter_mut() {
+            if policy.primary_network.is_some() {
+                let (has_lan, has_wan) = net_presence.get(key).copied().unwrap_or((false, false));
+                if !should_retain_encoder_priority(has_lan, has_wan) {
+                    policy.primary_network = None;
+                    cleared_priority_keys.push(*key);
+                }
+            }
+        }
+        prio.clone()
+    };
+    let _ = cleared_priority_keys;
     let planned = {
         let guard = state.active_streams.lock().await;
         let mut override_demands: HashMap<EncoderKey, EncodingDemand> = HashMap::new();
@@ -1034,6 +1089,13 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
             if let Some(window) = windows.next() {
                 let exclusive = windows.next().is_none();
                 let path_constrained = lan_meta_by_key.get(&key).is_some_and(|&(_, constrained)| constrained);
+                if let Some(spec) = atlas_strategy_spec {
+                    cap.set_atlas_strategy(
+                        spec.strategy.code(),
+                        spec.secondary_fps_divisor,
+                        spec.allow_dynamic_resolution_scale,
+                    );
+                }
                 cap.set_atlas_primary(window, exclusive, path_constrained);
             }
         }
@@ -1322,6 +1384,14 @@ mod tests {
         assert_eq!(starts.reserve(vec![key(2)], key(3), 1).unwrap_err(), ReservationError::Capacity(1));
         assert!(starts.0.contains_key(&key(1)));
         assert_eq!(starts.0.len(), 1);
+    }
+
+    #[test]
+    fn encoder_priority_lifecycle_retains_only_while_both_lan_and_wan_active() {
+        assert!(should_retain_encoder_priority(true, true));
+        assert!(!should_retain_encoder_priority(true, false));
+        assert!(!should_retain_encoder_priority(false, true));
+        assert!(!should_retain_encoder_priority(false, false));
     }
 
     #[test]

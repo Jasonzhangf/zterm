@@ -1616,8 +1616,9 @@ textarea:focus-visible {
   align-items: center;
   flex: none;
   min-height: 24px;
+  height: 24px;
   gap: 4px;
-  padding: 1px 6px;
+  padding: 0 6px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelMuted);
   user-select: none;
@@ -1639,6 +1640,73 @@ textarea:focus-visible {
   color: inherit;
   cursor: pointer;
   font-size: 11px;
+}
+
+.mac-pane-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  min-width: 24px;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mac-pane-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mac-pane-icon-btn[data-tooltip]:hover::after,
+.mac-pane-icon-btn[data-tooltip]:focus-visible::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 95;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent);
+  background: var(--shell-panelSurface, #161b26);
+  color: var(--shell-panelText, #e2e8f0);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.mac-toolbar-tooltip-btn {
+  position: relative;
+}
+
+.mac-toolbar-tooltip-btn[data-tooltip]:hover::after,
+.mac-toolbar-tooltip-btn[data-tooltip]:focus-visible::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 95;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent);
+  background: var(--shell-panelSurface, #161b26);
+  color: var(--shell-panelText, #e2e8f0);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .mac-terminal-meta {

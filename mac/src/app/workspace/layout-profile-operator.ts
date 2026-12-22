@@ -1,5 +1,6 @@
 import {
   createStorageSchemaTable,
+  decideRow,
   type Host,
   type SplitTreeNode,
   type WorkspacePane,
@@ -125,6 +126,78 @@ export function saveMacLayoutProfiles(profiles: MacLayoutProfile[], storage?: St
   MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.layoutProfiles.write(profiles, storage);
 }
 
+export interface MacLocalProfileRestoreRule {
+  readonly explicitLocalRestore: boolean;
+  readonly unpauseAllTabs: boolean;
+}
+
+// @table:decisions object=MacWorkspaceLayoutProfilePolicy module=mac_layout_profile_policy
+export const MAC_LOCAL_PROFILE_RESTORE_RULES: readonly MacLocalProfileRestoreRule[] = Object.freeze([
+  { explicitLocalRestore: true, unpauseAllTabs: true },
+  { explicitLocalRestore: false, unpauseAllTabs: false },
+]);
+
+export function shouldUnpauseAllOnLocalProfileRestore(explicitLocalRestore: boolean): boolean {
+  return decideRow(
+    MAC_LOCAL_PROFILE_RESTORE_RULES,
+    (row) => row.explicitLocalRestore === explicitLocalRestore,
+  ).unpauseAllTabs;
+}
+
+export interface MacLayoutProfileSummary {
+  readonly hostLabels: string[];
+  readonly paneCount: number;
+  readonly streamCount: number;
+  readonly tuiCount: number;
+  readonly summaryText: string;
+}
+
+export function summarizeMacLayoutProfile(
+  profile: MacLayoutProfile,
+  hosts: readonly Host[],
+): MacLayoutProfileSummary {
+  const hostSet = new Set<string>();
+  let paneCount = 0;
+  let streamCount = 0;
+  let tuiCount = 0;
+  for (const appTab of profile.appTabs) {
+    for (const pane of appTab.workspace.panes) {
+      paneCount += 1;
+      for (const tab of pane.tabs) {
+        if (tab.kind === 'remote-stream') streamCount += 1;
+        else if (tab.kind === 'connection' || tab.kind === 'local-tmux') tuiCount += 1;
+        if (tab.kind === 'local-tmux') {
+          hostSet.add('本机');
+          continue;
+        }
+        const resolved = resolveTabTarget(tab, [...hosts]);
+        const matchedHost = tab.persistedHostId
+          ? hosts.find((h) => h.id === tab.persistedHostId)
+          : undefined;
+        const label = (matchedHost?.name || resolved?.name || resolved?.bridgeHost || '').trim();
+        if (label) hostSet.add(label);
+      }
+    }
+  }
+  const hostLabels = Array.from(hostSet);
+  const parts: string[] = [];
+  if (hostLabels.length > 0) parts.push(hostLabels.join(' + '));
+  if (paneCount > 0) parts.push(`${paneCount} 窗`);
+  if (streamCount > 0) parts.push(`${streamCount} 串流`);
+  if (tuiCount > 0) parts.push(`${tuiCount} TUI`);
+  return {
+    hostLabels,
+    paneCount,
+    streamCount,
+    tuiCount,
+    summaryText: parts.join(' · ') || '空工作区',
+  };
+}
+
+function cloneAppTabsForSnapshot(appTabs: MacAppTab[]): MacAppTab[] {
+  return JSON.parse(JSON.stringify(appTabs)) as MacAppTab[];
+}
+
 export function upsertMacLayoutProfile(
   profiles: MacLayoutProfile[],
   name: string,
@@ -153,7 +226,7 @@ export function upsertMacLayoutProfile(
     name: trimmed,
     updatedAt: Date.now(),
     isDefault,
-    appTabs: synced.appTabs,
+    appTabs: cloneAppTabsForSnapshot(synced.appTabs),
     activeAppTabId: synced.activeAppTabId,
     ...(presentation ? { presentation } : {}),
     ...(syncBinding ? { syncBinding } : {}),

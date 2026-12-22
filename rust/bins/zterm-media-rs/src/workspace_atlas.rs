@@ -10,27 +10,151 @@ use appsdk_table_engine::find_rule;
 
 // (container, column, row). Container identity is independent of the focused
 // window, the user's physical desktop cell and the client's preview direction.
-// Max 1 + 4 = 5 windows per Workspace Atlas.
+// Supports 2..=9 windows packed into rectangular Workspace Atlas grids.
 const CELLS: &[(u8, u32, u32)] = &[
     (1, 0, 0),
     (2, 1, 0),
     (3, 0, 1),
     (4, 1, 1),
     (5, 2, 0),
+    (6, 2, 1),
+    (7, 0, 2),
+    (8, 1, 2),
+    (9, 2, 2),
 ];
-const GROUP_SIZES: &[usize] = &[2, 3, 4, 5];
+const GROUP_SIZES: &[usize] = &[2, 3, 4, 5, 6, 7, 8, 9];
 use crate::workspace_atlas_chips::{MAX_ATLAS_AXIS, MAX_ATLAS_PIXELS};
 
 // @table:decisions object=DesktopStage module=workspace_atlas
 const ATLAS_GRID_RULES: &[(u8, u8, u32, u32)] = &[
     (1, 4, 2, 2),
-    (5, 5, 3, 2),
+    (5, 6, 3, 2),
+    (7, 8, 4, 2),
+    (9, 9, 3, 3),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AtlasPackingMode {
     UniformNative,
     PrimaryPlusQuarter,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum AtlasBandwidthStrategy {
+    #[serde(alias = "uniform_native", alias = "uniform")]
+    UniformNative,
+    #[serde(alias = "primary_quarter", alias = "primary-plus-quarter", alias = "primary_plus_quarter")]
+    PrimaryQuarter,
+    #[serde(alias = "primary_high_fps", alias = "high-primary-fps")]
+    PrimaryHighFps,
+    #[serde(alias = "extreme_dynamic_scale", alias = "dynamic-scale")]
+    ExtremeDynamicScale,
+}
+
+impl Default for AtlasBandwidthStrategy {
+    fn default() -> Self {
+        Self::UniformNative
+    }
+}
+
+impl AtlasBandwidthStrategy {
+    pub(crate) fn from_wire(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "uniform-native" | "uniform_native" | "uniform" => Some(Self::UniformNative),
+            "primary-quarter" | "primary_quarter" | "primary-plus-quarter" | "primary_plus_quarter" => Some(Self::PrimaryQuarter),
+            "primary-high-fps" | "primary_high_fps" | "high-primary-fps" => Some(Self::PrimaryHighFps),
+            "extreme-dynamic-scale" | "extreme_dynamic_scale" | "dynamic-scale" => Some(Self::ExtremeDynamicScale),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::UniformNative => "uniform-native",
+            Self::PrimaryQuarter => "primary-quarter",
+            Self::PrimaryHighFps => "primary-high-fps",
+            Self::ExtremeDynamicScale => "extreme-dynamic-scale",
+        }
+    }
+
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            Self::UniformNative => 0,
+            Self::PrimaryQuarter => 1,
+            Self::PrimaryHighFps => 2,
+            Self::ExtremeDynamicScale => 3,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AtlasBandwidthStrategySpec {
+    pub strategy: AtlasBandwidthStrategy,
+    pub packing_mode: AtlasPackingMode,
+    pub secondary_fps_throttle: bool,
+    pub secondary_fps_divisor: u32,
+    pub allow_dynamic_resolution_scale: bool,
+    pub min_dynamic_scale_pct: u32,
+}
+
+// @table:decisions object=AtlasBandwidthStrategyPolicy module=workspace_atlas
+pub(crate) const ATLAS_BANDWIDTH_STRATEGY_RULES: &[AtlasBandwidthStrategySpec] = &[
+    AtlasBandwidthStrategySpec {
+        strategy: AtlasBandwidthStrategy::UniformNative,
+        packing_mode: AtlasPackingMode::UniformNative,
+        secondary_fps_throttle: false,
+        secondary_fps_divisor: 1,
+        allow_dynamic_resolution_scale: false,
+        min_dynamic_scale_pct: 100,
+    },
+    AtlasBandwidthStrategySpec {
+        strategy: AtlasBandwidthStrategy::PrimaryQuarter,
+        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
+        secondary_fps_throttle: false,
+        secondary_fps_divisor: 1,
+        allow_dynamic_resolution_scale: false,
+        min_dynamic_scale_pct: 100,
+    },
+    AtlasBandwidthStrategySpec {
+        strategy: AtlasBandwidthStrategy::PrimaryHighFps,
+        packing_mode: AtlasPackingMode::UniformNative,
+        secondary_fps_throttle: true,
+        secondary_fps_divisor: 3,
+        allow_dynamic_resolution_scale: false,
+        min_dynamic_scale_pct: 100,
+    },
+    AtlasBandwidthStrategySpec {
+        strategy: AtlasBandwidthStrategy::ExtremeDynamicScale,
+        packing_mode: AtlasPackingMode::PrimaryPlusQuarter,
+        secondary_fps_throttle: true,
+        secondary_fps_divisor: 4,
+        allow_dynamic_resolution_scale: true,
+        min_dynamic_scale_pct: 50,
+    },
+];
+
+pub(crate) fn resolve_atlas_bandwidth_strategy(
+    strategy: AtlasBandwidthStrategy,
+) -> AtlasBandwidthStrategySpec {
+    appsdk_table_engine::find_rule(ATLAS_BANDWIDTH_STRATEGY_RULES, |r| r.strategy == strategy)
+        .ok()
+        .flatten()
+        .copied()
+        .unwrap_or(ATLAS_BANDWIDTH_STRATEGY_RULES[0])
+}
+
+pub(crate) fn decide_atlas_packing_mode_for_strategy(
+    strategy: AtlasBandwidthStrategy,
+    has_divergent_focus: bool,
+) -> AtlasPackingMode {
+    let spec = resolve_atlas_bandwidth_strategy(strategy);
+    decide_atlas_packing_mode(
+        spec.packing_mode == AtlasPackingMode::PrimaryPlusQuarter,
+        has_divergent_focus,
+        false,
+        true,
+    )
 }
 
 // (primary_secondary_scaling_enabled, has_divergent_focus, has_mobile_subscriber, bandwidth_allows_unscaled) -> AtlasPackingMode
@@ -714,7 +838,7 @@ mod tests {
             (1, 1, "app-window:1:1".into()),
             (4, 4, "app-window:4:4".into()),
         ];
-        for numbers in [&[1u8, 1][..], &[0, 4], &[1, 9], &[4], &[]] {
+        for numbers in [&[1u8, 1][..], &[0, 4], &[1, 10], &[4], &[]] {
             assert!(prepare(&catalog, &targets[0], &targets, numbers).is_none());
         }
     }
@@ -917,7 +1041,7 @@ mod tests {
         sources[0] = source(1);
         assert!(project(&sources).is_none());
         assert!(project(&sources[..1]).is_none());
-        assert!(project(&[source(1), source(2), source(3), source(4), source(5), source(6)]).is_none());
+        assert!(project(&[source(1), source(2), source(3), source(4), source(5), source(6), source(7), source(8), source(9), source(10)]).is_none());
     }
 
     #[test]
@@ -954,9 +1078,11 @@ mod tests {
             }
         }
 
-        // 6 windows are rejected (max 1 + 4 = 5).
+        // 6 windows are now supported in rectangular atlas; 10 windows are rejected (max 9).
         let six = [source(1), source(2), source(3), source(4), source(5), source(6)];
-        assert!(project(&six).is_none());
+        assert_eq!(project(&six).unwrap().slots.len(), 6);
+        let ten: Vec<_> = (1..=10).map(source).collect();
+        assert!(project(&ten).is_none());
 
         // Odd pixel width produces even canvas dimensions.
         let mut odd_five = five.clone();
@@ -1086,11 +1212,11 @@ mod tests {
         assert_eq!(atlas2.tiles[1][4], 1000);
         assert_eq!(atlas2.tiles[1][5], 800);
 
-        for count in 2usize..=5 {
+        for count in 2usize..=9 {
             let members: Vec<_> = (1..=count)
                 .map(|i| (i as i32, i as u32 * 10, format!("app-window:{i}:{}", i * 10), 1920, 1080))
                 .collect();
-            let atlas = compute_uniform_native_tiles(&members, (1, 10), 3, 2).unwrap();
+            let atlas = compute_uniform_native_tiles(&members, (1, 10), 3, 3).unwrap();
             assert_eq!(atlas.tiles.len(), count);
             assert!(atlas.canvas.0 <= MAX_ATLAS_AXIS);
             assert!(atlas.canvas.1 <= MAX_ATLAS_AXIS);
@@ -1107,5 +1233,26 @@ mod tests {
                 }
             }
         }
+
+        // Verify all 4 strategy table rows and divergent-focus invariant.
+        assert_eq!(ATLAS_BANDWIDTH_STRATEGY_RULES.len(), 4);
+        assert_eq!(
+            decide_atlas_packing_mode_for_strategy(AtlasBandwidthStrategy::UniformNative, false),
+            AtlasPackingMode::UniformNative
+        );
+        assert_eq!(
+            decide_atlas_packing_mode_for_strategy(AtlasBandwidthStrategy::PrimaryQuarter, false),
+            AtlasPackingMode::PrimaryPlusQuarter
+        );
+        assert_eq!(
+            decide_atlas_packing_mode_for_strategy(AtlasBandwidthStrategy::PrimaryQuarter, true),
+            AtlasPackingMode::UniformNative
+        );
+        let high_fps = resolve_atlas_bandwidth_strategy(AtlasBandwidthStrategy::PrimaryHighFps);
+        assert_eq!(high_fps.packing_mode, AtlasPackingMode::UniformNative);
+        assert!(high_fps.secondary_fps_throttle && high_fps.secondary_fps_divisor == 3);
+        let extreme = resolve_atlas_bandwidth_strategy(AtlasBandwidthStrategy::ExtremeDynamicScale);
+        assert_eq!(extreme.packing_mode, AtlasPackingMode::PrimaryPlusQuarter);
+        assert!(extreme.secondary_fps_throttle && extreme.allow_dynamic_resolution_scale);
     }
 }

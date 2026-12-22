@@ -2175,33 +2175,45 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let atlas_primary_secondary_scaling = payload
                     .get("atlasPrimarySecondaryScaling")
                     .and_then(|v| v.as_bool());
+                let atlas_bandwidth_strategy = payload
+                    .get("atlasBandwidthStrategy")
+                    .and_then(|v| v.as_str())
+                    .and_then(workspace_atlas::AtlasBandwidthStrategy::from_wire);
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
                     let ds = Arc::clone(&state_clone.desktop_stage);
-                    let (changed, snap, active_dims, scaling_updated) = tokio::task::spawn_blocking(move || {
+                    let (changed, snap, active_dims, strategy_spec, scaling_updated) = tokio::task::spawn_blocking(move || {
                         let Ok(mut guard) = ds.lock() else {
-                            return (Vec::new(), json!(null), None, false);
+                            return (Vec::new(), json!(null), None, None, false);
                         };
                         if guard.has_pending_workspace() {
-                            return (Vec::new(), json!(null), None, false);
+                            return (Vec::new(), json!(null), None, None, false);
                         }
                         let prev_scaling = guard.font_tier_config().atlas_primary_secondary_scaling;
+                        let prev_strategy = guard.font_tier_config().atlas_bandwidth_strategy;
                         let changed = guard.update_font_tier_config(
                             tier,
                             small,
                             medium,
                             large,
                             atlas_primary_secondary_scaling,
+                            atlas_bandwidth_strategy,
                         );
-                        let active_dims = guard.font_tier_config().active_window_dimensions();
+                        let cfg = guard.font_tier_config();
+                        let active_dims = cfg.active_window_dimensions();
+                        let strategy_spec = workspace_atlas::resolve_atlas_bandwidth_strategy(
+                            cfg.atlas_bandwidth_strategy,
+                        );
                         let scaling_updated = atlas_primary_secondary_scaling.is_some()
-                            || guard.font_tier_config().atlas_primary_secondary_scaling != prev_scaling;
+                            || atlas_bandwidth_strategy.is_some()
+                            || cfg.atlas_primary_secondary_scaling != prev_scaling
+                            || cfg.atlas_bandwidth_strategy != prev_strategy;
                         let snap = guard.snapshot_json();
-                        (changed, snap, Some(active_dims), scaling_updated)
+                        (changed, snap, Some(active_dims), Some(strategy_spec), scaling_updated)
                     })
                     .await
-                    .unwrap_or_else(|_| (Vec::new(), json!(null), None, false));
+                    .unwrap_or_else(|_| (Vec::new(), json!(null), None, None, false));
                     let mut all_changed = changed;
                     if let Some(dims) = active_dims {
                         if tier.is_some() || small.is_some() || medium.is_some() || large.is_some() {
@@ -2247,6 +2259,18 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         sync_stage_bounds_to_active_streams(&state_clone, &all_changed).await;
                     }
                     if scaling_updated {
+                        if let Some(spec) = strategy_spec {
+                            let encoders = state_clone.shared_encoders.lock().await;
+                            for (key, cap) in encoders.iter() {
+                                if key.target_pid == workspace_atlas::ATLAS_PID {
+                                    cap.set_atlas_strategy(
+                                        spec.strategy.code(),
+                                        spec.secondary_fps_divisor,
+                                        spec.allow_dynamic_resolution_scale,
+                                    );
+                                }
+                            }
+                        }
                         let atlas_keys: Vec<encoder_pool::EncoderKey> = {
                             let encoders = state_clone.shared_encoders.lock().await;
                             encoders

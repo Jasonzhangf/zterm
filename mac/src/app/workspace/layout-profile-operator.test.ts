@@ -12,6 +12,8 @@ import {
   saveMacAppPreferences,
   setDefaultMacLayoutProfile,
   shouldPromptStartupRestore,
+  shouldUnpauseAllOnLocalProfileRestore,
+  summarizeMacLayoutProfile,
   upsertMacLayoutProfile,
 } from './layout-profile-operator';
 import { openRemoteStreamAsAppTab } from './pane-dock-operator';
@@ -102,5 +104,57 @@ describe('layout-profile-operator', () => {
 
     store.set('zterm:mac-app-preferences:v1', JSON.stringify({ themeMode: 'invalid-skin' }));
     expect(loadMacAppPreferences(storage).themeMode).toBe('system');
+  });
+
+  it('deep-clones, summarizes multi-host workspace snapshots, and unpauses all tabs on restore', () => {
+    const winHost = {
+      id: 'h2',
+      name: 'Windows PC',
+      bridgeHost: '100.75.122.121',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'token' as const,
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      lastConnected: 1,
+    };
+    const macStream = createRemoteStreamTab(SAMPLE_HOST, SAMPLE_HOST.id, {
+      appTitle: 'Chrome',
+      sourceKind: 'standalone',
+    });
+    const winStream = createRemoteStreamTab(winHost, winHost.id, {
+      appTitle: 'WeChat',
+      sourceKind: 'standalone',
+    });
+    const expectedMacTitle = macStream.title;
+    const expectedWinTitle = winStream.title;
+    const wb = openRemoteStreamAsAppTab(createInitialWorkbenchState(), winHost, winHost.id);
+    const nextAppTabs = wb.appTabs.map((tab) => ({
+      ...tab,
+      workspace: {
+        ...tab.workspace,
+        panes: [
+          ...tab.workspace.panes,
+          { id: 'p-mac', size: 0.5, tabs: [macStream], activeTabId: macStream.id },
+        ],
+      },
+    }));
+    const activeTab = nextAppTabs.find((t) => t.id === wb.activeAppTabId) ?? nextAppTabs[0]!;
+    const macWb = {
+      ...wb,
+      workspace: activeTab.workspace,
+      appTabs: nextAppTabs,
+    };
+    const { saved } = upsertMacLayoutProfile([], '多机组合', macWb);
+    macStream.title = 'MUTATED';
+    expect(saved.appTabs.some((t) => t.workspace.panes.some((p) => p.tabs.some((x) => x.title === expectedMacTitle)))).toBe(true);
+    const summary = summarizeMacLayoutProfile(saved, [SAMPLE_HOST, winHost]);
+    expect(summary.hostLabels).toEqual(expect.arrayContaining(['Mac Studio', 'Windows PC']));
+    expect(summary.streamCount).toBeGreaterThanOrEqual(2);
+    expect(expectedWinTitle).toContain('WeChat');
+    expect(shouldUnpauseAllOnLocalProfileRestore(true)).toBe(true);
+    expect(shouldUnpauseAllOnLocalProfileRestore(false)).toBe(false);
   });
 });

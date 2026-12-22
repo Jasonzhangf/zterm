@@ -65,13 +65,17 @@ import {
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
   normalizeStageFontTierId,
+  normalizeAtlasBandwidthStrategy,
   projectWebGamepadToInputEvent,
+  readAtlasBandwidthStrategy,
   readAtlasPrimarySecondaryScaling,
   readRememberedStreamTarget,
   readRemoteWindowGameMode,
   readSelectedStageFontTier,
   readStageFontTierConfig,
+  resolveAtlasBandwidthStrategySpec,
   RemoteInputPacketLane,
+  type AtlasBandwidthStrategy,
   type RemoteGamepadInputEvent,
   type LocalIceTrickleGate,
   type ReceiverDecodeRecoveryAction,
@@ -93,6 +97,7 @@ import {
   type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
   writeRememberedStreamTarget,
+  writeAtlasBandwidthStrategy,
   writeAtlasPrimarySecondaryScaling,
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
@@ -1690,17 +1695,23 @@ export class MacRemoteWindowClient {
     });
   }
 
-  /** Syncs selected font-scale tier, optional pixel dims & global primary/secondary scaling policy to daemon (single owner). */
+  /** Syncs selected font-scale tier, optional pixel dims & global atlas bandwidth strategy to daemon (single owner). */
   requestStageFontScale(
     tier: RemoteWindowStageFontTierId,
     tiers?: RemoteWindowStageFontTierConfig,
     atlasPrimarySecondaryScaling?: boolean,
+    atlasBandwidthStrategy?: AtlasBandwidthStrategy,
   ): boolean {
     writeSelectedStageFontTier(tier);
     const normalized = tiers ? writeStageFontTierConfig(tiers) : readStageFontTierConfig();
-    const scaling = typeof atlasPrimarySecondaryScaling === 'boolean'
+    const strategy = atlasBandwidthStrategy !== undefined
+      ? writeAtlasBandwidthStrategy(atlasBandwidthStrategy)
+      : typeof atlasPrimarySecondaryScaling === 'boolean'
+        ? writeAtlasBandwidthStrategy(atlasPrimarySecondaryScaling ? 'primary-quarter' : 'uniform-native')
+        : readAtlasBandwidthStrategy();
+    const scaling = typeof atlasPrimarySecondaryScaling === 'boolean' && atlasBandwidthStrategy === undefined
       ? (writeAtlasPrimarySecondaryScaling(atlasPrimarySecondaryScaling), atlasPrimarySecondaryScaling)
-      : readAtlasPrimarySecondaryScaling();
+      : resolveAtlasBandwidthStrategySpec(strategy).primarySecondaryScaling;
     return this.transport.sendRawJson({
       type: 'remote-window-stage-font-scale-request',
       payload: {
@@ -1708,6 +1719,7 @@ export class MacRemoteWindowClient {
         tier,
         tiers: normalized,
         atlasPrimarySecondaryScaling: scaling,
+        atlasBandwidthStrategy: strategy,
       },
     });
   }
@@ -1814,12 +1826,15 @@ export class MacRemoteWindowClient {
           activeTier?: string;
           tiers?: Partial<RemoteWindowStageFontTierConfig>;
           atlasPrimarySecondaryScaling?: boolean;
+          atlasBandwidthStrategy?: string;
         } | undefined;
         if (stage?.activeTier) {
           writeSelectedStageFontTier(normalizeStageFontTierId(stage.activeTier));
         }
         if (stage?.tiers) writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers));
-        if (typeof stage?.atlasPrimarySecondaryScaling === 'boolean') {
+        if (stage?.atlasBandwidthStrategy) {
+          writeAtlasBandwidthStrategy(normalizeAtlasBandwidthStrategy(stage.atlasBandwidthStrategy));
+        } else if (typeof stage?.atlasPrimarySecondaryScaling === 'boolean') {
           writeAtlasPrimarySecondaryScaling(stage.atlasPrimarySecondaryScaling);
         }
       },
@@ -2409,6 +2424,9 @@ export class MacRemoteWindowClient {
             targetKind?: string;
             message?: string;
           };
+          if (p.streamId && this.snapshot.streamId && p.streamId !== this.snapshot.streamId) {
+            return;
+          }
           this.clearRecoveryTimers();
           this.setSnapshot({
             reconnecting: false,
@@ -2417,7 +2435,7 @@ export class MacRemoteWindowClient {
               existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
               incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
               targetKind: p.targetKind,
-              message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
+              message: String(p.message || '当前这一路目标同时存在局域网与广域网连接，请选择本路以哪方为主（仅影响当前路）'),
             },
           });
           this.recordHistory('mode', message);

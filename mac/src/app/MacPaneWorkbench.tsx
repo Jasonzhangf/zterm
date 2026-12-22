@@ -249,6 +249,10 @@ export function MacPaneWorkbench({
     return () => window.removeEventListener('keydown', restoreOnEscape);
   }, [zoomedPaneId, activeFullscreenPaneId, onSetWindowFullScreen]);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
+  const [openSwitcherPaneId, setOpenSwitcherPaneId] = useState<string | null>(null);
+  const handleToggleSwitcherPane = useCallback((paneId: string, open: boolean) => {
+    setOpenSwitcherPaneId((prev) => (open ? paneId : prev === paneId ? null : prev));
+  }, []);
   const [dragSession, setDragSession] = useState<{ sourcePaneId: string; sourceTabId: string } | null>(null);
   const [dropPreview, setDropPreview] = useState<{ targetPaneId: string; zone: PaneDropZone } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -782,6 +786,8 @@ export function MacPaneWorkbench({
         onCommitRenameTab={handleCommitRenamePaneTab}
         onCancelRenameTab={handleCancelRenamePaneTab}
         splitVisible={splitVisible}
+        switcherMenuOpen={openSwitcherPaneId === pane.id}
+        onToggleSwitcherMenu={(open) => handleToggleSwitcherPane(pane.id, open)}
         dropZone={layoutPreviewRects ? null : (dropPreview?.targetPaneId === pane.id ? dropPreview.zone : null)}
         isBeingDragged={dragSession?.sourcePaneId === pane.id}
         onDragStartTab={handleDragStartTab}

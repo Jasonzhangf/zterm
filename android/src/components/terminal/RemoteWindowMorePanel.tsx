@@ -11,6 +11,8 @@ import {
   type RemoteWindowVideoQualitySettings,
 } from '../../lib/remote-window-video-quality';
 import {
+  ATLAS_BANDWIDTH_STRATEGY_RULES,
+  readAtlasBandwidthStrategy,
   readAtlasPrimarySecondaryScaling,
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
@@ -27,6 +29,8 @@ import {
   remoteVirtualControlsEditingSignalChannel,
   remoteVirtualControlsSignalChannel,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
+  resolveAtlasBandwidthStrategySpec,
+  writeAtlasBandwidthStrategy,
   writeAtlasPrimarySecondaryScaling,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
@@ -35,6 +39,7 @@ import {
   writeRemoteWindowPinchToFullscreenMode,
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
+  type AtlasBandwidthStrategy,
   type RemoteWindowKeyboardMode,
   type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
@@ -157,6 +162,7 @@ export interface RemoteWindowMorePanelProps {
     tier: RemoteWindowStageFontTierId,
     tiers: RemoteWindowStageFontTierConfig,
     atlasPrimarySecondaryScaling?: boolean,
+    atlasBandwidthStrategy?: AtlasBandwidthStrategy,
   ) => void;
   connectedGamepads?: ConnectedGamepadSummary[];
   onGameModeChange?: (enabled: boolean) => void;
@@ -247,6 +253,9 @@ export function RemoteWindowMorePanel({
   const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
   const [atlasPrimarySecondaryScaling, setAtlasPrimarySecondaryScaling] = useState<boolean>(
     () => readAtlasPrimarySecondaryScaling(),
+  );
+  const [atlasStrategy, setAtlasStrategy] = useState<AtlasBandwidthStrategy>(
+    () => readAtlasBandwidthStrategy(),
   );
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
@@ -941,30 +950,32 @@ export function RemoteWindowMorePanel({
                       同步
                     </AmbientButton>
                   </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '8px',
-                      fontSize: '12px',
-                      paddingTop: '4px',
-                    }}
-                  >
-                    <span>主清从缩（组合主窗高清 · 从窗缩放）</span>
-                    <MenuToggleButton
-                      active={atlasPrimarySecondaryScaling}
-                      testId="android-atlas-primary-secondary-toggle"
-                      ariaLabel="主清从缩全局策略"
-                      activeLabel="已开启"
-                      inactiveLabel="全窗原画"
-                      onClick={() => {
-                        const next = !atlasPrimarySecondaryScaling;
-                        setAtlasPrimarySecondaryScaling(next);
-                        writeAtlasPrimarySecondaryScaling(next);
-                        onStageFontScaleChange(stageTier, stageTiers, next);
-                      }}
-                    />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '4px' }}>
+                    <span style={{ fontSize: '11px', opacity: 0.85 }}>组合串流带宽策略</span>
+                    <div
+                      data-testid="android-atlas-strategy-selector"
+                      style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}
+                    >
+                      {ATLAS_BANDWIDTH_STRATEGY_RULES.map((rule) => (
+                        <AmbientButton
+                          key={rule.strategy}
+                          type="button"
+                          data-testid={`android-atlas-strategy-${rule.strategy}`}
+                          selected={atlasStrategy === rule.strategy}
+                          title={rule.description}
+                          onClick={() => {
+                            const saved = writeAtlasBandwidthStrategy(rule.strategy);
+                            const spec = resolveAtlasBandwidthStrategySpec(saved);
+                            setAtlasStrategy(saved);
+                            setAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+                            writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+                            onStageFontScaleChange(stageTier, stageTiers, spec.primarySecondaryScaling, saved);
+                          }}
+                        >
+                          {rule.label}
+                        </AmbientButton>
+                      ))}
+                    </div>
                   </div>
                 </>
               ) : null}

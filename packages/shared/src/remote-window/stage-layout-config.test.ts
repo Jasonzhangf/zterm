@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { projectTiledLayoutToCanvasLayout } from './atlas-view-switch-fsm';
 import { resolveRemoteTiledViewerCropRect } from './remote-window-semantics';
 import {
+  ATLAS_BANDWIDTH_STRATEGY_RULES,
   createDefaultStageFontTierConfig,
+  DEFAULT_ATLAS_BANDWIDTH_STRATEGY,
   DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING,
   DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER,
   deriveScaledStageFontTierConfig,
   isWindowOnActiveTransmissionPage,
+  normalizeAtlasBandwidthStrategy,
   normalizeStageFontTierConfig,
   normalizeStageFontTierId,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
+  resolveAtlasBandwidthStrategySpec,
   resolveStageFontTierDimensions,
   VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
   VIRTUAL_DISPLAY_DEFAULT_WIDTH,
@@ -84,6 +88,43 @@ describe('remote-window stage font tier config (small 1.0x / medium 0.8x / large
     expect(resolveStageFontTierDimensions('small', custom)).toEqual({ width: 900, height: 1080 });
     expect(resolveStageFontTierDimensions('medium', custom)).toEqual({ width: 720, height: 864 });
     expect(resolveStageFontTierDimensions('large', custom)).toEqual({ width: 540, height: 648 });
+  });
+});
+
+describe('atlas bandwidth strategy table', () => {
+  it('defines uniform-native plus 3 bandwidth/fps/resolution strategies', () => {
+    expect(DEFAULT_ATLAS_BANDWIDTH_STRATEGY).toBe('uniform-native');
+    expect(ATLAS_BANDWIDTH_STRATEGY_RULES.map((r) => r.strategy)).toEqual([
+      'uniform-native',
+      'primary-quarter',
+      'primary-high-fps',
+      'extreme-dynamic-scale',
+    ]);
+    expect(resolveAtlasBandwidthStrategySpec('primary-quarter')).toMatchObject({
+      packingMode: 'primary-quarter',
+      primarySecondaryScaling: true,
+      secondaryFpsThrottle: false,
+      allowDynamicResolutionScale: false,
+    });
+    expect(resolveAtlasBandwidthStrategySpec('primary-high-fps')).toMatchObject({
+      packingMode: 'uniform-native',
+      primarySecondaryScaling: false,
+      secondaryFpsThrottle: true,
+      secondaryFpsDivisor: 3,
+      allowDynamicResolutionScale: false,
+    });
+    expect(resolveAtlasBandwidthStrategySpec('extreme-dynamic-scale')).toMatchObject({
+      packingMode: 'primary-quarter',
+      primarySecondaryScaling: true,
+      secondaryFpsThrottle: true,
+      secondaryFpsDivisor: 4,
+      allowDynamicResolutionScale: true,
+      minDynamicScalePct: 50,
+    });
+    expect(normalizeAtlasBandwidthStrategy(undefined, true)).toBe('primary-quarter');
+    expect(normalizeAtlasBandwidthStrategy(undefined, false)).toBe('uniform-native');
+    expect(normalizeAtlasBandwidthStrategy('primary_plus_quarter')).toBe('primary-quarter');
+    expect(normalizeAtlasBandwidthStrategy('dynamic-scale')).toBe('extreme-dynamic-scale');
   });
 });
 

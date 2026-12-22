@@ -2064,6 +2064,20 @@ async fn downgrade_shared_group_to_h264(
         }
     };
     let arc_new = Arc::new(new_cap);
+    {
+        let atlas_strategy = state
+            .desktop_stage
+            .lock()
+            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+                g.font_tier_config().atlas_bandwidth_strategy
+            });
+        let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
+        arc_new.set_atlas_strategy(
+            spec.strategy.code(),
+            spec.secondary_fps_divisor,
+            spec.allow_dynamic_resolution_scale,
+        );
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         let cap_wait = Arc::clone(&arc_new);
@@ -2133,10 +2147,13 @@ pub(crate) async fn reconcile_atlas_packing_mode(
     if encoder_key.target_pid != crate::workspace_atlas::ATLAS_PID {
         return;
     }
-    let primary_secondary_scaling_enabled = state
+    let atlas_strategy = state
         .desktop_stage
         .lock()
-        .map_or(true, |g| g.font_tier_config().atlas_primary_secondary_scaling);
+        .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+            g.font_tier_config().atlas_bandwidth_strategy
+        });
+    let atlas_spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
     let snapshot = {
         let guard = state.active_streams.lock().await;
         let mut has_any = false;
@@ -2183,11 +2200,9 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         }
         let has_divergent_focus = matches!(focus_acc, Some(None));
         has_any.then_some((
-            crate::workspace_atlas::decide_atlas_packing_mode(
-                primary_secondary_scaling_enabled,
+            crate::workspace_atlas::decide_atlas_packing_mode_for_strategy(
+                atlas_strategy,
                 has_divergent_focus,
-                has_mobile,
-                bw_ok,
             ),
             is_lan_direct,
             audio_enabled,
@@ -2273,6 +2288,20 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         return;
     };
     let arc_new = Arc::new(new_cap);
+    {
+        let atlas_strategy = state
+            .desktop_stage
+            .lock()
+            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+                g.font_tier_config().atlas_bandwidth_strategy
+            });
+        let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
+        arc_new.set_atlas_strategy(
+            spec.strategy.code(),
+            spec.secondary_fps_divisor,
+            spec.allow_dynamic_resolution_scale,
+        );
+    }
     let startup_ok = {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
@@ -2331,11 +2360,9 @@ pub(crate) async fn reconcile_atlas_packing_mode(
             }
             let has_divergent_focus = matches!(focus_acc, Some(None));
             has_any
-                && crate::workspace_atlas::decide_atlas_packing_mode(
-                    primary_secondary_scaling_enabled,
+                && crate::workspace_atlas::decide_atlas_packing_mode_for_strategy(
+                    atlas_strategy,
                     has_divergent_focus,
-                    has_mobile,
-                    bw_ok,
                 ) == desired_mode
         }
     };
@@ -2573,6 +2600,20 @@ pub(crate) async fn refresh_atlas_layout_after_bounds_change(
             continue;
         };
         let arc_new = Arc::new(new_cap);
+    {
+        let atlas_strategy = state
+            .desktop_stage
+            .lock()
+            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+                g.font_tier_config().atlas_bandwidth_strategy
+            });
+        let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
+        arc_new.set_atlas_strategy(
+            spec.strategy.code(),
+            spec.secondary_fps_divisor,
+            spec.allow_dynamic_resolution_scale,
+        );
+    }
         let startup_ok = {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
@@ -2932,7 +2973,7 @@ pub(crate) async fn handle_start_v2(
                                             "existingNetworkClass": existing_class.as_str(),
                                             "incomingNetworkClass": incoming_class.as_str(),
                                             "targetKind": if is_display { "display" } else { "app" },
-                                            "message": "当前目标同时存在局域网与广域网连接，请选择以哪路为主",
+                                            "message": "当前这一路目标同时存在局域网与广域网连接，请选择本路以哪方为主（仅影响当前路，不影响其他窗口策略）",
                                         }
                                     }));
                                     return;
@@ -4225,16 +4266,15 @@ pub(crate) async fn handle_start_v2(
                         } else {
                             (false, false, true)
                         };
-                        let primary_secondary_scaling_enabled = state
+                        let atlas_strategy = state
                             .desktop_stage
                             .lock()
-                            .map_or(true, |g| g.font_tier_config().atlas_primary_secondary_scaling);
-                        let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode(
-                            primary_secondary_scaling_enabled,
+                            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+                                g.font_tier_config().atlas_bandwidth_strategy
+                            });
+                        let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode_for_strategy(
+                            atlas_strategy,
                             siblings_divergent_focus,
-                            starting_client_class == crate::encoder_pool::SubscriberClientClass::Mobile
-                                || siblings_have_mobile,
-                            !relay_only && lane != EncoderQualityLane::Smooth && siblings_bw_ok,
                         );
                         let confirmed = catalog
                             .as_ref()

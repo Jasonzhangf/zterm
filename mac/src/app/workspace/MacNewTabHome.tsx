@@ -7,7 +7,7 @@ import {
   type HostSharedGroupSummary,
 } from '@zterm/shared';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
-import type { MacLayoutProfile } from './layout-profile-operator';
+import { summarizeMacLayoutProfile, type MacLayoutProfile } from './layout-profile-operator';
 import type { MacBindPaneHostMode } from '../../operators/mac-source-policy';
 import type { MacServerDirectoryServer } from '../server-directory/MacServerDirectory';
 import {
@@ -77,6 +77,7 @@ export function MacNewTabHome({
   serverDirectoryServers = [],
   cloudLayouts = [],
   hostSharedGroups = {},
+  layoutProfiles = [],
   relayUsername = null,
   layoutSyncBusy = false,
   onSelectTuiQuick,
@@ -92,6 +93,7 @@ export function MacNewTabHome({
   onRefreshCloudLayouts,
   onRefreshHostSharedGroups,
   onOpenCloudLayout,
+  onOpenLocalProfile,
   onCommitMultiPaneBatch,
 }: MacNewTabHomeProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -510,6 +512,46 @@ export function MacNewTabHome({
             ))}
           </div>
         </section>
+        ) : null}
+
+        {layoutProfiles.length > 0 && onOpenLocalProfile ? (
+          <section
+            className="mac-new-tab-section"
+            data-testid="mac-new-tab-local-profiles-section"
+            aria-label="已保存的多机工作区"
+          >
+            <div className="mac-new-tab-section__head">
+              <h3>已保存的多机工作区 ({layoutProfiles.length})</h3>
+            </div>
+            <div
+              className="mac-new-tab-card-grid"
+              style={{ gridTemplateColumns: `repeat(${layout.cloudColumns}, minmax(0, 1fr))` }}
+            >
+              {layoutProfiles.map((profile) => {
+                const summary = summarizeMacLayoutProfile(profile, hosts);
+                return (
+                  <div
+                    key={profile.id}
+                    className="mac-new-tab-card"
+                    data-testid={`mac-new-tab-local-profile-${profile.id}`}
+                  >
+                    <div className="mac-new-tab-card__info">
+                      <div className="mac-new-tab-card__title">{profile.name}</div>
+                      <div className="mac-new-tab-card__meta">{summary.summaryText}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="mac-primary-button mac-new-tab-mini-btn"
+                      data-testid={`mac-new-tab-open-local-profile-${profile.id}`}
+                      onClick={() => onOpenLocalProfile(profile.id)}
+                    >
+                      全部打开
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         ) : null}
 
         <section

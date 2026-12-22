@@ -88,6 +88,122 @@ export const DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER: RemoteWindowStageFontTierId 
 
 export const DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING = true;
 
+export type AtlasBandwidthStrategy =
+  | 'uniform-native'
+  | 'primary-quarter'
+  | 'primary-high-fps'
+  | 'extreme-dynamic-scale';
+
+export type AtlasPackingModeWire = 'uniform-native' | 'primary-quarter';
+
+export interface AtlasBandwidthStrategyRule {
+  readonly strategy: AtlasBandwidthStrategy;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly description: string;
+  readonly packingMode: AtlasPackingModeWire;
+  readonly primarySecondaryScaling: boolean;
+  readonly secondaryFpsThrottle: boolean;
+  readonly secondaryFpsDivisor: number;
+  readonly allowDynamicResolutionScale: boolean;
+  readonly minDynamicScalePct: number;
+}
+
+export const DEFAULT_ATLAS_BANDWIDTH_STRATEGY: AtlasBandwidthStrategy = 'uniform-native';
+
+// @table:decisions object=AtlasBandwidthStrategyPolicy module=stage_layout_config
+export const ATLAS_BANDWIDTH_STRATEGY_RULES: readonly AtlasBandwidthStrategyRule[] = Object.freeze([
+  {
+    strategy: 'uniform-native',
+    label: '均匀原画矩形',
+    shortLabel: '均匀原画',
+    description: '所有窗口保持原始大小比例并排成矩形，帧率与分辨率一致',
+    packingMode: 'uniform-native',
+    primarySecondaryScaling: false,
+    secondaryFpsThrottle: false,
+    secondaryFpsDivisor: 1,
+    allowDynamicResolutionScale: false,
+    minDynamicScalePct: 100,
+  },
+  {
+    strategy: 'primary-quarter',
+    label: '一大四小省带宽',
+    shortLabel: '一大四小',
+    description: '主窗口高清原画，从窗口缩为 1/4 面积节省带宽',
+    packingMode: 'primary-quarter',
+    primarySecondaryScaling: true,
+    secondaryFpsThrottle: false,
+    secondaryFpsDivisor: 1,
+    allowDynamicResolutionScale: false,
+    minDynamicScalePct: 100,
+  },
+  {
+    strategy: 'primary-high-fps',
+    label: '主高帧 · 从降帧',
+    shortLabel: '主高从低帧',
+    description: '所有窗口保持原画矩形，主窗口高帧率，从窗口降帧率',
+    packingMode: 'uniform-native',
+    primarySecondaryScaling: false,
+    secondaryFpsThrottle: true,
+    secondaryFpsDivisor: 3,
+    allowDynamicResolutionScale: false,
+    minDynamicScalePct: 100,
+  },
+  {
+    strategy: 'extreme-dynamic-scale',
+    label: '极弱网动态降分',
+    shortLabel: '动态降分',
+    description: '极弱带宽下组合主缩从、从窗降帧，并允许动态梯度降分辨率',
+    packingMode: 'primary-quarter',
+    primarySecondaryScaling: true,
+    secondaryFpsThrottle: true,
+    secondaryFpsDivisor: 4,
+    allowDynamicResolutionScale: true,
+    minDynamicScalePct: 50,
+  },
+]);
+
+const ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP: Readonly<Record<string, AtlasBandwidthStrategy>> = Object.freeze({
+  'uniform-native': 'uniform-native',
+  uniform_native: 'uniform-native',
+  uniform: 'uniform-native',
+  'primary-quarter': 'primary-quarter',
+  primary_quarter: 'primary-quarter',
+  'primary-plus-quarter': 'primary-quarter',
+  primary_plus_quarter: 'primary-quarter',
+  'primary-high-fps': 'primary-high-fps',
+  primary_high_fps: 'primary-high-fps',
+  'high-primary-fps': 'primary-high-fps',
+  'extreme-dynamic-scale': 'extreme-dynamic-scale',
+  extreme_dynamic_scale: 'extreme-dynamic-scale',
+  'dynamic-scale': 'extreme-dynamic-scale',
+});
+
+export function normalizeAtlasBandwidthStrategy(
+  raw: unknown,
+  fallbackScalingBool?: boolean,
+): AtlasBandwidthStrategy {
+  if (typeof raw === 'string') {
+    const matched = ATLAS_BANDWIDTH_STRATEGY_ALIAS_MAP[raw.trim().toLowerCase()];
+    if (matched) return matched;
+  }
+  if (typeof fallbackScalingBool === 'boolean') {
+    return fallbackScalingBool ? 'primary-quarter' : 'uniform-native';
+  }
+  return DEFAULT_ATLAS_BANDWIDTH_STRATEGY;
+}
+
+export function resolveAtlasBandwidthStrategySpec(
+  strategy: AtlasBandwidthStrategy | string | null | undefined,
+  fallbackScalingBool?: boolean,
+): AtlasBandwidthStrategyRule {
+  const normalized = normalizeAtlasBandwidthStrategy(strategy, fallbackScalingBool);
+  return (
+    ATLAS_BANDWIDTH_STRATEGY_RULES.find((row) => row.strategy === normalized)
+    ?? ATLAS_BANDWIDTH_STRATEGY_RULES[0]!
+  );
+}
+
 const STAGE_FONT_TIER_ALIAS_MAP: Readonly<Record<string, RemoteWindowStageFontTierId>> = Object.freeze({
   small: 'small',
   s: 'small',
@@ -199,6 +315,7 @@ export function resolveStageFontTierDimensions(
 const STAGE_FONT_TIER_CONFIG_STORAGE_KEY = 'zterm:stage-font-tier-config:v1';
 const STAGE_FONT_TIER_SELECTED_STORAGE_KEY = 'zterm:stage-font-tier-selected:v1';
 const ATLAS_PRIMARY_SECONDARY_SCALING_STORAGE_KEY = 'zterm:atlas-primary-secondary-scaling:v1';
+const ATLAS_BANDWIDTH_STRATEGY_STORAGE_KEY = 'zterm:atlas-bandwidth-strategy:v1';
 
 export const STAGE_FONT_TIER_STORAGE_TABLE = createStorageSchemaTable({
   config: {
@@ -228,6 +345,13 @@ export const STAGE_FONT_TIER_STORAGE_TABLE = createStorageSchemaTable({
     },
     serialize: (value: boolean) => (value ? 'true' : 'false'),
   },
+  atlasBandwidthStrategy: {
+    kind: 'custom',
+    key: ATLAS_BANDWIDTH_STRATEGY_STORAGE_KEY,
+    fallback: DEFAULT_ATLAS_BANDWIDTH_STRATEGY,
+    parse: (raw): AtlasBandwidthStrategy => normalizeAtlasBandwidthStrategy(raw),
+    serialize: (value: AtlasBandwidthStrategy) => normalizeAtlasBandwidthStrategy(value),
+  },
 });
 
 export function readStageFontTierConfig(): RemoteWindowStageFontTierConfig {
@@ -256,6 +380,19 @@ export function readAtlasPrimarySecondaryScaling(): boolean {
 
 export function writeAtlasPrimarySecondaryScaling(enabled: boolean): void {
   STAGE_FONT_TIER_STORAGE_TABLE.atlasPrimarySecondaryScaling.write(Boolean(enabled));
+}
+
+export function readAtlasBandwidthStrategy(): AtlasBandwidthStrategy {
+  const raw = STAGE_FONT_TIER_STORAGE_TABLE.atlasBandwidthStrategy.read();
+  return normalizeAtlasBandwidthStrategy(raw);
+}
+
+export function writeAtlasBandwidthStrategy(strategy: AtlasBandwidthStrategy | string): AtlasBandwidthStrategy {
+  const normalized = normalizeAtlasBandwidthStrategy(strategy);
+  STAGE_FONT_TIER_STORAGE_TABLE.atlasBandwidthStrategy.write(normalized);
+  const spec = resolveAtlasBandwidthStrategySpec(normalized);
+  STAGE_FONT_TIER_STORAGE_TABLE.atlasPrimarySecondaryScaling.write(spec.primarySecondaryScaling);
+  return normalized;
 }
 
 // ─── Static Stage Page & Same-App Multi-Window Layout Operators ──────────────
