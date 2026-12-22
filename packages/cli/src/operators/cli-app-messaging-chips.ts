@@ -1,10 +1,9 @@
 import type { AppErrorCode } from '../../../shared/src/connection/app-protocol.js';
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliAppMessagingChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI App Error Code Mapping Policy
@@ -143,60 +142,18 @@ export interface CliAppCliErrorCodeHotInput {
   readonly rawCliCode: string;
 }
 
-interface ClassifiedAppCliErrorCodeFacts {
-  readonly isKnownCliCode: boolean;
-  readonly normalizedCode: NormalizedAppCliErrorKey;
-}
-
-export const CLI_APP_ERROR_CODE_CHIPS: CompositeChip<
+export const CLI_APP_ERROR_CODE_CHIPS: WasmCliAppMessagingChip<
   readonly CliAppCliErrorCodeRow[],
   CliAppCliErrorCodeHotInput,
   AppErrorCode
-> = bindTypedChips(
-  'cli_app_messaging.cli_error_code.chips',
-  'app_cli_error_code_facts',
-  'mapped_app_error_code',
-  [
-    chip<
-      readonly CliAppCliErrorCodeRow[],
-      CliAppCliErrorCodeHotInput,
-      ClassifiedAppCliErrorCodeFacts
-    >(
-      'classify_app_cli_error_code_facts',
-      'app_cli_error_code_facts',
-      'classified_app_cli_error_code_facts',
-      'Pure',
-      (_table, input) => {
-        const isKnown = KNOWN_APP_CLI_ERROR_CODES.has(
-          input.rawCliCode as KnownAppCliErrorCode,
-        );
-        return {
-          isKnownCliCode: isKnown,
-          normalizedCode: isKnown
-            ? (input.rawCliCode as KnownAppCliErrorCode)
-            : 'other',
-        };
-      },
-    ),
-    chip<
-      readonly CliAppCliErrorCodeRow[],
-      ClassifiedAppCliErrorCodeFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAppCliErrorCodeRow[]; input: CliAppCliErrorCodeHotInput },
       AppErrorCode
-    >(
-      'decide_mapped_app_error_code',
-      'classified_app_cli_error_code_facts',
-      'mapped_app_error_code',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.isKnownCliCode === facts.isKnownCliCode
-            && candidate.normalizedCode === facts.normalizedCode,
-        ).appErrorCode,
-    ),
-  ],
-);
+    >('cli_app_messaging_cli_error_code', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI App Server Frame Exit Code Policy
@@ -260,83 +217,18 @@ export interface CliAppFrameExitCodeHotInput {
   readonly sendStatus?: string;
 }
 
-interface ClassifiedAppFrameExitCodeFacts {
-  readonly frameCategory: CliAppFrameCategory;
-  readonly isResultUnknownError: boolean;
-  readonly sendStatusBucket: CliAppSendStatusBucket;
-}
-
-export const CLI_APP_FRAME_EXIT_CODE_CHIPS: CompositeChip<
+export const CLI_APP_FRAME_EXIT_CODE_CHIPS: WasmCliAppMessagingChip<
   readonly CliAppFrameExitCodeRow[],
   CliAppFrameExitCodeHotInput,
   number
-> = bindTypedChips(
-  'cli_app_messaging.frame_exit_code.chips',
-  'app_frame_exit_code_facts',
-  'app_frame_exit_code',
-  [
-    chip<
-      readonly CliAppFrameExitCodeRow[],
-      CliAppFrameExitCodeHotInput,
-      ClassifiedAppFrameExitCodeFacts
-    >(
-      'classify_app_frame_exit_code_facts',
-      'app_frame_exit_code_facts',
-      'classified_app_frame_exit_code_facts',
-      'Pure',
-      (_table, input) => {
-        if (input.frameType === 'app-error') {
-          return {
-            frameCategory: 'app-error',
-            isResultUnknownError: input.errorCode === 'result_unknown',
-            sendStatusBucket: 'none',
-          };
-        }
-        if (input.frameType === 'app-send-result') {
-          let sendStatusBucket: CliAppSendStatusBucket = 'rejected';
-          if (input.sendStatus === 'resultUnknown') {
-            sendStatusBucket = 'unknown';
-          } else if (
-            input.sendStatus === 'received'
-            || input.sendStatus === 'delivered'
-            || input.sendStatus === 'consumed'
-            || input.sendStatus === 'receiving'
-          ) {
-            sendStatusBucket = 'accepted';
-          }
-          return {
-            frameCategory: 'app-send-result',
-            isResultUnknownError: false,
-            sendStatusBucket,
-          };
-        }
-        return {
-          frameCategory: 'other',
-          isResultUnknownError: false,
-          sendStatusBucket: 'none',
-        };
-      },
-    ),
-    chip<
-      readonly CliAppFrameExitCodeRow[],
-      ClassifiedAppFrameExitCodeFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAppFrameExitCodeRow[]; input: CliAppFrameExitCodeHotInput },
       number
-    >(
-      'decide_app_frame_exit_code',
-      'classified_app_frame_exit_code_facts',
-      'app_frame_exit_code',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.frameCategory === facts.frameCategory
-            && candidate.isResultUnknownError === facts.isResultUnknownError
-            && candidate.sendStatusBucket === facts.sendStatusBucket,
-        ).exitCode,
-    ),
-  ],
-);
+    >('cli_app_messaging_frame_exit_code', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI App File Transfer Start Continuation Policy
@@ -409,89 +301,24 @@ export interface CliAppFileStartContinuationHotInput {
   readonly totalBytes: number;
 }
 
-interface ClassifiedAppFileStartContinuationFacts {
-  readonly startFrameKind: CliAppFileStartFrameKind;
-  readonly isReceivingStatus: boolean;
-  readonly resolvedOffset: number;
-  readonly isOffsetWithinBounds: boolean;
-}
-
 export interface CliAppFileStartContinuationOutput {
   readonly action: CliAppFileStartContinuationAction;
   readonly errorCode: AppErrorCode | null;
   readonly initialOffset: number;
 }
 
-export const CLI_APP_FILE_START_CONTINUATION_CHIPS: CompositeChip<
+export const CLI_APP_FILE_START_CONTINUATION_CHIPS: WasmCliAppMessagingChip<
   readonly CliAppFileStartContinuationRow[],
   CliAppFileStartContinuationHotInput,
   CliAppFileStartContinuationOutput
-> = bindTypedChips(
-  'cli_app_messaging.file_start_continuation.chips',
-  'app_file_start_continuation_facts',
-  'app_file_start_continuation_plan',
-  [
-    chip<
-      readonly CliAppFileStartContinuationRow[],
-      CliAppFileStartContinuationHotInput,
-      ClassifiedAppFileStartContinuationFacts
-    >(
-      'classify_app_file_start_continuation_facts',
-      'app_file_start_continuation_facts',
-      'classified_app_file_start_continuation_facts',
-      'Pure',
-      (_table, input) => {
-        const startFrameKind: CliAppFileStartFrameKind =
-          input.startFrameType === 'app-error'
-            ? 'app-error'
-            : input.startFrameType === 'app-send-result'
-              ? 'app-send-result'
-              : 'unexpected';
-        const resolvedOffset = input.persistedOffset ?? 0;
-        const isOffsetWithinBounds =
-          Number.isInteger(resolvedOffset)
-          && resolvedOffset >= 0
-          && resolvedOffset <= input.totalBytes;
-        return {
-          startFrameKind,
-          isReceivingStatus: input.startStatus === 'receiving',
-          resolvedOffset,
-          isOffsetWithinBounds,
-        };
-      },
-    ),
-    chip<
-      readonly CliAppFileStartContinuationRow[],
-      ClassifiedAppFileStartContinuationFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAppFileStartContinuationRow[]; input: CliAppFileStartContinuationHotInput },
       CliAppFileStartContinuationOutput
-    >(
-      'decide_app_file_start_continuation',
-      'classified_app_file_start_continuation_facts',
-      'app_file_start_continuation_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.startFrameKind === facts.startFrameKind
-            && (
-              candidate.isReceivingStatus === undefined
-              || candidate.isReceivingStatus === facts.isReceivingStatus
-            )
-            && (
-              candidate.isOffsetWithinBounds === undefined
-              || candidate.isOffsetWithinBounds === facts.isOffsetWithinBounds
-            ),
-        );
-        return {
-          action: row.action,
-          errorCode: row.errorCode,
-          initialOffset: facts.resolvedOffset,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_app_messaging_file_start_continuation', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI App File Transfer Chunk Step Policy
@@ -638,121 +465,21 @@ export interface CliAppFileChunkStepHotInput {
   readonly responsePersistedOffset?: number;
 }
 
-interface ClassifiedAppFileChunkStepFacts {
-  readonly phase: CliAppFileChunkStepPhase;
-  readonly isChunkBoundaryAligned: boolean;
-  readonly bytesReadMatchesExpected: boolean;
-  readonly responseFrameKind: CliAppFileChunkResponseKind;
-  readonly isResultUnknownStatus: boolean;
-  readonly hasNumericPersistedOffset: boolean;
-  readonly persistedOffsetMatchesExpected: boolean;
-  readonly nextOffset: number;
-}
-
 export interface CliAppFileChunkStepOutput {
   readonly action: CliAppFileChunkStepAction;
   readonly errorCode: AppErrorCode | null;
   readonly nextOffset: number;
 }
 
-export const CLI_APP_FILE_CHUNK_STEP_CHIPS: CompositeChip<
+export const CLI_APP_FILE_CHUNK_STEP_CHIPS: WasmCliAppMessagingChip<
   readonly CliAppFileChunkStepRow[],
   CliAppFileChunkStepHotInput,
   CliAppFileChunkStepOutput
-> = bindTypedChips(
-  'cli_app_messaging.file_chunk_step.chips',
-  'app_file_chunk_step_facts',
-  'app_file_chunk_step_plan',
-  [
-    chip<
-      readonly CliAppFileChunkStepRow[],
-      CliAppFileChunkStepHotInput,
-      ClassifiedAppFileChunkStepFacts
-    >(
-      'classify_app_file_chunk_step_facts',
-      'app_file_chunk_step_facts',
-      'classified_app_file_chunk_step_facts',
-      'Pure',
-      (_table, input) => {
-        const isChunkBoundaryAligned =
-          input.offset % input.chunkBytes === 0
-          || input.offset === input.totalBytes;
-        const bytesReadMatchesExpected =
-          input.bytesRead === undefined
-          || input.bytesRead === input.expectedLength;
-        const responseFrameKind: CliAppFileChunkResponseKind =
-          input.responseFrameType === 'app-error'
-            ? 'app-error'
-            : input.responseFrameType === 'app-send-result'
-              ? 'app-send-result'
-              : 'other';
-        const hasNumericPersistedOffset =
-          typeof input.responsePersistedOffset === 'number';
-        const expectedNextOffset = input.offset + input.expectedLength;
-        return {
-          phase: input.phase,
-          isChunkBoundaryAligned,
-          bytesReadMatchesExpected,
-          responseFrameKind,
-          isResultUnknownStatus: input.responseStatus === 'resultUnknown',
-          hasNumericPersistedOffset,
-          persistedOffsetMatchesExpected:
-            hasNumericPersistedOffset
-            && input.responsePersistedOffset === expectedNextOffset,
-          nextOffset: hasNumericPersistedOffset
-            ? input.responsePersistedOffset!
-            : expectedNextOffset,
-        };
-      },
-    ),
-    chip<
-      readonly CliAppFileChunkStepRow[],
-      ClassifiedAppFileChunkStepFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliAppFileChunkStepRow[]; input: CliAppFileChunkStepHotInput },
       CliAppFileChunkStepOutput
-    >(
-      'decide_app_file_chunk_step_action',
-      'classified_app_file_chunk_step_facts',
-      'app_file_chunk_step_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.phase === facts.phase
-            && (
-              candidate.isChunkBoundaryAligned === undefined
-              || candidate.isChunkBoundaryAligned === facts.isChunkBoundaryAligned
-            )
-            && (
-              candidate.bytesReadMatchesExpected === undefined
-              || candidate.bytesReadMatchesExpected
-                === facts.bytesReadMatchesExpected
-            )
-            && (
-              candidate.responseFrameKind === undefined
-              || candidate.responseFrameKind === facts.responseFrameKind
-            )
-            && (
-              candidate.isResultUnknownStatus === undefined
-              || candidate.isResultUnknownStatus === facts.isResultUnknownStatus
-            )
-            && (
-              candidate.hasNumericPersistedOffset === undefined
-              || candidate.hasNumericPersistedOffset
-                === facts.hasNumericPersistedOffset
-            )
-            && (
-              candidate.persistedOffsetMatchesExpected === undefined
-              || candidate.persistedOffsetMatchesExpected
-                === facts.persistedOffsetMatchesExpected
-            ),
-        );
-        return {
-          action: row.action,
-          errorCode: row.errorCode,
-          nextOffset: facts.nextOffset,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_app_messaging_file_chunk_step', { table, input });
+  },
+};
