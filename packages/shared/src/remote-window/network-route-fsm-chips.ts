@@ -6,7 +6,7 @@
  * `rust/crates/zterm-network/src/client_route.rs`.
  */
 
-import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
+import type { CompositeChip } from '../fsm/chips';
 import type {
   NetworkRouteEvent,
   NetworkRouteMemory,
@@ -95,36 +95,22 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
   readonly NetworkRouteIcePolicyRow[],
   NetworkRouteIcePolicyInput,
   NetworkRouteIcePolicyOutput
-> = bindTypedChips(
-  'network_route.ice_policy.chips',
-  'network_route_policy_context',
-  'network_route_ice_policy_projection',
-  [
-    chip<readonly NetworkRouteIcePolicyRow[], NetworkRouteIcePolicyInput, NetworkRouteIcePolicyInput>(
-      'extract_route_policy_and_fallback_facts',
-      'network_route_policy_context',
-      'normalized_route_policy_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<readonly NetworkRouteIcePolicyRow[], NetworkRouteIcePolicyInput, NetworkRouteIcePolicyOutput>(
-      'decide_ice_and_effective_route_policy',
-      'normalized_route_policy_facts',
-      'network_route_ice_policy_projection',
-      'Pure',
-      (table, input) =>
-        evalNetworkWasm<
-          NetworkRouteIcePolicyInput & { rules: readonly NetworkRouteIcePolicyRow[] },
-          NetworkRouteIcePolicyOutput
-        >('route_ice_policy', {
-          state: input.state,
-          userPolicy: input.userPolicy,
-          rules: table,
-        }),
-    ),
-  ],
-);
+> = {
+  run(table, input): NetworkRouteIcePolicyOutput {
+    return evalNetworkWasm<
+      NetworkRouteIcePolicyInput & { rules: readonly NetworkRouteIcePolicyRow[] },
+      NetworkRouteIcePolicyOutput
+    >('route_ice_policy', {
+      state: input.state,
+      userPolicy: input.userPolicy,
+      rules: table,
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 2. Network Route Path Label Classification
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 2. Network Route Path Label Classification
 // ---------------------------------------------------------------------------
@@ -167,35 +153,21 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
   readonly NetworkRoutePathClassifyRow[],
   string | null | undefined,
   NetworkRoutePathKind
-> = bindTypedChips(
-  'network_route.path_label_classify.chips',
-  'raw_network_path_label',
-  'classified_network_path_kind',
-  [
-    chip<readonly NetworkRoutePathClassifyRow[], string | null | undefined, string | null>(
-      'scan_network_path_label_tokens',
-      'raw_network_path_label',
-      'path_label_token_facts',
-      'Pure',
-      (_ctx, label) => label ?? null,
-    ),
-    chip<readonly NetworkRoutePathClassifyRow[], string | null, NetworkRoutePathKind>(
-      'decide_network_path_kind',
-      'path_label_token_facts',
-      'classified_network_path_kind',
-      'Pure',
-      (table, label) =>
-        evalNetworkWasm<
-          { label: string | null; rules: readonly NetworkRoutePathClassifyRow[] },
-          NetworkRoutePathKind
-        >('route_path_classify', {
-          label,
-          rules: table,
-        }),
-    ),
-  ],
-);
+> = {
+  run(table, label): NetworkRoutePathKind {
+    return evalNetworkWasm<
+      { label: string | null; rules: readonly NetworkRoutePathClassifyRow[] },
+      NetworkRoutePathKind
+    >('route_path_classify', {
+      label: label ?? null,
+      rules: table,
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 3. Network Route Transition Plan Projection
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 3. Network Route Transition Plan Projection
 // ---------------------------------------------------------------------------
@@ -262,52 +234,30 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
   typeof NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
   NetworkRouteTransitionPlanChipInput,
   NetworkRouteTransitionResult
-> = bindTypedChips(
-  'network_route.transition_plan.chips',
-  'evaluated_fsm_table_outcome',
-  'network_route_transition_result',
-  [
-    chip<
-      typeof NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
-      NetworkRouteTransitionPlanChipInput,
-      NetworkRouteTransitionPlanChipInput
-    >(
-      'derive_post_transition_ice_policy',
-      'evaluated_fsm_table_outcome',
-      'normalized_transition_plan_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<
-      typeof NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
-      NetworkRouteTransitionPlanChipInput,
+> = {
+  run(ctx, input): NetworkRouteTransitionResult {
+    return evalNetworkWasm<
+      NetworkRouteTransitionPlanChipInput & {
+        planRules: readonly NetworkRouteTransitionPlanRow[];
+        iceRules: readonly NetworkRouteIcePolicyRow[];
+      },
       NetworkRouteTransitionResult
-    >(
-      'decide_transition_plan_or_refusal',
-      'normalized_transition_plan_facts',
-      'network_route_transition_result',
-      'Pure',
-      (ctx, input) =>
-        evalNetworkWasm<
-          NetworkRouteTransitionPlanChipInput & {
-            planRules: readonly NetworkRouteTransitionPlanRow[];
-            iceRules: readonly NetworkRouteIcePolicyRow[];
-          },
-          NetworkRouteTransitionResult
-        >('route_transition_plan', {
-          fromState: input.fromState,
-          eventType: input.eventType,
-          matched: input.matched,
-          refusedReason: input.refusedReason,
-          reducedMemory: input.reducedMemory,
-          firstAction: input.firstAction,
-          planRules: ctx.table,
-          iceRules: ctx.icePolicyTable,
-        }),
-    ),
-  ],
-);
+    >('route_transition_plan', {
+      fromState: input.fromState,
+      eventType: input.eventType,
+      matched: input.matched,
+      refusedReason: input.refusedReason,
+      reducedMemory: input.reducedMemory,
+      firstAction: input.firstAction,
+      planRules: ctx.table,
+      iceRules: ctx.icePolicyTable,
+    });
+  },
+};
 
+// ---------------------------------------------------------------------------
+// 4. Network Route EWMA Candidate Selection
+// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // 4. Network Route EWMA Candidate Selection
 // ---------------------------------------------------------------------------
@@ -360,55 +310,19 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
   typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
   NetworkRouteCandidateSelectionInput,
   RouteCandidateInput | null
-> = bindTypedChips(
-  'network_route.candidate_selection.chips',
-  'route_candidate_pool_context',
-  'selected_best_route_candidate',
-  [
-    chip<
-      typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
-      NetworkRouteCandidateSelectionInput,
-      NetworkRouteCandidateSelectionInput
-    >(
-      'filter_available_route_candidates',
-      'route_candidate_pool_context',
-      'available_route_candidates',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<
-      typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
-      NetworkRouteCandidateSelectionInput,
-      NetworkRouteCandidateSelectionInput
-    >(
-      'l0.table_decide',
-      'available_route_candidates',
-      'route_candidate_selection_plan',
-      'Pure',
-      (_ctx, facts) => facts,
-    ),
-    chip<
-      typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
-      NetworkRouteCandidateSelectionInput,
+> = {
+  run(ctx, facts): RouteCandidateInput | null {
+    return evalNetworkWasm<
+      {
+        pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
+        candidates: readonly RouteCandidateInput[];
+        config: typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT;
+      },
       RouteCandidateInput | null
-    >(
-      'select_best_scored_route_candidate',
-      'route_candidate_selection_plan',
-      'selected_best_route_candidate',
-      'Pure',
-      (ctx, facts) =>
-        evalNetworkWasm<
-          {
-            pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
-            candidates: readonly RouteCandidateInput[];
-            config: typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT;
-          },
-          RouteCandidateInput | null
-        >('route_select_best_candidate', {
-          pathScores: facts.pathScores,
-          candidates: facts.candidates,
-          config: ctx,
-        }),
-    ),
-  ],
-);
+    >('route_select_best_candidate', {
+      pathScores: facts.pathScores,
+      candidates: facts.candidates,
+      config: ctx,
+    });
+  },
+};

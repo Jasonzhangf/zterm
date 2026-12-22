@@ -2428,6 +2428,67 @@ pub fn select_best_client_route_candidate(
     ))
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ClientCandidateSelectionCold;
+
+pub const DEFAULT_CLIENT_CANDIDATE_SELECTION_COLD: ClientCandidateSelectionCold =
+    ClientCandidateSelectionCold;
+
+#[derive(Debug, Clone)]
+struct ClientCandidateSelectionFacts {
+    request: CandidateSelectionRequest,
+    has_available: bool,
+    has_multiple_available: bool,
+}
+
+fn chip_filter_available_client_candidates(
+    _: &ClientCandidateSelectionCold,
+    request: CandidateSelectionRequest,
+) -> Result<ClientCandidateSelectionFacts, String> {
+    let available_count = request.candidates.iter().filter(|candidate| candidate.available).count();
+    Ok(ClientCandidateSelectionFacts {
+        request,
+        has_available: logic::not(cmp::eq(available_count, 0)),
+        has_multiple_available: cmp::gt(available_count, 1),
+    })
+}
+
+fn chip_select_best_scored_client_candidate(
+    _: &ClientCandidateSelectionCold,
+    facts: ClientCandidateSelectionFacts,
+) -> Result<Option<RouteCandidateInput>, String> {
+    select_best_client_route_candidate(&facts.request)
+}
+
+#[compile_chips(typed)]
+pub fn client_candidate_selection_chips() -> impl CompositeChip<
+    ClientCandidateSelectionCold,
+    CandidateSelectionRequest,
+    Option<RouteCandidateInput>,
+> {
+    StaticChain::bind_chips(
+        "net.client_route.candidate_selection",
+        "route_candidate_pool_context",
+        "selected_best_route_candidate",
+        [
+            Chip::new(
+                "client_filter_available_candidates",
+                "route_candidate_pool_context",
+                "available_route_candidates",
+                Effect::Pure,
+                chip_filter_available_client_candidates,
+            ),
+            Chip::new(
+                "client_select_best_scored_candidate",
+                "available_route_candidates",
+                "selected_best_route_candidate",
+                Effect::Pure,
+                chip_select_best_scored_client_candidate,
+            ),
+        ],
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RouteProbeReachability {

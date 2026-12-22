@@ -26,6 +26,7 @@ use zterm_network::client_abr::{
     ResolutionPreset, SmoothBitrateScaleInput, SmoothBitrateScaleRow,
 };
 use zterm_network::client_route::{
+    client_candidate_selection_chips, DEFAULT_CLIENT_CANDIDATE_SELECTION_COLD,
     classify_client_path_label, derive_client_effective_route_policy,
     derive_client_ice_transport_policy, enabled_client_route_operations,
     eval_client_ice_policy, evaluate_client_media_stall_recovery,
@@ -379,7 +380,8 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         }
         "route_select_best_candidate" => {
             let r: CandidateSelectionRequest = parse(req)?;
-            let out = select_best_client_route_candidate(&r)?;
+            let out = client_candidate_selection_chips()
+                .run(&DEFAULT_CLIENT_CANDIDATE_SELECTION_COLD, r)?;
             to_json(&out)
         }
         "route_rank_traversal_candidates" => {
