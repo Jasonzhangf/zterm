@@ -7,7 +7,7 @@ export const VIRTUAL_DISPLAY_SIZE_BOUNDS = {
   minHeight: 320,
   maxHeight: 4096,
   maxArea: 8_388_608,
-  defaultWidth: 1280,
+  defaultWidth: 600,
   defaultHeight: 800,
 } as const;
 

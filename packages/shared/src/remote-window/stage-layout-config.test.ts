@@ -3,40 +3,87 @@ import { projectTiledLayoutToCanvasLayout } from './atlas-view-switch-fsm';
 import { resolveRemoteTiledViewerCropRect } from './remote-window-semantics';
 import {
   createDefaultStageFontTierConfig,
+  DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING,
+  DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER,
+  deriveScaledStageFontTierConfig,
   isWindowOnActiveTransmissionPage,
   normalizeStageFontTierConfig,
-  REMOTE_WINDOW_STAGE_ASPECT_RATIO,
+  normalizeStageFontTierId,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   resolveStageFontTierDimensions,
+  VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
+  VIRTUAL_DISPLAY_DEFAULT_WIDTH,
+  VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
 } from './stage-layout-config';
 
-describe('remote-window stage 10:12 font tier config', () => {
-  it('defines xlarge (1:1), large (1.5:1), and standard (2:1) tiers at exact 10:12 aspect ratio', () => {
-    const defaults = createDefaultStageFontTierConfig();
-    expect(REMOTE_WINDOW_STAGE_ASPECT_RATIO).toBeCloseTo(10 / 12, 6);
-    expect(REMOTE_WINDOW_STAGE_FONT_TIERS.map((t) => [t.id, t.scale])).toEqual([
-      ['xlarge', 1.0],
-      ['large', 1.5],
-      ['standard', 2.0],
+describe('virtual touch display portrait 3:4 presets', () => {
+  it('defaults to 600x800 portrait and includes multiple 3:4 portrait presets', () => {
+    expect(VIRTUAL_DISPLAY_DEFAULT_WIDTH).toBe(600);
+    expect(VIRTUAL_DISPLAY_DEFAULT_HEIGHT).toBe(800);
+    const defaultPreset = VIRTUAL_DISPLAY_RESOLUTION_PRESETS.find((p) => p.isDefault);
+    expect(defaultPreset).toMatchObject({ width: 600, height: 800, orientation: 'portrait' });
+    const portraits = VIRTUAL_DISPLAY_RESOLUTION_PRESETS.filter((p) => p.orientation === 'portrait');
+    expect(portraits.map((p) => [p.width, p.height])).toEqual([
+      [600, 800],
+      [720, 960],
+      [900, 1200],
+      [1080, 1440],
+      [1200, 1600],
     ]);
-    for (const tier of ['xlarge', 'large'] as const) {
-      const dims = defaults[tier];
-      expect(dims.width / dims.height).toBeCloseTo(10 / 12, 6);
+    for (const preset of portraits) {
+      expect(preset.width / preset.height).toBeCloseTo(3 / 4, 6);
     }
-    expect(defaults.xlarge).toEqual({ width: 400, height: 480 });
-    expect(defaults.large).toEqual({ width: 600, height: 720 });
-    expect(defaults.standard).toEqual({ width: 900, height: 1000 });
+  });
+});
+
+describe('remote-window stage font tier config (small 1.0x / medium 0.8x / large 0.6x)', () => {
+  it('defines small (1.0x), medium (0.8x), and large (0.6x) tiers with small as default', () => {
+    const defaults = createDefaultStageFontTierConfig();
+    expect(DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER).toBe('small');
+    expect(DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING).toBe(true);
+    expect(REMOTE_WINDOW_STAGE_FONT_TIERS.map((t) => [t.id, t.scale])).toEqual([
+      ['small', 1.0],
+      ['medium', 0.8],
+      ['large', 0.6],
+    ]);
+    expect(defaults.small).toEqual({ width: 900, height: 1000 });
+    expect(defaults.medium).toEqual({ width: 720, height: 800 });
+    expect(defaults.large).toEqual({ width: 540, height: 600 });
+  });
+
+  it('derives 0.8x and 0.6x even-pixel scaled dimensions from any base standard size', () => {
+    expect(deriveScaledStageFontTierConfig({ width: 1000, height: 1200 })).toEqual({
+      small: { width: 1000, height: 1200 },
+      medium: { width: 800, height: 960 },
+      large: { width: 600, height: 720 },
+    });
+  });
+
+  it('migrates legacy tier ids and config keys cleanly', () => {
+    expect(normalizeStageFontTierId('standard')).toBe('small');
+    expect(normalizeStageFontTierId('medium')).toBe('medium');
+    expect(normalizeStageFontTierId('xlarge')).toBe('large');
+    expect(normalizeStageFontTierId('large')).toBe('large');
+
+    const migrated = normalizeStageFontTierConfig({
+      standard: { width: 920, height: 1040 },
+      large: { width: 600, height: 720 },
+      xlarge: { width: 400, height: 480 },
+    });
+    expect(resolveStageFontTierDimensions('small', migrated)).toEqual({ width: 920, height: 1040 });
+    expect(resolveStageFontTierDimensions('medium', migrated)).toEqual({ width: 600, height: 720 });
+    expect(resolveStageFontTierDimensions('large', migrated)).toEqual({ width: 400, height: 480 });
   });
 
   it('normalizes user-configured pixel overrides per tier', () => {
     const custom = normalizeStageFontTierConfig({
-      xlarge: { width: 450, height: 540 },
-      large: { width: 650, height: 780 },
-      standard: { width: 900, height: 1080 },
+      small: { width: 900, height: 1080 },
+      medium: { width: 720, height: 864 },
+      large: { width: 540, height: 648 },
     });
-    expect(resolveStageFontTierDimensions('xlarge', custom)).toEqual({ width: 450, height: 540 });
-    expect(resolveStageFontTierDimensions('large', custom)).toEqual({ width: 650, height: 780 });
-    expect(resolveStageFontTierDimensions('standard', custom)).toEqual({ width: 900, height: 1080 });
+    expect(resolveStageFontTierDimensions('small', custom)).toEqual({ width: 900, height: 1080 });
+    expect(resolveStageFontTierDimensions('medium', custom)).toEqual({ width: 720, height: 864 });
+    expect(resolveStageFontTierDimensions('large', custom)).toEqual({ width: 540, height: 648 });
   });
 });
 

@@ -11,6 +11,7 @@ import {
   type RemoteWindowVideoQualitySettings,
 } from '../../lib/remote-window-video-quality';
 import {
+  readAtlasPrimarySecondaryScaling,
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
   readRemoteWindowGameMode,
@@ -26,6 +27,7 @@ import {
   remoteVirtualControlsEditingSignalChannel,
   remoteVirtualControlsSignalChannel,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
+  writeAtlasPrimarySecondaryScaling,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   writeRemoteWindowGameMode,
@@ -151,7 +153,11 @@ export interface RemoteWindowMorePanelProps {
   videoCodec?: RemoteWindowVideoCodecPreference;
   onVideoCodecChange?: (codec: RemoteWindowVideoCodecPreference) => void;
   onStageRelayout?: () => void;
-  onStageFontScaleChange?: (tier: RemoteWindowStageFontTierId, tiers: RemoteWindowStageFontTierConfig) => void;
+  onStageFontScaleChange?: (
+    tier: RemoteWindowStageFontTierId,
+    tiers: RemoteWindowStageFontTierConfig,
+    atlasPrimarySecondaryScaling?: boolean,
+  ) => void;
   connectedGamepads?: ConnectedGamepadSummary[];
   onGameModeChange?: (enabled: boolean) => void;
   networkRouteControls?: RemoteWindowNetworkRouteControls;
@@ -239,6 +245,9 @@ export function RemoteWindowMorePanel({
   );
   const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
   const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
+  const [atlasPrimarySecondaryScaling, setAtlasPrimarySecondaryScaling] = useState<boolean>(
+    () => readAtlasPrimarySecondaryScaling(),
+  );
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
@@ -891,7 +900,7 @@ export function RemoteWindowMorePanel({
                         onClick={() => {
                           setStageTier(meta.id);
                           writeSelectedStageFontTier(meta.id);
-                          onStageFontScaleChange(meta.id, stageTiers);
+                          onStageFontScaleChange(meta.id, stageTiers, atlasPrimarySecondaryScaling);
                         }}
                         style={{ flex: 1 }}
                       >
@@ -926,11 +935,36 @@ export function RemoteWindowMorePanel({
                       onClick={() => {
                         const saved = writeStageFontTierConfig(stageTiers);
                         setStageTiers(saved);
-                        onStageFontScaleChange(stageTier, saved);
+                        onStageFontScaleChange(stageTier, saved, atlasPrimarySecondaryScaling);
                       }}
                     >
                       同步
                     </AmbientButton>
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: '12px',
+                      paddingTop: '4px',
+                    }}
+                  >
+                    <span>主清从缩（组合主窗高清 · 从窗缩放）</span>
+                    <MenuToggleButton
+                      active={atlasPrimarySecondaryScaling}
+                      testId="android-atlas-primary-secondary-toggle"
+                      ariaLabel="主清从缩全局策略"
+                      activeLabel="已开启"
+                      inactiveLabel="全窗原画"
+                      onClick={() => {
+                        const next = !atlasPrimarySecondaryScaling;
+                        setAtlasPrimarySecondaryScaling(next);
+                        writeAtlasPrimarySecondaryScaling(next);
+                        onStageFontScaleChange(stageTier, stageTiers, next);
+                      }}
+                    />
                   </div>
                 </>
               ) : null}

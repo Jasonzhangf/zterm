@@ -490,7 +490,7 @@ mod target_catalog_tests {
         assert_eq!(windows.len(), 2);
         assert_eq!(windows[0]["windowId"], "display:17");
         assert_eq!(windows[1]["windowId"], if virtual_display::is_available() {
-            "display:virtual:1280x800"
+            "display:virtual:600x800"
         } else {
             "display:virtual:999x999"
         });
@@ -2169,36 +2169,111 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let height = obj.get("height").and_then(|v| v.as_f64())?;
                     Some(virtual_stage::StageTierDimensions { width, height })
                 };
-                let xlarge = parse_dims("xlarge");
-                let large = parse_dims("large");
-                let standard = parse_dims("standard");
+                let small = parse_dims("small").or_else(|| parse_dims("standard"));
+                let medium = parse_dims("medium");
+                let large = parse_dims("large").or_else(|| parse_dims("xlarge"));
+                let atlas_primary_secondary_scaling = payload
+                    .get("atlasPrimarySecondaryScaling")
+                    .and_then(|v| v.as_bool());
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
                     let ds = Arc::clone(&state_clone.desktop_stage);
-                    let (changed, snap) = tokio::task::spawn_blocking(move || {
+                    let (changed, snap, active_dims, scaling_updated) = tokio::task::spawn_blocking(move || {
                         let Ok(mut guard) = ds.lock() else {
-                            return (Vec::new(), json!(null));
+                            return (Vec::new(), json!(null), None, false);
                         };
                         if guard.has_pending_workspace() {
-                            return (Vec::new(), json!(null));
+                            return (Vec::new(), json!(null), None, false);
                         }
-                        let changed = guard.update_font_tier_config(tier, xlarge, large, standard);
+                        let prev_scaling = guard.font_tier_config().atlas_primary_secondary_scaling;
+                        let changed = guard.update_font_tier_config(
+                            tier,
+                            small,
+                            medium,
+                            large,
+                            atlas_primary_secondary_scaling,
+                        );
+                        let active_dims = guard.font_tier_config().active_window_dimensions();
+                        let scaling_updated = atlas_primary_secondary_scaling.is_some()
+                            || guard.font_tier_config().atlas_primary_secondary_scaling != prev_scaling;
                         let snap = guard.snapshot_json();
-                        (changed, snap)
+                        (changed, snap, Some(active_dims), scaling_updated)
                     })
                     .await
-                    .unwrap_or_else(|_| (Vec::new(), json!(null)));
-                    if !changed.is_empty() {
-                        sync_stage_bounds_to_active_streams(&state_clone, &changed).await;
+                    .unwrap_or_else(|_| (Vec::new(), json!(null), None, false));
+                    let mut all_changed = changed;
+                    if let Some(dims) = active_dims {
+                        if tier.is_some() || small.is_some() || medium.is_some() || large.is_some() {
+                            let solo_targets: Vec<(i32, u32)> = {
+                                let guard = state_clone.active_streams.lock().await;
+                                let mut seen = std::collections::HashSet::new();
+                                guard
+                                    .values()
+                                    .filter(|s| {
+                                        !s.overview
+                                            && s.focused_pid > 0
+                                            && s.focused_window_id > 0
+                                            && s.encoder_key.target_display_id == 0
+                                            && !all_changed.iter().any(|c| c.0 == s.focused_pid && c.1 == s.focused_window_id)
+                                    })
+                                    .filter_map(|s| {
+                                        let key = (s.focused_pid, s.focused_window_id);
+                                        seen.insert(key).then_some(key)
+                                    })
+                                    .collect()
+                            };
+                            if !solo_targets.is_empty() {
+                                let resized = tokio::task::spawn_blocking(move || {
+                                    let mut out = Vec::new();
+                                    for (pid, wid) in solo_targets {
+                                        if let Some((x, y, _w, _h)) = zterm_input::ensure_window_capturable(pid, wid) {
+                                            if zterm_input::set_window_bounds_for_window(pid, wid, x, y, dims.width, dims.height) {
+                                                let (ax, ay, aw, ah) = zterm_input::get_window_bounds(wid)
+                                                    .unwrap_or((x, y, dims.width, dims.height));
+                                                out.push((pid, wid, ax, ay, aw, ah));
+                                            }
+                                        }
+                                    }
+                                    out
+                                })
+                                .await
+                                .unwrap_or_default();
+                                all_changed.extend(resized);
+                            }
+                        }
                     }
-                    let _ = out_clone.send(json!({
+                    if !all_changed.is_empty() {
+                        sync_stage_bounds_to_active_streams(&state_clone, &all_changed).await;
+                    }
+                    if scaling_updated {
+                        let atlas_keys: Vec<encoder_pool::EncoderKey> = {
+                            let encoders = state_clone.shared_encoders.lock().await;
+                            encoders
+                                .keys()
+                                .copied()
+                                .filter(|k| k.target_pid == workspace_atlas::ATLAS_PID)
+                                .collect()
+                        };
+                        for key in atlas_keys {
+                            stream_start::reconcile_atlas_packing_mode(key, &state_clone, None).await;
+                        }
+                    }
+                    let payload_msg = json!({
                         "type": "remote-window-stage-layout-state",
                         "payload": {
                             "requestId": request_id,
                             "stage": snap,
                         }
-                    }));
+                    });
+                    let _ = out_clone.send(payload_msg.clone());
+                    let peer_txs: Vec<encoder_pool::OutboundWsTx> = {
+                        let guard = state_clone.active_streams.lock().await;
+                        guard.values().map(|s| s.out_tx.clone()).collect()
+                    };
+                    for tx in peer_txs {
+                        let _ = tx.send(payload_msg.clone());
+                    }
                 });
             }
             "remote-window-shortcuts-get-request" => {
@@ -2767,6 +2842,7 @@ async fn sync_stage_bounds_to_active_streams(
             }
         }
     }
+    stream_start::refresh_atlas_layout_after_bounds_change(state, changed).await;
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]

@@ -2,8 +2,10 @@ import { useState, type CSSProperties } from 'react';
 import {
   REMOTE_WINDOW_QUALITY_PRESETS,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
+  readAtlasPrimarySecondaryScaling,
   readSelectedStageFontTier,
   readStageFontTierConfig,
+  writeAtlasPrimarySecondaryScaling,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
   type RemoteWindowDisplayMode,
@@ -115,7 +117,11 @@ export interface MacRemoteWindowControlCenterProps {
   onOpenFileTransfer?: () => void;
   onRefreshTargets: () => void;
   onStageRelayout?: () => void;
-  onStageFontScaleChange?: (tier: RemoteWindowStageFontTierId, tiers: RemoteWindowStageFontTierConfig) => void;
+  onStageFontScaleChange?: (
+    tier: RemoteWindowStageFontTierId,
+    tiers: RemoteWindowStageFontTierConfig,
+    atlasPrimarySecondaryScaling?: boolean,
+  ) => void;
   onStopStream?: () => void;
   onStartStream?: () => void;
 }
@@ -149,6 +155,9 @@ export function MacRemoteWindowControlCenter({
 }: MacRemoteWindowControlCenterProps) {
   const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
   const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
+  const [atlasPrimarySecondaryScaling, setAtlasPrimarySecondaryScaling] = useState<boolean>(
+    () => readAtlasPrimarySecondaryScaling(),
+  );
   const [diagRunning, setDiagRunning] = useState(false);
   const [diagReport, setDiagReport] = useState<FourLayerDiagnosticsReport | null>(
     () => macDiagnosticsStore.getFourLayerReport(),
@@ -382,7 +391,7 @@ export function MacRemoteWindowControlCenter({
                       disabled={!hasTransport}
                       onClick={() => {
                         setStageTier(meta.id);
-                        onStageFontScaleChange(meta.id, stageTiers);
+                        onStageFontScaleChange(meta.id, stageTiers, atlasPrimarySecondaryScaling);
                       }}
                       style={{ flex: 1, fontSize: 11, padding: '3px 4px', ...toggleStyle(active) }}
                     >
@@ -421,10 +430,29 @@ export function MacRemoteWindowControlCenter({
                   data-testid="mac-stage-tier-apply"
                   className="mac-secondary-button"
                   disabled={!hasTransport}
-                  onClick={() => onStageFontScaleChange(stageTier, stageTiers)}
+                  onClick={() => onStageFontScaleChange(stageTier, stageTiers, atlasPrimarySecondaryScaling)}
                   style={{ fontSize: 11, padding: '3px 8px', marginLeft: 'auto' }}
                 >
                   同步
+                </button>
+              </div>
+              <div style={{ ...ROW_STYLE, gap: 6, paddingTop: 2 }}>
+                <span style={{ color: 'var(--shell-panelMuted)' }}>主清从缩（主窗高清 · 从窗缩放）</span>
+                <button
+                  type="button"
+                  data-testid="mac-atlas-primary-secondary-toggle"
+                  className="mac-secondary-button"
+                  disabled={!hasTransport}
+                  aria-pressed={atlasPrimarySecondaryScaling}
+                  onClick={() => {
+                    const next = !atlasPrimarySecondaryScaling;
+                    setAtlasPrimarySecondaryScaling(next);
+                    writeAtlasPrimarySecondaryScaling(next);
+                    onStageFontScaleChange(stageTier, stageTiers, next);
+                  }}
+                  style={{ fontSize: 11, padding: '2px 8px', ...toggleStyle(atlasPrimarySecondaryScaling) }}
+                >
+                  {atlasPrimarySecondaryScaling ? '已开启' : '全窗原画'}
                 </button>
               </div>
             </>

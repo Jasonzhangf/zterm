@@ -90,7 +90,7 @@ function getMergeEligibleStreamContent(pane: AndroidWorkspacePane) {
   return content;
 }
 
-function toggleSlotMergeIsolation(
+export function toggleSlotMergeIsolation(
   layout: AndroidWorkspaceState,
   paneId: string,
   merged: boolean,

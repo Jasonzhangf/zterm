@@ -25,26 +25,28 @@ pub(crate) const UNIFIED_CELL_ASPECT: f64 = 10.0 / 12.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum StageFontTier {
-    /// 1:1 (default 400x480, largest text on screen)
-    XLarge,
-    /// 1.5:1 (default 600x720)
+    /// 1.0x standard / smallest font (default 900x1000)
+    #[serde(alias = "standard", alias = "std")]
+    Small,
+    /// 0.8x medium font (default 720x800)
+    Medium,
+    /// 0.6x large font (default 540x600)
+    #[serde(alias = "xlarge", alias = "xl")]
     Large,
-    /// 2:1 (default 800x960)
-    Standard,
 }
 
 impl StageFontTier {
     fn spec(self) -> &'static StageFontTierSpec {
         let idx = match self {
-            Self::XLarge => 0,
-            Self::Large => 1,
-            Self::Standard => 2,
+            Self::Small => 0,
+            Self::Medium => 1,
+            Self::Large => 2,
         };
         &STAGE_FONT_TIER_TABLE[idx]
     }
     pub(crate) fn from_str_lossy(raw: &str) -> Option<Self> {
         let needle = raw.trim().to_ascii_lowercase();
-        [Self::XLarge, Self::Large, Self::Standard]
+        [Self::Small, Self::Medium, Self::Large]
             .into_iter()
             .find(|tier| tier.spec().aliases.contains(&needle.as_str()))
     }
@@ -60,6 +62,14 @@ impl StageFontTier {
     }
 }
 
+fn default_atlas_primary_secondary_scaling() -> bool {
+    true
+}
+
+fn round_even_scaled(base: f64, factor: f64, min: f64, max: f64) -> f64 {
+    (((base * factor) / 2.0).round() * 2.0).clamp(min, max)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StageTierDimensions {
     pub width: f64,
@@ -67,30 +77,90 @@ pub(crate) struct StageTierDimensions {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "RawStageFontTierConfig")]
 pub(crate) struct StageFontTierConfig {
     pub active_tier: StageFontTier,
-    pub xlarge: StageTierDimensions,
+    pub small: StageTierDimensions,
+    pub medium: StageTierDimensions,
     pub large: StageTierDimensions,
-    pub standard: StageTierDimensions,
+    pub atlas_primary_secondary_scaling: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct RawStageFontTierConfig {
+    active_tier: StageFontTier,
+    #[serde(default)]
+    small: Option<StageTierDimensions>,
+    #[serde(default)]
+    standard: Option<StageTierDimensions>,
+    #[serde(default)]
+    medium: Option<StageTierDimensions>,
+    #[serde(default)]
+    large: Option<StageTierDimensions>,
+    #[serde(default)]
+    xlarge: Option<StageTierDimensions>,
+    #[serde(default = "default_atlas_primary_secondary_scaling")]
+    atlas_primary_secondary_scaling: bool,
+}
+
+impl From<RawStageFontTierConfig> for StageFontTierConfig {
+    fn from(raw: RawStageFontTierConfig) -> Self {
+        let small = raw
+            .small
+            .or(raw.standard)
+            .unwrap_or_else(|| StageFontTier::Small.default_dims());
+        let is_legacy = raw.small.is_none() && (raw.standard.is_some() || raw.xlarge.is_some());
+        let (medium, large) = if is_legacy {
+            (
+                raw.medium
+                    .or(raw.large)
+                    .unwrap_or_else(|| StageFontTier::Medium.default_dims()),
+                raw.xlarge
+                    .unwrap_or_else(|| StageFontTier::Large.default_dims()),
+            )
+        } else {
+            (
+                raw.medium
+                    .unwrap_or_else(|| StageFontTier::Medium.default_dims()),
+                raw.large
+                    .or(raw.xlarge)
+                    .unwrap_or_else(|| StageFontTier::Large.default_dims()),
+            )
+        };
+        Self {
+            active_tier: raw.active_tier,
+            small,
+            medium,
+            large,
+            atlas_primary_secondary_scaling: raw.atlas_primary_secondary_scaling,
+        }
+    }
 }
 
 impl Default for StageFontTierConfig {
     fn default() -> Self {
         Self {
-            active_tier: StageFontTier::Standard,
-            xlarge: StageFontTier::XLarge.default_dims(),
+            active_tier: StageFontTier::Small,
+            small: StageFontTier::Small.default_dims(),
+            medium: StageFontTier::Medium.default_dims(),
             large: StageFontTier::Large.default_dims(),
-            standard: StageFontTier::Standard.default_dims(),
+            atlas_primary_secondary_scaling: true,
         }
     }
 }
 
 impl StageFontTierConfig {
-    pub(crate) fn active_dimensions(&self) -> StageTierDimensions {
+    /// Base 1.0x slot grid dimensions — slot coordinates NEVER change when switching font tier.
+    pub(crate) fn base_slot_dimensions(&self) -> StageTierDimensions {
+        self.small
+    }
+
+    /// Active window dimensions scaled by font tier (small 1.0x / medium 0.8x / large 0.6x).
+    pub(crate) fn active_window_dimensions(&self) -> StageTierDimensions {
         match self.active_tier {
-            StageFontTier::XLarge => self.xlarge,
+            StageFontTier::Small => self.small,
+            StageFontTier::Medium => self.medium,
             StageFontTier::Large => self.large,
-            StageFontTier::Standard => self.standard,
         }
     }
 
@@ -115,9 +185,10 @@ impl StageFontTierConfig {
         let def = Self::default();
         Self {
             active_tier: self.active_tier,
-            xlarge: Self::clamp_dims(self.xlarge, def.xlarge),
+            small: Self::clamp_dims(self.small, def.small),
+            medium: Self::clamp_dims(self.medium, def.medium),
             large: Self::clamp_dims(self.large, def.large),
-            standard: Self::clamp_dims(self.standard, def.standard),
+            atlas_primary_secondary_scaling: self.atlas_primary_secondary_scaling,
         }
     }
 
@@ -939,10 +1010,11 @@ impl DesktopStageManager {
     }
 
     /// Initializes or refreshes the stage layout from the host main physical display
-    /// and the daemon's active font-tier dimensions.
+    /// and the daemon's base (1.0x small) slot dimensions so slot coordinates remain fixed
+    /// across font-tier switches.
     pub(crate) fn ensure_stage(&mut self) -> Option<DesktopStageLayout> {
         let (mx, my, mw, mh) = zterm_input::main_display_bounds()?;
-        let dims = self.config.active_dimensions();
+        let dims = self.config.base_slot_dimensions();
         let desired = compute_stage_layout(mx, my, mw, mh, dims.width, dims.height);
         if let Some(existing) = self.layout {
             if (existing.main_w - desired.main_w).abs() <= 2.0
@@ -964,40 +1036,80 @@ impl DesktopStageManager {
             rows = desired.rows,
             max_capacity = desired.max_capacity(),
             active_tier = self.config.active_tier.wire_name(),
+            atlas_primary_secondary_scaling = self.config.atlas_primary_secondary_scaling,
             "initialized daemon-owned 10:12 desktop stage"
         );
         self.layout = Some(desired);
         Some(desired)
     }
 
-    /// Updates the daemon-synced font tier & optional custom pixel dimensions,
-    /// persists to `~/.zterm/stage-layout-config.json`, recomputes the layout,
-    /// and re-applies bounds to all staged windows (returning changed `(pid, wid, x, y, w, h)`).
+    /// Computes the window target rect inside a fixed slot cell: slot origin `(x, y)` never
+    /// moves, while window `(w, h)` scales with the active font tier (`1.0x / 0.8x / 0.6x`).
+    pub(crate) fn window_rect_for_slot(&self, slot_rect: StageSlotRect) -> StageSlotRect {
+        let active = self.config.active_window_dimensions();
+        StageSlotRect {
+            w: active.width.min(slot_rect.w).max(MIN_WINDOW_SIZE),
+            h: active.height.min(slot_rect.h).max(MIN_WINDOW_SIZE),
+            ..slot_rect
+        }
+    }
+
+    /// Updates the daemon-synced font tier, optional custom pixel dimensions, and optional
+    /// global primary/secondary atlas scaling policy, persists to `~/.zterm/stage-layout-config.json`,
+    /// preserves slot coordinates unless `small` (1.0x base) changed, and re-applies scaled window
+    /// bounds in-place (returning changed `(pid, wid, x, y, w, h)`).
     pub(crate) fn update_font_tier_config(
         &mut self,
         tier: Option<StageFontTier>,
-        xlarge: Option<StageTierDimensions>,
+        small: Option<StageTierDimensions>,
+        medium: Option<StageTierDimensions>,
         large: Option<StageTierDimensions>,
-        standard: Option<StageTierDimensions>,
+        atlas_primary_secondary_scaling: Option<bool>,
     ) -> Vec<(i32, u32, f64, f64, f64, f64)> {
+        let prev_small = self.config.small;
+        let prev_tier = self.config.active_tier;
         let mut next = self.config.clone();
         if let Some(t) = tier {
             next.active_tier = t;
         }
-        if let Some(d) = xlarge {
-            next.xlarge = d;
+        if let Some(d) = small {
+            next.small = d;
+            if medium.is_none() {
+                next.medium = StageTierDimensions {
+                    width: round_even_scaled(d.width, 0.8, 240.0, 2400.0),
+                    height: round_even_scaled(d.height, 0.8, 288.0, 2880.0),
+                };
+            }
+            if large.is_none() {
+                next.large = StageTierDimensions {
+                    width: round_even_scaled(d.width, 0.6, 240.0, 2400.0),
+                    height: round_even_scaled(d.height, 0.6, 288.0, 2880.0),
+                };
+            }
+        }
+        if let Some(d) = medium {
+            next.medium = d;
         }
         if let Some(d) = large {
             next.large = d;
         }
-        if let Some(d) = standard {
-            next.standard = d;
+        if let Some(scaling) = atlas_primary_secondary_scaling {
+            next.atlas_primary_secondary_scaling = scaling;
         }
         self.config = next.normalized();
         self.config.save_persisted();
-        self.layout = None;
-        if self.ensure_stage().is_none() {
+        let geometry_changed = self.config.small != prev_small
+            || self.config.active_tier != prev_tier
+            || medium.is_some()
+            || large.is_some();
+        if !geometry_changed && self.layout.is_some() {
             return Vec::new();
+        }
+        if self.config.small != prev_small || self.layout.is_none() {
+            self.layout = None;
+            if self.ensure_stage().is_none() {
+                return Vec::new();
+            }
         }
         self.relayout_by_priority()
     }
@@ -1205,7 +1317,8 @@ impl DesktopStageManager {
         self.reset_manual_positions();
         let mut updates = Vec::new();
         for (pid, wid, rect) in self.relayout_registry_in_memory() {
-            Self::apply_bounds_os_if_needed(pid, wid, rect);
+            let scaled = self.window_rect_for_slot(rect);
+            Self::apply_bounds_os_if_needed(pid, wid, scaled);
             if let Some((x, y, w, h)) = zterm_input::get_window_bounds(wid) {
                 updates.push((pid, wid, x, y, w, h));
             }
@@ -1967,10 +2080,11 @@ impl DesktopStageManager {
         });
         json!({
             "activeTier": self.config.active_tier.wire_name(),
+            "atlasPrimarySecondaryScaling": self.config.atlas_primary_secondary_scaling,
             "tiers": {
-                "xlarge": { "width": self.config.xlarge.width, "height": self.config.xlarge.height },
+                "small": { "width": self.config.small.width, "height": self.config.small.height },
+                "medium": { "width": self.config.medium.width, "height": self.config.medium.height },
                 "large": { "width": self.config.large.width, "height": self.config.large.height },
-                "standard": { "width": self.config.standard.width, "height": self.config.standard.height },
             },
             "layout": self.layout.map(|l| json!({
                 "mainX": l.main_x,
@@ -2526,41 +2640,66 @@ mod tests {
     fn computes_exact_10_12_layout_for_default_tiers_and_row_major_slots() {
         let cfg = StageFontTierConfig::default();
         assert_eq!(
-            cfg.xlarge,
-            StageTierDimensions {
-                width: 400.0,
-                height: 480.0
-            }
-        );
-        assert_eq!(
-            cfg.large,
-            StageTierDimensions {
-                width: 600.0,
-                height: 720.0
-            }
-        );
-        assert_eq!(
-            cfg.standard,
+            cfg.small,
             StageTierDimensions {
                 width: 900.0,
                 height: 1000.0
             }
         );
+        assert_eq!(
+            cfg.medium,
+            StageTierDimensions {
+                width: 720.0,
+                height: 800.0
+            }
+        );
+        assert_eq!(
+            cfg.large,
+            StageTierDimensions {
+                width: 540.0,
+                height: 600.0
+            }
+        );
+        assert!(cfg.atlas_primary_secondary_scaling);
 
-        // Standard (900x1000) on 3840x2160 -> 4 cols x 2 rows = 8 capacity
+        // Small/standard (900x1000) on 3840x2160 -> 4 cols x 2 rows = 8 capacity
         let layout = compute_stage_layout(
             0.0,
             0.0,
             3840.0,
             2160.0,
-            cfg.standard.width,
-            cfg.standard.height,
+            cfg.small.width,
+            cfg.small.height,
         );
         assert_eq!((layout.slot_w, layout.slot_h), (900.0, 1000.0));
         assert_eq!(
             (layout.cols_per_row, layout.rows, layout.max_capacity()),
             (4, 2, 8)
         );
+
+        // Switching font tier keeps slot (x, y) fixed and scales only window (w, h)
+        let mut mgr = DesktopStageManager::with_test_layout(layout, cfg);
+        let s1 = compute_slot_rect(layout, 1).unwrap();
+        mgr.config.active_tier = StageFontTier::Small;
+        let r_small = mgr.window_rect_for_slot(s1);
+        mgr.config.active_tier = StageFontTier::Medium;
+        let r_med = mgr.window_rect_for_slot(s1);
+        mgr.config.active_tier = StageFontTier::Large;
+        let r_large = mgr.window_rect_for_slot(s1);
+        assert_eq!((r_small.x, r_small.y, r_small.w, r_small.h), (s1.x, s1.y, 900.0, 1000.0));
+        assert_eq!((r_med.x, r_med.y, r_med.w, r_med.h), (s1.x, s1.y, 720.0, 800.0));
+        assert_eq!((r_large.x, r_large.y, r_large.w, r_large.h), (s1.x, s1.y, 540.0, 600.0));
+
+        // Legacy JSON config migrates cleanly to Small/Medium/Large with scaling enabled
+        let legacy: StageFontTierConfig = serde_json::from_str(
+            r#"{"active_tier":"standard","standard":{"width":900,"height":1000},"large":{"width":600,"height":720},"xlarge":{"width":400,"height":480}}"#,
+        )
+        .expect("legacy config must deserialize");
+        assert_eq!(legacy.active_tier, StageFontTier::Small);
+        assert_eq!(legacy.small, StageTierDimensions { width: 900.0, height: 1000.0 });
+        assert_eq!(legacy.medium, StageTierDimensions { width: 600.0, height: 720.0 });
+        assert_eq!(legacy.large, StageTierDimensions { width: 400.0, height: 480.0 });
+        assert!(legacy.atlas_primary_secondary_scaling);
 
         // Row 0 left-to-right, then row 1 left-to-right, no modulo wrap
         let s0 = compute_slot_rect(layout, 0).unwrap();

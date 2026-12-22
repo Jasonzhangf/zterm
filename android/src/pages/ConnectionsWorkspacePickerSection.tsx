@@ -8,8 +8,10 @@ import {
   recordRemoteAppLaunchUse,
   REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
   removeRemoteAppLaunchShortcut,
+  resolveVisiblePickerKinds,
   sessionSemanticOwnersMatch,
   upsertRemoteAppLaunchShortcut,
+  VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
   type RemoteAppLaunchShortcut,
 } from '@zterm/shared';
 import { TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE } from '@zterm/shared/connection/traversal/route-diagnostics';
@@ -135,6 +137,8 @@ const PICKER_CLOSE_BUTTON_STYLE = {
 
 export interface ConnectionsWorkspacePickerSectionProps {
   readonly source: Host | undefined;
+  readonly sourceSupportsStream?: boolean;
+  readonly sourceHasBrowser?: boolean;
   readonly tuiHost: Host | undefined;
   readonly savedConnections: readonly Host[];
   readonly orderedSavedConnections: readonly Host[];
@@ -182,7 +186,7 @@ export interface ConnectionsWorkspacePickerSectionProps {
   readonly closingTuiSessionKey?: string | null;
   readonly launchingTargetBusy?: boolean;
   readonly onConfirmWorkspaceVirtualDisplay: () => void;
-  readonly onSetWorkspaceVirtualPreset: (preset: 'landscape' | 'portrait' | '4k' | 'phone') => void;
+  readonly onSetWorkspaceVirtualPreset: (preset: string) => void;
   readonly onSetWorkspaceVirtualAdaptedAppId: (targetId: string) => void;
   readonly onSetWorkspaceVirtualWidth: (width: string) => void;
   readonly onSetWorkspaceVirtualHeight: (height: string) => void;
@@ -195,6 +199,8 @@ export interface ConnectionsWorkspacePickerSectionProps {
 
 export function ConnectionsWorkspacePickerSection({
   source,
+  sourceSupportsStream = true,
+  sourceHasBrowser,
   tuiHost,
   savedConnections,
   orderedSavedConnections,
@@ -371,13 +377,23 @@ export function ConnectionsWorkspacePickerSection({
                 </AmbientButton>
               )}
             </div>
-          ) : (
-            !workspaceVirtualCandidate && (
+          ) : (() => {
+            if (workspaceVirtualCandidate) return null;
+            const visibleKinds = resolveVisiblePickerKinds({
+              supportsStream: sourceSupportsStream,
+              hasBrowserCapability: sourceHasBrowser ?? sourceSupportsStream,
+            });
+            const visibleOptions = WORKSPACE_PICKER_KIND_OPTIONS.filter((opt) =>
+              visibleKinds.includes(opt.id),
+            );
+            if (visibleOptions.length === 0) return null;
+            if (visibleOptions.length === 1 && workspacePickerKind === visibleOptions[0]?.id) return null;
+            return (
               <div
                 data-testid="workspace-picker-types"
                 style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 8 }}
               >
-                {WORKSPACE_PICKER_KIND_OPTIONS.map((option) => {
+                {visibleOptions.map((option) => {
                   const categoryCount = multiSelectMode
                     ? selectedBatchItems.filter((item) => item.category === option.id).length
                     : 0;
@@ -399,8 +415,8 @@ export function ConnectionsWorkspacePickerSection({
                   );
                 })}
               </div>
-            )
-          )}
+            );
+          })()}
           {tuiHost ? (
             <div style={{ display: 'grid', gap: 8 }}>
               {sourceSessions.map((item) => {
@@ -956,12 +972,6 @@ export function ConnectionsWorkspacePickerSection({
                         );
                       })}
                     </div>
-                    {!workspacePickerLoading &&
-                    workspacePickerKind === 'stream' &&
-                    workspacePickerTargets &&
-                    !workspacePickerTargets.some(isWorkspaceVirtualDisplayTarget) ? (
-                      <div role="note">触控扩展屏需要新版 Mac 主机支持（或已装驱动的 Windows 主机）；此主机不会回落到物理主屏。</div>
-                    ) : null}
                     {!workspacePickerLoading && workspacePickerTargets?.length === 0 ? (
                       <div role="status">
                         {workspacePickerKind === 'host-browser'
@@ -992,27 +1002,24 @@ export function ConnectionsWorkspacePickerSection({
                       >
                         手机适配（当前屏）
                       </AmbientButton>
-                      <AmbientButton
-                        type="button"
-                        onClick={() => onSetWorkspaceVirtualPreset('4k')}
-                        style={homeAction}
-                      >
-                        4K 桌面 3840×2160
-                      </AmbientButton>
-                      <AmbientButton
-                        type="button"
-                        onClick={() => onSetWorkspaceVirtualPreset('landscape')}
-                        style={homeAction}
-                      >
-                        横屏 1280×800
-                      </AmbientButton>
-                      <AmbientButton
-                        type="button"
-                        onClick={() => onSetWorkspaceVirtualPreset('portrait')}
-                        style={homeAction}
-                      >
-                        竖屏 800×1280
-                      </AmbientButton>
+                      {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => (
+                        <AmbientButton
+                          key={preset.id}
+                          type="button"
+                          data-testid={`workspace-virtual-preset-${preset.id}`}
+                          onClick={() => onSetWorkspaceVirtualPreset(preset.id)}
+                          style={{
+                            ...homeAction,
+                            outline:
+                              String(preset.width) === workspaceVirtualWidth
+                              && String(preset.height) === workspaceVirtualHeight
+                                ? '2px solid currentColor'
+                                : undefined,
+                          }}
+                        >
+                          {preset.label}
+                        </AmbientButton>
+                      ))}
                     </div>
                     {(() => {
                       const adaptApps = (workspacePickerTargets ?? []).filter(

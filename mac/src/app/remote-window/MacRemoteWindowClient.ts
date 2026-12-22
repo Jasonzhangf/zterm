@@ -64,7 +64,9 @@ import {
   type CanonicalAppQuery,
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
+  normalizeStageFontTierId,
   projectWebGamepadToInputEvent,
+  readAtlasPrimarySecondaryScaling,
   readRememberedStreamTarget,
   readRemoteWindowGameMode,
   readSelectedStageFontTier,
@@ -91,6 +93,7 @@ import {
   type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
   writeRememberedStreamTarget,
+  writeAtlasPrimarySecondaryScaling,
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
   resolveDefaultRemoteWindowTarget,
@@ -1687,19 +1690,24 @@ export class MacRemoteWindowClient {
     });
   }
 
-  /** Syncs selected font-scale tier & optional custom pixel dimensions to daemon (single owner). */
+  /** Syncs selected font-scale tier, optional pixel dims & global primary/secondary scaling policy to daemon (single owner). */
   requestStageFontScale(
     tier: RemoteWindowStageFontTierId,
     tiers?: RemoteWindowStageFontTierConfig,
+    atlasPrimarySecondaryScaling?: boolean,
   ): boolean {
     writeSelectedStageFontTier(tier);
     const normalized = tiers ? writeStageFontTierConfig(tiers) : readStageFontTierConfig();
+    const scaling = typeof atlasPrimarySecondaryScaling === 'boolean'
+      ? (writeAtlasPrimarySecondaryScaling(atlasPrimarySecondaryScaling), atlasPrimarySecondaryScaling)
+      : readAtlasPrimarySecondaryScaling();
     return this.transport.sendRawJson({
       type: 'remote-window-stage-font-scale-request',
       payload: {
         requestId: `mac-stage-font-${Date.now()}`,
         tier,
         tiers: normalized,
+        atlasPrimarySecondaryScaling: scaling,
       },
     });
   }
@@ -1802,11 +1810,18 @@ export class MacRemoteWindowClient {
     {
       on: 'remote-window-stage-layout-state',
       handle: (typed) => {
-        const stage = typed.payload?.stage as { activeTier?: string; tiers?: Partial<RemoteWindowStageFontTierConfig> } | undefined;
-        if (stage?.activeTier === 'xlarge' || stage?.activeTier === 'large' || stage?.activeTier === 'standard') {
-          writeSelectedStageFontTier(stage.activeTier);
+        const stage = typed.payload?.stage as {
+          activeTier?: string;
+          tiers?: Partial<RemoteWindowStageFontTierConfig>;
+          atlasPrimarySecondaryScaling?: boolean;
+        } | undefined;
+        if (stage?.activeTier) {
+          writeSelectedStageFontTier(normalizeStageFontTierId(stage.activeTier));
         }
         if (stage?.tiers) writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers));
+        if (typeof stage?.atlasPrimarySecondaryScaling === 'boolean') {
+          writeAtlasPrimarySecondaryScaling(stage.atlasPrimarySecondaryScaling);
+        }
       },
     },
     {

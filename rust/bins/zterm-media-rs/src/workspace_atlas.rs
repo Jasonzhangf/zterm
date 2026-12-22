@@ -33,34 +33,48 @@ pub(crate) enum AtlasPackingMode {
     PrimaryPlusQuarter,
 }
 
-// (has_divergent_focus, has_mobile_subscriber, bandwidth_allows_unscaled) -> AtlasPackingMode
+// (primary_secondary_scaling_enabled, has_divergent_focus, has_mobile_subscriber, bandwidth_allows_unscaled) -> AtlasPackingMode
+// When global primary/secondary scaling is OFF, ALWAYS use UniformNative (all panes full crisp native resolution).
 // When active unpaused subscribers focus DIFFERENT windows, never crush one client's
 // main window into a 1/4-scale secondary slot; always use UniformNative.
 // @table:decisions object=DesktopStage module=workspace_atlas
-const ATLAS_PACKING_MODE_RULES: &[(bool, bool, bool, AtlasPackingMode)] = &[
-    (true, false, true, AtlasPackingMode::UniformNative),
-    (true, false, false, AtlasPackingMode::UniformNative),
-    (true, true, true, AtlasPackingMode::UniformNative),
-    (true, true, false, AtlasPackingMode::UniformNative),
-    (false, false, true, AtlasPackingMode::UniformNative),
-    (false, false, false, AtlasPackingMode::PrimaryPlusQuarter),
-    (false, true, true, AtlasPackingMode::PrimaryPlusQuarter),
-    (false, true, false, AtlasPackingMode::PrimaryPlusQuarter),
+const ATLAS_PACKING_MODE_RULES: &[(bool, bool, bool, bool, AtlasPackingMode)] = &[
+    // primary_secondary_scaling_enabled = false -> always UniformNative (8 combos)
+    (false, false, false, false, AtlasPackingMode::UniformNative),
+    (false, false, false, true, AtlasPackingMode::UniformNative),
+    (false, false, true, false, AtlasPackingMode::UniformNative),
+    (false, false, true, true, AtlasPackingMode::UniformNative),
+    (false, true, false, false, AtlasPackingMode::UniformNative),
+    (false, true, false, true, AtlasPackingMode::UniformNative),
+    (false, true, true, false, AtlasPackingMode::UniformNative),
+    (false, true, true, true, AtlasPackingMode::UniformNative),
+    // primary_secondary_scaling_enabled = true, has_divergent_focus = true -> always UniformNative (4 combos)
+    (true, true, false, false, AtlasPackingMode::UniformNative),
+    (true, true, false, true, AtlasPackingMode::UniformNative),
+    (true, true, true, false, AtlasPackingMode::UniformNative),
+    (true, true, true, true, AtlasPackingMode::UniformNative),
+    // primary_secondary_scaling_enabled = true, has_divergent_focus = false -> PrimaryPlusQuarter (4 combos)
+    (true, false, false, false, AtlasPackingMode::PrimaryPlusQuarter),
+    (true, false, false, true, AtlasPackingMode::PrimaryPlusQuarter),
+    (true, false, true, false, AtlasPackingMode::PrimaryPlusQuarter),
+    (true, false, true, true, AtlasPackingMode::PrimaryPlusQuarter),
 ];
 
 pub(crate) fn decide_atlas_packing_mode(
+    primary_secondary_scaling_enabled: bool,
     has_divergent_focus: bool,
     has_mobile_subscriber: bool,
     bandwidth_allows_unscaled: bool,
 ) -> AtlasPackingMode {
     appsdk_table_engine::find_rule(ATLAS_PACKING_MODE_RULES, |r| {
-        r.0 == has_divergent_focus
-            && r.1 == has_mobile_subscriber
-            && r.2 == bandwidth_allows_unscaled
+        r.0 == primary_secondary_scaling_enabled
+            && r.1 == has_divergent_focus
+            && r.2 == has_mobile_subscriber
+            && r.3 == bandwidth_allows_unscaled
     })
     .ok()
     .flatten()
-    .map(|r| r.3)
+    .map(|r| r.4)
     .unwrap_or(AtlasPackingMode::UniformNative)
 }
 
@@ -1031,19 +1045,31 @@ mod tests {
 
     #[test]
     fn decide_atlas_packing_mode_covers_all_combinations() {
+        for has_divergent in [false, true] {
+            for has_mobile in [false, true] {
+                for bw_ok in [false, true] {
+                    assert_eq!(
+                        decide_atlas_packing_mode(false, has_divergent, has_mobile, bw_ok),
+                        AtlasPackingMode::UniformNative,
+                        "global primary/secondary scaling OFF must always use UniformNative"
+                    );
+                }
+            }
+        }
         for has_mobile in [false, true] {
             for bw_ok in [false, true] {
                 assert_eq!(
-                    decide_atlas_packing_mode(true, has_mobile, bw_ok),
+                    decide_atlas_packing_mode(true, true, has_mobile, bw_ok),
                     AtlasPackingMode::UniformNative,
                     "divergent subscriber focus must never crush any main window to quarter size"
                 );
+                assert_eq!(
+                    decide_atlas_packing_mode(true, false, has_mobile, bw_ok),
+                    AtlasPackingMode::PrimaryPlusQuarter,
+                    "global primary/secondary scaling ON with agreed focus must use PrimaryPlusQuarter"
+                );
             }
         }
-        assert_eq!(decide_atlas_packing_mode(false, false, true), AtlasPackingMode::UniformNative);
-        assert_eq!(decide_atlas_packing_mode(false, false, false), AtlasPackingMode::PrimaryPlusQuarter);
-        assert_eq!(decide_atlas_packing_mode(false, true, true), AtlasPackingMode::PrimaryPlusQuarter);
-        assert_eq!(decide_atlas_packing_mode(false, true, false), AtlasPackingMode::PrimaryPlusQuarter);
     }
 
     #[test]
