@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   isDesktopDisplayTarget,
@@ -355,100 +356,89 @@ export function decideConnectionsStreamCatalogPostLoad(
           available: input.sessionAvailable,
           targetCount: input.targets.length,
         });
-        if (!catalog.availableOperations.includes('startStream') && !input.pendingActiveTarget) {
-          return {
-            input,
-            catalogBlocked: true,
-            launchMode: 'none',
-          };
-        }
-        const launchMode = resolveStreamCatalogPostLoadLaunchMode({
-          canConnect: input.canConnect,
-          hasPendingResume: Boolean(input.pendingResumeRecord),
-          hasAutoEnter: input.hasAutoEnter,
-          hasPendingActiveTarget: Boolean(input.pendingActiveTarget),
-        });
-        return {
+        const catalogBlocked = !catalog.availableOperations.includes('startStream')
+          && !input.pendingActiveTarget;
+        return catalogBlocked ? {
+          input,
+          catalogBlocked: true,
+          launchMode: 'none',
+        } : {
           input,
           catalogBlocked: false,
-          launchMode,
+          launchMode: resolveStreamCatalogPostLoadLaunchMode({
+            canConnect: input.canConnect,
+            hasPendingResume: Boolean(input.pendingResumeRecord),
+            hasAutoEnter: input.hasAutoEnter,
+            hasPendingActiveTarget: Boolean(input.pendingActiveTarget),
+          }),
         };
       })(input);
   const stage1: CatalogCandidateStage = ((gated: CatalogGatedStage): CatalogCandidateStage => {
         const { input, launchMode } = gated;
-        if (launchMode === 'open-active-target' && input.pendingActiveTarget) {
-          const matchedTarget = resolveActiveStreamTarget(
-            input.targets,
-            input.pendingActiveTarget.targetId,
-          );
-          const ownerMatches = Boolean(
-            input.machineHost
-            && sessionSemanticOwnersMatch(input.pendingActiveTarget.host, input.machineHost),
-          );
-          return {
-            gated,
-            matchedTarget: matchedTarget ?? null,
-            ownerMatches,
-            hasTargetId: Boolean(input.pendingActiveTarget.targetId?.trim()),
-            isDesktopTarget: false,
-          };
-        }
-        if (launchMode === 'resume-saved' && input.pendingResumeRecord) {
-          const matchedTarget = resolveHomeStreamTarget(
-            input.targets,
-            input.successfulApp,
-            input.pendingResumeRecord,
-            () => null,
-          );
-          return {
-            gated,
-            matchedTarget: matchedTarget ?? null,
-            ownerMatches: true,
-            hasTargetId: false,
-            isDesktopTarget: false,
-          };
-        }
-        if (launchMode === 'auto-enter-default') {
-          const defaultTarget = resolveHomeStreamTarget(
-            input.targets,
-            input.successfulApp,
-            null,
-            () => resolveStreamTargetSelectionDecision({
-              targets: input.targets,
-              remembered: readRememberedStreamTarget(input.hostKey),
-            }),
-          );
-          return {
-            gated,
-            matchedTarget: defaultTarget ?? null,
-            ownerMatches: true,
-            hasTargetId: false,
-            isDesktopTarget: defaultTarget ? isDesktopDisplayTarget(defaultTarget) : false,
-          };
-        }
-        return {
-          gated,
-          matchedTarget: null,
-          ownerMatches: true,
-          hasTargetId: false,
-          isDesktopTarget: false,
-        };
+        return launchMode === 'open-active-target' && input.pendingActiveTarget
+          ? (() => {
+              const matchedTarget = resolveActiveStreamTarget(
+                input.targets,
+                input.pendingActiveTarget.targetId,
+              );
+              const ownerMatches = Boolean(
+                input.machineHost
+                && sessionSemanticOwnersMatch(input.pendingActiveTarget.host, input.machineHost),
+              );
+              return {
+                gated,
+                matchedTarget: matchedTarget ?? null,
+                ownerMatches,
+                hasTargetId: Boolean(input.pendingActiveTarget.targetId?.trim()),
+                isDesktopTarget: false,
+              };
+            })()
+          : launchMode === 'resume-saved' && input.pendingResumeRecord
+            ? (() => {
+                const matchedTarget = resolveHomeStreamTarget(
+                  input.targets,
+                  input.successfulApp,
+                  input.pendingResumeRecord,
+                  () => null,
+                );
+                return {
+                  gated,
+                  matchedTarget: matchedTarget ?? null,
+                  ownerMatches: true,
+                  hasTargetId: false,
+                  isDesktopTarget: false,
+                };
+              })()
+            : launchMode === 'auto-enter-default'
+              ? (() => {
+                  const defaultTarget = resolveHomeStreamTarget(
+                    input.targets,
+                    input.successfulApp,
+                    null,
+                    () => resolveStreamTargetSelectionDecision({
+                      targets: input.targets,
+                      remembered: readRememberedStreamTarget(input.hostKey),
+                    }),
+                  );
+                  return {
+                    gated,
+                    matchedTarget: defaultTarget ?? null,
+                    ownerMatches: true,
+                    hasTargetId: false,
+                    isDesktopTarget: defaultTarget ? isDesktopDisplayTarget(defaultTarget) : false,
+                  };
+                })()
+              : {
+                  gated,
+                  matchedTarget: null,
+                  ownerMatches: true,
+                  hasTargetId: false,
+                  isDesktopTarget: false,
+                };
       })(stage0);
   return ((stage: CatalogCandidateStage): StreamCatalogPostLoadDecision => {
         const { gated, matchedTarget, ownerMatches, hasTargetId, isDesktopTarget } = stage;
-        if (gated.catalogBlocked) {
-          return {
-            catalogBlocked: true,
-            launchMode: 'none',
-            outcome: 'noop',
-            target: null,
-            errorMessage: null,
-            consumePendingActiveTarget: false,
-            consumePendingResume: true,
-            consumeAutoEnter: true,
-          };
-        }
-        const row = decideWorkspaceExact(STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, {
+        const row = gated.catalogBlocked ? null : decideWorkspaceExact(STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, {
           mode: gated.launchMode,
           ownerMatches,
           hasMatchedTarget: Boolean(matchedTarget),
@@ -456,12 +446,21 @@ export function decideConnectionsStreamCatalogPostLoad(
           hasSuccessfulApp: Boolean(gated.input.successfulApp),
           isDesktopTarget,
         });
-        return {
+        return gated.catalogBlocked ? {
+          catalogBlocked: true,
+          launchMode: 'none',
+          outcome: 'noop',
+          target: null,
+          errorMessage: null,
+          consumePendingActiveTarget: false,
+          consumePendingResume: true,
+          consumeAutoEnter: true,
+        } : {
           catalogBlocked: false,
           launchMode: gated.launchMode,
-          outcome: row.outcome,
-          target: row.outcome === 'launch' ? matchedTarget : null,
-          errorMessage: row.errorMessage,
+          outcome: row!.outcome,
+          target: row!.outcome === 'launch' ? matchedTarget : null,
+          errorMessage: row!.errorMessage,
           consumePendingActiveTarget: gated.launchMode === 'open-active-target',
           consumePendingResume: gated.launchMode === 'resume-saved',
           consumeAutoEnter: gated.launchMode === 'auto-enter-default',
@@ -536,21 +535,16 @@ export function decideConnectionsWorkspaceTargetAdmission(
   input: WorkspaceTargetAdmissionInput,
 ): WorkspaceTargetAdmissionOutput {
   const stage0: WorkspaceTargetValidationStage = ((input: WorkspaceTargetAdmissionInput): WorkspaceTargetValidationStage => {
-        if (!input.sessionId) {
-          return { input, virtualSizeError: null, resolvedTarget: null };
-        }
-        const virtualSizeError = isWorkspaceVirtualDisplayTarget(input.target)
+        const hasSession = Boolean(input.sessionId);
+        const virtualSizeError = hasSession && isWorkspaceVirtualDisplayTarget(input.target)
           ? (validateWorkspaceVirtualDisplaySize(input.target.videoTarget.windowBoundsTopLeftPx) ?? null)
           : null;
-        if (virtualSizeError) {
-          return { input, virtualSizeError, resolvedTarget: null };
-        }
-        const resolvedTarget = resolveWorkspaceStreamTarget(
+        const resolvedTarget = hasSession && !virtualSizeError ? (resolveWorkspaceStreamTarget(
           [...input.availableTargets],
           input.target.streamTargetId,
           input.selectedKind,
-        ) ?? null;
-        return { input, virtualSizeError: null, resolvedTarget };
+        ) ?? null) : null;
+        return { input, virtualSizeError, resolvedTarget };
       })(input);
   return ((stage: WorkspaceTargetValidationStage): WorkspaceTargetAdmissionOutput => {
         const row = decideWorkspaceExact(WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE, {
@@ -559,31 +553,28 @@ export function decideConnectionsWorkspaceTargetAdmission(
           hasResolvedTarget: Boolean(stage.resolvedTarget),
           resolvedIsVirtual: Boolean(stage.resolvedTarget && isWorkspaceVirtualDisplayTarget(stage.resolvedTarget)),
         });
-        if (row.action === 'reject-no-session') {
-          return {
-            action: row.action,
-            resolvedTarget: null,
-            errorMessage: '主机连接已变化，请重新选择主机。',
-          };
-        }
-        if (row.action === 'reject-virtual-size') {
-          return {
-            action: row.action,
-            resolvedTarget: null,
-            errorMessage: stage.virtualSizeError,
-          };
-        }
-        if (row.action === 'reject-missing-target') {
-          return {
-            action: row.action,
-            resolvedTarget: null,
-            errorMessage: '目标已消失或身份不唯一，请刷新目录后重新选择。',
-          };
-        }
-        return {
-          action: row.action,
-          resolvedTarget: stage.resolvedTarget,
-          errorMessage: null,
-        };
+        return row.action === 'reject-no-session'
+          ? {
+              action: row.action,
+              resolvedTarget: null,
+              errorMessage: '主机连接已变化，请重新选择主机。',
+            }
+          : row.action === 'reject-virtual-size'
+            ? {
+                action: row.action,
+                resolvedTarget: null,
+                errorMessage: stage.virtualSizeError,
+              }
+            : row.action === 'reject-missing-target'
+              ? {
+                  action: row.action,
+                  resolvedTarget: null,
+                  errorMessage: '目标已消失或身份不唯一，请刷新目录后重新选择。',
+                }
+              : {
+                  action: row.action,
+                  resolvedTarget: stage.resolvedTarget,
+                  errorMessage: null,
+                };
       })(stage0);
 }

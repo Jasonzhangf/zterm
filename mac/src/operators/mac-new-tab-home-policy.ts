@@ -1,3 +1,4 @@
+// @policy-table
 import type { EditableHost, Host, SplitTreeNode, WorkspacePane } from '@zterm/shared';
 import { decideMacRangeRow, decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
@@ -156,18 +157,17 @@ function buildLinearTree(
   direction: 'row' | 'column',
   keyPrefix: string,
 ): SplitTreeNode<MacWorkbenchTab> {
-  if (leaves.length === 1) {
-    return leaves[0]!;
-  }
-  const [head, ...tail] = leaves;
-  return {
-    id: `${keyPrefix}-${direction}-${tail.length}`,
-    type: 'split',
-    direction,
-    ratio: 1 / leaves.length,
-    first: head!,
-    second: buildLinearTree(tail, direction, `${keyPrefix}-n`),
-  };
+  return leaves.length === 1 ? leaves[0]! : (() => {
+    const [head, ...tail] = leaves;
+    return {
+      id: `${keyPrefix}-${direction}-${tail.length}`,
+      type: 'split',
+      direction,
+      ratio: 1 / leaves.length,
+      first: head!,
+      second: buildLinearTree(tail, direction, `${keyPrefix}-n`),
+    };
+  })();
 }
 
 export function buildMultiPaneSplitTree(
@@ -175,68 +175,63 @@ export function buildMultiPaneSplitTree(
   preset: MacNewTabBatchPreset,
   containerIsPortrait: boolean,
 ): SplitTreeNode<MacWorkbenchTab> | undefined {
-  if (panes.length === 0) return undefined;
-  const leaves: SplitTreeNode<MacWorkbenchTab>[] = panes.map((pane, idx) => ({
-    id: `leaf-batch-${idx}-${pane.id}`,
-    type: 'leaf',
-    pane: {
-      id: pane.id,
-      tabs: pane.tabs,
-      activeTabId: pane.activeTabId,
-    },
-  }));
-  const rule = decideWorkspaceOrdered(MULTI_PANE_BATCH_LAYOUT_RULES, {
-    countLe1: panes.length <= 1,
-    countGt1: panes.length > 1,
-    countEq2: panes.length === 2,
-    countGe3: panes.length >= 3,
-    presetHorizontal: preset === 'horizontal',
-    presetVertical: preset === 'vertical',
-    presetGrid: preset === 'grid',
-    presetAuto: preset === 'auto',
-    portrait: containerIsPortrait,
-  });
-  if (rule.shape === 'single') {
-    return leaves[0];
-  }
-  if (rule.shape === 'linear-row') {
-    return buildLinearTree(leaves, 'row', 'split-row');
-  }
-  if (rule.shape === 'linear-column') {
-    return buildLinearTree(leaves, 'column', 'split-col');
-  }
-  // Balanced 2D grid: split into rows (or columns when portrait) of up to ceil(sqrt(n)) items.
-  const primaryDir: 'row' | 'column' = containerIsPortrait ? 'row' : 'column';
-  const secondaryDir: 'row' | 'column' = containerIsPortrait ? 'column' : 'row';
-  const groupCount = Math.ceil(Math.sqrt(leaves.length));
-  const perGroup = Math.ceil(leaves.length / groupCount);
-  const groups: SplitTreeNode<MacWorkbenchTab>[] = [];
-  for (let i = 0; i < leaves.length; i += perGroup) {
-    const slice = leaves.slice(i, i + perGroup);
-    groups.push(buildLinearTree(slice, secondaryDir, `split-g${groups.length}`));
-  }
-  return buildLinearTree(groups, primaryDir, 'split-root');
+  return panes.length === 0 ? undefined : (() => {
+    const leaves: SplitTreeNode<MacWorkbenchTab>[] = panes.map((pane, idx) => ({
+      id: `leaf-batch-${idx}-${pane.id}`,
+      type: 'leaf',
+      pane: {
+        id: pane.id,
+        tabs: pane.tabs,
+        activeTabId: pane.activeTabId,
+      },
+    }));
+    const rule = decideWorkspaceOrdered(MULTI_PANE_BATCH_LAYOUT_RULES, {
+      countLe1: panes.length <= 1,
+      countGt1: panes.length > 1,
+      countEq2: panes.length === 2,
+      countGe3: panes.length >= 3,
+      presetHorizontal: preset === 'horizontal',
+      presetVertical: preset === 'vertical',
+      presetGrid: preset === 'grid',
+      presetAuto: preset === 'auto',
+      portrait: containerIsPortrait,
+    });
+    return rule.shape === 'single'
+      ? leaves[0]
+      : rule.shape === 'linear-row'
+        ? buildLinearTree(leaves, 'row', 'split-row')
+        : rule.shape === 'linear-column'
+          ? buildLinearTree(leaves, 'column', 'split-col')
+          : (() => {
+              // Balanced 2D grid: split into rows (or columns when portrait) of up to ceil(sqrt(n)) items.
+              const primaryDir: 'row' | 'column' = containerIsPortrait ? 'row' : 'column';
+              const secondaryDir: 'row' | 'column' = containerIsPortrait ? 'column' : 'row';
+              const groupCount = Math.ceil(Math.sqrt(leaves.length));
+              const perGroup = Math.ceil(leaves.length / groupCount);
+              const groups: SplitTreeNode<MacWorkbenchTab>[] = [];
+              for (let i = 0; i < leaves.length; i += perGroup) {
+                const slice = leaves.slice(i, i + perGroup);
+                groups.push(buildLinearTree(slice, secondaryDir, `split-g${groups.length}`));
+              }
+              return buildLinearTree(groups, primaryDir, 'split-root');
+            })();
+  })();
 }
 
 function batchItemToTab(item: MacNewTabBatchItem, index: number): MacWorkbenchTab {
-  switch (item.kind) {
-    case 'tui':
-      return createConnectionTab(toEditableTarget(item.host, item.sessionName), item.host.id);
-    case 'remote-stream':
-      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'group' });
-    case 'stream:fullscreen':
-      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'fullscreen' });
-    case 'stream:standalone':
-      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'standalone' });
-    case 'remote-browser':
-      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'browser', preferredTargetKind: 'browser' });
-    case 'local-shell': {
-      const sessionName = item.sessionName || `zterm-local-${Date.now().toString(36).slice(-5)}-${index}`;
-      return createLocalTmuxTab(sessionName);
-    }
-    case 'web':
-      return createWebTab(item.url || 'https://www.google.com', item.label || 'Web');
-  }
+  return item.kind === 'tui'
+    ? createConnectionTab(toEditableTarget(item.host, item.sessionName), item.host.id)
+    : item.kind === 'remote-stream'
+      ? createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'group' })
+      : item.kind === 'stream:fullscreen'
+        ? createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'fullscreen' })
+        : item.kind === 'stream:standalone'
+          ? createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'standalone' })
+          : item.kind === 'remote-browser'
+            ? createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'browser', preferredTargetKind: 'browser' })
+            : item.kind === 'local-shell'
+              ? createLocalTmuxTab(item.sessionName || `zterm-local-${Date.now().toString(36).slice(-5)}-${index}`)
+              : createWebTab(item.url || 'https://www.google.com', item.label || 'Web');
 }
 
 export function materializeMultiPaneBatchInWorkbench(
@@ -247,50 +242,50 @@ export function materializeMultiPaneBatchInWorkbench(
     containerIsPortrait?: boolean;
   } = {},
 ): MacWorkbenchState {
-  if (items.length === 0) return state;
-  const preset = options.preset ?? 'auto';
-  const containerIsPortrait = Boolean(options.containerIsPortrait);
-  const equalSize = 1 / items.length;
-  const panes: WorkspacePane<MacWorkbenchTab>[] = items.map((item, idx) => {
-    const tab = batchItemToTab(item, idx);
-    return {
-      id: createBatchId('pane', idx),
-      tabs: [tab],
-      activeTabId: tab.id,
-      size: equalSize,
+  return items.length === 0 ? state : (() => {
+    const preset = options.preset ?? 'auto';
+    const containerIsPortrait = Boolean(options.containerIsPortrait);
+    const equalSize = 1 / items.length;
+    const panes: WorkspacePane<MacWorkbenchTab>[] = items.map((item, idx) => {
+      const tab = batchItemToTab(item, idx);
+      return {
+        id: createBatchId('pane', idx),
+        tabs: [tab],
+        activeTabId: tab.id,
+        size: equalSize,
+      };
+    });
+    const nextWorkspace = {
+      ...state.workspace,
+      panes,
+      activePaneId: panes[0]!.id,
     };
-  });
-  const nextWorkspace = {
-    ...state.workspace,
-    panes,
-    activePaneId: panes[0]!.id,
-  };
-  const nextTree = buildMultiPaneSplitTree(panes, preset, containerIsPortrait);
-  const nextBase: MacWorkbenchState = {
-    ...state,
-    workspace: nextWorkspace,
-    paneTreeRoot: nextTree,
-    launcherOpen: false,
-    pendingSessionReplacement: undefined,
-  };
-  const { appTabs, activeAppTabId } = ensureAppTabs(nextBase);
-  const summaryTitle = items.length === 1
-    ? items[0]!.label
-    : `${items.length} 个窗格 · ${items.slice(0, 2).map((i) => i.label).join(' + ')}`;
-  return {
-    ...nextBase,
-    activeAppTabId,
-    appTabs: appTabs.map((t) => (
-      t.id === activeAppTabId && !t.customTitle ? { ...t, title: summaryTitle } : t
-    )),
-  };
+    const nextTree = buildMultiPaneSplitTree(panes, preset, containerIsPortrait);
+    const nextBase: MacWorkbenchState = {
+      ...state,
+      workspace: nextWorkspace,
+      paneTreeRoot: nextTree,
+      launcherOpen: false,
+      pendingSessionReplacement: undefined,
+    };
+    const { appTabs, activeAppTabId } = ensureAppTabs(nextBase);
+    const summaryTitle = items.length === 1
+      ? items[0]!.label
+      : `${items.length} 个窗格 · ${items.slice(0, 2).map((i) => i.label).join(' + ')}`;
+    return {
+      ...nextBase,
+      activeAppTabId,
+      appTabs: appTabs.map((t) => (
+        t.id === activeAppTabId && !t.customTitle ? { ...t, title: summaryTitle } : t
+      )),
+    };
+  })();
 }
 
 export function resolveCloudLayoutHostKey(group: SyncedWindowGroup): string {
   const items = Array.isArray(group.items) ? group.items : [];
-  if (items.length === 0) return `unscoped:${group.id}`;
-  const primary = items.find((item) => item.id === group.primaryItemId) ?? items[0]!;
-  const host = primary.host;
+  const primary = items.find((item) => item.id === group.primaryItemId) ?? items[0];
+  const host = primary?.host;
   const key = host?.daemonHostId?.trim()
     || host?.deviceId?.trim()
     || host?.hostname?.trim().toLowerCase()
@@ -303,17 +298,16 @@ export function dedupeCloudLayoutsPerHost(cloudLayouts: readonly SyncedWindowGro
   for (const group of cloudLayouts) {
     const hostKey = resolveCloudLayoutHostKey(group);
     const existing = byHostKey.get(hostKey);
-    if (!existing) {
-      byHostKey.set(hostKey, group);
-      continue;
-    }
-    const existingTime = typeof existing.updatedAt === 'number' ? existing.updatedAt : Date.parse(String(existing.updatedAt || '')) || 0;
+    const existingTime = existing
+      ? (typeof existing.updatedAt === 'number' ? existing.updatedAt : Date.parse(String(existing.updatedAt || '')) || 0)
+      : 0;
     const nextTime = typeof group.updatedAt === 'number' ? group.updatedAt : Date.parse(String(group.updatedAt || '')) || 0;
-    const existingVer = Number(existing.version) || 0;
+    const existingVer = existing ? Number(existing.version) || 0 : 0;
     const nextVer = Number(group.version) || 0;
-    if (nextTime > existingTime || (nextTime === existingTime && nextVer > existingVer)) {
-      byHostKey.set(hostKey, group);
-    }
+    const shouldReplace = !existing
+      || nextTime > existingTime
+      || (nextTime === existingTime && nextVer > existingVer);
+    shouldReplace ? byHostKey.set(hostKey, group) : undefined;
   }
   return Array.from(byHostKey.values());
 }

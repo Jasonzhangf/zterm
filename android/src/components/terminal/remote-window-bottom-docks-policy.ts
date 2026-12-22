@@ -1,3 +1,4 @@
+// @policy-table
 import {
   createTypedSignalChannel,
   evalNetworkWasm,
@@ -281,10 +282,13 @@ export interface HarmonyImeRouteInput {
 }
 
 export function classifyHarmonyImeText(text: string): HarmonyImeTextKind {
-  if (!text) return 'empty';
-  if (/^[\r\n]+$/.test(text)) return 'enter-only';
-  if (/[\r\n]+$/.test(text)) return 'text-with-trailing-enter';
-  return 'plain-text';
+  return !text
+    ? 'empty'
+    : /^[\r\n]+$/.test(text)
+      ? 'enter-only'
+      : /[\r\n]+$/.test(text)
+        ? 'text-with-trailing-enter'
+        : 'plain-text';
 }
 
 export const decideHarmonyImeRoute = (

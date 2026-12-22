@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Session tail-refresh store (T2b refs 收敛).
  *
@@ -111,13 +112,14 @@ export function isVisibleNonGapRepairInFlight(
   nowMs: number,
   staleMs: number,
 ): boolean {
-  if (!entry) return false;
-  const ageMs = nowMs - Math.max(0, Math.floor(entry.lastDispatchAt || 0));
-  const facts = {
-    withinFreshDispatchWindow: entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs,
-    default: true,
-  };
-  return decideWorkspaceStateFact(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, entry.status, facts).op === 'suppress_duplicate_dispatch';
+  return entry ? (() => {
+    const ageMs = nowMs - Math.max(0, Math.floor(entry.lastDispatchAt || 0));
+    const facts = {
+      withinFreshDispatchWindow: entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs,
+      default: true,
+    };
+    return decideWorkspaceStateFact(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, entry.status, facts).op === 'suppress_duplicate_dispatch';
+  })() : false;
 }
 
 export function canFulfillVisibleNonGapRepair(entry: VisibleNonGapRepairLedgerState): boolean {
@@ -228,12 +230,15 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
       status,
       lastDispatchAt: op === 'recordDispatch' ? now : previous?.lastDispatchAt ?? 0,
     });
-    if (op !== 'markFulfilled') {
-      for (const [otherKey, entry] of visibleNonGapRepairRequests) {
-        if (otherKey === entryKey || !otherKey.startsWith(`${sessionId}:`)) continue;
-        const next = transition(entry.status, 'supersede');
-        if (next !== entry.status) changes.set(otherKey, { ...entry, status: next });
-      }
+    const supersedeAllowed = op !== 'markFulfilled';
+    for (const [otherKey, entry] of visibleNonGapRepairRequests) {
+      const sibling = supersedeAllowed
+        && otherKey !== entryKey
+        && otherKey.startsWith(`${sessionId}:`);
+      const next = sibling ? transition(entry.status, 'supersede') : entry.status;
+      sibling && next !== entry.status
+        ? changes.set(otherKey, { ...entry, status: next })
+        : undefined;
     }
     // A conflict on any sibling must leave the whole session unchanged.
     for (const [id, entry] of changes) visibleNonGapRepairRequests.set(id, entry);
@@ -243,9 +248,7 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
   const evictVisibleNonGapRepairLedger = (sessionId: string) => {
     const entries = Array.from(visibleNonGapRepairRequests.entries())
       .filter(([key]) => key.startsWith(`${sessionId}:`));
-    if (entries.length <= 64) return;
-
-    const excess = entries.length - 64;
+    const excess = Math.max(0, entries.length - 64);
     const byRequestedAt = (
       left: [string, VisibleNonGapRepairLedgerState],
       right: [string, VisibleNonGapRepairLedgerState],
@@ -255,12 +258,10 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
       .sort(byRequestedAt);
     const removable = terminalEntries.slice(0, excess);
     const removedCount = removable.length;
-    if (removedCount < excess) {
-      const activeEntries = entries
-        .filter(([, entry]) => entry.status !== 'fulfilled' && entry.status !== 'superseded')
-        .sort(byRequestedAt);
-      removable.push(...activeEntries.slice(0, excess - removedCount));
-    }
+    const activeEntries = entries
+      .filter(([, entry]) => entry.status !== 'fulfilled' && entry.status !== 'superseded')
+      .sort(byRequestedAt);
+    removable.push(...activeEntries.slice(0, Math.max(0, excess - removedCount)));
     for (const [key] of removable) {
       visibleNonGapRepairRequests.delete(key);
     }
@@ -331,19 +332,15 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
       return matching[matching.length - 1] || null;
     },
     clearVisibleNonGapRepairRequest: (sessionId) => {
-      for (const key of visibleNonGapRepairRequests.keys()) {
-        if (key.startsWith(`${sessionId}:`)) {
-          visibleNonGapRepairRequests.delete(key);
-        }
-      }
+      Array.from(visibleNonGapRepairRequests.keys())
+        .filter((key) => key.startsWith(`${sessionId}:`))
+        .forEach((key) => visibleNonGapRepairRequests.delete(key));
     },
     deleteSession: (sessionId) => {
       clearPendingTailRefreshMarks(sessionId);
-      for (const key of visibleNonGapRepairRequests.keys()) {
-        if (key.startsWith(`${sessionId}:`)) {
-          visibleNonGapRepairRequests.delete(key);
-        }
-      }
+      Array.from(visibleNonGapRepairRequests.keys())
+        .filter((key) => key.startsWith(`${sessionId}:`))
+        .forEach((key) => visibleNonGapRepairRequests.delete(key));
     },
   };
 }

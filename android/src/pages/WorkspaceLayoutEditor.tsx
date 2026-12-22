@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { ReactNode } from 'react';
 import {
@@ -84,9 +85,11 @@ const CONFLICT_UI_ROWS = [
 
 function getMergeEligibleStreamContent(pane: AndroidWorkspacePane) {
   const content = pane.tabs.find(item => item.id === pane.activeTabId)?.content;
-  if (!content || (content.kind !== 'stream' && content.kind !== 'host-browser')) return null;
-  if (/^(?:app-window:0:display:|display:)/.test(content.targetRef)) return null;
-  return content;
+  return content
+    && (content.kind === 'stream' || content.kind === 'host-browser')
+    && !/^(?:app-window:0:display:|display:)/.test(content.targetRef)
+    ? content
+    : null;
 }
 
 export function toggleSlotMergeIsolation(
@@ -96,33 +99,35 @@ export function toggleSlotMergeIsolation(
 ): AndroidWorkspaceState {
   return {
     ...layout,
-    panes: layout.panes.map((pane) => {
-      if (pane.id !== paneId) return pane;
-      const nextTabs = pane.tabs.map((tab) => {
-        if (tab.id !== pane.activeTabId || !tab.content || tab.content.kind === 'tui') return tab;
-        const nextContent = { ...tab.content };
-        if (merged) {
-          delete nextContent.streamIsolation;
-        } else {
-          nextContent.streamIsolation = 'solo';
-        }
-        return { ...tab, content: nextContent };
-      });
-      return { ...pane, tabs: nextTabs };
-    }),
+    panes: layout.panes.map((pane) => (
+      pane.id !== paneId ? pane : {
+        ...pane,
+        tabs: pane.tabs.map((tab) => {
+          const content = tab.content;
+          return tab.id === pane.activeTabId && content && content.kind !== 'tui'
+            ? (() => {
+                const nextContent = { ...content };
+                merged ? delete nextContent.streamIsolation : (nextContent.streamIsolation = 'solo');
+                return { ...tab, content: nextContent };
+              })()
+            : tab;
+        }),
+      }
+    )),
   };
 }
 
 function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   const tab = pane.tabs.find(item => item.id === pane.activeTabId);
-  if (!tab) return null;
-  const item = tab.content;
-  const ref = item?.connectionRef;
-  const host = ref && (hostName?.(ref) || ref);
-  const kind = item?.kind ?? 'tui';
-  const type = { tui: '终端', stream: '窗口串流', 'host-browser': '浏览器' }[kind];
-  const title = !item || item.kind === 'tui' ? tab.sessionId : item.title || item.targetRef;
-  return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
+  return tab ? (() => {
+    const item = tab.content;
+    const ref = item?.connectionRef;
+    const host = ref && (hostName?.(ref) || ref);
+    const kind = item?.kind ?? 'tui';
+    const type = { tui: '终端', stream: '窗口串流', 'host-browser': '浏览器' }[kind];
+    const title = !item || item.kind === 'tui' ? tab.sessionId : item.title || item.targetRef;
+    return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
+  })() : null;
 }
 
 export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onBack, onExit, onApply, onLoad, picker,
@@ -144,8 +149,9 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
   });
   const machineEligibleCounts = new Map<string, number>();
   for (const slot of slots) {
-    if (!slot.machineKey) continue;
-    machineEligibleCounts.set(slot.machineKey, (machineEligibleCounts.get(slot.machineKey) ?? 0) + 1);
+    slot.machineKey
+      ? machineEligibleCounts.set(slot.machineKey, (machineEligibleCounts.get(slot.machineKey) ?? 0) + 1)
+      : undefined;
   }
   const editing = slots.find(slot => slot.pane.id === editingPaneId);
   const primary = slots.find(slot => slot.main);
