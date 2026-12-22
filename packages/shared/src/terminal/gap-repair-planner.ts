@@ -25,8 +25,19 @@ export interface VisibleRangeRepairParams {
 export function computeVisibleRangeRepairRanges(
   params: VisibleRangeRepairParams,
 ): TerminalGapRange[] {
+  const safeNum = (v: number): number => (Number.isFinite(v) ? v : 0);
+  const safeParams: VisibleRangeRepairParams = {
+    visibleStartIndex: safeNum(params.visibleStartIndex),
+    visibleEndIndex: safeNum(params.visibleEndIndex),
+    localStartIndex: safeNum(params.localStartIndex),
+    localEndIndex: safeNum(params.localEndIndex),
+    localGapRanges: (Array.isArray(params.localGapRanges) ? params.localGapRanges : []).map((r) => ({
+      startIndex: safeNum(r.startIndex),
+      endIndex: safeNum(r.endIndex),
+    })),
+  };
   return evalTerminalWasm<VisibleRangeRepairParams, TerminalGapRange[]>(
     'terminal_repair_visible_ranges',
-    params,
+    safeParams,
   );
 }

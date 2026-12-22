@@ -34,9 +34,12 @@ import {
   MacRemoteWindowStage,
   releaseMacRemoteStreamScope,
   resolveTargetActiveGroupStatus,
+  type MacPanelDeliveryHandler,
   type MacPanelTargetMenuState,
   type MacRemoteTiledSlotProp,
 } from './remote-window/MacRemoteWindowStage';
+import { PanelDropOverlay } from '../components/PanelDropOverlay';
+import { usePanelDropAndPaste } from './remote-window/usePanelDropAndPaste';
 import { MacPanelScreenshot, type PanelScreenshotStream } from './MacPanelScreenshot';
 import { MinimalIcon } from '../components/MinimalIcon';
 import { useMacRuntimeState, type MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
@@ -147,6 +150,8 @@ export function MacTerminalPane({
   zoomed = false,
   paneFullscreen = false,
   onOpenFiles,
+  onOpenTransferHub,
+  onRegisterDeliveryHandler,
   pausedTabIds,
   onResumePausedTab,
   onBindPaneHost,
@@ -224,6 +229,8 @@ export function MacTerminalPane({
   zoomed?: boolean;
   paneFullscreen?: boolean;
   onOpenFiles?: () => void;
+  onOpenTransferHub?: () => void;
+  onRegisterDeliveryHandler?: (paneId: string, handler: MacPanelDeliveryHandler | null) => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
@@ -399,6 +406,33 @@ export function MacTerminalPane({
     setTargetMenuOpen(false);
     setSwitchingHost((prev) => !prev);
   }, []);
+
+  const terminalDnD = usePanelDropAndPaste({
+    targetTitle: activeTab?.title || `P${paneIndex}`,
+    disabled: activeTab?.kind === 'remote-stream' || !runtimeKey,
+    onFocusTarget: () => {
+      if (!isActivePane) onActivatePane(pane.id);
+    },
+    onDeliverText: (text) => {
+      if (runtimeKey && text) {
+        runtimeRegistry.sendInput(runtimeKey, text);
+      }
+    },
+    onDeliverExternalFile: (file) => {
+      if (runtimeKey && file.name) {
+        const localPath = (file as File & { path?: string }).path || file.name;
+        runtimeRegistry.sendInput(runtimeKey, localPath);
+      }
+    },
+    onDeliverHubFile: (_itemId, fileName) => {
+      if (runtimeKey && fileName) {
+        runtimeRegistry.sendInput(runtimeKey, fileName);
+      }
+    },
+  });
+  const handleStreamDeliveryHandler = useCallback((handler: MacPanelDeliveryHandler | null) => {
+    onRegisterDeliveryHandler?.(pane.id, handler);
+  }, [onRegisterDeliveryHandler, pane.id]);
 
   const tabDescriptors: PaneTabDescriptor[] = pane.tabs.map((tab) => ({
     id: tab.id,
@@ -1674,12 +1708,22 @@ export function MacTerminalPane({
         ref={paneSurfaceRef}
         className="mac-terminal-surface"
         style={{ position: 'relative' }}
+        {...(activeTab?.kind !== 'remote-stream' ? terminalDnD.dropHandlers : {})}
+        {...(activeTab?.kind !== 'remote-stream' ? terminalDnD.pasteHandler : {})}
         onPointerDownCapture={() => {
           if (!isActivePane) {
             onActivatePane(pane.id);
           }
         }}
       >
+        {activeTab?.kind !== 'remote-stream' ? (
+          <PanelDropOverlay
+            active={terminalDnD.dragActive}
+            action={terminalDnD.dragAction}
+            label={terminalDnD.dropLabel}
+            targetTitle={activeTab?.title || `P${paneIndex}`}
+          />
+        ) : null}
         <MacPanelScreenshot
           key={activeTab?.id}
           paneId={pane.id}
@@ -1767,6 +1811,8 @@ export function MacTerminalPane({
                 }
               }}
               onOpenFiles={onOpenFiles}
+              onOpenTransferHub={onOpenTransferHub}
+              onRegisterDeliveryHandler={handleStreamDeliveryHandler}
               onSwitchHost={hosts.some(supportsRemoteWindowHost) && onBindPaneHost ? handleRequestSwitchHost : undefined}
               onSplitPane={(dir) => onSplitPane(pane.id, dir)}
               onClose={() => onCloseTab(pane.id, activeTab.id)}

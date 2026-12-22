@@ -30,9 +30,11 @@ import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspa
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
 import { ClipboardDrawer } from '../components/ClipboardDrawer';
 import { FileHubDrawer } from '../components/FileHubDrawer';
+import { UnifiedTransferHubDrawer } from '../components/UnifiedTransferHubDrawer';
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
+import type { MacPanelDeliveryHandler } from './remote-window/MacRemoteWindowStage';
 import {
   createMacRuntimeRegistry,
   type MacRuntimeEnsureTarget,
@@ -744,6 +746,19 @@ export function MacAppShell(props: MacAppShellProps) {
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [fileHubOpen, setFileHubOpen] = useState(false);
   const [clipboardDrawerOpen, setClipboardDrawerOpen] = useState(false);
+  const [transferHubOpen, setTransferHubOpen] = useState(false);
+  const paneDeliveryHandlersRef = useRef(new Map<string, MacPanelDeliveryHandler>());
+  const handleRegisterPaneDelivery = useCallback((paneId: string, handler: MacPanelDeliveryHandler | null) => {
+    if (handler) {
+      paneDeliveryHandlersRef.current.set(paneId, handler);
+    } else {
+      paneDeliveryHandlersRef.current.delete(paneId);
+    }
+  }, []);
+  const getActivePaneDelivery = useCallback((): MacPanelDeliveryHandler | null => {
+    const activeId = workbenchRef.current.workspace.activePaneId;
+    return paneDeliveryHandlersRef.current.get(activeId) ?? null;
+  }, []);
   const [serverDrawerOpen, setServerDrawerOpen] = useState(false);
   const openFiles = () => setFileBrowserOpen(true);
   const openLauncher = () => {
@@ -2319,10 +2334,12 @@ export function MacAppShell(props: MacAppShellProps) {
             onClick={() => {
               setFileBrowserOpen(false);
               setSettingsMenuOpen(false);
-              setFileHubOpen(true);
+              setFileHubOpen(false);
+              setClipboardDrawerOpen(false);
+              setTransferHubOpen((prev) => !prev);
             }}
-            aria-label="文件中转站"
-            title="跨端文件中转站 (T2S Hub)"
+            aria-label="统一中转站"
+            title="全局文字 · 全局图片 · 中转文件 (非模态可拖拽到任意面板)"
           >
             <span className="mac-action-label">中转</span>
           </button>
@@ -2455,6 +2472,8 @@ export function MacAppShell(props: MacAppShellProps) {
             onBindPaneHost={handleBindPaneHost}
             onSplitAndBindPaneHost={handleSplitAndBindPaneHost}
             onOpenFiles={openFiles}
+            onOpenTransferHub={() => setTransferHubOpen(true)}
+            onRegisterPaneDelivery={handleRegisterPaneDelivery}
             onOpenConnectionLauncher={openLauncher}
             onToggleConnectionHub={() => setConnectionHubOpen((prev) => !prev)}
             connectionHubOpen={connectionHubOpen}
@@ -2741,6 +2760,38 @@ export function MacAppShell(props: MacAppShellProps) {
           />
         );
       })()}
+      <UnifiedTransferHubDrawer
+        open={transferHubOpen}
+        hosts={hosts}
+        hasActiveTarget={Boolean(activeRuntimeKey || getActivePaneDelivery())}
+        activeTargetTitle={getActivePaneDelivery()?.targetTitle}
+        onOpenSettings={() => {
+          setTransferHubOpen(false);
+          setSettingsMenuOpen(true);
+        }}
+        onClose={() => setTransferHubOpen(false)}
+        onDeliverText={(text) => {
+          const handler = getActivePaneDelivery();
+          if (handler) {
+            handler.deliverText(text);
+          } else if (activeRuntimeKey) {
+            runtimeRegistry.sendInput(activeRuntimeKey, text);
+          }
+        }}
+        onDeliverImage={(pngBase64) => {
+          const handler = getActivePaneDelivery();
+          handler?.deliverImage(pngBase64);
+        }}
+        onDeliverFile={(item) => {
+          const handler = getActivePaneDelivery();
+          if (handler) {
+            void handler.deliverFile({
+              itemId: item.itemId,
+              fileName: item.fileName,
+            });
+          }
+        }}
+      />
       <FileHubDrawer
         open={fileHubOpen}
         hosts={hosts}

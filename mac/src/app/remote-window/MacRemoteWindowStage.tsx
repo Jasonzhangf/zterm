@@ -107,8 +107,11 @@ import {
   computeRightRailPopoverFrame,
   resolveDedicatedStreamAutoStart,
   uploadFileRevealChunks,
+  uploadFileToRemoteDownloads,
   writeMacClipboardItemToLocal,
 } from './mac-remote-window-stage-helpers';
+import { PanelDropOverlay } from '../../components/PanelDropOverlay';
+import { usePanelDropAndPaste } from './usePanelDropAndPaste';
 import {
   clampTargetCornerMenuPosition,
   DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY,
@@ -301,6 +304,13 @@ function buildRemoteTargetChangeInfo(
   };
 }
 
+export interface MacPanelDeliveryHandler {
+  readonly targetTitle: string;
+  readonly deliverText: (text: string) => void;
+  readonly deliverImage: (pngBase64: string) => void;
+  readonly deliverFile: (item: { itemId: string; fileName?: string; mimeType?: string }) => Promise<void> | void;
+}
+
 interface MacRemoteWindowStageProps {
   open: boolean;
   active?: boolean;
@@ -347,6 +357,7 @@ interface MacRemoteWindowStageProps {
   onPanelTargetMenuStateChange?: (state: MacPanelTargetMenuState | null) => void;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
+  onRegisterDeliveryHandler?: (handler: MacPanelDeliveryHandler | null) => void;
   onSwitchHost?: () => void;
   onSplitPane?: (direction: 'up' | 'down' | 'left' | 'right') => void;
   onClose: () => void;
@@ -421,7 +432,7 @@ function buildSizedVirtualDisplayTarget(
   };
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, onRegisterDeliveryHandler, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
     ?? (preferBrowserTarget
       ? 'browser'
@@ -1244,6 +1255,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     onTiledSlotsChangeRef.current?.(enrichedTiledSlots);
   }, [effectiveSourceKind, sourcePersistKey, isLayoutPreview, enrichedTiledSlots]);
 
+  const onDetachPanelStandaloneAppRef = useRef(onDetachPanelStandaloneApp);
+  onDetachPanelStandaloneAppRef.current = onDetachPanelStandaloneApp;
+  const onAssignPanelAppTargetRef = useRef(onAssignPanelAppTarget);
+  onAssignPanelAppTargetRef.current = onAssignPanelAppTarget;
+  const canDetachStandaloneFlag = Boolean(onDetachPanelStandaloneApp);
   useEffect(() => {
     if (!open) {
       onPanelTargetMenuStateChangeRef.current?.(null);
@@ -1276,7 +1292,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     const canDetachStandalone = Boolean(
       snapshot.phase === 'streaming'
       && snapshot.activeTarget
-      && onDetachPanelStandaloneApp
+      && canDetachStandaloneFlag
       && (effectiveTiledSlots.length > 1 || Boolean(slotCrop)),
     );
     const activeMatchedGroup = snapshot.activeTarget
@@ -1336,8 +1352,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         );
       },
       canDetachStandalone,
-      onDetachStandalone: canDetachStandalone && snapshot.activeTarget && onDetachPanelStandaloneApp
-        ? () => onDetachPanelStandaloneApp(snapshot.activeTarget!)
+      onDetachStandalone: canDetachStandalone && snapshot.activeTarget
+        ? () => onDetachPanelStandaloneAppRef.current?.(snapshot.activeTarget!)
         : undefined,
       selectDisplay: (display) => {
         dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
@@ -1346,13 +1362,13 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         clientRef.current?.startStream(display, readSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
       },
       selectAppTarget: (target, merge = true) => {
-        if (!merge && onDetachPanelStandaloneApp) {
-          onDetachPanelStandaloneApp(target);
+        if (!merge && onDetachPanelStandaloneAppRef.current) {
+          onDetachPanelStandaloneAppRef.current(target);
           return;
         }
         if (sourcePersistKey && merge) {
           const bounds = target.videoTarget.windowBoundsTopLeftPx;
-          onAssignPanelAppTarget?.({
+          onAssignPanelAppTargetRef.current?.({
             targetId: target.streamTargetId,
             pid: target.videoTarget.pid,
             windowId: Number(target.videoTarget.windowId) || 0,
@@ -1404,8 +1420,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         openGroupEditorRef.current(group);
       },
       startStandaloneApp: (target) => {
-        if (onDetachPanelStandaloneApp) {
-          onDetachPanelStandaloneApp(target);
+        if (onDetachPanelStandaloneAppRef.current) {
+          onDetachPanelStandaloneAppRef.current(target);
           return;
         }
         clientRef.current?.setStreamSourceKind('standalone');
@@ -1419,7 +1435,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         clientRef.current?.requestTargets();
       },
     });
-  }, [open, adjustKey, atlasStrategyState, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, onDetachPanelStandaloneApp]);
+  }, [open, adjustKey, atlasStrategyState, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag]);
 
   useEffect(() => () => {
     onPanelTargetMenuStateChangeRef.current?.(null);
@@ -1658,6 +1674,158 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
   }, [appsMenuOpen, controlCenterOpen, netStatsOpen]);
+
+  const activeDropTargetTitle = (
+    slotCrop?.title
+    || snapshot.activeTarget?.videoTarget.ownerName
+    || snapshot.activeTarget?.videoTarget.title
+    || hostEndpoint?.bridgeHost
+    || '当前 APP'
+  );
+  const focusActiveDropTarget = useCallback(() => {
+    if (rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) {
+      clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
+    } else {
+      clientRef.current?.focusCurrentStream();
+    }
+  }, [rawSlotCrop]);
+  const deliverTextToActiveTarget = useCallback((text: string) => {
+    if (!text) return;
+    focusActiveDropTarget();
+    if (!transport) {
+      sendImeText(text);
+      return;
+    }
+    const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
+    lastSyncedClipboardSigRef.current = buildClipboardTextSignature(text);
+    suppressRemotePullUntilRef.current = Date.now() + 4000;
+    const sent = transport.sendRawJson({
+      type: 'remote-clipboard-paste',
+      payload: {
+        ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
+        ...(targetId ? { targetId } : {}),
+        text,
+        pasteShortcut: 'cmd+v',
+      },
+    });
+    if (!sent) {
+      sendImeText(text);
+      flashClipboardFeedback('已通过输入通道发送文字', 2000);
+      return;
+    }
+    flashClipboardFeedback(`已贴入文字到 ${activeDropTargetTitle}`, 2000);
+  }, [activeDropTargetTitle, focusActiveDropTarget, sendImeText, snapshot.activeTarget?.streamTargetId, snapshot.selectedTargets, snapshot.streamId, transport]);
+  const deliverImageToActiveTarget = useCallback((base64: string) => {
+    if (!base64) return;
+    if (!transport) {
+      flashClipboardFeedback('远端控制通道未连接，无法粘贴图片');
+      return;
+    }
+    focusActiveDropTarget();
+    const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
+    lastSyncedClipboardSigRef.current = buildClipboardImageSignature(base64);
+    suppressRemotePullUntilRef.current = Date.now() + 4000;
+    const sent = transport.sendRawJson({
+      type: 'remote-clipboard-paste',
+      payload: {
+        ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
+        ...(targetId ? { targetId } : {}),
+        imagePngBase64: base64,
+        pasteShortcut: 'cmd+v',
+      },
+    });
+    if (!sent) {
+      flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
+      return;
+    }
+    flashClipboardFeedback(`已贴入图片到 ${activeDropTargetTitle}`, 2000);
+  }, [activeDropTargetTitle, focusActiveDropTarget, snapshot.activeTarget?.streamTargetId, snapshot.selectedTargets, snapshot.streamId, transport]);
+  const deliverExternalFileToActiveTarget = useCallback((file: File) => {
+    if (!transport) {
+      flashClipboardFeedback('远端控制通道未连接，无法投递文件');
+      return;
+    }
+    focusActiveDropTarget();
+    const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
+    const rawPort = hostEndpoint?.bridgePort;
+    const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+    const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
+      ? `http://${bracketedHost}:${rawPort}`
+      : undefined;
+    const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
+    flashClipboardFeedback(`正在投递 ${file.name || '文件'} 到远端 Downloads…`, 2500);
+    void uploadFileToRemoteDownloads((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
+      .then(({ fileName, remotePath }) => {
+        deliverTextToActiveTarget(remotePath);
+        flashClipboardFeedback(`已下载 ${fileName} 并贴入路径`, 3000);
+      })
+      .catch((err) => {
+        flashClipboardFeedback(`投递失败：${err instanceof Error ? err.message : String(err)}`, 3500);
+      });
+  }, [bridgeSettings?.targetAuthToken, deliverTextToActiveTarget, focusActiveDropTarget, hostEndpoint?.authToken, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort, transport]);
+  const deliverHubFileToActiveTarget = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string }) => {
+    const fileHubApi = (typeof window !== 'undefined'
+      ? (window as unknown as {
+          ztermMac?: {
+            fileHub?: {
+              fetchForDelivery?: (payload: { itemId: string; fileName?: string }) => Promise<{
+                ok: boolean;
+                fileName?: string;
+                mimeType?: string;
+                bytesBase64?: string;
+                error?: string;
+              }>;
+            };
+          };
+        }).ztermMac?.fileHub
+      : undefined);
+    if (!fileHubApi?.fetchForDelivery) {
+      flashClipboardFeedback('当前环境未启用中转站文件取回能力');
+      return;
+    }
+    const fetched = await fileHubApi.fetchForDelivery({ itemId: item.itemId, fileName: item.fileName });
+    if (!fetched.ok || !fetched.bytesBase64) {
+      flashClipboardFeedback(`拉取中转文件失败：${fetched.error || '未知错误'}`);
+      return;
+    }
+    const binary = atob(fetched.bytesBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const fileName = fetched.fileName || item.fileName || 'transfer-file';
+    const mimeType = fetched.mimeType || item.mimeType || 'application/octet-stream';
+    deliverExternalFileToActiveTarget(new File([bytes], fileName, { type: mimeType }));
+  }, [deliverExternalFileToActiveTarget]);
+  const panelDnD = usePanelDropAndPaste({
+    targetTitle: activeDropTargetTitle,
+    disabled: !open,
+    onFocusTarget: focusActiveDropTarget,
+    onDeliverText: deliverTextToActiveTarget,
+    onDeliverImage: deliverImageToActiveTarget,
+    onDeliverHubFile: (itemId, fileName) => {
+      void deliverHubFileToActiveTarget({ itemId, fileName });
+    },
+    onDeliverExternalFile: deliverExternalFileToActiveTarget,
+  });
+  const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
+  onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;
+  useEffect(() => {
+    if (!open || snapshot.phase !== 'streaming') {
+      onRegisterDeliveryHandlerRef.current?.(null);
+      return undefined;
+    }
+    onRegisterDeliveryHandlerRef.current?.({
+      targetTitle: activeDropTargetTitle,
+      deliverText: deliverTextToActiveTarget,
+      deliverImage: deliverImageToActiveTarget,
+      deliverFile: deliverHubFileToActiveTarget,
+    });
+    return undefined;
+  }, [activeDropTargetTitle, deliverHubFileToActiveTarget, deliverImageToActiveTarget, deliverTextToActiveTarget, open, snapshot.phase]);
+  useEffect(() => () => {
+    onRegisterDeliveryHandlerRef.current?.(null);
+  }, []);
 
   const prevOverlayOpenRef = useRef(anyLocalOverlayOpen);
   useEffect(() => {
@@ -2851,6 +3019,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           ...(isActual1to1 ? { display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
         }}
         {...surfaceHandlers}
+        {...panelDnD.dropHandlers}
+        {...panelDnD.pasteHandler}
         onMouseDown={() => focusImeInput()}
         onPointerDown={(e) => {
           if (rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) {
@@ -2861,6 +3031,12 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           surfaceHandlers.onPointerDown?.(e);
         }}
       >
+        <PanelDropOverlay
+          active={panelDnD.dragActive}
+          action={panelDnD.dragAction}
+          label={panelDnD.dropLabel}
+          targetTitle={activeDropTargetTitle}
+        />
         <textarea
           ref={imeInputRef}
           data-remote-ime-input="true"
