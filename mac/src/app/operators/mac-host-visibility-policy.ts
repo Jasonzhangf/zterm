@@ -1,3 +1,4 @@
+// @policy-table
 import {
   resolveHostStreamCapability,
   supportsRemoteWindowHost,
@@ -29,20 +30,18 @@ export function isSelfOrLoopbackHost(
   },
   localIdentity?: MacLocalHostIdentity | null,
 ): boolean {
-  if (isLoopbackBridgeHost(host.bridgeHost || host.targetHost)) {
-    return true;
-  }
-  if (!localIdentity) return false;
   const selfIds = new Set(
-    [localIdentity.daemonHostId, localIdentity.deviceId]
+    [localIdentity?.daemonHostId, localIdentity?.deviceId]
       .map((id) => (id ?? '').trim().toLowerCase())
       .filter(Boolean),
   );
-  if (selfIds.size === 0) return false;
-  const candidateIds = [host.daemonHostId, host.relayHostId, host.relayDeviceId]
-    .map((id) => (id ?? '').trim().toLowerCase())
-    .filter(Boolean);
-  return candidateIds.some((id) => selfIds.has(id));
+  const candidateIds = localIdentity
+    ? [host.daemonHostId, host.relayHostId, host.relayDeviceId]
+        .map((id) => (id ?? '').trim().toLowerCase())
+        .filter(Boolean)
+    : [];
+  return isLoopbackBridgeHost(host.bridgeHost || host.targetHost)
+    || Boolean(localIdentity && selfIds.size > 0 && candidateIds.some((id) => selfIds.has(id)));
 }
 
 export interface MacHostOnlineRule {
@@ -142,14 +141,15 @@ function classifyPlatformString(platform?: string): {
   readonly isOpenWrt: boolean;
 } {
   const normalized = (platform ?? '').trim().toLowerCase();
-  if (!normalized) {
-    return { isEmpty: true, isDesktop: false, isHeadlessOrMobile: false, isOpenWrt: false };
-  }
-  const isOpenWrt = normalized.includes('openwrt');
-  const isDesktop = DESKTOP_PLATFORM_EXACT.has(normalized)
-    || DESKTOP_PLATFORM_PREFIXES.some((prefix) => normalized.startsWith(prefix));
-  const isHeadlessOrMobile = HEADLESS_OR_MOBILE_PLATFORM_KEYWORDS.some((kw) => normalized.includes(kw));
-  return { isEmpty: false, isDesktop, isHeadlessOrMobile, isOpenWrt };
+  return !normalized
+    ? { isEmpty: true, isDesktop: false, isHeadlessOrMobile: false, isOpenWrt: false }
+    : (() => {
+        const isOpenWrt = normalized.includes('openwrt');
+        const isDesktop = DESKTOP_PLATFORM_EXACT.has(normalized)
+          || DESKTOP_PLATFORM_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+        const isHeadlessOrMobile = HEADLESS_OR_MOBILE_PLATFORM_KEYWORDS.some((kw) => normalized.includes(kw));
+        return { isEmpty: false, isDesktop, isHeadlessOrMobile, isOpenWrt };
+      })();
 }
 
 export interface MacHostListingVisibilityRule {
@@ -197,22 +197,19 @@ export function findMatchingServerDirectoryEntry(
   host: Host,
   serverDirectoryServers?: readonly MacHostDirectoryLike[],
 ): MacHostDirectoryLike | undefined {
-  if (!serverDirectoryServers || serverDirectoryServers.length === 0) return undefined;
-  const byPrimary = serverDirectoryServers.find((s) => s.primaryHostId === host.id);
-  if (byPrimary) return byPrimary;
-  const byId = serverDirectoryServers.find((s) => s.id === host.id);
-  if (byId) return byId;
-  const hostDaemonId = (host.daemonHostId || host.relayHostId)?.trim();
-  if (hostDaemonId) {
-    const byDaemon = serverDirectoryServers.find(
-      (s) => (s.daemonHostId || s.relayHostId)?.trim() === hostDaemonId,
+  const servers = serverDirectoryServers;
+  return !servers || servers.length === 0 ? undefined : (() => {
+    const hostDaemonId = (host.daemonHostId || host.relayHostId)?.trim();
+    const endpoints = servers.filter(
+      (s) => Boolean(s.targetHost) && s.targetHost === host.bridgeHost && s.targetPort === host.bridgePort,
     );
-    if (byDaemon) return byDaemon;
-  }
-  const byEndpoint = serverDirectoryServers.filter(
-    (s) => Boolean(s.targetHost) && s.targetHost === host.bridgeHost && s.targetPort === host.bridgePort,
-  );
-  return byEndpoint.find((s) => s.isOnline) ?? byEndpoint[0];
+    return servers.find((s) => s.primaryHostId === host.id)
+      ?? servers.find((s) => s.id === host.id)
+      ?? (hostDaemonId
+        ? servers.find((s) => (s.daemonHostId || s.relayHostId)?.trim() === hostDaemonId)
+        : undefined)
+      ?? (endpoints.find((s) => s.isOnline) ?? endpoints[0]);
+  })();
 }
 
 export function resolveHostStreamCapable(
@@ -232,67 +229,67 @@ export function resolveHostStreamCapable(
     },
     localIdentity,
   );
-  if (isSelfOrLoopback) {
-    return false;
-  }
-  const platform = serverDirEntry?.platform ?? host.hostPlatform;
-  const daemonVersion = serverDirEntry?.daemonVersion ?? host.hostAppVersion;
-  const normalizedVersion = (daemonVersion ?? '').trim().toLowerCase();
-  const platformClass = classifyPlatformString(platform);
-  const isLiteOrRouter = normalizedVersion.startsWith('lite-')
-    || Boolean(host.tags?.includes('lite'))
-    || platformClass.isOpenWrt
-    || LITE_OR_ROUTER_NAME_RE.test(host.name || '')
-    || !supportsRemoteWindowHost({
-      hostPlatform: platform,
-      hostAppVersion: daemonVersion,
-      tags: host.tags,
-    });
-  const effectiveHealth = typeof healthMediaAvailable === 'boolean'
-    ? healthMediaAvailable
-    : (typeof serverDirEntry?.healthMediaAvailable === 'boolean' ? serverDirEntry.healthMediaAvailable : undefined);
-  const hasRelayMediaOnline = Boolean(relayApps?.some((app) =>
-    app.status === 'online'
-    && (app.appId === 'zterm-media' || app.capabilities?.includes('remote-window-stream')),
-  ));
-  const hasExplicitMediaCap = Boolean(
-    host.streamControl
-    || host.hostCapabilities?.some((cap) => {
-      const key = cap.trim().toLowerCase();
-      return STREAM_CAPABILITY_KEYS.has(key) || key.startsWith('codec:');
-    })
-    || hasRelayMediaOnline
-    || serverDirEntry?.supportsStream === true,
-  );
-  if (typeof effectiveHealth === 'boolean') {
-    const decidedByHealth = decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
-      isSelfOrLoopback,
-      isLiteOrRouter,
-      hasHealthMedia: true,
-      healthMediaAvailable: effectiveHealth,
-      hasExplicitMediaCap,
-      isDesktopPlatform: platformClass.isDesktop,
-      isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
-      hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
-    }).supportsStream;
-    return isLiteOrRouter
-      ? false
-      : resolveHostStreamCapability({
-        platform,
-        daemonVersion,
-        healthMediaAvailable: decidedByHealth,
+  return isSelfOrLoopback ? false : (() => {
+    const platform = serverDirEntry?.platform ?? host.hostPlatform;
+    const daemonVersion = serverDirEntry?.daemonVersion ?? host.hostAppVersion;
+    const normalizedVersion = (daemonVersion ?? '').trim().toLowerCase();
+    const platformClass = classifyPlatformString(platform);
+    const isLiteOrRouter = normalizedVersion.startsWith('lite-')
+      || Boolean(host.tags?.includes('lite'))
+      || platformClass.isOpenWrt
+      || LITE_OR_ROUTER_NAME_RE.test(host.name || '')
+      || !supportsRemoteWindowHost({
+        hostPlatform: platform,
+        hostAppVersion: daemonVersion,
+        tags: host.tags,
       });
-  }
-  return decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
-    isSelfOrLoopback,
-    isLiteOrRouter,
-    hasHealthMedia: false,
-    healthMediaAvailable: false,
-    hasExplicitMediaCap,
-    isDesktopPlatform: platformClass.isDesktop,
-    isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
-    hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
-  }).supportsStream;
+    const effectiveHealth = typeof healthMediaAvailable === 'boolean'
+      ? healthMediaAvailable
+      : (typeof serverDirEntry?.healthMediaAvailable === 'boolean' ? serverDirEntry.healthMediaAvailable : undefined);
+    const hasRelayMediaOnline = Boolean(relayApps?.some((app) =>
+      app.status === 'online'
+      && (app.appId === 'zterm-media' || app.capabilities?.includes('remote-window-stream')),
+    ));
+    const hasExplicitMediaCap = Boolean(
+      host.streamControl
+      || host.hostCapabilities?.some((cap) => {
+        const key = cap.trim().toLowerCase();
+        return STREAM_CAPABILITY_KEYS.has(key) || key.startsWith('codec:');
+      })
+      || hasRelayMediaOnline
+      || serverDirEntry?.supportsStream === true,
+    );
+    return typeof effectiveHealth === 'boolean'
+      ? (() => {
+          const decidedByHealth = decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
+            isSelfOrLoopback,
+            isLiteOrRouter,
+            hasHealthMedia: true,
+            healthMediaAvailable: effectiveHealth,
+            hasExplicitMediaCap,
+            isDesktopPlatform: platformClass.isDesktop,
+            isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
+            hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
+          }).supportsStream;
+          return isLiteOrRouter
+            ? false
+            : resolveHostStreamCapability({
+              platform,
+              daemonVersion,
+              healthMediaAvailable: decidedByHealth,
+            });
+        })()
+      : decideWorkspaceOrdered(MAC_HOST_STREAM_CAPABILITY_RULES, {
+          isSelfOrLoopback,
+          isLiteOrRouter,
+          hasHealthMedia: false,
+          healthMediaAvailable: false,
+          hasExplicitMediaCap,
+          isDesktopPlatform: platformClass.isDesktop,
+          isHeadlessOrMobilePlatform: platformClass.isHeadlessOrMobile,
+          hasEmptyPlatformNonLite: platformClass.isEmpty && !isLiteOrRouter,
+        }).supportsStream;
+  })();
 }
 
 export function filterOnlineStreamableServers<
@@ -308,14 +305,11 @@ export function filterOnlineStreamableServers<
   localIdentity?: MacLocalHostIdentity | null,
 ): T[] {
   return servers.filter((server) => {
-    if (isSelfOrLoopbackHost(server, localIdentity)) {
-      return false;
-    }
     const liveHealth = healthByServerId?.[server.id];
     const supportsStream = typeof liveHealth?.mediaAvailable === 'boolean'
       ? liveHealth.mediaAvailable
       : Boolean(server.supportsStream);
-    return resolveMacHostListingVisibility({
+    return !isSelfOrLoopbackHost(server, localIdentity) && resolveMacHostListingVisibility({
       isOnline: server.isOnline,
       supportsStream,
     }).visible;
@@ -329,26 +323,26 @@ export function filterOnlineStreamableHosts(
 ): Host[] {
   return hosts.filter((host) => {
     const dir = findMatchingServerDirectoryEntry(host, serverDirectoryServers);
-    if (isSelfOrLoopbackHost({
+    const isSelf = isSelfOrLoopbackHost({
       bridgeHost: host.bridgeHost,
       targetHost: dir?.targetHost,
       daemonHostId: dir?.daemonHostId ?? host.daemonHostId,
       relayHostId: dir?.relayHostId ?? host.relayHostId,
       relayDeviceId: host.relayDeviceId,
-    }, localIdentity)) {
-      return false;
-    }
-    const isOnline = resolveMacHostOnlineStatus({
-      isLoopback: false,
-      hasRelayPresence: false,
-      relayConnected: false,
-      hasOnlineTag: Boolean(host.tags?.includes('online')),
-      hasOfflineTag: Boolean(host.tags?.includes('offline')),
-      hasDirectoryOnline: typeof dir?.isOnline === 'boolean',
-      directoryIsOnline: Boolean(dir?.isOnline),
-      hasLiveSessions: Boolean(dir?.sessions && dir.sessions.length > 0),
-    });
-    const supportsStream = resolveHostStreamCapable(host, dir, undefined, undefined, localIdentity);
-    return resolveMacHostListingVisibility({ isOnline, supportsStream }).visible;
+    }, localIdentity);
+    return isSelf ? false : (() => {
+      const isOnline = resolveMacHostOnlineStatus({
+        isLoopback: false,
+        hasRelayPresence: false,
+        relayConnected: false,
+        hasOnlineTag: Boolean(host.tags?.includes('online')),
+        hasOfflineTag: Boolean(host.tags?.includes('offline')),
+        hasDirectoryOnline: typeof dir?.isOnline === 'boolean',
+        directoryIsOnline: Boolean(dir?.isOnline),
+        hasLiveSessions: Boolean(dir?.sessions && dir.sessions.length > 0),
+      });
+      const supportsStream = resolveHostStreamCapable(host, dir, undefined, undefined, localIdentity);
+      return resolveMacHostListingVisibility({ isOnline, supportsStream }).visible;
+    })();
   });
 }

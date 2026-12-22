@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
 export interface MacAppStreamEnabledOpRow {

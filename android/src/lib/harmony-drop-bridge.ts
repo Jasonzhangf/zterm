@@ -1,3 +1,4 @@
+// @policy-table
 import { createTypedSignalChannel } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
@@ -71,9 +72,10 @@ export function registerActiveRemoteWindowDropTarget(): () => void {
   activeRemoteWindowDropTargets += 1;
   let released = false;
   return () => {
-    if (released) return;
-    released = true;
-    activeRemoteWindowDropTargets = Math.max(0, activeRemoteWindowDropTargets - 1);
+    released ? undefined : (() => {
+      released = true;
+      activeRemoteWindowDropTargets = Math.max(0, activeRemoteWindowDropTargets - 1);
+    })();
   };
 }
 
@@ -82,74 +84,69 @@ export function hasActiveRemoteWindowDropTarget(): boolean {
 }
 
 function normalizeDropItems(rawJson: string): HarmonyDropItem[] {
-  if (typeof rawJson !== 'string' || !rawJson.trim()) {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(parsed)) {
-    return [];
-  }
-  const items: HarmonyDropItem[] = [];
-  for (const entry of parsed) {
-    if (!entry || typeof entry !== 'object') continue;
-    const item = entry as Record<string, unknown>;
-    if (item.kind === 'text' && typeof item.text === 'string' && item.text.length > 0) {
-      items.push({ kind: 'text', text: item.text });
-      continue;
-    }
-    if (
-      (item.kind === 'image' || item.kind === 'file')
-      && typeof item.id === 'string'
-      && item.id.length > 0
-      && typeof item.url === 'string'
-      && item.url.length > 0
-    ) {
-      items.push({
-        kind: item.kind,
-        id: item.id,
-        url: item.url,
-        name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : `${item.kind}-${item.id}`,
-        mimeType: typeof item.mimeType === 'string' && item.mimeType.trim()
-          ? item.mimeType.trim()
-          : (item.kind === 'image' ? 'image/png' : 'application/octet-stream'),
-        size: typeof item.size === 'number' && Number.isFinite(item.size) && item.size >= 0 ? item.size : 0,
-      });
-    }
-  }
-  return items;
+  return (typeof rawJson !== 'string' || !rawJson.trim()) ? [] : (() => {
+    const parsed: unknown = (() => {
+      try {
+        return JSON.parse(rawJson);
+      } catch {
+        return null;
+      }
+    })();
+    return Array.isArray(parsed) ? parsed.flatMap((entry): HarmonyDropItem[] => {
+      const item = entry && typeof entry === 'object'
+        ? entry as Record<string, unknown>
+        : null;
+      const textItem: HarmonyDropItem[] = item
+        && item.kind === 'text'
+        && typeof item.text === 'string'
+        && item.text.length > 0
+        ? [{ kind: 'text', text: item.text }]
+        : [];
+      const mediaItem: HarmonyDropItem[] = item
+        && (item.kind === 'image' || item.kind === 'file')
+        && typeof item.id === 'string'
+        && item.id.length > 0
+        && typeof item.url === 'string'
+        && item.url.length > 0
+        ? [{
+            kind: item.kind,
+            id: item.id,
+            url: item.url,
+            name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : `${item.kind}-${item.id}`,
+            mimeType: typeof item.mimeType === 'string' && item.mimeType.trim()
+              ? item.mimeType.trim()
+              : (item.kind === 'image' ? 'image/png' : 'application/octet-stream'),
+            size: typeof item.size === 'number' && Number.isFinite(item.size) && item.size >= 0 ? item.size : 0,
+          }]
+        : [];
+      return [...textItem, ...mediaItem];
+    }) : [];
+  })();
 }
 
 export function publishHarmonyDropPayload(rawJson: string): HarmonyDropItem[] {
   const items = normalizeDropItems(rawJson);
-  if (items.length > 0) {
-    harmonyDropSignalChannel.publish(items);
-  }
+  items.length > 0 ? harmonyDropSignalChannel.publish(items) : undefined;
   return items;
 }
 
 export function installHarmonyDropBridge(): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  const hw = window as HarmonyWindow;
-  hw.ZTermHarmonyDrop = {
-    onDrop: (rawJson: string) => {
-      publishHarmonyDropPayload(rawJson);
-    },
-  };
-  try {
-    const pending = hw.ZTermHarmonyDropBridge?.consumePending?.();
-    if (typeof pending === 'string' && pending.length > 0) {
-      publishHarmonyDropPayload(pending);
+  typeof window === 'undefined' ? undefined : (() => {
+    const hw = window as HarmonyWindow;
+    hw.ZTermHarmonyDrop = {
+      onDrop: (rawJson: string) => {
+        publishHarmonyDropPayload(rawJson);
+      },
+    };
+    try {
+      const pending = hw.ZTermHarmonyDropBridge?.consumePending?.();
+      typeof pending === 'string' && pending.length > 0
+        ? publishHarmonyDropPayload(pending)
+        : undefined;
+    } catch {
+      // Native drop bridge unavailable on non-Harmony platforms.
     }
-  } catch {
-    // Native drop bridge unavailable on non-Harmony platforms.
-  }
+  })();
 }
 
 export async function fetchHarmonyDropFile(
@@ -158,9 +155,9 @@ export async function fetchHarmonyDropFile(
   const hw = typeof window !== 'undefined' ? (window as HarmonyWindow) : undefined;
   try {
     const res = await fetch(item.url);
-    if (!res.ok) {
-      throw new Error(`读取中转站内容失败 (HTTP ${res.status})`);
-    }
+    !res.ok
+      ? (() => { throw new Error(`读取中转站内容失败 (HTTP ${res.status})`); })()
+      : undefined;
     const blob = await res.blob();
     const mimeType = item.mimeType || blob.type || (item.kind === 'image' ? 'image/png' : 'application/octet-stream');
     return new File([blob], item.name, { type: mimeType });
@@ -180,38 +177,38 @@ export async function resolveHarmonyDropItems(
   for (let i = 0; i < items.length; i += 1) {
     const entry = items[i];
     const id = `superhub-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`;
-    if (entry.kind === 'text') {
-      resolved.push({
-        id,
-        kind: 'text',
-        label: entry.text,
-        text: entry.text,
-        mimeType: 'text/plain;charset=utf-8',
-        size: new TextEncoder().encode(entry.text).length,
-      });
-      continue;
-    }
-    const file = await fetchHarmonyDropFile(entry);
-    const previewUrl = entry.kind === 'image' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-      ? URL.createObjectURL(file)
-      : undefined;
-    resolved.push({
-      id,
-      kind: entry.kind,
-      label: file.name,
-      file,
-      previewUrl,
-      mimeType: file.type || entry.mimeType,
-      size: file.size || entry.size,
-    });
+    const resolvedItem: ResolvedSuperHubDropItem = entry.kind === 'text'
+      ? {
+          id,
+          kind: 'text',
+          label: entry.text,
+          text: entry.text,
+          mimeType: 'text/plain;charset=utf-8',
+          size: new TextEncoder().encode(entry.text).length,
+        }
+      : await (async () => {
+          const file = await fetchHarmonyDropFile(entry);
+          const previewUrl = entry.kind === 'image' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+            ? URL.createObjectURL(file)
+            : undefined;
+          return {
+            id,
+            kind: entry.kind,
+            label: file.name,
+            file,
+            previewUrl,
+            mimeType: file.type || entry.mimeType,
+            size: file.size || entry.size,
+          };
+        })();
+    resolved.push(resolvedItem);
   }
   return resolved;
 }
 
 export function dropItemToUploadFile(item: ResolvedSuperHubDropItem): File {
-  if (item.file) {
-    return item.file;
-  }
-  const text = item.text ?? item.label ?? '';
-  return new File([text], `clip-${Date.now()}.txt`, { type: 'text/plain;charset=utf-8' });
+  return item.file ?? (() => {
+    const text = item.text ?? item.label ?? '';
+    return new File([text], `clip-${Date.now()}.txt`, { type: 'text/plain;charset=utf-8' });
+  })();
 }

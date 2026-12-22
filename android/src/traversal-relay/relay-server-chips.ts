@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 
 interface WasmRelayChip<TTable, THotInput, TOutput> {
@@ -558,43 +559,36 @@ export function serveRelayUpdateStaticFile(options: {
     rangeHeader,
   });
 
-  if (plan.action === 'respond-not-found-404' || !filePath) {
+  filePath && plan.action !== 'respond-not-found-404' ? (() => {
+    response.setHeader(
+      'Content-Type',
+      filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream',
+    );
+    response.setHeader('Accept-Ranges', 'bytes');
+
+    plan.action === 'respond-range-not-satisfiable-416'
+      ? (() => {
+          response.statusCode = plan.statusCode;
+          response.setHeader('Content-Range', `bytes */${totalSize}`);
+          response.end();
+        })()
+      : plan.action === 'serve-partial-206'
+        ? (() => {
+            response.statusCode = plan.statusCode;
+            response.setHeader('Content-Range', `bytes ${plan.rangeStart}-${plan.rangeEnd}/${totalSize}`);
+            response.setHeader('Content-Length', plan.rangeEnd - plan.rangeStart + 1);
+            plan.omitBody
+              ? response.end()
+              : createReadStream(filePath, { start: plan.rangeStart, end: plan.rangeEnd }).pipe(response);
+          })()
+        : (() => {
+            response.statusCode = plan.statusCode;
+            response.setHeader('Content-Length', totalSize);
+            plan.omitBody ? response.end() : createReadStream(filePath).pipe(response);
+          })();
+  })() : (() => {
     serveJson(response, { ok: false, message: 'update file not found' }, 404, {
       omitBody: plan.omitBody,
     });
-    return;
-  }
-
-  response.setHeader(
-    'Content-Type',
-    filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream',
-  );
-  response.setHeader('Accept-Ranges', 'bytes');
-
-  if (plan.action === 'respond-range-not-satisfiable-416') {
-    response.statusCode = plan.statusCode;
-    response.setHeader('Content-Range', `bytes */${totalSize}`);
-    response.end();
-    return;
-  }
-
-  if (plan.action === 'serve-partial-206') {
-    response.statusCode = plan.statusCode;
-    response.setHeader('Content-Range', `bytes ${plan.rangeStart}-${plan.rangeEnd}/${totalSize}`);
-    response.setHeader('Content-Length', plan.rangeEnd - plan.rangeStart + 1);
-    if (plan.omitBody) {
-      response.end();
-      return;
-    }
-    createReadStream(filePath, { start: plan.rangeStart, end: plan.rangeEnd }).pipe(response);
-    return;
-  }
-
-  response.statusCode = plan.statusCode;
-  response.setHeader('Content-Length', totalSize);
-  if (plan.omitBody) {
-    response.end();
-    return;
-  }
-  createReadStream(filePath).pipe(response);
+  })();
 }

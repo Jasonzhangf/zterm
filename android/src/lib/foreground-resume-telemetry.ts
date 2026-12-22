@@ -1,3 +1,4 @@
+// @policy-table
 import { useSyncExternalStore } from 'react';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
@@ -90,14 +91,15 @@ function elapsedSince(startMs: number, endMs: number): number {
 }
 
 export function formatWsReadyStateLabel(readyState: number | string | undefined): string {
-  if (typeof readyState === 'string') return readyState;
-  switch (readyState) {
-    case 0: return 'CONNECTING';
-    case 1: return 'OPEN';
-    case 2: return 'CLOSING';
-    case 3: return 'CLOSED';
-    default: return 'NONE';
-  }
+  const labels: Record<number, string> = {
+    0: 'CONNECTING',
+    1: 'OPEN',
+    2: 'CLOSING',
+    3: 'CLOSED',
+  };
+  return typeof readyState === 'string'
+    ? readyState
+    : (labels[readyState as number] ?? 'NONE');
 }
 
 export function getForegroundResumeSnapshot(): ForegroundResumeSnapshot {
@@ -149,22 +151,23 @@ export function markForegroundResumeWsState(
   wsReadyState: number | string,
   options?: { readonly reconnecting?: boolean; readonly reason?: string; readonly now?: number },
 ): void {
-  if (currentSnapshot.epoch <= 0) return;
-  const ts = nowOr(options?.now);
-  const nextPhase: ForegroundResumePhase = options?.reconnecting ? 'reconnecting-ws' : currentSnapshot.phase;
-  if (options?.reconnecting && wsReconnectStartedAt === 0) {
-    wsReconnectStartedAt = ts;
-  }
-  emitSnapshot({
-    ...currentSnapshot,
-    phase: nextPhase,
-    waitingResource: resolveForegroundResumePhaseLabel(nextPhase),
-    localStates: {
-      ...currentSnapshot.localStates,
-      wsReadyState: formatWsReadyStateLabel(wsReadyState),
-    },
-    ...(options?.reason ? { triggerReason: options.reason } : {}),
-  });
+  currentSnapshot.epoch <= 0 || (() => {
+    const ts = nowOr(options?.now);
+    const nextPhase: ForegroundResumePhase = options?.reconnecting ? 'reconnecting-ws' : currentSnapshot.phase;
+    options?.reconnecting && wsReconnectStartedAt === 0
+      ? (() => { wsReconnectStartedAt = ts; })()
+      : undefined;
+    emitSnapshot({
+      ...currentSnapshot,
+      phase: nextPhase,
+      waitingResource: resolveForegroundResumePhaseLabel(nextPhase),
+      localStates: {
+        ...currentSnapshot.localStates,
+        wsReadyState: formatWsReadyStateLabel(wsReadyState),
+      },
+      ...(options?.reason ? { triggerReason: options.reason } : {}),
+    });
+  })();
 }
 
 export function markForegroundResumeWsSettled(options?: {
@@ -173,31 +176,32 @@ export function markForegroundResumeWsSettled(options?: {
   readonly reason?: string;
   readonly now?: number;
 }): void {
-  if (currentSnapshot.epoch <= 0) return;
-  const ts = nowOr(options?.now);
-  const nextDurations: ForegroundResumeDurationsMs = {
-    ...currentSnapshot.durationsMs,
-    ...(currentSnapshot.durationsMs.wsProbeMs === undefined ? { wsProbeMs: elapsedSince(currentSnapshot.resumedAt, ts) } : {}),
-    ...(wsReconnectStartedAt > 0 && currentSnapshot.durationsMs.wsReconnectMs === undefined
-      ? { wsReconnectMs: elapsedSince(wsReconnectStartedAt, ts) }
-      : {}),
-  };
-  const nextLocal: ForegroundResumeLocalStates = {
-    ...currentSnapshot.localStates,
-    ...(options?.wsReadyState !== undefined ? { wsReadyState: formatWsReadyStateLabel(options.wsReadyState) } : {}),
-  };
-  const nextPhase: ForegroundResumePhase = options?.ok === false ? 'reconnecting-ws' : 'probing-media';
-  if (options?.ok === false && wsReconnectStartedAt === 0) {
-    wsReconnectStartedAt = ts;
-  }
-  emitSnapshot({
-    ...currentSnapshot,
-    phase: nextPhase,
-    waitingResource: resolveForegroundResumePhaseLabel(nextPhase),
-    localStates: nextLocal,
-    durationsMs: nextDurations,
-    ...(options?.reason ? { triggerReason: options.reason } : {}),
-  });
+  currentSnapshot.epoch <= 0 || (() => {
+    const ts = nowOr(options?.now);
+    const nextDurations: ForegroundResumeDurationsMs = {
+      ...currentSnapshot.durationsMs,
+      ...(currentSnapshot.durationsMs.wsProbeMs === undefined ? { wsProbeMs: elapsedSince(currentSnapshot.resumedAt, ts) } : {}),
+      ...(wsReconnectStartedAt > 0 && currentSnapshot.durationsMs.wsReconnectMs === undefined
+        ? { wsReconnectMs: elapsedSince(wsReconnectStartedAt, ts) }
+        : {}),
+    };
+    const nextLocal: ForegroundResumeLocalStates = {
+      ...currentSnapshot.localStates,
+      ...(options?.wsReadyState !== undefined ? { wsReadyState: formatWsReadyStateLabel(options.wsReadyState) } : {}),
+    };
+    const nextPhase: ForegroundResumePhase = options?.ok === false ? 'reconnecting-ws' : 'probing-media';
+    options?.ok === false && wsReconnectStartedAt === 0
+      ? (() => { wsReconnectStartedAt = ts; })()
+      : undefined;
+    emitSnapshot({
+      ...currentSnapshot,
+      phase: nextPhase,
+      waitingResource: resolveForegroundResumePhaseLabel(nextPhase),
+      localStates: nextLocal,
+      durationsMs: nextDurations,
+      ...(options?.reason ? { triggerReason: options.reason } : {}),
+    });
+  })();
 }
 
 export function markForegroundResumeMediaState(options: {
@@ -209,107 +213,112 @@ export function markForegroundResumeMediaState(options: {
   readonly reason?: string;
   readonly now?: number;
 }): void {
-  if (currentSnapshot.epoch <= 0) return;
-  const ts = nowOr(options.now);
-  const nextPhase: ForegroundResumePhase =
-    currentSnapshot.phase === 'renegotiating-webrtc' || currentSnapshot.phase === 'awaiting-first-frame'
-      ? currentSnapshot.phase
-      : 'probing-media';
-  emitSnapshot({
-    ...currentSnapshot,
-    phase: nextPhase,
-    waitingResource: resolveForegroundResumePhaseLabel(nextPhase),
-    localStates: {
-      ...currentSnapshot.localStates,
-      ...(options.pcState != null ? { pcState: options.pcState } : {}),
-      ...(options.iceState != null ? { iceState: options.iceState } : {}),
-      ...(options.dcState != null ? { dcState: options.dcState } : {}),
-      ...(options.trackState != null ? { trackState: options.trackState } : {}),
-      ...(options.trackMuted !== undefined ? { trackMuted: options.trackMuted } : {}),
-    },
-    durationsMs: {
-      ...currentSnapshot.durationsMs,
-      ...(currentSnapshot.durationsMs.mediaDetectMs === undefined
-        ? { mediaDetectMs: elapsedSince(currentSnapshot.resumedAt, ts) }
-        : {}),
-    },
-    ...(options.reason ? { triggerReason: options.reason } : {}),
-  });
+  currentSnapshot.epoch <= 0 || (() => {
+    const ts = nowOr(options.now);
+    const nextPhase: ForegroundResumePhase =
+      currentSnapshot.phase === 'renegotiating-webrtc' || currentSnapshot.phase === 'awaiting-first-frame'
+        ? currentSnapshot.phase
+        : 'probing-media';
+    emitSnapshot({
+      ...currentSnapshot,
+      phase: nextPhase,
+      waitingResource: resolveForegroundResumePhaseLabel(nextPhase),
+      localStates: {
+        ...currentSnapshot.localStates,
+        ...(options.pcState != null ? { pcState: options.pcState } : {}),
+        ...(options.iceState != null ? { iceState: options.iceState } : {}),
+        ...(options.dcState != null ? { dcState: options.dcState } : {}),
+        ...(options.trackState != null ? { trackState: options.trackState } : {}),
+        ...(options.trackMuted !== undefined ? { trackMuted: options.trackMuted } : {}),
+      },
+      durationsMs: {
+        ...currentSnapshot.durationsMs,
+        ...(currentSnapshot.durationsMs.mediaDetectMs === undefined
+          ? { mediaDetectMs: elapsedSince(currentSnapshot.resumedAt, ts) }
+          : {}),
+      },
+      ...(options.reason ? { triggerReason: options.reason } : {}),
+    });
+  })();
 }
 
 export function markForegroundResumeWebRtcStart(reason?: string, now?: number): void {
-  if (currentSnapshot.epoch <= 0 || currentSnapshot.phase === 'ready') return;
-  const ts = nowOr(now);
-  if (webrtcStartedAt === 0) webrtcStartedAt = ts;
-  emitSnapshot({
-    ...currentSnapshot,
-    phase: 'renegotiating-webrtc',
-    waitingResource: resolveForegroundResumePhaseLabel('renegotiating-webrtc'),
-    durationsMs: {
-      ...currentSnapshot.durationsMs,
-      ...(currentSnapshot.durationsMs.mediaDetectMs === undefined
-        ? { mediaDetectMs: elapsedSince(currentSnapshot.resumedAt, ts) }
-        : {}),
-    },
-    ...(reason ? { triggerReason: reason } : {}),
-  });
+  currentSnapshot.epoch <= 0 || currentSnapshot.phase === 'ready' || (() => {
+    const ts = nowOr(now);
+    webrtcStartedAt === 0 ? (() => { webrtcStartedAt = ts; })() : undefined;
+    emitSnapshot({
+      ...currentSnapshot,
+      phase: 'renegotiating-webrtc',
+      waitingResource: resolveForegroundResumePhaseLabel('renegotiating-webrtc'),
+      durationsMs: {
+        ...currentSnapshot.durationsMs,
+        ...(currentSnapshot.durationsMs.mediaDetectMs === undefined
+          ? { mediaDetectMs: elapsedSince(currentSnapshot.resumedAt, ts) }
+          : {}),
+      },
+      ...(reason ? { triggerReason: reason } : {}),
+    });
+  })();
 }
 
 export function markForegroundResumeFirstFrame(now?: number): void {
-  if (currentSnapshot.epoch <= 0 || currentSnapshot.phase === 'ready') return;
-  const ts = nowOr(now);
-  emitSnapshot({
-    ...currentSnapshot,
-    phase: 'ready',
-    waitingResource: resolveForegroundResumePhaseLabel('ready'),
-    durationsMs: {
-      ...currentSnapshot.durationsMs,
-      ...(webrtcStartedAt > 0 && currentSnapshot.durationsMs.webrtcNegotiateMs === undefined
-        ? { webrtcNegotiateMs: elapsedSince(webrtcStartedAt, ts) }
-        : {}),
-      firstFrameMs: elapsedSince(currentSnapshot.resumedAt, ts),
-      totalMs: elapsedSince(currentSnapshot.resumedAt, ts),
-    },
-  });
+  currentSnapshot.epoch <= 0 || currentSnapshot.phase === 'ready' || (() => {
+    const ts = nowOr(now);
+    emitSnapshot({
+      ...currentSnapshot,
+      phase: 'ready',
+      waitingResource: resolveForegroundResumePhaseLabel('ready'),
+      durationsMs: {
+        ...currentSnapshot.durationsMs,
+        ...(webrtcStartedAt > 0 && currentSnapshot.durationsMs.webrtcNegotiateMs === undefined
+          ? { webrtcNegotiateMs: elapsedSince(webrtcStartedAt, ts) }
+          : {}),
+        firstFrameMs: elapsedSince(currentSnapshot.resumedAt, ts),
+        totalMs: elapsedSince(currentSnapshot.resumedAt, ts),
+      },
+    });
+  })();
 }
 
 export function markForegroundResumeFailed(reason: string, now?: number): void {
-  if (currentSnapshot.epoch <= 0) return;
-  const ts = nowOr(now);
-  emitSnapshot({
-    ...currentSnapshot,
-    phase: 'failed',
-    waitingResource: resolveForegroundResumePhaseLabel('failed'),
-    durationsMs: {
-      ...currentSnapshot.durationsMs,
-      totalMs: elapsedSince(currentSnapshot.resumedAt, ts),
-    },
-    triggerReason: reason,
-  });
+  currentSnapshot.epoch <= 0 || (() => {
+    const ts = nowOr(now);
+    emitSnapshot({
+      ...currentSnapshot,
+      phase: 'failed',
+      waitingResource: resolveForegroundResumePhaseLabel('failed'),
+      durationsMs: {
+        ...currentSnapshot.durationsMs,
+        totalMs: elapsedSince(currentSnapshot.resumedAt, ts),
+      },
+      triggerReason: reason,
+    });
+  })();
 }
 
 export function formatForegroundResumeDiagnosticsLine(snapshot: ForegroundResumeSnapshot): string {
-  if (snapshot.epoch <= 0) return 'resume: idle';
-  const local = [
-    snapshot.localStates.wsReadyState ? `ws=${snapshot.localStates.wsReadyState}` : null,
-    snapshot.localStates.pcState ? `pc=${snapshot.localStates.pcState}` : null,
-    snapshot.localStates.iceState ? `ice=${snapshot.localStates.iceState}` : null,
-    snapshot.localStates.dcState ? `dc=${snapshot.localStates.dcState}` : null,
-    snapshot.localStates.trackState
-      ? `track=${snapshot.localStates.trackState}${snapshot.localStates.trackMuted ? '(muted)' : ''}`
-      : null,
-  ].filter(Boolean).join(' ');
-  const parts = [
-    `phase=${snapshot.phase}`,
-    `wait=${snapshot.waitingResource}`,
-    local ? `local=[${local}]` : null,
-    snapshot.durationsMs.wsProbeMs !== undefined ? `ws=${snapshot.durationsMs.wsProbeMs}ms` : null,
-    snapshot.durationsMs.wsReconnectMs !== undefined ? `wsRe=${snapshot.durationsMs.wsReconnectMs}ms` : null,
-    snapshot.durationsMs.mediaDetectMs !== undefined ? `media=${snapshot.durationsMs.mediaDetectMs}ms` : null,
-    snapshot.durationsMs.webrtcNegotiateMs !== undefined ? `rtc=${snapshot.durationsMs.webrtcNegotiateMs}ms` : null,
-    snapshot.durationsMs.firstFrameMs !== undefined ? `frame=${snapshot.durationsMs.firstFrameMs}ms` : null,
-    snapshot.durationsMs.totalMs !== undefined ? `total=${snapshot.durationsMs.totalMs}ms` : null,
-    snapshot.triggerReason ? `reason=${snapshot.triggerReason}` : null,
-  ].filter(Boolean);
-  return `resume: ${parts.join(' ')}`;
+  return snapshot.epoch <= 0 ? 'resume: idle' : (() => {
+    const local = [
+      snapshot.localStates.wsReadyState ? `ws=${snapshot.localStates.wsReadyState}` : null,
+      snapshot.localStates.pcState ? `pc=${snapshot.localStates.pcState}` : null,
+      snapshot.localStates.iceState ? `ice=${snapshot.localStates.iceState}` : null,
+      snapshot.localStates.dcState ? `dc=${snapshot.localStates.dcState}` : null,
+      snapshot.localStates.trackState
+        ? `track=${snapshot.localStates.trackState}${snapshot.localStates.trackMuted ? '(muted)' : ''}`
+        : null,
+    ].filter(Boolean).join(' ');
+    const parts = [
+      `phase=${snapshot.phase}`,
+      `wait=${snapshot.waitingResource}`,
+      local ? `local=[${local}]` : null,
+      snapshot.durationsMs.wsProbeMs !== undefined ? `ws=${snapshot.durationsMs.wsProbeMs}ms` : null,
+      snapshot.durationsMs.wsReconnectMs !== undefined ? `wsRe=${snapshot.durationsMs.wsReconnectMs}ms` : null,
+      snapshot.durationsMs.mediaDetectMs !== undefined ? `media=${snapshot.durationsMs.mediaDetectMs}ms` : null,
+      snapshot.durationsMs.webrtcNegotiateMs !== undefined ? `rtc=${snapshot.durationsMs.webrtcNegotiateMs}ms` : null,
+      snapshot.durationsMs.firstFrameMs !== undefined ? `frame=${snapshot.durationsMs.firstFrameMs}ms` : null,
+      snapshot.durationsMs.totalMs !== undefined ? `total=${snapshot.durationsMs.totalMs}ms` : null,
+      snapshot.triggerReason ? `reason=${snapshot.triggerReason}` : null,
+    ].filter(Boolean);
+    return `resume: ${parts.join(' ')}`;
+  })();
 }
