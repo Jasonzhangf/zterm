@@ -28,10 +28,12 @@ function Harness({
   initial,
   windowFullScreen = false,
   onSetWindowFullScreen,
+  onFloatPane,
 }: {
   initial: MacWorkbenchState;
   windowFullScreen?: boolean;
   onSetWindowFullScreen?: (fullScreen: boolean) => void;
+  onFloatPane?: (...args: any[]) => void;
 }) {
   const [state, setState] = useState(initial);
   const [registry] = useState(() => createMacRuntimeRegistry());
@@ -43,6 +45,7 @@ function Harness({
       platform="desktop"
       splitVisible
       runtimeRegistry={registry}
+      onFloatPane={onFloatPane}
       bridgeSettings={{ defaultBridgePort: 3333, relayServerUrl: '', relayToken: '' } as any}
       windowFullScreen={windowFullScreen}
       onSetWindowFullScreen={onSetWindowFullScreen}
@@ -65,17 +68,17 @@ describe('Mac public workbench shared stage consumer', () => {
     frames.forEach((frame, i) => expect(view.getAllByTestId('pane-stage-frame')[i]).toBe(frame));
   });
 
-  it('switches a zoomed pane with Escape, restores all panes, and retains the draft and tree', () => {
+  it('does not render pane zoom button while keeping float and fullscreen controls and draft state', () => {
     const initial = nestedWorkspace();
-    const view = render(<Harness initial={initial} />);
     const [first] = initial.workspace.panes;
+    const view = render(<Harness initial={initial} onFloatPane={vi.fn()} />);
     const firstFrame = view.getAllByTestId('pane-stage-frame')[0];
     const draft = within(firstFrame).getByRole('textbox');
     fireEvent.change(draft, { target: { value: 'https://draft.example' } });
-    fireEvent.click(within(firstFrame).getByRole('button', { name: '放大面板' }));
-    expect(latestProps().zoomedPaneId).toBe(first.id);
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(latestProps().zoomedPaneId).toBeNull();
+    expect(within(firstFrame).queryByRole('button', { name: '放大面板' })).toBeNull();
+    expect(view.queryByTestId(`mac-pane-zoom-${first.id}`)).toBeNull();
+    expect(view.getByTestId(`mac-pane-float-${first.id}`)).toBeTruthy();
+    expect(view.getByTestId(`mac-pane-fullscreen-${first.id}`)).toBeTruthy();
     expect(latestProps().splitTree).toBe(initial.paneTreeRoot);
     expect(within(view.getAllByTestId('pane-stage-frame')[0]).getByRole('textbox')).toBe(draft);
     expect(draft).toHaveValue('https://draft.example');
@@ -92,36 +95,12 @@ describe('Mac public workbench shared stage consumer', () => {
     expect(view.container.querySelectorAll('[data-testid="pane-stage-frame"]')).toHaveLength(3);
   });
 
-  it('zooms and restores from pane chrome and Escape without replacing content or changing the tree', () => {
+  it('exits single-pane fullscreen when the fullscreen target closes and retains the remaining tree', () => {
     const initial = nestedWorkspace();
-    const tree = initial.paneTreeRoot;
-    const view = render(<Harness initial={initial} />);
-    const paneId = initial.workspace.panes[0].id;
-    const header = view.getByTestId(`mac-pane-rex-header-${paneId}`);
-    const frames = Array.from(view.container.querySelectorAll('[data-testid="pane-stage-frame"]'));
-    const webInput = view.container.querySelector('input');
-    fireEvent.click(within(header).getByRole('button', { name: '放大面板' }));
-    expect(latestProps()?.zoomedPaneId).toBe(paneId);
-    expect(latestProps()?.splitTree).toBe(tree);
-    expect(Array.from(view.container.querySelectorAll('[data-testid="pane-stage-frame"]'))).toEqual(frames);
-    expect(view.container.querySelector('input')).toBe(webInput);
-    expect(frames[0]).toBeVisible();
-    expect(frames[1]).not.toBeVisible();
-    expect(frames[2]).not.toBeVisible();
-    fireEvent.click(within(header).getByRole('button', { name: '还原面板' }));
-    expect(latestProps()?.zoomedPaneId).toBeNull();
-    fireEvent.click(within(header).getByRole('button', { name: '放大面板' }));
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(latestProps()?.zoomedPaneId).toBeNull();
-    expect(latestProps()?.splitTree).toBe(tree);
-    frames.forEach(frame => expect(frame).toBeVisible());
-  });
-
-  it('exits zoom when the zoom target closes and retains the remaining tree', () => {
-    const initial = nestedWorkspace();
-    const view = render(<Harness initial={initial} />);
+    const view = render(<Harness initial={initial} onSetWindowFullScreen={vi.fn()} />);
     const pane = initial.workspace.panes[0];
-    fireEvent.click(within(view.getByTestId(`mac-pane-rex-header-${pane.id}`)).getByRole('button', { name: '放大面板' }));
+    fireEvent.click(view.getByTestId(`mac-pane-fullscreen-${pane.id}`));
+    expect(latestProps()?.zoomedPaneId).toBe(pane.id);
     fireEvent.click(view.getByTestId(`mac-pane-close-${pane.id}`));
     expect(latestProps()?.zoomedPaneId).toBeNull();
     expect(latestProps()?.slots).toHaveLength(2);

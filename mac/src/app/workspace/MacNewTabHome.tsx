@@ -10,6 +10,7 @@ import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
 import { summarizeMacLayoutProfile, type MacLayoutProfile } from './layout-profile-operator';
 import type { MacBindPaneHostMode } from '../../operators/mac-source-policy';
 import type { MacServerDirectoryServer } from '../server-directory/MacServerDirectory';
+import { filterOnlineStreamableHosts } from '../operators/mac-host-visibility-policy';
 import {
   dedupeCloudLayoutsPerHost,
   resolveCloudLayoutHostKey,
@@ -133,8 +134,9 @@ export function MacNewTabHome({
   const containerIsPortrait = containerSize.height > containerSize.width;
 
   const mergedHosts = useMemo(() => {
+    const eligibleHosts = filterOnlineStreamableHosts(hosts, serverDirectoryServers);
     const byId = new Map<string, { host: Host; online: boolean; sessions: string[]; endpoint: string }>();
-    for (const host of hosts) {
+    for (const host of eligibleHosts) {
       const dir = serverDirectoryServers.find(
         (s) => s.primaryHostId === host.id || s.id === host.id || (s.targetHost && s.targetHost === host.bridgeHost && s.targetPort === host.bridgePort),
       );
@@ -143,7 +145,7 @@ export function MacNewTabHome({
       const sessions = Array.from(new Set([...liveSessions, ...fallbackSessions]));
       byId.set(host.id, {
         host,
-        online: Boolean(dir?.isOnline),
+        online: true,
         sessions,
         endpoint: `${host.bridgeHost}:${host.bridgePort}`,
       });

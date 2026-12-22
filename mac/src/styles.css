@@ -1250,9 +1250,7 @@ textarea:focus-visible {
 }
 
 .mac-topbar-zone--servers {
-  max-width: 44cqi;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-shrink: 0;
 }
 
 .mac-topbar-divider {
@@ -1261,41 +1259,6 @@ textarea:focus-visible {
   background: color-mix(in srgb, var(--shell-panelMuted) 26%, transparent);
   margin: 0 2px;
   flex-shrink: 0;
-}
-
-.mac-quick-server-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  height: 24px;
-  padding: 0 2px 0 6px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent);
-  background: var(--shell-panelBg);
-  color: var(--shell-panelText);
-  flex-shrink: 0;
-}
-
-.mac-quick-server-pill[data-active="true"] {
-  border-color: color-mix(in srgb, var(--shell-panelText) 55%, transparent);
-  background: var(--shell-panelActive);
-  color: var(--shell-panelActiveText);
-}
-
-.mac-quick-server-pill > button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 11px;
-  line-height: 1;
-  padding: 2px 4px;
-  border-radius: 999px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
 }
 
 :is(.mac-shell-header, .mac-workspace-dock) > button,

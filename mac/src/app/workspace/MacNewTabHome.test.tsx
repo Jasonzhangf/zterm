@@ -8,12 +8,14 @@ import { MacNewTabHome } from './MacNewTabHome';
 function makeHost(id: string, name: string): Host {
   return {
     id,
+    createdAt: 1,
     name,
     bridgeHost: '100.64.0.10',
     bridgePort: 3333,
     sessionName: 'main',
     authType: 'password',
-    tags: [],
+    hostPlatform: 'darwin',
+    tags: ['online'],
     pinned: false,
   };
 }
@@ -122,13 +124,27 @@ describe('MacNewTabHome', () => {
       ...makeHost('h-studio', 'Mac Studio'),
       daemonHostId: 'mac-studio',
       bridgeHost: '100.66.1.82',
-      supportsStream: true,
+      hostPlatform: 'darwin',
+      tags: ['online'],
     };
     const otherHost: Host = {
       ...makeHost('h-win', 'Windows PC'),
       daemonHostId: 'win-box',
       bridgeHost: '100.75.122.121',
-      supportsStream: true,
+      hostPlatform: 'win32',
+      tags: ['online'],
+    };
+    const offlineMac: Host = {
+      ...makeHost('h-offline', 'Offline Mac'),
+      bridgeHost: '100.66.1.99',
+      hostPlatform: 'darwin',
+      tags: ['offline'],
+    };
+    const linuxHost: Host = {
+      ...makeHost('h-linux', 'Linux VPS'),
+      bridgeHost: '100.66.1.100',
+      hostPlatform: 'linux',
+      tags: ['online'],
     };
     const olderStudioCloud = {
       id: 'cloud-studio-v1',
@@ -159,7 +175,7 @@ describe('MacNewTabHome', () => {
     render(
       <MacNewTabHome
         paneId="p1"
-        hosts={[studioHost, otherHost]}
+        hosts={[studioHost, otherHost, offlineMac, linuxHost]}
         cloudLayouts={[olderStudioCloud, newerOtherCloudV1, newerOtherCloudV2]}
         hostSharedGroups={{
           'h-studio': {
@@ -205,6 +221,8 @@ describe('MacNewTabHome', () => {
     expect(winCard.textContent).toContain('Chrome · WeChat');
     expect(winCard.textContent).toContain('已保存组合');
 
+    expect(screen.queryByTestId('mac-new-tab-host-h-offline')).toBeNull();
+    expect(screen.queryByTestId('mac-new-tab-host-h-linux')).toBeNull();
     // Legacy cloud layout for Mac Studio is hidden because Mac Studio has a canonical host shared group.
     expect(screen.queryByTestId('mac-new-tab-cloud-layout-cloud-studio-v1')).toBeNull();
     // Multiple legacy cloud layouts for the same other host collapse to the single newest version.

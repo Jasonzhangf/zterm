@@ -77,6 +77,7 @@ export interface MacTabRecord extends WorkspaceTab {
   webUrl?: string;
   preferredTargetKind?: 'browser' | 'any';
   remoteStreamSourceKey?: string;
+  remoteStreamGroupId?: string;
   remoteStreamSourceKind?: MacRemoteStreamSourceKind;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
@@ -247,6 +248,7 @@ export function createRemoteMacTab(options: {
   sessionName: string;
   preferredTargetKind?: 'browser' | 'any';
   remoteStreamSourceKey?: string;
+  remoteStreamGroupId?: string;
   remoteStreamSourceKind?: MacRemoteStreamSourceKind;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
@@ -288,6 +290,7 @@ export function createRemoteMacTab(options: {
       : buildRemoteMacRuntimeKey(serverId, sessionName),
     ...(options.preferredTargetKind ? { preferredTargetKind: options.preferredTargetKind } : {}),
     ...(options.remoteStreamSourceKey ? { remoteStreamSourceKey: options.remoteStreamSourceKey } : {}),
+    ...(options.remoteStreamGroupId ? { remoteStreamGroupId: options.remoteStreamGroupId } : {}),
     ...(options.remoteStreamSourceKind ? { remoteStreamSourceKind: options.remoteStreamSourceKind } : {}),
     ...(options.remoteStreamMode ? { remoteStreamMode: options.remoteStreamMode } : {}),
     ...(options.remoteStreamTargetId ? { remoteStreamTargetId: options.remoteStreamTargetId } : {}),

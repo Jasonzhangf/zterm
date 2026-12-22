@@ -21,10 +21,12 @@ import {
   resolveMacPaneSwitcherTierSpec,
   type MacPaneSwitcherTier,
 } from './operators/mac-pane-header-policy';
+import { filterOnlineStreamableHosts } from './operators/mac-host-visibility-policy';
 import {
   resolveLocalTmuxSessionName,
   resolveTabRuntimeKey,
   buildMacRemoteStreamScope,
+  resolveMacTabRemoteStreamScope,
   resolveTabTarget,
   type MacPaneSplitDirection,
   type MacRemoteStreamAppDescriptor,
@@ -138,15 +140,14 @@ export function MacTerminalPane({
   onCloseTab,
   onActivatePane,
   onContextMenuTab,
+  onNonRenderedContextMenu,
   onRenameTab,
   onEmptyPaneClick,
   onSelectPaneContent,
   onSplitPane,
-  onTogglePaneZoom,
   onTogglePaneFullscreen,
   onFloatPane,
   onPaneContentAspectChange,
-  zoomed = false,
   paneFullscreen = false,
   onOpenFiles,
   onOpenTransferHub,
@@ -206,11 +207,11 @@ export function MacTerminalPane({
   onCloseTab: (paneId: string, tabId: string) => void;
   onActivatePane: (paneId: string) => void;
   onContextMenuTab: (paneId: string, tabId: string, anchor: { left: number; top: number }) => void;
+  onNonRenderedContextMenu?: (paneId: string, tabId: string, anchor: { left: number; top: number }) => void;
   onRenameTab: (paneId: string, tabId: string) => void;
   onEmptyPaneClick: (paneId: string) => void;
   onSelectPaneContent: (paneId: string, kind: 'tui' | 'remote-stream' | 'web' | 'local-shell') => void;
   onSplitPane: (paneId: string, direction: MacPaneSplitDirection) => void;
-  onTogglePaneZoom?: (paneId: string) => void;
   onTogglePaneFullscreen?: (paneId: string) => void;
   onFloatPane?: (paneId: string, info: {
     tab: MacWorkbenchTab;
@@ -226,7 +227,6 @@ export function MacTerminalPane({
     orientation: FloatingContentOrientation;
     label: string;
   }) => void;
-  zoomed?: boolean;
   paneFullscreen?: boolean;
   onOpenFiles?: () => void;
   onOpenTransferHub?: () => void;
@@ -340,6 +340,10 @@ export function MacTerminalPane({
     }
   }, [onToggleSwitcherMenu, targetMenuOpen]);
   const [switcherStep, setSwitcherStep] = useState<MacPaneSwitcherTier>('current-stream');
+  const visibleHosts = useMemo(
+    () => filterOnlineStreamableHosts(hosts, serverDirectoryServers),
+    [hosts, serverDirectoryServers],
+  );
   const currentPaneHost = useMemo(() => {
     if (!activeTab) return null;
     if (activeTab.persistedHostId) {
@@ -357,10 +361,10 @@ export function MacTerminalPane({
       setSelectedSwitcherHostId(currentPaneHost.id);
     } else if (activeTab?.kind === 'local-tmux') {
       setSelectedSwitcherHostId('__local__');
-    } else if (hosts[0]) {
-      setSelectedSwitcherHostId(hosts[0].id);
+    } else if (visibleHosts[0]) {
+      setSelectedSwitcherHostId(visibleHosts[0].id);
     }
-  }, [activeTab?.id, activeTab?.kind, currentPaneHost, hosts]);
+  }, [activeTab?.id, activeTab?.kind, currentPaneHost, visibleHosts]);
   const targetMenuRef = useRef<HTMLDivElement | null>(null);
   const targetSwitcherBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -737,7 +741,7 @@ export function MacTerminalPane({
         : microHeader.statusTone === 'error'
           ? '#ef4444'
           : '#64748b';
-  const selectedSwitcherHost = hosts.find((h) => h.id === selectedSwitcherHostId) ?? currentPaneHost ?? hosts[0] ?? null;
+  const selectedSwitcherHost = visibleHosts.find((h) => h.id === selectedSwitcherHostId) ?? currentPaneHost ?? visibleHosts[0] ?? null;
   const isSameLiveStreamHost = Boolean(
     activeTab?.kind === 'remote-stream'
     && selectedSwitcherHost
@@ -746,7 +750,7 @@ export function MacTerminalPane({
   );
   const rebindCurrentPaneToHost = (targetHost: Host, mode: 'tui' | 'remote-stream') => {
     const prevScope = activeTab?.kind === 'remote-stream' && runtimeKey
-      ? buildMacRemoteStreamScope(runtimeKey, activeTab.id)
+      ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab)
       : null;
     const prevHostKey = currentPaneHost?.id ?? activeTarget?.bridgeHost;
     if (onBindPaneHost?.(pane.id, targetHost, mode) === false) return;
@@ -880,7 +884,7 @@ export function MacTerminalPane({
       }}
       onContextMenu={undefined}
     >
-      {activeTab || splitVisible || zoomed || paneFullscreen ? (
+      {activeTab || splitVisible || paneFullscreen ? (
         <div
           data-testid={`mac-pane-rex-header-${pane.id}`}
           className="mac-pane-heading"
@@ -1048,10 +1052,15 @@ export function MacTerminalPane({
                       </button>
                     ) : <span />}
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>
-                      {switcherTierSpec.title} ({hosts.length})
+                      {switcherTierSpec.title} ({visibleHosts.length})
                     </span>
                   </div>
-                  {hosts.map((host) => {
+                  {visibleHosts.length === 0 ? (
+                    <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '6px 8px' }}>
+                      暂无在线且支持串流的主机
+                    </div>
+                  ) : null}
+                  {visibleHosts.map((host) => {
                     const isCurrent = currentPaneHost?.id === host.id;
                     const canStream = supportsRemoteWindowHost(host);
                     return (
@@ -1651,42 +1660,6 @@ export function MacTerminalPane({
             >
               <MinimalIcon name={resolveMacPaneHeaderActionSpec('split-down').icon} size={16} />
             </button>
-            {onTogglePaneZoom ? (
-              <button
-                type="button"
-                className="mac-pane-icon-btn"
-                data-testid={`mac-pane-zoom-${pane.id}`}
-                aria-label={zoomed ? '还原面板' : '放大面板'}
-                data-tooltip={zoomed ? '还原分屏 (Esc)' : resolveMacPaneHeaderActionSpec('zoom').tooltip}
-                title={zoomed ? '还原分屏 (Esc)' : resolveMacPaneHeaderActionSpec('zoom').tooltip}
-                aria-pressed={zoomed}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onTogglePaneZoom(pane.id);
-                }}
-              >
-                <MinimalIcon name={zoomed ? 'minimize' : resolveMacPaneHeaderActionSpec('zoom').icon} size={16} />
-              </button>
-            ) : null}
-            {onTogglePaneFullscreen ? (
-              <button
-                type="button"
-                className="mac-pane-icon-btn"
-                data-testid={`mac-pane-fullscreen-${pane.id}`}
-                aria-label={paneFullscreen ? '退出单屏全屏' : '单格全屏'}
-                data-tooltip={paneFullscreen ? '退出单格全屏 (Esc)' : resolveMacPaneHeaderActionSpec('fullscreen').tooltip}
-                title={paneFullscreen ? '退出单格全屏 (Esc)' : resolveMacPaneHeaderActionSpec('fullscreen').tooltip}
-                aria-pressed={paneFullscreen}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onTogglePaneFullscreen(pane.id);
-                }}
-              >
-                <MinimalIcon name={paneFullscreen ? 'exit-fullscreen' : resolveMacPaneHeaderActionSpec('fullscreen').icon} size={16} />
-              </button>
-            ) : null}
             {onFloatPane && activeTab && activeTab.kind !== 'empty' ? (
               <button
                 type="button"
@@ -1709,6 +1682,24 @@ export function MacTerminalPane({
                 }}
               >
                 <MinimalIcon name={resolveMacPaneHeaderActionSpec('float').icon} size={16} />
+              </button>
+            ) : null}
+            {onTogglePaneFullscreen ? (
+              <button
+                type="button"
+                className="mac-pane-icon-btn"
+                data-testid={`mac-pane-fullscreen-${pane.id}`}
+                aria-label={paneFullscreen ? '退出单屏全屏' : '单格全屏'}
+                data-tooltip={paneFullscreen ? '退出单格全屏 (Esc)' : resolveMacPaneHeaderActionSpec('fullscreen').tooltip}
+                title={paneFullscreen ? '退出单格全屏 (Esc)' : resolveMacPaneHeaderActionSpec('fullscreen').tooltip}
+                aria-pressed={paneFullscreen}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onTogglePaneFullscreen(pane.id);
+                }}
+              >
+                <MinimalIcon name={paneFullscreen ? 'exit-fullscreen' : resolveMacPaneHeaderActionSpec('fullscreen').icon} size={16} />
               </button>
             ) : null}
             {activeTab ? (
@@ -1900,11 +1891,11 @@ export function MacTerminalPane({
         ) : activeTab?.kind === 'remote-stream' ? (
           <>
             <MacRemoteWindowStage
-              key={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : activeTab.id}
+              key={runtimeKey ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab) : activeTab.id}
               open
               embedded
               active={isActivePane && !switchingHost}
-              persistKey={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : undefined}
+              persistKey={runtimeKey ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab) : undefined}
               streamSourceKind={resolveMacRemoteStreamSourceKind(activeTab)}
               sourcePersistKey={runtimeKey && activeTab.remoteStreamSourceKey
                 ? buildMacRemoteStreamScope(runtimeKey, activeTab.remoteStreamSourceKey)
@@ -1951,7 +1942,10 @@ export function MacTerminalPane({
               onOpenFiles={onOpenFiles}
               onOpenTransferHub={onOpenTransferHub}
               onRegisterDeliveryHandler={handleStreamDeliveryHandler}
-              onSwitchHost={hosts.some(supportsRemoteWindowHost) && onBindPaneHost ? handleRequestSwitchHost : undefined}
+              onNonRenderedContextMenu={onNonRenderedContextMenu
+                ? (anchor) => onNonRenderedContextMenu(pane.id, activeTab.id, anchor)
+                : undefined}
+              onSwitchHost={visibleHosts.length > 0 && onBindPaneHost ? handleRequestSwitchHost : undefined}
               onSplitPane={(dir) => onSplitPane(pane.id, dir)}
               onClose={() => onCloseTab(pane.id, activeTab.id)}
             />
@@ -1988,7 +1982,10 @@ export function MacTerminalPane({
                   <div style={{ fontSize: 14, fontWeight: 600 }}>重新选择机器 · 远程桌面串流</div>
                 </div>
                 <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {hosts.filter(supportsRemoteWindowHost).map((host) => (
+                  {visibleHosts.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>暂无在线且支持串流的主机</div>
+                  ) : null}
+                  {visibleHosts.map((host) => (
                     <button
                       key={host.id}
                       type="button"
@@ -1997,7 +1994,7 @@ export function MacTerminalPane({
                       onClick={() => {
                         try {
                           const prevScope = activeTab?.kind === 'remote-stream' && runtimeKey
-                            ? buildMacRemoteStreamScope(runtimeKey, activeTab.id)
+                            ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab)
                             : null;
                           const prevHostId = activeTab?.persistedHostId ?? resolveTabTarget(activeTab, hosts)?.bridgeHost;
                           if (onBindPaneHost?.(pane.id, host, 'remote-stream') === false) return;
@@ -2135,21 +2132,21 @@ export function MacTerminalPane({
             relayUsername={relayUsername}
             layoutSyncBusy={layoutSyncBusy}
             onSelectTuiQuick={() => {
-              if (hosts.length > 0 && onBindPaneHost) {
+              if (visibleHosts.length > 0 && onBindPaneHost) {
                 setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal));
               } else {
                 onEmptyPaneClick(pane.id);
               }
             }}
             onSelectStreamQuick={() => {
-              if (hosts.length > 0 && onBindPaneHost) {
+              if (visibleHosts.length > 0 && onBindPaneHost) {
                 setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream));
               } else {
                 onSelectPaneContent(pane.id, 'remote-stream');
               }
             }}
             onSelectWebQuick={() => {
-              if (hosts.length > 0 && onBindPaneHost) {
+              if (visibleHosts.length > 0 && onBindPaneHost) {
                 setChoosingWeb(true);
               } else {
                 onSelectPaneContent(pane.id, 'web');
@@ -2194,7 +2191,7 @@ export function MacTerminalPane({
                     type="button"
                     data-testid={`mac-empty-pane-select-${pane.id}`}
                     onClick={() => {
-                      if (hosts.length > 0 && onBindPaneHost) {
+                      if (visibleHosts.length > 0 && onBindPaneHost) {
                         setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal));
                       } else {
                         onEmptyPaneClick(pane.id);
@@ -2208,7 +2205,7 @@ export function MacTerminalPane({
                     type="button"
                     data-testid={`mac-empty-pane-stream-${pane.id}`}
                     onClick={() => {
-                      if (hosts.length > 0 && onBindPaneHost) {
+                      if (visibleHosts.length > 0 && onBindPaneHost) {
                         setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream));
                       } else {
                         onSelectPaneContent(pane.id, 'remote-stream');
@@ -2222,7 +2219,7 @@ export function MacTerminalPane({
                     type="button"
                     data-testid={`mac-empty-pane-web-${pane.id}`}
                     onClick={() => {
-                      if (hosts.length > 0 && onBindPaneHost) {
+                      if (visibleHosts.length > 0 && onBindPaneHost) {
                         setChoosingWeb(true);
                       } else {
                         onSelectPaneContent(pane.id, 'web');
@@ -2291,7 +2288,10 @@ export function MacTerminalPane({
                       <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>本地内置浏览器</span>
                     </button>
                   ) : null}
-                  {(pendingBindKind === 'tui' ? hosts : hosts.filter(supportsRemoteWindowHost)).map((host) => (
+                  {visibleHosts.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>暂无在线且支持串流的主机</div>
+                  ) : null}
+                  {visibleHosts.map((host) => (
                     <button
                       key={host.id}
                       type="button"

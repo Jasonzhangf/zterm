@@ -28,6 +28,11 @@ import {
 } from '@zterm/shared';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MacRemoteWindowClient, MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
+import {
+  isPointInsideRect,
+  resolveMacStageContextMenuAction,
+  resolveStageRenderedMediaRect,
+} from './mac-stage-context-menu-policy';
 
 type InputPoint = NonNullable<ReturnType<typeof resolveRemoteWindowNormalizedPoint>>;
 type InputOwner = { client: MacRemoteWindowClient; streamId: string; targetId: string };
@@ -96,8 +101,11 @@ export interface UseMacRemoteWindowInputHandlersOptions {
   clientRef: MutableRefObject<MacRemoteWindowClient | null>;
   surfaceRef: RefObject<HTMLDivElement | null>;
   videoRef: RefObject<HTMLVideoElement | null>;
+  croppedBoxRef?: RefObject<HTMLDivElement | null>;
+  stageMode?: string;
   imeInputRef: RefObject<HTMLTextAreaElement | null>;
   onStageFocusedChange: (focused: boolean) => void;
+  onNonRenderedContextMenu?: (anchor: { left: number; top: number }) => void;
 }
 
 /**
@@ -117,8 +125,11 @@ export function useMacRemoteWindowInputHandlers({
   clientRef,
   surfaceRef,
   videoRef,
+  croppedBoxRef,
+  stageMode,
   imeInputRef,
   onStageFocusedChange,
+  onNonRenderedContextMenu,
 }: UseMacRemoteWindowInputHandlersOptions) {
   const isComposingRef = useRef(false);
   const lastCompositionCommitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
@@ -266,6 +277,10 @@ export function useMacRemoteWindowInputHandlers({
       }
     }
     if (video && video.dataset?.panelCropped === 'true') {
+      const boxRect = croppedBoxRef?.current?.getBoundingClientRect();
+      if (boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect)) {
+        return null;
+      }
       const vRect = video.getBoundingClientRect();
       if (vRect.width > 0 && vRect.height > 0) {
         const contentRect = {
@@ -416,32 +431,38 @@ export function useMacRemoteWindowInputHandlers({
   }, [getInputOwner, mapPointerPoint]);
 
   const handleContextMenu = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
-    if (e.shiftKey) {
-      return;
-    }
+    const targetEl = e.target as HTMLElement | null;
+    const isOverlayTarget = Boolean(
+      targetEl?.closest?.('[data-mac-stage-popover-root="true"], button, input, textarea, [role="menu"], [role="dialog"]'),
+    );
     const surface = surfaceRef.current;
     const video = videoRef.current;
-    if (surface && video && video.videoWidth > 0 && video.videoHeight > 0) {
-      const contentRect = resolveRenderedMediaContentRect(
-        surface.getBoundingClientRect(),
-        video.getBoundingClientRect(),
-        video.videoWidth,
-        video.videoHeight,
-      );
-      if (contentRect) {
-        const insideVideo = (
-          e.clientX >= contentRect.left
-          && e.clientX <= contentRect.left + contentRect.width
-          && e.clientY >= contentRect.top
-          && e.clientY <= contentRect.top + contentRect.height
-        );
-        if (!insideVideo) {
-          return;
-        }
-      }
+    const renderedRect = resolveStageRenderedMediaRect({
+      stageMode,
+      surfaceRect: surface ? surface.getBoundingClientRect() : null,
+      croppedBoxRect: croppedBoxRef?.current ? croppedBoxRef.current.getBoundingClientRect() : null,
+      videoRect: video ? video.getBoundingClientRect() : null,
+      videoWidth: video?.videoWidth ?? 0,
+      videoHeight: video?.videoHeight ?? 0,
+    });
+    const action = resolveMacStageContextMenuAction({
+      isOverlayTarget,
+      isShiftKey: e.shiftKey,
+      hasRenderedMediaRect: Boolean(renderedRect),
+      isInsideRenderedMedia: Boolean(renderedRect && isPointInsideRect(e.clientX, e.clientY, renderedRect)),
+    });
+    if (action === 'ignore') {
+      return;
+    }
+    if (action === 'remote-passthrough') {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
     }
     e.preventDefault();
-  }, [surfaceRef, videoRef]);
+    e.stopPropagation();
+    onNonRenderedContextMenu?.({ left: e.clientX, top: e.clientY });
+  }, [croppedBoxRef, onNonRenderedContextMenu, stageMode, surfaceRef, videoRef]);
 
   const handleWheel = useCallback((e: ReactWheelEvent<HTMLDivElement>) => {
     const owner = getInputOwner();

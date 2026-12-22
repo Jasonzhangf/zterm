@@ -12,6 +12,7 @@ import {
   type MacServerDirectorySession,
 } from './MacServerDirectory';
 import { macHostThumbnailSignalChannel } from './MacServerDirectory';
+import { filterOnlineStreamableServers } from '../operators/mac-host-visibility-policy';
 
 const MAC_NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: MacNetworkPolicy; label: string }> = [
   { id: 'auto', label: '自动择优' },
@@ -157,10 +158,19 @@ export function MacServerDirectoryRail({
         </div>
       </div>
       <div className="mac-server-list">
-        {projection.servers.length === 0 ? (
-          <div className="mac-server-empty">No servers</div>
-        ) : null}
-        {projection.servers.map((server) => {
+        {projection.servers
+          .filter((server) => server.refreshState?.status === 'error' && server.refreshState.error)
+          .map((server) => (
+            <div key={`err:${server.id}`} className="mac-server-refresh-error" role="status">
+              {server.name}: {server.refreshState!.error}
+            </div>
+          ))}
+        {(() => {
+          const visibleServers = filterOnlineStreamableServers(projection.servers, healthByServerId);
+          if (visibleServers.length === 0) {
+            return <div className="mac-server-empty">暂无在线且支持串流的主机</div>;
+          }
+          return visibleServers.map((server) => {
           const isSelected = projection.selectedServerId === server.id;
           const isEditing = editingServerId === server.id;
           const liveHealth = healthByServerId[server.id];
@@ -452,7 +462,8 @@ export function MacServerDirectoryRail({
               </div>
             </section>
           );
-        })}
+          });
+        })()}
       </div>
     </aside>
   );

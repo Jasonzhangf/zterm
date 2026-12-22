@@ -22,6 +22,9 @@ import {
   beginPendingSessionReplacement,
   syncRemoteTiledPanels,
   updateRemoteStreamTabTarget,
+  detachSinglePanelFromHostGroup,
+  listWorkbenchRemoteStreamScopes,
+  resolveMacTabRemoteStreamScope,
   openStandaloneAppPanels,
   rejoinPanelToHostGroup,
   createWorkspaceRecordFromWorkbenchState,
@@ -510,5 +513,93 @@ describe('Mac workbench pane state', () => {
     expect(rejoined.remoteStreamSourceKind).toBe('group');
     expect(rejoined.remoteStreamIsolation).toBe('merged');
     expect(rejoined.remoteStreamSourceKey).toBe('follower-1');
+  });
+
+  it('detaches only 1 window from a 4-window group while keeping the other 3 together', () => {
+    const host = makeTarget('studio');
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, host, { kind: 'remote-stream', persistedHostId: host.id });
+    const primaryPane = state.workspace.panes[0]!;
+    const primaryTab = primaryPane.tabs[0]!;
+    state = updateRemoteStreamTabTarget(state, primaryPane.id, primaryTab.id, {
+      targetId: 'win-a',
+      appName: 'Safari',
+      sourceKind: 'group',
+      isolation: 'merged',
+      selectedTargetIds: ['win-a', 'win-b', 'win-c', 'win-x'],
+      selectedApps: [
+        { targetId: 'win-a', appName: 'Safari', title: 'Safari' },
+        { targetId: 'win-b', appName: 'Chrome', title: 'Chrome' },
+        { targetId: 'win-c', appName: 'iTerm2', title: 'iTerm2' },
+        { targetId: 'win-x', appName: 'WeChat', title: 'WeChat' },
+      ],
+    });
+    const makeFollower = (id: string, targetId: string, title: string) => ({
+      id,
+      kind: 'remote-stream' as const,
+      title,
+      runtimeKey: primaryTab.runtimeKey,
+      persistedHostId: host.id,
+      draftTarget: host,
+      remoteStreamSourceKey: primaryTab.id,
+      remoteStreamSourceKind: 'group' as const,
+      remoteStreamIsolation: 'merged' as const,
+      remoteStreamTargetId: targetId,
+      remoteStreamAppName: title,
+    });
+    state = splitPaneInDirection(state, state.workspace.panes[0]!.id, 'right', makeFollower('t-b', 'win-b', 'Chrome'));
+    state = splitPaneInDirection(state, state.workspace.panes[0]!.id, 'down', makeFollower('t-c', 'win-c', 'iTerm2'));
+    state = splitPaneInDirection(state, state.workspace.panes[1]!.id, 'down', makeFollower('t-x', 'win-x', 'WeChat'));
+    const paneX = state.workspace.panes.find((p) => p.tabs.some((t) => t.id === 't-x'))!;
+    const treeBefore = treeGeometry(state.paneTreeRoot);
+
+    state = detachSinglePanelFromHostGroup(state, paneX.id, 't-x', {
+      targetId: 'win-x',
+      appName: 'WeChat',
+      title: 'Studio · WeChat',
+    });
+
+    expect(state.workspace.panes).toHaveLength(4);
+    expect(treeGeometry(state.paneTreeRoot)).toEqual(treeBefore);
+    const allTabs = state.workspace.panes.flatMap((p) => p.tabs);
+    const tabA = allTabs.find((t) => t.id === primaryTab.id)!;
+    const tabB = allTabs.find((t) => t.id === 't-b')!;
+    const tabC = allTabs.find((t) => t.id === 't-c')!;
+    const tabX = allTabs.find((t) => t.id === 't-x')!;
+
+    expect(tabX.remoteStreamSourceKind).toBe('standalone');
+    expect(tabX.remoteStreamIsolation).toBe('standalone');
+    expect(tabX.remoteStreamSourceKey).toBeUndefined();
+    expect(tabX.remoteStreamGroupId).toBeUndefined();
+    expect(tabX.remoteStreamSelectedTargetIds).toEqual(['win-x']);
+
+    expect(tabA.remoteStreamSourceKind).toBe('group');
+    expect(tabA.remoteStreamIsolation).toBe('merged');
+    expect(tabA.remoteStreamSourceKey).toBeUndefined();
+    expect(tabA.remoteStreamSelectedTargetIds).toEqual(['win-a', 'win-b', 'win-c']);
+    expect(tabB.remoteStreamSourceKey).toBe(primaryTab.id);
+    expect(tabC.remoteStreamSourceKey).toBe(primaryTab.id);
+    expect(tabB.remoteStreamGroupId).toBe(tabA.remoteStreamGroupId);
+    expect(tabC.remoteStreamGroupId).toBe(tabA.remoteStreamGroupId);
+
+    const paneA = state.workspace.panes.find((p) => p.tabs.some((t) => t.id === primaryTab.id))!;
+    state = detachSinglePanelFromHostGroup(state, paneA.id, primaryTab.id, {
+      targetId: 'win-a',
+      appName: 'Safari',
+      title: 'Studio · Safari',
+    });
+    const afterTabs = state.workspace.panes.flatMap((p) => p.tabs);
+    const afterA = afterTabs.find((t) => t.id === primaryTab.id)!;
+    const afterB = afterTabs.find((t) => t.id === 't-b')!;
+    const afterC = afterTabs.find((t) => t.id === 't-c')!;
+    expect(afterA.remoteStreamSourceKind).toBe('standalone');
+    expect(afterB.remoteStreamSourceKey).toBeUndefined();
+    expect(afterB.remoteStreamSelectedTargetIds).toEqual(['win-b', 'win-c']);
+    expect(afterC.remoteStreamSourceKey).toBe('t-b');
+    const scopes = listWorkbenchRemoteStreamScopes(state, [host]);
+    expect(scopes.has(resolveMacTabRemoteStreamScope(afterA.runtimeKey!, afterA))).toBe(true);
+    expect(scopes.has(resolveMacTabRemoteStreamScope(afterB.runtimeKey!, afterB))).toBe(true);
+    expect(resolveMacTabRemoteStreamScope(afterA.runtimeKey!, afterA))
+      .not.toBe(resolveMacTabRemoteStreamScope(afterB.runtimeKey!, afterB));
   });
 });

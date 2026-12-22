@@ -64,6 +64,9 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'PanelDropPolicy', idField: 'ruleId', authorityStore: 'operators/panel-drop-policy.ts', derivedViews: 'PanelDropOverlay,usePanelDropAndPaste', owner: 'panel_drop_policy', stateful: false },
   { object: 'PanelScreenshotAnnotationToolPolicy', idField: 'id', authorityStore: 'app/operators/panel-screenshot-editor-policy.ts', derivedViews: 'MacPanelScreenshot', owner: 'mac_panel_screenshot_editor_policy', stateful: false },
   { object: 'PanelScreenshotStatusPolicy', idField: 'hubStatus', authorityStore: 'app/operators/panel-screenshot-editor-policy.ts', derivedViews: 'MacPanelScreenshot', owner: 'mac_panel_screenshot_editor_policy', stateful: false },
+  { object: 'MacHostOnlinePolicy', idField: 'refreshStatus', authorityStore: 'app/operators/mac-host-visibility-policy.ts', derivedViews: 'MacServerDirectory,MacServerDirectoryRail,MacNewTabHome,MacTerminalPane', owner: 'mac_host_visibility_policy', stateful: false },
+  { object: 'MacHostListingVisibilityPolicy', idField: 'isOnline', authorityStore: 'app/operators/mac-host-visibility-policy.ts', derivedViews: 'MacServerDirectoryRail,MacNewTabHome,MacTerminalPane', owner: 'mac_host_visibility_policy', stateful: false },
+  { object: 'MacStageContextMenuPolicy', idField: 'action', authorityStore: 'app/remote-window/mac-stage-context-menu-policy.ts', derivedViews: 'useMacRemoteWindowInputHandlers,MacRemoteWindowStage,MacPaneWorkbench', owner: 'mac_stage_context_menu_policy', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -131,4 +134,7 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacRemoteWindowStage', relation: 'classifies_panel_drop_via', to: 'PanelDropPolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'PanelScreenshot', relation: 'governs_annotation_tools_via', to: 'PanelScreenshotAnnotationToolPolicy', cardinality: '0..5', direction: 'downward' },
   { from: 'PanelScreenshot', relation: 'resolves_status_toast_via', to: 'PanelScreenshotStatusPolicy', cardinality: '0..18', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'evaluates_host_online_status_via', to: 'MacHostOnlinePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'filters_host_listing_visibility_via', to: 'MacHostListingVisibilityPolicy', cardinality: '0..4', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'routes_stage_context_menu_via', to: 'MacStageContextMenuPolicy', cardinality: '0..8', direction: 'downward' },
 ]);
