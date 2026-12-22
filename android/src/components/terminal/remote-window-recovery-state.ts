@@ -58,96 +58,107 @@ export function resolveRemoteWindowLivenessProbeDelayMs(
 }
 
 interface RemoteWindowRecoveryDecisionRule {
-  readonly when: (signal: RemoteWindowRecoverySignal) => boolean;
-  readonly resolve: (signal: RemoteWindowRecoverySignal) => RemoteWindowRecoveryDecision;
+  readonly when?: Record<string, unknown>;
+  readonly result: Record<string, unknown>;
 }
+
+const REMOTE_WINDOW_RECOVERY_IDLE_RESET_TRUE = {
+  phase: 'idle',
+  delayMs: null,
+  fallbackToSmooth: false,
+  resetAttempt: true,
+  retryNow: false,
+};
+const REMOTE_WINDOW_RECOVERY_IDLE_RESET_FALSE = {
+  phase: 'idle',
+  delayMs: null,
+  fallbackToSmooth: false,
+  resetAttempt: false,
+  retryNow: false,
+};
+const REMOTE_WINDOW_RECOVERY_IDLE_RETRY_NOW = {
+  phase: 'idle',
+  delayMs: null,
+  fallbackToSmooth: false,
+  resetAttempt: true,
+  retryNow: true,
+};
+
+const REMOTE_WINDOW_RECOVERY_IS_SYNC = { $eq: [{ $get: 'type' }, 'sync'] };
+const REMOTE_WINDOW_RECOVERY_ATTEMPT = {
+  $if: [REMOTE_WINDOW_RECOVERY_IS_SYNC, { $get: 'attempt' }, 0],
+};
 
 // @table:decisions module=remote_window_recovery_state object=RemoteWindowOverlay
 export const REMOTE_WINDOW_RECOVERY_DECISION_TABLE: readonly RemoteWindowRecoveryDecisionRule[] = Object.freeze<readonly RemoteWindowRecoveryDecisionRule[]>([
   {
-    when: (signal) => !signal.locked || signal.streamStatus === 'streaming',
-    resolve: () => ({
-      phase: 'idle',
-      delayMs: null,
-      fallbackToSmooth: false,
-      resetAttempt: true,
-      retryNow: false,
-    }),
+    when: { $or: [{ $not: { $get: 'locked' } }, { $eq: [{ $get: 'streamStatus' }, 'streaming'] }] },
+    result: REMOTE_WINDOW_RECOVERY_IDLE_RESET_TRUE,
   },
   {
-    when: (signal) => signal.streamStatus !== 'error',
-    resolve: () => ({
-      phase: 'idle',
-      delayMs: null,
-      fallbackToSmooth: false,
-      resetAttempt: false,
-      retryNow: false,
-    }),
+    when: { $ne: [{ $get: 'streamStatus' }, 'error'] },
+    result: REMOTE_WINDOW_RECOVERY_IDLE_RESET_FALSE,
   },
   {
-    when: (signal) => signal.type !== 'sync' && signal.hasSession && signal.transportReady !== false,
-    resolve: () => ({
-      phase: 'idle',
-      delayMs: null,
-      fallbackToSmooth: false,
-      resetAttempt: true,
-      retryNow: true,
-    }),
+    when: {
+      $and: [
+        { $ne: [{ $get: 'type' }, 'sync'] },
+        { $get: 'hasSession' },
+        { $ne: [{ $get: 'transportReady' }, false] },
+      ],
+    },
+    result: REMOTE_WINDOW_RECOVERY_IDLE_RETRY_NOW,
   },
   {
-    when: (signal) => signal.type !== 'sync',
-    resolve: () => ({
-      phase: 'idle',
-      delayMs: null,
-      fallbackToSmooth: false,
-      resetAttempt: false,
-      retryNow: false,
-    }),
+    when: { $ne: [{ $get: 'type' }, 'sync'] },
+    result: REMOTE_WINDOW_RECOVERY_IDLE_RESET_FALSE,
   },
   {
-    when: (signal) => !signal.hasSession,
-    resolve: () => ({
-      phase: 'idle',
-      delayMs: null,
-      fallbackToSmooth: false,
-      resetAttempt: false,
-      retryNow: false,
-    }),
+    when: { $not: { $get: 'hasSession' } },
+    result: REMOTE_WINDOW_RECOVERY_IDLE_RESET_FALSE,
   },
   {
-    when: (signal) => signal.type === 'sync' && (signal.transportReady === false || !signal.online),
-    resolve: () => ({
+    when: {
+      $and: [
+        REMOTE_WINDOW_RECOVERY_IS_SYNC,
+        { $or: [{ $eq: [{ $get: 'transportReady' }, false] }, { $not: { $get: 'online' } }] },
+      ],
+    },
+    result: {
       phase: 'awaiting-online',
       delayMs: null,
       fallbackToSmooth: false,
       resetAttempt: false,
       retryNow: false,
-    }),
+    },
   },
   {
-    when: (signal) => signal.type === 'sync' && signal.attempt >= REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS,
-    resolve: () => ({
+    when: {
+      $and: [
+        REMOTE_WINDOW_RECOVERY_IS_SYNC,
+        { $gte: [REMOTE_WINDOW_RECOVERY_ATTEMPT, REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS] },
+      ],
+    },
+    result: {
       phase: 'exhausted',
       delayMs: null,
       fallbackToSmooth: false,
       resetAttempt: false,
       retryNow: false,
-    }),
+    },
   },
   {
-    when: () => true,
-    resolve: (signal) => {
-      const attempt = signal.type === 'sync' ? signal.attempt : 0;
-      const delayMs = REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS[
-        Math.min(attempt, REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS.length - 1)
-      ] ?? 4000;
-      return {
-        phase: 'backoff-scheduled',
-        delayMs,
-        fallbackToSmooth: false,
-        resetAttempt: false,
-        retryNow: false,
-      };
+    result: {
+      phase: 'backoff-scheduled',
+      delayMs: {
+        $index: [
+          REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS,
+          { $min: [REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS.length - 1, { $max: [0, REMOTE_WINDOW_RECOVERY_ATTEMPT] }] },
+        ],
+      },
+      fallbackToSmooth: false,
+      resetAttempt: false,
+      retryNow: false,
     },
   },
 ]);
@@ -159,8 +170,11 @@ export const REMOTE_WINDOW_RECOVERY_DECISION_TABLE: readonly RemoteWindowRecover
 export function reduceRemoteWindowRecoveryDecision(
   signal: RemoteWindowRecoverySignal,
 ): RemoteWindowRecoveryDecision {
-  return evalNetworkWasm<RemoteWindowRecoverySignal, RemoteWindowRecoveryDecision>(
-    'android_remote_window_recovery_decide',
-    signal,
-  );
+  return evalNetworkWasm<
+    { input: RemoteWindowRecoverySignal; rules: readonly RemoteWindowRecoveryDecisionRule[] },
+    RemoteWindowRecoveryDecision
+  >('android_remote_window_recovery_decide', {
+    input: signal,
+    rules: REMOTE_WINDOW_RECOVERY_DECISION_TABLE,
+  });
 }

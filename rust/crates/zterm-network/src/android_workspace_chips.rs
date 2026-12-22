@@ -320,43 +320,10 @@ fn decide_state_fact_unique(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<
     .map_err(|err| err.to_string())
 }
 
-fn recovery_decision(phase: &str, delay_ms: Value, reset_attempt: bool, retry_now: bool) -> Value {
-    json!({
-        "phase": phase,
-        "delayMs": delay_ms,
-        "fallbackToSmooth": false,
-        "resetAttempt": reset_attempt,
-        "retryNow": retry_now,
-    })
-}
-
-fn decide_remote_window_recovery(_: &AndroidWorkspaceColdPolicy, s: Value) -> Result<Value, String> {
-    let locked = jb(&s, "locked");
-    let status = js(&s, "streamStatus");
-    let has_session = jb(&s, "hasSession");
-    let transport_ready = s.get("transportReady").and_then(Value::as_bool);
-    let transport_not_false = transport_ready != Some(false);
-    let transport_false = transport_ready == Some(false);
-    let online = jb(&s, "online");
-    let attempt = ji(&s, "attempt").max(0) as usize;
-    let signal_type = js(&s, "type");
-    let is_sync = signal_type == "sync";
-    let delays = [80.0, 250.0, 600.0, 1200.0, 2500.0, 4000.0, 6000.0, 8000.0];
-    let delay_ms = delays[attempt.min(delays.len().saturating_sub(1))];
-    let backoff = recovery_decision("backoff-scheduled", json!(delay_ms), false, false);
-    let outcome = (!locked || status == "streaming")
-        .then(|| recovery_decision("idle", Value::Null, true, false))
-        .unwrap_or_else(|| (status != "error").then(|| recovery_decision("idle", Value::Null, false, false))
-            .unwrap_or_else(|| (!is_sync && has_session && transport_not_false)
-                .then(|| recovery_decision("idle", Value::Null, true, true))
-                .unwrap_or_else(|| (!is_sync).then(|| recovery_decision("idle", Value::Null, false, false))
-                    .unwrap_or_else(|| (!has_session).then(|| recovery_decision("idle", Value::Null, false, false))
-                        .unwrap_or_else(|| (is_sync && (transport_false || !online))
-                            .then(|| recovery_decision("awaiting-online", Value::Null, false, false))
-                            .unwrap_or_else(|| (is_sync && attempt >= 8)
-                                .then(|| recovery_decision("exhausted", Value::Null, false, false))
-                                .unwrap_or_else(|| backoff.clone())))))));
-    Ok(outcome)
+fn decide_remote_window_recovery(_: &AndroidWorkspaceColdPolicy, request: Value) -> Result<Value, String> {
+    let context = request["input"].clone();
+    let rules = request["rules"].clone();
+    policy_table::pick_rule(&context, &rules).ok_or_else(|| "remote-window-recovery-no-rule".to_string())
 }
 
 fn decide_focus(_: &AndroidWorkspaceColdPolicy, f: Value) -> Result<Value, String> {

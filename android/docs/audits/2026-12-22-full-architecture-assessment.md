@@ -67,6 +67,12 @@
 - `android/scripts/run-terminal-contracts.mjs` 保留的 `terminal-buffer-replay.evidence.test.ts` 依赖 `android/evidence/daemon-mirror` 证据目录；worktree 无证据时会失败（环境依赖，不是代码回归）。
 - `android/docs/wiki/mainline-source.md` / `mainline-call-map.json` 仍有少量已删除路径标签（truth 测试只校验结构，不会自动报 stale label）；建议由 wiki 生成脚本重建。
 
+## 审计后的第一批修复
+
+- 已将 `android_remote_window_recovery_decide` 改为 `policy_table::pick_rule` + TS 纯数据规则表，消除 `android_workspace_chips.rs` 中恢复状态机 `.then/.unwrap_or_else` 嵌套分支。
+- `policy_table` 新增 `$index` 能力与单测，覆盖 backoff 延迟按 attempt 查表。
+- 新增 zero-handwritten-policy ratchet gate（`scripts/check-zero-handwritten-policy.mjs` + baseline JSON）并纳入 `pnpm run verify:local`；当前基线 58 个芯片文件、995 个 tokens，新增策略直接失败。
+
 ## 验证证据
 
 - `pnpm --dir android run type-check`：通过。

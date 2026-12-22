@@ -24,11 +24,16 @@
 
 - `run_transition(context, table)`：按 `on` / `from` / `when` 选首行，支持 `matched` 覆盖与声明式 `effects`。
 - `pick_rule(context, rules)`：按 `when` 选首条规则并求值 `result`。
-- 表达式：`$get/$eq/$ne/$and/$or/$not/$if/$gt/$gte/$lt/$lte/$add/$sub/$max/$min/$floor/$len/$notEmpty/$firstNonEmptyString/$firstPositiveNumber/$firstNonNull/$contains/$containsField/$mapField/$take/$concat/$str`。
+- 表达式：`$get/$eq/$ne/$and/$or/$not/$if/$gt/$gte/$lt/$lte/$add/$sub/$max/$min/$floor/$len/$index/$notEmpty/$firstNonEmptyString/$firstPositiveNumber/$firstNonNull/$contains/$containsField/$mapField/$take/$concat/$str`。
 - 效果：`set`（含 `omitNullKeys`）、`merge`、`delete`、`pushUnique`、`arrayUpsert`、`arrayUpdateOnly`、`arrayToggle`、`when`。
 - `defaults`：在首行匹配前为缺失/null 路径填充冷表默认值。
 
 所有 7 个芯片函数现在只负责取请求/调用引擎/组装输出，不再包含 `if`、`match`、`.then`、`.or_else` 或事件分支逻辑。策略改动只需改 TS 冷表，Rust 引擎与芯片无需变化。
+
+## 后续加固（2026-12-22 架构审计后）
+
+- `android_remote_window_recovery_decide` 已改为 `policy_table::pick_rule`：恢复状态机规则改为 `remote-window-recovery-state.ts` 的纯数据 `REMOTE_WINDOW_RECOVERY_DECISION_TABLE`，Rust 不再手写恢复分支；`policy_table` 新增 `$index` 表达式支持 backoff 延迟查表。
+- 新增 `scripts/check-zero-handwritten-policy.mjs` 与 `scripts/policy-zero-handwritten-baseline.json`：扫描所有 `@chip:circuit-pure` Rust 文件的 `.then(`、`.or_else(`、`unwrap_or_else(`、`if`、`match`，纳入 `verify:local`，任何新增手写策略立即失败；存量基线只降不升，后续按文件逐批清除。
 
 ## 验证
 
