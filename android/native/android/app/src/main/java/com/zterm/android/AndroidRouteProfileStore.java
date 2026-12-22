@@ -40,7 +40,8 @@ final class AndroidRouteProfileStore {
 
     void recordSuccess(String targetKey, String path, String endpoint,
                        long rttMs, long networkEpoch, long nowMs) {
-        if (targetKey == null || path == null || path.isEmpty()) {
+        if (!AndroidRouteProfilePolicy.isValidEntry(
+                targetKey != null, path != null, path == null || path.isEmpty())) {
             return;
         }
         profilesByTarget.put(
@@ -50,7 +51,7 @@ final class AndroidRouteProfileStore {
         FailureBucket bucket = failuresByTarget.get(targetKey);
         if (bucket != null) {
             synchronized (bucket) {
-                if (bucket.networkEpoch == networkEpoch) {
+                if (!AndroidRouteProfilePolicy.shouldResetBucket(bucket.networkEpoch == networkEpoch)) {
                     bucket.failedAtByPath.remove(path);
                 }
             }
@@ -58,12 +59,13 @@ final class AndroidRouteProfileStore {
     }
 
     void recordFailure(String targetKey, String path, long networkEpoch, long nowMs) {
-        if (targetKey == null || path == null || path.isEmpty()) {
+        if (!AndroidRouteProfilePolicy.isValidEntry(
+                targetKey != null, path != null, path == null || path.isEmpty())) {
             return;
         }
         FailureBucket bucket = failuresByTarget.computeIfAbsent(targetKey, key -> new FailureBucket());
         synchronized (bucket) {
-            if (bucket.networkEpoch != networkEpoch) {
+            if (AndroidRouteProfilePolicy.shouldResetBucket(bucket.networkEpoch == networkEpoch)) {
                 bucket.failedAtByPath.clear();
                 bucket.networkEpoch = networkEpoch;
             }
@@ -79,19 +81,18 @@ final class AndroidRouteProfileStore {
     }
 
     boolean hasRecentFailure(String targetKey, String path, long networkEpoch, long nowMs) {
-        if (targetKey == null || path == null) {
-            return false;
-        }
-        FailureBucket bucket = failuresByTarget.get(targetKey);
+        FailureBucket bucket = targetKey == null || path == null ? null : failuresByTarget.get(targetKey);
         if (bucket == null) {
             return false;
         }
         synchronized (bucket) {
-            if (bucket.networkEpoch != networkEpoch) {
-                return false;
-            }
             Long failedAt = bucket.failedAtByPath.get(path);
-            return failedAt != null && (nowMs - failedAt) < ROUTE_FAILURE_TTL_MS;
+            boolean ttlElapsed = failedAt != null && (nowMs - failedAt) >= ROUTE_FAILURE_TTL_MS;
+            return AndroidRouteProfilePolicy.hasRecentFailure(
+                true,
+                bucket.networkEpoch == networkEpoch,
+                failedAt != null,
+                ttlElapsed);
         }
     }
 
