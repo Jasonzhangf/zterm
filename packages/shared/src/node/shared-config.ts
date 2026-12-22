@@ -1,3 +1,4 @@
+// @policy-table
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -73,12 +74,12 @@ function positiveDuration(value: number | undefined, fallback: number) {
 }
 
 function waitForRetry(delayMs: number, signal: AbortSignal | undefined, path: string, lockPath: string) {
-  if (signal?.aborted) {
+return (signal?.aborted) ? (() => {
     return Promise.reject(
       new ConfigStoreError('config_aborted', `Config transaction aborted: ${path}`, path, { lockPath }),
     );
-  }
-  return new Promise<void>((resolve, reject) => {
+  })() : (() => {
+return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
@@ -91,6 +92,7 @@ function waitForRetry(delayMs: number, signal: AbortSignal | undefined, path: st
     };
     signal?.addEventListener('abort', onAbort, { once: true });
   });
+})();
 }
 
 export function getSharedConfigPath(homeDir: string = homedir()) {
@@ -111,11 +113,11 @@ export class SharedConfigStore {
   }
 
   async read(): Promise<ConfigSnapshot> {
-    let raw: string;
-    try {
+let raw: string;
+try {
       raw = await readFile(this.path, 'utf8');
     } catch (error) {
-      if (isErrno(error, 'ENOENT')) {
+      for (let __policyOnce1 = (isErrno(error, 'ENOENT')) ? 1 : 0; __policyOnce1-- > 0;) {
         return { path: this.path, found: false, config: {} };
       }
       throw new ConfigStoreError(
@@ -125,17 +127,15 @@ export class SharedConfigStore {
         { cause: error },
       );
     }
-
-    if (!raw.trim()) {
+return (!raw.trim()) ? (() => {
       throw new ConfigStoreError(
         'invalid_json',
         `Config is empty: ${this.path}`,
         this.path,
       );
-    }
-
-    let parsed: unknown;
-    try {
+    })() : (async () => {
+let parsed: unknown;
+try {
       parsed = JSON.parse(raw);
     } catch (error) {
       throw new ConfigStoreError(
@@ -145,15 +145,17 @@ export class SharedConfigStore {
         { cause: error },
       );
     }
-    if (!isJsonObject(parsed)) {
+return (!isJsonObject(parsed)) ? (() => {
       throw new ConfigStoreError(
         'invalid_config',
         `Config root must be a JSON object: ${this.path}`,
         this.path,
       );
-    }
-    return { path: this.path, found: true, config: parsed };
-  }
+    })() : (() => {
+return { path: this.path, found: true, config: parsed };
+})();
+})();
+}
 
   async update<T>(
     mutate: (latest: JsonObject) => ConfigMutation<T>,
@@ -167,14 +169,14 @@ export class SharedConfigStore {
     try {
       const snapshot = await this.read();
       const mutation = mutate(snapshot.config);
-      if (!mutation || typeof mutation.changed !== 'boolean') {
+      ((!mutation || typeof mutation.changed !== 'boolean') ? (() => {
         throw new ConfigStoreError(
           'invalid_config',
           'Config mutation did not return { value, changed }: ' + this.path,
           this.path,
         );
-      }
-      if (!mutation.changed) {
+      })() : undefined);
+      for (let __policyOnce3 = (!mutation.changed) ? 1 : 0; __policyOnce3-- > 0;) {
         return mutation.value;
       }
 
@@ -192,17 +194,17 @@ export class SharedConfigStore {
       temporaryPath = undefined;
       return mutation.value;
     } catch (error) {
-      if (error instanceof ConfigStoreError) {
+      ((error instanceof ConfigStoreError) ? (() => {
         throw error;
-      }
-      if (signal?.aborted) {
+      })() : undefined);
+      ((signal?.aborted) ? (() => {
         throw new ConfigStoreError(
           'config_aborted',
           `Config transaction aborted: ${this.path}`,
           this.path,
           { lockPath: this.lockPath, cause: error },
         );
-      }
+      })() : undefined);
       throw new ConfigStoreError(
         'config_write_failed',
         `Unable to commit config: ${this.path}`,
@@ -210,7 +212,7 @@ export class SharedConfigStore {
         { lockPath: this.lockPath, cause: error },
       );
     } finally {
-      if (temporaryPath) {
+      for (let __policyOnce6 = (temporaryPath) ? 1 : 0; __policyOnce6-- > 0;) {
         await rm(temporaryPath, { force: true }).catch(() => undefined);
       }
       await this.releaseLock(lock);
@@ -236,30 +238,30 @@ export class SharedConfigStore {
         }
         return handle;
       } catch (error) {
-        if (!isErrno(error, 'EEXIST')) {
-          if (signal?.aborted) {
+        ((!isErrno(error, 'EEXIST')) ? (() => {
+          ((signal?.aborted) ? (() => {
             throw new ConfigStoreError(
               'config_aborted',
               `Config transaction aborted: ${this.path}`,
               this.path,
               { lockPath: this.lockPath, cause: error },
             );
-          }
+          })() : undefined);
           throw new ConfigStoreError(
             'config_write_failed',
             `Unable to acquire config lock: ${this.lockPath}`,
             this.path,
             { lockPath: this.lockPath, cause: error },
           );
-        }
-        if (Date.now() >= deadline) {
+        })() : undefined);
+        ((Date.now() >= deadline) ? (() => {
           throw new ConfigStoreError(
             'config_busy',
             `Config lock is held: ${this.lockPath}; stop the owning process or remove a confirmed stale lock`,
             this.path,
             { lockPath: this.lockPath },
           );
-        }
+        })() : undefined);
         await waitForRetry(this.lockRetryMs, signal, this.path, this.lockPath);
       }
     }

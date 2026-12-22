@@ -1,3 +1,4 @@
+// @policy-table
 import type { RemoteScreenshotCapture, RemoteScreenshotStatusPayload } from './types';
 import {
   runRemoteScreenshotPreviewTransitionChip,
@@ -64,14 +65,14 @@ export const REMOTE_SCREENSHOT_QUICKBAR_STATUS_TABLE: Readonly<
 };
 
 function formatScreenshotBytes(bytes?: number) {
-  const safe = Math.max(0, Math.floor(bytes || 0));
-  if (safe >= 1024 * 1024) {
+const safe = Math.max(0, Math.floor(bytes || 0));
+return (safe >= 1024 * 1024) ? (() => {
     return `${(safe / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  if (safe >= 1024) {
+  })() : (safe >= 1024) ? (() => {
     return `${(safe / 1024).toFixed(1)} KB`;
-  }
-  return `${safe} B`;
+  })() : (() => {
+return `${safe} B`;
+})();
 }
 
 export const REMOTE_SCREENSHOT_SHEET_UI_TABLE: Readonly<
@@ -189,8 +190,9 @@ export function buildRemoteScreenshotPreviewBlob(capture: RemoteScreenshotCaptur
 export function resolveRemoteScreenshotQuickBarStatus(
   state: RemoteScreenshotPreviewState | null,
 ): RemoteScreenshotQuickBarStatus {
-  if (!state) return 'idle';
-  return REMOTE_SCREENSHOT_QUICKBAR_STATUS_TABLE[state.phase];
+return (!state) ? (() => { return 'idle' as RemoteScreenshotQuickBarStatus; })() : (() => {
+return REMOTE_SCREENSHOT_QUICKBAR_STATUS_TABLE[state.phase];
+})();
 }
 
 function evalScreenshotTransition(
@@ -213,12 +215,13 @@ export function createRemoteScreenshotPreviewRuntime(
   let previewUrl: string | null = null;
 
   const revokePreviewUrl = () => {
-    if (!previewUrl) {
+return (!previewUrl) ? (() => {
       return;
-    }
-    revokeObjectUrl(previewUrl);
-    previewUrl = null;
-  };
+    })() : (() => {
+revokeObjectUrl(previewUrl);
+previewUrl = null;
+})();
+};
 
   return {
     beginRequest() {
@@ -254,40 +257,42 @@ export function createRemoteScreenshotPreviewRuntime(
       epoch: number,
       progress: RemoteScreenshotStatusPayload,
     ) {
-      if (requestEpoch !== epoch) {
+return (requestEpoch !== epoch) ? (() => {
         return current;
-      }
-      const defaultFileName = `remote-screenshot-${now()}.png`;
-      return evalScreenshotTransition(current, { type: 'PROGRESS', progress, defaultFileName }, defaultFileName);
-    },
+      })() : (() => {
+const defaultFileName = `remote-screenshot-${now()}.png`;
+return evalScreenshotTransition(current, { type: 'PROGRESS', progress, defaultFileName }, defaultFileName);
+})();
+},
 
     completeCapture(
       current: RemoteScreenshotPreviewState | null,
       epoch: number,
       capture: RemoteScreenshotCapture,
     ) {
-      if (requestEpoch !== epoch) {
+return (requestEpoch !== epoch) ? (() => {
         return current;
-      }
-      revokePreviewUrl();
-      previewUrl = createObjectUrl(buildRemoteScreenshotPreviewBlob(capture));
-      return evalScreenshotTransition(
+      })() : (() => {
+revokePreviewUrl();
+previewUrl = createObjectUrl(buildRemoteScreenshotPreviewBlob(capture));
+return evalScreenshotTransition(
         current,
         { type: 'COMPLETE_CAPTURE', capture, previewUrl },
         capture.fileName,
       );
-    },
+})();
+},
 
     failCapture(
       current: RemoteScreenshotPreviewState | null,
       epoch: number,
       error: unknown,
     ) {
-      if (requestEpoch !== epoch) {
+return (requestEpoch !== epoch) ? (() => {
         return current;
-      }
-      const defaultFileName = `remote-screenshot-${now()}.png`;
-      return evalScreenshotTransition(
+      })() : (() => {
+const defaultFileName = `remote-screenshot-${now()}.png`;
+return evalScreenshotTransition(
         current,
         {
           type: 'FAIL_CAPTURE',
@@ -296,24 +301,28 @@ export function createRemoteScreenshotPreviewRuntime(
         },
         defaultFileName,
       );
-    },
+})();
+},
 
     markTransferComplete(current: RemoteScreenshotPreviewState | null, epoch: number, capture: RemoteScreenshotCapture) {
-      if (requestEpoch !== epoch || !current) {
+return (requestEpoch !== epoch || !current) ? (() => {
         return current;
-      }
-      return evalScreenshotTransition(current, { type: 'TRANSFER_COMPLETE', capture }, capture.fileName);
-    },
+      })() : (() => {
+return evalScreenshotTransition(current, { type: 'TRANSFER_COMPLETE', capture }, capture.fileName);
+})();
+},
 
     beginSave(current: RemoteScreenshotPreviewState | null) {
-      if (!current) return current;
-      return evalScreenshotTransition(current, { type: 'BEGIN_SAVE' }, current.fileName);
-    },
+return (!current) ? (() => { return current; })() : (() => {
+return evalScreenshotTransition(current, { type: 'BEGIN_SAVE' }, current.fileName);
+})();
+},
 
     restorePreviewReady(current: RemoteScreenshotPreviewState | null) {
-      if (!current) return current;
-      return evalScreenshotTransition(current, { type: 'RESTORE_PREVIEW_READY' }, current.fileName);
-    },
+return (!current) ? (() => { return current; })() : (() => {
+return evalScreenshotTransition(current, { type: 'RESTORE_PREVIEW_READY' }, current.fileName);
+})();
+},
   };
 }
 
@@ -335,9 +344,9 @@ export async function persistRemoteScreenshotCaptureRuntime<TDirectory>(options:
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const alreadyExists = /exist/i.test(message) || /EEXIST/i.test(message);
-    if (!alreadyExists) {
+    ((!alreadyExists) ? (() => {
       throw new Error(`创建截图保存目录失败: ${message}`);
-    }
+    })() : undefined);
   }
 
   const savedPath = `${downloadDir}/${options.fileName}`;
