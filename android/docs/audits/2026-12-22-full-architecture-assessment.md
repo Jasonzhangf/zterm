@@ -98,3 +98,9 @@
 - **死导出清理**：`packages/shared/src/terminal/performance-trace.ts` 仅剩测试引用、无生产消费者，已删除文件、package export、对应测试与多 pane 测试中的孤立断言；同步清理 module/resource registry、mainline call map、`mainline-source.md` 与生成 HTML 中的 `PerformanceTrace` 节点/引用，确认 `bridge-url.ts`、`terminal/visible-range.ts`、`workspace/terminal-tab-wizard.tsx` 均有生产消费者，保留为公共契约。
 - **Wiki 生成器修复**：`android/scripts/build-function-wiki.mjs` 支持 mermaid `-. "label" .->` 虚线标注边，`docs:function-wiki` 可正常重建 `mainline-source.html`。
 - **P2 vendor SDK 探针**：`android/scripts/ensure-dagpipe-sdk.sh` 在链接前校验 `src/ontology/operators.rs` 含 `clamp_f64`（AppSDK v0.1.0031+）；旧 SDK 会明确报错并拒绝复用。本机 `~/.local/share/dagpipe/sdk` 已同步到当前 AppSDK dagpipe 源码，脚本实测通过；伪旧 SDK 实测 exit 1。
+
+
+## P2 测试合同清单收尾（2026-12-22）
+
+- `android/scripts/run-terminal-contracts.mjs` 清理 25 条已随 daemon Rust 化/文件改名而物理不存在的测试路径；剩余 30 条合同测试路径均已核对存在。
+- `android/src/lib/terminal-buffer-replay.evidence.test.ts` 改为 `describe.skipIf(!replayRoot)`：worktree/CI 无 `android/evidence/daemon-mirror` 证据目录时 8 个 case 明确 skip，不再模块加载即抛错；本机有完整证据时仍照常执行。
