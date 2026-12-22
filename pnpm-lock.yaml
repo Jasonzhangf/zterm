@@ -274,6 +274,9 @@ importers:
       '@zterm/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
+      '@zterm/shared':
+        specifier: workspace:*
+        version: link:../shared
       typescript:
         specifier: ^5.4.0
         version: 5.9.3

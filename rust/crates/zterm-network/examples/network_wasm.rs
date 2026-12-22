@@ -258,7 +258,7 @@ use zterm_network::shared_remote_window_chips::{
     DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, SharedRemoteWindowValueRequest,
 };
 use zterm_network::host_chips::{
-    host_ios_native_host_admit_bridges_chips, host_windows_remote_access_client_chips, host_windows_workspace_target_admit_chips,
+    host_ios_bridge_binding_chips, host_ios_native_host_admit_bridges_chips, host_windows_remote_access_client_chips, host_windows_workspace_target_admit_chips,
     DEFAULT_HOST_COLD_POLICY, HostValueRequest,
 };
 use zterm_network::android_terminal_chips::{
@@ -2894,6 +2894,11 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "shared_remote_window_virtual_display_validation" => {
             let r: SharedRemoteWindowValueRequest = parse(req)?;
             let out: serde_json::Value = shared_remote_window_virtual_display_validation_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "ios_host_bind_adapter" => {
+            let r: HostValueRequest = parse(req)?;
+            let out: serde_json::Value = host_ios_bridge_binding_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-network wasm op: {other}")),

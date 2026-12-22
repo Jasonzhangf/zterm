@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@zterm/runtime-contracts": "workspace:*",
+    "@zterm/shared": "workspace:*",
     "typescript": "^5.4.0"
   }
 }

@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, type CompositeChip } from '@zterm/runtime-contracts';
+import { evalNetworkWasm } from '@zterm/shared/remote-window/zterm-network-wasm';
 
 export interface IosBridgeEndpointPair<B, T> {
   readonly bridge: B;
@@ -17,33 +17,20 @@ export const IOS_BRIDGE_BINDING_POLICY: IosBridgeBindingPolicy = Object.freeze({
 
 type AnyPair = IosBridgeEndpointPair<unknown, unknown>;
 
-export const IOS_BRIDGE_BINDING_CHIP: CompositeChip<
+interface WasmIosHostChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
+
+export const IOS_BRIDGE_BINDING_CHIP: WasmIosHostChip<
   IosBridgeBindingPolicy,
   AnyPair,
   AnyPair
-> = bindTypedChips('ios_host.bind_adapter', 'raw_pair', 'verified_pair', [
-  chip(
-    'verify_webview_bridge',
-    'raw_pair',
-    'bridge_checked',
-    'Pure',
-    (policy: IosBridgeBindingPolicy, pair: AnyPair) => {
-      if (!pair || typeof pair.bridge !== 'object' || pair.bridge === null) {
-        throw new TypeError(policy.missingBridgeMessage);
-      }
-      return pair;
-    },
-  ),
-  chip(
-    'verify_host_transport',
-    'bridge_checked',
-    'verified_pair',
-    'Pure',
-    (policy: IosBridgeBindingPolicy, pair: AnyPair) => {
-      if (typeof pair.transport !== 'object' || pair.transport === null) {
-        throw new TypeError(policy.missingTransportMessage);
-      }
-      return pair;
-    },
-  ),
-]);
+> = {
+  run(table, input) {
+    evalNetworkWasm<{ table: IosBridgeBindingPolicy; input: AnyPair }, unknown>(
+      'ios_host_bind_adapter',
+      { table, input },
+    );
+    return input;
+  },
+};
