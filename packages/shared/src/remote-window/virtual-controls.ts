@@ -1,5 +1,5 @@
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
-import { decideRow } from '../fsm/table-engine';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type VirtualControlDragMode = 'immediate-drag' | 'long-press-drag' | 'widget-local';
 
@@ -908,7 +908,10 @@ export const VIRTUAL_CONTROL_TAP_ACTION_TABLE: readonly VirtualControlTapActionR
 export function resolveVirtualControlTapAction(
   widget: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'>,
 ): VirtualControlTapActionKind {
-  return decideRow(VIRTUAL_CONTROL_TAP_ACTION_TABLE, (row) => row.when(widget), 'ordered').action;
+  return evalNetworkWasm<{ table: typeof VIRTUAL_CONTROL_TAP_ACTION_TABLE; input: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'> }, { action: VirtualControlTapActionKind }>(
+    'shared_remote_window_virtual_control_tap_action',
+    { table: VIRTUAL_CONTROL_TAP_ACTION_TABLE, input: widget },
+  ).action;
 }
 
 const VALID_KINDS = new Set<VirtualControlKind>([
@@ -1319,7 +1322,10 @@ export function resolveVirtualControlDragMode(facts: {
   isDragHandle: boolean;
   isScrollZone?: boolean;
 }): VirtualControlDragMode {
-  return decideRow(VIRTUAL_CONTROL_DRAG_POLICY_TABLE, (row) => row.when(facts), 'ordered').mode;
+  return evalNetworkWasm<{ table: typeof VIRTUAL_CONTROL_DRAG_POLICY_TABLE; input: typeof facts }, { mode: VirtualControlDragMode }>(
+    'shared_remote_window_virtual_control_drag_mode',
+    { table: VIRTUAL_CONTROL_DRAG_POLICY_TABLE, input: facts },
+  ).mode;
 }
 
 const VIRTUAL_CONTROLS_STORAGE_TABLE = createStorageSchemaTable({

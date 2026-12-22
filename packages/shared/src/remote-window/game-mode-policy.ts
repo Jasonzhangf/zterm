@@ -1,5 +1,5 @@
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowInputEventPayload } from '../connection/protocol';
 
 export type RemoteWindowPlayoutPath = 'lan' | 'tailscale' | 'p2p' | 'relay' | 'unknown';
@@ -116,7 +116,10 @@ export function resolveGameModePolicy(
   gameMode: boolean,
   pathKind: RemoteWindowPlayoutPath = 'unknown',
 ): GameModePolicyDecision {
-  return l0TableDecide(GAME_MODE_PROFILE_RULES, { gameMode, pathKind }).decision;
+  return evalNetworkWasm<{ table: typeof GAME_MODE_PROFILE_RULES; input: { gameMode: boolean; pathKind: RemoteWindowPlayoutPath } }, GameModePolicyDecision>(
+    'shared_remote_window_game_mode_profile',
+    { table: GAME_MODE_PROFILE_RULES, input: { gameMode, pathKind } },
+  );
 }
 
 export interface GameModeCapturePolicy {
@@ -146,7 +149,10 @@ const GAME_MODE_CAPTURE_POLICY_RULES = Object.freeze([
 ]);
 
 export function resolveGameModeCapturePolicy(gameMode: boolean): GameModeCapturePolicy {
-  return l0TableDecide(GAME_MODE_CAPTURE_POLICY_RULES, { gameMode }).policy;
+  return evalNetworkWasm<{ table: typeof GAME_MODE_CAPTURE_POLICY_RULES; input: { gameMode: boolean } }, GameModeCapturePolicy>(
+    'shared_remote_window_game_mode_capture_policy',
+    { table: GAME_MODE_CAPTURE_POLICY_RULES, input: { gameMode } },
+  );
 }
 
 export function readClientTargetDisplayPixels(): { widthPx: number; heightPx: number } | null {
@@ -174,33 +180,10 @@ export function resolveGameModeCaptureBounds(options: {
   targetDisplayWidthPx: number | null;
   targetDisplayHeightPx: number | null;
 }): { width: number; height: number } {
-  const reqW = Math.max(2, Math.round(options.requestedWidth));
-  const reqH = Math.max(2, Math.round(options.requestedHeight));
-  const policy = resolveGameModeCapturePolicy(options.gameMode);
-  if (!policy.capToTargetDisplay) {
-    return { width: reqW, height: reqH };
-  }
-  const dispW = options.targetDisplayWidthPx;
-  const dispH = options.targetDisplayHeightPx;
-  if (
-    typeof dispW !== 'number'
-    || typeof dispH !== 'number'
-    || !Number.isFinite(dispW)
-    || !Number.isFinite(dispH)
-    || dispW <= 0
-    || dispH <= 0
-  ) {
-    return { width: reqW, height: reqH };
-  }
-  const reqLandscape = reqW >= reqH;
-  const dispLandscape = dispW >= dispH;
-  const boxW = reqLandscape === dispLandscape ? dispW : dispH;
-  const boxH = reqLandscape === dispLandscape ? dispH : dispW;
-  const scale = Math.min(1, boxW / reqW, boxH / reqH);
-  return {
-    width: Math.max(320, Math.round(reqW * scale) & ~1),
-    height: Math.max(240, Math.round(reqH * scale) & ~1),
-  };
+  return evalNetworkWasm<{ table: typeof GAME_MODE_CAPTURE_POLICY_RULES; input: typeof options }, { width: number; height: number }>(
+    'shared_remote_window_game_mode_capture_bounds',
+    { table: GAME_MODE_CAPTURE_POLICY_RULES, input: options },
+  );
 }
 
 export const REMOTE_WINDOW_GAME_MODE_STORAGE_KEY = 'zterm:remote-window-game-mode:v1';
@@ -290,38 +273,14 @@ export function normalizeGamepadAxis(value: number | undefined, invertY: boolean
   return Math.max(-32768, Math.round(oriented * 32768));
 }
 
-function normalizeTriggerValue(button: WebGamepadButtonLike | undefined): number {
-  if (!button) return 0;
-  const raw = typeof button.value === 'number' && Number.isFinite(button.value)
-    ? button.value
-    : button.pressed ? 1 : 0;
-  return Math.max(0, Math.min(255, Math.round(Math.max(0, Math.min(1, raw)) * 255)));
-}
-
 export function projectWebGamepadToInputEvent(
   gamepad: WebGamepadLike,
   padIndexOverride?: number,
 ): RemoteGamepadInputEvent {
-  let buttons = 0;
-  for (const mapping of STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP) {
-    const btn = gamepad.buttons[mapping.index];
-    if (btn && (btn.pressed || (typeof btn.value === 'number' && btn.value > 0.5))) {
-      buttons |= mapping.mask;
-    }
-  }
-  const padIndex = Math.max(0, Math.min(3, Math.trunc(padIndexOverride ?? gamepad.index ?? 0)));
-  return {
-    kind: 'gamepad',
-    padIndex,
-    connected: gamepad.connected !== false,
-    buttons,
-    leftTrigger: normalizeTriggerValue(gamepad.buttons[6]),
-    rightTrigger: normalizeTriggerValue(gamepad.buttons[7]),
-    thumbLx: normalizeGamepadAxis(gamepad.axes[0], false),
-    thumbLy: normalizeGamepadAxis(gamepad.axes[1], true),
-    thumbRx: normalizeGamepadAxis(gamepad.axes[2], false),
-    thumbRy: normalizeGamepadAxis(gamepad.axes[3], true),
-  };
+  return evalNetworkWasm<{ table: typeof STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP; input: { gamepad: WebGamepadLike; padIndexOverride?: number } }, RemoteGamepadInputEvent>(
+    'shared_remote_window_gamepad_projection',
+    { table: STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP, input: { gamepad, padIndexOverride } },
+  );
 }
 
 export function buildGamepadDisconnectEvent(padIndex: number): RemoteGamepadInputEvent {

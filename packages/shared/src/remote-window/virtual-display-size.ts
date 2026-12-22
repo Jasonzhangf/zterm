@@ -1,4 +1,4 @@
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from './zterm-network-wasm';
 import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 
 export const VIRTUAL_DISPLAY_SIZE_BOUNDS = {
@@ -30,21 +30,10 @@ const VIRTUAL_DISPLAY_SIZE_RULES: readonly VirtualDisplaySizeRuleRow[] = Object.
 ]);
 
 export function validateVirtualDisplayDimensions(width: number, height: number): string | null {
-  const isEvenInRange =
-    Number.isInteger(width)
-    && Number.isInteger(height)
-    && width >= VIRTUAL_DISPLAY_SIZE_BOUNDS.minWidth
-    && width <= VIRTUAL_DISPLAY_SIZE_BOUNDS.maxWidth
-    && height >= VIRTUAL_DISPLAY_SIZE_BOUNDS.minHeight
-    && height <= VIRTUAL_DISPLAY_SIZE_BOUNDS.maxHeight
-    && width % 2 === 0
-    && height % 2 === 0;
-  const withinArea = isEvenInRange && width * height <= VIRTUAL_DISPLAY_SIZE_BOUNDS.maxArea;
-  const matched = l0TableDecide(VIRTUAL_DISPLAY_SIZE_RULES, {
-    evenInRange: isEvenInRange,
-    withinArea,
-  });
-  return matched.error;
+  return evalNetworkWasm<{ table: typeof VIRTUAL_DISPLAY_SIZE_RULES; input: { width: number; height: number } }, { error: string | null }>(
+    'shared_remote_window_virtual_display_validation',
+    { table: VIRTUAL_DISPLAY_SIZE_RULES, input: { width, height } },
+  ).error;
 }
 
 export const VIRTUAL_DISPLAY_SIZE_STORAGE_KEY = 'zterm:virtual-display-size:v1';

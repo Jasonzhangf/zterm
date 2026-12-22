@@ -232,6 +232,31 @@ use zterm_network::cli_slots::{
     CliSlotServerMatchRequest, CliSlotSessionMatchOutput, CliSlotSessionMatchRequest,
     DEFAULT_CLI_SLOTS_COLD_POLICY,
 };
+use zterm_network::shared_remote_window_chips::{
+    shared_remote_window_app_stream_routing_chips,
+    shared_remote_window_display_app_mover_chips,
+    shared_remote_window_focus_canvas_backend_chips,
+    shared_remote_window_atlas_focus_uv_crop_chips,
+    shared_remote_window_game_mode_profile_chips,
+    shared_remote_window_game_mode_capture_policy_chips,
+    shared_remote_window_game_mode_capture_bounds_chips,
+    shared_remote_window_gamepad_projection_chips,
+    shared_remote_window_remote_audio_command_chips,
+    shared_remote_window_source_picker_visible_kinds_chips,
+    shared_remote_window_source_picker_shared_group_chips,
+    shared_remote_window_source_picker_launcher_chips,
+    shared_remote_window_stage_side_gutter_chips,
+    shared_remote_window_atlas_normalize_strategy_chips,
+    shared_remote_window_atlas_strategy_spec_chips,
+    shared_remote_window_atlas_decompose_strategy_chips,
+    shared_remote_window_atlas_from_axes_chips,
+    shared_remote_window_stream_visibility_chips,
+    shared_remote_window_thumbnail_projection_chips,
+    shared_remote_window_virtual_control_tap_action_chips,
+    shared_remote_window_virtual_control_drag_mode_chips,
+    shared_remote_window_virtual_display_validation_chips,
+    DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, SharedRemoteWindowValueRequest,
+};
 use zterm_network::host_chips::{
     host_ios_native_host_admit_bridges_chips, host_windows_remote_access_client_chips, host_windows_workspace_target_admit_chips,
     DEFAULT_HOST_COLD_POLICY, HostValueRequest,
@@ -2759,6 +2784,116 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "ios.native_host.admit_bridges" => {
             let r: HostValueRequest = parse(req)?;
             let out: serde_json::Value = host_ios_native_host_admit_bridges_chips().run(&DEFAULT_HOST_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_app_stream_routing" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_app_stream_routing_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_display_app_mover" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_display_app_mover_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_focus_canvas_backend" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_focus_canvas_backend_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_atlas_focus_uv_crop" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_atlas_focus_uv_crop_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_game_mode_profile" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_game_mode_profile_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_game_mode_capture_policy" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_game_mode_capture_policy_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_game_mode_capture_bounds" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_game_mode_capture_bounds_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_gamepad_projection" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_gamepad_projection_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_remote_audio_command" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_remote_audio_command_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_source_picker_visible_kinds" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_source_picker_visible_kinds_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_source_picker_shared_group" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_source_picker_shared_group_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_source_picker_launcher" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_source_picker_launcher_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_stage_side_gutter" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_stage_side_gutter_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_atlas_normalize_strategy" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_atlas_normalize_strategy_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_atlas_strategy_spec" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_atlas_strategy_spec_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_atlas_decompose_strategy" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_atlas_decompose_strategy_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_atlas_from_axes" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_atlas_from_axes_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_stream_visibility" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_stream_visibility_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_thumbnail_projection" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_thumbnail_projection_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_virtual_control_tap_action" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_virtual_control_tap_action_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_virtual_control_drag_mode" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_virtual_control_drag_mode_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "shared_remote_window_virtual_display_validation" => {
+            let r: SharedRemoteWindowValueRequest = parse(req)?;
+            let out: serde_json::Value = shared_remote_window_virtual_display_validation_chips().run(&DEFAULT_SHARED_REMOTE_WINDOW_COLD_POLICY, r)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-network wasm op: {other}")),

@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { evalNetworkWasm } from './zterm-network-wasm';
 import type { RemoteWindowStreamTargetManifest } from '../connection/remote-window-protocol';
 import { isDesktopDisplayTarget } from './remote-window-semantics';
 
@@ -58,21 +58,10 @@ export function isVirtualDisplayStreamTarget(
 export function resolveDisplayAppMoverMode(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): DisplayAppMoverMode {
-  const isDisplay = isDesktopDisplayTarget(target);
-  const isVirtual = isVirtualDisplayStreamTarget(target);
-  const row = decideRow(
-    DISPLAY_APP_MOVER_MODE_ROWS,
-    (candidate) => candidate.isDisplay === isDisplay
-      && (candidate.isVirtual === null || candidate.isVirtual === isVirtual),
+  return evalNetworkWasm<{ table: typeof DISPLAY_APP_MOVER_MODE_ROWS; input: { isDisplay: boolean; isVirtual: boolean } }, DisplayAppMoverMode>(
+    'shared_remote_window_display_app_mover',
+    { table: DISPLAY_APP_MOVER_MODE_ROWS, input: { isDisplay: isDesktopDisplayTarget(target), isVirtual: isVirtualDisplayStreamTarget(target) } },
   );
-  return {
-    visible: row.visible,
-    mode: row.mode,
-    defaultFullscreen: row.defaultFullscreen,
-    buttonLabel: row.buttonLabel,
-    panelTitle: row.panelTitle,
-    itemActionLabel: row.itemActionLabel,
-  };
 }
 
 export function listMovableHostApps(

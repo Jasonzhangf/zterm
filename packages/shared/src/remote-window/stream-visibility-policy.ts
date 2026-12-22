@@ -1,4 +1,4 @@
-import { l0TableDecide } from '../operators/l0-primitives';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type StreamVisibilityDeliveryMode = 'active' | 'preview-visible' | 'background-paused';
 
@@ -79,10 +79,8 @@ export function resolveStreamVisibilityPolicy(facts: {
   isVisibleInPreview: boolean;
   isAtlas: boolean;
 }): StreamVisibilityPolicyDecision {
-  return l0TableDecide(STREAM_VISIBILITY_RULES, {
-    appForeground: facts.appForeground,
-    isFocused: facts.isFocused,
-    isVisibleInPreview: facts.isVisibleInPreview,
-    isAtlas: facts.isAtlas,
-  }).decision;
+  return evalNetworkWasm<{ table: typeof STREAM_VISIBILITY_RULES; input: typeof facts }, StreamVisibilityPolicyDecision>(
+    'shared_remote_window_stream_visibility',
+    { table: STREAM_VISIBILITY_RULES, input: facts },
+  );
 }

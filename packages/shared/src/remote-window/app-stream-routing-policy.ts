@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type AppStreamTargetKind = 'host-browser' | 'app-window' | 'display' | 'virtual-display';
 export type AppStreamUserChoice = 'unset' | 'merge-multi-app' | 'standalone';
@@ -128,13 +128,8 @@ export const APP_STREAM_ROUTING_TABLE: readonly AppStreamRoutingRow[] = Object.f
 ]);
 
 export function decideAppStreamRouting(facts: AppStreamRoutingFacts): AppStreamRoutingAction {
-  const hasExistingApps = facts.existingHostAppCount >= 1;
-  const row = decideRow(APP_STREAM_ROUTING_TABLE, (candidate) => (
-    (candidate.targetKind === '*' || candidate.targetKind === facts.targetKind)
-    && (candidate.hasExistingApps === null || candidate.hasExistingApps === hasExistingApps)
-    && (candidate.hostSupportsVirtualDisplay === null || candidate.hostSupportsVirtualDisplay === facts.hostSupportsVirtualDisplay)
-    && (candidate.hostVirtualDisplayInUse === null || candidate.hostVirtualDisplayInUse === facts.hostVirtualDisplayInUse)
-    && (candidate.userChoice === '*' || candidate.userChoice === facts.userChoice)
-  ));
-  return row.action;
+  return evalNetworkWasm<{ table: typeof APP_STREAM_ROUTING_TABLE; input: AppStreamRoutingFacts }, { action: AppStreamRoutingAction }>(
+    'shared_remote_window_app_stream_routing',
+    { table: APP_STREAM_ROUTING_TABLE, input: facts },
+  ).action;
 }
