@@ -6,7 +6,7 @@
  * `rust/crates/zterm-network/src/client_abr.rs`.
  */
 
-import type { CompositeChip } from '../fsm/chips';
+import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import { evalNetworkWasm } from './zterm-network-wasm';
 
 // ---------------------------------------------------------------------------
@@ -88,8 +88,9 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
   readonly AbrSmoothBitrateScaleRow[],
   AbrSmoothBitrateScaleHotInput,
   AbrSmoothBitrateScaleOutput
-> = {
-  run(table, input): AbrSmoothBitrateScaleOutput {
+> = createWasmCompositeChip(
+  'abr_smooth_scale',
+  (table, input): AbrSmoothBitrateScaleOutput => {
     return evalNetworkWasm<
       AbrSmoothBitrateScaleHotInput & { rules: readonly AbrSmoothBitrateScaleRow[] },
       AbrSmoothBitrateScaleOutput
@@ -101,7 +102,7 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
       rules: table,
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 2. Remote Window Auto-Route Relay TURN Switch Recommendation Policy
@@ -192,8 +193,9 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
   AbrAutoRouteSwitchColdSlot,
   AbrAutoRouteSwitchHotInput,
   AbrAutoRouteSwitchOutput
-> = {
-  run(ctx, input): AbrAutoRouteSwitchOutput {
+> = createWasmCompositeChip(
+  'abr_auto_route_switch',
+  (ctx, input): AbrAutoRouteSwitchOutput => {
     return evalNetworkWasm<
       AbrAutoRouteSwitchHotInput & {
         table: readonly AbrAutoRouteSwitchRow[];
@@ -206,7 +208,7 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
       thresholds: ctx.thresholds,
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 3. Remote Window ABR Congestion & Loss Attribution Policy
@@ -344,8 +346,9 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
   AbrLossAttributionColdSlot,
   AbrLossAttributionHotInput,
   AbrLossAttributionOutput
-> = {
-  run(ctx, input): AbrLossAttributionOutput {
+> = createWasmCompositeChip(
+  'abr_loss_attribution',
+  (ctx, input): AbrLossAttributionOutput => {
     return evalNetworkWasm<
       AbrLossAttributionHotInput & {
         table: readonly AbrLossAttributionRow[];
@@ -358,7 +361,7 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
       thresholds: ctx.thresholds,
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 4. Remote Window ABR Step Phase & Streak Confirmation Gate
@@ -472,8 +475,9 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
   AbrStepPhaseActionColdSlot,
   AbrStepPhaseActionHotInput,
   AbrStepPhaseAction
-> = {
-  run(ctx, input): AbrStepPhaseAction {
+> = createWasmCompositeChip(
+  'abr_step_phase_action',
+  (ctx, input): AbrStepPhaseAction => {
     return evalNetworkWasm<
       AbrStepPhaseActionHotInput & {
         table: readonly AbrStepPhaseActionRow[];
@@ -486,7 +490,7 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
       thresholds: ctx.thresholds,
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 5. Client-Initiated Video Codec Negotiation Policy
@@ -574,8 +578,9 @@ export const CLIENT_CODEC_NEGOTIATION_CHIPS: CompositeChip<
   readonly ClientCodecNegotiationRow[],
   ClientCodecNegotiationHotInput,
   ClientCodecNegotiationOutput
-> = {
-  run(table, input): ClientCodecNegotiationOutput {
+> = createWasmCompositeChip(
+  'abr_codec_negotiation',
+  (table, input): ClientCodecNegotiationOutput => {
     return evalNetworkWasm<
       {
         requestedPref: string | null;
@@ -591,4 +596,4 @@ export const CLIENT_CODEC_NEGOTIATION_CHIPS: CompositeChip<
       rules: table,
     });
   },
-};
+);

@@ -1474,7 +1474,7 @@ export function MacTerminalPane({
                           本路画质档位
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 3 }}>
-                          {(['smooth', 'balanced', 'quality'] as const).map((presetId) => {
+                          {(['smooth', 'balanced', 'sharp'] as const).map((presetId) => {
                             const preset = REMOTE_WINDOW_QUALITY_PRESETS[presetId];
                             if (!preset) return null;
                             const active = panelTargetMenuState.qualityPreset === presetId;

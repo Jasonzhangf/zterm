@@ -9,7 +9,7 @@
  * overridden. The legacy function-valued `transitions` stay exported for the
  * `l0.fsm_guard_transition` primitive tests.
  */
-import type { CompositeChip } from '../fsm/chips';
+import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import type { FsmTableEvalResult, FsmTransitionRow } from '../fsm/table-engine';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { L0FsmGuardInput, L0RetryBackoffRow } from './l0-primitives';
@@ -126,8 +126,9 @@ export const RECONNECT_GATE_CHIPS: CompositeChip<
   ReconnectGateColdSlot,
   ReconnectGateRequest,
   ReconnectGatePlan
-> = {
-  run(slot, input): ReconnectGatePlan {
+> = createWasmCompositeChip(
+  'reconnect_gate_plan',
+  (slot, input): ReconnectGatePlan => {
     const outcome = evalNetworkWasm<{
       transitionSpecs: readonly ReconnectGateTransitionSpecRow[];
       backoff: readonly ReconnectGateBackoffRow[];
@@ -145,7 +146,7 @@ export const RECONNECT_GATE_CHIPS: CompositeChip<
       delayMs: outcome.delayMs,
     };
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 2. Keyframe recovery
@@ -283,8 +284,9 @@ export const KEYFRAME_RECOVERY_CHIPS: CompositeChip<
   KeyframeRecoveryColdSlot,
   KeyframeRecoveryRequest,
   KeyframeRecoveryPlan
-> = {
-  run(slot, input): KeyframeRecoveryPlan {
+> = createWasmCompositeChip(
+  'keyframe_recovery_plan',
+  (slot, input): KeyframeRecoveryPlan => {
     const outcome = evalNetworkWasm<{
       transitionSpecs: readonly KeyframeRecoveryTransitionSpecRow[];
       backoff: readonly KeyframeRecoveryBackoffRow[];
@@ -303,4 +305,4 @@ export const KEYFRAME_RECOVERY_CHIPS: CompositeChip<
       delayMs: outcome.delayMs,
     };
   },
-};
+);
