@@ -1,3 +1,4 @@
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type {
   FileDownloadChunkPayload,
   FileDownloadCompletePayload,
@@ -112,11 +113,21 @@ function downloadRequest(requestId: string, attempt: DownloadAttempt): FileDownl
   return { requestId, fileName, remotePath, totalBytes, startChunkIndex: attempt.completedChunks, prefixSha256: attempt.prefixSha256 };
 }
 
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function acceptDownloadProof(attempt: DownloadAttempt, proof: string | undefined): boolean {
-  const echoed = proof === attempt.prefixSha256;
-  if (!echoed && (proof !== undefined || attempt.prefixSha256 !== EMPTY_PREFIX_SHA256)) return false;
-  if (attempt.proofEchoed !== undefined && attempt.proofEchoed !== echoed) return false;
-  attempt.proofEchoed = echoed;
+  const outcome = evalNetworkWasm<
+    { proof: string | null; prefixSha256: string; proofEchoed: boolean | null },
+    { accepted: boolean; proofEchoed?: boolean }
+  >('file_transfer_resume_accept_proof', {
+    proof: proof ?? null,
+    prefixSha256: attempt.prefixSha256,
+    proofEchoed: attempt.proofEchoed ?? null,
+  });
+  if (!outcome.accepted) return false;
+  attempt.proofEchoed = outcome.proofEchoed ?? false;
   return true;
 }
 
@@ -216,12 +227,12 @@ export function createFileDownloadRuntime() {
       if (!entry) return null;
       const [oldId, attempt] = entry;
       if (attempt.resumingInFlight) return null;
-      const resumeEvent = attempt.fsm.state === 'PAUSED'
-        ? ({ type: 'RESUME' } as const)
-        : attempt.fsm.state === 'ERROR'
-          ? ({ type: 'RETRY' } as const)
-          : null;
-      if (!resumeEvent) return null;
+      const resumeEventName = evalNetworkWasm<
+        { state: string },
+        { event?: 'RESUME' | 'RETRY' }
+      >('file_transfer_resume_select_resume_event', { state: attempt.fsm.state }).event;
+      if (!resumeEventName) return null;
+      const resumeEvent = { type: resumeEventName } as const;
       attempt.resumingInFlight = true;
       if (attempt.proofEchoed && attempt.completedChunks > 0) {
         try {
@@ -267,24 +278,40 @@ export function createFileDownloadRuntime() {
         return rejectDownload(attempt, '下载前缀校验失败，请从头重试。');
       }
       const { chunkIndex, totalChunks, dataBase64 } = payload;
-      if (!Number.isSafeInteger(totalChunks) || !Number.isSafeInteger(chunkIndex)
-        || chunkIndex < 0 || chunkIndex >= totalChunks
-        || (attempt.totalChunks !== undefined && attempt.totalChunks !== totalChunks)) {
-        return rejectDownload(attempt, '下载分块序号或总数无效。');
-      }
       const previous = attempt.chunks.get(chunkIndex);
-      if (previous !== undefined) {
-        return previous === dataBase64 ? null : rejectDownload(attempt, '下载分块内容冲突。');
-      }
+      let decodedLength: number | null = null;
       try {
-        if (typeof dataBase64 !== 'string') throw new Error('Invalid download data');
-        attempt.receivedBytes += globalThis.atob(dataBase64).length;
+        decodedLength = typeof dataBase64 === 'string' ? globalThis.atob(dataBase64).length : null;
       } catch {
-        return rejectDownload(attempt, '下载分块内容无效。');
+        decodedLength = null;
       }
-      if (attempt.receivedBytes > attempt.item.totalBytes) {
-        return rejectDownload(attempt, '下载数据超过预期长度。');
+      const gate = evalNetworkWasm<
+        {
+          chunkIndex: number | null;
+          totalChunks: number | null;
+          knownTotalChunks: number | null;
+          existingData: string | null;
+          incomingData: string | null;
+          decodedLength: number | null;
+          receivedBytes: number | null;
+          totalBytes: number | null;
+        },
+        { action: 'accept' | 'ignore' | 'reject'; message?: string }
+      >('file_transfer_resume_download_chunk_gate', {
+        chunkIndex: finiteNumber(chunkIndex),
+        totalChunks: finiteNumber(totalChunks),
+        knownTotalChunks: finiteNumber(attempt.totalChunks),
+        existingData: previous ?? null,
+        incomingData: typeof dataBase64 === 'string' ? dataBase64 : null,
+        decodedLength: finiteNumber(decodedLength),
+        receivedBytes: finiteNumber(attempt.receivedBytes),
+        totalBytes: finiteNumber(attempt.item.totalBytes),
+      });
+      if (gate.action === 'ignore') return null;
+      if (gate.action === 'reject') {
+        return rejectDownload(attempt, gate.message ?? '下载分块内容无效。');
       }
+      attempt.receivedBytes += decodedLength ?? 0;
       attempt.totalChunks = totalChunks;
       attempt.chunks.set(chunkIndex, dataBase64);
       while (attempt.chunks.has(attempt.completedChunks)) attempt.completedChunks += 1;
@@ -302,8 +329,23 @@ export function createFileDownloadRuntime() {
       if (!acceptDownloadProof(attempt, payload.prefixSha256)) {
         return rejectDownload(attempt, '下载前缀校验失败，请从头重试。');
       }
-      if (payload.totalBytes !== attempt.item.totalBytes || payload.totalBytes !== attempt.receivedBytes
-        || attempt.completedChunks !== (attempt.totalChunks ?? 0)) {
+      const completeValid = evalNetworkWasm<
+        {
+          totalBytes: number | null;
+          expectedTotalBytes: number | null;
+          receivedBytes: number | null;
+          completedChunks: number | null;
+          totalChunks: number | null;
+        },
+        { valid: boolean }
+      >('file_transfer_resume_validate_complete', {
+        totalBytes: finiteNumber(payload.totalBytes),
+        expectedTotalBytes: finiteNumber(attempt.item.totalBytes),
+        receivedBytes: finiteNumber(attempt.receivedBytes),
+        completedChunks: finiteNumber(attempt.completedChunks),
+        totalChunks: finiteNumber(attempt.totalChunks),
+      }).valid;
+      if (!completeValid) {
         return rejectDownload(attempt, '下载未收齐或文件长度已变化。');
       }
       const saving = applyFileTransferEvent(attempt.fsm, { type: 'BEGIN_SAVE' }, { nowMs: Date.now() });
@@ -337,16 +379,21 @@ export function createFileDownloadRuntime() {
 }
 
 export function computeTransferPercent(item: Pick<ResumableTransferItem, 'completedChunks' | 'totalChunks' | 'status'>): number {
-  if (item.status === 'done') return 100;
-  if (item.totalChunks <= 0) return 0;
-  return Math.min(99, Math.round((item.completedChunks / item.totalChunks) * 100));
+  return evalNetworkWasm<
+    { status: string; completedChunks: number; totalChunks: number },
+    { percent: number }
+  >('file_transfer_resume_compute_percent', {
+    status: item.status,
+    completedChunks: item.completedChunks,
+    totalChunks: item.totalChunks,
+  }).percent;
 }
 
 export function resolveParentDirectoryPath(dirPath: string): string | null {
-  const trimmed = dirPath.replace(/\/+$/, '');
-  if (!trimmed || trimmed === '/') return null;
-  const idx = trimmed.lastIndexOf('/');
-  return idx <= 0 ? '/' : trimmed.slice(0, idx);
+  return evalNetworkWasm<
+    { dirPath: string },
+    { path?: string }
+  >('file_transfer_resume_resolve_parent_directory', { dirPath }).path ?? null;
 }
 
 export function formatTransferBytes(bytes: number): string {

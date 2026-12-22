@@ -17,6 +17,7 @@ pub mod app_update;
 pub mod terminal_follow_scroll;
 pub mod workspace_ui_shell;
 pub mod file_transfer;
+pub mod file_transfer_resume;
 pub mod last_stream_target;
 pub mod pacer_policy;
 pub mod path_prober;
