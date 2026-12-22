@@ -11,6 +11,11 @@ use std::slice;
 use zterm_terminal::frame_assembly::{
     frame_assemble_chips, frame_expire_chips, FrameAssembleRequest, FrameExpireRequest,
 };
+use zterm_terminal::reliable_input::{
+    ack_admission_chips, cli_no_replay_policy_chips, policy_application_chips,
+    pump_transport_gate_chips, AckAdmissionRequest, CliNoReplayRequest, PolicyApplicationRequest,
+    PumpTransportGateRequest, DEFAULT_RELIABLE_INPUT_COLD_POLICY,
+};
 use zterm_terminal::terminal_planner::{
     gap_intersect_ranges_chips, gap_merge_ranges_chips, gap_requested_window_chips,
     head_authoritative_end_chips, head_has_local_window_chips, head_inspect_chips,
@@ -169,6 +174,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "terminal_frame_expire" => {
             let input: FrameExpireRequest = parse(req)?;
             let out = frame_expire_chips().run(cold, input)?;
+            to_json(&out)
+        }
+        "terminal_reliable_input_cli_no_replay" => {
+            let input: CliNoReplayRequest = parse(req)?;
+            let out = cli_no_replay_policy_chips().run(&DEFAULT_RELIABLE_INPUT_COLD_POLICY, input)?;
+            to_json(&out)
+        }
+        "terminal_reliable_input_policy_application" => {
+            let input: PolicyApplicationRequest = parse(req)?;
+            let out = policy_application_chips().run(&DEFAULT_RELIABLE_INPUT_COLD_POLICY, input)?;
+            to_json(&out)
+        }
+        "terminal_reliable_input_pump_transport_gate" => {
+            let input: PumpTransportGateRequest = parse(req)?;
+            let out = pump_transport_gate_chips().run(&DEFAULT_RELIABLE_INPUT_COLD_POLICY, input)?;
+            to_json(&out)
+        }
+        "terminal_reliable_input_ack_admission" => {
+            let input: AckAdmissionRequest = parse(req)?;
+            let out = ack_admission_chips().run(&DEFAULT_RELIABLE_INPUT_COLD_POLICY, input)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-terminal wasm op: {other}")),

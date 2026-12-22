@@ -7,6 +7,7 @@
 
 pub mod frame_assembly;
 pub mod terminal_planner;
+pub mod reliable_input;
 
 #[derive(Debug, Clone, Copy)]
 pub struct TerminalChipWiringEdge {

@@ -1,5 +1,5 @@
-import { bindTypedChips, chip, type CompositeChip } from '../../fsm/chips';
-import { l0TableDecide } from '../../operators/l0-primitives';
+import type { CompositeChip } from '../../fsm/chips';
+import { evalTerminalWasm } from '../zterm-terminal-wasm';
 
 // ---------------------------------------------------------------------------
 // 1. Reliable Input CLI No-Replay Policy Decision Circuit
@@ -82,47 +82,14 @@ export const RELIABLE_INPUT_CLI_NO_REPLAY_POLICY_CHIPS: CompositeChip<
   readonly ReliableInputCliNoReplayRow[],
   ReliableInputCliNoReplayHotInput,
   ReliableInputCliNoReplayOutput
-> = bindTypedChips(
-  'reliable_input.cli_no_replay_policy.chips',
-  'reliable_input_policy_event_facts',
-  'reliable_input_cli_no_replay_decision',
-  [
-    chip<
-      readonly ReliableInputCliNoReplayRow[],
-      ReliableInputCliNoReplayHotInput,
-      ReliableInputCliNoReplayHotInput
-    >(
-      'classify_cli_no_replay_event_facts',
-      'reliable_input_policy_event_facts',
-      'classified_cli_no_replay_event_facts',
-      'Pure',
-      (_table, input) => ({
-        eventKind: input.eventKind,
-        ackAccepted: input.ackAccepted,
-      }),
-    ),
-    chip<
-      readonly ReliableInputCliNoReplayRow[],
-      ReliableInputCliNoReplayHotInput,
+> = {
+  run(table, input): ReliableInputCliNoReplayOutput {
+    return evalTerminalWasm<
+      { table: readonly ReliableInputCliNoReplayRow[]; input: ReliableInputCliNoReplayHotInput },
       ReliableInputCliNoReplayOutput
-    >(
-      'decide_cli_no_replay_action',
-      'classified_cli_no_replay_event_facts',
-      'reliable_input_cli_no_replay_decision',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          eventKind: facts.eventKind,
-          ackAccepted: facts.ackAccepted,
-        });
-        return {
-          decisionKind: row.decisionKind,
-          failureStage: row.failureStage,
-        };
-      },
-    ),
-  ],
-);
+    >('terminal_reliable_input_cli_no_replay', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Reliable Input Policy Action Application & Retry Scheduling Circuit
@@ -205,48 +172,14 @@ export const RELIABLE_INPUT_POLICY_APPLICATION_CHIPS: CompositeChip<
   readonly ReliableInputPolicyApplicationRow[],
   ReliableInputPolicyApplicationHotInput,
   ReliableInputPolicyApplicationOutput
-> = bindTypedChips(
-  'reliable_input.policy_application.chips',
-  'reliable_input_policy_action_facts',
-  'reliable_input_policy_application_plan',
-  [
-    chip<
-      readonly ReliableInputPolicyApplicationRow[],
-      ReliableInputPolicyApplicationHotInput,
-      ClassifiedPolicyApplicationFacts
-    >(
-      'classify_reliable_input_policy_action_facts',
-      'reliable_input_policy_action_facts',
-      'classified_reliable_input_policy_action_facts',
-      'Pure',
-      (_table, input) => ({
-        actionKind: input.actionKind,
-        isZeroDelayRetry: input.safeRetryDelayMs === 0,
-      }),
-    ),
-    chip<
-      readonly ReliableInputPolicyApplicationRow[],
-      ClassifiedPolicyApplicationFacts,
+> = {
+  run(table, input): ReliableInputPolicyApplicationOutput {
+    return evalTerminalWasm<
+      { table: readonly ReliableInputPolicyApplicationRow[]; input: ReliableInputPolicyApplicationHotInput },
       ReliableInputPolicyApplicationOutput
-    >(
-      'decide_reliable_input_policy_application',
-      'classified_reliable_input_policy_action_facts',
-      'reliable_input_policy_application_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          actionKind: facts.actionKind,
-          isZeroDelayRetry: facts.isZeroDelayRetry,
-        });
-        return {
-          settlementMode: row.settlementMode,
-          continuePump: row.continuePump,
-          immediatePumpOnRetry: row.immediatePumpOnRetry,
-        };
-      },
-    ),
-  ],
-);
+    >('terminal_reliable_input_policy_application', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Reliable Input Pump Transport Preflight & Post-Generation Gate Circuit
@@ -360,54 +293,14 @@ export const RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS: CompositeChip<
   readonly ReliableInputPumpTransportGateRow[],
   ReliableInputPumpTransportGateHotInput,
   ReliableInputPumpTransportGateOutput
-> = bindTypedChips(
-  'reliable_input.pump_transport_gate.chips',
-  'reliable_input_pump_transport_facts',
-  'reliable_input_pump_transport_plan',
-  [
-    chip<
-      readonly ReliableInputPumpTransportGateRow[],
-      ReliableInputPumpTransportGateHotInput,
-      ClassifiedPumpTransportGateFacts
-    >(
-      'classify_pump_transport_gate_facts',
-      'reliable_input_pump_transport_facts',
-      'classified_pump_transport_gate_facts',
-      'Pure',
-      (_table, input) => ({
-        queueClosed: input.queueClosed,
-        hasActiveItems: input.activeItemCount > 0,
-        transportClosed: input.transportClosed,
-        transportReadyAndAvailable:
-          input.transportAvailable && input.transportReady,
-        transportBackpressured: input.transportBackpressured,
-      }),
-    ),
-    chip<
-      readonly ReliableInputPumpTransportGateRow[],
-      ClassifiedPumpTransportGateFacts,
+> = {
+  run(table, input): ReliableInputPumpTransportGateOutput {
+    return evalTerminalWasm<
+      { table: readonly ReliableInputPumpTransportGateRow[]; input: ReliableInputPumpTransportGateHotInput },
       ReliableInputPumpTransportGateOutput
-    >(
-      'decide_pump_transport_gate_action',
-      'classified_pump_transport_gate_facts',
-      'reliable_input_pump_transport_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          queueClosed: facts.queueClosed,
-          hasActiveItems: facts.hasActiveItems,
-          transportClosed: facts.transportClosed,
-          transportReadyAndAvailable: facts.transportReadyAndAvailable,
-          transportBackpressured: facts.transportBackpressured,
-        });
-        return {
-          entryAction: row.entryAction,
-          postGenAction: row.postGenAction,
-        };
-      },
-    ),
-  ],
-);
+    >('terminal_reliable_input_pump_transport_gate', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Reliable Input ACK Envelope & Protocol Integrity Admission Circuit
@@ -520,54 +413,11 @@ export const RELIABLE_INPUT_ACK_ADMISSION_CHIPS: CompositeChip<
   readonly ReliableInputAckAdmissionRow[],
   ReliableInputAckAdmissionHotInput,
   ReliableInputAckAdmissionOutput
-> = bindTypedChips(
-  'reliable_input.ack_admission.chips',
-  'reliable_input_ack_facts',
-  'reliable_input_ack_admission_plan',
-  [
-    chip<
-      readonly ReliableInputAckAdmissionRow[],
-      ReliableInputAckAdmissionHotInput,
-      ClassifiedAckAdmissionFacts
-    >(
-      'classify_reliable_input_ack_facts',
-      'reliable_input_ack_facts',
-      'classified_reliable_input_ack_facts',
-      'Pure',
-      (_table, input) => ({
-        hasStringSeq: input.hasStringSeq,
-        sentItemFound: input.sentItemFound,
-        contextMatched: input.contextMatched,
-        protocolEnvelopeValid:
-          input.payloadVersionIsV1
-          && input.payloadAcceptedIsBoolean
-          && input.payloadBytesIsNonNegativeSafeInt,
-        acceptedBytesMismatch:
-          input.payloadAccepted && input.payloadBytes !== input.sentItemBytes,
-      }),
-    ),
-    chip<
-      readonly ReliableInputAckAdmissionRow[],
-      ClassifiedAckAdmissionFacts,
+> = {
+  run(table, input): ReliableInputAckAdmissionOutput {
+    return evalTerminalWasm<
+      { table: readonly ReliableInputAckAdmissionRow[]; input: ReliableInputAckAdmissionHotInput },
       ReliableInputAckAdmissionOutput
-    >(
-      'decide_reliable_input_ack_admission',
-      'classified_reliable_input_ack_facts',
-      'reliable_input_ack_admission_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasStringSeq: facts.hasStringSeq,
-          sentItemFound: facts.sentItemFound,
-          contextMatched: facts.contextMatched,
-          protocolEnvelopeValid: facts.protocolEnvelopeValid,
-          acceptedBytesMismatch: facts.acceptedBytesMismatch,
-        });
-        return {
-          ackAction: row.ackAction,
-          fixedReason: row.fixedReason,
-        };
-      },
-    ),
-  ],
-);
+    >('terminal_reliable_input_ack_admission', { table, input });
+  },
+};
