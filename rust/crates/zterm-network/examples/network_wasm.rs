@@ -193,6 +193,12 @@ use zterm_network::remote_window_semantics::{
     PreviewSlotsRequest, SemanticsGroupsRequest, StreamBitrateRequest, TargetSemanticsRequest,
     TiledViewerCropRequest, ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
 };
+use zterm_network::cli_hub::{
+    cli_hub_backend_admission_chips, cli_hub_command_dispatch_chips,
+    cli_hub_option_classify_chips, cli_hub_ttl_parse_chips, CliHubBackendAdmissionRequest,
+    CliHubCommandDispatchRequest, CliHubOptionClassifyRequest, CliHubTtlParseRequest,
+    DEFAULT_CLI_HUB_COLD_POLICY,
+};
 use zterm_network::hub_policy::{
     hub_best_route_chips, hub_clipboard_filter_chips, hub_clipboard_idempotent_sync_chips,
     hub_storage_selection_chips, BestRouteRequest, ClipboardFilterRequest,
@@ -1453,6 +1459,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_stream_legacy_phase" => {
             let r: LegacyPhaseRequest = parse(req)?;
             let out = stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_hub_command_dispatch" => {
+            let r: CliHubCommandDispatchRequest = parse(req)?;
+            let out = cli_hub_command_dispatch_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_hub_ttl_parse" => {
+            let r: CliHubTtlParseRequest = parse(req)?;
+            let out = cli_hub_ttl_parse_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_hub_backend_admission" => {
+            let r: CliHubBackendAdmissionRequest = parse(req)?;
+            let out = cli_hub_backend_admission_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_hub_option_classify" => {
+            let r: CliHubOptionClassifyRequest = parse(req)?;
+            let out = cli_hub_option_classify_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
             to_json(&out)
         }
         "hub_best_route" => {

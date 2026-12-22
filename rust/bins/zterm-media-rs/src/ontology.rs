@@ -1806,6 +1806,10 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
         owner: "rust/crates/zterm-network/src/remote_window_semantics.rs",
         sealed_ref: "",
     },
+    ChipRegistryRow { chip_id: "cli_hub.command_dispatch", tier: "L2", cold_policy: "CliHubColdPolicy", in_port: "cli_hub_command_dispatch_facts", out_port: "cli_hub_command_dispatch_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_hub.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_hub.ttl_parse", tier: "L2", cold_policy: "CliHubColdPolicy", in_port: "cli_hub_ttl_parse_facts", out_port: "cli_hub_ttl_parse_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_hub.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_hub.backend_admission", tier: "L2", cold_policy: "CliHubColdPolicy", in_port: "cli_hub_backend_admission_facts", out_port: "cli_hub_backend_admission_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_hub.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_hub.option_classify", tier: "L2", cold_policy: "CliHubColdPolicy", in_port: "cli_hub_option_classify_facts", out_port: "cli_hub_option_classify_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_hub.rs", sealed_ref: "" },
     ChipRegistryRow {
         chip_id: "hub.best_route",
         tier: "L2",
