@@ -60,13 +60,9 @@ function parseMermaidFlowchart(diagram) {
     .filter((line) => line && !line.startsWith('flowchart'));
 
   const nodePattern = /^([A-Za-z0-9_]+)(?:\["([^"]+)"\])?$/;
+  const edgePattern = /^([A-Za-z0-9_]+)(?:\["([^"]+)"\])?\s*(?:-->|-\.\s*"[^"]*"\s*\.->)\s*([A-Za-z0-9_]+)(?:\["([^"]+)"\])?$/;
 
-  function readNode(raw) {
-    const match = raw.trim().match(nodePattern);
-    if (!match) {
-      throw new Error(`unsupported mermaid node syntax: ${raw}`);
-    }
-    const [, id, label] = match;
+  function registerNode(id, label) {
     if (label) {
       labels.set(id, label);
     } else if (!labels.has(id)) {
@@ -76,12 +72,18 @@ function parseMermaidFlowchart(diagram) {
   }
 
   for (const line of lines) {
-    const parts = line.split(/\s*-->\s*/);
-    if (parts.length !== 2) {
+    const match = line.match(edgePattern);
+    if (!match) {
+      if (line.match(nodePattern)) {
+        const [, id, label] = line.match(nodePattern);
+        registerNode(id, label);
+        continue;
+      }
       throw new Error(`unsupported mermaid edge syntax: ${line}`);
     }
-    const from = readNode(parts[0]);
-    const to = readNode(parts[1]);
+    const [, fromId, fromLabel, toId, toLabel] = match;
+    const from = registerNode(fromId, fromLabel);
+    const to = registerNode(toId, toLabel);
     edges.push({ from, to });
   }
 

@@ -137,32 +137,13 @@ Mainline call ids:
 - `daemon_mainline:Mirror->Capture`
 - `daemon_mainline:Mirror->BufferPublisher`
 - `daemon_mainline:BufferPublisher->TransportSend`
-- `daemon_mainline:Capture->PerformanceTrace`
-- `daemon_mainline:Mirror->PerformanceTrace`
-- `daemon_mainline:TransportSend->PerformanceTrace`
 - `android_mainline:SessionContext->SocketMessage`
 - `android_mainline:SocketMessage->BufferWireNormalize`
 - `android_mainline:BufferWireNormalize->BufferSyncIngress`
 - `android_mainline:BufferSparseApply->RenderGate`
-- `android_mainline:SocketMessage->PerformanceTrace`
-- `android_mainline:BufferSparseApply->PerformanceTrace`
-- `android_mainline:RenderGate->PerformanceTrace`
 
-Trace edges move from `binding pending` to `anchored` only after the production owner emits current-version metadata and `/debug/runtime.performanceTrace` proves capture/send/rx/apply/render correlation without terminal payload.
+2026-12-22: 共享 `packages/shared/src/terminal/performance-trace.ts` 无生产消费者，已随死导出清理删除；性能观测 truth 由 `src/lib/runtime-debug.ts` 与 `src/lib/runtime-debug-http-exporter.ts` 的 metadata-only HTTP 导出承担。
 
-### Trace White-Box Gates
-
-Positive:
-
-- A bounded trace store correlates repeated samples by `traceId + mirrorRevision + subscriberId`, not only by session.
-- Repeated completed samples produce p50/p95/p99 for capture, canonicalize, send, send-to-rx, apply, RAF wait, render commit, capture-to-render, bytes, line count, and range count.
-- A trace sample can be incomplete/still-running without being counted as a completed latency sample.
-- Ring-buffer eviction removes old records without corrupting newer sample correlation.
-
-Negative:
-
-- Records containing `payload`, `text`, `lines`, `cells`, `content`, `data`, command text, token values, or file content are rejected.
-- Events with the same session but different revision/trace id cannot be merged into one synthetic latency.
 - A terminal error sample cannot be summarized as successful completion.
 - `/debug/runtime` exposes only bounded metadata summaries and cannot serialize retained terminal rows.
 

@@ -267,10 +267,6 @@
           "label": "src/contexts/session-context-buffer-runtime.ts#applyResolvedBufferSyncPayloadRuntime"
         },
         {
-          "id": "PerformanceTrace",
-          "label": "src/lib/terminal-performance-trace.ts"
-        },
-        {
           "id": "Connections",
           "label": "src/pages/ConnectionsPage.tsx"
         },
@@ -1707,19 +1703,6 @@
           "relation_status": "direct"
         },
         {
-          "from": "SocketMessage",
-          "to": "PerformanceTrace",
-          "owner_feature": "daemon.cli_node",
-          "semantic_input": "client receive metadata",
-          "semantic_output": "bounded metadata-only trace record",
-          "status": "anchored",
-          "edge_id": "android_mainline:SocketMessage->PerformanceTrace",
-          "resource_from": "resource.session_transport",
-          "resource_to": "resource.debug_channel",
-          "via_resources": [],
-          "relation_status": "observer"
-        },
-        {
           "from": "SessionContext",
           "to": "RuntimeDebugHttpExporter",
           "owner_feature": "daemon.cli_node",
@@ -1785,32 +1768,6 @@
           "resource_to": "resource.observability_channel",
           "via_resources": [],
           "relation_status": "direct"
-        },
-        {
-          "from": "BufferSparseApply",
-          "to": "PerformanceTrace",
-          "owner_feature": "daemon.cli_node",
-          "semantic_input": "buffer apply revision and duration metadata",
-          "semantic_output": "bounded metadata-only trace record",
-          "status": "anchored",
-          "edge_id": "android_mainline:BufferSparseApply->PerformanceTrace",
-          "resource_from": "resource.client_sparse_buffer",
-          "resource_to": "resource.debug_channel",
-          "via_resources": [],
-          "relation_status": "observer"
-        },
-        {
-          "from": "RenderGate",
-          "to": "PerformanceTrace",
-          "owner_feature": "daemon.cli_node",
-          "semantic_input": "RAF and render commit metadata",
-          "semantic_output": "bounded metadata-only trace record",
-          "status": "anchored",
-          "edge_id": "android_mainline:RenderGate->PerformanceTrace",
-          "resource_from": "resource.renderer_window",
-          "resource_to": "resource.debug_channel",
-          "via_resources": [],
-          "relation_status": "observer"
         },
         {
           "from": "App",
@@ -4121,10 +4078,6 @@
           "label": "src/server/terminal-transport-runtime.ts#sendText"
         },
         {
-          "id": "PerformanceTrace",
-          "label": "src/lib/terminal-performance-trace.ts"
-        },
-        {
           "id": "Relay",
           "label": "src/server/relay-client.ts"
         },
@@ -4366,45 +4319,6 @@
           "resource_to": "resource.transport_subscriber",
           "via_resources": [],
           "relation_status": "direct"
-        },
-        {
-          "from": "Capture",
-          "to": "PerformanceTrace",
-          "owner_feature": "daemon.cli_node",
-          "semantic_input": "capture and canonicalize metadata",
-          "semantic_output": "bounded metadata-only trace record",
-          "status": "anchored",
-          "edge_id": "daemon_mainline:Capture->PerformanceTrace",
-          "resource_from": "resource.tmux_session",
-          "resource_to": "resource.debug_channel",
-          "via_resources": [],
-          "relation_status": "observer"
-        },
-        {
-          "from": "Mirror",
-          "to": "PerformanceTrace",
-          "owner_feature": "daemon.cli_node",
-          "semantic_input": "mirror commit revision and absolute bounds metadata",
-          "semantic_output": "bounded metadata-only trace record",
-          "status": "anchored",
-          "edge_id": "daemon_mainline:Mirror->PerformanceTrace",
-          "resource_from": "resource.mirror_store",
-          "resource_to": "resource.debug_channel",
-          "via_resources": [],
-          "relation_status": "observer"
-        },
-        {
-          "from": "TransportSend",
-          "to": "PerformanceTrace",
-          "owner_feature": "daemon.cli_node",
-          "semantic_input": "send bytes duration and buffered amount metadata",
-          "semantic_output": "bounded metadata-only trace record",
-          "status": "anchored",
-          "edge_id": "daemon_mainline:TransportSend->PerformanceTrace",
-          "resource_from": "resource.transport_subscriber",
-          "resource_to": "resource.debug_channel",
-          "via_resources": [],
-          "relation_status": "observer"
         },
         {
           "from": "Message",

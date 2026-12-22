@@ -16,6 +16,12 @@ if [[ -z "${SDK_PATH}" || ! -d "${SDK_PATH}" ]]; then
   exit 1
 fi
 
+OPERATORS_RS="${SDK_PATH}/src/ontology/operators.rs"
+if [[ ! -f "${OPERATORS_RS}" ]] || ! grep -q "pub fn clamp_f64" "${OPERATORS_RS}"; then
+  echo "dagpipe sdk at ${SDK_PATH} is missing AppSDK v0.1.0031+ operators (clamp_f64); update the AppSDK SDK path instead of reusing a stale ~/.local/share/dagpipe/sdk" >&2
+  exit 1
+fi
+
 if [[ -L "${SDK_LINK}" && ! -d "${SDK_LINK}" ]]; then
   rm "${SDK_LINK}"
 fi

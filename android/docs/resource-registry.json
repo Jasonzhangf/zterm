@@ -162,8 +162,7 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/mainline-resource-call-map.test.ts",
-        "src/lib/terminal-performance-trace.test.ts"
+        "src/lib/mainline-resource-call-map.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",

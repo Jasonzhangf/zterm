@@ -106,7 +106,7 @@ export function decideTerminalFollowScrollGuard(input: TerminalFollowScrollGuard
   return TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(TERMINAL_FOLLOW_SCROLL_GUARD_TABLE, input);
 }
 
-// 3. Terminal Surface Click Disposition (direct decideRow)
+// 3. Terminal Surface Click Disposition (direct decideWorkspaceExact)
 export type TerminalSurfaceClickAction =
   | 'ignore-missing-session' | 'ignore-preview-projection'
   | 'align-follow-and-focus-dom' | 'align-follow-and-activate-input';
