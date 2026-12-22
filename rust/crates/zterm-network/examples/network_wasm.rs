@@ -37,6 +37,11 @@ use zterm_network::client_route::{
     NetworkRouteEvalContext, NetworkRouteMemory, RankableTraversalCandidate,
 };
 use zterm_network::config::active_network_policy;
+use zterm_network::receiver_engine::{
+    receiver_peer_health_resolve, receiver_peer_lifecycle_chips, receiver_stats_fold,
+    receiver_stats_recovery_chips, ReceiverPeerHealthResolveRequest, ReceiverPeerLifecycleRequest,
+    ReceiverStatsFoldRequest, ReceiverStatsRecoveryRequest, DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+};
 use zterm_network::recovery_gate::{
     recovery_keyframe_chips, recovery_reconnect_gate_chips, KeyframeRecoveryRequest,
     ReconnectGateRequest, DEFAULT_RECOVERY_GATE_COLD_POLICY,
@@ -1133,6 +1138,28 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: ReportUploadRequest = parse(req)?;
             let out = network_diagnostics_report_upload_route_chips()
                 .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "receiver_stats_fold" => {
+            let req: ReceiverStatsFoldRequest = parse(req)?;
+            let out = receiver_stats_fold(req);
+            to_json(&out)
+        }
+        "receiver_stats_recovery_plan" => {
+            let req: ReceiverStatsRecoveryRequest = parse(req)?;
+            let out = receiver_stats_recovery_chips()
+                .run(&DEFAULT_RECEIVER_ENGINE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "receiver_peer_health_resolve" => {
+            let req: ReceiverPeerHealthResolveRequest = parse(req)?;
+            let out = receiver_peer_health_resolve(req)?;
+            to_json(&out)
+        }
+        "receiver_peer_lifecycle_plan" => {
+            let req: ReceiverPeerLifecycleRequest = parse(req)?;
+            let out = receiver_peer_lifecycle_chips()
+                .run(&DEFAULT_RECEIVER_ENGINE_COLD_POLICY, req)?;
             to_json(&out)
         }
         "reconnect_gate_plan" => {

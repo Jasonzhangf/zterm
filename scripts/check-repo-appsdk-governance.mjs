@@ -97,6 +97,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/traversal_socket.rs",
   "rust/crates/zterm-network/src/network_diagnostics.rs",
   "rust/crates/zterm-network/src/recovery_gate.rs",
+  "rust/crates/zterm-network/src/receiver_engine.rs",
   "rust/crates/zterm-network/src/connection_config_share.rs",
   "rust/crates/zterm-network/src/traversal_config.rs",
   "rust/crates/zterm-network/src/app_page_navigation.rs",
@@ -123,7 +124,6 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
 export const COMPILE_TIME_CHIP_JS_FILES = [
   "packages/runtime-contracts/src/operators/chips.ts",
   "packages/shared/src/fsm/chips.ts",
-  "packages/shared/src/remote-window/receiver-engine-chips.ts",
   "packages/cli/src/operators/cli-hub-chips.ts",
   "android/src/live-tui-runtime-chips.ts",
   "android/src/pages/terminal-page-policy.ts",
@@ -178,6 +178,7 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/traversal_socket.rs",
   "rust/crates/zterm-network/src/network_diagnostics.rs",
   "rust/crates/zterm-network/src/recovery_gate.rs",
+  "rust/crates/zterm-network/src/receiver_engine.rs",
   "rust/crates/zterm-network/src/connection_config_share.rs",
   "rust/crates/zterm-network/src/traversal_config.rs",
   "rust/crates/zterm-network/src/app_page_navigation.rs",
