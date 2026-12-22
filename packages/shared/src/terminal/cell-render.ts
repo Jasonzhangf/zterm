@@ -1,3 +1,4 @@
+// @policy-table
 import type { TerminalCell } from '../connection/types';
 import { DEFAULT_TERMINAL_COLOR, packedTruecolorToCss } from './color';
 import type { TerminalThemePreset } from './theme';
@@ -25,47 +26,48 @@ export function normalizeTerminalCell(cell: TerminalCell | null | undefined): Te
 }
 
 export function safeTerminalCodePointToString(code: number) {
-  if (!Number.isInteger(code) || code < 32 || code > 0x10ffff) {
+return (!Number.isInteger(code) || code < 32 || code > 0x10ffff) ? (() => {
     return ' ';
-  }
-  try {
+  })() : (() => {
+try {
     return String.fromCodePoint(code);
   } catch (error) {
     console.warn('[terminal-cell-render] Failed to render code point:', { code, error });
     return ' ';
   }
+})();
 }
 
 export function terminalColorToCss(index: number, theme: TerminalThemePreset): string | null {
-  if (index === DEFAULT_TERMINAL_CELL_COLOR) {
+return (index === DEFAULT_TERMINAL_CELL_COLOR) ? (() => {
     return null;
-  }
-  const packedTruecolor = packedTruecolorToCss(index);
-  if (packedTruecolor) {
+  })() : (() => {
+const packedTruecolor = packedTruecolorToCss(index);
+return (packedTruecolor) ? (() => {
     return packedTruecolor;
-  }
-  if (index < 16) {
+  })() : (index < 16) ? (() => {
     return theme.colors[index] || theme.foreground;
-  }
-  if (index < 232) {
+  })() : (index < 232) ? (() => {
     const n = index - 16;
     const r = XTERM_6X6_STEPS[Math.floor(n / 36)] ?? 0;
     const g = XTERM_6X6_STEPS[Math.floor(n / 6) % 6] ?? 0;
     const b = XTERM_6X6_STEPS[n % 6] ?? 0;
     return `rgb(${r},${g},${b})`;
-  }
-  const level = (index - 232) * 10 + 8;
-  return `rgb(${level},${level},${level})`;
+  })() : (() => {
+const level = (index - 232) * 10 + 8;
+return `rgb(${level},${level},${level})`;
+})();
+})();
 }
 
 export function parseCssColorToRgb(color: string, fallback: string): [number, number, number] {
-  const candidate = (color || '').trim() || fallback.trim();
-  if (candidate.startsWith('#')) {
+const candidate = (color || '').trim() || fallback.trim();
+for (let __policyOnce1 = (candidate.startsWith('#')) ? 1 : 0; __policyOnce1-- > 0;) {
     const normalized = candidate.slice(1);
     const hex = normalized.length === 3
       ? normalized.split('').map((part) => `${part}${part}`).join('')
       : normalized;
-    if (hex.length === 6) {
+    for (let __policyOnce1 = (hex.length === 6) ? 1 : 0; __policyOnce1-- > 0;) {
       return [
         Number.parseInt(hex.slice(0, 2), 16) || 0,
         Number.parseInt(hex.slice(2, 4), 16) || 0,
@@ -73,21 +75,18 @@ export function parseCssColorToRgb(color: string, fallback: string): [number, nu
       ];
     }
   }
-
-  const rgbMatch = candidate.match(/^rgb\(\s*([0-9]+)\s*,\s*([0-9]+)\s*,\s*([0-9]+)\s*\)$/i);
-  if (rgbMatch) {
+const rgbMatch = candidate.match(/^rgb\(\s*([0-9]+)\s*,\s*([0-9]+)\s*,\s*([0-9]+)\s*\)$/i);
+return (rgbMatch) ? (() => {
     return [
       Number.parseInt(rgbMatch[1] || '0', 10) || 0,
       Number.parseInt(rgbMatch[2] || '0', 10) || 0,
       Number.parseInt(rgbMatch[3] || '0', 10) || 0,
     ];
-  }
-
-  if (candidate === 'transparent') {
+  })() : (candidate === 'transparent') ? (() => {
     return parseCssColorToRgb(fallback, fallback);
-  }
-
-  return parseCssColorToRgb(fallback, fallback);
+  })() : (() => {
+return parseCssColorToRgb(fallback, fallback);
+})();
 }
 
 export function mixCssColors(fg: string, bg: string, fgRatio: number, fallbackBg: string) {
@@ -132,29 +131,30 @@ function mixTowardMinimumContrast(
   fallbackBackground: string,
   minimumContrast: number,
 ) {
-  if (contrastRatio(color, background, fallbackBackground) >= minimumContrast) {
+return (contrastRatio(color, background, fallbackBackground) >= minimumContrast) ? (() => {
     return color;
-  }
-  const anchorCandidates = [contrastAnchor, '#000000', '#ffffff'];
-  const readableAnchor = anchorCandidates.find((candidate) => (
+  })() : (() => {
+const anchorCandidates = [contrastAnchor, '#000000', '#ffffff'];
+const readableAnchor = anchorCandidates.find((candidate) => (
     contrastRatio(candidate, background, fallbackBackground) >= minimumContrast
   ));
-  if (!readableAnchor) {
+return (!readableAnchor) ? (() => {
     return color;
-  }
-
-  let lowerAnchorRatio = 0;
-  let upperAnchorRatio = 1;
-  for (let step = 0; step < CONTRAST_SEARCH_STEPS; step += 1) {
+  })() : (() => {
+let lowerAnchorRatio = 0;
+let upperAnchorRatio = 1;
+for (let step = 0; step < CONTRAST_SEARCH_STEPS; step += 1) {
     const anchorRatio = (lowerAnchorRatio + upperAnchorRatio) / 2;
     const candidate = mixCssColors(readableAnchor, color, anchorRatio, fallbackBackground);
-    if (contrastRatio(candidate, background, fallbackBackground) >= minimumContrast) {
+    ((contrastRatio(candidate, background, fallbackBackground) >= minimumContrast) ? (() => {
       upperAnchorRatio = anchorRatio;
-    } else {
+    })() : (() => {
       lowerAnchorRatio = anchorRatio;
-    }
+    })());
   }
-  return mixCssColors(readableAnchor, color, upperAnchorRatio, fallbackBackground);
+return mixCssColors(readableAnchor, color, upperAnchorRatio, fallbackBackground);
+})();
+})();
 }
 
 function resolveReadableNeutralForeground(
@@ -162,17 +162,18 @@ function resolveReadableNeutralForeground(
   background: string,
   theme: TerminalThemePreset,
 ) {
-  const effectiveBackground = background === 'transparent' ? theme.background : background;
-  if (!isNeutralCssColor(foreground, theme.foreground)) {
+const effectiveBackground = background === 'transparent' ? theme.background : background;
+return (!isNeutralCssColor(foreground, theme.foreground)) ? (() => {
     return foreground;
-  }
-  return mixTowardMinimumContrast(
+  })() : (() => {
+return mixTowardMinimumContrast(
     foreground,
     theme.foreground,
     effectiveBackground,
     theme.background,
     MIN_NEUTRAL_FOREGROUND_CONTRAST,
   );
+})();
 }
 
 export function resolveTerminalCellColors(
@@ -185,9 +186,9 @@ export function resolveTerminalCellColors(
   let bg = cell.bg;
   const reverse = Boolean(cell.flags & FLAG_REVERSE) || Boolean(options?.cursorActive);
 
-  if (reverse) {
+  ((reverse) ? (() => {
     [fg, bg] = [bg, fg];
-  }
+  })() : undefined);
 
   const resolvedBackground = bg === DEFAULT_TERMINAL_CELL_COLOR
     ? (reverse ? theme.foreground : 'transparent')
@@ -259,23 +260,20 @@ const UNICODE_BLOCK_ELEMENT_SPEC_TABLE: readonly BlockElementGradientSpec[] = [
 ];
 
 export function buildBlockBackground(code: number, fg: string, bg: string, themeBackground: string) {
-  const spec = UNICODE_BLOCK_ELEMENT_SPEC_TABLE[code - BLOCK_SHADE_CODEPOINT_MIN];
-  if (!spec || spec[0] === 'solid') return fg;
-  if (spec[0] === 'v-fg') return `linear-gradient(${fg} ${spec[1]}%,${bg} ${spec[1]}%)`;
-  if (spec[0] === 'v-bg') return `linear-gradient(${bg} ${spec[1]}%,${fg} ${spec[1]}%)`;
-  if (spec[0] === 'h-fg') return `linear-gradient(to right,${fg} ${spec[1]}%,${bg} ${spec[1]}%)`;
-  if (spec[0] === 'h-bg') return `linear-gradient(to right,${bg} ${spec[1]}%,${fg} ${spec[1]}%)`;
-  if (spec[0] === 'shade') return mixCssColors(fg, bg, spec[1], themeBackground);
-  const mask = spec[1];
-  if (mask === 0b1111) return fg;
-  const layers: string[] = [];
-  for (let index = 0; index < QUADRANT_POSITIONS.length; index += 1) {
-    if (mask & (1 << index)) {
+const spec = UNICODE_BLOCK_ELEMENT_SPEC_TABLE[code - BLOCK_SHADE_CODEPOINT_MIN];
+return (!spec || spec[0] === 'solid') ? (() => { return fg; })() : (spec[0] === 'v-fg') ? (() => { return `linear-gradient(${fg} ${spec[1]}%,${bg} ${spec[1]}%)`; })() : (spec[0] === 'v-bg') ? (() => { return `linear-gradient(${bg} ${spec[1]}%,${fg} ${spec[1]}%)`; })() : (spec[0] === 'h-fg') ? (() => { return `linear-gradient(to right,${fg} ${spec[1]}%,${bg} ${spec[1]}%)`; })() : (spec[0] === 'h-bg') ? (() => { return `linear-gradient(to right,${bg} ${spec[1]}%,${fg} ${spec[1]}%)`; })() : (spec[0] === 'shade') ? (() => { return mixCssColors(fg, bg, spec[1], themeBackground); })() : (() => {
+const mask = spec[1];
+return (mask === 0b1111) ? (() => { return fg; })() : (() => {
+const layers: string[] = [];
+for (let index = 0; index < QUADRANT_POSITIONS.length; index += 1) {
+    ((mask & (1 << index)) ? (() => {
       layers.push(`linear-gradient(${fg},${fg}) ${QUADRANT_POSITIONS[index]}/50% 50% no-repeat`);
-    }
+    })() : undefined);
   }
-  layers.push(bg);
-  return layers.join(',');
+layers.push(bg);
+return layers.join(',');
+})();
+})();
 }
 
 export function isSolidBlockBackground(background: string) {

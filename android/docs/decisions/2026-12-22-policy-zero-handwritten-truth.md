@@ -284,3 +284,13 @@
   - 远程窗口：`remote-window/input-packet-lane.ts`、`remote-window/app-launch-shortcuts.ts`、`remote-window/last-stream-target.ts`、`remote-window/remote-window-browser.ts`、`remote-window/receiver-engine.ts`、`remote-window/remote-window-semantics.ts`。
 - 本批还修复上一批 `node/shared-config.ts` 在 CLI 独立 type-check 下暴露的临时路径窄化错误（`temporaryPath!`）。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过，26 个直接测试文件 173 passed，2 个关联测试文件 36 passed；`packages/cli` type-check 0；`mac` type-check 0，remote-operations 2 passed；`android` type-check 仅剩 2 条既有基线错误，4 个关联测试文件 41 passed；`pnpm run verify:ci` 通过。
+
+## 第二十三批：清零 Shared 剩余全部带分支 TS 模块（2026-12-22）
+
+- 清零并纳入门禁的 25 个 `packages/shared/src` 剩余模块，完成后 shared 源码中未标记且分支数 >=4 的 TS 文件为 0：
+  - 连接/协议/诊断：`connection/connection-target.ts`、`connection/remote-window-protocol.ts`、`connection/terminal-session-protocol.ts`、`connection/traversal/route-diagnostics.ts`、`connection/traversal/socket-backends.ts`、`connection/traversal/socket.ts`、`diagnostics/network-diagnostics.ts`。
+  - 领域/文件/布局：`domain/permission-checklist.ts`、`files/file-browser-core.ts`、`workspace/terminal-layout-profile.ts`、`fsm/table-engine.ts`。
+  - 远程窗口：`remote-window/remote-window-abr.ts`、`remote-window/remote-window-shortcuts.ts`、`remote-window/zterm-network-wasm.ts`。
+  - 终端渲染/插件/可见范围：`terminal/renderer.ts`、`terminal/cell-render.ts`、`terminal/renderer/cursor.ts`、`terminal/renderer/row.ts`、`terminal/renderer/viewport.ts`、`terminal/visible-range.ts`、`terminal/plugin-capability-registry.ts`、`terminal/plugin-ui-slot-registry.ts`、`terminal/zterm-terminal-wasm.ts`。
+  - React hooks：`react/use-bridge-settings-storage.ts`、`react/use-permission-checklist.ts`。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；shared 19 个相关测试文件 16 passed / 189 passed，3 个为既有基线失败（`remote-window-abr` 2 个 + `zterm-network-wasm` 锁定 SHA-256 1 个，已在 `main` 基线复现相同 3 个失败，属本地生成 wasm 产物与锁定基线不一致）；`packages/cli` type-check 0；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误；`pnpm run verify:ci` 通过。

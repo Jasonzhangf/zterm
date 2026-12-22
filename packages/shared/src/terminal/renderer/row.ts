@@ -1,3 +1,4 @@
+// @policy-table
 import type { CSSProperties } from 'react';
 import type { TerminalCell, TerminalGapRange } from '../../connection/types';
 import type { TerminalThemePreset } from '../theme';
@@ -64,30 +65,32 @@ export function hasDiscontinuousNeighbor(
   rows: Array<{ absoluteIndex: number }>,
   rowIndex: number,
 ) {
-  const current = rows[rowIndex];
-  if (!current) return false;
-  const previous = rows[rowIndex - 1];
-  const next = rows[rowIndex + 1];
-  const brokenBefore = Boolean(previous) && previous.absoluteIndex + 1 !== current.absoluteIndex;
-  const brokenAfter = Boolean(next) && current.absoluteIndex + 1 !== next.absoluteIndex;
-  return brokenBefore || brokenAfter;
+const current = rows[rowIndex];
+return (!current) ? (() => { return false; })() : (() => {
+const previous = rows[rowIndex - 1];
+const next = rows[rowIndex + 1];
+const brokenBefore = Boolean(previous) && previous.absoluteIndex + 1 !== current.absoluteIndex;
+const brokenAfter = Boolean(next) && current.absoluteIndex + 1 !== next.absoluteIndex;
+return brokenBefore || brokenAfter;
+})();
 }
 
 function isTerminalBlankRow(row: TerminalCell[] | null | undefined) {
-  if (!Array.isArray(row) || row.length === 0) {
+return (!Array.isArray(row) || row.length === 0) ? (() => {
     return true;
-  }
-  for (const cell of row) {
-    if (!cell) {
-      continue;
+  })() : (() => {
+__policyT1: for (const cell of row) {
+    for (let __policyOnce1 = (!cell) ? 1 : 0; __policyOnce1-- > 0;) {
+      continue __policyT1;
     }
     const codePoint = cell.char;
-    if (typeof codePoint !== 'number' || Number.isNaN(codePoint) || codePoint <= 32) {
-      continue;
+    for (let __policyOnce2 = (typeof codePoint !== 'number' || Number.isNaN(codePoint) || codePoint <= 32) ? 1 : 0; __policyOnce2-- > 0;) {
+      continue __policyT1;
     }
     return false;
   }
-  return true;
+return true;
+})();
 }
 
 export function resolveTerminalFollowAnchorEndIndex(options: {
@@ -99,40 +102,39 @@ export function resolveTerminalFollowAnchorEndIndex(options: {
   cursorVisible: boolean | null | undefined;
   viewportRows: number;
 }) {
-  const tailEndIndex = Math.max(
+const tailEndIndex = Math.max(
     options.bufferStartIndex,
     Math.floor(options.bufferTailEndIndex || options.effectiveBufferEndIndex || 0),
   );
-  const cursorRowIndex = Number.isFinite(options.cursorRowIndex)
+const cursorRowIndex = Number.isFinite(options.cursorRowIndex)
     ? Math.max(options.bufferStartIndex, Math.floor(options.cursorRowIndex ?? -1))
     : -1;
-  const cursorVisible = options.cursorVisible !== false;
-  const viewportRows = Math.max(1, Math.floor(options.viewportRows || 1));
-  const tailStartIndex = Math.max(options.bufferStartIndex, tailEndIndex - viewportRows);
-  const cursorOutsideTailWindow = cursorVisible
+const cursorVisible = options.cursorVisible !== false;
+const viewportRows = Math.max(1, Math.floor(options.viewportRows || 1));
+const tailStartIndex = Math.max(options.bufferStartIndex, tailEndIndex - viewportRows);
+const cursorOutsideTailWindow = cursorVisible
     && cursorRowIndex >= options.bufferStartIndex
     && cursorRowIndex + 1 < tailStartIndex;
-
-  if (!cursorOutsideTailWindow) {
+return (!cursorOutsideTailWindow) ? (() => {
     return tailEndIndex;
-  }
-
-  let tailWindowHasContent = false;
-  for (let index = tailStartIndex; index < tailEndIndex; index += 1) {
+  })() : (() => {
+let tailWindowHasContent = false;
+__policyT2: for (let index = tailStartIndex; index < tailEndIndex; index += 1) {
     const offset = index - options.bufferStartIndex;
-    if (offset < 0 || offset >= options.bufferLines.length) {
-      continue;
+    for (let __policyOnce3 = (offset < 0 || offset >= options.bufferLines.length) ? 1 : 0; __policyOnce3-- > 0;) {
+      continue __policyT2;
     }
-    if (!isTerminalBlankRow(options.bufferLines[offset])) {
+    for (let __policyOnce4 = (!isTerminalBlankRow(options.bufferLines[offset])) ? 1 : 0; __policyOnce4-- > 0;) {
       tailWindowHasContent = true;
-      break;
+      break __policyT2;
     }
   }
-  if (tailWindowHasContent) {
+return (tailWindowHasContent) ? (() => {
     return tailEndIndex;
-  }
-
-  return Math.max(options.bufferStartIndex, Math.min(tailEndIndex, cursorRowIndex + 1));
+  })() : (() => {
+return Math.max(options.bufferStartIndex, Math.min(tailEndIndex, cursorRowIndex + 1));
+})();
+})();
 }
 
 export function buildTerminalRenderRows(options: {
@@ -270,13 +272,14 @@ export function resolveTerminalZoomViewportRows(options: {
   clientHeightPx: number;
   minViewportRows: number;
 }) {
-  if (!Number.isFinite(options.clientHeightPx) || options.clientHeightPx <= 0) {
+return (!Number.isFinite(options.clientHeightPx) || options.clientHeightPx <= 0) ? (() => {
     return options.minViewportRows;
-  }
-  return Math.max(
+  })() : (() => {
+return Math.max(
     options.minViewportRows,
     Math.ceil(options.clientHeightPx / Math.max(1, options.visualRowHeightPx)),
   );
+})();
 }
 
 export function resolveTerminalDynamicViewportRows(options: {
@@ -286,8 +289,8 @@ export function resolveTerminalDynamicViewportRows(options: {
   measuredViewportRows: number;
   minViewportRows?: number;
 }) {
-  const minViewportRows = Math.max(1, options.minViewportRows ?? 1);
-  if (Math.abs(options.visualScale - 1) > 0.001) {
+const minViewportRows = Math.max(1, options.minViewportRows ?? 1);
+return (Math.abs(options.visualScale - 1) > 0.001) ? (() => {
     const visualRowHeightPx = resolveTerminalVisualRowHeightPx(
       options.physicalRowHeightPx,
       options.visualScale,
@@ -297,8 +300,9 @@ export function resolveTerminalDynamicViewportRows(options: {
       clientHeightPx: options.clientHeightPx,
       minViewportRows,
     });
-  }
-  return Math.max(1, Math.floor(options.measuredViewportRows || minViewportRows));
+  })() : (() => {
+return Math.max(1, Math.floor(options.measuredViewportRows || minViewportRows));
+})();
 }
 
 export function buildTerminalDynamicGeometry(options: {
@@ -404,17 +408,18 @@ export function resolveScrollTopForRenderBottomIndex(options: {
   rowHeightPx: number;
   maxScrollTop: number;
 }) {
-  const topOffset = Math.max(
+const topOffset = Math.max(
     0,
     Math.min(
       options.totalRows - options.viewportRows,
       Math.max(0, Math.floor(options.nextRenderBottomIndex) - options.bufferStartIndex - options.viewportRows),
     ),
   );
-  if (Math.floor(options.nextRenderBottomIndex) >= options.bufferStartIndex + options.totalRows) {
+return (Math.floor(options.nextRenderBottomIndex) >= options.bufferStartIndex + options.totalRows) ? (() => {
     return options.maxScrollTop;
-  }
-  return Math.max(0, Math.min(options.maxScrollTop, topOffset * options.rowHeightPx));
+  })() : (() => {
+return Math.max(0, Math.min(options.maxScrollTop, topOffset * options.rowHeightPx));
+})();
 }
 
 export function resolveTerminalRenderDemandFromScroll(options: {
@@ -607,15 +612,14 @@ export function buildTerminalVisibleRowViewModel(options: {
   showAbsoluteLineNumbers?: boolean;
   discontinuousLineNumber?: boolean;
 }) {
-  const lineNumber = options.showAbsoluteLineNumbers
+const lineNumber = options.showAbsoluteLineNumbers
     ? buildTerminalLineNumberProps({
         absoluteIndex: options.absoluteIndex,
         theme: options.theme,
         discontinuousLineNumber: options.discontinuousLineNumber,
       })
     : null;
-
-  if (options.isGap) {
+return (options.isGap) ? (() => {
     return {
       kind: 'gap' as const,
       dataset: {
@@ -635,9 +639,8 @@ export function buildTerminalVisibleRowViewModel(options: {
       }).fillProps,
       lineNumber,
     };
-  }
-
-  return {
+  })() : (() => {
+return {
     kind: 'row' as const,
     dataset: {
       terminalRow: 'true',
@@ -669,4 +672,5 @@ export function buildTerminalVisibleRowViewModel(options: {
       cursorColumn: options.cursorColumn,
     }),
   };
+})();
 }

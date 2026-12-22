@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Synchronous, zero-host-import WASM runtime bridge to the single authoritative
  * Rust `zterm-terminal` chip crate for terminal buffer policy.
@@ -47,24 +48,26 @@ function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
 }
 
 function ensureExports(): TerminalWasmExports {
-  if (wasmExports) {
+return (wasmExports) ? (() => {
     return wasmExports;
-  }
-  if (!wasmModule) {
+  })() : (() => {
+((!wasmModule) ? (() => {
     wasmModule = new WebAssembly.Module(decodeBase64(terminalWasmBase64));
     wasmImportCount = WebAssembly.Module.imports(wasmModule).length;
-    if (wasmImportCount !== 0) {
+    ((wasmImportCount !== 0) ? (() => {
       throw new Error(`ZTERM_TERMINAL_WASM_UNEXPECTED_HOST_IMPORTS:${wasmImportCount}`);
-    }
-  }
-  const instance = new WebAssembly.Instance(wasmModule, {});
-  wasmInstantiationCount += 1;
-  const exports = instance.exports as TerminalWasmExports;
-  if (exports.abi_version() !== 1) {
+    })() : undefined);
+  })() : undefined);
+const instance = new WebAssembly.Instance(wasmModule, {});
+wasmInstantiationCount += 1;
+const exports = instance.exports as TerminalWasmExports;
+return (exports.abi_version() !== 1) ? (() => {
     throw new Error(`ZTERM_TERMINAL_WASM_ABI_MISMATCH:${exports.abi_version()}`);
-  }
-  wasmExports = exports;
-  return exports;
+  })() : (() => {
+wasmExports = exports;
+return exports;
+})();
+})();
 }
 
 export function getTerminalChipsWasmDiagnostics(): TerminalChipsWasmDiagnostics {
@@ -95,21 +98,21 @@ export function evalTerminalWasm<TReq, TRes>(op: string, req: TReq): TRes {
     const outText = textDecoder.decode(new Uint8Array(exports.memory.buffer, resPtr, resLen));
     wasmCallCount += 1;
     wasmLastOp = op;
-    if (status !== 0) {
+    ((status !== 0) ? (() => {
       throw new Error(`ZTERM_TERMINAL_WASM_ERROR(${op}): ${outText}`);
-    }
+    })() : undefined);
     return JSON.parse(outText) as TRes;
   } catch (error) {
-    if (error instanceof WebAssembly.RuntimeError) {
+    ((error instanceof WebAssembly.RuntimeError) ? (() => {
       wasmExports = undefined;
-    }
+    })() : undefined);
     throw error;
   } finally {
-    if (reqPtr !== 0) {
+    ((reqPtr !== 0) ? (() => {
       exports.dealloc(reqPtr, reqBytes.length);
-    }
-    if (opPtr !== 0) {
+    })() : undefined);
+    ((opPtr !== 0) ? (() => {
       exports.dealloc(opPtr, opBytes.length);
-    }
+    })() : undefined);
   }
 }

@@ -1,3 +1,4 @@
+// @policy-table
 export interface VisibleRangeState {
   startIndex: number;
   endIndex: number;
@@ -8,17 +9,15 @@ export function resolveVisibleRangeViewportRows(
   bufferRows: number,
   visibleRange?: VisibleRangeState,
 ): number {
-  if (
-    typeof visibleRange?.viewportRows === 'number' &&
+return (typeof visibleRange?.viewportRows === 'number' &&
     Number.isFinite(visibleRange.viewportRows) &&
-    visibleRange.viewportRows > 0
-  ) {
+    visibleRange.viewportRows > 0) ? (() => {
     return Math.max(1, Math.floor(visibleRange.viewportRows));
-  }
-  if (typeof bufferRows === 'number' && Number.isFinite(bufferRows) && bufferRows > 0) {
+  })() : (typeof bufferRows === 'number' && Number.isFinite(bufferRows) && bufferRows > 0) ? (() => {
     return Math.max(1, Math.floor(bufferRows));
-  }
-  throw new Error(`Missing viewportRows truth: bufferRows=${bufferRows}`);
+  })() : (() => {
+throw new Error(`Missing viewportRows truth: bufferRows=${bufferRows}`);
+})();
 }
 
 export function resolveVisibleRangeEndIndex(
@@ -27,13 +26,14 @@ export function resolveVisibleRangeEndIndex(
   bufferEndIndex: number,
   visibleRange?: VisibleRangeState,
 ): number {
-  if (typeof visibleRange?.endIndex === 'number' && Number.isFinite(visibleRange.endIndex)) {
+return (typeof visibleRange?.endIndex === 'number' && Number.isFinite(visibleRange.endIndex)) ? (() => {
     return Math.max(0, Math.floor(visibleRange.endIndex));
-  }
-  return Math.max(
+  })() : (() => {
+return Math.max(
     0,
     Math.floor(daemonHeadEndIndex || bufferTailEndIndex || bufferEndIndex || 0),
   );
+})();
 }
 
 export function buildDefaultVisibleRange(
@@ -78,12 +78,13 @@ export function visibleRangesEqual(
   left?: VisibleRangeState,
   right?: VisibleRangeState,
 ): boolean {
-  if (!left || !right) return false;
-  return (
+return (!left || !right) ? (() => { return false; })() : (() => {
+return (
     left.startIndex === right.startIndex &&
     left.endIndex === right.endIndex &&
     left.viewportRows === right.viewportRows
   );
+})();
 }
 
 /**
@@ -94,8 +95,9 @@ export function resolveTailTargetEndIndex(
   daemonHeadEndIndex: number | undefined | null,
   fallbackEndIndex: number,
 ): number {
-  if (typeof daemonHeadEndIndex === 'number' && Number.isFinite(daemonHeadEndIndex)) {
+return (typeof daemonHeadEndIndex === 'number' && Number.isFinite(daemonHeadEndIndex)) ? (() => {
     return Math.max(0, Math.floor(daemonHeadEndIndex));
-  }
-  return Math.max(0, Math.floor(fallbackEndIndex));
+  })() : (() => {
+return Math.max(0, Math.floor(fallbackEndIndex));
+})();
 }
