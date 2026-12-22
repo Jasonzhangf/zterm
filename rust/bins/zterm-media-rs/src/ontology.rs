@@ -1813,6 +1813,10 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
     ChipRegistryRow { chip_id: "cli_hub.ttl_parse", tier: "L2", cold_policy: "CliHubColdPolicy", in_port: "cli_hub_ttl_parse_facts", out_port: "cli_hub_ttl_parse_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_hub.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "cli_hub.backend_admission", tier: "L2", cold_policy: "CliHubColdPolicy", in_port: "cli_hub_backend_admission_facts", out_port: "cli_hub_backend_admission_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_hub.rs", sealed_ref: "" },
     ChipRegistryRow { chip_id: "cli_hub.option_classify", tier: "L2", cold_policy: "CliHubColdPolicy", in_port: "cli_hub_option_classify_facts", out_port: "cli_hub_option_classify_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_hub.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_sync.publish_entry_diff", tier: "L2", cold_policy: "CliSyncColdPolicy", in_port: "sync_publish_entry_delta_facts", out_port: "sync_publish_entry_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_sync.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_sync.pull_entry_disposition", tier: "L2", cold_policy: "CliSyncColdPolicy", in_port: "sync_pull_entry_local_facts", out_port: "sync_pull_entry_disposition", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_sync.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_sync.pull_prune_policy", tier: "L2", cold_policy: "CliSyncColdPolicy", in_port: "sync_pull_prune_facts", out_port: "sync_pull_prune_action", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_sync.rs", sealed_ref: "" },
+    ChipRegistryRow { chip_id: "cli_sync.os_scheduler_backend", tier: "L2", cold_policy: "CliSyncColdPolicy", in_port: "sync_os_scheduler_env_facts", out_port: "sync_os_scheduler_backend_plan", effect: "Pure", owner: "rust/crates/zterm-network/src/cli_sync.rs", sealed_ref: "" },
     ChipRegistryRow {
         chip_id: "hub.best_route",
         tier: "L2",

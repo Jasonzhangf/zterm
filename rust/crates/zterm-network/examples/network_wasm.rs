@@ -204,6 +204,13 @@ use zterm_network::cli_hub::{
     CliHubCommandDispatchRequest, CliHubOptionClassifyRequest, CliHubTtlParseRequest,
     DEFAULT_CLI_HUB_COLD_POLICY,
 };
+use zterm_network::cli_sync::{
+    cli_sync_os_scheduler_backend_chips, cli_sync_publish_entry_diff_chips,
+    cli_sync_pull_entry_disposition_chips, cli_sync_pull_prune_chips,
+    CliSyncOsSchedulerBackendOutput, CliSyncOsSchedulerBackendRequest,
+    CliSyncPublishEntryDiffRequest, CliSyncPullEntryDispositionRequest,
+    CliSyncPullPruneRequest, DEFAULT_CLI_SYNC_COLD_POLICY,
+};
 use zterm_network::hub_policy::{
     hub_best_route_chips, hub_clipboard_filter_chips, hub_clipboard_idempotent_sync_chips,
     hub_storage_selection_chips, BestRouteRequest, ClipboardFilterRequest,
@@ -1499,6 +1506,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_hub_option_classify" => {
             let r: CliHubOptionClassifyRequest = parse(req)?;
             let out = cli_hub_option_classify_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_sync_publish_entry_diff" => {
+            let r: CliSyncPublishEntryDiffRequest = parse(req)?;
+            let out: String = cli_sync_publish_entry_diff_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_sync_pull_entry_disposition" => {
+            let r: CliSyncPullEntryDispositionRequest = parse(req)?;
+            let out: String = cli_sync_pull_entry_disposition_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_sync_pull_prune" => {
+            let r: CliSyncPullPruneRequest = parse(req)?;
+            let out: String = cli_sync_pull_prune_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_sync_os_scheduler_backend" => {
+            let r: CliSyncOsSchedulerBackendRequest = parse(req)?;
+            let out: CliSyncOsSchedulerBackendOutput = cli_sync_os_scheduler_backend_chips().run(&DEFAULT_CLI_SYNC_COLD_POLICY, r)?;
             to_json(&out)
         }
         "hub_best_route" => {
