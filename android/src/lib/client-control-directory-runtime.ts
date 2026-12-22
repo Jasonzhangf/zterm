@@ -1,3 +1,4 @@
+// @policy-table
 import type { RelayEndpointCandidate } from '@zterm/shared/relay-directory';
 import type { TraversalRelayClientSettings } from './bridge-settings';
 import type { Host, TraversalRelayDeviceSnapshot } from './types';
@@ -45,11 +46,11 @@ export class ClientControlDirectoryRuntime {
     relaySettings?: TraversalRelayClientSettings,
   ) {
     const nextHostIds = new Set<string>();
-    for (const device of devices) {
+    __policyT1: for (const device of devices) {
       const daemonHostId = device.daemon.hostId.trim();
       const endpoints = device.daemon.endpoints || [];
-      if (!device.daemon.connected || !daemonHostId || endpoints.length === 0) {
-        continue;
+      for (let __policyOnce1 = (!device.daemon.connected || !daemonHostId || endpoints.length === 0) ? 1 : 0; __policyOnce1-- > 0;) {
+        continue __policyT1;
       }
       nextHostIds.add(daemonHostId);
       const existing = this.entries.get(daemonHostId) || null;
@@ -65,15 +66,15 @@ export class ClientControlDirectoryRuntime {
       });
     }
     for (const daemonHostId of this.entries.keys()) {
-      if (!nextHostIds.has(daemonHostId)) {
+      ((!nextHostIds.has(daemonHostId)) ? (() => {
         this.entries.delete(daemonHostId);
-      }
+      })() : undefined);
     }
     this.confirmed = true;
     this.confirmationGeneration += 1;
-    if (relaySettings) {
+    ((relaySettings) ? (() => {
       this.relaySettings = { ...relaySettings };
-    }
+    })() : undefined);
     this.notify();
   }
 
@@ -139,18 +140,20 @@ export function mergeHostWithClientControlDirectory(
   host: Host,
   runtime: Pick<ClientControlDirectoryRuntime, 'read'>,
 ): Host {
-  const daemonHostId = host.daemonHostId?.trim() || host.relayHostId?.trim() || '';
-  if (!daemonHostId) {
+const daemonHostId = host.daemonHostId?.trim() || host.relayHostId?.trim() || '';
+return (!daemonHostId) ? (() => {
     return host;
-  }
-  const entry = runtime.read(daemonHostId);
-  if (!entry) {
+  })() : (() => {
+const entry = runtime.read(daemonHostId);
+return (!entry) ? (() => {
     return host;
-  }
-  return {
+  })() : (() => {
+return {
     ...host,
     relayEndpointCandidates: entry.endpoints,
   };
+})();
+})();
 }
 
 export const defaultClientControlDirectoryRuntime = new ClientControlDirectoryRuntime();

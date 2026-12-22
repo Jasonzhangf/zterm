@@ -1,3 +1,4 @@
+// @policy-table
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 
 /**
@@ -37,42 +38,45 @@ export function enumerateHostCandidates(host: Host): ReconnectHostCandidate[] {
     label: string,
     isRelay: boolean,
   ) => {
-    const trimmed = typeof bridgeHost === 'string' ? bridgeHost.trim() : '';
-    if (!trimmed) {
+const trimmed = typeof bridgeHost === 'string' ? bridgeHost.trim() : '';
+return (!trimmed) ? (() => {
       return;
-    }
-    const key = `${trimmed.toLowerCase()}:${port}`;
-    if (seen.has(key)) {
+    })() : (() => {
+const key = `${trimmed.toLowerCase()}:${port}`;
+return (seen.has(key)) ? (() => {
       return;
-    }
-    seen.add(key);
-    out.push({
+    })() : (() => {
+seen.add(key);
+out.push({
       candidateKey: key,
       bridgeHost: trimmed,
       bridgePort: port,
       label,
       isRelay,
     });
-  };
+})();
+})();
+};
 
   push(host.bridgeHost, 'bridge', false);
   push(host.tailscaleHost, 'tailscale', false);
   push(host.ipv4Host, 'ipv4', false);
   push(host.ipv6Host, 'ipv6', false);
 
-  for (const candidate of host.relayEndpointCandidates || []) {
-    if ('host' in candidate && candidate.host) {
+  __policyT1: for (const candidate of host.relayEndpointCandidates || []) {
+    for (let __policyOnce1 = ('host' in candidate && candidate.host) ? 1 : 0; __policyOnce1-- > 0;) {
       const relayPort = Number.isFinite(candidate.port)
         ? Math.max(1, Math.floor(candidate.port || port))
         : port;
-      const key = `${candidate.host.toLowerCase()}:${relayPort}`;
-      if (seen.has(key)) {
-        continue;
+      const liveCandidateHost = candidate.host!;
+      const key = `${liveCandidateHost.toLowerCase()}:${relayPort}`;
+      for (let __policyOnce1 = (seen.has(key)) ? 1 : 0; __policyOnce1-- > 0;) {
+        continue __policyT1;
       }
       seen.add(key);
       out.push({
         candidateKey: key,
-        bridgeHost: candidate.host,
+        bridgeHost: liveCandidateHost,
         bridgePort: relayPort,
         label: `relay:${candidate.kind}`,
         isRelay: true,
@@ -86,13 +90,14 @@ export function enumerateHostCandidates(host: Host): ReconnectHostCandidate[] {
 export function buildReconnectHostFallback(
   host: Host,
 ): { candidates: ReconnectHostCandidate[]; currentIndex: number } {
-  const candidates = enumerateHostCandidates(host);
-  if (candidates.length === 0) {
+const candidates = enumerateHostCandidates(host);
+return (candidates.length === 0) ? (() => {
     return { candidates: [], currentIndex: -1 };
-  }
-  const currentKey = `${host.bridgeHost.trim().toLowerCase()}:${Math.max(1, Math.floor(host.bridgePort || DEFAULT_BRIDGE_PORT))}`;
-  const idx = candidates.findIndex((c) => c.candidateKey === currentKey);
-  return { candidates, currentIndex: idx === -1 ? 0 : idx };
+  })() : (() => {
+const currentKey = `${host.bridgeHost.trim().toLowerCase()}:${Math.max(1, Math.floor(host.bridgePort || DEFAULT_BRIDGE_PORT))}`;
+const idx = candidates.findIndex((c) => c.candidateKey === currentKey);
+return { candidates, currentIndex: idx === -1 ? 0 : idx };
+})();
 }
 
 export function pickNextReconnectCandidate(

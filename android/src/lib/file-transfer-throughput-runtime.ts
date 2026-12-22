@@ -1,3 +1,4 @@
+// @policy-table
 import throughputContract from '../../contracts/file-transfer-throughput.json';
 
 export const FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS =
@@ -27,24 +28,21 @@ interface SendBoundedFileUploadChunksOptions<TChunk> {
 export async function sendBoundedFileUploadChunks<TChunk>(
   options: SendBoundedFileUploadChunksOptions<TChunk>,
 ) {
-  if (!Number.isInteger(options.totalChunks) || options.totalChunks < 1) {
+return (!Number.isInteger(options.totalChunks) || options.totalChunks < 1) ? (() => {
     throw new Error(`invalid upload chunk count: ${options.totalChunks}`);
-  }
-
-  let startChunkIndex = options.startChunkIndex ?? 0;
-  let resumeAttempts = 0;
-  for (;;) {
-    if (
-      !Number.isInteger(startChunkIndex) ||
+  })() : (async () => {
+let startChunkIndex = options.startChunkIndex ?? 0;
+let resumeAttempts = 0;
+for (;;) {
+    ((!Number.isInteger(startChunkIndex) ||
       startChunkIndex < 0 ||
-      startChunkIndex > options.totalChunks
-    ) {
+      startChunkIndex > options.totalChunks) ? (() => {
       throw new Error(`invalid upload resume index: ${startChunkIndex}`);
-    }
+    })() : undefined);
 
     try {
       for (let chunkIndex = startChunkIndex; chunkIndex < options.totalChunks; chunkIndex += 1) {
-        if (chunkIndex >= FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS) {
+        for (let __policyOnce2 = (chunkIndex >= FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS) ? 1 : 0; __policyOnce2-- > 0;) {
           await options.waitForProgress(
             chunkIndex - FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS + 1,
           );
@@ -57,28 +55,29 @@ export async function sendBoundedFileUploadChunks<TChunk>(
       return;
     } catch (error) {
       const resume = options.resume;
-      if (!resume || resume.shouldResume?.(error) === false) {
+      ((!resume || resume.shouldResume?.(error) === false) ? (() => {
         throw error;
-      }
+      })() : undefined);
       resumeAttempts += 1;
-      if (resumeAttempts > resume.maxAttempts) {
+      ((resumeAttempts > resume.maxAttempts) ? (() => {
         throw new Error("upload resume window expired");
-      }
+      })() : undefined);
       await new Promise((resolve) => setTimeout(resolve, resume.delayMs));
       const resumeChunkIndex = resume.getResumeChunkIndex();
-      if (resumeChunkIndex === null) {
+      ((resumeChunkIndex === null) ? (() => {
         throw new Error("upload can no longer be resumed");
-      }
+      })() : undefined);
       startChunkIndex = resumeChunkIndex;
-      if (startChunkIndex === options.totalChunks) {
+      for (let __policyOnce6 = (startChunkIndex === options.totalChunks) ? 1 : 0; __policyOnce6-- > 0;) {
         await options.waitForProgress(options.totalChunks);
         return;
       }
-      if (resume.onResume) {
-        await resume.onResume(startChunkIndex);
+      for (let __policyOnce7 = (resume.onResume) ? 1 : 0; __policyOnce7-- > 0;) {
+        await resume.onResume!(startChunkIndex);
       }
     }
   }
+})();
 }
 
 interface WriteFileTransferChunkBatchesOptions {

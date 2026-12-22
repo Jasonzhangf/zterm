@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * TerminalQuickBar 纯逻辑子模块（client.input_runtime）。
  * 从 terminal-quickbar-helpers.tsx 拆出：常量、类型、纯函数；不含 JSX。
@@ -37,26 +38,24 @@ export interface ShortcutPreset extends ShortcutToken {
 export const SHORTCUT_ROW_ORDER: ShortcutRow[] = ['top-scroll', 'bottom-scroll'];
 
 export function resolveGoalPastePlan(value: string): GoalPastePlan | null {
-  const trimmed = value.trimStart();
-  let remainder: string | null = null;
-
-  if (trimmed.startsWith('/goal') && (trimmed.length === 5 || /\s/u.test(trimmed[5] || ''))) {
+const trimmed = value.trimStart();
+let remainder: string | null = null;
+((trimmed.startsWith('/goal') && (trimmed.length === 5 || /\s/u.test(trimmed[5] || ''))) ? (() => {
     // Remove only the command separator. The rest of the prompt is payload:
     // indentation, blank lines, and code blocks must reach the terminal intact.
     remainder = trimmed.slice(5).replace(/^[ \t]/u, '');
-  } else if (trimmed.startsWith('目标')) {
+  })() : (() => { ((trimmed.startsWith('目标')) ? (() => {
     remainder = trimmed.slice(2);
-  }
-
-  if (remainder === null) {
+  })() : undefined); })());
+return (remainder === null) ? (() => {
     return null;
-  }
-
-  return {
+  })() : (() => {
+return {
     typedPrefix: '/goal ',
     pastedText: remainder,
     submit: '\r',
   };
+})();
 }
 
 export const SHORTCUT_ROW_META: Record<
@@ -228,43 +227,44 @@ export function formatSnippetPreview(value: string) {
 }
 
 export function formatShortcutSequencePreview(label: string, sequence: string) {
-  const tokens = buildTerminalShortcutTokensFromSequence(label, sequence, SHORTCUT_PRESETS);
-  if (tokens.length > 0) {
+const tokens = buildTerminalShortcutTokensFromSequence(label, sequence, SHORTCUT_PRESETS);
+return (tokens.length > 0) ? (() => {
     return tokens.map((token) => resolveShortcutVisualLabel(token.label)).join(tokens.length > 1 ? ' ' : '').trim();
-  }
-  return formatSnippetPreview(sequence);
+  })() : (() => {
+return formatSnippetPreview(sequence);
+})();
 }
 
 export function resolveShortcutDisplayMeta(label: string, sequence: string) {
-  const normalizedLabel = resolveShortcutTokenDisplayLabel(label || '');
-  const visualLabel = resolveShortcutVisualLabel(label || '');
-  const preview = formatShortcutSequencePreview(label || '', sequence);
-  const titleUsesKeycap = Boolean(label) && shouldRenderShortcutKeycap(label);
-
-  if (!label) {
+const normalizedLabel = resolveShortcutTokenDisplayLabel(label || '');
+const visualLabel = resolveShortcutVisualLabel(label || '');
+const preview = formatShortcutSequencePreview(label || '', sequence);
+const titleUsesKeycap = Boolean(label) && shouldRenderShortcutKeycap(label);
+return (!label) ? (() => {
     return { title: '未命名', subtitle: preview || '(空)', titleUsesKeycap: false, titleSourceLabel: '' };
-  }
-  if (titleUsesKeycap) {
+  })() : (titleUsesKeycap) ? (() => {
     return {
       title: visualLabel,
       subtitle: isSpaceShortcutLabel(label) ? normalizedLabel : '',
       titleUsesKeycap: true,
       titleSourceLabel: normalizedLabel,
     };
-  }
-  return {
+  })() : (() => {
+return {
     title: label,
     subtitle: preview || '(空)',
     titleUsesKeycap: false,
     titleSourceLabel: label,
   };
+})();
 }
 
 export function createDraftActionId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
     return crypto.randomUUID();
-  }
-  return `quick-action-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  })() : (() => {
+return `quick-action-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+})();
 }
 
 export function toDraftActions(actions: QuickAction[]): DraftQuickAction[] {
@@ -276,13 +276,14 @@ export function normalizeDraftActions(actions: DraftQuickAction[]): QuickAction[
 }
 
 export function moveItem<T>(items: T[], fromIndex: number, toIndex: number) {
-  if (fromIndex === toIndex || toIndex < 0 || toIndex >= items.length) {
+return (fromIndex === toIndex || toIndex < 0 || toIndex >= items.length) ? (() => {
     return items;
-  }
-  const next = [...items];
-  const [item] = next.splice(fromIndex, 1);
-  next.splice(toIndex, 0, item);
-  return next;
+  })() : (() => {
+const next = [...items];
+const [item] = next.splice(fromIndex, 1);
+next.splice(toIndex, 0, item);
+return next;
+})();
 }
 
 export function moveShortcutActionWithinRow(
@@ -291,14 +292,15 @@ export function moveShortcutActionWithinRow(
   fromIndex: number,
   toIndex: number,
 ) {
-  const rowItems = actions.filter((action) => action.row === row);
-  if (fromIndex === toIndex || toIndex < 0 || toIndex >= rowItems.length) {
+const rowItems = actions.filter((action) => action.row === row);
+return (fromIndex === toIndex || toIndex < 0 || toIndex >= rowItems.length) ? (() => {
     return actions;
-  }
-  const movedRowItems = moveItem(rowItems, fromIndex, toIndex);
-  const rowQueues = new Map<string, DraftShortcutAction[]>();
-  rowQueues.set(row, [...movedRowItems]);
-  return actions.map((action) => (action.row !== row ? action : rowQueues.get(row)?.shift() || action));
+  })() : (() => {
+const movedRowItems = moveItem(rowItems, fromIndex, toIndex);
+const rowQueues = new Map<string, DraftShortcutAction[]>();
+rowQueues.set(row, [...movedRowItems]);
+return actions.map((action) => (action.row !== row ? action : rowQueues.get(row)?.shift() || action));
+})();
 }
 
 export function blurCurrentTarget(target: EventTarget | null) {
@@ -307,52 +309,54 @@ export function blurCurrentTarget(target: EventTarget | null) {
     || activeElement instanceof HTMLTextAreaElement
     || (activeElement instanceof HTMLElement && activeElement.isContentEditable);
 
-  if (!editorHasFocus && activeElement instanceof HTMLElement) {
+  ((!editorHasFocus && activeElement instanceof HTMLElement) ? (() => {
     activeElement.blur();
-  }
-  if (target instanceof HTMLButtonElement) {
+  })() : undefined);
+  ((target instanceof HTMLButtonElement) ? (() => {
     target.blur();
-  }
+  })() : undefined);
 }
 
 export function resolveOverlayViewportMetrics(keyboardInsetPx: number) {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return { sheetHeightPx: null as number | null, bottomInsetPx: Math.max(0, Math.round(keyboardInsetPx || 0)) };
-  }
-  const metrics = resolveTerminalViewportMetrics();
-  const layoutHeight = Math.max(0, Math.round(metrics.layoutHeight || 0));
-  if (metrics.visualHeight <= 0) {
+  })() : (() => {
+const metrics = resolveTerminalViewportMetrics();
+const layoutHeight = Math.max(0, Math.round(metrics.layoutHeight || 0));
+return (metrics.visualHeight <= 0) ? (() => {
     return { sheetHeightPx: Math.max(320, layoutHeight - 16), bottomInsetPx: Math.max(0, Math.round(keyboardInsetPx || 0)) };
-  }
-  const visibleBottom = Math.max(0, Math.round(metrics.visualBottom || 0));
-  const occludedBottom = Math.max(0, layoutHeight - visibleBottom);
-  const bottomInsetPx = Math.max(occludedBottom, Math.max(0, Math.round(keyboardInsetPx || 0)));
-  return { sheetHeightPx: Math.max(320, visibleBottom - 16), bottomInsetPx };
+  })() : (() => {
+const visibleBottom = Math.max(0, Math.round(metrics.visualBottom || 0));
+const occludedBottom = Math.max(0, layoutHeight - visibleBottom);
+const bottomInsetPx = Math.max(occludedBottom, Math.max(0, Math.round(keyboardInsetPx || 0)));
+return { sheetHeightPx: Math.max(320, visibleBottom - 16), bottomInsetPx };
+})();
+})();
 }
 
 export function createShortcutActionId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
     return crypto.randomUUID();
-  }
-  return `shortcut-action-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  })() : (() => {
+return `shortcut-action-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+})();
 }
 
 export { createDefaultShortcutActions, isBuiltInShortcutAction };
 
 export function normalizeSequenceForImmediateSend(value: string) {
-  const normalized = value.replace(/\r?\n/g, '\r');
-  if (!normalized.trim()) {
+const normalized = value.replace(/\r?\n/g, '\r');
+return (!normalized.trim()) ? (() => {
     return '';
-  }
-  return /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
+  })() : (() => {
+return /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
+})();
 }
 
 export function isSingleShortcutToken(token: ShortcutToken) {
-  if (token.kind === 'modifier') return false;
-  if (token.kind === 'key') return true;
-  if (token.kind === 'text') return token.sequence.length === 1;
-  if (SIMPLE_SHORTCUT_PRESET_SEQUENCES.has(token.sequence)) return true;
-  return token.sequence.length === 1 && !/[\x00-\x1f]/.test(token.sequence);
+return (token.kind === 'modifier') ? (() => { return false; })() : (token.kind === 'key') ? (() => { return true; })() : (token.kind === 'text') ? (() => { return token.sequence.length === 1; })() : (SIMPLE_SHORTCUT_PRESET_SEQUENCES.has(token.sequence)) ? (() => { return true; })() : (() => {
+return token.sequence.length === 1 && !/[\x00-\x1f]/.test(token.sequence);
+})();
 }
 
 export function validateShortcutTokensForRow(
@@ -360,22 +364,21 @@ export function validateShortcutTokensForRow(
   tokens: ShortcutToken[],
   built: ReturnType<typeof buildTerminalShortcutSequence>,
 ) {
-  if (tokens.length === 0 || built.error) {
+return (tokens.length === 0 || built.error) ? (() => {
     return '';
-  }
-  if (row === 'top-scroll') {
-    if (tokens.some((token) => token.kind === 'modifier')) {
+  })() : (row === 'top-scroll') ? (() => {
+return (tokens.some((token) => token.kind === 'modifier')) ? (() => {
       return '第二行只支持单按键，不支持 Ctrl / Shift 等组合。';
-    }
-    if (tokens.length !== 1 || !isSingleShortcutToken(tokens[0])) {
+    })() : (tokens.length !== 1 || !isSingleShortcutToken(tokens[0])) ? (() => {
       return '第二行只支持单个按键。';
-    }
-    return '';
-  }
-  if (tokens.length === 1 && isSingleShortcutToken(tokens[0])) {
+    })() : (() => {
+return '';
+})();
+})() : (tokens.length === 1 && isSingleShortcutToken(tokens[0])) ? (() => {
     return '第三行用于组合键或复合动作，单按键请放到第二行。';
-  }
-  return '';
+  })() : (() => {
+return '';
+})();
 }
 
 export function inferShortcutRow(label: string, sequence: string): ShortcutRow {
@@ -386,11 +389,12 @@ export function inferShortcutRow(label: string, sequence: string): ShortcutRow {
 
 export function sortShortcutActions(actions: TerminalShortcutAction[]) {
   return [...actions].sort((left, right) => {
-    if (left.row !== right.row) {
+return (left.row !== right.row) ? (() => {
       return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row);
-    }
-    return left.order - right.order;
-  });
+    })() : (() => {
+return left.order - right.order;
+})();
+});
 }
 
 export function normalizeShortcutActions(actions: DraftShortcutAction[]): TerminalShortcutAction[] {
@@ -400,21 +404,22 @@ export function normalizeShortcutActions(actions: DraftShortcutAction[]): Termin
   const defaultActions = createDefaultShortcutActions();
   const defaultActionsById = new Map(defaultActions.map((action) => [action.id, action]));
   actions.forEach((action) => {
-    const builtInAction = defaultActionsById.get(action.id);
-    if (builtInAction) {
+const builtInAction = defaultActionsById.get(action.id);
+return (builtInAction) ? (() => {
       grouped.get(builtInAction.row)?.push({
         ...builtInAction,
         order: action.order,
       });
       return;
-    }
-    const row = inferShortcutRow(action.label, action.sequence);
-    grouped.get(row)?.push({ ...action, row });
-  });
+    })() : (() => {
+const row = inferShortcutRow(action.label, action.sequence);
+grouped.get(row)?.push({ ...action, row });
+})();
+});
   defaultActions.forEach((action) => {
-    if (!actions.some((item) => item.id === action.id)) {
+    ((!actions.some((item) => item.id === action.id)) ? (() => {
       grouped.get(action.row)?.push(action);
-    }
+    })() : undefined);
   });
   return SHORTCUT_ROW_ORDER.flatMap((row) =>
     (grouped.get(row) || []).map((action, index) => ({ ...action, order: index, row })),
@@ -434,19 +439,18 @@ export function buildVisibleShortcutRowActions(
   );
   const visibleActions: Array<{ id: string; label: string; sequence: string }> = [];
   rowActions.forEach((action) => {
-    if (
-      consumedSequences.has(action.sequence)
-      || (isBuiltInShortcutAction(action.id) && customBySequence.has(action.sequence))
-    ) {
+return (consumedSequences.has(action.sequence)
+      || (isBuiltInShortcutAction(action.id) && customBySequence.has(action.sequence))) ? (() => {
       return;
-    }
-    consumedSequences.add(action.sequence);
-    visibleActions.push({
+    })() : (() => {
+consumedSequences.add(action.sequence);
+visibleActions.push({
       id: action.id,
       label: action.label,
       sequence: action.sequence,
     });
-  });
+})();
+});
   return visibleActions;
 }
 

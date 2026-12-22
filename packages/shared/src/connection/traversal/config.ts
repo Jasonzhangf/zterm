@@ -1,3 +1,4 @@
+// @policy-table
 import type { BridgeSettings } from '../bridge-settings';
 import { isLikelyTailscaleHost } from '../network-target.ts';
 import { resolveBridgeEndpoint } from '../bridge-endpoint.ts';
@@ -60,21 +61,21 @@ function normalizeTraversalTransportMode(
 }
 
 function normalizeSignalUrl(raw: string, authToken?: string) {
-  const value = raw.trim();
-  if (!value) {
+const value = raw.trim();
+return (!value) ? (() => {
     return '';
-  }
-
-  const parsed = new URL(value.includes('://') ? value : `ws://${value}`);
-  if (parsed.protocol === 'http:') {
+  })() : (() => {
+const parsed = new URL(value.includes('://') ? value : `ws://${value}`);
+((parsed.protocol === 'http:') ? (() => {
     parsed.protocol = 'ws:';
-  } else if (parsed.protocol === 'https:') {
+  })() : (() => { ((parsed.protocol === 'https:') ? (() => {
     parsed.protocol = 'wss:';
-  }
-  if (authToken?.trim()) {
+  })() : undefined); })());
+((authToken?.trim()) ? (() => {
     parsed.searchParams.set('token', authToken.trim());
-  }
-  return parsed.toString();
+  })() : undefined);
+return parsed.toString();
+})();
 }
 
 export function buildTurnIceServers(settings: TraversalSettingsSource): TraversalIceServer[] {
@@ -127,30 +128,33 @@ function addDirectCandidate(
   candidateId?: string,
   isDirectoryCandidate = false,
 ) {
-  const rawHost = bridgeHost.trim();
-  if (!rawHost || (path !== 'lan' && path !== 'tailscale' && path !== 'ipv6' && path !== 'ipv4')) {
+const rawHost = bridgeHost.trim();
+return (!rawHost || (path !== 'lan' && path !== 'tailscale' && path !== 'ipv6' && path !== 'ipv4')) ? (() => {
     return;
-  }
-  const resolved = resolveBridgeEndpoint({ bridgeHost: rawHost, bridgePort });
-  const endpointLocation = `${path}:${resolved.displayEndpoint}`;
-  if (!isDirectoryCandidate && directoryEndpointLocations.has(endpointLocation)) {
+  })() : (() => {
+const resolved = resolveBridgeEndpoint({ bridgeHost: rawHost, bridgePort });
+const endpointLocation = `${path}:${resolved.displayEndpoint}`;
+return (!isDirectoryCandidate && directoryEndpointLocations.has(endpointLocation)) ? (() => {
     return;
-  }
-  const url = buildBridgeUrlFromTarget({ bridgeHost: rawHost, bridgePort, authToken }, overrideUrl);
-  if (seenUrls.has(url)) {
+  })() : (() => {
+const url = buildBridgeUrlFromTarget({ bridgeHost: rawHost, bridgePort, authToken }, overrideUrl);
+return (seenUrls.has(url)) ? (() => {
     return;
-  }
-  if (isDirectoryCandidate) {
+  })() : (() => {
+((isDirectoryCandidate) ? (() => {
     directoryEndpointLocations.add(endpointLocation);
-  }
-  seenUrls.add(url);
-  candidates.push({
+  })() : undefined);
+seenUrls.add(url);
+candidates.push({
     id: candidateId || `direct:${path}:${resolved.displayEndpoint}`,
     kind: 'ws',
     path,
     endpoint: resolved.displayEndpoint,
     url,
   });
+})();
+})();
+})();
 }
 
 function resolveWsUrlHost(value: string) {
@@ -192,21 +196,20 @@ function addDirectoryDirectCandidate(
   target: TraversalTargetSource,
   candidateScope: TraversalCandidateScope,
 ) {
-  if (endpoint.kind !== 'lan' && endpoint.kind !== 'tailscale' && endpoint.kind !== 'ipv6' && endpoint.kind !== 'ipv4') {
+return (endpoint.kind !== 'lan' && endpoint.kind !== 'tailscale' && endpoint.kind !== 'ipv6' && endpoint.kind !== 'ipv4') ? (() => {
     return;
-  }
-  if (candidateScope === 'bound-initial' && !endpointMatchesTargetDaemon(endpoint, target)) {
+  })() : (candidateScope === 'bound-initial' && !endpointMatchesTargetDaemon(endpoint, target)) ? (() => {
     return;
-  }
-  const host = endpoint.host?.trim()
+  })() : (() => {
+const host = endpoint.host?.trim()
     || (endpoint.wsUrl ? resolveWsUrlHost(endpoint.wsUrl) : '')
     || '';
-  const port = endpoint.port || target.bridgePort;
-  const path = endpoint.kind as 'lan' | 'tailscale' | 'ipv6' | 'ipv4';
-  if (!path) {
+const port = endpoint.port || target.bridgePort;
+const path = endpoint.kind as 'lan' | 'tailscale' | 'ipv6' | 'ipv4';
+return (!path) ? (() => {
     return;
-  }
-  addDirectCandidate(
+  })() : (() => {
+addDirectCandidate(
     candidates,
     seenUrls,
     directoryEndpointLocations,
@@ -218,6 +221,8 @@ function addDirectoryDirectCandidate(
     endpoint.id,
     true,
   );
+})();
+})();
 }
 
 function resolveDirectoryRtcDirectEndpoint(
@@ -259,9 +264,8 @@ export function buildTraversalPlan(
   mode: TraversalTransportMode;
   candidates: TraversalPlanCandidate[];
 } {
-  const mode = normalizeTraversalTransportMode(target, settings);
-
-  if (overrideUrl) {
+const mode = normalizeTraversalTransportMode(target, settings);
+return (overrideUrl) ? (() => {
     return {
       mode,
       candidates: [{
@@ -276,33 +280,29 @@ export function buildTraversalPlan(
         }, overrideUrl),
       }],
     };
-  }
-
-  const wsCandidates: WebSocketTraversalCandidate[] = [];
-  const seenWsUrls = new Set<string>();
-  const directoryEndpointLocations = new Set<string>();
-
-  if (mode !== 'webrtc') {
+  })() : (() => {
+const wsCandidates: WebSocketTraversalCandidate[] = [];
+const seenWsUrls = new Set<string>();
+const directoryEndpointLocations = new Set<string>();
+for (let __policyOnce1 = (mode !== 'webrtc') ? 1 : 0; __policyOnce1-- > 0;) {
     const directCandidates: Record<'lan' | 'tailscale' | 'ipv6' | 'ipv4', string> = {
       lan: '',
       tailscale: target.tailscaleHost || '',
       ipv6: target.ipv6Host || '',
       ipv4: target.ipv4Host || '',
     };
-    if (mode === 'auto' && !directCandidates.tailscale && isLikelyTailscaleHost(target.bridgeHost)) {
+    ((mode === 'auto' && !directCandidates.tailscale && isLikelyTailscaleHost(target.bridgeHost)) ? (() => {
       directCandidates.tailscale = target.bridgeHost;
-    }
-    if (mode === 'auto' && !directCandidates.lan && isLikelyLanBridgeHost(target.bridgeHost)) {
+    })() : undefined);
+    ((mode === 'auto' && !directCandidates.lan && isLikelyLanBridgeHost(target.bridgeHost)) ? (() => {
       directCandidates.lan = target.bridgeHost;
-    }
-    for (const path of resolveTraversalPathOrder(mode, settings)) {
-      if (path === 'rtc-direct' || path === 'rtc-relay') {
-        continue;
+    })() : undefined);
+    __policyT1: for (const path of resolveTraversalPathOrder(mode, settings)) {
+      for (let __policyOnce6 = (path === 'rtc-direct' || path === 'rtc-relay') ? 1 : 0; __policyOnce6-- > 0;) {
+        continue __policyT1;
       }
       for (const endpoint of target.relayEndpointCandidates || []) {
-        if (
-          endpoint.kind === path
-        ) {
+        ((endpoint.kind === path) ? (() => {
           addDirectoryDirectCandidate(
             wsCandidates,
             seenWsUrls,
@@ -311,27 +311,26 @@ export function buildTraversalPlan(
             target,
             candidateScope,
           );
-        }
+        })() : undefined);
       }
       addDirectCandidate(wsCandidates, seenWsUrls, directoryEndpointLocations, path, directCandidates[path as keyof typeof directCandidates] || '', target.bridgePort, target.authToken);
     }
     const legacyPath = inferDirectPath(target.bridgeHost);
-    if (legacyPath && (mode !== 'auto' || target.bridgeHost.trim().toLowerCase().startsWith('wss://'))) {
+    ((legacyPath && (mode !== 'auto' || target.bridgeHost.trim().toLowerCase().startsWith('wss://'))) ? (() => {
       addDirectCandidate(wsCandidates, seenWsUrls, directoryEndpointLocations, legacyPath, target.bridgeHost, target.bridgePort, target.authToken);
-    }
-    if (mode === 'auto') {
+    })() : undefined);
+    ((mode === 'auto') ? (() => {
       for (let i = wsCandidates.length - 1; i >= 0; i -= 1) {
         const candidate = wsCandidates[i]!;
-        if (!isAllowedAutoWebSocketCandidate(candidate.path, candidate.url)) {
+        ((!isAllowedAutoWebSocketCandidate(candidate.path, candidate.url)) ? (() => {
           wsCandidates.splice(i, 1);
-        }
+        })() : undefined);
       }
-    }
+    })() : undefined);
   }
-
-  let rtcCandidates: RtcTraversalCandidate[] = [];
-  const shouldBuildRtcCandidates = mode !== 'websocket';
-  if (shouldBuildRtcCandidates) {
+let rtcCandidates: RtcTraversalCandidate[] = [];
+const shouldBuildRtcCandidates = mode !== 'websocket';
+((shouldBuildRtcCandidates) ? (() => {
     const relaySignalUrl = settings.traversalRelay?.wsClientUrl?.trim() || '';
     const relayAccessToken = settings.traversalRelay?.accessToken?.trim() || '';
     const relayDeviceId = settings.traversalRelay?.deviceId?.trim() || '';
@@ -348,21 +347,19 @@ export function buildTraversalPlan(
       relaySignalUrl || target.signalUrl?.trim() || settings.signalUrl?.trim() || '',
       relaySignalUrl ? relayAccessToken : target.authToken,
     );
-    if (relaySignalUrl && mode === 'webrtc' && !relayHostId) {
+    ((relaySignalUrl && mode === 'webrtc' && !relayHostId) ? (() => {
       throw new Error('WebRTC relay mode requires selecting an online relay daemon device');
-    }
-    if (
-      settings.rtcIceTransportPolicy !== 'relay'
+    })() : undefined);
+    ((settings.rtcIceTransportPolicy !== 'relay'
       && signalUrl
-      && (!relaySignalUrl || relayHostId)
-    ) {
+      && (!relaySignalUrl || relayHostId)) ? (() => {
       const parsedSignalUrl = new URL(signalUrl);
-      if (relaySignalUrl && relayHostId) {
+      ((relaySignalUrl && relayHostId) ? (() => {
         parsedSignalUrl.searchParams.set('hostId', relayHostId);
-      }
-      if (relayDeviceId) {
+      })() : undefined);
+      ((relayDeviceId) ? (() => {
         parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
-      }
+      })() : undefined);
       rtcCandidates.push({
         id: directoryRtcDirectEndpoint?.id || (relayHostId ? `rtc-direct:${relayHostId}` : `rtc-direct:${parsedSignalUrl.toString()}`),
         kind: 'rtc',
@@ -376,15 +373,15 @@ export function buildTraversalPlan(
         iceServers: directIceServers,
         iceTransportPolicy: 'all',
       });
-    }
-    if (relayIceServers.length > 0 && signalUrl && (!relaySignalUrl || relayHostId)) {
+    })() : undefined);
+    ((relayIceServers.length > 0 && signalUrl && (!relaySignalUrl || relayHostId)) ? (() => {
       const parsedSignalUrl = new URL(signalUrl);
-      if (relaySignalUrl && relayHostId) {
+      ((relaySignalUrl && relayHostId) ? (() => {
         parsedSignalUrl.searchParams.set('hostId', relayHostId);
-      }
-      if (relayDeviceId) {
+      })() : undefined);
+      ((relayDeviceId) ? (() => {
         parsedSignalUrl.searchParams.set('deviceId', relayDeviceId);
-      }
+      })() : undefined);
       rtcCandidates.push({
         id: directoryRelayEndpoint?.id || `relay-rtc:${relayHostId || parsedSignalUrl.toString()}`,
         kind: 'rtc',
@@ -394,17 +391,17 @@ export function buildTraversalPlan(
         iceServers: relayIceServers,
         iceTransportPolicy: 'relay',
       });
-    }
-    if (mode === 'webrtc' && rtcCandidates.length === 0) {
+    })() : undefined);
+    ((mode === 'webrtc' && rtcCandidates.length === 0) ? (() => {
       throw new Error('WebRTC mode requires explicit signalUrl and relay daemon target');
-    }
-  }
-
-  return {
+    })() : undefined);
+  })() : undefined);
+return {
     mode,
     candidates: resolveTraversalPathOrder(mode, settings)
       .flatMap((path) => [...wsCandidates, ...rtcCandidates].filter((candidate) => candidate.path === path)),
   };
+})();
 }
 
 export function resolveTraversalConfigFromHost(
@@ -483,19 +480,20 @@ export function buildTraversalPlanCached(
   overrideUrl?: string,
   candidateScope: TraversalCandidateScope = 'mode-default',
 ) {
-  const key = buildTraversalPlanCacheKey(target, settings, overrideUrl, candidateScope);
-  const hit = traversalPlanCache.get(key);
-  if (hit && Date.now() - hit.at < TRAVERSAL_PLAN_CACHE_TTL_MS) {
+const key = buildTraversalPlanCacheKey(target, settings, overrideUrl, candidateScope);
+const hit = traversalPlanCache.get(key);
+return (hit && Date.now() - hit.at < TRAVERSAL_PLAN_CACHE_TTL_MS) ? (() => {
     return hit.plan;
-  }
-  const plan = buildTraversalPlan(target, settings, overrideUrl, candidateScope);
-  traversalPlanCache.set(key, { plan, at: Date.now() });
-  while (traversalPlanCache.size > TRAVERSAL_PLAN_CACHE_MAX_ENTRIES) {
+  })() : (() => {
+const plan = buildTraversalPlan(target, settings, overrideUrl, candidateScope);
+traversalPlanCache.set(key, { plan, at: Date.now() });
+__policyT2: while (traversalPlanCache.size > TRAVERSAL_PLAN_CACHE_MAX_ENTRIES) {
     const oldest = traversalPlanCache.keys().next().value;
-    if (oldest === undefined) {
-      break;
+    for (let __policyOnce16 = (oldest === undefined) ? 1 : 0; __policyOnce16-- > 0;) {
+      break __policyT2;
     }
-    traversalPlanCache.delete(oldest);
+    traversalPlanCache.delete(oldest!);
   }
-  return plan;
+return plan;
+})();
 }

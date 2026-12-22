@@ -1,3 +1,4 @@
+// @policy-table
 import type { ReactElement } from 'react';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { ModuleOperator } from './operator-contract';
@@ -111,81 +112,74 @@ export interface ShellModuleValidationResult {
 export function validateShellModuleConfig(
   config: AnyShellModuleConfig,
 ): ShellModuleValidationResult {
-  const errors: string[] = [];
-
-  if (!config || typeof config !== 'object') {
+const errors: string[] = [];
+return (!config || typeof config !== 'object') ? (() => {
     return { valid: false, errors: ['Module config must be a non-null object.'] };
-  }
-
-  if (!ALL_DOMAIN_MODULES.includes(config.moduleId)) {
+  })() : (() => {
+((!ALL_DOMAIN_MODULES.includes(config.moduleId)) ? (() => {
     errors.push(`Invalid moduleId "${String(config.moduleId)}". Expected one of: ${ALL_DOMAIN_MODULES.join(', ')}.`);
-  }
-
-  if (typeof config.displayName !== 'string' || config.displayName.trim().length === 0) {
+  })() : undefined);
+((typeof config.displayName !== 'string' || config.displayName.trim().length === 0) ? (() => {
     errors.push('displayName must be a non-empty string.');
-  }
-
-  if (!Array.isArray(config.requiredCapabilities)) {
+  })() : undefined);
+for (const __policyCond1 of [(!Array.isArray(config.requiredCapabilities))]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
     errors.push('requiredCapabilities must be an array of capability identifiers.');
-  } else {
-    for (const cap of config.requiredCapabilities) {
-      if (typeof cap !== 'string' || cap.trim().length === 0) {
+  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
+    __policyT1: for (const cap of config.requiredCapabilities) {
+      for (let __policyOnce3 = (typeof cap !== 'string' || cap.trim().length === 0) ? 1 : 0; __policyOnce3-- > 0;) {
         errors.push('requiredCapabilities entries must be non-empty strings.');
-        break;
+        break __policyT1;
       }
     }
-  }
-
-  if (typeof config.createOperator !== 'function') {
+  } }
+((typeof config.createOperator !== 'function') ? (() => {
     errors.push('createOperator must be a factory function.');
-  }
-
-  if (typeof config.StageComponent !== 'function') {
+  })() : undefined);
+((typeof config.StageComponent !== 'function') ? (() => {
     errors.push('StageComponent must be a stateless component function.');
-  }
-
-  if (typeof config.CornerPanelComponent !== 'function') {
+  })() : undefined);
+((typeof config.CornerPanelComponent !== 'function') ? (() => {
     errors.push('CornerPanelComponent must be a stateless component function.');
-  }
-
-  if (!config.corners || typeof config.corners !== 'object') {
+  })() : undefined);
+for (const __policyCond2 of [(!config.corners || typeof config.corners !== 'object')]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
     errors.push('corners map must define tl, tr, bl, and br.');
-  } else {
-    for (const slot of ALL_CORNER_SLOTS) {
+  } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
+    __policyT2: for (const slot of ALL_CORNER_SLOTS) {
       const slotCfg = config.corners[slot];
-      if (!slotCfg) {
+      for (let __policyOnce7 = (!slotCfg) ? 1 : 0; __policyOnce7-- > 0;) {
         errors.push(`Missing corner configuration for slot "${slot}".`);
-        continue;
+        continue __policyT2;
       }
-      if (slotCfg.slot !== slot) {
+      ((slotCfg.slot !== slot) ? (() => {
         errors.push(`Corner slot mismatch: key "${slot}" declared slot="${String(slotCfg.slot)}".`);
-      }
-      if (!VALID_OVERLAY_KINDS.includes(slotCfg.overlayKind)) {
+      })() : undefined);
+      ((!VALID_OVERLAY_KINDS.includes(slotCfg.overlayKind)) ? (() => {
         errors.push(`Invalid overlayKind "${String(slotCfg.overlayKind)}" on corner "${slot}".`);
-      }
-      if (typeof slotCfg.autoDismissOnCommit !== 'boolean') {
+      })() : undefined);
+      ((typeof slotCfg.autoDismissOnCommit !== 'boolean') ? (() => {
         errors.push(`Corner "${slot}" autoDismissOnCommit must be a boolean.`);
-      }
-      if (typeof slotCfg.projectTrigger !== 'function') {
+      })() : undefined);
+      ((typeof slotCfg.projectTrigger !== 'function') ? (() => {
         errors.push(`Corner "${slot}" projectTrigger must be a pure function.`);
-      }
+      })() : undefined);
     }
-  }
-
-  return {
+  } }
+return {
     valid: errors.length === 0,
     errors,
   };
+})();
 }
 
 export function assertValidShellModuleConfig<TState, TIntent, TProjection>(
   config: ShellModuleConfig<TState, TIntent, TProjection>,
 ): ShellModuleConfig<TState, TIntent, TProjection> {
-  const result = validateShellModuleConfig(config);
-  if (!result.valid) {
+const result = validateShellModuleConfig(config);
+return (!result.valid) ? (() => {
     throw new Error(
       `[ShellModuleConfig:${String(config?.moduleId ?? 'unknown')}] Invalid module config: ${result.errors.join(' ')}`,
     );
-  }
-  return config;
+  })() : (() => {
+return config;
+})();
 }

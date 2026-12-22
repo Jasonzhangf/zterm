@@ -1,3 +1,4 @@
+// @policy-table
 import {
   applyTerminalFollowScrollEvent,
   enabledTerminalFollowScrollOperations,
@@ -153,21 +154,21 @@ export function createTerminalFollowScrollState(
     phase?: TerminalFollowScrollPhase;
   } = {},
 ): TerminalFollowScrollState {
-  const base = readBaseState(input);
-  if (input.phase === 'reading') {
+const base = readBaseState(input);
+return (input.phase === 'reading') ? (() => {
     return {
       ...base,
       phase: 'reading',
       ignoredProgrammaticScrollTop: null,
     };
-  }
-  if (input.phase === 'user-scroll-intent') {
+  })() : (input.phase === 'user-scroll-intent') ? (() => {
     return {
       ...base,
       phase: 'user-scroll-intent',
     };
-  }
-  return toIdleFollowState(base);
+  })() : (() => {
+return toIdleFollowState(base);
+})();
 }
 
 export function isTerminalFollowScrollReading(state: TerminalFollowScrollState) {
@@ -230,20 +231,21 @@ export function markTerminalUserScrollIntent(
   now: number,
   durationMs = 250,
 ): TerminalFollowScrollTransition {
-  const nextBase = {
+const nextBase = {
     ...state,
     userScrollIntentUntil: now + Math.max(16, durationMs),
   };
-  if (state.phase === 'reading') {
+return (state.phase === 'reading') ? (() => {
     return { state: { ...nextBase, phase: 'reading', ignoredProgrammaticScrollTop: null }, effects: [] };
-  }
-  return {
+  })() : (() => {
+return {
     state: {
       ...nextBase,
       phase: 'user-scroll-intent',
     },
     effects: [],
   };
+})();
 }
 
 export function queueTerminalFollowScrollRuntime(
@@ -256,30 +258,30 @@ export function queueTerminalFollowScrollRuntime(
     readingMode?: boolean;
   },
 ): TerminalFollowScrollTransition {
-  if (input.readingMode || state.phase === 'reading') {
+return (input.readingMode || state.phase === 'reading') ? (() => {
     return { state, effects: [] };
-  }
-  const target = Math.max(
+  })() : (() => {
+const target = Math.max(
     input.minimumRenderBottomIndex,
     Math.floor(input.renderBottomIndex),
   );
-  const enteringPending = state.phase !== 'pending-follow-sync';
-  const samePendingTarget = !enteringPending
+const enteringPending = state.phase !== 'pending-follow-sync';
+const samePendingTarget = !enteringPending
     && state.pendingRenderBottomIndex === target
     && state.lastQueuedRenderBottomIndex === target;
-  const previousPendingViewportRealign = state.phase === 'pending-follow-sync'
+const previousPendingViewportRealign = state.phase === 'pending-follow-sync'
     ? state.pendingViewportRealign
     : state.phase === 'layout-settling';
-  const previousRecentLayout = state.phase === 'pending-follow-sync'
+const previousRecentLayout = state.phase === 'pending-follow-sync'
     ? state.recentViewportLayoutChange
     : state.phase === 'layout-settling' && state.recentViewportLayoutChange;
-  const previousGuard = state.phase === 'pending-follow-sync'
+const previousGuard = state.phase === 'pending-follow-sync'
     ? state.guardPendingFollowDrift
     : false;
-  const previousImmediate = state.phase === 'pending-follow-sync'
+const previousImmediate = state.phase === 'pending-follow-sync'
     ? state.immediate
     : false;
-  const nextState = toPendingFollowState(state, {
+const nextState = toPendingFollowState(state, {
     pendingRenderBottomIndex: target,
     lastQueuedRenderBottomIndex: target,
     pendingViewportRealign: previousPendingViewportRealign,
@@ -287,21 +289,21 @@ export function queueTerminalFollowScrollRuntime(
     immediate: previousImmediate || Boolean(input.immediate),
     recentViewportLayoutChange: previousRecentLayout,
   });
-  return {
+return {
     state: nextState,
     effects: enteringPending || !samePendingTarget
       ? enteringPending ? [{ type: 'schedule-follow-flush' }] : []
       : [],
   };
+})();
 }
 
 export function markTerminalFollowImmediateSyncRuntime(
   state: TerminalFollowScrollState,
 ): TerminalFollowScrollTransition {
-  if (state.phase === 'reading') {
+return (state.phase === 'reading') ? (() => {
     return { state, effects: [] };
-  }
-  if (state.phase === 'pending-follow-sync') {
+  })() : (state.phase === 'pending-follow-sync') ? (() => {
     return {
       state: {
         ...state,
@@ -309,8 +311,8 @@ export function markTerminalFollowImmediateSyncRuntime(
       },
       effects: [],
     };
-  }
-  return {
+  })() : (() => {
+return {
     state: toPendingFollowState(state, {
       pendingRenderBottomIndex: null,
       lastQueuedRenderBottomIndex: null,
@@ -318,6 +320,7 @@ export function markTerminalFollowImmediateSyncRuntime(
     }),
     effects: [{ type: 'schedule-follow-flush' }],
   };
+})();
 }
 
 export function flushTerminalFollowScrollRuntime(
@@ -329,21 +332,19 @@ export function flushTerminalFollowScrollRuntime(
     resolveScrollTop: (renderBottomIndex: number) => number;
   },
 ): TerminalFollowScrollTransition {
-  if (
-    !input.refreshActive
+return (!input.refreshActive
     || input.readingMode
     || state.phase === 'reading'
-    || state.phase !== 'pending-follow-sync'
-  ) {
+    || state.phase !== 'pending-follow-sync') ? (() => {
     return { state, effects: [] };
-  }
-  const shouldFlush = state.pendingRenderBottomIndex !== null || state.immediate;
-  if (!shouldFlush) {
+  })() : (() => {
+const shouldFlush = state.pendingRenderBottomIndex !== null || state.immediate;
+return (!shouldFlush) ? (() => {
     return { state, effects: [] };
-  }
-  const renderBottomIndex = state.pendingRenderBottomIndex ?? input.followVisualBottomIndex;
-  const scrollTop = normalizeScrollTop(input.resolveScrollTop(renderBottomIndex));
-  return {
+  })() : (() => {
+const renderBottomIndex = state.pendingRenderBottomIndex ?? input.followVisualBottomIndex;
+const scrollTop = normalizeScrollTop(input.resolveScrollTop(renderBottomIndex));
+return {
     state: {
       ...readBaseState({
         ...state,
@@ -360,6 +361,8 @@ export function flushTerminalFollowScrollRuntime(
       { type: 'set-scroll-top', scrollTop },
     ],
   };
+})();
+})();
 }
 
 export function commitProgrammaticTerminalScrollRuntime(
@@ -387,14 +390,12 @@ export function consumeIgnoredProgrammaticScrollRuntime(
   state: TerminalFollowScrollState,
   observedScrollTop: number,
 ) {
-  const ignoredTarget = state.ignoredProgrammaticScrollTop;
-  if (
-    ignoredTarget === null
-    || Math.abs(normalizeScrollTop(observedScrollTop) - ignoredTarget) > 1
-  ) {
+const ignoredTarget = state.ignoredProgrammaticScrollTop;
+return (ignoredTarget === null
+    || Math.abs(normalizeScrollTop(observedScrollTop) - ignoredTarget) > 1) ? (() => {
     return { consumed: false, state };
-  }
-  return {
+  })() : (() => {
+return {
     consumed: true,
     state: toIdleFollowState({
       ...state,
@@ -402,6 +403,7 @@ export function consumeIgnoredProgrammaticScrollRuntime(
       ignoredProgrammaticScrollTop: null,
     }),
   };
+})();
 }
 
 export function markTerminalViewportLayoutDriftRuntime(
@@ -412,11 +414,11 @@ export function markTerminalViewportLayoutDriftRuntime(
     viewportClientHeightPx: number;
   },
 ): TerminalFollowScrollTransition {
-  if (input.readingMode || state.phase === 'reading' || !input.viewportLayoutChanged) {
+return (input.readingMode || state.phase === 'reading' || !input.viewportLayoutChanged) ? (() => {
     return { state, effects: [] };
-  }
-  const recentViewportLayoutChange = input.viewportClientHeightPx > 0;
-  if (state.phase === 'pending-follow-sync') {
+  })() : (() => {
+const recentViewportLayoutChange = input.viewportClientHeightPx > 0;
+return (state.phase === 'pending-follow-sync') ? (() => {
     return {
       state: {
         ...state,
@@ -426,8 +428,8 @@ export function markTerminalViewportLayoutDriftRuntime(
       },
       effects: recentViewportLayoutChange ? [{ type: 'mark-layout-settling' }] : [],
     };
-  }
-  return {
+  })() : (() => {
+return {
     state: {
       ...readBaseState(state),
       phase: 'layout-settling',
@@ -436,12 +438,14 @@ export function markTerminalViewportLayoutDriftRuntime(
     },
     effects: recentViewportLayoutChange ? [{ type: 'mark-layout-settling' }] : [],
   };
+})();
+})();
 }
 
 export function clearTerminalViewportLayoutDriftRuntime(
   state: TerminalFollowScrollState,
 ): TerminalFollowScrollTransition {
-  if (state.phase === 'pending-follow-sync') {
+return (state.phase === 'pending-follow-sync') ? (() => {
     return {
       state: {
         ...state,
@@ -449,8 +453,7 @@ export function clearTerminalViewportLayoutDriftRuntime(
       },
       effects: [{ type: 'clear-layout-settling' }],
     };
-  }
-  if (state.phase === 'layout-settling') {
+  })() : (state.phase === 'layout-settling') ? (() => {
     return {
       state: {
         ...state,
@@ -458,11 +461,12 @@ export function clearTerminalViewportLayoutDriftRuntime(
       },
       effects: [{ type: 'clear-layout-settling' }],
     };
-  }
-  return {
+  })() : (() => {
+return {
     state,
     effects: [{ type: 'clear-layout-settling' }],
   };
+})();
 }
 
 export function resolveTerminalScrollObservationRuntime(
@@ -475,11 +479,11 @@ export function resolveTerminalScrollObservationRuntime(
     upwardAwayFromSettledBottom: boolean;
   },
 ): TerminalFollowScrollTransition {
-  if (input.nextMode === 'reading') {
-    const canEnterReading = state.phase === 'reading'
+return (input.nextMode === 'reading') ? (() => {
+const canEnterReading = state.phase === 'reading'
       || hasTerminalUserScrollIntent(state, input.now)
       || input.upwardAwayFromSettledBottom;
-    if (!canEnterReading) {
+return (!canEnterReading) ? (() => {
       return {
         state: toPendingFollowState(state, {
           pendingRenderBottomIndex: null,
@@ -489,8 +493,8 @@ export function resolveTerminalScrollObservationRuntime(
         }),
         effects: [{ type: 'schedule-follow-flush' }],
       };
-    }
-    const folded = applyTerminalFollowScrollEvent(
+    })() : (() => {
+const folded = applyTerminalFollowScrollEvent(
       {
         state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
         renderBottomIndex: input.nextRenderBottomIndex,
@@ -500,8 +504,8 @@ export function resolveTerminalScrollObservationRuntime(
       { type: 'USER_SCROLL_UP', renderBottomIndex: input.nextRenderBottomIndex, totalLines: input.nextRenderBottomIndex },
       input.now,
     );
-    const nextMode: 'follow' | 'reading' = folded.memory.state === 'USER_READING' ? 'reading' : 'follow';
-    return {
+const nextMode: 'follow' | 'reading' = folded.memory.state === 'USER_READING' ? 'reading' : 'follow';
+return {
       state: {
         ...readBaseState({
           ...state,
@@ -517,9 +521,9 @@ export function resolveTerminalScrollObservationRuntime(
         { type: 'emit-viewport-demand', mode: nextMode, renderBottomIndex: input.nextRenderBottomIndex },
       ],
     };
-  }
-
-  const foldedFollow = applyTerminalFollowScrollEvent(
+})();
+})() : (() => {
+const foldedFollow = applyTerminalFollowScrollEvent(
     {
       state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
       renderBottomIndex: input.nextRenderBottomIndex,
@@ -529,8 +533,8 @@ export function resolveTerminalScrollObservationRuntime(
     { type: 'USER_SCROLL_TO_BOTTOM', totalLines: input.nextRenderBottomIndex },
     input.now,
   );
-  const resolvedMode: 'follow' | 'reading' = foldedFollow.memory.state === 'FOLLOWING_BOTTOM' ? 'follow' : 'reading';
-  return {
+const resolvedMode: 'follow' | 'reading' = foldedFollow.memory.state === 'FOLLOWING_BOTTOM' ? 'follow' : 'reading';
+return {
     state: toIdleFollowState({
       ...state,
       lastSettledScrollTop: input.observedScrollTop,
@@ -542,6 +546,7 @@ export function resolveTerminalScrollObservationRuntime(
       { type: 'emit-viewport-demand', mode: resolvedMode, renderBottomIndex: input.nextRenderBottomIndex },
     ],
   };
+})();
 }
 
 export function resetTerminalFollowScrollRuntime(

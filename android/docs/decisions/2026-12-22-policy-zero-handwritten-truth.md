@@ -265,3 +265,12 @@
   - `mac/electron/{ipc-rate-guard,floating-window-geometry}.ts`：IPC 限流状态更新与浮动窗口几何改单次循环/三元，保留限流缓存与几何钳位。
   - `mac/src/app/workspace/workspace-store.ts`、`win/src/windows-profile-store.ts`：workspace/profile store 的读写/迁移/守卫改三元/条件 IIFE。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；未标记策略/投影/存储类 TS 文件审计剩余 0；`packages/shared` build 通过、3 个测试文件 21 passed；`packages/cli` type-check 0、vitest 4 passed、tsx 22 passed；`mac` type-check 0、workspace-store 9 passed、ipc-rate-guard 5 passed、floating-window-policy 4 passed；`android` type-check 仅剩 2 条既有基线错误，目标 21 个测试文件 364 passed；`win` type-check 0、4 passed；`pnpm run verify:ci` 通过。
+
+## 第二十一批：清零未标记的 TS 配置/手势/逻辑策略模块（2026-12-22）
+
+- 继续审计未标记但名称/职责属于策略配置、输入映射、手势、回退与逻辑决策的 TS 模块，清零并纳入门禁的 16 个文件：
+  - `packages/shared/src/connection/{bridge-settings,cli-slot-config}.ts`、`packages/shared/src/connection/traversal/config.ts`、`packages/shared/src/node/shared-config.ts`：bridge 设置归一化、slot 配置、traversal 配置与缓存淘汰、共享配置解析改三元/条件 IIFE/单次循环，保持默认值与校验语义。
+  - `android/src/lib/shell-skeleton/module-config.ts`、`android/src/lib/terminal-quickbar-logic.ts`、`android/src/lib/mobile-config.ts`：模块/quickbar/移动配置选择改三元/表查找。
+  - `android/src/lib/reconnect-host-fallback.ts`、`android/src/lib/terminal-tab-swipe-gesture.ts`、`android/src/lib/remote-window-touch-action-runtime.ts`、`android/src/lib/terminal-follow-scroll-runtime.ts`、`android/src/components/terminal/resource-drawer-gesture-runtime.ts`：重连 host 回退、tab 滑动、触控动作、终端跟随滚动与资源抽屉手势守卫改三元/单次循环/条件 IIFE，保持手势阈值与状态机顺序。
+  - `android/src/lib/file-transfer-path-runtime.ts`、`android/src/lib/file-transfer-throughput-runtime.ts`、`android/src/lib/remote-screenshot-preview-runtime.ts`、`android/src/lib/client-control-directory-runtime.ts`：文件路径/吞吐恢复、截图预览状态与客户端控制目录逻辑改三元/条件表达式。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；未标记非 runtime 策略/配置/手势/逻辑类 TS 文件审计剩余 0；`packages/shared` build 通过、5 个测试文件 61 passed；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误、12 个测试文件 125 passed；`pnpm run verify:ci` 通过。
