@@ -149,3 +149,19 @@
   - `mac/src/operators/mac-ui-hierarchy-chips.ts`、`mac/src/operators/mac-quickbar-chips.ts`、`mac/src/app/remote-window/mac-stage-context-menu-policy.ts`：文本裁剪、按键映射、麦克风徽标与舞台媒体矩形计算改三元/空值合并。
   - `packages/shared/src/react/preview-rail-layout.ts`、`packages/shared/src/react/preview-rail-gesture.ts`：校验抛错、添加按钮布局、超滚动与重排判断改无分支表达式。
 - 验证：`packages/shared` preview-rail 2 文件 5 passed；`mac` 3 文件 12 passed；`android` 7 文件 29 passed；`pnpm run verify:ci` 通过；零手写门禁保持 0 files / 0 tokens。
+
+## 第十三批：清零第三批带分支 TS 策略模块（2026-12-22）
+
+- 清零并纳入 `@policy-table` 门禁的 11 个 TS 模块（覆盖 shared / mac / android）：
+  - `android/src/components/terminal/remote-window-bottom-docks-policy.ts`：Harmony IME 文本分类改三元链。
+  - `android/src/lib/image-viewer-touch-table.ts`：触摸 start/move 查表由 for/if 改为 `find` 选择。
+  - `mac/src/operators/mac-source-policy.ts`：legacy stream source kind 与 bind-pane host mode 归一化改三元/表查找。
+  - `mac/src/lib/bridge-transport-table.ts`：远端截图/文件下载事件处理与消息分发入口改条件 IIFE，保持早返回语义。
+  - `android/src/lib/remote-window-message-chips.ts`：编码器预算冲突发布、cleanup 投影、错误字段附加与 workspace 分区 ACK 校验改三元/Object.assign/抛错 IIFE。
+  - `android/src/lib/session-tail-refresh-store.ts`：repair in-flight 判定、兄弟 supersede、超限驱逐与 session 清理改三元/数组过滤，保持原驱逐与副作用顺序。
+  - `android/src/pages/WorkspaceLayoutEditor.tsx`：merge 资格、pane/tab 隔离切换、pane 描述与 machine key 计数改三元/条件表达式。
+  - `android/src/components/terminal/file-transfer-sheet-policy.ts`：fast-path download spec 与本地 panel status message 改三元/状态映射表。
+  - `android/src/pages/connections-page-policy.ts`：catalog post-load 阶段、auto-enter/resume 目标解析与 workspace target admission 改三元/阶段表达式。
+  - `mac/src/operators/mac-new-tab-home-policy.ts`：split tree 构建、batch item tab 映射、cloud layout host key 与去重改三元/条件替换。
+  - `packages/shared/src/remote-window/stage-layout-config.ts`：字体档位归一化、尺寸 clamp、旧/新配置解析、存储布尔 parse 与活跃屏页面判定改三元/布尔表达式。
+- 验证：`packages/shared` stage-layout 9 passed；`mac` 2 文件 9 passed；`android` 8 文件 41 passed；`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`pnpm run verify:ci` 通过。

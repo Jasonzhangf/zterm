@@ -1,3 +1,4 @@
+// @policy-table
 import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 import { evalNetworkWasm } from './zterm-network-wasm';
 
@@ -285,8 +286,9 @@ const STAGE_FONT_TIER_ALIAS_MAP: Readonly<Record<string, RemoteWindowStageFontTi
 });
 
 export function normalizeStageFontTierId(raw: unknown): RemoteWindowStageFontTierId {
-  if (typeof raw !== 'string') return DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER;
-  return STAGE_FONT_TIER_ALIAS_MAP[raw.trim().toLowerCase()] ?? DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER;
+  return typeof raw === 'string'
+    ? (STAGE_FONT_TIER_ALIAS_MAP[raw.trim().toLowerCase()] ?? DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER)
+    : DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER;
 }
 
 export function createDefaultStageFontTierConfig(): RemoteWindowStageFontTierConfig {
@@ -298,8 +300,9 @@ export function createDefaultStageFontTierConfig(): RemoteWindowStageFontTierCon
 }
 
 function clampDim(value: unknown, fallback: number, min: number, max: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(value)));
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, Math.round(value)))
+    : fallback;
 }
 
 function roundEvenScaled(base: number, factor: number, min: number, max: number): number {
@@ -336,25 +339,26 @@ export function normalizeStageFontTierConfig(
   raw?: LegacyStageFontTierInput | null,
 ): RemoteWindowStageFontTierConfig {
   const defaults = createDefaultStageFontTierConfig();
-  if (!raw || typeof raw !== 'object') return defaults;
-  const hasNewKeys = Boolean(raw.small || raw.medium);
-  const smallCand = raw.small ?? raw.standard;
-  const mediumCand = raw.medium ?? (hasNewKeys ? undefined : raw.large);
-  const largeCand = hasNewKeys ? raw.large : raw.xlarge;
-  return {
-    small: {
-      width: clampDim(smallCand?.width, defaults.small.width, 240, 2400),
-      height: clampDim(smallCand?.height, defaults.small.height, 288, 2880),
-    },
-    medium: {
-      width: clampDim(mediumCand?.width, defaults.medium.width, 240, 2400),
-      height: clampDim(mediumCand?.height, defaults.medium.height, 288, 2880),
-    },
-    large: {
-      width: clampDim(largeCand?.width, defaults.large.width, 240, 2400),
-      height: clampDim(largeCand?.height, defaults.large.height, 288, 2880),
-    },
-  };
+  return raw && typeof raw === 'object' ? (() => {
+    const hasNewKeys = Boolean(raw.small || raw.medium);
+    const smallCand = raw.small ?? raw.standard;
+    const mediumCand = raw.medium ?? (hasNewKeys ? undefined : raw.large);
+    const largeCand = hasNewKeys ? raw.large : raw.xlarge;
+    return {
+      small: {
+        width: clampDim(smallCand?.width, defaults.small.width, 240, 2400),
+        height: clampDim(smallCand?.height, defaults.small.height, 288, 2880),
+      },
+      medium: {
+        width: clampDim(mediumCand?.width, defaults.medium.width, 240, 2400),
+        height: clampDim(mediumCand?.height, defaults.medium.height, 288, 2880),
+      },
+      large: {
+        width: clampDim(largeCand?.width, defaults.large.width, 240, 2400),
+        height: clampDim(largeCand?.height, defaults.large.height, 288, 2880),
+      },
+    };
+  })() : defaults;
 }
 
 export function resolveStageFontTierDimensions(
@@ -391,11 +395,13 @@ export const STAGE_FONT_TIER_STORAGE_TABLE = createStorageSchemaTable({
     kind: 'custom',
     key: ATLAS_PRIMARY_SECONDARY_SCALING_STORAGE_KEY,
     fallback: DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING,
-    parse: (raw): boolean => {
-      if (raw === 'false' || raw === '0') return false;
-      if (raw === 'true' || raw === '1') return true;
-      return DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING;
-    },
+    parse: (raw): boolean => (
+      raw === 'false' || raw === '0'
+        ? false
+        : raw === 'true' || raw === '1'
+          ? true
+          : DEFAULT_ATLAS_PRIMARY_SECONDARY_SCALING
+    ),
     serialize: (value: boolean) => (value ? 'true' : 'false'),
   },
   atlasBandwidthStrategy: {
@@ -470,30 +476,28 @@ export function isWindowOnActiveTransmissionPage(
   activeDisplayBounds?: StageRect | null,
   activeDisplayId?: string | null,
 ): boolean {
-  if (candidate.isOnScreen === false) return false;
-  if (!(candidate.width >= 200 && candidate.height >= 160)) return false;
   const wantDisp = activeDisplayId?.trim();
   const candDisp = candidate.displayId?.trim();
-  if (wantDisp && candDisp && wantDisp !== candDisp) {
-    return false;
-  }
-  if (
+  const displayOk = !(wantDisp && candDisp && wantDisp !== candDisp);
+  const visibleOk = candidate.isOnScreen !== false
+    && candidate.width >= 200
+    && candidate.height >= 160;
+  const hasBounds = Boolean(
     activeDisplayBounds
     && activeDisplayBounds.width > 0
     && activeDisplayBounds.height > 0
     && typeof candidate.x === 'number'
     && typeof candidate.y === 'number'
     && Number.isFinite(candidate.x)
-    && Number.isFinite(candidate.y)
-  ) {
-    const cx = candidate.x + candidate.width * 0.5;
-    const cy = candidate.y + candidate.height * 0.5;
-    const inCenter =
-      cx >= activeDisplayBounds.x
-      && cx <= activeDisplayBounds.x + activeDisplayBounds.width
-      && cy >= activeDisplayBounds.y
-      && cy <= activeDisplayBounds.y + activeDisplayBounds.height;
-    if (!inCenter) return false;
-  }
-  return true;
+    && Number.isFinite(candidate.y),
+  );
+  const cx = hasBounds ? candidate.x! + candidate.width * 0.5 : 0;
+  const cy = hasBounds ? candidate.y! + candidate.height * 0.5 : 0;
+  const inCenter = !hasBounds || (
+    cx >= activeDisplayBounds!.x
+    && cx <= activeDisplayBounds!.x + activeDisplayBounds!.width
+    && cy >= activeDisplayBounds!.y
+    && cy <= activeDisplayBounds!.y + activeDisplayBounds!.height
+  );
+  return displayOk && visibleOk && inCenter;
 }

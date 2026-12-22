@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceStateFactUnique } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 export interface TouchPointClientLike {
@@ -59,12 +60,9 @@ export function resolveImageViewerTouchStart(
   pan: { readonly x: number; readonly y: number },
   allowSingleFingerPan = true,
 ): ImageViewerTouchSession | null {
-  for (const row of IMAGE_VIEWER_TOUCH_START_TABLE) {
-    if (row.when(touches, allowSingleFingerPan)) {
-      return row.create(touches, scale, pan);
-    }
-  }
-  return null;
+  return IMAGE_VIEWER_TOUCH_START_TABLE
+    .find((row) => row.when(touches, allowSingleFingerPan))
+    ?.create(touches, scale, pan) ?? null;
 }
 
 export type ImageViewerTouchMoveEffect =
@@ -104,13 +102,11 @@ export function resolveImageViewerTouchMove(
   touches: ArrayLike<TouchPointClientLike>,
   canPan: boolean,
 ): ImageViewerTouchMoveEffect {
-  if (!session) return { kind: 'none' };
-  for (const row of IMAGE_VIEWER_TOUCH_MOVE_TABLE) {
-    if (row.when(session, touches, canPan)) {
-      return row.compute(session, touches);
-    }
-  }
-  return { kind: 'none' };
+  return session
+    ? (IMAGE_VIEWER_TOUCH_MOVE_TABLE
+        .find((row) => row.when(session, touches, canPan))
+        ?.compute(session, touches) ?? { kind: 'none' })
+    : { kind: 'none' };
 }
 
 export type AttachmentBatchDownloadAction = 'saveReady' | 'fetchOriginal' | 'skip';

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   encoderBudgetConflictSignalChannel,
   type RpcTransactionSpec,
@@ -147,18 +148,16 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     timeoutMessage: 'Remote window stream start timed out',
     matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
     onErrorMatched: (meta, payload) => {
-      if (
-        payload.code === 'remote_window_encoder_budget_exceeded'
-        || (payload.activeGroups?.length ?? 0) > 0
-      ) {
-        encoderBudgetConflictSignalChannel.publish({
-          failedStreamId: meta.streamId,
-          maxEncoders: payload.maxEncoders ?? 2,
-          activeStreams: payload.activeStreams ?? [],
-          ...(payload.activeGroups?.length ? { activeGroups: payload.activeGroups } : {}),
-          message: payload.message,
-        });
-      }
+      (payload.code === 'remote_window_encoder_budget_exceeded'
+        || (payload.activeGroups?.length ?? 0) > 0)
+        ? encoderBudgetConflictSignalChannel.publish({
+            failedStreamId: meta.streamId,
+            maxEncoders: payload.maxEncoders ?? 2,
+            activeStreams: payload.activeStreams ?? [],
+            ...(payload.activeGroups?.length ? { activeGroups: payload.activeGroups } : {}),
+            message: payload.message,
+          })
+        : undefined;
     },
   },
   {
@@ -205,22 +204,19 @@ export function projectRemoteWindowCleanupResult(
   status: Pick<RemoteWindowStreamStatusPayload, 'phase' | 'cleanup'>,
 ): RemoteWindowStreamCleanupResult {
   const cleanup = status.cleanup;
-  if (!cleanup) {
-    return {
-      status: 'unverified',
-      remainingResources: [],
-      errors: [
-        {
-          code: 'remote_window_cleanup_unreported',
-          message: 'Daemon did not report remote resource cleanup for this stream',
-        },
-      ],
-    };
-  }
-  return {
+  return cleanup ? {
     status: cleanup.status,
     remainingResources: [...cleanup.remainingResources],
     errors: cleanup.errors.map((error) => ({ ...error })),
+  } : {
+    status: 'unverified',
+    remainingResources: [],
+    errors: [
+      {
+        code: 'remote_window_cleanup_unreported',
+        message: 'Daemon did not report remote resource cleanup for this stream',
+      },
+    ],
   };
 }
 
@@ -238,21 +234,13 @@ export function buildRemoteWindowError(payload: RemoteWindowStreamErrorPayload) 
     username?: string;
   };
   error.name = payload.code || 'remote_window_error';
-  if (payload.failureStage) {
-    error.failureStage = payload.failureStage;
-  }
-  if (typeof payload.unlockSupported === 'boolean') {
-    error.unlockSupported = payload.unlockSupported;
-  }
-  if (typeof payload.hasSavedCredential === 'boolean') {
-    error.hasSavedCredential = payload.hasSavedCredential;
-  }
-  if (typeof payload.autoUnlockEnabled === 'boolean') {
-    error.autoUnlockEnabled = payload.autoUnlockEnabled;
-  }
-  if (typeof payload.username === 'string') {
-    error.username = payload.username;
-  }
+  Object.assign(error, {
+    ...(payload.failureStage ? { failureStage: payload.failureStage } : {}),
+    ...(typeof payload.unlockSupported === 'boolean' ? { unlockSupported: payload.unlockSupported } : {}),
+    ...(typeof payload.hasSavedCredential === 'boolean' ? { hasSavedCredential: payload.hasSavedCredential } : {}),
+    ...(typeof payload.autoUnlockEnabled === 'boolean' ? { autoUnlockEnabled: payload.autoUnlockEnabled } : {}),
+    ...(typeof payload.username === 'string' ? { username: payload.username } : {}),
+  });
   return error;
 }
 
@@ -598,15 +586,14 @@ export function verifyWorkspacePreparationDecisionAck(options: {
   expectedEpoch?: string;
 }) {
   const { ack, action, requestId, streamId, targetId, expectedEpoch } = options;
-  if (
-    ack.status !== 'applied'
+  const invalid = ack.status !== 'applied'
     || ack.accepted !== true
     || ack.workspaceAction !== action
     || ack.workspaceRequestId !== requestId
     || ack.workspaceAttemptId !== streamId
     || ack.targetId !== targetId
-    || (expectedEpoch && ack.workspaceEpoch !== expectedEpoch)
-  ) {
-    throw new Error(ack.reason || '主机未确认本次分区操作');
-  }
+    || Boolean(expectedEpoch && ack.workspaceEpoch !== expectedEpoch);
+  invalid
+    ? (() => { throw new Error(ack.reason || '主机未确认本次分区操作'); })()
+    : undefined;
 }

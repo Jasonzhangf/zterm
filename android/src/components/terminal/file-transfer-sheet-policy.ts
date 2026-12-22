@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { FileEntry } from '../../lib/types';
 
@@ -222,27 +223,22 @@ export function decideFileVerificationFastPath(
           hasMatchingRemoteFile: facts.hasMatchingRemoteFile,
         });
         const target = facts.input.fastPathTarget;
-        let downloadSpec: FileVerificationFastPathDownloadSpec | null = null;
-        if (
+        const downloadSpec: FileVerificationFastPathDownloadSpec | null = (
           row.action === 'download-with-explicit-size'
           && target
           && typeof target.size === 'number'
-        ) {
-          downloadSpec = {
+        ) ? {
             fileName: target.fileName,
             size: target.size,
             remoteDir: target.remotePath,
-          };
-        } else if (
-          row.action === 'download-matched-remote-entry'
-          && facts.matchedFileEntry
-        ) {
-          downloadSpec = {
-            fileName: facts.matchedFileEntry.name,
-            size: facts.matchedFileEntry.size,
-            remoteDir: facts.input.currentRemotePath,
-          };
-        }
+          } : (
+            row.action === 'download-matched-remote-entry'
+            && facts.matchedFileEntry
+          ) ? {
+              fileName: facts.matchedFileEntry.name,
+              size: facts.matchedFileEntry.size,
+              remoteDir: facts.input.currentRemotePath,
+            } : null;
         return {
           action: row.action,
           downloadSpec,
@@ -448,17 +444,13 @@ export function decideFileLocalPanelState(
           hasLocalListError: facts.hasLocalListError,
           hasVisibleEntries: facts.hasVisibleEntries,
         });
-        let statusMessage = '';
-        if (row.viewState === 'loading') {
-          statusMessage = '加载中…';
-        } else if (row.viewState === 'permission-denied') {
-          statusMessage =
-            facts.input.localPermissionError || '本地文件同步需要先授权存储权限。';
-        } else if (row.viewState === 'list-error') {
-          statusMessage = facts.input.localListError || '';
-        } else if (row.viewState === 'empty') {
-          statusMessage = '空目录';
-        }
+        const statusMessageByState: Record<string, string> = {
+          loading: '加载中…',
+          'permission-denied': facts.input.localPermissionError || '本地文件同步需要先授权存储权限。',
+          'list-error': facts.input.localListError || '',
+          empty: '空目录',
+        };
+        const statusMessage = statusMessageByState[row.viewState] ?? '';
         return {
           viewState: row.viewState,
           statusMessage,

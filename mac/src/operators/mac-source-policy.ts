@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 /**
@@ -152,33 +153,40 @@ const MAC_LEGACY_STREAM_SOURCE_RULES: readonly MacLegacyStreamSourceRule[] = Obj
 export function resolveMacRemoteStreamSourceKind(
   tab: MacLegacyStreamSourceTabLike | null | undefined,
 ): MacRemoteStreamSourceKind {
-  if (!tab) return 'group';
-  if (isMacRemoteStreamSourceKind(tab.remoteStreamSourceKind)) {
-    return tab.remoteStreamSourceKind;
-  }
-  const isBrowser = tab.preferredTargetKind === 'browser';
-  const targetId = tab.remoteStreamTargetId ?? '';
-  const isDesktopDisplay = tab.remoteStreamMode === 'desktop'
-    || targetId.startsWith('display:')
-    || targetId.startsWith('screen:')
-    || targetId.startsWith('monitor:')
-    || targetId.includes(':display:');
-  const isStandalone = tab.remoteStreamIsolation === 'standalone'
-    || tab.remoteStreamMode === 'fullscreen-app';
-  return decideWorkspaceExact(MAC_LEGACY_STREAM_SOURCE_RULES, {
-    hasExplicitSourceKind: false,
-    isBrowser,
-    isDesktopDisplay,
-    isStandalone,
-  }).resolved;
+  const explicit = tab && isMacRemoteStreamSourceKind(tab.remoteStreamSourceKind)
+    ? tab.remoteStreamSourceKind
+    : null;
+  return !tab
+    ? 'group'
+    : explicit ?? (() => {
+        const isBrowser = tab.preferredTargetKind === 'browser';
+        const targetId = tab.remoteStreamTargetId ?? '';
+        const isDesktopDisplay = tab.remoteStreamMode === 'desktop'
+          || targetId.startsWith('display:')
+          || targetId.startsWith('screen:')
+          || targetId.startsWith('monitor:')
+          || targetId.includes(':display:');
+        const isStandalone = tab.remoteStreamIsolation === 'standalone'
+          || tab.remoteStreamMode === 'fullscreen-app';
+        return decideWorkspaceExact(MAC_LEGACY_STREAM_SOURCE_RULES, {
+          hasExplicitSourceKind: false,
+          isBrowser,
+          isDesktopDisplay,
+          isStandalone,
+        }).resolved;
+      })();
 }
 
 export function normalizeBindPaneHostMode(
   mode: MacBindPaneHostMode,
 ): 'tui' | MacRemoteStreamSourceKind {
-  if (mode === 'tui') return 'tui';
-  if (mode === 'stream:group') return 'group';
-  if (mode === 'stream:standalone') return 'standalone';
-  if (mode === 'browser' || mode === 'web') return 'browser';
-  return 'fullscreen';
+  return mode === 'tui'
+    ? 'tui'
+    : mode === 'stream:group'
+      ? 'group'
+      : mode === 'stream:standalone'
+        ? 'standalone'
+        : mode === 'browser' || mode === 'web'
+          ? 'browser'
+          : 'fullscreen';
 }
