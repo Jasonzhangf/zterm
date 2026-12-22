@@ -1,3 +1,4 @@
+// @policy-table
 export const HARMONY_APP_ORIGIN = 'http://zterm.localhost/' as const;
 export const HARMONY_DROP_ROUTE_PREFIX = '__harmony_drop/' as const;
 export const HARMONY_DROP_MAX_BYTES = 32 * 1024 * 1024 as const;

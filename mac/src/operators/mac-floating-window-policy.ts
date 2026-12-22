@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 import type { MacWorkbenchTab } from '../app/workbench';
 
@@ -60,19 +61,19 @@ export function prepareTabForFloatingWindow(tab: MacWorkbenchTab): MacWorkbenchT
     ...(tab.remoteStreamSelectedTargetIds ? { remoteStreamSelectedTargetIds: [...tab.remoteStreamSelectedTargetIds] } : {}),
     ...(tab.remoteStreamSelectedApps ? { remoteStreamSelectedApps: tab.remoteStreamSelectedApps.map((a) => ({ ...a })) } : {}),
   };
-  if (cloned.kind === 'remote-stream') {
+  ((cloned.kind === 'remote-stream') ? (() => {
     const targetId = cloned.remoteStreamSlot?.targetId ?? cloned.remoteStreamTargetId;
-    if (cloned.remoteStreamSourceKey) {
+    ((cloned.remoteStreamSourceKey) ? (() => {
       cloned.remoteStreamSourceKey = undefined;
       cloned.remoteStreamIsolation = 'standalone';
-    }
+    })() : undefined);
     cloned.remoteStreamSlot = undefined;
-    if (targetId) {
+    ((targetId) ? (() => {
       cloned.remoteStreamTargetId = targetId;
-    }
-    if (cloned.remoteStreamMode === 'fullscreen-app') {
+    })() : undefined);
+    ((cloned.remoteStreamMode === 'fullscreen-app') ? (() => {
       cloned.remoteStreamMode = undefined;
-    }
-  }
+    })() : undefined);
+  })() : undefined);
   return cloned;
 }

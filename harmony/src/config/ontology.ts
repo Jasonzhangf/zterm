@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=zterm_harmony
 export const HARMONY_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'HarmonyStageShell', idField: 'pageId', authorityStore: 'entry/src/main/ets/pages/Index.ets', derivedViews: 'ArkWebShell', owner: 'harmony_shell', stateful: true },

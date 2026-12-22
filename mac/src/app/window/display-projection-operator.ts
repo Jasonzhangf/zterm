@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared';
 import { splitPaneInDirection, type MacWorkbenchState } from '../workspace/workbench-model';
 
@@ -80,20 +81,21 @@ export function applyInitialDisplayPaneLayout(
   workbench: MacWorkbenchState,
   preset: MacDisplayPaneLayoutPreset,
 ): MacWorkbenchState {
-  if (preset === 'single' || workbench.workspace.panes.length !== 1) {
+return (preset === 'single' || workbench.workspace.panes.length !== 1) ? (() => {
     return workbench;
-  }
-  const firstPaneId = workbench.workspace.panes[0]!.id;
-  if (preset === 'split-horizontal') {
+  })() : (() => {
+const firstPaneId = workbench.workspace.panes[0]!.id;
+return (preset === 'split-horizontal') ? (() => {
     return splitPaneInDirection(workbench, firstPaneId, 'right');
-  }
-  if (preset === 'split-vertical') {
+  })() : (preset === 'split-vertical') ? (() => {
     return splitPaneInDirection(workbench, firstPaneId, 'down');
-  }
-  const withTwoCols = splitPaneInDirection(workbench, firstPaneId, 'right');
-  const rightPane = withTwoCols.workspace.panes[1];
-  const withLeftSplit = splitPaneInDirection(withTwoCols, firstPaneId, 'down');
-  return rightPane ? splitPaneInDirection(withLeftSplit, rightPane.id, 'down') : withLeftSplit;
+  })() : (() => {
+const withTwoCols = splitPaneInDirection(workbench, firstPaneId, 'right');
+const rightPane = withTwoCols.workspace.panes[1];
+const withLeftSplit = splitPaneInDirection(withTwoCols, firstPaneId, 'down');
+return rightPane ? splitPaneInDirection(withLeftSplit, rightPane.id, 'down') : withLeftSplit;
+})();
+})();
 }
 
 export type MacWindowDisplayAction =

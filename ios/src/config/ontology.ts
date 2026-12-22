@@ -1,3 +1,4 @@
+// @policy-table
 // @table:objects module=zterm_ios
 export const IOS_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'IosNativeHost', idField: 'hostId', authorityStore: 'ios-native-bridge.ts', derivedViews: 'CapacitorShell', owner: 'ios_native', stateful: true },
