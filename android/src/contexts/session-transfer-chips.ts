@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmSessionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. Image Paste Mux Session Lane Policy (absorbs ImagePasteMuxSession)
@@ -86,14 +85,6 @@ export interface ImagePasteLaneHotInput {
   readonly hasReadTargetSocket: boolean;
 }
 
-interface ClassifiedImagePasteLaneFacts {
-  readonly targetSessionId: string;
-  readonly hasTargetSession: boolean;
-  readonly hasNonEmptyFile: boolean;
-  readonly isNonTerminalLane: boolean;
-  readonly hasReadTargetSocket: boolean;
-}
-
 export interface ImagePasteLaneOutput {
   readonly action: ImagePasteLaneAction;
   readonly targetSessionId: string;
@@ -101,64 +92,11 @@ export interface ImagePasteLaneOutput {
   readonly errorMessage: string | null;
 }
 
-export const SESSION_IMAGE_PASTE_LANE_CHIPS: CompositeChip<
-  readonly ImagePasteMuxSessionRow[],
-  ImagePasteLaneHotInput,
-  ImagePasteLaneOutput
-> = bindTypedChips(
-  'session_transfer.image_paste_lane.chips',
-  'image_paste_lane_request_facts',
-  'image_paste_lane_plan',
-  [
-    chip<
-      readonly ImagePasteMuxSessionRow[],
-      ImagePasteLaneHotInput,
-      ClassifiedImagePasteLaneFacts
-    >(
-      'classify_image_paste_lane_facts',
-      'image_paste_lane_request_facts',
-      'classified_image_paste_lane_facts',
-      'Pure',
-      (_table, input) => {
-        const targetSessionId = input.rawSessionId.trim();
-        return {
-          targetSessionId,
-          hasTargetSession: targetSessionId.length > 0,
-          hasNonEmptyFile: input.fileByteSize > 0,
-          isNonTerminalLane:
-            input.sessionName === '__zterm_stream_control__'
-            || input.pasteTargetKind === 'remote-window'
-            || input.clipboardOnly === true,
-          hasReadTargetSocket: input.hasReadTargetSocket,
-        };
-      },
-    ),
-    chip<
-      readonly ImagePasteMuxSessionRow[],
-      ClassifiedImagePasteLaneFacts,
-      ImagePasteLaneOutput
-    >(
-      'decide_image_paste_lane_plan',
-      'classified_image_paste_lane_facts',
-      'image_paste_lane_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasTargetSession: facts.hasTargetSession,
-          hasNonEmptyFile: facts.hasNonEmptyFile,
-          isNonTerminalLane: facts.isNonTerminalLane,
-          hasReadTargetSocket: facts.hasReadTargetSocket,
-        });
-        return {
-          action: row.action,
-          targetSessionId: facts.targetSessionId,
-          targetLane: row.targetLane,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_IMAGE_PASTE_LANE_CHIPS: WasmSessionChip<readonly ImagePasteMuxSessionRow[], ImagePasteLaneHotInput, ImagePasteLaneOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly ImagePasteMuxSessionRow[]; input: ImagePasteLaneHotInput }, ImagePasteLaneOutput>('android_session_session_image_paste_lane', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Target Image Paste Receipt Disposition
@@ -212,12 +150,6 @@ export const TARGET_IMAGE_PASTE_RECEIPT_TABLE: readonly TargetImagePasteReceiptR
     },
   ]);
 
-const PASTE_TARGET_ERROR_CODES = new Set([
-  'paste_image_failed',
-  'paste_image_no_pending',
-  'herdr_file_transfer_unsupported',
-]);
-
 export interface TargetImagePasteReceiptHotInput {
   readonly pasteSent: boolean;
   readonly expectedRequestId: string;
@@ -227,79 +159,17 @@ export interface TargetImagePasteReceiptHotInput {
   readonly errorMessage?: string;
 }
 
-interface ClassifiedTargetPasteReceiptFacts {
-  readonly pasteSent: boolean;
-  readonly isMatchingImagePasted: boolean;
-  readonly isMatchingPasteError: boolean;
-  readonly resolvedErrorMessage: string;
-}
-
 export interface TargetImagePasteReceiptOutput {
   readonly action: TargetImagePasteReceiptAction;
   readonly handled: boolean;
   readonly resolvedErrorMessage: string;
 }
 
-export const SESSION_TARGET_PASTE_RECEIPT_CHIPS: CompositeChip<
-  readonly TargetImagePasteReceiptRow[],
-  TargetImagePasteReceiptHotInput,
-  TargetImagePasteReceiptOutput
-> = bindTypedChips(
-  'session_transfer.target_paste_receipt.chips',
-  'target_paste_receipt_frame_facts',
-  'target_paste_receipt_disposition',
-  [
-    chip<
-      readonly TargetImagePasteReceiptRow[],
-      TargetImagePasteReceiptHotInput,
-      ClassifiedTargetPasteReceiptFacts
-    >(
-      'classify_target_paste_receipt_frame',
-      'target_paste_receipt_frame_facts',
-      'classified_target_paste_receipt_facts',
-      'Pure',
-      (_table, input) => {
-        const isMatchingImagePasted =
-          input.pasteSent
-          && input.frameType === 'image-pasted'
-          && input.payloadRequestId === input.expectedRequestId;
-        const isMatchingPasteError =
-          input.pasteSent
-          && input.frameType === 'error'
-          && PASTE_TARGET_ERROR_CODES.has(input.errorCode || '')
-          && (!input.payloadRequestId || input.payloadRequestId === input.expectedRequestId);
-        return {
-          pasteSent: input.pasteSent,
-          isMatchingImagePasted,
-          isMatchingPasteError,
-          resolvedErrorMessage: input.errorMessage || input.errorCode || 'paste_image_failed',
-        };
-      },
-    ),
-    chip<
-      readonly TargetImagePasteReceiptRow[],
-      ClassifiedTargetPasteReceiptFacts,
-      TargetImagePasteReceiptOutput
-    >(
-      'decide_target_paste_receipt_disposition',
-      'classified_target_paste_receipt_facts',
-      'target_paste_receipt_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          pasteSent: facts.pasteSent,
-          isMatchingImagePasted: facts.isMatchingImagePasted,
-          isMatchingPasteError: facts.isMatchingPasteError,
-        });
-        return {
-          action: row.action,
-          handled: row.handled,
-          resolvedErrorMessage: facts.resolvedErrorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_TARGET_PASTE_RECEIPT_CHIPS: WasmSessionChip<readonly TargetImagePasteReceiptRow[], TargetImagePasteReceiptHotInput, TargetImagePasteReceiptOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly TargetImagePasteReceiptRow[]; input: TargetImagePasteReceiptHotInput }, TargetImagePasteReceiptOutput>('android_session_session_target_paste_receipt', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Paste Transport Recovery Policy
@@ -360,65 +230,16 @@ export interface PasteTransportRecoveryHotInput {
   readonly hasRequestReconnect: boolean;
 }
 
-interface ClassifiedPasteTransportRecoveryFacts {
-  readonly sessionExists: boolean;
-  readonly canReopenOverOpenPhysicalSocket: boolean;
-  readonly hasRequestReconnect: boolean;
-}
-
 export interface PasteTransportRecoveryOutput {
   readonly action: PasteTransportRecoveryAction;
   readonly reasonMessage: string | null;
 }
 
-export const SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS: CompositeChip<
-  readonly PasteTransportRecoveryRow[],
-  PasteTransportRecoveryHotInput,
-  PasteTransportRecoveryOutput
-> = bindTypedChips(
-  'session_transfer.paste_transport_recovery.chips',
-  'paste_transport_recovery_facts',
-  'paste_transport_recovery_plan',
-  [
-    chip<
-      readonly PasteTransportRecoveryRow[],
-      PasteTransportRecoveryHotInput,
-      ClassifiedPasteTransportRecoveryFacts
-    >(
-      'classify_paste_transport_recovery_facts',
-      'paste_transport_recovery_facts',
-      'classified_paste_transport_recovery_facts',
-      'Pure',
-      (_table, input) => ({
-        sessionExists: input.sessionExists,
-        canReopenOverOpenPhysicalSocket:
-          input.physicalSocketOpen && input.hasRequestReopen,
-        hasRequestReconnect: input.hasRequestReconnect,
-      }),
-    ),
-    chip<
-      readonly PasteTransportRecoveryRow[],
-      ClassifiedPasteTransportRecoveryFacts,
-      PasteTransportRecoveryOutput
-    >(
-      'decide_paste_transport_recovery_plan',
-      'classified_paste_transport_recovery_facts',
-      'paste_transport_recovery_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          sessionExists: facts.sessionExists,
-          canReopenOverOpenPhysicalSocket: facts.canReopenOverOpenPhysicalSocket,
-          hasRequestReconnect: facts.hasRequestReconnect,
-        });
-        return {
-          action: row.action,
-          reasonMessage: row.reasonMessage,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS: WasmSessionChip<readonly PasteTransportRecoveryRow[], PasteTransportRecoveryHotInput, PasteTransportRecoveryOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly PasteTransportRecoveryRow[]; input: PasteTransportRecoveryHotInput }, PasteTransportRecoveryOutput>('android_session_session_paste_transport_recovery', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Direct HTTP Transfer Eligibility Policy
@@ -474,12 +295,6 @@ export interface DirectHttpTransferEligibilityHotInput {
   readonly chunkThresholdBytes: number;
 }
 
-interface ClassifiedDirectHttpEligibilityFacts {
-  readonly endpointReachableDirect: boolean;
-  readonly exceedsSingleShotThreshold: boolean;
-  readonly formattedHostPort: string;
-}
-
 export interface DirectHttpTransferEligibilityOutput {
   readonly mode: DirectHttpTransferEligibilityMode;
   readonly allowed: boolean;
@@ -487,74 +302,11 @@ export interface DirectHttpTransferEligibilityOutput {
   readonly formattedHostPort: string;
 }
 
-export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS: CompositeChip<
-  readonly DirectHttpTransferEligibilityRow[],
-  DirectHttpTransferEligibilityHotInput,
-  DirectHttpTransferEligibilityOutput
-> = bindTypedChips(
-  'session_transfer.http_eligibility.chips',
-  'direct_http_transfer_endpoint_facts',
-  'direct_http_transfer_eligibility_plan',
-  [
-    chip<
-      readonly DirectHttpTransferEligibilityRow[],
-      DirectHttpTransferEligibilityHotInput,
-      ClassifiedDirectHttpEligibilityFacts
-    >(
-      'inspect_direct_http_transfer_endpoint',
-      'direct_http_transfer_endpoint_facts',
-      'classified_direct_http_eligibility_facts',
-      'Pure',
-      (_table, input) => {
-        const rawHost = input.bridgeHost || '';
-        const validPort =
-          typeof input.bridgePort === 'number'
-          && Number.isFinite(input.bridgePort)
-          && input.bridgePort > 0;
-        const endpointReachableDirect =
-          input.hasSession
-          && rawHost.length > 0
-          && validPort
-          && input.resolvedPath !== 'rtc-relay'
-          && input.resolvedPath !== 'rtc-direct'
-          && input.hasFetchFn;
-        const bracketedHost =
-          rawHost.includes(':') && !rawHost.startsWith('[')
-            ? `[${rawHost}]`
-            : rawHost;
-        return {
-          endpointReachableDirect,
-          exceedsSingleShotThreshold: input.totalBytes > input.chunkThresholdBytes,
-          formattedHostPort: endpointReachableDirect
-            ? `${bracketedHost}:${input.bridgePort}`
-            : '',
-        };
-      },
-    ),
-    chip<
-      readonly DirectHttpTransferEligibilityRow[],
-      ClassifiedDirectHttpEligibilityFacts,
-      DirectHttpTransferEligibilityOutput
-    >(
-      'decide_direct_http_transfer_eligibility',
-      'classified_direct_http_eligibility_facts',
-      'direct_http_transfer_eligibility_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          endpointReachableDirect: facts.endpointReachableDirect,
-          exceedsSingleShotThreshold: facts.exceedsSingleShotThreshold,
-        });
-        return {
-          mode: row.mode,
-          allowed: row.allowed,
-          initialChunked: row.initialChunked,
-          formattedHostPort: facts.formattedHostPort,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS: WasmSessionChip<readonly DirectHttpTransferEligibilityRow[], DirectHttpTransferEligibilityHotInput, DirectHttpTransferEligibilityOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly DirectHttpTransferEligibilityRow[]; input: DirectHttpTransferEligibilityHotInput }, DirectHttpTransferEligibilityOutput>('android_session_session_http_transfer_eligibility', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 5. Direct HTTP Transfer Response Policy
@@ -624,58 +376,9 @@ export interface DirectHttpTransferResponseHotInput {
   readonly maxRetries: number;
 }
 
-interface ClassifiedDirectHttpResponseFacts {
-  readonly responseOk: boolean;
-  readonly isFinalChunk: boolean;
-  readonly isUnsupportedEndpointStatus: boolean;
-  readonly isRetryableOffsetConflict: boolean;
-}
 
-export const SESSION_HTTP_TRANSFER_RESPONSE_CHIPS: CompositeChip<
-  readonly DirectHttpTransferResponseRow[],
-  DirectHttpTransferResponseHotInput,
-  DirectHttpTransferResponseAction
-> = bindTypedChips(
-  'session_transfer.http_response.chips',
-  'direct_http_response_status_facts',
-  'direct_http_response_action',
-  [
-    chip<
-      readonly DirectHttpTransferResponseRow[],
-      DirectHttpTransferResponseHotInput,
-      ClassifiedDirectHttpResponseFacts
-    >(
-      'classify_direct_http_response_status',
-      'direct_http_response_status_facts',
-      'classified_direct_http_response_facts',
-      'Pure',
-      (_table, input) => ({
-        responseOk: input.responseOk,
-        isFinalChunk: input.isFinalChunk,
-        isUnsupportedEndpointStatus:
-          input.statusCode === 404
-          || input.statusCode === 405
-          || input.statusCode === 501,
-        isRetryableOffsetConflict:
-          input.statusCode === 409 && input.currentRetries < input.maxRetries,
-      }),
-    ),
-    chip<
-      readonly DirectHttpTransferResponseRow[],
-      ClassifiedDirectHttpResponseFacts,
-      DirectHttpTransferResponseAction
-    >(
-      'decide_direct_http_response_action',
-      'classified_direct_http_response_facts',
-      'direct_http_response_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          responseOk: facts.responseOk,
-          isFinalChunk: facts.isFinalChunk,
-          isUnsupportedEndpointStatus: facts.isUnsupportedEndpointStatus,
-          isRetryableOffsetConflict: facts.isRetryableOffsetConflict,
-        }).action,
-    ),
-  ],
-);
+export const SESSION_HTTP_TRANSFER_RESPONSE_CHIPS: WasmSessionChip<readonly DirectHttpTransferResponseRow[], DirectHttpTransferResponseHotInput, DirectHttpTransferResponseAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly DirectHttpTransferResponseRow[]; input: DirectHttpTransferResponseHotInput }, DirectHttpTransferResponseAction>('android_session_session_http_transfer_response', { table, input });
+  },
+};

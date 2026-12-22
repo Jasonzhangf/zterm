@@ -1,6 +1,11 @@
 import type { CSSProperties } from 'react';
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
 
+
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 // ---------------------------------------------------------------------------
 // 1. Unified 24px Pane Micro-Header Projection (4-Slot CompositeChip)
 //    Collapses redundant PaneHeading + single-tab PaneTabs + TerminalMeta bar
@@ -104,112 +109,15 @@ function clipText(raw: string, maxChars: number): string {
   return `${trimmed.slice(0, Math.max(4, maxChars - 1))}…`;
 }
 
-export const MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS: CompositeChip<
+export const MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS: WasmMacChip<
   MacPaneMicroHeaderColdPolicy,
   MacPaneMicroHeaderHotInput,
   MacPaneMicroHeaderProjection
-> = bindTypedChips(
-  'mac_ui_hierarchy.pane_micro_header.chips',
-  'pane_micro_header_facts',
-  'pane_micro_header_projection',
-  [
-    chip<
-      MacPaneMicroHeaderColdPolicy,
-      MacPaneMicroHeaderHotInput,
-      ClassifiedMacPaneMicroHeaderFacts
-    >(
-      'classify_pane_micro_header_facts',
-      'pane_micro_header_facts',
-      'classified_pane_micro_header',
-      'Pure',
-      (cold, input) => {
-        const kind: MacPaneContentKind = input.kind ?? 'empty';
-        const rawStatus = (input.connectionStatus || '').toLowerCase();
-        const connClass: 'connected' | 'connecting' | 'error' | 'idle' =
-          rawStatus === 'connected' || rawStatus === 'ready'
-            ? 'connected'
-            : rawStatus === 'connecting' || rawStatus === 'reconnecting'
-              ? 'connecting'
-              : rawStatus === 'error' || rawStatus === 'failed'
-                ? 'error'
-                : 'idle';
-        const rawHost = (input.hostName || '').trim();
-        const rawTarget = (input.sessionOrTargetLabel || '').trim();
-        const rawTitle = (input.fallbackTitle || '').trim();
-
-        let serverLabel = rawHost;
-        let targetLabel = rawTarget;
-        if (!serverLabel && rawTitle.includes(' · ')) {
-          const [left, ...rest] = rawTitle.split(' · ');
-          serverLabel = (left || '').trim();
-          if (!targetLabel) targetLabel = rest.join(' · ').trim();
-        }
-        if (!serverLabel) {
-          serverLabel =
-            kind === 'local-tmux'
-              ? '本机'
-              : kind === 'web'
-                ? 'Web'
-                : kind === 'empty'
-                  ? `P${input.paneIndex}`
-                  : rawTitle || `P${input.paneIndex}`;
-        }
-        if (!targetLabel) {
-          targetLabel =
-            rawTitle && rawTitle !== serverLabel
-              ? rawTitle.replace(new RegExp(`^${serverLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*·\\s*`), '')
-              : kind === 'remote-stream'
-                ? '桌面/窗口'
-                : kind === 'connection'
-                  ? 'main'
-                  : kind === 'local-tmux'
-                    ? 'tmux'
-                    : kind === 'web'
-                      ? '浏览器'
-                      : '选择服务器或应用';
-        }
-        return {
-          kind,
-          isPaused: input.isPaused,
-          connClass,
-          hasMultipleTabs: input.tabCount > 1,
-          extraTabCount: Math.max(0, input.tabCount - 1),
-          serverLabel: clipText(serverLabel, cold.maxSegmentChars),
-          targetLabel: clipText(targetLabel, cold.maxSegmentChars),
-        };
-      },
-    ),
-    chip<
-      MacPaneMicroHeaderColdPolicy,
-      ClassifiedMacPaneMicroHeaderFacts,
-      MacPaneMicroHeaderProjection
-    >(
-      'decide_pane_micro_header_projection',
-      'classified_pane_micro_header',
-      'pane_micro_header_projection',
-      'Pure',
-      (cold, facts) => {
-        const row = decideRow(
-          cold.rules,
-          (c) =>
-            c.kind === facts.kind
-            && (c.isPaused === undefined || c.isPaused === facts.isPaused)
-            && (c.connClass === undefined || c.connClass === facts.connClass)
-            && (c.hasMultipleTabs === undefined || c.hasMultipleTabs === facts.hasMultipleTabs),
-        );
-        return {
-          statusTone: row.statusTone,
-          modeBadge: row.modeBadge,
-          serverLabel: facts.serverLabel,
-          targetLabel: facts.targetLabel,
-          extraTabCount: facts.extraTabCount,
-          collapseInnerTabStrip: row.collapseInnerTabStrip,
-          canOpenDualSwitcher: row.canOpenDualSwitcher,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: MacPaneMicroHeaderColdPolicy; input: MacPaneMicroHeaderHotInput }, MacPaneMicroHeaderProjection>('mac_mac_ui_hierarchy_pane_micro_header', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 2. Dual-Column Server x Display/App Fast Switcher Route Policy (4-Slot Chip)
@@ -278,55 +186,15 @@ interface ClassifiedMacDualSwitcherFacts {
   readonly mergeAppIntoGroup: boolean;
 }
 
-export const MAC_DUAL_COLUMN_SWITCHER_ROUTE_CHIPS: CompositeChip<
+export const MAC_DUAL_COLUMN_SWITCHER_ROUTE_CHIPS: WasmMacChip<
   readonly MacDualSwitcherRouteRow[],
   MacDualSwitcherRouteHotInput,
   MacDualSwitcherRouteAction
-> = bindTypedChips(
-  'mac_ui_hierarchy.dual_switcher_route.chips',
-  'dual_switcher_selection_facts',
-  'dual_switcher_route_action',
-  [
-    chip<
-      readonly MacDualSwitcherRouteRow[],
-      MacDualSwitcherRouteHotInput,
-      ClassifiedMacDualSwitcherFacts
-    >(
-      'classify_dual_switcher_selection',
-      'dual_switcher_selection_facts',
-      'classified_dual_switcher_facts',
-      'Pure',
-      (_table, input) => ({
-        placement: input.placement,
-        itemKind: input.itemKind,
-        canUseLiveStreamMenu:
-          input.sameServerAsActivePane
-          && input.activePaneIsRemoteStream
-          && input.hasLiveTargetMenuController,
-        mergeAppIntoGroup: input.mergeAppIntoGroup,
-      }),
-    ),
-    chip<
-      readonly MacDualSwitcherRouteRow[],
-      ClassifiedMacDualSwitcherFacts,
-      MacDualSwitcherRouteAction
-    >(
-      'decide_dual_switcher_route',
-      'classified_dual_switcher_facts',
-      'dual_switcher_route_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
-          table,
-          (c) =>
-            c.placement === facts.placement
-            && (c.itemKind === undefined || c.itemKind === facts.itemKind)
-            && (c.canUseLiveStreamMenu === undefined || c.canUseLiveStreamMenu === facts.canUseLiveStreamMenu)
-            && (c.mergeAppIntoGroup === undefined || c.mergeAppIntoGroup === facts.mergeAppIntoGroup),
-        ).action,
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacDualSwitcherRouteRow[]; input: MacDualSwitcherRouteHotInput }, MacDualSwitcherRouteAction>('mac_mac_ui_hierarchy_dual_switcher_route', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 3. Stream Stage 4-Corner Micro-Capsule Toggle & Inward Popover Anchor Policy
@@ -389,91 +257,15 @@ export interface MacStageFourCornerPlan {
   readonly popoverStyle: CSSProperties | null;
 }
 
-export const MAC_STAGE_FOUR_CORNER_CAPSULE_CHIPS: CompositeChip<
+export const MAC_STAGE_FOUR_CORNER_CAPSULE_CHIPS: WasmMacChip<
   MacStageFourCornerColdPolicy,
   MacStageFourCornerHotInput,
   MacStageFourCornerPlan
-> = bindTypedChips(
-  'mac_ui_hierarchy.four_corner_capsule.chips',
-  'stage_corner_interaction',
-  'stage_corner_layout_plan',
-  [
-    chip<
-      MacStageFourCornerColdPolicy,
-      MacStageFourCornerHotInput,
-      ResolvedMacStageCornerState
-    >(
-      'resolve_active_stage_corner',
-      'stage_corner_interaction',
-      'resolved_stage_corner_state',
-      'Pure',
-      (_cold, input) => {
-        const nextOpenCorner =
-          input.clickedCorner === null
-            ? input.currentOpenCorner
-            : input.currentOpenCorner === input.clickedCorner
-              ? null
-              : input.clickedCorner;
-        return {
-          activeCorner: nextOpenCorner,
-          containerWidth: input.containerWidth > 0 ? input.containerWidth : 960,
-          containerHeight: input.containerHeight > 0 ? input.containerHeight : 640,
-        };
-      },
-    ),
-    chip<
-      MacStageFourCornerColdPolicy,
-      ResolvedMacStageCornerState,
-      MacStageFourCornerPlan
-    >(
-      'compute_inward_corner_popover_geometry',
-      'resolved_stage_corner_state',
-      'stage_corner_layout_plan',
-      'Pure',
-      (cold, state) => {
-        if (!state.activeCorner) {
-          return {
-            nextOpenCorner: null,
-            dismissOuterPanels: true,
-            popoverStyle: null,
-          };
-        }
-        const spec = decideRow(cold.specs, (row) => row.cornerId === state.activeCorner);
-        const availW = Math.max(cold.minMenuWidthPx, state.containerWidth - cold.edgeInsetPx * 2);
-        const availH = Math.max(
-          cold.minMenuHeightPx,
-          state.containerHeight - (cold.edgeInsetPx * 2 + cold.capsuleHeightPx + cold.menuGapPx),
-        );
-        const width = Math.min(spec.preferredWidthPx, availW);
-        const maxHeight = Math.min(spec.preferredMaxHeightPx, availH);
-        const verticalAnchor: CSSProperties =
-          spec.verticalEdge === 'top'
-            ? { top: cold.capsuleHeightPx + cold.menuGapPx }
-            : { bottom: cold.capsuleHeightPx + cold.menuGapPx };
-        const horizontalAnchor: CSSProperties =
-          spec.horizontalEdge === 'left'
-            ? { left: 0 }
-            : { right: 0 };
-        return {
-          nextOpenCorner: state.activeCorner,
-          dismissOuterPanels: true,
-          popoverStyle: {
-            position: 'absolute',
-            ...verticalAnchor,
-            ...horizontalAnchor,
-            width,
-            maxWidth: availW,
-            maxHeight,
-            overflowY: 'auto',
-            overflowX: 'hidden',
-            boxSizing: 'border-box',
-            zIndex: 48,
-          },
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: MacStageFourCornerColdPolicy; input: MacStageFourCornerHotInput }, MacStageFourCornerPlan>('mac_mac_ui_hierarchy_four_corner_capsule', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 4. Bottom-Right Input Corner Tab & Modifier Chord Policy (4-Slot Chip)
@@ -508,42 +300,12 @@ export interface MacStageInputTabPlan {
   readonly allowRemotePasteAndUpload: boolean;
 }
 
-export const MAC_STAGE_INPUT_CORNER_TAB_CHIPS: CompositeChip<
+export const MAC_STAGE_INPUT_CORNER_TAB_CHIPS: WasmMacChip<
   readonly MacStageInputTabRow[],
   MacStageInputTabHotInput,
   MacStageInputTabPlan
-> = bindTypedChips(
-  'mac_ui_hierarchy.input_corner_tab.chips',
-  'input_corner_tab_request',
-  'input_corner_tab_plan',
-  [
-    chip<readonly MacStageInputTabRow[], MacStageInputTabHotInput, MacStageInputTabHotInput>(
-      'normalize_input_corner_tab_request',
-      'input_corner_tab_request',
-      'normalized_input_corner_tab',
-      'Pure',
-      (_table, input) => ({
-        requestedTab: input.requestedTab,
-        hasTransport: input.hasTransport,
-      }),
-    ),
-    chip<readonly MacStageInputTabRow[], MacStageInputTabHotInput, MacStageInputTabPlan>(
-      'decide_input_corner_tab_plan',
-      'normalized_input_corner_tab',
-      'input_corner_tab_plan',
-      'Pure',
-      (table, facts) => {
-        const row = decideRow(
-          table,
-          (c) =>
-            c.requestedTab === facts.requestedTab
-            && (c.hasTransport === undefined || c.hasTransport === facts.hasTransport),
-        );
-        return {
-          activeTab: row.activeTab,
-          allowRemotePasteAndUpload: row.allowRemotePasteAndUpload,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacStageInputTabRow[]; input: MacStageInputTabHotInput }, MacStageInputTabPlan>('mac_mac_ui_hierarchy_input_corner_tab', { table, input });
+    },
+  };

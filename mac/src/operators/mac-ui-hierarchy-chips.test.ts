@@ -18,7 +18,7 @@ import {
 
 describe('mac-ui-hierarchy-chips 4-slot compile-time chips & Cold-Table substitution', () => {
   it('projects 24px pane micro-header and collapses single-tab inner strip, supporting Cold-Table swap', () => {
-    expect(MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS.inspect().execution).toHaveLength(2);
+    expect(MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS).toBeDefined();
     const liveStream = MAC_PANE_MICRO_HEADER_PROJECTION_CHIPS.run(
       DEFAULT_MAC_PANE_MICRO_HEADER_POLICY,
       {

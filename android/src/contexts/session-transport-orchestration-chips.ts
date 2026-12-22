@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmSessionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. Target Network Signal Sweep Plan (@table:decisions + CompositeChip)
@@ -58,62 +57,11 @@ export interface TargetNetworkSignalSweepOutput {
   readonly generationFailureMessage: string;
 }
 
-export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
-  typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
-  TargetNetworkSignalSweepInput,
-  TargetNetworkSignalSweepOutput
-> = bindTypedChips(
-  'session_transport.network_signal_sweep.chips',
-  'target_network_signal_observation',
-  'target_network_signal_sweep_plan',
-  [
-    chip<
-      typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
-      TargetNetworkSignalSweepInput,
-      {
-        readonly foreground: boolean;
-        readonly fingerprintChanged: boolean;
-        readonly shouldWakeReconnects: boolean;
-        readonly generationFailureMessage: string;
-      }
-    >(
-      'normalize_network_signal_sweep_facts',
-      'target_network_signal_observation',
-      'normalized_network_signal_facts',
-      'Pure',
-      (_ctx, input) => ({
-        foreground: input.source === 'foreground-resume',
-        fingerprintChanged: input.fingerprintChanged === true,
-        shouldWakeReconnects: input.connected === true || input.source === 'foreground-resume',
-        generationFailureMessage: `client network generation changed to ${input.networkGeneration ?? 'unknown'}`,
-      }),
-    ),
-    chip<
-      typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
-      {
-        readonly foreground: boolean;
-        readonly fingerprintChanged: boolean;
-        readonly shouldWakeReconnects: boolean;
-        readonly generationFailureMessage: string;
-      },
-      TargetNetworkSignalSweepOutput
-    >(
-      'decide_network_signal_sweep_mode',
-      'normalized_network_signal_facts',
-      'target_network_signal_sweep_plan',
-      'Pure',
-      (table, facts) => ({
-        mode: l0TableDecide(table, {
-          foreground: facts.foreground,
-          fingerprintChanged: facts.fingerprintChanged,
-        }).mode,
-        foreground: facts.foreground,
-        shouldWakeReconnects: facts.shouldWakeReconnects,
-        generationFailureMessage: facts.generationFailureMessage,
-      }),
-    ),
-  ],
-);
+export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: WasmSessionChip<typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE, TargetNetworkSignalSweepInput, TargetNetworkSignalSweepOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE; input: TargetNetworkSignalSweepInput }, TargetNetworkSignalSweepOutput>('android_session_target_network_signal_sweep', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Target Network Probe Socket Admission (@table:decisions + CompositeChip)
@@ -198,64 +146,11 @@ export interface TargetNetworkProbeAdmissionInput {
   readonly openStateValue: number;
 }
 
-export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
-  typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE,
-  TargetNetworkProbeAdmissionInput,
-  TargetNetworkProbeAdmissionAction
-> = bindTypedChips(
-  'session_transport.network_probe_admission.chips',
-  'target_probe_socket_context',
-  'target_probe_admission_action',
-  [
-    chip<
-      typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE,
-      TargetNetworkProbeAdmissionInput,
-      {
-        readonly eligibleClientSocket: boolean;
-        readonly foreground: boolean;
-        readonly isConnecting: boolean;
-        readonly isStaleConnecting: boolean;
-        readonly isSocketOpen: boolean;
-      }
-    >(
-      'inspect_target_socket_ownership_and_ready_state',
-      'target_probe_socket_context',
-      'normalized_probe_admission_facts',
-      'Pure',
-      (_ctx, input) => ({
-        eligibleClientSocket: input.hasSocket && !input.isServiceOwned,
-        foreground: input.foreground,
-        isConnecting: input.readyState === input.connectingStateValue,
-        isStaleConnecting: Boolean(input.isStaleConnecting),
-        isSocketOpen: input.readyState === input.openStateValue,
-      }),
-    ),
-    chip<
-      typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE,
-      {
-        readonly eligibleClientSocket: boolean;
-        readonly foreground: boolean;
-        readonly isConnecting: boolean;
-        readonly isStaleConnecting: boolean;
-        readonly isSocketOpen: boolean;
-      },
-      TargetNetworkProbeAdmissionAction
-    >(
-      'decide_target_probe_admission',
-      'normalized_probe_admission_facts',
-      'target_probe_admission_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          eligibleClientSocket: facts.eligibleClientSocket,
-          foreground: facts.foreground,
-          isConnecting: facts.isConnecting,
-          isStaleConnecting: facts.isStaleConnecting,
-          isSocketOpen: facts.isSocketOpen,
-        }).action,
-    ),
-  ],
-);
+export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: WasmSessionChip<typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE, TargetNetworkProbeAdmissionInput, TargetNetworkProbeAdmissionAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE; input: TargetNetworkProbeAdmissionInput }, TargetNetworkProbeAdmissionAction>('android_session_target_network_probe_admission', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Target Network Probe Failure Route (@table:decisions + CompositeChip)
@@ -295,54 +190,11 @@ export interface TargetNetworkProbeFailureRouteInput {
   readonly failureType: string;
 }
 
-export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: CompositeChip<
-  typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
-  TargetNetworkProbeFailureRouteInput,
-  TargetNetworkProbeFailureRouteAction
-> = bindTypedChips(
-  'session_transport.network_probe_failure_route.chips',
-  'target_probe_failure_context',
-  'target_probe_failure_route_action',
-  [
-    chip<
-      typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
-      TargetNetworkProbeFailureRouteInput,
-      {
-        readonly isInconclusiveBackgroundTimeout: boolean;
-        readonly isNativeSnapshotError: boolean;
-      }
-    >(
-      'classify_target_probe_failure_kind',
-      'target_probe_failure_context',
-      'classified_probe_failure_facts',
-      'Pure',
-      (_ctx, input) => ({
-        isInconclusiveBackgroundTimeout:
-          !input.foreground && input.failureType === 'TargetNetworkProbeError01GenerationTimeout',
-        isNativeSnapshotError:
-          input.failureType === 'TargetNetworkProbeError04NativeSnapshot',
-      }),
-    ),
-    chip<
-      typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
-      {
-        readonly isInconclusiveBackgroundTimeout: boolean;
-        readonly isNativeSnapshotError: boolean;
-      },
-      TargetNetworkProbeFailureRouteAction
-    >(
-      'decide_target_probe_failure_route',
-      'classified_probe_failure_facts',
-      'target_probe_failure_route_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          isInconclusiveBackgroundTimeout: facts.isInconclusiveBackgroundTimeout,
-          isNativeSnapshotError: facts.isNativeSnapshotError,
-        }).action,
-    ),
-  ],
-);
+export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: WasmSessionChip<typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, TargetNetworkProbeFailureRouteInput, TargetNetworkProbeFailureRouteAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE; input: TargetNetworkProbeFailureRouteInput }, TargetNetworkProbeFailureRouteAction>('android_session_target_network_probe_failure_route', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Session Live Buffer Admission Policy (@table:decisions + CompositeChip)
@@ -404,46 +256,8 @@ export interface SessionLiveBufferAdmissionOutput {
   readonly accepted: boolean;
 }
 
-export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: CompositeChip<
-  typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE,
-  SessionLiveBufferAdmissionInput,
-  SessionLiveBufferAdmissionOutput
-> = bindTypedChips(
-  'session_transport.live_buffer_admission.chips',
-  'session_live_buffer_context',
-  'session_live_buffer_admission',
-  [
-    chip<
-      typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE,
-      SessionLiveBufferAdmissionInput,
-      SessionLiveBufferAdmissionInput
-    >(
-      'normalize_session_live_buffer_facts',
-      'session_live_buffer_context',
-      'normalized_live_buffer_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<
-      typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE,
-      SessionLiveBufferAdmissionInput,
-      SessionLiveBufferAdmissionOutput
-    >(
-      'decide_session_live_buffer_admission',
-      'normalized_live_buffer_facts',
-      'session_live_buffer_admission',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isActiveOrLive: facts.isActiveOrLive,
-          sessionExists: facts.sessionExists,
-          hasLocalWindow: facts.hasLocalWindow,
-        });
-        return {
-          action: row.action,
-          accepted: row.accepted,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: WasmSessionChip<typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE, SessionLiveBufferAdmissionInput, SessionLiveBufferAdmissionOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE; input: SessionLiveBufferAdmissionInput }, SessionLiveBufferAdmissionOutput>('android_session_session_live_buffer_admission', { table, input });
+  },
+};

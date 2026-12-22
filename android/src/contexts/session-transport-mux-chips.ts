@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmSessionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import type { TerminalBackendKind } from '@zterm/shared/protocol';
 
 export const SESSION_MUX_OPEN_INTENT_ERROR_MESSAGE_TABLE: Record<
@@ -102,76 +101,11 @@ export interface MuxChannelOpenIntentChipOutput {
   readonly existingOnly: boolean;
 }
 
-export const SESSION_MUX_OPEN_INTENT_CHIPS: CompositeChip<
-  typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
-  MuxChannelOpenIntentChipInput,
-  MuxChannelOpenIntentChipOutput
-> = bindTypedChips(
-  'session.mux_open_intent_admit.chips',
-  'mux_open_intent_facts',
-  'mux_open_intent_admission',
-  [
-    chip<
-      typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
-      MuxChannelOpenIntentChipInput,
-      {
-        readonly isRexBackend: boolean;
-        readonly hasIdentityDefined: boolean;
-        readonly isIdentityNonBlank: boolean;
-        readonly hasBackendDefined: boolean;
-      }
-    >(
-      'normalize_mux_open_intent',
-      'mux_open_intent_facts',
-      'normalized_mux_open_intent',
-      'Pure',
-      (_ctx, input) => ({
-        isRexBackend: input.terminalBackend === 'rex',
-        hasIdentityDefined: typeof input.expectedSessionIdentity === 'string',
-        isIdentityNonBlank:
-          typeof input.expectedSessionIdentity === 'string'
-          && input.expectedSessionIdentity.trim().length > 0,
-        hasBackendDefined: Boolean(input.terminalBackend),
-      }),
-    ),
-    chip<
-      typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
-      {
-        readonly isRexBackend: boolean;
-        readonly hasIdentityDefined: boolean;
-        readonly isIdentityNonBlank: boolean;
-        readonly hasBackendDefined: boolean;
-      },
-      MuxChannelOpenIntentChipOutput
-    >(
-      'decide_mux_open_intent_admission',
-      'normalized_mux_open_intent',
-      'mux_open_intent_admission',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isRexBackend: facts.isRexBackend,
-          hasIdentityDefined: facts.hasIdentityDefined,
-          isIdentityNonBlank: facts.isIdentityNonBlank,
-          hasBackendDefined: facts.hasBackendDefined,
-        });
-        const failureReason: SessionMuxOpenIntentFailureReason | null =
-          row.outcome === 'reject-rex-missing-identity'
-            ? 'missing-identity'
-            : row.outcome === 'reject-blank-identity'
-              ? 'blank-identity'
-              : row.outcome === 'reject-missing-backend'
-                ? 'missing-backend'
-                : null;
-        return {
-          outcome: row.outcome,
-          failureReason,
-          existingOnly: row.outcome === 'admit-exact-existing',
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_MUX_OPEN_INTENT_CHIPS: WasmSessionChip<typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE, MuxChannelOpenIntentChipInput, MuxChannelOpenIntentChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE; input: MuxChannelOpenIntentChipInput }, MuxChannelOpenIntentChipOutput>('android_session_session_mux_open_intent', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Mux Channel Opened Frame Admission (@table:decisions + CompositeChip)
@@ -239,72 +173,11 @@ export interface MuxChannelOpenedChipInput {
   readonly replyStableId?: string;
 }
 
-export const SESSION_MUX_CHANNEL_OPENED_CHIPS: CompositeChip<
-  typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE,
-  MuxChannelOpenedChipInput,
-  MuxChannelOpenedAdmissionAction
-> = bindTypedChips(
-  'session.mux_channel_opened_admit.chips',
-  'mux_channel_opened_frame',
-  'mux_channel_opened_admission',
-  [
-    chip<
-      typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE,
-      MuxChannelOpenedChipInput,
-      {
-        readonly hasResolvedSession: boolean;
-        readonly requiresExactIdentity: boolean;
-        readonly hasActiveExactAttempt: boolean;
-        readonly exactIdentityMatches: boolean;
-      }
-    >(
-      'inspect_opened_channel_identity',
-      'mux_channel_opened_frame',
-      'normalized_opened_channel_facts',
-      'Pure',
-      (_ctx, input) => {
-        const hasResolvedSession = Boolean(input.sessionId);
-        const requiresExactIdentity = Boolean(
-          typeof input.expectedSessionIdentity === 'string' && input.terminalBackend,
-        );
-        const hasActiveExactAttempt = Boolean(
-          requiresExactIdentity
-          && input.currentChannelId === input.frameChannelId
-          && input.currentChannelState === 'opening',
-        );
-        const exactIdentityMatches =
-          requiresExactIdentity && input.replyStableId === input.expectedSessionIdentity;
-        return {
-          hasResolvedSession,
-          requiresExactIdentity,
-          hasActiveExactAttempt,
-          exactIdentityMatches,
-        };
-      },
-    ),
-    chip<
-      typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE,
-      {
-        readonly hasResolvedSession: boolean;
-        readonly requiresExactIdentity: boolean;
-        readonly hasActiveExactAttempt: boolean;
-        readonly exactIdentityMatches: boolean;
-      },
-      MuxChannelOpenedAdmissionAction
-    >(
-      'decide_opened_channel_admission',
-      'normalized_opened_channel_facts',
-      'mux_channel_opened_admission',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        hasResolvedSession: facts.hasResolvedSession,
-        requiresExactIdentity: facts.requiresExactIdentity,
-        hasActiveExactAttempt: facts.hasActiveExactAttempt,
-        exactIdentityMatches: facts.exactIdentityMatches,
-      }).action,
-    ),
-  ],
-);
+export const SESSION_MUX_CHANNEL_OPENED_CHIPS: WasmSessionChip<typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE, MuxChannelOpenedChipInput, MuxChannelOpenedAdmissionAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE; input: MuxChannelOpenedChipInput }, MuxChannelOpenedAdmissionAction>('android_session_session_mux_channel_opened', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Mux Ready Channel Dispatch Gate (@table:decisions + CompositeChip)
@@ -350,77 +223,8 @@ export interface MuxReadyChannelDispatchOutput {
   readonly failureMessage: string | null;
 }
 
-export const SESSION_MUX_READY_DISPATCH_CHIPS: CompositeChip<
-  typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
-  MuxReadyChannelDispatchInput,
-  MuxReadyChannelDispatchOutput
-> = bindTypedChips(
-  'session.mux_ready_dispatch_gate.chips',
-  'mux_ready_channel_context',
-  'mux_ready_dispatch_decision',
-  [
-    chip<
-      typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
-      MuxReadyChannelDispatchInput,
-      {
-        readonly trimmedPriorityId: string;
-        readonly hasPrioritySessionId: boolean;
-        readonly hasOpeningChannels: boolean;
-        readonly firstOpeningId: string | null;
-        readonly matchedPriorityId: string | null;
-      }
-    >(
-      'inspect_mux_ready_channels',
-      'mux_ready_channel_context',
-      'normalized_mux_ready_facts',
-      'Pure',
-      (_ctx, input) => {
-        const trimmedPriorityId = input.prioritySessionId?.trim() || '';
-        const matchedPriorityId =
-          trimmedPriorityId && input.openingChannelSessionIds.includes(trimmedPriorityId)
-            ? trimmedPriorityId
-            : null;
-        return {
-          trimmedPriorityId,
-          hasPrioritySessionId: trimmedPriorityId.length > 0,
-          hasOpeningChannels:
-            Boolean(matchedPriorityId) || input.openingChannelSessionIds.length > 0,
-          firstOpeningId: input.openingChannelSessionIds[0] || null,
-          matchedPriorityId,
-        };
-      },
-    ),
-    chip<
-      typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
-      {
-        readonly trimmedPriorityId: string;
-        readonly hasPrioritySessionId: boolean;
-        readonly hasOpeningChannels: boolean;
-        readonly firstOpeningId: string | null;
-        readonly matchedPriorityId: string | null;
-      },
-      MuxReadyChannelDispatchOutput
-    >(
-      'decide_mux_ready_dispatch_gate',
-      'normalized_mux_ready_facts',
-      'mux_ready_dispatch_decision',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasPrioritySessionId: facts.hasPrioritySessionId,
-          hasOpeningChannels: facts.hasOpeningChannels,
-        });
-        return {
-          action: row.action,
-          resolvedPrioritySessionId: facts.matchedPriorityId || facts.firstOpeningId,
-          failureMessage:
-            row.action === 'fail-missing-priority-session'
-              ? 'missing active session for terminal mux channel priority'
-              : row.action === 'fail-no-opening-channels'
-                ? 'active session is not opening on terminal mux target'
-                : null,
-        };
-      },
-    ),
-  ],
-);
+export const SESSION_MUX_READY_DISPATCH_CHIPS: WasmSessionChip<typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE, MuxReadyChannelDispatchInput, MuxReadyChannelDispatchOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE; input: MuxReadyChannelDispatchInput }, MuxReadyChannelDispatchOutput>('android_session_session_mux_ready_dispatch', { table, input });
+  },
+};

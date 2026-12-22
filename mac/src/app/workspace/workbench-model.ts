@@ -644,7 +644,12 @@ export function splitPaneInDirection(
   options?: { allowExceedMaxPanes?: boolean },
 ): MacWorkbenchState {
   const splitPlan = MAC_WORKBENCH_PANE_SPLIT_CHIPS.run(
-    { ...DEFAULT_MAC_WORKBENCH_PANE_SPLIT_POLICY, maxWorkspacePanes: MAC_MAX_WORKSPACE_PANES },
+    {
+      ...DEFAULT_MAC_WORKBENCH_PANE_SPLIT_POLICY,
+      maxWorkspacePanes: Number.isFinite(MAC_MAX_WORKSPACE_PANES)
+        ? MAC_MAX_WORKSPACE_PANES
+        : Number.MAX_SAFE_INTEGER,
+    },
     {
       targetFound: state.workspace.panes.some((p) => p.id === targetPaneId),
       paneCount: state.workspace.panes.length,

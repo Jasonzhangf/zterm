@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmSessionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 import type {
   SessionBufferState,
   TerminalVisibleRange,
@@ -11,17 +10,13 @@ import type {
 import type { SessionDaemonHeadView } from './session-visible-range-helpers';
 import {
   buildSessionBufferSyncRequestPayload,
-  shouldPullFollowBuffer,
-  shouldPullVisibleRangeBuffer,
   type SessionBufferHeadState,
 } from './session-buffer-planner-helpers';
 
 type SessionBufferSyncRequestPlan = ReturnType<typeof buildSessionBufferSyncRequestPayload>;
-import {
-  doesSessionPullStateCoverRequest,
-  doesSessionPullStateMatchExactLocalSnapshot,
-  type SessionPullPurpose,
-  type SessionPullState,
+import type {
+  SessionPullPurpose,
+  SessionPullState,
 } from '../lib/session-pull-state-helpers';
 
 // ---------------------------------------------------------------------------
@@ -139,136 +134,13 @@ export interface BufferHeadPullChipOutput {
   readonly tailRefreshReason: string;
 }
 
-interface EvaluatedBufferHeadStage {
-  readonly input: BufferHeadPullChipInput;
-  readonly hasVisibleRange: boolean;
-  readonly eligibleBootstrap: boolean;
-  readonly isPassiveLiveSession: boolean;
-  readonly passiveHeadUnchanged: boolean;
-  readonly viewportRows: number;
-  readonly bootstrapRows: number;
-  readonly requestStartIndex: number;
-  readonly requestEndIndex: number;
-  readonly needsTailRefresh: boolean;
-  readonly needsReadingRepair: boolean;
-}
 
-export const BUFFER_HEAD_PULL_PLAN_CHIPS: CompositeChip<
-  typeof BUFFER_HEAD_PULL_POLICY_TABLE,
-  BufferHeadPullChipInput,
-  BufferHeadPullChipOutput
-> = bindTypedChips(
-  'buffer.head_pull_plan.chips',
-  'buffer_head_snapshot',
-  'buffer_head_pull_plan',
-  [
-    chip<
-      typeof BUFFER_HEAD_PULL_POLICY_TABLE, BufferHeadPullChipInput, EvaluatedBufferHeadStage>(
-      'compute_bootstrap_and_refresh_demand',
-      'buffer_head_snapshot',
-      'evaluated_head_demand',
-      'Pure',
-      (_ctx, input) => {
-        const hasVisibleRange = Boolean(input.visibleRange);
-        const eligibleBootstrap = Boolean(
-          !hasVisibleRange && (input.isActiveSession || input.isLiveSession) && input.liveHead,
-        );
-        const isPassiveLiveSession = input.isLiveSession && !input.isActiveSession;
-        const viewportRows = Math.max(1, Math.floor(input.plannerBuffer.rows || 24));
-        const bootstrapRows = isPassiveLiveSession ? viewportRows : viewportRows * 3;
-        const availableStart = Math.max(0, Math.floor(input.liveHead?.availableStartIndex || 0));
-        const requestEndIndex = Math.max(
-          0,
-          Math.floor(input.latestEndIndex || input.liveHead?.latestEndIndex || 0),
-        );
-        const passiveTailStartIndex = Math.max(availableStart, requestEndIndex - viewportRows);
-        const requestStartIndex = Math.max(availableStart, requestEndIndex - bootstrapRows);
-        const passiveTailHasGap =
-          isPassiveLiveSession
-          && (input.plannerBuffer.gapRanges || []).some(
-            (range) =>
-              range.startIndex < requestEndIndex && range.endIndex > passiveTailStartIndex,
-          );
-        const passiveHeadUnchanged = Boolean(
-          eligibleBootstrap
-            && isPassiveLiveSession
-            && !input.revisionResetDetected
-            && !input.localWindowInvalid
-            && !passiveTailHasGap
-            && input.latestRevision <= input.localRevision
-            && input.latestEndIndex <= input.localEndIndex,
-        );
-        const needsTailRefresh = hasVisibleRange
-          ? Boolean(
-              input.revisionResetDetected
-                || input.localWindowInvalid
-                || input.pendingResumeTailRefresh
-                || shouldPullFollowBuffer(
-                  input.demandHead,
-                  input.visibleRange!,
-                  input.plannerBuffer,
-                ),
-            )
-          : false;
-        const needsReadingRepair =
-          hasVisibleRange && !needsTailRefresh
-            ? shouldPullVisibleRangeBuffer(
-                input.demandHead,
-                input.visibleRange!,
-                input.liveHead,
-                input.plannerBuffer,
-              )
-            : false;
-        return {
-          input,
-          hasVisibleRange,
-          eligibleBootstrap,
-          isPassiveLiveSession,
-          passiveHeadUnchanged,
-          viewportRows,
-          bootstrapRows,
-          requestStartIndex,
-          requestEndIndex,
-          needsTailRefresh,
-          needsReadingRepair,
-        };
-      },
-    ),
-    chip<
-      typeof BUFFER_HEAD_PULL_POLICY_TABLE, EvaluatedBufferHeadStage, BufferHeadPullChipOutput>(
-      'decide_head_pull_action',
-      'evaluated_head_demand',
-      'buffer_head_pull_plan',
-      'Pure',
-      (table, stage) => {
-        const row = l0TableDecide(table, {
-          hasVisibleRange: stage.hasVisibleRange,
-          eligibleBootstrap: stage.eligibleBootstrap,
-          isPassiveLiveSession: stage.isPassiveLiveSession,
-          passiveHeadUnchanged: stage.passiveHeadUnchanged,
-          needsTailRefresh: stage.needsTailRefresh,
-          needsReadingRepair: stage.needsReadingRepair,
-        });
-        const tailRefreshReason = stage.input.revisionResetDetected
-          ? 'buffer-head-revision-reset'
-          : stage.input.localWindowInvalid
-            ? 'buffer-head-invalid-local-window'
-            : stage.input.pendingResumeTailRefresh
-              ? 'buffer-head-resume-tail'
-              : 'buffer-head-update';
-        return {
-          action: row.action,
-          isPassiveLiveSession: stage.isPassiveLiveSession,
-          viewportRows: stage.viewportRows,
-          bootstrapRows: stage.bootstrapRows,
-          requestStartIndex: stage.requestStartIndex,
-          requestEndIndex: stage.requestEndIndex,
-          tailRefreshReason,
-        };
-      },
-    ),
-  ],
-);
+
+export const BUFFER_HEAD_PULL_PLAN_CHIPS: WasmSessionChip<typeof BUFFER_HEAD_PULL_POLICY_TABLE, BufferHeadPullChipInput, BufferHeadPullChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof BUFFER_HEAD_PULL_POLICY_TABLE; input: BufferHeadPullChipInput }, BufferHeadPullChipOutput>('android_session_buffer_head_pull_plan', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Buffer Pull Suppression Policy (@table:decisions + CompositeChip)
@@ -407,208 +279,11 @@ export interface BufferPullSuppressionChipOutput {
   readonly shouldDispatch: boolean;
 }
 
-export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: CompositeChip<
-  typeof BUFFER_PULL_SUPPRESSION_TABLE,
-  BufferPullSuppressionChipInput,
-  BufferPullSuppressionChipOutput
-> = bindTypedChips(
-  'buffer.pull_suppression_gate.chips',
-  'pull_request_candidate',
-  'pull_suppression_outcome',
-  [
-    chip<
-      typeof BUFFER_PULL_SUPPRESSION_TABLE,
-      BufferPullSuppressionChipInput,
-      {
-        readonly hasInFlightPull: boolean;
-        readonly pullExpired: boolean;
-        readonly pullAgeMs: number;
-        readonly staleSettledByCoverage: boolean;
-        readonly inFlightDuplicate: boolean;
-        readonly suppressAfterInFlight: boolean;
-        readonly payloadRequestStart: number;
-        readonly payloadRequestEnd: number;
-        readonly payloadLocalStart: number;
-        readonly payloadLocalEnd: number;
-        readonly payloadKnownRevision: number;
-        readonly payloadHeadRevision: number;
-        readonly payloadWindowEmpty: boolean;
-        readonly payloadWindowCoveredByLocal: boolean;
-      }
-    >(
-      'evaluate_inflight_coverage',
-      'pull_request_candidate',
-      'evaluated_pull_coverage',
-      'Pure',
-      (_ctx, input) => {
-        const payloadRequestStart = Math.max(0, Math.floor(input.payload.requestStartIndex || 0));
-        const payloadRequestEnd = Math.max(0, Math.floor(input.payload.requestEndIndex || 0));
-        const payloadLocalStart = Math.max(0, Math.floor(input.payload.localStartIndex || 0));
-        const payloadLocalEnd = Math.max(0, Math.floor(input.payload.localEndIndex || 0));
-        const payloadKnownRevision = Math.max(0, Math.floor(input.payload.knownRevision || 0));
-        const payloadHeadRevision = Math.max(
-          0,
-          Math.floor(input.effectiveHead.daemonHeadRevision || 0),
-        );
-        const payloadHeadEndIndex = Math.max(
-          0,
-          Math.floor(input.effectiveHead.daemonHeadEndIndex || 0),
-        );
-        const payloadWindowEmpty = payloadRequestEnd <= payloadRequestStart;
-        const headNotAdvancedBeyondLocal =
-          !input.revisionResetRequest
-          && (payloadHeadRevision === payloadKnownRevision || payloadHeadRevision === 0);
-        const payloadWindowCoveredByLocal =
-          headNotAdvancedBeyondLocal
-          && payloadRequestStart >= payloadLocalStart
-          && payloadRequestEnd <= payloadLocalEnd;
-        const suppressRedundantTailRefresh =
-          input.requestPurpose === 'tail-refresh'
-          && !input.hasExplicitOverride
-          && !input.invalidLocalWindow
-          && input.sameEndRefreshMode === 'auto'
-          && (payloadWindowEmpty || payloadWindowCoveredByLocal);
-
-        if (!input.inFlightPull) {
-          return {
-            hasInFlightPull: false,
-            pullExpired: false,
-            pullAgeMs: 0,
-            staleSettledByCoverage: false,
-            inFlightDuplicate: false,
-            suppressAfterInFlight: suppressRedundantTailRefresh,
-            payloadRequestStart,
-            payloadRequestEnd,
-            payloadLocalStart,
-            payloadLocalEnd,
-            payloadKnownRevision,
-            payloadHeadRevision,
-            payloadWindowEmpty,
-            payloadWindowCoveredByLocal,
-          };
-        }
-
-        const pullAgeMs = Math.max(
-          0,
-          input.nowMs - Math.max(0, Math.floor(input.inFlightPull.startedAt || 0)),
-        );
-        const pullExpired = pullAgeMs >= input.pullRequestStaleMs;
-        const inFlightTargetEndIndex = Math.max(
-          0,
-          Math.floor(input.inFlightPull.targetEndIndex || 0),
-        );
-        const inFlightTargetsRowsBeyondLocal = inFlightTargetEndIndex > payloadLocalEnd;
-        const stalePullRequiresReissue = pullExpired
-          ? (inFlightTargetsRowsBeyondLocal || !headNotAdvancedBeyondLocal)
-          : false;
-        const coversRequest = doesSessionPullStateCoverRequest(
-          input.inFlightPull,
-          input.payload,
-        );
-        const staleSettledByCoverage =
-          pullExpired && !stalePullRequiresReissue && coversRequest;
-
-        const authoritativeHeadKnown = Boolean(
-          input.hasLiveHeadEndIndex || payloadHeadRevision > 0 || payloadHeadEndIndex > 0,
-        );
-        const exactLocalSnapshot = doesSessionPullStateMatchExactLocalSnapshot(
-          input.inFlightPull,
-          input.payload,
-          payloadHeadRevision,
-        );
-        const blindReadingRepairDuplicate =
-          input.requestPurpose === 'reading-repair'
-          && !authoritativeHeadKnown
-          && input.inFlightPull.requestKnownRevision === payloadKnownRevision
-          && input.inFlightPull.requestLocalStartIndex === payloadLocalStart
-          && input.inFlightPull.requestLocalEndIndex === payloadLocalEnd;
-        const inFlightDuplicate =
-          !pullExpired
-          && (exactLocalSnapshot
-            || blindReadingRepairDuplicate
-            || (!input.revisionResetRequest && coversRequest));
-
-        return {
-          hasInFlightPull: true,
-          pullExpired,
-          pullAgeMs,
-          staleSettledByCoverage,
-          inFlightDuplicate,
-          suppressAfterInFlight: suppressRedundantTailRefresh && !stalePullRequiresReissue,
-          payloadRequestStart,
-          payloadRequestEnd,
-          payloadLocalStart,
-          payloadLocalEnd,
-          payloadKnownRevision,
-          payloadHeadRevision,
-          payloadWindowEmpty,
-          payloadWindowCoveredByLocal,
-        };
-      },
-    ),
-    chip<
-      typeof BUFFER_PULL_SUPPRESSION_TABLE,
-      {
-        readonly hasInFlightPull: boolean;
-        readonly pullExpired: boolean;
-        readonly pullAgeMs: number;
-        readonly staleSettledByCoverage: boolean;
-        readonly inFlightDuplicate: boolean;
-        readonly suppressAfterInFlight: boolean;
-        readonly payloadRequestStart: number;
-        readonly payloadRequestEnd: number;
-        readonly payloadLocalStart: number;
-        readonly payloadLocalEnd: number;
-        readonly payloadKnownRevision: number;
-        readonly payloadHeadRevision: number;
-        readonly payloadWindowEmpty: boolean;
-        readonly payloadWindowCoveredByLocal: boolean;
-      },
-      BufferPullSuppressionChipOutput
-    >(
-      'decide_pull_suppression',
-      'evaluated_pull_coverage',
-      'pull_suppression_outcome',
-      'Pure',
-      (table, stage) => {
-        const row = l0TableDecide(table, {
-          hasInFlightPull: stage.hasInFlightPull,
-          pullExpired: stage.pullExpired,
-          staleSettledByCoverage: stage.staleSettledByCoverage,
-          inFlightDuplicate: stage.inFlightDuplicate,
-          suppressAfterInFlight: stage.suppressAfterInFlight,
-        });
-        return {
-          decision: row.decision,
-          pullAgeMs: stage.pullAgeMs,
-          payloadRequestStart: stage.payloadRequestStart,
-          payloadRequestEnd: stage.payloadRequestEnd,
-          payloadLocalStart: stage.payloadLocalStart,
-          payloadLocalEnd: stage.payloadLocalEnd,
-          payloadKnownRevision: stage.payloadKnownRevision,
-          payloadHeadRevision: stage.payloadHeadRevision,
-          payloadWindowEmpty: stage.payloadWindowEmpty,
-          payloadWindowCoveredByLocal: stage.payloadWindowCoveredByLocal,
-          expireStalePull:
-            row.decision === 'expire-and-drop-covered'
-            || row.decision === 'expire-and-skip-redundant'
-            || row.decision === 'expire-and-dispatch',
-          supersedeInFlightPull:
-            row.decision === 'supersede-and-skip-redundant'
-            || row.decision === 'supersede-and-dispatch',
-          logSkipCoveredWindow:
-            row.decision === 'expire-and-skip-redundant'
-            || row.decision === 'supersede-and-skip-redundant'
-            || row.decision === 'skip-redundant-tail',
-          shouldDispatch:
-            row.decision === 'expire-and-dispatch'
-            || row.decision === 'supersede-and-dispatch'
-            || row.decision === 'dispatch',
-        };
-      },
-    ),
-  ],
-);
+export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: WasmSessionChip<typeof BUFFER_PULL_SUPPRESSION_TABLE, BufferPullSuppressionChipInput, BufferPullSuppressionChipOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof BUFFER_PULL_SUPPRESSION_TABLE; input: BufferPullSuppressionChipInput }, BufferPullSuppressionChipOutput>('android_session_buffer_pull_suppression', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Buffer Sync Epoch Gate & Post-Apply Follow-up (@table:decisions + CompositeChip)
@@ -696,81 +371,11 @@ export interface BufferSyncEpochGateInput {
   readonly isSparseWindow: boolean;
 }
 
-export const BUFFER_SYNC_EPOCH_GATE_CHIPS: CompositeChip<
-  typeof BUFFER_SYNC_EPOCH_GATE_TABLE,
-  BufferSyncEpochGateInput,
-  BufferSyncEpochGateKind
-> = bindTypedChips(
-  'buffer.sync_epoch_gate.chips',
-  'resolved_sync_epoch_facts',
-  'sync_epoch_gate_decision',
-  [
-    chip<
-      typeof BUFFER_SYNC_EPOCH_GATE_TABLE,
-      BufferSyncEpochGateInput,
-      {
-        readonly waitResetNonEmpty: boolean;
-        readonly staleLowerRevision: boolean;
-        readonly unrequestedSameRevisionConflict: boolean;
-        readonly revisionGapSparseWindow: boolean;
-        readonly requestedSameRevisionOverwrite: boolean;
-      }
-    >(
-      'classify_revision_epoch',
-      'resolved_sync_epoch_facts',
-      'classified_epoch_flags',
-      'Pure',
-      (_ctx, input) => ({
-        waitResetNonEmpty: Boolean(
-          input.hasRevisionResetExpectation
-            && input.hasLowerRevisionPayload
-            && input.localLineCount > 0
-            && input.incomingLineCount === 0
-            && input.incomingEndIndex <= input.incomingStartIndex,
-        ),
-        staleLowerRevision: Boolean(
-          !input.hasRevisionResetExpectation
-            && input.localRevision > 0
-            && input.incomingRevision < input.localRevision,
-        ),
-        unrequestedSameRevisionConflict: Boolean(
-          input.hasSameRevisionOverwrite && !input.pendingSameRevisionRefreshPurpose,
-        ),
-        revisionGapSparseWindow: Boolean(
-          input.localRevision > 0
-            && input.incomingRevision > input.localRevision + 1
-            && input.isSparseWindow,
-        ),
-        requestedSameRevisionOverwrite: Boolean(
-          input.hasSameRevisionOverwrite && input.pendingSameRevisionRefreshPurpose,
-        ),
-      }),
-    ),
-    chip<
-      typeof BUFFER_SYNC_EPOCH_GATE_TABLE,
-      {
-        readonly waitResetNonEmpty: boolean;
-        readonly staleLowerRevision: boolean;
-        readonly unrequestedSameRevisionConflict: boolean;
-        readonly revisionGapSparseWindow: boolean;
-        readonly requestedSameRevisionOverwrite: boolean;
-      },
-      BufferSyncEpochGateKind
-    >(
-      'decide_sync_epoch_gate',
-      'classified_epoch_flags',
-      'sync_epoch_gate_decision',
-      'Pure',
-      (table, flags) => l0TableDecide(table, {
-        waitResetNonEmpty: flags.waitResetNonEmpty,
-        staleLowerRevision: flags.staleLowerRevision,
-        unrequestedSameRevisionConflict: flags.unrequestedSameRevisionConflict,
-        revisionGapSparseWindow: flags.revisionGapSparseWindow,
-        requestedSameRevisionOverwrite: flags.requestedSameRevisionOverwrite,
-      }).gate,
-    ),
-  ],
-);
+export const BUFFER_SYNC_EPOCH_GATE_CHIPS: WasmSessionChip<typeof BUFFER_SYNC_EPOCH_GATE_TABLE, BufferSyncEpochGateInput, BufferSyncEpochGateKind> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof BUFFER_SYNC_EPOCH_GATE_TABLE; input: BufferSyncEpochGateInput }, BufferSyncEpochGateKind>('android_session_buffer_sync_epoch_gate', { table, input });
+  },
+};
 
 export type BufferPostApplyFollowupAction =
   | 'tail-catchup'
@@ -818,38 +423,8 @@ export interface BufferPostApplyFollowupInput {
   readonly needsVisibleRangeRepair: boolean;
 }
 
-export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS: CompositeChip<
-  typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE,
-  BufferPostApplyFollowupInput,
-  BufferPostApplyFollowupAction
-> = bindTypedChips(
-  'buffer.post_apply_followup.chips',
-  'post_apply_gap_facts',
-  'post_apply_followup_action',
-  [
-    chip<
-      typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE, BufferPostApplyFollowupInput, BufferPostApplyFollowupInput>(
-      'inspect_post_apply_gaps',
-      'post_apply_gap_facts',
-      'normalized_post_apply_facts',
-      'Pure',
-      (_ctx, input) => ({
-        needsFollowTailCatchup: Boolean(input.needsFollowTailCatchup),
-        dispatchedVisibleNonGapRepair: Boolean(input.dispatchedVisibleNonGapRepair),
-        needsVisibleRangeRepair: Boolean(input.needsVisibleRangeRepair),
-      }),
-    ),
-    chip<
-      typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE, BufferPostApplyFollowupInput, BufferPostApplyFollowupAction>(
-      'decide_post_apply_followup',
-      'normalized_post_apply_facts',
-      'post_apply_followup_action',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        needsFollowTailCatchup: facts.needsFollowTailCatchup,
-        dispatchedVisibleNonGapRepair: facts.dispatchedVisibleNonGapRepair,
-        needsVisibleRangeRepair: facts.needsVisibleRangeRepair,
-      }).followup,
-    ),
-  ],
-);
+export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS: WasmSessionChip<typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE, BufferPostApplyFollowupInput, BufferPostApplyFollowupAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE; input: BufferPostApplyFollowupInput }, BufferPostApplyFollowupAction>('android_session_buffer_post_apply_followup', { table, input });
+  },
+};

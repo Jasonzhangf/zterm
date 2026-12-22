@@ -1,12 +1,10 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
-  REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
-  type CompositeChip,
-} from '@zterm/shared';
+import { REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS, REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS } from '@zterm/shared';
 
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmMacChip<TTable, TInput, TOutput> {
+  run(table: TTable, input: TInput): TOutput;
+}
 export type MacQuickBarShortcutBucket = 'single-row' | 'combo-row';
 export type MacQuickBarShortcutKind = 'phrase' | 'combo' | 'single';
 export type MacQuickBarDispatchKind = 'send-text' | 'send-key';
@@ -75,45 +73,15 @@ interface ClassifiedMacQuickBarShortcutFacts {
   readonly hasModifier: boolean;
 }
 
-export const MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS: CompositeChip<
+export const MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS: WasmMacChip<
   readonly MacQuickBarShortcutRouteRow[],
   MacQuickBarShortcutDescriptor,
   MacQuickBarShortcutRouteOutput
-> = bindTypedChips(
-  'mac_quickbar.shortcut_route.chips',
-  'quickbar_shortcut_descriptor',
-  'quickbar_shortcut_route_plan',
-  [
-    chip<readonly MacQuickBarShortcutRouteRow[], MacQuickBarShortcutDescriptor, ClassifiedMacQuickBarShortcutFacts>(
-      'classify_quickbar_shortcut_facts',
-      'quickbar_shortcut_descriptor',
-      'classified_quickbar_shortcut_facts',
-      'Pure',
-      (_table, sc) => ({
-        hasSequence: Boolean(sc.sequence),
-        hasModifier: Boolean(sc.ctrlKey || sc.metaKey || sc.altKey || sc.shiftKey),
-      }),
-    ),
-    chip<readonly MacQuickBarShortcutRouteRow[], ClassifiedMacQuickBarShortcutFacts, MacQuickBarShortcutRouteOutput>(
-      'decide_quickbar_shortcut_route',
-      'classified_quickbar_shortcut_facts',
-      'quickbar_shortcut_route_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasSequence: facts.hasSequence,
-          hasModifier: facts.hasModifier,
-        });
-        return {
-          shortcutKind: row.shortcutKind,
-          rowBucket: row.rowBucket,
-          dispatchKind: row.dispatchKind,
-          repeatIntervalMs: row.repeatIntervalMs,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacQuickBarShortcutRouteRow[]; input: MacQuickBarShortcutDescriptor }, MacQuickBarShortcutRouteOutput>('mac_mac_quickbar_shortcut_route', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 2. Shortcut Click / Repeat Action & Mic Badge Policy
@@ -151,38 +119,15 @@ export interface MacQuickBarButtonActionOutput {
   readonly clearsLongPressFlag: boolean;
 }
 
-export const MAC_QUICKBAR_BUTTON_ACTION_CHIPS: CompositeChip<
+export const MAC_QUICKBAR_BUTTON_ACTION_CHIPS: WasmMacChip<
   readonly MacQuickBarButtonActionRow[],
   MacQuickBarButtonActionInput,
   MacQuickBarButtonActionOutput
-> = bindTypedChips(
-  'mac_quickbar.button_action.chips',
-  'quickbar_button_action_input',
-  'quickbar_button_action_output',
-  [
-    chip<readonly MacQuickBarButtonActionRow[], MacQuickBarButtonActionInput, MacQuickBarButtonActionRow>(
-      'decide_quickbar_button_action_row',
-      'quickbar_button_action_input',
-      'quickbar_button_action_row',
-      'Pure',
-      (table, input) => l0TableDecide(table, {
-        keysEnabled: input.keysEnabled,
-        longPressTriggered: input.longPressTriggered,
-        isRepeating: input.isRepeating,
-      }),
-    ),
-    chip<readonly MacQuickBarButtonActionRow[], MacQuickBarButtonActionRow, MacQuickBarButtonActionOutput>(
-      'project_quickbar_button_action',
-      'quickbar_button_action_row',
-      'quickbar_button_action_output',
-      'Pure',
-      (_table, row) => ({
-        action: row.action,
-        clearsLongPressFlag: row.action === 'consume-long-press',
-      }),
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: readonly MacQuickBarButtonActionRow[]; input: MacQuickBarButtonActionInput }, MacQuickBarButtonActionOutput>('mac_mac_quickbar_button_action', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // 3. Drag Move / Commit Policy
@@ -245,57 +190,15 @@ interface ClassifiedMacQuickBarDragFacts {
   readonly nextOffset: { readonly x: number; readonly y: number };
 }
 
-export const MAC_QUICKBAR_DRAG_CHIPS: CompositeChip<
+export const MAC_QUICKBAR_DRAG_CHIPS: WasmMacChip<
   MacQuickBarDragColdPolicy,
   MacQuickBarDragInput,
   MacQuickBarDragOutput
-> = bindTypedChips(
-  'mac_quickbar.drag_commit.chips',
-  'quickbar_drag_input',
-  'quickbar_drag_output',
-  [
-    chip<MacQuickBarDragColdPolicy, MacQuickBarDragInput, ClassifiedMacQuickBarDragFacts>(
-      'classify_quickbar_drag_facts',
-      'quickbar_drag_input',
-      'classified_quickbar_drag_facts',
-      'Pure',
-      (policy, input) => {
-        const crossedThreshold = Math.hypot(input.dx, input.dy) >= policy.dragThresholdPx;
-        const movedAfterEval = input.phase === 'move'
-          ? input.alreadyMoved || crossedThreshold
-          : input.alreadyMoved;
-        return {
-          phase: input.phase,
-          pointerMatches: input.pointerMatches,
-          movedAfterEval,
-          nextOffset: {
-            x: Math.round(input.originX + input.dx),
-            y: Math.round(input.originY + input.dy),
-          },
-        };
-      },
-    ),
-    chip<MacQuickBarDragColdPolicy, ClassifiedMacQuickBarDragFacts, MacQuickBarDragOutput>(
-      'decide_quickbar_drag_outcome',
-      'classified_quickbar_drag_facts',
-      'quickbar_drag_output',
-      'Pure',
-      (policy, facts) => {
-        const row = l0TableDecide(policy.rules, {
-          phase: facts.phase,
-          pointerMatches: facts.pointerMatches,
-          movedAfterEval: facts.movedAfterEval,
-        });
-        const emitsOffset = row.outcome === 'update-offset' || row.outcome === 'commit-offset-and-suppress-click';
-        return {
-          outcome: row.outcome,
-          moved: facts.movedAfterEval,
-          nextOffset: emitsOffset ? facts.nextOffset : null,
-        };
-      },
-    ),
-  ],
-);
+> = {
+    run(table, input) {
+      return evalNetworkWasm<{ table: MacQuickBarDragColdPolicy; input: MacQuickBarDragInput }, MacQuickBarDragOutput>('mac_mac_quickbar_drag_commit', { table, input });
+    },
+  };
 
 // ---------------------------------------------------------------------------
 // Pure helpers shared by MacFloatingQuickBar

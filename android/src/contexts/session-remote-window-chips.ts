@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmSessionChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. Remote Window Transport Poll Policy
@@ -65,82 +64,16 @@ export interface RemoteWindowTransportPollHotInput {
   readonly pollIntervalMs: number;
 }
 
-interface ClassifiedRemoteWindowTransportPollFacts {
-  readonly hasOpenSocket: boolean;
-  readonly isResourceAwaitable: boolean;
-  readonly deadlineExpired: boolean;
-  readonly sleepMs: number;
-}
-
 export interface RemoteWindowTransportPollOutput {
   readonly action: RemoteWindowTransportPollAction;
   readonly sleepMs: number;
 }
 
-export const REMOTE_WINDOW_TRANSPORT_POLL_CHIPS: CompositeChip<
-  readonly RemoteWindowTransportPollRow[],
-  RemoteWindowTransportPollHotInput,
-  RemoteWindowTransportPollOutput
-> = bindTypedChips(
-  'session_remote_window.transport_poll.chips',
-  'remote_window_transport_poll_facts',
-  'remote_window_transport_poll_plan',
-  [
-    chip<
-      readonly RemoteWindowTransportPollRow[],
-      RemoteWindowTransportPollHotInput,
-      ClassifiedRemoteWindowTransportPollFacts
-    >(
-      'classify_remote_window_transport_poll_facts',
-      'remote_window_transport_poll_facts',
-      'classified_remote_window_transport_poll_facts',
-      'Pure',
-      (_table, input) => {
-        const isResourceAwaitable = input.probePending === true
-          ? true
-          : !input.hasResource
-            ? false
-            : input.hasTerminalSocket
-              ? input.terminalSocketReadyState === 0
-              : input.hasTargetSocket && input.targetSocketReadyState === 0;
-        const remainingMs = input.deadlineMs - input.currentMs;
-        return {
-          hasOpenSocket: input.probePending === true ? false : input.hasOpenSocket,
-          isResourceAwaitable,
-          deadlineExpired: input.currentMs >= input.deadlineMs,
-          sleepMs:
-            remainingMs > 0
-              ? Math.min(
-                  Math.max(1, Math.floor(input.pollIntervalMs)),
-                  Math.max(1, Math.floor(remainingMs)),
-                )
-              : 0,
-        };
-      },
-    ),
-    chip<
-      readonly RemoteWindowTransportPollRow[],
-      ClassifiedRemoteWindowTransportPollFacts,
-      RemoteWindowTransportPollOutput
-    >(
-      'decide_remote_window_transport_poll_action',
-      'classified_remote_window_transport_poll_facts',
-      'remote_window_transport_poll_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasOpenSocket: facts.hasOpenSocket,
-          isResourceAwaitable: facts.isResourceAwaitable,
-          deadlineExpired: facts.deadlineExpired,
-        });
-        return {
-          action: row.action,
-          sleepMs: row.action === 'sleep-and-retry' ? facts.sleepMs : 0,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_TRANSPORT_POLL_CHIPS: WasmSessionChip<readonly RemoteWindowTransportPollRow[], RemoteWindowTransportPollHotInput, RemoteWindowTransportPollOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowTransportPollRow[]; input: RemoteWindowTransportPollHotInput }, RemoteWindowTransportPollOutput>('android_session_remote_window_transport_poll', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Remote Window Media ICE Route Policy
@@ -203,60 +136,11 @@ export interface RemoteWindowMediaIceRouteHotInput {
   readonly sessionResolvedPath?: string | null;
 }
 
-interface ClassifiedRemoteWindowMediaIceRouteFacts {
-  readonly isExplicitRelayPolicy: boolean;
-  readonly isRtcDirectPath: boolean;
-  readonly isExplicitAllPolicy: boolean;
-  readonly isRtcRelayPath: boolean;
-}
-
-export const REMOTE_WINDOW_MEDIA_ICE_ROUTE_CHIPS: CompositeChip<
-  readonly RemoteWindowMediaIceRouteRow[],
-  RemoteWindowMediaIceRouteHotInput,
-  RemoteWindowMediaIceRouteKey
-> = bindTypedChips(
-  'session_remote_window.media_ice_route.chips',
-  'remote_window_media_ice_facts',
-  'remote_window_media_ice_route_key',
-  [
-    chip<
-      readonly RemoteWindowMediaIceRouteRow[],
-      RemoteWindowMediaIceRouteHotInput,
-      ClassifiedRemoteWindowMediaIceRouteFacts
-    >(
-      'classify_remote_window_media_ice_facts',
-      'remote_window_media_ice_facts',
-      'classified_remote_window_media_ice_facts',
-      'Pure',
-      (_table, input) => {
-        const resolvedPath = input.wsDiagnosticPath || input.sessionResolvedPath || '';
-        return {
-          isExplicitRelayPolicy: input.requestedIcePolicy === 'relay',
-          isRtcDirectPath: resolvedPath === 'rtc-direct',
-          isExplicitAllPolicy: input.requestedIcePolicy === 'all',
-          isRtcRelayPath: resolvedPath === 'rtc-relay',
-        };
-      },
-    ),
-    chip<
-      readonly RemoteWindowMediaIceRouteRow[],
-      ClassifiedRemoteWindowMediaIceRouteFacts,
-      RemoteWindowMediaIceRouteKey
-    >(
-      'decide_remote_window_media_ice_route_key',
-      'classified_remote_window_media_ice_facts',
-      'remote_window_media_ice_route_key',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          isExplicitRelayPolicy: facts.isExplicitRelayPolicy,
-          isRtcDirectPath: facts.isRtcDirectPath,
-          isExplicitAllPolicy: facts.isExplicitAllPolicy,
-          isRtcRelayPath: facts.isRtcRelayPath,
-        }).routeKey,
-    ),
-  ],
-);
+export const REMOTE_WINDOW_MEDIA_ICE_ROUTE_CHIPS: WasmSessionChip<readonly RemoteWindowMediaIceRouteRow[], RemoteWindowMediaIceRouteHotInput, RemoteWindowMediaIceRouteKey> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowMediaIceRouteRow[]; input: RemoteWindowMediaIceRouteHotInput }, RemoteWindowMediaIceRouteKey>('android_session_remote_window_media_ice_route', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Remote Window Stream Start Preflight Policy
@@ -322,14 +206,6 @@ export interface RemoteWindowStreamStartPreflightHotInput {
   readonly compositeWindowCount: number;
 }
 
-interface ClassifiedRemoteWindowStreamStartPreflightFacts {
-  readonly targetSessionId: string;
-  readonly streamId: string;
-  readonly hasRequiredIds: boolean;
-  readonly missingRequiredTurnServer: boolean;
-  readonly hasCompositeWindows: boolean;
-}
-
 export interface RemoteWindowStreamStartPreflightOutput {
   readonly action: RemoteWindowStreamStartPreflightAction;
   readonly targetSessionId: string;
@@ -338,63 +214,11 @@ export interface RemoteWindowStreamStartPreflightOutput {
   readonly errorMessage: string | null;
 }
 
-export const REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS: CompositeChip<
-  readonly RemoteWindowStreamStartPreflightRow[],
-  RemoteWindowStreamStartPreflightHotInput,
-  RemoteWindowStreamStartPreflightOutput
-> = bindTypedChips(
-  'session_remote_window.stream_start_preflight.chips',
-  'remote_window_stream_start_preflight_facts',
-  'remote_window_stream_start_preflight_plan',
-  [
-    chip<
-      readonly RemoteWindowStreamStartPreflightRow[],
-      RemoteWindowStreamStartPreflightHotInput,
-      ClassifiedRemoteWindowStreamStartPreflightFacts
-    >(
-      'classify_remote_window_stream_start_preflight',
-      'remote_window_stream_start_preflight_facts',
-      'classified_remote_window_stream_start_preflight_facts',
-      'Pure',
-      (_table, input) => {
-        const targetSessionId = input.rawSessionId.trim();
-        const streamId = input.rawStreamId.trim();
-        return {
-          targetSessionId,
-          streamId,
-          hasRequiredIds: targetSessionId.length > 0 && streamId.length > 0,
-          missingRequiredTurnServer:
-            input.effectiveIcePolicy === 'relay' && !input.hasTurnServerUrl,
-          hasCompositeWindows: input.compositeWindowCount > 0,
-        };
-      },
-    ),
-    chip<
-      readonly RemoteWindowStreamStartPreflightRow[],
-      ClassifiedRemoteWindowStreamStartPreflightFacts,
-      RemoteWindowStreamStartPreflightOutput
-    >(
-      'decide_remote_window_stream_start_preflight',
-      'classified_remote_window_stream_start_preflight_facts',
-      'remote_window_stream_start_preflight_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasRequiredIds: facts.hasRequiredIds,
-          missingRequiredTurnServer: facts.missingRequiredTurnServer,
-          hasCompositeWindows: facts.hasCompositeWindows,
-        });
-        return {
-          action: row.action,
-          targetSessionId: facts.targetSessionId,
-          streamId: facts.streamId,
-          mediaPlan: row.mediaPlan,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS: WasmSessionChip<readonly RemoteWindowStreamStartPreflightRow[], RemoteWindowStreamStartPreflightHotInput, RemoteWindowStreamStartPreflightOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowStreamStartPreflightRow[]; input: RemoteWindowStreamStartPreflightHotInput }, RemoteWindowStreamStartPreflightOutput>('android_session_remote_window_stream_start_preflight', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Remote Window Target Envelope Wrapping Policy
@@ -446,56 +270,9 @@ export interface RemoteWindowPayloadEnvelopeHotInput {
   readonly parsedJsonType: string | null;
 }
 
-interface ClassifiedRemoteWindowPayloadEnvelopeFacts {
-  readonly isStringPayload: boolean;
-  readonly hasNonEmptyType: boolean;
-  readonly isMuxPrefixedType: boolean;
-}
 
-export const REMOTE_WINDOW_PAYLOAD_ENVELOPE_CHIPS: CompositeChip<
-  readonly RemoteWindowPayloadEnvelopeRow[],
-  RemoteWindowPayloadEnvelopeHotInput,
-  RemoteWindowPayloadEnvelopeAction
-> = bindTypedChips(
-  'session_remote_window.payload_envelope.chips',
-  'remote_window_payload_envelope_facts',
-  'remote_window_payload_envelope_action',
-  [
-    chip<
-      readonly RemoteWindowPayloadEnvelopeRow[],
-      RemoteWindowPayloadEnvelopeHotInput,
-      ClassifiedRemoteWindowPayloadEnvelopeFacts
-    >(
-      'classify_remote_window_payload_envelope_facts',
-      'remote_window_payload_envelope_facts',
-      'classified_remote_window_payload_envelope_facts',
-      'Pure',
-      (_table, input) => {
-        const hasNonEmptyType =
-          typeof input.parsedJsonType === 'string' && input.parsedJsonType.length > 0;
-        return {
-          isStringPayload: input.isStringPayload,
-          hasNonEmptyType,
-          isMuxPrefixedType:
-            hasNonEmptyType && input.parsedJsonType!.startsWith('mux-'),
-        };
-      },
-    ),
-    chip<
-      readonly RemoteWindowPayloadEnvelopeRow[],
-      ClassifiedRemoteWindowPayloadEnvelopeFacts,
-      RemoteWindowPayloadEnvelopeAction
-    >(
-      'decide_remote_window_payload_envelope_action',
-      'classified_remote_window_payload_envelope_facts',
-      'remote_window_payload_envelope_action',
-      'Pure',
-      (table, facts) =>
-        l0TableDecide(table, {
-          isStringPayload: facts.isStringPayload,
-          hasNonEmptyType: facts.hasNonEmptyType,
-          isMuxPrefixedType: facts.isMuxPrefixedType,
-        }).action,
-    ),
-  ],
-);
+export const REMOTE_WINDOW_PAYLOAD_ENVELOPE_CHIPS: WasmSessionChip<readonly RemoteWindowPayloadEnvelopeRow[], RemoteWindowPayloadEnvelopeHotInput, RemoteWindowPayloadEnvelopeAction> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: readonly RemoteWindowPayloadEnvelopeRow[]; input: RemoteWindowPayloadEnvelopeHotInput }, RemoteWindowPayloadEnvelopeAction>('android_session_remote_window_payload_envelope', { table, input });
+  },
+};
