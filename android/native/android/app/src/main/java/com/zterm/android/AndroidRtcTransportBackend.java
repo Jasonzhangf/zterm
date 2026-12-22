@@ -255,16 +255,9 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
      * transport: control owns recovery.
      */
     public boolean isOpen(String lane) {
-        if (disposed) {
-            return false;
-        }
-        if (LANE_BULK.equals(lane)) {
-            if (bulkDataChannel != null && bulkDataChannelState == DataChannel.State.OPEN) {
-                return true;
-            }
-            return openPublished && dataChannelState == DataChannel.State.OPEN;
-        }
-        return openPublished && dataChannelState == DataChannel.State.OPEN;
+        boolean bulkOpen = bulkDataChannel != null && bulkDataChannelState == DataChannel.State.OPEN;
+        boolean controlOpen = !disposed && openPublished && dataChannelState == DataChannel.State.OPEN;
+        return AndroidRtcTransportPolicy.isOpen(disposed, LANE_BULK.equals(lane), bulkOpen, controlOpen);
     }
 
     public boolean sendText(String text) {
@@ -272,9 +265,6 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
     }
 
     public boolean sendText(String text, String lane) {
-        if (disposed) {
-            return false;
-        }
         if (!isOpen(lane)) {
             return false;
         }
@@ -302,11 +292,12 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
 
     /** Bulk frames fall back to the control channel until `zterm-bulk` is OPEN. */
     private DataChannel resolveSendChannel(String lane) {
-        if (LANE_BULK.equals(lane) && bulkDataChannel != null
-            && bulkDataChannelState == DataChannel.State.OPEN) {
-            return bulkDataChannel;
-        }
-        return dataChannel;
+        boolean laneBulk = LANE_BULK.equals(lane);
+        boolean bulkOpen = bulkDataChannel != null && bulkDataChannelState == DataChannel.State.OPEN;
+        AndroidRtcTransportPolicy.SendChannel choice = AndroidRtcTransportPolicy.sendChannel(
+            disposed, laneBulk, isOpen(lane), bulkOpen);
+        return choice == AndroidRtcTransportPolicy.SendChannel.BULK ? bulkDataChannel
+            : choice == AndroidRtcTransportPolicy.SendChannel.CONTROL ? dataChannel : null;
     }
 
     /** Current sender-owned buffered bytes on the live DataChannel, or 0 when closed. */
@@ -1017,20 +1008,23 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
 
     private void handleIceConnectionState(PeerConnection.IceConnectionState state) {
         iceConnectionState = state;
-        if (disposed) {
-            return;
-        }
-        if (state == PeerConnection.IceConnectionState.FAILED
-            || state == PeerConnection.IceConnectionState.CLOSED) {
-            cancelDisconnectedFuture();
-            listener.onRtcClosed(1006, "rtc ice connection " + state.name().toLowerCase(Locale.ROOT));
-            closeQuietly("rtc ice connection " + state.name().toLowerCase(Locale.ROOT));
-        } else if (state == PeerConnection.IceConnectionState.DISCONNECTED) {
-            scheduleDisconnectedGrace();
-        } else if (state == PeerConnection.IceConnectionState.CONNECTED
-            || state == PeerConnection.IceConnectionState.COMPLETED) {
-            cancelDisconnectedFuture();
-            maybePublishSelectedIcePair();
+        AndroidRtcTransportPolicy.IceAction action = AndroidRtcTransportPolicy.iceAction(
+            disposed,
+            state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED,
+            state == PeerConnection.IceConnectionState.DISCONNECTED,
+            state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED);
+        switch (action) {
+            case CLOSE -> {
+                cancelDisconnectedFuture();
+                listener.onRtcClosed(1006, "rtc ice connection " + state.name().toLowerCase(Locale.ROOT));
+                closeQuietly("rtc ice connection " + state.name().toLowerCase(Locale.ROOT));
+            }
+            case SCHEDULE_DISCONNECTED_GRACE -> scheduleDisconnectedGrace();
+            case CANCEL_AND_PUBLISH_PAIR -> {
+                cancelDisconnectedFuture();
+                maybePublishSelectedIcePair();
+            }
+            case NOOP -> { }
         }
     }
 
@@ -1053,38 +1047,40 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
 
     private void handleDataChannelState(DataChannel.State state) {
         dataChannelState = state;
-        if (disposed) {
-            return;
-        }
-        if (state == DataChannel.State.OPEN && !openPublished) {
-            if (direct && directOpenStabilityMs > 0L) {
-                scheduleDirectOpenPublish();
-            } else {
-                publishOpen();
+        AndroidRtcTransportPolicy.DataChannelAction action = AndroidRtcTransportPolicy.dataChannelAction(
+            disposed,
+            state == DataChannel.State.OPEN,
+            openPublished,
+            state == DataChannel.State.CLOSED,
+            direct,
+            directOpenStabilityMs > 0L);
+        switch (action) {
+            case SCHEDULE_STABILITY -> scheduleDirectOpenPublish();
+            case PUBLISH_OPEN -> publishOpen();
+            case CLOSE -> {
+                bufferedBytes = 0L;
+                cancelStabilityFuture();
+                cancelDisconnectedFuture();
+                listener.onRtcClosed(1000, "rtc data channel closed");
+                closeQuietly("rtc data channel closed");
             }
-            return;
-        }
-        if (state == DataChannel.State.CLOSED) {
-            bufferedBytes = 0L;
-            cancelStabilityFuture();
-            cancelDisconnectedFuture();
-            listener.onRtcClosed(1000, "rtc data channel closed");
-            closeQuietly("rtc data channel closed");
+            case NOOP -> { }
         }
     }
 
     private void handleBulkDataChannelState(DataChannel.State state) {
         bulkDataChannelState = state;
-        if (disposed) {
-            return;
-        }
+        AndroidRtcTransportPolicy.BulkAction action = AndroidRtcTransportPolicy.bulkAction(
+            disposed, state == DataChannel.State.CLOSED);
         // A bulk-only close/error falls back to the control `zterm` lane; it
         // never tears down the physical transport or closes the peer connection.
-        if (state == DataChannel.State.CLOSED) {
+        if (action == AndroidRtcTransportPolicy.BulkAction.RESET_TO_CONNECTING) {
             bulkDataChannel = null;
             bulkDataChannelState = DataChannel.State.CONNECTING;
         }
-        publishBufferedAmount();
+        if (!disposed) {
+            publishBufferedAmount();
+        }
     }
 
     private void publishBufferedAmount() {

@@ -87,3 +87,10 @@
 - `rust/bins/zterm-media-rs/src/input_dispatch_policy.rs`：抽出 `TRANSFER_GRANTS`、`REGISTERED_WINDOW_RESIZE_POLICY_RULES`、`INPUT_GRANTS`、`DESKTOP_CLICK_FOCUS_RULES` 与 `map_ptt_key`；PTT 键位映射改为查表。
 - baseline 从 16 files / 499 tokens 降到 14 files / 360 tokens（`input_dispatch.rs` 111→0、`workspace_atlas.rs` 23→0 退出扫描）。
 - 验证：`cargo test --manifest-path rust/Cargo.toml -p zterm-media-rs` 131 passed / 3 ignored；`cargo test --manifest-path packages/daemon-lite/Cargo.toml` 59 passed。
+
+## 第七批：Android Java 服务/RTC 策略表拆分（2026-12-22）
+
+- 新增 `AndroidRtcTransportPolicy.java`（`@policy-table`）：lane open 判定、发送通道回退（bulk → control）、DataChannel 开闭迁移、ICE connection 迁移、bulk 通道关闭回退全部集中到 `AndroidPolicyTable` JSON 表；`AndroidRtcTransportBackend` 只保留 WebRTC/DataChannel I/O 与动作执行。
+- 新增 `AndroidRouteProfilePolicy.java`（`@policy-table`）：路由 profile 入参有效性、network epoch bucket 重置、短 TTL failure 查询迁入 JSON 表；`AndroidRouteProfileStore` 只保留并发 Map 与时间戳存取。
+- `AndroidConnectionService` 既有 route decision engine / connection state machine 继续作为唯一策略 owner；本轮未新增服务内手写策略，残余分支为 Android 生命周期/通道 I/O。
+- 验证：`./gradlew :app:testDebugUnitTest --offline` 通过；`node scripts/check-zero-handwritten-policy.mjs` 通过（Rust 14 files/360 tokens，Java/ArkTS/TS 0）。
