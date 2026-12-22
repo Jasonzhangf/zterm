@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
-  type CompositeChip,
-} from '@zterm/shared';
+import { evalNetworkWasm } from '@zterm/shared';
+
+interface WasmRelayChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. Relay Machine Challenge Verification (@table:decisions + CompositeChip)
@@ -86,67 +85,14 @@ export interface RelayChallengeConsumeOutput {
   readonly errorMessage: string | null;
 }
 
-export const RELAY_CHALLENGE_CONSUME_CHIPS: CompositeChip<
-  typeof RELAY_CHALLENGE_VERIFICATION_TABLE,
-  RelayChallengeConsumeInput,
-  RelayChallengeConsumeOutput
-> = bindTypedChips(
-  'relay_store.challenge_consume.chips',
-  'relay_machine_challenge_attempt',
-  'relay_machine_challenge_disposition',
-  [
-    chip<
-      typeof RELAY_CHALLENGE_VERIFICATION_TABLE,
-      RelayChallengeConsumeInput,
-      {
-        readonly challengeExists: boolean;
-        readonly isExpired: boolean;
-        readonly proofMatches: boolean;
-      }
-    >(
-      'inspect_relay_machine_challenge_attempt',
-      'relay_machine_challenge_attempt',
-      'normalized_relay_challenge_facts',
-      'Pure',
-      (_ctx, input) => {
-        const stored = input.storedChallenge;
-        return {
-          challengeExists: stored !== null,
-          isExpired: stored ? Date.parse(stored.expiresAt) <= input.nowMs : false,
-          proofMatches: stored ? stored.challenge === input.providedChallengeValue : false,
-        };
-      },
-    ),
-    chip<
-      typeof RELAY_CHALLENGE_VERIFICATION_TABLE,
-      {
-        readonly challengeExists: boolean;
-        readonly isExpired: boolean;
-        readonly proofMatches: boolean;
-      },
-      RelayChallengeConsumeOutput
-    >(
-      'decide_relay_machine_challenge_disposition',
-      'normalized_relay_challenge_facts',
-      'relay_machine_challenge_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          challengeExists: facts.challengeExists,
-          isExpired: facts.isExpired,
-          proofMatches: facts.proofMatches,
-        });
-        return {
-          disposition: row.disposition,
-          deleteStoredChallenge: row.deleteStoredChallenge,
-          errorStatus: row.errorStatus,
-          errorCode: row.errorCode,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_CHALLENGE_CONSUME_CHIPS: WasmRelayChip<typeof RELAY_CHALLENGE_VERIFICATION_TABLE, RelayChallengeConsumeInput, RelayChallengeConsumeOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_CHALLENGE_VERIFICATION_TABLE; input: RelayChallengeConsumeInput }, RelayChallengeConsumeOutput>(
+      'android_relay_store_challenge_consume',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Relay Offline Device Cleanup Policy (@table:decisions + CompositeChip)
@@ -245,88 +191,39 @@ export interface RelayOfflineDeviceCleanupOutput {
   readonly rejectReason: RelayDeviceCleanupRejectReason | null;
 }
 
-export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: CompositeChip<
-  typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
-  RelayOfflineDeviceCleanupInput,
-  RelayOfflineDeviceCleanupOutput
-> = bindTypedChips(
-  'relay_store.offline_device_cleanup.chips',
-  'relay_device_cleanup_candidate',
-  'relay_device_cleanup_disposition',
-  [
-    chip<
-      typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
-      RelayOfflineDeviceCleanupInput,
+export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: WasmRelayChip<typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, RelayOfflineDeviceCleanupInput, RelayOfflineDeviceCleanupOutput> = {
+  run(table, input) {
+    const hasOwnedRows = input.ownedRows.length > 0;
+    const hasStoredConnectionFlag = input.ownedRows.some(
+      (device) => device.clientConnected || device.daemonConnected,
+    );
+    const allRowsHaveDaemonHostId = input.ownedRows.every((device) => Boolean(device.daemonHostId));
+    const hasPhysicalSocketConnection =
+      hasOwnedRows
+      && !hasStoredConnectionFlag
+      && allRowsHaveDaemonHostId
+      && input.ownedRows.some((device) =>
+        input.isPhysicallyConnected(input.deviceId, device.daemonHostId),
+      );
+    return evalNetworkWasm<
       {
-        readonly hasOwnedRows: boolean;
-        readonly ownedByForeignAccount: boolean;
-        readonly hasStoredConnectionFlag: boolean;
-        readonly allRowsHaveDaemonHostId: boolean;
-        readonly hasPhysicalSocketConnection: boolean;
-      }
-    >(
-      'inspect_relay_device_cleanup_eligibility',
-      'relay_device_cleanup_candidate',
-      'normalized_relay_device_cleanup_facts',
-      'Pure',
-      (_ctx, input) => {
-        const hasOwnedRows = input.ownedRows.length > 0;
-        const hasStoredConnectionFlag =
-          hasOwnedRows
-          && input.ownedRows.some(
-            (device) => device.clientConnected || device.daemonConnected,
-          );
-        const allRowsHaveDaemonHostId =
-          hasOwnedRows
-          && !hasStoredConnectionFlag
-          && input.ownedRows.every((device) => Boolean(device.daemonHostId));
-        const hasPhysicalSocketConnection =
-          hasOwnedRows
-          && !hasStoredConnectionFlag
-          && allRowsHaveDaemonHostId
-          && input.ownedRows.some((device) =>
-            input.isPhysicallyConnected(input.deviceId, device.daemonHostId),
-          );
-        return {
-          hasOwnedRows,
-          ownedByForeignAccount: input.ownedByForeignAccount,
-          hasStoredConnectionFlag,
-          allRowsHaveDaemonHostId,
-          hasPhysicalSocketConnection,
+        table: typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE;
+        input: Omit<RelayOfflineDeviceCleanupInput, 'isPhysicallyConnected'> & {
+          hasPhysicalSocketConnection: boolean;
         };
-      },
-    ),
-    chip<
-      typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
-      {
-        readonly hasOwnedRows: boolean;
-        readonly ownedByForeignAccount: boolean;
-        readonly hasStoredConnectionFlag: boolean;
-        readonly allRowsHaveDaemonHostId: boolean;
-        readonly hasPhysicalSocketConnection: boolean;
       },
       RelayOfflineDeviceCleanupOutput
-    >(
-      'decide_relay_device_cleanup_disposition',
-      'normalized_relay_device_cleanup_facts',
-      'relay_device_cleanup_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasOwnedRows: facts.hasOwnedRows,
-          ownedByForeignAccount: facts.ownedByForeignAccount,
-          hasStoredConnectionFlag: facts.hasStoredConnectionFlag,
-          allRowsHaveDaemonHostId: facts.allRowsHaveDaemonHostId,
-          hasPhysicalSocketConnection: facts.hasPhysicalSocketConnection,
-        });
-        return {
-          disposition: row.disposition,
-          rejectReason: row.rejectReason,
-        };
+    >('android_relay_store_offline_device_cleanup', {
+      table,
+      input: {
+        deviceId: input.deviceId,
+        ownedRows: input.ownedRows,
+        ownedByForeignAccount: input.ownedByForeignAccount,
+        hasPhysicalSocketConnection,
       },
-    ),
-  ],
-);
+    });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. Relay Machine Enroll Disposition (@table:decisions + CompositeChip)
@@ -447,74 +344,14 @@ export interface RelayMachineEnrollOutput {
   readonly errorMessage: string | null;
 }
 
-export const RELAY_MACHINE_ENROLL_DECISION_CHIPS: CompositeChip<
-  typeof RELAY_MACHINE_ENROLL_TABLE,
-  RelayMachineEnrollInput,
-  RelayMachineEnrollOutput
-> = bindTypedChips(
-  'relay_store.machine_enroll.chips',
-  'relay_machine_enroll_context',
-  'relay_machine_enroll_disposition',
-  [
-    chip<
-      typeof RELAY_MACHINE_ENROLL_TABLE,
-      RelayMachineEnrollInput,
-      {
-        readonly hasExistingProofMatch: boolean;
-        readonly proofOwnedByCaller: boolean;
-        readonly proofMachineActive: boolean;
-        readonly proofBoundToSameDevice: boolean;
-        readonly callerAlreadyHasDeviceEnrolled: boolean;
-      }
-    >(
-      'inspect_relay_machine_enroll_conflicts',
-      'relay_machine_enroll_context',
-      'normalized_relay_machine_enroll_facts',
-      'Pure',
-      (_ctx, input) => {
-        const proof = input.existingByProof;
-        return {
-          hasExistingProofMatch: proof !== null,
-          proofOwnedByCaller: proof ? proof.ownerAccountId === input.callerUserId : false,
-          proofMachineActive: proof ? proof.status === 'active' : false,
-          proofBoundToSameDevice: proof ? proof.deviceId === input.targetDeviceId : false,
-          callerAlreadyHasDeviceEnrolled: input.hasExistingAccountDeviceBinding,
-        };
-      },
-    ),
-    chip<
-      typeof RELAY_MACHINE_ENROLL_TABLE,
-      {
-        readonly hasExistingProofMatch: boolean;
-        readonly proofOwnedByCaller: boolean;
-        readonly proofMachineActive: boolean;
-        readonly proofBoundToSameDevice: boolean;
-        readonly callerAlreadyHasDeviceEnrolled: boolean;
-      },
-      RelayMachineEnrollOutput
-    >(
-      'decide_relay_machine_enroll_disposition',
-      'normalized_relay_machine_enroll_facts',
-      'relay_machine_enroll_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasExistingProofMatch: facts.hasExistingProofMatch,
-          proofOwnedByCaller: facts.proofOwnedByCaller,
-          proofMachineActive: facts.proofMachineActive,
-          proofBoundToSameDevice: facts.proofBoundToSameDevice,
-          callerAlreadyHasDeviceEnrolled: facts.callerAlreadyHasDeviceEnrolled,
-        });
-        return {
-          disposition: row.disposition,
-          errorStatus: row.errorStatus,
-          errorCode: row.errorCode,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_MACHINE_ENROLL_DECISION_CHIPS: WasmRelayChip<typeof RELAY_MACHINE_ENROLL_TABLE, RelayMachineEnrollInput, RelayMachineEnrollOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_MACHINE_ENROLL_TABLE; input: RelayMachineEnrollInput }, RelayMachineEnrollOutput>(
+      'android_relay_store_machine_enroll',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. Relay Machine Possession & Revoke Gate (@table:decisions + CompositeChip)
@@ -677,77 +514,14 @@ export interface RelayMachineAccessGateOutput {
   readonly errorMessage: string | null;
 }
 
-export const RELAY_MACHINE_ACCESS_GATE_CHIPS: CompositeChip<
-  typeof RELAY_MACHINE_ACCESS_GATE_TABLE,
-  RelayMachineAccessGateInput,
-  RelayMachineAccessGateOutput
-> = bindTypedChips(
-  'relay_store.machine_access_gate.chips',
-  'relay_machine_access_request',
-  'relay_machine_access_disposition',
-  [
-    chip<
-      typeof RELAY_MACHINE_ACCESS_GATE_TABLE,
-      RelayMachineAccessGateInput,
-      {
-        readonly machineExists: boolean;
-        readonly ownedByCaller: boolean;
-        readonly operation: RelayMachineAccessOperation;
-        readonly isActive: boolean;
-        readonly tokenHashMatches: boolean;
-      }
-    >(
-      'inspect_relay_machine_ownership_and_proof',
-      'relay_machine_access_request',
-      'normalized_relay_machine_access_facts',
-      'Pure',
-      (_ctx, input) => {
-        const machine = input.machine;
-        return {
-          machineExists: machine !== null,
-          ownedByCaller: machine ? machine.ownerAccountId === input.callerUserId : false,
-          operation: input.operation,
-          isActive: machine ? machine.status === 'active' : false,
-          tokenHashMatches:
-            machine && typeof input.providedTokenHash === 'string'
-              ? machine.deviceTokenHash === input.providedTokenHash
-              : false,
-        };
-      },
-    ),
-    chip<
-      typeof RELAY_MACHINE_ACCESS_GATE_TABLE,
-      {
-        readonly machineExists: boolean;
-        readonly ownedByCaller: boolean;
-        readonly operation: RelayMachineAccessOperation;
-        readonly isActive: boolean;
-        readonly tokenHashMatches: boolean;
-      },
-      RelayMachineAccessGateOutput
-    >(
-      'decide_relay_machine_access_disposition',
-      'normalized_relay_machine_access_facts',
-      'relay_machine_access_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          machineExists: facts.machineExists,
-          ownedByCaller: facts.ownedByCaller,
-          operation: facts.operation,
-          isActive: facts.isActive,
-          tokenHashMatches: facts.tokenHashMatches,
-        });
-        return {
-          disposition: row.disposition,
-          errorStatus: row.errorStatus,
-          errorCode: row.errorCode,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_MACHINE_ACCESS_GATE_CHIPS: WasmRelayChip<typeof RELAY_MACHINE_ACCESS_GATE_TABLE, RelayMachineAccessGateInput, RelayMachineAccessGateOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_MACHINE_ACCESS_GATE_TABLE; input: RelayMachineAccessGateInput }, RelayMachineAccessGateOutput>(
+      'android_relay_store_machine_access',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Wave 3 Ontology declarations (new store policy objects only)
@@ -817,65 +591,15 @@ export interface RelayAccountAuthOutput {
   readonly errorMessage: string | null;
 }
 
-interface NormalizedAccountAuthFacts {
-  readonly operation: RelayAccountAuthOperation;
-  readonly hasUsername: boolean;
-  readonly hasPassword: boolean;
-  readonly usernameExists: boolean;
-  readonly passwordMatches: boolean;
-}
 
-export const RELAY_ACCOUNT_AUTH_CHIPS: CompositeChip<
-  typeof RELAY_ACCOUNT_AUTH_TABLE,
-  RelayAccountAuthInput,
-  RelayAccountAuthOutput
-> = bindTypedChips(
-  'relay_store.account_auth.chips',
-  'relay_account_auth_request',
-  'relay_account_auth_disposition',
-  [
-    chip<
-      typeof RELAY_ACCOUNT_AUTH_TABLE,
-      RelayAccountAuthInput,
-      NormalizedAccountAuthFacts
-    >(
-      'inspect_relay_account_auth_credentials',
-      'relay_account_auth_request',
-      'normalized_relay_account_auth_facts',
-      'Pure',
-      (_ctx, input) => ({
-        operation: input.operation,
-        hasUsername: input.username.trim().length > 0,
-        hasPassword: input.password.trim().length > 0,
-        usernameExists: input.usernameExists,
-        passwordMatches: input.passwordMatches,
-      }),
-    ),
-    chip<
-      typeof RELAY_ACCOUNT_AUTH_TABLE,
-      NormalizedAccountAuthFacts,
-      RelayAccountAuthOutput
-    >(
-      'decide_relay_account_auth_disposition',
-      'normalized_relay_account_auth_facts',
-      'relay_account_auth_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          operation: facts.operation,
-          hasUsername: facts.hasUsername,
-          hasPassword: facts.hasPassword,
-          usernameExists: facts.usernameExists,
-          passwordMatches: facts.passwordMatches,
-        });
-        return {
-          disposition: row.disposition,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_ACCOUNT_AUTH_CHIPS: WasmRelayChip<typeof RELAY_ACCOUNT_AUTH_TABLE, RelayAccountAuthInput, RelayAccountAuthOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_ACCOUNT_AUTH_TABLE; input: RelayAccountAuthInput }, RelayAccountAuthOutput>(
+      'android_relay_store_account_auth',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 6. Token Lifecycle Admission (@table:decisions + CompositeChip)
@@ -939,66 +663,15 @@ export interface RelayTokenLifecycleOutput {
   readonly errorMessage: string | null;
 }
 
-interface NormalizedTokenLifecycleFacts {
-  readonly operation: RelayTokenLifecycleOperation;
-  readonly hasToken: boolean;
-  readonly tokenExists: boolean;
-  readonly isRevoked: boolean;
-  readonly userExists: boolean;
-}
 
-export const RELAY_TOKEN_LIFECYCLE_CHIPS: CompositeChip<
-  typeof RELAY_TOKEN_LIFECYCLE_TABLE,
-  RelayTokenLifecycleInput,
-  RelayTokenLifecycleOutput
-> = bindTypedChips(
-  'relay_store.token_lifecycle.chips',
-  'relay_token_lifecycle_request',
-  'relay_token_lifecycle_disposition',
-  [
-    chip<
-      typeof RELAY_TOKEN_LIFECYCLE_TABLE,
-      RelayTokenLifecycleInput,
-      NormalizedTokenLifecycleFacts
-    >(
-      'inspect_relay_token_lifecycle_facts',
-      'relay_token_lifecycle_request',
-      'normalized_relay_token_lifecycle_facts',
-      'Pure',
-      (_ctx, input) => ({
-        operation: input.operation,
-        hasToken: input.rawToken.trim().length > 0,
-        tokenExists: input.tokenExists,
-        isRevoked: input.isRevoked,
-        userExists: input.userExists,
-      }),
-    ),
-    chip<
-      typeof RELAY_TOKEN_LIFECYCLE_TABLE,
-      NormalizedTokenLifecycleFacts,
-      RelayTokenLifecycleOutput
-    >(
-      'decide_relay_token_lifecycle_disposition',
-      'normalized_relay_token_lifecycle_facts',
-      'relay_token_lifecycle_disposition',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          operation: facts.operation,
-          hasToken: facts.hasToken,
-          tokenExists: facts.tokenExists,
-          isRevoked: facts.isRevoked,
-          userExists: facts.userExists,
-        });
-        return {
-          disposition: row.disposition,
-          commitMutation: row.commitMutation,
-          errorMessage: row.errorMessage,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_TOKEN_LIFECYCLE_CHIPS: WasmRelayChip<typeof RELAY_TOKEN_LIFECYCLE_TABLE, RelayTokenLifecycleInput, RelayTokenLifecycleOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_TOKEN_LIFECYCLE_TABLE; input: RelayTokenLifecycleInput }, RelayTokenLifecycleOutput>(
+      'android_relay_store_token_lifecycle',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 7. Token Retention Policy (@table:decisions + CompositeChip)
@@ -1032,58 +705,14 @@ export interface RelayTokenRetentionOutput {
   readonly retainCount: number;
 }
 
-export const RELAY_TOKEN_RETENTION_CHIPS: CompositeChip<
-  typeof RELAY_TOKEN_RETENTION_TABLE,
-  RelayTokenRetentionInput,
-  RelayTokenRetentionOutput
-> = bindTypedChips(
-  'relay_store.token_retention.chips',
-  'relay_token_retention_bucket',
-  'relay_token_retention_plan',
-  [
-    chip<
-      typeof RELAY_TOKEN_RETENTION_TABLE,
-      RelayTokenRetentionInput,
-      { readonly quotaPositive: boolean; readonly exceedsQuota: boolean; readonly bucketLength: number; readonly maxPerUser: number }
-    >(
-      'inspect_relay_token_retention_bucket',
-      'relay_token_retention_bucket',
-      'normalized_relay_token_retention_facts',
-      'Pure',
-      (_ctx, input) => ({
-        quotaPositive: input.maxPerUser > 0,
-        exceedsQuota: input.bucketLength > input.maxPerUser,
-        bucketLength: input.bucketLength,
-        maxPerUser: input.maxPerUser,
-      }),
-    ),
-    chip<
-      typeof RELAY_TOKEN_RETENTION_TABLE,
-      { readonly quotaPositive: boolean; readonly exceedsQuota: boolean; readonly bucketLength: number; readonly maxPerUser: number },
-      RelayTokenRetentionOutput
-    >(
-      'decide_relay_token_retention_plan',
-      'normalized_relay_token_retention_facts',
-      'relay_token_retention_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          quotaPositive: facts.quotaPositive,
-          exceedsQuota: facts.exceedsQuota,
-        });
-        const retainCount = row.action === 'drop-invalid-bucket'
-          ? 0
-          : row.action === 'prune-oldest-to-quota'
-            ? facts.maxPerUser
-            : facts.bucketLength;
-        return {
-          action: row.action,
-          retainCount,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_TOKEN_RETENTION_CHIPS: WasmRelayChip<typeof RELAY_TOKEN_RETENTION_TABLE, RelayTokenRetentionInput, RelayTokenRetentionOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_TOKEN_RETENTION_TABLE; input: RelayTokenRetentionInput }, RelayTokenRetentionOutput>(
+      'android_relay_store_token_retention',
+      { table, input },
+    );
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 8. Daemon Directory Projection Policy (@table:decisions + CompositeChip)
@@ -1126,52 +755,11 @@ export interface RelayDaemonDirectoryProjectionOutput {
   readonly includeApps: boolean;
 }
 
-export const RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS: CompositeChip<
-  typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
-  RelayDaemonDirectoryProjectionInput,
-  RelayDaemonDirectoryProjectionOutput
-> = bindTypedChips(
-  'relay_store.daemon_directory_projection.chips',
-  'relay_daemon_directory_state',
-  'relay_daemon_directory_projection',
-  [
-    chip<
-      typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
-      RelayDaemonDirectoryProjectionInput,
-      { readonly hasDaemonHostId: boolean; readonly daemonConnected: boolean; readonly hasApps: boolean }
-    >(
-      'inspect_relay_daemon_directory_state',
-      'relay_daemon_directory_state',
-      'normalized_relay_daemon_directory_facts',
-      'Pure',
-      (_ctx, input) => ({
-        hasDaemonHostId: input.daemonHostId.trim().length > 0,
-        daemonConnected: input.daemonConnected,
-        hasApps: input.appCount > 0,
-      }),
-    ),
-    chip<
-      typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
-      { readonly hasDaemonHostId: boolean; readonly daemonConnected: boolean; readonly hasApps: boolean },
-      RelayDaemonDirectoryProjectionOutput
-    >(
-      'decide_relay_daemon_directory_projection',
-      'normalized_relay_daemon_directory_facts',
-      'relay_daemon_directory_projection',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasDaemonHostId: facts.hasDaemonHostId,
-          daemonConnected: facts.daemonConnected,
-          hasApps: facts.hasApps,
-        });
-        return {
-          mode: row.mode,
-          includeEndpoints: row.includeEndpoints,
-          includeSessions: row.includeSessions,
-          includeApps: row.includeApps,
-        };
-      },
-    ),
-  ],
-);
+export const RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS: WasmRelayChip<typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE, RelayDaemonDirectoryProjectionInput, RelayDaemonDirectoryProjectionOutput> = {
+  run(table, input) {
+    return evalNetworkWasm<{ table: typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE; input: RelayDaemonDirectoryProjectionInput }, RelayDaemonDirectoryProjectionOutput>(
+      'android_relay_store_daemon_directory',
+      { table, input },
+    );
+  },
+};
