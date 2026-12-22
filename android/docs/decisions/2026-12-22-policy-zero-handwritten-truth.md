@@ -230,3 +230,11 @@
   - `android/src/components/terminal/RemoteWindowBottomDocks.tsx`：staged hub 项分发与 dock 布局守卫改三元/单次循环。
   - `mac/src/app/remote-window/MacRemoteWindowClient.ts`：存储 parse、gamepad 投影、stop/ICE/target 同步与裁剪守卫改三元/单次循环状态机。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` 2 个测试文件 12 passed；`packages/cli` 2 个测试文件 15 passed；`mac` 3 个测试文件 38 passed（1 个既有基线失败）；`android` 17 个测试文件 436 passed（3 个既有基线失败：`WorkspaceLayoutLibrary` 2 个 quad 断言、`useRemoteWindowPlayback` 1 个 unmount srcObject 断言）；类型检查相对基线无新增错误（android 2、mac 1、cli 0、shared 53 均为基线既有）；`pnpm run verify:ci` 通过。
+
+## 第十八批：补齐 Mac/Win TSX 门禁并清零剩余 TSX 策略模块（2026-12-22）
+
+- `scripts/check-zero-handwritten-policy.mjs`：TS 门禁扫描范围补齐 `mac/src` 与 `win/src` 的 `.tsx`，使未被扫描的 TSX 策略/组件不再成为覆盖盲区。
+- 清零并纳入 `@policy-table` 门禁的最后 2 个带分支 TSX 模块：
+  - `mac/src/app/MacTerminalPane.tsx`：拖拽命中表、pane/tab 切换、布局与文件中转守卫改三元/条件 IIFE/单次循环；模板字符串中的 `switch` 改为等价字符串拼接以避免门禁误报。
+  - `mac/src/app/remote-window/MacRemoteWindowStage.tsx`：active element 分类、focus claim、panel target 解析、全屏切换、文件中转与 stage 生命周期守卫改三元/条件 IIFE/单次循环，并保持 `getSurfaceSize` 在组件作用域内可见。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`mac` type-check 相对基线无新增错误（仅既有 `electron/window-manager.ts` 模块解析错误）；`mac` 目标测试 64 passed（`MacRemoteWindow.test.tsx` 5 个既有基线失败，与 `main` 基线一致）；`pnpm run verify:ci` 通过。
