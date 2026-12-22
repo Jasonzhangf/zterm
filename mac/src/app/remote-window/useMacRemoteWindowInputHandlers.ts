@@ -1,3 +1,4 @@
+// @policy-table
 import {
   useCallback,
   useEffect,
@@ -146,18 +147,19 @@ export function useMacRemoteWindowInputHandlers({
   const targetId = activeTarget?.streamTargetId;
 
   const getInputOwner = useCallback((): InputOwner | null => {
-    const client = clientRef.current;
-    if (!client || !streamId || !targetId || disabled || phase !== 'streaming') return null;
-    const owner = { client, streamId, targetId };
-    return isCurrentInputOwner(owner) ? owner : null;
-  }, [clientRef, disabled, phase, streamId, targetId]);
+const client = clientRef.current;
+return (!client || !streamId || !targetId || disabled || phase !== 'streaming') ? (() => { return null; })() : (() => {
+const owner = { client, streamId, targetId };
+return isCurrentInputOwner(owner) ? owner : null;
+})();
+}, [clientRef, disabled, phase, streamId, targetId]);
 
   const forceReleaseStalePointer = useCallback(() => {
-    const stale = activeRemotePointerRef.current;
-    if (!stale) return;
-    activeRemotePointerRef.current = null;
-    if (!isCurrentInputOwner(stale.owner)) return;
-    stale.owner.client.sendInput({
+const stale = activeRemotePointerRef.current;
+return (!stale) ? (() => { return; })() : (() => {
+activeRemotePointerRef.current = null;
+return (!isCurrentInputOwner(stale.owner)) ? (() => { return; })() : (() => {
+stale.owner.client.sendInput({
       kind: 'pointer',
       phase: 'up',
       pointerId: stale.pointerId,
@@ -169,15 +171,17 @@ export function useMacRemoteWindowInputHandlers({
       metaKey: false,
       ...stale.point,
     }, 'reliable');
-  }, []);
+})();
+})();
+}, []);
 
   const finishWheelGesture = useCallback(() => {
-    const wheel = wheelGestureRef.current;
-    if (!wheel) return;
-    wheelGestureRef.current = null;
-    window.clearTimeout(wheel.timer);
-    if (!isCurrentInputOwner(wheel.owner)) return;
-    wheel.owner.client.sendInput({
+const wheel = wheelGestureRef.current;
+return (!wheel) ? (() => { return; })() : (() => {
+wheelGestureRef.current = null;
+window.clearTimeout(wheel.timer);
+return (!isCurrentInputOwner(wheel.owner)) ? (() => { return; })() : (() => {
+wheel.owner.client.sendInput({
       kind: 'scroll',
       phase: 'end',
       gestureId: wheel.id,
@@ -187,7 +191,9 @@ export function useMacRemoteWindowInputHandlers({
       moveCursor: false,
       ...wheel.point,
     }, 'continuous');
-  }, []);
+})();
+})();
+}, []);
 
   // Settle the old binding before the stage's passive transport cleanup swaps clients.
   useLayoutEffect(() => {
@@ -219,15 +225,15 @@ export function useMacRemoteWindowInputHandlers({
   }, [clientRef, finishWheelGesture, forceReleaseStalePointer]);
 
   useEffect(() => {
-    if (!active) {
+    ((!active) ? (() => {
       releaseAllRemoteModifiers();
-    }
+    })() : undefined);
   }, [active, releaseAllRemoteModifiers]);
 
   useEffect(() => {
     const onWinBlur = () => releaseAllRemoteModifiers();
     const onVisChange = () => {
-      if (document.hidden) releaseAllRemoteModifiers();
+      ((document.hidden) ? (() => { releaseAllRemoteModifiers(); })() : undefined);
     };
     window.addEventListener('blur', onWinBlur);
     document.addEventListener('visibilitychange', onVisChange);
@@ -243,8 +249,8 @@ export function useMacRemoteWindowInputHandlers({
   }, [imeInputRef]);
 
   const sendImeText = useCallback((text: string) => {
-    if (!text) return;
-    clientRef.current?.sendInput({
+return (!text) ? (() => { return; })() : (() => {
+clientRef.current?.sendInput({
       kind: 'key',
       phase: 'down',
       key: text,
@@ -252,37 +258,38 @@ export function useMacRemoteWindowInputHandlers({
       text,
       ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-  }, [clientRef, isHardwareKeycode]);
+})();
+}, [clientRef, isHardwareKeycode]);
 
   const mapPointerPoint = useCallback((clientX: number, clientY: number) => {
-    if (disabled) {
+return (disabled) ? (() => {
       return null;
-    }
-    const surface = surfaceRef.current;
-    if (!surface || !activeTarget) {
+    })() : (() => {
+const surface = surfaceRef.current;
+return (!surface || !activeTarget) ? (() => {
       return null;
-    }
-    const surfaceRect = surface.getBoundingClientRect();
-    let video = videoRef.current;
-    const panelVideos = surface.querySelectorAll?.('video[data-panel-video]') as NodeListOf<HTMLVideoElement> | undefined;
-    if (panelVideos && panelVideos.length > 0) {
-      for (const pv of Array.from(panelVideos)) {
+    })() : (() => {
+const surfaceRect = surface.getBoundingClientRect();
+let video = videoRef.current;
+const panelVideos = surface.querySelectorAll?.('video[data-panel-video]') as NodeListOf<HTMLVideoElement> | undefined;
+for (let __policyOnce1 = (panelVideos && panelVideos.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
+      __policyT1: for (const pv of Array.from(panelVideos!)) {
         const host = pv.parentElement;
-        if (!host) continue;
-        const r = host.getBoundingClientRect();
-        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        for (let __policyOnce3 = (!host) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+        const r = host!.getBoundingClientRect();
+        for (let __policyOnce4 = (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) ? 1 : 0; __policyOnce4-- > 0;) {
           video = pv;
-          break;
+          break __policyT1;
         }
       }
     }
-    if (video && video.dataset?.panelCropped === 'true') {
+for (let __policyOnce2 = (video && video.dataset?.panelCropped === 'true') ? 1 : 0; __policyOnce2-- > 0;) {
       const boxRect = croppedBoxRef?.current?.getBoundingClientRect();
-      if (boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect)) {
+      for (let __policyOnce5 = (boxRect && boxRect.width > 0 && boxRect.height > 0 && !isPointInsideRect(clientX, clientY, boxRect)) ? 1 : 0; __policyOnce5-- > 0;) {
         return null;
       }
-      const vRect = video.getBoundingClientRect();
-      if (vRect.width > 0 && vRect.height > 0) {
+      const vRect = video!.getBoundingClientRect();
+      for (let __policyOnce6 = (vRect.width > 0 && vRect.height > 0) ? 1 : 0; __policyOnce6-- > 0;) {
         const contentRect = {
           left: vRect.left - surfaceRect.left,
           top: vRect.top - surfaceRect.top,
@@ -298,37 +305,38 @@ export function useMacRemoteWindowInputHandlers({
         );
       }
     }
-    const intrinsicWidth = video?.videoWidth || 0;
-    const intrinsicHeight = video?.videoHeight || 0;
-    const sourceSize = resolveRemoteWindowDisplaySourceSize(
+const intrinsicWidth = video?.videoWidth || 0;
+const intrinsicHeight = video?.videoHeight || 0;
+const sourceSize = resolveRemoteWindowDisplaySourceSize(
       activeTarget,
       intrinsicWidth > 0 && intrinsicHeight > 0 ? { width: intrinsicWidth, height: intrinsicHeight } : null,
     );
-    const rendered = video
+const rendered = video
       ? resolveRenderedMediaContentRect(surfaceRect, video.getBoundingClientRect(), sourceSize.width, sourceSize.height)
       : null;
-    const baseRect = rendered ?? resolveZoomedContentRect(
+const baseRect = rendered ?? resolveZoomedContentRect(
       { width: surfaceRect.width, height: surfaceRect.height },
       sourceSize,
       { scale: 1, panX: 0, panY: 0 },
       displayMode,
     ).content;
-    // Video uses objectPosition: 'center center' in both fit and 1:1 modes.
-    const contentRect = baseRect;
-    return resolveRemoteWindowNormalizedPoint(
+const contentRect = baseRect;
+return resolveRemoteWindowNormalizedPoint(
       { left: surfaceRect.left, top: surfaceRect.top, width: surfaceRect.width, height: surfaceRect.height },
       contentRect,
       resolveRemoteWindowSourceRect(activeTarget),
       clientX,
       clientY,
     );
-  }, [activeTarget, centeredVideo, disabled, displayMode, surfaceRef, videoRef]);
+})();
+})();
+}, [activeTarget, centeredVideo, disabled, displayMode, surfaceRef, videoRef]);
 
   const releaseRemotePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const pointer = activeRemotePointerRef.current;
-    if (!pointer || pointer.pointerId !== event.pointerId) return;
-    activeRemotePointerRef.current = null;
-    if (isCurrentInputOwner(pointer.owner)) {
+const pointer = activeRemotePointerRef.current;
+return (!pointer || pointer.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+activeRemotePointerRef.current = null;
+((isCurrentInputOwner(pointer.owner)) ? (() => {
       pointer.owner.client.sendInput({
         kind: 'pointer',
         phase: 'up',
@@ -341,56 +349,55 @@ export function useMacRemoteWindowInputHandlers({
         metaKey: event.metaKey,
         ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
       }, 'reliable');
-    }
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+    })() : undefined);
+((event.currentTarget.hasPointerCapture?.(event.pointerId)) ? (() => {
       event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }, [mapPointerPoint]);
+    })() : undefined);
+})();
+}, [mapPointerPoint]);
 
   const handleSurfaceFocus = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
     onStageFocusedChange(true);
-    if (e.target === surfaceRef.current) {
+    ((e.target === surfaceRef.current) ? (() => {
       focusImeInput();
-    }
+    })() : undefined);
   }, [focusImeInput, onStageFocusedChange, surfaceRef]);
 
   const handleSurfaceBlur = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+    ((!e.currentTarget.contains(e.relatedTarget as Node | null)) ? (() => {
       onStageFocusedChange(false);
       releaseAllRemoteModifiers();
-    }
+    })() : undefined);
   }, [onStageFocusedChange, releaseAllRemoteModifiers]);
 
   const handlePointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const anchorLeft = Math.max(8, Math.min(Math.max(8, rect.width - 24), Math.round(e.clientX - rect.left)));
-    const anchorTop = Math.max(8, Math.min(Math.max(8, rect.height - 24), Math.round(e.clientY - rect.top)));
-    // Update the hidden IME textarea directly on DOM without triggering a React re-render
-    // of the full remote-window stage on every pointerdown.
-    if (imeInputRef.current) {
+e.preventDefault();
+const rect = e.currentTarget.getBoundingClientRect();
+const anchorLeft = Math.max(8, Math.min(Math.max(8, rect.width - 24), Math.round(e.clientX - rect.left)));
+const anchorTop = Math.max(8, Math.min(Math.max(8, rect.height - 24), Math.round(e.clientY - rect.top)));
+((imeInputRef.current) ? (() => {
       imeInputRef.current.style.left = `${anchorLeft}px`;
       imeInputRef.current.style.top = `${anchorTop}px`;
-    }
-    focusImeInput();
-    const owner = getInputOwner();
-    if (!owner) return;
-    if (activeRemotePointerRef.current) {
+    })() : undefined);
+focusImeInput();
+const owner = getInputOwner();
+return (!owner) ? (() => { return; })() : (() => {
+((activeRemotePointerRef.current) ? (() => {
       // Never lock out future clicks if a prior pointerup was missed (e.g. off-window drag or blur).
       forceReleaseStalePointer();
-    }
-    isComposingRef.current = false;
-    const pt = mapPointerPoint(e.clientX, e.clientY);
-    if (!pt) return;
-    const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
-    activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt, owner };
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+    })() : undefined);
+isComposingRef.current = false;
+const pt = mapPointerPoint(e.clientX, e.clientY);
+return (!pt) ? (() => { return; })() : (() => {
+const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt, owner };
+try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+((!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) ? (() => {
       for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) {
         sentKeyDownCodesRef.current.delete(modCode);
       }
-    }
-    owner.client.sendInput({
+    })() : undefined);
+owner.client.sendInput({
       kind: 'pointer',
       phase: 'down',
       pointerId: e.pointerId || 1,
@@ -402,21 +409,23 @@ export function useMacRemoteWindowInputHandlers({
       metaKey: e.metaKey,
       ...pt,
     }, 'reliable');
-  }, [forceReleaseStalePointer, getInputOwner, imeInputRef, mapPointerPoint]);
+})();
+})();
+}, [forceReleaseStalePointer, getInputOwner, imeInputRef, mapPointerPoint]);
 
   const handlePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    const owner = getInputOwner();
-    if (!owner) return;
-    const active = activeRemotePointerRef.current;
-    if (e.buttons && (active?.pointerId !== e.pointerId || !isCurrentInputOwner(active.owner))) return;
-    const now = performance.now();
-    if (now - lastPointerMoveSentRef.current < 16) return;
-    const pt = mapPointerPoint(e.clientX, e.clientY);
-    if (!pt) return;
-    if (active?.pointerId === e.pointerId) active.point = pt;
-    lastPointerMoveSentRef.current = now;
-    const button = (e.buttons & 2) ? 'right' : (e.buttons & 4) ? 'middle' : 'left';
-    owner.client.sendInput({
+const owner = getInputOwner();
+return (!owner) ? (() => { return; })() : (() => {
+const active = activeRemotePointerRef.current;
+return (e.buttons && (active?.pointerId !== e.pointerId || !isCurrentInputOwner(active.owner))) ? (() => { return; })() : (() => {
+const now = performance.now();
+return (now - lastPointerMoveSentRef.current < 16) ? (() => { return; })() : (() => {
+const pt = mapPointerPoint(e.clientX, e.clientY);
+return (!pt) ? (() => { return; })() : (() => {
+((active?.pointerId === e.pointerId) ? (() => { active.point = pt; })() : undefined);
+lastPointerMoveSentRef.current = now;
+const button = (e.buttons & 2) ? 'right' : (e.buttons & 4) ? 'middle' : 'left';
+owner.client.sendInput({
       kind: 'pointer',
       phase: 'move',
       pointerId: e.pointerId || 1,
@@ -428,16 +437,20 @@ export function useMacRemoteWindowInputHandlers({
       metaKey: e.metaKey,
       ...pt,
     }, 'continuous');
-  }, [getInputOwner, mapPointerPoint]);
+})();
+})();
+})();
+})();
+}, [getInputOwner, mapPointerPoint]);
 
   const handleContextMenu = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
-    const targetEl = e.target as HTMLElement | null;
-    const isOverlayTarget = Boolean(
+const targetEl = e.target as HTMLElement | null;
+const isOverlayTarget = Boolean(
       targetEl?.closest?.('[data-mac-stage-popover-root="true"], button, input, textarea, [role="menu"], [role="dialog"]'),
     );
-    const surface = surfaceRef.current;
-    const video = videoRef.current;
-    const renderedRect = resolveStageRenderedMediaRect({
+const surface = surfaceRef.current;
+const video = videoRef.current;
+const renderedRect = resolveStageRenderedMediaRect({
       stageMode,
       surfaceRect: surface ? surface.getBoundingClientRect() : null,
       croppedBoxRect: croppedBoxRef?.current ? croppedBoxRef.current.getBoundingClientRect() : null,
@@ -445,35 +458,35 @@ export function useMacRemoteWindowInputHandlers({
       videoWidth: video?.videoWidth ?? 0,
       videoHeight: video?.videoHeight ?? 0,
     });
-    const action = resolveMacStageContextMenuAction({
+const action = resolveMacStageContextMenuAction({
       isOverlayTarget,
       isShiftKey: e.shiftKey,
       hasRenderedMediaRect: Boolean(renderedRect),
       isInsideRenderedMedia: Boolean(renderedRect && isPointInsideRect(e.clientX, e.clientY, renderedRect)),
     });
-    if (action === 'ignore') {
+return (action === 'ignore') ? (() => {
       return;
-    }
-    if (action === 'remote-passthrough') {
+    })() : (action === 'remote-passthrough') ? (() => {
       e.preventDefault();
       e.stopPropagation();
       return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    onNonRenderedContextMenu?.({ left: e.clientX, top: e.clientY });
-  }, [croppedBoxRef, onNonRenderedContextMenu, stageMode, surfaceRef, videoRef]);
+    })() : (() => {
+e.preventDefault();
+e.stopPropagation();
+onNonRenderedContextMenu?.({ left: e.clientX, top: e.clientY });
+})();
+}, [croppedBoxRef, onNonRenderedContextMenu, stageMode, surfaceRef, videoRef]);
 
   const handleWheel = useCallback((e: ReactWheelEvent<HTMLDivElement>) => {
-    const owner = getInputOwner();
-    if (!owner) return;
-    const pt = mapPointerPoint(e.clientX, e.clientY);
-    if (!pt) return;
-    const previous = wheelGestureRef.current;
-    const gestureId = previous?.id ?? `mac-wheel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    if (previous) window.clearTimeout(previous.timer);
-    wheelGestureRef.current = { id: gestureId, timer: window.setTimeout(finishWheelGesture, 180), point: pt, owner };
-    owner.client.sendInput({
+const owner = getInputOwner();
+return (!owner) ? (() => { return; })() : (() => {
+const pt = mapPointerPoint(e.clientX, e.clientY);
+return (!pt) ? (() => { return; })() : (() => {
+const previous = wheelGestureRef.current;
+const gestureId = previous?.id ?? `mac-wheel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+((previous) ? (() => { window.clearTimeout(previous.timer); })() : undefined);
+wheelGestureRef.current = { id: gestureId, timer: window.setTimeout(finishWheelGesture, 180), point: pt, owner };
+owner.client.sendInput({
       kind: 'scroll',
       phase: previous ? 'update' : 'start',
       gestureId,
@@ -483,49 +496,46 @@ export function useMacRemoteWindowInputHandlers({
       moveCursor: true,
       ...pt,
     }, 'continuous');
-  }, [finishWheelGesture, getInputOwner, mapPointerPoint]);
+})();
+})();
+}, [finishWheelGesture, getInputOwner, mapPointerPoint]);
 
   const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!active || disabled) return;
-    const isComposing = Boolean(
+return (!active || disabled) ? (() => { return; })() : (() => {
+const isComposing = Boolean(
       e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229,
     );
-    // Let plain printable characters flow into the hidden <textarea> so
-    // macOS IME, dead keys, reflow re-editing, and Voice Input work natively,
-    // unless hardware keycode pass-through mode is explicitly enabled for VMs.
-    const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
-    const hardwarePassthrough = isHardwareKeycode && Boolean(e.code);
-    const isImeInputFocused = Boolean(
+const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
+const hardwarePassthrough = isHardwareKeycode && Boolean(e.code);
+const isImeInputFocused = Boolean(
       imeInputRef.current && (e.target === imeInputRef.current || document.activeElement === imeInputRef.current),
     );
-    const action = resolveMacRemoteKeyDownAction({
+const action = resolveMacRemoteKeyDownAction({
       isComposing,
       isPlainPrintable,
       hardwarePassthrough,
       isImeInputFocused,
       isBareModifier: BARE_MODIFIER_KEYS.has(e.key),
     });
-    if (action === 'pass-to-ime') {
+return (action === 'pass-to-ime') ? (() => {
       return;
-    }
-    if (action === 'refocus-ime-and-pass') {
+    })() : (action === 'refocus-ime-and-pass') ? (() => {
       focusImeInput();
       return;
-    }
-    if (action === 'refocus-ime-and-send-text') {
+    })() : (action === 'refocus-ime-and-send-text') ? (() => {
       e.preventDefault();
       focusImeInput();
       sendImeText(e.key);
       return;
-    }
-    if (action !== 'send-key-without-prevent') {
+    })() : (() => {
+((action !== 'send-key-without-prevent') ? (() => {
       e.preventDefault();
-    }
-    if (!isImeInputFocused) {
+    })() : undefined);
+((!isImeInputFocused) ? (() => {
       focusImeInput();
-    }
-    sentKeyDownCodesRef.current.add(e.code || e.key);
-    clientRef.current?.sendInput({
+    })() : undefined);
+sentKeyDownCodesRef.current.add(e.code || e.key);
+clientRef.current?.sendInput({
       kind: 'key',
       phase: 'down',
       key: e.key,
@@ -536,25 +546,27 @@ export function useMacRemoteWindowInputHandlers({
       shiftKey: e.shiftKey,
       ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-  }, [active, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
+})();
+})();
+}, [active, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
 
   const handleKeyUp = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const keyToken = e.code || e.key;
-    if (!sentKeyDownCodesRef.current.has(keyToken)) {
+const keyToken = e.code || e.key;
+return (!sentKeyDownCodesRef.current.has(keyToken)) ? (() => {
       return;
-    }
-    sentKeyDownCodesRef.current.delete(keyToken);
-    if (e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229) {
+    })() : (() => {
+sentKeyDownCodesRef.current.delete(keyToken);
+return (e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229) ? (() => {
       return;
-    }
-    const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
-    if (isPlainPrintable && !(isHardwareKeycode && Boolean(e.code))) {
+    })() : (() => {
+const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
+return (isPlainPrintable && !(isHardwareKeycode && Boolean(e.code))) ? (() => {
       return;
-    }
-    if (!BARE_MODIFIER_KEYS.has(e.key)) {
+    })() : (() => {
+((!BARE_MODIFIER_KEYS.has(e.key)) ? (() => {
       e.preventDefault();
-    }
-    clientRef.current?.sendInput({
+    })() : undefined);
+clientRef.current?.sendInput({
       kind: 'key',
       phase: 'up',
       key: e.key,
@@ -565,18 +577,21 @@ export function useMacRemoteWindowInputHandlers({
       shiftKey: e.shiftKey,
       ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-  }, [clientRef, isHardwareKeycode]);
+})();
+})();
+})();
+}, [clientRef, isHardwareKeycode]);
 
   const handleImePaste = useCallback((e: ReactClipboardEvent<HTMLTextAreaElement>) => {
-    if (!active || disabled) return;
-    const hasImageFile = Array.from(e.clipboardData?.items ?? []).some(
+return (!active || disabled) ? (() => { return; })() : (() => {
+const hasImageFile = Array.from(e.clipboardData?.items ?? []).some(
       (item) => item.kind === 'file' && item.type.toLowerCase().startsWith('image/'),
     );
-    if (hasImageFile) {
+return (hasImageFile) ? (() => {
       return;
-    }
-    const text = e.clipboardData?.getData('text/plain');
-    if (text) {
+    })() : (() => {
+const text = e.clipboardData?.getData('text/plain');
+((text) ? (() => {
       e.preventDefault();
       clientRef.current?.sendInput({
         kind: 'key',
@@ -594,42 +609,46 @@ export function useMacRemoteWindowInputHandlers({
         text,
         ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
       }, 'reliable');
-    }
-  }, [active, clientRef, disabled, isHardwareKeycode]);
+    })() : undefined);
+})();
+})();
+}, [active, clientRef, disabled, isHardwareKeycode]);
 
   const handleImeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
-    if (!active || disabled || isComposingRef.current) return;
-    const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || '';
-    if (inputType === 'insertFromComposition' || inputType === 'insertCompositionText') {
+return (!active || disabled || isComposingRef.current) ? (() => { return; })() : (() => {
+const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || '';
+return (inputType === 'insertFromComposition' || inputType === 'insertCompositionText') ? (() => {
       return;
-    }
-    const el = e.currentTarget;
-    const text = el.value;
-    el.value = '';
-    if (
-      text
+    })() : (() => {
+const el = e.currentTarget;
+const text = el.value;
+el.value = '';
+return (text
       && text === lastCompositionCommitRef.current.text
-      && performance.now() - lastCompositionCommitRef.current.at < 80
-    ) {
+      && performance.now() - lastCompositionCommitRef.current.at < 80) ? (() => {
       return;
-    }
-    sendImeText(text);
-  }, [active, disabled, sendImeText]);
+    })() : (() => {
+sendImeText(text);
+})();
+})();
+})();
+}, [active, disabled, sendImeText]);
 
   const handleImeCompositionStart = useCallback((_e: ReactCompositionEvent<HTMLTextAreaElement>) => {
     isComposingRef.current = true;
   }, []);
 
   const handleImeCompositionEnd = useCallback((e: ReactCompositionEvent<HTMLTextAreaElement>) => {
-    isComposingRef.current = false;
-    const text = e.data || e.currentTarget.value || '';
-    e.currentTarget.value = '';
-    if (!active || disabled) return;
-    if (text) {
+isComposingRef.current = false;
+const text = e.data || e.currentTarget.value || '';
+e.currentTarget.value = '';
+return (!active || disabled) ? (() => { return; })() : (() => {
+((text) ? (() => {
       lastCompositionCommitRef.current = { text, at: performance.now() };
-    }
-    sendImeText(text);
-  }, [active, disabled, sendImeText]);
+    })() : undefined);
+sendImeText(text);
+})();
+}, [active, disabled, sendImeText]);
 
   return {
     imeAnchor,

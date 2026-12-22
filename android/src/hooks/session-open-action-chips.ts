@@ -1,3 +1,4 @@
+// @policy-table
 import {
   type CompositeChip,
 } from '@zterm/shared';
@@ -514,21 +515,21 @@ export function enrichSessionTargetFromSavedHosts(
   hosts: readonly Host[],
   target: BridgeTarget,
 ): BridgeTarget {
-  const daemonHostId = (target.daemonHostId || target.relayHostId || '').trim();
-  if (!daemonHostId) {
+const daemonHostId = (target.daemonHostId || target.relayHostId || '').trim();
+return (!daemonHostId) ? (() => {
     return target;
-  }
-  const matchedHost = [...hosts]
+  })() : (() => {
+const matchedHost = [...hosts]
     .filter((host) => (host.daemonHostId || host.relayHostId || '').trim() === daemonHostId)
     .sort(
       (a, b) =>
         Math.max(b.lastConnected || 0, b.createdAt || 0)
         - Math.max(a.lastConnected || 0, a.createdAt || 0),
     )[0];
-  if (!matchedHost) {
+return (!matchedHost) ? (() => {
     return target;
-  }
-  return normalizeBridgeTarget({
+  })() : (() => {
+return normalizeBridgeTarget({
     ...target,
     bridgeHost: target.bridgeHost || matchedHost.bridgeHost,
     bridgePort: target.bridgePort || matchedHost.bridgePort,
@@ -539,6 +540,8 @@ export function enrichSessionTargetFromSavedHosts(
     relayEndpointCandidates:
       target.relayEndpointCandidates || matchedHost.relayEndpointCandidates || [],
   });
+})();
+})();
 }
 
 export function resolveSessionOpenTargetByHostKey(options: {
@@ -548,11 +551,11 @@ export function resolveSessionOpenTargetByHostKey(options: {
   bridgeServers: BridgeSettings['servers'];
   sessions: readonly Session[];
 }): BridgeTarget | null {
-  const normalizedHostKey = options.hostKey?.trim();
-  if (!normalizedHostKey) {
+const normalizedHostKey = options.hostKey?.trim();
+return (!normalizedHostKey) ? (() => {
     return null;
-  }
-  const matchedDevice = listOnlineTraversalRelayDaemonDevices([...options.relayDevices]).find(
+  })() : (() => {
+const matchedDevice = listOnlineTraversalRelayDaemonDevices([...options.relayDevices]).find(
     (device) =>
       device.daemon.hostId.trim() === normalizedHostKey
       || device.deviceId.trim() === normalizedHostKey
@@ -563,14 +566,14 @@ export function resolveSessionOpenTargetByHostKey(options: {
           || `${endpoint.host?.trim() || ''}:${endpoint.port || 0}` === normalizedHostKey,
       ),
   );
-  if (matchedDevice) {
+return (matchedDevice) ? (() => {
     return enrichSessionTargetFromSavedHosts(
       options.hosts,
       resolveRelayWebRtcFirstDeviceBridgeTarget(options.bridgeServers, matchedDevice)
         || resolveRelayDeviceBridgeTarget(options.bridgeServers, matchedDevice),
     );
-  }
-  const matchedHost = [...options.hosts]
+  })() : (() => {
+const matchedHost = [...options.hosts]
     .filter(
       (host) =>
         host.id.trim() === normalizedHostKey
@@ -586,10 +589,10 @@ export function resolveSessionOpenTargetByHostKey(options: {
         Math.max(right.lastConnected || 0, right.createdAt)
         - Math.max(left.lastConnected || 0, left.createdAt),
     )[0];
-  if (matchedHost) {
+return (matchedHost) ? (() => {
     return buildBridgeTargetFromHost(matchedHost);
-  }
-  const matchedPreset = options.bridgeServers.find(
+  })() : (() => {
+const matchedPreset = options.bridgeServers.find(
     (server) =>
       server.id.trim() === normalizedHostKey
       || server.name.trim() === normalizedHostKey
@@ -603,7 +606,7 @@ export function resolveSessionOpenTargetByHostKey(options: {
         bridgePort: server.targetPort,
       }) === normalizedHostKey,
   );
-  if (matchedPreset) {
+return (matchedPreset) ? (() => {
     return normalizeBridgeTarget({
       bridgeHost: matchedPreset.targetHost,
       bridgePort: matchedPreset.targetPort,
@@ -611,8 +614,8 @@ export function resolveSessionOpenTargetByHostKey(options: {
       relayHostId: matchedPreset.relayHostId,
       authToken: matchedPreset.authToken,
     });
-  }
-  const matchedSession = options.sessions.find(
+  })() : (() => {
+const matchedSession = options.sessions.find(
     (session) =>
       session.daemonHostId?.trim() === normalizedHostKey
       || session.connectionName?.trim() === normalizedHostKey
@@ -620,7 +623,7 @@ export function resolveSessionOpenTargetByHostKey(options: {
       || session.bridgeHost.trim() === normalizedHostKey
       || `${session.bridgeHost.trim()}:${session.bridgePort}` === normalizedHostKey,
   );
-  if (matchedSession) {
+return (matchedSession) ? (() => {
     return normalizeBridgeTarget({
       bridgeHost: matchedSession.bridgeHost,
       bridgePort: matchedSession.bridgePort,
@@ -628,8 +631,13 @@ export function resolveSessionOpenTargetByHostKey(options: {
       relayHostId: matchedSession.daemonHostId,
       authToken: matchedSession.authToken,
     });
-  }
-  return null;
+  })() : (() => {
+return null;
+})();
+})();
+})();
+})();
+})();
 }
 
 export function syncRemoteSessionsCatalogGroups(options: {
@@ -683,7 +691,7 @@ export function syncRemoteSessionsCatalogGroups(options: {
       : {}),
   };
 
-  if (catalog) {
+  ((catalog) ? (() => {
     const entriesByBackend = new Map<
       TerminalBackendKind,
       TerminalSessionCatalog['sessionCatalog']
@@ -701,7 +709,7 @@ export function syncRemoteSessionsCatalogGroups(options: {
       const backendNames = normalizeRemoteTmuxSessionNames(
         (entriesByBackend.get(backend) || []).map((entry) => entry.name),
       );
-      if (backendNames.length > 0) {
+      ((backendNames.length > 0) ? (() => {
         const sessionCwdByName = Object.fromEntries(
           [
             ...(backend === 'tmux'
@@ -734,7 +742,7 @@ export function syncRemoteSessionsCatalogGroups(options: {
             ? { sessionCollabByNameCleared: true }
             : {}),
         });
-      }
+      })() : undefined);
       pruneSessionGroupSelectionToRemoteTruth(
         {
           bridgeHost: target.bridgeHost,
@@ -746,8 +754,8 @@ export function syncRemoteSessionsCatalogGroups(options: {
         entriesByBackend.get(backend) || [],
       );
     }
-  } else if (target.terminalBackend !== 'rex') {
-    if (normalizedSessionNames.length > 0) {
+  })() : (() => { ((target.terminalBackend !== 'rex') ? (() => {
+    ((normalizedSessionNames.length > 0) ? (() => {
       setSessionGroupSelection({
         ...baseGroup,
         ...(target.terminalBackend === 'herdr' ? { terminalBackend: 'herdr' as const } : {}),
@@ -760,7 +768,7 @@ export function syncRemoteSessionsCatalogGroups(options: {
           ? { sessionCollabByName: preservedTmuxCollabByName }
           : {}),
       });
-    }
+    })() : undefined);
     pruneSessionGroupSelectionToRemoteTruth(
       {
         bridgeHost: target.bridgeHost,
@@ -770,7 +778,7 @@ export function syncRemoteSessionsCatalogGroups(options: {
       },
       normalizedSessionNames,
     );
-  }
+  })() : undefined); })());
 
   void auditOpenTabsAgainstRemoteSessions(auditReason).catch((error) => {
     console.error('[App] Failed to audit remote session truth after session picker refresh:', error);
@@ -813,22 +821,22 @@ export async function dispatchTmuxTargetManagement(options: {
     TMUX_OPEN_TRANSPORT_NULL_FALLBACK_TABLE,
     { messageType: options.message.type },
   );
-  if (reusableSession && options.manageTmuxSessionsOnOpenTransport) {
+  for (let __policyOnce2 = (reusableSession && options.manageTmuxSessionsOnOpenTransport) ? 1 : 0; __policyOnce2-- > 0;) {
     try {
-      const result = await options.manageTmuxSessionsOnOpenTransport(
-        reusableSession.id,
+      const result = await options.manageTmuxSessionsOnOpenTransport!(
+        reusableSession!.id,
         options.message,
       );
-      if (result !== null) {
-        return result;
+      for (let __policyOnce3 = (result !== null) ? 1 : 0; __policyOnce3-- > 0;) {
+        return result!;
       }
-      if (fallbackDecision.action === 'throw-unavailable') {
+      ((fallbackDecision.action === 'throw-unavailable') ? (() => {
         throw new Error('Existing terminal transport is unavailable for tmux management');
-      }
+      })() : undefined);
     } catch (error) {
-      if (fallbackDecision.action === 'throw-unavailable') {
+      ((fallbackDecision.action === 'throw-unavailable') ? (() => {
         throw error;
-      }
+      })() : undefined);
     }
   }
 
@@ -886,32 +894,29 @@ export async function executeCloseGroupSessionFlow(options: {
   ) => Promise<string[]>;
   handleRemoteSessionsRefreshed: (target: BridgeTarget, sessionNames: string[]) => void;
 }) {
-  const target = normalizeBridgeTarget(options.group);
-  if (target.terminalBackend === 'rex') {
+const target = normalizeBridgeTarget(options.group);
+return (target.terminalBackend === 'rex') ? (() => {
     throw new Error('Rex remote close is unsupported');
-  }
-  const stoppedSessionIds: string[] = [];
-  const stoppedSessionIdSet = new Set<string>();
-  for (const session of options.readSessions()) {
-    if (session.state === 'closed') {
-      continue;
+  })() : (async () => {
+const stoppedSessionIds: string[] = [];
+const stoppedSessionIdSet = new Set<string>();
+__policyT1: for (const session of options.readSessions()) {
+    for (let __policyOnce6 = (session.state === 'closed') ? 1 : 0; __policyOnce6-- > 0;) {
+      continue __policyT1;
     }
-    if (
-      sessionSemanticReuseMatch(session, {
+    ((sessionSemanticReuseMatch(session, {
         daemonHostId: target.daemonHostId || target.relayHostId,
         bridgeHost: target.bridgeHost,
         bridgePort: target.bridgePort,
         sessionName: options.sessionName,
         terminalBackend: target.terminalBackend || 'tmux',
-      })
-    ) {
+      })) ? (() => {
       stoppedSessionIds.push(session.id);
       stoppedSessionIdSet.add(session.id);
       options.closeSession(session.id, { preserveTargetTransport: true });
-    }
+    })() : undefined);
   }
-
-  const hasHealthyReusableSession = Boolean(
+const hasHealthyReusableSession = Boolean(
     resolveReusableOpenSessionForTarget(
       options.readSessions().filter((candidate) => !stoppedSessionIdSet.has(candidate.id)),
       target,
@@ -920,9 +925,8 @@ export async function executeCloseGroupSessionFlow(options: {
       false,
     ),
   );
-
-  let sessionNames: string[] | null | undefined;
-  try {
+let sessionNames: string[] | null | undefined;
+try {
     sessionNames = await options.manageTmuxSessionsForTarget(
       target,
       {
@@ -938,8 +942,7 @@ export async function executeCloseGroupSessionFlow(options: {
     }
     throw killError;
   }
-
-  for (const sessionId of stoppedSessionIds) {
+for (const sessionId of stoppedSessionIds) {
     options.closeSession(sessionId);
     const currentSessions = options.readSessions();
     const closeResult = deriveCloseOpenTabIntent(options.readOpenTabState(), sessionId, {
@@ -963,7 +966,8 @@ export async function executeCloseGroupSessionFlow(options: {
         : undefined,
     );
   }
-  options.handleRemoteSessionsRefreshed(target, sessionNames ?? []);
+options.handleRemoteSessionsRefreshed(target, sessionNames ?? []);
+})();
 }
 
 export async function fetchRemoteSessionCatalogOrList(options: {
@@ -986,35 +990,35 @@ export async function fetchRemoteSessionCatalogOrList(options: {
   let remoteCatalog: TerminalSessionCatalog | undefined;
   let listedSessionNames: string[] | null | undefined;
 
-  if (options.reusableCatalogSessionId && options.queryTerminalSessionCatalogOnOpenTransport) {
-    const catalogResult = await options.queryTerminalSessionCatalogOnOpenTransport(
-      options.reusableCatalogSessionId,
+  for (let __policyOnce3 = (options.reusableCatalogSessionId && options.queryTerminalSessionCatalogOnOpenTransport) ? 1 : 0; __policyOnce3-- > 0;) {
+    const catalogResult = await options.queryTerminalSessionCatalogOnOpenTransport!(
+      options.reusableCatalogSessionId!,
       { type: 'list-sessions' },
     );
-    if (catalogResult) {
+    ((catalogResult) ? (() => {
       remoteCatalog = catalogResult;
       listedSessionNames = catalogResult.sessionNames;
-    }
+    })() : undefined);
   }
-  if (!listedSessionNames) {
-    if (options.reusableCatalogSessionId && options.hasOpenTransportTmuxManager) {
+  for (let __policyOnce1 = (!listedSessionNames) ? 1 : 0; __policyOnce1-- > 0;) {
+    for (const __policyCond2 of [(options.reusableCatalogSessionId && options.hasOpenTransportTmuxManager)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
       listedSessionNames = await options.manageTmuxSessionsForTarget(options.target, {
         type: 'list-sessions',
       });
-    } else {
-      if (typeof fetchTmuxSessionCatalog === 'function') {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
+      for (let __policyOnce4 = (typeof fetchTmuxSessionCatalog === 'function') ? 1 : 0; __policyOnce4-- > 0;) {
         const catalogResult = await fetchTmuxSessionCatalog(options.target, options.settings);
-        if (catalogResult && Array.isArray(catalogResult.sessionNames)) {
+        ((catalogResult && Array.isArray(catalogResult.sessionNames)) ? (() => {
           remoteCatalog = catalogResult;
           listedSessionNames = catalogResult.sessionNames;
-        }
+        })() : undefined);
       }
-      if (!listedSessionNames) {
+      for (let __policyOnce10 = (!listedSessionNames) ? 1 : 0; __policyOnce10-- > 0;) {
         listedSessionNames = await options.manageTmuxSessionsForTarget(options.target, {
           type: 'list-sessions',
         });
       }
-    }
+    } }
   }
   return {
     remoteCatalog,

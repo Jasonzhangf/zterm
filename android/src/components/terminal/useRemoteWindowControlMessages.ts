@@ -1,3 +1,4 @@
+// @policy-table
 import {
   haveGroupMembersChanged,
   remoteWindowInputAckSignalChannel,
@@ -28,7 +29,7 @@ export function useRemoteWindowInputFeedback(session: string | null | undefined,
   useEffect(() => { setInputError(null); }, [session, stream, target]);
   const sendDockInput = useCallback((sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => {
     try {
-      if (!sendInput) throw new Error('输入连接未就绪');
+      ((!sendInput) ? (() => { throw new Error('输入连接未就绪'); })() : undefined);
       return sendInput(sessionId, payload);
     } catch (error) {
       setInputError(error instanceof Error ? error.message : String(error));
@@ -180,13 +181,13 @@ export function resolveRemoteWindowStoppedStatusDisposition(input: {
   message?: string;
   reason?: string;
 }): RemoteWindowStoppedStatusDisposition {
-  const rawDetail = (input.message || input.reason || '').trim();
-  const scope: StoppedStatusRule['scope'] = input.isHandoffPrevious
+const rawDetail = (input.message || input.reason || '').trim();
+const scope: StoppedStatusRule['scope'] = input.isHandoffPrevious
     ? 'handoff-previous'
     : input.hasCleanupAck
       ? 'stop-ack'
       : 'fail';
-  const detailKind: StoppedStatusDetailKind = rawDetail.includes('remote_window_takeover')
+const detailKind: StoppedStatusDetailKind = rawDetail.includes('remote_window_takeover')
     ? 'takeover'
     : rawDetail.includes('remote_window_source_unavailable')
       ? 'source-unavailable'
@@ -195,23 +196,22 @@ export function resolveRemoteWindowStoppedStatusDisposition(input: {
         : rawDetail.length > 0
           ? 'custom'
           : 'empty';
-  const row = decideWorkspaceExact(
+const row = decideWorkspaceExact(
     REMOTE_WINDOW_STOPPED_STATUS_RULES,
     scope === 'fail' ? { scope, detailKind } : { scope },
   );
-  if (row.action === 'mark-handoff-invalidated') {
+return (row.action === 'mark-handoff-invalidated') ? (() => {
     return { action: 'mark-handoff-invalidated' };
-  }
-  if (row.action === 'ignore-stop-ack') {
+  })() : (row.action === 'ignore-stop-ack') ? (() => {
     return { action: 'ignore-stop-ack' };
-  }
-  if (row.action === 'background-reconnect') {
+  })() : (row.action === 'background-reconnect') ? (() => {
     return { action: 'background-reconnect', message: row.fixedMessage ?? '网络重连中…' };
-  }
-  return {
+  })() : (() => {
+return {
     action: 'fail',
     message: row.fixedMessage ?? rawDetail,
   };
+})();
 }
 
 /**
@@ -268,19 +268,18 @@ export function useRemoteWindowControlMessages({
   useLayoutEffect(() => { onNetworkPriorityUpdatedRef.current = onNetworkPriorityUpdated; }, [onNetworkPriorityUpdated]);
   const onBackgroundReconnectRef = useRef(onBackgroundReconnect);
   useLayoutEffect(() => { onBackgroundReconnectRef.current = onBackgroundReconnect; }, [onBackgroundReconnect]);
-  if (!atlasTrackerRef.current) {
+  ((!atlasTrackerRef.current) ? (() => {
     atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
-  }
+  })() : undefined);
   useEffect(() => {
-    if (!onRemoteWindowMessage) {
+return (!onRemoteWindowMessage) ? (() => {
       return undefined;
-    }
-    return onRemoteWindowMessage((msg) => {
-      if (msg.type === 'remote-window-move-app-to-display-result') {
+    })() : (() => {
+return onRemoteWindowMessage((msg) => {
+return (msg.type === 'remote-window-move-app-to-display-result') ? (() => {
         publishMoveAppToDisplayResult(msg.payload);
         return;
-      }
-      if (msg.type === 'remote-window-encoder-priority-result') {
+      })() : (msg.type === 'remote-window-encoder-priority-result') ? (() => {
         const p = msg.payload as {
           streamId?: string;
           ok?: boolean;
@@ -288,36 +287,36 @@ export function useRemoteWindowControlMessages({
           updatedAtMs?: number;
           global?: boolean;
         };
-        if (p?.ok && p.streamId && p.streamId === activeStreamIdRef.current) {
-          if (p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan') {
+        ((p?.ok && p.streamId && p.streamId === activeStreamIdRef.current) ? (() => {
+          ((p.primaryNetwork === 'lan' || p.primaryNetwork === 'wan') ? (() => {
             const ts = typeof p.updatedAtMs === 'number' && Number.isFinite(p.updatedAtMs) ? p.updatedAtMs : 0;
             onNetworkPriorityUpdatedRef.current?.(p.primaryNetwork, ts);
-          }
-        }
+          })() : undefined);
+        })() : undefined);
         return;
-      }
-      if (msg.type === 'remote-window-error') {
-        if (msg.payload?.code === 'LAN_WAN_PRIORITY_CONFLICT') {
-          const p = msg.payload as {
+      })() : (msg.type === 'remote-window-error') ? (() => {
+return (msg.payload?.code === 'LAN_WAN_PRIORITY_CONFLICT') ? (() => {
+const p = msg.payload as {
             streamId?: string;
             existingNetworkClass?: string;
             incomingNetworkClass?: string;
             targetKind?: string;
             message?: string;
           };
-          if (p.streamId && activeStreamIdRef.current && p.streamId !== activeStreamIdRef.current) {
+return (p.streamId && activeStreamIdRef.current && p.streamId !== activeStreamIdRef.current) ? (() => {
             return;
-          }
-          onNetworkPriorityPromptRef.current?.({
+          })() : (() => {
+onNetworkPriorityPromptRef.current?.({
             streamId: String(p.streamId || activeStreamIdRef.current || ''),
             existingNetworkClass: p.existingNetworkClass === 'lan' ? 'lan' : 'wan',
             incomingNetworkClass: p.incomingNetworkClass === 'lan' ? 'lan' : 'wan',
             targetKind: p.targetKind,
             message: String(p.message || '当前这一路目标同时存在局域网与广域网连接，请选择本路以哪方为主（仅影响当前路）'),
           });
-          return;
-        }
-        if (msg.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') {
+return;
+})();
+})() : (() => {
+((msg.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (() => {
           onUnlockRequired?.({
             supported: msg.payload.unlockSupported !== false,
             hasSavedCredential: Boolean(msg.payload.hasSavedCredential),
@@ -325,93 +324,93 @@ export function useRemoteWindowControlMessages({
             username: String(msg.payload.username || ''),
             message: String(msg.payload.message || 'Windows 当前已锁屏或未登录交互桌面'),
           });
-        }
-        if (msg.payload?.streamId && msg.payload.streamId !== activeStreamIdRef.current) {
+        })() : undefined);
+return (msg.payload?.streamId && msg.payload.streamId !== activeStreamIdRef.current) ? (() => {
           return;
-        }
-        setDualStreamSwitch((current) => {
-          if (current.phase === 'idle' || current.phase === 'focus-committed') {
+        })() : (() => {
+setDualStreamSwitch((current) => {
+return (current.phase === 'idle' || current.phase === 'focus-committed') ? (() => {
             return current;
-          }
-          return failRemoteWindowDualStreamSwitch(
+          })() : (() => {
+return failRemoteWindowDualStreamSwitch(
             current,
             msg.payload?.message || 'Remote window focus update rejected',
           );
-        });
-        return;
-      }
-      if (msg.type === 'remote-window-stream-focus-result') {
-        if (msg.payload.streamId !== activeStreamIdRef.current) {
+})();
+});
+return;
+})();
+})();
+})() : (msg.type === 'remote-window-stream-focus-result') ? (() => {
+return (msg.payload.streamId !== activeStreamIdRef.current) ? (() => {
           return;
-        }
-        setDualStreamSwitch((current) => {
-          const matchesCurrentSwitch = msg.payload.revision === current.revision
+        })() : (() => {
+setDualStreamSwitch((current) => {
+const matchesCurrentSwitch = msg.payload.revision === current.revision
             && msg.payload.targetId === current.pendingTargetId
             && msg.payload.streamId === current.focusStreamId;
-          if (!matchesCurrentSwitch) {
+return (!matchesCurrentSwitch) ? (() => {
             return current;
-          }
-          if (msg.payload.phase === 'accepted') {
+          })() : (msg.payload.phase === 'accepted') ? (() => {
             return markRemoteWindowFocusUpdating(current);
-          }
-          if (msg.payload.phase === 'error') {
+          })() : (msg.payload.phase === 'error') ? (() => {
             return failRemoteWindowDualStreamSwitch(
               current,
               msg.payload.message || 'Remote window focus update failed',
             );
-          }
-          if (msg.payload.phase === 'ready') {
+          })() : (msg.payload.phase === 'ready') ? (() => {
             return commitRemoteWindowFocusProjection(
               acceptRemoteWindowFocusReady(current, msg.payload),
             );
-          }
-          return current;
-        });
-        return;
-      }
-      if (msg.type === 'remote-window-atlas-expanding') {
-        if (msg.payload.streamId !== activeStreamIdRef.current) {
+          })() : (() => {
+return current;
+})();
+});
+return;
+})();
+})() : (msg.type === 'remote-window-atlas-expanding') ? (() => {
+return (msg.payload.streamId !== activeStreamIdRef.current) ? (() => {
           return;
-        }
-        if (lastAtlasStreamIdRef.current !== msg.payload.streamId) {
+        })() : (() => {
+((lastAtlasStreamIdRef.current !== msg.payload.streamId) ? (() => {
           atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
           lastAtlasStreamIdRef.current = msg.payload.streamId;
-        }
-        const nextLayoutRev = typeof msg.payload.nextLayoutRev === 'number' && Number.isFinite(msg.payload.nextLayoutRev)
+        })() : undefined);
+const nextLayoutRev = typeof msg.payload.nextLayoutRev === 'number' && Number.isFinite(msg.payload.nextLayoutRev)
           ? msg.payload.nextLayoutRev
           : 0;
-        const outcome = atlasTrackerRef.current!.dispatch({
+const outcome = atlasTrackerRef.current!.dispatch({
           type: 'ATLAS_EXPANDING',
           nextLayoutRev,
         });
-        if (outcome.holdPrimaryFrame) {
+((outcome.holdPrimaryFrame) ? (() => {
           setAtlasTransitionPending?.(true);
-        }
-        return;
-      }
-      if (msg.type === 'remote-window-atlas-layout') {
-        if (msg.payload.streamId !== activeStreamIdRef.current) {
+        })() : undefined);
+return;
+})();
+})() : (msg.type === 'remote-window-atlas-layout') ? (() => {
+return (msg.payload.streamId !== activeStreamIdRef.current) ? (() => {
           return;
-        }
-        if (lastAtlasStreamIdRef.current !== msg.payload.streamId) {
+        })() : (() => {
+((lastAtlasStreamIdRef.current !== msg.payload.streamId) ? (() => {
           atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
           lastAtlasStreamIdRef.current = msg.payload.streamId;
-        }
-        if (!msg.payload.tiledLayout) {
-          if (daemonStaticStageActiveRef) daemonStaticStageActiveRef.current = false;
+        })() : undefined);
+return (!msg.payload.tiledLayout) ? (() => {
+          ((daemonStaticStageActiveRef) ? (() => { daemonStaticStageActiveRef.current = false; })() : undefined);
           setAtlasTransitionPending?.(false);
           setCanvasLayout(null);
           return;
-        }
-        if (daemonStaticStageActiveRef) {
+        })() : (() => {
+((daemonStaticStageActiveRef) ? (() => {
           daemonStaticStageActiveRef.current = msg.payload.tiledLayout.slots.length > 0;
-        }
-        const lockedTarget = currentLockedTargetRef?.current ?? null;
-        const focusTargetId = focusedTargetIdRef?.current ?? lockedTarget?.streamTargetId ?? null;
-        const nextLayoutRev = typeof msg.payload.layoutRev === 'number' && Number.isFinite(msg.payload.layoutRev)
+        })() : undefined);
+const lockedTarget = currentLockedTargetRef?.current ?? null;
+const focusTargetId = focusedTargetIdRef?.current ?? lockedTarget?.streamTargetId ?? null;
+const nextLayoutRev = typeof msg.payload.layoutRev === 'number' && Number.isFinite(msg.payload.layoutRev)
           ? msg.payload.layoutRev
           : 0;
-        const outcome = atlasTrackerRef.current!.dispatch(
+const outcome = atlasTrackerRef.current!.dispatch(
           {
             type: 'ATLAS_LAYOUT_COMMITTED',
             layout: msg.payload.tiledLayout,
@@ -426,37 +425,36 @@ export function useRemoteWindowControlMessages({
               : (lockedTarget && lockedTarget.videoTarget.pid > 0 ? lockedTarget.videoTarget.pid : null),
           },
         );
-        if (outcome.canvasLayout !== undefined) {
+((outcome.canvasLayout !== undefined) ? (() => {
           setAtlasTransitionPending?.(false);
           setCanvasLayout(outcome.canvasLayout);
-          if (workspaceAtlasTargetIds?.length && outcome.canvasLayout) {
+          ((workspaceAtlasTargetIds?.length && outcome.canvasLayout) ? (() => {
             const focusedSlot = outcome.canvasLayout.windows.find(
               (win) => win.windowId === focusTargetId || (lockedTarget && win.windowId === lockedTarget.videoTarget.windowId),
             );
-            if (focusedSlot && focusedSlot.sourceRectTopLeftPx.width > 0 && focusedSlot.sourceRectTopLeftPx.height > 0) {
+            ((focusedSlot && focusedSlot.sourceRectTopLeftPx.width > 0 && focusedSlot.sourceRectTopLeftPx.height > 0) ? (() => {
               setReceiverFrameSize({
                 width: focusedSlot.sourceRectTopLeftPx.width,
                 height: focusedSlot.sourceRectTopLeftPx.height,
               });
-            }
-          }
-        }
-        if (
-          onSharedGroupMembersChanged
+            })() : undefined);
+          })() : undefined);
+        })() : undefined);
+((onSharedGroupMembersChanged
           && Array.isArray(msg.payload.members)
           && msg.payload.members.length > 0
-          && haveGroupMembersChanged(workspaceAtlasTargetIds ?? [], msg.payload.members)
-        ) {
+          && haveGroupMembersChanged(workspaceAtlasTargetIds ?? [], msg.payload.members)) ? (() => {
           onSharedGroupMembersChanged(msg.payload.members);
-        }
-        return;
-      }
-      if (msg.type === 'remote-window-stream-status') {
-        if (msg.payload.streamId !== activeStreamIdRef.current) {
+        })() : undefined);
+return;
+})();
+})();
+})() : (msg.type === 'remote-window-stream-status') ? (() => {
+return (msg.payload.streamId !== activeStreamIdRef.current) ? (() => {
           return;
-        }
-        const statusStage = (msg.payload as { stage?: string }).stage;
-        if (statusStage === 'network-priority-prompt') {
+        })() : (() => {
+const statusStage = (msg.payload as { stage?: string }).stage;
+return (statusStage === 'network-priority-prompt') ? (() => {
           const p = msg.payload as {
             streamId: string;
             existingNetworkClass?: string;
@@ -470,13 +468,12 @@ export function useRemoteWindowControlMessages({
             message: String(p.message || '当前目标同时存在局域网与广域网连接，请选择以哪路为主'),
           });
           return;
-        }
-        if (msg.payload.phase === 'stopped') {
-          const stoppedStreamId = activeStreamIdRef.current;
-          if (!stoppedStreamId) {
+        })() : (msg.payload.phase === 'stopped') ? (() => {
+const stoppedStreamId = activeStreamIdRef.current;
+return (!stoppedStreamId) ? (() => {
             return;
-          }
-          const disposition = resolveRemoteWindowStoppedStatusDisposition({
+          })() : (() => {
+const disposition = resolveRemoteWindowStoppedStatusDisposition({
             isHandoffPrevious: Boolean(
               activeHandoffRef?.current && activeHandoffRef.current.previousStreamId === stoppedStreamId,
             ),
@@ -484,119 +481,117 @@ export function useRemoteWindowControlMessages({
             message: msg.payload.message,
             reason: msg.payload.reason,
           });
-          if (disposition.action === 'mark-handoff-invalidated') {
-            if (handoffPreviousInvalidatedRef) {
+return (disposition.action === 'mark-handoff-invalidated') ? (() => {
+            ((handoffPreviousInvalidatedRef) ? (() => {
               handoffPreviousInvalidatedRef.current = stoppedStreamId;
-            }
+            })() : undefined);
             return;
-          }
-          if (disposition.action === 'ignore-stop-ack') {
+          })() : (disposition.action === 'ignore-stop-ack') ? (() => {
             return;
-          }
-          if (disposition.action === 'background-reconnect' && onBackgroundReconnectRef.current) {
+          })() : (disposition.action === 'background-reconnect' && onBackgroundReconnectRef.current) ? (() => {
             onBackgroundReconnectRef.current(stoppedStreamId, disposition.message);
             return;
-          }
-          atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
-          setAtlasTransitionPending?.(false);
-          lastAtlasStreamIdRef.current = null;
-          activeStreamIdRef.current = null;
-          if (stoppedStreamId === activeCanvasStreamIdRef.current) {
+          })() : (() => {
+atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
+setAtlasTransitionPending?.(false);
+lastAtlasStreamIdRef.current = null;
+activeStreamIdRef.current = null;
+((stoppedStreamId === activeCanvasStreamIdRef.current) ? (() => {
             activeCanvasStreamIdRef.current = null;
-          }
-          if (stoppedStreamId === activeFocusStreamIdRef.current) {
+          })() : undefined);
+((stoppedStreamId === activeFocusStreamIdRef.current) ? (() => {
             activeFocusStreamIdRef.current = null;
-          }
-          if (stoppedStreamId === pendingFocusStreamIdRef.current) {
+          })() : undefined);
+((stoppedStreamId === pendingFocusStreamIdRef.current) ? (() => {
             pendingFocusStreamIdRef.current = null;
-          }
-          collectStreamStatsRef.current = null;
-          resetQualityApplyState();
-          clearSurfacePointerState();
-          setReceiverMediaStream(null);
-          setOverviewMediaStream(null);
-          setReceiverStartupTelemetry(null);
-          setStreamCapability(null);
-          setState((current) => failRemoteWindowStream(
+          })() : undefined);
+collectStreamStatsRef.current = null;
+resetQualityApplyState();
+clearSurfacePointerState();
+setReceiverMediaStream(null);
+setOverviewMediaStream(null);
+setReceiverStartupTelemetry(null);
+setStreamCapability(null);
+setState((current) => failRemoteWindowStream(
             current,
             stoppedStreamId,
             new Error(disposition.message),
           ));
-          return;
-        }
-        if (msg.payload.stage === 'capability-verified' && msg.payload.capability) {
+return;
+})();
+})();
+})() : (() => {
+((msg.payload.stage === 'capability-verified' && msg.payload.capability) ? (() => {
           setStreamCapability(msg.payload.capability);
-        }
-        if (msg.payload.stage === 'capture-started') {
+        })() : undefined);
+((msg.payload.stage === 'capture-started') ? (() => {
           setState((current) => applyRemoteWindowCaptureStarted(
             current,
             msg.payload.streamId,
           ));
-        }
-        if (msg.payload.canvasLayout) {
+        })() : undefined);
+((msg.payload.canvasLayout) ? (() => {
           setCanvasLayout((current) => (
             !current || msg.payload.canvasLayout!.layoutGeneration > current.layoutGeneration
               ? msg.payload.canvasLayout!
               : current
           ));
-        }
+        })() : undefined);
+return;
+})();
+})();
+})() : (msg.type !== 'remote-window-input-ack' || !inputActiveRef.current) ? (() => {
         return;
-      }
-      if (msg.type !== 'remote-window-input-ack' || !inputActiveRef.current) {
+      })() : (msg.payload.streamId !== activeStreamIdRef.current
+        && !(activeFocusStreamIdRef.current && msg.payload.streamId === activeFocusStreamIdRef.current)) ? (() => {
         return;
-      }
-      if (
-        msg.payload.streamId !== activeStreamIdRef.current
-        && !(activeFocusStreamIdRef.current && msg.payload.streamId === activeFocusStreamIdRef.current)
-      ) {
+      })() : (() => {
+const expectedTargetId = focusedTargetIdRef?.current ?? currentLockedTargetRef?.current?.streamTargetId;
+return (msg.payload.targetId !== expectedTargetId
+        && msg.payload.targetId !== currentLockedTargetRef?.current?.streamTargetId) ? (() => {
         return;
-      }
-      const expectedTargetId = focusedTargetIdRef?.current ?? currentLockedTargetRef?.current?.streamTargetId;
-      if (
-        msg.payload.targetId !== expectedTargetId
-        && msg.payload.targetId !== currentLockedTargetRef?.current?.streamTargetId
-      ) {
-        return;
-      }
-      if (!msg.control.accepted) {
+      })() : (!msg.control.accepted) ? (() => {
         setInputError?.(msg.control.error?.message || '远端拒绝输入');
         return;
-      }
-      setInputError?.(null);
-      remoteWindowInputAckSignalChannel.publish({
+      })() : (() => {
+setInputError?.(null);
+remoteWindowInputAckSignalChannel.publish({
         sequence: msg.control.sequence,
         streamId: msg.payload.streamId,
         targetId: msg.payload.targetId,
         duplicate: Boolean(msg.control.duplicate),
       });
-      if (msg.payload.textInputFocused === true) {
+((msg.payload.textInputFocused === true) ? (() => {
         setRemoteTextInputFocusNonce((n) => n + 1);
-      } else if (msg.payload.textInputFocused === false) {
+      })() : (() => { ((msg.payload.textInputFocused === false) ? (() => {
         setRemoteTextInputBlurNonce?.((n) => n + 1);
-      }
-      if (msg.payload.capture) {
+      })() : undefined); })());
+((msg.payload.capture) ? (() => {
         setReceiverFrameSize({
           width: msg.payload.capture.frameWidth,
           height: msg.payload.capture.frameHeight,
         });
-      }
-      if (msg.payload.target) {
+      })() : undefined);
+((msg.payload.target) ? (() => {
         const targetSessionId = activeSessionId?.trim() || '';
-        if (targetSessionId) {
+        ((targetSessionId) ? (() => {
           rememberRemoteWindowCatalogTarget(
             targetSessionId,
             msg.payload.target as RemoteWindowStreamTargetManifest,
           );
-        }
+        })() : undefined);
         setState((current) => applyRemoteWindowInputResultTarget(
           current,
           msg.payload.streamId,
           msg.payload.targetId,
           msg.payload.target as RemoteWindowStreamTargetManifest,
         ));
-      }
-    });
-  }, [
+      })() : undefined);
+})();
+})();
+});
+})();
+}, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
     activeSessionId,

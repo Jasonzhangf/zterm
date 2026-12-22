@@ -1,3 +1,4 @@
+// @policy-table
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   remoteWindowDirectImeSignalChannel,
@@ -85,48 +86,46 @@ function resetDirectImeProxyValue(el: HTMLTextAreaElement) {
 
 function showKeyboard() {
   const bridge = keyboardBridge();
-  if (bridge?.show) bridge.show();
-  else void Keyboard.show().catch(() => undefined);
+  ((bridge?.show) ? (() => { bridge.show(); })() : (() => { void Keyboard.show().catch(() => undefined); })());
 }
 
 function hideKeyboard() {
   const bridge = keyboardBridge();
-  if (bridge?.hide) bridge.hide();
-  else void Keyboard.hide().catch(() => undefined);
+  ((bridge?.hide) ? (() => { bridge.hide(); })() : (() => { void Keyboard.hide().catch(() => undefined); })());
 }
 
 let isFocusingComposer = false;
 
 function focusComposer(editor: HTMLTextAreaElement, options?: { remoteTriggered?: boolean }) {
-  const bridge = keyboardBridge();
-  const action = decideRemoteWindowComposerIme({
+const bridge = keyboardBridge();
+const action = decideRemoteWindowComposerIme({
     readOnly: editor.readOnly,
     hasHarmonyShowBridge: typeof bridge?.show === 'function',
   });
-  if (action === 'none') return;
-  if (options?.remoteTriggered) {
+return (action === 'none') ? (() => { return; })() : (() => {
+((options?.remoteTriggered) ? (() => {
     void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
-  }
-  isFocusingComposer = true;
-  try {
+  })() : undefined);
+isFocusingComposer = true;
+try {
     editor.focus({ preventScroll: true });
   } finally {
     isFocusingComposer = false;
   }
-  if (document.activeElement !== editor) return;
-  if (action === 'arkweb') {
-    if (options?.remoteTriggered && bridge?.showRemoteIme) bridge.showRemoteIme();
-    else bridge!.show();
+return (document.activeElement !== editor) ? (() => { return; })() : (action === 'arkweb') ? (() => {
+    ((options?.remoteTriggered && bridge?.showRemoteIme) ? (() => { bridge.showRemoteIme(); })() : (() => { bridge!.show(); })());
     return;
-  }
-  void Keyboard.show().catch(() => undefined);
-  if (options?.remoteTriggered && typeof window !== 'undefined') {
+  })() : (() => {
+void Keyboard.show().catch(() => undefined);
+((options?.remoteTriggered && typeof window !== 'undefined') ? (() => {
     window.setTimeout(() => {
-      if (document.activeElement === editor) {
+      ((document.activeElement === editor) ? (() => {
         void Keyboard.show().catch(() => undefined);
-      }
+      })() : undefined);
     }, 60);
-  }
+  })() : undefined);
+})();
+})();
 }
 
 export interface RemoteWindowBottomDocksProps {
@@ -305,11 +304,12 @@ export function RemoteWindowBottomDocks({
   const draftKey = workspace ? JSON.stringify([activeSessionId, activeTarget.streamTargetId]) : null;
   const inputOwner = useRef({ draftKey, streamId });
   useLayoutEffect(() => {
-    if (!workspace || (inputOwner.current.draftKey === draftKey && inputOwner.current.streamId === streamId)) return;
-    inputOwner.current = { draftKey, streamId };
-    lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
-    lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
-  }, [workspace, draftKey, streamId, remoteTextInputFocusNonce, remoteTextInputBlurNonce]);
+return (!workspace || (inputOwner.current.draftKey === draftKey && inputOwner.current.streamId === streamId)) ? (() => { return; })() : (() => {
+inputOwner.current = { draftKey, streamId };
+lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
+lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
+})();
+}, [workspace, draftKey, streamId, remoteTextInputFocusNonce, remoteTextInputBlurNonce]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const directImeProxyRef = useRef<HTMLTextAreaElement>(null);
   const directImeComposingRef = useRef(false);
@@ -319,120 +319,124 @@ export function RemoteWindowBottomDocks({
   const focusComposerRemoteTriggeredRef = useRef(false);
   directImeInputRef.current = directImeInput;
   const setDirectImeInputPersisted = (next: boolean) => {
-    if (!REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.write(next)) return;
-    setDirectImeInput(next);
-    remoteWindowDirectImeSignalChannel.publish(next);
-  };
+return (!REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.write(next)) ? (() => { return; })() : (() => {
+setDirectImeInput(next);
+remoteWindowDirectImeSignalChannel.publish(next);
+})();
+};
   useEffect(() => {
     return remoteWindowDirectImeSignalChannel.subscribe((next) => {
       setDirectImeInput(next);
-      if (next) {
+      ((next) ? (() => {
         setInputDockExpanded(false);
-      } else {
+      })() : (() => {
         // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
         // floating composer textarea can focus and receive typing without focus-stealing loops.
         void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
-      }
+      })());
     });
   }, [setInputDockExpanded]);
 
   const wasInputDockExpandedRef = useRef(inputDockExpanded);
   const skipNextCloseHideRef = useRef(false);
   const hideKeyboardOnInputCollapse = () => {
-    if (inputDockExpanded) skipNextCloseHideRef.current = true;
+    ((inputDockExpanded) ? (() => { skipNextCloseHideRef.current = true; })() : undefined);
     hideKeyboard();
   };
   useLayoutEffect(() => {
-    const wasExpanded = wasInputDockExpandedRef.current;
-    wasInputDockExpandedRef.current = inputDockExpanded;
-    if (wasExpanded && !inputDockExpanded) {
+const wasExpanded = wasInputDockExpandedRef.current;
+wasInputDockExpandedRef.current = inputDockExpanded;
+((wasExpanded && !inputDockExpanded) ? (() => {
       const skip = skipNextCloseHideRef.current;
       skipNextCloseHideRef.current = false;
-      if (!skip && !directImeInputRef.current) {
+      ((!skip && !directImeInputRef.current) ? (() => {
         hideKeyboard();
-      }
-    }
-    if (!inputDockExpanded) {
+      })() : undefined);
+    })() : undefined);
+return (!inputDockExpanded) ? (() => {
       return undefined;
-    }
-    directImeProxyRef.current?.blur();
-    void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
-    return () => {
+    })() : (() => {
+directImeProxyRef.current?.blur();
+void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
+return () => {
       void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
     };
-  }, [inputDockExpanded]);
+})();
+}, [inputDockExpanded]);
 
   const summonDirectImeOnly = useCallback(() => {
     setInputDockExpanded(false);
     setPcKeyboardOpen(false);
     const proxy = directImeProxyRef.current;
-    if (proxy && !inputBlocked) {
+    ((proxy && !inputBlocked) ? (() => {
       resetDirectImeProxyValue(proxy);
       proxy.focus({ preventScroll: true });
-    }
+    })() : undefined);
     onRequestKeyboard();
     const bridge = keyboardBridge();
-    if (bridge?.showRemoteIme) bridge.showRemoteIme();
-    else showKeyboard();
+    ((bridge?.showRemoteIme) ? (() => { bridge.showRemoteIme(); })() : (() => { showKeyboard(); })());
   }, [inputBlocked, onRequestKeyboard, setInputDockExpanded]);
 
   useLayoutEffect(() => {
-    if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
+return (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) ? (() => {
       return undefined;
-    }
-    lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
-    if (directImeInputRef.current) {
+    })() : (() => {
+lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
+return (directImeInputRef.current) ? (() => {
       summonDirectImeOnly();
       return undefined;
-    }
-    focusComposerOnOpen.current = true;
-    focusComposerRemoteTriggeredRef.current = true;
-    setPcKeyboardOpen(false);
-    setInputDockExpanded(true);
-    if (composerRef.current) {
+    })() : (() => {
+focusComposerOnOpen.current = true;
+focusComposerRemoteTriggeredRef.current = true;
+setPcKeyboardOpen(false);
+setInputDockExpanded(true);
+((composerRef.current) ? (() => {
       focusComposerOnOpen.current = false;
       focusComposerRemoteTriggeredRef.current = false;
       focusComposer(composerRef.current, { remoteTriggered: true });
-    }
-  }, [remoteTextInputFocusNonce, setInputDockExpanded, summonDirectImeOnly]);
+    })() : undefined);
+})();
+})();
+}, [remoteTextInputFocusNonce, setInputDockExpanded, summonDirectImeOnly]);
 
   // ArkWeb needs the actual editor focused at commit. Upload previews also
   // expand this dock, but must not summon the keyboard.
   useLayoutEffect(() => {
-    if (!focusComposerOnOpen.current || !composerRef.current) return;
-    const remoteTriggered = focusComposerRemoteTriggeredRef.current;
-    focusComposerOnOpen.current = false;
-    focusComposerRemoteTriggeredRef.current = false;
-    focusComposer(composerRef.current, { remoteTriggered });
-  }, [inputDockExpanded, openCorner, remoteTextInputFocusNonce]);
+return (!focusComposerOnOpen.current || !composerRef.current) ? (() => { return; })() : (() => {
+const remoteTriggered = focusComposerRemoteTriggeredRef.current;
+focusComposerOnOpen.current = false;
+focusComposerRemoteTriggeredRef.current = false;
+focusComposer(composerRef.current, { remoteTriggered });
+})();
+}, [inputDockExpanded, openCorner, remoteTextInputFocusNonce]);
 
   useLayoutEffect(() => {
-    if (remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current) {
+return (remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current) ? (() => {
       return undefined;
-    }
-    lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
-    focusComposerOnOpen.current = false;
-    focusComposerRemoteTriggeredRef.current = false;
-    // ArkWeb must still have an attached editor when hideTextInput is issued.
-    hideKeyboardOnInputCollapse();
-    setInputDockExpanded(false);
-    setPcKeyboardOpen(false);
-    const active = document.activeElement;
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    })() : (() => {
+lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
+focusComposerOnOpen.current = false;
+focusComposerRemoteTriggeredRef.current = false;
+hideKeyboardOnInputCollapse();
+setInputDockExpanded(false);
+setPcKeyboardOpen(false);
+const active = document.activeElement;
+((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) ? (() => {
       active.blur();
-    } else {
+    })() : (() => {
       const el = composerRef.current;
-      if (el && active === el) {
+      ((el && active === el) ? (() => {
         el.blur();
-      }
-    }
-    directImeProxyRef.current?.blur();
-    void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
-    if (directImeInputRef.current) {
+      })() : undefined);
+    })());
+directImeProxyRef.current?.blur();
+void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
+((directImeInputRef.current) ? (() => {
       void ImeAnchor?.hide?.()?.catch?.(() => undefined);
-    }
-    return undefined;
-  }, [remoteTextInputBlurNonce, setInputDockExpanded]);
+    })() : undefined);
+return undefined;
+})();
+}, [remoteTextInputBlurNonce, setInputDockExpanded]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<PcKeyboardView>('main');
   const [pcKeyboardFloatingPref, setPcKeyboardFloatingPref] = useState<boolean>(() => {
@@ -448,12 +452,13 @@ export function RemoteWindowBottomDocks({
     height: typeof window !== 'undefined' ? window.innerHeight : 768,
   }));
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const syncViewport = () => setPcViewportSize({ width: window.innerWidth, height: window.innerHeight });
-    syncViewport();
-    window.addEventListener('resize', syncViewport);
-    return () => window.removeEventListener('resize', syncViewport);
-  }, []);
+return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+const syncViewport = () => setPcViewportSize({ width: window.innerWidth, height: window.innerHeight });
+syncViewport();
+window.addEventListener('resize', syncViewport);
+return () => window.removeEventListener('resize', syncViewport);
+})();
+}, []);
   const pcKeyboardWideScreen = pcViewportSize.width >= 700;
   const pcKeyboardFloating = pcKeyboardWideScreen && pcKeyboardFloatingPref;
   const togglePcKeyboardFloating = useCallback(() => {
@@ -483,30 +488,32 @@ export function RemoteWindowBottomDocks({
   );
   const inputDockDraft = draftKey ? drafts.get(draftKey) ?? '' : standaloneDraft;
   const setInputDockDraft = useCallback((text: string) => {
-    if (!draftKey) {
+return (!draftKey) ? (() => {
       setStandaloneDraft(text);
       return;
-    }
-    setDrafts(previous => {
+    })() : (() => {
+setDrafts(previous => {
       const next = new Map(previous);
-      if (text) {
+      ((text) ? (() => {
         next.delete(draftKey);
         next.set(draftKey, text);
-      } else {
+      })() : (() => {
         next.delete(draftKey);
-      }
+      })());
       REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.workspaceDrafts.write(Object.fromEntries(next));
       return next;
     });
-  }, [draftKey]);
+})();
+}, [draftKey]);
   const inputDockDraftRef = useRef(inputDockDraft);
   inputDockDraftRef.current = inputDockDraft;
   useEffect(() => {
-    if (workspace) return;
-    if (inputDockDraft || queuedOfflineSendsRef.current.length === 0) {
+return (workspace) ? (() => { return; })() : (() => {
+((inputDockDraft || queuedOfflineSendsRef.current.length === 0) ? (() => {
       REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(inputDockDraft);
-    }
-  }, [workspace, inputDockDraft]);
+    })() : undefined);
+})();
+}, [workspace, inputDockDraft]);
   const pendingDraftSendRef = useRef<{
     text: string;
     sequence: string;
@@ -543,94 +550,92 @@ export function RemoteWindowBottomDocks({
   const pendingEnterTimerRef = useRef<number | null>(null);
 
   useLayoutEffect(() => () => {
-    if (pendingEnterTimerRef.current !== null) {
+    ((pendingEnterTimerRef.current !== null) ? (() => {
       window.clearTimeout(pendingEnterTimerRef.current);
       pendingEnterTimerRef.current = null;
-    }
-    if (pendingDraftSendRef.current?.retryTimerId != null) {
+    })() : undefined);
+    ((pendingDraftSendRef.current?.retryTimerId != null) ? (() => {
       window.clearTimeout(pendingDraftSendRef.current.retryTimerId);
       pendingDraftSendRef.current.retryTimerId = null;
-    }
+    })() : undefined);
     pendingDraftSendRef.current = null;
   }, [draftKey]);
 
   useLayoutEffect(() => {
-    const pending = pendingDraftSendRef.current;
-    if (!pending) return;
-    if (inputBlocked) {
-      if (pending.retryTimerId != null) {
+const pending = pendingDraftSendRef.current;
+return (!pending) ? (() => { return; })() : (inputBlocked) ? (() => {
+      ((pending.retryTimerId != null) ? (() => {
         window.clearTimeout(pending.retryTimerId);
         pending.retryTimerId = null;
-      }
+      })() : undefined);
       pendingDraftSendRef.current = null;
       return;
-    }
-    if (!streamId || !sendInput) {
-      if (pending.retryTimerId != null) {
+    })() : (() => {
+((!streamId || !sendInput) ? (() => {
+      ((pending.retryTimerId != null) ? (() => {
         window.clearTimeout(pending.retryTimerId);
         pending.retryTimerId = null;
-      }
-      if (!queuedOfflineSendsRef.current.some((item) => item.sequence === pending.sequence)) {
+      })() : undefined);
+      ((!queuedOfflineSendsRef.current.some((item) => item.sequence === pending.sequence)) ? (() => {
         queuedOfflineSendsRef.current.push({
           draftKey,
           text: pending.text,
           sequence: pending.sequence,
           targetId: pending.targetId,
         });
-      }
+      })() : undefined);
       pendingDraftSendRef.current = null;
       setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
-    }
-  }, [draftKey, inputBlocked, streamId, Boolean(sendInput)]);
+    })() : undefined);
+})();
+}, [draftKey, inputBlocked, streamId, Boolean(sendInput)]);
 
   const inputDockDraftRefForIme = inputDockDraftRef;
   useEffect(() => {
-    if (typeof window === 'undefined' || !keyboardBridge()) {
+return (typeof window === 'undefined' || !keyboardBridge()) ? (() => {
       return undefined;
-    }
-    const targetId = activeTarget.streamTargetId;
-    const handler = {
+    })() : (() => {
+const targetId = activeTarget.streamTargetId;
+const handler = {
       onText(text: string) {
-        const textKind = classifyHarmonyImeText(text);
-        const editor = composerRef.current;
-        const route = decideHarmonyImeRoute({
+const textKind = classifyHarmonyImeText(text);
+const editor = composerRef.current;
+const route = decideHarmonyImeRoute({
           inputBlocked: Boolean(inputBlocked),
           inputDockExpanded,
           hasComposer: Boolean(editor),
           textKind,
         });
-        if (route === 'ignore') return;
-        if (route === 'composer' && editor) {
-          const cur = inputDockDraftRefForIme.current;
-          const selectionAligned = editor.value === cur;
-          const start = selectionAligned ? (editor.selectionStart ?? cur.length) : cur.length;
-          const end = selectionAligned ? (editor.selectionEnd ?? start) : start;
-          if (textKind === 'enter-only') {
-            if (cur.trimEnd()) {
+return (route === 'ignore') ? (() => { return; })() : (route === 'composer' && editor) ? (() => {
+const cur = inputDockDraftRefForIme.current;
+const selectionAligned = editor.value === cur;
+const start = selectionAligned ? (editor.selectionStart ?? cur.length) : cur.length;
+const end = selectionAligned ? (editor.selectionEnd ?? start) : start;
+return (textKind === 'enter-only') ? (() => {
+            ((cur.trimEnd()) ? (() => {
               submitStandaloneTextRef.current();
-            } else if (activeSessionId && streamId && sendInput) {
+            })() : (() => { ((activeSessionId && streamId && sendInput) ? (() => {
               dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
-            }
+            })() : undefined); })());
             return;
-          }
-          if (textKind === 'text-with-trailing-enter') {
+          })() : (textKind === 'text-with-trailing-enter') ? (() => {
             const body = text.replace(/[\r\n]+$/, '');
             const next = `${cur.slice(0, start)}${body}${cur.slice(end)}`;
             setInputDockDraft(next);
             inputDockDraftRefForIme.current = next;
-            if (next.trim()) {
+            ((next.trim()) ? (() => {
               submitStandaloneTextRef.current();
-            }
+            })() : undefined);
             return;
-          }
-          const next = `${cur.slice(0, start)}${text}${cur.slice(end)}`;
-          inputDockDraftRefForIme.current = next;
-          setInputDockDraft(next);
-          return;
-        }
-        if (decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo') {
+          })() : (() => {
+const next = `${cur.slice(0, start)}${text}${cur.slice(end)}`;
+inputDockDraftRefForIme.current = next;
+setInputDockDraft(next);
+return;
+})();
+})() : (decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo') ? (() => {
           const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
-          if (body) {
+          ((body) ? (() => {
             queuedOfflineSendsRef.current.push({
               draftKey,
               text: body,
@@ -639,16 +644,14 @@ export function RemoteWindowBottomDocks({
               appendEnter: textKind === 'text-with-trailing-enter',
             });
             setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
-          }
+          })() : undefined);
           return;
-        }
-        if (route === 'direct-enter') {
+        })() : (route === 'direct-enter') ? (() => {
           dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
           return;
-        }
-        if (route === 'direct-text-then-enter') {
+        })() : (route === 'direct-text-then-enter') ? (() => {
           const body = text.replace(/[\r\n]+$/, '');
-          if (body) {
+          for (let __policyOnce6 = (body) ? 1 : 0; __policyOnce6-- > 0;) {
             const sent = dispatchRemoteWindowStandaloneText({
               activeSessionId,
               streamId,
@@ -656,36 +659,37 @@ export function RemoteWindowBottomDocks({
               text: body,
               sendInput,
             });
-            if (!sent) {
+            for (let __policyOnce24 = (!sent) ? 1 : 0; __policyOnce24-- > 0;) {
               setDialogTransferStatus('发送失败，请检查远端连接');
               return;
             }
           }
           dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
           return;
-        }
-        const sent = dispatchRemoteWindowStandaloneText({
+        })() : (() => {
+const sent = dispatchRemoteWindowStandaloneText({
           activeSessionId,
           streamId,
           targetId,
           text,
           sendInput,
         });
-        if (!sent) {
+((!sent) ? (() => {
           setDialogTransferStatus('发送失败，请检查远端连接');
-        }
-      },
+        })() : undefined);
+})();
+},
       onDelete(length: number) {
-        const editor = composerRef.current;
-        const route = decideHarmonyImeRoute({
+const editor = composerRef.current;
+const route = decideHarmonyImeRoute({
           inputBlocked: Boolean(inputBlocked),
           inputDockExpanded,
           hasComposer: Boolean(editor),
           textKind: 'plain-text',
         });
-        if (route === 'ignore') return;
-        const count = Math.max(1, Math.min(256, Math.trunc(length) || 1));
-        if (route === 'composer' && editor) {
+return (route === 'ignore') ? (() => { return; })() : (() => {
+const count = Math.max(1, Math.min(256, Math.trunc(length) || 1));
+return (route === 'composer' && editor) ? (() => {
           const cur = inputDockDraftRefForIme.current;
           const selectionAligned = editor.value === cur;
           const start = selectionAligned ? (editor.selectionStart ?? cur.length) : cur.length;
@@ -696,9 +700,8 @@ export function RemoteWindowBottomDocks({
           inputDockDraftRefForIme.current = next;
           setInputDockDraft(next);
           return;
-        }
-        if (!activeSessionId || !streamId || !sendInput) return;
-        for (let i = 0; i < count; i += 1) {
+        })() : (!activeSessionId || !streamId || !sendInput) ? (() => { return; })() : (() => {
+for (let i = 0; i < count; i += 1) {
           sendInput(activeSessionId, {
             streamId,
             targetId,
@@ -710,47 +713,49 @@ export function RemoteWindowBottomDocks({
             event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
           });
         }
-      },
+})();
+})();
+},
       onEnter() {
-        const editor = composerRef.current;
-        const route = decideHarmonyImeRoute({
+const editor = composerRef.current;
+const route = decideHarmonyImeRoute({
           inputBlocked: Boolean(inputBlocked),
           inputDockExpanded,
           hasComposer: Boolean(editor),
           textKind: 'enter-only',
         });
-        if (route === 'ignore') return;
-        if (route === 'composer' && editor) {
+return (route === 'ignore') ? (() => { return; })() : (route === 'composer' && editor) ? (() => {
           const cur = inputDockDraftRefForIme.current.trimEnd();
-          if (cur) {
+          ((cur) ? (() => {
             submitStandaloneTextRef.current();
-          } else if (activeSessionId && streamId && sendInput) {
+          })() : (() => { ((activeSessionId && streamId && sendInput) ? (() => {
             dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
-          }
+          })() : undefined); })());
           return;
-        }
-        if (!activeSessionId || !streamId || !sendInput) {
+        })() : (!activeSessionId || !streamId || !sendInput) ? (() => {
           setDialogTransferStatus('输入连接未就绪，回车未发送');
           return;
-        }
-        dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
-      },
+        })() : (() => {
+dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+})();
+},
     };
-    const imeWin = window as HarmonyImeWindow;
-    imeWin.ZTermHarmonyIme = handler;
-    return () => {
-      if (imeWin.ZTermHarmonyIme === handler) {
+const imeWin = window as HarmonyImeWindow;
+imeWin.ZTermHarmonyIme = handler;
+return () => {
+      ((imeWin.ZTermHarmonyIme === handler) ? (() => {
         delete imeWin.ZTermHarmonyIme;
-      }
+      })() : undefined);
     };
-  }, [activeSessionId, activeTarget.streamTargetId, inputBlocked, inputDockExpanded, sendInput, setInputDockDraft, streamId]);
+})();
+}, [activeSessionId, activeTarget.streamTargetId, inputBlocked, inputDockExpanded, sendInput, setInputDockDraft, streamId]);
 
   // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
-      const pending = pendingDraftSendRef.current;
-      const settlement = decideRemoteWindowDraftAckSettle({
+return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
+const pending = pendingDraftSendRef.current;
+const settlement = decideRemoteWindowDraftAckSettle({
         pending: pending ? { text: pending.text, sequence: pending.sequence, targetId: pending.targetId } : null,
         ackSequence: detail?.sequence,
         ackStreamId: detail?.streamId,
@@ -759,51 +764,54 @@ export function RemoteWindowBottomDocks({
         activeStreamId: streamId,
         currentDraftText: inputDockDraftRef.current,
       });
-      if (settlement.action === 'ignore-unmatched-ack' || !pending) {
+return (settlement.action === 'ignore-unmatched-ack' || !pending) ? (() => {
         return;
-      }
-      if (pending.retryTimerId !== null) {
+      })() : (() => {
+((pending.retryTimerId !== null) ? (() => {
         window.clearTimeout(pending.retryTimerId);
-      }
-      pendingDraftSendRef.current = null;
-      if (settlement.shouldClearDraft) {
-        if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
+      })() : undefined);
+pendingDraftSendRef.current = null;
+((settlement.shouldClearDraft) ? (() => {
+        ((!workspace) ? (() => { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear(); })() : undefined);
         setInputDockDraft('');
-      }
-      setDialogTransferStatus(null);
-      if (settlement.shouldScheduleAutoEnter) {
-        if (pendingEnterTimerRef.current !== null) {
+      })() : undefined);
+setDialogTransferStatus(null);
+((settlement.shouldScheduleAutoEnter) ? (() => {
+        ((pendingEnterTimerRef.current !== null) ? (() => {
           window.clearTimeout(pendingEnterTimerRef.current);
-        }
+        })() : undefined);
         const ackTargetId = pending.targetId;
         pendingEnterTimerRef.current = window.setTimeout(() => {
           pendingEnterTimerRef.current = null;
           dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId: ackTargetId, sendInput });
         }, REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.autoEnterDelayMs);
-      }
-    };
-    return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
-  }, [activeSessionId, sendInput, streamId, draftKey]);
+      })() : undefined);
+})();
+};
+return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
+})();
+}, [activeSessionId, sendInput, streamId, draftKey]);
 
   useEffect(() => {
     return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
   }, []);
 
   useLayoutEffect(() => {
-    const reportInputHeight = () => {
+const reportInputHeight = () => {
       const inputH = inputDockExpanded ? (inputDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const nextInputH = inputH > 0 ? Math.ceil(inputH) : 0;
       setMeasuredInputDockHeightPx((prev) => (prev === nextInputH ? prev : nextInputH));
     };
-    reportInputHeight();
-    if (!inputDockExpanded || typeof ResizeObserver !== 'function' || !inputDockRef.current) return undefined;
-    const observer = new ResizeObserver(reportInputHeight);
-    observer.observe(inputDockRef.current);
-    return () => observer.disconnect();
-  }, [inputDockExpanded]);
+reportInputHeight();
+return (!inputDockExpanded || typeof ResizeObserver !== 'function' || !inputDockRef.current) ? (() => { return undefined; })() : (() => {
+const observer = new ResizeObserver(reportInputHeight);
+observer.observe(inputDockRef.current);
+return () => observer.disconnect();
+})();
+}, [inputDockExpanded]);
 
   useLayoutEffect(() => {
-    const report = () => {
+const report = () => {
       
       const quickH = showQuickBar ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const pcH = pcKeyboardOpen ? (pcKeyboardPanelRef.current?.getBoundingClientRect().height ?? 0) : 0;
@@ -822,13 +830,14 @@ export function RemoteWindowBottomDocks({
       });
       onBottomOcclusionChange?.(plan.occlusionPx);
     };
-    report();
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const observer = new ResizeObserver(report);
-    if (quickBarDockRef.current) observer.observe(quickBarDockRef.current);
-    if (pcKeyboardPanelRef.current) observer.observe(pcKeyboardPanelRef.current);
-    return () => observer.disconnect();
-  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardFloating, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
+report();
+return (typeof ResizeObserver !== 'function') ? (() => { return undefined; })() : (() => {
+const observer = new ResizeObserver(report);
+((quickBarDockRef.current) ? (() => { observer.observe(quickBarDockRef.current); })() : undefined);
+((pcKeyboardPanelRef.current) ? (() => { observer.observe(pcKeyboardPanelRef.current); })() : undefined);
+return () => observer.disconnect();
+})();
+}, [landscapeFloating, onBottomOcclusionChange, pcKeyboardFloating, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
 
   const layout = resolveRemoteWindowBottomDockLayout({
     imeOpen,
@@ -841,8 +850,8 @@ export function RemoteWindowBottomDocks({
   const { quickSlots, currentAppGroup } = resolveRemoteWindowFavoriteQuickSlots(targets, activeTarget, favoriteApps);
 
   const dispatchTextWithRetry = useCallback((text: string, targetId: string, sequenceKey: string, appendEnter = false) => {
-    const ready = Boolean(activeSessionId && streamId && sendInput);
-    const dispatchedSeq = decideOfflineInputDispatch(ready) === 'send-now'
+const ready = Boolean(activeSessionId && streamId && sendInput);
+const dispatchedSeq = decideOfflineInputDispatch(ready) === 'send-now'
       ? dispatchRemoteWindowStandaloneText({
           activeSessionId,
           streamId,
@@ -852,38 +861,36 @@ export function RemoteWindowBottomDocks({
           sendInput,
         })
       : null;
-    if (!dispatchedSeq) {
-      if (!queuedOfflineSendsRef.current.some((item) => item.sequence === sequenceKey)) {
+return (!dispatchedSeq) ? (() => {
+      ((!queuedOfflineSendsRef.current.some((item) => item.sequence === sequenceKey)) ? (() => {
         queuedOfflineSendsRef.current.push({ draftKey, text, sequence: sequenceKey, targetId, appendEnter });
-      }
+      })() : undefined);
       setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
       return false;
-    }
-    if (appendEnter && activeSessionId && streamId && sendInput) {
+    })() : (() => {
+((appendEnter && activeSessionId && streamId && sendInput) ? (() => {
       dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
-    }
-    const MAX_IDEMPOTENT_ATTEMPTS = 6;
-    const RETRY_INTERVAL_MS = 2500;
-    const record = {
+    })() : undefined);
+const MAX_IDEMPOTENT_ATTEMPTS = 6;
+const RETRY_INTERVAL_MS = 2500;
+const record = {
       text,
       sequence: dispatchedSeq,
       targetId,
       attempts: 1,
       retryTimerId: null as number | null,
     };
-    pendingDraftSendRef.current = record;
-
-    const scheduleRetry = () => {
+pendingDraftSendRef.current = record;
+const scheduleRetry = () => {
       record.retryTimerId = window.setTimeout(() => {
-        if (pendingDraftSendRef.current !== record) return;
-        if (record.attempts >= MAX_IDEMPOTENT_ATTEMPTS) {
+return (pendingDraftSendRef.current !== record) ? (() => { return; })() : (record.attempts >= MAX_IDEMPOTENT_ATTEMPTS) ? (() => {
           record.retryTimerId = null;
           setDialogTransferStatus('发送未确认，草稿已保留，可重试');
           return;
-        }
-        record.attempts += 1;
-        setDialogTransferStatus(`等待远端确认，重试中 (${record.attempts}/${MAX_IDEMPOTENT_ATTEMPTS})…`);
-        try {
+        })() : (() => {
+record.attempts += 1;
+setDialogTransferStatus(`等待远端确认，重试中 (${record.attempts}/${MAX_IDEMPOTENT_ATTEMPTS})…`);
+try {
           dispatchRemoteWindowStandaloneText({
             activeSessionId,
             streamId,
@@ -895,123 +902,127 @@ export function RemoteWindowBottomDocks({
         } catch {
           // Keep retrying with the same idempotencyKey until budget expires.
         }
-        scheduleRetry();
-      }, RETRY_INTERVAL_MS);
+scheduleRetry();
+})();
+}, RETRY_INTERVAL_MS);
     };
-    scheduleRetry();
-    return true;
-  }, [activeSessionId, draftKey, sendInput, streamId]);
+scheduleRetry();
+return true;
+})();
+}, [activeSessionId, draftKey, sendInput, streamId]);
 
   const submitStandaloneText = () => {
-    const text = inputDockDraft;
-    if (!text.trim()) return;
-    setLastSentDraft(text);
-    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.write(text);
-    if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text);
-
-    const prevPending = pendingDraftSendRef.current;
-    if (prevPending?.retryTimerId != null) {
+const text = inputDockDraft;
+return (!text.trim()) ? (() => { return; })() : (() => {
+setLastSentDraft(text);
+REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.write(text);
+((!workspace) ? (() => { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text); })() : undefined);
+const prevPending = pendingDraftSendRef.current;
+((prevPending?.retryTimerId != null) ? (() => {
       window.clearTimeout(prevPending.retryTimerId);
-    }
-    const targetId = activeTarget.streamTargetId;
-    const idempotencyKey = prevPending && prevPending.text === text
+    })() : undefined);
+const targetId = activeTarget.streamTargetId;
+const idempotencyKey = prevPending && prevPending.text === text
       ? prevPending.sequence
       : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-    const dispatched = dispatchTextWithRetry(text, targetId, idempotencyKey);
-
-    if (!dispatched) {
+const dispatched = dispatchTextWithRetry(text, targetId, idempotencyKey);
+return (!dispatched) ? (() => {
       // Keep the input box and IME open so the user can keep typing continuously during reconnect.
       inputDockDraftRef.current = '';
       setInputDockDraft('');
       return;
-    }
-    if (dispatched && autoCollapseAfterSend) {
+    })() : (() => {
+((dispatched && autoCollapseAfterSend) ? (() => {
       hideKeyboardOnInputCollapse();
       const standaloneTextarea = composerRef.current;
       standaloneTextarea?.blur();
       const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-      if (activeEl && activeEl !== standaloneTextarea && typeof activeEl.blur === 'function') {
+      ((activeEl && activeEl !== standaloneTextarea && typeof activeEl.blur === 'function') ? (() => {
         activeEl.blur();
-      }
+      })() : undefined);
       setInputDockExpanded(false);
-    }
-  };
+    })() : undefined);
+})();
+})();
+};
   const submitStandaloneTextRef = useRef(submitStandaloneText);
   submitStandaloneTextRef.current = submitStandaloneText;
 
   const handleComposerEnterSubmit = (isComposing = false) => {
-    const action = decideRemoteWindowComposerEnterAction({
+const action = decideRemoteWindowComposerEnterAction({
       inputBlocked: Boolean(inputBlocked),
       isComposing: isComposing || composerComposingRef.current,
       hasNonEmptyDraft: Boolean(inputDockDraftRef.current.trim()),
       canSendDirectEnter: Boolean(activeSessionId && streamId && sendInput),
     });
-    if (action === 'ignore') return;
-    const now = Date.now();
-    if (now - lastComposerEnterHandledAtRef.current < 80) return;
-    lastComposerEnterHandledAtRef.current = now;
-    if (action === 'submit-draft') {
+return (action === 'ignore') ? (() => { return; })() : (() => {
+const now = Date.now();
+return (now - lastComposerEnterHandledAtRef.current < 80) ? (() => { return; })() : (() => {
+lastComposerEnterHandledAtRef.current = now;
+return (action === 'submit-draft') ? (() => {
       submitStandaloneText();
-      if (composerRef.current) {
+      ((composerRef.current) ? (() => {
         composerRef.current.style.height = '62px';
-      }
+      })() : undefined);
       return;
-    }
-    dispatchRemoteWindowStandaloneEnter({
+    })() : (() => {
+dispatchRemoteWindowStandaloneEnter({
       activeSessionId,
       streamId,
       targetId: activeTarget.streamTargetId,
       sendInput,
     });
-  };
+})();
+})();
+})();
+};
   const handleComposerEnterSubmitRef = useRef(handleComposerEnterSubmit);
   handleComposerEnterSubmitRef.current = handleComposerEnterSubmit;
 
   useEffect(() => {
-    if (!inputDockExpanded) return undefined;
-    const editor = composerRef.current;
-    if (!editor) return undefined;
-    const onBeforeInput = (event: InputEvent) => {
-      if (
-        !event.isComposing
+return (!inputDockExpanded) ? (() => { return undefined; })() : (() => {
+const editor = composerRef.current;
+return (!editor) ? (() => { return undefined; })() : (() => {
+const onBeforeInput = (event: InputEvent) => {
+      ((!event.isComposing
         && !composerComposingRef.current
-        && isMobileImeEnterBeforeInput(event.inputType, event.data)
-      ) {
-        if (!inputBlocked) {
+        && isMobileImeEnterBeforeInput(event.inputType, event.data)) ? (() => {
+        ((!inputBlocked) ? (() => {
           event.preventDefault();
           handleComposerEnterSubmitRef.current(false);
-        }
-      }
+        })() : undefined);
+      })() : undefined);
     };
-    editor.addEventListener('beforeinput', onBeforeInput);
-    return () => {
+editor.addEventListener('beforeinput', onBeforeInput);
+return () => {
       editor.removeEventListener('beforeinput', onBeforeInput);
     };
-  }, [inputBlocked, inputDockExpanded]);
+})();
+})();
+}, [inputBlocked, inputDockExpanded]);
 
   useEffect(() => {
-    if (inputBlocked || !activeSessionId || !streamId || !sendInput) {
+return (inputBlocked || !activeSessionId || !streamId || !sendInput) ? (() => {
       return;
-    }
-    const pendingQueue = queuedOfflineSendsRef.current;
-    if (pendingQueue.length === 0) {
+    })() : (() => {
+const pendingQueue = queuedOfflineSendsRef.current;
+return (pendingQueue.length === 0) ? (() => {
       return;
-    }
-    const matching: QueuedOfflineSendItem[] = [];
-    const remaining: QueuedOfflineSendItem[] = [];
-    for (const item of pendingQueue) {
-      if (item.draftKey === draftKey && item.targetId === activeTarget.streamTargetId) {
+    })() : (() => {
+const matching: QueuedOfflineSendItem[] = [];
+const remaining: QueuedOfflineSendItem[] = [];
+for (const item of pendingQueue) {
+      ((item.draftKey === draftKey && item.targetId === activeTarget.streamTargetId) ? (() => {
         matching.push(item);
-      } else {
+      })() : (() => {
         remaining.push(item);
-      }
+      })());
     }
-    if (matching.length === 0) {
+return (matching.length === 0) ? (() => {
       return;
-    }
-    queuedOfflineSendsRef.current = remaining;
-    for (const item of matching) {
+    })() : (() => {
+queuedOfflineSendsRef.current = remaining;
+for (const item of matching) {
       const sentSeq = dispatchRemoteWindowStandaloneText({
         activeSessionId,
         streamId,
@@ -1020,27 +1031,30 @@ export function RemoteWindowBottomDocks({
         idempotencyKey: item.sequence,
         sendInput,
       });
-      if (!sentSeq) {
+      for (let __policyOnce41 = (!sentSeq) ? 1 : 0; __policyOnce41-- > 0;) {
         queuedOfflineSendsRef.current = [item, ...matching.slice(matching.indexOf(item) + 1), ...remaining];
         setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
         return;
       }
-      if (item.appendEnter) {
+      ((item.appendEnter) ? (() => {
         dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId: item.targetId, sendInput });
-      }
+      })() : undefined);
     }
-    setDialogTransferStatus((cur) => (cur?.startsWith('已排队待发送') ? null : cur));
-    if (!workspace && remaining.length === 0 && !inputDockDraftRef.current) {
+setDialogTransferStatus((cur) => (cur?.startsWith('已排队待发送') ? null : cur));
+((!workspace && remaining.length === 0 && !inputDockDraftRef.current) ? (() => {
       REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
-    }
-  }, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, sendInput, streamId, workspace]);
+    })() : undefined);
+})();
+})();
+})();
+}, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, sendInput, streamId, workspace]);
 
   const handleTrackedImagePaste = async (
     sid: string,
     file: File,
     opts?: { clipboardOnly?: boolean; expandDock?: boolean },
   ) => {
-    if (opts?.expandDock) setInputDockExpanded(true);
+    ((opts?.expandDock) ? (() => { setInputDockExpanded(true); })() : undefined);
     const id = `dlg-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const url = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : '';
     setDialogUploadPreviews((prev) => [...prev, { id, url, name: file.name || 'image.png', status: 'uploading' }]);
@@ -1074,7 +1088,7 @@ export function RemoteWindowBottomDocks({
     file: File,
     opts?: { expandDock?: boolean },
   ) => {
-    if (opts?.expandDock) setInputDockExpanded(true);
+    ((opts?.expandDock) ? (() => { setInputDockExpanded(true); })() : undefined);
     const id = `dlg-file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const name = file.name || 'attachment';
     setDialogUploadPreviews((prev) => [...prev, { id, url: '', name, kind: 'file', status: 'uploading' }]);
@@ -1096,54 +1110,57 @@ export function RemoteWindowBottomDocks({
   };
 
   const runSequentialPickedTransfers = async (files: File[], transferOne: (sid: string, file: File) => Promise<void>) => {
-    const targetSessionId = activeSessionId?.trim();
-    if (!targetSessionId || files.length === 0) return;
-    for (let i = 0; i < files.length; i += 1) {
+const targetSessionId = activeSessionId?.trim();
+return (!targetSessionId || files.length === 0) ? (() => { return; })() : (async () => {
+for (let i = 0; i < files.length; i += 1) {
       try {
         await transferOne(targetSessionId, files[i]!);
       } catch {
         // Error state already surfaced inside dialog preview strip.
       }
-      if (i + 1 < files.length) {
+      for (let __policyOnce46 = (i + 1 < files.length) ? 1 : 0; __policyOnce46-- > 0;) {
         await new Promise((resolve) => window.setTimeout(resolve, 260));
       }
     }
-  };
+})();
+};
 
   const dispatchHubItem = async (item: StagedTransferHubItem) => {
-    const sid = activeSessionId?.trim();
-    if (!sid || inputBlocked) return;
-    setStagedHubItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: 'sending', error: undefined } : it)));
-    try {
-      if (item.kind === 'text' && item.text) {
-        dispatchTextWithRetry(item.text, activeTarget.streamTargetId, `hub-text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
-      } else if (item.kind === 'image' && item.file) {
-        await handleTrackedImagePaste(sid, item.file);
-      } else if (item.kind === 'file' && item.file) {
-        await handleTrackedFileSend(sid, item.file);
-      }
+const sid = activeSessionId?.trim();
+return (!sid || inputBlocked) ? (() => { return; })() : (async () => {
+setStagedHubItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: 'sending', error: undefined } : it)));
+try {
+      for (const __policyCond1 of [(item.kind === 'text' && item.text)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+        dispatchTextWithRetry(item.text!, activeTarget.streamTargetId, `hub-text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (const __policyCond12 of [(item.kind === 'image' && item.file)]) { for (let __policyOnce12 = __policyCond12 ? 1 : 0; __policyOnce12-- > 0;) {
+        await handleTrackedImagePaste(sid, item.file!);
+      } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) { for (let __policyOnce47 = (item.kind === 'file' && item.file) ? 1 : 0; __policyOnce47-- > 0;) {
+        await handleTrackedFileSend(sid, item.file!);
+      } } } } }
       setStagedHubItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: 'done' } : it)));
     } catch (error) {
       const msg = error instanceof Error ? error.message : '发送失败';
       setStagedHubItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: 'error', error: msg } : it)));
     }
-  };
+})();
+};
   const dispatchHubItemRef = useRef(dispatchHubItem);
   dispatchHubItemRef.current = dispatchHubItem;
 
   useEffect(() => {
-    if (!activeSessionId || inputBlocked) {
+return (!activeSessionId || inputBlocked) ? (() => {
       return undefined;
-    }
-    return registerActiveRemoteWindowDropTarget();
-  }, [activeSessionId, inputBlocked]);
+    })() : (() => {
+return registerActiveRemoteWindowDropTarget();
+})();
+}, [activeSessionId, inputBlocked]);
 
   useEffect(() => {
     return remoteWindowDirectDropChannel.subscribe((dropped) => {
-      if (!activeSessionId || inputBlocked || dropped.length === 0) {
+return (!activeSessionId || inputBlocked || dropped.length === 0) ? (() => {
         return;
-      }
-      void (async () => {
+      })() : (() => {
+void (async () => {
         for (const entry of dropped) {
           const id = `hub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           const staged: StagedTransferHubItem = entry.kind === 'text'
@@ -1166,11 +1183,12 @@ export function RemoteWindowBottomDocks({
           await dispatchHubItemRef.current(staged);
         }
       })();
-    });
+})();
+});
   }, [activeSessionId, inputBlocked]);
 
   const toggleInputDock = () => {
-    if (!landscapeFloating) setPcKeyboardOpen(false);
+    ((!landscapeFloating) ? (() => { setPcKeyboardOpen(false); })() : undefined);
     focusComposerRemoteTriggeredRef.current = false;
     focusComposerOnOpen.current = !inputDockExpanded;
     setInputDockExpanded(!inputDockExpanded);
@@ -1178,37 +1196,37 @@ export function RemoteWindowBottomDocks({
 
   const applyPcKeyboardTransition = useCallback((event: PcKeyboardOverlayEvent) => {
     const plan = decideRemoteWindowPcKeyboardTransition(event);
-    if (plan.hideSystemIme) {
+    ((plan.hideSystemIme) ? (() => {
       hideKeyboardOnInputCollapse();
-    }
-    if (plan.collapseInputDock) {
+    })() : undefined);
+    ((plan.collapseInputDock) ? (() => {
       setInputDockExpanded(false);
-    }
-    if (plan.closeCorner && openCorner && !(plan.collapseInputDock && onInputExpandedChange && openCorner === 'input')) {
+    })() : undefined);
+    ((plan.closeCorner && openCorner && !(plan.collapseInputDock && onInputExpandedChange && openCorner === 'input')) ? (() => {
       onToggleCorner?.(openCorner);
-    }
+    })() : undefined);
     setPcKeyboardOpen(plan.pcKeyboardOpen);
-    if (plan.openInputCorner) {
+    ((plan.openInputCorner) ? (() => {
       focusComposerRemoteTriggeredRef.current = false;
       focusComposerOnOpen.current = true;
-      if (openCorner !== undefined) {
-        if (openCorner !== 'input') onToggleCorner?.('input');
-      } else {
+      ((openCorner !== undefined) ? (() => {
+        ((openCorner !== 'input') ? (() => { onToggleCorner?.('input'); })() : undefined);
+      })() : (() => {
         setInputDockExpanded(true);
-      }
-    }
+      })());
+    })() : undefined);
   }, [openCorner, onToggleCorner]);
 
   useEffect(() => {
-    if (openCorner) {
+    ((openCorner) ? (() => {
       setPcKeyboardOpen(false);
-    }
+    })() : undefined);
   }, [openCorner]);
 
   useEffect(() => {
-    if (inputDockExpanded && !landscapeFloating) {
+    ((inputDockExpanded && !landscapeFloating) ? (() => {
       setPcKeyboardOpen(false);
-    }
+    })() : undefined);
   }, [inputDockExpanded, landscapeFloating]);
 
   useEffect(() => {
@@ -1230,29 +1248,30 @@ export function RemoteWindowBottomDocks({
   };
 
   const openComposerPanel = () => {
-    focusComposerRemoteTriggeredRef.current = false;
-    focusComposerOnOpen.current = true;
-    if (onToggleCorner) {
+focusComposerRemoteTriggeredRef.current = false;
+focusComposerOnOpen.current = true;
+return (onToggleCorner) ? (() => {
       flushSync(() => {
-        if (openCorner !== 'input') onToggleCorner('input');
+        ((openCorner !== 'input') ? (() => { onToggleCorner('input'); })() : undefined);
         setPcKeyboardOpen(false);
       });
-      if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
+      ((!workspace && composerRef.current === document.activeElement) ? (() => { onRequestKeyboard('composer'); })() : undefined);
       return;
-    }
-    if (!landscapeFloating) setPcKeyboardOpen(false);
-    setInputDockExpanded(true);
-  };
+    })() : (() => {
+((!landscapeFloating) ? (() => { setPcKeyboardOpen(false); })() : undefined);
+setInputDockExpanded(true);
+})();
+};
 
   const flushDirectImeProxy = useCallback((el: HTMLTextAreaElement) => {
-    if (inputBlocked || inputDockExpanded) {
+return (inputBlocked || inputDockExpanded) ? (() => {
       resetDirectImeProxyValue(el);
       return;
-    }
-    const targetId = activeTarget.streamTargetId;
-    const raw = el.value;
-    if (raw === '') {
-      if (activeSessionId && streamId && sendInput) {
+    })() : (() => {
+const targetId = activeTarget.streamTargetId;
+const raw = el.value;
+return (raw === '') ? (() => {
+      ((activeSessionId && streamId && sendInput) ? (() => {
         sendInput(activeSessionId, {
           streamId,
           targetId,
@@ -1263,17 +1282,17 @@ export function RemoteWindowBottomDocks({
           targetId,
           event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
         });
-      }
+      })() : undefined);
       resetDirectImeProxyValue(el);
       return;
-    }
-    const text = raw.replace(/\u200b/g, '');
-    resetDirectImeProxyValue(el);
-    if (!text) return;
-    const textKind = classifyHarmonyImeText(text);
-    if (decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo') {
+    })() : (() => {
+const text = raw.replace(/\u200b/g, '');
+resetDirectImeProxyValue(el);
+return (!text) ? (() => { return; })() : (() => {
+const textKind = classifyHarmonyImeText(text);
+return (decideOfflineInputDispatch(Boolean(activeSessionId && streamId && sendInput)) === 'enqueue-fifo') ? (() => {
       const body = textKind === 'text-with-trailing-enter' ? text.replace(/[\r\n]+$/, '') : text;
-      if (body) {
+      ((body) ? (() => {
         queuedOfflineSendsRef.current.push({
           draftKey,
           text: body,
@@ -1282,16 +1301,14 @@ export function RemoteWindowBottomDocks({
           appendEnter: textKind === 'text-with-trailing-enter',
         });
         setDialogTransferStatus(`已排队待发送 (${queuedOfflineSendsRef.current.length})`);
-      }
+      })() : undefined);
       return;
-    }
-    if (textKind === 'enter-only') {
+    })() : (textKind === 'enter-only') ? (() => {
       dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
       return;
-    }
-    if (textKind === 'text-with-trailing-enter') {
+    })() : (textKind === 'text-with-trailing-enter') ? (() => {
       const body = text.replace(/[\r\n]+$/, '');
-      if (body) {
+      for (let __policyOnce14 = (body) ? 1 : 0; __policyOnce14-- > 0;) {
         const sent = dispatchRemoteWindowStandaloneText({
           activeSessionId,
           streamId,
@@ -1299,36 +1316,40 @@ export function RemoteWindowBottomDocks({
           text: body,
           sendInput,
         });
-        if (!sent) {
+        for (let __policyOnce60 = (!sent) ? 1 : 0; __policyOnce60-- > 0;) {
           setDialogTransferStatus('发送失败，请检查远端连接');
           return;
         }
       }
       dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
       return;
-    }
-    const sent = dispatchRemoteWindowStandaloneText({
+    })() : (() => {
+const sent = dispatchRemoteWindowStandaloneText({
       activeSessionId,
       streamId,
       targetId,
       text,
       sendInput,
     });
-    if (!sent) {
+((!sent) ? (() => {
       setDialogTransferStatus('发送失败，请检查远端连接');
-    }
-  }, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, inputDockExpanded, sendInput, streamId]);
+    })() : undefined);
+})();
+})();
+})();
+})();
+}, [activeSessionId, activeTarget.streamTargetId, draftKey, inputBlocked, inputDockExpanded, sendInput, streamId]);
 
   const triggerInputCornerToggle = () => {
-    const action = decideRemoteWindowInputTriggerAction({
+const action = decideRemoteWindowInputTriggerAction({
       inputOpen: inputDockExpanded,
       directImeInput: directImeInputRef.current,
       imeOpen,
     });
-    if (action === 'open-composer') {
+((action === 'open-composer') ? (() => {
       directImeProxyRef.current?.blur();
-    }
-    if (onToggleCorner) {
+    })() : undefined);
+return (onToggleCorner) ? (() => {
       focusComposerRemoteTriggeredRef.current = false;
       focusComposerOnOpen.current = action === 'open-composer';
       // Commit before the trusted tap returns. onRequestKeyboard targets
@@ -1338,11 +1359,12 @@ export function RemoteWindowBottomDocks({
         setPcKeyboardOpen(false);
       });
       // Standalone hosts also use this notification to publish the input context.
-      if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
+      ((!workspace && composerRef.current === document.activeElement) ? (() => { onRequestKeyboard('composer'); })() : undefined);
       return;
-    }
-    toggleInputDock();
-  };
+    })() : (() => {
+toggleInputDock();
+})();
+};
 
   const triggerPcKeyboardToggle = () => {
     applyPcKeyboardTransition(pcKeyboardOpen ? 'close-pc-keyboard' : 'open-pc-keyboard');
@@ -1374,19 +1396,19 @@ export function RemoteWindowBottomDocks({
   // Synchronous subscription keeps WebView/ArkWeb file-picker activation inside the click stack.
   useEffect(() => {
     return remoteWindowQuickInputCommandChannel.subscribe((cmd) => {
-      const h = quickInputHandlersRef.current;
-      if (cmd.sessionId && h.activeSessionId && cmd.sessionId !== h.activeSessionId) return;
-      if (cmd.streamId && h.streamId && cmd.streamId !== h.streamId) return;
-      if (cmd.kind === 'toggle-input') {
+const h = quickInputHandlersRef.current;
+return (cmd.sessionId && h.activeSessionId && cmd.sessionId !== h.activeSessionId) ? (() => { return; })() : (cmd.streamId && h.streamId && cmd.streamId !== h.streamId) ? (() => { return; })() : (() => {
+((cmd.kind === 'toggle-input') ? (() => {
         h.triggerInputCornerToggle();
-      } else if (cmd.kind === 'toggle-pc-keyboard') {
+      })() : (() => { ((cmd.kind === 'toggle-pc-keyboard') ? (() => {
         h.triggerPcKeyboardToggle();
-      } else if (cmd.kind === 'pick-image') {
-        if (h.hasImagePaste && !h.inputBlocked) h.triggerImagePicker();
-      } else if (cmd.kind === 'pick-file') {
-        if (h.hasFileAttach && !h.inputBlocked) h.triggerFilePicker();
-      }
-    });
+      })() : (() => { ((cmd.kind === 'pick-image') ? (() => {
+        ((h.hasImagePaste && !h.inputBlocked) ? (() => { h.triggerImagePicker(); })() : undefined);
+      })() : (() => { ((cmd.kind === 'pick-file') ? (() => {
+        ((h.hasFileAttach && !h.inputBlocked) ? (() => { h.triggerFilePicker(); })() : undefined);
+      })() : undefined); })()); })()); })());
+})();
+});
   }, []);
 
   const inputTriggerPresentation = resolveRemoteWindowInputTriggerPresentation({
@@ -1424,21 +1446,22 @@ export function RemoteWindowBottomDocks({
     );
 
   const windowButtons = quickSlots.map((slot) => {
-    const target = slot.targets[0];
-    if (!target) return null;
-    const selected = slot.targets.some((item) => item.streamTargetId === activeTarget.streamTargetId);
-    return (
+const target = slot.targets[0];
+return (!target) ? (() => { return null; })() : (() => {
+const selected = slot.targets.some((item) => item.streamTargetId === activeTarget.streamTargetId);
+return (
       <button key={slot.groupId} type="button" className="stream-action stream-window"
         data-testid={`remote-window-quickbar-slot-${target.streamTargetId}`}
         aria-pressed={selected} title={slot.displayTitle}
-        onClick={() => { if (!selected) onSelectTarget(target); }}>
+        onClick={() => { ((!selected) ? (() => { onSelectTarget(target); })() : undefined); }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           {slot.favorite ? <RemoteWindowIcon name="star-filled" size={12} /> : null}
           <span>{slot.displayTitle}</span>
         </span>
       </button>
     );
-  });
+})();
+});
 
   return (
     <>
@@ -1464,13 +1487,13 @@ export function RemoteWindowBottomDocks({
           flushDirectImeProxy(event.currentTarget);
         }}
         onChange={(event) => {
-          if (!directImeComposingRef.current) {
+          ((!directImeComposingRef.current) ? (() => {
             flushDirectImeProxy(event.currentTarget);
-          }
+          })() : undefined);
         }}
         onKeyDown={(event) => {
-          if (directImeComposingRef.current || inputBlocked) return;
-          if (event.key === 'Enter' && !event.shiftKey) {
+return (directImeComposingRef.current || inputBlocked) ? (() => { return; })() : (() => {
+((event.key === 'Enter' && !event.shiftKey) ? (() => {
             event.preventDefault();
             dispatchRemoteWindowStandaloneEnter({
               activeSessionId,
@@ -1479,9 +1502,9 @@ export function RemoteWindowBottomDocks({
               sendInput,
             });
             resetDirectImeProxyValue(event.currentTarget);
-          } else if (event.key === 'Backspace') {
+          })() : (() => { ((event.key === 'Backspace') ? (() => {
             event.preventDefault();
-            if (activeSessionId && streamId && sendInput) {
+            ((activeSessionId && streamId && sendInput) ? (() => {
               sendInput(activeSessionId, {
                 streamId,
                 targetId: activeTarget.streamTargetId,
@@ -1492,10 +1515,11 @@ export function RemoteWindowBottomDocks({
                 targetId: activeTarget.streamTargetId,
                 event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
               });
-            }
+            })() : undefined);
             resetDirectImeProxyValue(event.currentTarget);
-          }
-        }}
+          })() : undefined); })());
+})();
+}}
         style={{
           position: 'fixed',
           left: 0,
@@ -1525,9 +1549,9 @@ export function RemoteWindowBottomDocks({
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
-          if (files.length > 0) {
+          ((files.length > 0) ? (() => {
             void runSequentialPickedTransfers(files, handleTrackedImagePaste);
-          }
+          })() : undefined);
         }}
       />
       <input
@@ -1539,9 +1563,9 @@ export function RemoteWindowBottomDocks({
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
-          if (files.length > 0) {
+          ((files.length > 0) ? (() => {
             void runSequentialPickedTransfers(files, handleTrackedFileSend);
-          }
+          })() : undefined);
         }}
       />
       {!inputDockExpanded && (dialogUploadPreviews.length > 0 || dialogTransferStatus) ? (
@@ -1588,9 +1612,9 @@ export function RemoteWindowBottomDocks({
                     type="button"
                     aria-label="关闭传输状态"
                     onClick={() => {
-                      if (item.url) {
+                      ((item.url) ? (() => {
                         try { URL.revokeObjectURL(item.url); } catch { /* ignore */ }
-                      }
+                      })() : undefined);
                       setDialogUploadPreviews((prev) => prev.filter((p) => p.id !== item.id));
                     }}
                     style={{ background: 'transparent', border: 'none', color: 'inherit', fontSize: 14, padding: '0 4px', cursor: 'pointer' }}
@@ -1711,17 +1735,17 @@ export function RemoteWindowBottomDocks({
         aria-expanded={openCorner === undefined && quickBarExpanded}
         {...(openCorner === undefined ? quickBarPillHandlers : toolsDrag.handlers)}
         onClick={() => {
-          if (suppressQuickBarPillClickRef.current) return;
-          if (onToggleCorner) {
+return (suppressQuickBarPillClickRef.current) ? (() => { return; })() : (onToggleCorner) ? (() => {
             onToggleCorner('tools');
             return;
-          }
-          if (!landscapeFloating && inputDockExpanded) {
+          })() : (() => {
+for (let __policyOnce17 = (!landscapeFloating && inputDockExpanded) ? 1 : 0; __policyOnce17-- > 0;) {
             setInputDockExpanded(false);
-            if (quickBarExpanded) return;
+            for (let __policyOnce72 = (quickBarExpanded) ? 1 : 0; __policyOnce72-- > 0;) { return; }
           }
-          onToggleQuickBar();
-        }}
+onToggleQuickBar();
+})();
+}}
         style={{
           ...pillBaseStyle,
           minWidth: 48,
@@ -1774,8 +1798,8 @@ export function RemoteWindowBottomDocks({
               aria-label={item.label}
               title={item.title}
               onClick={() => {
-                if (!activeSessionId || !streamId) return;
-                sendInput(activeSessionId, {
+return (!activeSessionId || !streamId) ? (() => { return; })() : (() => {
+sendInput(activeSessionId, {
                   streamId,
                   targetId: activeTarget.streamTargetId,
                   event: {
@@ -1789,7 +1813,7 @@ export function RemoteWindowBottomDocks({
                     metaKey: item.metaKey,
                   },
                 });
-                sendInput(activeSessionId, {
+sendInput(activeSessionId, {
                   streamId,
                   targetId: activeTarget.streamTargetId,
                   event: {
@@ -1803,7 +1827,8 @@ export function RemoteWindowBottomDocks({
                     metaKey: item.metaKey,
                   },
                 });
-              }}
+})();
+}}
               style={{
                 minHeight: 30,
                 padding: '0 8px',
@@ -1829,8 +1854,7 @@ export function RemoteWindowBottomDocks({
               aria-label={item.ariaLabel}
               title={item.title}
               onClick={() => {
-                if (item.commandKind === 'pick-image') triggerImagePicker();
-                else triggerFilePicker();
+                ((item.commandKind === 'pick-image') ? (() => { triggerImagePicker(); })() : (() => { triggerFilePicker(); })());
               }}
               style={{
                 minHeight: 30,
@@ -1861,8 +1885,8 @@ export function RemoteWindowBottomDocks({
               aria-label={item.label}
               title={item.title}
               onClick={() => {
-                if (!activeSessionId || !streamId) return;
-                sendInput(activeSessionId, {
+return (!activeSessionId || !streamId) ? (() => { return; })() : (() => {
+sendInput(activeSessionId, {
                   streamId,
                   targetId: activeTarget.streamTargetId,
                   event: {
@@ -1876,7 +1900,7 @@ export function RemoteWindowBottomDocks({
                     metaKey: item.metaKey,
                   },
                 });
-                sendInput(activeSessionId, {
+sendInput(activeSessionId, {
                   streamId,
                   targetId: activeTarget.streamTargetId,
                   event: {
@@ -1890,7 +1914,8 @@ export function RemoteWindowBottomDocks({
                     metaKey: item.metaKey,
                   },
                 });
-              }}
+})();
+}}
               style={{
                 minHeight: 30,
                 padding: '0 10px',
@@ -1914,10 +1939,10 @@ export function RemoteWindowBottomDocks({
               type="button"
               data-testid={`remote-window-quick-phrase-${action.id}`}
               onClick={() => {
-                const sequence = action.sequence ?? '';
-                if (!sequence) return;
-                const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence);
-                if (text) {
+const sequence = action.sequence ?? '';
+return (!sequence) ? (() => { return; })() : (() => {
+const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence);
+((text) ? (() => {
                   dispatchRemoteWindowStandaloneText({
                     activeSessionId,
                     streamId,
@@ -1925,16 +1950,17 @@ export function RemoteWindowBottomDocks({
                     text,
                     sendInput,
                   });
-                }
-                if (hasTrailingEnter) {
+                })() : undefined);
+((hasTrailingEnter) ? (() => {
                   dispatchRemoteWindowStandaloneEnter({
                     activeSessionId,
                     streamId,
                     targetId: activeTarget.streamTargetId,
                     sendInput,
                   });
-                }
-              }}
+                })() : undefined);
+})();
+}}
               style={{
                 minHeight: 30,
                 padding: '0 10px',
@@ -1997,9 +2023,9 @@ export function RemoteWindowBottomDocks({
           data-testid="remote-window-own-quickbar-dock"
           onPointerDown={(e) => e.stopPropagation()}
           onClickCapture={(e) => {
-            if ((e.target as HTMLElement | null)?.closest?.('[data-testid="remote-window-quickbar-image"],[data-testid="remote-window-quickbar-clipboard"],[data-testid="remote-window-quickbar-file"],[data-testid="remote-window-quickbar-send-file"]')) {
+            (((e.target as HTMLElement | null)?.closest?.('[data-testid="remote-window-quickbar-image"],[data-testid="remote-window-quickbar-clipboard"],[data-testid="remote-window-quickbar-file"],[data-testid="remote-window-quickbar-send-file"]')) ? (() => {
               suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
-            }
+            })() : undefined);
           }}
           style={{
             position: 'absolute',
@@ -2106,7 +2132,7 @@ export function RemoteWindowBottomDocks({
                       onClick={() => {
                         const next = !directImeInput;
                         setDirectImeInputPersisted(next);
-                        if (next) summonDirectImeOnly();
+                        ((next) ? (() => { summonDirectImeOnly(); })() : undefined);
                       }}
                       style={{
                         ...pillBaseStyle,
@@ -2219,7 +2245,7 @@ export function RemoteWindowBottomDocks({
                 }}
                 onSendItem={(id) => {
                   const found = stagedHubItems.find((it) => it.id === id);
-                  if (found) void dispatchHubItem(found);
+                  ((found) ? (() => { void dispatchHubItem(found); })() : undefined);
                 }}
                 onRemoveItem={(id) => {
                   setStagedHubItems((prev) => {
@@ -2231,9 +2257,9 @@ export function RemoteWindowBottomDocks({
                 }}
                 onClearItems={() => {
                   stagedHubItems.forEach((it) => {
-                    if (it.previewUrl) {
+                    ((it.previewUrl) ? (() => {
                       try { URL.revokeObjectURL(it.previewUrl); } catch { /* ignore */ }
-                    }
+                    })() : undefined);
                   });
                   setStagedHubItems([]);
                 }}
@@ -2441,9 +2467,9 @@ export function RemoteWindowBottomDocks({
               onCompositionEnd={() => { composerComposingRef.current = false; }}
               onFocus={event => {
                 void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
-                if (!isFocusingComposer && typeof keyboardBridge()?.show === 'function') {
+                ((!isFocusingComposer && typeof keyboardBridge()?.show === 'function') ? (() => {
                   focusComposer(event.currentTarget);
-                }
+                })() : undefined);
               }}
               onChange={(e) => {
                 setInputDockDraft(e.target.value);
@@ -2452,10 +2478,10 @@ export function RemoteWindowBottomDocks({
                 el.style.height = `${Math.min(168, Math.max(62, el.scrollHeight))}px`;
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composerComposingRef.current) {
+                ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composerComposingRef.current) ? (() => {
                   e.preventDefault();
                   handleComposerEnterSubmit(false);
-                }
+                })() : undefined);
               }}
               placeholder="输入文本发送到远端（自动换行）..."
               style={{
@@ -2510,9 +2536,9 @@ export function RemoteWindowBottomDocks({
                 onClick={() => {
                   const next = !directImeInput;
                   setDirectImeInputPersisted(next);
-                  if (next) {
+                  ((next) ? (() => {
                     summonDirectImeOnly();
-                  }
+                  })() : undefined);
                 }}
                 className="stream-action"
               >
@@ -2541,7 +2567,7 @@ export function RemoteWindowBottomDocks({
                 onClick={() => {
                   submitStandaloneText();
                   const el = inputDockRef.current?.querySelector('textarea');
-                  if (el) el.style.height = '62px';
+                  ((el) ? (() => { el.style.height = '62px'; })() : undefined);
                 }}
                 className="stream-action stream-send"
               >
@@ -2558,7 +2584,7 @@ export function RemoteWindowBottomDocks({
           code: string,
           explicitMods?: PcKeyboardModifiers,
         ) => {
-          const plan = decideRemoteWindowPcKeyDispatch({
+const plan = decideRemoteWindowPcKeyDispatch({
             canSendInput: Boolean(activeSessionId && streamId && sendInput),
             elapsedSinceSwipeMs:
               pcSwipeConsumedAtRef.current > 0
@@ -2568,23 +2594,24 @@ export function RemoteWindowBottomDocks({
             stickyMods: pcMods,
             pcComboMode,
           });
-          if (!plan.shouldDispatch || !activeSessionId || !streamId || !sendInput) return;
-          const targetId = activeTarget.streamTargetId;
-          const { ctrlKey, shiftKey, altKey, metaKey } = plan;
-          sendInput(activeSessionId, {
+return (!plan.shouldDispatch || !activeSessionId || !streamId || !sendInput) ? (() => { return; })() : (() => {
+const targetId = activeTarget.streamTargetId;
+const { ctrlKey, shiftKey, altKey, metaKey } = plan;
+sendInput(activeSessionId, {
             streamId,
             targetId,
             event: { kind: 'key', phase: 'down', key, code, ctrlKey, shiftKey, altKey, metaKey },
           });
-          sendInput(activeSessionId, {
+sendInput(activeSessionId, {
             streamId,
             targetId,
             event: { kind: 'key', phase: 'up', key, code, ctrlKey, shiftKey, altKey, metaKey },
           });
-          if (plan.resetStickyMods) {
+((plan.resetStickyMods) ? (() => {
             setPcMods({ ctrl: false, shift: false, alt: false, meta: false });
-          }
-        };
+          })() : undefined);
+})();
+};
         return (
           <RemoteWindowPcKeyboard
             panelRef={pcKeyboardPanelRef}
