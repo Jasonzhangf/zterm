@@ -9,9 +9,8 @@ pub mod ws;
 use crate::config::{self, Args, CLI_USAGE, COMMANDS};
 use crate::operators::{delivery, file_hub, media_bridge, pty, public_v1, remote_window_catalog, transfer};
 use clap::Parser;
-use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::catalog::{BoundOperation, Catalog};
-use pipeline_runtime::ontology::{gate, Chip, CompositeChip, Effect, StaticChain};
+use pipeline_runtime::ontology::{gate, CompositeChip};
 use serde_json::{json, Value};
 use std::fs;
 use std::sync::{Arc, OnceLock};
@@ -182,19 +181,8 @@ fn invoke_cli(
     }
 }
 
-#[compile_chips(typed)]
-pub fn dispatch_pipeline(
-) -> impl CompositeChip<DaemonCliColdPolicy, Vec<String>, CliDispatchOutcome> {
-    StaticChain::bind_chips(
-        "daemon.cli.dispatch",
-        "argv",
-        "outcome",
-        [
-            Chip::new("resolve", "argv", "bound", Effect::Pure, resolve_cli),
-            Chip::new("invoke", "bound", "outcome", Effect::External, invoke_cli),
-        ],
-    )
-}
+mod cli_dispatch_chips;
+pub use cli_dispatch_chips::dispatch_pipeline;
 
 pub fn dispatch(argv: Vec<String>) -> Result<(), String> {
     config::ontology::authorize_channel("cli", "daemon.control", true)

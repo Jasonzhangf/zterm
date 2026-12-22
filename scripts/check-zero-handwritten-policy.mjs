@@ -62,19 +62,21 @@ function countToken(code, pattern) {
 
 function collectRustPolicyCounts() {
   const counts = {};
-  for (const file of walk(join(root, 'rust'), '.rs')) {
-    const raw = readFileSync(file, 'utf8');
-    const isMarkedPolicyFile = raw.startsWith(PURE_CIRCUIT_HEADER)
-      || raw.includes('@table:decisions')
-      || raw.includes('#[compile_chips');
-    if (!isMarkedPolicyFile) continue;
-    const prod = raw.split('#[cfg(test)]')[0];
-    const code = stripCommentsAndStrings(prod);
-    const then = countToken(code, /\.then\(/g);
-    const orElse = countToken(code, /\.or_else\(|\bunwrap_or_else\(/g);
-    const branch = countToken(code, /\b(?:if|match)\b/g);
-    const total = then + orElse + branch;
-    if (total > 0) counts[relative(root, file)] = { total, then, orElse, branch };
+  for (const scope of ['rust', 'packages']) {
+    for (const file of walk(join(root, scope), '.rs')) {
+      const raw = readFileSync(file, 'utf8');
+      const isMarkedPolicyFile = raw.startsWith(PURE_CIRCUIT_HEADER)
+        || raw.includes('@table:decisions')
+        || raw.includes('#[compile_chips');
+      if (!isMarkedPolicyFile) continue;
+      const prod = raw.split('#[cfg(test)]')[0];
+      const code = stripCommentsAndStrings(prod);
+      const then = countToken(code, /\.then\(/g);
+      const orElse = countToken(code, /\.or_else\(|\bunwrap_or_else\(/g);
+      const branch = countToken(code, /\b(?:if|match)\b/g);
+      const total = then + orElse + branch;
+      if (total > 0) counts[relative(root, file)] = { total, then, orElse, branch };
+    }
   }
   return counts;
 }

@@ -51,16 +51,16 @@ export const REPO_SOURCE_TREES = [
 ];
 
 export const COMPILE_TIME_CHIP_RUST_FILES = [
-  "packages/daemon-lite/src/skeleton/mod.rs",
+  "packages/daemon-lite/src/skeleton/cli_dispatch_chips.rs",
   "packages/daemon-lite/src/operators/public_v1.rs",
   "packages/daemon-lite/src/operators/file_hub.rs",
   "packages/daemon-lite/src/operators/delivery.rs",
   "packages/daemon-lite/src/operators/transfer/mod.rs",
   "packages/daemon-lite/src/operators/windows_unlock_policy.rs",
   "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs",
-  "packages/daemon-lite/src/skeleton/ws.rs",
-  "packages/daemon-lite/src/operators/transfer/ws.rs",
-  "packages/daemon-lite/src/skeleton/public_v1_http.rs",
+  "packages/daemon-lite/src/skeleton/ws_policy.rs",
+  "packages/daemon-lite/src/operators/transfer/ws_policy.rs",
+  "packages/daemon-lite/src/skeleton/public_v1_http_policy.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",
   "rust/bins/zterm-media-rs/src/media_chips.rs",
   "rust/bins/zterm-media-rs/src/stage_pack_chips.rs",

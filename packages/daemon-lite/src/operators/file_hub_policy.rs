@@ -31,9 +31,7 @@ pub fn normalize_share_segment(raw: Option<&str>, default_share_dir: &str) -> St
         cleaned.contains('/'),
         cleaned.contains('\\'),
     ]);
-    (!invalid)
-        .then(|| cleaned.to_string())
-        .unwrap_or_else(|| default_share_dir.to_string())
+    (!invalid).then_some(cleaned.to_string()).unwrap_or(default_share_dir.to_string())
 }
 
 /// Sanitize a single file name, preserving an extension-friendly basename.
@@ -81,7 +79,7 @@ pub fn resolve_safe_rel_path(root_dir: &Path, rel_path: &str) -> Result<PathBuf,
             .then_some(())
             .ok_or_else(|| "INVALID_REL_PATH:path traversal forbidden".to_string())
             .map(|_| {
-                normal.then(|| acc.push(comp.as_os_str()));
+                normal.then_some(comp.as_os_str()).map(|value| acc.push(value));
                 acc
             })
     })?;
@@ -110,7 +108,7 @@ pub fn publish_file_name_plan(raw_file_name: &str, fallback_suffix: &str) -> (St
     let trimmed = raw_file_name.trim();
     let has_raw = logic::all(&[!trimmed.is_empty(), trimmed != ".", trimmed != ".."]);
     let safe = has_raw
-        .then(|| sanitize_file_name(trimmed, fallback_suffix))
+        .then_some(sanitize_file_name(trimmed, fallback_suffix))
         .unwrap_or_default();
     let has_file_name = logic::and(has_raw, !safe.is_empty());
     (safe, has_file_name)
@@ -136,7 +134,7 @@ pub fn build_share_rel_path<'a>(
     let candidate = format!("{share_segment}/{safe_file_name}");
     let collides = existing_hub_rel_paths.any(|path| path == Some(candidate.as_str()));
     let suffix = short_alnum_suffix(item_id, 6);
-    let suffix = (!suffix.is_empty()).then_some(suffix).unwrap_or_else(|| "dup".to_string());
+    let suffix = (!suffix.is_empty()).then_some(suffix).unwrap_or("dup".to_string());
     let split = safe_file_name.rfind('.').filter(|&idx| idx > 0);
     let deduped = split
         .map(|idx| {
@@ -146,7 +144,7 @@ pub fn build_share_rel_path<'a>(
                 &safe_file_name[idx..]
             )
         })
-        .unwrap_or_else(|| format!("{share_segment}/{safe_file_name}-{suffix}"));
+        .unwrap_or(format!("{share_segment}/{safe_file_name}-{suffix}"));
     (!collides).then_some(candidate).unwrap_or(deduped)
 }
 
