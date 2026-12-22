@@ -866,7 +866,7 @@
       "owner_feature": "relay.route_selection",
       "allowed_callers": [
         "src/traversal-relay/server.ts",
-        "src/lib/traversal/route-selector.ts"
+        "packages/shared/src/connection/traversal/route-selector.ts"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -907,7 +907,7 @@
       "relation_status": "via",
       "owner_feature": "relay.route_selection",
       "allowed_callers": [
-        "src/lib/traversal/route-selector.ts",
+        "packages/shared/src/connection/traversal/route-selector.ts",
         "src/lib/session-transport-runtime.ts"
       ],
       "forbidden_callers": [
@@ -2881,11 +2881,6 @@
     {
       "from_module": "client.dom_renderer",
       "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "client.input_runtime",
       "status": "active"
     },
     {

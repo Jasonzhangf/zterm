@@ -3135,7 +3135,7 @@
       "resource_type": "platform_client_truth",
       "identity": "Route candidate priority, manual override, health, and selected route policy for one daemon target",
       "owner_feature": "relay.route_selection",
-      "truth_store": "src/lib/traversal/route-selector.ts and src/lib/traversal/route-health-cache.ts",
+      "truth_store": "packages/shared/src/connection/traversal/route-selector.ts and src/lib/traversal/route-health-cache.ts",
       "allowed_operations": [
         "rank_route_candidates",
         "apply_manual_override",
@@ -3180,7 +3180,7 @@
       "resource_type": "debug_side_channel",
       "identity": "Metadata-only client connection diagnostics for physical route, RTT, up/down byte rates, and failure reason",
       "owner_feature": "terminal.transport_lifecycle",
-      "truth_store": "src/lib/traversal/route-diagnostics.ts and SessionContext transport diagnostics store",
+      "truth_store": "packages/shared/src/connection/traversal/route-diagnostics.ts and SessionContext transport diagnostics store",
       "allowed_operations": [
         "record_selected_route",
         "record_transport_bytes",

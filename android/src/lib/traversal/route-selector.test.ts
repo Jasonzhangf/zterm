@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TraversalRouteHealthCache } from './route-health-cache';
-import { selectBestTraversalRoute } from './route-selector';
+import { selectBestTraversalRoute } from '@zterm/shared/connection/traversal/route-selector';
 import { DEFAULT_TRAVERSAL_PATH_PRIORITY } from '../bridge-settings';
 import type { TraversalPlanCandidate } from './types';
 

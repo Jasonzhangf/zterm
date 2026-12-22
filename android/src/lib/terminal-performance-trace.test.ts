@@ -3,7 +3,7 @@ import {
   createTerminalPerformanceTraceStore,
   parseRuntimeDebugPerformanceTraceRecords,
   summarizeTerminalPerformanceTrace,
-} from './terminal-performance-trace';
+} from '@zterm/shared/terminal/performance-trace';
 
 describe('terminal performance trace', () => {
   it('evicts bounded records without shifting the retained array on every append', () => {

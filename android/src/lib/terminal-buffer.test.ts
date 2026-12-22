@@ -7,7 +7,7 @@ import {
   createSessionBufferState,
   sessionBuffersEqual,
 } from './terminal-buffer';
-import { replayBufferSyncHistory } from './terminal-buffer-replay';
+import { replayBufferSyncHistory } from './terminal-buffer';
 
 function row(text: string): TerminalCell[] {
   return Array.from(text).map((char) => ({

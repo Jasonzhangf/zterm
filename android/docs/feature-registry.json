@@ -65,7 +65,6 @@
         "src/pages/TerminalPage.render-isolation.test.tsx",
         "src/App.tsx",
         "src/App.dynamic-refresh.test.tsx",
-        "src/pages/TerminalPageQuickBarAssembly.tsx",
         "src/hooks/useTerminalWorkspace.ts",
         "src/lib/terminal-layout-profile.ts",
         "packages/shared/src/shortcuts/terminal-shortcut-composer.ts",
@@ -221,7 +220,6 @@
         "src/components/terminal/useRemoteWindowCatalog.ts",
         "src/components/terminal/useRemoteWindowViewport.ts",
         "src/components/terminal/useRemoteWindowFocusSwitch.ts",
-        "src/components/terminal/WindowGroupLayout.tsx",
         "src/lib/remote-window-overlay-runtime.ts",
         "src/lib/remote-window-message-runtime.ts",
         "src/lib/remote-window-receiver-runtime.ts",
@@ -314,14 +312,11 @@
         "src/components/terminal/useRemoteWindowCatalog.test.tsx",
         "src/components/terminal/useRemoteWindowViewport.ts",
         "src/components/terminal/useRemoteWindowViewport.test.tsx",
-        "src/components/terminal/useRemoteWindowFloatingDock.tsx",
         "src/components/terminal/useRemoteWindowFocusSwitch.ts",
         "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
         "src/components/terminal/remote-window-icons.tsx",
         "src/components/terminal/RemoteWindowPcKeyboard.tsx",
         "src/components/terminal/remote-window-overlay-styles.ts",
-        "src/components/terminal/WindowGroupLayout.tsx",
-        "src/components/terminal/WindowGroupLayout.test.tsx",
         "src/pages/TerminalPage.tsx",
         "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "scripts/remote-window-webrtc-loopback-gate.mjs"
@@ -529,9 +524,9 @@
       "title": "Daemon mirror, client buffer manager, and renderer commit path",
       "domain": "terminal-render",
       "owners": [
+        "packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly-state.ts",
         "packages/shared/src/connection/types.ts",
         "src/lib/wire-ingress/buffer-wire-normalize.ts",
-        "src/lib/buffer-frame-assembly/session-buffer-frame-assembly-state.ts",
         "src/lib/buffer-frame-assembly/session-buffer-frame-assembly.ts",
         "src/lib/session-buffer-store.ts",
         "src/contexts/session-context-buffer-runtime.ts",
@@ -549,7 +544,6 @@
         "packages/shared/src/terminal/theme.ts",
         "src/lib/wire-ingress/buffer-wire-normalize.ts",
         "src/lib/wire-ingress/buffer-wire-normalize.test.ts",
-        "src/lib/buffer-frame-assembly/session-buffer-frame-assembly-state.ts",
         "src/lib/buffer-frame-assembly/session-buffer-frame-assembly.ts",
         "src/lib/session-buffer-store.ts",
         "src/contexts/session-context-buffer-runtime.ts",
@@ -567,9 +561,9 @@
         "src/components/terminal/VisibleRow.selection.test.tsx",
         "src/pages/TerminalPageStageShell.tsx",
         "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/pages/useTerminalPageShellActionsRuntime.ts",
-        "src/pages/useTerminalPageShellActionsRuntime.test.tsx",
-        "docs/testing/terminal-refresh-buffer-truth-test-design.md"
+        "docs/testing/terminal-refresh-buffer-truth-test-design.md",
+        "packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly-state.ts",
+        "src/lib/terminal-buffer.test.ts"
       ],
       "forbidden_paths": [
         "src/pages/TerminalPage.tsx",
@@ -697,10 +691,9 @@
       "title": "Terminal page interaction routing, pane attach, and active session isolation",
       "domain": "terminal-ui",
       "owners": [
-        "src/pages/useTerminalPageInteractionRuntime.ts"
+        "src/pages/TerminalPage.tsx"
       ],
       "allowed_paths": [
-        "src/pages/useTerminalPageInteractionRuntime.ts",
         "src/pages/TerminalPage.tsx",
         "src/pages/TerminalPage.tab-isolation.test.tsx",
         "src/pages/TerminalPage.multi-pane-decouple.test.tsx"
@@ -722,15 +715,13 @@
       "title": "Terminal page shell actions, viewport mode routing, and tab manager scope",
       "domain": "terminal-ui",
       "owners": [
-        "src/pages/useTerminalPageShellActionsRuntime.ts",
+        "src/pages/useTerminalPageQuickBarNode.ts",
         "src/pages/TerminalPageStageShell.tsx",
         "src/pages/terminal-page-shell-ui.tsx",
         "src/pages/terminal-page-status-helpers.ts",
         "src/pages/TerminalConnectionStatusStrip.tsx",
-        "src/pages/TerminalPageQuickBarAssembly.tsx",
         "src/pages/terminal-page-debug-helpers.ts",
         "src/pages/terminal-page-render-keys.ts",
-        "src/pages/terminal-page-quickbar-adapters.ts",
         "src/pages/terminal-keyboard-lift.ts",
         "src/pages/TerminalPageCopyMenu.tsx",
         "src/pages/useTerminalPageCopyRuntime.ts",
@@ -738,18 +729,14 @@
         "src/lib/terminal-shell-skin.ts"
       ],
       "allowed_paths": [
-        "src/pages/useTerminalPageShellActionsRuntime.ts",
-        "src/pages/useTerminalPageShellActionsRuntime.test.tsx",
         "src/pages/TerminalPage.tsx",
         "src/pages/TerminalPageStageShell.tsx",
         "src/pages/terminal-page-shell-ui.tsx",
         "src/pages/terminal-page-status-helpers.ts",
         "src/pages/terminal-page-status-helpers.test.ts",
         "src/pages/TerminalConnectionStatusStrip.tsx",
-        "src/pages/TerminalPageQuickBarAssembly.tsx",
         "src/pages/terminal-page-debug-helpers.ts",
         "src/pages/terminal-page-render-keys.ts",
-        "src/pages/terminal-page-quickbar-adapters.ts",
         "src/pages/terminal-keyboard-lift.ts",
         "src/pages/TerminalPageCopyMenu.tsx",
         "src/pages/useTerminalPageCopyRuntime.ts",
@@ -757,13 +744,13 @@
         "src/lib/terminal-shell-skin.ts",
         "src/lib/terminal-shell-skin.test.ts",
         "src/lib/session-viewport-mode-store.ts",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
+        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
+        "src/pages/useTerminalPageQuickBarNode.ts"
       ],
       "forbidden_paths": [
         "src/components/TerminalView.tsx"
       ],
       "required_gates": [
-        "src/pages/useTerminalPageShellActionsRuntime.test.tsx",
         "src/pages/terminal-page-status-helpers.test.ts"
       ],
       "truth_sources": [
@@ -952,13 +939,12 @@
       "title": "Relay and direct traversal best-route selection",
       "domain": "relay",
       "owners": [
-        "src/lib/traversal/route-selector.ts",
+        "packages/shared/src/connection/traversal/route-selector.ts",
         "src/lib/traversal/route-health-cache.ts",
         "src/lib/traversal/config.ts",
         "src/lib/traversal/socket.ts"
       ],
       "allowed_paths": [
-        "src/lib/traversal/route-selector.ts",
         "src/lib/traversal/route-selector.test.ts",
         "src/lib/traversal/route-health-cache.ts",
         "src/lib/traversal/route-health-cache.test.ts",
@@ -966,13 +952,13 @@
         "src/lib/traversal/config.test.ts",
         "src/lib/traversal/socket.ts",
         "src/lib/traversal/socket.test.ts",
-        "src/lib/traversal/route-diagnostics.ts",
         "src/lib/traversal/types.ts",
         "src/lib/bridge-settings.ts",
         "packages/shared/src/connection/bridge-settings.ts",
         "src/lib/types.ts",
-        "src/components/terminal/pane-android-adapter.ts",
-        "packages/shared/src/connection/relay-directory.ts"
+        "packages/shared/src/connection/relay-directory.ts",
+        "packages/shared/src/connection/traversal/route-selector.ts",
+        "packages/shared/src/connection/traversal/route-diagnostics.ts"
       ],
       "forbidden_paths": [
         "src/traversal-relay/server.ts",
@@ -1388,16 +1374,12 @@
         "src/pages/TerminalPageStageShell.tsx",
         "src/pages/TerminalPageCopyMenu.tsx",
         "src/pages/terminal-page-shell-ui.tsx",
-        "src/pages/useTerminalPageShellActionsRuntime.ts",
-        "src/pages/useTerminalPageShellActionsRuntime.test.tsx",
         "src/pages/TerminalConnectionStatusStrip.tsx",
         "src/pages/terminal-page-status-helpers.ts",
         "src/pages/terminal-page-debug-helpers.ts",
         "src/pages/terminal-page-render-keys.ts",
-        "src/pages/terminal-page-quickbar-adapters.ts",
         "src/pages/terminal-copy-selection.ts",
         "src/pages/terminal-keyboard-lift.ts",
-        "src/pages/TerminalPageQuickBarAssembly.tsx",
         "src/components/TerminalView.tsx",
         "src/components/terminal/VisibleRow.tsx",
         "src/components/useMirrorFixedZoomPan.ts",
@@ -3091,12 +3073,13 @@
         "src/lib/android-connection-service-commands.ts",
         "src/lib/android-connection-service-snapshot.ts",
         "src/plugins/AndroidConnectionServicePlugin.ts",
-        "src/contexts/android-connection-service-runtime.ts",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceRoutePolicy.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceTarget.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidRtcTransportBackend.java",
         "docs/goals/connection-service-owner-migration-plan.md",
-        "docs/testing/connection-service-owner-test-design.md"
+        "docs/testing/connection-service-owner-test-design.md",
+        "src/lib/android-connection-service-factory.ts",
+        "src/lib/android-connection-service-socket.ts"
       ],
       "allowed_paths": [
         "src/lib/android-connection-service-commands.ts",
@@ -3109,8 +3092,6 @@
         "src/lib/android-connection-service-socket.test.ts",
         "src/plugins/AndroidConnectionServicePlugin.ts",
         "src/plugins/AndroidConnectionServicePlugin.test.ts",
-        "src/contexts/android-connection-service-runtime.ts",
-        "src/contexts/android-connection-service-runtime.test.ts",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServicePlugin.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceRoutePolicy.java",
@@ -3134,7 +3115,6 @@
         "src/lib/android-connection-service-commands.test.ts",
         "src/lib/android-connection-service-socket.test.ts",
         "src/plugins/AndroidConnectionServicePlugin.test.ts",
-        "src/contexts/android-connection-service-runtime.test.ts",
         "src/lib/feature-registry-truth.test.ts"
       ],
       "truth_sources": [

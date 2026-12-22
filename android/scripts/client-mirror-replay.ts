@@ -5,7 +5,7 @@ import {
 } from '../src/lib/terminal-buffer';
 import type { TerminalBufferPayload, TerminalCell } from '../src/lib/types';
 import { DEFAULT_TERMINAL_CACHE_LINES } from '../src/lib/mobile-config';
-import { replayBufferSyncHistory } from '../src/lib/terminal-buffer-replay';
+import { replayBufferSyncHistory } from '../src/lib/terminal-buffer';
 
 interface ProbeHistoryEntry {
   at: string;
