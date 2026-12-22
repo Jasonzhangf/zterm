@@ -1,10 +1,16 @@
 #![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
 
+mod main_policy;
+use crate::main_policy::*;
+
 mod browser_launch;
+mod browser_launch_policy;
 mod encoder_fsm;
 mod encoder_pool;
+mod encoder_pool_policy;
 mod host_privacy_audio;
 mod host_stream_control;
+mod host_stream_control_policy;
 mod input_dispatch;
 mod input_dispatch_policy;
 mod linux_browser_pin;
@@ -15,13 +21,18 @@ mod stage_fsm;
 mod stage_pack_chips;
 mod stream_privacy_policy;
 mod stream_start;
+mod stream_start_policy;
 mod virtual_stage;
+mod virtual_stage_policy;
 mod virtual_display;
+mod virtual_display_policy;
 mod workspace_atlas;
 mod workspace_atlas_policy;
 mod workspace_atlas_chips;
 mod workspace_attempt;
+mod workspace_attempt_policy;
 mod workspace_access;
+mod workspace_access_policy;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -530,24 +541,6 @@ async fn close_native_window(_pid: i32, _window_id: u32) -> (&'static str, Optio
     ("unsupported", Some("Exact app-window close is unavailable on this platform"))
 }
 
-// @table:decisions object=HardwareEncoder module=main
-const ENCODER_GROUP_KIND_RULES: &[(bool, bool, &str)] = &[
-    (true, false, "display"),
-    (true, true, "display"),
-    (false, true, "app-group"),
-    (false, false, "standalone-app"),
-];
-
-fn classify_encoder_group_kind(is_display: bool, is_group: bool) -> &'static str {
-    appsdk_table_engine::find_rule(ENCODER_GROUP_KIND_RULES, |r| {
-        r.0 == is_display && r.1 == is_group
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.2)
-    .unwrap_or("standalone-app")
-}
-
 pub(crate) fn lookup_catalog_window_title(
     catalog_windows: Option<&[Value]>,
     pid: i32,
@@ -1050,59 +1043,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     continue;
                 }
                 if let Ok(q) = serde_json::from_value::<RemoteWindowStreamQualityRequestPayload>(payload.clone()) {
-                    #[derive(Clone, Copy, PartialEq, Eq)]
-                    enum QualityResizeOp {
-                        LiveResize,
-                        KeepCurrent,
-                    }
-                    #[derive(Clone, Copy)]
-                    struct QualityResizeRule {
-                        exclusive_encoder: Option<bool>,
-                        is_atlas: Option<bool>,
-                        req_dims_valid: Option<bool>,
-                        dims_differ: Option<bool>,
-                        op: QualityResizeOp,
-                    }
-                    // @table:decisions object=HardwareEncoder module=main
-                    const QUALITY_REQUEST_RESIZE_RULES: &[QualityResizeRule] = &[
-                        QualityResizeRule {
-                            exclusive_encoder: Some(true),
-                            is_atlas: Some(false),
-                            req_dims_valid: Some(true),
-                            dims_differ: Some(true),
-                            op: QualityResizeOp::LiveResize,
-                        },
-                        QualityResizeRule {
-                            exclusive_encoder: Some(false),
-                            is_atlas: None,
-                            req_dims_valid: None,
-                            dims_differ: None,
-                            op: QualityResizeOp::KeepCurrent,
-                        },
-                        QualityResizeRule {
-                            exclusive_encoder: Some(true),
-                            is_atlas: Some(true),
-                            req_dims_valid: None,
-                            dims_differ: None,
-                            op: QualityResizeOp::KeepCurrent,
-                        },
-                        QualityResizeRule {
-                            exclusive_encoder: Some(true),
-                            is_atlas: Some(false),
-                            req_dims_valid: Some(false),
-                            dims_differ: None,
-                            op: QualityResizeOp::KeepCurrent,
-                        },
-                        QualityResizeRule {
-                            exclusive_encoder: Some(true),
-                            is_atlas: Some(false),
-                            req_dims_valid: Some(true),
-                            dims_differ: Some(false),
-                            op: QualityResizeOp::KeepCurrent,
-                        },
-                    ];
-
-                    let paused = q.video_profile.video_paused.unwrap_or(false);
+                                        let paused = q.video_profile.video_paused.unwrap_or(false);
                     let game_mode = q.video_profile.game_mode.unwrap_or(false);
                     let is_smooth = q.video_profile.preference.eq_ignore_ascii_case("smooth");
                     let high_fps_or_game = game_mode || q.video_profile.max_frame_rate_fps > 60;
@@ -1191,16 +1132,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     if let Some((key, req_w, req_h)) = live_resize_info {
                         let cap_opt = state.shared_encoders.lock().await.get(&key).cloned();
                         let exclusive = cap_opt.as_ref().is_some_and(|c| c.subscriber_count() <= 1);
-                        let resize_op = appsdk_table_engine::find_rule(QUALITY_REQUEST_RESIZE_RULES, |r| {
-                            r.exclusive_encoder.is_none_or(|v| v == exclusive)
-                                && r.is_atlas.is_none_or(|v| v == false)
-                                && r.req_dims_valid.is_none_or(|v| v == true)
-                                && r.dims_differ.is_none_or(|v| v == true)
-                        })
-                        .ok()
-                        .flatten()
-                        .map(|r| r.op)
-                        .unwrap_or(QualityResizeOp::KeepCurrent);
+                        let resize_op = resolve_quality_resize_op(exclusive, false, true, true);
                         if resize_op == QualityResizeOp::LiveResize {
                             if let Some(cap) = cap_opt {
                                 if cap.update_capture_dimensions(req_w, req_h) {
@@ -3511,104 +3443,6 @@ fn emit_remote_clipboard_paste_result(
         payload["message"] = json!(msg);
     }
     let _ = out_tx.send(json!({ "type": "remote-clipboard-paste-result", "payload": payload }));
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum QualityKeyframeOp {
-    ForceKeyframe,
-    KeepGop,
-}
-
-// @table:decisions object=HardwareEncoder module=main
-const QUALITY_KEYFRAME_TRIGGER_RULES: &[(bool, Option<bool>, QualityKeyframeOp)] = &[
-    (true, None, QualityKeyframeOp::ForceKeyframe),
-    (false, Some(true), QualityKeyframeOp::ForceKeyframe),
-    (false, Some(false), QualityKeyframeOp::KeepGop),
-];
-
-fn resolve_quality_keyframe_op(
-    resumed: bool,
-    prev_bps: u32,
-    prev_fps: u32,
-    next_bps: u32,
-    next_fps: u32,
-    is_paused: bool,
-) -> QualityKeyframeOp {
-    let promoted = !is_paused
-        && (next_bps >= prev_bps.saturating_mul(3) / 2 || next_fps >= prev_fps.saturating_mul(2));
-    appsdk_table_engine::find_rule(QUALITY_KEYFRAME_TRIGGER_RULES, |r| {
-        r.0 == resumed && r.1.is_none_or(|p| p == promoted)
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.2)
-    .unwrap_or(QualityKeyframeOp::KeepGop)
-}
-
-// @table:decisions object=HardwareEncoder module=main
-const TARGET_ALREADY_IN_CAPTURE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
-    (Some(true), Some(true), None, true),
-    (Some(true), Some(false), Some(true), true),
-    (Some(true), Some(false), Some(false), false),
-    (Some(false), None, Some(true), true),
-    (Some(false), None, Some(false), false),
-];
-
-fn decide_target_already_in_capture(
-    requested_matches: bool,
-    staged_matches: bool,
-    direct_encoder_matches: bool,
-) -> bool {
-    appsdk_table_engine::find_rule(TARGET_ALREADY_IN_CAPTURE_RULES, |r| {
-        r.0.is_none_or(|v| v == requested_matches)
-            && r.1.is_none_or(|v| v == staged_matches)
-            && r.2.is_none_or(|v| v == direct_encoder_matches)
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.3)
-    .unwrap_or(false)
-}
-
-// @table:decisions object=HardwareEncoder module=main
-const DESKTOP_STAGE_SWITCH_ELIGIBLE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
-    (Some(true), Some(false), Some(true), true),
-    (Some(true), Some(false), Some(false), false),
-    (Some(true), Some(true), None, false),
-    (Some(false), None, None, false),
-];
-
-fn decide_desktop_stage_switch_eligible(
-    desktop_stage_enabled: bool,
-    is_windows: bool,
-    has_window_target: bool,
-) -> bool {
-    appsdk_table_engine::find_rule(DESKTOP_STAGE_SWITCH_ELIGIBLE_RULES, |r| {
-        r.0.is_none_or(|v| v == desktop_stage_enabled)
-            && r.1.is_none_or(|v| v == is_windows)
-            && r.2.is_none_or(|v| v == has_window_target)
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.3)
-    .unwrap_or(false)
-}
-
-// @table:decisions object=HardwareEncoder module=main
-const HOST_PASTE_SHORTCUT_RULES: &[(bool, Option<bool>, bool)] = &[
-    (false, None, true),
-    (true, Some(true), true),
-    (true, Some(false), false),
-];
-
-fn decide_host_paste_use_ctrl(is_macos: bool, requested_ctrl_v: bool) -> bool {
-    appsdk_table_engine::find_rule(HOST_PASTE_SHORTCUT_RULES, |r| {
-        r.0 == is_macos && r.1.is_none_or(|v| v == requested_ctrl_v)
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.2)
-    .unwrap_or(!is_macos)
 }
 
 #[cfg(test)]

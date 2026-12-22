@@ -101,3 +101,13 @@
 - `packages/shared/src/workspace/workspace-policy-wasm.ts` 增加 `// @policy-table`；`wasmDecisionTableOf` 从多层 `if` 改写为候选数组选择（支持直接表、`{table}`、`{rules}`），不再包含手写策略分支。
 - baseline 仍为 Rust 14 files / 360 tokens，Java/ArkTS/TS 均 0；新增 TS policy 文件若出现 `if/else/switch` 会直接失败。
 - 验证：`pnpm --dir packages/shared run build`（含 network/terminal WASM 构建与 tsc）、`pnpm --dir win run type-check`、`pnpm --dir win run test` 73 passed。
+
+## 第九批：剩余 Rust 策略混写文件全量清零（2026-12-22）
+
+- 将剩余 14 个被 zero-handwritten 门禁扫描的 Rust 表中的纯策略块全部抽到同 crate 的 `*_policy.rs` 模块，I/O 壳通过 `pub(crate) use` / `pub use` 保持原接口；新增模块保留原有 `@table:*` object/module 标记：
+  - `zterm-media-rs`：`workspace_access_policy.rs`、`host_stream_control_policy.rs`、`workspace_attempt_policy.rs`、`virtual_display_policy.rs`、`virtual_stage_policy.rs`、`browser_launch_policy.rs`、`encoder_pool_policy.rs`、`stream_start_policy.rs`、`main_policy.rs`。
+  - `zterm-input`：`input_policy.rs`、`windows_key_injection_policy.rs`（`windows_keyboard_table.rs` re-export 保持原 API）。
+  - `zterm-capture-vt`：`capture_vt_policy.rs`、`virtual_display_policy.rs`（`lib.rs` / `virtual_display.rs` re-export 保持原 API）。
+- `zterm-media-rs/src/ontology.rs` 的残余分支改为表/组合查询：`authorize_ws_upgrade` 使用 `WS_UPGRADE_AUTH_RULES`（新增 `WsUpgradeAuth` ObjectRule），`chip_validate_capture_source` / `chip_validate_turn_transport` 使用既有决策表与 `filter/map/or`，`is_non_competing_shell_process_path` 改为查名与路径片段组合判定；同时 `browser_launch_policy.rs`、`encoder_pool_policy.rs`、`main_policy.rs` 中原来的局部手写分支（kind 校验、prefix/geometry 分类、inline resize 表）全部改回声明式表查询。
+- `scripts/policy-zero-handwritten-baseline.json` 现为空：`rustPolicyFiles` / `javaPolicyFiles` / `arktsPolicyFiles` / `tsPolicyFiles` 全为 `{}`，Rust 14 files / 360 tokens → 0 files / 0 tokens。
+- 验证：`cargo test --manifest-path rust/Cargo.toml -p zterm-input -p zterm-capture-vt`（25 + 63 passed），`cargo test --manifest-path rust/Cargo.toml -p zterm-media-rs`（131 passed / 3 ignored），`pnpm run verify:local` 全部通过。
