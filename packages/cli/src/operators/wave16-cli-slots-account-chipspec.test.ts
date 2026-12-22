@@ -64,7 +64,6 @@ describe('Wave 16 CLI Slots & Account Client Chip Spec Circuits', () => {
       selectedIndex: -1,
       errorCode: 'server_not_found',
     });
-    expect(CLI_SLOT_SERVER_MATCH_CHIPS.inspect().graph.nodes).toHaveLength(2);
   });
 
   it('auto-selects single session when --device is passed and switches to prompt via Cold-Table swap', () => {

@@ -1,9 +1,8 @@
-import {
-  bindTypedChips,
-  chip,
-  type CompositeChip,
-} from '../../../shared/src/fsm/chips.js';
-import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
+import { evalNetworkWasm } from '../../../shared/src/remote-window/zterm-network-wasm.js';
+
+interface WasmCliSlotsChip<TTable, THotInput, TOutput> {
+  run(table: TTable, input: THotInput): TOutput;
+}
 
 // ---------------------------------------------------------------------------
 // 1. CLI Slot Server Choice Matching Policy
@@ -93,70 +92,18 @@ export interface CliSlotServerMatchOutput {
   readonly errorCode: CliSlotServerMatchErrorCode | null;
 }
 
-export const CLI_SLOT_SERVER_MATCH_CHIPS: CompositeChip<
+export const CLI_SLOT_SERVER_MATCH_CHIPS: WasmCliSlotsChip<
   readonly CliSlotServerMatchRow[],
   CliSlotServerMatchHotInput,
   CliSlotServerMatchOutput
-> = bindTypedChips(
-  'cli_slots.server_match.chips',
-  'slot_server_match_facts',
-  'slot_server_match_plan',
-  [
-    chip<
-      readonly CliSlotServerMatchRow[],
-      CliSlotServerMatchHotInput,
-      ClassifiedSlotServerMatchFacts
-    >(
-      'classify_slot_server_match_facts',
-      'slot_server_match_facts',
-      'classified_slot_server_match_facts',
-      'Pure',
-      (_table, input) => ({
-        exactIdIndex: input.exactIdIndex,
-        exactNameIndex: input.exactNameIndex,
-        firstPrefixIndex: input.firstPrefixIndex,
-        hasExactIdMatch: input.exactIdIndex >= 0,
-        hasExactNameMatch: input.exactNameIndex >= 0,
-        prefixMatchBucket:
-          input.prefixMatchCount === 1
-            ? 'unique'
-            : input.prefixMatchCount > 1
-              ? 'multiple'
-              : 'none',
-      }),
-    ),
-    chip<
-      readonly CliSlotServerMatchRow[],
-      ClassifiedSlotServerMatchFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotServerMatchRow[]; input: CliSlotServerMatchHotInput },
       CliSlotServerMatchOutput
-    >(
-      'decide_slot_server_match_action',
-      'classified_slot_server_match_facts',
-      'slot_server_match_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasExactIdMatch: facts.hasExactIdMatch,
-          hasExactNameMatch: facts.hasExactNameMatch,
-          prefixMatchBucket: facts.prefixMatchBucket,
-        });
-        const selectedIndex =
-          row.action === 'select-exact-id'
-            ? facts.exactIdIndex
-            : row.action === 'select-exact-name'
-              ? facts.exactNameIndex
-              : row.action === 'select-unique-prefix'
-                ? facts.firstPrefixIndex
-                : -1;
-        return {
-          action: row.action,
-          selectedIndex,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_slots_server_match', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. CLI Slot Session Choice & Selection Mode Policy
@@ -261,72 +208,18 @@ export interface CliSlotSessionMatchOutput {
   readonly errorCode: CliSlotSessionMatchErrorCode | null;
 }
 
-export const CLI_SLOT_SESSION_MATCH_CHIPS: CompositeChip<
+export const CLI_SLOT_SESSION_MATCH_CHIPS: WasmCliSlotsChip<
   readonly CliSlotSessionMatchRow[],
   CliSlotSessionMatchHotInput,
   CliSlotSessionMatchOutput
-> = bindTypedChips(
-  'cli_slots.session_match.chips',
-  'slot_session_match_facts',
-  'slot_session_match_plan',
-  [
-    chip<
-      readonly CliSlotSessionMatchRow[],
-      CliSlotSessionMatchHotInput,
-      ClassifiedSlotSessionMatchFacts
-    >(
-      'classify_slot_session_match_facts',
-      'slot_session_match_facts',
-      'classified_slot_session_match_facts',
-      'Pure',
-      (_table, input) => ({
-        catalogEmptyBlocked:
-          input.enforceNonEmptyCatalog && input.availableSessionCount === 0,
-        hasSessionQuery: input.hasSessionQuery,
-        queryMatchBucket:
-          input.queryMatchCount === 1
-            ? 'unique'
-            : input.queryMatchCount > 1
-              ? 'multiple'
-              : 'none',
-        canAutoPickSingleDeviceSession:
-          !input.hasSessionQuery
-          && input.hasDeviceFlag
-          && input.availableSessionCount === 1,
-        firstMatchedIndex: input.firstMatchedIndex,
-      }),
-    ),
-    chip<
-      readonly CliSlotSessionMatchRow[],
-      ClassifiedSlotSessionMatchFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotSessionMatchRow[]; input: CliSlotSessionMatchHotInput },
       CliSlotSessionMatchOutput
-    >(
-      'decide_slot_session_match_action',
-      'classified_slot_session_match_facts',
-      'slot_session_match_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          catalogEmptyBlocked: facts.catalogEmptyBlocked,
-          hasSessionQuery: facts.hasSessionQuery,
-          queryMatchBucket: facts.queryMatchBucket,
-          canAutoPickSingleDeviceSession: facts.canAutoPickSingleDeviceSession,
-        });
-        const selectedIndex =
-          row.action === 'select-query-match'
-            ? facts.firstMatchedIndex
-            : row.action === 'auto-select-first-session'
-              ? 0
-              : -1;
-        return {
-          action: row.action,
-          selectedIndex,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_slots_session_match', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 3. CLI Slot Preview Snapshot Verification Policy
@@ -401,62 +294,18 @@ export interface CliSlotPreviewVerifyOutput {
   readonly errorCode: string | null;
 }
 
-export const CLI_SLOT_PREVIEW_VERIFY_CHIPS: CompositeChip<
+export const CLI_SLOT_PREVIEW_VERIFY_CHIPS: WasmCliSlotsChip<
   readonly CliSlotPreviewVerifyRow[],
   CliSlotPreviewVerifyHotInput,
   CliSlotPreviewVerifyOutput
-> = bindTypedChips(
-  'cli_slots.preview_verification.chips',
-  'slot_preview_verify_facts',
-  'slot_preview_verify_plan',
-  [
-    chip<
-      readonly CliSlotPreviewVerifyRow[],
-      CliSlotPreviewVerifyHotInput,
-      ClassifiedSlotPreviewVerifyFacts
-    >(
-      'classify_slot_preview_verify_facts',
-      'slot_preview_verify_facts',
-      'classified_slot_preview_verify_facts',
-      'Pure',
-      (_table, input) => ({
-        isFailedStatus: input.previewStatus === 'failed',
-        isSessionNotFoundFailure: input.failureCode === 'session_not_found',
-        snapshotIdentityMatches:
-          input.previewStatus !== 'available'
-          || (
-            input.previewBackend === input.expectedBackend
-            && input.previewStableId === input.expectedStableId
-          ),
-        failureCode: input.failureCode,
-      }),
-    ),
-    chip<
-      readonly CliSlotPreviewVerifyRow[],
-      ClassifiedSlotPreviewVerifyFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotPreviewVerifyRow[]; input: CliSlotPreviewVerifyHotInput },
       CliSlotPreviewVerifyOutput
-    >(
-      'decide_slot_preview_verification',
-      'classified_slot_preview_verify_facts',
-      'slot_preview_verify_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          isFailedStatus: facts.isFailedStatus,
-          isSessionNotFoundFailure: facts.isSessionNotFoundFailure,
-          snapshotIdentityMatches: facts.snapshotIdentityMatches,
-        });
-        return {
-          action: row.action,
-          errorCode:
-            row.action === 'fail-preview-identity-changed' && facts.failureCode
-              ? facts.failureCode
-              : row.defaultErrorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_slots_preview_verify', { table, input });
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 4. CLI Slot Store CAS Mutation Outcome Policy
@@ -517,52 +366,15 @@ export interface CliSlotMutationOutcomeOutput {
   readonly errorCode: 'slot_not_found' | 'slot_changed' | null;
 }
 
-export const CLI_SLOT_MUTATION_OUTCOME_CHIPS: CompositeChip<
+export const CLI_SLOT_MUTATION_OUTCOME_CHIPS: WasmCliSlotsChip<
   readonly CliSlotMutationOutcomeRow[],
   CliSlotMutationOutcomeHotInput,
   CliSlotMutationOutcomeOutput
-> = bindTypedChips(
-  'cli_slots.mutation_outcome.chips',
-  'slot_mutation_outcome_facts',
-  'slot_mutation_outcome_plan',
-  [
-    chip<
-      readonly CliSlotMutationOutcomeRow[],
-      CliSlotMutationOutcomeHotInput,
-      ClassifiedSlotMutationOutcomeFacts
-    >(
-      'classify_slot_mutation_outcome_facts',
-      'slot_mutation_outcome_facts',
-      'classified_slot_mutation_outcome_facts',
-      'Pure',
-      (_table, input) => ({
-        outcomeKind:
-          input.storeResultKind === 'slot_missing'
-            ? 'slot_missing'
-            : input.storeResultKind === 'slot_changed'
-              ? 'slot_changed'
-              : 'committed',
-      }),
-    ),
-    chip<
-      readonly CliSlotMutationOutcomeRow[],
-      ClassifiedSlotMutationOutcomeFacts,
+> = {
+  run(table, input) {
+    return evalNetworkWasm<
+      { table: readonly CliSlotMutationOutcomeRow[]; input: CliSlotMutationOutcomeHotInput },
       CliSlotMutationOutcomeOutput
-    >(
-      'decide_slot_mutation_outcome',
-      'classified_slot_mutation_outcome_facts',
-      'slot_mutation_outcome_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          outcomeKind: facts.outcomeKind,
-        });
-        return {
-          action: row.action,
-          stage: row.stage,
-          errorCode: row.errorCode,
-        };
-      },
-    ),
-  ],
-);
+    >('cli_slots_mutation_outcome', { table, input });
+  },
+};
