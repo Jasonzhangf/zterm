@@ -111,6 +111,14 @@ use zterm_network::stream_recovery::{
     stream_recovery_chips, StreamIntentRecoveryFacts,
     DEFAULT_STREAM_RECOVERY_COLD_POLICY,
 };
+use zterm_network::file_transfer_resume::{
+    file_transfer_resume_accept_proof_chips, file_transfer_resume_compute_percent_chips,
+    file_transfer_resume_download_chunk_gate_chips, file_transfer_resume_resolve_parent_directory_chips,
+    file_transfer_resume_select_resume_event_chips, file_transfer_resume_validate_complete_chips,
+    AcceptDownloadProofRequest, ComputeTransferPercentRequest, DownloadChunkGateRequest,
+    ResolveParentDirectoryRequest, SelectResumeEventRequest, ValidateDownloadCompleteRequest,
+    DEFAULT_FILE_TRANSFER_RESUME_COLD_POLICY,
+};
 use zterm_network::file_transfer::{
     file_transfer_enabled_ops_chips, file_transfer_transition_chips,
     FileTransferEnabledOpsRequest, FileTransferTransitionRequest,
@@ -782,6 +790,42 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "relay_filter_directory" => {
             let r: RelayDirectoryFilterRequest = parse(req)?;
             let out = relay_directory_filter_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "file_transfer_resume_accept_proof" => {
+            let req: AcceptDownloadProofRequest = parse(req)?;
+            let out = file_transfer_resume_accept_proof_chips()
+                .run(&DEFAULT_FILE_TRANSFER_RESUME_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_transfer_resume_validate_complete" => {
+            let req: ValidateDownloadCompleteRequest = parse(req)?;
+            let out = file_transfer_resume_validate_complete_chips()
+                .run(&DEFAULT_FILE_TRANSFER_RESUME_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_transfer_resume_download_chunk_gate" => {
+            let req: DownloadChunkGateRequest = parse(req)?;
+            let out = file_transfer_resume_download_chunk_gate_chips()
+                .run(&DEFAULT_FILE_TRANSFER_RESUME_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_transfer_resume_select_resume_event" => {
+            let req: SelectResumeEventRequest = parse(req)?;
+            let out = file_transfer_resume_select_resume_event_chips()
+                .run(&DEFAULT_FILE_TRANSFER_RESUME_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_transfer_resume_compute_percent" => {
+            let req: ComputeTransferPercentRequest = parse(req)?;
+            let out = file_transfer_resume_compute_percent_chips()
+                .run(&DEFAULT_FILE_TRANSFER_RESUME_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "file_transfer_resume_resolve_parent_directory" => {
+            let req: ResolveParentDirectoryRequest = parse(req)?;
+            let out = file_transfer_resume_resolve_parent_directory_chips()
+                .run(&DEFAULT_FILE_TRANSFER_RESUME_COLD_POLICY, req)?;
             to_json(&out)
         }
         "file_transfer_enabled_ops" => {
