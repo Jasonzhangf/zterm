@@ -217,6 +217,13 @@ use zterm_network::cli_connection::{
     CliChannelOpenedAdmissionRequest, CliMuxErrorDispositionRequest, CliMuxReadyAdmissionRequest,
     CliTargetResponseRequest, DEFAULT_CLI_CONNECTION_COLD_POLICY,
 };
+use zterm_network::cli_mirror_consumer::{
+    cli_mirror_effective_bounds_chips, cli_mirror_frame_rejection_chips,
+    cli_mirror_head_epoch_chips, cli_mirror_visible_request_chips,
+    CliMirrorEffectiveBoundsRequest, CliMirrorFrameRejectionOutput,
+    CliMirrorFrameRejectionRequest, CliMirrorHeadEpochOutput, CliMirrorHeadEpochRequest,
+    CliMirrorVisibleRequestRequest, DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY,
+};
 use zterm_network::hub_policy::{
     hub_best_route_chips, hub_clipboard_filter_chips, hub_clipboard_idempotent_sync_chips,
     hub_storage_selection_chips, BestRouteRequest, ClipboardFilterRequest,
@@ -1512,6 +1519,26 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "cli_hub_option_classify" => {
             let r: CliHubOptionClassifyRequest = parse(req)?;
             let out = cli_hub_option_classify_chips().run(&DEFAULT_CLI_HUB_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_mirror_effective_bounds" => {
+            let r: CliMirrorEffectiveBoundsRequest = parse(req)?;
+            let out: String = cli_mirror_effective_bounds_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_mirror_visible_request" => {
+            let r: CliMirrorVisibleRequestRequest = parse(req)?;
+            let out: String = cli_mirror_visible_request_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_mirror_head_epoch" => {
+            let r: CliMirrorHeadEpochRequest = parse(req)?;
+            let out: CliMirrorHeadEpochOutput = cli_mirror_head_epoch_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "cli_mirror_frame_rejection" => {
+            let r: CliMirrorFrameRejectionRequest = parse(req)?;
+            let out: CliMirrorFrameRejectionOutput = cli_mirror_frame_rejection_chips().run(&DEFAULT_CLI_MIRROR_CONSUMER_COLD_POLICY, r)?;
             to_json(&out)
         }
         "cli_connection_target_response_settle" => {

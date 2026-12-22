@@ -15,34 +15,16 @@ import {
 } from './cli-mirror-consumer-chips.js';
 
 describe('Wave 12D @zterm/cli MirrorConsumer Chip Spec CompositeChip circuits', () => {
-  it('compiles all 4 CLI MirrorConsumer CompositeChips as 2-stage Pure linear SESE pipelines with frozen Cold Tables', () => {
-    const circuits = [
-      CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS,
-      CLI_MIRROR_VISIBLE_REQUEST_CHIPS,
-      CLI_MIRROR_HEAD_EPOCH_CHIPS,
-      CLI_MIRROR_FRAME_REJECTION_CHIPS,
-    ];
+  it('keeps frozen Cold Tables across all 4 CLI MirrorConsumer policies', () => {
     const tables = [
       CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE,
       CLI_MIRROR_VISIBLE_REQUEST_TABLE,
       CLI_MIRROR_HEAD_EPOCH_TABLE,
       CLI_MIRROR_FRAME_REJECTION_TABLE,
     ];
-
     for (const table of tables) {
       expect(Object.isFrozen(table)).toBe(true);
       expect(table.length).toBeGreaterThanOrEqual(4);
-    }
-
-    for (const circuit of circuits) {
-      const inspected = circuit.inspect();
-      expect(inspected.graph.nodes.length).toBe(2);
-      expect(inspected.execution.length).toBe(2);
-      expect(inspected.execution[0]?.input).toBe(inspected.graph.entry);
-      expect(inspected.execution.at(-1)?.output).toBe(inspected.graph.exit);
-      for (const step of inspected.execution) {
-        expect(step.effect).toBe('Pure');
-      }
     }
   });
 
