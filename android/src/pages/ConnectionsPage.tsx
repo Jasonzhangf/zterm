@@ -9,6 +9,9 @@ import {
   resolveHostStreamCapability,
   resolveSessionSemanticDaemonId,
   sessionSemanticOwnersMatch,
+  VIRTUAL_DISPLAY_DEFAULT_HEIGHT,
+  VIRTUAL_DISPLAY_DEFAULT_WIDTH,
+  VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
   writeSavedVirtualDisplayDimensions,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
@@ -199,10 +202,10 @@ export function ConnectionsPage({
   const tuiListEpoch = useRef(0);
   useEffect(() => () => { tuiListEpoch.current++; }, []);
   const [workspaceVirtualWidth, setWorkspaceVirtualWidth] = useState(() =>
-    String(readSavedVirtualDisplayDimensions()?.width ?? 1280),
+    String(readSavedVirtualDisplayDimensions()?.width ?? VIRTUAL_DISPLAY_DEFAULT_WIDTH),
   );
   const [workspaceVirtualHeight, setWorkspaceVirtualHeight] = useState(() =>
-    String(readSavedVirtualDisplayDimensions()?.height ?? 800),
+    String(readSavedVirtualDisplayDimensions()?.height ?? VIRTUAL_DISPLAY_DEFAULT_HEIGHT),
   );
   const [workspaceVirtualAdaptedAppId, setWorkspaceVirtualAdaptedAppId] = useState('');
   const [workspaceVirtualError, setWorkspaceVirtualError] = useState<string | null>(null);
@@ -269,6 +272,20 @@ export function ConnectionsPage({
       healthMediaAvailable: health?.mediaAvailable,
     });
   }, [hostHealthByKey, relayDevices]);
+
+  const resolvePickerSourceCanStream = useCallback((host: Host | null): boolean => {
+    if (!host) return true;
+    const health = hostHealthByKey[host.id];
+    const matchedRelay = relayDevices.find((d) => (
+      (host.daemonHostId && d.daemon?.hostId === host.daemonHostId)
+      || (host.relayHostId && d.daemon?.hostId === host.relayHostId)
+      || (host.relayDeviceId && d.deviceId === host.relayDeviceId)
+    ));
+    if (health?.mediaAvailable === undefined && !matchedRelay) {
+      return true;
+    }
+    return resolveHostCanStream(host, matchedRelay);
+  }, [hostHealthByKey, relayDevices, resolveHostCanStream]);
 
   const streamableMachines = useMemo(() => {
     const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
@@ -1102,7 +1119,7 @@ export function ConnectionsPage({
     onConnectStreamTarget?.(sessionId, target, selectedKind);
   };
 
-  const setWorkspaceVirtualPreset = (preset: 'landscape' | 'portrait' | '4k' | 'phone') => {
+  const setWorkspaceVirtualPreset = (preset: string) => {
     if (preset === 'phone') {
       const vw = typeof window !== 'undefined' ? window.innerWidth : 412;
       const vh = typeof window !== 'undefined' ? window.innerHeight : 915;
@@ -1112,14 +1129,23 @@ export function ConnectionsPage({
       setWorkspaceVirtualError(null);
       return;
     }
-    const [width, height] = {
+    const presetRow = VIRTUAL_DISPLAY_RESOLUTION_PRESETS.find((item) => item.id === preset);
+    if (presetRow) {
+      setWorkspaceVirtualWidth(String(presetRow.width));
+      setWorkspaceVirtualHeight(String(presetRow.height));
+      setWorkspaceVirtualError(null);
+      return;
+    }
+    const legacy = {
       landscape: ['1280', '800'],
-      portrait: ['800', '1280'],
+      portrait: [String(VIRTUAL_DISPLAY_DEFAULT_WIDTH), String(VIRTUAL_DISPLAY_DEFAULT_HEIGHT)],
       '4k': ['3840', '2160'],
-    }[preset];
-    setWorkspaceVirtualWidth(width);
-    setWorkspaceVirtualHeight(height);
-    setWorkspaceVirtualError(null);
+    }[preset as 'landscape' | 'portrait' | '4k'];
+    if (legacy) {
+      setWorkspaceVirtualWidth(legacy[0]);
+      setWorkspaceVirtualHeight(legacy[1]);
+      setWorkspaceVirtualError(null);
+    }
   };
 
   const handleToggleServerFavorite = (host: Host) => {
@@ -1159,6 +1185,8 @@ export function ConnectionsPage({
     return (
       <ConnectionsWorkspacePickerSection
         source={source}
+        sourceSupportsStream={resolvePickerSourceCanStream(source ?? null)}
+        sourceHasBrowser={resolvePickerSourceCanStream(source ?? null)}
         tuiHost={tuiHost}
         savedConnections={savedConnections}
         orderedSavedConnections={orderedSavedConnections}

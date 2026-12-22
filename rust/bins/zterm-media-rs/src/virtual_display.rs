@@ -884,10 +884,10 @@ pub(crate) fn default_target() -> serde_json::Value {
         "kind": "display",
         "pid": 0,
         "appBundleId": "com.zterm.virtual-display",
-        "windowId": "display:virtual:1280x800",
+        "windowId": "display:virtual:600x800",
         "title": "触控扩展屏",
-        "frame": { "x": 0.0, "y": 0.0, "width": 1280.0, "height": 800.0 },
-        "displayBoundsTopLeftPx": { "x": 0.0, "y": 0.0, "width": 1280.0, "height": 800.0 }
+        "frame": { "x": 0.0, "y": 0.0, "width": 600.0, "height": 800.0 },
+        "displayBoundsTopLeftPx": { "x": 0.0, "y": 0.0, "width": 600.0, "height": 800.0 }
     })
 }
 
@@ -983,11 +983,11 @@ mod tests {
         let target = default_target();
         assert_eq!(target["pid"], 0);
         assert_eq!(target["appBundleId"], "com.zterm.virtual-display");
-        assert_eq!(target["windowId"], "display:virtual:1280x800");
+        assert_eq!(target["windowId"], "display:virtual:600x800");
         assert_eq!(target["title"], "触控扩展屏");
-        assert_eq!(target["frame"]["width"], 1280.0);
+        assert_eq!(target["frame"]["width"], 600.0);
         assert_eq!(target["frame"]["height"], 800.0);
-        assert_eq!(target["displayBoundsTopLeftPx"]["width"], 1280.0);
+        assert_eq!(target["displayBoundsTopLeftPx"]["width"], 600.0);
     }
 
     #[test]

@@ -27,6 +27,7 @@ import {
   resolveRemoteTiledViewerCropRect,
   upsertRemoteAppLaunchShortcut,
   validateVirtualDisplayDimensions,
+  VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
   VIRTUAL_DISPLAY_SIZE_BOUNDS,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
@@ -2061,7 +2062,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 }}
                 onRefreshTargets={() => clientRef.current?.requestTargets()}
                 onStageRelayout={railAnchorRect ? undefined : () => void clientRef.current?.requestStageRelayout()}
-                onStageFontScaleChange={(tier, tiers) => void clientRef.current?.requestStageFontScale(tier, tiers)}
+                onStageFontScaleChange={(tier, tiers, atlasPrimarySecondaryScaling) =>
+                  void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling)}
                 onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
                 onStartStream={railAnchorRect ? undefined : () => {
                   if (snapshot.activeTarget) {
@@ -2240,15 +2242,33 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     </select>
                   )}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-virtual-preset-4k"
-                      onClick={() => launchVirtual(3840, 2160)}
-                      style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
-                    >
-                      4K 3840×2160
-                    </button>
+                    {VIRTUAL_DISPLAY_RESOLUTION_PRESETS.map((preset) => {
+                      const testId = preset.id === '4k-3840x2160'
+                        ? 'mac-virtual-preset-4k'
+                        : preset.id === 'landscape-1280x800'
+                          ? 'mac-virtual-preset-extend'
+                          : `mac-virtual-preset-${preset.id}`;
+                      const active =
+                        String(preset.width) === virtualWidth
+                        && String(preset.height) === virtualHeight;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className="mac-secondary-button"
+                          data-testid={testId}
+                          onClick={() => launchVirtual(preset.width, preset.height)}
+                          style={{
+                            fontSize: 11,
+                            padding: '4px 8px',
+                            borderRadius: 6,
+                            borderColor: active ? 'rgba(96, 165, 250, 0.85)' : undefined,
+                          }}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
                       className="mac-secondary-button"
@@ -2257,15 +2277,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                       style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
                     >
                       手机竖屏 900×1950
-                    </button>
-                    <button
-                      type="button"
-                      className="mac-secondary-button"
-                      data-testid="mac-virtual-preset-extend"
-                      onClick={() => launchVirtual(1280, 800)}
-                      style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
-                    >
-                      扩展屏 1280×800
                     </button>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -3999,13 +4010,21 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             || snapshot.activeTarget?.videoTarget.title
             || undefined
           }
-          topLeftExtra={
-            snapshot.phase === 'streaming' && sameAppTiledSlots.length >= 2 ? (
+          topLeftExtra={(() => {
+            const showSameAppThumbs = snapshot.phase === 'streaming' && sameAppTiledSlots.length >= 2;
+            const showDetachStandalone = Boolean(
+              snapshot.phase === 'streaming'
+              && snapshot.activeTarget
+              && onDetachPanelStandaloneApp
+              && (effectiveTiledSlots.length > 1 || Boolean(slotCrop)),
+            );
+            if (!showSameAppThumbs && !showDetachStandalone) return null;
+            return (
               <div
-                data-testid="mac-same-app-window-thumbs"
+                data-testid={showSameAppThumbs ? 'mac-same-app-window-thumbs' : 'mac-pane-detach-capsule'}
                 className="mac-corner-micro-capsule"
               >
-                {sameAppTiledSlots.map((slot, idx) => {
+                {showSameAppThumbs ? sameAppTiledSlots.map((slot, idx) => {
                   const isSelected = slot.targetId === snapshot.activeTarget?.streamTargetId;
                   const thumbUrl = sameAppThumbs[slot.targetId];
                   return (
@@ -4052,10 +4071,27 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                       </span>
                     </button>
                   );
-                })}
+                }) : null}
+                {showDetachStandalone && snapshot.activeTarget && onDetachPanelStandaloneApp ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-pane-detach-standalone"
+                    aria-label="独立当前窗口（不受主清从缩限制）"
+                    title="独立为单独串流（不受主清从缩限制）"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (snapshot.activeTarget) {
+                        onDetachPanelStandaloneApp(snapshot.activeTarget);
+                      }
+                    }}
+                  >
+                    独立
+                  </button>
+                ) : null}
               </div>
-            ) : null
-          }
+            );
+          })()}
           bottomRightExtra={(() => {
             const moverMode = resolveDisplayAppMoverMode(snapshot.activeTarget);
             const showMover = moverMode.visible && Boolean(snapshot.streamId);

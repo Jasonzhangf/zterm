@@ -73,6 +73,7 @@ export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'GameModeProfilePolicy', idField: 'streamId', authorityStore: 'game-mode-policy', derivedViews: 'RemoteWindowMorePanel,MacRemoteRightUtilityRail', owner: 'game-mode-policy', stateful: false },
   { object: 'GamepadInputProjection', idField: 'padIndex', authorityStore: 'game-mode-policy', derivedViews: 'useRemoteWindowGamepad,MacRemoteWindowClient', owner: 'game-mode-policy', stateful: false },
   { object: 'AppStreamRoutingPolicy', idField: 'routePolicyId', authorityStore: 'app-stream-routing-policy', derivedViews: 'ConnectionsPage', owner: 'app_stream_routing_policy', stateful: false },
+  { object: 'SourcePickerPolicy', idField: 'pickerRuleId', authorityStore: 'source-picker-policy', derivedViews: 'ConnectionsWorkspacePickerSection,MacNewTabHome', owner: 'source_picker_policy', stateful: false },
   { object: 'Gate', idField: 'gateId', authorityStore: 'scripts/run-gate.mjs', derivedViews: 'ci-gate', owner: 'governance', stateful: false },
 ]);
 
@@ -145,5 +146,6 @@ export const SHARED_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'SharedRuntime', relation: 'governs', to: 'GameModeProfilePolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'governs', to: 'GamepadInputProjection', cardinality: '0..4', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'governs', to: 'AppStreamRoutingPolicy', cardinality: '1..1', direction: 'downward' },
+  { from: 'SharedRuntime', relation: 'governs', to: 'SourcePickerPolicy', cardinality: '1..1', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'verifies', to: 'Gate', cardinality: '1..*', direction: 'forward' },
 ]);

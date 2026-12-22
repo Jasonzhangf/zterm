@@ -2133,6 +2133,10 @@ pub(crate) async fn reconcile_atlas_packing_mode(
     if encoder_key.target_pid != crate::workspace_atlas::ATLAS_PID {
         return;
     }
+    let primary_secondary_scaling_enabled = state
+        .desktop_stage
+        .lock()
+        .map_or(true, |g| g.font_tier_config().atlas_primary_secondary_scaling);
     let snapshot = {
         let guard = state.active_streams.lock().await;
         let mut has_any = false;
@@ -2180,6 +2184,7 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         let has_divergent_focus = matches!(focus_acc, Some(None));
         has_any.then_some((
             crate::workspace_atlas::decide_atlas_packing_mode(
+                primary_secondary_scaling_enabled,
                 has_divergent_focus,
                 has_mobile,
                 bw_ok,
@@ -2327,6 +2332,7 @@ pub(crate) async fn reconcile_atlas_packing_mode(
             let has_divergent_focus = matches!(focus_acc, Some(None));
             has_any
                 && crate::workspace_atlas::decide_atlas_packing_mode(
+                    primary_secondary_scaling_enabled,
                     has_divergent_focus,
                     has_mobile,
                     bw_ok,
@@ -2408,6 +2414,247 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         subscribers = subs.len(),
         "switched shared atlas packing mode in-place"
     );
+}
+
+/// Recomputes atlas tile dimensions and re-crops clients after host window bounds change
+/// (for example when switching APP font tier between small 1.0x / medium 0.8x / large 0.6x).
+pub(crate) async fn refresh_atlas_layout_after_bounds_change(
+    state: &Arc<AppState>,
+    changed: &[(i32, u32, f64, f64, f64, f64)],
+) {
+    if changed.is_empty() {
+        return;
+    }
+    let matching_keys: Vec<EncoderKey> = {
+        let metas = state.atlas_metas.lock().await;
+        metas
+            .iter()
+            .filter(|(k, meta)| {
+                k.target_pid == crate::workspace_atlas::ATLAS_PID
+                    && meta.members.iter().any(|m| changed.iter().any(|c| c.0 == m.0 && c.1 == m.1))
+            })
+            .map(|(k, _)| *k)
+            .collect()
+    };
+    if matching_keys.is_empty() {
+        return;
+    }
+    let catalog = current_catalog().await;
+    let catalog_rows = catalog
+        .as_ref()
+        .and_then(|c| c.get("windows"))
+        .and_then(Value::as_array);
+    for encoder_key in matching_keys {
+        let meta_opt = state.atlas_metas.lock().await.get(&encoder_key).cloned();
+        let Some(meta) = meta_opt else {
+            continue;
+        };
+        let mut updated_members = meta.members.clone();
+        let mut any_resized = false;
+        for m in &mut updated_members {
+            let wid_str = m.1.to_string();
+            let cat_px = catalog_rows.and_then(|rows| {
+                rows.iter().find_map(|r| {
+                    let match_pid = r.get("pid").and_then(Value::as_i64) == Some(m.0 as i64);
+                    let match_wid = r.get("windowId").and_then(Value::as_str) == Some(wid_str.as_str());
+                    if match_pid && match_wid {
+                        let pw = r.get("sourcePixelWidth").and_then(Value::as_f64).filter(|v| *v >= 32.0)?;
+                        let ph = r.get("sourcePixelHeight").and_then(Value::as_f64).filter(|v| *v >= 32.0)?;
+                        Some((pw.round() as u32 & !1, ph.round() as u32 & !1))
+                    } else {
+                        None
+                    }
+                })
+            });
+            let next_px = cat_px.or_else(|| {
+                changed
+                    .iter()
+                    .find(|c| c.0 == m.0 && c.1 == m.1)
+                    .map(|c| ((c.4.round() as u32).max(32) & !1, (c.5.round() as u32).max(32) & !1))
+            });
+            if let Some((nw, nh)) = next_px {
+                if nw != m.3 || nh != m.4 {
+                    m.3 = nw.max(32);
+                    m.4 = nh.max(32);
+                    any_resized = true;
+                }
+            }
+        }
+        if !any_resized {
+            continue;
+        }
+        let Some(atlas) = crate::workspace_atlas::compute_atlas_tiles(
+            &updated_members,
+            meta.primary,
+            meta.cols,
+            meta.rows,
+            meta.mode,
+        ) else {
+            continue;
+        };
+        let (is_lan_direct, audio_enabled, fallback_demand) = {
+            let guard = state.active_streams.lock().await;
+            let mut is_lan = false;
+            let mut audio = false;
+            let mut max_bps = 0u32;
+            let mut max_fps = 0u32;
+            let mut min_gop = 20u32;
+            let mut cursor = false;
+            let mut game = false;
+            for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
+                if active.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect {
+                    is_lan = true;
+                }
+                if active.remote_audio_enabled.load(Ordering::Relaxed) {
+                    audio = true;
+                }
+                max_bps = max_bps.max(active.demand.bitrate_bps);
+                max_fps = max_fps.max(active.demand.fps);
+                min_gop = min_gop.min(active.demand.gop);
+                cursor |= active.demand.shows_cursor;
+                game |= active.demand.game_mode;
+            }
+            (
+                is_lan,
+                audio,
+                EncodingDemand {
+                    bitrate_bps: max_bps.max(1_500_000),
+                    fps: max_fps.clamp(10, 144),
+                    gop: min_gop.clamp(1, 30),
+                    shows_cursor: cursor,
+                    game_mode: game,
+                },
+            )
+        };
+        let applied_demand = state
+            .shared_encoder_applied
+            .lock()
+            .await
+            .get(&encoder_key)
+            .copied()
+            .unwrap_or(fallback_demand);
+        let capture_cfg = CaptureConfig {
+            codec: if encoder_key.codec_id == 1 { VideoCodec::Hevc } else { VideoCodec::H264 },
+            width: atlas.canvas.0,
+            height: atlas.canvas.1,
+            fps: applied_demand.fps.clamp(10, 144),
+            bitrate_bps: applied_demand.bitrate_bps.max(500_000),
+            keyframe_interval_sec: applied_demand.gop.clamp(1, 30),
+            target_pid: crate::workspace_atlas::ATLAS_PID,
+            target_window_id: encoder_key.target_window_id,
+            target_display_id: encoder_key.target_display_id,
+            crop_x: 0.0,
+            crop_y: 0.0,
+            crop_w: 0.0,
+            crop_h: 0.0,
+            shows_cursor: applied_demand.shows_cursor,
+            game_mode: applied_demand.game_mode,
+            audio_enabled,
+            is_lan_direct,
+            on_audio: Some(Arc::new({
+                let audio_registry = Arc::clone(&state.audio_subscribers);
+                move |pcm: &[i16], sample_rate: u32| {
+                    publish_audio_pcm_to_subscribers(&audio_registry, pcm, sample_rate);
+                }
+            })),
+        };
+        let started = {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            {
+                CaptureVtSession::start_with_tiles(capture_cfg, atlas.canvas, &atlas.tiles)
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            {
+                CaptureVtSession::start(capture_cfg)
+            }
+        };
+        let Ok((new_cap, _primary_slot)) = started else {
+            tracing::warn!(?encoder_key, "failed to restart atlas capture after bounds/font change");
+            continue;
+        };
+        let arc_new = Arc::new(new_cap);
+        let startup_ok = {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            {
+                let cap_wait = Arc::clone(&arc_new);
+                tokio::task::spawn_blocking(move || cap_wait.wait_for_startup(8000))
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .and_then(|r| r)
+                    .is_ok()
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            {
+                true
+            }
+        };
+        if !startup_ok {
+            crate::encoder_pool::drop_captures_blocking(vec![arc_new]).await;
+            tracing::warn!(?encoder_key, "replacement atlas capture timed out after bounds/font change");
+            continue;
+        }
+        let subs: Vec<(String, Arc<WebRtcStreamSession>, crate::encoder_pool::OutboundWsTx, Vec<(i32, u32, String)>)> = {
+            let guard = state.active_streams.lock().await;
+            guard
+                .iter()
+                .filter(|(_, a)| a.encoder_key == encoder_key)
+                .map(|(sid, a)| (sid.clone(), Arc::clone(&a.webrtc), a.out_tx.clone(), a.requested_windows.clone()))
+                .collect()
+        };
+        for (_, webrtc, _, _) in &subs {
+            let slot = arc_new.subscribe();
+            webrtc.swap_shared_group_capture(Arc::clone(&arc_new), slot).await;
+        }
+        let old_cap = state
+            .shared_encoders
+            .lock()
+            .await
+            .insert(encoder_key, Arc::clone(&arc_new));
+        {
+            let mut metas = state.atlas_metas.lock().await;
+            if let Some(m) = metas.get_mut(&encoder_key) {
+                m.members = updated_members;
+            }
+        }
+        {
+            let mut guard = state.active_streams.lock().await;
+            for active in guard.values_mut().filter(|a| a.encoder_key == encoder_key) {
+                #[cfg(target_os = "macos")]
+                {
+                    active.source_slot = arc_new.source_slot();
+                }
+                active.workspace_atlas = Some(atlas.layout.clone());
+                active.canvas_width = atlas.canvas.0;
+                active.canvas_height = atlas.canvas.1;
+            }
+        }
+        if let Some(prev) = old_cap {
+            crate::encoder_pool::drop_captures_blocking(vec![prev]).await;
+        }
+        let group_id = build_active_group_id(encoder_key);
+        let rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
+        for (sid, _, tx, req_windows) in &subs {
+            let members_json = build_members_json(catalog_rows.map(Vec::as_slice), req_windows);
+            let _ = tx.send(json!({
+                "type": "remote-window-atlas-layout",
+                "payload": {
+                    "streamId": sid,
+                    "layoutRev": rev,
+                    "groupId": group_id,
+                    "members": members_json,
+                    "atlasBounds": { "x": 0, "y": 0, "w": atlas.canvas.0, "h": atlas.canvas.1 },
+                    "tiledLayout": atlas.layout,
+                }
+            }));
+        }
+        tracing::info!(
+            ?encoder_key,
+            canvas_w = atlas.canvas.0,
+            canvas_h = atlas.canvas.1,
+            subscribers = subs.len(),
+            "refreshed shared atlas layout after window font/bounds resize"
+        );
+    }
 }
 
 pub(crate) async fn handle_start_v2(
@@ -3978,7 +4225,12 @@ pub(crate) async fn handle_start_v2(
                         } else {
                             (false, false, true)
                         };
+                        let primary_secondary_scaling_enabled = state
+                            .desktop_stage
+                            .lock()
+                            .map_or(true, |g| g.font_tier_config().atlas_primary_secondary_scaling);
                         let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode(
+                            primary_secondary_scaling_enabled,
                             siblings_divergent_focus,
                             starting_client_class == crate::encoder_pool::SubscriberClientClass::Mobile
                                 || siblings_have_mobile,

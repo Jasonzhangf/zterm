@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  resolveHostLauncherActions,
+  resolveHostSharedGroupCardVisibility,
   supportsRemoteWindowHost,
   type Host,
   type HostSharedGroupSummary,
@@ -150,6 +152,18 @@ export function MacNewTabHome({
   const streamCapableHosts = useMemo(
     () => mergedHosts.filter(({ host }) => supportsRemoteWindowHost(host)),
     [mergedHosts],
+  );
+
+  const visibleSharedGroupHosts = useMemo(
+    () =>
+      streamCapableHosts.filter(({ host }) => {
+        const status = hostSharedGroups[host.id]?.status ?? 'none';
+        return resolveHostSharedGroupCardVisibility({
+          supportsStream: true,
+          groupStatus: status,
+        }).showInSharedSection;
+      }),
+    [hostSharedGroups, streamCapableHosts],
   );
 
   const visibleLegacyCloudLayouts = useMemo(() => {
@@ -376,6 +390,7 @@ export function MacNewTabHome({
         className="mac-new-tab-home__body"
         data-split-two-column={layout.splitTwoColumn ? 'true' : 'false'}
       >
+        {visibleSharedGroupHosts.length > 0 || visibleLegacyCloudLayouts.length > 0 ? (
         <section
           className="mac-new-tab-section"
           data-testid="mac-new-tab-cloud-section"
@@ -418,7 +433,7 @@ export function MacNewTabHome({
             className="mac-new-tab-card-grid"
             style={{ gridTemplateColumns: `repeat(${layout.cloudColumns}, minmax(0, 1fr))` }}
           >
-            {streamCapableHosts.map(({ host, online }) => {
+            {visibleSharedGroupHosts.map(({ host, online }) => {
               const summary = hostSharedGroups[host.id];
               const isLive = summary?.status === 'live';
               const isSaved = summary?.status === 'saved';
@@ -493,14 +508,9 @@ export function MacNewTabHome({
                 ) : null}
               </div>
             ))}
-
-            {streamCapableHosts.length === 0 && visibleLegacyCloudLayouts.length === 0 ? (
-              <div className="mac-new-tab-empty-hint">
-                暂无支持共享编码的主机。点击「+ 连接新机器」添加，或登录云端账号自动同步设备。
-              </div>
-            ) : null}
           </div>
         </section>
+        ) : null}
 
         <section
           className="mac-new-tab-section"
@@ -520,6 +530,12 @@ export function MacNewTabHome({
           >
             {mergedHosts.map(({ host, online, sessions, endpoint }) => {
               const streamCapable = supportsRemoteWindowHost(host);
+              const sharedStatus = hostSharedGroups[host.id]?.status;
+              const launcherActions = resolveHostLauncherActions({
+                supportsStream: streamCapable,
+                hasLiveOrSavedGroup: sharedStatus === 'live' || sharedStatus === 'saved',
+                hasBrowserCapability: streamCapable,
+              });
               const streamKey = `stream:${host.id}`;
               const streamSelected = selectedKeys.has(streamKey);
               const defaultTuiKey = `tui:${host.id}:${sessions[0] || host.sessionName || 'main'}`;
@@ -547,40 +563,48 @@ export function MacNewTabHome({
                     >
                       {mode === 'multi' && tuiSelected ? '✓ TUI' : '终端 TUI'}
                     </button>
-                    {streamCapable ? (
+                    {launcherActions.showStream ? (
                       <>
-                        <button
-                          type="button"
-                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && streamSelected ? ' is-selected' : ''}`}
-                          data-testid={`mac-new-tab-host-stream-${host.id}`}
-                          onClick={() => handleHostAction(host, 'remote-stream')}
-                        >
-                          {mode === 'multi' && streamSelected ? '✓ 组合' : '共享组合'}
-                        </button>
-                        <button
-                          type="button"
-                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
-                          data-testid={`mac-new-tab-host-fullscreen-${host.id}`}
-                          onClick={() => handleHostAction(host, 'stream:fullscreen')}
-                        >
-                          {mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? '✓ 全屏' : '独立全屏'}
-                        </button>
-                        <button
-                          type="button"
-                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? ' is-selected' : ''}`}
-                          data-testid={`mac-new-tab-host-standalone-${host.id}`}
-                          onClick={() => handleHostAction(host, 'stream:standalone')}
-                        >
-                          {mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? '✓ 应用' : '独立应用'}
-                        </button>
-                        <button
-                          type="button"
-                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? ' is-selected' : ''}`}
-                          data-testid={`mac-new-tab-host-browser-${host.id}`}
-                          onClick={() => handleHostAction(host, 'browser')}
-                        >
-                          {mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? '✓ 浏览器' : '浏览器'}
-                        </button>
+                        {launcherActions.showSharedGroup ? (
+                          <button
+                            type="button"
+                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && streamSelected ? ' is-selected' : ''}`}
+                            data-testid={`mac-new-tab-host-stream-${host.id}`}
+                            onClick={() => handleHostAction(host, 'remote-stream')}
+                          >
+                            {mode === 'multi' && streamSelected ? '✓ 组合' : '共享组合'}
+                          </button>
+                        ) : null}
+                        {launcherActions.showFullscreen ? (
+                          <button
+                            type="button"
+                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
+                            data-testid={`mac-new-tab-host-fullscreen-${host.id}`}
+                            onClick={() => handleHostAction(host, 'stream:fullscreen')}
+                          >
+                            {mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? '✓ 全屏' : '独立全屏'}
+                          </button>
+                        ) : null}
+                        {launcherActions.showStandalone ? (
+                          <button
+                            type="button"
+                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? ' is-selected' : ''}`}
+                            data-testid={`mac-new-tab-host-standalone-${host.id}`}
+                            onClick={() => handleHostAction(host, 'stream:standalone')}
+                          >
+                            {mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? '✓ 应用' : '独立应用'}
+                          </button>
+                        ) : null}
+                        {launcherActions.showBrowser ? (
+                          <button
+                            type="button"
+                            className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? ' is-selected' : ''}`}
+                            data-testid={`mac-new-tab-host-browser-${host.id}`}
+                            onClick={() => handleHostAction(host, 'browser')}
+                          >
+                            {mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? '✓ 浏览器' : '浏览器'}
+                          </button>
+                        ) : null}
                       </>
                     ) : null}
                   </div>

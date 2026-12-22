@@ -455,9 +455,9 @@ pub struct StageFontTierSpec {
 }
 // @table:decisions object=DesktopStageGeometryPolicy module=media_chips
 pub const STAGE_FONT_TIER_TABLE: &[StageFontTierSpec] = &[
-    StageFontTierSpec { wire_name: "xlarge", aliases: &["xlarge", "xl", "1:1", "特大"], default_width: 400.0, default_height: 480.0 },
-    StageFontTierSpec { wire_name: "large", aliases: &["large", "l", "1.5:1", "大"], default_width: 600.0, default_height: 720.0 },
-    StageFontTierSpec { wire_name: "standard", aliases: &["standard", "std", "medium", "m", "2:1", "标准"], default_width: 900.0, default_height: 1000.0 },
+    StageFontTierSpec { wire_name: "small", aliases: &["small", "s", "standard", "std", "1.0", "1.0x", "1.0×", "小", "标准"], default_width: 900.0, default_height: 1000.0 },
+    StageFontTierSpec { wire_name: "medium", aliases: &["medium", "m", "0.8", "0.8x", "0.8×", "中"], default_width: 720.0, default_height: 800.0 },
+    StageFontTierSpec { wire_name: "large", aliases: &["large", "l", "xlarge", "xl", "0.6", "0.6x", "0.6×", "大", "特大"], default_width: 540.0, default_height: 600.0 },
 ];
 #[derive(Debug, Clone, Copy)]
 pub struct StageGeometryColdPolicy {

@@ -721,15 +721,15 @@ describe('ConnectionsPage workspace picker', () => {
     expect(resolveWorkspaceStreamTarget([virtual], 'missing', 'stream')).toBeNull();
   });
 
-  it('explains that an older Mac needs virtual display support instead of falling back to a physical display', async () => {
+  it('hides virtual display controls and apology banner when host lacks virtual display support', async () => {
     render(<ConnectionsPage workspacePicker onDismissPicker={vi.fn()} savedConnections={[host]}
       streamControlSessions={[session]} onRequestStreamTargets={async () => ({ requestId: 'old-mac', targets: [target('editor', 'com.example.Editor')] })}
       onConnectStreamTarget={vi.fn()} onOpenSettings={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
     fireEvent.click(screen.getByRole('button', { name: '串流' }));
     await screen.findByTestId('workspace-picker-target-list');
-    const notice = await screen.findByText(/需要新版 Mac 主机支持/);
-    expect(notice.textContent).toContain('不会回落到物理主屏');
+    expect(screen.queryByText(/需要新版 Mac 主机支持/)).toBeNull();
+    expect(screen.queryByTestId('workspace-virtual-display-size')).toBeNull();
   });
 
   it('submits the selected virtual display dimensions and rejects invalid values', async () => {
@@ -752,9 +752,9 @@ describe('ConnectionsPage workspace picker', () => {
     fireEvent.click(screen.getByRole('button', { name: /选择 / }));
     expect(screen.getByText(/偶数且范围为 320–4096/)).toBeTruthy();
     expect(connect).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '竖屏 800×1280' }));
-    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('800');
-    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('1280');
+    fireEvent.click(screen.getByRole('button', { name: '竖屏 900×1200' }));
+    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('900');
+    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('1200');
     fireEvent.change(screen.getByLabelText('宽度'), { target: { value: '1440' } });
     fireEvent.change(screen.getByLabelText('高度'), { target: { value: '2560' } });
     fireEvent.click(screen.getByRole('button', { name: /选择 / }));
@@ -764,7 +764,7 @@ describe('ConnectionsPage workspace picker', () => {
         windowBoundsTopLeftPx: expect.objectContaining({ width: 1440, height: 2560 }) }),
     }), 'stream');
 
-    fireEvent.click(screen.getByRole('button', { name: '4K 桌面 3840×2160' }));
+    fireEvent.click(screen.getByRole('button', { name: '4K 3840×2160' }));
     expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('3840');
     expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('2160');
   });

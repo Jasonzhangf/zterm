@@ -32,6 +32,7 @@ import { APPEND_WORKSPACE_PANE_ID, type WorkspaceControl } from '../hooks/useWor
 import type { TerminalPageProps } from './terminal-page-types';
 import { WorkspaceTabStrip } from './WorkspaceTabStrip';
 import { WorkspaceStreamPane } from './WorkspaceStreamPane';
+import { toggleSlotMergeIsolation } from './WorkspaceLayoutEditor';
 import { useWorkspaceStreamSettingsBridge } from '../components/terminal/WorkspaceControls';
 import { decideTerminalPaneClose } from './terminal-page-policy';
 
@@ -273,6 +274,31 @@ export function useTerminalWorkspaceStageProjection({
               关闭当前标签
             </button>
           )}
+          {(() => {
+            if (!onWorkspaceLayoutChange) return null;
+            const activePane = workspace.panes.find((p) => p.id === workspace.activePaneId);
+            const activeContent = activePane?.tabs.find((t) => t.id === activePane.activeTabId)?.content;
+            if (!activePane || !activeContent || activeContent.kind === 'tui') return null;
+            if (/^(?:app-window:0:display:|display:)/.test(activeContent.targetRef)) return null;
+            const activeHostKey = resolveCanonicalMachineGroupKey(activeContent.connectionRef, workspaceHosts);
+            const sameHostStreamCount = workspace.panes.filter((p) => {
+              const c = p.tabs.find((t) => t.id === p.activeTabId)?.content;
+              return c && c.kind !== 'tui' && !/^(?:app-window:0:display:|display:)/.test(c.targetRef)
+                && resolveCanonicalMachineGroupKey(c.connectionRef, workspaceHosts) === activeHostKey;
+            }).length;
+            if (sameHostStreamCount < 2) return null;
+            const isSolo = activeContent.streamIsolation === 'solo';
+            return (
+              <button
+                type="button"
+                data-testid="workspace-active-pane-isolation-toggle"
+                style={menuActionBtnStyle}
+                onClick={() => onWorkspaceLayoutChange(toggleSlotMergeIsolation(workspace, activePane.id, isSolo))}
+              >
+                {isSolo ? '并回组合' : '独立串流（不受降清限制）'}
+              </button>
+            );
+          })()}
           {onWorkspaceExit && (
             <button type="button" style={menuActionBtnStyle} onClick={onWorkspaceExit}>
               返回首页
@@ -446,6 +472,15 @@ export function useTerminalWorkspaceStageProjection({
           : preview
             ? `preview-${pane.id}`
             : (group?.id ?? pane.id);
+        const sameHostStreamCount = stream && !/^(?:app-window:0:display:|display:)/.test(stream.targetRef)
+          ? workspace.panes.filter((p) => {
+              const c = p.tabs.find((t) => t.id === p.activeTabId)?.content;
+              return c && c.kind !== 'tui' && !/^(?:app-window:0:display:|display:)/.test(c.targetRef)
+                && resolveCanonicalMachineGroupKey(c.connectionRef, workspaceHosts) === streamHostKey;
+            }).length
+          : 0;
+        const canToggleSolo = Boolean(onWorkspaceLayoutChange && stream && sameHostStreamCount >= 2);
+        const isSoloStream = stream?.streamIsolation === 'solo';
         const railCloseAction = splitVisible ? (
           <div
             className="workspace-pane-actions"
@@ -457,6 +492,17 @@ export function useTerminalWorkspaceStageProjection({
             }}
             onClick={(event) => event.stopPropagation()}
           >
+            {canToggleSolo ? (
+              <button
+                type="button"
+                data-testid={`workspace-pane-isolation-toggle-${pane.id}`}
+                aria-label={isSoloStream ? `将${appLabel}并回组合` : `将${appLabel}独立串流`}
+                title={isSoloStream ? '并回共享组合' : '独立串流（不受主清从缩限制）'}
+                onClick={() => onWorkspaceLayoutChange?.(toggleSlotMergeIsolation(workspace, pane.id, isSoloStream))}
+              >
+                {isSoloStream ? '并回' : '独立'}
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label={`关闭面板 ${entry.paneIndex + 1}`}
