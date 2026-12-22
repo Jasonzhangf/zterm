@@ -1,8 +1,8 @@
 import {
   createTypedSignalChannel,
-  l0TableDecide,
   evalNetworkWasm,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
 
 interface WasmTerminalChip<TTable, THotInput, TOutput> {
@@ -50,7 +50,7 @@ export const PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE: readonly PcKeyboardOver
 export const decideRemoteWindowPcKeyboardTransition = (
   event: PcKeyboardOverlayEvent,
   table: readonly PcKeyboardOverlayTransitionRow[] = PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE,
-): PcKeyboardOverlayTransitionRow => l0TableDecide(table, { event });
+): PcKeyboardOverlayTransitionRow => decideWorkspaceExact(table, { event });
 
 export interface PcKeyboardKeySpec {
   readonly label: string;
@@ -289,7 +289,7 @@ export const decideHarmonyImeRoute = (
   input: HarmonyImeRouteInput,
   table: readonly HarmonyImeRouteRow[] = HARMONY_IME_ROUTE_TABLE,
 ): HarmonyImeRouteAction =>
-  l0TableDecide(table, {
+  decideWorkspaceExact(table, {
     inputBlocked: input.inputBlocked,
     inputDockExpanded: input.inputDockExpanded,
     hasComposer: input.hasComposer,
@@ -325,7 +325,7 @@ export const decideRemoteWindowComposerEnterAction = (
   input: RemoteWindowComposerEnterInput,
   table: readonly RemoteWindowComposerEnterRow[] = REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
 ): RemoteWindowComposerEnterAction =>
-  l0TableDecide(table, {
+  decideWorkspaceExact(table, {
     inputBlocked: input.inputBlocked,
     isComposing: input.isComposing,
     hasNonEmptyDraft: input.hasNonEmptyDraft,
@@ -507,7 +507,7 @@ export const REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE: readonly RemoteWind
 export const resolveRemoteWindowInputTriggerPresentation = (
   input: { readonly inputOpen: boolean; readonly directImeInput: boolean },
   table: readonly RemoteWindowInputTriggerPresentationRow[] = REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE,
-): RemoteWindowInputTriggerPresentationRow => l0TableDecide(table, input);
+): RemoteWindowInputTriggerPresentationRow => decideWorkspaceExact(table, input);
 
 export type RemoteWindowQuickInputCommandKind = 'toggle-input' | 'toggle-pc-keyboard' | 'pick-image' | 'pick-file';
 
@@ -582,7 +582,7 @@ export function resolveRemoteWindowEffectivePasteShortcut(input: {
 }): RemoteWindowPasteShortcutKind {
   const space = (input.coordinateSpace ?? '').trim().toLowerCase();
   const isNonMacTarget = space === 'windows-top-left-px' || space === 'x11-root-px';
-  return l0TableDecide(REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, {
+  return decideWorkspaceExact(REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, {
     isNonMacTarget,
     preferredShortcut: input.preferredShortcut,
   }).effectiveShortcut;
@@ -651,11 +651,11 @@ export function resolveRemoteWindowHostClipboardShortcuts(input: {
 }): readonly RemoteWindowHostClipboardShortcutRow[] {
   const effectivePasteShortcut = resolveRemoteWindowEffectivePasteShortcut(input);
   return [
-    l0TableDecide(REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, {
+    decideWorkspaceExact(REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, {
       actionId: 'copy',
       effectivePasteShortcut,
     }),
-    l0TableDecide(REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, {
+    decideWorkspaceExact(REMOTE_WINDOW_HOST_CLIPBOARD_SHORTCUT_TABLE, {
       actionId: 'paste',
       effectivePasteShortcut,
     }),

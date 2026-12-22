@@ -1,9 +1,9 @@
 import {
-  decideRow,
   haveGroupMembersChanged,
   remoteWindowInputAckSignalChannel,
   type RemoteWindowActiveEncoderGroupMember,
 } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowPasteShortcut } from './remote-window-overlay-helpers';
 import type { RemoteWindowInputEventPayload } from '../../lib/types';
@@ -194,10 +194,10 @@ export function resolveRemoteWindowStoppedStatusDisposition(input: {
         : rawDetail.length > 0
           ? 'custom'
           : 'empty';
-  const row = decideRow(REMOTE_WINDOW_STOPPED_STATUS_RULES, (candidate) => (
-    candidate.scope === scope
-    && (candidate.scope !== 'fail' || candidate.detailKind === detailKind)
-  ));
+  const row = decideWorkspaceExact(
+    REMOTE_WINDOW_STOPPED_STATUS_RULES,
+    scope === 'fail' ? { scope, detailKind } : { scope },
+  );
   if (row.action === 'mark-handoff-invalidated') {
     return { action: 'mark-handoff-invalidated' };
   }

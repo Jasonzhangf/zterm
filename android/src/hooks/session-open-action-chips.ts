@@ -1,10 +1,10 @@
 import {
-  bindTypedChips,
-  chip,
-  decideRow,
-  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
+import {
+  bindWasmDecisionChips,
+  decideWorkspaceOrdered,
+} from '@zterm/shared/workspace/workspace-policy-wasm';
 import type {
   TerminalBackendKind,
   TerminalMuxTargetClientMessage,
@@ -145,58 +145,30 @@ export const SESSION_SAVED_CONNECTION_ROUTE_CHIPS: CompositeChip<
   typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
   SavedConnectionOpenRouteInput,
   SavedConnectionOpenRouteAction
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
+  SavedConnectionOpenRouteInput,
+  {
+    readonly hasExplicitSelection: boolean;
+    readonly hasReusablePreferredSession: boolean;
+    readonly hasExistingHostSessionName: boolean;
+    readonly hasMatchingOpenTab: boolean;
+    readonly isRexBackend: boolean;
+  },
+  (typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE)[number],
+  SavedConnectionOpenRouteAction
+>(
   'session.saved_connection_route.chips',
   'saved_connection_open_request',
   'saved_connection_open_route',
-  [
-    chip<
-      typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
-      SavedConnectionOpenRouteInput,
-      {
-        readonly hasExplicitSelection: boolean;
-        readonly hasReusablePreferredSession: boolean;
-        readonly hasExistingHostSessionName: boolean;
-        readonly hasMatchingOpenTab: boolean;
-        readonly isRexBackend: boolean;
-      }
-    >(
-      'normalize_saved_connection_facts',
-      'saved_connection_open_request',
-      'normalized_saved_connection_facts',
-      'Pure',
-      (_ctx, input) => ({
-        hasExplicitSelection: input.hasExplicitSelection,
-        hasReusablePreferredSession: input.hasReusablePreferredSession,
-        hasExistingHostSessionName: input.existingSessionName.trim().length > 0,
-        hasMatchingOpenTab: input.hasMatchingOpenTab,
-        isRexBackend: input.terminalBackend === 'rex',
-      }),
-    ),
-    chip<
-      typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
-      {
-        readonly hasExplicitSelection: boolean;
-        readonly hasReusablePreferredSession: boolean;
-        readonly hasExistingHostSessionName: boolean;
-        readonly hasMatchingOpenTab: boolean;
-        readonly isRexBackend: boolean;
-      },
-      SavedConnectionOpenRouteAction
-    >(
-      'decide_saved_connection_route',
-      'normalized_saved_connection_facts',
-      'saved_connection_open_route',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        hasExplicitSelection: facts.hasExplicitSelection,
-        hasReusablePreferredSession: facts.hasReusablePreferredSession,
-        hasExistingHostSessionName: facts.hasExistingHostSessionName,
-        hasMatchingOpenTab: facts.hasMatchingOpenTab,
-        isRexBackend: facts.isRexBackend,
-      }).action,
-    ),
-  ],
+  (_ctx, input) => ({
+    hasExplicitSelection: input.hasExplicitSelection,
+    hasReusablePreferredSession: input.hasReusablePreferredSession,
+    hasExistingHostSessionName: input.existingSessionName.trim().length > 0,
+    hasMatchingOpenTab: input.hasMatchingOpenTab,
+    isRexBackend: input.terminalBackend === 'rex',
+  }),
+  (row) => row.action,
 );
 
 // ---------------------------------------------------------------------------
@@ -281,6 +253,10 @@ interface NormalizedRemoteCatalogCandidates {
   readonly ceoMatch: string;
   readonly jennyMatch: string;
   readonly firstRemote: string;
+  readonly hasHistoryMatch: boolean;
+  readonly hasCeoMatch: boolean;
+  readonly hasJennyMatch: boolean;
+  readonly hasFirstRemoteSession: boolean;
   readonly generateSessionName: () => string;
 }
 
@@ -296,78 +272,70 @@ export const SESSION_REMOTE_CATALOG_PICK_CHIPS: CompositeChip<
   typeof REMOTE_CATALOG_SESSION_PICK_TABLE,
   RemoteCatalogSessionPickInput,
   RemoteCatalogSessionPickOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof REMOTE_CATALOG_SESSION_PICK_TABLE,
+  RemoteCatalogSessionPickInput,
+  NormalizedRemoteCatalogCandidates,
+  RemoteCatalogSessionPickRow,
+  RemoteCatalogSessionPickOutput
+>(
   'session.remote_catalog_pick.chips',
   'remote_catalog_candidates',
   'remote_catalog_session_pick',
-  [
-    chip<
-      typeof REMOTE_CATALOG_SESSION_PICK_TABLE, RemoteCatalogSessionPickInput, NormalizedRemoteCatalogCandidates>(
-      'extract_catalog_role_candidates',
-      'remote_catalog_candidates',
-      'extracted_catalog_candidates',
-      'Pure',
-      (_ctx, input) => {
-        const remoteSet = new Set(input.remoteSessionNames);
-        const findPreferred = (
-          predicate: (entry: {
-            name: string;
-            title?: string;
-            collab?: { role?: string; displayName?: string };
-          }) => boolean,
-        ) => (
-          input.remoteCatalog?.sessionCatalog
-            ?.find((entry) => remoteSet.has(entry.name.trim()) && predicate(entry))
-            ?.name.trim()
-          || Object.entries(input.historyCollabByName || {})
-            .find(([name, collab]) => remoteSet.has(name.trim()) && predicate({ name, collab }))?.[0]?.trim()
-          || ''
-        );
-        const trimmedHistory = input.historySessionName.trim();
-        return {
-          historyMatch: trimmedHistory && remoteSet.has(trimmedHistory) ? trimmedHistory : '',
-          ceoMatch: findPreferred((entry) => entry.collab?.role === 'ceo'),
-          jennyMatch: findPreferred((entry) => (
-            /^jenny\b/i.test(entry.collab?.displayName?.trim() || '')
-            || /^jenny\b/i.test(entry.title?.trim() || '')
-            || /\bjenny\b/i.test(entry.name)
-          )),
-          firstRemote: input.remoteSessionNames[0]?.trim() || '',
-          generateSessionName: input.generateSessionName ?? buildGeneratedSessionName,
-        };
-      },
-    ),
-    chip<
-      typeof REMOTE_CATALOG_SESSION_PICK_TABLE, NormalizedRemoteCatalogCandidates, RemoteCatalogSessionPickOutput>(
-      'decide_preferred_remote_session',
-      'extracted_catalog_candidates',
-      'remote_catalog_session_pick',
-      'Pure',
-      (table, candidates) => {
-        const row = l0TableDecide(table, {
-          hasHistoryMatch: Boolean(candidates.historyMatch),
-          hasCeoMatch: Boolean(candidates.ceoMatch),
-          hasJennyMatch: Boolean(candidates.jennyMatch),
-          hasFirstRemoteSession: Boolean(candidates.firstRemote),
-        });
-        const sessionName =
-          row.source === 'reuse-history'
-            ? candidates.historyMatch
-            : row.source === 'pick-ceo'
-              ? candidates.ceoMatch
-              : row.source === 'pick-jenny'
-                ? candidates.jennyMatch
-                : row.source === 'pick-first-remote'
-                  ? candidates.firstRemote
-                  : candidates.generateSessionName();
-        return {
-          source: row.source,
-          sessionName,
-          requiresRemoteCreate: row.requiresRemoteCreate,
-        };
-      },
-    ),
-  ],
+  (_ctx, input) => {
+    const remoteSet = new Set(input.remoteSessionNames);
+    const findPreferred = (
+      predicate: (entry: {
+        name: string;
+        title?: string;
+        collab?: { role?: string; displayName?: string };
+      }) => boolean,
+    ) => (
+      input.remoteCatalog?.sessionCatalog
+        ?.find((entry) => remoteSet.has(entry.name.trim()) && predicate(entry))
+        ?.name.trim()
+      || Object.entries(input.historyCollabByName || {})
+        .find(([name, collab]) => remoteSet.has(name.trim()) && predicate({ name, collab }))?.[0]?.trim()
+      || ''
+    );
+    const trimmedHistory = input.historySessionName.trim();
+    const historyMatch = trimmedHistory && remoteSet.has(trimmedHistory) ? trimmedHistory : '';
+    const ceoMatch = findPreferred((entry) => entry.collab?.role === 'ceo');
+    const jennyMatch = findPreferred((entry) => (
+      /^jenny\b/i.test(entry.collab?.displayName?.trim() || '')
+      || /^jenny\b/i.test(entry.title?.trim() || '')
+      || /\bjenny\b/i.test(entry.name)
+    ));
+    const firstRemote = input.remoteSessionNames[0]?.trim() || '';
+    return {
+      historyMatch,
+      ceoMatch,
+      jennyMatch,
+      firstRemote,
+      hasHistoryMatch: Boolean(historyMatch),
+      hasCeoMatch: Boolean(ceoMatch),
+      hasJennyMatch: Boolean(jennyMatch),
+      hasFirstRemoteSession: Boolean(firstRemote),
+      generateSessionName: input.generateSessionName ?? buildGeneratedSessionName,
+    };
+  },
+  (row, _ctx, candidates) => {
+    const sessionName =
+      row.source === 'reuse-history'
+        ? candidates.historyMatch
+        : row.source === 'pick-ceo'
+          ? candidates.ceoMatch
+          : row.source === 'pick-jenny'
+            ? candidates.jennyMatch
+            : row.source === 'pick-first-remote'
+              ? candidates.firstRemote
+              : candidates.generateSessionName();
+    return {
+      source: row.source,
+      sessionName,
+      requiresRemoteCreate: row.requiresRemoteCreate,
+    };
+  },
 );
 
 // ---------------------------------------------------------------------------
@@ -431,50 +399,26 @@ export const SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS: CompositeChip<
   typeof QUICK_TAB_OPEN_ROUTE_TABLE,
   QuickTabOpenRouteInput,
   QuickTabOpenRouteAction
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof QUICK_TAB_OPEN_ROUTE_TABLE,
+  QuickTabOpenRouteInput,
+  {
+    readonly hasResolvedTarget: boolean;
+    readonly isRexTarget: boolean;
+    readonly isHerdrRequest: boolean;
+  },
+  QuickTabOpenRouteRow,
+  QuickTabOpenRouteAction
+>(
   'session.quick_tab_open_route.chips',
   'quick_tab_request',
   'quick_tab_route_action',
-  [
-    chip<
-      typeof QUICK_TAB_OPEN_ROUTE_TABLE,
-      QuickTabOpenRouteInput,
-      {
-        readonly hasResolvedTarget: boolean;
-        readonly isRexTarget: boolean;
-        readonly isHerdrRequest: boolean;
-      }
-    >(
-      'inspect_quick_tab_target',
-      'quick_tab_request',
-      'normalized_quick_tab_facts',
-      'Pure',
-      (_ctx, input) => ({
-        hasResolvedTarget: input.target !== null,
-        isRexTarget: input.target?.terminalBackend === 'rex',
-        isHerdrRequest: input.requestedBackend === 'herdr',
-      }),
-    ),
-    chip<
-      typeof QUICK_TAB_OPEN_ROUTE_TABLE,
-      {
-        readonly hasResolvedTarget: boolean;
-        readonly isRexTarget: boolean;
-        readonly isHerdrRequest: boolean;
-      },
-      QuickTabOpenRouteAction
-    >(
-      'decide_quick_tab_route',
-      'normalized_quick_tab_facts',
-      'quick_tab_route_action',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        hasResolvedTarget: facts.hasResolvedTarget,
-        isRexTarget: facts.isRexTarget,
-        isHerdrRequest: facts.isHerdrRequest,
-      }).action,
-    ),
-  ],
+  (_ctx, input) => ({
+    hasResolvedTarget: input.target !== null,
+    isRexTarget: input.target?.terminalBackend === 'rex',
+    isHerdrRequest: input.requestedBackend === 'herdr',
+  }),
+  (row) => row.action,
 );
 
 // ---------------------------------------------------------------------------
@@ -537,53 +481,29 @@ export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
   typeof STREAM_CONTROL_HOST_PREP_TABLE,
   StreamControlHostPrepInput,
   StreamControlHostPrepAction
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  typeof STREAM_CONTROL_HOST_PREP_TABLE,
+  StreamControlHostPrepInput,
+  {
+    readonly hasExisting: boolean;
+    readonly isErrorState: boolean;
+    readonly needsReconnect: boolean;
+  },
+  StreamControlHostPrepRow,
+  StreamControlHostPrepAction
+>(
   'session.stream_control_prepare.chips',
   'stream_control_session_state',
   'stream_control_prep_action',
-  [
-    chip<
-      typeof STREAM_CONTROL_HOST_PREP_TABLE,
-      StreamControlHostPrepInput,
-      {
-        readonly hasExisting: boolean;
-        readonly isErrorState: boolean;
-        readonly needsReconnect: boolean;
-      }
-    >(
-      'classify_stream_control_session',
-      'stream_control_session_state',
-      'classified_stream_control_state',
-      'Pure',
-      (_ctx, input) => ({
-        hasExisting: input.existingState !== null,
-        isErrorState: input.existingState === 'error',
-        needsReconnect:
-          input.existingState === 'disconnected'
-          || input.existingState === 'idle'
-          || input.existingState === 'closed',
-      }),
-    ),
-    chip<
-      typeof STREAM_CONTROL_HOST_PREP_TABLE,
-      {
-        readonly hasExisting: boolean;
-        readonly isErrorState: boolean;
-        readonly needsReconnect: boolean;
-      },
-      StreamControlHostPrepAction
-    >(
-      'decide_stream_control_prep',
-      'classified_stream_control_state',
-      'stream_control_prep_action',
-      'Pure',
-      (table, facts) => l0TableDecide(table, {
-        hasExisting: facts.hasExisting,
-        isErrorState: facts.isErrorState,
-        needsReconnect: facts.needsReconnect,
-      }).action,
-    ),
-  ],
+  (_ctx, input) => ({
+    hasExisting: input.existingState !== null,
+    isErrorState: input.existingState === 'error',
+    needsReconnect:
+      input.existingState === 'disconnected'
+      || input.existingState === 'idle'
+      || input.existingState === 'closed',
+  }),
+  (row) => row.action,
 );
 
 // ---------------------------------------------------------------------------
@@ -889,10 +809,9 @@ export async function dispatchTmuxTargetManagement(options: {
     options.preferredSessionIds,
     false,
   );
-  const fallbackDecision = decideRow(
+  const fallbackDecision = decideWorkspaceOrdered(
     TMUX_OPEN_TRANSPORT_NULL_FALLBACK_TABLE,
-    (row) => row.messageType === options.message.type || row.messageType === '*',
-    'ordered',
+    { messageType: options.message.type },
   );
   if (reusableSession && options.manageTmuxSessionsOnOpenTransport) {
     try {

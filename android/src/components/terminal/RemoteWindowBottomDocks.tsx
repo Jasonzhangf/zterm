@@ -1,5 +1,5 @@
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
-  decideRow,
   remoteWindowDirectImeSignalChannel,
   remoteWindowFavoritesSignalChannel,
   remoteWindowInputAckSignalChannel,
@@ -223,9 +223,9 @@ const OFFLINE_INPUT_DISPATCH_RULES = Object.freeze([
 ]);
 
 function decideOfflineInputDispatch(transportReady: boolean): 'send-now' | 'enqueue-fifo' {
-  return decideRow(
+  return decideWorkspaceExact(
     OFFLINE_INPUT_DISPATCH_RULES,
-    (r) => r.transportReady === transportReady,
+    { transportReady },
   ).action;
 }
 

@@ -1,5 +1,6 @@
+import { decideWorkspaceStateFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
-import { decideRow } from '@zterm/shared';
+
 /**
  * Remote window overlay 纯函数/类型子模块（client.remote_window_overlay）。
  * 唯一对外重导出入口，聚合几何、投影与目标元数据/网络/指针纯算子。
@@ -347,8 +348,11 @@ function lockedMode(state: {
     isFloatingMode: state.mode === 'floating',
     default: true,
   };
-  return decideRow(REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE,
-    row => (row.state === 'any' || row.state === state.phase) && facts[row.fact], 'ordered').op;
+  return decideWorkspaceStateFact(
+    REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE,
+    state.phase,
+    facts,
+  ).op;
 }
 
 export function isRemoteWindowLockedInFullscreen(state: Parameters<typeof lockedMode>[0]): boolean {

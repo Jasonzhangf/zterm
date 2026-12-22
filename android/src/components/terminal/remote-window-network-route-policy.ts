@@ -1,4 +1,4 @@
-import { decideRow } from '@zterm/shared';
+import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 
 export type RemoteWindowControlRouteMode = 'auto' | 'relay' | 'ws';
@@ -44,10 +44,9 @@ export function projectControlConnectionRoute(resolvedPath?: string | null): {
   activeControlMode: RemoteWindowControlRouteMode;
 } {
   const normalized = (resolvedPath ?? '').trim().toLowerCase();
-  const row = decideRow(
+  const row = decideWorkspaceOrdered(
     REMOTE_WINDOW_CONTROL_PATH_PROJECTION_TABLE,
-    (candidate) => candidate.resolvedPath === normalized || candidate.resolvedPath === '*',
-    'ordered',
+    { resolvedPath: normalized },
   );
   return {
     label: row.label,
@@ -64,10 +63,9 @@ export function projectVideoConnectionRoute(
   activeVideoMode: RemoteWindowVideoRouteMode;
 } {
   const normalizedKind = (sample?.icePathKind ?? '').trim().toLowerCase();
-  const row = decideRow(
+  const row = decideWorkspaceOrdered(
     REMOTE_WINDOW_VIDEO_ICE_PATH_PROJECTION_TABLE,
-    (candidate) => candidate.icePathKind === normalizedKind || candidate.icePathKind === '*',
-    'ordered',
+    { icePathKind: normalizedKind },
   );
   const localType = sample?.localCandidateType?.trim() || '';
   const remoteType = sample?.remoteCandidateType?.trim() || '';

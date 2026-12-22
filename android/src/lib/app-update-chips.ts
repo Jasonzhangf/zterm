@@ -1,10 +1,8 @@
 import {
-  bindTypedChips,
-  chip,
-  l0TableDecide,
   type AppUpdateOtaState,
   type CompositeChip,
 } from '@zterm/shared';
+import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-wasm';
 
 // ---------------------------------------------------------------------------
 // 1. App Update OTA State Projection
@@ -81,50 +79,27 @@ export const APP_UPDATE_OTA_STATE_RESOLVE_CHIPS: CompositeChip<
   readonly AppUpdateOtaStateProjectionRow[],
   AppUpdateOtaStateHotInput,
   AppUpdateOtaStateOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly AppUpdateOtaStateProjectionRow[],
+  AppUpdateOtaStateHotInput,
+  ClassifiedOtaStateFacts,
+  AppUpdateOtaStateProjectionRow,
+  AppUpdateOtaStateOutput
+>(
   'app_update.ota_state_resolve.chips',
   'app_update_ota_runtime_flags',
   'app_update_ota_state_projection',
-  [
-    chip<
-      readonly AppUpdateOtaStateProjectionRow[],
-      AppUpdateOtaStateHotInput,
-      ClassifiedOtaStateFacts
-    >(
-      'classify_app_update_ota_runtime_flags',
-      'app_update_ota_runtime_flags',
-      'classified_ota_runtime_facts',
-      'Pure',
-      (_table, input) => ({
-        installing: input.installing,
-        checking: input.checking,
-        isIdleStageWithAvailableManifest:
-          input.stageOtaState === 'IDLE' && input.hasAvailableManifest,
-        stageOtaState: input.stageOtaState,
-      }),
-    ),
-    chip<
-      readonly AppUpdateOtaStateProjectionRow[],
-      ClassifiedOtaStateFacts,
-      AppUpdateOtaStateOutput
-    >(
-      'decide_app_update_ota_state_projection',
-      'classified_ota_runtime_facts',
-      'app_update_ota_state_projection',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          installing: facts.installing,
-          checking: facts.checking,
-          isIdleStageWithAvailableManifest: facts.isIdleStageWithAvailableManifest,
-        });
-        return {
-          source: row.source,
-          otaState: row.forcedState ?? facts.stageOtaState,
-        };
-      },
-    ),
-  ],
+  (_table, input) => ({
+    installing: input.installing,
+    checking: input.checking,
+    isIdleStageWithAvailableManifest:
+      input.stageOtaState === 'IDLE' && input.hasAvailableManifest,
+    stageOtaState: input.stageOtaState,
+  }),
+  (row, _table, facts) => ({
+    source: row.source,
+    otaState: row.forcedState ?? facts.stageOtaState,
+  }),
 );
 
 // ---------------------------------------------------------------------------
@@ -229,69 +204,45 @@ export const APP_UPDATE_CANDIDATE_PRIORITY_CHIPS: CompositeChip<
   readonly AppUpdateCandidatePriorityRow[],
   AppUpdateCandidatePriorityHotInput,
   AppUpdateCandidatePriorityOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly AppUpdateCandidatePriorityRow[],
+  AppUpdateCandidatePriorityHotInput,
+  ClassifiedCandidateNetworkFacts,
+  AppUpdateCandidatePriorityRow,
+  AppUpdateCandidatePriorityOutput
+>(
   'app_update.candidate_priority.chips',
   'manifest_candidate_identity',
   'manifest_candidate_priority',
-  [
-    chip<
-      readonly AppUpdateCandidatePriorityRow[],
-      AppUpdateCandidatePriorityHotInput,
-      ClassifiedCandidateNetworkFacts
-    >(
-      'parse_candidate_url_network_facts',
-      'manifest_candidate_identity',
-      'classified_candidate_network_facts',
-      'Pure',
-      (_table, input) => {
-        try {
-          const hostname = new URL(input.manifestUrl).hostname.toLowerCase();
-          const isTailscaleNetwork = isTailscaleHostname(hostname);
-          const isPrivateLanOrLoopback =
-            hostname === 'localhost'
-            || hostname === '127.0.0.1'
-            || hostname.startsWith('192.168.')
-            || hostname.startsWith('10.')
-            || hostname.startsWith('172.');
-          return {
-            urlValid: true,
-            isTailscaleNetwork,
-            isPrivateLanOrLoopback,
-            isRelayInjected: input.manifestSource === 'relay-injected',
-          };
-        } catch {
-          return {
-            urlValid: false,
-            isTailscaleNetwork: false,
-            isPrivateLanOrLoopback: false,
-            isRelayInjected: input.manifestSource === 'relay-injected',
-          };
-        }
-      },
-    ),
-    chip<
-      readonly AppUpdateCandidatePriorityRow[],
-      ClassifiedCandidateNetworkFacts,
-      AppUpdateCandidatePriorityOutput
-    >(
-      'decide_candidate_priority_rank',
-      'classified_candidate_network_facts',
-      'manifest_candidate_priority',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          urlValid: facts.urlValid,
-          isTailscaleNetwork: facts.isTailscaleNetwork,
-          isPrivateLanOrLoopback: facts.isPrivateLanOrLoopback,
-          isRelayInjected: facts.isRelayInjected,
-        });
-        return {
-          networkClass: row.networkClass,
-          rank: row.rank,
-        };
-      },
-    ),
-  ],
+  (_table, input) => {
+    try {
+      const hostname = new URL(input.manifestUrl).hostname.toLowerCase();
+      const isTailscaleNetwork = isTailscaleHostname(hostname);
+      const isPrivateLanOrLoopback =
+        hostname === 'localhost'
+        || hostname === '127.0.0.1'
+        || hostname.startsWith('192.168.')
+        || hostname.startsWith('10.')
+        || hostname.startsWith('172.');
+      return {
+        urlValid: true,
+        isTailscaleNetwork,
+        isPrivateLanOrLoopback,
+        isRelayInjected: input.manifestSource === 'relay-injected',
+      };
+    } catch {
+      return {
+        urlValid: false,
+        isTailscaleNetwork: false,
+        isPrivateLanOrLoopback: false,
+        isRelayInjected: input.manifestSource === 'relay-injected',
+      };
+    }
+  },
+  (row) => ({
+    networkClass: row.networkClass,
+    rank: row.rank,
+  }),
 );
 
 // ---------------------------------------------------------------------------
@@ -420,7 +371,9 @@ export interface AppUpdateRouteManifestHotInput {
 interface ClassifiedRouteManifestFacts {
   readonly input: AppUpdateRouteManifestHotInput;
   readonly hasPinnedUserUrl: boolean;
+  readonly hasActiveRoute: boolean;
   readonly isServerConnectedWithTailscale: boolean;
+  readonly hasCandidates: boolean;
   readonly isRtcRelayRoute: boolean;
   readonly hasExactEndpointMatch: boolean;
   readonly isTailscaleRoute: boolean;
@@ -435,73 +388,50 @@ export const APP_UPDATE_ROUTE_MANIFEST_CHIPS: CompositeChip<
   readonly AppUpdateRouteManifestRow[],
   AppUpdateRouteManifestHotInput,
   AppUpdateRouteManifestOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly AppUpdateRouteManifestRow[],
+  AppUpdateRouteManifestHotInput,
+  ClassifiedRouteManifestFacts,
+  AppUpdateRouteManifestRow,
+  AppUpdateRouteManifestOutput
+>(
   'app_update.route_manifest_url.chips',
   'route_manifest_resolution_facts',
   'route_manifest_resolution_plan',
-  [
-    chip<
-      readonly AppUpdateRouteManifestRow[],
-      AppUpdateRouteManifestHotInput,
-      ClassifiedRouteManifestFacts
-    >(
-      'classify_route_manifest_resolution_facts',
-      'route_manifest_resolution_facts',
-      'classified_route_manifest_facts',
-      'Pure',
-      (_table, input) => ({
-        input,
-        hasPinnedUserUrl:
-          input.persistedUrl.length > 0
-          && (
-            input.manifestSource === 'user-saved'
-            || input.manifestSource === 'manual-override'
-            || input.explicitlySelected
-          ),
-        isServerConnectedWithTailscale:
-          input.manifestSource === 'server-connected'
-          && input.tailscaleCandidateUrl.length > 0,
-        isRtcRelayRoute: input.routeResolvedPath === 'rtc-relay',
-        hasExactEndpointMatch: input.exactEndpointCandidateUrl.length > 0,
-        isTailscaleRoute: input.routeResolvedPath === 'tailscale',
-      }),
-    ),
-    chip<
-      readonly AppUpdateRouteManifestRow[],
-      ClassifiedRouteManifestFacts,
-      AppUpdateRouteManifestOutput
-    >(
-      'decide_route_manifest_resolution_plan',
-      'classified_route_manifest_facts',
-      'route_manifest_resolution_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          hasPinnedUserUrl: facts.hasPinnedUserUrl,
-          hasActiveRoute: facts.input.hasActiveRoute,
-          isServerConnectedWithTailscale: facts.isServerConnectedWithTailscale,
-          hasCandidates: facts.input.hasCandidates,
-          isRtcRelayRoute: facts.isRtcRelayRoute,
-          hasExactEndpointMatch: facts.hasExactEndpointMatch,
-          isTailscaleRoute: facts.isTailscaleRoute,
-        });
-        const urlBySource: Record<AppUpdateRouteManifestSource, string> = {
-          'persisted-pinned-url': facts.input.persistedUrl,
-          'server-connected-tailscale-url': facts.input.tailscaleCandidateUrl,
-          'persisted-fallback-url': facts.input.persistedUrl,
-          'empty-no-candidates-for-route': '',
-          'rtc-relay-candidate-url': facts.input.relayCandidateUrl,
-          'exact-endpoint-candidate-url': facts.input.exactEndpointCandidateUrl,
-          'tailscale-route-candidate-url': facts.input.tailscaleCandidateUrl,
-          'empty-unmatched-route': '',
-        };
-        return {
-          source: row.source,
-          resolvedUrl: urlBySource[row.source],
-        };
-      },
-    ),
-  ],
+  (_table, input) => ({
+    input,
+    hasPinnedUserUrl:
+      input.persistedUrl.length > 0
+      && (
+        input.manifestSource === 'user-saved'
+        || input.manifestSource === 'manual-override'
+        || input.explicitlySelected
+      ),
+    hasActiveRoute: input.hasActiveRoute,
+    isServerConnectedWithTailscale:
+      input.manifestSource === 'server-connected'
+      && input.tailscaleCandidateUrl.length > 0,
+    hasCandidates: input.hasCandidates,
+    isRtcRelayRoute: input.routeResolvedPath === 'rtc-relay',
+    hasExactEndpointMatch: input.exactEndpointCandidateUrl.length > 0,
+    isTailscaleRoute: input.routeResolvedPath === 'tailscale',
+  }),
+  (row, _table, facts) => {
+    const urlBySource: Record<AppUpdateRouteManifestSource, string> = {
+      'persisted-pinned-url': facts.input.persistedUrl,
+      'server-connected-tailscale-url': facts.input.tailscaleCandidateUrl,
+      'persisted-fallback-url': facts.input.persistedUrl,
+      'empty-no-candidates-for-route': '',
+      'rtc-relay-candidate-url': facts.input.relayCandidateUrl,
+      'exact-endpoint-candidate-url': facts.input.exactEndpointCandidateUrl,
+      'tailscale-route-candidate-url': facts.input.tailscaleCandidateUrl,
+      'empty-unmatched-route': '',
+    };
+    return {
+      source: row.source,
+      resolvedUrl: urlBySource[row.source],
+    };
+  },
 );
 
 // ---------------------------------------------------------------------------
@@ -575,50 +505,27 @@ export const APP_UPDATE_CHECK_PROJECTION_CHIPS: CompositeChip<
   readonly AppUpdateCheckProjectionRow[],
   AppUpdateCheckProjectionHotInput,
   AppUpdateCheckProjectionOutput
-> = bindTypedChips(
+> = bindWasmDecisionChips<
+  readonly AppUpdateCheckProjectionRow[],
+  AppUpdateCheckProjectionHotInput,
+  ClassifiedCheckProjectionFacts,
+  AppUpdateCheckProjectionRow,
+  AppUpdateCheckProjectionOutput
+>(
   'app_update.check_projection.chips',
   'manifest_check_evaluation_facts',
   'manifest_check_projection_plan',
-  [
-    chip<
-      readonly AppUpdateCheckProjectionRow[],
-      AppUpdateCheckProjectionHotInput,
-      ClassifiedCheckProjectionFacts
-    >(
-      'classify_manifest_check_evaluation_facts',
-      'manifest_check_evaluation_facts',
-      'classified_manifest_check_facts',
-      'Pure',
-      (_table, input) => ({
-        updateAvailable: input.manifestVersionCode > input.runtimeVersionCode,
-        isUnsuppressed: input.suppressedReason === 'none',
-        manualCheck: input.manualCheck,
-        exposeRollbackToPrevious:
-          typeof input.rollbackSourceVersionCode === 'number'
-          && input.rollbackSourceVersionCode === input.runtimeVersionCode,
-      }),
-    ),
-    chip<
-      readonly AppUpdateCheckProjectionRow[],
-      ClassifiedCheckProjectionFacts,
-      AppUpdateCheckProjectionOutput
-    >(
-      'decide_manifest_check_projection_plan',
-      'classified_manifest_check_facts',
-      'manifest_check_projection_plan',
-      'Pure',
-      (table, facts) => {
-        const row = l0TableDecide(table, {
-          updateAvailable: facts.updateAvailable,
-          isUnsuppressed: facts.isUnsuppressed,
-          manualCheck: facts.manualCheck,
-        });
-        return {
-          updateAvailable: facts.updateAvailable,
-          availableDisposition: row.availableDisposition,
-          exposeRollbackToPrevious: facts.exposeRollbackToPrevious,
-        };
-      },
-    ),
-  ],
+  (_table, input) => ({
+    updateAvailable: input.manifestVersionCode > input.runtimeVersionCode,
+    isUnsuppressed: input.suppressedReason === 'none',
+    manualCheck: input.manualCheck,
+    exposeRollbackToPrevious:
+      typeof input.rollbackSourceVersionCode === 'number'
+      && input.rollbackSourceVersionCode === input.runtimeVersionCode,
+  }),
+  (row, _table, facts) => ({
+    updateAvailable: facts.updateAvailable,
+    availableDisposition: row.availableDisposition,
+    exposeRollbackToPrevious: facts.exposeRollbackToPrevious,
+  }),
 );

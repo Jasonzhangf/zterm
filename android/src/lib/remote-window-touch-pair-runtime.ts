@@ -1,4 +1,4 @@
-import { l0TableDecide } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type {
   RemoteWindowInputEventPayload,
 } from './types';
@@ -36,7 +36,7 @@ export function decideRemoteWindowTwoFingerTapAction(facts: {
   readonly withinDuration: boolean;
   readonly withinDrift: boolean;
 }): RemoteWindowTwoFingerTapAction {
-  return l0TableDecide(REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE, facts).action;
+  return decideWorkspaceExact(REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE, facts).action;
 }
 import {
   REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,

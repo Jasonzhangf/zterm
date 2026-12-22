@@ -1,3 +1,4 @@
+import { type CompositeChip, type ChipInspection } from '@zterm/runtime-contracts';
 import { evalNetworkWasm } from '@zterm/shared';
 
 export function decideWorkspaceExact<Row>(table: readonly Row[], facts: Record<string, unknown>): Row {
@@ -9,6 +10,16 @@ export function decideWorkspaceExact<Row>(table: readonly Row[], facts: Record<s
 export function decideWorkspaceOrdered<Row>(table: readonly Row[], facts: Record<string, unknown>): Row {
   return evalNetworkWasm<{ table: readonly Row[]; input: Record<string, unknown> }, Row>(
     'android_workspace_decide_ordered', { table, input: facts },
+  );
+}
+
+export function decideWorkspaceStateFact<Row>(
+  table: readonly Row[],
+  state: string,
+  flags: Record<string, boolean>,
+): Row {
+  return evalNetworkWasm<{ table: readonly Row[]; input: { state: string; facts: Record<string, boolean> } }, Row>(
+    'android_workspace_state_fact', { table, input: { state, facts: flags } },
   );
 }
 
@@ -41,4 +52,57 @@ export function decideWorkspaceFocusTable<Row>(table: readonly Row[], facts: unk
   return evalNetworkWasm<{ table: readonly Row[]; input: unknown }, Row>(
     'android_workspace_focus', { table, input: facts },
   );
+}
+
+type WasmDecisionTableContext = {
+  readonly table?: readonly unknown[];
+  readonly rules?: readonly unknown[];
+};
+
+function wasmDecisionTableOf(context: unknown): readonly unknown[] {
+  if (Array.isArray(context)) return context;
+  if (context && typeof context === 'object') {
+    const typed = context as WasmDecisionTableContext;
+    if (Array.isArray(typed.table)) return typed.table;
+    if (Array.isArray(typed.rules)) return typed.rules;
+  }
+  return [];
+}
+
+export function bindWasmDecisionChips<C, I, F extends object, R, O>(
+  id: string,
+  inputPort: string,
+  outputPort: string,
+  classify: (context: C, input: I) => F,
+  project: (row: R, context: C, facts: F) => O,
+): CompositeChip<C, I, O> {
+  const classifyName = `${id}.classify`;
+  const decideName = `${id}.decide`;
+  const midPort = `${id}.classified`;
+  const inspection: ChipInspection = Object.freeze({
+    graph: Object.freeze({
+      id,
+      entry: inputPort,
+      exit: outputPort,
+      nodes: Object.freeze([classifyName, decideName]),
+      edges: Object.freeze([Object.freeze({ from: classifyName, to: decideName, port: midPort })]),
+    }),
+    execution: Object.freeze([
+      Object.freeze({ order: 0, chip: classifyName, input: inputPort, output: midPort, effect: 'Pure' as const }),
+      Object.freeze({ order: 1, chip: decideName, input: midPort, output: outputPort, effect: 'Pure' as const }),
+    ]),
+  });
+  return Object.freeze({
+    run(context: C, input: I): O {
+      const facts = classify(context, input);
+      const row = decideWorkspaceExact(
+        wasmDecisionTableOf(context) as readonly R[],
+        facts as Record<string, unknown>,
+      );
+      return project(row, context, facts);
+    },
+    inspect(): ChipInspection {
+      return inspection;
+    },
+  });
 }

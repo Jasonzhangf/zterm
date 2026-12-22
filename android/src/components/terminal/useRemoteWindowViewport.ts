@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { l0TableDecide, resolveGameModeCapturePolicy } from '@zterm/shared';
+import { resolveGameModeCapturePolicy } from '@zterm/shared';
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_FULLSCREEN_MAX_SCALE } from './remote-window-overlay-constants';
 import {
@@ -67,7 +68,7 @@ function decideViewportAutoPanReset(input: {
   hasPrevAutoPan: boolean;
   matchesPrevAutoPan: boolean;
 }) {
-  return l0TableDecide(VIEWPORT_AUTO_PAN_RESET_TABLE, input).action;
+  return decideWorkspaceExact(VIEWPORT_AUTO_PAN_RESET_TABLE, input).action;
 }
 
 function resolveOrientationProjectionPolicy(workspaceQuad: boolean) {
@@ -77,7 +78,7 @@ function resolveOrientationProjectionPolicy(workspaceQuad: boolean) {
   const projection = workspaceQuad ? (`quad-${orientation}` as const) : orientation;
   return {
     projection,
-    policy: l0TableDecide(ORIENTATION_DISPLAY_POLICY, { fact: projection }),
+    policy: decideWorkspaceExact(ORIENTATION_DISPLAY_POLICY, { fact: projection }),
   };
 }
 

@@ -143,7 +143,6 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
 export const COMPILE_TIME_CHIP_JS_FILES = [
   "packages/runtime-contracts/src/operators/chips.ts",
   "packages/shared/src/fsm/chips.ts",
-  "android/src/live-tui-runtime-chips.ts",
 ];
 
 export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
