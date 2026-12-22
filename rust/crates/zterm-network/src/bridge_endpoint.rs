@@ -8,7 +8,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::operators::{cmp, logic};
+use pipeline_runtime::operators::{cmp, logic, parse_gate};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy)]
@@ -113,56 +113,9 @@ pub struct BridgeEndpointResolvePlainOutcome {
     pub uses_explicit_url: bool,
 }
 
-fn all_ascii_digits(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn normalize_digit_port(text: &str, cold: &BridgeEndpointColdPolicy) -> i64 {
-    let parsed = text.parse::<f64>().ok();
-    normalize_port_value(parsed, cold)
-}
-
-fn parse_bracketed(raw: &str, cold: &BridgeEndpointColdPolicy) -> Option<(String, Option<i64>)> {
-    let inner = raw.strip_prefix('[')?;
-    let end_index = inner.find(']')?;
-    let inside = &inner[..end_index];
-    let after = &inner[end_index + 1..];
-    let tail_ok = after.is_empty().then(|| true).unwrap_or_else(|| {
-        after
-            .strip_prefix(':')
-            .map_or(false, |port| all_ascii_digits(port))
-    });
-    let port = after
-        .strip_prefix(':')
-        .filter(|port| all_ascii_digits(port))
-        .map(|port| normalize_digit_port(port, cold));
-    logic::and(!inside.is_empty(), tail_ok)
-        .then(|| (format!("[{inside}]"), port))
-}
-
-fn parse_single_colon(raw: &str, cold: &BridgeEndpointColdPolicy) -> Option<(String, Option<i64>)> {
-    let colon_count = raw.bytes().filter(|byte| cmp::eq(*byte, b':')).count();
-    cmp::eq(colon_count, 1)
-        .then(|| raw.rsplit_once(':'))
-        .flatten()
-        .and_then(|(host, port)| {
-            let host_literal = host.trim();
-            let port_literal = port.trim();
-            logic::and(!host_literal.is_empty(), all_ascii_digits(port_literal)).then(|| {
-                (
-                    host_literal.to_string(),
-                    Some(normalize_digit_port(port_literal, cold)),
-                )
-            })
-        })
-}
-
-fn parse_raw_host_literal(
-    raw: &str,
-    cold: &BridgeEndpointColdPolicy,
-) -> (String, Option<i64>) {
-    parse_bracketed(raw, cold)
-        .or_else(|| parse_single_colon(raw, cold))
+fn parse_raw_host_literal(raw: &str) -> (String, Option<i64>) {
+    parse_gate::split_host_port(raw)
+        .map(|(host, port)| (host.to_string(), port.map(i64::from)))
         .unwrap_or_else(|| (raw.to_string(), None))
 }
 
@@ -182,7 +135,7 @@ fn chip_classify_plain_endpoint(
     let bridge_host = input.bridge_host.trim().to_string();
     let normalized_port = normalize_port_value(input.bridge_port, cold);
     let is_empty = bridge_host.is_empty();
-    let (normalized_host, embedded_port) = parse_raw_host_literal(&bridge_host, cold);
+    let (normalized_host, embedded_port) = parse_raw_host_literal(&bridge_host);
     Ok(BridgeEndpointPlainFacts {
         bridge_host,
         normalized_port,

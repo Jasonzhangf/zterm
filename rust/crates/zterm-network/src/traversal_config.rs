@@ -230,26 +230,7 @@ fn normalize_transport_mode_value(request: &TraversalTransportModeRequest) -> St
 }
 
 fn parse_ipv4_octets_pub(host: &str) -> Option<[u8; 4]> {
-    let parts: Vec<&str> = host.split('.').collect();
-    let valid_len = parts.len() == 4;
-    let parsed: Option<Vec<u8>> = valid_len
-        .then(|| {
-            parts
-                .iter()
-                .map(|part| {
-                    logic::and(
-                        !part.is_empty(),
-                        logic::and(part.len() <= 3, part.bytes().all(|b| b.is_ascii_digit())),
-                    )
-                    .then(|| part.parse::<u32>().ok())
-                    .flatten()
-                    .filter(|value| *value <= 255)
-                    .map(|value| value as u8)
-                })
-                .collect()
-        })
-        .flatten();
-    parsed.and_then(|octets| <[u8; 4]>::try_from(octets.as_slice()).ok())
+    pipeline_runtime::operators::parse_gate::parse_ipv4_octets(host)
 }
 
 fn is_likely_tailscale_value(host: Option<&str>) -> bool {

@@ -8,7 +8,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::operators::{cmp, logic, lut};
+use pipeline_runtime::operators::{cmp, logic, lut, parse_gate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -220,21 +220,12 @@ fn authority_part(without_scheme: &str) -> &str {
 }
 
 fn host_from_authority(authority: &str) -> Option<String> {
-    let bracketed = authority.starts_with('[');
-    let bracketed_host = authority.find(']').filter(|end| *end > 1).map(|end| authority[1..end].to_string());
-    let unbracketed_host = {
-        let last = authority.rfind(':');
-        let first = authority.find(':');
-        let single_colon = last.zip(first).map_or(false, |(l, f)| logic::and(l > 0, f == l));
-        single_colon
-            .then(|| last.map(|l| authority[..l].to_string()))
-            .flatten()
-            .unwrap_or_else(|| authority.to_string())
-    };
-    bracketed
-        .then(|| bracketed_host)
-        .flatten()
-        .or(Some(unbracketed_host))
+    parse_gate::split_host_port(authority).map(|(host, _)| {
+        host.strip_prefix('[')
+            .and_then(|inner| inner.strip_suffix(']'))
+            .unwrap_or(host)
+            .to_string()
+    })
 }
 
 fn extract_host_value(trimmed: &str, lower_case: bool, cold: &RouteAuthColdPolicy) -> String {

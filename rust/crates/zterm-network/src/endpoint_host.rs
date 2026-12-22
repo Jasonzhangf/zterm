@@ -6,7 +6,7 @@
 
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::operators::{logic, lut};
+use pipeline_runtime::operators::{logic, lut, parse_gate};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,54 +93,11 @@ fn token_in(rows: &[EndpointHostTokenRule], value: &str) -> bool {
 }
 
 pub(crate) fn parse_ipv4_octets(host: &str) -> Option<[u8; 4]> {
-    let parts: Vec<&str> = host.split('.').collect();
-    let valid_len = parts.len() == 4;
-    let parsed: Option<Vec<u8>> = valid_len
-        .then(|| {
-            parts
-                .iter()
-                .map(|part| {
-                    logic::and(
-                        !part.is_empty(),
-                        logic::and(part.len() <= 3, part.bytes().all(|b| b.is_ascii_digit())),
-                    )
-                    .then(|| part.parse::<u32>().ok())
-                    .flatten()
-                    .filter(|value| *value <= 255)
-                    .map(|value| value as u8)
-                })
-                .collect()
-        })
-        .flatten();
-    parsed.and_then(|octets| <[u8; 4]>::try_from(octets.as_slice()).ok())
+    parse_gate::parse_ipv4_octets(host)
 }
 
 pub(crate) fn extract_url_host(value: &str) -> Option<String> {
-    let after_scheme = value
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(value);
-    let authority = after_scheme
-        .split(|c| c == '/' || c == '?' || c == '#')
-        .next()
-        .unwrap_or("");
-    let userless = authority.rsplit('@').next().unwrap_or(authority);
-    let bracketed = userless
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once(']'))
-        .and_then(|(inside, _)| (!inside.is_empty()).then(|| inside.to_string()));
-    let colon_count = userless.matches(':').count();
-    let plain = (colon_count <= 1).then(|| {
-        userless
-            .split(':')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    });
-    bracketed
-        .or(plain)
-        .filter(|host| logic::and(!host.is_empty(), !host.contains(char::is_whitespace)))
-        .map(|host| host.to_lowercase())
+    parse_gate::extract_url_host(value)
 }
 
 pub(crate) fn parse_endpoint_host_value(endpoint: Option<&str>) -> String {

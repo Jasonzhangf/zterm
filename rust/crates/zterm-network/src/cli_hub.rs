@@ -168,15 +168,14 @@ struct TtlParseFacts {
 }
 
 fn parse_ttl_duration(trimmed: &str) -> Option<(String, f64)> {
-    ["s", "m", "h", "d"]
-        .iter()
-        .find_map(|unit| {
-            trimmed
-                .strip_suffix(unit)
-                .filter(|prefix| !prefix.is_empty() && prefix.bytes().all(|byte| byte.is_ascii_digit()))
-                .and_then(|prefix| prefix.parse::<f64>().ok())
-                .map(|value| ((*unit).to_string(), value))
-        })
+    let units = [("s", 1_000u64), ("m", 60_000u64), ("h", 3_600_000u64), ("d", 86_400_000u64)];
+    let (unit, unit_ms) = (!trimmed.ends_with("ms"))
+        .then(|| units.iter().find_map(|(unit, unit_ms)| {
+            trimmed.strip_suffix(unit).map(|_| (*unit, *unit_ms))
+        }))
+        .flatten()?;
+    let total_ms = pipeline_runtime::operators::parse_gate::parse_duration_ms(trimmed, 0).ok()?;
+    Some((unit.to_string(), total_ms as f64 / unit_ms as f64))
 }
 
 fn classify_ttl_parse(
