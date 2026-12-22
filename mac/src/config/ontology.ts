@@ -60,6 +60,7 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacPaneSwitcherTierPolicy', idField: 'tier', authorityStore: 'operators/mac-pane-header-policy.ts', derivedViews: 'MacTerminalPane', owner: 'mac_pane_header_policy', stateful: false },
   { object: 'MacTopRightStreamConfigPolicy', idField: 'scope', authorityStore: 'operators/mac-pane-header-policy.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_pane_header_policy', stateful: false },
   { object: 'MacWorkspaceLayoutProfilePolicy', idField: 'profileId', authorityStore: 'workspace/layout-profile-operator.ts', derivedViews: 'MacAppShell,MacNewTabHome', owner: 'mac_layout_profile_policy', stateful: false },
+  { object: 'PanelDropPolicy', idField: 'ruleId', authorityStore: 'operators/panel-drop-policy.ts', derivedViews: 'PanelDropOverlay,usePanelDropAndPaste', owner: 'panel_drop_policy', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -123,4 +124,5 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacWorkbench', relation: 'governs_pane_switcher_tiers_via', to: 'MacPaneSwitcherTierPolicy', cardinality: '0..4', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'governs_top_right_stream_config_via', to: 'MacTopRightStreamConfigPolicy', cardinality: '0..2', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'restores_local_profiles_via', to: 'MacWorkspaceLayoutProfilePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'classifies_panel_drop_via', to: 'PanelDropPolicy', cardinality: '0..16', direction: 'downward' },
 ]);
