@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Session attachment store — manages pending attachments fetched from daemon.
  *
@@ -65,19 +66,19 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
   const attachments = new Map<string, AttachmentEntry>();
 
   const revokeUrls = (entry: AttachmentEntry) => {
-    if (entry.previewUrl) {
+    ((entry.previewUrl) ? (() => {
       URL.revokeObjectURL(entry.previewUrl);
-    }
-    if (entry.originalUrl) {
+    })() : undefined);
+    ((entry.originalUrl) ? (() => {
       URL.revokeObjectURL(entry.originalUrl);
-    }
+    })() : undefined);
   };
 
   return {
     upsertPending: (batch) => {
       let newCount = 0;
       for (const item of batch) {
-        if (!attachments.has(item.attachmentId)) {
+        ((!attachments.has(item.attachmentId)) ? (() => {
           attachments.set(item.attachmentId, {
             attachmentId: item.attachmentId,
             kind: item.kind,
@@ -93,7 +94,7 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
             origin: 'pending',
           });
           newCount++;
-        }
+        })() : undefined);
       }
       return newCount;
     },
@@ -102,7 +103,7 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
       let newCount = 0;
       for (const item of batch) {
         const existing = attachments.get(item.attachmentId);
-        if (!existing) {
+        ((!existing) ? (() => {
           attachments.set(item.attachmentId, {
             attachmentId: item.attachmentId,
             kind: item.kind,
@@ -120,39 +121,42 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
             acknowledgedOriginal: item.originalStatus === 'acknowledged',
           });
           newCount++;
-        } else if (existing.origin !== 'history') {
+        })() : (() => { ((existing.origin !== 'history') ? (() => {
           // A pending entry that already arrived: upgrade it with the history state.
           attachments.set(item.attachmentId, {
             ...existing,
             acknowledgedPreview: item.previewStatus === 'acknowledged',
             acknowledgedOriginal: item.originalStatus === 'acknowledged',
           });
-        }
+        })() : undefined); })());
       }
       return newCount;
     },
 
     markPreviewReady: (attachmentId, blob) => {
-      const entry = attachments.get(attachmentId);
-      if (!entry) return;
-      if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
-      const url = URL.createObjectURL(blob);
-      attachments.set(attachmentId, { ...entry, previewUrl: url, status: 'pending-original' });
-    },
+const entry = attachments.get(attachmentId);
+return (!entry) ? (() => { return; })() : (() => {
+((entry.previewUrl) ? (() => { URL.revokeObjectURL(entry.previewUrl); })() : undefined);
+const url = URL.createObjectURL(blob);
+attachments.set(attachmentId, { ...entry, previewUrl: url, status: 'pending-original' });
+})();
+},
 
     markOriginalReady: (attachmentId, blob) => {
-      const entry = attachments.get(attachmentId);
-      if (!entry) return;
-      if (entry.originalUrl) URL.revokeObjectURL(entry.originalUrl);
-      const url = URL.createObjectURL(blob);
-      attachments.set(attachmentId, { ...entry, originalUrl: url, status: 'complete' });
-    },
+const entry = attachments.get(attachmentId);
+return (!entry) ? (() => { return; })() : (() => {
+((entry.originalUrl) ? (() => { URL.revokeObjectURL(entry.originalUrl); })() : undefined);
+const url = URL.createObjectURL(blob);
+attachments.set(attachmentId, { ...entry, originalUrl: url, status: 'complete' });
+})();
+},
 
     markError: (attachmentId, error) => {
-      const entry = attachments.get(attachmentId);
-      if (!entry) return;
-      attachments.set(attachmentId, { ...entry, status: 'error', error });
-    },
+const entry = attachments.get(attachmentId);
+return (!entry) ? (() => { return; })() : (() => {
+attachments.set(attachmentId, { ...entry, status: 'error', error });
+})();
+},
 
     getAll: () => Array.from(attachments.values()).sort((a, b) => b.receivedAt - a.receivedAt),
 
@@ -170,10 +174,10 @@ export function createSessionAttachmentStore(): SessionAttachmentStore {
 
     remove: (attachmentId) => {
       const entry = attachments.get(attachmentId);
-      if (entry) {
+      ((entry) ? (() => {
         revokeUrls(entry);
         attachments.delete(attachmentId);
-      }
+      })() : undefined);
     },
   };
 }

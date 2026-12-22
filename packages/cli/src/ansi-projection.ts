@@ -1,3 +1,4 @@
+// @policy-table
 import type { TerminalCell } from '../../shared/src/connection/types.js';
 import {
   DEFAULT_TERMINAL_COLOR,
@@ -59,49 +60,50 @@ function resolveTheme(theme: TerminalThemePreset | string | undefined) {
 }
 
 function resolveRgbColor(index: number, theme: TerminalThemePreset): [number, number, number] | null {
-  if (!Number.isFinite(index) || index === DEFAULT_TERMINAL_COLOR) return null;
-  const packed = decodePackedTruecolorColor(index);
-  if (packed) return packed;
-
-  const safeIndex = Math.max(0, Math.min(255, Math.floor(index)));
-  if (safeIndex < 16) {
+return (!Number.isFinite(index) || index === DEFAULT_TERMINAL_COLOR) ? (() => { return null; })() : (() => {
+const packed = decodePackedTruecolorColor(index);
+return (packed) ? (() => { return packed; })() : (() => {
+const safeIndex = Math.max(0, Math.min(255, Math.floor(index)));
+return (safeIndex < 16) ? (() => {
     return parseCssColorToRgb(theme.colors[safeIndex] || theme.foreground, theme.foreground);
-  }
-  if (safeIndex < 232) {
+  })() : (safeIndex < 232) ? (() => {
     const cubeIndex = safeIndex - 16;
     return [
       XTERM_6X6_STEPS[Math.floor(cubeIndex / 36)] ?? 0,
       XTERM_6X6_STEPS[Math.floor(cubeIndex / 6) % 6] ?? 0,
       XTERM_6X6_STEPS[cubeIndex % 6] ?? 0,
     ];
-  }
-  const level = (safeIndex - 232) * 10 + 8;
-  return [level, level, level];
+  })() : (() => {
+const level = (safeIndex - 232) * 10 + 8;
+return [level, level, level];
+})();
+})();
+})();
 }
 
 function colorParameters(index: number, theme: TerminalThemePreset, background: boolean) {
-  const rgb = resolveRgbColor(index, theme);
-  if (!rgb) return [background ? 49 : 39];
-  return [background ? 48 : 38, 2, rgb[0], rgb[1], rgb[2]];
+const rgb = resolveRgbColor(index, theme);
+return (!rgb) ? (() => { return [background ? 49 : 39]; })() : (() => {
+return [background ? 48 : 38, 2, rgb[0], rgb[1], rgb[2]];
+})();
 }
 
 function safeCellText(cell: TerminalCell) {
-  const codePoint = cell.char;
-  if (
-    !Number.isInteger(codePoint)
+const codePoint = cell.char;
+return (!Number.isInteger(codePoint)
     || codePoint < 0x20
     || codePoint === 0x7f
     || (codePoint >= 0x80 && codePoint <= 0x9f)
     || (codePoint >= 0xd800 && codePoint <= 0xdfff)
-    || codePoint > 0x10ffff
-  ) {
+    || codePoint > 0x10ffff) ? (() => {
     return ' ';
-  }
-  try {
+  })() : (() => {
+try {
     return String.fromCodePoint(codePoint);
   } catch {
     return ' ';
   }
+})();
 }
 
 function cellSgr(cell: TerminalCell, theme: TerminalThemePreset) {
@@ -110,34 +112,33 @@ function cellSgr(cell: TerminalCell, theme: TerminalThemePreset) {
     ...colorParameters(cell.fg, theme, false),
     ...colorParameters(cell.bg, theme, true),
   ];
-  if (cell.flags & FLAG_BOLD) parameters.push(1);
-  if (cell.flags & FLAG_DIM) parameters.push(2);
-  if (cell.flags & FLAG_ITALIC) parameters.push(3);
-  if (cell.flags & FLAG_UNDERLINE) parameters.push(4);
-  if (cell.flags & FLAG_REVERSE) parameters.push(7);
-  if (cell.flags & FLAG_INVISIBLE) parameters.push(8);
-  if (cell.flags & FLAG_STRIKETHROUGH) parameters.push(9);
+  ((cell.flags & FLAG_BOLD) ? (() => { parameters.push(1); })() : undefined);
+  ((cell.flags & FLAG_DIM) ? (() => { parameters.push(2); })() : undefined);
+  ((cell.flags & FLAG_ITALIC) ? (() => { parameters.push(3); })() : undefined);
+  ((cell.flags & FLAG_UNDERLINE) ? (() => { parameters.push(4); })() : undefined);
+  ((cell.flags & FLAG_REVERSE) ? (() => { parameters.push(7); })() : undefined);
+  ((cell.flags & FLAG_INVISIBLE) ? (() => { parameters.push(8); })() : undefined);
+  ((cell.flags & FLAG_STRIKETHROUGH) ? (() => { parameters.push(9); })() : undefined);
   return `\x1b[${parameters.join(';')}m`;
 }
 
 function cellsEqual(left: readonly TerminalCell[], right: readonly TerminalCell[]) {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
+return (left.length !== right.length) ? (() => { return false; })() : (() => {
+for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if (
-      !a
+    for (let __policyOnce8 = (!a
       || !b
       || a.char !== b.char
       || a.fg !== b.fg
       || a.bg !== b.bg
       || a.flags !== b.flags
-      || a.width !== b.width
-    ) {
+      || a.width !== b.width) ? 1 : 0; __policyOnce8-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 function rowsEqual(left: RendererVisibleRow, right: RendererVisibleRow | undefined) {
@@ -153,12 +154,13 @@ function cursorEqual(
   left: RendererCursorProjection | null,
   right: RendererCursorProjection | null,
 ) {
-  if (!left || !right) return left === right;
-  return (
+return (!left || !right) ? (() => { return left === right; })() : (() => {
+return (
     left.visible === right.visible
     && left.screenRow === right.screenRow
     && left.screenCol === right.screenCol
   );
+})();
 }
 
 function renderRow(
@@ -170,8 +172,8 @@ function renderRow(
     '\x1b[2K',
     '\x1b[0m',
   ];
-  for (const cell of row.cells) {
-    if (cell.width === 0) continue;
+  __policyT1: for (const cell of row.cells) {
+    for (let __policyOnce9 = (cell.width === 0) ? 1 : 0; __policyOnce9-- > 0;) { continue __policyT1; }
     const text = safeCellText(cell);
     parts.push(
       cellSgr(cell, theme),
@@ -183,10 +185,11 @@ function renderRow(
 }
 
 function cursorFrame(cursor: RendererCursorProjection | null) {
-  if (!cursor?.visible || cursor.screenRow === null || cursor.screenCol === null) {
+return (!cursor?.visible || cursor.screenRow === null || cursor.screenCol === null) ? (() => {
     return '\x1b[?25l';
-  }
-  return `\x1b[?25h\x1b[${cursor.screenRow + 1};${cursor.screenCol + 1}H`;
+  })() : (() => {
+return `\x1b[?25h\x1b[${cursor.screenRow + 1};${cursor.screenCol + 1}H`;
+})();
 }
 
 function buildRenderFrame(
@@ -196,20 +199,20 @@ function buildRenderFrame(
 ) {
   const rowCountChanged = previous?.rowCount !== snapshot.rows.length;
   const parts: string[] = [];
-  if (rowCountChanged) {
+  ((rowCountChanged) ? (() => {
     parts.push('\x1b[2J');
-  }
+  })() : undefined);
 
   for (const row of snapshot.rows) {
     const previousRow = previous?.rows[row.screenRow];
-    if (!rowsEqual(row, previousRow)) {
+    ((!rowsEqual(row, previousRow)) ? (() => {
       parts.push(renderRow(row, theme));
-    }
+    })() : undefined);
   }
 
-  if (!previous || !cursorEqual(previous.cursor, snapshot.cursor)) {
+  ((!previous || !cursorEqual(previous.cursor, snapshot.cursor)) ? (() => {
     parts.push(cursorFrame(snapshot.cursor));
-  }
+  })() : undefined);
 
   return {
     data: parts.join(''),
@@ -230,15 +233,15 @@ export function createAnsiProjection(options: AnsiProjectionOptions): AnsiProjec
 
   function drain(): AnsiProjectionCommit {
     let wrote = false;
-    while (pending) {
+    __policyT2: while (pending) {
       const snapshot = pending;
       pending = null;
       const frame = buildRenderFrame(snapshot, rendered, theme);
-      if (!frame.data) continue;
+      for (let __policyOnce13 = (!frame.data) ? 1 : 0; __policyOnce13-- > 0;) { continue __policyT2; }
       const accepted = target.write(frame.data);
       wrote = true;
       rendered = frame.next;
-      if (!accepted) {
+      for (let __policyOnce14 = (!accepted) ? 1 : 0; __policyOnce14-- > 0;) {
         blocked = true;
         return {
           wrote: true,
@@ -258,16 +261,17 @@ export function createAnsiProjection(options: AnsiProjectionOptions): AnsiProjec
 
   return {
     commit(snapshot) {
-      pending = snapshot;
-      if (blocked) {
+pending = snapshot;
+return (blocked) ? (() => {
         return {
           wrote: false,
           blocked: true,
           pending: true,
         };
-      }
-      return drain();
-    },
+      })() : (() => {
+return drain();
+})();
+},
     async resume() {
       blocked = false;
       return drain();

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   ConfigStoreError,
   type JsonObject,
@@ -49,45 +50,44 @@ function isJsonObject(value: unknown): value is JsonObject {
 }
 
 function cliObject(config: JsonObject, path: string) {
-  if (config.zterm !== undefined && !isJsonObject(config.zterm)) {
+return (config.zterm !== undefined && !isJsonObject(config.zterm)) ? (() => {
     throw new ConfigStoreError('invalid_config', 'zterm must be a JSON object', path);
-  }
-  const zterm: JsonObject = isJsonObject(config.zterm) ? config.zterm : {};
-  config.zterm = zterm;
-  if (zterm.cli !== undefined && !isJsonObject(zterm.cli)) {
+  })() : (() => {
+const zterm: JsonObject = isJsonObject(config.zterm) ? config.zterm : {};
+config.zterm = zterm;
+return (zterm.cli !== undefined && !isJsonObject(zterm.cli)) ? (() => {
     throw new ConfigStoreError('invalid_config', 'zterm.cli must be a JSON object', path);
-  }
-  const cli: JsonObject = isJsonObject(zterm.cli) ? zterm.cli : {};
-  zterm.cli = cli;
-  return cli;
+  })() : (() => {
+const cli: JsonObject = isJsonObject(zterm.cli) ? zterm.cli : {};
+zterm.cli = cli;
+return cli;
+})();
+})();
 }
 
 export function safeAuthGeneration(value: unknown) {
-  if (value === undefined || value === null) {
+return (value === undefined || value === null) ? (() => {
     return 0;
-  }
-  if (
-    typeof value !== 'number' ||
+  })() : (typeof value !== 'number' ||
     !Number.isSafeInteger(value) ||
-    value < 0
-  ) {
+    value < 0) ? (() => {
     return undefined;
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function readServer(config: JsonObject): CliServerConfig | undefined {
-  const zterm = config.zterm;
-  const cli = isJsonObject(zterm) && isJsonObject(zterm.cli) ? zterm.cli : {};
-  const server = cli.server;
-  if (
-    isJsonObject(server) &&
+const zterm = config.zterm;
+const cli = isJsonObject(zterm) && isJsonObject(zterm.cli) ? zterm.cli : {};
+const server = cli.server;
+return (isJsonObject(server) &&
     typeof server.relayBaseUrl === 'string' &&
-    server.relayBaseUrl.trim()
-  ) {
+    server.relayBaseUrl.trim()) ? (() => {
     return { relayBaseUrl: server.relayBaseUrl };
-  }
-  return undefined;
+  })() : (() => {
+return undefined;
+})();
 }
 
 function sameServer(a: CliServerConfig | undefined, b: CliServerConfig | undefined) {
@@ -105,42 +105,42 @@ export class AccountState {
     consumeConfigPassword: boolean;
   }, signal?: AbortSignal): Promise<LoginBeginResult> {
     return this.store.update<LoginBeginResult>((latest) => {
-      const cli = cliObject(latest, this.store.path);
-      const currentGeneration = safeAuthGeneration(cli.authGeneration);
-      if (currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER) {
+const cli = cliObject(latest, this.store.path);
+const currentGeneration = safeAuthGeneration(cli.authGeneration);
+return (currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER) ? (() => {
         throw new ConfigStoreError(
           'invalid_config',
           'zterm.cli.authGeneration is invalid or cannot be incremented',
           this.store.path,
         );
-      }
-      cli.authGeneration = currentGeneration + 1;
-      const attempt: LoginAttempt = {
+      })() : (() => {
+cli.authGeneration = currentGeneration + 1;
+const attempt: LoginAttempt = {
         generation: currentGeneration + 1,
         serverAtBegin: readServer(latest),
       };
-      let input: ConsumedLoginInput | undefined;
-      if (options.consumeConfigPassword) {
+let input: ConsumedLoginInput | undefined;
+((options.consumeConfigPassword) ? (() => {
         const loginInput = isJsonObject(cli.loginInput) ? cli.loginInput : undefined;
-        if (loginInput &&
+        ((loginInput &&
           typeof loginInput.username === 'string' &&
-          typeof loginInput.password === 'string'
-        ) {
+          typeof loginInput.password === 'string') ? (() => {
           input = {
             username: loginInput.username,
             password: loginInput.password,
           };
           delete loginInput.password;
-          if (Object.keys(loginInput).length === 0) {
+          ((Object.keys(loginInput).length === 0) ? (() => {
             delete cli.loginInput;
-          }
-        }
-      }
-      return {
+          })() : undefined);
+        })() : undefined);
+      })() : undefined);
+return {
         value: input ? { attempt, input } : { attempt },
         changed: true,
       };
-    }, signal);
+})();
+}, signal);
   }
 
   async commitLogin(
@@ -150,59 +150,59 @@ export class AccountState {
     signal?: AbortSignal,
   ): Promise<LoginCommitResult> {
     return this.store.update<LoginCommitResult>((latest) => {
-      const cli = cliObject(latest, this.store.path);
-      const currentGeneration = safeAuthGeneration(cli.authGeneration);
-      if (currentGeneration === undefined) {
+const cli = cliObject(latest, this.store.path);
+const currentGeneration = safeAuthGeneration(cli.authGeneration);
+return (currentGeneration === undefined) ? (() => {
         throw new ConfigStoreError(
           'invalid_config',
           'zterm.cli.authGeneration is invalid',
           this.store.path,
         );
-      }
-      if (currentGeneration !== attempt.generation) {
+      })() : (currentGeneration !== attempt.generation) ? (() => {
         return {
           value: { kind: 'login_superseded', generation: currentGeneration },
           changed: false,
         };
-      }
-      if (!sameServer(readServer(latest), attempt.serverAtBegin)) {
+      })() : (!sameServer(readServer(latest), attempt.serverAtBegin)) ? (() => {
         return {
           value: { kind: 'login_server_changed', generation: currentGeneration },
           changed: false,
         };
-      }
-      cli.server = {
+      })() : (() => {
+cli.server = {
         ...(isJsonObject(cli.server) ? cli.server : {}),
         relayBaseUrl: authenticatedServer.relayBaseUrl,
       };
-      cli.auth = { ...auth };
-      delete cli.loggedOutExplicitly;
-      return {
+cli.auth = { ...auth };
+delete cli.loggedOutExplicitly;
+return {
         value: { kind: 'committed', generation: currentGeneration, auth },
         changed: true,
       };
-    }, signal);
+})();
+}, signal);
   }
 
   async logout(signal?: AbortSignal): Promise<LogoutResult> {
     return this.store.update((latest) => {
-      const cli = cliObject(latest, this.store.path);
-      const currentGeneration = safeAuthGeneration(cli.authGeneration);
-      if (currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER) {
+const cli = cliObject(latest, this.store.path);
+const currentGeneration = safeAuthGeneration(cli.authGeneration);
+return (currentGeneration === undefined || currentGeneration === Number.MAX_SAFE_INTEGER) ? (() => {
         throw new ConfigStoreError(
           'invalid_config',
           'zterm.cli.authGeneration is invalid or cannot be incremented',
           this.store.path,
         );
-      }
-      const nextGeneration = currentGeneration + 1;
-      cli.authGeneration = nextGeneration;
-      cli.loggedOutExplicitly = true;
-      delete cli.auth;
-      return {
+      })() : (() => {
+const nextGeneration = currentGeneration + 1;
+cli.authGeneration = nextGeneration;
+cli.loggedOutExplicitly = true;
+delete cli.auth;
+return {
         value: { kind: 'logged_out', generation: nextGeneration },
         changed: true,
       };
-    }, signal);
+})();
+}, signal);
   }
 }

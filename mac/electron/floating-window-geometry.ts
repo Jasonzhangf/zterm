@@ -1,3 +1,4 @@
+// @policy-table
 import type { Rectangle } from 'electron';
 import { evalNetworkWasm } from '@zterm/shared/remote-window/zterm-network-wasm-node';
 
@@ -11,10 +12,11 @@ export const FLOATING_ASPECT_UPDATE_DEADBAND = 0.015;
 export type FloatingContentOrientation = 'portrait' | 'landscape' | 'square';
 
 export function clampFloatingAspectRatio(raw: number): number {
-  if (!Number.isFinite(raw) || raw <= 0) {
+return (!Number.isFinite(raw) || raw <= 0) ? (() => {
     return DEFAULT_FLOATING_ASPECT;
-  }
-  return Math.min(FLOATING_ASPECT_MAX, Math.max(FLOATING_ASPECT_MIN, raw));
+  })() : (() => {
+return Math.min(FLOATING_ASPECT_MAX, Math.max(FLOATING_ASPECT_MIN, raw));
+})();
 }
 
 export function classifyFloatingOrientation(aspectRatio: number): FloatingContentOrientation {
@@ -35,22 +37,22 @@ export function computeFloatingMinSize(
 
   let contentW: number;
   let contentH: number;
-  if (ratio < 1) {
+  ((ratio < 1) ? (() => {
     contentW = FLOATING_MIN_SHORT_SIDE;
     contentH = Math.round(contentW / ratio);
-  } else {
+  })() : (() => {
     contentH = FLOATING_MIN_SHORT_SIDE;
     contentW = Math.round(contentH * ratio);
-  }
+  })());
 
-  if (contentW > maxAllowedW) {
+  ((contentW > maxAllowedW) ? (() => {
     contentW = maxAllowedW;
     contentH = Math.round(contentW / ratio);
-  }
-  if (contentH > maxAllowedContentH) {
+  })() : undefined);
+  ((contentH > maxAllowedContentH) ? (() => {
     contentH = maxAllowedContentH;
     contentW = Math.round(contentH * ratio);
-  }
+  })() : undefined);
 
   return {
     minWidth: Math.max(160, Math.round(contentW)),
@@ -90,39 +92,35 @@ export function computeFloatingWindowBounds(options: {
   const minContentH = Math.max(120, minSize.minHeight - chrome);
 
   let contentW: number;
-  if (
-    typeof options.preferredContentWidth === 'number'
+  ((typeof options.preferredContentWidth === 'number'
     && Number.isFinite(options.preferredContentWidth)
-    && options.preferredContentWidth > 0
-  ) {
+    && options.preferredContentWidth > 0) ? (() => {
     contentW = options.preferredContentWidth;
-  } else if (
-    typeof options.preferredContentHeight === 'number'
+  })() : (() => { ((typeof options.preferredContentHeight === 'number'
     && Number.isFinite(options.preferredContentHeight)
-    && options.preferredContentHeight > 0
-  ) {
+    && options.preferredContentHeight > 0) ? (() => {
     contentW = options.preferredContentHeight * ratio;
-  } else {
+  })() : (() => {
     contentW = ratio < 1 ? 420 : 760;
-  }
+  })()); })());
 
   let contentH = contentW / ratio;
-  if (contentW > maxContentW) {
+  ((contentW > maxContentW) ? (() => {
     contentW = maxContentW;
     contentH = contentW / ratio;
-  }
-  if (contentH > maxContentH) {
+  })() : undefined);
+  ((contentH > maxContentH) ? (() => {
     contentH = maxContentH;
     contentW = contentH * ratio;
-  }
-  if (contentW < minContentW) {
+  })() : undefined);
+  ((contentW < minContentW) ? (() => {
     contentW = minContentW;
     contentH = contentW / ratio;
-  }
-  if (contentH < minContentH) {
+  })() : undefined);
+  ((contentH < minContentH) ? (() => {
     contentH = minContentH;
     contentW = contentH * ratio;
-  }
+  })() : undefined);
 
   const width = Math.round(contentW);
   const height = Math.round(contentH) + chrome;

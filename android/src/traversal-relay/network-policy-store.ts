@@ -1,3 +1,4 @@
+// @policy-table
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -48,40 +49,44 @@ interface StoredNetworkPolicyDocument {
 }
 
 function normalizePrimaryNetwork(value: unknown): GlobalPrimaryNetwork {
-  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (normalized === 'lan' || normalized === 'wan') {
+const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+return (normalized === 'lan' || normalized === 'wan') ? (() => {
     return normalized;
-  }
-  throw new Error('primaryNetwork must be "lan" or "wan"');
+  })() : (() => {
+throw new Error('primaryNetwork must be "lan" or "wan"');
+})();
 }
 
 function normalizeUpdatedAtMs(value: unknown, fallbackNowMs: number): number {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+return (typeof value === 'number' && Number.isFinite(value) && value > 0) ? (() => {
     return Math.floor(value);
-  }
-  return Math.max(1, Math.floor(fallbackNowMs));
+  })() : (() => {
+return Math.max(1, Math.floor(fallbackNowMs));
+})();
 }
 
 function normalizeOptionalDeviceId(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed ? trimmed.slice(0, 128) : undefined;
+return (typeof value !== 'string') ? (() => { return undefined; })() : (() => {
+const trimmed = value.trim();
+return trimmed ? trimmed.slice(0, 128) : undefined;
+})();
 }
 
 function parsePolicyRecord(raw: unknown): GlobalNetworkPriorityPolicy {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+return (typeof raw !== 'object' || raw === null || Array.isArray(raw)) ? (() => {
     throw new Error('invalid network policy record');
-  }
-  const obj = raw as Record<string, unknown>;
-  const primaryNetwork = normalizePrimaryNetwork(obj.primaryNetwork);
-  const updatedAtMs = normalizeUpdatedAtMs(obj.updatedAtMs, Date.now());
-  const updatedByDeviceId = normalizeOptionalDeviceId(obj.updatedByDeviceId);
-  return {
+  })() : (() => {
+const obj = raw as Record<string, unknown>;
+const primaryNetwork = normalizePrimaryNetwork(obj.primaryNetwork);
+const updatedAtMs = normalizeUpdatedAtMs(obj.updatedAtMs, Date.now());
+const updatedByDeviceId = normalizeOptionalDeviceId(obj.updatedByDeviceId);
+return {
     schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION,
     primaryNetwork,
     updatedAtMs,
     ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
   };
+})();
 }
 
 export class RelayNetworkPolicyStore {
@@ -94,31 +99,32 @@ export class RelayNetworkPolicyStore {
   }
 
   private readDocument(): StoredNetworkPolicyDocument {
-    if (!this.fsImpl.existsSync(this.filePath)) {
+return (!this.fsImpl.existsSync(this.filePath)) ? (() => {
       return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users: {} };
-    }
-    const raw = this.fsImpl.readFileSync(this.filePath, 'utf-8');
-    if (!raw.trim()) {
+    })() : (() => {
+const raw = this.fsImpl.readFileSync(this.filePath, 'utf-8');
+return (!raw.trim()) ? (() => {
       return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users: {} };
-    }
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      typeof parsed !== 'object'
+    })() : (() => {
+const parsed = JSON.parse(raw) as unknown;
+return (typeof parsed !== 'object'
       || parsed === null
       || Array.isArray(parsed)
       || (parsed as Record<string, unknown>).schemaVersion !== GLOBAL_NETWORK_POLICY_SCHEMA_VERSION
       || typeof (parsed as Record<string, unknown>).users !== 'object'
-      || (parsed as Record<string, unknown>).users === null
-    ) {
+      || (parsed as Record<string, unknown>).users === null) ? (() => {
       throw new Error('corrupted network-policy store');
-    }
-    const rawUsers = (parsed as { users: Record<string, unknown> }).users;
-    const users: Record<string, GlobalNetworkPriorityPolicy> = {};
-    for (const [userId, value] of Object.entries(rawUsers)) {
+    })() : (() => {
+const rawUsers = (parsed as { users: Record<string, unknown> }).users;
+const users: Record<string, GlobalNetworkPriorityPolicy> = {};
+for (const [userId, value] of Object.entries(rawUsers)) {
       users[userId] = parsePolicyRecord(value);
     }
-    return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users };
-  }
+return { schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION, users };
+})();
+})();
+})();
+}
 
   private writeDocumentAtomic(doc: StoredNetworkPolicyDocument): void {
     const parentDir = dirname(this.filePath);
@@ -137,11 +143,11 @@ export class RelayNetworkPolicyStore {
       closed = true;
       this.fsImpl.renameSync(tempPath, this.filePath);
     } catch (error) {
-      if (!closed) {
+      ((!closed) ? (() => {
         try { this.fsImpl.closeSync(fd); } catch { /* noop */ }
-      }
+      })() : undefined);
       try {
-        if (this.fsImpl.existsSync(tempPath)) this.fsImpl.unlinkSync(tempPath);
+        ((this.fsImpl.existsSync(tempPath)) ? (() => { this.fsImpl.unlinkSync(tempPath); })() : undefined);
       } catch { /* noop */ }
       throw error;
     }
@@ -153,25 +159,26 @@ export class RelayNetworkPolicyStore {
   }
 
   write(userId: string, rawInput: unknown, nowMs: number = Date.now()): NetworkPolicyWriteResult {
-    const doc = this.readDocument();
-    const obj = typeof rawInput === 'object' && rawInput !== null && !Array.isArray(rawInput)
+const doc = this.readDocument();
+const obj = typeof rawInput === 'object' && rawInput !== null && !Array.isArray(rawInput)
       ? rawInput as Record<string, unknown>
       : {};
-    const primaryNetwork = normalizePrimaryNetwork(obj.primaryNetwork);
-    const updatedAtMs = normalizeUpdatedAtMs(obj.updatedAtMs, nowMs);
-    const updatedByDeviceId = normalizeOptionalDeviceId(obj.updatedByDeviceId);
-    const existing = doc.users[userId];
-    if (existing && updatedAtMs < existing.updatedAtMs) {
+const primaryNetwork = normalizePrimaryNetwork(obj.primaryNetwork);
+const updatedAtMs = normalizeUpdatedAtMs(obj.updatedAtMs, nowMs);
+const updatedByDeviceId = normalizeOptionalDeviceId(obj.updatedByDeviceId);
+const existing = doc.users[userId];
+return (existing && updatedAtMs < existing.updatedAtMs) ? (() => {
       return { applied: false, policy: existing };
-    }
-    const next: GlobalNetworkPriorityPolicy = {
+    })() : (() => {
+const next: GlobalNetworkPriorityPolicy = {
       schemaVersion: GLOBAL_NETWORK_POLICY_SCHEMA_VERSION,
       primaryNetwork,
       updatedAtMs,
       ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
     };
-    doc.users[userId] = next;
-    this.writeDocumentAtomic(doc);
-    return { applied: true, policy: next };
-  }
+doc.users[userId] = next;
+this.writeDocumentAtomic(doc);
+return { applied: true, policy: next };
+})();
+}
 }

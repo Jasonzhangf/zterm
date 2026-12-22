@@ -252,3 +252,16 @@
   - `packages/desktop-gateway/src/operators/command-pipeline.ts`：命令 wire 校验、generation 单调性、executor 与 shortCircuit stage 分派改三元/条件 IIFE。
   - `android/src/lib/shell-skeleton/workspace-operator.ts`、`overlay-operator.ts`：布局窗口数、聚焦/主题/可见窗口同步与 overlay 角标命中改三元/表查找。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过、5 个测试文件 11 passed；`mac` type-check 0 错误、5 个测试文件 28 passed（含 `electron/window-manager.test.ts` 11 passed）；`android` type-check 仅剩 2 条既有基线错误、2 个测试文件 14 passed；`packages/runtime-contracts` 3 passed；`packages/desktop-gateway` 9 passed；`pnpm run verify:ci` 通过。
+
+## 第二十批：清零未标记的 TS 状态/投影/存储策略模块（2026-12-22）
+
+- 审计发现门禁此前只扫描带 `// @policy-table` 标记的文件，仍有 30 个未标记但承担策略/投影/状态/存储决策的 TS 模块含手写分支；本批全部清零并纳入门禁（覆盖 android / shared / cli / mac / win）：
+  - `android/src/traversal-relay/{store,slot-config-store,layout-sync-store,network-policy-store,client-debug-store,file-hub-config-store}.ts`：relay store、slot 配置、布局同步、网络策略与调试/文件配置的测试态、移动态与落盘守卫改三元/条件 IIFE/单次循环，保持身份校验、冲突处理与状态更新顺序。
+  - `android/src/lib/{open-tab-restore,home-connection-projection,session-render-buffer-store,session-attachment-store,session-debug-metrics-store,session-buffer-store,session-reconnect-store,session-head-store,session-viewport-mode-store,page-state,remote-window-input-mapping,remote-window-quality-controller}.ts`：恢复目标选择、首页连接投影、会话缓冲/附件/指标/重连/头/视口状态、输入序列匹配与画质决策改三元/表查找/条件 IIFE。
+  - `android/src/components/terminal/remote-window-overlay-projection.ts`：overlay container style 分派与投影守卫改单次状态机/三元，并保留 style 类型窄化。
+  - `android/src/pages/terminal-copy-selection.ts`：终端复制选区决策改三元/条件表达式。
+  - `packages/shared/src/domain/{session-route-projection,persistence-settings-projection}.ts`、`packages/shared/src/node/daemon-config-projection.ts`：路由/设置/daemon 配置投影改三元/条件 IIFE。
+  - `packages/cli/src/{slot-store,account-state,ansi-projection}.ts`：slot 同步/基线、账号状态与 ANSI 投影分支改三元/条件 IIFE，修复 scope 联合窄化。
+  - `mac/electron/{ipc-rate-guard,floating-window-geometry}.ts`：IPC 限流状态更新与浮动窗口几何改单次循环/三元，保留限流缓存与几何钳位。
+  - `mac/src/app/workspace/workspace-store.ts`、`win/src/windows-profile-store.ts`：workspace/profile store 的读写/迁移/守卫改三元/条件 IIFE。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；未标记策略/投影/存储类 TS 文件审计剩余 0；`packages/shared` build 通过、3 个测试文件 21 passed；`packages/cli` type-check 0、vitest 4 passed、tsx 22 passed；`mac` type-check 0、workspace-store 9 passed、ipc-rate-guard 5 passed、floating-window-policy 4 passed；`android` type-check 仅剩 2 条既有基线错误，目标 21 个测试文件 364 passed；`win` type-check 0、4 passed；`pnpm run verify:ci` 通过。

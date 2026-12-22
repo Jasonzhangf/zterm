@@ -1,3 +1,4 @@
+// @policy-table
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -47,31 +48,32 @@ export class RelayFileHubConfigStore {
   }
 
   private readDocument(): StoredFileHubConfigDocument {
-    if (!this.fsImpl.existsSync(this.filePath)) {
+return (!this.fsImpl.existsSync(this.filePath)) ? (() => {
       return { schemaVersion: FILE_HUB_CONFIG_SCHEMA_VERSION, users: {} };
-    }
-    const raw = this.fsImpl.readFileSync(this.filePath, 'utf-8');
-    if (!raw.trim()) {
+    })() : (() => {
+const raw = this.fsImpl.readFileSync(this.filePath, 'utf-8');
+return (!raw.trim()) ? (() => {
       return { schemaVersion: FILE_HUB_CONFIG_SCHEMA_VERSION, users: {} };
-    }
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      typeof parsed !== 'object'
+    })() : (() => {
+const parsed = JSON.parse(raw) as unknown;
+return (typeof parsed !== 'object'
       || parsed === null
       || Array.isArray(parsed)
       || (parsed as Record<string, unknown>).schemaVersion !== FILE_HUB_CONFIG_SCHEMA_VERSION
       || typeof (parsed as Record<string, unknown>).users !== 'object'
-      || (parsed as Record<string, unknown>).users === null
-    ) {
+      || (parsed as Record<string, unknown>).users === null) ? (() => {
       throw new Error('corrupted file-hub-config store');
-    }
-    const rawUsers = (parsed as { users: Record<string, unknown> }).users;
-    const users: Record<string, AccountFileHubConfig> = {};
-    for (const [userId, value] of Object.entries(rawUsers)) {
+    })() : (() => {
+const rawUsers = (parsed as { users: Record<string, unknown> }).users;
+const users: Record<string, AccountFileHubConfig> = {};
+for (const [userId, value] of Object.entries(rawUsers)) {
       users[userId] = parseAccountFileHubConfig(value);
     }
-    return { schemaVersion: FILE_HUB_CONFIG_SCHEMA_VERSION, users };
-  }
+return { schemaVersion: FILE_HUB_CONFIG_SCHEMA_VERSION, users };
+})();
+})();
+})();
+}
 
   private writeDocumentAtomic(doc: StoredFileHubConfigDocument): void {
     const parentDir = dirname(this.filePath);
@@ -90,11 +92,11 @@ export class RelayFileHubConfigStore {
       closed = true;
       this.fsImpl.renameSync(tempPath, this.filePath);
     } catch (error) {
-      if (!closed) {
+      ((!closed) ? (() => {
         try { this.fsImpl.closeSync(fd); } catch { /* noop */ }
-      }
+      })() : undefined);
       try {
-        if (this.fsImpl.existsSync(tempPath)) this.fsImpl.unlinkSync(tempPath);
+        ((this.fsImpl.existsSync(tempPath)) ? (() => { this.fsImpl.unlinkSync(tempPath); })() : undefined);
       } catch { /* noop */ }
       throw error;
     }

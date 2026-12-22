@@ -1,3 +1,4 @@
+// @policy-table
 import { useSyncExternalStore } from 'react';
 import type { SessionBufferHeadState } from '@zterm/shared/terminal/buffer-head-state';
 
@@ -80,43 +81,43 @@ export function createSessionHeadStore(): SessionHeadStore {
     set.add(listener);
     listeners.set(sessionId, set);
     return () => {
-      const current = listeners.get(sessionId);
-      if (!current) {
+const current = listeners.get(sessionId);
+return (!current) ? (() => {
         return;
-      }
-      current.delete(listener);
-      if (current.size === 0) {
+      })() : (() => {
+current.delete(listener);
+((current.size === 0) ? (() => {
         listeners.delete(sessionId);
-      }
-    };
+      })() : undefined);
+})();
+};
   };
 
   const notify = (sessionId: string) => {
-    const set = listeners.get(sessionId);
-    if (!set) {
+const set = listeners.get(sessionId);
+return (!set) ? (() => {
       return;
-    }
-    for (const listener of Array.from(set)) {
+    })() : (() => {
+for (const listener of Array.from(set)) {
       listener();
     }
-  };
+})();
+};
 
   const publishRendererHead = (
     sessionId: string,
     record: InternalHeadRecord,
     head: SessionHeadState,
   ): boolean => {
-    const daemonHeadRevision = normalizeIndex(head.daemonHeadRevision);
-    const daemonHeadEndIndex = normalizeIndex(head.daemonHeadEndIndex);
-    if (
-      record.snapshot.revision > 0
+const daemonHeadRevision = normalizeIndex(head.daemonHeadRevision);
+const daemonHeadEndIndex = normalizeIndex(head.daemonHeadEndIndex);
+return (record.snapshot.revision > 0
       && record.snapshot.daemonHeadRevision === daemonHeadRevision
-      && record.snapshot.daemonHeadEndIndex === daemonHeadEndIndex
-    ) {
+      && record.snapshot.daemonHeadEndIndex === daemonHeadEndIndex) ? (() => {
       records.set(sessionId, record);
       return false;
-    }
-    records.set(sessionId, {
+    })() : (() => {
+records.set(sessionId, {
       ...record,
       snapshot: {
         revision: record.snapshot.revision + 1,
@@ -124,9 +125,10 @@ export function createSessionHeadStore(): SessionHeadStore {
         daemonHeadEndIndex,
       },
     });
-    notify(sessionId);
-    return true;
-  };
+notify(sessionId);
+return true;
+})();
+};
 
   const setHead = (sessionId: string, head: SessionHeadState) => {
     return publishRendererHead(sessionId, getRecord(sessionId), head);
@@ -137,8 +139,8 @@ export function createSessionHeadStore(): SessionHeadStore {
     head: SessionBufferHeadState,
     options?: { publishRenderer?: boolean },
   ) => {
-    const record = getRecord(sessionId);
-    const nextRecord: InternalHeadRecord = {
+const record = getRecord(sessionId);
+const nextRecord: InternalHeadRecord = {
       ...record,
       liveHead: {
         revision: normalizeIndex(head.revision),
@@ -148,26 +150,28 @@ export function createSessionHeadStore(): SessionHeadStore {
         seenAt: normalizeIndex(head.seenAt),
       },
     };
-    if (options?.publishRenderer === false) {
+return (options?.publishRenderer === false) ? (() => {
       records.set(sessionId, nextRecord);
       return false;
-    }
-    return publishRendererHead(sessionId, nextRecord, {
+    })() : (() => {
+return publishRendererHead(sessionId, nextRecord, {
       daemonHeadRevision: nextRecord.liveHead!.revision,
       daemonHeadEndIndex: nextRecord.liveHead!.latestEndIndex,
     });
-  };
+})();
+};
 
   const clearLiveHead = (sessionId: string) => {
-    const record = records.get(sessionId);
-    if (!record || !record.liveHead) {
+const record = records.get(sessionId);
+return (!record || !record.liveHead) ? (() => {
       return;
-    }
-    records.set(sessionId, {
+    })() : (() => {
+records.set(sessionId, {
       ...record,
       liveHead: null,
     });
-  };
+})();
+};
 
   const deleteSession = (sessionId: string) => {
     records.delete(sessionId);

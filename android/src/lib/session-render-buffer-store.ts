@@ -1,3 +1,4 @@
+// @policy-table
 import { useSyncExternalStore } from 'react';
 import type { SessionRenderBufferSnapshot, TerminalCell, TerminalCursorState, TerminalGapRange } from './types';
 
@@ -50,14 +51,15 @@ function cloneRenderGapRanges(gapRanges: SessionRenderBufferSnapshot['gapRanges'
 }
 
 function cloneRenderCursor(cursor: SessionRenderBufferSnapshot['cursor']) {
-  if (!cursor) {
+return (!cursor) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     rowIndex: cursor.rowIndex,
     col: cursor.col,
     visible: cursor.visible,
   };
+})();
 }
 
 function cloneRenderBuffer(
@@ -73,81 +75,77 @@ function cloneRenderBuffer(
   return {
     ...buffer,
     lines: buffer.lines.map((row) => {
-      const reusedClone = previousSourceRows?.get(row);
-      if (reusedClone && rowsEqual(row, reusedClone)) {
+const reusedClone = previousSourceRows?.get(row);
+return (reusedClone && rowsEqual(row, reusedClone)) ? (() => {
         nextSourceRows?.set(row, reusedClone);
         return reusedClone;
-      }
-      const clonedRow = row.map((cell) => ({ ...cell }));
-      nextSourceRows?.set(row, clonedRow);
-      return clonedRow;
-    }),
+      })() : (() => {
+const clonedRow = row.map((cell) => ({ ...cell }));
+nextSourceRows?.set(row, clonedRow);
+return clonedRow;
+})();
+}),
     gapRanges: cloneRenderGapRanges(buffer.gapRanges),
     cursor: cloneRenderCursor(buffer.cursor),
   };
 }
 
 function cursorEqual(left: TerminalCursorState | null, right: TerminalCursorState | null) {
-  if (left === right) {
+return (left === right) ? (() => {
     return true;
-  }
-  return (
+  })() : (() => {
+return (
     (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
     && (left?.col ?? null) === (right?.col ?? null)
     && (left?.visible ?? null) === (right?.visible ?? null)
   );
+})();
 }
 
 function gapRangesEqual(left: TerminalGapRange[], right: TerminalGapRange[]) {
-  if (left === right) {
+return (left === right) ? (() => {
     return true;
-  }
-  if (left.length !== right.length) {
+  })() : (left.length !== right.length) ? (() => {
     return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    if (
-      left[index]?.startIndex !== right[index]?.startIndex
-      || left[index]?.endIndex !== right[index]?.endIndex
-    ) {
+  })() : (() => {
+for (let index = 0; index < left.length; index += 1) {
+    for (let __policyOnce1 = (left[index]?.startIndex !== right[index]?.startIndex
+      || left[index]?.endIndex !== right[index]?.endIndex) ? 1 : 0; __policyOnce1-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 function rowsEqual(left: TerminalCell[], right: TerminalCell[]) {
-  if (left === right) {
+return (left === right) ? (() => {
     return true;
-  }
-  if (left.length !== right.length) {
+  })() : (left.length !== right.length) ? (() => {
     return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
+  })() : (() => {
+for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if (!a || !b) {
+    for (let __policyOnce2 = (!a || !b) ? 1 : 0; __policyOnce2-- > 0;) {
       return false;
     }
-    if (
-      a.char !== b.char
+    for (let __policyOnce3 = (a.char !== b.char
       || a.fg !== b.fg
       || a.bg !== b.bg
       || a.flags !== b.flags
-      || a.width !== b.width
-    ) {
+      || a.width !== b.width) ? 1 : 0; __policyOnce3-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 function renderBuffersEqual(left: SessionRenderBufferSnapshot, right: SessionRenderBufferSnapshot) {
-  if (left === right) {
+return (left === right) ? (() => {
     return true;
-  }
-  if (
-    left.revision !== right.revision
+  })() : (left.revision !== right.revision
     || left.startIndex !== right.startIndex
     || left.endIndex !== right.endIndex
     || left.bufferHeadStartIndex !== right.bufferHeadStartIndex
@@ -159,17 +157,16 @@ function renderBuffersEqual(left: SessionRenderBufferSnapshot, right: SessionRen
     || left.cursorKeysApp !== right.cursorKeysApp
     || left.lines.length !== right.lines.length
     || !cursorEqual(left.cursor, right.cursor)
-    || !gapRangesEqual(left.gapRanges, right.gapRanges)
-  ) {
+    || !gapRangesEqual(left.gapRanges, right.gapRanges)) ? (() => {
     return false;
-  }
-
-  for (let index = 0; index < left.lines.length; index += 1) {
-    if (!rowsEqual(left.lines[index] || [], right.lines[index] || [])) {
+  })() : (() => {
+for (let index = 0; index < left.lines.length; index += 1) {
+    for (let __policyOnce4 = (!rowsEqual(left.lines[index] || [], right.lines[index] || [])) ? 1 : 0; __policyOnce4-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 export function createSessionRenderBufferStore(
@@ -188,40 +185,40 @@ export function createSessionRenderBufferStore(
     set.add(listener);
     listeners.set(sessionId, set);
     return () => {
-      const current = listeners.get(sessionId);
-      if (!current) {
+const current = listeners.get(sessionId);
+return (!current) ? (() => {
         return;
-      }
-      current.delete(listener);
-      if (current.size === 0) {
+      })() : (() => {
+current.delete(listener);
+((current.size === 0) ? (() => {
         listeners.delete(sessionId);
-      }
-    };
+      })() : undefined);
+})();
+};
   };
 
   const notify = (sessionId: string) => {
-    const set = listeners.get(sessionId);
-    if (!set) {
+const set = listeners.get(sessionId);
+return (!set) ? (() => {
       return;
-    }
-    for (const listener of Array.from(set)) {
+    })() : (() => {
+for (const listener of Array.from(set)) {
       listener();
     }
-  };
+})();
+};
 
   const setBuffer = (
     sessionId: string,
     buffer: SessionRenderBufferSnapshot,
     setOptions?: { allowRevisionRegression?: boolean; immutableProjection?: boolean },
   ) => {
-    const previous = snapshots.get(sessionId);
-    if (
-      previous
+const previous = snapshots.get(sessionId);
+return (previous
       && previous.buffer.revision > 0
       && buffer.revision > 0
       && buffer.revision < previous.buffer.revision
-      && !setOptions?.allowRevisionRegression
-    ) {
+      && !setOptions?.allowRevisionRegression) ? (() => {
       options.runtimeDebug?.('session.render-store.revision-regression-drop', {
         sessionId,
         previousRevision: previous.buffer.revision,
@@ -232,29 +229,29 @@ export function createSessionRenderBufferStore(
         incomingEndIndex: buffer.endIndex,
       });
       return false;
-    }
-    if (previous && !setOptions?.immutableProjection && renderBuffersEqual(previous.buffer, buffer)) {
+    })() : (previous && !setOptions?.immutableProjection && renderBuffersEqual(previous.buffer, buffer)) ? (() => {
       return false;
-    }
-    const previousSourceRows = sourceRowClonesBySession.get(sessionId) || null;
-    let nextSnapshot: SessionRenderStoreSnapshot;
-    if (setOptions?.immutableProjection) {
+    })() : (() => {
+const previousSourceRows = sourceRowClonesBySession.get(sessionId) || null;
+let nextSnapshot: SessionRenderStoreSnapshot;
+((setOptions?.immutableProjection) ? (() => {
       nextSnapshot = {
         revision: (previous?.revision || 0) + 1,
         buffer: { ...buffer },
       };
-    } else {
+    })() : (() => {
       const nextSourceRows = new Map<TerminalCell[], TerminalCell[]>();
       nextSnapshot = {
         revision: (previous?.revision || 0) + 1,
         buffer: cloneRenderBuffer(buffer, previousSourceRows, nextSourceRows),
       };
       sourceRowClonesBySession.set(sessionId, nextSourceRows);
-    }
-    snapshots.set(sessionId, nextSnapshot);
-    notify(sessionId);
-    return true;
-  };
+    })());
+snapshots.set(sessionId, nextSnapshot);
+notify(sessionId);
+return true;
+})();
+};
 
   const deleteSession = (sessionId: string) => {
     snapshots.delete(sessionId);

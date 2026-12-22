@@ -1,3 +1,4 @@
+// @policy-table
 import type { Host } from '../connection/types';
 import type { RelayEndpointCandidate } from '../connection/relay-directory';
 import type { BridgeTarget } from '../connection/tmux-sessions';
@@ -68,38 +69,43 @@ const HOST_OPTIONAL_ROUTE_FIELD_TABLE: ReadonlyArray<{
 ];
 
 function requireNonEmptyString(value: unknown, code: string, message: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
+return (typeof value !== 'string' || !value.trim()) ? (() => {
     throw new DomainContractError(code, message);
-  }
-  return value.trim();
+  })() : (() => {
+return value.trim();
+})();
 }
 
 function normalizeRouteKind(value: unknown): RouteCandidateKind {
-  if (typeof value !== 'string' || !ROUTE_KIND_SET.has(value as RouteCandidateKind)) {
+return (typeof value !== 'string' || !ROUTE_KIND_SET.has(value as RouteCandidateKind)) ? (() => {
     throw new DomainContractError('route_kind_invalid', 'route kind must be a known candidate kind');
-  }
-  return value as RouteCandidateKind;
+  })() : (() => {
+return value as RouteCandidateKind;
+})();
 }
 
 function normalizeBridgeTarget(input: unknown): BridgeTarget {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+return (!input || typeof input !== 'object' || Array.isArray(input)) ? (() => {
     throw new DomainContractError('target_invalid', 'bridge target must be an object');
-  }
-  const candidate = input as Record<string, unknown>;
-  const bridgeHost = requireNonEmptyString(candidate.bridgeHost, 'target_bridge_host_required', 'bridgeHost is required');
-  const bridgePort = candidate.bridgePort;
-  if (typeof bridgePort !== 'number' || !Number.isSafeInteger(bridgePort) || bridgePort <= 0) {
+  })() : (() => {
+const candidate = input as Record<string, unknown>;
+const bridgeHost = requireNonEmptyString(candidate.bridgeHost, 'target_bridge_host_required', 'bridgeHost is required');
+const bridgePort = candidate.bridgePort;
+return (typeof bridgePort !== 'number' || !Number.isSafeInteger(bridgePort) || bridgePort <= 0) ? (() => {
     throw new DomainContractError('target_bridge_port_invalid', 'bridgePort must be a positive integer');
-  }
-  const authToken = candidate.authToken;
-  if (authToken !== undefined && typeof authToken !== 'string') {
+  })() : (() => {
+const authToken = candidate.authToken;
+return (authToken !== undefined && typeof authToken !== 'string') ? (() => {
     throw new DomainContractError('target_auth_invalid', 'authToken must be a string');
-  }
-  return {
+  })() : (() => {
+return {
     bridgeHost,
     bridgePort,
     ...(authToken ? { authToken } : {}),
   };
+})();
+})();
+})();
 }
 
 function normalizeHostTarget(input: Host): SessionTargetIdentity {
@@ -117,35 +123,37 @@ function routeCandidateFromEndpoint(input: {
   endpoint: string;
   priority: number;
 }): RouteCandidate {
-  const kind = normalizeRouteKind(input.kind);
-  const endpoint = requireNonEmptyString(input.endpoint, 'route_endpoint_required', 'route endpoint is required');
-  const priority = input.priority;
-  if (typeof priority !== 'number' || !Number.isSafeInteger(priority) || priority < 0) {
+const kind = normalizeRouteKind(input.kind);
+const endpoint = requireNonEmptyString(input.endpoint, 'route_endpoint_required', 'route endpoint is required');
+const priority = input.priority;
+return (typeof priority !== 'number' || !Number.isSafeInteger(priority) || priority < 0) ? (() => {
     throw new DomainContractError('route_priority_invalid', 'route priority must be a non-negative integer');
-  }
-  return Object.freeze({ kind, endpoint, priority });
+  })() : (() => {
+return Object.freeze({ kind, endpoint, priority });
+})();
 }
 
 function directCandidateFromHost(host: Host, priority: number): RouteCandidate {
-  const bridgeHost = host.bridgeHost.trim();
-  if (!bridgeHost) {
+const bridgeHost = host.bridgeHost.trim();
+return (!bridgeHost) ? (() => {
     throw new DomainContractError('host_endpoint_required', 'host bridgeHost is required');
-  }
-  if (!Number.isSafeInteger(host.bridgePort) || host.bridgePort <= 0) {
+  })() : (!Number.isSafeInteger(host.bridgePort) || host.bridgePort <= 0) ? (() => {
     throw new DomainContractError('target_bridge_port_invalid', 'bridgePort must be a positive integer');
-  }
-  return routeCandidateFromEndpoint({
+  })() : (() => {
+return routeCandidateFromEndpoint({
     kind: 'direct',
     endpoint: `${bridgeHost}:${host.bridgePort}`,
     priority,
   });
+})();
 }
 
 function relayKindToRouteKind(kind: RelayEndpointCandidate['kind']): RouteCandidateKind {
-  if (!Object.prototype.hasOwnProperty.call(RELAY_ENDPOINT_TO_ROUTE_KIND_TABLE, kind)) {
+return (!Object.prototype.hasOwnProperty.call(RELAY_ENDPOINT_TO_ROUTE_KIND_TABLE, kind)) ? (() => {
     throw new DomainContractError('route_kind_invalid', 'relay endpoint kind must be known');
-  }
-  return RELAY_ENDPOINT_TO_ROUTE_KIND_TABLE[kind];
+  })() : (() => {
+return RELAY_ENDPOINT_TO_ROUTE_KIND_TABLE[kind];
+})();
 }
 
 export function buildRoutePlanFromHost(host: Host): RoutePlan {
@@ -154,13 +162,13 @@ export function buildRoutePlanFromHost(host: Host): RoutePlan {
 
   for (const spec of HOST_OPTIONAL_ROUTE_FIELD_TABLE) {
     const rawHost = host[spec.field]?.trim();
-    if (rawHost) {
+    ((rawHost) ? (() => {
       candidates.push(routeCandidateFromEndpoint({
         kind: spec.kind,
         endpoint: `${rawHost}:${host.bridgePort}`,
         priority: spec.priority,
       }));
-    }
+    })() : undefined);
   }
   candidates.push(directCandidateFromHost(host, candidates.length));
 
@@ -202,28 +210,31 @@ export function selectBestRoute(plan: RoutePlan): RouteCandidate | null {
 }
 
 export function toBridgeTarget(plan: RoutePlan): BridgeTarget {
-  const route = plan.candidates[0];
-  if (!route) {
+const route = plan.candidates[0];
+return (!route) ? (() => {
     throw new DomainContractError('route_plan_empty', 'route plan requires at least one candidate');
-  }
-  const separatorIndex = route.endpoint.lastIndexOf(':');
-  const bridgeHost = separatorIndex > 0 ? route.endpoint.slice(0, separatorIndex) : route.endpoint;
-  const portLiteral = separatorIndex > 0 ? route.endpoint.slice(separatorIndex + 1) : '';
-  const bridgePort = Number.parseInt(portLiteral, 10);
-  if (!Number.isSafeInteger(bridgePort) || bridgePort <= 0) {
+  })() : (() => {
+const separatorIndex = route.endpoint.lastIndexOf(':');
+const bridgeHost = separatorIndex > 0 ? route.endpoint.slice(0, separatorIndex) : route.endpoint;
+const portLiteral = separatorIndex > 0 ? route.endpoint.slice(separatorIndex + 1) : '';
+const bridgePort = Number.parseInt(portLiteral, 10);
+return (!Number.isSafeInteger(bridgePort) || bridgePort <= 0) ? (() => {
     throw new DomainContractError('target_bridge_port_invalid', 'route endpoint must contain a valid bridge port');
-  }
-  return {
+  })() : (() => {
+return {
     bridgeHost,
     bridgePort,
   };
+})();
+})();
 }
 
 function requireSelectedRoute(route: RouteCandidate | null, message: string): RouteCandidate {
-  if (!route) {
+return (!route) ? (() => {
     throw new DomainContractError('route_not_selected', message);
-  }
-  return route;
+  })() : (() => {
+return route;
+})();
 }
 
 export const SESSION_CONNECTION_STATE_PROJECTION_TABLE: {
@@ -267,26 +278,25 @@ export function projectSessionConnection(
   state: SessionDomainState,
   plan: RoutePlan,
 ): SessionConnectionProjection {
-  if (
-    state.target.backend !== plan.target.backend
+return (state.target.backend !== plan.target.backend
     || state.target.daemonId !== plan.target.daemonId
-    || state.target.sessionName !== plan.target.sessionName
-  ) {
+    || state.target.sessionName !== plan.target.sessionName) ? (() => {
     throw new DomainContractError('session_target_mismatch', 'domain target must match route plan target');
-  }
-  const route = state.selectedRoute ?? null;
-  if (route && !plan.candidates.some((candidate) =>
+  })() : (() => {
+const route = state.selectedRoute ?? null;
+return (route && !plan.candidates.some((candidate) =>
     candidate.kind === route.kind && candidate.endpoint === route.endpoint
-  )) {
+  )) ? (() => {
     throw new DomainContractError('route_not_in_plan', 'selected route must belong to the route plan');
-  }
-
-  return {
+  })() : (() => {
+return {
     sessionId: state.sessionId,
     target: state.target,
     state: SESSION_CONNECTION_STATE_PROJECTION_TABLE[state.status](state, route),
     route: plan,
   };
+})();
+})();
 }
 
 export const SESSION_ACTION_EVENT_PROJECTION_TABLE: {

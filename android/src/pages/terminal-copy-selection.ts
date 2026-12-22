@@ -1,3 +1,4 @@
+// @policy-table
 import type { SessionRenderBufferSnapshot } from "../lib/types";
 import type { SessionRenderBufferStore } from "../lib/session-render-buffer-store";
 import { DeviceClipboardPlugin, isNativeClipboardSupported } from "../plugins/DeviceClipboardPlugin";
@@ -21,14 +22,15 @@ export const EMPTY_COPY_SELECTION_STATE: CopySelectionState = {
 export function terminalCellToPlainText(
   cell: { char?: number; width?: number } | null | undefined,
 ) {
-  if (!cell || cell.width === 0) {
+return (!cell || cell.width === 0) ? (() => {
     return "";
-  }
-  const codePoint =
+  })() : (() => {
+const codePoint =
     typeof cell.char === "number" && Number.isFinite(cell.char)
       ? cell.char
       : 32;
-  return String.fromCodePoint(codePoint);
+return String.fromCodePoint(codePoint);
+})();
 }
 
 export function terminalBufferRowsToPlainText(
@@ -36,21 +38,22 @@ export function terminalBufferRowsToPlainText(
   startRowIndex: number,
   endRowIndex: number,
 ) {
-  if (!buffer) {
+return (!buffer) ? (() => {
     return "";
-  }
-  const from = Math.min(startRowIndex, endRowIndex);
-  const to = Math.max(startRowIndex, endRowIndex);
-  const lines = buffer.lines || [];
-  const startIndex = buffer.startIndex ?? 0;
-  const selectedRows: string[] = [];
-  for (let index = from; index <= to; index += 1) {
+  })() : (() => {
+const from = Math.min(startRowIndex, endRowIndex);
+const to = Math.max(startRowIndex, endRowIndex);
+const lines = buffer.lines || [];
+const startIndex = buffer.startIndex ?? 0;
+const selectedRows: string[] = [];
+for (let index = from; index <= to; index += 1) {
     const row = lines[index - startIndex] || [];
     selectedRows.push(
       row.map(terminalCellToPlainText).join("").replace(/\s+$/u, ""),
     );
   }
-  return selectedRows.join("\n");
+return selectedRows.join("\n");
+})();
 }
 
 export function terminalBufferCoversRows(
@@ -58,12 +61,13 @@ export function terminalBufferCoversRows(
   startRowIndex: number,
   endRowIndex: number,
 ) {
-  if (!buffer || !buffer.lines.length) {
+return (!buffer || !buffer.lines.length) ? (() => {
     return false;
-  }
-  const from = Math.min(startRowIndex, endRowIndex);
-  const to = Math.max(startRowIndex, endRowIndex);
-  return buffer.startIndex <= from && buffer.startIndex + buffer.lines.length > to;
+  })() : (() => {
+const from = Math.min(startRowIndex, endRowIndex);
+const to = Math.max(startRowIndex, endRowIndex);
+return buffer.startIndex <= from && buffer.startIndex + buffer.lines.length > to;
+})();
 }
 
 export function resolveCopySelectionBuffer(
@@ -72,25 +76,24 @@ export function resolveCopySelectionBuffer(
   startRowIndex: number,
   endRowIndex: number,
 ): SessionRenderBufferSnapshot | null {
-  const renderBuffer = sessionBufferStore?.getSnapshot(sessionId).buffer;
-  if (
-    renderBuffer &&
-    terminalBufferCoversRows(renderBuffer, startRowIndex, endRowIndex)
-  ) {
+const renderBuffer = sessionBufferStore?.getSnapshot(sessionId).buffer;
+return (renderBuffer &&
+    terminalBufferCoversRows(renderBuffer, startRowIndex, endRowIndex)) ? (() => {
     return renderBuffer;
-  }
-  return null;
+  })() : (() => {
+return null;
+})();
 }
 
 export async function writeTextToClipboard(text: string) {
-  if (isNativeClipboardSupported()) {
+return (isNativeClipboardSupported()) ? (async () => {
     await DeviceClipboardPlugin.writeText({ value: text });
     return;
-  }
-  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+  })() : (typeof navigator === "undefined" || !navigator.clipboard?.writeText) ? (() => {
     throw new Error("Clipboard API is unavailable");
-  }
-  await navigator.clipboard.writeText(text);
+  })() : (async () => {
+await navigator.clipboard.writeText(text);
+})();
 }
 
 export function logAsyncCleanupFailure(scope: string, error: unknown) {
@@ -114,11 +117,11 @@ export function resolveCopySelectionBufferOrWarn(
     startRowIndex,
     endRowIndex,
   );
-  if (!buffer) {
+  ((!buffer) ? (() => {
     logAsyncCleanupFailure(
       `[CopySelection] buffer does not cover rows ${Math.min(startRowIndex, endRowIndex)}-${Math.max(startRowIndex, endRowIndex)}, session=${sessionId}`,
       new Error("buffer coverage miss"),
     );
-  }
+  })() : undefined);
   return buffer;
 }

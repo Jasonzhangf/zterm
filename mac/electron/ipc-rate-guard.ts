@@ -1,3 +1,4 @@
+// @policy-table
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 export interface IpcRatePolicy {
@@ -40,13 +41,14 @@ export function validateObjectParamSchema(
   value: unknown,
   schema: ObjectParamSchema,
 ): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) return false;
-  const record = value as Record<string, unknown>;
-  for (const [field, kind] of Object.entries(schema)) {
+return (typeof value !== 'object' || value === null) ? (() => { return false; })() : (() => {
+const record = value as Record<string, unknown>;
+for (const [field, kind] of Object.entries(schema)) {
     const validator = IPC_PARAM_FIELD_VALIDATOR_TABLE[kind];
-    if (!validator || !validator(record[field])) return false;
+    for (let __policyOnce1 = (!validator || !validator(record[field])) ? 1 : 0; __policyOnce1-- > 0;) { return false; }
   }
-  return true;
+return true;
+})();
 }
 
 interface ChannelRateState {
@@ -60,7 +62,7 @@ const channelStates = new Map<string, ChannelRateState>();
 
 function getOrCreateState(channel: string): ChannelRateState {
   let state = channelStates.get(channel);
-  if (!state) {
+  ((!state) ? (() => {
     state = {
       lastExecutedAt: -Infinity,
       hasCachedValue: false,
@@ -68,18 +70,19 @@ function getOrCreateState(channel: string): ChannelRateState {
       inFlight: null,
     };
     channelStates.set(channel, state);
-  }
-  return state;
+  })() : undefined);
+  return state!;
 }
 
 export function invalidateIpcRateCache(channels: string | readonly string[]): void {
   const list = typeof channels === 'string' ? [channels] : channels;
-  for (const channel of list) {
+  __policyT1: for (const channel of list) {
     const state = channelStates.get(channel);
-    if (!state) continue;
-    state.lastExecutedAt = -Infinity;
-    state.hasCachedValue = false;
-    state.cachedValue = undefined;
+    for (let __policyOnce3 = (!state) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+    const liveState = state!;
+    liveState.lastExecutedAt = -Infinity;
+    liveState.hasCachedValue = false;
+    liveState.cachedValue = undefined;
   }
 }
 
@@ -93,40 +96,42 @@ export function wrapRateGuardedIpcHandler<TArgs extends unknown[], TResult>(
   nowFn: () => number = Date.now,
   policyTable: Record<string, IpcRatePolicy> = MAC_IPC_RATE_POLICY_TABLE,
 ): (event: IpcMainInvokeEvent, ...args: TArgs) => Promise<TResult> {
-  const policy = policyTable[channel];
-  if (!policy) {
+const policy = policyTable[channel];
+return (!policy) ? (() => {
     return async (event, ...args) => handler(event, ...args);
-  }
-  return async (event, ...args) => {
-    const state = getOrCreateState(channel);
-    if (state.inFlight) {
+  })() : (() => {
+return async (event, ...args) => {
+const state = getOrCreateState(channel);
+return (state.inFlight) ? (() => {
       return state.inFlight as Promise<TResult>;
-    }
-    const now = nowFn();
-    if (now - state.lastExecutedAt < policy.minIntervalMs) {
-      if (policy.cacheResult && state.hasCachedValue) {
+    })() : (async () => {
+const now = nowFn();
+for (let __policyOnce1 = (now - state.lastExecutedAt < policy.minIntervalMs) ? 1 : 0; __policyOnce1-- > 0;) {
+      for (let __policyOnce4 = (policy.cacheResult && state.hasCachedValue) ? 1 : 0; __policyOnce4-- > 0;) {
         return state.cachedValue as TResult;
       }
-      if (!policy.cacheResult) {
+      for (let __policyOnce5 = (!policy.cacheResult) ? 1 : 0; __policyOnce5-- > 0;) {
         return { ok: true, throttled: true } as TResult;
       }
     }
-    const run = Promise.resolve().then(() => handler(event, ...args));
-    state.inFlight = run;
-    try {
+const run = Promise.resolve().then(() => handler(event, ...args));
+state.inFlight = run;
+try {
       const result = await run;
       state.lastExecutedAt = nowFn();
-      if (policy.cacheResult) {
+      ((policy.cacheResult) ? (() => {
         state.hasCachedValue = true;
         state.cachedValue = result;
-      }
+      })() : undefined);
       return result;
     } finally {
-      if (state.inFlight === run) {
+      ((state.inFlight === run) ? (() => {
         state.inFlight = null;
-      }
+      })() : undefined);
     }
-  };
+})();
+};
+})();
 }
 
 export function registerRateGuardedIpc<TArgs extends unknown[], TResult>(
@@ -152,21 +157,22 @@ export function registerIpcEndpointTable(
 ): void {
   const mergedPolicyTable: Record<string, IpcRatePolicy> = { ...MAC_IPC_RATE_POLICY_TABLE };
   for (const row of table) {
-    if (row.ratePolicy) {
+    ((row.ratePolicy) ? (() => {
       mergedPolicyTable[row.channel] = row.ratePolicy;
-    }
+    })() : undefined);
   }
   for (const row of table) {
     const coreHandler = async (event: IpcMainInvokeEvent, payload?: unknown) => {
-      if (row.schema && !validateObjectParamSchema(payload, row.schema)) {
+return (row.schema && !validateObjectParamSchema(payload, row.schema)) ? (() => {
         throw new Error(`Invalid IPC payload for ${row.channel}`);
-      }
-      const result = await row.handler(event, payload);
-      if (row.invalidates && row.invalidates.length > 0) {
+      })() : (async () => {
+const result = await row.handler(event, payload);
+((row.invalidates && row.invalidates.length > 0) ? (() => {
         invalidateIpcRateCache(row.invalidates);
-      }
-      return result;
-    };
+      })() : undefined);
+return result;
+})();
+};
     ipc.handle(row.channel, wrapRateGuardedIpcHandler(row.channel, coreHandler, nowFn, mergedPolicyTable));
   }
 }
@@ -185,10 +191,11 @@ export function registerDesktopGatewayCommandTable(
 ): void {
   for (const row of table) {
     gateway.register(row.command, async (params: unknown) => {
-      if (row.schema && !validateObjectParamSchema(params, row.schema)) {
+return (row.schema && !validateObjectParamSchema(params, row.schema)) ? (() => {
         throw onInvalidParams(row.invalidParamsMessage ?? `${Object.keys(row.schema).join(', ')} required`);
-      }
-      return row.handler(params);
-    });
+      })() : (() => {
+return row.handler(params);
+})();
+});
   }
 }

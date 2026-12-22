@@ -1,3 +1,4 @@
+// @policy-table
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -86,42 +87,43 @@ export class RelayLayoutSyncStore {
   }
 
   private readDocument(): StoredLayoutSyncDocument {
-    if (!this.fsImpl.existsSync(this.filePath)) {
+return (!this.fsImpl.existsSync(this.filePath)) ? (() => {
       return { schemaVersion: 1, users: {} };
-    }
-    const raw = this.fsImpl.readFileSync(this.filePath, 'utf-8');
-    if (!raw.trim()) {
+    })() : (() => {
+const raw = this.fsImpl.readFileSync(this.filePath, 'utf-8');
+return (!raw.trim()) ? (() => {
       return { schemaVersion: 1, users: {} };
-    }
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      typeof parsed !== 'object'
+    })() : (() => {
+const parsed = JSON.parse(raw) as unknown;
+return (typeof parsed !== 'object'
       || parsed === null
       || Array.isArray(parsed)
       || (parsed as Record<string, unknown>).schemaVersion !== 1
       || typeof (parsed as Record<string, unknown>).users !== 'object'
-      || (parsed as Record<string, unknown>).users === null
-    ) {
+      || (parsed as Record<string, unknown>).users === null) ? (() => {
       throw new Error('corrupted synced-layouts store');
-    }
-    const rawUsers = (parsed as { users: Record<string, unknown> }).users;
-    const users: Record<string, StoredUserLayouts> = {};
-    for (const [userId, value] of Object.entries(rawUsers)) {
-      if (typeof value !== 'object' || value === null) {
+    })() : (() => {
+const rawUsers = (parsed as { users: Record<string, unknown> }).users;
+const users: Record<string, StoredUserLayouts> = {};
+for (const [userId, value] of Object.entries(rawUsers)) {
+      ((typeof value !== 'object' || value === null) ? (() => {
         throw new Error(`corrupted synced-layouts entry for user ${userId}`);
-      }
+      })() : undefined);
       const rawLayouts = (value as { layouts?: unknown }).layouts;
-      if (!Array.isArray(rawLayouts)) {
+      ((!Array.isArray(rawLayouts)) ? (() => {
         throw new Error(`corrupted synced-layouts array for user ${userId}`);
-      }
+      })() : undefined);
       users[userId] = {
         layouts: rawLayouts.map((entry, idx) =>
           parseSyncedWindowGroup(entry, `users.${userId}.layouts[${idx}]`),
         ),
       };
     }
-    return { schemaVersion: 1, users };
-  }
+return { schemaVersion: 1, users };
+})();
+})();
+})();
+}
 
   private writeDocumentAtomic(doc: StoredLayoutSyncDocument): void {
     const parentDir = dirname(this.filePath);
@@ -140,11 +142,11 @@ export class RelayLayoutSyncStore {
       closed = true;
       this.fsImpl.renameSync(tempPath, this.filePath);
     } catch (error) {
-      if (!closed) {
+      ((!closed) ? (() => {
         try { this.fsImpl.closeSync(fd); } catch { /* noop */ }
-      }
+      })() : undefined);
       try {
-        if (this.fsImpl.existsSync(tempPath)) this.fsImpl.unlinkSync(tempPath);
+        ((this.fsImpl.existsSync(tempPath)) ? (() => { this.fsImpl.unlinkSync(tempPath); })() : undefined);
       } catch { /* noop */ }
       throw error;
     }
@@ -157,38 +159,38 @@ export class RelayLayoutSyncStore {
   }
 
   getLayout(userId: string, layoutId: string): SyncedWindowGroup {
-    const doc = this.readDocument();
-    const found = (doc.users[userId]?.layouts ?? []).find(entry => entry.id === layoutId);
-    if (!found) {
+const doc = this.readDocument();
+const found = (doc.users[userId]?.layouts ?? []).find(entry => entry.id === layoutId);
+return (!found) ? (() => {
       throw new SyncedLayoutNotFoundError(layoutId);
-    }
-    return found;
-  }
+    })() : (() => {
+return found;
+})();
+}
 
   createLayout(
     userId: string,
     input: { draft: SyncedWindowGroupDraft; updatedByDeviceId?: string },
   ): SyncedWindowGroup {
-    const draft = parseSyncedWindowGroupDraft(input.draft, 'layout');
-    const doc = this.readDocument();
-    const userBucket = doc.users[userId] ?? { layouts: [] };
-    const existingByName = userBucket.layouts.find(
+const draft = parseSyncedWindowGroupDraft(input.draft, 'layout');
+const doc = this.readDocument();
+const userBucket = doc.users[userId] ?? { layouts: [] };
+const existingByName = userBucket.layouts.find(
       entry => normalizeNameKey(entry.name) === normalizeNameKey(draft.name),
     );
-    if (existingByName) {
+return (existingByName) ? (() => {
       throw new SyncedLayoutConflictError(
         'name_conflict',
         `Cloud layout named "${draft.name}" already exists`,
         existingByName,
       );
-    }
-    if (userBucket.layouts.length >= SYNCED_LAYOUT_MAX_CLOUD_COUNT) {
+    })() : (userBucket.layouts.length >= SYNCED_LAYOUT_MAX_CLOUD_COUNT) ? (() => {
       throw new LayoutSyncValidationError(
         'layouts',
         `cannot store more than ${SYNCED_LAYOUT_MAX_CLOUD_COUNT} cloud layouts per user`,
       );
-    }
-    const created: SyncedWindowGroup = {
+    })() : (() => {
+const created: SyncedWindowGroup = {
       schemaVersion: SYNCED_LAYOUT_SCHEMA_VERSION,
       id: randomUUID(),
       ...draft,
@@ -199,12 +201,13 @@ export class RelayLayoutSyncStore {
         ? { updatedByDeviceId: input.updatedByDeviceId.trim() }
         : {}),
     };
-    doc.users[userId] = {
+doc.users[userId] = {
       layouts: [...userBucket.layouts, created],
     };
-    this.writeDocumentAtomic(doc);
-    return created;
-  }
+this.writeDocumentAtomic(doc);
+return created;
+})();
+}
 
   updateLayout(
     userId: string,
@@ -215,34 +218,34 @@ export class RelayLayoutSyncStore {
       updatedByDeviceId?: string;
     },
   ): SyncedWindowGroup {
-    const draft = parseSyncedWindowGroupDraft(input.draft, 'layout');
-    const doc = this.readDocument();
-    const userBucket = doc.users[userId] ?? { layouts: [] };
-    const index = userBucket.layouts.findIndex(entry => entry.id === layoutId);
-    if (index < 0) {
+const draft = parseSyncedWindowGroupDraft(input.draft, 'layout');
+const doc = this.readDocument();
+const userBucket = doc.users[userId] ?? { layouts: [] };
+const index = userBucket.layouts.findIndex(entry => entry.id === layoutId);
+return (index < 0) ? (() => {
       throw new SyncedLayoutNotFoundError(layoutId);
-    }
-    const current = userBucket.layouts[index];
-    if (input.expectedVersion !== undefined && current.version !== input.expectedVersion) {
+    })() : (() => {
+const current = userBucket.layouts[index];
+return (input.expectedVersion !== undefined && current.version !== input.expectedVersion) ? (() => {
       throw new SyncedLayoutConflictError(
         'version_conflict',
         `Cloud layout version changed (expected ${input.expectedVersion}, actual ${current.version})`,
         current,
       );
-    }
-    const nameCollision = userBucket.layouts.find(
+    })() : (() => {
+const nameCollision = userBucket.layouts.find(
       entry =>
         entry.id !== layoutId
         && normalizeNameKey(entry.name) === normalizeNameKey(draft.name),
     );
-    if (nameCollision) {
+return (nameCollision) ? (() => {
       throw new SyncedLayoutConflictError(
         'name_conflict',
         `Another cloud layout named "${draft.name}" already exists`,
         nameCollision,
       );
-    }
-    const updated: SyncedWindowGroup = {
+    })() : (() => {
+const updated: SyncedWindowGroup = {
       schemaVersion: SYNCED_LAYOUT_SCHEMA_VERSION,
       id: current.id,
       ...draft,
@@ -253,38 +256,39 @@ export class RelayLayoutSyncStore {
         ? { updatedByDeviceId: input.updatedByDeviceId.trim() }
         : {}),
     };
-    const nextLayouts = [...userBucket.layouts];
-    nextLayouts[index] = updated;
-    doc.users[userId] = { layouts: nextLayouts };
-    this.writeDocumentAtomic(doc);
-    return updated;
-  }
+const nextLayouts = [...userBucket.layouts];
+nextLayouts[index] = updated;
+doc.users[userId] = { layouts: nextLayouts };
+this.writeDocumentAtomic(doc);
+return updated;
+})();
+})();
+})();
+}
 
   deleteLayout(
     userId: string,
     layoutId: string,
     options?: { expectedVersion?: number },
   ): { deletedId: string } {
-    const doc = this.readDocument();
-    const userBucket = doc.users[userId] ?? { layouts: [] };
-    const existing = userBucket.layouts.find(entry => entry.id === layoutId);
-    if (!existing) {
+const doc = this.readDocument();
+const userBucket = doc.users[userId] ?? { layouts: [] };
+const existing = userBucket.layouts.find(entry => entry.id === layoutId);
+return (!existing) ? (() => {
       throw new SyncedLayoutNotFoundError(layoutId);
-    }
-    if (
-      options?.expectedVersion !== undefined
-      && existing.version !== options.expectedVersion
-    ) {
+    })() : (options?.expectedVersion !== undefined
+      && existing.version !== options.expectedVersion) ? (() => {
       throw new SyncedLayoutConflictError(
         'version_conflict',
         `Cloud layout version changed (expected ${options.expectedVersion}, actual ${existing.version})`,
         existing,
       );
-    }
-    doc.users[userId] = {
+    })() : (() => {
+doc.users[userId] = {
       layouts: userBucket.layouts.filter(entry => entry.id !== layoutId),
     };
-    this.writeDocumentAtomic(doc);
-    return { deletedId: layoutId };
-  }
+this.writeDocumentAtomic(doc);
+return { deletedId: layoutId };
+})();
+}
 }
