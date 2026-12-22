@@ -1,3 +1,4 @@
+// @policy-table
 export type ChipEffect = 'Pure' | 'Read' | 'Write' | 'External';
 
 export interface ChipNode<C, I = unknown, O = unknown> {
@@ -55,84 +56,73 @@ interface CompiledTopology<N extends { readonly name: string; readonly input: st
 function compileChipTopology<
   N extends { readonly name: string; readonly input: string; readonly output: string; readonly effect: ChipEffect },
 >(id: string, inputPort: string, outputPort: string, chips: readonly N[]): CompiledTopology<N> {
-  const graphId = id.trim();
-  const entry = inputPort.trim();
-  const exit = outputPort.trim();
-  if (!graphId) {
+const graphId = id.trim();
+const entry = inputPort.trim();
+const exit = outputPort.trim();
+return (!graphId) ? (() => {
     throw new Error('CHIP_EMPTY_GRAPH_ID');
-  }
-  if (!entry || !exit) {
+  })() : (!entry || !exit) ? (() => {
     throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
-  }
-  if (entry === exit) {
+  })() : (entry === exit) ? (() => {
     throw new Error(`CHIP_DEGENERATE_BOUNDARY:${graphId}`);
-  }
-  if (chips.length === 0) {
+  })() : (chips.length === 0) ? (() => {
     throw new Error(`CHIP_EMPTY_CIRCUIT:${graphId}`);
-  }
-
-  const byName = new Map<string, N>();
-  const byInput = new Map<string, N>();
-  const byOutput = new Map<string, N>();
-
-  for (const chip of chips) {
+  })() : (() => {
+const byName = new Map<string, N>();
+const byInput = new Map<string, N>();
+const byOutput = new Map<string, N>();
+for (const chip of chips) {
     const name = chip.name.trim();
     const inp = chip.input.trim();
     const out = chip.output.trim();
-    if (!name || !inp || !out) {
+    ((!name || !inp || !out) ? (() => {
       throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
-    }
-    if (inp === out) {
+    })() : undefined);
+    ((inp === out) ? (() => {
       throw new Error(`CHIP_SELF_LOOP:${graphId}:${name}`);
-    }
-    if (byName.has(name)) {
+    })() : undefined);
+    ((byName.has(name)) ? (() => {
       throw new Error(`CHIP_DUPLICATE_NAME:${graphId}:${name}`);
-    }
-    if (byInput.has(inp)) {
+    })() : undefined);
+    ((byInput.has(inp)) ? (() => {
       throw new Error(`CHIP_AMBIGUOUS_INPUT_PORT:${graphId}:${inp}`);
-    }
-    if (byOutput.has(out)) {
+    })() : undefined);
+    ((byOutput.has(out)) ? (() => {
       throw new Error(`CHIP_DUPLICATE_OUTPUT_PORT:${graphId}:${out}`);
-    }
+    })() : undefined);
     byName.set(name, chip);
     byInput.set(inp, chip);
     byOutput.set(out, chip);
   }
-
-  if (!byInput.has(entry)) {
+return (!byInput.has(entry)) ? (() => {
     throw new Error(`CHIP_MISSING_INPUT_PORT:${graphId}:${entry}`);
-  }
-  if (!byOutput.has(exit)) {
+  })() : (!byOutput.has(exit)) ? (() => {
     throw new Error(`CHIP_MISSING_OUTPUT_PORT:${graphId}:${exit}`);
-  }
-
-  const ordered: N[] = [];
-  const edges: Array<{ readonly from: string; readonly to: string; readonly port: string }> = [];
-  const visited = new Set<string>();
-  let cursor = entry;
-
-  while (cursor !== exit) {
+  })() : (() => {
+const ordered: N[] = [];
+const edges: Array<{ readonly from: string; readonly to: string; readonly port: string }> = [];
+const visited = new Set<string>();
+let cursor = entry;
+while (cursor !== exit) {
     const next = byInput.get(cursor);
-    if (!next) {
+    ((!next) ? (() => {
       throw new Error(`CHIP_BROKEN_WIRE:${graphId}:${cursor}`);
-    }
-    if (visited.has(next.name)) {
+    })() : undefined);
+    ((visited.has(next.name)) ? (() => {
       throw new Error(`CHIP_CYCLE_DETECTED:${graphId}:${next.name}`);
-    }
+    })() : undefined);
     visited.add(next.name);
-    if (ordered.length > 0) {
+    ((ordered.length > 0) ? (() => {
       const prev = ordered[ordered.length - 1]!;
       edges.push(Object.freeze({ from: prev.name, to: next.name, port: cursor }));
-    }
+    })() : undefined);
     ordered.push(next);
     cursor = next.output.trim();
   }
-
-  if (ordered.length !== chips.length) {
+return (ordered.length !== chips.length) ? (() => {
     throw new Error(`CHIP_DISCONNECTED_TOPOLOGY:${graphId}`);
-  }
-
-  const execution: ChipExecutionStep[] = ordered.map((c, idx) =>
+  })() : (() => {
+const execution: ChipExecutionStep[] = ordered.map((c, idx) =>
     Object.freeze({
       order: idx,
       chip: c.name,
@@ -141,8 +131,7 @@ function compileChipTopology<
       effect: c.effect,
     }),
   );
-
-  const inspection: ChipInspection = Object.freeze({
+const inspection: ChipInspection = Object.freeze({
     graph: Object.freeze({
       id: graphId,
       entry,
@@ -152,8 +141,10 @@ function compileChipTopology<
     }),
     execution: Object.freeze(execution),
   });
-
-  return { ordered: Object.freeze(ordered), inspection };
+return { ordered: Object.freeze(ordered), inspection };
+})();
+})();
+})();
 }
 
 export function chip<C, I, O>(

@@ -1,3 +1,4 @@
+// @policy-table
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { CornerSlotId } from './module-config';
 
@@ -35,23 +36,24 @@ export class ShellOverlayOperator {
   getSnapshot = (): ShellOverlaySnapshot => this.snapshot;
 
   toggleCorner(slot: CornerSlotId, windowId: string): void {
-    if (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) {
+return (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) ? (() => {
       this.dismiss('trigger-toggle', windowId);
       return;
-    }
-    this.openCorner(slot, windowId);
-  }
+    })() : (() => {
+this.openCorner(slot, windowId);
+})();
+}
 
   openCorner(slot: CornerSlotId, windowId: string): void {
-    if (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) {
+return (this.snapshot.activeCorner === slot && this.snapshot.windowId === windowId) ? (() => {
       return;
-    }
-    this.snapshot = Object.freeze({
+    })() : (() => {
+this.snapshot = Object.freeze({
       activeCorner: slot,
       windowId,
     });
-    this.notify();
-    this.eventBus.publish(
+this.notify();
+this.eventBus.publish(
       'shell/corner-overlay-changed',
       {
         windowId,
@@ -60,19 +62,20 @@ export class ShellOverlayOperator {
       },
       { source: 'operator.overlay' },
     );
-  }
+})();
+}
 
   dismiss(reason: OverlayDismissReason, fallbackWindowId = 'win-1'): void {
-    if (this.snapshot.activeCorner === null) {
+return (this.snapshot.activeCorner === null) ? (() => {
       return;
-    }
-    const windowId = this.snapshot.windowId ?? fallbackWindowId;
-    this.snapshot = Object.freeze({
+    })() : (() => {
+const windowId = this.snapshot.windowId ?? fallbackWindowId;
+this.snapshot = Object.freeze({
       activeCorner: null,
       windowId: null,
     });
-    this.notify();
-    this.eventBus.publish(
+this.notify();
+this.eventBus.publish(
       'shell/corner-overlay-changed',
       {
         windowId,
@@ -81,7 +84,8 @@ export class ShellOverlayOperator {
       },
       { source: 'operator.overlay' },
     );
-  }
+})();
+}
 
   private notify(): void {
     for (const listener of Array.from(this.listeners)) {

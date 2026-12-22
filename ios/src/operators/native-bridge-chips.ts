@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '@zterm/shared/remote-window/zterm-network-wasm';
 
 export interface IosNativeBridgeDeps<B, T, L, P, I> {

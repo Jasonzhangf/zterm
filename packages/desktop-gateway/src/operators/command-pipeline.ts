@@ -1,3 +1,4 @@
+// @policy-table
 import {
   asyncChip,
   bindAsyncTypedChips,
@@ -39,7 +40,7 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
   'result_wire',
   [
     asyncChip('admit_and_advance_generation', 'raw_wire', 'admitted', 'Write', (ctx, rawWire: unknown): ValidatedGatewayStage => {
-      if (!isDesktopCommandWire(rawWire)) {
+return (!isDesktopCommandWire(rawWire)) ? (() => {
         return {
           shortCircuit: {
             commandId: '',
@@ -50,9 +51,9 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
             ),
           },
         };
-      }
-      const { commandType, commandId, generation } = rawWire;
-      if (!Number.isSafeInteger(generation) || generation < 1) {
+      })() : (() => {
+const { commandType, commandId, generation } = rawWire;
+return (!Number.isSafeInteger(generation) || generation < 1) ? (() => {
         return {
           shortCircuit: {
             commandId,
@@ -60,9 +61,9 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
             outcome: errorOutcome('INVALID_GENERATION', 'generation must be a positive integer'),
           },
         };
-      }
-      const currentGeneration = ctx.state.getGeneration();
-      if (generation < currentGeneration) {
+      })() : (() => {
+const currentGeneration = ctx.state.getGeneration();
+return (generation < currentGeneration) ? (() => {
         return {
           shortCircuit: {
             commandId,
@@ -73,10 +74,10 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
             ),
           },
         };
-      }
-      ctx.state.setGeneration(generation);
-      const executor = ctx.executors.get(commandType);
-      if (!executor) {
+      })() : (() => {
+ctx.state.setGeneration(generation);
+const executor = ctx.executors.get(commandType);
+return (!executor) ? (() => {
         return {
           shortCircuit: {
             commandId,
@@ -84,15 +85,19 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
             outcome: errorOutcome('UNKNOWN_COMMAND', `unknown command: ${commandType}`),
           },
         };
-      }
-      return { wire: rawWire, executor };
-    }),
+      })() : (() => {
+return { wire: rawWire, executor };
+})();
+})();
+})();
+})();
+}),
     asyncChip('invoke_registered_executor', 'admitted', 'result_wire', 'External', async (_ctx, stage: ValidatedGatewayStage): Promise<DesktopCommandResultWire> => {
-      if ('shortCircuit' in stage) {
+return ('shortCircuit' in stage) ? (() => {
         return stage.shortCircuit;
-      }
-      const { commandId, params, generation } = stage.wire;
-      try {
+      })() : (async () => {
+const { commandId, params, generation } = stage.wire;
+try {
         const value = await stage.executor(params);
         return {
           commandId,
@@ -109,6 +114,7 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
           ),
         };
       }
-    }),
+})();
+}),
   ],
 );

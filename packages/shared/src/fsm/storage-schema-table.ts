@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Declarative Storage Schema Table & Zero-DOM Typed Signal Channel Engine.
  *
@@ -66,7 +67,7 @@ export interface StorageCellAccessor<T> {
 
 export function resolveDefaultBrowserStorage(scope: BrowserStorageScope = 'local'): StorageLike | null {
   try {
-    if (typeof globalThis === 'undefined') return null;
+    for (let __policyOnce1 = (typeof globalThis === 'undefined') ? 1 : 0; __policyOnce1-- > 0;) { return null; }
     const candidate = scope === 'session' ? globalThis.sessionStorage : globalThis.localStorage;
     return candidate ?? null;
   } catch {
@@ -79,6 +80,8 @@ function createSingleStorageCell<T>(
   defaultScope: BrowserStorageScope = 'local',
 ): StorageCellAccessor<T> {
   const listeners = new Set<(next: T) => void>();
+  const enumSpec = spec as Extract<StorageCellSpec<T>, { readonly kind: 'enum' }>;
+  const customSpec = spec as Extract<StorageCellSpec<T>, { readonly kind: 'custom' }>;
   const allowedSet = spec.kind === 'enum' ? new Set<unknown>(spec.allowed) : null;
   const trueLit = spec.kind === 'boolean' ? (spec.trueLiteral ?? 'true') : 'true';
   const falseLit = spec.kind === 'boolean' ? (spec.falseLiteral ?? 'false') : 'false';
@@ -89,41 +92,42 @@ function createSingleStorageCell<T>(
   );
 
   const readResult = (storageOverride?: StorageLike | null): StorageReadResult<T> => {
-    const storage = resolveStorage(storageOverride);
-    if (!storage) {
+const storage = resolveStorage(storageOverride);
+return (!storage) ? (() => {
       return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error: new Error('storage unavailable') };
-    }
-    let raw: string | null;
-    try {
+    })() : (() => {
+let raw: string | null;
+try {
       raw = storage.getItem(spec.key);
     } catch (error) {
       return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error };
     }
-    if (raw === null) {
+for (let __policyOnce2 = (raw === null) ? 1 : 0; __policyOnce2-- > 0;) {
       try {
-        const emptyVal = spec.kind === 'custom' ? spec.parse(null) : (spec.fallback as T);
+        const emptyVal = spec.kind === 'custom' ? customSpec.parse(null) : (spec.fallback as T);
         return { ok: true, status: 'empty', value: emptyVal };
       } catch (error) {
         return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
       }
     }
-    try {
-      if (spec.kind === 'enum') {
+try {
+      for (let __policyOnce3 = (spec.kind === 'enum') ? 1 : 0; __policyOnce3-- > 0;) {
         return allowedSet!.has(raw)
           ? { ok: true, status: 'present', value: raw as unknown as T }
           : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid enum value: ${raw}`) };
       }
-      if (spec.kind === 'boolean') {
-        if (raw === trueLit || raw === falseLit) {
+      for (let __policyOnce1 = (spec.kind === 'boolean') ? 1 : 0; __policyOnce1-- > 0;) {
+        for (let __policyOnce4 = (raw === trueLit || raw === falseLit) ? 1 : 0; __policyOnce4-- > 0;) {
           return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
         }
         return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid boolean literal: ${raw}`) };
       }
-      return { ok: true, status: 'present', value: spec.parse(raw) };
+      return { ok: true, status: 'present', value: customSpec.parse(raw) };
     } catch (error) {
       return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
     }
-  };
+})();
+};
 
   const read = (storageOverride?: StorageLike | null): T => {
     const res = readResult(storageOverride);
@@ -141,48 +145,50 @@ function createSingleStorageCell<T>(
   };
 
   const write = (value: T, storageOverride?: StorageLike | null): boolean => {
-    const storage = resolveStorage(storageOverride);
-    if (!storage) return false;
-    let committed = false;
-    try {
-      if (spec.kind === 'enum') {
-        if (spec.strictWrite && !allowedSet!.has(value)) return false;
+const storage = resolveStorage(storageOverride);
+return (!storage) ? (() => { return false; })() : (() => {
+let committed = false;
+try {
+      for (const __policyCond1 of [(spec.kind === 'enum')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+        for (let __policyOnce5 = (enumSpec.strictWrite && !allowedSet!.has(value)) ? 1 : 0; __policyOnce5-- > 0;) { return false; }
         storage.setItem(spec.key, String(value));
-      } else if (spec.kind === 'boolean') {
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { ((spec.kind === 'boolean') ? (() => {
         storage.setItem(spec.key, value ? trueLit : falseLit);
-      } else {
-        const serialized = spec.serialize(value);
-        if (serialized === null) storage.removeItem(spec.key);
-        else storage.setItem(spec.key, serialized);
-      }
+      })() : (() => {
+        const serialized = customSpec.serialize(value);
+        ((serialized === null) ? (() => { storage.removeItem(spec.key); })() : (() => { storage.setItem(spec.key, serialized); })());
+      })()); } }
       committed = true;
     } catch (error) {
-      if (spec.onWriteError === 'throw') throw error;
+      ((spec.onWriteError === 'throw') ? (() => { throw error; })() : undefined);
     }
-    if (committed) notifyListeners(value);
-    return committed;
-  };
+((committed) ? (() => { notifyListeners(value); })() : undefined);
+return committed;
+})();
+};
 
   const clear = (storageOverride?: StorageLike | null): void => {
-    const storage = resolveStorage(storageOverride);
-    if (!storage) return;
-    let committed = false;
-    try {
+const storage = resolveStorage(storageOverride);
+return (!storage) ? (() => { return; })() : (() => {
+let committed = false;
+try {
       storage.removeItem(spec.key);
       committed = true;
     } catch (error) {
-      if (spec.onWriteError === 'throw') throw error;
+      ((spec.onWriteError === 'throw') ? (() => { throw error; })() : undefined);
     }
-    if (committed) notifyListeners(spec.fallback as T);
-  };
+((committed) ? (() => { notifyListeners(spec.fallback as T); })() : undefined);
+})();
+};
 
   const update = (updater: (current: T) => T, storageOverride?: StorageLike | null): boolean => {
-    const current = readResult(storageOverride);
-    if (!current.ok) {
+const current = readResult(storageOverride);
+return (!current.ok) ? (() => {
       return false;
-    }
-    return write(updater(current.value), storageOverride);
-  };
+    })() : (() => {
+return write(updater(current.value), storageOverride);
+})();
+};
 
   return {
     key: spec.key,

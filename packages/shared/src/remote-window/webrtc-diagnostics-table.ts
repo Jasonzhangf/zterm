@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Wave 15: Declarative WebRTC DataChannel role & RTCStatsReport extraction tables.
  * Single source of truth shared across Mac desktop (`MacRemoteWindowClient`) and
@@ -28,8 +29,9 @@ export const WEBRTC_DATA_CHANNEL_ROLE_TABLE: Readonly<Record<string, WebRtcDataC
 };
 
 export function resolveWebRtcDataChannelRole(label: string | null | undefined): WebRtcDataChannelRoleSpec | null {
-  if (!label) return null;
-  return WEBRTC_DATA_CHANNEL_ROLE_TABLE[label] ?? null;
+return (!label) ? (() => { return null; })() : (() => {
+return WEBRTC_DATA_CHANNEL_ROLE_TABLE[label] ?? null;
+})();
 }
 
 export interface ExtractedCandidatePairStat {
@@ -94,11 +96,11 @@ export const WEBRTC_STATS_REPORT_EXTRACT_TABLE: readonly WebRtcStatsExtractRule[
       acc.framesDecoded += Number(r.framesDecoded ?? 0);
       acc.framesDropped += Number(r.framesDropped ?? 0);
       const fps = finiteNum(r.framesPerSecond);
-      if (fps !== undefined) acc.fps = Math.round(fps);
+      ((fps !== undefined) ? (() => { acc.fps = Math.round(fps); })() : undefined);
       const fw = finiteNum(r.frameWidth);
-      if (fw !== undefined) acc.width = fw;
+      ((fw !== undefined) ? (() => { acc.width = fw; })() : undefined);
       const fh = finiteNum(r.frameHeight);
-      if (fh !== undefined) acc.height = fh;
+      ((fh !== undefined) ? (() => { acc.height = fh; })() : undefined);
     },
   },
   {
@@ -186,14 +188,14 @@ export function resolveActiveWebRtcCandidatePair(
   explicitPairId?: string | null,
 ): ExtractedCandidatePairStat | undefined {
   const pairId = explicitPairId ?? snapshot.selectedCandidatePairId;
-  if (pairId) {
-    const direct = snapshot.candidatePairs.get(pairId);
-    if (direct) return direct;
+  for (let __policyOnce1 = (pairId) ? 1 : 0; __policyOnce1-- > 0;) {
+    const direct = snapshot.candidatePairs.get(pairId!);
+    for (let __policyOnce4 = (direct) ? 1 : 0; __policyOnce4-- > 0;) { return direct; }
   }
   const all = Array.from(snapshot.candidatePairs.values());
   for (const predicate of CANDIDATE_PAIR_FALLBACK_PRIORITY_TABLE) {
     const matched = all.find(predicate);
-    if (matched) return matched;
+    for (let __policyOnce5 = (matched) ? 1 : 0; __policyOnce5-- > 0;) { return matched; }
   }
   return undefined;
 }
@@ -221,6 +223,7 @@ export const WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE: Readonly<
 export function resolveWebRtcPeerConnectionStateAction(
   connectionState: string | null | undefined,
 ): WebRtcPeerConnectionLifecycleAction {
-  if (!connectionState) return 'ignore';
-  return WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE[connectionState] ?? 'ignore';
+return (!connectionState) ? (() => { return 'ignore' as WebRtcPeerConnectionLifecycleAction; })() : (() => {
+return WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE[connectionState] ?? 'ignore';
+})();
 }

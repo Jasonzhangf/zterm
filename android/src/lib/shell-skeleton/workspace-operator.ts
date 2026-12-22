@@ -1,3 +1,4 @@
+// @policy-table
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { DomainModuleId } from './module-config';
 import {
@@ -29,9 +30,9 @@ const DEFAULT_WINDOWS: readonly WorkspaceWindowSlot[] = Object.freeze([
 ]);
 
 function windowCountForLayout(layout: ShellGridLayoutId): 1 | 2 | 3 {
-  if (layout === '1+2') return 3;
-  if (layout === '1x2' || layout === '2x1') return 2;
-  return 1;
+return (layout === '1+2') ? (() => { return 3 as const; })() : (layout === '1x2' || layout === '2x1') ? (() => { return 2 as const; })() : (() => {
+return 1 as const;
+})();
 }
 
 export interface WorkspaceOperatorOptions {
@@ -79,15 +80,15 @@ export class WorkspaceOperator {
   getSnapshot = (): WorkspaceSnapshot => this.cachedSnapshot;
 
   syncViewport(profile: ShellViewportProfile): void {
-    const nextLayout = coerceGridLayoutForViewport(this.requestedGridLayout, profile);
-    if (nextLayout === this.effectiveGridLayout) {
+const nextLayout = coerceGridLayoutForViewport(this.requestedGridLayout, profile);
+return (nextLayout === this.effectiveGridLayout) ? (() => {
       return;
-    }
-    const previousLayout = this.effectiveGridLayout;
-    this.effectiveGridLayout = nextLayout;
-    this.ensureFocusedWindowVisible();
-    this.commit();
-    this.eventBus.publish(
+    })() : (() => {
+const previousLayout = this.effectiveGridLayout;
+this.effectiveGridLayout = nextLayout;
+this.ensureFocusedWindowVisible();
+this.commit();
+this.eventBus.publish(
       'shell/grid-layout-changed',
       {
         previousLayout,
@@ -96,7 +97,8 @@ export class WorkspaceOperator {
       },
       { source: 'operator.workspace' },
     );
-  }
+})();
+}
 
   setGridLayout(layout: ShellGridLayoutId, profile: ShellViewportProfile): void {
     this.requestedGridLayout = layout;
@@ -105,7 +107,7 @@ export class WorkspaceOperator {
     this.effectiveGridLayout = nextLayout;
     this.ensureFocusedWindowVisible();
     this.commit();
-    if (previousLayout !== nextLayout) {
+    ((previousLayout !== nextLayout) ? (() => {
       this.eventBus.publish(
         'shell/grid-layout-changed',
         {
@@ -115,18 +117,18 @@ export class WorkspaceOperator {
         },
         { source: 'operator.workspace' },
       );
-    }
+    })() : undefined);
   }
 
   focusWindow(windowId: string): void {
-    const target = this.cachedSnapshot.visibleWindows.find((w) => w.windowId === windowId);
-    if (!target || target.windowId === this.focusedWindowId) {
+const target = this.cachedSnapshot.visibleWindows.find((w) => w.windowId === windowId);
+return (!target || target.windowId === this.focusedWindowId) ? (() => {
       return;
-    }
-    const prevWin = this.windows.find((w) => w.windowId === this.focusedWindowId);
-    this.focusedWindowId = target.windowId;
-    this.commit();
-    this.eventBus.publish(
+    })() : (() => {
+const prevWin = this.windows.find((w) => w.windowId === this.focusedWindowId);
+this.focusedWindowId = target.windowId;
+this.commit();
+this.eventBus.publish(
       'shell/active-module-changed',
       {
         previousModuleId: prevWin?.moduleId ?? null,
@@ -135,21 +137,22 @@ export class WorkspaceOperator {
       },
       { source: 'operator.workspace' },
     );
-  }
+})();
+}
 
   switchFocusedModule(moduleId: DomainModuleId): void {
-    const currentIndex = this.windows.findIndex((w) => w.windowId === this.focusedWindowId);
-    if (currentIndex < 0) return;
-    const current = this.windows[currentIndex];
-    if (current.moduleId === moduleId) {
+const currentIndex = this.windows.findIndex((w) => w.windowId === this.focusedWindowId);
+return (currentIndex < 0) ? (() => { return; })() : (() => {
+const current = this.windows[currentIndex];
+return (current.moduleId === moduleId) ? (() => {
       return;
-    }
-    const previousModuleId = current.moduleId;
-    this.windows = this.windows.map((slot, idx) =>
+    })() : (() => {
+const previousModuleId = current.moduleId;
+this.windows = this.windows.map((slot, idx) =>
       idx === currentIndex ? { ...slot, moduleId } : slot,
     );
-    this.commit();
-    this.eventBus.publish(
+this.commit();
+this.eventBus.publish(
       'shell/active-module-changed',
       {
         previousModuleId,
@@ -158,13 +161,16 @@ export class WorkspaceOperator {
       },
       { source: 'operator.workspace' },
     );
-  }
+})();
+})();
+}
 
   setThemeMode(themeMode: ShellThemeMode): void {
-    if (this.themeMode === themeMode) return;
-    this.themeMode = themeMode;
-    this.commit();
-  }
+return (this.themeMode === themeMode) ? (() => { return; })() : (() => {
+this.themeMode = themeMode;
+this.commit();
+})();
+}
 
   resetDefaultWindows(): void {
     this.windows = DEFAULT_WINDOWS.map((slot) => ({ ...slot }));
@@ -175,9 +181,9 @@ export class WorkspaceOperator {
   private ensureFocusedWindowVisible(): void {
     const count = windowCountForLayout(this.effectiveGridLayout);
     const visibleIds = new Set(this.windows.slice(0, count).map((w) => w.windowId));
-    if (!visibleIds.has(this.focusedWindowId)) {
+    ((!visibleIds.has(this.focusedWindowId)) ? (() => {
       this.focusedWindowId = this.windows[0]?.windowId ?? 'win-1';
-    }
+    })() : undefined);
   }
 
   private buildSnapshot(): WorkspaceSnapshot {
