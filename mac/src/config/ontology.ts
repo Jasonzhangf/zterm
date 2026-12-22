@@ -61,6 +61,8 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacTopRightStreamConfigPolicy', idField: 'scope', authorityStore: 'operators/mac-pane-header-policy.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_pane_header_policy', stateful: false },
   { object: 'MacWorkspaceLayoutProfilePolicy', idField: 'profileId', authorityStore: 'workspace/layout-profile-operator.ts', derivedViews: 'MacAppShell,MacNewTabHome', owner: 'mac_layout_profile_policy', stateful: false },
   { object: 'PanelDropPolicy', idField: 'ruleId', authorityStore: 'operators/panel-drop-policy.ts', derivedViews: 'PanelDropOverlay,usePanelDropAndPaste', owner: 'panel_drop_policy', stateful: false },
+  { object: 'PanelScreenshotAnnotationToolPolicy', idField: 'id', authorityStore: 'app/operators/panel-screenshot-editor-policy.ts', derivedViews: 'MacPanelScreenshot', owner: 'mac_panel_screenshot_editor_policy', stateful: false },
+  { object: 'PanelScreenshotStatusPolicy', idField: 'hubStatus', authorityStore: 'app/operators/panel-screenshot-editor-policy.ts', derivedViews: 'MacPanelScreenshot', owner: 'mac_panel_screenshot_editor_policy', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -125,4 +127,6 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacRemoteWindowStage', relation: 'governs_top_right_stream_config_via', to: 'MacTopRightStreamConfigPolicy', cardinality: '0..2', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'restores_local_profiles_via', to: 'MacWorkspaceLayoutProfilePolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'classifies_panel_drop_via', to: 'PanelDropPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'PanelScreenshot', relation: 'governs_annotation_tools_via', to: 'PanelScreenshotAnnotationToolPolicy', cardinality: '0..5', direction: 'downward' },
+  { from: 'PanelScreenshot', relation: 'resolves_status_toast_via', to: 'PanelScreenshotStatusPolicy', cardinality: '0..18', direction: 'downward' },
 ]);

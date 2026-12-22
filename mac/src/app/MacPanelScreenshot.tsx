@@ -1,10 +1,26 @@
-import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { evaluateFsmTable, type FsmTransitionRow } from '@zterm/shared';
 import {
   intersectScreenshotRects,
   type ScreenshotAppRegion,
   type ScreenshotRect,
 } from './remote-window/panel-screenshot-app-regions';
+import {
+  SCREENSHOT_ANNOTATION_TOOL_RULES,
+  buildSharedScreenshotItem,
+  clampPointToRect,
+  clampRectToBounds,
+  clampScalar,
+  compositeScreenshotAnnotations,
+  normalizeRectBetween,
+  resolveScreenshotStatusMessage,
+  resolveScreenshotToolRule,
+  type ScreenshotAnnotation,
+  type ScreenshotAnnotationToolId,
+  type ScreenshotHubPushStatus,
+  type ScreenshotPoint,
+  type ScreenshotRemoteSyncStatus,
+} from './operators/panel-screenshot-editor-policy';
 import './mac-panel-screenshot.css';
 
 export interface PanelScreenshotApi {
@@ -27,18 +43,15 @@ export interface PanelScreenshotStream {
 
 // @table:transitions object=PanelScreenshot module=mac.panel_screenshot initial=idle
 const TRANSITIONS = Object.freeze([
-  { from: 'idle', op: 'toggle', to: 'menu' },
-  { from: 'menu', op: 'apps', to: 'apps' },
-  { from: 'menu', op: 'region', to: 'region' },
-  { from: 'menu', op: 'select', to: 'edit' },
+  { from: 'idle', op: 'edit', to: 'edit' },
+  { from: 'idle', op: 'apps', to: 'apps' },
+  { from: 'edit', op: 'apps', to: 'apps' },
   { from: 'apps', op: 'select', to: 'edit' },
-  { from: 'region', op: 'select', to: 'edit' },
+  { from: 'apps', op: 'back', to: 'edit' },
   { from: 'edit', op: 'confirm', to: 'capture' },
   { from: 'capture', op: 'failed', to: 'edit' },
   { from: 'capture', op: 'copied', to: 'idle' },
-  { from: 'menu', op: 'cancel', to: 'idle' },
   { from: 'apps', op: 'cancel', to: 'idle' },
-  { from: 'region', op: 'cancel', to: 'idle' },
   { from: 'edit', op: 'cancel', to: 'idle' },
 ] as const);
 type Phase = typeof TRANSITIONS[number]['from' | 'to'];
@@ -46,57 +59,194 @@ type Action = typeof TRANSITIONS[number]['op'];
 const SCREENSHOT_FSM: readonly FsmTransitionRow<Phase, { state: Phase }, { type: Action }>[] =
   TRANSITIONS.map(({ op, ...edge }) => ({ ...edge, on: op }));
 
-type Point = { x: number; y: number };
 const HANDLES = [
   { id: 'nw', x: -1, y: -1 }, { id: 'n', x: 0, y: -1 }, { id: 'ne', x: 1, y: -1 },
   { id: 'w', x: -1, y: 0 },                              { id: 'e', x: 1, y: 0 },
   { id: 'sw', x: -1, y: 1 }, { id: 's', x: 0, y: 1 },   { id: 'se', x: 1, y: 1 },
 ] as const;
 type Handle = typeof HANDLES[number];
-type Drag = { id: number; origin: Point; initial: ScreenshotRect | null; handle?: Handle; kind: 'select' | 'move' | 'mark' };
+
+type CropDrag = {
+  kind: 'crop';
+  id: number;
+  origin: ScreenshotPoint;
+  initial: ScreenshotRect;
+  handle?: Handle;
+};
+
+type AnnotationDrag = {
+  kind: 'arrow' | 'redact-brush' | 'redact-block' | 'box';
+  id: number;
+  origin: ScreenshotPoint;
+  points: ScreenshotPoint[];
+};
+
+type Drag = CropDrag | AnnotationDrag;
+
 const MIN_EDGE = 8;
+const DEFAULT_ARROW_COLOR = '#fb5252';
+const DEFAULT_BOX_COLOR = '#fb5252';
+const DEFAULT_BRUSH_COLOR = '#0f172a';
+const DEFAULT_BRUSH_RADIUS = 14;
+const TRANSFER_HUB_UPDATED_EVENT = 'zterm:transfer-hub-updated';
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max);
-}
-
-function between(a: Point, b: Point): ScreenshotRect {
-  return { left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
-}
-
-function transformSelection(drag: Drag, point: Point, bounds: ScreenshotRect): ScreenshotRect {
+function transformCropSelection(
+  drag: CropDrag,
+  point: ScreenshotPoint,
+  bounds: ScreenshotRect,
+): ScreenshotRect {
   const { initial, origin, handle } = drag;
-  if (!initial) {
-    return between(origin, {
-      x: clamp(point.x, bounds.left, bounds.left + bounds.width),
-      y: clamp(point.y, bounds.top, bounds.top + bounds.height),
-    });
-  }
   const dx = point.x - origin.x;
   const dy = point.y - origin.y;
   const maxX = bounds.left + bounds.width;
   const maxY = bounds.top + bounds.height;
   if (!handle) {
     return {
-      ...initial,
-      left: clamp(initial.left + dx, bounds.left, maxX - initial.width),
-      top: clamp(initial.top + dy, bounds.top, maxY - initial.height),
+      left: clampScalar(initial.left + dx, bounds.left, maxX - initial.width),
+      top: clampScalar(initial.top + dy, bounds.top, maxY - initial.height),
+      width: initial.width,
+      height: initial.height,
     };
   }
   const right = initial.left + initial.width;
   const bottom = initial.top + initial.height;
-  const left = handle.x < 0 ? clamp(initial.left + dx, bounds.left, right - MIN_EDGE) : initial.left;
-  const top = handle.y < 0 ? clamp(initial.top + dy, bounds.top, bottom - MIN_EDGE) : initial.top;
+  const left = handle.x < 0 ? clampScalar(initial.left + dx, bounds.left, right - MIN_EDGE) : initial.left;
+  const top = handle.y < 0 ? clampScalar(initial.top + dy, bounds.top, bottom - MIN_EDGE) : initial.top;
   return {
     left,
     top,
-    width: (handle.x > 0 ? clamp(right + dx, left + MIN_EDGE, maxX) : right) - left,
-    height: (handle.y > 0 ? clamp(bottom + dy, top + MIN_EDGE, maxY) : bottom) - top,
+    width: (handle.x > 0 ? clampScalar(right + dx, left + MIN_EDGE, maxX) : right) - left,
+    height: (handle.y > 0 ? clampScalar(bottom + dy, top + MIN_EDGE, maxY) : bottom) - top,
   };
 }
 
-function contains(rect: ScreenshotRect, x: number, y: number) {
+function buildAnnotationFromDrag(
+  drag: AnnotationDrag,
+  point: ScreenshotPoint,
+  bounds: ScreenshotRect,
+  id: string,
+): ScreenshotAnnotation | null {
+  const end = clampPointToRect(point, bounds);
+  if (drag.kind === 'arrow') {
+    const start = clampPointToRect(drag.origin, bounds);
+    if (Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE) return null;
+    return { id, kind: 'arrow', start, end, color: DEFAULT_ARROW_COLOR, strokeWidth: 3.5 };
+  }
+  if (drag.kind === 'redact-brush') {
+    if (drag.points.length === 0) return null;
+    return {
+      id,
+      kind: 'redact-brush',
+      points: drag.points,
+      radius: DEFAULT_BRUSH_RADIUS,
+      color: DEFAULT_BRUSH_COLOR,
+    };
+  }
+  const rect = normalizeRectBetween(drag.origin, end, bounds);
+  if (rect.width < MIN_EDGE || rect.height < MIN_EDGE) return null;
+  if (drag.kind === 'redact-block') {
+    return { id, kind: 'redact-block', rect };
+  }
+  return { id, kind: 'box', rect, color: DEFAULT_BOX_COLOR, strokeWidth: 3 };
+}
+
+function contains(rect: ScreenshotRect, x: number, y: number): boolean {
   return x >= rect.left && x < rect.left + rect.width && y >= rect.top && y < rect.top + rect.height;
+}
+
+function renderAnnotationSvg(
+  annotation: ScreenshotAnnotation,
+  markerId: string,
+  mosaicPatternId: string,
+) {
+  if (annotation.kind === 'arrow') {
+    return (
+      <line
+        key={annotation.id}
+        className="mac-shot-annot mac-shot-annot-arrow"
+        data-kind="arrow"
+        x1={annotation.start.x}
+        y1={annotation.start.y}
+        x2={annotation.end.x}
+        y2={annotation.end.y}
+        stroke={annotation.color ?? DEFAULT_ARROW_COLOR}
+        strokeWidth={annotation.strokeWidth ?? 3.5}
+        strokeLinecap="round"
+        markerEnd={`url(#${markerId})`}
+      />
+    );
+  }
+  if (annotation.kind === 'redact-brush') {
+    const r = annotation.radius ?? DEFAULT_BRUSH_RADIUS;
+    if (annotation.points.length === 1) {
+      const pt = annotation.points[0]!;
+      return (
+        <circle
+          key={annotation.id}
+          className="mac-shot-annot mac-shot-annot-brush"
+          data-kind="redact-brush"
+          cx={pt.x}
+          cy={pt.y}
+          r={r}
+          fill={annotation.color ?? DEFAULT_BRUSH_COLOR}
+          opacity={0.94}
+        />
+      );
+    }
+    const pts = annotation.points.map((p) => `${p.x},${p.y}`).join(' ');
+    return (
+      <g key={annotation.id} className="mac-shot-annot mac-shot-annot-brush" data-kind="redact-brush">
+        <polyline
+          points={pts}
+          fill="none"
+          stroke={annotation.color ?? DEFAULT_BRUSH_COLOR}
+          strokeWidth={r * 2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={0.92}
+        />
+        <polyline
+          points={pts}
+          fill="none"
+          stroke={`url(#${mosaicPatternId})`}
+          strokeWidth={Math.max(4, r * 1.4)}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={0.55}
+        />
+      </g>
+    );
+  }
+  if (annotation.kind === 'redact-block') {
+    return (
+      <rect
+        key={annotation.id}
+        className="mac-shot-annot mac-shot-annot-redact-block"
+        data-kind="redact-block"
+        x={annotation.rect.left}
+        y={annotation.rect.top}
+        width={annotation.rect.width}
+        height={annotation.rect.height}
+        fill={`url(#${mosaicPatternId})`}
+        stroke="#0f172a"
+        strokeWidth={1.5}
+      />
+    );
+  }
+  return (
+    <rect
+      key={annotation.id}
+      className="mac-shot-annot mac-shot-annot-box"
+      data-kind="box"
+      x={annotation.rect.left}
+      y={annotation.rect.top}
+      width={annotation.rect.width}
+      height={annotation.rect.height}
+      fill="none"
+      stroke={annotation.color ?? DEFAULT_BOX_COLOR}
+      strokeWidth={annotation.strokeWidth ?? 3}
+    />
+  );
 }
 
 export function MacPanelScreenshot({
@@ -108,19 +258,26 @@ export function MacPanelScreenshot({
   surface: RefObject<HTMLDivElement | null>;
   stream?: PanelScreenshotStream | null;
 }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const arrowMarkerId = `mac-shot-arrow-${uid}`;
+  const mosaicPatternId = `mac-shot-mosaic-${uid}`;
+  const clipPathId = `mac-shot-clip-${uid}`;
+
   const phaseRef = useRef<Phase>('idle');
   const [phase, setPhase] = useState<Phase>('idle');
+  const [activeTool, setActiveTool] = useState<ScreenshotAnnotationToolId>('crop');
   const [selection, setSelection] = useState<ScreenshotRect | null>(null);
   const [app, setApp] = useState<ScreenshotAppRegion | null>(null);
   const [apps, setApps] = useState<ScreenshotAppRegion[]>([]);
   const [hoverAppId, setHoverAppId] = useState<string | null>(null);
-  const [marking, setMarking] = useState(false);
-  const [marks, setMarks] = useState<ScreenshotRect[]>([]);
-  const [draft, setDraft] = useState<ScreenshotRect | null>(null);
+  const [annotations, setAnnotations] = useState<ScreenshotAnnotation[]>([]);
+  const [draftAnnotation, setDraftAnnotation] = useState<ScreenshotAnnotation | null>(null);
   const [message, setMessage] = useState('');
   const [savedImage, setSavedImage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
   const drag = useRef<Drag | null>(null);
+  const seqRef = useRef(0);
   const layer = useRef<HTMLDivElement>(null);
   const alive = useRef(false);
   const testId = (name: string) => `mac-pane-shot-${name}-${paneId}`;
@@ -130,7 +287,7 @@ export function MacPanelScreenshot({
     return () => { alive.current = false; };
   }, []);
 
-  function transition(type: Action) {
+  function transition(type: Action): boolean {
     const result = evaluateFsmTable(SCREENSHOT_FSM, { state: phaseRef.current }, { type }, undefined);
     if (!result.matched) return false;
     phaseRef.current = result.memory.state;
@@ -138,41 +295,58 @@ export function MacPanelScreenshot({
     return true;
   }
 
+  function resetEditorState() {
+    drag.current = null;
+    setSelection(null);
+    setApp(null);
+    setApps([]);
+    setHoverAppId(null);
+    setAnnotations([]);
+    setDraftAnnotation(null);
+    setActiveTool('crop');
+  }
+
   function cancel() {
     if (transition('cancel')) {
-      drag.current = null;
-      setSelection(null);
-      setApp(null);
-      setDraft(null);
-      setMarks([]);
-      setMarking(false);
+      resetEditorState();
       setMessage('');
     }
+  }
+
+  function undoLastAnnotation() {
+    setAnnotations((previous) => (previous.length > 0 ? previous.slice(0, -1) : previous));
   }
 
   useEffect(() => {
-    if (phase === 'region' || phase === 'apps' || phase === 'edit') layer.current?.focus();
+    if (phase === 'apps' || phase === 'edit') layer.current?.focus();
   }, [phase]);
 
-  function surfaceBounds() {
+  function surfaceBounds(): ScreenshotRect | null {
     const rect = surface.current?.getBoundingClientRect();
-    return rect ? { left: 0, top: 0, width: rect.width, height: rect.height } : null;
+    if (!rect || rect.width < 1 || rect.height < 1) return null;
+    return { left: 0, top: 0, width: rect.width, height: rect.height };
   }
 
-  function openMenu() {
-    if (phase === 'menu') {
-      cancel();
-    } else if (transition('toggle')) {
+  function startContainerCapture() {
+    const bounds = surfaceBounds();
+    if (!bounds) {
+      setMessage('当前面板尺寸不可用，无法截屏。');
+      return;
+    }
+    if (transition('edit')) {
       setSavedImage(null);
       setMessage('');
-      setSelection(null);
       setApp(null);
-      setMarks([]);
-      setMarking(false);
+      setApps([]);
+      setHoverAppId(null);
+      setAnnotations([]);
+      setDraftAnnotation(null);
+      setActiveTool('crop');
+      setSelection(bounds);
     }
   }
 
-  function appRegions() {
+  function appRegions(): ScreenshotAppRegion[] {
     const pane = surface.current?.getBoundingClientRect();
     return stream && pane ? stream.getAppRegions(pane) : [];
   }
@@ -181,49 +355,99 @@ export function MacPanelScreenshot({
     if (!stream || !transition('apps')) return;
     setApps(appRegions());
     setHoverAppId(null);
+    setMessage('');
   }
 
   function pickApp(id: string) {
+    const bounds = surfaceBounds();
     const match = appRegions().find((entry) => entry.id === id);
-    if (!match) {
+    if (!match || !bounds) {
       setMessage('该窗口已离开当前画面，请重新选择。');
+      return;
+    }
+    const clamped = clampRectToBounds(match.rect, bounds);
+    if (clamped.width < 1 || clamped.height < 1) {
+      setMessage('该窗口已离开当前面板，请重新选择。');
       return;
     }
     if (transition('select')) {
       setMessage('');
-      setApp(match);
-      setSelection(match.rect);
+      setApp({ ...match, rect: clamped });
+      setAnnotations([]);
+      setDraftAnnotation(null);
+      setActiveTool('crop');
+      setSelection(clamped);
     }
   }
 
-  function localPoint(event: { clientX: number; clientY: number }) {
+  function localPoint(event: { clientX: number; clientY: number }): ScreenshotPoint {
     const rect = surface.current!.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
   function beginDrag(event: PointerEvent, handle?: Handle) {
-    if (event.button !== 0 || drag.current) return;
-    const origin = localPoint(event);
-    const kind = phase === 'region' ? 'select' : marking && !handle ? 'mark' : 'move';
-    drag.current = { id: event.pointerId, origin, initial: kind === 'move' ? selection : null, handle, kind };
+    if (event.button !== 0 || drag.current || !selection || phase !== 'edit') return;
+    const rawOrigin = localPoint(event);
     event.stopPropagation();
     event.preventDefault();
     layer.current?.setPointerCapture?.(event.pointerId);
+
+    if (activeTool === 'crop' || handle) {
+      drag.current = {
+        kind: 'crop',
+        id: event.pointerId,
+        origin: rawOrigin,
+        initial: selection,
+        handle,
+      };
+      return;
+    }
+
+    const origin = clampPointToRect(rawOrigin, selection);
+    const nextDrag: AnnotationDrag = {
+      kind: activeTool,
+      id: event.pointerId,
+      origin,
+      points: [origin],
+    };
+    drag.current = nextDrag;
+    setDraftAnnotation(buildAnnotationFromDrag(nextDrag, origin, selection, 'draft'));
   }
 
   function updateDrag(event: PointerEvent, done: boolean) {
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
-    const bounds = current.kind === 'mark' ? selection : app?.rect ?? surfaceBounds();
-    if (!bounds) return;
-    const rect = transformSelection(current, localPoint(event), bounds);
-    if (current.kind === 'move') setSelection(rect);
-    else setDraft(done ? null : rect);
-    if (!done) return;
+    const containerBounds = surfaceBounds();
+    if (!containerBounds) return;
+
+    if (current.kind === 'crop') {
+      const bounds = app ? clampRectToBounds(app.rect, containerBounds) : containerBounds;
+      setSelection(transformCropSelection(current, localPoint(event), bounds));
+      if (done) drag.current = null;
+      return;
+    }
+
+    const annotationBounds = selection ? clampRectToBounds(selection, containerBounds) : containerBounds;
+    const clampedPt = clampPointToRect(localPoint(event), annotationBounds);
+    if (current.kind === 'redact-brush') {
+      const last = current.points[current.points.length - 1];
+      if (!last || Math.hypot(clampedPt.x - last.x, clampedPt.y - last.y) >= 1) {
+        current.points.push(clampedPt);
+      }
+    }
+
+    if (!done) {
+      setDraftAnnotation(buildAnnotationFromDrag(current, clampedPt, annotationBounds, 'draft'));
+      return;
+    }
+
     drag.current = null;
-    if (rect.width < MIN_EDGE || rect.height < MIN_EDGE) return;
-    if (current.kind === 'mark') setMarks((previous) => [...previous, rect]);
-    if (current.kind === 'select' && transition('select')) setSelection(rect);
+    setDraftAnnotation(null);
+    seqRef.current += 1;
+    const finalized = buildAnnotationFromDrag(current, clampedPt, annotationBounds, `ann-${seqRef.current}`);
+    if (finalized) {
+      setAnnotations((previous) => [...previous, finalized]);
+    }
   }
 
   async function confirm() {
@@ -235,44 +459,107 @@ export function MacPanelScreenshot({
     }
     if (!transition('confirm')) return;
     setMessage('');
-    let pngBase64: string;
+
+    let finalPngBase64: string;
     try {
-      // Paint only the selected annotations before Electron captures the page.
+      // Hide toolbar/handles and let the browser paint cleanly before Electron captures the container.
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       if (!alive.current) return;
+
+      const box = surface.current?.getBoundingClientRect();
+      if (!box || box.width < 1 || box.height < 1) {
+        throw new Error('面板尺寸无效，请重试。');
+      }
+      const containerBounds: ScreenshotRect = { left: 0, top: 0, width: box.width, height: box.height };
       if (app) {
         const current = appRegions().find((entry) => entry.id === app.id);
-        if (!current || (['left', 'top', 'width', 'height'] as const).some((key) =>
-          Math.abs(current.rect[key] - app.rect[key]) > 1)) {
+        const currentClamped = current ? clampRectToBounds(current.rect, containerBounds) : null;
+        if (!currentClamped || (['left', 'top', 'width', 'height'] as const).some((key) =>
+          Math.abs(currentClamped[key] - app.rect[key]) > 1)) {
           throw new Error('APP 窗口的位置已变化，请取消后重新选择。');
         }
       }
-      const box = surface.current?.getBoundingClientRect();
-      const rect = box && intersectScreenshotRects(selection, { left: 0, top: 0, width: box.width, height: box.height });
-      if (!rect || !box) throw new Error('选框已离开面板，请重新框选。');
+      const cropRect = intersectScreenshotRects(selection, containerBounds);
+      if (!cropRect) throw new Error('选框已离开面板，请重新框选。');
+
       const result = await api.captureRect({
-        x: box.left + rect.left,
-        y: box.top + rect.top,
-        width: rect.width,
-        height: rect.height,
+        x: box.left,
+        y: box.top,
+        width: box.width,
+        height: box.height,
       });
       if (!alive.current) return;
       if (!result.ok || !result.pngBase64) throw new Error(result.error || '未取得截图');
-      pngBase64 = result.pngBase64;
+
+      finalPngBase64 = await compositeScreenshotAnnotations(
+        result.pngBase64,
+        { width: box.width, height: box.height },
+        cropRect,
+        annotations,
+      );
+      if (!alive.current) return;
     } catch (error) {
       if (!alive.current) return;
       transition('failed');
       setMessage(`截屏失败：${error instanceof Error ? error.message : String(error)}`);
       return;
     }
-    setSavedImage(pngBase64);
-    transition('copied');
-    setMessage('已复制到剪贴板');
+
+    let localCopied = false;
+    const macClip = (window.ztermMac as {
+      clipboard?: { writeImagePngBase64?: (base64: string) => Promise<void> };
+    } | undefined)?.clipboard;
     try {
-      if (stream?.syncImageToRemoteClipboard(pngBase64)) setMessage('已复制到本机剪贴板，并发送到远端');
+      if (macClip?.writeImagePngBase64) {
+        await macClip.writeImagePngBase64(finalPngBase64);
+        localCopied = true;
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        const binary = atob(finalPngBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+        localCopied = true;
+      } else {
+        // captureRect IPC already populated native clipboard on Electron when no dedicated write bridge is mounted.
+        localCopied = true;
+      }
     } catch {
-      setMessage('已复制到本机剪贴板，远端发送失败');
+      localCopied = false;
     }
+
+    let hubStatus: ScreenshotHubPushStatus = 'unavailable';
+    const shareFn = window.ztermMac?.clipboardHub?.share;
+    if (typeof shareFn === 'function') {
+      try {
+        const sharedItem = buildSharedScreenshotItem(finalPngBase64, {
+          label: app ? app.label : '面板截图',
+        });
+        const shareRes = await shareFn(sharedItem);
+        if (shareRes?.ok) {
+          hubStatus = 'shared';
+          window.dispatchEvent(new CustomEvent(TRANSFER_HUB_UPDATED_EVENT));
+        } else {
+          hubStatus = 'failed';
+        }
+      } catch {
+        hubStatus = 'failed';
+      }
+    }
+
+    let remoteStatus: ScreenshotRemoteSyncStatus = 'none';
+    if (stream) {
+      try {
+        remoteStatus = stream.syncImageToRemoteClipboard(finalPngBase64) ? 'synced' : 'none';
+      } catch {
+        remoteStatus = 'failed';
+      }
+    }
+
+    if (!alive.current) return;
+    setSavedImage(finalPngBase64);
+    resetEditorState();
+    transition('copied');
+    setMessage(resolveScreenshotStatusMessage({ hubStatus, localCopied, remoteStatus }));
   }
 
   async function save() {
@@ -293,67 +580,78 @@ export function MacPanelScreenshot({
     }
   }
 
-  const selecting = phase === 'region';
   const editing = phase === 'edit';
   const picking = phase === 'apps';
   const capturing = phase === 'capture';
-  const visibleSelection = editing ? selection : selecting ? draft : null;
+  const activeToolRule = resolveScreenshotToolRule(activeTool);
   const hoveredApp = picking ? apps.find((entry) => entry.id === hoverAppId) : undefined;
-  const showMarks = (editing || capturing) && selection;
+  const allPreviewAnnotations = draftAnnotation ? [...annotations, draftAnnotation] : annotations;
+  const containerBounds = editing ? surfaceBounds() : null;
   const onStop = (event: { stopPropagation: () => void }) => event.stopPropagation();
 
   return (
     <>
-      {!capturing && !selecting && !editing && !picking ? (
+      {phase === 'idle' && (
         <div className="mac-shot-menu" onPointerDown={onStop} onClick={onStop}>
-          <button type="button" className="mac-secondary-button" data-testid={testId('trigger')} disabled={saving} onClick={openMenu}>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid={testId('trigger')}
+            disabled={saving}
+            onClick={startContainerCapture}
+          >
             📷 截屏
           </button>
-          {phase === 'menu' && (
-            <div className="mac-shot-card mac-shot-options" data-testid={testId('menu')}>
-              <button type="button" className="mac-secondary-button" data-testid={testId('full')} onClick={() => {
-                const bounds = surfaceBounds();
-                if (bounds && transition('select')) setSelection(bounds);
-              }}>全部 (当前 Panel)</button>
-              <button type="button" className="mac-secondary-button" data-testid={testId('region')} onClick={() => transition('region')}>
-                框选矩形区域
-              </button>
-              {stream && <button type="button" className="mac-secondary-button" data-testid={testId('app')} onClick={openAppPicker}>
-                APP 截屏
-              </button>}
-            </div>
-          )}
-          {phase === 'idle' && message && (
+          {message && (
             <div className="mac-shot-card" data-testid={testId(savedImage ? 'save-prompt' : 'toast')}>
               <span role="status">{message}</span>
-              {savedImage && <button type="button" className="mac-secondary-button" data-testid={testId('save')} disabled={saving} onClick={() => void save()}>
-                保存图片
-              </button>}
-              <button type="button" className="mac-secondary-button" aria-label="关闭截图提示" disabled={saving} onClick={() => {
-                setMessage('');
-                setSavedImage(null);
-              }}>×</button>
+              {savedImage && (
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={testId('save')}
+                  disabled={saving}
+                  onClick={() => void save()}
+                >
+                  保存到下载
+                </button>
+              )}
+              <button
+                type="button"
+                className="mac-secondary-button"
+                aria-label="关闭截图提示"
+                disabled={saving}
+                onClick={() => {
+                  setMessage('');
+                  setSavedImage(null);
+                }}
+              >
+                ×
+              </button>
             </div>
           )}
         </div>
-      ) : null}
-      {showMarks && (
-        <div className={capturing && app ? 'mac-shot-marks mac-shot-app-copy' : 'mac-shot-marks'} style={selection}>
-          {[...marks, ...(editing && draft ? [draft] : [])].map((mark, index) => (
-            <div key={index} className="mac-shot-mark" style={{ ...mark, left: mark.left - selection.left, top: mark.top - selection.top }} />
-          ))}
-        </div>
       )}
-      {(selecting || editing || picking) && (
+
+      {capturing && app && (
+        <div className="mac-shot-app-copy" aria-hidden="true" />
+      )}
+
+      {(editing || picking) && (
         <div
           ref={layer}
-          className={`mac-shot-overlay${selecting || marking ? ' mac-shot-crosshair' : ''}`}
-          data-testid={testId(selecting ? 'overlay' : picking ? 'app-overlay' : 'confirm-overlay')}
+          className={`mac-shot-overlay${picking ? ' mac-shot-overlay-picking' : ''}${editing && activeToolRule.cursor === 'crosshair' ? ' mac-shot-crosshair' : ''}`}
+          data-testid={testId(picking ? 'app-overlay' : 'confirm-overlay')}
           tabIndex={-1}
-          onPointerDown={(event) => { event.stopPropagation(); if (selecting) beginDrag(event); }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+          }}
           onPointerMove={(event) => updateDrag(event, false)}
           onPointerUp={(event) => updateDrag(event, true)}
-          onLostPointerCapture={() => { drag.current = null; setDraft(null); }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+            setDraftAnnotation(null);
+          }}
           onClick={(event) => {
             event.stopPropagation();
             if (!picking) return;
@@ -365,32 +663,106 @@ export function MacPanelScreenshot({
           onKeyDown={(event) => {
             event.stopPropagation();
             if (event.key === 'Escape') cancel();
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && editing) {
+              event.preventDefault();
+              undoLastAnnotation();
+              return;
+            }
             if (event.key === 'Enter' && event.target === event.currentTarget && editing) void confirm();
           }}
         >
           {hoveredApp && <div className="mac-shot-outline" style={hoveredApp.rect} />}
-          {visibleSelection && <div
-            className={`mac-shot-outline${editing ? ' mac-shot-selection' : ''}`}
-            data-testid={testId('rect')}
-            style={{ ...visibleSelection, cursor: editing ? marking ? 'crosshair' : 'move' : undefined }}
-            onPointerDown={editing ? (event) => beginDrag(event) : undefined}
+
+          {editing && selection && (
+            <svg
+              className="mac-shot-svg"
+              data-testid={testId('svg')}
+              viewBox={`0 0 ${Math.max(1, containerBounds?.width ?? selection.left + selection.width)} ${Math.max(1, containerBounds?.height ?? selection.top + selection.height)}`}
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <marker
+                  id={arrowMarkerId}
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill={DEFAULT_ARROW_COLOR} />
+                </marker>
+                <pattern
+                  id={mosaicPatternId}
+                  width="12"
+                  height="12"
+                  patternUnits="userSpaceOnUse"
+                >
+                  <rect x="0" y="0" width="6" height="6" fill="#1e293b" />
+                  <rect x="6" y="0" width="6" height="6" fill="#334155" />
+                  <rect x="0" y="6" width="6" height="6" fill="#475569" />
+                  <rect x="6" y="6" width="6" height="6" fill="#0f172a" />
+                </pattern>
+                <clipPath id={clipPathId}>
+                  <rect
+                    x={selection.left}
+                    y={selection.top}
+                    width={selection.width}
+                    height={selection.height}
+                  />
+                </clipPath>
+              </defs>
+              <g clipPath={`url(#${clipPathId})`}>
+                {allPreviewAnnotations.map((annotation) =>
+                  renderAnnotationSvg(annotation, arrowMarkerId, mosaicPatternId),
+                )}
+              </g>
+            </svg>
+          )}
+
+          {editing && selection && (
+            <div
+              className="mac-shot-outline mac-shot-selection"
+              data-testid={testId('rect')}
+              style={{ ...selection, cursor: activeToolRule.cursor }}
+              onPointerDown={(event) => beginDrag(event)}
+            >
+              {HANDLES.map((handle) => (
+                <div
+                  className="mac-shot-handle"
+                  key={handle.id}
+                  data-testid={testId(`handle-${handle.id}`)}
+                  style={{
+                    left: `${(handle.x + 1) * 50}%`,
+                    top: `${(handle.y + 1) * 50}%`,
+                    cursor: `${handle.id}-resize`,
+                  }}
+                  onPointerDown={(event) => beginDrag(event, handle)}
+                />
+              ))}
+            </div>
+          )}
+
+          <div
+            className="mac-shot-card mac-shot-toolbar"
+            data-testid={testId('toolbar')}
+            onClick={onStop}
+            onPointerDown={onStop}
           >
-            {editing && HANDLES.map((handle) => (
-              <div className="mac-shot-handle" key={handle.id} data-testid={testId(`handle-${handle.id}`)}
-                style={{ left: `${(handle.x + 1) * 50}%`, top: `${(handle.y + 1) * 50}%`, cursor: `${handle.id}-resize` }}
-                onPointerDown={(event) => beginDrag(event, handle)}
-              />
-            ))}
-          </div>}
-          <div className="mac-shot-card mac-shot-toolbar" onClick={onStop} onPointerDown={onStop}>
-            {selecting && <span>拖动鼠标框选截图区域</span>}
             {picking && stream?.isDesktop && (
               <>
                 <span>先打开要截屏的 APP 串流</span>
-                <button type="button" className="mac-primary-button" data-testid={testId('open-app-stream')} onClick={() => {
-                  cancel();
-                  stream.openAppStreamPicker();
-                }}>选择 APP 串流</button>
+                <button
+                  type="button"
+                  className="mac-primary-button"
+                  data-testid={testId('open-app-stream')}
+                  onClick={() => {
+                    cancel();
+                    stream.openAppStreamPicker();
+                  }}
+                >
+                  选择 APP 串流
+                </button>
               </>
             )}
             {picking && !stream?.isDesktop && (
@@ -398,28 +770,86 @@ export function MacPanelScreenshot({
                 <span>{apps.length ? '点击画面或选择当前可见窗口' : '当前画面没有可截取的 APP 窗口'}</span>
                 <div className="mac-shot-apps">
                   {apps.map(({ id, label }) => (
-                    <button key={id} type="button" className="mac-secondary-button" data-testid={`mac-pane-shot-app-item-${id}`}
-                      onMouseEnter={() => setHoverAppId(id)} onMouseLeave={() => setHoverAppId(null)} onClick={() => pickApp(id)}>
+                    <button
+                      key={id}
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-pane-shot-app-item-${id}`}
+                      onMouseEnter={() => setHoverAppId(id)}
+                      onMouseLeave={() => setHoverAppId(null)}
+                      onClick={() => pickApp(id)}
+                    >
                       {label}
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={testId('back-to-crop')}
+                  onClick={() => transition('back')}
+                >
+                  返回面板
+                </button>
               </>
             )}
             {editing && selection && (
               <>
-                <span>{app ? `${app.label} · ` : ''}{Math.round(selection.width)} × {Math.round(selection.height)}</span>
-                <button type="button" className="mac-secondary-button" aria-pressed={marking} data-testid={testId('mark')}
-                  onClick={() => setMarking((previous) => !previous)}>矩形标注</button>
-                {marks.length > 0 && <button type="button" className="mac-secondary-button" onClick={() => setMarks((previous) => previous.slice(0, -1))}>
-                  撤销标注
-                </button>}
-                <button type="button" className="mac-primary-button" data-testid={testId('confirm')} onClick={() => void confirm()}>
-                  确认并复制
+                <span className="mac-shot-dim">
+                  {app ? `${app.label} · ` : ''}
+                  {Math.round(selection.width)} × {Math.round(selection.height)}
+                </span>
+                {SCREENSHOT_ANNOTATION_TOOL_RULES.map((tool) => (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    className="mac-secondary-button"
+                    aria-pressed={activeTool === tool.id}
+                    data-testid={testId(`tool-${tool.id}`)}
+                    title={tool.tooltip}
+                    onClick={() => setActiveTool(tool.id)}
+                  >
+                    {tool.label}
+                  </button>
+                ))}
+                {stream && (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid={testId('app')}
+                    title="从当前串流画面中选择可见 APP 区域"
+                    onClick={openAppPicker}
+                  >
+                    APP 窗口
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={testId('undo')}
+                  disabled={annotations.length === 0}
+                  onClick={undoLastAnnotation}
+                >
+                  撤销
+                </button>
+                <button
+                  type="button"
+                  className="mac-primary-button"
+                  data-testid={testId('confirm')}
+                  onClick={() => void confirm()}
+                >
+                  确认并入中转站
                 </button>
               </>
             )}
-            <button type="button" className="mac-secondary-button" data-testid={testId('cancel')} onClick={cancel}>取消</button>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid={testId('cancel')}
+              onClick={cancel}
+            >
+              取消
+            </button>
             {message && <span role="status">{message}</span>}
           </div>
         </div>
