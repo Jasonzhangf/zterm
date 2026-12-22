@@ -1,21 +1,18 @@
 /**
- * `L1` recovery-gate circuits composed only from `L0` primitives.
+ * `L1` recovery-gate circuits evaluated by `zterm-network` pure Rust circuits.
  *
  * - `shared.reconnect_gate.chips`        guard -> backoff
  * - `shared.keyframe_recovery.chips`     guard -> backoff -> command decision
  *
- * Both circuits take every discrete rule from a cold table: change a row of
- * the transition, backoff or command table and the public plan changes.
+ * The guarded transition specs, backoff rows and command rows are cold data
+ * sent to the zero-import WASM module; the public plan changes when a row is
+ * overridden. The legacy function-valued `transitions` stay exported for the
+ * `l0.fsm_guard_transition` primitive tests.
  */
-import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
+import type { CompositeChip } from '../fsm/chips';
 import type { FsmTableEvalResult, FsmTransitionRow } from '../fsm/table-engine';
-import {
-  l0FsmGuardTransition,
-  l0RetryBackoffFold,
-  l0TableDecide,
-  type L0FsmGuardInput,
-  type L0RetryBackoffRow,
-} from './l0-primitives';
+import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
+import type { L0FsmGuardInput, L0RetryBackoffRow } from './l0-primitives';
 
 // ---------------------------------------------------------------------------
 // 1. Reconnect gate
@@ -49,6 +46,23 @@ export interface ReconnectGatePlan {
   readonly action: ReconnectGateAction;
   readonly delayMs: number;
 }
+
+export interface ReconnectGateTransitionSpecRow {
+  readonly from: readonly ReconnectGateState[];
+  readonly on: readonly ReconnectGateEvent['type'][];
+  readonly to?: ReconnectGateState;
+  readonly reduce?: 'reset' | 'increment';
+  readonly refuse?: string;
+}
+
+// Serialized cold transition specs consumed by the Rust circuit.
+export const RECONNECT_GATE_TRANSITION_SPECS: readonly ReconnectGateTransitionSpecRow[] = [
+  { from: ['connected'], on: ['transport-lost'], to: 'reconnecting', reduce: 'reset' },
+  { from: ['reconnecting'], on: ['reconnect-failed'], to: 'reconnecting', reduce: 'increment' },
+  { from: ['reconnecting'], on: ['transport-restored'], to: 'connected', reduce: 'reset' },
+  { from: ['connected'], on: ['reconnect-failed', 'transport-restored'], refuse: 'no reconnect in progress' },
+  { from: ['reconnecting'], on: ['transport-lost'], refuse: 'reconnect already in progress' },
+];
 
 // Cold FSM transition table evaluated by l0.fsm_guard_transition (guards and refusals are rows).
 export const RECONNECT_GATE_TRANSITIONS: readonly ReconnectGateRow[] = [
@@ -90,44 +104,48 @@ export const RECONNECT_GATE_BACKOFF: readonly ReconnectGateBackoffRow[] = Object
 
 export interface ReconnectGateColdSlot {
   readonly transitions: readonly ReconnectGateRow[];
+  readonly transitionSpecs?: readonly ReconnectGateTransitionSpecRow[];
   readonly backoff: readonly ReconnectGateBackoffRow[];
 }
 
 export const RECONNECT_GATE_DEFAULT_COLD_SLOT: ReconnectGateColdSlot = Object.freeze({
   transitions: RECONNECT_GATE_TRANSITIONS,
+  transitionSpecs: RECONNECT_GATE_TRANSITION_SPECS,
   backoff: RECONNECT_GATE_BACKOFF,
 });
+
+interface ReconnectGateOutcomeWire {
+  readonly matched: boolean;
+  readonly refusedReason: string | null;
+  readonly memory: ReconnectGateMemory;
+  readonly action: ReconnectGateAction;
+  readonly delayMs: number;
+}
 
 export const RECONNECT_GATE_CHIPS: CompositeChip<
   ReconnectGateColdSlot,
   ReconnectGateRequest,
   ReconnectGatePlan
-> = bindTypedChips(
-  'shared.reconnect_gate.chips',
-  'reconnect_gate_request',
-  'reconnect_gate_plan',
-  [
-    chip<ReconnectGateColdSlot, ReconnectGateRequest, ReconnectGateEvaluation>(
-      'l0.fsm_guard_transition',
-      'reconnect_gate_request',
-      'reconnect_gate_evaluation',
-      'Pure',
-      (ctx, input) => l0FsmGuardTransition(ctx.transitions, input),
-    ),
-    chip<ReconnectGateColdSlot, ReconnectGateEvaluation, ReconnectGatePlan>(
-      'l0.retry_backoff_fold',
-      'reconnect_gate_evaluation',
-      'reconnect_gate_plan',
-      'Pure',
-      (ctx, evaluation) => ({
-        matched: evaluation.matched && evaluation.refusedReason === undefined,
-        refusedReason: evaluation.refusedReason,
-        memory: evaluation.memory,
-        ...l0RetryBackoffFold(ctx.backoff, { attempt: evaluation.memory.attempt }),
-      }),
-    ),
-  ],
-);
+> = {
+  run(slot, input): ReconnectGatePlan {
+    const outcome = evalNetworkWasm<{
+      transitionSpecs: readonly ReconnectGateTransitionSpecRow[];
+      backoff: readonly ReconnectGateBackoffRow[];
+      input: ReconnectGateRequest;
+    }, ReconnectGateOutcomeWire>('reconnect_gate_plan', {
+      transitionSpecs: slot.transitionSpecs ?? RECONNECT_GATE_TRANSITION_SPECS,
+      backoff: slot.backoff,
+      input,
+    });
+    return {
+      matched: outcome.matched,
+      refusedReason: outcome.refusedReason ?? undefined,
+      memory: outcome.memory,
+      action: outcome.action,
+      delayMs: outcome.delayMs,
+    };
+  },
+};
 
 // ---------------------------------------------------------------------------
 // 2. Keyframe recovery
@@ -178,6 +196,23 @@ export interface KeyframeRecoveryPlan {
   readonly delayMs: number;
 }
 
+export interface KeyframeRecoveryTransitionSpecRow {
+  readonly from: readonly KeyframeRecoveryState[];
+  readonly on: readonly KeyframeRecoveryEvent['type'][];
+  readonly to?: KeyframeRecoveryState;
+  readonly reduce?: 'reset' | 'increment';
+  readonly refuse?: string;
+}
+
+// Serialized cold transition specs consumed by the Rust circuit.
+export const KEYFRAME_RECOVERY_TRANSITION_SPECS: readonly KeyframeRecoveryTransitionSpecRow[] = [
+  { from: ['streaming'], on: ['frame-gap'], to: 'awaiting-keyframe', reduce: 'reset' },
+  { from: ['awaiting-keyframe'], on: ['recovery-timeout'], to: 'awaiting-keyframe', reduce: 'increment' },
+  { from: ['awaiting-keyframe'], on: ['keyframe-received'], to: 'streaming', reduce: 'reset' },
+  { from: ['streaming'], on: ['recovery-timeout', 'keyframe-received'], refuse: 'no keyframe recovery in progress' },
+  { from: ['awaiting-keyframe'], on: ['frame-gap'], refuse: 'keyframe recovery already in progress' },
+];
+
 // Cold FSM transition table evaluated by l0.fsm_guard_transition (guards and refusals are rows).
 export const KEYFRAME_RECOVERY_TRANSITIONS: readonly KeyframeRecoveryRow[] = [
   {
@@ -225,57 +260,47 @@ export const KEYFRAME_RECOVERY_COMMANDS: readonly KeyframeRecoveryCommandRow[] =
 
 export interface KeyframeRecoveryColdSlot {
   readonly transitions: readonly KeyframeRecoveryRow[];
+  readonly transitionSpecs?: readonly KeyframeRecoveryTransitionSpecRow[];
   readonly backoff: readonly KeyframeRecoveryBackoffRow[];
   readonly commands: readonly KeyframeRecoveryCommandRow[];
 }
 
 export const KEYFRAME_RECOVERY_DEFAULT_COLD_SLOT: KeyframeRecoveryColdSlot = Object.freeze({
   transitions: KEYFRAME_RECOVERY_TRANSITIONS,
+  transitionSpecs: KEYFRAME_RECOVERY_TRANSITION_SPECS,
   backoff: KEYFRAME_RECOVERY_BACKOFF,
   commands: KEYFRAME_RECOVERY_COMMANDS,
 });
+
+interface KeyframeRecoveryOutcomeWire {
+  readonly memory: KeyframeRecoveryMemory;
+  readonly refusedReason: string | null;
+  readonly command: KeyframeRecoveryCommand;
+  readonly delayMs: number;
+}
 
 export const KEYFRAME_RECOVERY_CHIPS: CompositeChip<
   KeyframeRecoveryColdSlot,
   KeyframeRecoveryRequest,
   KeyframeRecoveryPlan
-> = bindTypedChips(
-  'shared.keyframe_recovery.chips',
-  'keyframe_recovery_request',
-  'keyframe_recovery_plan',
-  [
-    chip<KeyframeRecoveryColdSlot, KeyframeRecoveryRequest, KeyframeRecoveryEvaluation>(
-      'l0.fsm_guard_transition',
-      'keyframe_recovery_request',
-      'keyframe_recovery_evaluation',
-      'Pure',
-      (ctx, input) => l0FsmGuardTransition(ctx.transitions, input),
-    ),
-    chip<KeyframeRecoveryColdSlot, KeyframeRecoveryEvaluation, KeyframeRecoveryFolded>(
-      'l0.retry_backoff_fold',
-      'keyframe_recovery_evaluation',
-      'keyframe_recovery_folded',
-      'Pure',
-      (ctx, evaluation) => ({
-        memory: evaluation.memory,
-        refusedReason: evaluation.refusedReason,
-        ...l0RetryBackoffFold(ctx.backoff, { attempt: evaluation.memory.attempt }),
-      }),
-    ),
-    chip<KeyframeRecoveryColdSlot, KeyframeRecoveryFolded, KeyframeRecoveryPlan>(
-      'l0.table_decide',
-      'keyframe_recovery_folded',
-      'keyframe_recovery_plan',
-      'Pure',
-      (ctx, folded) => ({
-        memory: folded.memory,
-        refusedReason: folded.refusedReason,
-        delayMs: folded.delayMs,
-        command: l0TableDecide(ctx.commands, {
-          state: folded.memory.state,
-          action: folded.action,
-        }).command,
-      }),
-    ),
-  ],
-);
+> = {
+  run(slot, input): KeyframeRecoveryPlan {
+    const outcome = evalNetworkWasm<{
+      transitionSpecs: readonly KeyframeRecoveryTransitionSpecRow[];
+      backoff: readonly KeyframeRecoveryBackoffRow[];
+      commands: readonly KeyframeRecoveryCommandRow[];
+      input: KeyframeRecoveryRequest;
+    }, KeyframeRecoveryOutcomeWire>('keyframe_recovery_plan', {
+      transitionSpecs: slot.transitionSpecs ?? KEYFRAME_RECOVERY_TRANSITION_SPECS,
+      backoff: slot.backoff,
+      commands: slot.commands,
+      input,
+    });
+    return {
+      memory: outcome.memory,
+      refusedReason: outcome.refusedReason ?? undefined,
+      command: outcome.command,
+      delayMs: outcome.delayMs,
+    };
+  },
+};

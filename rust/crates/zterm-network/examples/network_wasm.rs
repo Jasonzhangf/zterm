@@ -37,6 +37,10 @@ use zterm_network::client_route::{
     NetworkRouteEvalContext, NetworkRouteMemory, RankableTraversalCandidate,
 };
 use zterm_network::config::active_network_policy;
+use zterm_network::recovery_gate::{
+    recovery_keyframe_chips, recovery_reconnect_gate_chips, KeyframeRecoveryRequest,
+    ReconnectGateRequest, DEFAULT_RECOVERY_GATE_COLD_POLICY,
+};
 use zterm_network::recovery_policy::{
     recovery_filter_endpoints_chips, recovery_prepare_preflight_chips, recovery_resolve_outcome_chips,
     RecoveryFilterEndpointsRequest, RecoveryPreparePreflightRequest, RecoveryResolveOutcomeRequest,
@@ -1129,6 +1133,18 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             let req: ReportUploadRequest = parse(req)?;
             let out = network_diagnostics_report_upload_route_chips()
                 .run(&DEFAULT_NETWORK_DIAGNOSTICS_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "reconnect_gate_plan" => {
+            let req: ReconnectGateRequest = parse(req)?;
+            let out = recovery_reconnect_gate_chips()
+                .run(&DEFAULT_RECOVERY_GATE_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "keyframe_recovery_plan" => {
+            let req: KeyframeRecoveryRequest = parse(req)?;
+            let out = recovery_keyframe_chips()
+                .run(&DEFAULT_RECOVERY_GATE_COLD_POLICY, req)?;
             to_json(&out)
         }
         "route_health_is_expired" => {
