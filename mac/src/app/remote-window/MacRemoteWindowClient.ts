@@ -33,6 +33,9 @@ import {
   createReceiverPlayoutController,
   createReceiverStatsTracker,
   createRemoteWindowAbrState,
+  isAtlasSlotQuarterScaled,
+  normalizeHostStreamControlDescriptor,
+  type HostStreamControlDescriptor,
   createRpcTransactionTable,
   createStorageSchemaTable,
   decideRemoteWindowProfileApplyAction,
@@ -336,6 +339,7 @@ export interface MacRemoteWindowSessionSnapshot {
   activeTarget: RemoteWindowStreamTargetManifest | null;
   selectedTargets: RemoteWindowStreamTargetManifest[];
   tiledLayout: RemoteWindowTiledLayout | null;
+  atlasBounds: { w: number; h: number } | null;
   atlasLayoutRev: number;
   atlasExpanding: boolean;
   fullscreenAppNames: string[];
@@ -363,6 +367,7 @@ export interface MacRemoteWindowSessionSnapshot {
   encoderConflict: MacRemoteWindowEncoderConflictState | null;
   networkPriorityPrompt?: MacRemoteWindowNetworkPriorityPrompt | null;
   hostCapabilities?: readonly string[];
+  hostStreamControl?: HostStreamControlDescriptor | null;
 }
 export interface MacRemoteWindowTransportPort {
   sendRawJson: (message: unknown) => boolean;
@@ -542,6 +547,7 @@ export class MacRemoteWindowClient {
       activeTarget: null,
       selectedTargets: [],
       tiledLayout: null,
+      atlasBounds: null,
       atlasLayoutRev: 0,
       atlasExpanding: false,
       fullscreenAppNames: readFullscreenAppNames(),
@@ -620,6 +626,15 @@ export class MacRemoteWindowClient {
     }
     this.hostCapabilities = next;
     this.setSnapshot({ hostCapabilities: next });
+  }
+
+  setHostStreamControl(control?: HostStreamControlDescriptor | null) {
+    const normalized = control ? normalizeHostStreamControlDescriptor(control) : null;
+    const prev = this.snapshot.hostStreamControl ?? null;
+    if (prev?.digest === normalized?.digest && prev?.revision === normalized?.revision && Boolean(prev) === Boolean(normalized)) {
+      return;
+    }
+    this.setSnapshot({ hostStreamControl: normalized });
   }
 
   setPreferredTarget(
@@ -1151,8 +1166,9 @@ export class MacRemoteWindowClient {
           activeTarget: target,
           selectedTargets: isAppTarget ? [target] : [],
           tiledLayout: null,
-      atlasLayoutRev: 0,
-      atlasExpanding: false,
+          atlasBounds: null,
+          atlasLayoutRev: 0,
+          atlasExpanding: false,
           error: '',
         });
         this.recordHistory(
@@ -1164,6 +1180,7 @@ export class MacRemoteWindowClient {
     }
     const prevMediaStream = this.snapshot.mediaStream;
     const prevTiledLayout = this.snapshot.tiledLayout;
+    const prevAtlasBounds = this.snapshot.atlasBounds;
     const prevAtlasLayoutRev = this.snapshot.atlasLayoutRev;
     const preserveFrozenFrame = Boolean((options?.retry || options?.takeover) && prevMediaStream && !this.userStopped);
     this.stopStream(false, preserveFrozenFrame);
@@ -1187,6 +1204,7 @@ export class MacRemoteWindowClient {
       activeTarget: target,
       selectedTargets: nextSelectedTargets,
       tiledLayout: preserveFrozenFrame ? prevTiledLayout : null,
+      atlasBounds: preserveFrozenFrame ? prevAtlasBounds : null,
       atlasLayoutRev: preserveFrozenFrame ? prevAtlasLayoutRev : 0,
       atlasExpanding: false,
       streamId,
@@ -1585,11 +1603,30 @@ export class MacRemoteWindowClient {
       this.setSnapshot({ error: '当前串流没有匹配的窗口' });
       return;
     }
+    const prevActiveTarget = this.snapshot.activeTarget;
+    const atlasSlots = this.snapshot.tiledLayout?.slots ?? [];
+    const matchedSlot = atlasSlots.find((slot) =>
+      slot.targetId === targetId && slot.pid === pid && slot.windowId === windowId,
+    );
+    const instantUniformSwitch = Boolean(
+      matchedSlot
+      && !isAtlasSlotQuarterScaled(
+        atlasSlots.map((slot) => ({ width: slot.nw, height: slot.nh })),
+        { width: matchedSlot.nw, height: matchedSlot.nh },
+      ),
+    );
     this.inputPacketLane.clear();
     this.focusRpc.rejectAll('已选择其他窗口');
     const requestId = `mac-rw-focus-${Date.now()}-${this.inputSeq++}`;
     this.pendingFocusId = requestId;
-    if (this.snapshot.error) this.setSnapshot({ error: '' });
+    if (instantUniformSwitch) {
+      // Uniform native atlas already contains the target at full resolution; switch locally in 0ms.
+      writeRememberedStreamTarget(this.hostStorageKey, target);
+      this.setSnapshot({ activeTarget: target, error: '' });
+      this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+    } else if (this.snapshot.error) {
+      this.setSnapshot({ error: '' });
+    }
     try {
       await this.focusRpc.begin('focus', requestId, { sessionId: streamId, targetId, pid, windowId }, () => {
         if (!this.sendFocus(requestId, streamId, targetId, pid, windowId)) throw new Error('窗口焦点请求发送失败');
@@ -1597,7 +1634,10 @@ export class MacRemoteWindowClient {
     } catch (error) {
       if (this.pendingFocusId !== requestId) return;
       this.pendingFocusId = null;
-      this.setSnapshot({ error: error instanceof Error ? error.message : String(error) });
+      this.setSnapshot({
+        ...(instantUniformSwitch ? { activeTarget: prevActiveTarget } : {}),
+        error: error instanceof Error ? error.message : String(error),
+      });
       return;
     }
     if (this.pendingFocusId !== requestId) return;
@@ -1606,9 +1646,11 @@ export class MacRemoteWindowClient {
       this.setSnapshot({ error: '窗口布局已改变，请重新选择窗口' });
       return;
     }
-    writeRememberedStreamTarget(this.hostStorageKey, target);
-    this.setSnapshot({ activeTarget: target, selectedTargets: [target], error: '' });
-    this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+    if (!instantUniformSwitch) {
+      writeRememberedStreamTarget(this.hostStorageKey, target);
+      this.setSnapshot({ activeTarget: target, selectedTargets: [target], error: '' });
+      this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+    }
   }
   focusStreamTarget(targetId: string, pid: number, windowId: number) {
     const { streamId } = this.snapshot;
@@ -1837,6 +1879,10 @@ export class MacRemoteWindowClient {
         } else if (typeof stage?.atlasPrimarySecondaryScaling === 'boolean') {
           writeAtlasPrimarySecondaryScaling(stage.atlasPrimarySecondaryScaling);
         }
+        const liveControl = normalizeHostStreamControlDescriptor(typed.payload?.streamControl);
+        if (liveControl) {
+          this.setSnapshot({ hostStreamControl: liveControl });
+        }
       },
     },
     {
@@ -2048,6 +2094,10 @@ export class MacRemoteWindowClient {
         const offerRequestId = String(typed.payload?.requestId || '');
         const offer = typed.payload?.offer as RTCSessionDescriptionInit | undefined;
         const tiledLayout = (typed.payload as { tiledLayout?: RemoteWindowTiledLayout | null })?.tiledLayout ?? null;
+        const rawOfferAtlasBounds = (typed.payload as { atlasBounds?: { w?: number; h?: number } | null })?.atlasBounds;
+        const offerAtlasBounds = rawOfferAtlasBounds && Number(rawOfferAtlasBounds.w) > 0 && Number(rawOfferAtlasBounds.h) > 0
+          ? { w: Number(rawOfferAtlasBounds.w), h: Number(rawOfferAtlasBounds.h) }
+          : null;
         if (!streamId || streamId !== this.snapshot.streamId || !offer
           || this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') {
           return;
@@ -2057,7 +2107,7 @@ export class MacRemoteWindowClient {
           clearTimeout(this.offerWatchdogTimer);
           this.offerWatchdogTimer = null;
         }
-        this.setSnapshot({ tiledLayout });
+        this.setSnapshot({ tiledLayout, atlasBounds: tiledLayout ? offerAtlasBounds : null });
         try {
           if (this.standbyPc) {
             try { this.standbyPc.close(); } catch {}
@@ -2210,6 +2260,12 @@ export class MacRemoteWindowClient {
         const nextRev = Number(typed.payload?.layoutRev ?? this.snapshot.atlasLayoutRev);
         if (nextRev >= this.snapshot.atlasLayoutRev) {
           const nextTiledLayout = (typed.payload as { tiledLayout?: RemoteWindowTiledLayout | null } | undefined)?.tiledLayout ?? this.snapshot.tiledLayout;
+          const rawAtlasBounds = (typed.payload as { atlasBounds?: { w?: number; h?: number } | null } | undefined)?.atlasBounds;
+          const nextAtlasBounds = nextTiledLayout
+            ? (rawAtlasBounds && Number(rawAtlasBounds.w) > 0 && Number(rawAtlasBounds.h) > 0
+                ? { w: Number(rawAtlasBounds.w), h: Number(rawAtlasBounds.h) }
+                : this.snapshot.atlasBounds)
+            : null;
           const rawMembers = Array.isArray(typed.payload?.members)
             ? (typed.payload.members as RemoteWindowActiveEncoderGroupMember[])
             : [];
@@ -2235,6 +2291,7 @@ export class MacRemoteWindowClient {
                 ?? this.snapshot.activeTarget;
               this.setSnapshot({
                 tiledLayout: nextTiledLayout,
+                atlasBounds: nextAtlasBounds,
                 atlasLayoutRev: nextRev,
                 atlasExpanding: false,
                 selectedTargets: nextSelected,
@@ -2243,7 +2300,7 @@ export class MacRemoteWindowClient {
               return;
             }
           }
-          this.setSnapshot({ tiledLayout: nextTiledLayout, atlasLayoutRev: nextRev, atlasExpanding: false });
+          this.setSnapshot({ tiledLayout: nextTiledLayout, atlasBounds: nextAtlasBounds, atlasLayoutRev: nextRev, atlasExpanding: false });
         }
       },
     },

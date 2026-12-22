@@ -87,6 +87,7 @@ export interface UseRemoteWindowControlMessagesOptions {
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
   setStreamCapability: Dispatch<SetStateAction<RemoteWindowStreamCapabilityTelemetry | null>>;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
+  setAtlasTransitionPending?: Dispatch<SetStateAction<boolean>>;
   atlasTrackerRef?: MutableRefObject<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>;
   daemonStaticStageActiveRef?: MutableRefObject<boolean>;
   currentLockedTargetRef?: MutableRefObject<RemoteWindowStreamTargetManifest | null>;
@@ -239,6 +240,7 @@ export function useRemoteWindowControlMessages({
   setReceiverStartupTelemetry,
   setStreamCapability,
   setCanvasLayout,
+  setAtlasTransitionPending,
   atlasTrackerRef: externalAtlasTrackerRef,
   daemonStaticStageActiveRef,
   currentLockedTargetRef,
@@ -363,7 +365,7 @@ export function useRemoteWindowControlMessages({
           nextLayoutRev,
         });
         if (outcome.holdPrimaryFrame) {
-          setCanvasLayout(null);
+          setAtlasTransitionPending?.(true);
         }
         return;
       }
@@ -377,6 +379,7 @@ export function useRemoteWindowControlMessages({
         }
         if (!msg.payload.tiledLayout) {
           if (daemonStaticStageActiveRef) daemonStaticStageActiveRef.current = false;
+          setAtlasTransitionPending?.(false);
           setCanvasLayout(null);
           return;
         }
@@ -404,6 +407,7 @@ export function useRemoteWindowControlMessages({
           },
         );
         if (outcome.canvasLayout !== undefined) {
+          setAtlasTransitionPending?.(false);
           setCanvasLayout(outcome.canvasLayout);
           if (workspaceAtlasTargetIds?.length && outcome.canvasLayout) {
             const focusedSlot = outcome.canvasLayout.windows.find(
@@ -474,6 +478,7 @@ export function useRemoteWindowControlMessages({
             return;
           }
           atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
+          setAtlasTransitionPending?.(false);
           lastAtlasStreamIdRef.current = null;
           activeStreamIdRef.current = null;
           if (stoppedStreamId === activeCanvasStreamIdRef.current) {
@@ -584,6 +589,7 @@ export function useRemoteWindowControlMessages({
     rememberRemoteWindowCatalogTarget,
     resetQualityApplyState,
     atlasTrackerRef,
+    setAtlasTransitionPending,
     setCanvasLayout,
     setDualStreamSwitch,
     setOverviewMediaStream,

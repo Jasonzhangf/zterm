@@ -55,6 +55,7 @@ export * from './interaction/projection';
 export * from './terminal/gap-utils';
 export * from "./terminal/mac-terminal-view";
 export * from './remote-window/remote-window-semantics';
+export * from './remote-window/host-stream-control';
 export * from './remote-window/remote-window-abr';
 export * from './remote-window/remote-window-abr-chips';
 export * from './remote-window/zterm-network-wasm';

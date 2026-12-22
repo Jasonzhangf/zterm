@@ -3,7 +3,10 @@ import {
   ATLAS_VIEW_SWITCH_TRANSITIONS,
   applyAtlasViewSwitchEvent,
   createInitialAtlasViewMemory,
+  decideAtlasFrameCommitGate,
+  isAtlasSlotQuarterScaled,
   projectAtlasInputPoint,
+  projectTiledLayoutToCanvasLayout,
   resolveNearSquareGrid,
 } from './atlas-view-switch-fsm';
 import type { RemoteWindowTiledLayout } from '../connection/remote-window-protocol';
@@ -152,5 +155,160 @@ describe('atlas-view-switch-fsm & near-square packing', () => {
     expect(expanding.actions).toEqual([
       { kind: 'hold-primary-frame', nextLayoutRev: 2 },
     ]);
+  });
+
+  it('sets atlasBoundsKnown based on explicit atlasBounds in projectTiledLayoutToCanvasLayout', () => {
+    const withBounds = projectTiledLayoutToCanvasLayout(TWO_SLOT_LAYOUT, {
+      layoutGeneration: 3,
+      atlasBounds: { w: 1800, h: 1000 },
+      focusTargetId: 'app-window:1:10',
+    });
+    expect(withBounds?.atlasBoundsKnown).toBe(true);
+    expect(withBounds?.canvasSize).toEqual({ width: 1800, height: 1000 });
+
+    const withoutBounds = projectTiledLayoutToCanvasLayout(TWO_SLOT_LAYOUT, {
+      layoutGeneration: 3,
+      focusTargetId: 'app-window:1:10',
+    });
+    expect(withoutBounds?.atlasBoundsKnown).toBe(false);
+    expect(withoutBounds?.canvasSize).toEqual({ width: 10_000, height: 10_000 });
+  });
+
+  it('gates atlas frame commits cleanly across aspect mismatch, pending switch, and fresh frame checks', () => {
+    // 1800x2000 video vs 1800x1000 layout -> hold even if timed out
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 1800,
+      videoHeight: 2000,
+      layoutWidth: 1800,
+      layoutHeight: 1000,
+      atlasBoundsKnown: true,
+      switchPending: false,
+      awaitingFreshFrame: true,
+      hasFreshFrame: true,
+      freshFrameTimedOut: true,
+    })).toEqual({ action: 'hold-frozen-frame', reason: 'atlas-aspect-mismatch' });
+
+    // 1800x1000 video vs 1800x2000 layout -> hold
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 1800,
+      videoHeight: 1000,
+      layoutWidth: 1800,
+      layoutHeight: 2000,
+      atlasBoundsKnown: true,
+      switchPending: false,
+      awaitingFreshFrame: false,
+      hasFreshFrame: true,
+      freshFrameTimedOut: false,
+    })).toEqual({ action: 'hold-frozen-frame', reason: 'atlas-aspect-mismatch' });
+
+    // Uniformly scaled 900x500 video vs 1800x1000 layout -> paint
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 900,
+      videoHeight: 500,
+      layoutWidth: 1800,
+      layoutHeight: 1000,
+      atlasBoundsKnown: true,
+      switchPending: false,
+      awaitingFreshFrame: false,
+      hasFreshFrame: false,
+      freshFrameTimedOut: false,
+    })).toEqual({ action: 'paint-live-frame', reason: 'aligned-live-frame' });
+
+    // Synthetic 10000x10000 layout with atlasBoundsKnown=false -> paint
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 1920,
+      videoHeight: 1080,
+      layoutWidth: 10_000,
+      layoutHeight: 10_000,
+      atlasBoundsKnown: false,
+      switchPending: false,
+      awaitingFreshFrame: false,
+      hasFreshFrame: false,
+      freshFrameTimedOut: false,
+    })).toEqual({ action: 'paint-live-frame', reason: 'aligned-live-frame' });
+
+    // switchPending=true -> hold
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 1800,
+      videoHeight: 1000,
+      layoutWidth: 1800,
+      layoutHeight: 1000,
+      atlasBoundsKnown: true,
+      switchPending: true,
+      awaitingFreshFrame: false,
+      hasFreshFrame: true,
+      freshFrameTimedOut: false,
+    })).toEqual({ action: 'hold-frozen-frame', reason: 'switch-or-expansion-pending' });
+
+    // awaitingFreshFrame=true without fresh frame or timeout -> hold
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 1800,
+      videoHeight: 1000,
+      layoutWidth: 1800,
+      layoutHeight: 1000,
+      atlasBoundsKnown: true,
+      switchPending: false,
+      awaitingFreshFrame: true,
+      hasFreshFrame: false,
+      freshFrameTimedOut: false,
+    })).toEqual({ action: 'hold-frozen-frame', reason: 'awaiting-post-layout-frame' });
+
+    // freshFrame arrives -> paint
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 1800,
+      videoHeight: 1000,
+      layoutWidth: 1800,
+      layoutHeight: 1000,
+      atlasBoundsKnown: true,
+      switchPending: false,
+      awaitingFreshFrame: true,
+      hasFreshFrame: true,
+      freshFrameTimedOut: false,
+    })).toEqual({ action: 'paint-live-frame', reason: 'aligned-live-frame' });
+
+    // safety timeout elapses on static window -> paint
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 1800,
+      videoHeight: 1000,
+      layoutWidth: 1800,
+      layoutHeight: 1000,
+      atlasBoundsKnown: true,
+      switchPending: false,
+      awaitingFreshFrame: true,
+      hasFreshFrame: false,
+      freshFrameTimedOut: true,
+    })).toEqual({ action: 'paint-live-frame', reason: 'aligned-live-frame' });
+
+    // missing video dims -> hold
+    expect(decideAtlasFrameCommitGate({
+      videoWidth: 0,
+      videoHeight: 0,
+      layoutWidth: 1800,
+      layoutHeight: 1000,
+      atlasBoundsKnown: true,
+      switchPending: false,
+      awaitingFreshFrame: false,
+      hasFreshFrame: false,
+      freshFrameTimedOut: false,
+    })).toEqual({ action: 'hold-frozen-frame', reason: 'video-or-layout-dims-missing' });
+  });
+
+  it('classifies quarter-scaled secondary slots without flagging uniform native atlases', () => {
+    expect(isAtlasSlotQuarterScaled(
+      [{ width: 900, height: 1000 }, { width: 900, height: 1000 }],
+      { width: 900, height: 1000 },
+    )).toBe(false);
+    expect(isAtlasSlotQuarterScaled(
+      [{ width: 900, height: 1000 }, { width: 450, height: 500 }],
+      { width: 900, height: 1000 },
+    )).toBe(false);
+    expect(isAtlasSlotQuarterScaled(
+      [{ width: 900, height: 1000 }, { width: 450, height: 500 }],
+      { width: 450, height: 500 },
+    )).toBe(true);
+    expect(isAtlasSlotQuarterScaled(
+      [{ width: 0.5, height: 1 }],
+      { width: 0.25, height: 0.5 },
+    )).toBe(false);
   });
 });

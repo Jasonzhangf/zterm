@@ -5,6 +5,7 @@ import {
   buildRemoteWindowPreviewSlots,
   createDefaultRemoteAppLaunchShortcuts,
   createStorageSchemaTable,
+  decideAtlasFrameCommitGate,
   decideRow,
   decomposeAtlasBandwidthStrategy,
   extractCanonicalAppName,
@@ -26,12 +27,11 @@ import {
   readSelectedStageFontTier,
   readStageFontTierConfig,
   recordRemoteAppLaunchUse,
+  resolveHostStreamControlDescriptor,
   REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
-  REMOTE_WINDOW_QUALITY_PRESETS,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   removeRemoteAppLaunchShortcut,
   resolveAtlasBandwidthStrategySpec,
-  resolveAtlasStrategyFromAxes,
   resolveRemoteTiledViewerCropRect,
   upsertRemoteAppLaunchShortcut,
   validateVirtualDisplayDimensions,
@@ -47,6 +47,9 @@ import {
   type AtlasBandwidthStrategy,
   type BridgeSettings,
   type EditableHost,
+  type HostStreamControlDescriptor,
+  type HostStreamControlField,
+  type HostVirtualDisplayPreset,
   type RemoteAppLaunchShortcut,
   type RemoteWindowActiveEncoderGroup,
   type RemoteWindowDisplayMode,
@@ -67,11 +70,9 @@ import {
   type MacRemoteWindowTransportPort,
 } from './MacRemoteWindowClient';
 import {
-  MAC_RAIL_BITRATE_OPTIONS,
-  MAC_RAIL_FPS_OPTIONS,
-  MAC_RAIL_RESOLUTION_OPTIONS,
-} from '../../operators/mac-remote-rail-chips';
-import { resolveMacTopRightStreamConfigSpec } from '../operators/mac-pane-header-policy';
+  resolveMacPanelGroupMembershipAction,
+  resolveMacTopRightStreamConfigSpec,
+} from '../operators/mac-pane-header-policy';
 import {
   MacFloatingQuickBar,
 } from './MacFloatingQuickBar';
@@ -207,11 +208,13 @@ export interface MacPanelTargetMenuState {
   onChangeAtlasBandwidthStrategy?: (strategy: AtlasBandwidthStrategy) => void;
   isCombinedGroup?: boolean;
   hasVirtualDisplaySupport?: boolean;
-  virtualDisplayPresets?: readonly VirtualDisplayResolutionPreset[];
+  virtualDisplayPresets?: readonly (VirtualDisplayResolutionPreset | HostVirtualDisplayPreset)[];
   launchVirtualDisplay?: (width: number, height: number, adaptTargetId?: string) => void;
   editCurrentGroup?: () => void;
   canDetachStandalone?: boolean;
   onDetachStandalone?: () => void;
+  canRejoinCombinedGroup?: boolean;
+  onRejoinCombinedGroup?: () => void;
   selectDisplay: (display: RemoteWindowStreamTargetManifest) => void;
   selectAppTarget: (target: RemoteWindowStreamTargetManifest, merge?: boolean) => void;
   joinGroup: (group: RemoteWindowActiveEncoderGroup, focusTargetId?: string) => void;
@@ -328,7 +331,7 @@ interface MacRemoteWindowStageProps {
   preferredSelectedTargetIds?: readonly string[];
   preferredSelectedApps?: readonly MacRemoteStreamAppDescriptor[];
   thumbHostKey?: string;
-  hostEndpoint?: (Pick<EditableHost, 'bridgeHost' | 'bridgePort'> & { authToken?: string; hostCapabilities?: readonly string[] }) | null;
+  hostEndpoint?: (Pick<EditableHost, 'bridgeHost' | 'bridgePort'> & { authToken?: string; hostCapabilities?: readonly string[]; streamControl?: HostStreamControlDescriptor }) | null;
   preferBrowserTarget?: boolean;
   transport: MacRemoteWindowTransportPort | null;
   onReconnectTransport?: () => void;
@@ -352,6 +355,7 @@ interface MacRemoteWindowStageProps {
   ) => void;
   onOpenStandaloneAppPanels?: (apps: ReadonlyArray<{ targetId: string; title: string; appName?: string; appBundleId?: string }>) => void;
   onDetachPanelStandaloneApp?: (target: RemoteWindowStreamTargetManifest) => void;
+  onRejoinPanelCombinedGroup?: (target: RemoteWindowStreamTargetManifest) => void;
   onAssignPanelAppTarget?: (slot: MacRemoteTiledSlotProp) => void;
   onStreamSnapshot?: (info: PanelScreenshotStream) => void;
   onContentAspectRatioChange?: (dims: { width: number; height: number; source: 'video' | 'slot' | 'target' }) => void;
@@ -433,7 +437,7 @@ function buildSizedVirtualDisplayTarget(
   };
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, onRegisterDeliveryHandler, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, onRegisterDeliveryHandler, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
     ?? (preferBrowserTarget
       ? 'browser'
@@ -461,6 +465,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRootRef = useRef<HTMLDivElement | null>(null);
   const imeInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const streamConfigBtnRef = useRef<HTMLButtonElement | null>(null);
+  const inputCornerBtnRef = useRef<HTMLButtonElement | null>(null);
+  const displayMoverBtnRef = useRef<HTMLButtonElement | null>(null);
   const [screenMode, setScreenMode] = useState<'normal' | 'fullscreen' | 'immersive'>('normal');
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(false);
   const [syncedShortcuts, setSyncedShortcuts] = useState<SyncedRemoteWindowShortcutItem[] | undefined>(undefined);
@@ -658,6 +665,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     activeTarget: null,
     selectedTargets: [],
     tiledLayout: null,
+    atlasBounds: null,
     atlasLayoutRev: 0,
     atlasExpanding: false,
     fullscreenAppNames: [],
@@ -926,10 +934,12 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     };
   }, [embedded, open, persistKey, sourcePersistKey, transport]);
   const hostCapsSig = (hostEndpoint?.hostCapabilities ?? []).join('|');
+  const hostStreamControlSig = `${hostEndpoint?.streamControl?.digest ?? ''}:${hostEndpoint?.streamControl?.revision ?? 0}`;
   useEffect(() => {
     if (!sourcePersistKey) {
       clientRef.current?.setStreamSourceKind(effectiveSourceKind);
       clientRef.current?.setHostCapabilities(hostEndpointRef.current?.hostCapabilities);
+      clientRef.current?.setHostStreamControl(hostEndpointRef.current?.streamControl ?? null);
       clientRef.current?.setPreferredTarget(
         dedicatedTargetId,
         preferredSelectedTargetIds,
@@ -948,7 +958,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         })),
       );
     }
-  }, [effectiveSourceKind, hostCapsSig, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
+  }, [effectiveSourceKind, hostCapsSig, hostStreamControlSig, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
 
   const autoStartAttemptedKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1188,9 +1198,82 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       prevUrls = [];
     };
   }, [snapshot.phase, sameAppTiledSlotsSig]);
-  const viewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
+  const rawViewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null
     : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
+  const macAtlasBoundsKnown = Boolean(
+    snapshot.tiledLayout
+    && snapshot.atlasBounds
+    && snapshot.atlasBounds.w > 0
+    && snapshot.atlasBounds.h > 0,
+  );
+  const macAtlasHolding = Boolean(
+    !isLayoutPreview
+    && snapshot.tiledLayout
+    && (snapshot.atlasExpanding || macAtlasBoundsKnown)
+    && decideAtlasFrameCommitGate({
+      videoWidth: videoDims?.width ?? 0,
+      videoHeight: videoDims?.height ?? 0,
+      layoutWidth: snapshot.atlasBounds?.w ?? 0,
+      layoutHeight: snapshot.atlasBounds?.h ?? 0,
+      atlasBoundsKnown: macAtlasBoundsKnown,
+      switchPending: snapshot.atlasExpanding,
+      awaitingFreshFrame: false,
+      hasFreshFrame: true,
+      freshFrameTimedOut: false,
+    }).action === 'hold-frozen-frame',
+  );
+  const lastCommittedCropRectRef = useRef(rawViewerCropRect);
+  if (!snapshot.tiledLayout) {
+    lastCommittedCropRectRef.current = rawViewerCropRect;
+  } else if (!macAtlasHolding && rawViewerCropRect) {
+    lastCommittedCropRectRef.current = rawViewerCropRect;
+  }
+  const macFrozenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const macCachedFrameRef = useRef<{ canvas: HTMLCanvasElement; width: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!snapshot.tiledLayout) {
+      macCachedFrameRef.current = null;
+      return;
+    }
+    if (macAtlasHolding) {
+      const target = macFrozenCanvasRef.current;
+      const cached = macCachedFrameRef.current;
+      if (target && cached) {
+        if (target.width !== cached.width) target.width = cached.width;
+        if (target.height !== cached.height) target.height = cached.height;
+        const ctx = target.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, target.width, target.height);
+          ctx.drawImage(cached.canvas, 0, 0);
+        }
+      }
+      return;
+    }
+    const video = videoRef.current;
+    const crop = rawViewerCropRect;
+    if (!video || !crop || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      return;
+    }
+    const sx = Math.max(0, Math.round(crop.nx * video.videoWidth));
+    const sy = Math.max(0, Math.round(crop.ny * video.videoHeight));
+    const sw = Math.max(1, Math.round(crop.nw * video.videoWidth));
+    const sh = Math.max(1, Math.round(crop.nh * video.videoHeight));
+    const offscreen = macCachedFrameRef.current?.canvas ?? document.createElement('canvas');
+    if (offscreen.width !== sw) offscreen.width = sw;
+    if (offscreen.height !== sh) offscreen.height = sh;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return;
+    try {
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+      macCachedFrameRef.current = { canvas: offscreen, width: sw, height: sh };
+    } catch {
+      // Ignore cross-origin/transient draw errors while retaining previous clean snapshot.
+    }
+  }, [macAtlasHolding, rawViewerCropRect, snapshot.tiledLayout, videoDims]);
+  const viewerCropRect = macAtlasHolding
+    ? (lastCommittedCropRectRef.current ?? rawViewerCropRect)
+    : rawViewerCropRect;
   const isActual1to1 = isAppMode && appScaleMode === 'actual';
   const activeBounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
   const stageViewport = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
@@ -1258,9 +1341,48 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
 
   const onDetachPanelStandaloneAppRef = useRef(onDetachPanelStandaloneApp);
   onDetachPanelStandaloneAppRef.current = onDetachPanelStandaloneApp;
+  const onRejoinPanelCombinedGroupRef = useRef(onRejoinPanelCombinedGroup);
+  onRejoinPanelCombinedGroupRef.current = onRejoinPanelCombinedGroup;
   const onAssignPanelAppTargetRef = useRef(onAssignPanelAppTarget);
   onAssignPanelAppTargetRef.current = onAssignPanelAppTarget;
   const canDetachStandaloneFlag = Boolean(onDetachPanelStandaloneApp);
+  const canRejoinCombinedGroupFlag = Boolean(onRejoinPanelCombinedGroup);
+  const resolvedHostControl = resolveHostStreamControlDescriptor(
+    snapshot.hostStreamControl ?? null,
+    hostEndpoint?.streamControl ?? null,
+  );
+  const hostVirtualDisplayPresets = resolvedHostControl.status === 'host-authoritative'
+    ? (resolvedHostControl.descriptor?.virtualDisplayPresets ?? [])
+    : VIRTUAL_DISPLAY_RESOLUTION_PRESETS;
+  const rejoinTargetToHostGroup = (target: RemoteWindowStreamTargetManifest) => {
+    const readSurfaceSize = () => {
+      const rect = surfaceRef.current?.getBoundingClientRect();
+      return {
+        width: rect?.width && rect.width > 0 ? rect.width : 1920,
+        height: rect?.height && rect.height > 0 ? rect.height : 1080,
+      };
+    };
+    const existingAppGroup = snapshot.activeGroups.find((g) => g.kind === 'app-group') ?? null;
+    const merged: RemoteWindowStreamTargetManifest[] = [];
+    const seenIds = new Set<string>();
+    if (existingAppGroup) {
+      for (const member of existingAppGroup.members) {
+        const matched = snapshot.targets.find((t) => t.streamTargetId === member.targetId);
+        if (matched && !seenIds.has(matched.streamTargetId)) {
+          seenIds.add(matched.streamTargetId);
+          merged.push(matched);
+        }
+      }
+    }
+    if (!seenIds.has(target.streamTargetId)) {
+      merged.push(target);
+    }
+    const bounded = merged.slice(0, HOST_MAX_ATLAS_SLOTS);
+    clientRef.current?.setStreamSourceKind('group');
+    dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+    onRejoinPanelCombinedGroupRef.current?.(target);
+    clientRef.current?.selectStreamTargets(bounded, readSurfaceSize());
+  };
   useEffect(() => {
     if (!open) {
       onPanelTargetMenuStateChangeRef.current?.(null);
@@ -1290,12 +1412,15 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         (g) => g.kind === 'app-group' && g.members.some((m) => m.targetId === snapshot.activeTarget!.streamTargetId),
       )),
     );
-    const canDetachStandalone = Boolean(
-      snapshot.phase === 'streaming'
-      && snapshot.activeTarget
-      && canDetachStandaloneFlag
-      && (effectiveTiledSlots.length > 1 || Boolean(slotCrop)),
-    );
+    const membershipAction = resolveMacPanelGroupMembershipAction({
+      isStreaming: snapshot.phase === 'streaming',
+      isAppWindow: Boolean(snapshot.activeTarget && !isDesktopDisplayTarget(snapshot.activeTarget)),
+      isInCombinedGroup: effectiveTiledSlots.length > 1 || Boolean(slotCrop),
+      hasDetachHandler: canDetachStandaloneFlag,
+      hasRejoinHandler: canRejoinCombinedGroupFlag,
+    });
+    const canDetachStandalone = membershipAction.mode === 'detach';
+    const canRejoinCombinedGroup = membershipAction.mode === 'rejoin';
     const activeMatchedGroup = snapshot.activeTarget
       ? snapshot.activeGroups.find(
         (g) => g.kind === 'app-group' && g.members.some((m) => m.targetId === snapshot.activeTarget!.streamTargetId),
@@ -1308,7 +1433,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       activeGroups: snapshot.activeGroups,
       isCombinedGroup,
       hasVirtualDisplaySupport: Boolean(virtualTemplate),
-      virtualDisplayPresets: VIRTUAL_DISPLAY_RESOLUTION_PRESETS,
+      virtualDisplayPresets: hostVirtualDisplayPresets,
       launchVirtualDisplay: virtualTemplate
         ? (w: number, h: number, adaptTargetId?: string) => {
             if (validateVirtualDisplayDimensions(w, h)) return;
@@ -1317,7 +1442,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             writeSavedVirtualDisplayDimensions(w, h);
             dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
             lastTiledSigRef.current = '';
-            onTiledSlotsChangeRef.current?.([]);
             const adaptedApp = adaptTargetId
               ? appTargets.find((t) => t.streamTargetId === adaptTargetId) ?? null
               : null;
@@ -1356,10 +1480,13 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       onDetachStandalone: canDetachStandalone && snapshot.activeTarget
         ? () => onDetachPanelStandaloneAppRef.current?.(snapshot.activeTarget!)
         : undefined,
+      canRejoinCombinedGroup,
+      onRejoinCombinedGroup: canRejoinCombinedGroup && snapshot.activeTarget
+        ? () => rejoinTargetToHostGroup(snapshot.activeTarget!)
+        : undefined,
       selectDisplay: (display) => {
         dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
         lastTiledSigRef.current = '';
-        onTiledSlotsChangeRef.current?.([]);
         clientRef.current?.startStream(display, readSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
       },
       selectAppTarget: (target, merge = true) => {
@@ -1410,7 +1537,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           clientRef.current?.setStreamSourceKind('fullscreen');
           dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
           lastTiledSigRef.current = '';
-          onTiledSlotsChangeRef.current?.([]);
         } else {
           clientRef.current?.setStreamSourceKind('group');
           dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
@@ -1436,27 +1562,23 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         clientRef.current?.requestTargets();
       },
     });
-  }, [open, adjustKey, atlasStrategyState, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag]);
+  }, [open, adjustKey, atlasStrategyState, snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, snapshot.activeGroups, snapshot.phase, snapshot.qualityPreset, effectiveTiledSlots.length, slotCrop, canDetachStandaloneFlag, canRejoinCombinedGroupFlag, hostStreamControlSig]);
 
   useEffect(() => () => {
     onPanelTargetMenuStateChangeRef.current?.(null);
   }, []);
 
   const exitLayoutPreview = () => {
-    const restoreSlots = getSharedAppStreamModeState(adjustKey).returnState.slots;
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_LAYOUT_PREVIEW' });
     lastTiledSigRef.current = '';
-    onTiledSlotsChangeRef.current?.(restoreSlots);
   };
   const cancelAppPicker = () => {
     const prev = getSharedAppStreamModeState(adjustKey);
     if (prev.mode !== 'AppPickerOpen') return;
     const hadPreview = prev.previewSlots.length > 0;
-    const restoreSlots = prev.returnState.slots;
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'CANCEL_PICKER' });
     if (hadPreview) {
       lastTiledSigRef.current = '';
-      onTiledSlotsChangeRef.current?.(restoreSlots);
     }
   };
   const openAppPicker = () => {
@@ -1653,14 +1775,10 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     onStageFocusedChange: setStageFocused,
   });
   useEffect(() => {
-    if (!controlCenterOpen && !netStatsOpen && !appsMenuOpen) return undefined;
+    if (!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest?.(
-        '[data-testid="mac-remote-window-network-menu"],[data-testid="mac-remote-window-net-stats-card"],'
-        + '[data-testid="mac-remote-window-apps-menu"],[data-testid="mac-rail-apps-mode"],'
-        + '[data-testid="mac-rail-net-stats"],[data-testid="mac-rail-control-center"]',
-      )) {
+      if (target?.closest?.('[data-mac-stage-popover-root="true"]')) {
         return;
       }
       if (controlCenterOpen || netStatsOpen) {
@@ -1668,13 +1786,18 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       }
       if (appsMenuOpen) {
         cancelAppPicker();
+      }
+      if (activeCornerMenu) {
         setActiveCornerMenu(null);
+      }
+      if (displayMoverOpen) {
+        setDisplayMoverOpen(false);
       }
       setRailAnchorRect(null);
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [appsMenuOpen, controlCenterOpen, netStatsOpen]);
+  }, [activeCornerMenu, appsMenuOpen, controlCenterOpen, displayMoverOpen, netStatsOpen]);
 
   const activeDropTargetTitle = (
     slotCrop?.title
@@ -2369,9 +2492,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             {appsMenuOpen ? (
               <div
                 id="mac-stream-menu-target"
+                data-mac-stage-popover-root="true"
                 data-testid="mac-remote-window-apps-menu"
                 data-expand-direction="down"
                 onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 onWheelCapture={(e) => e.stopPropagation()}
                 onKeyDownCapture={(e) => e.stopPropagation()}
                 onKeyUpCapture={(e) => e.stopPropagation()}
@@ -3309,12 +3434,20 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 data-panel-cropped="true"
                 onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
                 onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                style={stageViewport.croppedVideoStyle}
+                style={macAtlasHolding ? { ...stageViewport.croppedVideoStyle, opacity: 0 } : stageViewport.croppedVideoStyle}
               />
+              {macAtlasHolding ? (
+                <canvas
+                  ref={macFrozenCanvasRef}
+                  data-testid="mac-atlas-frozen-overlay"
+                  aria-hidden="true"
+                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+                />
+              ) : null}
             </div>
           </div>
         ) : (
-          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
             <video
               ref={videoRef}
               autoPlay
@@ -3322,8 +3455,16 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               muted={Boolean(sourcePersistKey)}
               onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
               onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-              style={stageViewport.uncroppedVideoStyle}
+              style={macAtlasHolding ? { ...stageViewport.uncroppedVideoStyle, opacity: 0 } : stageViewport.uncroppedVideoStyle}
             />
+            {macAtlasHolding ? (
+              <canvas
+                ref={macFrozenCanvasRef}
+                data-testid="mac-atlas-frozen-overlay"
+                aria-hidden="true"
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', pointerEvents: 'none', zIndex: 2 }}
+              />
+            ) : null}
           </div>
         )}
         {isPanelAdjust ? (
@@ -4125,7 +4266,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }
           }}
         />
-        {/* Top-Right Corner: Stream Config (串流配置) driven by MAC_TOP_RIGHT_STREAM_CONFIG_RULES */}
+        {/* Top-Right Corner: Stream Config (串流配置) driven by Host streamControl schema */}
         {(() => {
           const matchedActiveGroup = snapshot.activeTarget
             ? snapshot.activeGroups.find(
@@ -4141,30 +4282,115 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           const configSpec = resolveMacTopRightStreamConfigSpec(
             isCombinedGroup ? 'combined-group' : 'single-stream',
           );
-          const axes = decomposeAtlasBandwidthStrategy(atlasStrategyState);
-          const applyStrategyAxes = (nextAxes: typeof axes) => {
-            const nextStrategy = resolveAtlasStrategyFromAxes(nextAxes);
-            const saved = writeAtlasBandwidthStrategy(nextStrategy);
-            const spec = resolveAtlasBandwidthStrategySpec(saved);
-            setAtlasStrategyState(saved);
-            writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
-            void clientRef.current?.requestStageFontScale(
-              stageFontTier,
-              readStageFontTierConfig(),
-              spec.primarySecondaryScaling,
-              saved,
-            );
+          const hostControlDescriptor = resolvedHostControl.descriptor;
+          const hostControlApplyTable: Readonly<Record<string, (rawValue: string) => void>> = {
+            atlasBandwidthStrategy: (rawValue) => {
+              const saved = writeAtlasBandwidthStrategy(rawValue as AtlasBandwidthStrategy);
+              const spec = resolveAtlasBandwidthStrategySpec(saved);
+              setAtlasStrategyState(saved);
+              writeAtlasPrimarySecondaryScaling(spec.primarySecondaryScaling);
+              void clientRef.current?.requestStageFontScale(
+                stageFontTier,
+                readStageFontTierConfig(),
+                spec.primarySecondaryScaling,
+                saved,
+              );
+            },
+            stageFontTier: (rawValue) => {
+              const tierId = rawValue as RemoteWindowStageFontTierId;
+              setStageFontTier(tierId);
+              writeSelectedStageFontTier(tierId);
+              const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
+              void clientRef.current?.requestStageFontScale(
+                tierId,
+                readStageFontTierConfig(),
+                spec.primarySecondaryScaling,
+                atlasStrategyState,
+              );
+            },
+            qualityPreset: (rawValue) => {
+              clientRef.current?.updateVideoOptions(
+                {
+                  qualityPreset: rawValue as RemoteWindowQualityPreset,
+                  maxBitrateBps: null,
+                  keyframeIntervalSec: null,
+                  preferredCodec: null,
+                },
+                getSurfaceSize(),
+              );
+            },
+            maxBitrateBps: (rawValue) => {
+              const val = Number(rawValue);
+              clientRef.current?.updateVideoOptions(
+                { maxBitrateBps: Number.isFinite(val) && val > 0 ? val : null },
+                getSurfaceSize(),
+              );
+            },
+            maxFrameRateFps: (rawValue) => {
+              const val = Number(rawValue);
+              if (Number.isFinite(val) && val > 0) {
+                clientRef.current?.updateVideoOptions(
+                  { maxFrameRateFps: val as MacRemoteWindowFpsOption },
+                  getSurfaceSize(),
+                );
+              }
+            },
+            resolutionMode: (rawValue) => {
+              clientRef.current?.updateVideoOptions(
+                { resolutionMode: rawValue as RemoteWindowResolutionMode },
+                getSurfaceSize(),
+              );
+            },
+            preferredCodec: (rawValue) => {
+              clientRef.current?.updateVideoOptions(
+                { preferredCodec: rawValue === 'preset' ? null : (rawValue as MacRemoteWindowCodecOption) },
+                getSurfaceSize(),
+              );
+            },
+            keyframeIntervalSec: (rawValue) => {
+              const val = Number(rawValue);
+              clientRef.current?.updateVideoOptions(
+                { keyframeIntervalSec: Number.isFinite(val) && val > 0 ? val : null },
+                getSurfaceSize(),
+              );
+            },
           };
-          const hevcSupported = Boolean(
-            snapshot.hostCapabilities?.some((cap) => cap.trim().toLowerCase() === 'codec:hevc'),
-          );
+          const hostControlValueTable: Readonly<Record<string, () => string>> = {
+            atlasBandwidthStrategy: () => atlasStrategyState,
+            stageFontTier: () => stageFontTier,
+            qualityPreset: () => snapshot.qualityPreset,
+            maxBitrateBps: () => String(snapshot.maxBitrateBps ?? 0),
+            maxFrameRateFps: () => String(snapshot.maxFrameRateFps),
+            resolutionMode: () => snapshot.resolutionMode,
+            preferredCodec: () => snapshot.preferredCodec ?? 'preset',
+            keyframeIntervalSec: () => String(snapshot.keyframeIntervalSec ?? 0),
+          };
+          const applyHostControlField = (field: HostStreamControlField, rawValue: string) => {
+            hostControlApplyTable[field.key]?.(rawValue);
+          };
+          const readLiveFieldValue = (field: HostStreamControlField): string => {
+            const reader = hostControlValueTable[field.key];
+            if (reader) return reader();
+            return field.currentValue === null || field.currentValue === undefined ? '' : String(field.currentValue);
+          };
+          const cfgRect = activeCornerMenu === 'view' ? streamConfigBtnRef.current?.getBoundingClientRect() : null;
+          const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+          const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+          const cfgWidth = 296;
+          const cfgFixedLeft = cfgRect ? Math.max(8, Math.min(cfgRect.right - cfgWidth, vw - cfgWidth - 8)) : undefined;
+          const cfgFixedTop = cfgRect ? Math.max(8, Math.min(cfgRect.bottom + 6, vh - 260)) : undefined;
+          const cfgMaxHeight = cfgFixedTop !== undefined ? Math.max(180, vh - cfgFixedTop - 12) : undefined;
           return (
             <div
               className="mac-remote-stage-corner mac-remote-stage-corner--top-right"
+              data-mac-stage-popover-root="true"
               data-testid="mac-stream-corner-top-right"
               data-expand-direction="down"
               role="group"
               aria-label="串流配置"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onWheelCapture={(e) => e.stopPropagation()}
             >
               {isPanelAdjust ? (
                 <button
@@ -4184,24 +4410,35 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 >退出全屏</button>
               ) : null}
               <button
+                ref={streamConfigBtnRef}
                 type="button"
                 className="mac-secondary-button mac-remote-stage-corner-entry"
+                data-mac-stage-popover-root="true"
                 data-testid="mac-stream-config-toggle"
                 aria-expanded={activeCornerMenu === 'view'}
                 aria-controls={activeCornerMenu === 'view' ? 'mac-stream-menu-config' : undefined}
-                onClick={() => toggleCornerMenu('view')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleCornerMenu('view');
+                }}
               >串流配置</button>
               {activeCornerMenu === 'view' ? (
                 <div
                   className="mac-remote-stage-menu"
                   id="mac-stream-menu-config"
+                  data-mac-stage-popover-root="true"
                   data-testid="mac-stream-menu-config"
                   data-config-scope={configSpec.scope}
                   role="region"
                   aria-label="串流配置"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
                   style={{
                     ...(activeCornerPlan.popoverStyle ?? undefined),
-                    width: 288,
+                    ...(cfgRect
+                      ? { position: 'fixed' as const, left: cfgFixedLeft, top: cfgFixedTop, right: 'auto', maxHeight: cfgMaxHeight, overflowY: 'auto' as const, zIndex: 1400 }
+                      : { zIndex: 1400 }),
+                    width: cfgWidth,
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 8,
@@ -4250,262 +4487,98 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     </div>
                   ) : null}
 
-                  {configSpec.showBandwidthAxes ? (
-                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 5, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
-                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>组合分辨率分配</div>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid="mac-config-scale-native"
-                          aria-pressed={!axes.secondaryQuarterScale}
-                          onClick={() => applyStrategyAxes({ ...axes, secondaryQuarterScale: false, dynamicWeakNetScale: false })}
-                          style={{ flex: 1, fontSize: 11, minHeight: 26, background: !axes.secondaryQuarterScale ? 'var(--shell-panelActive)' : undefined, color: !axes.secondaryQuarterScale ? 'var(--shell-panelActiveText)' : undefined }}
-                        >
-                          全部原分辨率
-                        </button>
-                        <button
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid="mac-config-scale-quarter"
-                          aria-pressed={axes.secondaryQuarterScale}
-                          onClick={() => applyStrategyAxes({ ...axes, secondaryQuarterScale: true })}
-                          style={{ flex: 1, fontSize: 11, minHeight: 26, background: axes.secondaryQuarterScale ? 'var(--shell-panelActive)' : undefined, color: axes.secondaryQuarterScale ? 'var(--shell-panelActiveText)' : undefined }}
-                        >
-                          辅助流 1/4 分辨率
-                        </button>
-                      </div>
-
-                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>组合帧率分配</div>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid="mac-config-fps-same"
-                          aria-pressed={!axes.secondaryLowFps}
-                          onClick={() => applyStrategyAxes({ ...axes, secondaryLowFps: false, dynamicWeakNetScale: false })}
-                          style={{ flex: 1, fontSize: 11, minHeight: 26, background: !axes.secondaryLowFps ? 'var(--shell-panelActive)' : undefined, color: !axes.secondaryLowFps ? 'var(--shell-panelActiveText)' : undefined }}
-                        >
-                          同帧率
-                        </button>
-                        <button
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid="mac-config-fps-throttle"
-                          aria-pressed={axes.secondaryLowFps}
-                          onClick={() => applyStrategyAxes({ ...axes, secondaryLowFps: true })}
-                          style={{ flex: 1, fontSize: 11, minHeight: 26, background: axes.secondaryLowFps ? 'var(--shell-panelActive)' : undefined, color: axes.secondaryLowFps ? 'var(--shell-panelActiveText)' : undefined }}
-                        >
-                          辅助流降帧率省带宽
-                        </button>
-                      </div>
-
-                      {configSpec.showDynamicWeakNetScale ? (
-                        <button
-                          type="button"
-                          className="mac-secondary-button"
-                          data-testid="mac-config-dynamic-scale"
-                          aria-pressed={axes.dynamicWeakNetScale}
-                          onClick={() => applyStrategyAxes({ ...axes, dynamicWeakNetScale: !axes.dynamicWeakNetScale })}
-                          style={{ width: '100%', fontSize: 11, minHeight: 26, background: axes.dynamicWeakNetScale ? 'var(--shell-panelActive)' : undefined, color: axes.dynamicWeakNetScale ? 'var(--shell-panelActiveText)' : undefined }}
-                        >
-                          {axes.dynamicWeakNetScale ? '✓ 弱网动态降分辨率（已开启）' : '弱网动态降分辨率'}
-                        </button>
+                  {resolvedHostControl.status !== 'host-authoritative' || !hostControlDescriptor ? (
+                    <div
+                      data-testid="mac-stream-config-awaiting-host"
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 1.45,
+                        color: 'var(--shell-panelMuted)',
+                        borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)',
+                        paddingTop: 8,
+                      }}
+                    >
+                      正在等待主机同步可配置项（请升级主机 daemon）
+                    </div>
+                  ) : (
+                    <>
+                      {configSpec.showBandwidthAxes && hostControlDescriptor.groupControls.length > 0 ? (
+                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>主机组合配置</div>
+                          {hostControlDescriptor.groupControls.map((field) => {
+                            const current = readLiveFieldValue(field);
+                            return (
+                              <label
+                                key={field.key}
+                                style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11 }}
+                              >
+                                <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>{field.label}</span>
+                                <select
+                                  aria-label={field.label}
+                                  data-testid={`mac-host-control-${field.key}`}
+                                  value={current}
+                                  onChange={(e) => applyHostControlField(field, e.target.value)}
+                                  style={{ fontSize: 11, padding: '3px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
+                                >
+                                  {field.options.map((opt) => (
+                                    <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            );
+                          })}
+                        </div>
                       ) : null}
-                    </div>
-                  ) : null}
 
-                  {configSpec.showFontTierSelector ? (
-                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 4, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
-                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--shell-panelMuted)' }}>组合字号档位</div>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => {
-                          const activeTier = stageFontTier === meta.id;
-                          return (
-                            <button
-                              key={meta.id}
-                              type="button"
-                              className="mac-secondary-button"
-                              data-testid={`mac-config-font-tier-${meta.id}`}
-                              aria-pressed={activeTier}
-                              onClick={() => {
-                                setStageFontTier(meta.id);
-                                writeSelectedStageFontTier(meta.id);
-                                const spec = resolveAtlasBandwidthStrategySpec(atlasStrategyState);
-                                void clientRef.current?.requestStageFontScale(
-                                  meta.id,
-                                  readStageFontTierConfig(),
-                                  spec.primarySecondaryScaling,
-                                  atlasStrategyState,
-                                );
-                              }}
-                              style={{
-                                flex: 1,
-                                fontSize: 11,
-                                minHeight: 26,
-                                background: activeTier ? 'var(--shell-panelActive)' : undefined,
-                                color: activeTier ? 'var(--shell-panelActiveText)' : undefined,
-                              }}
-                            >
-                              {meta.id === 'small' ? '小' : meta.id === 'medium' ? '中' : '大'}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {configSpec.showEncoderControls ? (
-                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10, color: 'var(--shell-panelMuted)' }}>
-                        <span style={{ fontWeight: 700 }}>编码与画质参数</span>
-                        <span data-testid="mac-stream-config-encoder-notice">{configSpec.encoderScopeNotice}</span>
-                      </div>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                        {(Object.keys(REMOTE_WINDOW_QUALITY_PRESETS) as RemoteWindowQualityPreset[]).map((presetKey) => (
-                          <button
-                            key={presetKey}
-                            type="button"
-                            className="mac-secondary-button"
-                            data-testid={`mac-config-quality-${presetKey}`}
-                            onClick={() =>
-                              clientRef.current?.updateVideoOptions(
-                                {
-                                  qualityPreset: presetKey,
-                                  maxBitrateBps: null,
-                                  keyframeIntervalSec: null,
-                                  preferredCodec: null,
-                                  maxFrameRateFps: REMOTE_WINDOW_QUALITY_PRESETS[presetKey].targetFps as MacRemoteWindowFpsOption,
-                                },
-                                getSurfaceSize(),
-                              )
-                            }
-                            style={{
-                              fontSize: 11,
-                              minHeight: 24,
-                              padding: '2px 7px',
-                              background: snapshot.qualityPreset === presetKey ? 'var(--shell-panelActive)' : undefined,
-                              color: snapshot.qualityPreset === presetKey ? 'var(--shell-panelActiveText)' : undefined,
-                            }}
-                          >
-                            {REMOTE_WINDOW_QUALITY_PRESETS[presetKey].label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
-                        <span>码率上限</span>
-                        <select
-                          aria-label="码率上限"
-                          value={snapshot.maxBitrateBps ?? 0}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            clientRef.current?.updateVideoOptions({ maxBitrateBps: val > 0 ? val : null }, getSurfaceSize());
-                          }}
-                          style={{ fontSize: 11, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
-                        >
-                          {MAC_RAIL_BITRATE_OPTIONS.map(([bps, label]) => (
-                            <option key={bps} value={bps}>{label}</option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
-                        <span>帧率上限</span>
-                        <select
-                          aria-label="帧率上限"
-                          value={snapshot.maxFrameRateFps}
-                          onChange={(e) =>
-                            clientRef.current?.updateVideoOptions(
-                              { maxFrameRateFps: Number(e.target.value) as MacRemoteWindowFpsOption },
-                              getSurfaceSize(),
-                            )
-                          }
-                          style={{ fontSize: 11, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
-                        >
-                          {MAC_RAIL_FPS_OPTIONS.map((fps) => (
-                            <option key={fps} value={fps}>{fps} fps</option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
-                        <span>分辨率锁定</span>
-                        <select
-                          aria-label="分辨率锁定"
-                          value={snapshot.resolutionMode}
-                          onChange={(e) =>
-                            clientRef.current?.updateVideoOptions(
-                              { resolutionMode: e.target.value as RemoteWindowResolutionMode },
-                              getSurfaceSize(),
-                            )
-                          }
-                          style={{ fontSize: 11, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
-                        >
-                          {MAC_RAIL_RESOLUTION_OPTIONS.map(([mode, label]) => (
-                            <option key={mode} value={mode}>{label}</option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
-                        <span>编码器</span>
-                        <select
-                          aria-label="编码器"
-                          value={snapshot.preferredCodec ?? 'preset'}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            clientRef.current?.updateVideoOptions(
-                              { preferredCodec: val === 'preset' ? null : (val as MacRemoteWindowCodecOption) },
-                              getSurfaceSize(),
+                      {configSpec.showEncoderControls && hostControlDescriptor.streamControls.length > 0 ? (
+                        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+                            <span style={{ fontWeight: 700 }}>主机编码与画质参数</span>
+                            <span data-testid="mac-stream-config-encoder-notice">{configSpec.encoderScopeNotice}</span>
+                          </div>
+                          {hostControlDescriptor.streamControls.map((field) => {
+                            const current = readLiveFieldValue(field);
+                            return (
+                              <label
+                                key={field.key}
+                                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}
+                              >
+                                <span>{field.label}</span>
+                                <select
+                                  aria-label={field.label}
+                                  data-testid={`mac-host-control-${field.key}`}
+                                  value={current}
+                                  onChange={(e) => applyHostControlField(field, e.target.value)}
+                                  style={{ fontSize: 11, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
+                                >
+                                  {field.options.map((opt) => (
+                                    <option key={opt.value} value={opt.value} disabled={opt.disabled}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
                             );
-                          }}
-                          style={{ fontSize: 11, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
-                        >
-                          <option value="preset">跟随预设</option>
-                          <option value="h264">H.264</option>
-                          <option value="hevc" disabled={!hevcSupported}>
-                            {hevcSupported ? 'H.265 / HEVC' : 'H.265（主机未支持）'}
-                          </option>
-                        </select>
-                      </label>
+                          })}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
 
-                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
-                        <span>GOP 间隔</span>
-                        <select
-                          aria-label="GOP 间隔"
-                          value={snapshot.keyframeIntervalSec ?? 0}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            clientRef.current?.updateVideoOptions(
-                              { keyframeIntervalSec: val > 0 ? val : null },
-                              getSurfaceSize(),
-                            );
-                          }}
-                          style={{ fontSize: 11, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)' }}
-                        >
-                          <option value={0}>跟随预设</option>
-                          <option value={4}>4 秒</option>
-                          <option value={6}>6 秒</option>
-                          <option value={8}>8 秒</option>
-                        </select>
-                      </label>
-
-                      <MacStreamPlaybackControls
-                        phase={snapshot.phase}
-                        streamId={snapshot.streamId}
-                        hasActiveTarget={Boolean(snapshot.activeTarget)}
-                        error={snapshot.error}
-                        onStopStream={() => clientRef.current?.stopStream()}
-                        onStartStream={() => {
-                          if (snapshot.activeTarget) {
-                            clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
-                          }
-                        }}
-                      />
-                    </div>
-                  ) : null}
+                  <MacStreamPlaybackControls
+                    phase={snapshot.phase}
+                    streamId={snapshot.streamId}
+                    hasActiveTarget={Boolean(snapshot.activeTarget)}
+                    error={snapshot.error}
+                    onStopStream={() => clientRef.current?.stopStream()}
+                    onStartStream={() => {
+                      if (snapshot.activeTarget) {
+                        clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
+                      }
+                    }}
+                  />
 
                   <div style={{ width: '100%', display: 'flex', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)', paddingTop: 6 }}>
                     <button
@@ -4545,13 +4618,15 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           }
           topLeftExtra={(() => {
             const showSameAppThumbs = snapshot.phase === 'streaming' && sameAppTiledSlots.length >= 2;
-            const showDetachStandalone = Boolean(
-              snapshot.phase === 'streaming'
-              && snapshot.activeTarget
-              && onDetachPanelStandaloneApp
-              && (effectiveTiledSlots.length > 1 || Boolean(slotCrop)),
-            );
-            if (!showSameAppThumbs && !showDetachStandalone) return null;
+            const membershipAction = resolveMacPanelGroupMembershipAction({
+              isStreaming: snapshot.phase === 'streaming',
+              isAppWindow: Boolean(snapshot.activeTarget && !isDesktopDisplayTarget(snapshot.activeTarget)),
+              isInCombinedGroup: effectiveTiledSlots.length > 1 || Boolean(slotCrop),
+              hasDetachHandler: Boolean(onDetachPanelStandaloneApp),
+              hasRejoinHandler: Boolean(onRejoinPanelCombinedGroup),
+            });
+            const showMembershipBtn = membershipAction.mode !== 'none' && Boolean(snapshot.activeTarget);
+            if (!showSameAppThumbs && !showMembershipBtn) return null;
             return (
               <div
                 data-testid={showSameAppThumbs ? 'mac-same-app-window-thumbs' : 'mac-pane-detach-capsule'}
@@ -4605,13 +4680,13 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     </button>
                   );
                 }) : null}
-                {showDetachStandalone && snapshot.activeTarget && onDetachPanelStandaloneApp ? (
+                {membershipAction.mode === 'detach' && snapshot.activeTarget && onDetachPanelStandaloneApp ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-pane-detach-standalone"
                     aria-label="独立当前窗口（不受主清从缩限制）"
-                    title="独立为单独串流（不受主清从缩限制）"
+                    title={membershipAction.tooltip}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (snapshot.activeTarget) {
@@ -4619,7 +4694,23 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                       }
                     }}
                   >
-                    独立
+                    {membershipAction.label}
+                  </button>
+                ) : membershipAction.mode === 'rejoin' && snapshot.activeTarget && onRejoinPanelCombinedGroup ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-pane-rejoin-group"
+                    aria-label="加回主机组合"
+                    title={membershipAction.tooltip}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (snapshot.activeTarget) {
+                        rejoinTargetToHostGroup(snapshot.activeTarget);
+                      }
+                    }}
+                  >
+                    {membershipAction.label}
                   </button>
                 ) : null}
               </div>
@@ -4641,15 +4732,49 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               }
               setDisplayMoverOpen(false);
             };
+            const inputRect = activeCornerMenu === 'input' ? inputCornerBtnRef.current?.getBoundingClientRect() : null;
+            const moverRect = showMover && displayMoverOpen ? displayMoverBtnRef.current?.getBoundingClientRect() : null;
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+            const inputWidth = 320;
+            const inputFixedStyle = inputRect
+              ? {
+                  position: 'fixed' as const,
+                  left: Math.max(8, Math.min(inputRect.right - inputWidth, vw - inputWidth - 8)),
+                  bottom: Math.max(8, vh - inputRect.top + 6),
+                  right: 'auto',
+                  top: 'auto',
+                  width: inputWidth,
+                  maxHeight: Math.max(160, inputRect.top - 14),
+                  overflowY: 'auto' as const,
+                  zIndex: 1400,
+                }
+              : { zIndex: 1400 };
+            const moverWidth = 272;
+            const moverFixedStyle = moverRect
+              ? {
+                  position: 'fixed' as const,
+                  left: Math.max(8, Math.min(moverRect.right - moverWidth, vw - moverWidth - 8)),
+                  bottom: Math.max(8, vh - moverRect.top + 6),
+                  right: 'auto',
+                  width: moverWidth,
+                  maxHeight: Math.max(160, Math.min(320, moverRect.top - 14)),
+                  overflowY: 'auto' as const,
+                  zIndex: 1400,
+                }
+              : { bottom: 'calc(100% + 6px)', right: 0, width: moverWidth, maxHeight: 320, overflowY: 'auto' as const, zIndex: 1400 };
             return (
               <>
                 {showMover ? (
                   <button
+                    ref={displayMoverBtnRef}
                     type="button"
                     className="mac-secondary-button"
+                    data-mac-stage-popover-root="true"
                     data-testid="mac-display-app-mover-btn"
                     aria-expanded={displayMoverOpen}
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setActiveCornerMenu(null);
                       setDisplayMoverOpen((prev) => {
                         const next = !prev;
@@ -4662,12 +4787,17 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                   </button>
                 ) : null}
                 <button
+                  ref={inputCornerBtnRef}
                   type="button"
                   className="mac-secondary-button"
+                  data-mac-stage-popover-root="true"
                   data-testid="mac-corner-input-toggle"
                   aria-expanded={activeCornerMenu === 'input'}
                   title="展开快捷按键、剪贴板与快传面板"
-                  onClick={() => toggleCornerMenu('input')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleCornerMenu('input');
+                  }}
                 >
                   <span>按键</span>
                 </button>
@@ -4683,8 +4813,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 {showMover && displayMoverOpen ? (
                   <div
                     className="mac-remote-stage-menu"
+                    data-mac-stage-popover-root="true"
                     data-testid="mac-display-app-mover-panel"
-                    style={{ bottom: 'calc(100% + 6px)', right: 0, width: 272, maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    style={{ ...moverFixedStyle, display: 'flex', flexDirection: 'column', gap: 6, padding: 10 }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
                       <span style={{ fontSize: 12, fontWeight: 700 }}>{moverMode.panelTitle}</span>
@@ -4717,10 +4850,13 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 {activeCornerMenu === 'input' ? (
                   <div
                     className="mac-remote-stage-menu"
+                    data-mac-stage-popover-root="true"
                     data-testid="mac-corner-input-popover"
                     role="region"
                     aria-label="输入与剪贴板面板"
-                    style={activeCornerPlan.popoverStyle ?? undefined}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    style={{ ...(activeCornerPlan.popoverStyle ?? undefined), ...inputFixedStyle }}
                   >
                     <div style={{ display: 'flex', width: '100%', gap: 4, borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingBottom: 6 }}>
                       {([

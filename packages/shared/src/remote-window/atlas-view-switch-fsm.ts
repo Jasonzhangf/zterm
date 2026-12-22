@@ -1,4 +1,5 @@
 import {
+  decideRow,
   evaluateFsmTable,
   type FsmTransitionRow,
 } from '../fsm/table-engine';
@@ -117,6 +118,26 @@ export function isTargetInAtlasLayout(
 ): boolean {
   if (!layout || !targetId) return false;
   return layout.slots.some((s) => s.targetId === targetId);
+}
+
+/**
+ * True only when the target slot is significantly smaller than the largest slot
+ * in a multi-window atlas (e.g. a 1/4-scale secondary tile in PrimaryPlusQuarter).
+ * Uniform-resolution atlases always return false so switching stays 0ms local.
+ */
+export function isAtlasSlotQuarterScaled(
+  slots: ReadonlyArray<{ readonly width: number; readonly height: number }>,
+  target: { readonly width: number; readonly height: number } | null | undefined,
+): boolean {
+  if (!target || slots.length < 2) return false;
+  let maxW = 0;
+  let maxH = 0;
+  for (const slot of slots) {
+    if (slot.width > maxW) maxW = slot.width;
+    if (slot.height > maxH) maxH = slot.height;
+  }
+  if (maxW <= 0 || maxH <= 0) return false;
+  return target.width < maxW * 0.75 || target.height < maxH * 0.75;
 }
 
 export function createInitialAtlasViewMemory(): AtlasViewMemory {
@@ -281,6 +302,11 @@ export function projectTiledLayoutToCanvasLayout(
   if (effectiveSlots.length < 2 && !hasSubFrameCrop) {
     return null;
   }
+  const atlasBoundsKnown = Boolean(
+    options?.atlasBounds
+    && options.atlasBounds.w > 0
+    && options.atlasBounds.h > 0,
+  );
   const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
   const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
   const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
@@ -289,6 +315,7 @@ export function projectTiledLayoutToCanvasLayout(
   return {
     version: 1,
     layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
+    atlasBoundsKnown,
     canvasSize: { width: canvasW, height: canvasH },
     focusTargetId: resolvedFocusId,
     windows: effectiveSlots.map((slot, idx) => {
@@ -305,6 +332,81 @@ export function projectTiledLayoutToCanvasLayout(
         zIndex: idx,
       };
     }),
+  };
+}
+
+export const ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE = 0.08;
+export const ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS = 1200;
+
+export type AtlasFrameCommitGateReason =
+  | 'video-or-layout-dims-missing'
+  | 'atlas-aspect-mismatch'
+  | 'switch-or-expansion-pending'
+  | 'awaiting-post-layout-frame'
+  | 'aligned-live-frame';
+
+export interface AtlasFrameCommitGateInput {
+  readonly videoWidth: number;
+  readonly videoHeight: number;
+  readonly layoutWidth: number;
+  readonly layoutHeight: number;
+  readonly atlasBoundsKnown: boolean;
+  readonly switchPending: boolean;
+  readonly awaitingFreshFrame: boolean;
+  readonly hasFreshFrame: boolean;
+  readonly freshFrameTimedOut: boolean;
+  readonly aspectTolerance?: number;
+}
+
+export interface AtlasFrameCommitGateDecision {
+  readonly action: 'hold-frozen-frame' | 'paint-live-frame';
+  readonly reason: AtlasFrameCommitGateReason;
+}
+
+export interface AtlasFrameCommitGateRow {
+  readonly dimsReady: boolean;
+  readonly aspectAligned?: boolean;
+  readonly transitionBlocked?: boolean;
+  readonly freshFrameSatisfied?: boolean;
+  readonly action: 'hold-frozen-frame' | 'paint-live-frame';
+  readonly reason: AtlasFrameCommitGateReason;
+}
+
+// @table:decisions object=AtlasViewSwitch module=atlas-view-switch-fsm
+export const ATLAS_FRAME_COMMIT_GATE_TABLE: readonly AtlasFrameCommitGateRow[] = Object.freeze([
+  { dimsReady: false, action: 'hold-frozen-frame', reason: 'video-or-layout-dims-missing' },
+  { dimsReady: true, aspectAligned: false, action: 'hold-frozen-frame', reason: 'atlas-aspect-mismatch' },
+  { dimsReady: true, aspectAligned: true, transitionBlocked: true, action: 'hold-frozen-frame', reason: 'switch-or-expansion-pending' },
+  { dimsReady: true, aspectAligned: true, transitionBlocked: false, freshFrameSatisfied: false, action: 'hold-frozen-frame', reason: 'awaiting-post-layout-frame' },
+  { dimsReady: true, aspectAligned: true, transitionBlocked: false, freshFrameSatisfied: true, action: 'paint-live-frame', reason: 'aligned-live-frame' },
+]);
+
+export function decideAtlasFrameCommitGate(
+  input: AtlasFrameCommitGateInput,
+): AtlasFrameCommitGateDecision {
+  const tolerance = input.aspectTolerance ?? ATLAS_FRAME_COMMIT_GATE_DEFAULT_ASPECT_TOLERANCE;
+  const dimsReady = input.videoWidth > 0
+    && input.videoHeight > 0
+    && input.layoutWidth > 0
+    && input.layoutHeight > 0;
+  const aspectAligned = !input.atlasBoundsKnown || (
+    dimsReady
+    && Math.abs((input.videoWidth / input.videoHeight) / (input.layoutWidth / input.layoutHeight) - 1) <= tolerance
+  );
+  const transitionBlocked = input.switchPending;
+  const freshFrameSatisfied = !input.awaitingFreshFrame
+    || input.hasFreshFrame
+    || input.freshFrameTimedOut;
+
+  const row = decideRow(ATLAS_FRAME_COMMIT_GATE_TABLE, (candidate) => (
+    candidate.dimsReady === dimsReady
+    && (candidate.aspectAligned === undefined || candidate.aspectAligned === aspectAligned)
+    && (candidate.transitionBlocked === undefined || candidate.transitionBlocked === transitionBlocked)
+    && (candidate.freshFrameSatisfied === undefined || candidate.freshFrameSatisfied === freshFrameSatisfied)
+  ));
+  return {
+    action: row.action,
+    reason: row.reason,
   };
 }
 

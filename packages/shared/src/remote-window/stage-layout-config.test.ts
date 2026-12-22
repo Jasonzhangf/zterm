@@ -96,7 +96,7 @@ describe('remote-window stage font tier config (small 1.0x / medium 0.8x / large
 
 describe('atlas bandwidth strategy table', () => {
   it('defines uniform-native plus 4 orthogonal/weak-net bandwidth/fps/resolution strategies', () => {
-    expect(DEFAULT_ATLAS_BANDWIDTH_STRATEGY).toBe('uniform-native');
+    expect(DEFAULT_ATLAS_BANDWIDTH_STRATEGY).toBe('primary-high-fps');
     expect(ATLAS_BANDWIDTH_STRATEGY_RULES.map((r) => r.strategy)).toEqual([
       'uniform-native',
       'primary-quarter',
@@ -133,7 +133,7 @@ describe('atlas bandwidth strategy table', () => {
       minDynamicScalePct: 50,
     });
     expect(normalizeAtlasBandwidthStrategy(undefined, true)).toBe('primary-quarter');
-    expect(normalizeAtlasBandwidthStrategy(undefined, false)).toBe('uniform-native');
+    expect(normalizeAtlasBandwidthStrategy(undefined, false)).toBe('primary-high-fps');
     expect(normalizeAtlasBandwidthStrategy('primary_plus_quarter')).toBe('primary-quarter');
     expect(normalizeAtlasBandwidthStrategy('quarter-low-fps')).toBe('primary-quarter-low-fps');
     expect(normalizeAtlasBandwidthStrategy('dynamic-scale')).toBe('extreme-dynamic-scale');

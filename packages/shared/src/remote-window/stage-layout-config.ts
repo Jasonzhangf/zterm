@@ -121,7 +121,7 @@ export interface AtlasBandwidthStrategyRule {
   readonly minDynamicScalePct: number;
 }
 
-export const DEFAULT_ATLAS_BANDWIDTH_STRATEGY: AtlasBandwidthStrategy = 'uniform-native';
+export const DEFAULT_ATLAS_BANDWIDTH_STRATEGY: AtlasBandwidthStrategy = 'primary-high-fps';
 
 // @table:decisions object=AtlasBandwidthStrategyPolicy module=stage_layout_config
 export const ATLAS_BANDWIDTH_STRATEGY_RULES: readonly AtlasBandwidthStrategyRule[] = Object.freeze([

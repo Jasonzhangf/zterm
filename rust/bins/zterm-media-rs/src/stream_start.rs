@@ -2068,7 +2068,7 @@ async fn downgrade_shared_group_to_h264(
         let atlas_strategy = state
             .desktop_stage
             .lock()
-            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
                 g.font_tier_config().atlas_bandwidth_strategy
             });
         let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
@@ -2150,7 +2150,7 @@ pub(crate) async fn reconcile_atlas_packing_mode(
     let atlas_strategy = state
         .desktop_stage
         .lock()
-        .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+        .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
             g.font_tier_config().atlas_bandwidth_strategy
         });
     let atlas_spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
@@ -2292,7 +2292,7 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         let atlas_strategy = state
             .desktop_stage
             .lock()
-            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
                 g.font_tier_config().atlas_bandwidth_strategy
             });
         let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
@@ -2604,7 +2604,7 @@ pub(crate) async fn refresh_atlas_layout_after_bounds_change(
         let atlas_strategy = state
             .desktop_stage
             .lock()
-            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
                 g.font_tier_config().atlas_bandwidth_strategy
             });
         let spec = crate::workspace_atlas::resolve_atlas_bandwidth_strategy(atlas_strategy);
@@ -4269,7 +4269,7 @@ pub(crate) async fn handle_start_v2(
                         let atlas_strategy = state
                             .desktop_stage
                             .lock()
-                            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryQuarter, |g| {
+                            .map_or(crate::workspace_atlas::AtlasBandwidthStrategy::PrimaryHighFps, |g| {
                                 g.font_tier_config().atlas_bandwidth_strategy
                             });
                         let initial_packing_mode = crate::workspace_atlas::decide_atlas_packing_mode_for_strategy(

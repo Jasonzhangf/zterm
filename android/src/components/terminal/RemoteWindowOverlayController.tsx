@@ -3,7 +3,7 @@ import {
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
 } from './remote-window-overlay-projection-policy';
-import { haveGroupMembersChanged, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
+import { haveGroupMembersChanged, isAtlasSlotQuarterScaled, isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowActiveEncoderGroup, type RemoteWindowActiveEncoderGroupMember, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -257,6 +257,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     state.phase === 'targetLocked' ? state.streamId ?? null : null);
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
   const [canvasLayout, setCanvasLayout] = useState<RemoteWindowCanvasLayoutV1 | null>(null);
+  const [atlasTransitionPending, setAtlasTransitionPending] = useState(false), [atlasCanvasHolding, setAtlasCanvasHolding] = useState(false);
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
   if (!atlasTrackerRef.current) {
     atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
@@ -697,6 +698,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setReceiverStartupTelemetry(null);
     setStreamCapability(null);
     setCanvasLayout(null);
+    setAtlasTransitionPending(false); setAtlasCanvasHolding(false);
     daemonStaticStageActiveRef.current = false;
     clearCompositeThumbCanvases();
     setFloatingOffset({ x: 0, y: 0 });
@@ -920,22 +922,18 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   };
   handleCanvasProjectionErrorRef.current = handleCanvasProjectionError;
 
+  const targetSlotQuarterScaled = Boolean(compositeLayout && isAtlasSlotQuarterScaled(compositeLayout.windows, focusedWindowSlot));
+  const atlasSwitchHoldPending = Boolean(workspaceAtlasTargets && (atlasTransitionPending || (focusPending && targetSlotQuarterScaled)));
   useRemoteWindowCompositeCanvas({
-    layout: compositeLayout,
-    focusedWindow: focusedWindowSlot,
-    overviewCropVisible: lockedSlice.overviewCropVisible,
-    receiverMediaStream,
-    overviewMediaStream,
-    videoElementRef,
-    overviewVideoElementRef,
-    overviewCanvasRef: compositeOverviewCanvasRef,
-    focusDisplayCanvasRef,
-    pipActive,
+    layout: compositeLayout, focusedWindow: focusedWindowSlot,
+    overviewCropVisible: lockedSlice.overviewCropVisible, receiverMediaStream, overviewMediaStream,
+    videoElementRef, overviewVideoElementRef, overviewCanvasRef: compositeOverviewCanvasRef,
+    focusDisplayCanvasRef, pipActive,
     preserveSourceResolution: Boolean(workspaceAtlasTargets) || resolutionScale === 'native',
+    switchPending: atlasSwitchHoldPending, onHoldStateChange: setAtlasCanvasHolding,
     thumbnailCanvasRefs: compositeThumbCanvasRefs,
     workspaceAtlasPreviews: workspaceAtlasTargets ? workspaceAtlasPreviews : undefined,
-    subscribeDecodedFrame,
-    onProjectionError: handleCanvasProjectionError,
+    subscribeDecodedFrame, onProjectionError: handleCanvasProjectionError,
   });
 
   useSoloRailPreviewMirror({ canvasMap: soloRailPreviewCanvasMap, targetRef: soloRailPreviewTargetRef, receiverMediaStream, isAtlas: Boolean(workspaceAtlasTargets), subscribeDecodedFrame });
@@ -978,6 +976,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setReceiverStartupTelemetry,
     setStreamCapability,
     setCanvasLayout,
+    setAtlasTransitionPending,
     atlasTrackerRef,
     daemonStaticStageActiveRef,
     currentLockedTargetRef,
@@ -1156,7 +1155,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
 
   const lockedBaseSurface = baseSurfaceSize ?? surfaceSize;
-  const lockedDisplaySource = useSettledDisplaySourceLatch({ target: state.phase === 'targetLocked' ? state.target : null, receiverFrameSize, focusedWindowSlot: compositeLayout ? focusedWindowSlot : null, hasCompositeExpectation: Boolean(workspaceAtlasTargets || (state.phase === 'targetLocked' && state.target.compositeWindows?.length)), hasDecodedFrame });
+  const atlasFreezeActive = Boolean(atlasSwitchHoldPending || (workspaceAtlasTargets && atlasCanvasHolding));
+  const lockedDisplaySource = useSettledDisplaySourceLatch({ target: state.phase === 'targetLocked' ? state.target : null, receiverFrameSize, focusedWindowSlot: compositeLayout ? focusedWindowSlot : null, hasCompositeExpectation: Boolean(workspaceAtlasTargets || (state.phase === 'targetLocked' && state.target.compositeWindows?.length)), hasDecodedFrame, holdFrozen: atlasFreezeActive });
   const lockedDisplayMode = isRemoteWindowLockedInFullscreen(state) ? fullscreenDisplayMode : initialFullscreenDisplayMode;
   const lockedBaseRect = useMemo(() => (state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource ? resolveAspectRect(lockedBaseSurface, lockedDisplaySource, lockedDisplayMode, verticalAlign) : null), [lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
   const lockedSurfaceLayout = useMemo(() => (state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource ? resolveZoomedContentRect(lockedBaseSurface, lockedDisplaySource, fullscreenViewport, lockedDisplayMode, verticalAlign) : null), [fullscreenViewport, lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
@@ -1201,7 +1201,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
 
   const { buffer: frozenFrameBuffer, available: frozenFrameAvailable } = useRemoteWindowFrozenFrame({
     canvasRef: focusDisplayCanvasRef, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame,
-    targetKey: state.phase === 'targetLocked' && !(workspaceAtlasTargets && focusPending) ? state.target.streamTargetId : '',
+    targetKey: state.phase === 'targetLocked' && !atlasFreezeActive ? state.target.streamTargetId : '',
     cropped: Boolean(workspaceAtlasTargets), streaming: lockedStreamStatus === 'streaming',
   });
   const lockedVideoContent = state.phase === 'targetLocked' ? (

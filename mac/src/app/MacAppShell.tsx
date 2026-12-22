@@ -228,6 +228,7 @@ function toEditableHost(host: Host): EditableHost {
     signalUrl: host.signalUrl,
     transportMode: host.transportMode,
     hostCapabilities: host.hostCapabilities,
+    streamControl: host.streamControl,
   };
 }
 function resolveTabRuntimeEnsureTarget(
@@ -1800,11 +1801,16 @@ export function MacAppShell(props: MacAppShellProps) {
           daemonHostId: item.daemonHostId,
           relayEndpointCandidates: item.relayEndpointCandidates,
           hostCapabilities: item.hostCapabilities,
+          streamControl: item.streamControl,
         };
         const prevCaps = existing.hostCapabilities ?? [];
         const nextCaps = nextUpdates.hostCapabilities ?? [];
         const sameCaps = prevCaps.length === nextCaps.length && prevCaps.every((c, i) => c === nextCaps[i]);
         const sameCandidates = JSON.stringify(existing.relayEndpointCandidates ?? []) === JSON.stringify(nextUpdates.relayEndpointCandidates ?? []);
+        const sameStreamControl = (
+          existing.streamControl?.digest === nextUpdates.streamControl?.digest
+          && existing.streamControl?.revision === nextUpdates.streamControl?.revision
+        );
         if (
           existing.name === nextUpdates.name
           && existing.bridgeHost === nextUpdates.bridgeHost
@@ -1816,6 +1822,7 @@ export function MacAppShell(props: MacAppShellProps) {
           && existing.daemonHostId === nextUpdates.daemonHostId
           && sameCaps
           && sameCandidates
+          && sameStreamControl
         ) {
           continue;
         }

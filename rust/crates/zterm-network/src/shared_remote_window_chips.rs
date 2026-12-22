@@ -285,7 +285,7 @@ fn normalize_strategy(table: &Value, raw: &Value, fallback_scaling: Option<bool>
     let aliases = table.get("aliases").cloned().unwrap_or_else(|| json!({}));
     let matched = candidate.and_then(|c| aliases.get(&c).and_then(Value::as_str).map(str::to_string));
     matched.unwrap_or_else(|| {
-        fallback_scaling.map_or("uniform-native".to_string(), |b| sel(b, "primary-quarter", "uniform-native").to_string())
+        fallback_scaling.map_or("primary-high-fps".to_string(), |b| sel(b, "primary-quarter", "primary-high-fps").to_string())
     })
 }
 fn strategy_spec(table: &Value, strategy: &Value, fallback_scaling: Option<bool>) -> Value {
@@ -293,7 +293,7 @@ fn strategy_spec(table: &Value, strategy: &Value, fallback_scaling: Option<bool>
     let rules = table.get("rules").cloned().unwrap_or_else(|| json!([]));
     let rs = rows(&rules);
     rs.iter().find(|row| js(row, "strategy") == normalized).cloned()
-        .unwrap_or_else(|| rs.first().cloned().unwrap_or_else(|| json!({"strategy": "uniform-native"})))
+        .unwrap_or_else(|| rs.first().cloned().unwrap_or_else(|| json!({"strategy": "primary-high-fps"})))
 }
 fn classify_atlas_normalize(_: &SharedRemoteWindowColdPolicy, r: SharedRemoteWindowValueRequest) -> Result<Value, String> {
     Ok(json!({"strategy": normalize_strategy(&r.table, &r.input["strategy"], r.input.get("fallbackScalingBool").and_then(Value::as_bool))}))

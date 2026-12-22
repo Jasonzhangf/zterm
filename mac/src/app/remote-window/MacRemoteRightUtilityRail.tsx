@@ -195,7 +195,10 @@ function RailPopovers({
     <>
       {qualityMenuFrame ? (
         <div
+          data-mac-stage-popover-root="true"
           data-testid="mac-rail-quality-menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
           style={{
             ...POPOVER_SURFACE_BASE,
             left: qualityMenuFrame.left,
@@ -282,7 +285,10 @@ function RailPopovers({
 
       {routeMenuFrame ? (
         <div
+          data-mac-stage-popover-root="true"
           data-testid="mac-rail-route-menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
           style={{
             ...POPOVER_SURFACE_BASE,
             left: routeMenuFrame.left,
@@ -327,7 +333,10 @@ function RailPopovers({
 
       {linkTestFrame ? (
         <div
+          data-mac-stage-popover-root="true"
           data-testid="mac-rail-link-test-panel"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
           style={{
             ...POPOVER_SURFACE_BASE,
             left: linkTestFrame.left,
@@ -616,11 +625,7 @@ export function MacRemoteRightUtilityRail({
     if (railPanelMemory.activePanel === 'NONE') return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest?.(
-        '[data-testid="mac-rail-route-policy"],[data-testid="mac-rail-route-menu"],'
-        + '[data-testid="mac-rail-quality-preset"],[data-testid="mac-rail-quality-menu"],'
-        + '[data-testid="mac-rail-link-test"],[data-testid="mac-rail-link-test-panel"]',
-      )) {
+      if (target?.closest?.('[data-mac-stage-popover-root="true"]')) {
         return;
       }
       closeRailPanel();
@@ -686,8 +691,10 @@ export function MacRemoteRightUtilityRail({
     return (
       <aside
         className="mac-remote-right-rail"
+        data-mac-stage-popover-root="true"
         data-testid="mac-remote-right-utility-rail"
         onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         onWheelCapture={(e) => e.stopPropagation()}
         style={{
           position: 'static',
@@ -825,8 +832,10 @@ export function MacRemoteRightUtilityRail({
   return (
     <aside
       className="mac-remote-right-rail"
+      data-mac-stage-popover-root="true"
       data-testid="mac-remote-right-utility-rail"
       onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       onWheelCapture={(e) => e.stopPropagation()}
       style={{
         width: 68,

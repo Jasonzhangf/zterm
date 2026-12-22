@@ -616,6 +616,7 @@ pub(crate) struct AppState {
     pub next_conn_id: AtomicU64,
     pub next_epoch: AtomicU64,
     pub atlas_layout_rev: AtomicU64,
+    pub stream_control_revision: AtomicU64,
     pub ipc_token: Option<String>,
     pub active_streams: Mutex<HashMap<String, ActiveStreamOwner>>,
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,

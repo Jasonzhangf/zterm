@@ -176,7 +176,7 @@ async fn build_directory_update(
     pty: &PtyManager,
     public_v1: &PublicV1Runtime,
     media: &MediaBridge,
-) -> Value {
+) -> (Value, Option<String>) {
     let now_iso = chrono::Utc::now().to_rfc3339();
     let auth_required = !cfg.auth_token.is_empty();
     let mut endpoints = Vec::new();
@@ -240,15 +240,31 @@ async fn build_directory_update(
     if let Some(storage_app) = build_storage_registered_app(cfg, &now_iso) {
         apps.push(storage_app);
     }
+    let mut stream_control_digest: Option<String> = None;
     if media.is_available() {
+        let live_control = media.fetch_stream_control().await;
+        let (capabilities, metadata) = match live_control {
+            Some((caps, stream_control, digest)) => {
+                if !digest.is_empty() {
+                    stream_control_digest = Some(digest);
+                }
+                let final_caps = if caps.is_empty() {
+                    build_media_app_capabilities(std::env::consts::OS)
+                } else {
+                    caps
+                };
+                (final_caps, Some(json!({ "streamControl": stream_control })))
+            }
+            None => (build_media_app_capabilities(std::env::consts::OS), None),
+        };
         apps.push(crate::operators::public_v1::RegisteredApp {
             app_id: "zterm-media".to_string(),
             instance_id: "media-sidecar".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             protocol_version: 1,
             status: "online".to_string(),
-            capabilities: build_media_app_capabilities(std::env::consts::OS),
-            metadata: None,
+            capabilities,
+            metadata,
             updated_at: now_iso.clone(),
         });
     }
@@ -261,10 +277,13 @@ async fn build_directory_update(
         directory["apps"] = serde_json::to_value(&apps).unwrap_or_else(|_| json!([]));
     }
 
-    json!({
-        "type": "directory-update",
-        "directory": directory
-    })
+    (
+        json!({
+            "type": "directory-update",
+            "directory": directory
+        }),
+        stream_control_digest,
+    )
 }
 
 fn build_media_app_capabilities(os: &str) -> Vec<String> {
@@ -385,6 +404,8 @@ pub async fn run_relay_loop(
         let mut ws_relay_peers: HashMap<String, mpsc::Sender<Value>> = HashMap::new();
         let mut ping_tick = tokio::time::interval(Duration::from_secs(15));
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
+        let mut control_watch_tick = tokio::time::interval(Duration::from_secs(5));
+        let mut last_stream_control_digest: Option<String> = None;
         let mut last_rx = tokio::time::Instant::now();
         const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(35);
 
@@ -400,13 +421,36 @@ pub async fn run_relay_loop(
                     }
                 }
                 _ = publish_tick.tick() => {
-                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    let (update, digest) = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    if digest.is_some() {
+                        last_stream_control_digest = digest;
+                    }
                     if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
                     }
                 }
+                _ = control_watch_tick.tick() => {
+                    if media.is_available() {
+                        if let Some((_, _, digest)) = media.fetch_stream_control().await {
+                            if !digest.is_empty() && last_stream_control_digest.as_deref() != Some(digest.as_str()) {
+                                let (update, next_digest) = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                                if next_digest.is_some() {
+                                    last_stream_control_digest = next_digest;
+                                } else {
+                                    last_stream_control_digest = Some(digest);
+                                }
+                                if write.send(Message::Text(update.to_string())).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
                 _ = public_v1.directory_changed.notified() => {
-                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    let (update, digest) = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    if digest.is_some() {
+                        last_stream_control_digest = digest;
+                    }
                     if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
                     }
@@ -427,7 +471,10 @@ pub async fn run_relay_loop(
                                         reconnect_attempt = 0;
                                         println!("traversal relay host online: {}", relay.host_id);
                                         public_v1.set_relay_connected(true);
-                                        let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                                        let (update, digest) = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                                        if digest.is_some() {
+                                            last_stream_control_digest = digest;
+                                        }
                                         if write.send(Message::Text(update.to_string())).await.is_err() {
                                             break;
                                         }
@@ -564,5 +611,52 @@ mod tests {
             assert!(caps.contains(&"codec-negotiation:v1".to_string()));
             assert!(!caps.contains(&"codec:hevc".to_string()), "{other} must not advertise codec:hevc");
         }
+    }
+
+    #[tokio::test]
+    async fn media_bridge_fetch_stream_control_reads_schema_and_detects_digest_change() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let rev = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1));
+        let rev_srv = std::sync::Arc::clone(&rev);
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            for _ in 0..2 {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf).await;
+                let r = rev_srv.load(std::sync::atomic::Ordering::Relaxed);
+                let digest = if r == 1 { "digest-v1" } else { "digest-v2" };
+                let body = json!({
+                    "ok": true,
+                    "streamControl": {
+                        "schemaVersion": 1,
+                        "revision": r,
+                        "digest": digest,
+                        "capabilities": ["remote-window-stream", "codec:h264", "host-stream-control:v1"],
+                        "groupControls": [],
+                        "streamControls": [],
+                        "virtualDisplayPresets": []
+                    }
+                })
+                .to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            }
+        });
+        let bridge = MediaBridge::new_for_test_port(port);
+        let (caps1, ctrl1, dig1) = bridge.fetch_stream_control().await.expect("first streamControl");
+        assert!(caps1.contains(&"host-stream-control:v1".to_string()));
+        assert_eq!(ctrl1["schemaVersion"], 1);
+        assert_eq!(dig1, "digest-v1");
+        rev.store(2, std::sync::atomic::Ordering::Relaxed);
+        let (_, _, dig2) = bridge.fetch_stream_control().await.expect("second streamControl");
+        assert_eq!(dig2, "digest-v2");
+        assert_ne!(dig1, dig2);
+        let _ = server.await;
     }
 }

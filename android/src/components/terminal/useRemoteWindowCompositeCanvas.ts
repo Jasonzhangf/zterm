@@ -1,5 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { computeThumbnailCanvasDrawRect } from '@zterm/shared';
+import {
+  ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS,
+  computeThumbnailCanvasDrawRect,
+  decideAtlasFrameCommitGate,
+} from '@zterm/shared';
 import type { RemoteWindowDecodedFrame } from './useRemoteWindowPlayback';
 import { resolveRemoteWindowCanvasPixelSize } from './remote-window-overlay-helpers';
 import {
@@ -24,6 +28,8 @@ export interface RemoteWindowCompositeCanvasLayout {
   windows: RemoteWindowCompositeCanvasSlot[];
   canvasWidth: number;
   canvasHeight: number;
+  atlasBoundsKnown?: boolean;
+  layoutGeneration?: number;
 }
 
 export interface UseRemoteWindowCompositeCanvasOptions {
@@ -38,10 +44,19 @@ export interface UseRemoteWindowCompositeCanvasOptions {
   focusDisplayCanvasRef?: RefObject<HTMLCanvasElement | null>;
   pipActive?: boolean;
   preserveSourceResolution?: boolean;
+  switchPending?: boolean;
+  onHoldStateChange?: (holding: boolean) => void;
   thumbnailCanvasRefs: RefObject<Map<string, HTMLCanvasElement | null>>;
   workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   subscribeDecodedFrame?: (callback: (frame: RemoteWindowDecodedFrame) => void) => () => void;
   onProjectionError?: (message: string) => void;
+}
+
+function buildLayoutGeometrySignature(layout: RemoteWindowCompositeCanvasLayout | null): string {
+  if (!layout) return '';
+  return `${layout.canvasWidth}x${layout.canvasHeight}|g${layout.layoutGeneration ?? 0}|${layout.windows
+    .map((w) => `${w.windowId}:${w.offsetX},${w.offsetY},${w.width},${w.height}`)
+    .join(';')}`;
 }
 
 export function useRemoteWindowCompositeCanvas({
@@ -56,21 +71,77 @@ export function useRemoteWindowCompositeCanvas({
   focusDisplayCanvasRef,
   pipActive = false,
   preserveSourceResolution = false,
+  switchPending = false,
+  onHoldStateChange,
   thumbnailCanvasRefs,
   workspaceAtlasPreviews,
   subscribeDecodedFrame,
   onProjectionError,
 }: UseRemoteWindowCompositeCanvasOptions) {
-  const focusProjectionRef = useRef({ layout, focusedWindow, overviewMediaStream, pipActive });
-  focusProjectionRef.current = { layout, focusedWindow, overviewMediaStream, pipActive };
+  const focusProjectionRef = useRef({ layout, focusedWindow, overviewMediaStream, pipActive, switchPending });
+  focusProjectionRef.current = { layout, focusedWindow, overviewMediaStream, pipActive, switchPending };
+  const onHoldStateChangeRef = useRef(onHoldStateChange);
+  onHoldStateChangeRef.current = onHoldStateChange;
   const redrawDecodedFrame = useRef<(() => void) | null>(null);
   const thumbnailSizesRef = useRef<WeakMap<HTMLCanvasElement, { width: number; height: number }>>(new WeakMap());
-  // Preview refs may be attached by siblings after the main canvas layout effect,
-  // or thumbnail containers may resize independently of decoded video frames.
+  const latestObservedPresentedFramesRef = useRef<number | null>(null);
+  const hasPaintedFocusFrameRef = useRef(false);
+  const prevLayoutGeometrySigRef = useRef<string | null>(null);
+  const pendingLayoutBaselineFrameRef = useRef<number | null>(null);
+  const pendingLayoutArmedAtRef = useRef(0);
+  const pendingLayoutTimerRef = useRef<number | null>(null);
+  const holdingRef = useRef(false);
+  const emitHoldState = (nextHolding: boolean) => {
+    if (holdingRef.current !== nextHolding) {
+      holdingRef.current = nextHolding;
+      onHoldStateChangeRef.current?.(nextHolding);
+    }
+  };
+  const clearPendingLayoutTimer = () => {
+    if (pendingLayoutTimerRef.current !== null) {
+      window.clearTimeout(pendingLayoutTimerRef.current);
+      pendingLayoutTimerRef.current = null;
+    }
+  };
+  const layoutGeometrySig = buildLayoutGeometrySignature(layout);
+
+  // Arm fresh-frame wait when an already-active atlas with known pixel bounds changes layout.
   useEffect(() => {
-    if (workspaceAtlasPreviews && focusedWindow) redrawDecodedFrame.current?.();
-  }, [workspaceAtlasPreviews, focusedWindow?.windowId, focusedWindow?.offsetX, focusedWindow?.offsetY,
-    focusedWindow?.width, focusedWindow?.height, layout?.canvasWidth, layout?.canvasHeight]);
+    if (!layoutGeometrySig) {
+      prevLayoutGeometrySigRef.current = null;
+      pendingLayoutBaselineFrameRef.current = null;
+      pendingLayoutArmedAtRef.current = 0;
+      clearPendingLayoutTimer();
+      emitHoldState(false);
+      return;
+    }
+    const prevSig = prevLayoutGeometrySigRef.current;
+    prevLayoutGeometrySigRef.current = layoutGeometrySig;
+    if (prevSig !== null && prevSig !== layoutGeometrySig && layout?.atlasBoundsKnown) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      pendingLayoutBaselineFrameRef.current = latestObservedPresentedFramesRef.current ?? -1;
+      pendingLayoutArmedAtRef.current = now;
+      clearPendingLayoutTimer();
+      pendingLayoutTimerRef.current = window.setTimeout(() => {
+        pendingLayoutTimerRef.current = null;
+        redrawDecodedFrame.current?.();
+      }, ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS);
+      emitHoldState(true);
+    }
+  }, [layoutGeometrySig, layout?.atlasBoundsKnown]);
+
+  // Reset layout-gate tracking only when the receiver stream itself changes.
+  useEffect(() => {
+    return () => {
+      clearPendingLayoutTimer();
+      latestObservedPresentedFramesRef.current = null;
+      hasPaintedFocusFrameRef.current = false;
+      pendingLayoutBaselineFrameRef.current = null;
+      pendingLayoutArmedAtRef.current = 0;
+      prevLayoutGeometrySigRef.current = null;
+      emitHoldState(false);
+    };
+  }, [receiverMediaStream]);
 
   useEffect(() => {
     if (!workspaceAtlasPreviews || !layout?.windows.length) return;
@@ -130,6 +201,9 @@ export function useRemoteWindowCompositeCanvas({
       const presentedFrames = Number.isFinite(frame.presentedFrames)
         ? Number(frame.presentedFrames)
         : null;
+      if (presentedFrames !== null) {
+        latestObservedPresentedFramesRef.current = presentedFrames;
+      }
       if (presentedFrames !== null && presentedFrames === lastPresentedFrames) {
         return;
       }
@@ -141,9 +215,35 @@ export function useRemoteWindowCompositeCanvas({
       const cropLayout = projection.layout;
       const cropWindow = projection.focusedWindow;
       const cropFocus = Boolean(cropLayout && cropWindow && !projection.overviewMediaStream);
-      if (!cropFocus) return;
-      const scaleX = video.videoWidth / Math.max(1, cropLayout?.canvasWidth ?? video.videoWidth);
-      const scaleY = video.videoHeight / Math.max(1, cropLayout?.canvasHeight ?? video.videoHeight);
+      if (!cropFocus || !cropLayout || !cropWindow) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const baselineFrame = pendingLayoutBaselineFrameRef.current;
+      const awaitingFreshFrame = baselineFrame !== null;
+      const hasFreshFrame = presentedFrames !== null && baselineFrame !== null && presentedFrames > baselineFrame;
+      const freshFrameTimedOut = awaitingFreshFrame
+        && (now - pendingLayoutArmedAtRef.current) >= ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS;
+      const gate = decideAtlasFrameCommitGate({
+        videoWidth: video.videoWidth,
+        videoHeight: video.videoHeight,
+        layoutWidth: cropLayout.canvasWidth,
+        layoutHeight: cropLayout.canvasHeight,
+        atlasBoundsKnown: Boolean(cropLayout.atlasBoundsKnown),
+        switchPending: Boolean(projection.switchPending),
+        awaitingFreshFrame,
+        hasFreshFrame,
+        freshFrameTimedOut,
+      });
+      if (gate.action === 'hold-frozen-frame') {
+        emitHoldState(true);
+        return;
+      }
+      pendingLayoutBaselineFrameRef.current = null;
+      pendingLayoutArmedAtRef.current = 0;
+      clearPendingLayoutTimer();
+      emitHoldState(false);
+      hasPaintedFocusFrameRef.current = true;
+      const scaleX = video.videoWidth / Math.max(1, cropLayout.canvasWidth);
+      const scaleY = video.videoHeight / Math.max(1, cropLayout.canvasHeight);
       const sourceW = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.width * scaleX)) : video.videoWidth;
       const sourceH = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.height * scaleY)) : video.videoHeight;
       const { width: targetW, height: targetH } = resolveRemoteWindowCanvasPixelSize(
@@ -177,7 +277,6 @@ export function useRemoteWindowCompositeCanvas({
             cropH: cropWindow.height * scaleY,
           });
           publishSourceAspect(canvas, sourceW, sourceH);
-          const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const focusKey = `${cropWindow.windowId}:${cropWindow.offsetX}:${cropWindow.offsetY}`;
           const focusChanged = focusKey !== lastThumbnailFocusKey;
           const canStepReadyThumbnail = presentedFrames === null
@@ -321,6 +420,30 @@ export function useRemoteWindowCompositeCanvas({
       unsubscribe();
     };
   }, [focusDisplayCanvasRef, onProjectionError, preserveSourceResolution, receiverMediaStream, subscribeDecodedFrame, videoElementRef, workspaceAtlasPreviews]);
+
+  // Preview refs may be attached by siblings after the main canvas layout effect,
+  // or switchPending/focus/geometry may change independently of decoded video frames.
+  useEffect(() => {
+    if (
+      workspaceAtlasPreviews
+      && focusedWindow
+      && hasPaintedFocusFrameRef.current
+      && !switchPending
+      && pendingLayoutBaselineFrameRef.current === null
+    ) {
+      redrawDecodedFrame.current?.();
+    }
+  }, [
+    workspaceAtlasPreviews,
+    switchPending,
+    focusedWindow?.windowId,
+    focusedWindow?.offsetX,
+    focusedWindow?.offsetY,
+    focusedWindow?.width,
+    focusedWindow?.height,
+    layout?.canvasWidth,
+    layout?.canvasHeight,
+  ]);
 
   useEffect(() => {
     if (!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame) {

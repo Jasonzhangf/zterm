@@ -84,21 +84,23 @@ export const MAC_WORKBENCH_CONNECTION_OPEN_CHIPS: WasmMacChip<
   };
 export type MacWorkbenchTiledSyncAction =
   | 'noop-missing-source' | 'noop-already-unslotted'
-  | 'collapse-followers-and-clear-primary' | 'update-followers-in-place' | 'rebuild-two-row-grid';
+  | 'clear-slots-in-place' | 'update-followers-in-place' | 'rebind-existing-panes-in-place';
 export interface MacWorkbenchTiledSyncRow {
   readonly hasSourcePaneAndTab: boolean;
   readonly isMultiSlotLayout: boolean | undefined;
   readonly hasAnySlotOrFollowersToClear: boolean | undefined;
   readonly allFollowerIdsMatch: boolean | undefined;
+  readonly hasExistingSplitLayout: boolean | undefined;
   readonly action: MacWorkbenchTiledSyncAction;
 }
 // @table:decisions module=mac_workbench_model_chips object=MacWorkbenchTiledSyncDisposition
 export const MAC_WORKBENCH_TILED_SYNC_TABLE: readonly MacWorkbenchTiledSyncRow[] = Object.freeze([
-  { hasSourcePaneAndTab: false, isMultiSlotLayout: undefined, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: undefined, action: 'noop-missing-source' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: false, hasAnySlotOrFollowersToClear: false, allFollowerIdsMatch: undefined, action: 'noop-already-unslotted' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: false, hasAnySlotOrFollowersToClear: true, allFollowerIdsMatch: undefined, action: 'collapse-followers-and-clear-primary' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: true, action: 'update-followers-in-place' },
-  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: false, action: 'rebuild-two-row-grid' },
+  { hasSourcePaneAndTab: false, isMultiSlotLayout: undefined, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: undefined, hasExistingSplitLayout: undefined, action: 'noop-missing-source' },
+  { hasSourcePaneAndTab: true, isMultiSlotLayout: false, hasAnySlotOrFollowersToClear: false, allFollowerIdsMatch: undefined, hasExistingSplitLayout: undefined, action: 'noop-already-unslotted' },
+  { hasSourcePaneAndTab: true, isMultiSlotLayout: false, hasAnySlotOrFollowersToClear: true, allFollowerIdsMatch: undefined, hasExistingSplitLayout: undefined, action: 'clear-slots-in-place' },
+  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: true, hasExistingSplitLayout: undefined, action: 'update-followers-in-place' },
+  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: false, hasExistingSplitLayout: true, action: 'rebind-existing-panes-in-place' },
+  { hasSourcePaneAndTab: true, isMultiSlotLayout: true, hasAnySlotOrFollowersToClear: undefined, allFollowerIdsMatch: false, hasExistingSplitLayout: false, action: 'update-followers-in-place' },
 ]);
 export interface MacWorkbenchTiledSyncHotInput {
   readonly hasSourcePaneAndTab: boolean;
@@ -106,6 +108,7 @@ export interface MacWorkbenchTiledSyncHotInput {
   readonly sourceHasSlot: boolean;
   readonly existingFollowerCount: number;
   readonly allFollowerIdsMatch: boolean;
+  readonly hasExistingSplitLayout: boolean;
 }
 export const MAC_WORKBENCH_TILED_SYNC_CHIPS: WasmMacChip<
   readonly MacWorkbenchTiledSyncRow[],

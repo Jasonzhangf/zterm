@@ -56,7 +56,7 @@ pub(crate) enum AtlasBandwidthStrategy {
 
 impl Default for AtlasBandwidthStrategy {
     fn default() -> Self {
-        Self::UniformNative
+        Self::PrimaryHighFps
     }
 }
 

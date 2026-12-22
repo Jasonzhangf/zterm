@@ -735,7 +735,15 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var tileBindings = [UInt32: WindowCaptureBinding]()
     private var sources = [SCStream]()
     private var atlasFocus: UInt32?
+    private struct AppliedTileConfig: Equatable {
+        let width: Int
+        let height: Int
+        let rate: UInt32
+        let showsCursor: Bool
+        let includeAudio: Bool
+    }
     private var atlasQuality = [UInt32: AtlasQuality]()
+    private var lastAppliedTileConfigs = [UInt32: AppliedTileConfig]()
     private var pool: CVPixelBufferPool?
     private let metalDevice: MTLDevice? = MTLCreateSystemDefaultDevice()
     private var metalAtlasCompositor: MetalNv12AtlasCompositor?
@@ -1730,16 +1738,47 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     // Serialize quality and crop changes so an earlier app cannot win a rapid A-B-A switch.
     private func enqueueConfigurationLocked() {
         if !stopped && !tiles.isEmpty {
-            let updates = zip(sources, tiles).sorted {
+            let firstWindowID = tiles.first?.windowID
+            let pendingUpdates: [(SCStream, UInt32, SCStreamConfiguration)] = zip(sources, tiles).sorted {
                 $0.1.windowID == atlasFocus && $1.1.windowID != atlasFocus
-            }.map { ($0, tileConfig($1, binding: tileBindings[$1.windowID], includeAudio: $1.windowID == tiles.first?.windowID && audioCaptureEnabled && onAudio != nil)) }
+            }.compactMap { (source, tile) in
+                let includeAudio = tile.windowID == firstWindowID && audioCaptureEnabled && onAudio != nil
+                let rate = min(fps, atlasQuality[tile.windowID]?.maximumFPS ?? fps)
+                let signature = AppliedTileConfig(
+                    width: Int(tile.rect.width),
+                    height: Int(tile.rect.height),
+                    rate: max(rate, 1),
+                    showsCursor: showsCursor,
+                    includeAudio: includeAudio
+                )
+                if lastAppliedTileConfigs[tile.windowID] == signature {
+                    return nil
+                }
+                lastAppliedTileConfigs[tile.windowID] = signature
+                let cfg = tileConfig(tile, binding: tileBindings[tile.windowID], includeAudio: includeAudio)
+                return (source, tile.windowID, cfg)
+            }
+            guard !pendingUpdates.isEmpty else { return }
             let previous = configurationUpdate
             previous?.cancel()
             configurationUpdate = Task { [weak self] in
                 await previous?.value
-                for (source, cfg) in updates where !Task.isCancelled {
-                    do { try await source.updateConfiguration(cfg) }
-                    catch { self?.reportError("Atlas configuration: \(error.localizedDescription)") }
+                guard !Task.isCancelled else { return }
+                await withTaskGroup(of: Void.self) { group in
+                    for (source, windowID, cfg) in pendingUpdates {
+                        group.addTask { [weak self] in
+                            guard !Task.isCancelled else { return }
+                            do {
+                                try await source.updateConfiguration(cfg)
+                            } catch {
+                                guard let self else { return }
+                                self.lock.lock()
+                                self.lastAppliedTileConfigs.removeValue(forKey: windowID)
+                                self.lock.unlock()
+                                self.reportError("Atlas configuration: \(error.localizedDescription)")
+                            }
+                        }
+                    }
                 }
             }
             return

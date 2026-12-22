@@ -251,3 +251,83 @@ export function resolveMacPaneSwitcherPolicy(params: {
     defaultStep: params.hasBoundHost ? row.defaultStep : 'choose-host',
   };
 }
+
+export type MacPanelGroupMembershipMode = 'detach' | 'rejoin' | 'none';
+
+export interface MacPanelGroupMembershipRule {
+  readonly isStreaming: boolean;
+  readonly isAppWindow: boolean;
+  readonly isInCombinedGroup: boolean | undefined;
+  readonly hasDetachHandler: boolean | undefined;
+  readonly hasRejoinHandler: boolean | undefined;
+  readonly mode: MacPanelGroupMembershipMode;
+  readonly label: string;
+  readonly menuLabel: string;
+  readonly tooltip: string;
+}
+
+// @table:decisions object=MacPanelGroupMembershipPolicy module=mac_pane_header_policy
+export const MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE: readonly MacPanelGroupMembershipRule[] = Object.freeze([
+  {
+    isStreaming: true,
+    isAppWindow: true,
+    isInCombinedGroup: true,
+    hasDetachHandler: true,
+    hasRejoinHandler: undefined,
+    mode: 'detach',
+    label: '独立',
+    menuLabel: '把当前面板切为独立单流',
+    tooltip: '将当前窗口独立为单独串流（可随时加回组合）',
+  },
+  {
+    isStreaming: true,
+    isAppWindow: true,
+    isInCombinedGroup: false,
+    hasDetachHandler: undefined,
+    hasRejoinHandler: true,
+    mode: 'rejoin',
+    label: '加回组合',
+    menuLabel: '把当前窗口加回主机组合',
+    tooltip: '将当前独立窗口重新加入主机共享组合（保持当前排版）',
+  },
+  {
+    isStreaming: false,
+    isAppWindow: false,
+    isInCombinedGroup: undefined,
+    hasDetachHandler: undefined,
+    hasRejoinHandler: undefined,
+    mode: 'none',
+    label: '',
+    menuLabel: '',
+    tooltip: '',
+  },
+]);
+
+export function resolveMacPanelGroupMembershipAction(params: {
+  readonly isStreaming: boolean;
+  readonly isAppWindow: boolean;
+  readonly isInCombinedGroup: boolean;
+  readonly hasDetachHandler: boolean;
+  readonly hasRejoinHandler: boolean;
+}): {
+  readonly mode: MacPanelGroupMembershipMode;
+  readonly label: string;
+  readonly menuLabel: string;
+  readonly tooltip: string;
+} {
+  const row = MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE.find(
+    (r) =>
+      r.mode !== 'none'
+      && r.isStreaming === params.isStreaming
+      && r.isAppWindow === params.isAppWindow
+      && (r.isInCombinedGroup === undefined || r.isInCombinedGroup === params.isInCombinedGroup)
+      && (r.hasDetachHandler === undefined || r.hasDetachHandler === params.hasDetachHandler)
+      && (r.hasRejoinHandler === undefined || r.hasRejoinHandler === params.hasRejoinHandler),
+  ) ?? MAC_PANEL_GROUP_MEMBERSHIP_ACTION_TABLE[2]!;
+  return {
+    mode: row.mode,
+    label: row.label,
+    menuLabel: row.menuLabel,
+    tooltip: row.tooltip,
+  };
+}

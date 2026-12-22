@@ -49,9 +49,6 @@ const ATLAS_FOCUS_UV_CROP_RULES = Object.freeze([
   { hasValidVideo: true, hasValidCrop: true, mode: 'normalized-crop' as const },
 ]);
 
-const clamp = (value: number, min: number, max: number): number =>
-  Math.max(min, Math.min(max, value));
-
 /**
  * Compute a normalized GPU UV rect `{ u0, v0, u1, v1 }` clamped to `[0, 1]`.
  * Degenerate or non-finite inputs safely yield the full-frame UV rect.

@@ -93,6 +93,28 @@ struct MonitorInfo {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
+struct MonitorInfoExW {
+    cb_size: u32,
+    rc_monitor: Rect,
+    rc_work: Rect,
+    dw_flags: u32,
+    sz_device: [u16; 32],
+}
+
+impl Default for MonitorInfoExW {
+    fn default() -> Self {
+        Self {
+            cb_size: std::mem::size_of::<Self>() as u32,
+            rc_monitor: Rect::default(),
+            rc_work: Rect::default(),
+            dw_flags: 0,
+            sz_device: [0; 32],
+        }
+    }
+}
+
+#[repr(C)]
 #[derive(Default)]
 struct UserObjectFlags {
     inherit: i32,
@@ -436,6 +458,66 @@ pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
 }
 
 pub fn find_display_by_rect(x: i32, y: i32, w: i32, h: i32) -> Option<(u32, VirtualDisplayBounds)> {
+    let displays = enumerate_windows_displays();
+    let target = displays
+        .iter()
+        .find(|d| d.x == x && d.y == y && d.width == w && d.height == h)
+        .or_else(|| displays.iter().find(|d| d.width == w && d.height == h))?;
+    Some((
+        target.id,
+        VirtualDisplayBounds {
+            x: f64::from(target.x),
+            y: f64::from(target.y),
+            width: f64::from(target.width),
+            height: f64::from(target.height),
+        },
+    ))
+}
+
+extern "system" fn enum_display_monitor_ex_cb(
+    hmonitor: isize,
+    _hdc: isize,
+    _rect: *mut Rect,
+    lparam: isize,
+) -> i32 {
+    unsafe {
+        let mut info = MonitorInfoExW::default();
+        if GetMonitorInfoW(hmonitor, (&mut info as *mut MonitorInfoExW).cast()) != 0 {
+            let len = info
+                .sz_device
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(info.sz_device.len());
+            let name = String::from_utf16_lossy(&info.sz_device[..len]);
+            let w = info.rc_monitor.right - info.rc_monitor.left;
+            let h = info.rc_monitor.bottom - info.rc_monitor.top;
+            let out = &mut *(lparam as *mut Vec<(String, i32, i32, i32, i32)>);
+            out.push((name, info.rc_monitor.left, info.rc_monitor.top, w, h));
+        }
+        1
+    }
+}
+
+pub fn find_display_by_device_name(device_name: &str) -> Option<(u32, VirtualDisplayBounds)> {
+    if !interactive_station_visible() {
+        return None;
+    }
+    let needle = device_name.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return None;
+    }
+    let mut named: Vec<(String, i32, i32, i32, i32)> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            0,
+            std::ptr::null(),
+            enum_display_monitor_ex_cb,
+            &mut named as *mut Vec<(String, i32, i32, i32, i32)> as isize,
+        );
+    }
+    let (_, x, y, w, h) = named
+        .into_iter()
+        .find(|(name, _, _, _, _)| name.trim().to_ascii_lowercase() == needle)?;
     let displays = enumerate_windows_displays();
     let target = displays
         .iter()

@@ -47,8 +47,6 @@ export type ThumbnailDrawPlan =
       readonly dh: number;
     };
 
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-
 export function computeThumbnailCanvasDrawRect(
   params: ComputeThumbnailDrawRectParams,
 ): ThumbnailDrawPlan {

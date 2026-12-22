@@ -167,15 +167,14 @@ it('exposes minimal 4-corner controls, stream config menu, and collapsed floatin
   expect(quickbar.getAttribute('data-collapsed')).toBe('true');
   expect(getByTestId('mac-quickbar-toggle').getAttribute('aria-expanded')).toBe('false');
 
-  // Single-stream Top-Right config shows ONLY encoder controls with explicit scope notice.
+  // Single-stream Top-Right config shows awaiting-host-sync when host omits streamControl.
   fireEvent.click(configBtn);
   const configMenu = getByTestId('mac-stream-menu-config');
   expect(configMenu.getAttribute('data-config-scope')).toBe('single-stream');
-  expect(within(configMenu).getByTestId('mac-stream-config-encoder-notice').textContent).toContain('仅影响当前这一路');
+  expect(within(configMenu).getByTestId('mac-stream-config-awaiting-host')).toBeTruthy();
   expect(within(configMenu).queryByTestId('mac-stream-config-edit-group')).toBeNull();
-  expect(within(configMenu).queryByTestId('mac-config-scale-quarter')).toBeNull();
-  expect(within(configMenu).queryByTestId('mac-config-fps-throttle')).toBeNull();
-  expect(within(configMenu).queryByTestId('mac-config-font-tier-medium')).toBeNull();
+  expect(within(configMenu).queryByTestId('mac-host-control-atlasBandwidthStrategy')).toBeNull();
+  expect(within(configMenu).queryByTestId('mac-host-control-preferredCodec')).toBeNull();
   expect(getByRole('button', { name: '关闭串流标签' })).toBeTruthy();
   fireEvent.click(getByRole('button', { name: '关闭串流标签' }));
   expect(onClose).toHaveBeenCalledTimes(1);
@@ -198,15 +197,75 @@ it('exposes minimal 4-corner controls, stream config menu, and collapsed floatin
   expect(quickbar.getAttribute('data-collapsed')).toBe('true');
 });
 
-it('shows orthogonal group bandwidth toggles, font tiers, and edit-group trigger for combined streams', async () => {
+it('renders host-authoritative streamControl schema options for macOS and Windows hosts', async () => {
   stubMacStreamPlayback();
   const h = harness();
   const other = { ...target, streamTargetId: 'window-2', videoTarget: { ...target.videoTarget, title: 'Second', windowId: '8' } };
-  const { getByTestId, queryByTestId } = render(
+  const macControl = {
+    schemaVersion: 1,
+    revision: 1,
+    digest: 'mac-d1',
+    capabilities: ['remote-window-stream', 'codec:h264', 'codec:hevc'],
+    groupControls: [
+      {
+        key: 'atlasBandwidthStrategy',
+        label: '组合带宽与分辨率策略',
+        scope: 'group' as const,
+        kind: 'enum' as const,
+        options: [
+          { value: 'primary-high-fps', label: '同分辨率 · 非焦点降帧（默认）' },
+          { value: 'primary-quarter', label: '主清从 1/4（省带宽）' },
+          { value: 'primary-quarter-low-fps', label: '主清从 1/4 + 降帧' },
+        ],
+        currentValue: 'primary-high-fps',
+      },
+      {
+        key: 'stageFontTier',
+        label: '组合字号档位',
+        scope: 'group' as const,
+        kind: 'enum' as const,
+        options: [
+          { value: 'small', label: '小' },
+          { value: 'medium', label: '中' },
+          { value: 'large', label: '大' },
+        ],
+        currentValue: 'small',
+      },
+    ],
+    streamControls: [
+      {
+        key: 'preferredCodec',
+        label: '编码器',
+        scope: 'stream' as const,
+        kind: 'enum' as const,
+        options: [
+          { value: 'preset', label: '跟随预设' },
+          { value: 'h264', label: 'H.264' },
+          { value: 'hevc', label: 'H.265 / HEVC' },
+        ],
+        currentValue: 'preset',
+      },
+      {
+        key: 'maxFrameRateFps',
+        label: '帧率上限',
+        scope: 'stream' as const,
+        kind: 'enum' as const,
+        options: [
+          { value: '30', label: '30 fps' },
+          { value: '60', label: '60 fps' },
+          { value: '120', label: '120 fps' },
+        ],
+        currentValue: '60',
+      },
+    ],
+    virtualDisplayPresets: [],
+  };
+  const { getByTestId, queryByTestId, rerender } = render(
     <MacRemoteWindowStage
       open
       embedded
       slotCrop={{ targetId: target.streamTargetId, pid: 42, windowId: 7, nx: 0, ny: 0, nw: 0.5, nh: 1, title: 'Fixture' }}
+      hostEndpoint={{ bridgeHost: '10.0.0.1', bridgePort: 3333, streamControl: macControl }}
       transport={h.transport}
       onClose={() => {}}
     />,
@@ -218,23 +277,50 @@ it('shows orthogonal group bandwidth toggles, font tiers, and edit-group trigger
   const menu = getByTestId('mac-stream-menu-config');
   expect(menu.getAttribute('data-config-scope')).toBe('combined-group');
   expect(within(menu).getByTestId('mac-stream-config-edit-group')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-scale-native')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-scale-quarter')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-fps-same')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-fps-throttle')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-dynamic-scale')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-font-tier-small')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-font-tier-medium')).toBeTruthy();
-  expect(within(menu).getByTestId('mac-config-font-tier-large')).toBeTruthy();
-
-  // Toggle secondary 1/4 scale ON and secondary low fps ON -> orthogonal primary-quarter-low-fps!
-  fireEvent.click(within(menu).getByTestId('mac-config-scale-quarter'));
-  expect(h.frames('remote-window-stage-font-scale-request').at(-1)?.payload.atlasBandwidthStrategy).toBe('primary-quarter');
-  fireEvent.click(within(menu).getByTestId('mac-config-fps-throttle'));
+  const codecSelect = within(menu).getByTestId('mac-host-control-preferredCodec') as HTMLSelectElement;
+  expect(Array.from(codecSelect.options).map((o) => o.value)).toEqual(['preset', 'h264', 'hevc']);
+  const strategySelect = within(menu).getByTestId('mac-host-control-atlasBandwidthStrategy') as HTMLSelectElement;
+  fireEvent.change(strategySelect, { target: { value: 'primary-quarter-low-fps' } });
   expect(h.frames('remote-window-stage-font-scale-request').at(-1)?.payload.atlasBandwidthStrategy).toBe('primary-quarter-low-fps');
 
+  // Switch host schema to Windows (H.264 only, 30/60 fps) -> client renders only Host options.
+  const winControl = {
+    ...macControl,
+    revision: 2,
+    digest: 'win-d2',
+    capabilities: ['remote-window-stream', 'codec:h264'],
+    streamControls: [
+      {
+        ...macControl.streamControls[0]!,
+        options: [
+          { value: 'preset', label: '跟随预设' },
+          { value: 'h264', label: 'H.264' },
+        ],
+      },
+      {
+        ...macControl.streamControls[1]!,
+        options: [
+          { value: '30', label: '30 fps' },
+          { value: '60', label: '60 fps' },
+        ],
+      },
+    ],
+  };
+  rerender(
+    <MacRemoteWindowStage
+      open
+      embedded
+      slotCrop={{ targetId: target.streamTargetId, pid: 42, windowId: 7, nx: 0, ny: 0, nw: 0.5, nh: 1, title: 'Fixture' }}
+      hostEndpoint={{ bridgeHost: '10.0.0.2', bridgePort: 3333, streamControl: winControl }}
+      transport={h.transport}
+      onClose={() => {}}
+    />,
+  );
+  const winCodecSelect = within(getByTestId('mac-stream-menu-config')).getByTestId('mac-host-control-preferredCodec') as HTMLSelectElement;
+  expect(Array.from(winCodecSelect.options).map((o) => o.value)).toEqual(['preset', 'h264']);
+
   // Clicking edit group closes Top-Right config and opens focused app picker.
-  fireEvent.click(within(menu).getByTestId('mac-stream-config-edit-group'));
+  fireEvent.click(within(getByTestId('mac-stream-menu-config')).getByTestId('mac-stream-config-edit-group'));
   expect(queryByTestId('mac-stream-menu-config')).toBeNull();
   expect(getByTestId('mac-remote-window-apps-menu')).toBeTruthy();
 });
@@ -890,4 +976,150 @@ it('lists all >12 app windows and lets users join or edit active encoder groups 
   expect((standaloneStart.selectedTargets as RemoteWindowStreamTargetManifest[]).map((t) => t.streamTargetId)).toEqual([
     appWindows[13]!.streamTargetId,
   ]);
+});
+
+it('holds frozen overlay when atlasBounds aspect mismatches decoded video dimensions and clears once aligned', async () => {
+  const h = harness();
+  const winA: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:10:101',
+    videoTarget: { kind: 'app-window', pid: 10, windowId: '101', ownerName: 'Chrome', title: 'Chrome' },
+    inputTarget: { kind: 'app-window', pid: 10, windowId: '101' },
+    focusPolicy: 'activate-app',
+    inputRoute: 'accessibility',
+    capture: { source: 'ScreenCaptureKit', width: 900, height: 1000, frameRate: 30 },
+    workspaceAtlas: true,
+    workspaceAtlasSlots: true,
+  };
+  const winB: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:20:202',
+    videoTarget: { kind: 'app-window', pid: 20, windowId: '202', ownerName: 'Antigravity', title: 'Antigravity' },
+    inputTarget: { kind: 'app-window', pid: 20, windowId: '202' },
+    focusPolicy: 'activate-app',
+    inputRoute: 'accessibility',
+    capture: { source: 'ScreenCaptureKit', width: 900, height: 1000, frameRate: 30 },
+    workspaceAtlas: true,
+    workspaceAtlasSlots: true,
+  };
+  vi.useFakeTimers();
+  try {
+    const view = render(
+      <MacRemoteWindowStage open embedded persistKey="atlas-freeze-mac" transport={h.transport} onClose={() => {}} />,
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const activeGroups: RemoteWindowActiveEncoderGroup[] = [
+      {
+        groupId: 'app-group:-10:1:0',
+        kind: 'app-group',
+        title: 'App 组合 (2 个窗口)',
+        subscriberCount: 1,
+        streamIds: ['atlas-group-stream'],
+        width: 1800,
+        height: 1000,
+        fps: 30,
+        bitrateBps: 8_000_000,
+        members: [
+          { targetId: winA.streamTargetId, pid: 10, windowId: '101', title: 'Chrome' },
+          { targetId: winB.streamTargetId, pid: 20, windowId: '202', title: 'Antigravity' },
+        ],
+      },
+    ];
+    h.emit({ type: 'remote-window-targets-response', payload: { targets: [winA, winB], activeGroups } });
+    fireEvent.click(view.getByTestId('mac-join-group-app-group:-10:1:0'));
+    const startReq = h.frames('remote-window-stream-start-v2-request').at(-1);
+    expect(startReq).toBeTruthy();
+    const streamId = String(startReq!.payload.streamId);
+    await act(async () => {
+      h.emit({
+        type: 'remote-window-stream-offer-v2',
+        payload: {
+          streamId,
+          requestId: String(startReq?.payload?.requestId ?? ''),
+          offer: { type: 'offer', sdp: 'v=0' },
+          tiledLayout: {
+            cols: 2,
+            rows: 1,
+            slots: [
+              { pid: 10, windowId: 101, targetId: winA.streamTargetId, nx: 0, ny: 0, nw: 0.5, nh: 1 },
+              { pid: 20, windowId: 202, targetId: winB.streamTargetId, nx: 0.5, ny: 0, nw: 0.5, nh: 1 },
+            ],
+            maskRects: [],
+          },
+          atlasBounds: { w: 1800, h: 1000 },
+        },
+      });
+    });
+    await act(async () => {
+      h.emit({
+        type: 'remote-window-atlas-layout',
+        payload: {
+          streamId,
+          layoutRev: 2,
+          atlasBounds: { x: 0, y: 0, w: 1800, h: 1000 },
+          tiledLayout: {
+            cols: 2,
+            rows: 1,
+            slots: [
+              { pid: 10, windowId: 101, targetId: winA.streamTargetId, nx: 0, ny: 0, nw: 0.5, nh: 1 },
+              { pid: 20, windowId: 202, targetId: winB.streamTargetId, nx: 0.5, ny: 0, nw: 0.5, nh: 1 },
+            ],
+            maskRects: [],
+          },
+        },
+      });
+    });
+    const video = view.container.querySelector('video')!;
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1800 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 2000 });
+    fireEvent.loadedMetadata(video);
+    expect(view.queryByTestId('mac-atlas-frozen-overlay')).toBeTruthy();
+
+    Object.defineProperty(video, 'videoWidth', { configurable: true, value: 1800 });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, value: 1000 });
+    fireEvent(video, new Event('resize'));
+    expect(view.queryByTestId('mac-atlas-frozen-overlay')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('toggles corner menus reliably across repeated clicks, cross-switches in 1 click, and never leaks pointer events', () => {
+  const h = harness();
+  const { getByTestId, queryByTestId } = render(
+    <MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />,
+  );
+
+  const configToggle = getByTestId('mac-stream-config-toggle');
+  const inputToggle = getByTestId('mac-corner-input-toggle');
+
+  // 4 consecutive open -> close -> open -> close clicks on stream config
+  for (let i = 0; i < 2; i += 1) {
+    fireEvent.pointerDown(configToggle, { button: 0, pointerId: 1 + i * 2 });
+    fireEvent.mouseDown(configToggle, { button: 0 });
+    fireEvent.click(configToggle);
+    expect(getByTestId('mac-stream-menu-config')).toBeTruthy();
+
+    fireEvent.pointerDown(configToggle, { button: 0, pointerId: 2 + i * 2 });
+    fireEvent.mouseDown(configToggle, { button: 0 });
+    fireEvent.click(configToggle);
+    expect(queryByTestId('mac-stream-menu-config')).toBeNull();
+  }
+
+  // Open stream config, then cross-switch to input popover in 1 click
+  fireEvent.click(configToggle);
+  expect(getByTestId('mac-stream-menu-config')).toBeTruthy();
+  fireEvent.pointerDown(inputToggle, { button: 0, pointerId: 9 });
+  fireEvent.mouseDown(inputToggle, { button: 0 });
+  fireEvent.click(inputToggle);
+  expect(queryByTestId('mac-stream-menu-config')).toBeNull();
+  expect(getByTestId('mac-corner-input-popover')).toBeTruthy();
+
+  const leakedPointerFrames = h.frames('remote-window-input').filter((frame) => {
+    const payload = frame.payload as { event?: { kind?: string } } | undefined;
+    return payload?.event?.kind === 'pointer';
+  });
+  expect(leakedPointerFrames).toHaveLength(0);
+
+  // Outside click closes popover cleanly
+  fireEvent.pointerDown(getByTestId('mac-remote-window-surface'), { button: 0, pointerId: 10 });
+  expect(queryByTestId('mac-corner-input-popover')).toBeNull();
 });

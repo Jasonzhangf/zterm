@@ -244,7 +244,7 @@ export function createRemoteWindowAtlasViewTracker() {
       memory = result.memory;
       for (const action of result.actions) {
         if (action.kind === 'hold-primary-frame') {
-          return { holdPrimaryFrame: true, canvasLayout: null };
+          return { holdPrimaryFrame: true };
         }
         if (action.kind === 'commit-layout-crop') {
           return {
