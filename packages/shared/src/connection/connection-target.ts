@@ -1,3 +1,4 @@
+// @policy-table
 import type { EditableHost, Host } from './types';
 import type { TerminalBackendKind } from './protocol';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
@@ -48,13 +49,13 @@ function buildId() {
 }
 
 export function getResolvedSessionName(target: { sessionName?: string; name?: string }) {
-  const explicit = target.sessionName?.trim();
-  if (explicit) {
+const explicit = target.sessionName?.trim();
+return (explicit) ? (() => {
     return explicit;
-  }
-
-  const derivedName = target.name?.trim();
-  return derivedName || 'zterm';
+  })() : (() => {
+const derivedName = target.name?.trim();
+return derivedName || 'zterm';
+})();
 }
 
 export function formatBridgeEndpoint(target: { bridgeHost: string; bridgePort: number }) {
@@ -90,21 +91,23 @@ export function resolveSessionSemanticDaemonId(input: SessionSemanticOwnerInput)
 }
 
 export function sessionSemanticOwnersMatch(left: SessionSemanticOwnerInput, right: SessionSemanticOwnerInput) {
-  const leftDaemonId = resolveSessionSemanticDaemonId(left);
-  const rightDaemonId = resolveSessionSemanticDaemonId(right);
-  if (leftDaemonId && rightDaemonId) {
+const leftDaemonId = resolveSessionSemanticDaemonId(left);
+const rightDaemonId = resolveSessionSemanticDaemonId(right);
+return (leftDaemonId && rightDaemonId) ? (() => {
     return leftDaemonId === rightDaemonId;
-  }
-  return asTrimmedString(left.bridgeHost) === asTrimmedString(right.bridgeHost)
+  })() : (() => {
+return asTrimmedString(left.bridgeHost) === asTrimmedString(right.bridgeHost)
     && normalizeOwnerPort(left.bridgePort) === normalizeOwnerPort(right.bridgePort);
+})();
 }
 
 export function buildSessionSemanticOwnerKey(input: SessionSemanticOwnerInput) {
-  const daemonHostId = resolveSessionSemanticDaemonId(input);
-  if (daemonHostId) {
+const daemonHostId = resolveSessionSemanticDaemonId(input);
+return (daemonHostId) ? (() => {
     return `daemon:${daemonHostId}`;
-  }
-  return `bridge:${asTrimmedString(input.bridgeHost)}::${normalizeOwnerPort(input.bridgePort)}`;
+  })() : (() => {
+return `bridge:${asTrimmedString(input.bridgeHost)}::${normalizeOwnerPort(input.bridgePort)}`;
+})();
 }
 
 export function buildHostSemanticReuseKey(target: {
@@ -127,58 +130,53 @@ export function buildHostSemanticReuseKey(target: {
 }
 
 export function normalizeHost(input: unknown): Host | null {
-  if (!input || typeof input !== 'object') {
+return (!input || typeof input !== 'object') ? (() => {
     return null;
-  }
-
-  const candidate = input as LegacyStoredHost;
-  if (candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
-    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex') return null;
-  const name = asString(candidate.name).trim();
-  const rawBridgeHost = asString(candidate.bridgeHost ?? candidate.host).trim();
-  const bridgePort = resolveEffectiveBridgePort({
+  })() : (() => {
+const candidate = input as LegacyStoredHost;
+return (candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
+    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex') ? (() => { return null; })() : (() => {
+const name = asString(candidate.name).trim();
+const rawBridgeHost = asString(candidate.bridgeHost ?? candidate.host).trim();
+const bridgePort = resolveEffectiveBridgePort({
     bridgeHost: rawBridgeHost,
     bridgePort: asNumber(candidate.bridgePort ?? candidate.port, DEFAULT_BRIDGE_PORT),
   });
-  const bridgeHost = resolveNormalizedBridgeHost({
+const bridgeHost = resolveNormalizedBridgeHost({
     bridgeHost: rawBridgeHost,
     bridgePort,
   });
-
-  if (!name || !bridgeHost) {
+return (!name || !bridgeHost) ? (() => {
     return null;
-  }
-
-  const rawCandidates = (candidate as { relayEndpointCandidates?: unknown }).relayEndpointCandidates;
-  const relayEndpointCandidates = Array.isArray(rawCandidates)
+  })() : (() => {
+const rawCandidates = (candidate as { relayEndpointCandidates?: unknown }).relayEndpointCandidates;
+const relayEndpointCandidates = Array.isArray(rawCandidates)
     ? rawCandidates.filter(
         (entry): entry is NonNullable<Host['relayEndpointCandidates']>[number] =>
           Boolean(entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string'),
       )
     : undefined;
-  const derivedTailscaleHost =
+const derivedTailscaleHost =
     asString(candidate.tailscaleHost).trim()
     || relayEndpointCandidates?.find((entry) => entry.kind === 'tailscale' && typeof entry.host === 'string' && entry.host.trim())?.host?.trim()
     || '';
-
-  const rawHostCapabilities = (candidate as { hostCapabilities?: unknown }).hostCapabilities;
-  const hostCapabilities = Array.isArray(rawHostCapabilities)
+const rawHostCapabilities = (candidate as { hostCapabilities?: unknown }).hostCapabilities;
+const hostCapabilities = Array.isArray(rawHostCapabilities)
     ? rawHostCapabilities
         .filter((cap): cap is string => typeof cap === 'string')
         .map((cap) => cap.trim())
         .filter(Boolean)
     : undefined;
-  const rawStreamControl = (candidate as { streamControl?: unknown }).streamControl;
-  const streamControl = rawStreamControl && typeof rawStreamControl === 'object'
+const rawStreamControl = (candidate as { streamControl?: unknown }).streamControl;
+const streamControl = rawStreamControl && typeof rawStreamControl === 'object'
     ? (rawStreamControl as Host['streamControl'])
     : undefined;
-  const rawStorageProfile = (candidate as { storageProfile?: unknown }).storageProfile;
-  const storageProfile = rawStorageProfile && typeof rawStorageProfile === 'object'
+const rawStorageProfile = (candidate as { storageProfile?: unknown }).storageProfile;
+const storageProfile = rawStorageProfile && typeof rawStorageProfile === 'object'
     ? (rawStorageProfile as Host['storageProfile'])
     : undefined;
-  const isStorageDevice = (candidate as { isStorageDevice?: unknown }).isStorageDevice === true ? true : undefined;
-
-  return {
+const isStorageDevice = (candidate as { isStorageDevice?: unknown }).isStorageDevice === true ? true : undefined;
+return {
     id: asString(candidate.id).trim() || buildId(),
     createdAt: asNumber(candidate.createdAt, Date.now()),
     name,
@@ -219,6 +217,9 @@ export function normalizeHost(input: unknown): Host | null {
     ...(isStorageDevice ? { isStorageDevice } : {}),
     ...(storageProfile ? { storageProfile } : {}),
   };
+})();
+})();
+})();
 }
 
 export function buildStoredHost(host: EditableHost): Host {

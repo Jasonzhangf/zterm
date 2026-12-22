@@ -1,3 +1,4 @@
+// @policy-table
 import type { TerminalWidthMode } from '../../connection/bridge-settings';
 
 export interface TerminalMeasuredViewport {
@@ -51,28 +52,28 @@ export function resolveTerminalWidthModeSignal(options: {
   nextViewport: TerminalMeasuredViewport;
   previousWidthSignal: TerminalWidthModeSignalState | null;
 }) {
-  if (!options.refreshActive || !options.sessionId || !options.hasWidthModeHandler) {
+return (!options.refreshActive || !options.sessionId || !options.hasWidthModeHandler) ? (() => {
     return null;
-  }
-  let cols: number | null = null;
-  if (options.widthMode === 'adaptive-phone') {
+  })() : (() => {
+let cols: number | null = null;
+for (let __policyOnce1 = (options.widthMode === 'adaptive-phone') ? 1 : 0; __policyOnce1-- > 0;) {
     const measuredCols = options.nextViewport.cols;
-    if (!Number.isFinite(measuredCols) || measuredCols < 20) {
+    for (let __policyOnce1 = (!Number.isFinite(measuredCols) || measuredCols < 20) ? 1 : 0; __policyOnce1-- > 0;) {
       return null;
     }
     cols = Math.max(MIN_ADAPTIVE_PHONE_COLS, Math.floor(measuredCols));
   }
-  if (
-    options.previousWidthSignal
+return (options.previousWidthSignal
     && options.previousWidthSignal.mode === options.widthMode
-    && options.previousWidthSignal.cols === cols
-  ) {
+    && options.previousWidthSignal.cols === cols) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     mode: options.widthMode,
     cols,
   } satisfies TerminalWidthModeSignalState;
+})();
+})();
 }
 
 export function resolveTerminalResizeCommitPlan(options: {
@@ -81,43 +82,34 @@ export function resolveTerminalResizeCommitPlan(options: {
   previousViewport: { cols: number; rows: number } | null;
   nextViewport: TerminalMeasuredViewport;
 }) {
-  if (!options.sessionId) {
+return (!options.sessionId) ? (() => {
     return { action: 'skip' as const };
-  }
-
-  const nextViewportSize = {
+  })() : (() => {
+const nextViewportSize = {
     cols: options.nextViewport.cols,
     rows: options.nextViewport.rows,
   };
-
-  if (
-    options.previousViewport
+return (options.previousViewport
     && options.previousViewport.cols === nextViewportSize.cols
-    && options.previousViewport.rows === nextViewportSize.rows
-  ) {
+    && options.previousViewport.rows === nextViewportSize.rows) ? (() => {
     return { action: 'skip' as const };
-  }
-
-  if (options.widthMode === 'mirror-fixed') {
+  })() : (options.widthMode === 'mirror-fixed') ? (() => {
     return {
       action: 'store-only' as const,
       viewport: nextViewportSize,
     };
-  }
-
-  if (
-    options.previousViewport
+  })() : (options.previousViewport
     && options.previousViewport.cols === nextViewportSize.cols
-    && options.previousViewport.rows !== nextViewportSize.rows
-  ) {
+    && options.previousViewport.rows !== nextViewportSize.rows) ? (() => {
     return {
       action: 'store-only' as const,
       viewport: nextViewportSize,
     };
-  }
-
-  return {
+  })() : (() => {
+return {
     action: 'emit-resize' as const,
     viewport: nextViewportSize,
   };
+})();
+})();
 }

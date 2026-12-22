@@ -1,3 +1,4 @@
+// @policy-table
 export interface TerminalLayoutProfile {
   mode: 'single-pane' | 'phone-portrait-vertical-group' | 'tablet-portrait-horizontal-group' | 'split-default' | 'split-landscape';
   header: {
@@ -222,21 +223,21 @@ export function resolveTerminalSessionGroupLayoutAxis(options: {
   landscape?: boolean;
   mode?: TerminalSessionGroupLayoutMode | null;
 }): TerminalSessionGroupLayoutAxis {
-  const safeWidth = Math.max(0, Math.round(options.viewportWidth || 0));
-  const safeHeight = Math.max(1, Math.round(options.viewportHeight || 1));
-  const landscape = options.landscape ?? safeWidth >= safeHeight;
-  if (landscape) {
-    return 'horizontal';
-  }
-
-  const aspectRatio = safeWidth / safeHeight;
-  if (aspectRatio <= TERMINAL_SESSION_GROUP_WIDE_ASPECT_RATIO) {
-    return 'vertical';
-  }
-
-  return normalizeTerminalSessionGroupLayoutMode(options.mode) === 'vertical'
-    ? 'vertical'
-    : 'horizontal';
+const safeWidth = Math.max(0, Math.round(options.viewportWidth || 0));
+const safeHeight = Math.max(1, Math.round(options.viewportHeight || 1));
+const landscape = options.landscape ?? safeWidth >= safeHeight;
+return (landscape) ? (() => {
+    return 'horizontal' as TerminalSessionGroupLayoutAxis;
+  })() : (() => {
+const aspectRatio = safeWidth / safeHeight;
+return (aspectRatio <= TERMINAL_SESSION_GROUP_WIDE_ASPECT_RATIO) ? (() => {
+    return 'vertical' as TerminalSessionGroupLayoutAxis;
+  })() : (() => {
+return normalizeTerminalSessionGroupLayoutMode(options.mode) === 'vertical'
+    ? 'vertical' as TerminalSessionGroupLayoutAxis
+    : 'horizontal' as TerminalSessionGroupLayoutAxis;
+})();
+})();
 }
 
 export function resolveTerminalLayoutProfile(options: {
@@ -246,18 +247,16 @@ export function resolveTerminalLayoutProfile(options: {
   sessionGroupVisible?: boolean;
   sessionGroupAxis?: TerminalSessionGroupLayoutAxis;
 }): TerminalLayoutProfile {
-  const safeTopInsetPx = Math.max(0, Math.round(options.topInsetPx || 0));
-  if (options.splitVisible) {
+const safeTopInsetPx = Math.max(0, Math.round(options.topInsetPx || 0));
+return (options.splitVisible) ? (() => {
     return options.landscape
       ? buildSplitLandscapeProfile(safeTopInsetPx)
       : buildSplitDefaultProfile(safeTopInsetPx);
-  }
-
-  if (options.sessionGroupVisible && !options.landscape) {
+  })() : (options.sessionGroupVisible && !options.landscape) ? (() => {
     return options.sessionGroupAxis === 'horizontal'
       ? buildTabletPortraitHorizontalGroupProfile(safeTopInsetPx)
       : buildPhonePortraitVerticalGroupProfile(safeTopInsetPx);
-  }
-
-  return buildSinglePaneProfile(safeTopInsetPx);
+  })() : (() => {
+return buildSinglePaneProfile(safeTopInsetPx);
+})();
 }

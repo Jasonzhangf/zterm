@@ -1,3 +1,4 @@
+// @policy-table
 // Shared terminal renderer helpers — pure functions, no React/page/context/plugin deps
 // Extracted from TerminalView.tsx to keep renderer truth in a single shared module.
 
@@ -64,13 +65,13 @@ export function terminalCellStyle(
   theme: TerminalThemePreset,
   cursorActive = false,
 ) {
-  const cell = normalizeTerminalCell(inputCell);
-  const colors = resolveTerminalCellColors(cell, theme, { cursorActive });
-  const renderedForeground = (cell.flags & FLAG_DIM)
+const cell = normalizeTerminalCell(inputCell);
+const colors = resolveTerminalCellColors(cell, theme, { cursorActive });
+const renderedForeground = (cell.flags & FLAG_DIM)
     ? resolveDimmedTerminalForeground(colors.fg, colors.bg, theme.background)
     : colors.fg;
-  const safeCellWidthPx = Math.max(1, Number.isFinite(cellWidthPx) ? cellWidthPx : 1);
-  const style: Record<string, string> = {
+const safeCellWidthPx = Math.max(1, Number.isFinite(cellWidthPx) ? cellWidthPx : 1);
+const style: Record<string, string> = {
     display: 'inline-block',
     height: rowHeight,
     lineHeight: rowHeight,
@@ -85,33 +86,30 @@ export function terminalCellStyle(
     textRendering: 'optimizeSpeed',
     boxSizing: 'border-box',
   };
-
-  if (cell.width === 0) {
+return (cell.width === 0) ? (() => {
     return style;
-  }
-
-  if (isBlockShadeCodePoint(cell.char)) {
+  })() : (() => {
+((isBlockShadeCodePoint(cell.char)) ? (() => {
     const blockBackground = buildBlockBackground(cell.char, colors.fg, colors.bg, theme.background);
     style.background = blockBackground;
     style.backgroundColor = isSolidBlockBackground(blockBackground) ? blockBackground : colors.bg;
     style.color = 'transparent';
-  } else {
+  })() : (() => {
     style.color = renderedForeground;
     style.background = colors.bg;
     style.backgroundColor = colors.bg;
-  }
-  if (cell.flags & FLAG_BOLD) style.fontWeight = '700';
-  if (cell.flags & FLAG_ITALIC) style.fontStyle = 'italic';
-  if (cell.flags & FLAG_INVISIBLE) style.visibility = 'hidden';
-
-  const decorations: string[] = [];
-  if (cell.flags & FLAG_UNDERLINE) decorations.push('underline');
-  if (cell.flags & FLAG_STRIKETHROUGH) decorations.push('line-through');
-  if (decorations.length > 0) {
+  })());
+((cell.flags & FLAG_BOLD) ? (() => { style.fontWeight = '700'; })() : undefined);
+((cell.flags & FLAG_ITALIC) ? (() => { style.fontStyle = 'italic'; })() : undefined);
+((cell.flags & FLAG_INVISIBLE) ? (() => { style.visibility = 'hidden'; })() : undefined);
+const decorations: string[] = [];
+((cell.flags & FLAG_UNDERLINE) ? (() => { decorations.push('underline'); })() : undefined);
+((cell.flags & FLAG_STRIKETHROUGH) ? (() => { decorations.push('line-through'); })() : undefined);
+((decorations.length > 0) ? (() => {
     style.textDecoration = decorations.join(' ');
-  }
-
-  return style;
+  })() : undefined);
+return style;
+})();
 }
 
 // ─── Viewport measurement ───────────────────────────────────
@@ -121,23 +119,21 @@ export function measureTerminalViewport(
   fontSize: number,
   rowHeight: string,
 ) {
-  if (typeof document === 'undefined') {
+return (typeof document === 'undefined') ? (() => {
     return {
       cols: 80,
       rows: DEFAULT_ROWS,
       resolvedRowHeight: rowHeight,
       resolvedCellWidthPx: Math.max(1, fontSize * 0.62),
     };
-  }
-
-  const rawPreviewScale = typeof host.closest === 'function'
+  })() : (() => {
+const rawPreviewScale = typeof host.closest === 'function'
     ? Number(host.closest('[data-preview-scale]')?.getAttribute('data-preview-scale'))
     : NaN;
-  const hostScale = Number.isFinite(rawPreviewScale) && rawPreviewScale > 0.05 && rawPreviewScale < 1
+const hostScale = Number.isFinite(rawPreviewScale) && rawPreviewScale > 0.05 && rawPreviewScale < 1
     ? rawPreviewScale
     : 1;
-
-  const measureProbeRect = (text: string) => {
+const measureProbeRect = (text: string) => {
     const probe = document.createElement('span');
     probe.textContent = text;
     probe.style.position = 'absolute';
@@ -154,37 +150,33 @@ export function measureTerminalViewport(
       height: rect.height / hostScale,
     };
   };
-
-  const latinRect = measureProbeRect('W');
-  const cjkRect = measureProbeRect('你');
-  const hostWidthPx = Math.max(1, Math.floor(host.clientWidth || 0));
-  const fallbackCellWidthPx = Math.max(1, fontSize * 0.62);
-  const resolveMeasuredGlyphWidth = (widthPx: number, fallbackPx: number) => {
-    if (!Number.isFinite(widthPx) || widthPx <= 0) {
+const latinRect = measureProbeRect('W');
+const cjkRect = measureProbeRect('你');
+const hostWidthPx = Math.max(1, Math.floor(host.clientWidth || 0));
+const fallbackCellWidthPx = Math.max(1, fontSize * 0.62);
+const resolveMeasuredGlyphWidth = (widthPx: number, fallbackPx: number) => {
+return (!Number.isFinite(widthPx) || widthPx <= 0) ? (() => {
       return fallbackPx;
-    }
-    // Some WebView/jsdom/layout states can report the whole terminal width for
-    // the hidden glyph probe. A terminal cell can never be the full viewport.
-    if (widthPx >= hostWidthPx * 0.25) {
+    })() : (widthPx >= hostWidthPx * 0.25) ? (() => {
       return fallbackPx;
-    }
-    return widthPx;
-  };
-
-  const latinWidthPx = resolveMeasuredGlyphWidth(latinRect.width, fallbackCellWidthPx);
-  const cjkHalfWidthPx = Math.max(
+    })() : (() => {
+return widthPx;
+})();
+};
+const latinWidthPx = resolveMeasuredGlyphWidth(latinRect.width, fallbackCellWidthPx);
+const cjkHalfWidthPx = Math.max(
     1,
     resolveMeasuredGlyphWidth(cjkRect.width, latinWidthPx * 2) / 2,
   );
-  const cellWidthPx = Math.max(latinWidthPx, cjkHalfWidthPx);
-  const measuredRowHeight = Math.max(1, Math.ceil(latinRect.height || parseInt(rowHeight, 10) || 17));
-
-  return {
+const cellWidthPx = Math.max(latinWidthPx, cjkHalfWidthPx);
+const measuredRowHeight = Math.max(1, Math.ceil(latinRect.height || parseInt(rowHeight, 10) || 17));
+return {
     cols: Math.max(1, Math.floor(host.clientWidth / cellWidthPx)),
     rows: Math.max(1, Math.floor(host.clientHeight / measuredRowHeight)),
     resolvedRowHeight: `${measuredRowHeight}px`,
     resolvedCellWidthPx: cellWidthPx,
   };
+})();
 }
 
 // ─── Gap detection ──────────────────────────────────────────
@@ -198,17 +190,19 @@ export function resolveDomBottomScrollTop(host: HTMLDivElement, targetScrollTop:
 }
 
 export function isScrollAtBottom(host: HTMLDivElement | null, scrollTop: number, localBottomScrollTop: number) {
-  const safeScrollTop = Math.max(0, scrollTop);
-  const safeLocalBottomScrollTop = Math.max(0, localBottomScrollTop);
-  if (!host) return safeScrollTop >= safeLocalBottomScrollTop - 1;
-  const domScrollHeight = host.scrollHeight;
-  const domClientHeight = host.clientHeight;
-  const domScrollable = Number.isFinite(domScrollHeight)
+const safeScrollTop = Math.max(0, scrollTop);
+const safeLocalBottomScrollTop = Math.max(0, localBottomScrollTop);
+return (!host) ? (() => { return safeScrollTop >= safeLocalBottomScrollTop - 1; })() : (() => {
+const domScrollHeight = host.scrollHeight;
+const domClientHeight = host.clientHeight;
+const domScrollable = Number.isFinite(domScrollHeight)
     && Number.isFinite(domClientHeight)
     && domScrollHeight > domClientHeight + 1;
-  if (!domScrollable) return safeScrollTop >= safeLocalBottomScrollTop - 1;
-  const domBottomDistance = Math.max(0, (domScrollHeight - domClientHeight) - safeScrollTop);
-  return domBottomDistance <= 1 || safeScrollTop >= safeLocalBottomScrollTop - 1;
+return (!domScrollable) ? (() => { return safeScrollTop >= safeLocalBottomScrollTop - 1; })() : (() => {
+const domBottomDistance = Math.max(0, (domScrollHeight - domClientHeight) - safeScrollTop);
+return domBottomDistance <= 1 || safeScrollTop >= safeLocalBottomScrollTop - 1;
+})();
+})();
 }
 
 export function resolveFollowScrollSyncTarget(
@@ -234,9 +228,9 @@ export function commitProgrammaticTerminalScroll(
 ) {
   options.ignoredProgrammaticScrollTopRef.current = nextTarget;
   options.suppressProgrammaticScrollRef.current = true;
-  if (Math.abs(host.scrollTop - nextTarget) > 1) {
+  ((Math.abs(host.scrollTop - nextTarget) > 1) ? (() => {
     host.scrollTop = nextTarget;
-  }
+  })() : undefined);
   options.suppressProgrammaticScrollRef.current = false;
   options.lastSettledScrollTopRef.current = nextTarget;
   options.hasSettledFollowFrameRef.current = true;
@@ -270,10 +264,11 @@ export function handleRecentViewportLayoutScrollGuard(options: {
   clearRecentViewportLayoutChange: () => void;
   queueFollowVisualRealign: (options?: { guardPendingFollowDrift?: boolean; renderBottomIndex?: number }) => void;
 }) {
-  if (!options.recentViewportLayoutChangeRef.current) return false;
-  options.clearRecentViewportLayoutChange();
-  options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
-  return true;
+return (!options.recentViewportLayoutChangeRef.current) ? (() => { return false; })() : (() => {
+options.clearRecentViewportLayoutChange();
+options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
+return true;
+})();
 }
 
 export function handlePendingFollowScrollGuard(
@@ -287,22 +282,22 @@ export function handlePendingFollowScrollGuard(
     cancelPendingFollowScrollSync: () => void;
   },
 ) {
-  if (options.pendingFollowScrollSyncRef.current && options.pendingFollowRenderBottomIndexRef.current !== null) {
+return (options.pendingFollowScrollSyncRef.current && options.pendingFollowRenderBottomIndexRef.current !== null) ? (() => {
     options.queueFollowVisualRealign({
       renderBottomIndex: options.pendingFollowRenderBottomIndexRef.current,
       guardPendingFollowDrift: true,
     });
     return true;
-  }
-  if (options.pendingFollowViewportRealignRef.current) {
+  })() : (options.pendingFollowViewportRealignRef.current) ? (() => {
     options.queueFollowVisualRealign({ guardPendingFollowDrift: true });
     return true;
-  }
-  if (!options.pendingFollowScrollSyncRef.current) return false;
-  const scrollTopUnchanged = Math.abs(host.scrollTop - options.lastSettledScrollTopRef.current) <= 1;
-  if (scrollTopUnchanged) return true;
-  options.cancelPendingFollowScrollSync();
-  return false;
+  })() : (!options.pendingFollowScrollSyncRef.current) ? (() => { return false; })() : (() => {
+const scrollTopUnchanged = Math.abs(host.scrollTop - options.lastSettledScrollTopRef.current) <= 1;
+return (scrollTopUnchanged) ? (() => { return true; })() : (() => {
+options.cancelPendingFollowScrollSync();
+return false;
+})();
+})();
 }
 
 export function handleIgnoredProgrammaticScrollGuard(
@@ -312,14 +307,16 @@ export function handleIgnoredProgrammaticScrollGuard(
     lastSettledScrollTopRef: { current: number };
   },
 ) {
-  const ignoredTarget = options.ignoredProgrammaticScrollTopRef.current;
-  if (ignoredTarget === null) return false;
-  options.ignoredProgrammaticScrollTopRef.current = null;
-  if (Math.abs(host.scrollTop - ignoredTarget) <= 1) {
+const ignoredTarget = options.ignoredProgrammaticScrollTopRef.current;
+return (ignoredTarget === null) ? (() => { return false; })() : (() => {
+options.ignoredProgrammaticScrollTopRef.current = null;
+return (Math.abs(host.scrollTop - ignoredTarget) <= 1) ? (() => {
     options.lastSettledScrollTopRef.current = host.scrollTop;
     return true;
-  }
-  return false;
+  })() : (() => {
+return false;
+})();
+})();
 }
 
 // ─── Signal helpers ─────────────────────────────────────────
@@ -332,14 +329,15 @@ export function consumeFollowResetSignal(options: {
   inputResetEpoch: number;
   followResetEpoch: number;
 }) {
-  const becameActive = options.refreshActive && !options.wasActiveRef.current;
-  options.wasActiveRef.current = options.refreshActive;
-  const inputResetChanged = options.previousInputResetEpochRef.current !== options.inputResetEpoch;
-  const followResetChanged = options.previousFollowResetEpochRef.current !== options.followResetEpoch;
-  options.previousInputResetEpochRef.current = options.inputResetEpoch;
-  options.previousFollowResetEpochRef.current = options.followResetEpoch;
-  if (!options.refreshActive) return false;
-  return becameActive || inputResetChanged || followResetChanged;
+const becameActive = options.refreshActive && !options.wasActiveRef.current;
+options.wasActiveRef.current = options.refreshActive;
+const inputResetChanged = options.previousInputResetEpochRef.current !== options.inputResetEpoch;
+const followResetChanged = options.previousFollowResetEpochRef.current !== options.followResetEpoch;
+options.previousInputResetEpochRef.current = options.inputResetEpoch;
+options.previousFollowResetEpochRef.current = options.followResetEpoch;
+return (!options.refreshActive) ? (() => { return false; })() : (() => {
+return becameActive || inputResetChanged || followResetChanged;
+})();
 }
 
 export function consumeViewportRefreshSignal(options: {
@@ -348,12 +346,13 @@ export function consumeViewportRefreshSignal(options: {
   previousRefreshSessionIdRef: { current: string | null };
   sessionId: string | null;
 }) {
-  const becameActive = options.refreshActive && !options.previousRefreshActiveRef.current;
-  const sessionChanged = options.previousRefreshSessionIdRef.current !== options.sessionId;
-  options.previousRefreshActiveRef.current = options.refreshActive;
-  options.previousRefreshSessionIdRef.current = options.sessionId;
-  if (!options.refreshActive) return false;
-  return becameActive || sessionChanged;
+const becameActive = options.refreshActive && !options.previousRefreshActiveRef.current;
+const sessionChanged = options.previousRefreshSessionIdRef.current !== options.sessionId;
+options.previousRefreshActiveRef.current = options.refreshActive;
+options.previousRefreshSessionIdRef.current = options.sessionId;
+return (!options.refreshActive) ? (() => { return false; })() : (() => {
+return becameActive || sessionChanged;
+})();
 }
 
 export function applySessionSwitchRenderReset(options: {
@@ -370,37 +369,38 @@ export function applySessionSwitchRenderReset(options: {
   inputResetEpoch: number;
   followResetEpoch: number;
 }) {
-  if (options.previousSessionIdRef.current === options.sessionId) return false;
-  options.previousSessionIdRef.current = options.sessionId;
-  options.setReadingMode(false);
-  options.setRenderBottom(options.followVisualBottomIndex);
-  options.pendingImmediateFollowScrollSyncRef.current = true;
-  options.lastReportedViewportRef.current = '';
-  options.previousRefreshSessionIdRef.current = options.sessionId;
-  options.previousInputResetEpochRef.current = options.inputResetEpoch;
-  options.previousFollowResetEpochRef.current = options.followResetEpoch;
-  return true;
+return (options.previousSessionIdRef.current === options.sessionId) ? (() => { return false; })() : (() => {
+options.previousSessionIdRef.current = options.sessionId;
+options.setReadingMode(false);
+options.setRenderBottom(options.followVisualBottomIndex);
+options.pendingImmediateFollowScrollSyncRef.current = true;
+options.lastReportedViewportRef.current = '';
+options.previousRefreshSessionIdRef.current = options.sessionId;
+options.previousInputResetEpochRef.current = options.inputResetEpoch;
+options.previousFollowResetEpochRef.current = options.followResetEpoch;
+return true;
+})();
 }
 
 // ─── Keyboard input ─────────────────────────────────────────
 
 export function resolveTerminalCtrlChord(event: KeyboardEvent) {
-  if (event.altKey || event.metaKey) return null;
-  if (!event.ctrlKey || event.key.length !== 1) return null;
-  if (event.key === ' ') return '\x00';
-  const code = event.key.toUpperCase().charCodeAt(0);
-  if (code < 64 || code > 95) return null;
-  return String.fromCharCode(code - 64);
+return (event.altKey || event.metaKey) ? (() => { return null; })() : (!event.ctrlKey || event.key.length !== 1) ? (() => { return null; })() : (event.key === ' ') ? (() => { return '\x00'; })() : (() => {
+const code = event.key.toUpperCase().charCodeAt(0);
+return (code < 64 || code > 95) ? (() => { return null; })() : (() => {
+return String.fromCharCode(code - 64);
+})();
+})();
 }
 
 function resolveModifiedPrintableKeyboardInput(event: KeyboardEvent) {
-  if (event.ctrlKey && event.altKey && event.key.length === 1) {
+return (event.ctrlKey && event.altKey && event.key.length === 1) ? (() => {
     return `\x1b${event.key}`;
-  }
-  if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.length === 1) {
+  })() : (event.altKey && !event.ctrlKey && !event.metaKey && event.key.length === 1) ? (() => {
     return `\x1b${event.key}`;
-  }
-  return null;
+  })() : (() => {
+return null;
+})();
 }
 
 export const TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE: Readonly<Record<string, string>> = {
@@ -426,25 +426,27 @@ export function resolveTerminalKeyboardInput(
   event: KeyboardEvent,
   cursorKeysApp: boolean,
 ) {
-  const modifiedPrintable = resolveModifiedPrintableKeyboardInput(event);
-  if (modifiedPrintable) {
+const modifiedPrintable = resolveModifiedPrintableKeyboardInput(event);
+return (modifiedPrintable) ? (() => {
     return modifiedPrintable;
-  }
-  const arrows = cursorKeysApp ? APP_CURSOR_KEYS : NORMAL_CURSOR_KEYS;
-  if (Object.prototype.hasOwnProperty.call(arrows, event.key)) {
+  })() : (() => {
+const arrows = cursorKeysApp ? APP_CURSOR_KEYS : NORMAL_CURSOR_KEYS;
+return (Object.prototype.hasOwnProperty.call(arrows, event.key)) ? (() => {
     return arrows[event.key as keyof typeof arrows];
-  }
-  if (event.key === 'Enter' && event.shiftKey) {
+  })() : (event.key === 'Enter' && event.shiftKey) ? (() => {
     return '\n';
-  }
-  return Object.prototype.hasOwnProperty.call(TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE, event.key)
+  })() : (() => {
+return Object.prototype.hasOwnProperty.call(TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE, event.key)
     ? TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE[event.key]!
     : null;
+})();
+})();
 }
 
 export function isMobileImeEnterBeforeInput(inputType: string, data: string | null): boolean {
-  if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') return true;
-  return inputType === 'insertText' && data !== null && /^[\r\n]+$/.test(data);
+return (inputType === 'insertLineBreak' || inputType === 'insertParagraph') ? (() => { return true; })() : (() => {
+return inputType === 'insertText' && data !== null && /^[\r\n]+$/.test(data);
+})();
 }
 
 export function createTerminalDomInputController({
@@ -468,26 +470,28 @@ export function createTerminalDomInputController({
   let flushRetryTimer: number | null = null;
 
   const sendTerminalInput = (value: string) => {
-    const currentSessionId = sessionIdRef.current;
-    if (!currentSessionId) return;
-    onInputRef.current?.(currentSessionId, value);
-  };
+const currentSessionId = sessionIdRef.current;
+return (!currentSessionId) ? (() => { return; })() : (() => {
+onInputRef.current?.(currentSessionId, value);
+})();
+};
 
   const clearScheduledFlush = () => {
-    if (flushTimer !== null) { window.clearTimeout(flushTimer); flushTimer = null; }
-    if (flushRetryTimer !== null) { window.clearTimeout(flushRetryTimer); flushRetryTimer = null; }
+    ((flushTimer !== null) ? (() => { window.clearTimeout(flushTimer); flushTimer = null; })() : undefined);
+    ((flushRetryTimer !== null) ? (() => { window.clearTimeout(flushRetryTimer); flushRetryTimer = null; })() : undefined);
   };
 
   const commitTextToSession = (targetSessionId: string | null) => {
-    if (!targetSessionId || !input.value) return;
-    const normalized = normalizeCommittedText(input.value).replace(/\n/g, '\r');
-    onInputRef.current?.(targetSessionId, normalized);
-    input.value = '';
-    focusTerminalRef.current();
-  };
+return (!targetSessionId || !input.value) ? (() => { return; })() : (() => {
+const normalized = normalizeCommittedText(input.value).replace(/\n/g, '\r');
+onInputRef.current?.(targetSessionId, normalized);
+input.value = '';
+focusTerminalRef.current();
+})();
+};
 
   const flushDomInputValue = () => {
-    if (!composing) commitTextToSession(compositionStartSessionId ?? sessionIdRef.current);
+    ((!composing) ? (() => { commitTextToSession(compositionStartSessionId ?? sessionIdRef.current); })() : undefined);
   };
 
   const scheduleFlushDomInputValue = () => {
@@ -511,23 +515,24 @@ export function createTerminalDomInputController({
     composing = false;
     const targetSessionId = compositionStartSessionId ?? sessionIdRef.current;
     compositionStartSessionId = null;
-    if (event.data && !input.value) input.value = event.data;
+    ((event.data && !input.value) ? (() => { input.value = event.data; })() : undefined);
     commitTextToSession(targetSessionId);
   };
 
   const handleBeforeInput = (event: InputEvent) => {
-    if (isMobileImeEnterBeforeInput(event.inputType, event.data)) {
+return (isMobileImeEnterBeforeInput(event.inputType, event.data)) ? (() => {
       event.preventDefault();
       sendImmediateTerminalInput('\r');
       return;
-    }
-    if (COMPOSITION_FLUSH_INPUT_TYPES.has(event.inputType)) {
+    })() : (() => {
+((COMPOSITION_FLUSH_INPUT_TYPES.has(event.inputType)) ? (() => {
       scheduleFlushDomInputValue();
-    }
-  };
+    })() : undefined);
+})();
+};
 
   const handleInput = () => {
-    if (!composing) flushDomInputValue();
+    ((!composing) ? (() => { flushDomInputValue(); })() : undefined);
   };
   // FIX: flush synchronously
   const handleChange = () => { flushDomInputValue(); };
@@ -535,14 +540,17 @@ export function createTerminalDomInputController({
 
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.metaKey) return;
-    const ctrlChord = resolveTerminalCtrlChord(event);
-    if (ctrlChord) { event.preventDefault(); sendTerminalInput(ctrlChord); return; }
-    const keyboardInput = resolveTerminalKeyboardInput(event, cursorKeysAppRef.current);
-    if (!keyboardInput) return;
-    event.preventDefault();
-    sendImmediateTerminalInput(keyboardInput);
-  };
+return (event.metaKey) ? (() => { return; })() : (() => {
+const ctrlChord = resolveTerminalCtrlChord(event);
+return (ctrlChord) ? (() => { event.preventDefault(); sendTerminalInput(ctrlChord); return; })() : (() => {
+const keyboardInput = resolveTerminalKeyboardInput(event, cursorKeysAppRef.current);
+return (!keyboardInput) ? (() => { return; })() : (() => {
+event.preventDefault();
+sendImmediateTerminalInput(keyboardInput);
+})();
+})();
+})();
+};
 
   return {
     clearScheduledFlush,

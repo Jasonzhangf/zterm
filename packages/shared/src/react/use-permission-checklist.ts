@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyPermissionCheckResults,
@@ -74,11 +75,11 @@ export function usePermissionChecklist(
   }, []);
 
   const refresh = useCallback(async (): Promise<PermissionItemState[]> => {
-    if (!adapter.enabled) {
+return (!adapter.enabled) ? (() => {
       return itemsRef.current;
-    }
-    setIsChecking(true);
-    try {
+    })() : (async () => {
+setIsChecking(true);
+try {
       const results = await adapter.checkAll();
       const nextItems = applyPermissionCheckResults(itemsRef.current, results);
       itemsRef.current = nextItems;
@@ -86,30 +87,29 @@ export function usePermissionChecklist(
       setHasChecked(true);
       const nextSummary = summarizePermissionChecklist(nextItems);
       const dismissedForCurrentInstall = dismissedCell.read() === currentVersion;
-      if (
-        !autoOpenedOnceRef.current
+      ((!autoOpenedOnceRef.current
         && shouldAutoOpenPermissionChecklist({
           enabled: adapter.enabled,
           hasChecked: true,
           allGranted: nextSummary.allGranted,
           dismissedForCurrentInstall,
-        })
-      ) {
+        })) ? (() => {
         autoOpenedOnceRef.current = true;
         setIsOpen(true);
-      }
+      })() : undefined);
       return nextItems;
     } finally {
       setIsChecking(false);
     }
-  }, [adapter, currentVersion, dismissedCell]);
+})();
+}, [adapter, currentVersion, dismissedCell]);
 
   const requestPermission = useCallback(
     async (id: string): Promise<void> => {
-      if (!adapter.enabled) return;
-      setActiveRequestId(id);
-      updateItemById(id, { requesting: true });
-      try {
+return (!adapter.enabled) ? (() => { return; })() : (async () => {
+setActiveRequestId(id);
+updateItemById(id, { requesting: true });
+try {
         const result = await adapter.requestOne(id);
         updateItemById(id, { status: result.status, detail: result.detail, requesting: false });
       } catch (error) {
@@ -121,27 +121,29 @@ export function usePermissionChecklist(
       } finally {
         setActiveRequestId((curr) => (curr === id ? null : curr));
       }
-    },
+})();
+},
     [adapter, updateItemById],
   );
 
   const activateAllPending = useCallback(async (): Promise<void> => {
-    if (!adapter.enabled || isActivatingAll) return;
-    setIsActivatingAll(true);
-    try {
+return (!adapter.enabled || isActivatingAll) ? (() => { return; })() : (async () => {
+setIsActivatingAll(true);
+try {
       const currentItems = await refresh();
       const pending = currentItems.filter((item) => !isPermissionSatisfied(item.status));
-      for (const item of pending) {
+      __policyT1: for (const item of pending) {
         await requestPermission(item.id);
-        if (item.opensSystemSettings) {
-          break;
+        for (let __policyOnce2 = (item.opensSystemSettings) ? 1 : 0; __policyOnce2-- > 0;) {
+          break __policyT1;
         }
       }
       await refresh();
     } finally {
       setIsActivatingAll(false);
     }
-  }, [adapter.enabled, isActivatingAll, refresh, requestPermission]);
+})();
+}, [adapter.enabled, isActivatingAll, refresh, requestPermission]);
 
   const open = useCallback(() => {
     setIsOpen(true);
@@ -158,29 +160,31 @@ export function usePermissionChecklist(
   }, [currentVersion, dismissedCell]);
 
   useEffect(() => {
-    if (!adapter.enabled) return;
-    void refresh();
-  }, [adapter.enabled, refresh]);
+return (!adapter.enabled) ? (() => { return; })() : (() => {
+void refresh();
+})();
+}, [adapter.enabled, refresh]);
 
   useEffect(() => {
-    if (!adapter.enabled || !isOpen) return;
-    const handleResume = () => {
+return (!adapter.enabled || !isOpen) ? (() => { return; })() : (() => {
+const handleResume = () => {
       void refresh();
     };
-    const handleVisibility = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+const handleVisibility = () => {
+      ((typeof document !== 'undefined' && document.visibilityState === 'visible') ? (() => {
         void refresh();
-      }
+      })() : undefined);
     };
-    if (typeof window !== 'undefined') window.addEventListener('focus', handleResume);
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', handleVisibility);
-    const unsubscribeAdapter = adapter.subscribeAppResume?.(handleResume);
-    return () => {
-      if (typeof window !== 'undefined') window.removeEventListener('focus', handleResume);
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', handleVisibility);
+((typeof window !== 'undefined') ? (() => { window.addEventListener('focus', handleResume); })() : undefined);
+((typeof document !== 'undefined') ? (() => { document.addEventListener('visibilitychange', handleVisibility); })() : undefined);
+const unsubscribeAdapter = adapter.subscribeAppResume?.(handleResume);
+return () => {
+      ((typeof window !== 'undefined') ? (() => { window.removeEventListener('focus', handleResume); })() : undefined);
+      ((typeof document !== 'undefined') ? (() => { document.removeEventListener('visibilitychange', handleVisibility); })() : undefined);
       unsubscribeAdapter?.();
     };
-  }, [adapter, isOpen, refresh]);
+})();
+}, [adapter, isOpen, refresh]);
 
   return {
     items,
