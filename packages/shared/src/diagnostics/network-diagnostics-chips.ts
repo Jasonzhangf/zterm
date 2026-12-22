@@ -1,4 +1,4 @@
-import type { CompositeChip } from '../fsm/chips';
+import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type {
   DiagnosticCheckItem,
@@ -119,8 +119,9 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
   DiagnosticLayerRollupInput,
   DiagnosticLayerSummary
-> = {
-  run(ctx, input): DiagnosticLayerSummary {
+> = createWasmCompositeChip(
+  'diagnostics_layer_status_rollup',
+  (ctx, input): DiagnosticLayerSummary => {
     const outcome = evalNetworkWasm<{
       table: typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE;
       layerTitles: typeof DIAGNOSTIC_LAYER_TITLES;
@@ -151,7 +152,7 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
       checks: input.checks,
     };
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 2. DNS Target Pre-Classification (@table:decisions + CompositeChip)
@@ -214,8 +215,9 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_DNS_TARGET_TABLE,
   DiagnosticDnsTargetInput,
   DiagnosticDnsTargetOutput
-> = {
-  run(table, input): DiagnosticDnsTargetOutput {
+> = createWasmCompositeChip(
+  'diagnostics_dns_target_classify',
+  (table, input): DiagnosticDnsTargetOutput => {
     return evalNetworkWasm<{
       table: typeof DIAGNOSTIC_DNS_TARGET_TABLE;
       input: { host: string | null; hasCustomDnsLookup: boolean };
@@ -227,7 +229,7 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
       },
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 3. Three-Node Topology Relationship Summary (@table:decisions + CompositeChip)
@@ -312,8 +314,9 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
   DiagnosticTopologySummaryInput,
   DiagnosticTopologySummaryOutput
-> = {
-  run(table, input): DiagnosticTopologySummaryOutput {
+> = createWasmCompositeChip(
+  'diagnostics_topology_summary',
+  (table, input): DiagnosticTopologySummaryOutput => {
     const outcome = evalNetworkWasm<{
       table: typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE;
       input: DiagnosticTopologySummaryInput;
@@ -366,7 +369,7 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
     }
     return { kind, relationshipSummary };
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 4. Diagnostics Report Upload Route (@table:decisions + CompositeChip)
@@ -432,8 +435,9 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
   typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
   DiagnosticReportUploadRouteInput,
   DiagnosticReportUploadStrategy
-> = {
-  run(table, input): DiagnosticReportUploadStrategy {
+> = createWasmCompositeChip(
+  'diagnostics_report_upload_route',
+  (table, input): DiagnosticReportUploadStrategy => {
     return evalNetworkWasm<{
       table: typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE;
       input: {
@@ -452,4 +456,4 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
       },
     }).strategy;
   },
-};
+);

@@ -33,7 +33,7 @@ interface OtaUiRow {
 }
 
 // @table:ui object=AppUpdateOta kind=ota_button_ui module=ui-projection-tables
-const OTA_UI_TABLE: Record<AppUpdateOtaState, OtaUiRow> = {
+export const OTA_UI_TABLE: Record<AppUpdateOtaState, OtaUiRow> = {
   IDLE: { tone: 'neutral', action: 'check', labelKind: 0 },
   CHECKING: { tone: 'info', action: 'none', labelKind: 1 },
   UP_TO_DATE: { tone: 'success', action: 'check', labelKind: 2 },
@@ -81,7 +81,7 @@ export interface NetworkRouteView {
 }
 
 // @table:ui object=NetworkRoute kind=network_route_ui module=ui-projection-tables
-const NETWORK_ROUTE_UI_TABLE: Record<NetworkRouteState, { badgeLabel: string; tone: UiTone }> = {
+export const NETWORK_ROUTE_UI_TABLE: Record<NetworkRouteState, { badgeLabel: string; tone: UiTone }> = {
   IDLE: { badgeLabel: '未连接', tone: 'neutral' },
   PROBING_DIRECT_FIRST: { badgeLabel: '优先直连探测中', tone: 'info' },
   CONNECTED_DIRECT: { badgeLabel: '直连 / 局域网', tone: 'success' },
@@ -111,7 +111,7 @@ export interface StreamLifecycleView {
 }
 
 // @table:ui object=RemoteWindowStream kind=stream_lifecycle_ui module=ui-projection-tables
-const STREAM_LIFECYCLE_UI_TABLE: Record<RemoteWindowStreamState, { statusLabel: string; tone: UiTone }> = {
+export const STREAM_LIFECYCLE_UI_TABLE: Record<RemoteWindowStreamState, { statusLabel: string; tone: UiTone }> = {
   IDLE: { statusLabel: '未开始串流', tone: 'neutral' },
   LOADING_TARGETS: { statusLabel: '读取可串流窗口…', tone: 'info' },
   CONNECTING: { statusLabel: '正在建立串流…', tone: 'info' },
@@ -152,7 +152,7 @@ export interface ViewportZoomView {
 }
 
 // @table:ui object=ViewportZoomPan kind=viewport_zoom_ui module=ui-projection-tables
-const VIEWPORT_ZOOM_UI_TABLE: Record<ViewportZoomPanState, { modeLabel: string }> = {
+export const VIEWPORT_ZOOM_UI_TABLE: Record<ViewportZoomPanState, { modeLabel: string }> = {
   FIT_WIDTH_CENTERED: { modeLabel: '适应（完整宽度）' },
   FILL_CONTAINER: { modeLabel: '铺满容器' },
   ZOOMED_INTERACTIVE: { modeLabel: '缩放浏览' },
@@ -185,7 +185,7 @@ export interface FileTransferView {
 }
 
 // @table:ui object=FileTransferSession kind=file_transfer_ui module=ui-projection-tables
-const FILE_TRANSFER_UI_TABLE: Record<FileTransferState, { statusLabel: string; tone: UiTone }> = {
+export const FILE_TRANSFER_UI_TABLE: Record<FileTransferState, { statusLabel: string; tone: UiTone }> = {
   IDLE: { statusLabel: '等待开始', tone: 'neutral' },
   TRANSFERRING: { statusLabel: '传输中', tone: 'info' },
   PAUSED: { statusLabel: '已暂停', tone: 'warning' },

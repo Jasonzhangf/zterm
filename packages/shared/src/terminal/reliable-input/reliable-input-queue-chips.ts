@@ -159,11 +159,6 @@ export interface ReliableInputPolicyApplicationHotInput {
   readonly safeRetryDelayMs: number;
 }
 
-interface ClassifiedPolicyApplicationFacts {
-  readonly actionKind: ReliableInputActionKind;
-  readonly isZeroDelayRetry: boolean;
-}
-
 export interface ReliableInputPolicyApplicationOutput {
   readonly settlementMode: ReliableInputSettlementMode;
   readonly continuePump: boolean;
@@ -278,14 +273,6 @@ export interface ReliableInputPumpTransportGateHotInput {
   readonly transportBackpressured: boolean;
 }
 
-interface ClassifiedPumpTransportGateFacts {
-  readonly queueClosed: boolean;
-  readonly hasActiveItems: boolean;
-  readonly transportClosed: boolean;
-  readonly transportReadyAndAvailable: boolean;
-  readonly transportBackpressured: boolean;
-}
-
 export interface ReliableInputPumpTransportGateOutput {
   readonly entryAction: ReliableInputPumpEntryAction;
   readonly postGenAction: ReliableInputPumpPostGenAction;
@@ -396,14 +383,6 @@ export interface ReliableInputAckAdmissionHotInput {
   readonly payloadAccepted: boolean;
   readonly payloadBytes: number;
   readonly sentItemBytes: number;
-}
-
-interface ClassifiedAckAdmissionFacts {
-  readonly hasStringSeq: boolean;
-  readonly sentItemFound: boolean;
-  readonly contextMatched: boolean;
-  readonly protocolEnvelopeValid: boolean;
-  readonly acceptedBytesMismatch: boolean;
 }
 
 export interface ReliableInputAckAdmissionOutput {

@@ -6,7 +6,7 @@
  * `rust/crates/zterm-network/src/client_route.rs`.
  */
 
-import type { CompositeChip } from '../fsm/chips';
+import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import type {
   NetworkRouteEvent,
   NetworkRouteMemory,
@@ -95,8 +95,9 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
   readonly NetworkRouteIcePolicyRow[],
   NetworkRouteIcePolicyInput,
   NetworkRouteIcePolicyOutput
-> = {
-  run(table, input): NetworkRouteIcePolicyOutput {
+> = createWasmCompositeChip(
+  'route_ice_policy',
+  (table, input): NetworkRouteIcePolicyOutput => {
     return evalNetworkWasm<
       NetworkRouteIcePolicyInput & { rules: readonly NetworkRouteIcePolicyRow[] },
       NetworkRouteIcePolicyOutput
@@ -106,7 +107,7 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
       rules: table,
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 2. Network Route Path Label Classification
@@ -153,8 +154,9 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
   readonly NetworkRoutePathClassifyRow[],
   string | null | undefined,
   NetworkRoutePathKind
-> = {
-  run(table, label): NetworkRoutePathKind {
+> = createWasmCompositeChip(
+  'route_path_classify',
+  (table, label): NetworkRoutePathKind => {
     return evalNetworkWasm<
       { label: string | null; rules: readonly NetworkRoutePathClassifyRow[] },
       NetworkRoutePathKind
@@ -163,7 +165,7 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
       rules: table,
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 3. Network Route Transition Plan Projection
@@ -234,8 +236,9 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
   typeof NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
   NetworkRouteTransitionPlanChipInput,
   NetworkRouteTransitionResult
-> = {
-  run(ctx, input): NetworkRouteTransitionResult {
+> = createWasmCompositeChip(
+  'route_transition_plan',
+  (ctx, input): NetworkRouteTransitionResult => {
     return evalNetworkWasm<
       NetworkRouteTransitionPlanChipInput & {
         planRules: readonly NetworkRouteTransitionPlanRow[];
@@ -253,7 +256,7 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
       iceRules: ctx.icePolicyTable,
     });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 4. Network Route EWMA Candidate Selection
@@ -310,8 +313,9 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
   typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
   NetworkRouteCandidateSelectionInput,
   RouteCandidateInput | null
-> = {
-  run(ctx, facts): RouteCandidateInput | null {
+> = createWasmCompositeChip(
+  'route_select_best_candidate',
+  (ctx, facts): RouteCandidateInput | null => {
     return evalNetworkWasm<
       {
         pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
@@ -325,4 +329,4 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
       config: ctx,
     });
   },
-};
+);

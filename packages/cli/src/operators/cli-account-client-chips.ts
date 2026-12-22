@@ -96,27 +96,11 @@ export const CLI_ACCOUNT_SLOT_SERVER_ERROR_TABLE: readonly CliAccountSlotServerE
     },
   ]);
 
-const KNOWN_SLOT_SERVER_ERROR_PAIRS = new Set<KnownSlotServerErrorPairKey>([
-  'invalid_request:400',
-  'invalid_slot_config:400',
-  'invalid_device_set:400',
-  'auth_invalid:401',
-  'device_cleanup_rejected:409',
-  'request_too_large:413',
-  'slot_config_unavailable:503',
-  'persistence_failed:503',
-]);
-
 export interface CliAccountSlotServerErrorHotInput {
   readonly isJsonContentType: boolean;
   readonly isErrorEnvelope: boolean;
   readonly rawServerCode?: string;
   readonly httpStatus: number;
-}
-
-interface ClassifiedAccountSlotServerErrorFacts {
-  readonly envelopeEligible: boolean;
-  readonly matchedPairKey: KnownSlotServerErrorPairKey;
 }
 
 export interface CliAccountSlotServerErrorOutput {
@@ -196,11 +180,6 @@ export interface CliAccountSlotHttpActionHotInput {
   readonly definitiveRejection: boolean;
 }
 
-interface ClassifiedAccountSlotHttpActionFacts {
-  readonly isUncertainSlotWrite: boolean;
-  readonly statusBucket: CliAccountSlotStatusBucket;
-}
-
 export const CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS: WasmCliAccountClientChip<
   readonly CliAccountSlotHttpActionRow[],
   CliAccountSlotHttpActionHotInput,
@@ -277,13 +256,6 @@ export const CLI_ACCOUNT_HTTP_RESPONSE_GATE_TABLE: readonly CliAccountHttpRespon
 export interface CliAccountHttpResponseGateHotInput {
   readonly stage: AccountClientStage;
   readonly httpStatus: number;
-  readonly responseOk: boolean;
-}
-
-interface ClassifiedAccountHttpResponseGateFacts {
-  readonly isSlotStage: boolean;
-  readonly isNonSlotAuthStatus: boolean;
-  readonly isSlotNotFoundStatus: boolean;
   readonly responseOk: boolean;
 }
 

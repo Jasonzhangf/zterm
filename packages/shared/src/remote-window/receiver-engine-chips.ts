@@ -12,7 +12,7 @@
  * Server-side `VideoQosController` remains the single bitrate owner; nothing here
  * sends quality requests or runs a second ABR/slow-start loop.
  */
-import type { CompositeChip } from '../fsm/chips';
+import { createWasmCompositeChip, type CompositeChip } from '../fsm/chips';
 import type { FsmTransitionRow } from '../fsm/table-engine';
 import { evalNetworkWasm } from './zterm-network-wasm';
 
@@ -82,19 +82,6 @@ export function readReceiverInboundCounters(report: Record<string, unknown> | nu
   };
 }
 
-const EMPTY_DELTAS: ReceiverStatsDeltas = Object.freeze({
-  elapsedMs: null,
-  receivedBitrateBps: null,
-  sentBitrateBps: null,
-  packetLossRatio: null,
-  framesReceivedDelta: null,
-  framesDecodedDelta: null,
-  framesDroppedDelta: null,
-  freezeDelta: null,
-  pliDelta: null,
-  jitterBufferDelayMs: null,
-});
-
 export function foldReceiverStatsDeltas(
   previous: ReceiverStatsBaseline | null,
   counters: ReceiverRawCounters,
@@ -159,19 +146,6 @@ export interface ReceiverStatsTickInput {
   readonly trackEnded: boolean;
 }
 
-interface ReceiverStatsFolded {
-  readonly input: ReceiverStatsTickInput;
-  readonly deltas: ReceiverStatsDeltas;
-  readonly baseline: ReceiverStatsBaseline;
-}
-
-interface ReceiverDecodeFacts extends ReceiverStatsFolded {
-  readonly evidence: ReceiverDecodeEvidence;
-  readonly stalledTicks: number;
-  readonly stallStartedAtMs: number | null;
-  readonly stallDurationMs: number;
-}
-
 export interface ReceiverStatsTickOutput {
   readonly deltas: ReceiverStatsDeltas;
   readonly baseline: ReceiverStatsBaseline;
@@ -185,14 +159,15 @@ export const RECEIVER_STATS_RECOVERY_CHIPS: CompositeChip<
   readonly ReceiverDecodeStallPolicyRow[],
   ReceiverStatsTickInput,
   ReceiverStatsTickOutput
-> = {
-  run(table, input): ReceiverStatsTickOutput {
+> = createWasmCompositeChip(
+  'receiver_stats_recovery_plan',
+  (table, input): ReceiverStatsTickOutput => {
     return evalNetworkWasm<{
       table: readonly ReceiverDecodeStallPolicyRow[];
       input: ReceiverStatsTickInput;
     }, ReceiverStatsTickOutput>('receiver_stats_recovery_plan', { table, input });
   },
-};
+);
 
 // ---------------------------------------------------------------------------
 // 3. Peer transport lifecycle (connection + ICE state → healthy / grace / lost)
@@ -295,11 +270,6 @@ export interface ReceiverPeerLifecycleInput {
   readonly iceConnectionState: string | null | undefined;
 }
 
-interface ReceiverPeerLifecycleFacts {
-  readonly memory: ReceiverPeerLifecycleMemory;
-  readonly event: ReceiverPeerLifecycleEvent;
-}
-
 export interface ReceiverPeerLifecycleOutput {
   readonly memory: ReceiverPeerLifecycleMemory;
   readonly health: ReceiverPeerHealth;
@@ -330,8 +300,9 @@ export const RECEIVER_PEER_LIFECYCLE_CHIPS: CompositeChip<
   ReceiverPeerLifecyclePolicy,
   ReceiverPeerLifecycleInput,
   ReceiverPeerLifecycleOutput
-> = {
-  run(policy, input): ReceiverPeerLifecycleOutput {
+> = createWasmCompositeChip(
+  'receiver_peer_lifecycle_plan',
+  (policy, input): ReceiverPeerLifecycleOutput => {
     return evalNetworkWasm<{
       health: readonly ReceiverPeerHealthRow[];
       transitions: readonly {
@@ -354,4 +325,4 @@ export const RECEIVER_PEER_LIFECYCLE_CHIPS: CompositeChip<
       input,
     });
   },
-};
+);
