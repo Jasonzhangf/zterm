@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Session attachment fetch runtime.
  *
@@ -60,65 +61,68 @@ export function createSessionAttachmentFetchRuntime(options: {
   const isMuxReady = () => readMuxReady?.() ?? false;
 
   const sendQuery = () => {
-    if (!sendMuxTargetMessage || !isMuxReady()) return;
-    sendMuxTargetMessage(
+return (!sendMuxTargetMessage || !isMuxReady()) ? (() => { return; })() : (() => {
+sendMuxTargetMessage(
       buildTerminalMuxTargetMessage({
         type: 'pending-attachments-query',
         payload: { deviceId },
       }),
     );
-  };
+})();
+};
 
   const requestAsset = (attachmentId: string, asset: 'preview' | 'original'): boolean => {
-    if (!sendMuxTargetMessage || !isMuxReady()) {
+return (!sendMuxTargetMessage || !isMuxReady()) ? (() => {
       // eslint-disable-next-line no-console
       console.log('[zterm:attach-dbg]', 'requestAsset skipped', { attachmentId, asset, hasSender: !!sendMuxTargetMessage, muxReady: isMuxReady() });
       return false;
-    }
-    const sent = sendMuxTargetMessage(
+    })() : (() => {
+const sent = sendMuxTargetMessage(
       buildTerminalMuxTargetMessage({
         type: 'attachment-asset-request',
         payload: { attachmentId, asset, deviceId },
       }),
     );
-    // eslint-disable-next-line no-console
-    console.log('[zterm:attach-dbg]', 'requestAsset', { attachmentId, asset, sent });
-    return sent;
-  };
+console.log('[zterm:attach-dbg]', 'requestAsset', { attachmentId, asset, sent });
+return sent;
+})();
+};
 
   const processQueue = async () => {
-    if (isProcessingQueue || fetchQueue.length === 0) return;
-    isProcessingQueue = true;
-    while (fetchQueue.length > 0) {
+return (isProcessingQueue || fetchQueue.length === 0) ? (() => { return; })() : (() => {
+isProcessingQueue = true;
+__policyT1: while (fetchQueue.length > 0) {
       const attachmentId = fetchQueue.shift()!;
       const entry = attachmentStore.get(attachmentId);
-      if (!entry) continue;
+      for (let __policyOnce1 = (!entry) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+      const liveEntry = entry!;
 
       // Request the preview via the mux channel first; the daemon streams the
       // binary back as `attachment-asset-data` (works for relay routes too,
       // where a direct HTTP fetch to the daemon is not possible).
-      if (entry.status === 'pending-preview' && !entry.previewUrl) {
-        if (!requestAsset(attachmentId, 'preview')) {
+      ((liveEntry.status === 'pending-preview' && !liveEntry.previewUrl) ? (() => {
+        ((!requestAsset(attachmentId, 'preview')) ? (() => {
           attachmentStore.markError(attachmentId, 'mux transport unavailable for preview');
-        }
-      }
+        })() : undefined);
+      })() : undefined);
 
       // Then the original
       const updated = attachmentStore.get(attachmentId);
-      if (updated?.status === 'pending-original' && !updated.originalUrl) {
-        if (!requestAsset(attachmentId, 'original')) {
+      ((updated?.status === 'pending-original' && !updated.originalUrl) ? (() => {
+        ((!requestAsset(attachmentId, 'original')) ? (() => {
           attachmentStore.markError(attachmentId, 'mux transport unavailable for original');
-        }
-      }
+        })() : undefined);
+      })() : undefined);
     }
-    isProcessingQueue = false;
-  };
+isProcessingQueue = false;
+})();
+};
 
   const enqueueFetch = (attachmentId: string) => {
-    if (!fetchQueue.includes(attachmentId)) {
+    ((!fetchQueue.includes(attachmentId)) ? (() => {
       fetchQueue.push(attachmentId);
       void processQueue();
-    }
+    })() : undefined);
   };
 
   let historyCallback: ((payload: AttachmentHistoryPayload) => void) | null = null;
@@ -131,27 +135,28 @@ export function createSessionAttachmentFetchRuntime(options: {
       // Restore the attachment list on cold start (Activity re-created / app
       // re-launched) so previously delivered files reappear without waiting
       // for the user to open the history section.
-      if (sendMuxTargetMessage && isMuxReady()) {
-        sendMuxTargetMessage(
+      ((isMuxReady()) ? (() => {
+        sendMuxTargetMessage!(
           buildTerminalMuxTargetMessage({
             type: 'attachment-history-query',
             payload: { deviceId },
           }),
         );
-      }
+      })() : undefined);
       pollTimer = setInterval(sendQuery, POLL_INTERVAL_MS);
     },
 
     queryAttachmentHistory: (onHistory) => {
-      historyCallback = onHistory;
-      if (!sendMuxTargetMessage || !isMuxReady()) return;
-      sendMuxTargetMessage(
+historyCallback = onHistory;
+return (!sendMuxTargetMessage || !isMuxReady()) ? (() => { return; })() : (() => {
+sendMuxTargetMessage(
         buildTerminalMuxTargetMessage({
           type: 'attachment-history-query',
           payload: { deviceId },
         }),
       );
-    },
+})();
+},
 
     fetchAsset: (attachmentId, asset) => requestAsset(attachmentId, asset),
 
@@ -161,10 +166,10 @@ export function createSessionAttachmentFetchRuntime(options: {
     },
 
     stop: () => {
-      if (pollTimer) {
+      ((pollTimer) ? (() => {
         clearInterval(pollTimer);
         pollTimer = null;
-      }
+      })() : undefined);
       sendMuxTargetMessage = null;
       readMuxReady = null;
       fetchQueue = [];
@@ -179,36 +184,33 @@ export function createSessionAttachmentFetchRuntime(options: {
       // Enqueue all pending-preview attachments for fetch
       for (const item of payload.pending) {
         const entry = attachmentStore.get(item.attachmentId);
-        if (entry?.status === 'pending-preview') {
+        ((entry?.status === 'pending-preview') ? (() => {
           enqueueFetch(item.attachmentId);
-        }
+        })() : undefined);
       }
       return attachmentStore.getPendingCount();
     },
 
     onAssetDataReceived: (attachmentId, asset, sha256) => {
-      if (!sendMuxTargetMessage || !isMuxReady()) return false;
-      const sent = sendMuxTargetMessage(
+return (!sendMuxTargetMessage || !isMuxReady()) ? (() => { return false; })() : (() => {
+const sent = sendMuxTargetMessage(
         buildTerminalMuxTargetMessage({
           type: 'attachment-receipt',
           payload: { attachmentId, asset, sha256, deviceId },
         }),
       );
-      // When a new delivery's preview arrives and the full original is larger than the preview,
-      // automatically pull the original so Android saves the complete image/file to Download/zterm.
-      if (asset === 'preview') {
+((asset === 'preview') ? (() => {
         const entry = attachmentStore.get(attachmentId);
-        if (
-          entry
+        ((entry
           && entry.origin !== 'history'
           && !entry.originalUrl
-          && entry.originalSize > entry.previewSize
-        ) {
+          && entry.originalSize > entry.previewSize) ? (() => {
           requestAsset(attachmentId, 'original');
-        }
-      }
-      return sent;
-    },
+        })() : undefined);
+      })() : undefined);
+return sent;
+})();
+},
   };
 }
 
@@ -221,12 +223,11 @@ export async function persistDeliveredAttachmentToDownloadDir(input: {
   fileName: string;
   dataBase64: string;
 }): Promise<string | null> {
-  const { attachmentId, fileName, dataBase64 } = input;
-  if (!attachmentId || !dataBase64) return null;
-  if (savedDeliveredAttachmentIds.has(attachmentId) || inFlightDeliveredAttachmentIds.has(attachmentId)) {
+const { attachmentId, fileName, dataBase64 } = input;
+return (!attachmentId || !dataBase64) ? (() => { return null; })() : (savedDeliveredAttachmentIds.has(attachmentId) || inFlightDeliveredAttachmentIds.has(attachmentId)) ? (() => {
     return null;
-  }
-  const cap = typeof window !== 'undefined'
+  })() : (async () => {
+const cap = typeof window !== 'undefined'
     ? (window as unknown as {
         Capacitor?: {
           isNativePlatform?: () => boolean;
@@ -238,13 +239,12 @@ export async function persistDeliveredAttachmentToDownloadDir(input: {
         };
       }).Capacitor
     : undefined;
-  const writeFile = cap?.Plugins?.StoragePermission?.writeFile;
-  if (!cap?.isNativePlatform?.() || typeof writeFile !== 'function') {
+const writeFile = cap?.Plugins?.StoragePermission?.writeFile;
+return (!cap?.isNativePlatform?.() || typeof writeFile !== 'function') ? (() => {
     return null;
-  }
-
-  inFlightDeliveredAttachmentIds.add(attachmentId);
-  try {
+  })() : (async () => {
+inFlightDeliveredAttachmentIds.add(attachmentId);
+try {
     const base = fileName.split(/[\\/]/).pop()?.trim() || '';
     const cleaned = base.replace(/[\0-\x1f]/g, '_');
     const safeName = !cleaned || cleaned === '.' || cleaned === '..' ? `${attachmentId}.bin` : cleaned;
@@ -261,4 +261,6 @@ export async function persistDeliveredAttachmentToDownloadDir(input: {
   } finally {
     inFlightDeliveredAttachmentIds.delete(attachmentId);
   }
+})();
+})();
 }

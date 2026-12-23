@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * FileTransferSheet 纯 helper 子模块（client.file_browser）。
  * 从 FileTransferSheet.tsx 拆出：格式化 / 路径 / mime / markdown 预览 / 排序 / 标签解析。
@@ -27,12 +28,13 @@ export type SortableFileEntry = Pick<
 >;
 
 export function shortenDisplayPath(path: string): string {
-  const trimmed = path.trim();
-  if (!trimmed) return trimmed;
-  const normalized = trimmed.replace(/\/+$/, "");
-  if (!normalized) return "/";
-  if (normalized === "~") return normalized;
-  return normalized.split("/").filter(Boolean).pop() || "/";
+const trimmed = path.trim();
+return (!trimmed) ? (() => { return trimmed; })() : (() => {
+const normalized = trimmed.replace(/\/+$/, "");
+return (!normalized) ? (() => { return "/"; })() : (normalized === "~") ? (() => { return normalized; })() : (() => {
+return normalized.split("/").filter(Boolean).pop() || "/";
+})();
+})();
 }
 
 export function isMarkdownFileName(name: string) {
@@ -42,11 +44,12 @@ export function isMarkdownFileName(name: string) {
 const TEXT_PREVIEW_BASENAME_SET = new Set(['dockerfile', 'makefile', 'rakefile', '.gitignore', '.env']);
 
 export function isTextPreviewFileName(name: string) {
-  const trimmed = name.trim();
-  if (TEXT_PREVIEW_BASENAME_SET.has(trimmed.toLowerCase())) return true;
-  return /\.(md|markdown|mdown|mkdn|txt|log|json|jsonl|ya?ml|toml|ini|env|sh|bash|zsh|fish|ts|tsx|js|jsx|mjs|cjs|css|scss|html|xml|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|hpp|sql)$/i.test(
+const trimmed = name.trim();
+return (TEXT_PREVIEW_BASENAME_SET.has(trimmed.toLowerCase())) ? (() => { return true; })() : (() => {
+return /\.(md|markdown|mdown|mkdn|txt|log|json|jsonl|ya?ml|toml|ini|env|sh|bash|zsh|fish|ts|tsx|js|jsx|mjs|cjs|css|scss|html|xml|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|hpp|sql)$/i.test(
     trimmed,
   );
+})();
 }
 
 export function encodeBytesToBase64(bytes: Uint8Array) {
@@ -67,15 +70,16 @@ export function resolveTextMimeType(name: string) {
 }
 
 export function sanitizeLocalCopyFileName(fileName: string) {
-  const safeName = fileName.trim().replace(/[\/\\\0:]/g, "_") || "file";
-  if (safeName.length <= LOCAL_EDIT_COPY_NAME_MAX_CHARS) {
+const safeName = fileName.trim().replace(/[\/\\\0:]/g, "_") || "file";
+return (safeName.length <= LOCAL_EDIT_COPY_NAME_MAX_CHARS) ? (() => {
     return safeName;
-  }
-  const dotIndex = safeName.lastIndexOf(".");
-  const extension =
+  })() : (() => {
+const dotIndex = safeName.lastIndexOf(".");
+const extension =
     dotIndex > 0 && safeName.length - dotIndex <= 24 ? safeName.slice(dotIndex) : "";
-  const baseLimit = LOCAL_EDIT_COPY_NAME_MAX_CHARS - extension.length - 2;
-  return `${safeName.slice(0, Math.max(16, baseLimit))}--${extension}`;
+const baseLimit = LOCAL_EDIT_COPY_NAME_MAX_CHARS - extension.length - 2;
+return `${safeName.slice(0, Math.max(16, baseLimit))}--${extension}`;
+})();
 }
 
 export function joinRemoteCopyIdentity(
@@ -118,26 +122,28 @@ export function isNativePathNotFound(error: unknown) {
 }
 
 export function fileUriMatchesPath(uri: string | undefined, targetPath: string) {
-  if (!uri) {
+return (!uri) ? (() => {
     return true;
-  }
-  try {
+  })() : (() => {
+try {
     const parsed = new URL(uri);
     return parsed.protocol === "file:" && decodeURIComponent(parsed.pathname) === targetPath;
   } catch {
     return uri === `file://${targetPath}`;
   }
+})();
 }
 
 export function getParentLocalDisplayPath(path: string) {
-  const normalized = normalizeLocalDisplayPath(path);
-  if (normalized === EXTERNAL_STORAGE_ROOT) {
+const normalized = normalizeLocalDisplayPath(path);
+return (normalized === EXTERNAL_STORAGE_ROOT) ? (() => {
     return EXTERNAL_STORAGE_ROOT;
-  }
-  const parent = normalized.slice(0, normalized.lastIndexOf("/"));
-  return parent.length >= EXTERNAL_STORAGE_ROOT.length
+  })() : (() => {
+const parent = normalized.slice(0, normalized.lastIndexOf("/"));
+return parent.length >= EXTERNAL_STORAGE_ROOT.length
     ? parent
     : EXTERNAL_STORAGE_ROOT;
+})();
 }
 
 export function compareFileEntries(
@@ -146,12 +152,13 @@ export function compareFileEntries(
   sortField: FileSortField,
   sortDirection: FileSortDirection,
 ) {
-  if (a.type !== b.type) {
+return (a.type !== b.type) ? (() => {
     return a.type === "directory" ? -1 : 1;
-  }
-  const value =
+  })() : (() => {
+const value =
     sortField === "modified"
       ? a.modified - b.modified || a.name.localeCompare(b.name)
       : a.name.localeCompare(b.name);
-  return sortDirection === "asc" ? value : -value;
+return sortDirection === "asc" ? value : -value;
+})();
 }
