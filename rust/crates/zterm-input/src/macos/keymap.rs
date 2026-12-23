@@ -29,7 +29,7 @@ pub(super) fn post_modifier_flags_changed(
         if !ev.is_null() {
             CGEventSetType(ev, K_CG_EVENT_FLAGS_CHANGED);
             CGEventSetFlags(ev, flags);
-            CGEventPost(K_CG_HID_EVENT_TAP, ev);
+            post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
             CFRelease(ev);
         }
     }

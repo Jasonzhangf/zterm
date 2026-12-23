@@ -1,3 +1,4 @@
+mod ax_automator;
 mod ax_window;
 mod ffi;
 mod keymap;
@@ -17,6 +18,7 @@ pub use ax_window::{
     process_path_for_pid, remember_clicked_input_box, resize_app_window, set_window_bounds,
     set_window_bounds_for_window, set_window_minimized, window_at_point,
 };
+pub use ax_automator::{perform_ax_action, snapshot_ui_tree};
 pub use keymap::{ascii_char_to_macos_keycode, dom_code_to_macos_keycode};
 
 const VM_HARDWARE_KEYCODE_PATH_MARKERS: &[&str] = &[
@@ -98,13 +100,13 @@ fn inject_ascii_via_hid_keycodes(
             let ev_down = CGEventCreateKeyboardEvent(source, vk, true);
             if !ev_down.is_null() {
                 CGEventSetFlags(ev_down, key_flags);
-                CGEventPost(K_CG_HID_EVENT_TAP, ev_down);
+                post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev_down);
                 CFRelease(ev_down);
             }
             let ev_up = CGEventCreateKeyboardEvent(source, vk, false);
             if !ev_up.is_null() {
                 CGEventSetFlags(ev_up, key_flags);
-                CGEventPost(K_CG_HID_EVENT_TAP, ev_up);
+                post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev_up);
                 CFRelease(ev_up);
             }
         }
@@ -206,7 +208,7 @@ fn reconcile_modifiers(
                 let ev = CGEventCreateKeyboardEvent(source, vk, false);
                 if !ev.is_null() {
                     CGEventSetFlags(ev, flags_from_held_keys(held_keys));
-                    CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                    post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                     CFRelease(ev);
                 }
             }
@@ -347,7 +349,7 @@ fn release_held(
                     CGEventSetType(ev, K_CG_EVENT_FLAGS_CHANGED);
                 }
                 CGEventSetFlags(ev, 0);
-                CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                 CFRelease(ev);
             }
         }
@@ -361,7 +363,7 @@ fn release_held(
         unsafe {
             let ev = CGEventCreateMouseEvent(source, ev_type, CGPoint { x: 0.0, y: 0.0 }, cg_btn);
             if !ev.is_null() {
-                CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                 CFRelease(ev);
             }
         }
@@ -453,7 +455,7 @@ fn execute_event(
                         CGEventSetIntegerValueField(ev, K_CG_MOUSE_EVENT_NUMBER, event_number);
                     }
                     CGEventSetFlags(ev, flags_from_held_keys(held_keys));
-                    CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                    post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                     CFRelease(ev);
                 }
             }
@@ -476,13 +478,13 @@ fn execute_event(
                     let down = CGEventCreateMouseEvent(source, down_type, point, cg_btn);
                     if !down.is_null() {
                         CGEventSetFlags(down, flags_from_held_keys(held_keys));
-                        CGEventPost(K_CG_HID_EVENT_TAP, down);
+                        post_tagged_cg_event(K_CG_HID_EVENT_TAP, down);
                         CFRelease(down);
                     }
                     let up = CGEventCreateMouseEvent(source, up_type, point, cg_btn);
                     if !up.is_null() {
                         CGEventSetFlags(up, flags_from_held_keys(held_keys));
-                        CGEventPost(K_CG_HID_EVENT_TAP, up);
+                        post_tagged_cg_event(K_CG_HID_EVENT_TAP, up);
                         CFRelease(up);
                     }
                 }
@@ -510,7 +512,7 @@ fn execute_event(
                 let ev = CGEventCreateScrollWheelEvent2(source, units, 2, wheel1, wheel2, 0);
                 if !ev.is_null() {
                     CGEventSetLocation(ev, CGPoint { x: *x, y: *y });
-                    CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                    post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                     CFRelease(ev);
                 }
             }
@@ -589,7 +591,7 @@ fn execute_event(
                             let stale_up = CGEventCreateKeyboardEvent(source, vk, false);
                             if !stale_up.is_null() {
                                 CGEventSetFlags(stale_up, 0);
-                                CGEventPost(K_CG_HID_EVENT_TAP, stale_up);
+                                post_tagged_cg_event(K_CG_HID_EVENT_TAP, stale_up);
                                 CFRelease(stale_up);
                             }
                         }
@@ -618,7 +620,7 @@ fn execute_event(
                     let ev = CGEventCreateKeyboardEvent(source, vk, down);
                     if !ev.is_null() {
                         CGEventSetFlags(ev, flags);
-                        CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                        post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev);
                         CFRelease(ev);
                     }
                 }
@@ -695,14 +697,14 @@ fn execute_event(
                     let ev_down = CGEventCreateKeyboardEvent(source, 9, true); // kVK_ANSI_V = 9
                     if !ev_down.is_null() {
                         CGEventSetFlags(ev_down, K_CG_EVENT_FLAG_MASK_COMMAND);
-                        CGEventPost(K_CG_HID_EVENT_TAP, ev_down);
+                        post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev_down);
                         CFRelease(ev_down);
                     }
                     std::thread::sleep(std::time::Duration::from_millis(5));
                     let ev_up = CGEventCreateKeyboardEvent(source, 9, false);
                     if !ev_up.is_null() {
                         CGEventSetFlags(ev_up, K_CG_EVENT_FLAG_MASK_COMMAND);
-                        CGEventPost(K_CG_HID_EVENT_TAP, ev_up);
+                        post_tagged_cg_event(K_CG_HID_EVENT_TAP, ev_up);
                         CFRelease(ev_up);
                     }
                 }
@@ -732,13 +734,13 @@ fn execute_event(
                     if !ev_down.is_null() {
                         CGEventKeyboardSetUnicodeString(ev_down, 1, &unit as *const u16);
                         CGEventSetFlags(ev_down, flags);
-                        CGEventPost(K_CG_SESSION_EVENT_TAP, ev_down);
+                        post_tagged_cg_event(K_CG_SESSION_EVENT_TAP, ev_down);
                         CFRelease(ev_down);
                     }
                     let ev_up = CGEventCreateKeyboardEvent(source, vk, false);
                     if !ev_up.is_null() {
                         CGEventSetFlags(ev_up, flags);
-                        CGEventPost(K_CG_SESSION_EVENT_TAP, ev_up);
+                        post_tagged_cg_event(K_CG_SESSION_EVENT_TAP, ev_up);
                         CFRelease(ev_up);
                     }
                 }
@@ -748,6 +750,116 @@ fn execute_event(
     }
 }
 
+
+pub fn inject_direct_cu_input(
+    event: &RemoteWindowInputEvent,
+    screen_x: Option<f64>,
+    screen_y: Option<f64>,
+) -> Result<(), String> {
+    let adjusted = match (event, screen_x, screen_y) {
+        (
+            RemoteWindowInputEvent::Pointer {
+                phase,
+                pointer_id,
+                button,
+                buttons,
+                x,
+                y,
+                normalized_x,
+                normalized_y,
+                shift_key,
+                alt_key,
+                ctrl_key,
+                meta_key,
+            },
+            sx,
+            sy,
+        ) => RemoteWindowInputEvent::Pointer {
+            phase: phase.clone(),
+            pointer_id: *pointer_id,
+            button: button.clone(),
+            buttons: *buttons,
+            x: sx.unwrap_or(*x),
+            y: sy.unwrap_or(*y),
+            normalized_x: *normalized_x,
+            normalized_y: *normalized_y,
+            shift_key: *shift_key,
+            alt_key: *alt_key,
+            ctrl_key: *ctrl_key,
+            meta_key: *meta_key,
+        },
+        (
+            RemoteWindowInputEvent::Click {
+                pointer_id,
+                button,
+                x,
+                y,
+                normalized_x,
+                normalized_y,
+                click_count,
+                move_cursor,
+            },
+            sx,
+            sy,
+        ) => RemoteWindowInputEvent::Click {
+            pointer_id: *pointer_id,
+            button: button.clone(),
+            x: sx.unwrap_or(*x),
+            y: sy.unwrap_or(*y),
+            normalized_x: *normalized_x,
+            normalized_y: *normalized_y,
+            click_count: *click_count,
+            move_cursor: *move_cursor,
+        },
+        (
+            RemoteWindowInputEvent::Scroll {
+                phase,
+                gesture_id,
+                unit,
+                delta_x,
+                delta_y,
+                x,
+                y,
+                normalized_x,
+                normalized_y,
+                move_cursor,
+            },
+            sx,
+            sy,
+        ) => RemoteWindowInputEvent::Scroll {
+            phase: phase.clone(),
+            gesture_id: gesture_id.clone(),
+            unit: unit.clone(),
+            delta_x: *delta_x,
+            delta_y: *delta_y,
+            x: sx.unwrap_or(*x),
+            y: sy.unwrap_or(*y),
+            normalized_x: *normalized_x,
+            normalized_y: *normalized_y,
+            move_cursor: *move_cursor,
+        },
+        _ => event.clone(),
+    };
+    let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE) };
+    if source.is_null() {
+        return Err("cg_event_source_create_failed".to_string());
+    }
+    let mut held_keys: HashSet<CGKeyCode> = HashSet::new();
+    let mut auto_mods: HashSet<CGKeyCode> = HashSet::new();
+    let mut held_buttons: HashSet<u8> = HashSet::new();
+    let mut click_tracker = ClickStateTracker::new();
+    execute_event(
+        source,
+        &adjusted,
+        &mut held_keys,
+        &mut auto_mods,
+        &mut held_buttons,
+        &mut click_tracker,
+    );
+    release_held(source, &mut held_keys, &mut held_buttons);
+    unsafe { CFRelease(source) };
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {

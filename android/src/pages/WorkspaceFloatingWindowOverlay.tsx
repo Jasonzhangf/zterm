@@ -154,33 +154,31 @@ export function WorkspaceFloatingWindowOverlay({
         height: FLOATING_ORB_SIZE_PX,
         borderRadius: 999,
         zIndex: 75,
-        border: '2px solid rgba(56, 189, 248, 0.8)',
-        background: 'radial-gradient(circle at 30% 30%, #334155, #0f172a 72%)',
-        color: '#f8fafc',
-        boxShadow: '0 10px 24px rgba(0, 0, 0, 0.5)',
+        border: '1.5px solid rgba(255, 255, 255, 0.28)',
+        background: 'rgba(15, 23, 42, 0.85)',
+        boxShadow: '0 10px 24px rgba(0, 0, 0, 0.48)',
         display: 'flex',
-        flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 2,
+        overflow: 'hidden',
         padding: 0,
         touchAction: 'none',
         cursor: 'pointer',
       }}
     >
-      <span
-        aria-hidden="true"
+      <img
+        src="/assets/logo.png"
+        alt="ZTerm"
+        draggable={false}
         style={{
-          width: 7,
-          height: 7,
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
           borderRadius: 999,
-          background: '#22c55e',
-          boxShadow: '0 0 8px rgba(34, 197, 94, 0.8)',
+          display: 'block',
+          pointerEvents: 'none',
         }}
       />
-      <span style={{ fontSize: 10, fontWeight: 700, lineHeight: 1 }}>
-        {(activeEntry.title || '浮窗').slice(0, 2)}
-      </span>
     </button>
   ) : (
     <section

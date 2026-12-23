@@ -45,6 +45,16 @@ const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-audio-start",
     "remote-audio-stop",
     "remote-window-host-privacy-set",
+    "remote-cu-status-request",
+    "remote-cu-config-set",
+    "remote-cu-claim-request",
+    "remote-cu-heartbeat",
+    "remote-cu-handoff-request",
+    "remote-cu-release-request",
+    "remote-cu-abort-request",
+    "remote-cu-screenshot-request",
+    "remote-cu-tree-request",
+    "remote-cu-act-request",
 ];
 
 pub fn is_media_message(msg_type: &str) -> bool {
@@ -78,6 +88,17 @@ const TARGET_LANE_MEDIA_REPLY_TYPES: &[&str] = &[
     "remote-window-close-result",
     "remote-window-browser-user-agent-result",
     "remote-window-targets-response",
+    "remote-cu-status-response",
+    "remote-cu-config-result",
+    "remote-cu-claim-result",
+    "remote-cu-heartbeat-ack",
+    "remote-cu-handoff-result",
+    "remote-cu-release-result",
+    "remote-cu-abort-result",
+    "remote-cu-screenshot-response",
+    "remote-cu-tree-response",
+    "remote-cu-act-response",
+    "remote-cu-event",
 ];
 
 pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
@@ -748,4 +769,42 @@ fn remote_window_atlas_and_stream_replies_use_target_lane() {
         );
     }
     assert!(!is_target_lane_media_reply("remote-window-answer"));
+}
+
+#[test]
+fn remote_cu_requests_and_replies_route_through_media_bridge_target_lane() {
+    let cu_requests = [
+        "remote-cu-status-request",
+        "remote-cu-config-set",
+        "remote-cu-claim-request",
+        "remote-cu-heartbeat",
+        "remote-cu-handoff-request",
+        "remote-cu-release-request",
+        "remote-cu-abort-request",
+        "remote-cu-screenshot-request",
+        "remote-cu-tree-request",
+        "remote-cu-act-request",
+    ];
+    for req in cu_requests {
+        assert!(is_media_message(req), "{req} must route to media bridge");
+    }
+    let cu_replies = [
+        "remote-cu-status-response",
+        "remote-cu-config-result",
+        "remote-cu-claim-result",
+        "remote-cu-heartbeat-ack",
+        "remote-cu-handoff-result",
+        "remote-cu-release-result",
+        "remote-cu-abort-result",
+        "remote-cu-screenshot-response",
+        "remote-cu-tree-response",
+        "remote-cu-act-response",
+        "remote-cu-event",
+    ];
+    for rep in cu_replies {
+        assert!(
+            is_target_lane_media_reply(rep),
+            "{rep} must stay on mux-target-message"
+        );
+    }
 }

@@ -1,5 +1,6 @@
 // @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import ztermAppIcon from '../assets/zterm-app-icon.png';
 import { macDiagnosticsStore } from './remote-window/MacNetworkDiagnostics';
 import {
   APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS,
@@ -2160,6 +2161,7 @@ return (
       data-window-id={windowId}
       data-display-collapsed={windowDisplayState.collapsed ? 'true' : 'false'}
       data-floating={windowDisplayState.floating ? 'true' : 'false'}
+      data-floating-orb={windowDisplayState.floatingOrb ? 'true' : 'false'}
       data-highlighted={highlightFlashing ? 'true' : 'false'}
       style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3, boxShadow: 'inset 0 0 0 3px rgba(99, 102, 241, 0.45)' } : undefined}
     >
@@ -2174,13 +2176,15 @@ return (
             className="mac-floating-orb__btn"
             data-testid="mac-floating-orb-restore"
             aria-label="恢复悬浮窗"
-            title="点击恢复悬浮窗（保持上次尺寸）"
+            title={`点击恢复 ${activeTab?.title || 'ZTerm'} 悬浮窗（保持上次尺寸）`}
             onClick={() => handleToggleFloatingOrb(false)}
           >
-            <span className="mac-floating-orb__dot" aria-hidden="true" />
-            <span className="mac-floating-orb__label">
-              {(activeTab?.title || 'ZT').slice(0, 2)}
-            </span>
+            <img
+              className="mac-floating-orb__icon"
+              src={ztermAppIcon}
+              alt="ZTerm"
+              draggable={false}
+            />
           </button>
         </div>
       ) : windowDisplayState.floating && !windowDisplayState.collapsed && !activeTab ? (

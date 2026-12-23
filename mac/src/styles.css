@@ -3161,51 +3161,48 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   -webkit-app-region: no-drag;
 }
 
+.mac-shell-root[data-floating-orb="true"] {
+  background: transparent;
+}
+
 .mac-floating-orb {
   width: 56px;
   height: 56px;
   border-radius: 999px;
-  background: radial-gradient(circle at 30% 30%, #334155, #0f172a 70%);
-  border: 2px solid rgba(56, 189, 248, 0.72);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.24), rgba(15, 23, 42, 0.82) 72%);
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   -webkit-app-region: drag;
   user-select: none;
   box-sizing: border-box;
 }
 
 .mac-floating-orb__btn {
-  width: 38px;
-  height: 38px;
+  width: 46px;
+  height: 46px;
   border-radius: 999px;
   border: none;
-  background: rgba(15, 23, 42, 0.85);
-  color: #f8fafc;
+  background: transparent;
+  overflow: hidden;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   padding: 0;
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
 
-.mac-floating-orb__dot {
-  width: 7px;
-  height: 7px;
+.mac-floating-orb__icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   border-radius: 999px;
-  background: #22c55e;
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
-}
-
-.mac-floating-orb__label {
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0.02em;
+  display: block;
+  pointer-events: none;
 }
 
 /* Adaptive New Tab Home */

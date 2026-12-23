@@ -55,12 +55,18 @@ verify_bundle_signature() {
   echo "${info}" | grep -E "Authority=|Signature=|TeamIdentifier="
 }
 
-echo "[deploy-mac-daemon] building release zterm-media-rs..."
+echo "[deploy-mac-daemon] building release zterm-media-rs and zterm-daemon-lite..."
 TARGET_DIR="${CARGO_TARGET_DIR:-${ROOT_DIR}/rust/target}"
 cargo build --locked --release --manifest-path "${ROOT_DIR}/rust/Cargo.toml" -p zterm-media-rs
+cargo build --locked --release --manifest-path "${ROOT_DIR}/packages/daemon-lite/Cargo.toml"
 BUILT_BIN="${TARGET_DIR}/release/zterm-media-rs"
+BUILT_DAEMON_BIN="${TARGET_DIR}/release/zterm-daemon-lite"
 if [[ ! -x "${BUILT_BIN}" ]]; then
   echo "[deploy-mac-daemon] missing built binary: ${BUILT_BIN}" >&2
+  exit 1
+fi
+if [[ ! -x "${BUILT_DAEMON_BIN}" ]]; then
+  echo "[deploy-mac-daemon] missing built daemon binary: ${BUILT_DAEMON_BIN}" >&2
   exit 1
 fi
 BUILT_SHA="$(shasum -a 256 "${BUILT_BIN}" | awk '{print $1}')"
@@ -75,7 +81,9 @@ trap cleanup EXIT
 STAGED_APP="${STAGE_DIR}/ZTerm Daemon.app"
 cp -R "${APP_DST}" "${STAGED_APP}"
 cp "${BUILT_BIN}" "${STAGED_APP}/Contents/MacOS/zterm-media-rs"
-chmod 755 "${STAGED_APP}/Contents/MacOS/zterm-media-rs"
+cp "${BUILT_DAEMON_BIN}" "${STAGED_APP}/Contents/MacOS/zterm-daemon-lite"
+cp "${BUILT_DAEMON_BIN}" "${STAGED_APP}/Contents/MacOS/ZTerm Daemon"
+chmod 755 "${STAGED_APP}/Contents/MacOS/zterm-media-rs" "${STAGED_APP}/Contents/MacOS/zterm-daemon-lite" "${STAGED_APP}/Contents/MacOS/ZTerm Daemon"
 xattr -cr "${STAGED_APP}" 2>/dev/null || true
 
 SIGN_IDENTITY="$(select_sign_identity)"

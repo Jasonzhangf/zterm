@@ -5,6 +5,8 @@ use crate::main_policy::*;
 
 mod browser_launch;
 mod browser_launch_policy;
+mod computer_use;
+mod computer_use_policy;
 mod encoder_fsm;
 mod encoder_pool;
 mod encoder_pool_policy;
@@ -217,11 +219,13 @@ async fn async_main() -> anyhow::Result<()> {
 
     let _ = tokio::task::spawn_blocking(|| crate::virtual_display::recover_orphaned_virtual_display_state(false)).await;
 
+    let stream_control_revision = Arc::new(AtomicU64::new(1));
+    let computer_use = computer_use::ComputerUseManager::new(Arc::clone(&stream_control_revision));
     let state = Arc::new(AppState {
         next_conn_id: AtomicU64::new(1),
         next_epoch: AtomicU64::new(1),
         atlas_layout_rev: AtomicU64::new(1),
-        stream_control_revision: AtomicU64::new(1),
+        stream_control_revision,
         ipc_token,
         active_streams: Mutex::new(HashMap::new()),
         shared_encoders: Mutex::new(HashMap::new()),
@@ -244,7 +248,20 @@ async fn async_main() -> anyhow::Result<()> {
         vmic: VirtualMicManager::new(),
         audio_subscribers: Arc::new(std::sync::Mutex::new(HashMap::new())),
         privacy_audio: host_privacy_audio::HostPrivacyAudioManager::new(),
+        computer_use,
     });
+
+    // Background lease TTL reaper for remote Computer Use.
+    {
+        let cu_reap = Arc::clone(&state.computer_use);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+            loop {
+                interval.tick().await;
+                cu_reap.reap_expired();
+            }
+        });
+    }
 
     // Pre-warm window target catalog in the background on startup so the first
     // `/api/targets` request returns immediately without blocking on enumeration.
@@ -375,8 +392,9 @@ async fn async_main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    // Release privacy screen curtain and local speaker mute unconditionally on exit.
+    // Release privacy screen curtain, local speaker mute, and CU control banner unconditionally on exit.
     shutdown_state.privacy_audio.force_release();
+    shutdown_state.computer_use.force_hide_banner();
     // Release only windows explicitly borrowed from the Dock.
     let ds = Arc::clone(&shutdown_state.desktop_stage);
     let _ = tokio::task::spawn_blocking(move || {
@@ -828,6 +846,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "desktopStage": desktop_stage_json,
         "streamControl": stream_control,
         "hostPrivacy": host_privacy_audio::snapshot_json(state.privacy_audio.snapshot()),
+        "computerUse": state.computer_use.status_json(&state).await,
         "networkPolicy": zterm_network::build_status_json(),
     });
     #[cfg(windows)]
@@ -2757,12 +2776,15 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             other => {
-                host_privacy_audio::handle_host_privacy_ws_if_matching(other, &envelope, &state, &out_tx).await;
+                if !state.computer_use.handle_ws_if_matching(other, &envelope, conn_id, &state, &out_tx).await {
+                    host_privacy_audio::handle_host_privacy_ws_if_matching(other, &envelope, &state, &out_tx).await;
+                }
             }
         }
     }
 
     // Cleanup on WebSocket disconnect
+    state.computer_use.on_ws_disconnect(conn_id);
     if let Some((key, code)) = held_ptt_key.take() {
         state.input.inject(make_ptt_key_event("up", key, code));
     }

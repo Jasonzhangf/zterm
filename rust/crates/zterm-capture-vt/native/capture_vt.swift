@@ -3438,3 +3438,491 @@ public func zterm_vt_set_privacy_screen_active(_ active: Bool) {
 public func zterm_vt_set_local_audio_muted(_ muted: Bool) {
     LocalAudioMuteController.shared.setMuted(muted)
 }
+
+// MARK: - Remote Computer Use (macOS native single-frame screenshot, human activity tap, approval panel, stop banner)
+
+public typealias ZtermCuHumanActivityCallback = @convention(c) (Int64, UInt32) -> Void
+public typealias ZtermCuApprovalCallback = @convention(c) (UInt64, Int32) -> Void
+public typealias ZtermCuStopCallback = @convention(c) () -> Void
+
+private func cuAllocCString(_ s: String) -> UnsafeMutablePointer<CChar>? {
+    return strdup(s)
+}
+
+private func cuJsonString(_ dict: [String: Any]) -> UnsafeMutablePointer<CChar>? {
+    guard let data = try? JSONSerialization.data(withJSONObject: dict, options: []),
+          let str = String(data: data, encoding: .utf8) else {
+        return strdup("{\"ok\":false,\"error\":\"json_encode_failed\"}")
+    }
+    return cuAllocCString(str)
+}
+
+private func cuResizeCGImage(_ image: CGImage, maxEdge: Int) -> CGImage {
+    let w = image.width
+    let h = image.height
+    guard maxEdge > 0, max(w, h) > maxEdge, w > 0, h > 0 else { return image }
+    let scale = Double(maxEdge) / Double(max(w, h))
+    let nw = max(2, Int((Double(w) * scale).rounded()))
+    let nh = max(2, Int((Double(h) * scale).rounded()))
+    guard let ctx = CGContext(
+        data: nil,
+        width: nw,
+        height: nh,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        return image
+    }
+    ctx.interpolationQuality = .high
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: nw, height: nh))
+    return ctx.makeImage() ?? image
+}
+
+private func cuEncodeImage(_ image: CGImage, format: String, quality: Int) -> (Data, String)? {
+    let rep = NSBitmapImageRep(cgImage: image)
+    if format == "png" {
+        guard let data = rep.representation(using: .png, properties: [:]) else { return nil }
+        return (data, "png")
+    }
+    let factor = max(0.2, min(1.0, Double(quality) / 100.0))
+    guard let data = rep.representation(using: .jpeg, properties: [.compressionFactor: NSNumber(value: factor)]) else {
+        return nil
+    }
+    return (data, "jpeg")
+}
+
+private func cuCaptureWithScreenCaptureKit(displayId: UInt32, windowId: UInt32, maxEdge: Int) -> (CGImage, CGRect)? {
+    if #available(macOS 14.0, *) {
+        let sem = DispatchSemaphore(value: 0)
+        var captured: (CGImage, CGRect)? = nil
+        Task.detached(priority: .userInitiated) {
+            defer { sem.signal() }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                let filter: SCContentFilter
+                let logicalBounds: CGRect
+                if windowId > 0 {
+                    guard let win = content.windows.first(where: { $0.windowID == windowId }) else { return }
+                    filter = SCContentFilter(desktopIndependentWindow: win)
+                    logicalBounds = win.frame
+                } else {
+                    let targetDid = displayId > 0 ? displayId : CGMainDisplayID()
+                    guard let disp = content.displays.first(where: { $0.displayID == targetDid }) ?? content.displays.first else { return }
+                    filter = SCContentFilter(display: disp, excludingWindows: [])
+                    logicalBounds = CGDisplayBounds(disp.displayID)
+                }
+                let cfg = SCStreamConfiguration()
+                let srcW = max(2, Int(logicalBounds.width.rounded()))
+                let srcH = max(2, Int(logicalBounds.height.rounded()))
+                if maxEdge > 0 && max(srcW, srcH) > maxEdge {
+                    let s = Double(maxEdge) / Double(max(srcW, srcH))
+                    cfg.width = max(2, Int((Double(srcW) * s).rounded()))
+                    cfg.height = max(2, Int((Double(srcH) * s).rounded()))
+                } else {
+                    cfg.width = srcW
+                    cfg.height = srcH
+                }
+                cfg.showsCursor = true
+                cfg.pixelFormat = kCVPixelFormatType_32BGRA
+                let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+                captured = (img, logicalBounds)
+            } catch {
+                fputs("[zterm-cu] SCScreenshotManager failed: \(error)\n", stderr)
+            }
+        }
+        _ = sem.wait(timeout: .now() + .seconds(5))
+        return captured
+    }
+    return nil
+}
+
+@_cdecl("zterm_cu_capture_screenshot_json")
+public func zterm_cu_capture_screenshot_json(
+    _ displayId: UInt32,
+    _ windowId: UInt32,
+    _ maxEdge: UInt32,
+    _ quality: UInt32,
+    _ formatCstr: UnsafePointer<CChar>?
+) -> UnsafeMutablePointer<CChar>? {
+    let reqFormat = formatCstr.map { String(cString: $0).lowercased() } ?? "jpeg"
+    let fmt = reqFormat == "png" ? "png" : "jpeg"
+    let q = quality == 0 ? 80 : Int(min(100, quality))
+    let edge = Int(maxEdge)
+    guard let (rawImg, bounds) = cuCaptureWithScreenCaptureKit(displayId: displayId, windowId: windowId, maxEdge: edge) else {
+        return cuJsonString(["ok": false, "error": "screenshot_capture_failed"])
+    }
+    let scaled = cuResizeCGImage(rawImg, maxEdge: edge)
+    guard let (encoded, outFmt) = cuEncodeImage(scaled, format: fmt, quality: q) else {
+        return cuJsonString(["ok": false, "error": "screenshot_encode_failed"])
+    }
+    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+    let scaleFactor = bounds.width > 0 ? Double(scaled.width) / Double(bounds.width) : 1.0
+    return cuJsonString([
+        "ok": true,
+        "format": outFmt,
+        "base64": encoded.base64EncodedString(),
+        "imageWidth": scaled.width,
+        "imageHeight": scaled.height,
+        "logicalX": bounds.origin.x,
+        "logicalY": bounds.origin.y,
+        "logicalWidth": bounds.width,
+        "logicalHeight": bounds.height,
+        "scaleFactor": scaleFactor,
+        "capturedAtMs": nowMs,
+    ])
+}
+
+private final class CuHumanActivityMonitor {
+    static let shared = CuHumanActivityMonitor()
+    private let lock = NSLock()
+    private var started = false
+    private var injectedTag: Int64 = 0
+    private var callback: ZtermCuHumanActivityCallback?
+    private var lastHumanActivityMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0)
+    private var lastMousePoint: CGPoint?
+    private var eventTap: CFMachPort?
+
+    func start(injectedTag: Int64, cb: ZtermCuHumanActivityCallback?) {
+        lock.lock()
+        self.injectedTag = injectedTag
+        self.callback = cb
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let hidIdle = min(86400.0, max(0.0, CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)))
+        let idleAny = min(
+            hidIdle,
+            min(
+                min(86400.0, max(0.0, CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown))),
+                min(86400.0, max(0.0, CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved)))
+            )
+        )
+        let derived = nowMs - Int64(idleAny * 1000.0)
+        self.lastHumanActivityMs = derived
+        if started {
+            lock.unlock()
+            return
+        }
+        started = true
+        lock.unlock()
+
+        let thread = Thread {
+            let mask: CGEventMask =
+                (1 << CGEventType.keyDown.rawValue)
+                | (1 << CGEventType.leftMouseDown.rawValue)
+                | (1 << CGEventType.rightMouseDown.rawValue)
+                | (1 << CGEventType.otherMouseDown.rawValue)
+                | (1 << CGEventType.mouseMoved.rawValue)
+                | (1 << CGEventType.leftMouseDragged.rawValue)
+                | (1 << CGEventType.rightMouseDragged.rawValue)
+                | (1 << CGEventType.scrollWheel.rawValue)
+            let tapCb: CGEventTapCallBack = { _, type, event, _ in
+                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    CuHumanActivityMonitor.shared.reenableTap()
+                    return Unmanaged.passUnretained(event)
+                }
+                CuHumanActivityMonitor.shared.handleEvent(type: type, event: event)
+                return Unmanaged.passUnretained(event)
+            }
+            guard let tap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: .listenOnly,
+                eventsOfInterest: mask,
+                callback: tapCb,
+                userInfo: nil
+            ) else {
+                fputs("[zterm-cu] CGEvent.tapCreate returned nil (Input Monitoring/Accessibility permission required)\n", stderr)
+                return
+            }
+            CuHumanActivityMonitor.shared.setTap(tap)
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            CFRunLoopRun()
+        }
+        thread.name = "zterm-cu-human-tap"
+        thread.start()
+    }
+
+    private func setTap(_ tap: CFMachPort) {
+        lock.lock()
+        self.eventTap = tap
+        lock.unlock()
+    }
+
+    private func reenableTap() {
+        lock.lock()
+        let tap = self.eventTap
+        lock.unlock()
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        }
+    }
+
+    private func handleEvent(type: CGEventType, event: CGEvent) {
+        let userData = event.getIntegerValueField(.eventSourceUserData)
+        lock.lock()
+        let tag = self.injectedTag
+        if tag != 0 && userData == tag {
+            lock.unlock()
+            return
+        }
+        var kind: UInt32 = 1 // 1=key, 2=click, 3=move, 4=scroll
+        switch type {
+        case .keyDown:
+            kind = 1
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseDragged, .rightMouseDragged:
+            kind = 2
+            lastMousePoint = event.location
+        case .scrollWheel:
+            kind = 4
+        case .mouseMoved:
+            let pt = event.location
+            if let prev = lastMousePoint {
+                let dx = pt.x - prev.x
+                let dy = pt.y - prev.y
+                if (dx * dx + dy * dy) < (24.0 * 24.0) {
+                    lock.unlock()
+                    return
+                }
+            }
+            lastMousePoint = pt
+            kind = 3
+        default:
+            lock.unlock()
+            return
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        self.lastHumanActivityMs = nowMs
+        let cb = self.callback
+        lock.unlock()
+        cb?(nowMs, kind)
+    }
+
+    func idleSeconds() -> UInt64 {
+        lock.lock()
+        let last = self.lastHumanActivityMs
+        lock.unlock()
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        return UInt64(max(0, (nowMs - last) / 1000))
+    }
+}
+
+@_cdecl("zterm_cu_start_human_activity_monitor")
+public func zterm_cu_start_human_activity_monitor(_ injectedTag: Int64, _ cb: ZtermCuHumanActivityCallback?) {
+    CuHumanActivityMonitor.shared.start(injectedTag: injectedTag, cb: cb)
+}
+
+@_cdecl("zterm_cu_human_idle_seconds")
+public func zterm_cu_human_idle_seconds() -> UInt64 {
+    return CuHumanActivityMonitor.shared.idleSeconds()
+}
+
+private final class CuApprovalPanelController: NSObject {
+    static let shared = CuApprovalPanelController()
+    private var panel: NSPanel?
+    private var timer: Timer?
+    private var activeReqId: UInt64 = 0
+    private var activeCallback: ZtermCuApprovalCallback?
+
+    func prompt(reqId: UInt64, requester: String, reason: String, scope: String, timeoutSecs: UInt32, cb: ZtermCuApprovalCallback?) {
+        DispatchQueue.main.async {
+            self.finish(code: 0, notify: self.activeReqId != 0 && self.activeReqId != reqId)
+            self.activeReqId = reqId
+            self.activeCallback = cb
+
+            let width: CGFloat = 420
+            let height: CGFloat = 220
+            let panel = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                styleMask: [.titled, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.title = "ZTerm 远程控制请求"
+            panel.level = .floating
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            panel.isReleasedWhenClosed = false
+            panel.center()
+
+            let content = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+            let titleLbl = NSTextField(labelWithString: "请求方：\(requester)")
+            titleLbl.font = .boldSystemFont(ofSize: 14)
+            titleLbl.frame = NSRect(x: 20, y: 168, width: width - 40, height: 22)
+            content.addSubview(titleLbl)
+
+            let scopeLbl = NSTextField(labelWithString: "作用域：\(scope)")
+            scopeLbl.font = .systemFont(ofSize: 12)
+            scopeLbl.textColor = .secondaryLabelColor
+            scopeLbl.frame = NSRect(x: 20, y: 142, width: width - 40, height: 18)
+            content.addSubview(scopeLbl)
+
+            let reasonLbl = NSTextField(wrappingLabelWithString: "原因：\(reason)")
+            reasonLbl.font = .systemFont(ofSize: 13)
+            reasonLbl.frame = NSRect(x: 20, y: 74, width: width - 40, height: 60)
+            content.addSubview(reasonLbl)
+
+            let denyBtn = NSButton(title: "拒绝", target: self, action: #selector(self.onDeny))
+            denyBtn.frame = NSRect(x: 20, y: 20, width: 96, height: 32)
+            content.addSubview(denyBtn)
+
+            let readBtn = NSButton(title: "仅允许看屏", target: self, action: #selector(self.onReadOnly))
+            readBtn.frame = NSRect(x: 168, y: 20, width: 112, height: 32)
+            content.addSubview(readBtn)
+
+            let allowBtn = NSButton(title: "允许控制", target: self, action: #selector(self.onAllow))
+            allowBtn.bezelStyle = .rounded
+            allowBtn.keyEquivalent = "\r"
+            allowBtn.frame = NSRect(x: 288, y: 20, width: 112, height: 32)
+            content.addSubview(allowBtn)
+
+            panel.contentView = content
+            panel.orderFrontRegardless()
+            self.panel = panel
+
+            let secs = max(5, Int(timeoutSecs == 0 ? 60 : timeoutSecs))
+            self.timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(secs), repeats: false) { [weak self] _ in
+                self?.finish(code: 3, notify: true)
+            }
+        }
+    }
+
+    func dismiss(reqId: UInt64) {
+        DispatchQueue.main.async {
+            if self.activeReqId == reqId {
+                self.finish(code: 0, notify: false)
+            }
+        }
+    }
+
+    @objc private func onAllow() { finish(code: 1, notify: true) }
+    @objc private func onReadOnly() { finish(code: 2, notify: true) }
+    @objc private func onDeny() { finish(code: 0, notify: true) }
+
+    private func finish(code: Int32, notify: Bool) {
+        timer?.invalidate()
+        timer = nil
+        panel?.orderOut(nil)
+        panel?.close()
+        panel = nil
+        let reqId = activeReqId
+        let cb = activeCallback
+        activeReqId = 0
+        activeCallback = nil
+        if notify && reqId != 0 {
+            cb?(reqId, code)
+        }
+    }
+}
+
+@_cdecl("zterm_cu_prompt_approval")
+public func zterm_cu_prompt_approval(
+    _ reqId: UInt64,
+    _ requesterCstr: UnsafePointer<CChar>?,
+    _ reasonCstr: UnsafePointer<CChar>?,
+    _ scopeCstr: UnsafePointer<CChar>?,
+    _ timeoutSecs: UInt32,
+    _ cb: ZtermCuApprovalCallback?
+) {
+    let requester = requesterCstr.map { String(cString: $0) } ?? "ZTerm Agent"
+    let reason = reasonCstr.map { String(cString: $0) } ?? "请求远程操作"
+    let scope = scopeCstr.map { String(cString: $0) } ?? "macOS Desktop"
+    CuApprovalPanelController.shared.prompt(reqId: reqId, requester: requester, reason: reason, scope: scope, timeoutSecs: timeoutSecs, cb: cb)
+}
+
+@_cdecl("zterm_cu_dismiss_approval")
+public func zterm_cu_dismiss_approval(_ reqId: UInt64) {
+    CuApprovalPanelController.shared.dismiss(reqId: reqId)
+}
+
+private final class CuControlBannerController: NSObject {
+    static let shared = CuControlBannerController()
+    private var panel: NSPanel?
+    private var label: NSTextField?
+    private var stopCallback: ZtermCuStopCallback?
+
+    func setBanner(visible: Bool, text: String, onStop: ZtermCuStopCallback?) {
+        DispatchQueue.main.async {
+            if let onStop {
+                self.stopCallback = onStop
+            }
+            if !visible {
+                self.panel?.orderOut(nil)
+                self.panel?.close()
+                self.panel = nil
+                self.label = nil
+                return
+            }
+            if self.panel == nil {
+                let width: CGFloat = 420
+                let height: CGFloat = 40
+                let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+                let rect = NSRect(
+                    x: screenFrame.midX - width * 0.5,
+                    y: screenFrame.maxY - height - 10,
+                    width: width,
+                    height: height
+                )
+                let panel = NSPanel(
+                    contentRect: rect,
+                    styleMask: [.borderless, .nonactivatingPanel],
+                    backing: .buffered,
+                    defer: false
+                )
+                panel.isOpaque = false
+                panel.backgroundColor = .clear
+                panel.hasShadow = true
+                panel.level = .statusBar
+                panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+                panel.isReleasedWhenClosed = false
+
+                let bg = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+                bg.material = .hudWindow
+                bg.state = .active
+                bg.wantsLayer = true
+                bg.layer?.cornerRadius = 20
+                bg.layer?.masksToBounds = true
+                bg.layer?.borderWidth = 1
+                bg.layer?.borderColor = NSColor.systemBlue.withAlphaComponent(0.6).cgColor
+
+                let lbl = NSTextField(labelWithString: text)
+                lbl.font = .systemFont(ofSize: 12, weight: .medium)
+                lbl.textColor = .labelColor
+                lbl.lineBreakMode = .byTruncatingTail
+                lbl.frame = NSRect(x: 16, y: 11, width: 266, height: 18)
+                bg.addSubview(lbl)
+
+                let stopBtn = NSButton(title: "停止 / 我来接管", target: self, action: #selector(self.onStopClicked))
+                stopBtn.bezelStyle = .rounded
+                stopBtn.contentTintColor = .systemRed
+                stopBtn.frame = NSRect(x: 288, y: 7, width: 120, height: 26)
+                bg.addSubview(stopBtn)
+
+                panel.contentView = bg
+                panel.orderFrontRegardless()
+                self.panel = panel
+                self.label = lbl
+            } else {
+                self.label?.stringValue = text
+                self.panel?.orderFrontRegardless()
+            }
+        }
+    }
+
+    @objc private func onStopClicked() {
+        let cb = self.stopCallback
+        self.setBanner(visible: false, text: "", onStop: nil)
+        cb?()
+    }
+}
+
+@_cdecl("zterm_cu_set_control_banner")
+public func zterm_cu_set_control_banner(
+    _ visible: Bool,
+    _ textCstr: UnsafePointer<CChar>?,
+    _ onStop: ZtermCuStopCallback?
+) {
+    let text = textCstr.map { String(cString: $0) } ?? "ZTerm Agent 控制中"
+    CuControlBannerController.shared.setBanner(visible: visible, text: text, onStop: onStop)
+}
