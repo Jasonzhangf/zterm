@@ -59,6 +59,7 @@ export interface PaneStageRendererProps {
   readonly windowId: string;
   readonly focused: boolean;
   readonly showFocusChip: boolean;
+  readonly stageLabel?: string;
   readonly viewportProfile: ShellViewportProfile;
   readonly onFocus: (windowId: string) => void;
 }
@@ -69,6 +70,7 @@ export function ShellPaneStage({
   windowId,
   focused,
   showFocusChip,
+  stageLabel,
   viewportProfile,
   onFocus,
 }: PaneStageRendererProps) {
@@ -96,7 +98,7 @@ export function ShellPaneStage({
     >
       {showFocusChip ? (
         <div className="zshell-pane-focus-chip">
-          {config.displayName} · {focused ? '当前焦点' : '点按聚焦'}
+          {stageLabel ?? config.displayName} · {focused ? '当前焦点' : '点按聚焦'}
         </div>
       ) : null}
       <StageComponent

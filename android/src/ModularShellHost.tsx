@@ -47,6 +47,7 @@ import { createTuiShellModuleConfig, type TuiRuntimePort } from './modules/tui';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
 
 export interface ModularShellHostProps {
+  readonly hosts?: readonly Host[];
   readonly onOpenWorkspaceStream?: (selection: WorkspaceStreamSelection) => void;
   readonly onExitModularShell?: () => void;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
@@ -96,6 +97,7 @@ function registerModuleOperators(
 }
 
 interface ModularShellInnerProps {
+  readonly hosts?: readonly Host[];
   readonly onExitModularShell?: () => void;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly tuiRuntimePort?: TuiRuntimePort;
@@ -126,6 +128,7 @@ function ModularShellInner({
   onOpenFileHub,
   onOpenClipboardHub,
   openConfigRequest,
+  hosts,
   newTerminalTabOverride,
 }: ModularShellInnerProps) {
   const [, setRuntimeEpoch] = useState(0);
@@ -210,6 +213,7 @@ function ModularShellInner({
       onOpenFileHub={onOpenFileHub}
       onOpenClipboardHub={onOpenClipboardHub}
       openConfigRequest={openConfigRequest}
+      hosts={hosts}
       tuiRuntimePort={tuiRuntimePort}
       streamRuntimePort={streamRuntimePort}
     />
@@ -478,6 +482,7 @@ onOpenWorkspaceStream?.({ ...selection, title: selection.title || selection.owne
         onOpenFileHub={() => setFileHubOpen(true)}
         onOpenClipboardHub={() => setClipboardHubOpen(true)}
         openConfigRequest={openConfigRequest}
+        hosts={hosts}
       />
       {renderAccessoryOverlays()}
       <FileHubDrawer

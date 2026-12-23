@@ -109,6 +109,9 @@ describe('ModularWorkspaceShell parity', () => {
       expect(screen.getByTestId('modular-workspace-grid').getAttribute('data-layout')).toBe('left');
       expect(screen.getAllByTestId(/^modular-workspace-cell-/).length).toBe(2);
     });
+    const focusChips = Array.from(document.querySelectorAll('.zshell-pane-focus-chip')).map((el) => el.textContent ?? '');
+    expect(focusChips.some((label) => label.includes('终端 1'))).toBe(true);
+    expect(focusChips.some((label) => label.includes('终端 2'))).toBe(true);
   });
 
   it('minimizes to orb, switches to neighbor workspace, and restores the original pane', async () => {
@@ -132,6 +135,10 @@ describe('ModularWorkspaceShell parity', () => {
 
     fireEvent.click(screen.getByTestId('workspace-toggle-floating-window'));
     await waitFor(() => expect(screen.getByTestId('workspace-floating-window')).toBeTruthy());
+    const sourceSwitcher = screen.getByTestId('workspace-floating-source-switcher') as HTMLSelectElement;
+    const selectedSource = sourceSwitcher.options[sourceSwitcher.selectedIndex]?.textContent ?? '';
+    expect(selectedSource).toContain('终端 2');
+    expect(selectedSource).toContain('Host One');
     fireEvent.click(screen.getByTestId('workspace-floating-close'));
     await waitFor(() => expect(screen.queryByTestId('workspace-floating-window')).toBeNull());
 

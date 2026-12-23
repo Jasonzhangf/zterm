@@ -50,7 +50,9 @@ function createRecordingTuiPort(extra?: Partial<TuiRuntimeSnapshot>) {
       tools.push({ sessionId, toolId });
     },
     renderStage: (input: TuiStageRenderInput) => (
-      <div data-testid="parity-tui" data-session={input.sessionId}>{input.sessionId}</div>
+      <div data-testid="parity-tui" data-session={input.sessionId} data-focused={String(input.focused)}>
+        {input.sessionId}
+      </div>
     ),
   };
   const addSession = (sessionId: string) => {
@@ -152,6 +154,22 @@ afterEach(() => {
 });
 
 describe('Modular shell functional parity', () => {
+  it('renders an interactive live stage inside the floating window preview', async () => {
+    const { port } = createRecordingTuiPort();
+    render(
+      <ModularShellHost
+        disableLiveProvider
+        tuiRuntimePortOverride={port}
+        viewportOverride={{ widthPx: 390, heightPx: 844 }}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('modular-workspace-grid')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('workspace-toggle-floating-window'));
+    await waitFor(() => expect(screen.getByTestId('workspace-floating-window')).toBeTruthy());
+    const floatingBody = screen.getByTestId('workspace-floating-body');
+    expect(floatingBody.querySelector('[data-testid="parity-tui"]')?.getAttribute('data-focused')).toBe('true');
+  });
+
   it('sends commands, quick keys and tools to the focused workspace pane session', async () => {
     const { port, sent, tools } = createRecordingTuiPort();
     render(

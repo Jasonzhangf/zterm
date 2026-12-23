@@ -76,6 +76,7 @@ export interface WorkspaceFloatingWindowEntry {
   readonly workspaceId: string;
   readonly paneId: string;
   readonly title: string;
+  readonly subtitle?: string;
   readonly sourceAspect?: number;
 }
 
@@ -386,7 +387,7 @@ export function WorkspaceFloatingWindowOverlay({
           >
             {entries.map((entry) => (
               <option key={entry.key} value={entry.key}>
-                {entry.title}
+                {entry.subtitle ? `${entry.title} · ${entry.subtitle}` : entry.title}
               </option>
             ))}
           </select>

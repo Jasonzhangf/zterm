@@ -20,7 +20,7 @@ import type {
   ShellViewportProfile,
   UnifiedFourCornerShellProps,
 } from './lib/shell-skeleton';
-import type { AndroidWorkspacePane, AndroidWorkspaceState, WorkspaceContent } from './lib/types';
+import type { AndroidWorkspacePane, AndroidWorkspaceState, Host, WorkspaceContent } from './lib/types';
 import type { TuiRuntimePort, TuiRuntimeSnapshot, TuiLiveSessionItem } from './modules/tui';
 import type { StreamRuntimePort, StreamRuntimeSnapshot, StreamTargetItem } from './modules/stream';
 import { WorkspaceTabStrip } from './pages/WorkspaceTabStrip';
@@ -69,6 +69,7 @@ const EMPTY_STREAM_SNAPSHOT: StreamRuntimeSnapshot = {
 export interface ModularWorkspaceShellProps extends Omit<UnifiedFourCornerShellProps, 'topChrome' | 'stageOverride'> {
   readonly tuiRuntimePort?: TuiRuntimePort;
   readonly streamRuntimePort?: StreamRuntimePort;
+  readonly hosts?: readonly Host[];
 }
 
 interface WorkspacePaneStageProps {
@@ -78,6 +79,7 @@ interface WorkspacePaneStageProps {
   readonly operator: ModuleOperator<unknown, unknown, unknown>;
   readonly focused: boolean;
   readonly showFocusChip: boolean;
+  readonly stageLabel: string;
   readonly viewportProfile: ShellViewportProfile;
   readonly onFocus: (paneId: string) => void;
 }
@@ -89,6 +91,7 @@ function WorkspacePaneStage({
   operator,
   focused,
   showFocusChip,
+  stageLabel,
   viewportProfile,
   onFocus,
 }: WorkspacePaneStageProps) {
@@ -127,6 +130,7 @@ function WorkspacePaneStage({
       windowId={pane.id}
       focused={focused}
       showFocusChip={showFocusChip}
+      stageLabel={stageLabel}
       viewportProfile={viewportProfile}
       onFocus={onFocus}
     />
@@ -150,6 +154,7 @@ export function ModularWorkspaceShell({
   openConfigRequest,
   tuiRuntimePort,
   streamRuntimePort,
+  hosts,
 }: ModularWorkspaceShellProps) {
   const [tuiSnapshot, setTuiSnapshot] = useState<TuiRuntimeSnapshot>(
     () => tuiRuntimePort?.getSnapshot() ?? EMPTY_TUI_SNAPSHOT,
@@ -195,6 +200,32 @@ export function ModularWorkspaceShell({
     () => new Map(tuiSnapshot.sessions.map((session) => [session.sessionId, session.title])),
     [tuiSnapshot.sessions],
   );
+  const sessionHostNameById = useMemo(
+    () => new Map(tuiSnapshot.sessions.map((session) => [session.sessionId, session.hostName])),
+    [tuiSnapshot.sessions],
+  );
+  const hostNameById = useMemo(() => {
+    const merged = new Map<string, string>();
+    hosts?.forEach((host) => merged.set(host.id, host.name));
+    tuiSnapshot.hosts.forEach((host) => merged.set(host.hostId, host.name));
+    return merged;
+  }, [hosts, tuiSnapshot.hosts]);
+  const describeWorkspaceContent = useCallback((content: WorkspaceContent | null): string | undefined => {
+    const kind = content?.kind ?? 'tui';
+    const kindLabel = content && content.kind !== 'tui' && isMonitorWorkspaceContent(content)
+      ? '系统监控'
+      : kind === 'tui'
+        ? '终端'
+        : kind === 'stream'
+          ? '窗口串流'
+          : '浏览器';
+    const owner = content?.kind === 'tui'
+      ? sessionHostNameById.get(content.sessionId)
+      : content?.connectionRef
+        ? hostNameById.get(content.connectionRef) ?? content.connectionRef
+        : undefined;
+    return [kindLabel, owner].filter(Boolean).join(' · ');
+  }, [hostNameById, sessionHostNameById]);
 
   const editorCommit = useCallback((layout: AndroidWorkspaceState, newTab?: string) => {
     newTab
@@ -462,6 +493,11 @@ export function ModularWorkspaceShell({
     const operator = config && operatorRegistry.hasOperator(moduleId)
       ? operatorRegistry.getOperator(moduleId)
       : undefined;
+    const stageLabel = resolveWorkspacePaneTitle(
+      content,
+      sessionTitleById,
+      config?.displayName ?? moduleId,
+    );
     return config && operator ? (
       <WorkspacePaneStage
         key={pane.id}
@@ -471,11 +507,12 @@ export function ModularWorkspaceShell({
         operator={operator}
         focused={focused}
         showFocusChip={showFocusChip}
+        stageLabel={stageLabel}
         viewportProfile={viewportProfile}
         onFocus={handleFocusPane}
       />
     ) : null;
-  }, [handleFocusPane, moduleMap, operatorRegistry, viewportProfile]);
+  }, [handleFocusPane, moduleMap, operatorRegistry, sessionTitleById, viewportProfile]);
 
   const visiblePanes = workspaceMode === 'workspace'
     ? resolveWorkspaceVisiblePanes(
@@ -641,18 +678,36 @@ export function ModularWorkspaceShell({
         return content ? [{
           paneId: pane.id,
           title: resolveWorkspacePaneTitle(content, sessionTitleById, pane.id),
-          renderPreview: () => renderStageForPane(pane, false, false),
+          subtitle: describeWorkspaceContent(content),
+          renderPreview: () => renderStageForPane(pane, true, false),
         }] : [];
       }))
     : workspaceSnapshot.windows.map((win) => {
         const config = moduleMap.get(win.moduleId);
+        const operator = config && operatorRegistry.hasOperator(win.moduleId)
+          ? operatorRegistry.getOperator(win.moduleId)
+          : undefined;
         return {
           paneId: win.windowId,
           title: config?.displayName ?? win.windowId,
+          subtitle: '模块窗口',
           renderPreview: () => (
-            <div className="modular-workspace-floating-placeholder">
-              {config?.displayName ?? win.windowId}
-            </div>
+            config && operator ? (
+              <ShellPaneStage
+                config={config}
+                operator={operator}
+                windowId={win.windowId}
+                focused
+                showFocusChip={false}
+                stageLabel={config.displayName}
+                viewportProfile={viewportProfile}
+                onFocus={() => workspaceOperator.focusWindow(win.windowId)}
+              />
+            ) : (
+              <div className="modular-workspace-floating-placeholder">
+                {config?.displayName ?? win.windowId}
+              </div>
+            )
           ),
         };
       });
@@ -713,7 +768,8 @@ export function ModularWorkspaceShell({
       notice={editor.notice}
       error={editor.error}
       conflict={editor.conflict}
-      hostName={(id) => id}
+      hostName={(id) => hostNameById.get(id) ?? id}
+      hosts={hosts ? [...hosts] : undefined}
       picker={picker}
     />
   ) : null;
