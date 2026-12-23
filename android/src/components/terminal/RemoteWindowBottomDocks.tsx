@@ -1094,12 +1094,19 @@ setDialogTransferStatus((cur) => (cur?.startsWith('已排队待发送') ? null :
     setDialogUploadPreviews((prev) => [...prev, { id, url: '', name, kind: 'file', status: 'uploading' }]);
     setDialogTransferStatus(`发文件中：${name}…`);
     try {
-      await onFileAttach?.(sid, file, { pasteTarget: { kind: 'downloads-reveal' } });
+      await onFileAttach?.(
+        sid,
+        file,
+        streamId
+          ? { pasteTarget: { kind: 'remote-window', streamId, targetId: activeTarget.streamTargetId } }
+          : { pasteTarget: { kind: 'downloads-reveal' } },
+      );
+      const doneText = streamId ? `文件路径已粘贴：${name}` : `已发送到远端：${name}`;
       setDialogUploadPreviews((prev) => prev.map((p) => (p.id === id ? { ...p, status: 'done' } : p)));
-      setDialogTransferStatus(`已发送到远端：${name}`);
+      setDialogTransferStatus(doneText);
       window.setTimeout(() => {
         setDialogUploadPreviews((prev) => prev.filter((p) => !(p.id === id && p.status === 'done')));
-        setDialogTransferStatus((cur) => (cur === `已发送到远端：${name}` ? null : cur));
+        setDialogTransferStatus((cur) => (cur === doneText ? null : cur));
       }, 6000);
     } catch (error) {
       const msg = error instanceof Error ? error.message : '发文件失败';

@@ -459,6 +459,8 @@ async fn run_peer_loop(
                                 last_channel_id.as_deref(),
                                 &data.data,
                                 &pty,
+                                &media,
+                                &transfer_tx,
                             );
                             send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
                         }

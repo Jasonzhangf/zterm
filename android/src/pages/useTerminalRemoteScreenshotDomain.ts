@@ -31,6 +31,44 @@ export interface UseTerminalRemoteScreenshotDomainOptions {
   showDialog: (dialog: TerminalDialogPayload) => void;
 }
 
+export async function requestAndSaveRemoteWindowScreenshot(
+  onRequestRemoteScreenshot: UseTerminalRemoteScreenshotDomainOptions['onRequestRemoteScreenshot'],
+  sessionId: string,
+  target: RemoteWindowStreamTargetManifest,
+  options?: { persist?: boolean },
+) {
+return (!onRequestRemoteScreenshot) ? (() => {
+        throw new Error('当前没有可用的截图通道');
+      })() : (async () => {
+const capture = await onRequestRemoteScreenshot(sessionId, undefined, {
+        target: {
+          kind: 'remote-window',
+          target,
+        },
+      });
+return (options?.persist === false) ? (() => {
+        return {
+          fileName: capture.fileName,
+          savedPath: '',
+          dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
+        };
+      })() : (async () => {
+const savedPath = await persistRemoteScreenshotCaptureRuntime({
+        fileName: capture.fileName,
+        dataBase64: capture.dataBase64,
+        directory: Directory.ExternalStorage,
+        mkdir: Filesystem.mkdir,
+        writeFile: Filesystem.writeFile,
+      });
+return {
+        fileName: capture.fileName,
+        savedPath,
+        dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
+      };
+})();
+})();
+}
+
 export function useTerminalRemoteScreenshotDomain({
   terminalActionSessionId,
   onRequestRemoteScreenshot,
@@ -123,38 +161,7 @@ try {
       sessionId: string,
       target: RemoteWindowStreamTargetManifest,
       options?: { persist?: boolean },
-    ) => {
-return (!onRequestRemoteScreenshot) ? (() => {
-        throw new Error('当前没有可用的截图通道');
-      })() : (async () => {
-const capture = await onRequestRemoteScreenshot(sessionId, undefined, {
-        target: {
-          kind: 'remote-window',
-          target,
-        },
-      });
-return (options?.persist === false) ? (() => {
-        return {
-          fileName: capture.fileName,
-          savedPath: '',
-          dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
-        };
-      })() : (async () => {
-const savedPath = await persistRemoteScreenshotCaptureRuntime({
-        fileName: capture.fileName,
-        dataBase64: capture.dataBase64,
-        directory: Directory.ExternalStorage,
-        mkdir: Filesystem.mkdir,
-        writeFile: Filesystem.writeFile,
-      });
-return {
-        fileName: capture.fileName,
-        savedPath,
-        dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
-      };
-})();
-})();
-},
+    ) => requestAndSaveRemoteWindowScreenshot(onRequestRemoteScreenshot, sessionId, target, options),
     [onRequestRemoteScreenshot],
   );
 

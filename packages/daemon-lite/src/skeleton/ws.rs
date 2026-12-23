@@ -434,6 +434,8 @@ async fn handle_ws_socket(
                             last_channel_id.as_deref(),
                             &bin,
                             &pty,
+                            &media,
+                            &transfer_tx,
                         );
                         for frame in replies {
                             if write.send(AxumWsMessage::Text(frame.text.as_ref().to_string())).await.is_err() {

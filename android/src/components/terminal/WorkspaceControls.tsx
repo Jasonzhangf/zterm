@@ -429,7 +429,7 @@ export function decideWorkspaceBack(editing: boolean, corner: boolean) {
 
 const EMPTY_CONTROLS_SNAPSHOT: ControlsSnapshot = { toolbar: null, dock: null, version: 0 };
 
-export function WorkspaceControls() {
+export function WorkspaceControls({ hideToolbar = false }: { hideToolbar?: boolean } = {}) {
 const controls = useContext(Controls);
 const subscribe = useCallback(
     (listener: () => void) => (controls ? controls.subscribe(listener) : () => {}),
@@ -471,9 +471,9 @@ return (!controls) ? (() => { return null; })() : (() => {
 const { toolbar, dock } = snapshot;
 const { onLayout } = controls;
 return <div ref={root} data-workspace-controls="" hidden={blocked} inert={blocked}>
-    {toolbar && <RemoteWindowLockedToolbar {...toolbar} inWorkspaceHeader={Boolean(host)}
+    {!blocked && !hideToolbar && toolbar && <RemoteWindowLockedToolbar {...toolbar} inWorkspaceHeader={Boolean(host)}
       onToggleCorner={corner => corner === 'layout' ? onLayout() : toolbar.onToggleCorner?.(corner)} />}
-    {dock && <RemoteWindowBottomDocks {...dock} workspace />}
+    {!blocked && dock && <RemoteWindowBottomDocks {...dock} workspace />}
   </div>;
 })();
 }

@@ -100,6 +100,7 @@ import { readLocalFileHubConfig } from './lib/file-hub-config-client';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
+import { requestAndSaveRemoteWindowScreenshot } from './pages/useTerminalRemoteScreenshotDomain';
 import { useWorkspaceBook, type WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { resolveWorkspaceHostByConnectionRef, workspaceStreamHost, workspaceStreamSelection } from './lib/workspace-persistence';
 import { replaceHostGroupInWorkspaceLayout, resolveCanonicalMachineGroupKey } from './lib/workspace-composition';
@@ -1560,45 +1561,51 @@ setExitedWorkspace(false);
     [allFloatingCandidates],
   );
 
+  const floatingControlsActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
+    && Boolean(activeFloatingCandidate)
+    && pageState.kind !== 'settings';
+
   const floatingStreamContent = useMemo(() => {
     return (!activeFloatingCandidate || floatingEntity.mode === 'closed')
       ? null
       : (activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui')
         ? (
-          <WorkspaceControlsProvider blocked={true} onLayout={() => {}}>
-            <WorkspaceStreamPane
-              key={`floating::${activeFloatingCandidate.key}::${activeFloatingCandidate.content.targetRef}`}
-              slot={`floating/${activeFloatingCandidate.workspaceId}/${activeFloatingCandidate.paneId}`}
-              content={{ ...activeFloatingCandidate.content, streamIsolation: 'solo' }}
-              workspaceControls={streamControlSessions}
-              workspaceHosts={homeSavedConnections}
-              onPrepareStreamHost={handlePrepareStreamHost}
-              renderRemoteWindow={renderRemoteWindow}
-              onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
-              select={() => {}}
-              overlay={{
-                activeSessionId: activeStreamSession?.id ?? terminalActiveSession?.id ?? null,
-                appForegroundActive,
-                requestTargets: requestRemoteWindowTargets,
-                startStream: requestRemoteWindowStreamStart,
-                updateStreamQuality: updateRemoteWindowStreamQuality,
-                setBrowserUserAgentRequest: setRemoteWindowBrowserUserAgent,
-                updateFocus: updateRemoteWindowFocus,
-                stopStream: stopRemoteWindowStream,
-                closeRemoteWindowStream,
-                unlockRemoteHost: unlockRemoteWindowHost,
-                sendInput: sendRemoteWindowInput,
-                resizeTargetWindow: resizeRemoteWindowTarget,
-                sendStageControl: handleSendRemoteWindowStageControl,
-                onRemoteWindowMessage,
-                workspaceFocused: floatingEntity.mode !== 'orb',
-                workspacePreviewVisible: true,
-                workspaceSplit: false,
-                workspaceQuad: false,
-                onExplicitClose: () => dispatchFloatingEvent('close'),
-              }}
-            />
-          </WorkspaceControlsProvider>
+          <WorkspaceStreamPane
+            key={`floating::${activeFloatingCandidate.key}::${activeFloatingCandidate.content.targetRef}`}
+            slot={`floating/${activeFloatingCandidate.workspaceId}/${activeFloatingCandidate.paneId}`}
+            content={{ ...activeFloatingCandidate.content, streamIsolation: 'solo' }}
+            workspaceControls={streamControlSessions}
+            workspaceHosts={homeSavedConnections}
+            onPrepareStreamHost={handlePrepareStreamHost}
+            renderRemoteWindow={renderRemoteWindow}
+            onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
+            select={() => {}}
+            overlay={{
+              activeSessionId: activeFloatingCandidate.session?.id ?? activeStreamSession?.id ?? terminalActiveSession?.id ?? null,
+              appForegroundActive,
+              requestTargets: requestRemoteWindowTargets,
+              startStream: requestRemoteWindowStreamStart,
+              updateStreamQuality: updateRemoteWindowStreamQuality,
+              setBrowserUserAgentRequest: setRemoteWindowBrowserUserAgent,
+              updateFocus: updateRemoteWindowFocus,
+              stopStream: stopRemoteWindowStream,
+              closeRemoteWindowStream,
+              unlockRemoteHost: unlockRemoteWindowHost,
+              requestScreenshot: (sessionId, target, options) =>
+                requestAndSaveRemoteWindowScreenshot(requestRemoteScreenshot, sessionId, target, options),
+              sendInput: sendRemoteWindowInput,
+              resizeTargetWindow: resizeRemoteWindowTarget,
+              sendStageControl: handleSendRemoteWindowStageControl,
+              onRemoteWindowMessage,
+              onImagePaste: sendImagePaste,
+              onFileAttach: sendFileAttach,
+              workspaceFocused: floatingEntity.mode !== 'orb',
+              workspacePreviewVisible: true,
+              workspaceSplit: false,
+              workspaceQuad: false,
+              onExplicitClose: () => dispatchFloatingEvent('close'),
+            }}
+          />
         )
         : (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 12, color: '#cbd5e1', fontSize: 12, textAlign: 'center' }}>
@@ -1620,9 +1627,12 @@ setExitedWorkspace(false);
     homeSavedConnections,
     onRemoteWindowMessage,
     renderRemoteWindow,
+    requestRemoteScreenshot,
     requestRemoteWindowStreamStart,
     requestRemoteWindowTargets,
     resizeRemoteWindowTarget,
+    sendFileAttach,
+    sendImagePaste,
     sendRemoteWindowInput,
     setRemoteWindowBrowserUserAgent,
     stopRemoteWindowStream,
@@ -1846,7 +1856,7 @@ setAppDialog({
         )}
 
         {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
-          <WorkspaceControlsProvider blocked={Boolean(editor)} onLayout={() => edit('edit')}>
+          <WorkspaceControlsProvider blocked={Boolean(editor || floatingControlsActive)} onLayout={() => edit('edit')}>
           <WorkspaceBackController onExit={exitWorkspace}
             picking={workspacePickerOpen && pageState.kind !== 'connection-properties'}
             onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
@@ -2079,16 +2089,26 @@ workspacePickerOriginRef.current = null;
           </WorkspaceControlsProvider>
         )}
         {floatingEntity.mode !== 'closed' && activeFloatingCandidate && pageState.kind !== 'settings' ? (
-          <WorkspaceFloatingWindowOverlay
-            entries={floatingOverlayEntries}
-            activeKey={activeFloatingCandidate.key}
-            mode={floatingEntity.mode}
-            viewportWidth={floatingViewport.width}
-            viewportHeight={floatingViewport.height}
-            onSelectSource={handleSwitchFloatingSource}
-            onDispatchEvent={dispatchFloatingEvent}
-            streamContent={floatingStreamContent}
-          />
+          <WorkspaceControlsProvider blocked={!floatingControlsActive} onLayout={() => {}}>
+            <WorkspaceFloatingWindowOverlay
+              entries={floatingOverlayEntries}
+              activeKey={activeFloatingCandidate.key}
+              mode={floatingEntity.mode}
+              viewportWidth={floatingViewport.width}
+              viewportHeight={floatingViewport.height}
+              onSelectSource={handleSwitchFloatingSource}
+              onDispatchEvent={dispatchFloatingEvent}
+              streamContent={floatingStreamContent}
+            />
+            {floatingControlsActive ? (
+              <div
+                data-testid="workspace-floating-controls-layer"
+                style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 88 }}
+              >
+                <WorkspaceControls hideToolbar />
+              </div>
+            ) : null}
+          </WorkspaceControlsProvider>
         ) : null}
       </div>
 

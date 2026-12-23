@@ -24,6 +24,97 @@ pub use ws_policy::*;
 impl TransferManager {
 
     #[allow(clippy::too_many_arguments)]
+    fn dispatch_ws_attach_file(
+        &self,
+        file_path: &std::path::Path,
+        bytes_len: usize,
+        paste_target: Option<&Value>,
+        session_name: Option<&str>,
+        channel_id: Option<&str>,
+        pty: &Arc<PtyManager>,
+        media: &Arc<MediaBridge>,
+        async_out_tx: &mpsc::Sender<OutboundFrame>,
+    ) -> Vec<OutboundFrame> {
+        let wrap = |msg: Value| wrap_mux_frame(channel_id, false, msg);
+        let classified = super::classify_paste_target(paste_target);
+        if classified.is_remote_window {
+            if !classified.has_remote_window_target {
+                return vec![wrap(json!({
+                    "type": "error",
+                    "payload": {
+                        "code": "attach_file_failed",
+                        "message": "remote-window attach-file requires both streamId and targetId",
+                    }
+                }))];
+            }
+            let stream_id = classified.stream_id.to_string();
+            let target_id = classified.target_id.to_string();
+            let request_id = format!("attach-path-{}", uuid::Uuid::new_v4());
+            let escaped = format!("{} ", shell_escape_path(file_path));
+            let msg = json!({
+                "type": "remote-clipboard-paste",
+                "payload": {
+                    "requestId": request_id,
+                    "streamId": stream_id,
+                    "targetId": target_id,
+                    "text": escaped,
+                }
+            });
+            let media_clone = Arc::clone(media);
+            let out_tx = async_out_tx.clone();
+            let cid_owned = channel_id.map(str::to_string);
+            let fp_owned = file_path.display().to_string();
+            tokio::spawn(async move {
+                let reply = match media_clone
+                    .request_paste_with_receipt(&msg, &request_id, super::REMOTE_PASTE_RECEIPT_TIMEOUT)
+                    .await
+                {
+                    Ok(()) => json!({
+                        "type": "file-attached",
+                        "payload": { "filePath": fp_owned, "bytes": bytes_len }
+                    }),
+                    Err(err) => json!({
+                        "type": "error",
+                        "payload": { "code": "attach_file_failed", "message": err }
+                    }),
+                };
+                let _ = out_tx.send(wrap_mux_frame(cid_owned.as_deref(), false, reply)).await;
+            });
+            return vec![];
+        }
+        if classified.kind == Some("downloads-reveal") {
+            reveal_file_in_manager(file_path);
+            return vec![wrap(json!({
+                "type": "file-attached",
+                "payload": { "filePath": file_path.display().to_string(), "bytes": bytes_len }
+            }))];
+        }
+        if classified.has_unsupported_target_kind {
+            return vec![wrap(json!({
+                "type": "error",
+                "payload": { "code": "attach_file_failed", "message": "unsupported pasteTarget kind for attach-file" }
+            }))];
+        }
+        let Some(sess) = session_name.map(str::trim).filter(|s| !s.is_empty()) else {
+            return vec![wrap(json!({
+                "type": "error",
+                "payload": { "code": "attach_file_failed", "message": "attach-file requires an explicit target sessionName" }
+            }))];
+        };
+        let escaped = format!("{} ", shell_escape_path(file_path));
+        match pty.write_input(sess, escaped.as_bytes()) {
+            Ok(()) => vec![wrap(json!({
+                "type": "file-attached",
+                "payload": { "filePath": file_path.display().to_string(), "bytes": bytes_len }
+            }))],
+            Err(err) => vec![wrap(json!({
+                "type": "error",
+                "payload": { "code": "attach_file_failed", "message": format!("failed to attach file path to session '{sess}': {err}") }
+            }))],
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn dispatch_ws_paste_image(
         &self,
         file_path: &std::path::Path,
@@ -647,22 +738,16 @@ impl TransferManager {
                             }),
                         )];
                     }
-                    return match self.apply_attach_file_action(&final_path, paste_target.as_ref(), session_name, pty) {
-                        Ok(()) => vec![wrap(
-                            false,
-                            json!({
-                                "type": "file-attached",
-                                "payload": { "filePath": final_path.display().to_string(), "bytes": 0 }
-                            }),
-                        )],
-                        Err(err) => vec![wrap(
-                            false,
-                            json!({
-                                "type": "error",
-                                "payload": { "code": "attach_file_failed", "message": err }
-                            }),
-                        )],
-                    };
+                    return self.dispatch_ws_attach_file(
+                        &final_path,
+                        0,
+                        paste_target.as_ref(),
+                        session_name,
+                        channel_id,
+                        pty,
+                        media,
+                        async_out_tx,
+                    );
                 }
 
                 self.pending_attach.lock().unwrap().insert(
@@ -829,12 +914,15 @@ impl TransferManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn handle_ws_binary_chunk(
         &self,
         transport_id: &str,
         channel_id: Option<&str>,
         bytes: &[u8],
         pty: &Arc<PtyManager>,
+        media: &Arc<MediaBridge>,
+        async_out_tx: &mpsc::Sender<OutboundFrame>,
     ) -> Vec<OutboundFrame> {
         let key = format!("{}:{}", transport_id, channel_id.unwrap_or("target"));
         let completed = {
@@ -864,41 +952,37 @@ impl TransferManager {
         let _ = &done.mime_type;
         let final_path = self.resolve_final_destination("", &done.name, mode);
         let write_len = done.byte_length.min(done.buf.len());
-        let msg = match fs::write(&final_path, &done.buf[..write_len]) {
+        let cid = (!done.channel_id.is_empty()).then_some(done.channel_id.as_str());
+        match fs::write(&final_path, &done.buf[..write_len]) {
             Ok(()) => {
                 let sess = if done.session_name.is_empty() {
                     None
                 } else {
                     Some(done.session_name.as_str())
                 };
-                match self.apply_attach_file_action(&final_path, done.paste_target.as_ref(), sess, pty) {
-                    Ok(()) => json!({
-                        "type": "file-attached",
-                        "payload": {
-                            "filePath": final_path.display().to_string(),
-                            "bytes": write_len,
-                        }
-                    }),
-                    Err(err) => json!({
-                        "type": "error",
-                        "payload": {
-                            "code": "attach_file_failed",
-                            "message": err,
-                        }
-                    }),
-                }
+                self.dispatch_ws_attach_file(
+                    &final_path,
+                    write_len,
+                    done.paste_target.as_ref(),
+                    sess,
+                    cid,
+                    pty,
+                    media,
+                    async_out_tx,
+                )
             }
-            Err(err) => json!({
-                "type": "error",
-                "payload": {
-                    "code": "attach_file_failed",
-                    "message": err.to_string(),
-                }
-            }),
-        };
-
-        let cid = (!done.channel_id.is_empty()).then_some(done.channel_id.as_str());
-        vec![wrap_mux_frame(cid, false, msg)]
+            Err(err) => vec![wrap_mux_frame(
+                cid,
+                false,
+                json!({
+                    "type": "error",
+                    "payload": {
+                        "code": "attach_file_failed",
+                        "message": err.to_string(),
+                    }
+                }),
+            )],
+        }
     }
 }
 

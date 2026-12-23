@@ -787,6 +787,10 @@ fn post_click_at(x: f64, y: f64) {
     send_inputs(&[mouse_input(ax, ay, 0, abs_move | MOUSEEVENTF_LEFTUP)]);
 }
 
+pub fn ensure_editable_input_box_focused(pid: i32, window_id: u32, _allow_ax_discovery: bool) -> bool {
+    focus_remembered_input_box(pid, window_id)
+}
+
 pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     focus_specific_window(pid, window_id)
 }

@@ -609,9 +609,9 @@ return (!previews) ? (() => { return; })() : (() => {
                   key={JSON.stringify([
                     slot,
                     grouped
-                      ? group.members.map(
-                          (item) => workspace.panes.find((p) => p.id === item.paneId)?.activeTabId,
-                        )
+                      ? [...group.members]
+                          .sort((left, right) => left.paneId.localeCompare(right.paneId))
+                          .map((item) => workspace.panes.find((p) => p.id === item.paneId)?.activeTabId)
                       : pane.activeTabId,
                     workspaceGroupRevisions?.[group?.id ?? pane.id] ?? '',
                   ])}

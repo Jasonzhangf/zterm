@@ -684,6 +684,15 @@ it('keeps atlas mounted and starts one shared stream when switching focus betwee
   view.rerender(<WorkspaceStreamPane {...makeProps('bridge-preset:100.66.1.82:3333::daemon:mac-studio', 'app-window:99676:27887')} />);
   expect(screen.getByTestId('atlas-focus').textContent).toBe('app-window:99676:27887');
 
+  // Visual preview-rail reordering (swapped atlasTargets/atlasSlots order) must NOT remount or restart the stream.
+  view.rerender(
+    <WorkspaceStreamPane
+      {...makeProps('bridge-preset:100.66.1.82:3333::daemon:mac-studio', 'app-window:99676:27887')}
+      atlasTargets={['app-window:466:71', 'app-window:99676:27887']}
+      atlasSlots={[2, 1]}
+    />,
+  );
+
   expect(mounts).toBe(1);
   expect(unmounts).toBe(0);
   expect(startStream).toHaveBeenCalledTimes(1);

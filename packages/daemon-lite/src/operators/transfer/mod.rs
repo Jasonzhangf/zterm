@@ -451,12 +451,13 @@ impl TransferManager {
         }
     }
 
-    fn apply_attach_file_action(
+    pub(crate) async fn apply_attach_file_action(
         &self,
         file_path: &Path,
         paste_target: Option<&Value>,
         session_name: Option<&str>,
         pty: &Arc<PtyManager>,
+        media: &Arc<MediaBridge>,
     ) -> Result<(), String> {
         let classified = classify_paste_target(paste_target);
         if classified.kind == Some("downloads-reveal") {
@@ -469,8 +470,22 @@ impl TransferManager {
                     "remote-window attach-file requires both streamId and targetId".to_string(),
                 );
             }
-            reveal_file_in_manager(file_path);
-            return Ok(());
+            let stream_id = classified.stream_id;
+            let target_id = classified.target_id;
+            let request_id = format!("attach-path-{}", uuid::Uuid::new_v4());
+            let escaped = format!("{} ", shell_escape_path(file_path));
+            let msg = json!({
+                "type": "remote-clipboard-paste",
+                "payload": {
+                    "requestId": request_id,
+                    "streamId": stream_id,
+                    "targetId": target_id,
+                    "text": escaped,
+                }
+            });
+            return media
+                .request_paste_with_receipt(&msg, &request_id, REMOTE_PASTE_RECEIPT_TIMEOUT)
+                .await;
         }
         if classified.has_unsupported_target_kind {
             return Err("unsupported pasteTarget kind for attach-file".to_string());
@@ -1105,6 +1120,52 @@ mod tests {
             .unwrap();
         let ok_json: Value = serde_json::from_str(&ok_frame.text).unwrap();
         assert_eq!(ok_json["payload"]["message"]["type"], "image-pasted");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn remote_window_attach_file_pastes_escaped_path_via_media_bridge() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::{accept_async, tungstenite::Message};
+        let tmp = std::env::temp_dir().join(format!("zterm-attach-path-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("hello world.txt");
+        fs::write(&file, b"hi").unwrap();
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().unwrap());
+        let received_text = Arc::new(Mutex::new(None::<String>));
+        let received_text_clone = Arc::clone(&received_text);
+        let media = MediaBridge::new_for_test_duplex(Arc::new(move || {
+            let received = Arc::clone(&received_text_clone);
+            let (client_io, server_io) = tokio::io::duplex(65536);
+            tokio::spawn(async move {
+                let mut ws = accept_async(server_io).await.unwrap();
+                let Some(Ok(Message::Text(raw))) = ws.next().await else { return };
+                let req: Value = serde_json::from_str(&raw).unwrap();
+                assert_eq!(req["type"], "remote-clipboard-paste");
+                assert_eq!(req["payload"]["streamId"], "rw-1");
+                assert_eq!(req["payload"]["targetId"], "app-window:1:2");
+                *received.lock().unwrap() = req["payload"]["text"].as_str().map(str::to_string);
+                let req_id = req["payload"]["requestId"].as_str().unwrap().to_string();
+                let _ = ws.send(Message::Text(json!({
+                    "type": "remote-clipboard-paste-result",
+                    "payload": { "requestId": req_id, "ok": true }
+                }).to_string())).await;
+            });
+            Ok(client_io)
+        }));
+        let target = json!({
+            "kind": "remote-window",
+            "streamId": "rw-1",
+            "targetId": "app-window:1:2",
+        });
+        tm.apply_attach_file_action(&file, Some(&target), None, &pty, &media)
+            .await
+            .expect("attach-file remote-window path paste must succeed");
+        let pasted = received_text.lock().unwrap().clone().expect("must send text");
+        assert!(pasted.contains("hello world.txt"), "got: {pasted}");
+        assert!(pasted.ends_with(' '), "got: {pasted}");
+        assert!(pasted.starts_with('\''), "spaces must be shell-escaped, got: {pasted}");
         let _ = fs::remove_dir_all(&tmp);
     }
 

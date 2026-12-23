@@ -774,16 +774,52 @@ async fn dispatch_input(
                     == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
             }) {
                 match &event {
-                    zterm_protocol::RemoteWindowInputEvent::Key { phase, text, hardware_keycode, .. } if phase == "down" => {
-                        let bypass_ax_probe = hardware_keycode.unwrap_or(false)
+                    zterm_protocol::RemoteWindowInputEvent::Key {
+                        phase,
+                        key,
+                        code,
+                        text,
+                        hardware_keycode,
+                        ctrl_key,
+                        meta_key,
+                        ..
+                    } if phase == "down" => {
+                        let is_hardware_vm = hardware_keycode.unwrap_or(false)
                             || zterm_input::is_pid_hardware_keycode_vm(target_pid);
-                        let prefer_text = !bypass_ax_probe && text.as_ref().is_some_and(|t| !t.is_empty());
+                        let is_paste_shortcut = (meta_key.unwrap_or(false) || ctrl_key.unwrap_or(false))
+                            && (key.eq_ignore_ascii_case("v") || code == "KeyV");
+                        let char_count = text.as_deref().map(|t| t.chars().count()).unwrap_or(0);
+                        let focus_action = decide_key_input_box_focus(
+                            is_hardware_vm,
+                            is_paste_shortcut,
+                            char_count > 1,
+                            char_count == 1,
+                        );
+                        let prefer_text = focus_action != KeyInputBoxFocusAction::WindowFocusOnly;
+                        let force_ax_discovery = focus_action == KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery;
                         let (lg, refocused) = tokio::task::spawn_blocking(move || {
-                            acquire_transient_app_focus_blocking(target_pid, target_window_id, prefer_text, true)
+                            let (lg, base_refocused) = acquire_transient_app_focus_blocking(
+                                target_pid,
+                                target_window_id,
+                                prefer_text,
+                                true,
+                            );
+                            let discovered = if force_ax_discovery {
+                                zterm_input::ensure_editable_input_box_focused(
+                                    target_pid,
+                                    target_window_id,
+                                    true,
+                                )
+                            } else {
+                                false
+                            };
+                            (lg, base_refocused || discovered)
                         }).await.unwrap_or((None, false));
                         transient_lease_gen = lg;
                         transient_release_kind = crate::ontology::TransientFocusReleaseKind::KeyOrText;
-                        if prefer_text && refocused {
+                        if force_ax_discovery && refocused {
+                            tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+                        } else if prefer_text && refocused {
                             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                         }
                     }
