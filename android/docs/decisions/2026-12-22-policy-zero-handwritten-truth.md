@@ -327,3 +327,9 @@
 - 清零并纳入门禁的 15 个剩余 `android/src/contexts` 模块：`SessionContext.tsx`、`session-buffer-planner-helpers.ts`、`session-context-core.ts`、`session-context-interaction-runtime.ts`、`session-context-message-assemblies.ts`、`session-context-open-intent-store.ts`、`session-context-provider-facade-assemblies.ts`、`session-context-public-facade-runtime.ts`、`session-context-pull-runtime.ts`、`session-context-socket-runtime.ts`、`session-context-target-network-probe-runtime.ts`、`session-context-tmux-management-runtime.ts`、`session-context-transport-lifecycle-runtime.ts`、`session-transport-open-helpers.ts`、`session-wire-helpers.ts`。
 - 上述模块的 provider/facade 组装、session 交互/拉取/套接字/目标探针/tmux 管理、channel 开闭辅助、消息组装、open-intent store 与 wire helper 分支改为声明式表达式/单次循环/查表分派；保留订阅、探针去重、重连与消息封包语义。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；`android/src/contexts` 全量测试 33 个文件 / 744 passed；`pnpm run verify:ci` 通过。
+
+## 第二十九批：清零 Android `src/lib` 剩余 runtime 与辅助模块（一）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/lib` 模块：`relay-account-directory.ts`、`app-update.ts`、`monitor-probe/live-monitor-probe.ts`、`reliable-input/reliable-input-queue.ts`、`terminal-channel-mux-runtime.ts`、`runtime-debug.ts`、`session-render-gate.ts`、`file-transfer-binary-download-runtime.ts`、`workspace-tab-thumbnails.ts`、`plugin-file-browser/file-browser-session-port.ts`、`runtime-debug-sequence.ts`、`harmony-continuation.ts`、`plugin-host/plugin-host-runtime.ts`、`server-identity.ts`、`android-connection-service-factory.ts`。
+- 上述模块的目录合并、更新清单推断、探针重试/超时、可靠输入队列、终端通道 mux、调试采样/序列异常、渲染门控、二进制断点续传、缩略图持久化与插件宿主分支改为声明式表达式/单次循环/查表分派；保留重试上限、流清理、队列闸门与持久化回退语义。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 15 个文件 / 116 passed；`pnpm run verify:ci` 通过。

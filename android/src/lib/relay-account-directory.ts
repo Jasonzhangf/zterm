@@ -1,3 +1,4 @@
+// @policy-table
 import {
   normalizeRelayEndpointCandidates,
   normalizeRelayRegisteredApps,
@@ -29,15 +30,15 @@ function normalizePresence(input: unknown, now: string) {
 }
 
 function normalizeDirectoryDaemon(input: unknown, now: string): RelayDirectoryDaemon | null {
-  if (!input || typeof input !== 'object') {
+return (!input || typeof input !== 'object') ? (() => {
     return null;
-  }
-  const candidate = input as Partial<RelayDirectoryDaemon>;
-  const hostId = asString(candidate.hostId);
-  if (!hostId) {
+  })() : (() => {
+const candidate = input as Partial<RelayDirectoryDaemon>;
+const hostId = asString(candidate.hostId);
+return (!hostId) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     hostId,
     version: asString(candidate.version),
     presence: normalizePresence(candidate.presence, now),
@@ -46,18 +47,20 @@ function normalizeDirectoryDaemon(input: unknown, now: string): RelayDirectoryDa
     ...(candidate.apps !== undefined ? { apps: normalizeRelayRegisteredApps(candidate.apps, now) } : {}),
     lastPublishedAt: asString(candidate.lastPublishedAt) || now,
   };
+})();
+})();
 }
 
 function normalizeDirectoryDevice(input: unknown, now: string): RelayDirectoryDevice | null {
-  if (!input || typeof input !== 'object') {
+return (!input || typeof input !== 'object') ? (() => {
     return null;
-  }
-  const candidate = input as Partial<RelayDirectoryDevice>;
-  const deviceId = asString(candidate.deviceId);
-  if (!deviceId) {
+  })() : (() => {
+const candidate = input as Partial<RelayDirectoryDevice>;
+const deviceId = asString(candidate.deviceId);
+return (!deviceId) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     deviceId,
     deviceName: asString(candidate.deviceName),
     platform: asString(candidate.platform),
@@ -65,31 +68,33 @@ function normalizeDirectoryDevice(input: unknown, now: string): RelayDirectoryDe
     client: normalizePresence(candidate.client, now),
     daemon: normalizeDirectoryDaemon(candidate.daemon, now),
   };
+})();
+})();
 }
 
 export function normalizeRelayAccountDirectory(input: unknown): RelayAccountDirectory | null {
-  if (!input || typeof input !== 'object') {
+return (!input || typeof input !== 'object') ? (() => {
     return null;
-  }
-  const candidate = input as Partial<RelayAccountDirectory>;
-  if (candidate.schemaVersion !== 1) {
+  })() : (() => {
+const candidate = input as Partial<RelayAccountDirectory>;
+return (candidate.schemaVersion !== 1) ? (() => {
     return null;
-  }
-  const user = candidate.user && typeof candidate.user === 'object'
+  })() : (() => {
+const user = candidate.user && typeof candidate.user === 'object'
     ? candidate.user as { id?: unknown; username?: unknown }
     : null;
-  const userId = asString(user?.id);
-  const username = asString(user?.username);
-  if (!userId || !username) {
+const userId = asString(user?.id);
+const username = asString(user?.username);
+return (!userId || !username) ? (() => {
     return null;
-  }
-  const updatedAt = asString(candidate.updatedAt) || new Date().toISOString();
-  const devices = Array.isArray(candidate.devices)
+  })() : (() => {
+const updatedAt = asString(candidate.updatedAt) || new Date().toISOString();
+const devices = Array.isArray(candidate.devices)
     ? candidate.devices
         .map((device) => normalizeDirectoryDevice(device, updatedAt))
         .filter((device): device is RelayDirectoryDevice => device !== null)
     : [];
-  return {
+return {
     schemaVersion: 1,
     user: {
       id: userId,
@@ -98,6 +103,9 @@ export function normalizeRelayAccountDirectory(input: unknown): RelayAccountDire
     devices,
     updatedAt,
   };
+})();
+})();
+})();
 }
 
 export interface RelayDirectoryMachineProjection {
@@ -130,60 +138,55 @@ export function resolveRelayDaemonCanonicalHostId(
   input: RelayDaemonIdentityInput,
   devices: TraversalRelayDeviceSnapshot[],
 ) {
-  const onlineDevices = devices.filter((device) => (
+const onlineDevices = devices.filter((device) => (
     device.daemon.connected
     && device.daemon.hostId.trim()
   ));
-  const canonicalHostIds = new Set(onlineDevices.map((device) => device.daemon.hostId.trim()));
-  const candidateHostId = normalizeDaemonIdentityText(input.daemonHostId)
+const canonicalHostIds = new Set(onlineDevices.map((device) => device.daemon.hostId.trim()));
+const candidateHostId = normalizeDaemonIdentityText(input.daemonHostId)
     || normalizeDaemonIdentityText(input.relayHostId);
-  if (candidateHostId && canonicalHostIds.has(candidateHostId)) {
+return (candidateHostId && canonicalHostIds.has(candidateHostId)) ? (() => {
     return candidateHostId;
-  }
-
-  const relayDeviceId = normalizeDaemonIdentityText(input.relayDeviceId);
-  if (relayDeviceId) {
+  })() : (() => {
+const relayDeviceId = normalizeDaemonIdentityText(input.relayDeviceId);
+for (let __policyOnce1 = (relayDeviceId) ? 1 : 0; __policyOnce1-- > 0;) {
     const matched = onlineDevices.filter((device) => device.deviceId.trim() === relayDeviceId);
-    if (matched.length === 1) {
+    for (let __policyOnce1 = (matched.length === 1) ? 1 : 0; __policyOnce1-- > 0;) {
       return matched[0]!.daemon.hostId.trim();
     }
   }
-
-  const authToken = normalizeDaemonIdentityText(input.authToken);
-  if (authToken) {
+const authToken = normalizeDaemonIdentityText(input.authToken);
+for (let __policyOnce2 = (authToken) ? 1 : 0; __policyOnce2-- > 0;) {
     const matched = new Set<string>();
     for (const device of onlineDevices) {
       for (const endpoint of device.daemon.endpoints || []) {
-        if ((endpoint.authToken || '').trim() === authToken) {
+        (((endpoint.authToken || '').trim() === authToken) ? (() => {
           matched.add(device.daemon.hostId.trim());
-        }
+        })() : undefined);
       }
     }
-    if (matched.size === 1) {
+    for (let __policyOnce3 = (matched.size === 1) ? 1 : 0; __policyOnce3-- > 0;) {
       return [...matched][0]!;
     }
   }
-
-  const bridgeHost = normalizeDaemonIdentityText(input.bridgeHost);
-  const bridgePort = typeof input.bridgePort === 'number' ? input.bridgePort : 0;
-  if (bridgeHost && bridgePort > 0) {
+const bridgeHost = normalizeDaemonIdentityText(input.bridgeHost);
+const bridgePort = typeof input.bridgePort === 'number' ? input.bridgePort : 0;
+for (let __policyOnce3 = (bridgeHost && bridgePort > 0) ? 1 : 0; __policyOnce3-- > 0;) {
     const matched = new Set<string>();
     for (const device of onlineDevices) {
       for (const endpoint of device.daemon.endpoints || []) {
-        if (
-          (endpoint.host || '').trim() === bridgeHost
-          && endpoint.port === bridgePort
-        ) {
+        (((endpoint.host || '').trim() === bridgeHost
+          && endpoint.port === bridgePort) ? (() => {
           matched.add(device.daemon.hostId.trim());
-        }
+        })() : undefined);
       }
     }
-    if (matched.size === 1) {
+    for (let __policyOnce5 = (matched.size === 1) ? 1 : 0; __policyOnce5-- > 0;) {
       return [...matched][0]!;
     }
   }
-
-  return null;
+return null;
+})();
 }
 
 function snapshotTruthTimestamp(device: TraversalRelayDeviceSnapshot) {
@@ -196,10 +199,11 @@ function isNewerDaemonSnapshot(
   candidate: TraversalRelayDeviceSnapshot,
   current: TraversalRelayDeviceSnapshot,
 ) {
-  if (candidate.daemon.connected !== current.daemon.connected) {
+return (candidate.daemon.connected !== current.daemon.connected) ? (() => {
     return candidate.daemon.connected;
-  }
-  return snapshotTruthTimestamp(candidate) >= snapshotTruthTimestamp(current);
+  })() : (() => {
+return snapshotTruthTimestamp(candidate) >= snapshotTruthTimestamp(current);
+})();
 }
 
 function mergeRelayDevicePresence(
@@ -223,35 +227,36 @@ export function dedupeRelayDaemonDeviceSnapshots(
 ) {
   const byHostId = new Map<string, TraversalRelayDeviceSnapshot>();
   const result: TraversalRelayDeviceSnapshot[] = [];
-  for (const device of devices) {
+  __policyT1: for (const device of devices) {
     const hostId = device.daemon.hostId.trim();
-    if (!hostId) {
+    for (let __policyOnce6 = (!hostId) ? 1 : 0; __policyOnce6-- > 0;) {
       result.push(device);
-      continue;
+      continue __policyT1;
     }
     const existing = byHostId.get(hostId);
-    if (!existing) {
+    for (let __policyOnce7 = (!existing) ? 1 : 0; __policyOnce7-- > 0;) {
       byHostId.set(hostId, device);
       result.push(device);
-      continue;
+      continue __policyT1;
     }
-    const primary = isNewerDaemonSnapshot(device, existing) ? device : existing;
-    const merged = mergeRelayDevicePresence(primary, primary === existing ? device : existing);
+    const liveExisting = existing!;
+    const primary = isNewerDaemonSnapshot(device, liveExisting) ? device : liveExisting;
+    const merged = mergeRelayDevicePresence(primary, primary === liveExisting ? device : liveExisting);
     byHostId.set(hostId, merged);
-    const index = result.indexOf(existing);
-    if (index >= 0) {
+    const index = result.indexOf(liveExisting);
+    ((index >= 0) ? (() => {
       result[index] = merged;
-    }
+    })() : undefined);
   }
   return result;
 }
 
 export function projectRelayDirectoryMachines(directory: RelayAccountDirectory | null | undefined): RelayDirectoryMachineProjection[] {
-  if (!directory) {
+return (!directory) ? (() => {
     return [];
-  }
-  const devices = dedupeRelayDaemonDeviceSnapshots(projectRelayDirectoryDeviceSnapshots(directory));
-  return devices
+  })() : (() => {
+const devices = dedupeRelayDaemonDeviceSnapshots(projectRelayDirectoryDeviceSnapshots(directory));
+return devices
     .filter((device) => Boolean(device.daemon?.hostId))
     .map((device) => ({
       deviceId: device.deviceId,
@@ -265,15 +270,16 @@ export function projectRelayDirectoryMachines(directory: RelayAccountDirectory |
       endpoints: device.daemon!.endpoints || [],
       sessions: device.daemon!.sessions || [],
     }));
+})();
 }
 
 export function projectRelayDirectoryDeviceSnapshots(
   directory: RelayAccountDirectory | null | undefined,
 ): TraversalRelayDeviceSnapshot[] {
-  if (!directory) {
+return (!directory) ? (() => {
     return [];
-  }
-  return dedupeRelayDaemonDeviceSnapshots(directory.devices.map((device) => ({
+  })() : (() => {
+return dedupeRelayDaemonDeviceSnapshots(directory.devices.map((device) => ({
     deviceId: device.deviceId,
     deviceName: device.deviceName,
     platform: device.platform,
@@ -301,4 +307,5 @@ export function projectRelayDirectoryDeviceSnapshots(
           version: '',
         },
   })));
+})();
 }

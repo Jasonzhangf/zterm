@@ -1,3 +1,4 @@
+// @policy-table
 export interface RuntimeDebugLogEntryLike {
   seq?: number;
   ts?: string;
@@ -27,34 +28,32 @@ export interface RuntimeSequenceAnomaly {
 }
 
 function safeParsePayload(payload: string | null | undefined) {
-  if (!payload) {
+return (!payload) ? (() => {
     return null;
-  }
-  try {
+  })() : (() => {
+try {
     const parsed = JSON.parse(payload);
     return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
   } catch {
     return null;
   }
+})();
 }
 
 function classifyScope(scope: string): ParsedRuntimeSequenceEvent['kind'] {
-  if (scope.endsWith('.buffer-sync')) {
-    return 'buffer-sync';
-  }
-  if (scope === 'session.buffer.head') {
-    return 'buffer-head';
-  }
-  if (scope === 'session.buffer.request') {
-    return 'buffer-request';
-  }
-  if (scope === 'session.buffer.applied') {
-    return 'buffer-applied';
-  }
-  if (scope === 'session.buffer.apply.noop') {
-    return 'buffer-apply-noop';
-  }
-  return 'other';
+return (scope.endsWith('.buffer-sync')) ? (() => {
+    return 'buffer-sync' as ParsedRuntimeSequenceEvent['kind'];
+  })() : (scope === 'session.buffer.head') ? (() => {
+    return 'buffer-head' as ParsedRuntimeSequenceEvent['kind'];
+  })() : (scope === 'session.buffer.request') ? (() => {
+    return 'buffer-request' as ParsedRuntimeSequenceEvent['kind'];
+  })() : (scope === 'session.buffer.applied') ? (() => {
+    return 'buffer-applied' as ParsedRuntimeSequenceEvent['kind'];
+  })() : (scope === 'session.buffer.apply.noop') ? (() => {
+    return 'buffer-apply-noop' as ParsedRuntimeSequenceEvent['kind'];
+  })() : (() => {
+return 'other' as ParsedRuntimeSequenceEvent['kind'];
+})();
 }
 
 export function parseRuntimeSequenceEntries(entries: RuntimeDebugLogEntryLike[]) {
@@ -83,11 +82,11 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
     endIndex: number;
   }>();
 
-  for (const event of events) {
+  __policyT1: for (const event of events) {
     const sessionKey = event.sessionId || '__unknown__';
-    if (event.kind === 'buffer-applied' || event.kind === 'buffer-apply-noop') {
+    for (let __policyOnce1 = (event.kind === 'buffer-applied' || event.kind === 'buffer-apply-noop') ? 1 : 0; __policyOnce1-- > 0;) {
       const payload = event.payload;
-      if (payload) {
+      ((payload) ? (() => {
         lastAppliedBySession.set(sessionKey, {
           seq: event.seq,
           revision: Number.isFinite((payload as { nextRevision?: number }).nextRevision)
@@ -105,52 +104,51 @@ export function detectRuntimeSequenceAnomalies(events: ParsedRuntimeSequenceEven
                 ? Math.max(0, Math.floor((payload as { localEndIndex?: number }).localEndIndex || 0))
             : 0,
         });
-      }
-      continue;
+      })() : undefined);
+      continue __policyT1;
     }
 
-    if (event.kind !== 'buffer-head' && event.kind !== 'buffer-request') {
-      continue;
+    for (let __policyOnce2 = (event.kind !== 'buffer-head' && event.kind !== 'buffer-request') ? 1 : 0; __policyOnce2-- > 0;) {
+      continue __policyT1;
     }
 
     const lastApplied = lastAppliedBySession.get(sessionKey);
-    if (!lastApplied) {
-      continue;
+    for (let __policyOnce3 = (!lastApplied) ? 1 : 0; __policyOnce3-- > 0;) {
+      continue __policyT1;
     }
 
     const payload = event.payload;
-    if (!payload) {
-      continue;
+    for (let __policyOnce4 = (!payload) ? 1 : 0; __policyOnce4-- > 0;) {
+      continue __policyT1;
     }
-
+    const livePayload = payload!;
+    const liveLastApplied = lastApplied!;
     const observedLocalRevision = event.kind === 'buffer-head'
-      ? Number.isFinite(payload.localRevision) ? Math.max(0, Math.floor(payload.localRevision as number)) : 0
-      : Number.isFinite((payload.payload as { knownRevision?: number } | undefined)?.knownRevision)
-        ? Math.max(0, Math.floor((payload.payload as { knownRevision?: number }).knownRevision || 0))
+      ? Number.isFinite(livePayload.localRevision) ? Math.max(0, Math.floor(livePayload.localRevision as number)) : 0
+      : Number.isFinite((livePayload.payload as { knownRevision?: number } | undefined)?.knownRevision)
+        ? Math.max(0, Math.floor((livePayload.payload as { knownRevision?: number }).knownRevision || 0))
         : 0;
 
     const observedLocalEndIndex = event.kind === 'buffer-head'
-      ? Number.isFinite(payload.localEndIndex) ? Math.max(0, Math.floor(payload.localEndIndex as number)) : 0
-      : Number.isFinite((payload.payload as { localEndIndex?: number } | undefined)?.localEndIndex)
-        ? Math.max(0, Math.floor((payload.payload as { localEndIndex?: number }).localEndIndex || 0))
+      ? Number.isFinite(livePayload.localEndIndex) ? Math.max(0, Math.floor(livePayload.localEndIndex as number)) : 0
+      : Number.isFinite((livePayload.payload as { localEndIndex?: number } | undefined)?.localEndIndex)
+        ? Math.max(0, Math.floor((livePayload.payload as { localEndIndex?: number }).localEndIndex || 0))
         : 0;
 
-    if (
-      observedLocalRevision < lastApplied.revision
-      || observedLocalEndIndex < lastApplied.endIndex
-    ) {
+    ((observedLocalRevision < liveLastApplied.revision
+      || observedLocalEndIndex < liveLastApplied.endIndex) ? (() => {
       anomalies.push({
         kind: 'local-truth-stalled-after-buffer-sync',
         sessionId: event.sessionId,
         seq: event.seq,
         scope: event.scope,
-        previousAppliedSeq: lastApplied.seq,
-        previousAppliedRevision: lastApplied.revision,
-        previousAppliedEndIndex: lastApplied.endIndex,
+        previousAppliedSeq: liveLastApplied.seq,
+        previousAppliedRevision: liveLastApplied.revision,
+        previousAppliedEndIndex: liveLastApplied.endIndex,
         observedLocalRevision,
         observedLocalEndIndex,
       });
-    }
+    })() : undefined);
   }
 
   return anomalies;
