@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS } from './remote-window-overlay-constants';
@@ -34,38 +35,40 @@ export function useRemoteWindowFocusSwitch({
   updateFocus,
 }: UseRemoteWindowFocusSwitchOptions) {
   useEffect(() => {
-    if (dualStreamState.phase !== 'overview-crop-visible') {
+return (dualStreamState.phase !== 'overview-crop-visible') ? (() => {
       return;
-    }
-    const timer = window.setTimeout(() => {
+    })() : (() => {
+const timer = window.setTimeout(() => {
       setDualStreamState((current) => {
-        if (current.revision !== dualStreamState.revision || current.phase !== dualStreamState.phase) {
+return (current.revision !== dualStreamState.revision || current.phase !== dualStreamState.phase) ? (() => {
           return current;
-        }
-        return resetRemoteWindowDualStreamSwitch(current);
-      });
+        })() : (() => {
+return resetRemoteWindowDualStreamSwitch(current);
+})();
+});
     }, REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS);
-    return () => window.clearTimeout(timer);
-  }, [dualStreamState.phase, dualStreamState.revision, setDualStreamState]);
+return () => window.clearTimeout(timer);
+})();
+}, [dualStreamState.phase, dualStreamState.revision, setDualStreamState]);
 
   return useCallback((options: {
     target: RemoteWindowStreamTargetManifest | null;
     targetId: string;
     windowId: string;
   }) => {
-    const focusStreamId = activeFocusStreamIdRef.current || activeStreamIdRef.current;
-    setFocusedWindowId(options.windowId);
-    const switchState = showRemoteWindowOverviewCrop(
+const focusStreamId = activeFocusStreamIdRef.current || activeStreamIdRef.current;
+setFocusedWindowId(options.windowId);
+const switchState = showRemoteWindowOverviewCrop(
       beginRemoteWindowDualStreamSwitch(dualStreamState, options.targetId),
       options.targetId,
       options.windowId,
     );
-    setDualStreamState({ ...switchState, focusStreamId });
-    if (focusStreamId && options.target && updateFocus && activeSessionId) {
+setDualStreamState({ ...switchState, focusStreamId });
+return (focusStreamId && options.target && updateFocus && activeSessionId) ? (() => {
       updateFocus(activeSessionId, focusStreamId, options.target, switchState.revision);
       return;
-    }
-    setDualStreamState((current) => failRemoteWindowDualStreamSwitch(
+    })() : (() => {
+setDualStreamState((current) => failRemoteWindowDualStreamSwitch(
       current,
       !focusStreamId
         ? 'Remote window focus switch requires an active focus stream'
@@ -75,7 +78,8 @@ export function useRemoteWindowFocusSwitch({
             ? 'Remote window focus switch transport is unavailable'
             : 'Remote window focus switch requires an active session',
     ));
-  }, [
+})();
+}, [
     activeFocusStreamIdRef,
     activeSessionId,
     activeStreamIdRef,

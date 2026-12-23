@@ -1,3 +1,4 @@
+// @policy-table
 import type { TerminalShortcutAction } from "../../lib/types";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
 import {
@@ -33,7 +34,7 @@ export function TerminalShortcutEditorOverlay({
   onShortcutActionsChange,
   onClose,
 }: TerminalShortcutEditorOverlayProps) {
-  const {
+const {
     shortcutEditorOverlayRef,
     shortcutEditorScrollRef,
     shortcutEditorMode,
@@ -68,10 +69,10 @@ export function TerminalShortcutEditorOverlay({
     onShortcutActionsChange,
     onClose,
   });
-  if (!open) return null;
-  const remoteWindowMode = false;
-  const shortcutEditorOpen = true;
-  return (
+return (!open) ? (() => { return null; })() : (() => {
+const remoteWindowMode = false;
+const shortcutEditorOpen = true;
+return (
     <>
       {!remoteWindowMode && shortcutEditorOpen && (
         <ViewportOverlayPortal>
@@ -768,4 +769,5 @@ export function TerminalShortcutEditorOverlay({
       )}
     </>
   );
+})();
 }

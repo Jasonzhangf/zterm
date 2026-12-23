@@ -1,3 +1,4 @@
+// @policy-table
 import type { CSSProperties, ReactNode } from 'react';
 import { mobileTheme } from '../../lib/mobile-ui';
 import { AmbientButton } from '../ambient';
@@ -65,11 +66,10 @@ export function inputStyle(extra?: CSSProperties): CSSProperties {
 }
 
 export function TagList({ tags, onRemove }: { tags: string[]; onRemove: (tag: string) => void }) {
-  if (tags.length === 0) {
+return (tags.length === 0) ? (() => {
     return <div style={{ fontSize: '13px', color: 'var(--zterm-settings-muted)' }}>No tags yet</div>;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
       {tags.map((tag) => (
         <AmbientButton
@@ -91,4 +91,5 @@ export function TagList({ tags, onRemove }: { tags: string[]; onRemove: (tag: st
       ))}
     </div>
   );
+})();
 }

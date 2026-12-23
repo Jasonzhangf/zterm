@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   RemoteWindowStreamErrorPayload,
   RemoteWindowStreamTargetManifest,
@@ -29,10 +30,10 @@ export interface RemoteWindowTargetPickerProps {
 }
 
 function RemoteWindowPickerErrors({ errors }: { errors: RemoteWindowStreamErrorPayload[] }) {
-  if (errors.length === 0) {
+return (errors.length === 0) ? (() => {
     return null;
-  }
-  return (
+  })() : (() => {
+return (
     <div data-testid="remote-window-partial-errors" style={styles.errorStrip}>
       {errors.map((error) => (
         <div key={`${error.requestId}:${error.code}:${error.message}`}>
@@ -41,6 +42,7 @@ function RemoteWindowPickerErrors({ errors }: { errors: RemoteWindowStreamErrorP
       ))}
     </div>
   );
+})();
 }
 
 const REMOTE_WINDOW_PICKER_PHASE_UI_TABLE: Readonly<

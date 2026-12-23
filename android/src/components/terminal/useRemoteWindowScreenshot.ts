@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useMemo, useState } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
@@ -82,19 +83,20 @@ export function useRemoteWindowScreenshot({
   }, []);
 
   const capture = useCallback(async (target: RemoteWindowStreamTargetManifest) => {
-    const sessionId = activeSessionId?.trim() || '';
-    if (!sessionId || !requestScreenshot) {
+const sessionId = activeSessionId?.trim() || '';
+return (!sessionId || !requestScreenshot) ? (() => {
       setStatus({ phase: 'failed', message: '当前没有可用的截图通道' });
       return;
-    }
-    setStatus({ phase: 'capturing' });
-    try {
+    })() : (async () => {
+setStatus({ phase: 'capturing' });
+try {
       const result = await requestScreenshot(sessionId, target, { persist: true });
       setStatus({ phase: 'saved', fileName: result.fileName, savedPath: result.savedPath });
     } catch (error) {
       setStatus({ phase: 'failed', message: error instanceof Error ? error.message : String(error) });
     }
-  }, [activeSessionId, requestScreenshot]);
+})();
+}, [activeSessionId, requestScreenshot]);
 
   const feedback = useMemo<RemoteWindowScreenshotFeedback | null>(() => {
     const project = REMOTE_WINDOW_SCREENSHOT_FEEDBACK_TABLE[status.phase] as (

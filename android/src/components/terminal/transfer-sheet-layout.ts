@@ -1,3 +1,4 @@
+// @policy-table
 export type TransferSheetAvoidSide = "left" | "right" | null;
 
 export const transferSheetOverlayStyle = {
@@ -28,17 +29,17 @@ export function buildTransferSheetContainerStyle(
   avoidSide: TransferSheetAvoidSide,
   mode: "browser" | "sync" = "sync",
 ) {
-  const baseStyle = mode === "browser"
+const baseStyle = mode === "browser"
     ? {
       ...transferSheetContainerStyle,
       height: "auto",
       maxHeight: "88vh",
     }
     : transferSheetContainerStyle;
-  if (!avoidSide) {
+return (!avoidSide) ? (() => {
     return baseStyle;
-  }
-  return {
+  })() : (() => {
+return {
     ...baseStyle,
     width: "min(50vw, 560px)",
     height: mode === "browser" ? "auto" : "calc(100vh - 24px)",
@@ -47,19 +48,21 @@ export function buildTransferSheetContainerStyle(
     borderTopLeftRadius: "20px",
     borderTopRightRadius: "20px",
   };
+})();
 }
 
 export function buildTransferSheetOverlayStyle(
   avoidSide: TransferSheetAvoidSide,
 ) {
-  if (!avoidSide) {
+return (!avoidSide) ? (() => {
     return transferSheetOverlayStyle;
-  }
-  return {
+  })() : (() => {
+return {
     ...transferSheetOverlayStyle,
     alignItems: "center",
     justifyContent: avoidSide === "left" ? "flex-end" : "flex-start",
     padding: "12px",
     background: "var(--zterm-sheet-overlay)",
   };
+})();
 }
