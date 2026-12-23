@@ -199,7 +199,7 @@ mod tests {
         let default_plan = network_pacer_chips()
             .run(&default_pacer_cold_policy(), hot)
             .unwrap();
-        assert_eq!(default_plan.pacer_bps, 4_600_000);
+        assert_eq!(default_plan.pacer_bps, 7_000_000);
         assert!(!default_plan.policy.bypass);
 
         static WAN_BYPASS_RULES: &[PacerPolicyRule] = &[PacerPolicyRule {
@@ -243,11 +243,11 @@ mod tests {
 
     #[test]
     fn pacer_tracks_low_floors_and_scales_past_old_static_caps() {
-        assert_eq!(compute_stream_pacer_bps(500_000, false, false), 1_000_000);
-        assert_eq!(compute_stream_pacer_bps(300_000, false, false), 1_000_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, false, false), 4_000_000);
+        assert_eq!(compute_stream_pacer_bps(300_000, false, false), 4_000_000);
         assert_eq!(compute_stream_pacer_bps(400_000, true, false), 650_000);
         assert_eq!(compute_stream_pacer_bps(500_000, true, false), 650_000);
-        assert_eq!(compute_stream_pacer_bps(60_000_000, false, false), 69_000_000);
+        assert_eq!(compute_stream_pacer_bps(60_000_000, false, false), 105_000_000);
         assert_eq!(compute_stream_pacer_bps(60_000_000, true, false), 69_000_000);
     }
 

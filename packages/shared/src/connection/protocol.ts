@@ -394,10 +394,9 @@ export const TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES = [
 export type TerminalMuxLegacyClientMessageType =
   (typeof TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES)[number];
 
-export type TerminalMuxTargetClientMessage = Extract<
-  BridgeClientMessage,
-  { type: TerminalMuxTargetClientMessageType }
-> | TerminalMuxTargetTransferMessage;
+export type TerminalMuxTargetClientMessage =
+  | Extract<BridgeClientMessage, { type: TerminalMuxTargetClientMessageType | 'remote-window-targets-request' }>
+  | TerminalMuxTargetTransferMessage;
 
 export type TerminalMuxLegacyClientMessage = Extract<
   BridgeClientMessage,

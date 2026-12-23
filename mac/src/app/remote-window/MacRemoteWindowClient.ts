@@ -723,8 +723,33 @@ this.setSnapshot({ phase, reconnecting: false, streamId: null, mediaStream: null
 })();
 }
 
+  private gamepadListenersBound = false;
+  private readonly onGamepadConnected = () => {
+    this.startGamepadPolling();
+  };
+  private readonly onGamepadDisconnected = () => {
+    const pads = typeof navigator?.getGamepads === 'function' ? (navigator.getGamepads() ?? []) : [];
+    const anyConnected = Array.from(pads).some((gp) => Boolean(gp && gp.connected));
+    ((!anyConnected) ? (() => {
+      ((this.gamepadRafId !== null && typeof window !== 'undefined') ? (() => {
+        window.cancelAnimationFrame(this.gamepadRafId);
+        this.gamepadRafId = null;
+      })() : undefined);
+    })() : undefined);
+  };
+
   private startGamepadPolling() {
-return (this.gamepadRafId !== null || typeof window === 'undefined' || typeof navigator?.getGamepads !== 'function') ? (() => {
+return (typeof window === 'undefined' || typeof navigator?.getGamepads !== 'function') ? (() => {
+      return;
+    })() : (() => {
+((!this.gamepadListenersBound) ? (() => {
+      window.addEventListener('gamepadconnected', this.onGamepadConnected);
+      window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
+      this.gamepadListenersBound = true;
+    })() : undefined);
+const initialPads = navigator.getGamepads?.() ?? [];
+const hasConnectedPad = Array.from(initialPads).some((gp) => Boolean(gp && gp.connected));
+return (!hasConnectedPad || this.gamepadRafId !== null) ? (() => {
       return;
     })() : (() => {
 const tick = () => {
@@ -750,14 +775,25 @@ for (const padIndex of Array.from(this.lastGamepadStates.keys())) {
           this.sendInput(buildGamepadDisconnectEvent(padIndex), 'reliable');
         })() : undefined);
       }
+return (activeIndices.size === 0) ? (() => {
+        this.gamepadRafId = null;
+        return;
+      })() : (() => {
 this.gamepadRafId = window.requestAnimationFrame(tick);
+})();
 })();
 };
 this.gamepadRafId = window.requestAnimationFrame(tick);
 })();
+})();
 }
 
   private stopGamepadPolling(emitDisconnects = false) {
+    ((this.gamepadListenersBound && typeof window !== 'undefined') ? (() => {
+      window.removeEventListener('gamepadconnected', this.onGamepadConnected);
+      window.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
+      this.gamepadListenersBound = false;
+    })() : undefined);
     ((this.gamepadRafId !== null && typeof window !== 'undefined') ? (() => {
       window.cancelAnimationFrame(this.gamepadRafId);
       this.gamepadRafId = null;

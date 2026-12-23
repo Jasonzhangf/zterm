@@ -1070,7 +1070,7 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
             alwaysOnTop: Boolean(payload?.alwaysOnTop),
             displayContext: ctx,
           });
-          return state ? { ok: true, state } : { ok: false, error: 'Window is not floating' };
+          return state ? { ok: true, state } : { ok: false, error: 'Window unavailable' };
         })();
       })();
     },

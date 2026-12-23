@@ -503,7 +503,7 @@ mod tests {
             loaded_bad.lock_status,
             PolicyLockStatus::OverrideRejectedFallbackToLocked
         );
-        assert_eq!(loaded_bad.profile.queue.max_queued_frames, 16);
+        assert_eq!(loaded_bad.profile.queue.max_queued_frames, 48);
 
         // 2. Valid override with reason, scope, and invariants intact must activate.
         let ok_path = dir.join("ok.json");

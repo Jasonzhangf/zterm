@@ -981,7 +981,8 @@ impl WebRtcStreamSession {
                                     ceiling_bps.max(next_bps)
                                 }
                             };
-                            pacer_for_rtcp.store(compute_stream_pacer_bps(pacer_target_bps, effective_relay, lan_direct_now), Ordering::Relaxed);
+                            let applied_bps_now = cap_for_rtcp.applied_encoding().0;
+                            pacer_for_rtcp.store(compute_stream_pacer_bps(pacer_target_bps.max(applied_bps_now), effective_relay, lan_direct_now), Ordering::Relaxed);
                             tracing::info!(
                                 prev_scenario = sc_dbg.prev_scenario,
                                 scenario = sc_dbg.scenario,
@@ -1385,42 +1386,56 @@ impl WebRtcStreamSession {
                                 explicit_lan_primary,
                             ) {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
-                                    cap.set_lan_direct(false);
+                                    let (applied_bps, applied_fps, _applied_scale) = cap.applied_encoding();
                                     let start_bps = cap.max_bitrate_bps().min(cap_bps).max(VideoQosController::FLOOR_BPS);
                                     let start_fps = cap.max_fps().clamp(5, 144).min(cap_fps);
-                                    let lock_res = should_lock_full_resolution(
-                                        cap.is_fullscreen_display(),
-                                        (cap_w as u64).saturating_mul(cap_h as u64),
-                                        shared_subs > 1,
-                                    );
-                                    let effective_scale = if lock_res || preference != VideoQualityPreference::Smooth {
-                                        100
+                                    if shared_subs > 1 && applied_bps > start_bps {
+                                        let shared_bps = applied_bps.max(cap.max_bitrate_bps()).max(VideoQosController::FLOOR_BPS);
+                                        pacer_flag.store(compute_stream_pacer_bps(shared_bps, effective_relay, lan_direct), Ordering::Relaxed);
+                                        tracing::info!(
+                                            shared_subs,
+                                            applied_kbps = applied_bps / 1000,
+                                            would_start_kbps = start_bps / 1000,
+                                            lan_direct,
+                                            relay_only,
+                                            relay_pair = effective_relay,
+                                            "webrtc connected: preserved active shared encoder rate for joining non-LAN subscriber"
+                                        );
                                     } else {
-                                        cap_scale
-                                    };
-                                    let (applied_bps, applied_fps, _applied_scale) = cap.applied_encoding();
-                                    let should_apply_encoder = cap.supports_live_bitrate_reconfigure()
-                                        || applied_bps > start_bps
-                                        || applied_fps > start_fps;
-                                    if should_apply_encoder {
-                                        cap.apply_congestion_encoding_with_scale(start_bps, start_fps, effective_scale);
+                                        cap.set_lan_direct(false);
+                                        let lock_res = should_lock_full_resolution(
+                                            cap.is_fullscreen_display(),
+                                            (cap_w as u64).saturating_mul(cap_h as u64),
+                                            shared_subs > 1,
+                                        );
+                                        let effective_scale = if lock_res || preference != VideoQualityPreference::Smooth {
+                                            100
+                                        } else {
+                                            cap_scale
+                                        };
+                                        let should_apply_encoder = cap.supports_live_bitrate_reconfigure()
+                                            || applied_bps > start_bps
+                                            || applied_fps > start_fps;
+                                        if should_apply_encoder {
+                                            cap.apply_congestion_encoding_with_scale(start_bps, start_fps, effective_scale);
+                                        }
+                                        pacer_flag.store(compute_stream_pacer_bps(start_bps, effective_relay, lan_direct), Ordering::Relaxed);
+                                        if let Ok(mut guard) = wan_init_flag.lock() {
+                                            *guard = Some((start_bps, start_fps, effective_scale));
+                                        }
+                                        applied_wan_initial_cap = Some(start_bps);
+                                        tracing::info!(
+                                            wan_initial_cap_kbps = start_bps / 1000,
+                                            wan_initial_cap_fps = start_fps,
+                                            wan_initial_scale_pct = effective_scale,
+                                            preference = ?preference,
+                                            lan_direct,
+                                            relay_only,
+                                            relay_pair = effective_relay,
+                                            applied_to_encoder = should_apply_encoder,
+                                            "webrtc connected: applied non-LAN initial encode cap"
+                                        );
                                     }
-                                    pacer_flag.store(compute_stream_pacer_bps(start_bps, effective_relay, lan_direct), Ordering::Relaxed);
-                                    if let Ok(mut guard) = wan_init_flag.lock() {
-                                        *guard = Some((start_bps, start_fps, effective_scale));
-                                    }
-                                    applied_wan_initial_cap = Some(start_bps);
-                                    tracing::info!(
-                                        wan_initial_cap_kbps = start_bps / 1000,
-                                        wan_initial_cap_fps = start_fps,
-                                        wan_initial_scale_pct = effective_scale,
-                                        preference = ?preference,
-                                        lan_direct,
-                                        relay_only,
-                                        relay_pair = effective_relay,
-                                        applied_to_encoder = should_apply_encoder,
-                                        "webrtc connected: applied non-LAN initial encode cap"
-                                    );
                                 }
                                 SubscriberQosApplyMode::MatchSharedEncoderPacerOnly => {
                                     let shared_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
@@ -1486,7 +1501,7 @@ impl WebRtcStreamSession {
             slot_swap: Arc::clone(&slot_swap),
             wan_init_override: Arc::clone(&wan_init_override),
             sent: Arc::clone(&sent),
-            pacer_bps,
+            pacer_bps: Arc::clone(&pacer_bps),
             relay_only,
             is_connected: Arc::clone(&is_connected),
             is_closed: Arc::clone(&is_closed),
@@ -1512,6 +1527,8 @@ impl WebRtcStreamSession {
         let video_paused_for_pump = Arc::clone(&video_paused);
         let overflow_for_pump = Arc::clone(&last_overflow_ms);
         let lan_direct_for_pump = Arc::clone(&is_lan_direct);
+        let relay_pair_for_pump = Arc::clone(&is_relay_pair);
+        let pacer_for_pump = Arc::clone(&pacer_bps);
         let event_tx_for_pump = event_tx.clone();
         let rt_handle = tokio::runtime::Handle::current();
         std::thread::Builder::new()
@@ -1527,7 +1544,7 @@ impl WebRtcStreamSession {
                     overflow_for_pump.store(session_epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
                     if connected_for_pump.load(Ordering::Acquire)
                         && !video_paused_for_pump.load(Ordering::Acquire)
-                        && last_overflow_kf.elapsed() >= Duration::from_millis(2_500)
+                        && last_overflow_kf.elapsed() >= Duration::from_millis(5_000)
                     {
                         let cap_opt = active_cap_for_pump
                             .lock()
@@ -1537,19 +1554,26 @@ impl WebRtcStreamSession {
                             last_overflow_kf = Instant::now();
                             let shared_subs = cap.subscriber_count();
                             let lan_direct_now = lan_direct_for_pump.load(Ordering::Acquire);
+                            let effective_relay = relay_only || relay_pair_for_pump.load(Ordering::Acquire);
+                            let applied_bps = cap.applied_encoding().0;
+                            pacer_for_pump.store(
+                                compute_stream_pacer_bps(applied_bps, effective_relay, lan_direct_now),
+                                Ordering::Relaxed,
+                            );
                             let path_class = classify_network_path(relay_only, lan_direct_now);
                             let policy_lock = zterm_network::active_network_policy().short_sha256();
-                            if lan_direct_now {
+                            if lan_direct_now || shared_subs > 1 {
                                 cap.force_keyframe();
                                 tracing::info!(
                                     shared_subs,
                                     lan_direct = lan_direct_now,
                                     path_class = path_class.as_str(),
                                     policy_lock,
-                                    "encoded queue overflow: requested immediate recovery keyframe"
+                                    applied_kbps = applied_bps / 1000,
+                                    "encoded queue overflow: requested normal recovery keyframe without crushing shared encoder"
                                 );
                             } else {
-                                let recovery_bps = cap.applied_encoding().0.clamp(600_000, 2_500_000);
+                                let recovery_bps = applied_bps.clamp(1_500_000, 4_000_000);
                                 cap.force_recovery_keyframe(recovery_bps);
                                 tracing::info!(
                                     shared_subs,
@@ -1567,6 +1591,21 @@ impl WebRtcStreamSession {
                         || video_paused_for_pump.load(Ordering::Acquire)
                     {
                         continue;
+                    }
+                    if frame.is_keyframe || sent_frames % 60 == 0 {
+                        if let Some(cap) = active_cap_for_pump
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.as_ref().and_then(|w| w.upgrade()))
+                        {
+                            let lan_direct_now = lan_direct_for_pump.load(Ordering::Acquire);
+                            let effective_relay = relay_only || relay_pair_for_pump.load(Ordering::Acquire);
+                            let applied_bps = cap.applied_encoding().0;
+                            pacer_for_pump.store(
+                                compute_stream_pacer_bps(applied_bps, effective_relay, lan_direct_now),
+                                Ordering::Relaxed,
+                            );
+                        }
                     }
                     let now = Instant::now();
                     let wall_dur = now

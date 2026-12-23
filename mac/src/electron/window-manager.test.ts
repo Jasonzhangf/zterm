@@ -453,7 +453,7 @@ describe('MacWindowManager', () => {
     win.emit('ready-to-show');
     expect(win.maximize).not.toHaveBeenCalled();
     expect(win.alwaysOnTop).toBe(true);
-    expect(win.setAspectRatio).toHaveBeenCalledWith(portraitRatio, { width: 0, height: 32 });
+    expect(win.setAspectRatio).toHaveBeenCalledWith(0);
     const bounds = win.getBounds();
     expect(bounds.width).toBeLessThan(bounds.height - 32);
 
@@ -537,8 +537,8 @@ describe('MacWindowManager', () => {
     });
     const win = created.window as FakeWindow;
     win.emit('ready-to-show');
-    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver');
-    expect(win.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(true, { visibleOnFullScreen: true });
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'floating');
+    expect(win.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
 
     // Resize floating window manually to a custom size.
     const customBounds = { x: 220, y: 160, width: 520, height: 325 };
@@ -557,7 +557,7 @@ describe('MacWindowManager', () => {
       displayContext: displayCtx,
     });
     expect(repinned?.alwaysOnTop).toBe(true);
-    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver');
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'floating');
 
     // Native minimize collapses floating window into 56x56 hovering orb instead of disappearing.
     win.emit('minimize');
@@ -579,5 +579,45 @@ describe('MacWindowManager', () => {
     const expandedAgain = manager.applyWindowDisplayAction(created.windowId, 'toggle-collapse', displayCtx);
     expect(expandedAgain?.floatingOrb).toBe(false);
     expect(win.getBounds()).toEqual(customBounds);
+
+    // Highlighting a minimized floating orb restores it before focusing.
+    manager.applyWindowDisplayAction(created.windowId, 'collapse', displayCtx);
+    expect(manager.getWindowDisplayState(created.windowId, displayCtx).floatingOrb).toBe(true);
+    expect(manager.highlightWindow(created.windowId)).toBe(true);
+    expect(manager.getWindowDisplayState(created.windowId, displayCtx).floatingOrb).toBe(false);
+    expect(win.getBounds()).toEqual(customBounds);
+  });
+
+  it('allows pinning any normal (non-floating) window on top at floating level and reports alwaysOnTop in window list', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 4000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+    const { windowId, window } = manager.createWindow();
+    const win = window as FakeWindow;
+
+    const pinned = manager.setFloatingAlwaysOnTop(windowId, {
+      alwaysOnTop: true,
+      displayContext: displayCtx,
+    });
+    expect(pinned?.alwaysOnTop).toBe(true);
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'floating');
+    expect(win.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+    expect(manager.listWindowInstances().find((w) => w.windowId === windowId)?.alwaysOnTop).toBe(true);
+
+    const unpinned = manager.setFloatingAlwaysOnTop(windowId, {
+      alwaysOnTop: false,
+      displayContext: displayCtx,
+    });
+    expect(unpinned?.alwaysOnTop).toBe(false);
+    expect(manager.listWindowInstances().find((w) => w.windowId === windowId)?.alwaysOnTop).toBe(false);
   });
 });

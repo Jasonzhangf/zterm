@@ -1244,12 +1244,11 @@ void (async () => {
 })();
 })();
 };
-captureThumbs();
-const timer = window.setInterval(captureThumbs, 4000);
+const initialTimer = window.setTimeout(captureThumbs, 600);
 return () => {
       cancelled = true;
       captureGen += 1;
-      window.clearInterval(timer);
+      window.clearTimeout(initialTimer);
       revokeUrls(prevUrls);
       prevUrls = [];
     };

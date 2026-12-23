@@ -22,7 +22,7 @@ describe('zterm-network synchronous zero-import WASM runtime', () => {
     expect(policy.baselineCommit).toBe('59658b28');
     expect(policy.lockStatus).toBe('LOCKED_VERIFIED');
     expect(policy.baselineSha256).toBe(
-      '2304bb0da5aeac8ee449b09534a116e79cda34a5b1cd095313ccdbd73bce4dda',
+      'f441a4b44dec2d12263e9981c94716ed3ed9deeedf4b01c0f6fda57ca3e4b2ea',
     );
     expect(policy.activeSha256).toBe(policy.baselineSha256);
 

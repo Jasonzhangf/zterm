@@ -669,11 +669,11 @@ mod qos_tests {
         assert_eq!(relay_policy.floor_bps, pacer_cfg.relay_floor_bps);
         assert_eq!(relay_policy.cap_bps, pacer_cfg.relay_cap_bps);
 
-        // Dynamic anti-burst pacing: WAN floor 1 Mbps (1.15x, uncapped up to 200 Mbps),
+        // Dynamic anti-burst pacing: WAN floor 4 Mbps (1.75x, uncapped up to 200 Mbps),
         // Relay floor 650 kbps (1.15x, uncapped up to 200 Mbps).
-        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 1_380_000);
-        assert_eq!(compute_stream_pacer_bps(2_500_000, false, false), 2_875_000);
-        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 4_600_000);
+        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 4_000_000);
+        assert_eq!(compute_stream_pacer_bps(2_500_000, false, false), 4_375_000);
+        assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 7_000_000);
         assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_380_000);
         assert_eq!(compute_stream_pacer_bps(500_000, true, false), 650_000);
         assert_eq!(compute_stream_pacer_bps(300_000, true, false), 650_000);
@@ -1190,12 +1190,12 @@ mod qos_tests {
         assert_eq!(lan2.cooldown_ms, 900);
         assert_eq!(lan2.action, PliRecoveryAction::ForceNormalKeyframe);
 
-        // Non-LAN: replay cached IDR on PLI #1 only when within the non-LAN replay ceiling (45 KB).
-        let wan1_small = resolve_pli_recovery_plan(1, false, Some(30_000));
+        // Non-LAN: replay cached IDR on PLI #1 when within the non-LAN replay ceiling (180 KB).
+        let wan1_small = resolve_pli_recovery_plan(1, false, Some(150_000));
         assert_eq!(wan1_small.cooldown_ms, 900);
         assert_eq!(wan1_small.action, PliRecoveryAction::ReplayCachedIdr);
 
-        let wan1_large = resolve_pli_recovery_plan(1, false, Some(80_000));
+        let wan1_large = resolve_pli_recovery_plan(1, false, Some(220_000));
         assert_eq!(wan1_large.cooldown_ms, 1200);
         assert_eq!(
             wan1_large.action,
