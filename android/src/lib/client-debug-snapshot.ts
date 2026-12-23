@@ -1,3 +1,4 @@
+// @policy-table
 import {
   DebugRegistry,
   SnapshotCoordinator,
@@ -36,23 +37,24 @@ export function resetClientDebugSnapshotForTests() {
 }
 
 function readVisualViewport() {
-  if (typeof window === 'undefined' || !window.visualViewport) {
+return (typeof window === 'undefined' || !window.visualViewport) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     width: Number(window.visualViewport.width || 0),
     height: Number(window.visualViewport.height || 0),
     offsetTop: Number(window.visualViewport.offsetTop || 0),
     offsetLeft: Number(window.visualViewport.offsetLeft || 0),
     scale: Number(window.visualViewport.scale || 1),
   };
+})();
 }
 
 function readWindowMetrics() {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
+return (typeof window === 'undefined' || typeof document === 'undefined') ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     innerWidth: Number(window.innerWidth || 0),
     innerHeight: Number(window.innerHeight || 0),
     outerWidth: Number(window.outerWidth || 0),
@@ -62,6 +64,7 @@ function readWindowMetrics() {
     devicePixelRatio: Number(window.devicePixelRatio || 1),
     visualViewport: readVisualViewport(),
   };
+})();
 }
 
 export function registerClientDebugSnapshotSource(sourceId: string, producer: ClientDebugSnapshotProducer) {
@@ -79,9 +82,9 @@ export function registerClientDebugSnapshotSource(sourceId: string, producer: Cl
 
 function collectClientDebugSnapshotPayload() {
   const sources: Record<string, unknown> = {};
-  for (const producer of snapshotRegistry.listProducers()) {
+  __policyT1: for (const producer of snapshotRegistry.listProducers()) {
     const sourceId = producer.identity.nodeId;
-    if (sourceId === clientDebugIdentity.nodeId) continue;
+    for (let __policyOnce1 = (sourceId === clientDebugIdentity.nodeId) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
     try {
       sources[sourceId] = producer.debugSnapshot({});
     } catch (error) {
