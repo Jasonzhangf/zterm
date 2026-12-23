@@ -698,5 +698,27 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     expect(screen.getByTestId('stream-p1')).toBe(p1Node);
     const restoredP1Frame = p1Node.closest('[data-testid="pane-stage-frame"]') as HTMLElement;
     expect(restoredP1Frame.style.left).not.toBe('-9999px');
+
+    // Switching detached pane updates offscreen frame to 640x640 with clipPath inset(100%).
+    rerender(renderStage(false, true));
+    const p2Frame = screen.getByTestId('stream-p2').closest('[data-testid="pane-stage-frame"]') as HTMLElement;
+    expect(p2Frame.style.width).toBe('640px');
+    expect(p2Frame.style.height).toBe('640px');
+    expect(p2Frame.style.left).toBe('-9999px');
+    expect(p2Frame.style.clipPath).toBe('inset(100%)');
+  });
+
+  it('terminalPagePropsEqual detects floatingPaneId changes while floatingWindowActive stays true', async () => {
+    const { terminalPagePropsEqual } = await import('./terminal-page-types');
+    const baseProps = {
+      appForegroundActive: true,
+      sessions: [],
+      activeSession: null,
+      floatingWindowActive: true,
+      floatingPaneId: 'pane-1',
+    } as any;
+    expect(terminalPagePropsEqual(baseProps, { ...baseProps, floatingPaneId: 'pane-1' })).toBe(true);
+    expect(terminalPagePropsEqual(baseProps, { ...baseProps, floatingPaneId: 'pane-2' })).toBe(false);
+    expect(terminalPagePropsEqual(baseProps, { ...baseProps, floatingPaneId: null })).toBe(false);
   });
 });

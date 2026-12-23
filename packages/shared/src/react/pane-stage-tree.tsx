@@ -3,7 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSPropert
 import { decideWorkspaceExact } from '../workspace/workspace-policy-wasm';
 import type { SplitTreeDirection, SplitTreeNode } from '../workspace/split-tree-workspace';
 import { PANE_TREE_LAYOUT, type PaneProfile } from './pane-profile';
-import type { PaneSlotDefinition } from './pane-stage';
+import { DETACHED_OFFSCREEN_FRAME_STYLE, type PaneSlotDefinition } from './pane-stage';
 import {
   PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX,
   PREVIEW_RAIL_LONG_PRESS_MS,
@@ -373,7 +373,7 @@ const visible = new Set<string>();
 ((zoom) ? (() => {
       visible.add(zoom);
     })() : (() => { ((!quadLayout || !previewRail) ? (() => {
-      for (const slot of slots) visible.add(slot.id);
+      for (const slot of visibleSlots) visible.add(slot.id);
     })() : (() => {
       ((activeId) ? (() => { visible.add(activeId); })() : undefined);
       ((!previewRail.scrollable) ? (() => {
@@ -809,17 +809,7 @@ setRailScrollOffset(nextScroll);
           const isZoomedTarget = zoom === slot.id;
           const isDetached = Boolean(slot.detachedToFloating);
           const frameStyle: CSSProperties = isDetached
-            ? {
-                position: 'fixed',
-                left: -9999,
-                top: -9999,
-                width: 320,
-                height: 240,
-                opacity: 0,
-                pointerEvents: 'none',
-                overflow: 'hidden',
-                zIndex: -1,
-              }
+            ? DETACHED_OFFSCREEN_FRAME_STYLE
             : isZoomedTarget
               ? { position: 'absolute', ...zoomRect }
               : railRect

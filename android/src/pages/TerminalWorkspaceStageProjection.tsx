@@ -232,6 +232,8 @@ export function useTerminalWorkspaceStageProjection({
   }, []);
   const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [paneAspects, setPaneAspects] = useState<Record<string, number>>({});
+  const paneAspectsRef = useRef(paneAspects);
+  paneAspectsRef.current = paneAspects;
   const soloRailCanvasMap = useMemo(() => new Map<string, HTMLCanvasElement>(), [workspaceId]);
   const pendingJoinGroupByHostRef = useRef<Map<string, string>>(new Map());
   const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readSharedNetworkHudOpen());
@@ -569,6 +571,7 @@ const renderActiveStreamRailPreview = stream && focused && !single
           ? () => (
               <canvas
                 key={JSON.stringify(['active-rail', streamHostKey, stream.targetRef])}
+                data-preview-canvas="true"
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 ref={(canvas) => {
                   const targetMap = group && previews ? previews : soloRailCanvasMap;
@@ -618,7 +621,44 @@ return {
                         ? videoEl
                         : null;
                       const railFallback = soloRailCanvasMap.get(stream.targetRef) ?? null;
-                      return previewCanvas ?? validFocusCanvas ?? validVideo ?? railFallback;
+                      return preview
+                        ? previewCanvas
+                        : grouped
+                          ? (validFocusCanvas ?? previewCanvas)
+                          : (validVideo ?? validFocusCanvas ?? railFallback);
+                    },
+                    getSourceAspect: () => {
+                      const previewCanvas = (preview || grouped) && stream ? (previews?.get(stream.targetRef) ?? null) : null;
+                      const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
+                      const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
+                        && focusCanvas.width > 0
+                        && focusCanvas.height > 0
+                        ? focusCanvas
+                        : null;
+                      const videoEl = node.querySelector('[data-testid="remote-window-video"]');
+                      const validVideo = videoEl instanceof HTMLVideoElement
+                        && videoEl.readyState >= 2
+                        && videoEl.videoWidth > 0
+                        && videoEl.videoHeight > 0
+                        ? videoEl
+                        : null;
+                      const railFallback = soloRailCanvasMap.get(stream.targetRef) ?? null;
+                      const knownAspect = paneAspectsRef.current[stream.targetRef];
+                      const previewAspect = Number(previewCanvas?.dataset?.paneSourceAspect);
+                      const focusAspect = Number(validFocusCanvas?.dataset?.paneSourceAspect);
+                      const railAspect = Number(railFallback?.dataset?.paneSourceAspect);
+                      const raw = (preview || grouped)
+                        ? (Number.isFinite(previewAspect) && previewAspect > 0
+                            ? previewAspect
+                            : Number.isFinite(focusAspect) && focusAspect > 0
+                              ? focusAspect
+                              : knownAspect)
+                        : (validVideo
+                            ? validVideo.videoWidth / validVideo.videoHeight
+                            : (typeof knownAspect === 'number' && Number.isFinite(knownAspect) && knownAspect > 0
+                                ? knownAspect
+                                : railAspect));
+                      return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null;
                     },
                     getSessionContext: () => floatingPaneSessionCtxRef.current.get(paneKey) ?? null,
                   });
@@ -651,6 +691,7 @@ return {
                   ) : (
                     <canvas
                       key={JSON.stringify([streamHostKey, stream.targetRef])}
+                      data-preview-canvas="true"
                       ref={(canvas) => {
 return (!previews) ? (() => { return; })() : (() => {
 ((canvas) ? (() => { previews.set(stream.targetRef, canvas); })() : (() => { previews.delete(stream.targetRef); })());

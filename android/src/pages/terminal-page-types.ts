@@ -281,6 +281,7 @@ export function terminalPagePropsEqual(
     && prev.onWorkspaceAdd === next.onWorkspaceAdd
     && prev.onAddWorkspaceContent === next.onAddWorkspaceContent
     && prev.floatingWindowActive === next.floatingWindowActive
+    && prev.floatingPaneId === next.floatingPaneId
     && prev.onToggleFloatingWindow === next.onToggleFloatingWindow
     && prev.onDetachPaneToFloating === next.onDetachPaneToFloating
     && terminalPageHeaderSessionsUiKey(prev.sessions) === terminalPageHeaderSessionsUiKey(next.sessions)

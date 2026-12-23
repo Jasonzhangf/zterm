@@ -68,4 +68,60 @@ describe('useRemoteWindowFrozenFrame', () => {
     rerender({ decoded: false, appForegroundActive: true });
     expect(drawImage).toHaveBeenCalled();
   });
+
+  it('paints to a dedicated 2D canvas even when sourceCanvasRef is a WebGL canvas returning null for 2d, and survives remount', () => {
+    const drawImage = vi.fn();
+    const webglSource = document.createElement('canvas');
+    webglSource.width = 600;
+    webglSource.height = 800;
+    const frozenDest = document.createElement('canvas');
+    frozenDest.width = 600;
+    frozenDest.height = 800;
+
+    vi.spyOn(webglSource, 'getContext').mockReturnValue(null);
+    vi.spyOn(frozenDest, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, kind: string) {
+      return this === webglSource ? null : kind === '2d' ? ({ drawImage } as unknown as CanvasRenderingContext2D) : null;
+    });
+
+    const sourceCanvasRef = createRef<HTMLCanvasElement | null>();
+    (sourceCanvasRef as { current: HTMLCanvasElement | null }).current = webglSource;
+    const canvasRef = createRef<HTMLCanvasElement | null>();
+    (canvasRef as { current: HTMLCanvasElement | null }).current = frozenDest;
+
+    const targetKey = 'app-window:webgl-remount-test';
+    const first = renderHook(() =>
+      useRemoteWindowFrozenFrame({
+        canvasRef,
+        sourceCanvasRef,
+        targetKey,
+        frameSize: { width: 600, height: 800 },
+        cropped: false,
+        decoded: false,
+        streaming: false,
+      }),
+    );
+
+    act(() => {
+      expect(first.result.current.captureNow()).toBe(true);
+    });
+    expect(first.result.current.available).toBe(true);
+    first.unmount();
+
+    drawImage.mockClear();
+    const second = renderHook(() =>
+      useRemoteWindowFrozenFrame({
+        canvasRef,
+        sourceCanvasRef,
+        targetKey,
+        frameSize: { width: 600, height: 800 },
+        cropped: false,
+        decoded: false,
+        streaming: false,
+      }),
+    );
+    expect(second.result.current.available).toBe(true);
+    expect(drawImage).toHaveBeenCalled();
+    second.result.current.buffer.clear(targetKey);
+  });
 });

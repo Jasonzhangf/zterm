@@ -136,3 +136,5 @@ try {
     this.entries.clear();
   }
 }
+
+export const sharedRemoteWindowFrozenFrameBuffer = new RemoteWindowFrozenFrameBuffer(12);

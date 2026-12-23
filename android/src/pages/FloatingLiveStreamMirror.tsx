@@ -58,6 +58,9 @@ function readDrawableSource(
             }
           : null)
       : (drawable.width > 0 && drawable.height > 0
+          && (drawable.dataset?.previewCanvas !== 'true'
+            || drawable.hasAttribute('data-preview-ready')
+            || Boolean(drawable.dataset?.paneSourceAspect))
           ? (() => {
               const crop = parseCanvasContentRect(drawable);
               const sx = crop ? crop.sx : 0;
@@ -141,11 +144,12 @@ export function FloatingLiveStreamMirror({
 
   useEffect(() => {
     const syncDrawableFlag = () => {
-      const source = readDrawableSource(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null);
+      const provider = getFloatingLiveSurface(paneKey);
+      const source = readDrawableSource(provider?.getDrawable() ?? null);
+      const nextAspect = source?.aspect ?? provider?.getSourceAspect?.() ?? null;
       setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
-      ((source && onMeasuredAspectRef.current)
+      ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)
         ? (() => {
-            const nextAspect = source.aspect;
             const prevAspect = lastReportedAspectRef.current;
             ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
               ? (() => {
@@ -167,12 +171,13 @@ export function FloatingLiveStreamMirror({
               ? undefined
               : (() => {
                   const canvas = canvasRef.current;
-                  const drawable = getFloatingLiveSurface(paneKey)?.getDrawable() ?? null;
+                  const provider = getFloatingLiveSurface(paneKey);
+                  const drawable = provider?.getDrawable() ?? null;
                   const source = readDrawableSource(drawable);
+                  const nextAspect = source?.aspect ?? provider?.getSourceAspect?.() ?? null;
                   setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
-                  ((source && onMeasuredAspectRef.current)
+                  ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)
                     ? (() => {
-                        const nextAspect = source.aspect;
                         const prevAspect = lastReportedAspectRef.current;
                         ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
                           ? (() => {
@@ -385,10 +390,10 @@ export function FloatingLiveStreamMirror({
         onPointerCancel={(e) => dispatchPointer(e, 'up')}
         onWheel={handleWheel}
         style={{
+          display: 'block',
           width: '100%',
           height: '100%',
           objectFit: 'contain',
-          display: 'block',
           touchAction: 'none',
         }}
       />
