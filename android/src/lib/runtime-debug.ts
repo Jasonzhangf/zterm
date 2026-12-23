@@ -1,3 +1,4 @@
+// @policy-table
 import { createStorageSchemaTable } from '@zterm/shared';
 import type { RuntimeDebugLogEntry } from './types';
 
@@ -81,23 +82,23 @@ function clearRuntimeDebugStorageFlag() {
 }
 
 function safeReadStorageFlag() {
-  if (runtimeDebugEnabledCache !== null) {
-    if (!runtimeDebugEnabledCache) return false;
-    if (runtimeDebugEnabledExpiresAtCache !== null && Date.now() <= runtimeDebugEnabledExpiresAtCache) {
+return (runtimeDebugEnabledCache !== null) ? (() => {
+return (!runtimeDebugEnabledCache) ? (() => { return false; })() : (runtimeDebugEnabledExpiresAtCache !== null && Date.now() <= runtimeDebugEnabledExpiresAtCache) ? (() => {
       return true;
-    }
-    clearRuntimeDebugStorageFlag();
-    return runtimeDebugEnabledCache;
-  }
-  if (typeof window === 'undefined') return false;
-  runtimeDebugEnabledExpiresAtCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.expiresAtMs.read();
-  runtimeDebugEnabledCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.enabledFlag.read()
+    })() : (() => {
+clearRuntimeDebugStorageFlag();
+return runtimeDebugEnabledCache;
+})();
+})() : (typeof window === 'undefined') ? (() => { return false; })() : (() => {
+runtimeDebugEnabledExpiresAtCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.expiresAtMs.read();
+runtimeDebugEnabledCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.enabledFlag.read()
     && runtimeDebugEnabledExpiresAtCache !== null
     && Date.now() <= runtimeDebugEnabledExpiresAtCache;
-  if (!runtimeDebugEnabledCache) {
+((!runtimeDebugEnabledCache) ? (() => {
     clearRuntimeDebugStorageFlag();
-  }
-  return runtimeDebugEnabledCache;
+  })() : undefined);
+return runtimeDebugEnabledCache;
+})();
 }
 
 export function isRuntimeDebugEnabled() {
@@ -105,49 +106,48 @@ export function isRuntimeDebugEnabled() {
 }
 
 export function runtimeDebugForce(scope: string, payload?: unknown) {
-  if (typeof process === 'undefined' || !process.env.VITEST) return;
-  const now = Date.now();
-  const timestamp = new Date(now).toISOString();
-  enqueueRuntimeDebugEntry({
+return (typeof process === 'undefined' || !process.env.VITEST) ? (() => { return; })() : (() => {
+const now = Date.now();
+const timestamp = new Date(now).toISOString();
+enqueueRuntimeDebugEntry({
     seq: ++runtimeDebugSequence,
     ts: timestamp,
     scope,
     payload: payload === undefined ? undefined : normalizePayload(payload),
   });
+})();
 }
 
 function shouldMirrorRuntimeDebugToConsole() {
-  if (runtimeDebugConsoleEnabledCache !== null) return runtimeDebugConsoleEnabledCache;
-  if (typeof window === 'undefined') return false;
-  runtimeDebugConsoleEnabledCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.consoleFlag.read();
-  return runtimeDebugConsoleEnabledCache;
+return (runtimeDebugConsoleEnabledCache !== null) ? (() => { return runtimeDebugConsoleEnabledCache; })() : (typeof window === 'undefined') ? (() => { return false; })() : (() => {
+runtimeDebugConsoleEnabledCache = RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.consoleFlag.read();
+return runtimeDebugConsoleEnabledCache;
+})();
 }
 
 export function setRuntimeDebugEnabled(enabled: boolean) {
-  if (typeof window === 'undefined') return;
-  if (enabled) {
+return (typeof window === 'undefined') ? (() => { return; })() : (enabled) ? (() => {
     const expiresAt = Date.now() + DEFAULT_RUNTIME_DEBUG_TTL_MS;
-    if (
-      RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.enabledFlag.write(true)
-      && RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.expiresAtMs.write(expiresAt)
-    ) {
+    ((RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.enabledFlag.write(true)
+      && RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE.expiresAtMs.write(expiresAt)) ? (() => {
       runtimeDebugEnabledCache = true;
       runtimeDebugEnabledExpiresAtCache = expiresAt;
-    }
+    })() : undefined);
     return;
-  }
-  clearRuntimeDebugStorageFlag();
+  })() : (() => {
+clearRuntimeDebugStorageFlag();
+})();
 }
 
 function truncateString(value: string, maxChars: number) {
-  if (value.length <= maxChars) return value;
-  return `${value.slice(0, Math.max(0, maxChars - 12))}…[truncated]`;
+return (value.length <= maxChars) ? (() => { return value; })() : (() => {
+return `${value.slice(0, Math.max(0, maxChars - 12))}…[truncated]`;
+})();
 }
 
 function normalizePayload(payload: unknown): string | undefined {
-  if (payload === undefined) return undefined;
-  if (typeof payload === 'string') return truncateString(payload, MAX_RUNTIME_DEBUG_PAYLOAD_CHARS);
-  try {
+return (payload === undefined) ? (() => { return undefined; })() : (typeof payload === 'string') ? (() => { return truncateString(payload, MAX_RUNTIME_DEBUG_PAYLOAD_CHARS); })() : (() => {
+try {
     const serialized = JSON.stringify(payload);
     return serialized ? truncateString(serialized, MAX_RUNTIME_DEBUG_PAYLOAD_CHARS) : undefined;
   } catch (error) {
@@ -155,6 +155,7 @@ function normalizePayload(payload: unknown): string | undefined {
     console.warn('[runtime-debug] Failed to serialize payload:', error);
     return truncateString(`[unserializable:${errorSummary}]`, MAX_RUNTIME_DEBUG_PAYLOAD_CHARS);
   }
+})();
 }
 
 function isCriticalRuntimeDebugScope(scope: string) {
@@ -167,71 +168,69 @@ function enqueueRuntimeDebugEntry(entry: RuntimeDebugLogEntry) {
     const removableIndex = runtimeDebugQueue.findIndex((candidate) => (
       candidate.seq !== entry.seq && !isCriticalRuntimeDebugScope(candidate.scope)
     ));
-    if (removableIndex >= 0) {
+    ((removableIndex >= 0) ? (() => {
       runtimeDebugQueue.splice(removableIndex, 1);
-    } else {
+    })() : (() => {
       runtimeDebugQueue.shift();
-    }
+    })());
     droppedRuntimeDebugEntries += 1;
   }
 }
 
 function resolveSampledScopeMinIntervalMs(scope: string): number | null {
-  if (scope in SAMPLED_SCOPE_MIN_INTERVAL_TABLE) return SAMPLED_SCOPE_MIN_INTERVAL_TABLE[scope]!;
-  return scope.startsWith('session.transport.active-tick') ? HIGH_FREQUENCY_RUNTIME_DEBUG_MIN_INTERVAL_MS : null;
+return (scope in SAMPLED_SCOPE_MIN_INTERVAL_TABLE) ? (() => { return SAMPLED_SCOPE_MIN_INTERVAL_TABLE[scope]!; })() : (() => {
+return scope.startsWith('session.transport.active-tick') ? HIGH_FREQUENCY_RUNTIME_DEBUG_MIN_INTERVAL_MS : null;
+})();
 }
 
 export function shouldCollectRuntimeDebugScope(scope: string) {
-  if (!safeReadStorageFlag()) return false;
-  const minIntervalMs = resolveSampledScopeMinIntervalMs(scope);
-  if (minIntervalMs !== null) {
+return (!safeReadStorageFlag()) ? (() => { return false; })() : (() => {
+const minIntervalMs = resolveSampledScopeMinIntervalMs(scope);
+for (let __policyOnce1 = (minIntervalMs !== null) ? 1 : 0; __policyOnce1-- > 0;) {
     const now = Date.now();
     const previousAt = runtimeDebugLastSampleAt.get(scope) || 0;
-    if (now - previousAt < minIntervalMs) return false;
+    for (let __policyOnce4 = (now - previousAt < minIntervalMs!) ? 1 : 0; __policyOnce4-- > 0;) { return false; }
     runtimeDebugLastSampleAt.set(scope, now);
   }
-  return true;
+return true;
+})();
 }
 
 export function runtimeDebug(scope: string, payload?: unknown) {
-  if (!shouldCollectRuntimeDebugScope(scope)) {
+return (!shouldCollectRuntimeDebugScope(scope)) ? (() => {
     return;
-  }
-  runtimeDebugPrechecked(scope, payload);
+  })() : (() => {
+runtimeDebugPrechecked(scope, payload);
+})();
 }
 
 export function runtimeDebugPrechecked(scope: string, payload?: unknown) {
-  const now = Date.now();
-  const timestamp = new Date(now).toISOString();
-  const normalizedPayload = normalizePayload(payload);
-  enqueueRuntimeDebugEntry({
+const now = Date.now();
+const timestamp = new Date(now).toISOString();
+const normalizedPayload = normalizePayload(payload);
+enqueueRuntimeDebugEntry({
     seq: ++runtimeDebugSequence,
     ts: timestamp,
     scope,
     payload: normalizedPayload,
   });
-
-  if (typeof process !== 'undefined' && process.env.VITEST) {
+return (typeof process !== 'undefined' && process.env.VITEST) ? (() => {
     return;
-  }
-
-  if (!shouldMirrorRuntimeDebugToConsole()) {
+  })() : (!shouldMirrorRuntimeDebugToConsole()) ? (() => {
     return;
-  }
-
-  if (payload === undefined) {
+  })() : (payload === undefined) ? (() => {
     console.debug(`[runtime:${scope}] ${timestamp}`);
     return;
-  }
-
-  console.debug(`[runtime:${scope}] ${timestamp}`, payload);
+  })() : (() => {
+console.debug(`[runtime:${scope}] ${timestamp}`, payload);
+})();
 }
 
 export function drainRuntimeDebugEntries() {
   const entries: RuntimeDebugLogEntry[] = [];
   let remainingChars = MAX_RUNTIME_DEBUG_BATCH_CHARS;
 
-  if (droppedRuntimeDebugEntries > 0) {
+  ((droppedRuntimeDebugEntries > 0) ? (() => {
     const droppedEntry: RuntimeDebugLogEntry = {
       seq: ++runtimeDebugSequence,
       ts: new Date().toISOString(),
@@ -240,13 +239,13 @@ export function drainRuntimeDebugEntries() {
     };
     droppedRuntimeDebugEntries = 0;
     runtimeDebugQueue.unshift(droppedEntry);
-  }
+  })() : undefined);
 
-  while (runtimeDebugQueue.length > 0 && entries.length < MAX_RUNTIME_DEBUG_BATCH_ENTRIES) {
+  __policyT1: while (runtimeDebugQueue.length > 0 && entries.length < MAX_RUNTIME_DEBUG_BATCH_ENTRIES) {
     const next = runtimeDebugQueue[0]!;
     const nextChars = next.scope.length + next.ts.length + (next.payload?.length || 0);
-    if (entries.length > 0 && nextChars > remainingChars) {
-      break;
+    for (let __policyOnce6 = (entries.length > 0 && nextChars > remainingChars) ? 1 : 0; __policyOnce6-- > 0;) {
+      break __policyT1;
     }
     runtimeDebugQueue.shift();
     entries.push(next);

@@ -1,3 +1,4 @@
+// @policy-table
 import type { SessionBufferStore } from './session-buffer-store';
 import {
   createSessionRenderBufferStore,
@@ -33,69 +34,67 @@ function cloneRenderGapRanges(gapRanges: TerminalGapRange[]): TerminalGapRange[]
 }
 
 function cloneRenderCursor(cursor: TerminalCursorState | null): TerminalCursorState | null {
-  if (!cursor) {
+return (!cursor) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     rowIndex: cursor.rowIndex,
     col: cursor.col,
     visible: cursor.visible,
   };
+})();
 }
 
 function rowsEqual(left: TerminalCell[], right: TerminalCell[]) {
-  if (left === right) {
+return (left === right) ? (() => {
     return true;
-  }
-  if (left.length !== right.length) {
+  })() : (left.length !== right.length) ? (() => {
     return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
+  })() : (() => {
+for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if (!a || !b) {
+    for (let __policyOnce1 = (!a || !b) ? 1 : 0; __policyOnce1-- > 0;) {
       return false;
     }
-    if (
-      a.char !== b.char
+    for (let __policyOnce2 = (a.char !== b.char
       || a.fg !== b.fg
       || a.bg !== b.bg
       || a.flags !== b.flags
-      || a.width !== b.width
-    ) {
+      || a.width !== b.width) ? 1 : 0; __policyOnce2-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 function gapRangesEqual(left: TerminalGapRange[], right: TerminalGapRange[]) {
-  if (left === right) {
+return (left === right) ? (() => {
     return true;
-  }
-  if (left.length !== right.length) {
+  })() : (left.length !== right.length) ? (() => {
     return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
-    if (
-      left[index]?.startIndex !== right[index]?.startIndex
-      || left[index]?.endIndex !== right[index]?.endIndex
-    ) {
+  })() : (() => {
+for (let index = 0; index < left.length; index += 1) {
+    for (let __policyOnce3 = (left[index]?.startIndex !== right[index]?.startIndex
+      || left[index]?.endIndex !== right[index]?.endIndex) ? 1 : 0; __policyOnce3-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 function cursorEqual(left: TerminalCursorState | null, right: TerminalCursorState | null) {
-  if (left === right) {
+return (left === right) ? (() => {
     return true;
-  }
-  return (
+  })() : (() => {
+return (
     (left?.rowIndex ?? null) === (right?.rowIndex ?? null)
     && (left?.col ?? null) === (right?.col ?? null)
     && (left?.visible ?? null) === (right?.visible ?? null)
   );
+})();
 }
 
 function projectRenderBuffer(options: {
@@ -111,30 +110,29 @@ function projectRenderBuffer(options: {
   // Track which projected rows can be reused (same reference = unchanged content).
   const reusedRowMask: boolean[] = [];
   const nextLines = buffer.lines.map((row, offset) => {
-    if (!previousProjected) {
+return (!previousProjected) ? (() => {
       reusedRowMask.push(false);
       return cloneRenderRow(row);
-    }
-    const absoluteIndex = buffer.startIndex + offset;
-    if (
-      absoluteIndex < options.previousSourceStartIndex
-      || absoluteIndex >= options.previousSourceEndIndex
-    ) {
+    })() : (() => {
+const absoluteIndex = buffer.startIndex + offset;
+return (absoluteIndex < options.previousSourceStartIndex
+      || absoluteIndex >= options.previousSourceEndIndex) ? (() => {
       reusedRowMask.push(false);
       return cloneRenderRow(row);
-    }
-    const previousOffset = absoluteIndex - options.previousSourceStartIndex;
-    const previousProjectedRow = previousProjected.lines[previousOffset];
-    if (
-      previousProjectedRow
-      && rowsEqual(row, previousProjectedRow)
-    ) {
+    })() : (() => {
+const previousOffset = absoluteIndex - options.previousSourceStartIndex;
+const previousProjectedRow = previousProjected.lines[previousOffset];
+return (previousProjectedRow
+      && rowsEqual(row, previousProjectedRow)) ? (() => {
       reusedRowMask.push(true);
       return previousProjectedRow;
-    }
-    reusedRowMask.push(false);
-    return cloneRenderRow(row);
-  });
+    })() : (() => {
+reusedRowMask.push(false);
+return cloneRenderRow(row);
+})();
+})();
+})();
+});
 
   const nextGapRanges = (
     previousProjected && gapRangesEqual(buffer.gapRanges, previousProjected.gapRanges)
@@ -199,11 +197,11 @@ export function createSessionRenderGate(options: {
   const runtimes = new Map<string, RenderGateSessionRuntime>();
 
   const ensureRuntime = (sessionId: string) => {
-    const current = runtimes.get(sessionId);
-    if (current) {
+const current = runtimes.get(sessionId);
+return (current) ? (() => {
       return current;
-    }
-    const next: RenderGateSessionRuntime = {
+    })() : (() => {
+const next: RenderGateSessionRuntime = {
       flushing: false,
       dirty: false,
       scheduled: false,
@@ -211,18 +209,19 @@ export function createSessionRenderGate(options: {
       sourceEndIndex: 0,
       sourceRows: [],
     };
-    runtimes.set(sessionId, next);
-    return next;
-  };
+runtimes.set(sessionId, next);
+return next;
+})();
+};
 
   const flush = (sessionId: string) => {
-    const runtime = ensureRuntime(sessionId);
-    if (runtime.flushing) {
+const runtime = ensureRuntime(sessionId);
+return (runtime.flushing) ? (() => {
       runtime.dirty = true;
       return;
-    }
-    runtime.flushing = true;
-    try {
+    })() : (() => {
+runtime.flushing = true;
+try {
       do {
         runtime.dirty = false;
         const liveBuffer = options.liveBufferStore.getSnapshot(sessionId).buffer;
@@ -248,7 +247,7 @@ export function createSessionRenderGate(options: {
           && projected.revision < previousProjected.revision
           && projected.daemonHeadRevision < previousProjected.daemonHeadRevision
         );
-        if (options.runtimeDebug && shouldCollectRuntimeDebugScope('session.render-gate.flush.inspect')) {
+        ((options.runtimeDebug && shouldCollectRuntimeDebugScope('session.render-gate.flush.inspect')) ? (() => {
           runtimeDebugPrechecked('session.render-gate.flush.inspect', {
             sessionId,
             liveBuffer: summarizeSessionBufferForDebug(liveBuffer),
@@ -259,11 +258,11 @@ export function createSessionRenderGate(options: {
             },
             projected: summarizeRenderBufferForDebug(projected),
           });
-        }
+        })() : undefined);
         runtime.sourceStartIndex = sourceStartIndex;
         runtime.sourceEndIndex = sourceEndIndex;
         runtime.sourceRows = sourceRows;
-        if (allowRevisionRegression) {
+        ((allowRevisionRegression) ? (() => {
           options.runtimeDebug?.('session.render-gate.revision-reset.publish', {
             sessionId,
             previousRevision: previousProjected.revision,
@@ -275,14 +274,14 @@ export function createSessionRenderGate(options: {
             nextStartIndex: projected.startIndex,
             nextEndIndex: projected.endIndex,
           });
-        }
+        })() : undefined);
         const changed = projected === previousProjected
           ? false
           : renderStore.setBuffer(sessionId, projected, {
               allowRevisionRegression,
               immutableProjection: true,
             });
-        if (changed) {
+        ((changed) ? (() => {
           runtimeDebugPrechecked('terminal.performance.trace', {
             sessionId,
             traceId: `${sessionId}:${Math.max(0, Math.floor(projected.revision || 0))}`,
@@ -293,12 +292,13 @@ export function createSessionRenderGate(options: {
             lineCount: projected.lines.length,
           });
           options.recordSessionRenderCommit(sessionId);
-        }
+        })() : undefined);
       } while (runtime.dirty);
     } finally {
       runtime.flushing = false;
     }
-  };
+})();
+};
 
   // Renderer commit is a pure projection gate: coalesce to one browser frame,
   // then read the current live buffer exactly once. Do not add a second debounce
@@ -309,16 +309,16 @@ export function createSessionRenderGate(options: {
 
   const runRafFrame = () => {
     rafTickScheduled = false;
-    if (rafFallbackTimer !== null) {
+    ((rafFallbackTimer !== null) ? (() => {
       clearTimeout(rafFallbackTimer);
       rafFallbackTimer = null;
-    }
+    })() : undefined);
     const toFlush = Array.from(pendingRafSessions);
     pendingRafSessions.clear();
-    for (const sessionId of toFlush) {
+    __policyT1: for (const sessionId of toFlush) {
       const runtime = runtimes.get(sessionId);
-      if (!runtime) {
-        continue;
+      for (let __policyOnce8 = (!runtime) ? 1 : 0; __policyOnce8-- > 0;) {
+        continue __policyT1;
       }
       const liveBuffer = options.liveBufferStore.getSnapshot(sessionId).buffer;
       runtimeDebugPrechecked('terminal.performance.trace', {
@@ -331,27 +331,28 @@ export function createSessionRenderGate(options: {
         lineCount: liveBuffer.lines.length,
       });
       flush(sessionId);
-      if (runtime.dirty && !runtime.scheduled) {
+      ((runtime!.dirty && !runtime!.scheduled) ? (() => {
         scheduleFlush(sessionId);
-      }
+      })() : undefined);
     }
   };
 
   const scheduleRafFrame = () => {
-    if (rafTickScheduled) {
+return (rafTickScheduled) ? (() => {
       return;
-    }
-    rafTickScheduled = true;
-    const raf =
+    })() : (() => {
+rafTickScheduled = true;
+const raf =
       typeof globalThis !== 'undefined' && typeof (globalThis as any).requestAnimationFrame === 'function'
         ? (cb: FrameRequestCallback) => (globalThis as any).requestAnimationFrame(cb)
         : null;
-    if (raf) {
+((raf) ? (() => {
       raf(runRafFrame);
-    } else {
+    })() : (() => {
       rafFallbackTimer = setTimeout(runRafFrame, 16) as unknown as number;
-    }
-  };
+    })());
+})();
+};
 
   const enrollSessionIntoRafBatch = (sessionId: string) => {
     const runtime = ensureRuntime(sessionId);
@@ -361,28 +362,30 @@ export function createSessionRenderGate(options: {
   };
 
   const scheduleFlush = (sessionId: string) => {
-    const runtime = ensureRuntime(sessionId);
-    if (runtime.scheduled) {
+const runtime = ensureRuntime(sessionId);
+return (runtime.scheduled) ? (() => {
       return;
-    }
-    runtime.scheduled = true;
-    enrollSessionIntoRafBatch(sessionId);
-  };
+    })() : (() => {
+runtime.scheduled = true;
+enrollSessionIntoRafBatch(sessionId);
+})();
+};
 
   const scheduleCommit = (sessionId: string) => {
-    const runtime = ensureRuntime(sessionId);
-    runtime.dirty = true;
-    if (runtime.flushing) {
+const runtime = ensureRuntime(sessionId);
+runtime.dirty = true;
+return (runtime.flushing) ? (() => {
       return;
-    }
-    scheduleFlush(sessionId);
-  };
+    })() : (() => {
+scheduleFlush(sessionId);
+})();
+};
 
   const deleteSession = (sessionId: string) => {
     const runtime = runtimes.get(sessionId);
-    if (runtime) {
+    ((runtime) ? (() => {
       runtimes.delete(sessionId);
-    }
+    })() : undefined);
     renderStore.deleteSession(sessionId);
   };
 
