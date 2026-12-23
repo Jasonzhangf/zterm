@@ -158,7 +158,12 @@ const renderWindowCard = (inst: MacWindowInstanceSummaryInfo, defaultPreset: Mac
                 当前窗口
               </span>
             ) : null}
-            {inst.fullScreen ? (
+            {inst.alwaysOnTop ? (
+              <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 999, background: 'rgba(14, 165, 233, 0.2)', color: '#7dd3fc' }}>置顶</span>
+            ) : null}
+            {inst.floatingOrb ? (
+              <span style={{ fontSize: 10, opacity: 0.85 }}>悬浮球</span>
+            ) : inst.fullScreen ? (
               <span style={{ fontSize: 10, opacity: 0.8 }}>全屏</span>
             ) : inst.collapsed ? (
               <span style={{ fontSize: 10, opacity: 0.8 }}>已收起</span>

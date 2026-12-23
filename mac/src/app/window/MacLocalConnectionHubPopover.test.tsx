@@ -63,6 +63,8 @@ const INSTANCES: MacWindowInstanceSummaryInfo[] = [
     layoutPreset: 'split-horizontal',
     collapsed: false,
     fullScreen: false,
+    alwaysOnTop: true,
+    floatingOrb: true,
     focused: false,
     lastFocusedAt: 100,
     panes: [
@@ -114,6 +116,8 @@ describe('MacLocalConnectionHubPopover', () => {
     expect(screen.getByTestId('mac-hub-window-win-1').textContent).toContain('当前窗口');
     expect(screen.getByTestId('mac-hub-window-win-1').textContent).toContain('Mac Studio');
     expect(screen.getByTestId('mac-hub-window-win-2').textContent).toContain('jason-hw-desktop');
+    expect(screen.getByTestId('mac-hub-window-win-2').textContent).toContain('置顶');
+    expect(screen.getByTestId('mac-hub-window-win-2').textContent).toContain('悬浮球');
 
     fireEvent.click(screen.getByTestId('mac-hub-highlight-win-2'));
     expect(onHighlightWindow).toHaveBeenCalledWith('win-2');

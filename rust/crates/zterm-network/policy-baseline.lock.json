@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-12-23.1",
+  "policy_version": "2026-12-23.2",
   "baseline_commit": "59658b28",
   "locked": true,
-  "lock_sha256": "2304bb0da5aeac8ee449b09534a116e79cda34a5b1cd095313ccdbd73bce4dda",
+  "lock_sha256": "f441a4b44dec2d12263e9981c94716ed3ed9deeedf4b01c0f6fda57ca3e4b2ea",
   "profile": {
     "ice": {
       "public_p2p_delay_ms": 0,
@@ -17,16 +17,16 @@
     },
     "pacer": {
       "relay_burst_bytes": 10000,
-      "wan_direct_burst_bytes": 48000,
+      "wan_direct_burst_bytes": 180000,
       "lan_direct_burst_bytes": 96000,
       "relay_floor_bps": 650000,
-      "wan_direct_floor_bps": 2000000,
+      "wan_direct_floor_bps": 4000000,
       "lan_direct_floor_bps": 16000000,
       "relay_cap_bps": 200000000,
       "wan_direct_cap_bps": 200000000,
       "lan_direct_cap_bps": 140000000,
       "relay_multiplier_pct": 115,
-      "wan_direct_multiplier_pct": 145,
+      "wan_direct_multiplier_pct": 175,
       "lan_direct_multiplier_pct": 180,
       "relay_max_sleep_ms": 14,
       "wan_direct_max_sleep_ms": 12,
@@ -34,7 +34,7 @@
       "min_sleep_ms": 3
     },
     "queue": {
-      "max_queued_frames": 16
+      "max_queued_frames": 48
     },
     "vt_rate": {
       "window_divisor_lan": 4,

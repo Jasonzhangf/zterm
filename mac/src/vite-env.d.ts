@@ -27,6 +27,8 @@ export interface MacWindowInstanceSummaryInfo {
   layoutPreset?: string;
   collapsed: boolean;
   fullScreen: boolean;
+  alwaysOnTop?: boolean;
+  floatingOrb?: boolean;
   focused: boolean;
   lastFocusedAt: number;
   panes: MacWindowPaneSummaryInfo[];

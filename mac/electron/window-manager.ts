@@ -63,6 +63,8 @@ export interface MacWindowInstanceSummary {
   layoutPreset?: string;
   collapsed: boolean;
   fullScreen: boolean;
+  alwaysOnTop?: boolean;
+  floatingOrb?: boolean;
   focused: boolean;
   lastFocusedAt: number;
   panes: MacWindowPaneSummary[];
@@ -471,10 +473,10 @@ function computeFloatingOrbBounds(currentBounds: Rectangle, workArea: Rectangle)
   };
 }
 
-function applyFloatingAlwaysOnTopLevel(win: MacManagedWindow, alwaysOnTop: boolean) {
+function applyWindowAlwaysOnTop(win: MacManagedWindow, alwaysOnTop: boolean) {
   alwaysOnTop
-    ? (win.setAlwaysOnTop?.(true, 'screen-saver'), win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true }))
-    : (win.setAlwaysOnTop?.(false, 'normal'), win.setVisibleOnAllWorkspaces?.(false));
+    ? win.setAlwaysOnTop?.(true, 'floating')
+    : win.setAlwaysOnTop?.(false, 'normal');
 }
 
 function computeCollapsedPillRect(workArea: Rectangle): Rectangle {
@@ -496,6 +498,8 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   const windowSummaries = new Map<string, { panes: MacWindowPaneSummary[]; layoutPreset?: string; activeAppTabTitle?: string }>();
   const collapsedWindowIds = new Set<string>();
   const fullScreenWindowIds = new Set<string>();
+  const pinnedWindowIds = new Set<string>();
+  const geometryPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const floatingWindowStates = new Map<string, {
     aspectRatio: number;
     chromeHeight: number;
@@ -509,6 +513,14 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   let preserveRecordsOnClose = false;
   let lastFocusedWindowId: string | null = null;
 
+  function clearGeometryPersistTimer(windowId: string) {
+    const timer = geometryPersistTimers.get(windowId);
+    ((timer !== undefined) ? (() => {
+      clearTimeout(timer);
+      geometryPersistTimers.delete(windowId);
+    })() : undefined);
+  }
+
   function buildWindowInstances(): MacWindowInstanceSummary[] {
     const list: MacWindowInstanceSummary[] = [];
     __policyT1: for (const [winId, win] of windows.entries()) {
@@ -519,6 +531,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
       const displayId = ctx?.displayId ?? rec?.displayId ?? null;
       const displayLabel = ctx?.displayLabel || '当前屏幕';
       const baseTitle = summary?.activeAppTabTitle?.trim() || rec?.title || 'ZTerm';
+      const floatingState = floatingWindowStates.get(winId);
       list.push({
         windowId: winId,
         title: baseTitle,
@@ -527,6 +540,8 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
         layoutPreset: summary?.layoutPreset ?? rec?.layoutPreset,
         collapsed: collapsedWindowIds.has(winId),
         fullScreen: isWindowFullScreen(winId, win),
+        alwaysOnTop: pinnedWindowIds.has(winId),
+        floatingOrb: Boolean(floatingState?.floatingOrb),
         focused: lastFocusedWindowId === winId,
         lastFocusedAt: rec?.lastFocusedAt ?? 0,
         panes: summary?.panes ?? [],
@@ -581,7 +596,7 @@ return fullScreenWindowIds.has(windowId);
       collapsed: collapsedWindowIds.has(windowId),
       fullScreen: isWindowFullScreen(windowId, win),
       floating: Boolean(floatingState),
-      alwaysOnTop: floatingState ? floatingState.alwaysOnTop : false,
+      alwaysOnTop: pinnedWindowIds.has(windowId),
       floatingOrb: floatingState ? floatingState.floatingOrb : false,
       aspectRatio: floatingState ? floatingState.aspectRatio : null,
       ...(floatingState ? { chromeHeight: floatingState.chromeHeight } : {}),
@@ -679,7 +694,7 @@ return (canonicalAction === 'enter-floating') ? (() => {
         0,
         Math.round(floatingOptions?.chromeHeight ?? existingFloat?.chromeHeight ?? DEFAULT_FLOATING_CHROME_HEIGHT),
       );
-      const minSize = computeFloatingMinSize(ratio, chromeHeight, displayContext.workArea);
+      const minSize = { minWidth: 320, minHeight: 220 };
       const floatBounds = existingFloat
         ? snapBoundsToAspectRatio(win.getBounds(), ratio, chromeHeight, displayContext.workArea)
         : computeFloatingWindowBounds({
@@ -693,10 +708,11 @@ return (canonicalAction === 'enter-floating') ? (() => {
       win.unmaximize?.();
       win.setResizable?.(true);
       win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
-      const nextAlwaysOnTop = existingFloat ? existingFloat.alwaysOnTop : true;
-      applyFloatingAlwaysOnTopLevel(win, nextAlwaysOnTop);
+      const nextAlwaysOnTop = existingFloat ? existingFloat.alwaysOnTop : pinnedWindowIds.has(windowId) || true;
+      ((nextAlwaysOnTop) ? (() => { pinnedWindowIds.add(windowId); })() : (() => { pinnedWindowIds.delete(windowId); })());
+      applyWindowAlwaysOnTop(win, nextAlwaysOnTop);
       win.setBounds?.(floatBounds);
-      win.setAspectRatio?.(ratio, { width: 0, height: chromeHeight });
+      win.setAspectRatio?.(0);
       win.show();
       win.focus();
       floatingWindowStates.set(windowId, {
@@ -720,6 +736,7 @@ return (canonicalAction === 'enter-floating') ? (() => {
     })() : (canonicalAction === 'exit-floating') ? (() => {
       const existingFloat = floatingWindowStates.get(windowId);
       floatingWindowStates.delete(windowId);
+      pinnedWindowIds.delete(windowId);
       win.setAspectRatio?.(0);
       win.setAlwaysOnTop?.(false, 'normal');
       win.setVisibleOnAllWorkspaces?.(false);
@@ -899,11 +916,7 @@ void window.loadFile(target.filePath!, { query: target.query });
         )
       : undefined;
     const floatingMin = isFloating && floatingRatio
-      ? computeFloatingMinSize(
-          floatingRatio,
-          floatingChromeHeight,
-          floatingCtx?.workArea ?? { x: 0, y: 0, width: 1440, height: 900 },
-        )
+      ? { minWidth: 320, minHeight: 220 }
       : undefined;
     const window = options.createBrowserWindow({
       ...createMainWindowOptions(),
@@ -926,6 +939,7 @@ void window.loadFile(target.filePath!, { query: target.query });
     });
     windows.set(windowId, window);
     ((isFloating && floatingRatio) ? (() => {
+      pinnedWindowIds.add(windowId);
       floatingWindowStates.set(windowId, {
         aspectRatio: floatingRatio,
         chromeHeight: floatingChromeHeight,
@@ -953,8 +967,8 @@ void window.loadFile(target.filePath!, { query: target.query });
         ((floatingMin) ? (() => {
           window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
         })() : undefined);
-        applyFloatingAlwaysOnTopLevel(window, true);
-        window.setAspectRatio?.(floatingRatio, { width: 0, height: floatingChromeHeight });
+        applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
+        window.setAspectRatio?.(0);
       })() : undefined);
       window.show();
       window.focus();
@@ -1030,24 +1044,32 @@ restorePills.set(windowId, pill);
 return (window.isDestroyed() || collapsedWindowIds.has(windowId)) ? (() => {
         return;
       })() : (() => {
-const nextBounds = window.getBounds();
-const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId));
-updateRecord(windowId, {
-        bounds: nextBounds,
-        ...(typeof ctx?.displayId === 'number' ? { displayId: ctx.displayId } : {}),
-      });
-((ctx) ? (() => {
-        emitWindowDisplayState(windowId, window, ctx);
-        broadcastWindowInstances();
-      })() : undefined);
+clearGeometryPersistTimer(windowId);
+geometryPersistTimers.set(windowId, setTimeout(() => {
+  geometryPersistTimers.delete(windowId);
+  ((window.isDestroyed() || collapsedWindowIds.has(windowId)) ? (() => { return; })() : (() => {
+    const nextBounds = window.getBounds();
+    const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId));
+    updateRecord(windowId, {
+      bounds: nextBounds,
+      ...(typeof ctx?.displayId === 'number' ? { displayId: ctx.displayId } : {}),
+    });
+    ((ctx) ? (() => {
+      emitWindowDisplayState(windowId, window, ctx);
+      broadcastWindowInstances();
+    })() : undefined);
+  })());
+}, 250));
 })();
 };
     window.on('moved', syncMovedDisplayContext);
     window.on('resize', syncMovedDisplayContext);
     window.on('closed', () => {
+      clearGeometryPersistTimer(windowId);
       destroyRestorePill(windowId);
       collapsedWindowIds.delete(windowId);
       fullScreenWindowIds.delete(windowId);
+      pinnedWindowIds.delete(windowId);
       floatingWindowStates.delete(windowId);
       floatingPayloads.delete(windowId);
       windowSummaries.delete(windowId);
@@ -1185,10 +1207,13 @@ return state;
   ): MacWindowDisplayState | null {
     const win = windows.get(windowId);
     const existing = floatingWindowStates.get(windowId);
-    return (!win || win.isDestroyed() || !existing) ? null : (() => {
+    return (!win || win.isDestroyed()) ? null : (() => {
       const nextPinned = Boolean(opts.alwaysOnTop);
-      floatingWindowStates.set(windowId, { ...existing, alwaysOnTop: nextPinned });
-      (!existing.floatingOrb ? applyFloatingAlwaysOnTopLevel(win, nextPinned) : undefined);
+      ((nextPinned) ? (() => { pinnedWindowIds.add(windowId); })() : (() => { pinnedWindowIds.delete(windowId); })());
+      ((existing) ? (() => {
+        floatingWindowStates.set(windowId, { ...existing, alwaysOnTop: nextPinned });
+      })() : undefined);
+      ((!existing?.floatingOrb) ? (() => { applyWindowAlwaysOnTop(win, nextPinned); })() : undefined);
       const state = emitWindowDisplayState(windowId, win, opts.displayContext);
       broadcastWindowInstances();
       return state;
@@ -1216,7 +1241,7 @@ return state;
         win.setAspectRatio?.(0);
         win.setMinimumSize?.(56, 56);
         win.setResizable?.(false);
-        applyFloatingAlwaysOnTopLevel(win, true);
+        applyWindowAlwaysOnTop(win, true);
         win.setBounds?.(orbBounds);
         win.show();
         const state = emitWindowDisplayState(windowId, win, opts.displayContext);
@@ -1225,7 +1250,7 @@ return state;
       })();
     })() : (() => {
       return (!existing.floatingOrb) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
-        const minSize = computeFloatingMinSize(existing.aspectRatio, existing.chromeHeight, opts.displayContext.workArea);
+        const minSize = { minWidth: 320, minHeight: 220 };
         const restoredBounds = existing.orbSavedBounds
           ? { ...existing.orbSavedBounds }
           : computeFloatingWindowBounds({
@@ -1240,8 +1265,8 @@ return state;
         });
         win.setResizable?.(true);
         win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
-        applyFloatingAlwaysOnTopLevel(win, existing.alwaysOnTop);
-        win.setAspectRatio?.(existing.aspectRatio, { width: 0, height: existing.chromeHeight });
+        applyWindowAlwaysOnTop(win, pinnedWindowIds.has(windowId));
+        win.setAspectRatio?.(0);
         win.setBounds?.(restoredBounds);
         win.show();
         win.focus();
@@ -1406,6 +1431,14 @@ const win = windows.get(windowId);
 return (!win || win.isDestroyed()) ? (() => {
       return false;
     })() : (() => {
+((floatingWindowStates.get(windowId)?.floatingOrb) ? (() => {
+      const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId)) ?? {
+        displayId: null,
+        displayLabel: '当前屏幕',
+        workArea: { x: 0, y: 0, width: 1440, height: 900 },
+      };
+      setFloatingOrb(windowId, { orb: false, displayContext: ctx });
+    })() : undefined);
 ((collapsedWindowIds.has(windowId)) ? (() => {
       const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId));
       ((ctx) ? (() => {
@@ -1479,6 +1512,10 @@ return storedRecords.map((record) => createWindowWithRecord(record));
       return records.get(windowId) ?? null;
     },
     prepareForQuit() {
+      for (const timer of geometryPersistTimers.values()) {
+        clearTimeout(timer);
+      }
+      geometryPersistTimers.clear();
       for (const windowId of Array.from(restorePills.keys())) {
         destroyRestorePill(windowId);
       }

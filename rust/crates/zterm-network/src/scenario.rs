@@ -858,7 +858,7 @@ mod tests {
         });
         assert_eq!(s1.next_state, ScenarioFsmState::S1LanSingleFullscreen);
         assert!(s1.pacer_bypass);
-        assert_eq!(s1.min_queue_frames, 16);
+        assert_eq!(s1.min_queue_frames, 48);
 
         // S2: WAN direct fullscreen
         let s2 = transition_scenario_policy(ScenarioTransitionInput {

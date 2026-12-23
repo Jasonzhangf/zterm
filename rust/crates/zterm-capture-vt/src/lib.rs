@@ -565,7 +565,7 @@ mod slot_tests {
     #[test]
     fn pump_requests_recovery_even_when_overflow_emptied_the_queue() {
         let slot = LatestFrameSlot::new();
-        for pts in 0..=LatestFrameSlot::MAX_QUEUED_FRAMES {
+        for pts in 0..=LatestFrameSlot::effective_max_queued_frames() {
             slot.push(mk_frame(pts as i64, false));
         }
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -587,7 +587,7 @@ mod slot_tests {
     fn p_frames_never_overwrite_queued_idr_keyframe() {
         let slot = LatestFrameSlot::new();
         slot.push(mk_frame(1, true));
-        for i in 2..=(LatestFrameSlot::MAX_QUEUED_FRAMES as i64 + 4) {
+        for i in 2..=(LatestFrameSlot::effective_max_queued_frames() as i64 + 4) {
             slot.push(mk_frame(i, false));
         }
         // First frame out MUST still be the IDR keyframe, never overwritten by P-frames!
@@ -618,7 +618,7 @@ mod slot_tests {
     #[test]
     fn overflow_gates_orphaned_p_frames_until_fresh_idr_arrives() {
         let slot = LatestFrameSlot::new();
-        let overflow_count = LatestFrameSlot::MAX_QUEUED_FRAMES as i64 + 1;
+        let overflow_count = LatestFrameSlot::effective_max_queued_frames() as i64 + 1;
         for i in 1..=overflow_count {
             slot.push(mk_frame(i, false));
         }
@@ -2234,11 +2234,12 @@ mod tests {
             height: 1080,
         };
         slot.push(make(true, 0));
-        for i in 1..LatestFrameSlot::MAX_QUEUED_FRAMES as i64 {
+        let max_queued = LatestFrameSlot::effective_max_queued_frames() as i64;
+        for i in 1..max_queued {
             slot.push(make(false, i * 33_000));
         }
         assert_eq!(slot.dropped_count(), 0);
-        for i in (LatestFrameSlot::MAX_QUEUED_FRAMES as i64)..(LatestFrameSlot::MAX_QUEUED_FRAMES as i64 + 4) {
+        for i in max_queued..(max_queued + 4) {
             slot.push(make(false, i * 33_000));
         }
         assert!(slot.dropped_count() > 0);

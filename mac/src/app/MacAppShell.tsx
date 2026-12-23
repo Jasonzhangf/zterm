@@ -599,7 +599,7 @@ const handleToggleWindowFloating = useCallback((floating?: boolean) => {
 const handleToggleFloatingPinOnTop = useCallback((alwaysOnTop?: boolean) => {
     const nextPinned = typeof alwaysOnTop === 'boolean'
       ? alwaysOnTop
-      : windowDisplayState.alwaysOnTop === false;
+      : !Boolean(windowDisplayState.alwaysOnTop);
     void window.ztermMac?.windowManager?.setFloatingAlwaysOnTop?.({
       alwaysOnTop: nextPinned,
     }).then((res) => {
@@ -635,24 +635,6 @@ return info;
 })();
 });
   }, []);
-useEffect(() => {
-return (!windowDisplayState.floating || !activeContentAspect) ? (() => { return; })() : (() => {
-const prev = lastSyncedFloatAspectRef.current;
-return (prev !== null && Math.abs(prev - activeContentAspect.aspectRatio) <= FLOATING_ASPECT_DEADBAND) ? (() => {
-      return;
-    })() : (() => {
-lastSyncedFloatAspectRef.current = activeContentAspect.aspectRatio;
-void window.ztermMac?.windowManager?.setFloatingAspectRatio?.({
-      aspectRatio: activeContentAspect.aspectRatio,
-      chromeHeight: FLOATING_CHROME_HEIGHT,
-    }).then((res) => {
-      ((res?.ok && res.state) ? (() => {
-        setWindowDisplayState(res.state);
-      })() : undefined);
-    });
-})();
-})();
-}, [activeContentAspect, windowDisplayState.floating]);
 const handleCreateIndependentWindow = useCallback(() => {
     void window.ztermMac?.windowManager?.createWindow?.();
   }, []);
@@ -2187,53 +2169,6 @@ return (
             />
           </button>
         </div>
-      ) : windowDisplayState.floating && !windowDisplayState.collapsed && !activeTab ? (
-        <div
-          className="mac-floating-window-header"
-          data-testid="mac-floating-window-header"
-        >
-          <div className="mac-floating-window-header__title">
-            <span>ZTerm 浮窗</span>
-            {activeContentAspect?.label ? (
-              <span className="mac-floating-window-header__ratio" data-testid="mac-floating-window-ratio">
-                {activeContentAspect.label}
-              </span>
-            ) : null}
-          </div>
-          <div className="mac-floating-window-header__actions">
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-floating-pin-button"
-              aria-pressed={windowDisplayState.alwaysOnTop !== false}
-              title={windowDisplayState.alwaysOnTop !== false ? '当前已钉在最前，点击取消' : '点击钉在最前（跨全屏应用置顶）'}
-              style={{ minHeight: 22, padding: '0 8px', fontSize: 11 }}
-              onClick={() => handleToggleFloatingPinOnTop()}
-            >
-              {windowDisplayState.alwaysOnTop !== false ? '已钉最前' : '钉在最前'}
-            </button>
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-floating-orb-button"
-              title="缩小为悬浮小球"
-              style={{ minHeight: 22, padding: '0 8px', fontSize: 11 }}
-              onClick={() => handleToggleFloatingOrb(true)}
-            >
-              缩球
-            </button>
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-floating-unfloat-button"
-              title="退出浮窗并恢复常规窗口尺寸"
-              style={{ minHeight: 22, padding: '0 8px', fontSize: 11 }}
-              onClick={() => handleToggleWindowFloating(false)}
-            >
-              解浮
-            </button>
-          </div>
-        </div>
       ) : null}
       {windowDisplayState.collapsed ? (
         <div
@@ -2290,7 +2225,7 @@ return (
       <header
         className="mac-shell-header mac-tab-strip"
         data-split-visible={splitVisible ? 'true' : 'false'}
-        style={windowDisplayState.collapsed || windowDisplayState.floating ? { display: 'none' } : undefined}
+        style={windowDisplayState.collapsed || windowDisplayState.floatingOrb ? { display: 'none' } : undefined}
       >
         <div className="mac-topbar-zone mac-topbar-zone--tabs">
           <div
@@ -2566,10 +2501,20 @@ try {
             <span className="mac-action-label">剪贴板</span>
           </button>
           <button
+            className={windowDisplayState.alwaysOnTop ? 'mac-primary-button' : 'mac-secondary-button'}
+            type="button"
+            data-testid="mac-window-pin-button"
+            title={windowDisplayState.alwaysOnTop ? '当前窗口已置顶，点击取消置顶' : '将当前窗口钉在最前'}
+            aria-pressed={Boolean(windowDisplayState.alwaysOnTop)}
+            onClick={() => handleToggleFloatingPinOnTop()}
+          >
+            <span className="mac-action-label">{windowDisplayState.alwaysOnTop ? '已钉最前' : '钉最前'}</span>
+          </button>
+          <button
             className="mac-secondary-button"
             type="button"
             data-testid="mac-window-float-button"
-            title={windowDisplayState.floating ? '解除浮窗并恢复常规窗口' : '将此窗口置顶悬浮并锁定当前内容比例缩放'}
+            title={windowDisplayState.floating ? '解除浮窗并恢复常规窗口' : '切换为紧凑浮窗模式'}
             aria-pressed={Boolean(windowDisplayState.floating)}
             onClick={() => handleToggleWindowFloating()}
           >
@@ -2692,7 +2637,7 @@ return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === parseEndpo
             onSetWindowFullScreen={handleSetWindowFullScreen}
             onFloatPane={handleFloatPane}
             isFloatingWindow={Boolean(windowDisplayState.floating && !windowDisplayState.collapsed)}
-            floatingPinnedOnTop={windowDisplayState.alwaysOnTop !== false}
+            floatingPinnedOnTop={Boolean(windowDisplayState.alwaysOnTop)}
             floatingAspectLabel={activeContentAspect?.label ?? null}
             onToggleFloatingPinOnTop={handleToggleFloatingPinOnTop}
             onMinimizeFloatingToOrb={() => handleToggleFloatingOrb(true)}

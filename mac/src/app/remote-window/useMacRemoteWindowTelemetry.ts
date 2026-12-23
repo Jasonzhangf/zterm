@@ -118,10 +118,8 @@ try {
 })();
 };
 const first = window.setTimeout(captureThumb, 1500);
-const interval = window.setInterval(captureThumb, 20_000);
 return () => {
       window.clearTimeout(first);
-      window.clearInterval(interval);
     };
 })();
 })();

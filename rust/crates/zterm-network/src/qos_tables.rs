@@ -145,7 +145,7 @@ pub enum PliRecoveryAction {
     ForceCompactRecoveryKeyframe { bitrate_pct: u32 },
 }
 
-pub const NON_LAN_MAX_REPLAY_IDR_BYTES: usize = 45_000;
+pub const NON_LAN_MAX_REPLAY_IDR_BYTES: usize = 180_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct PliRecoveryFacts {
