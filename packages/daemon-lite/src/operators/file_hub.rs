@@ -510,27 +510,12 @@ fn parse_ttl_ms_param(raw: Option<&str>, ttl_ms_override: Option<u64>) -> Result
         return Ok(Some(DEFAULT_FILE_HUB_TTL_MS));
     };
     let lower = s.to_ascii_lowercase();
-    if lower == "0" || lower == "none" || lower == "never" {
+    if ["0", "none", "never"].contains(&lower.as_str()) {
         return Ok(None);
     }
-    if let Ok(ms) = lower.parse::<u64>() {
-        return Ok(Some(ms));
-    }
-    let (num_str, mult) = if let Some(n) = lower.strip_suffix('s') {
-        (n, 1_000u64)
-    } else if let Some(n) = lower.strip_suffix('m') {
-        (n, 60_000u64)
-    } else if let Some(n) = lower.strip_suffix('h') {
-        (n, 3_600_000u64)
-    } else if let Some(n) = lower.strip_suffix('d') {
-        (n, 86_400_000u64)
-    } else {
-        return Err(format!("invalid ttl value '{s}' (examples: 48h, 7d, 30m, 0)"));
-    };
-    let val = num_str
-        .parse::<u64>()
-        .map_err(|_| format!("invalid ttl value '{s}'"))?;
-    Ok(Some(val.saturating_mul(mult)))
+    pipeline_runtime::operators::parse_gate::parse_duration_ms(s, 1)
+        .map(Some)
+        .map_err(|_| format!("invalid ttl value '{s}' (examples: 48h, 7d, 30m, 0)"))
 }
 
 fn normalize_config(mut cfg: AccountFileHubConfig) -> AccountFileHubConfig {
@@ -3459,6 +3444,26 @@ mod tests {
         srv_b.abort();
         srv_relay.abort();
         let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[test]
+    fn ttl_param_uses_appsdk_duration_operator_with_business_semantics() {
+        assert_eq!(parse_ttl_ms_param(None, None).unwrap(), Some(DEFAULT_FILE_HUB_TTL_MS));
+        assert_eq!(parse_ttl_ms_param(Some("  "), None).unwrap(), Some(DEFAULT_FILE_HUB_TTL_MS));
+        assert_eq!(parse_ttl_ms_param(Some("0"), None).unwrap(), None);
+        assert_eq!(parse_ttl_ms_param(Some("none"), None).unwrap(), None);
+        assert_eq!(parse_ttl_ms_param(Some("NEVER"), None).unwrap(), None);
+        assert_eq!(parse_ttl_ms_param(Some("60"), None).unwrap(), Some(60));
+        assert_eq!(parse_ttl_ms_param(Some("15s"), None).unwrap(), Some(15_000));
+        assert_eq!(parse_ttl_ms_param(Some("30M"), None).unwrap(), Some(1_800_000));
+        assert_eq!(parse_ttl_ms_param(Some("48h"), None).unwrap(), Some(172_800_000));
+        assert_eq!(parse_ttl_ms_param(Some("7d"), None).unwrap(), Some(604_800_000));
+        assert_eq!(parse_ttl_ms_param(Some("250ms"), None).unwrap(), Some(250));
+        assert_eq!(parse_ttl_ms_param(Some("ignored"), Some(0)).unwrap(), None);
+        assert_eq!(parse_ttl_ms_param(Some("ignored"), Some(1234)).unwrap(), Some(1234));
+        assert!(parse_ttl_ms_param(Some("bad"), None).is_err());
+        assert!(parse_ttl_ms_param(Some("15x"), None).is_err());
+        assert!(parse_ttl_ms_param(Some("18446744073709551615s"), None).is_err());
     }
 
     #[tokio::test]

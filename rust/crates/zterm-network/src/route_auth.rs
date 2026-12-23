@@ -7,6 +7,7 @@
 //! `pipeline_runtime::operators` chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
+use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::operators::{cmp, logic, lut, parse_gate};
 use pipeline_runtime::operators::mux;
@@ -244,44 +245,8 @@ fn extract_host_value(trimmed: &str, lower_case: bool, cold: &RouteAuthColdPolic
     )
 }
 
-fn is_tailscale_cgnat_ipv4(host: &str) -> bool {
-    host.strip_prefix("100.").map_or(false, |rest| {
-        rest.split_once('.').map_or(false, |(octet, _)| {
-            logic::and(
-                logic::or(octet.len() == 2, octet.len() == 3),
-                logic::and(
-                    octet.bytes().all(|b| b.is_ascii_digit()),
-                    logic::and(
-                        logic::not(octet.starts_with('0')),
-                        octet
-                            .parse::<u32>()
-                            .map_or(false, |n| logic::and(n >= 64, n <= 127)),
-                    ),
-                ),
-            )
-        })
-    })
-}
-
 fn is_private_lan_ipv4(host: &str) -> bool {
-    let direct = logic::or(host.starts_with("192.168."), host.starts_with("10."));
-    let class_b = host.strip_prefix("172.").map_or(false, |rest| {
-        rest.split_once('.').map_or(false, |(octet, _)| {
-            logic::and(
-                octet.len() == 2,
-                logic::and(
-                    octet.bytes().all(|b| b.is_ascii_digit()),
-                    logic::and(
-                        logic::not(octet.starts_with('0')),
-                        octet
-                            .parse::<u32>()
-                            .map_or(false, |n| logic::and(n >= 16, n <= 31)),
-                    ),
-                ),
-            )
-        })
-    });
-    logic::or(direct, class_b)
+    parse_rfc1918_ipv4(host).is_some()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -748,6 +713,9 @@ mod tests {
         assert!(classify_route_auth_host(Some("10.0.1.9".into())).unwrap().is_private_lan);
         assert!(classify_route_auth_host(Some("172.31.255.4".into())).unwrap().is_private_lan);
         assert!(!classify_route_auth_host(Some("172.32.0.1".into())).unwrap().is_private_lan);
+        assert!(!classify_route_auth_host(Some("100.64.bad".into())).unwrap().is_tailscale);
+        assert!(!classify_route_auth_host(Some("192.168.bad".into())).unwrap().is_private_lan);
+        assert!(!classify_route_auth_host(Some("172.16.bad".into())).unwrap().is_private_lan);
         assert!(classify_route_auth_host(Some("localhost:8765".into())).unwrap().is_loopback);
         assert!(classify_route_auth_host(Some("127.0.0.1:8080".into())).unwrap().is_loopback);
         assert!(classify_route_auth_host(Some("[::1]:8765".into())).unwrap().is_loopback);

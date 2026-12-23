@@ -225,6 +225,7 @@ export type AbrLossDiagnosisTemplate =
   | 'overshoot-bufferbloat'
   | 'route-jitter-congestion'
   | 'transient-stall-keyframe'
+  | 'suspected-rate-or-burst-overshoot'
   | 'random-network-loss';
 
 export interface AbrLossAttributionRow {
@@ -233,6 +234,7 @@ export interface AbrLossAttributionRow {
   readonly isBitrateOvershoot: boolean | undefined;
   readonly isRouteDegraded: boolean | undefined;
   readonly isTransientPlaybackStall: boolean | undefined;
+  readonly isAboveFloorRate: boolean | undefined;
   readonly attribution: 'healthy' | 'bitrate-overshoot' | 'route-degraded' | 'network-loss';
   readonly diagnosisTemplate: AbrLossDiagnosisTemplate;
 }
@@ -244,6 +246,7 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] = Obje
     isBitrateOvershoot: undefined,
     isRouteDegraded: undefined,
     isTransientPlaybackStall: undefined,
+    isAboveFloorRate: undefined,
     attribution: 'healthy',
     diagnosisTemplate: 'healthy-with-ceiling',
   },
@@ -253,6 +256,7 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] = Obje
     isBitrateOvershoot: undefined,
     isRouteDegraded: undefined,
     isTransientPlaybackStall: undefined,
+    isAboveFloorRate: undefined,
     attribution: 'healthy',
     diagnosisTemplate: 'healthy-no-ceiling',
   },
@@ -262,6 +266,7 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] = Obje
     isBitrateOvershoot: true,
     isRouteDegraded: undefined,
     isTransientPlaybackStall: undefined,
+    isAboveFloorRate: undefined,
     attribution: 'bitrate-overshoot',
     diagnosisTemplate: 'overshoot-over-ceiling',
   },
@@ -271,6 +276,7 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] = Obje
     isBitrateOvershoot: true,
     isRouteDegraded: undefined,
     isTransientPlaybackStall: undefined,
+    isAboveFloorRate: undefined,
     attribution: 'bitrate-overshoot',
     diagnosisTemplate: 'overshoot-bufferbloat',
   },
@@ -280,6 +286,7 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] = Obje
     isBitrateOvershoot: false,
     isRouteDegraded: true,
     isTransientPlaybackStall: undefined,
+    isAboveFloorRate: undefined,
     attribution: 'route-degraded',
     diagnosisTemplate: 'route-jitter-congestion',
   },
@@ -289,7 +296,8 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] = Obje
     isBitrateOvershoot: false,
     isRouteDegraded: false,
     isTransientPlaybackStall: true,
-    attribution: 'network-loss',
+    isAboveFloorRate: undefined,
+    attribution: 'route-degraded',
     diagnosisTemplate: 'transient-stall-keyframe',
   },
   {
@@ -298,6 +306,17 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] = Obje
     isBitrateOvershoot: false,
     isRouteDegraded: false,
     isTransientPlaybackStall: false,
+    isAboveFloorRate: true,
+    attribution: 'bitrate-overshoot',
+    diagnosisTemplate: 'suspected-rate-or-burst-overshoot',
+  },
+  {
+    congested: true,
+    hasCeilingEstimate: undefined,
+    isBitrateOvershoot: false,
+    isRouteDegraded: false,
+    isTransientPlaybackStall: false,
+    isAboveFloorRate: false,
     attribution: 'network-loss',
     diagnosisTemplate: 'random-network-loss',
   },
@@ -308,6 +327,7 @@ export interface AbrLossAttributionThresholds {
   readonly highRateBufferbloatBps: number;
   readonly routeDegradedBaselineRttMs: number;
   readonly transientStallMaxLossPct: number;
+  readonly floorRateBps: number;
 }
 
 export interface AbrLossAttributionColdSlot {
@@ -320,6 +340,7 @@ export const ABR_LOSS_ATTRIBUTION_THRESHOLDS: AbrLossAttributionThresholds = Obj
   highRateBufferbloatBps: 2_500_000,
   routeDegradedBaselineRttMs: 180,
   transientStallMaxLossPct: 0.5,
+  floorRateBps: 1_000_000,
 });
 
 export const ABR_LOSS_ATTRIBUTION_COLD_SLOT: AbrLossAttributionColdSlot = Object.freeze({

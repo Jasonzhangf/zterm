@@ -7,6 +7,10 @@ import {
   CLI_EXEC_SESSION_SELECT_TABLE,
 } from '../operators/cli-exec-session-chips.js';
 import {
+  CLI_HUB_TTL_PARSE_CHIPS,
+  CLI_HUB_TTL_POLICY_TABLE,
+} from '../operators/cli-hub-chips.js';
+import {
   matchServerChoice,
   matchSessionChoice,
   resolveSlotCommand,
@@ -54,42 +58,40 @@ export const SESSION_HELP = `用法：
 在远端机器上查看、创建、续期、清理、重命名或删除 session（默认新建 30 分钟后自动回收，--ttl 0 表示常驻）。
 `;
 
-function parseDurationUnitMs(raw: string, defaultUnit: 'ms' | 'm'): number | undefined {
-const match = /^(\d+)(ms|s|m|h|d)?$/.exec(raw.trim().toLowerCase());
-return (!match) ? (() => { return undefined; })() : (() => {
-const value = Number(match[1]);
-const unit = (match[2] as 'ms' | 's' | 'm' | 'h' | 'd' | undefined) ?? defaultUnit;
-const mult =
-    unit === 'ms' ? 1 :
-    unit === 's' ? 1000 :
-    unit === 'm' ? 60_000 :
-    unit === 'h' ? 3_600_000 :
-    86_400_000;
-return value * mult;
-})();
+const CLI_TTL_RAW_ALIASES = Object.freeze([
+  { raw: 'touch', normalized: '' },
+  { raw: 'renew', normalized: '' },
+  { raw: 'persistent', normalized: '0' },
+] as const);
+
+function normalizeCliTtlRaw(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  const alias = CLI_TTL_RAW_ALIASES.find((row) => row.raw === trimmed);
+  return alias?.normalized ?? trimmed;
 }
 
 export function parseTtlDurationMs(raw: string): number | undefined {
-const trimmed = raw.trim().toLowerCase();
-return (!trimmed || trimmed === 'touch' || trimmed === 'renew') ? (() => { return undefined; })() : (trimmed === '0' || trimmed === 'none' || trimmed === 'never' || trimmed === 'persistent') ? (() => {
-    return 0;
-  })() : (() => {
-const parsed = parseDurationUnitMs(trimmed, 'm');
-return (parsed === undefined) ? (() => {
-    throw new Error(`无效的 TTL 时长 "${raw}"（示例：30m、2h、1d、600s、0）`);
-  })() : (() => {
-return parsed;
-})();
-})();
+  const parsed = CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, {
+    raw: normalizeCliTtlRaw(raw),
+    defaultUnitMs: 60_000,
+  });
+  return parsed.mode === 'unlimited'
+    ? 0
+    : parsed.mode === 'invalid'
+      ? (() => { throw new Error(`无效的 TTL 时长 "${raw}"（示例：30m、2h、1d、600s、0）`); })()
+      : parsed.mode === 'default'
+        ? undefined
+        : parsed.ttlMs;
 }
 
 export function parseTimeoutDurationMs(raw: string): number | undefined {
-const parsed = parseDurationUnitMs(raw, 'ms');
-return (parsed === undefined || !Number.isInteger(parsed) || parsed <= 0) ? (() => {
-    return undefined;
-  })() : (() => {
-return parsed;
-})();
+  const parsed = CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, {
+    raw,
+    defaultUnitMs: 1,
+  });
+  return parsed.mode === 'duration' && parsed.ttlMs !== undefined && parsed.ttlMs > 0
+    ? parsed.ttlMs
+    : undefined;
 }
 
 export async function resolveRemoteTarget(

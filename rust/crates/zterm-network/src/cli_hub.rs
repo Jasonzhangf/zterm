@@ -6,6 +6,7 @@
 //! `if` / `match` and composes `pipeline_runtime::operators`.
 
 use appsdk_chip_compiler::compile_chips;
+use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
 use pipeline_runtime::operators::lut;
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -142,6 +143,8 @@ pub struct CliHubTtlPolicyRow {
 pub struct CliHubTtlParseInput {
     #[serde(default)]
     pub raw: Option<String>,
+    #[serde(default)]
+    pub default_unit_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -168,14 +171,32 @@ struct TtlParseFacts {
     numeric_value: f64,
 }
 
+const TTL_UNITS: &[(&str, u64)] = &[
+    ("ms", 1),
+    ("s", 1_000),
+    ("m", 60_000),
+    ("h", 3_600_000),
+    ("d", 86_400_000),
+];
+
 fn parse_ttl_duration(trimmed: &str) -> Option<(String, f64)> {
-    let units = [("s", 1_000u64), ("m", 60_000u64), ("h", 3_600_000u64), ("d", 86_400_000u64)];
-    let (unit, unit_ms) = mux::mux2_lazy((!trimmed.ends_with("ms")), (), |_| Some( units.iter().find_map(|(unit, unit_ms)| {
-            trimmed.strip_suffix(unit).map(|_| (*unit, *unit_ms))
-        })), |_| None)
-        .flatten()?;
+    let (unit, unit_ms) = TTL_UNITS.iter().find_map(|(unit, unit_ms)| {
+        trimmed.strip_suffix(unit).map(|_| (*unit, *unit_ms))
+    })?;
     let total_ms = pipeline_runtime::operators::parse_gate::parse_duration_ms(trimmed, 0).ok()?;
     Some((unit.to_string(), total_ms as f64 / unit_ms as f64))
+}
+
+fn parse_ttl_bare_duration(trimmed: &str, default_unit_ms: u64) -> Option<(String, f64)> {
+    let (unit, unit_ms) = TTL_UNITS
+        .iter()
+        .find(|(_, unit_ms)| *unit_ms == default_unit_ms)?;
+    let total_ms = pipeline_runtime::operators::parse_gate::parse_duration_ms(
+        trimmed,
+        default_unit_ms,
+    )
+    .ok()?;
+    Some((unit.to_string(), total_ms as f64 / *unit_ms as f64))
 }
 
 fn classify_ttl_parse(
@@ -185,7 +206,13 @@ fn classify_ttl_parse(
     let trimmed = request.input.raw.unwrap_or_default().trim().to_ascii_lowercase();
     let empty = trimmed.is_empty();
     let unlimited = ["0", "none", "never"].contains(&trimmed.as_str());
-    let duration = parse_ttl_duration(&trimmed);
+    let explicit_duration = parse_ttl_duration(&trimmed);
+    let default_unit_ms = request.input.default_unit_ms.unwrap_or(0);
+    let duration = mux::mux_opt_lazy(
+        explicit_duration,
+        |value| Some(value),
+        || parse_ttl_bare_duration(&trimmed, default_unit_ms),
+    );
     let token_kind = empty
         .then_some("empty".to_string())
         .or(unlimited.then_some("unlimited".to_string()))
@@ -425,17 +452,11 @@ struct OptionClassifyFacts {
 }
 
 fn is_lan_host(host: &str) -> bool {
-    host.starts_with("192.168.")
-        || host.starts_with("10.")
-        || host
-            .strip_prefix("172.")
-            .and_then(|rest| rest.split('.').next())
-            .and_then(|octet| octet.parse::<u8>().ok())
-            .is_some_and(|octet| (16..=31).contains(&octet))
+    parse_rfc1918_ipv4(host).is_some()
 }
 
 fn is_tailscale_host(host: &str) -> bool {
-    host.starts_with("100.")
+    is_tailscale_cgnat_ipv4(host)
 }
 
 fn direct_path_from_hosts(hosts: &[String]) -> String {
@@ -564,6 +585,24 @@ mod tests {
             )
             .unwrap();
         assert_eq!(classified.normalized, "lan");
+        let malformed = cli_hub_option_classify_chips()
+            .run(
+                &DEFAULT_CLI_HUB_COLD_POLICY,
+                CliHubOptionClassifyRequest {
+                    table: vec![
+                        CliHubOptionClassifyRow { domain: "direct-path".into(), value: Some("lan".into()), accepted: true, normalized: "lan".into() },
+                        CliHubOptionClassifyRow { domain: "direct-path".into(), value: Some("tailscale".into()), accepted: true, normalized: "tailscale".into() },
+                        CliHubOptionClassifyRow { domain: "direct-path".into(), value: Some("none".into()), accepted: true, normalized: "none".into() },
+                    ],
+                    input: CliHubOptionClassifyInput {
+                        domain: "direct-path".into(),
+                        raw_value: None,
+                        endpoint_hosts: Some(vec!["100.1.2.3".into(), "192.168.bad".into()]),
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(malformed.normalized, "none");
     }
 
     #[test]
@@ -571,23 +610,32 @@ mod tests {
         let ttl_table = vec![
             CliHubTtlPolicyRow { token_kind: "empty".into(), mode: "default".into(), multiplier_ms: 86_400_000.0 },
             CliHubTtlPolicyRow { token_kind: "unlimited".into(), mode: "unlimited".into(), multiplier_ms: 0.0 },
+            CliHubTtlPolicyRow { token_kind: "ms".into(), mode: "duration".into(), multiplier_ms: 1.0 },
             CliHubTtlPolicyRow { token_kind: "s".into(), mode: "duration".into(), multiplier_ms: 1_000.0 },
+            CliHubTtlPolicyRow { token_kind: "m".into(), mode: "duration".into(), multiplier_ms: 60_000.0 },
             CliHubTtlPolicyRow { token_kind: "invalid".into(), mode: "invalid".into(), multiplier_ms: 0.0 },
         ];
-        let parse = |raw: Option<&str>| {
+        let parse = |raw: Option<&str>, default_unit_ms: Option<u64>| {
             cli_hub_ttl_parse_chips()
                 .run(
                     &DEFAULT_CLI_HUB_COLD_POLICY,
                     CliHubTtlParseRequest {
                         table: ttl_table.clone(),
-                        input: CliHubTtlParseInput { raw: raw.map(str::to_string) },
+                        input: CliHubTtlParseInput {
+                            raw: raw.map(str::to_string),
+                            default_unit_ms,
+                        },
                     },
                 )
                 .unwrap()
         };
-        assert_eq!(parse(Some("15s")).ttl_ms, Some(15_000.0));
-        assert_eq!(parse(Some(" NONE ")).mode, "unlimited");
-        assert_eq!(parse(Some("bad")).mode, "invalid");
+        assert_eq!(parse(Some("15s"), None).ttl_ms, Some(15_000.0));
+        assert_eq!(parse(Some("600ms"), None).ttl_ms, Some(600.0));
+        assert_eq!(parse(Some("30"), Some(60_000)).ttl_ms, Some(1_800_000.0));
+        assert_eq!(parse(Some("250"), Some(1)).ttl_ms, Some(250.0));
+        assert_eq!(parse(Some("30"), None).mode, "invalid");
+        assert_eq!(parse(Some(" NONE "), None).mode, "unlimited");
+        assert_eq!(parse(Some("bad"), None).mode, "invalid");
 
         let admitted = cli_hub_backend_admission_chips()
             .run(

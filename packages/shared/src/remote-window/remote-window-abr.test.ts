@@ -217,7 +217,7 @@ describe('remote-window-abr shared operators', () => {
     expect(routeBad.attribution).toBe('route-degraded');
 
     const netLoss = classifyLossAttribution({
-      currentBitrateBps: 2_000_000,
+      currentBitrateBps: 800_000,
       estimatedCeilingBps: 3_000_000,
       ewmaLossPct: 6,
       clampedLoss: 6,
