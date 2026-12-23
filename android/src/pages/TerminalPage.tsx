@@ -88,7 +88,6 @@ import {
   RemoteWindowDirectLaunchShield,
   useTerminalWorkspaceStageProjection,
 } from './TerminalWorkspaceStageProjection';
-import { WorkspaceFloatingWindowOverlay } from './WorkspaceFloatingWindowOverlay';
 
 export {
   NETWORK_BANNER_GRACE_MS,
@@ -224,6 +223,9 @@ function TerminalPageComponent({
   onWorkspaceSelect,
   onWorkspaceAdd,
   onAddWorkspaceContent,
+  floatingWindowActive = false,
+  onToggleFloatingWindow,
+  onDetachPaneToFloating,
 }: TerminalPageProps) {
   const isAndroid = Capacitor.getPlatform() === 'android';
   const effectiveTerminalShellSkin = useEffectiveTerminalShellSkin(terminalShellSkin);
@@ -952,76 +954,6 @@ handleRemoteWindowBodySubscriptionSuppressedChange(false);
   };
 
   const [visiblePreviewPaneIds, setVisiblePreviewPaneIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [floatingTarget, setFloatingTarget] = useState<{
-    workspaceId: string;
-    paneId: string;
-    title: string;
-    sourceAspect?: number;
-  } | null>(null);
-  const [floatingMinimizedToOrb, setFloatingMinimizedToOrb] = useState(false);
-  const pendingOrbRestoreRef = useRef<{ workspaceId: string; paneId: string } | null>(null);
-  const floatingPaneId = floatingTarget?.paneId ?? null;
-  const resolveActivePaneFloatingTarget = () => {
-    const activeEntry = stageEntriesRef.current.find((entry) => entry.pane.id === workspace.activePaneId)
-      ?? stageEntriesRef.current[0]
-      ?? null;
-    const targetPaneId = activeEntry?.pane.id ?? workspace.activePaneId;
-    const targetTitle = activeEntry?.title || activeEntry?.session?.title || targetPaneId;
-    return {
-      workspaceId: workspaceId || '',
-      paneId: targetPaneId,
-      title: targetTitle,
-      sourceAspect: activeEntry?.sourceAspect,
-    };
-  };
-  const stageEntriesRef = useRef<Array<{ pane: { id: string }; title?: string; session?: { title?: string } | null; sourceAspect?: number }>>([]);
-  const handleToggleFloatingWindow = () => {
-    setFloatingTarget((prev) => {
-      setFloatingMinimizedToOrb(false);
-      return prev ? null : resolveActivePaneFloatingTarget();
-    });
-  };
-  const handleMinimizeActiveToOrb = () => {
-    const currentWsId = workspaceId || '';
-    const sameActiveOrb = Boolean(
-      floatingMinimizedToOrb
-      && floatingTarget
-      && floatingTarget.workspaceId === currentWsId
-      && floatingTarget.paneId === workspace.activePaneId,
-    );
-    ((sameActiveOrb) ? (() => {
-      setFloatingTarget(null);
-      setFloatingMinimizedToOrb(false);
-    })() : (() => {
-      const nextTarget = resolveActivePaneFloatingTarget();
-      setFloatingTarget(nextTarget);
-      setFloatingMinimizedToOrb(true);
-      const neighborTab = workspaceTabs?.find((tab) => tab.id !== currentWsId) ?? null;
-      ((neighborTab && onWorkspaceSelect) ? (() => {
-        onWorkspaceSelect(neighborTab.id);
-      })() : undefined);
-    })());
-  };
-  const handleRestoreFromOrb = (targetPaneId: string) => {
-    const target = floatingTarget;
-    const targetWsId = target?.workspaceId ?? (workspaceId || '');
-    const paneToActivate = target?.paneId ?? targetPaneId;
-    setFloatingTarget(null);
-    setFloatingMinimizedToOrb(false);
-    ((targetWsId && targetWsId !== (workspaceId || '') && onWorkspaceSelect) ? (() => {
-      pendingOrbRestoreRef.current = { workspaceId: targetWsId, paneId: paneToActivate };
-      onWorkspaceSelect(targetWsId);
-    })() : (() => {
-      activatePaneAndSession(paneToActivate);
-    })());
-  };
-  useEffect(() => {
-    const pending = pendingOrbRestoreRef.current;
-    ((pending && pending.workspaceId === (workspaceId || '')) ? (() => {
-      pendingOrbRestoreRef.current = null;
-      activatePaneAndSession(pending.paneId);
-    })() : undefined);
-  }, [activatePaneAndSession, workspaceId]);
   const {
     quad,
     splitTree: adaptiveSplitTree,
@@ -1031,10 +963,9 @@ handleRemoteWindowBodySubscriptionSuppressedChange(false);
     onPreviewRailAdd,
     onPreviewRailReorder,
   } = useTerminalWorkspaceStageProjection({
-    floatingWindowActive: Boolean(floatingPaneId && !floatingMinimizedToOrb),
-    onToggleFloatingWindow: handleToggleFloatingWindow,
-    floatingOrbActive: Boolean(floatingTarget && floatingMinimizedToOrb),
-    onMinimizeToOrb: handleMinimizeActiveToOrb,
+    floatingWindowActive: Boolean(floatingWindowActive),
+    onToggleFloatingWindow,
+    onDetachPaneToFloating,
     workspace,
     workspaceId,
     workspaceLayout,
@@ -1300,56 +1231,6 @@ handleRemoteWindowBodySubscriptionSuppressedChange(false);
         terminalDialog={terminalDialog}
         onCloseTerminalDialog={() => setTerminalDialog(null)}
       />
-      {(() => {
-        stageEntriesRef.current = stageEntries;
-        const overlayEntries = stageEntries.map((entry) => ({
-          paneId: entry.pane.id,
-          title: entry.title || entry.session?.title || entry.pane.id,
-          sourceAspect: entry.sourceAspect,
-          renderPreview: entry.renderRailPreview,
-        }));
-        const hasLiveEntry = Boolean(floatingTarget && overlayEntries.some((entry) => entry.paneId === floatingTarget.paneId));
-        const shouldRenderOverlay = Boolean(floatingTarget && (floatingMinimizedToOrb || hasLiveEntry));
-        const effectiveEntries = hasLiveEntry || !floatingTarget
-          ? overlayEntries
-          : [
-              {
-                paneId: floatingTarget.paneId,
-                title: floatingTarget.title,
-                sourceAspect: floatingTarget.sourceAspect,
-              },
-              ...overlayEntries,
-            ];
-        return (shouldRenderOverlay && floatingTarget) ? (
-          <WorkspaceFloatingWindowOverlay
-            entries={effectiveEntries}
-            floatingPaneId={floatingTarget.paneId}
-            minimizedToOrb={floatingMinimizedToOrb}
-            viewportWidth={viewportWidth}
-            viewportHeight={currentLayoutViewportHeight}
-            onSelectFloatingPane={(paneId) => {
-              const matched = stageEntries.find((entry) => entry.pane.id === paneId);
-              setFloatingTarget({
-                workspaceId: workspaceId || '',
-                paneId,
-                title: matched?.title || matched?.session?.title || paneId,
-                sourceAspect: matched?.sourceAspect,
-              });
-            }}
-            onToggleMinimizedToOrb={setFloatingMinimizedToOrb}
-            onRestoreFromOrb={handleRestoreFromOrb}
-            onPromoteToMain={(paneId) => {
-              activatePaneAndSession(paneId);
-              setFloatingTarget(null);
-              setFloatingMinimizedToOrb(false);
-            }}
-            onCloseFloating={() => {
-              setFloatingTarget(null);
-              setFloatingMinimizedToOrb(false);
-            }}
-          />
-        ) : null;
-      })()}
     </div>
   );
 }

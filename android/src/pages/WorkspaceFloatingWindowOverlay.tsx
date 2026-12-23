@@ -1,28 +1,96 @@
 // @policy-table
+import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import ztermAppLogoUrl from '../../../assets/logo.png';
 
+export type BusinessFloatingMode = 'closed' | 'window' | 'expanded' | 'orb';
+export type BusinessFloatingOpenMode = 'window' | 'expanded';
+export type BusinessFloatingEvent =
+  | 'detach'
+  | 'detach-orb'
+  | 'expand'
+  | 'shrink-window'
+  | 'minimize-orb'
+  | 'tap-orb'
+  | 'switch-source'
+  | 'close';
+
+export interface BusinessFloatingTransitionRow {
+  readonly mode: BusinessFloatingMode | null;
+  readonly event: BusinessFloatingEvent | null;
+  readonly lastOpenMode: BusinessFloatingOpenMode | null;
+  readonly nextMode: BusinessFloatingMode | 'keep';
+  readonly nextLastOpenMode: BusinessFloatingOpenMode | 'keep';
+  readonly clearTarget: boolean;
+}
+
+// @table:decisions module=workspace_floating_window object=BusinessFloatingWindowFsm
+export const BUSINESS_FLOATING_WINDOW_TRANSITIONS: readonly BusinessFloatingTransitionRow[] = Object.freeze([
+  { mode: 'closed', event: 'detach', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
+  { mode: 'closed', event: 'detach-orb', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'window', clearTarget: false },
+  { mode: 'window', event: 'expand', lastOpenMode: null, nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
+  { mode: 'window', event: 'minimize-orb', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'window', clearTarget: false },
+  { mode: 'window', event: 'switch-source', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
+  { mode: 'window', event: 'close', lastOpenMode: null, nextMode: 'closed', nextLastOpenMode: 'window', clearTarget: true },
+  { mode: 'expanded', event: 'shrink-window', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
+  { mode: 'expanded', event: 'minimize-orb', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'expanded', clearTarget: false },
+  { mode: 'expanded', event: 'switch-source', lastOpenMode: null, nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
+  { mode: 'expanded', event: 'close', lastOpenMode: null, nextMode: 'closed', nextLastOpenMode: 'window', clearTarget: true },
+  { mode: 'orb', event: 'tap-orb', lastOpenMode: 'expanded', nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
+  { mode: 'orb', event: 'tap-orb', lastOpenMode: 'window', nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
+  { mode: 'orb', event: 'expand', lastOpenMode: null, nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
+  { mode: 'orb', event: 'shrink-window', lastOpenMode: null, nextMode: 'window', nextLastOpenMode: 'window', clearTarget: false },
+  { mode: 'orb', event: 'switch-source', lastOpenMode: null, nextMode: 'orb', nextLastOpenMode: 'keep', clearTarget: false },
+  { mode: 'orb', event: 'close', lastOpenMode: null, nextMode: 'closed', nextLastOpenMode: 'window', clearTarget: true },
+  { mode: null, event: null, lastOpenMode: null, nextMode: 'keep', nextLastOpenMode: 'keep', clearTarget: false },
+]);
+
+export interface BusinessFloatingWindowFsmState {
+  readonly mode: BusinessFloatingMode;
+  readonly lastOpenMode: BusinessFloatingOpenMode;
+}
+
+export interface BusinessFloatingWindowFsmResult extends BusinessFloatingWindowFsmState {
+  readonly clearTarget: boolean;
+}
+
+export function reduceBusinessFloatingWindowMode(
+  state: BusinessFloatingWindowFsmState,
+  event: BusinessFloatingEvent,
+  table: readonly BusinessFloatingTransitionRow[] = BUSINESS_FLOATING_WINDOW_TRANSITIONS,
+): BusinessFloatingWindowFsmResult {
+  const row = decideWorkspaceOrdered(table, {
+    mode: state.mode,
+    event,
+    lastOpenMode: state.lastOpenMode,
+  });
+  return {
+    mode: row.nextMode === 'keep' ? state.mode : row.nextMode,
+    lastOpenMode: row.nextLastOpenMode === 'keep' ? state.lastOpenMode : row.nextLastOpenMode,
+    clearTarget: row.clearTarget,
+  };
+}
+
 export interface WorkspaceFloatingWindowEntry {
+  readonly key: string;
+  readonly workspaceId: string;
   readonly paneId: string;
   readonly title: string;
   readonly sourceAspect?: number;
-  readonly renderPreview?: () => ReactNode;
 }
 
 export interface WorkspaceFloatingWindowOverlayProps {
   readonly entries: readonly WorkspaceFloatingWindowEntry[];
-  readonly floatingPaneId: string;
-  readonly minimizedToOrb: boolean;
+  readonly activeKey: string;
+  readonly mode: Exclude<BusinessFloatingMode, 'closed'>;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
-  readonly onSelectFloatingPane: (paneId: string) => void;
-  readonly onToggleMinimizedToOrb: (orb: boolean) => void;
-  readonly onRestoreFromOrb?: (paneId: string) => void;
-  readonly onPromoteToMain: (paneId: string) => void;
-  readonly onCloseFloating: () => void;
+  readonly onSelectSource: (key: string) => void;
+  readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
+  readonly streamContent?: ReactNode;
 }
 
-const FLOATING_HEADER_HEIGHT_PX = 34;
+const FLOATING_HEADER_HEIGHT_PX = 36;
 const FLOATING_ORB_SIZE_PX = 52;
 const FLOATING_MIN_WIDTH_PX = 168;
 
@@ -50,17 +118,15 @@ function clampRectIntoViewport(
 
 export function WorkspaceFloatingWindowOverlay({
   entries,
-  floatingPaneId,
-  minimizedToOrb,
+  activeKey,
+  mode,
   viewportWidth,
   viewportHeight,
-  onSelectFloatingPane,
-  onToggleMinimizedToOrb,
-  onRestoreFromOrb,
-  onPromoteToMain,
-  onCloseFloating,
+  onSelectSource,
+  onDispatchEvent,
+  streamContent,
 }: WorkspaceFloatingWindowOverlayProps) {
-  const activeEntry = entries.find((entry) => entry.paneId === floatingPaneId) ?? entries[0] ?? null;
+  const activeEntry = entries.find((entry) => entry.key === activeKey) ?? entries[0] ?? null;
   const safeVw = Math.max(320, viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
   const safeVh = Math.max(320, viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
   const maxFloatWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.78));
@@ -123,268 +189,328 @@ export function WorkspaceFloatingWindowOverlay({
       const moved = drag.moved || Math.hypot(dx, dy) > 6;
       dragStateRef.current = { ...drag, moved };
       drag.kind === 'resize-box'
-        ? setBoxWidth(Math.min(maxFloatWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(drag.originWidth + dx))))
+        ? setBoxWidth(Math.min(maxFloatWidth, Math.max(FLOATING_MIN_WIDTH_PX, drag.originWidth + dx)))
         : drag.kind === 'move-orb'
           ? setOrbPos(clampRectIntoViewport(drag.originX + dx, drag.originY + dy, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, safeVh))
           : setBoxPos(clampRectIntoViewport(drag.originX + dx, drag.originY + dy, clampedWidth, totalHeight, safeVw, safeVh));
     })();
   };
 
-  const endDrag = (event: ReactPointerEvent<HTMLElement>, onTapOrb?: () => void) => {
+  const endDrag = (event: ReactPointerEvent<HTMLElement>, onTap?: () => void) => {
     const drag = dragStateRef.current;
-    return (!drag || drag.pointerId !== event.pointerId) ? undefined : (() => {
-      event.stopPropagation();
-      dragStateRef.current = null;
-      (!drag.moved && onTapOrb ? onTapOrb() : undefined);
-    })();
+    dragStateRef.current = null;
+    event.stopPropagation();
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    return (drag && !drag.moved && onTap) ? onTap() : undefined;
   };
 
-  return (!activeEntry) ? null : minimizedToOrb ? (
-    <button
-      type="button"
-      data-testid="workspace-floating-orb"
-      aria-label="恢复悬浮窗"
-      title={`点击展开回到 ${activeEntry.title}`}
-      onPointerDown={(e) => beginDrag('move-orb', e)}
-      onPointerMove={handlePointerMove}
-      onPointerUp={(e) => endDrag(e, () => (
-        onRestoreFromOrb
-          ? onRestoreFromOrb(activeEntry.paneId)
-          : onToggleMinimizedToOrb(false)
-      ))}
-      onPointerCancel={() => { dragStateRef.current = null; }}
-      style={{
-        position: 'fixed',
-        left: clampedOrbPos.x,
-        top: clampedOrbPos.y,
-        zIndex: 75,
-        border: 'none',
-        background: 'transparent',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 3,
-        padding: 0,
-        touchAction: 'none',
-        cursor: 'pointer',
-      }}
-    >
-      <span
-        style={{
-          width: FLOATING_ORB_SIZE_PX,
-          height: FLOATING_ORB_SIZE_PX,
-          borderRadius: 999,
-          border: '1.5px solid rgba(255, 255, 255, 0.28)',
-          background: 'rgba(15, 23, 42, 0.85)',
-          boxShadow: '0 10px 24px rgba(0, 0, 0, 0.48)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-        }}
-      >
-        <img
-          src={ztermAppLogoUrl}
-          alt="ZTerm"
-          draggable={false}
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            borderRadius: 999,
-            display: 'block',
-            pointerEvents: 'none',
-          }}
-        />
-      </span>
-      <span
-        data-testid="workspace-floating-orb-label"
-        style={{
-          maxWidth: 88,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          fontSize: 10,
-          lineHeight: '14px',
-          padding: '1px 6px',
-          borderRadius: 999,
-          background: 'rgba(15, 23, 42, 0.88)',
-          color: '#f8fafc',
-          border: '1px solid rgba(255, 255, 255, 0.18)',
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
-          pointerEvents: 'none',
-        }}
-      >
-        {activeEntry.title}
-      </span>
-    </button>
-  ) : (
-    <section
-      data-testid="workspace-floating-window"
-      data-floating-pane-id={activeEntry.paneId}
-      data-floating-aspect={aspect.toFixed(4)}
-      aria-label={`悬浮窗口 ${activeEntry.title}`}
-      style={{
-        position: 'fixed',
-        left: clampedBoxPos.x,
-        top: clampedBoxPos.y,
-        width: clampedWidth,
-        height: totalHeight,
-        zIndex: 75,
-        borderRadius: 12,
-        overflow: 'hidden',
-        border: '1px solid rgba(148, 163, 184, 0.42)',
-        background: '#0f172a',
-        boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
-      <header
-        data-testid="workspace-floating-header"
-        onPointerDown={(e) => beginDrag('move-box', e)}
-        onPointerMove={handlePointerMove}
-        onPointerUp={(e) => endDrag(e)}
-        onPointerCancel={() => { dragStateRef.current = null; }}
-        style={{
-          height: FLOATING_HEADER_HEIGHT_PX,
-          minHeight: FLOATING_HEADER_HEIGHT_PX,
-          padding: '0 6px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          background: 'rgba(15, 23, 42, 0.96)',
-          borderBottom: '1px solid rgba(148, 163, 184, 0.25)',
-          color: '#f1f5f9',
-          touchAction: 'none',
-        }}
-      >
-        <select
-          data-testid="workspace-floating-source-switcher"
-          aria-label="切换悬浮窗目标"
-          value={activeEntry.paneId}
-          onPointerDown={(e) => e.stopPropagation()}
-          onChange={(e) => onSelectFloatingPane(e.target.value)}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            height: 24,
-            borderRadius: 6,
-            border: '1px solid rgba(148, 163, 184, 0.3)',
-            background: '#1e293b',
-            color: '#f8fafc',
-            fontSize: 11,
-            padding: '0 4px',
-          }}
-        >
-          {entries.map((entry) => (
-            <option key={entry.paneId} value={entry.paneId}>
-              {entry.title}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          data-testid="workspace-floating-minimize-orb"
-          aria-label="缩小为悬浮球"
-          title="缩小为悬浮小球"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => onToggleMinimizedToOrb(true)}
-          style={{
-            height: 24,
-            padding: '0 6px',
-            borderRadius: 6,
-            border: '1px solid rgba(148, 163, 184, 0.3)',
-            background: '#1e293b',
-            color: '#e2e8f0',
-            fontSize: 10,
-            flexShrink: 0,
-          }}
-        >
-          缩球
-        </button>
-        <button
-          type="button"
-          data-testid="workspace-floating-promote"
-          aria-label="切回主屏"
-          title="在主屏显示该窗口并关闭浮窗"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => onPromoteToMain(activeEntry.paneId)}
-          style={{
-            height: 24,
-            padding: '0 6px',
-            borderRadius: 6,
-            border: '1px solid rgba(56, 189, 248, 0.45)',
-            background: 'rgba(14, 165, 233, 0.2)',
-            color: '#bae6fd',
-            fontSize: 10,
-            flexShrink: 0,
-          }}
-        >
-          主屏
-        </button>
-        <button
-          type="button"
-          data-testid="workspace-floating-close"
-          aria-label="关闭悬浮窗"
-          title="关闭悬浮窗"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={onCloseFloating}
-          style={{
-            width: 24,
-            height: 24,
-            padding: 0,
-            borderRadius: 6,
-            border: '1px solid rgba(148, 163, 184, 0.3)',
-            background: '#1e293b',
-            color: '#cbd5e1',
-            fontSize: 13,
-            lineHeight: 1,
-            flexShrink: 0,
-          }}
-        >
-          ×
-        </button>
-      </header>
-      <div
-        data-testid="workspace-floating-body"
-        style={{
-          position: 'relative',
-          flex: 1,
-          minHeight: 0,
-          width: '100%',
+  const isOrb = mode === 'orb';
+  const isExpanded = mode === 'expanded';
+  const headerButtonBase = {
+    height: 26,
+    padding: '0 8px',
+    borderRadius: 6,
+    border: '1px solid rgba(148, 163, 184, 0.3)',
+    background: '#1e293b',
+    color: '#e2e8f0',
+    fontSize: 11,
+    flexShrink: 0,
+    cursor: 'pointer',
+  } as const;
+
+  const sectionStyle = isOrb
+    ? {
+        position: 'fixed' as const,
+        left: -9999,
+        top: -9999,
+        width: 1,
+        height: 1,
+        opacity: 0,
+        pointerEvents: 'none' as const,
+        overflow: 'hidden' as const,
+        zIndex: -1,
+      }
+    : isExpanded
+      ? {
+          position: 'fixed' as const,
+          inset: 0,
+          width: '100vw',
+          height: '100dvh',
+          zIndex: 85,
+          borderRadius: 0,
+          overflow: 'hidden' as const,
           background: '#020617',
-          overflow: 'hidden',
           display: 'flex',
-          alignItems: 'stretch',
-          justifyContent: 'stretch',
-        }}
-      >
-        {activeEntry.renderPreview ? activeEntry.renderPreview() : (
-          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 12 }}>
-            {activeEntry.title}
-          </div>
-        )}
-        <div
-          data-testid="workspace-floating-resize-handle"
-          role="separator"
-          aria-label="调整悬浮窗大小"
-          onPointerDown={(e) => beginDrag('resize-box', e)}
+          flexDirection: 'column' as const,
+          paddingTop: 'max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px))',
+          boxSizing: 'border-box' as const,
+        }
+      : {
+          position: 'fixed' as const,
+          left: clampedBoxPos.x,
+          top: clampedBoxPos.y,
+          width: clampedWidth,
+          height: totalHeight,
+          zIndex: 85,
+          borderRadius: 12,
+          overflow: 'hidden' as const,
+          background: '#0f172a',
+          border: '1px solid rgba(148, 163, 184, 0.35)',
+          boxShadow: '0 18px 42px rgba(0, 0, 0, 0.55)',
+          display: 'flex',
+          flexDirection: 'column' as const,
+        };
+
+  return !activeEntry ? null : (
+    <>
+      {isOrb ? (
+        <button
+          type="button"
+          data-testid="workspace-floating-orb"
+          aria-label={`展开浮窗 ${activeEntry.title}`}
+          title={`点击展开浮窗：${activeEntry.title}（拖动可移动）`}
+          onPointerDown={(e) => beginDrag('move-orb', e)}
           onPointerMove={handlePointerMove}
-          onPointerUp={(e) => endDrag(e)}
+          onPointerUp={(e) => endDrag(e, () => onDispatchEvent('tap-orb'))}
           onPointerCancel={() => { dragStateRef.current = null; }}
           style={{
-            position: 'absolute',
-            right: 0,
-            bottom: 0,
-            width: 22,
-            height: 22,
-            cursor: 'nwse-resize',
+            position: 'fixed',
+            left: clampedOrbPos.x,
+            top: clampedOrbPos.y,
+            zIndex: 90,
+            border: 'none',
+            background: 'transparent',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 3,
+            padding: 0,
             touchAction: 'none',
-            background: 'linear-gradient(135deg, transparent 50%, rgba(56, 189, 248, 0.72) 50%)',
+            cursor: 'pointer',
           }}
-        />
-      </div>
-    </section>
+        >
+          <span
+            style={{
+              width: FLOATING_ORB_SIZE_PX,
+              height: FLOATING_ORB_SIZE_PX,
+              borderRadius: 999,
+              border: '1.5px solid rgba(255, 255, 255, 0.28)',
+              background: 'rgba(15, 23, 42, 0.85)',
+              boxShadow: '0 10px 24px rgba(0, 0, 0, 0.48)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            }}
+          >
+            <img
+              src={ztermAppLogoUrl}
+              alt="ZTerm"
+              draggable={false}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                borderRadius: 999,
+                display: 'block',
+                pointerEvents: 'none',
+              }}
+            />
+          </span>
+          <span
+            data-testid="workspace-floating-orb-label"
+            style={{
+              maxWidth: 88,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              fontSize: 10,
+              lineHeight: '14px',
+              padding: '1px 6px',
+              borderRadius: 999,
+              background: 'rgba(15, 23, 42, 0.88)',
+              color: '#f8fafc',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
+              pointerEvents: 'none',
+            }}
+          >
+            {activeEntry.title}
+          </span>
+        </button>
+      ) : null}
+
+      <section
+        data-testid="workspace-floating-window"
+        data-floating-mode={mode}
+        aria-label={`业务浮窗 ${activeEntry.title}`}
+        aria-hidden={isOrb || undefined}
+        style={sectionStyle}
+      >
+        <header
+          data-testid="workspace-floating-header"
+          onPointerDown={isExpanded || isOrb ? undefined : (e) => beginDrag('move-box', e)}
+          onPointerMove={isExpanded || isOrb ? undefined : handlePointerMove}
+          onPointerUp={isExpanded || isOrb ? undefined : (e) => endDrag(e)}
+          onPointerCancel={isExpanded || isOrb ? undefined : () => { dragStateRef.current = null; }}
+          style={{
+            height: FLOATING_HEADER_HEIGHT_PX,
+            minHeight: FLOATING_HEADER_HEIGHT_PX,
+            padding: '0 6px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            background: 'rgba(15, 23, 42, 0.96)',
+            borderBottom: '1px solid rgba(148, 163, 184, 0.25)',
+            color: '#f1f5f9',
+            touchAction: isExpanded ? 'auto' : 'none',
+          }}
+        >
+          <select
+            data-testid="workspace-floating-source-switcher"
+            aria-label="切换悬浮窗目标"
+            value={activeEntry.key}
+            onPointerDown={(e) => e.stopPropagation()}
+            onChange={(e) => onSelectSource(e.target.value)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              height: 26,
+              borderRadius: 6,
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              background: '#1e293b',
+              color: '#f8fafc',
+              fontSize: 11,
+              padding: '0 4px',
+            }}
+          >
+            {entries.map((entry) => (
+              <option key={entry.key} value={entry.key}>
+                {entry.title}
+              </option>
+            ))}
+          </select>
+          {isExpanded ? (
+            <button
+              type="button"
+              data-testid="workspace-floating-shrink-window"
+              aria-label="切换为浮窗"
+              title="切换为悬浮窗"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onDispatchEvent('shrink-window')}
+              style={{
+                ...headerButtonBase,
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                background: 'rgba(14, 165, 233, 0.2)',
+                color: '#bae6fd',
+              }}
+            >
+              浮窗
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="workspace-floating-expand"
+              aria-label="放大浮窗"
+              title="放大浮窗（保持独立浮窗）"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => onDispatchEvent('expand')}
+              style={{
+                ...headerButtonBase,
+                border: '1px solid rgba(56, 189, 248, 0.45)',
+                background: 'rgba(14, 165, 233, 0.2)',
+                color: '#bae6fd',
+              }}
+            >
+              放大
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="workspace-floating-minimize-orb"
+            aria-label="缩小为悬浮球"
+            title="缩小为悬浮球"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onDispatchEvent('minimize-orb')}
+            style={headerButtonBase}
+          >
+            缩球
+          </button>
+          <button
+            type="button"
+            data-testid="workspace-floating-close"
+            aria-label="关闭悬浮窗"
+            title="关闭悬浮窗并归还组合"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onDispatchEvent('close')}
+            style={{
+              ...headerButtonBase,
+              width: 26,
+              padding: 0,
+              fontSize: 14,
+              lineHeight: 1,
+              color: '#cbd5e1',
+            }}
+          >
+            ×
+          </button>
+        </header>
+        <div
+          data-testid="workspace-floating-body"
+          style={{
+            position: 'relative',
+            flex: 1,
+            minHeight: 0,
+            width: '100%',
+            background: '#020617',
+            overflow: 'hidden',
+            display: 'flex',
+            alignItems: 'stretch',
+            justifyContent: 'stretch',
+          }}
+        >
+          <div
+            data-testid="workspace-floating-persistent-surface"
+            style={{
+              position: 'relative',
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              display: 'flex',
+              alignItems: 'stretch',
+              justifyContent: 'stretch',
+              overflow: 'hidden',
+            }}
+          >
+            {streamContent ?? (
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 12 }}>
+                {activeEntry.title}
+              </div>
+            )}
+          </div>
+          {!isExpanded && !isOrb ? (
+            <div
+              data-testid="workspace-floating-resize-handle"
+              role="separator"
+              aria-label="调整悬浮窗大小"
+              onPointerDown={(e) => beginDrag('resize-box', e)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={(e) => endDrag(e)}
+              onPointerCancel={() => { dragStateRef.current = null; }}
+              style={{
+                position: 'absolute',
+                right: 0,
+                bottom: 0,
+                width: 22,
+                height: 22,
+                cursor: 'nwse-resize',
+                touchAction: 'none',
+                background: 'linear-gradient(135deg, transparent 50%, rgba(56, 189, 248, 0.72) 50%)',
+              }}
+            />
+          ) : null}
+        </div>
+      </section>
+    </>
   );
 }

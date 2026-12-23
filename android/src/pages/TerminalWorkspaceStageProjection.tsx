@@ -153,8 +153,7 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly reportStreamSurface: SharedRemoteWindowSlotProps['onPipSurfaceChange'];
   readonly floatingWindowActive?: boolean;
   readonly onToggleFloatingWindow?: () => void;
-  readonly floatingOrbActive?: boolean;
-  readonly onMinimizeToOrb?: () => void;
+  readonly onDetachPaneToFloating?: (paneId: string) => void;
 }
 
 export function useTerminalWorkspaceStageProjection({
@@ -210,8 +209,7 @@ export function useTerminalWorkspaceStageProjection({
   reportStreamSurface,
   floatingWindowActive = false,
   onToggleFloatingWindow,
-  floatingOrbActive = false,
-  onMinimizeToOrb,
+  onDetachPaneToFloating,
 }: UseTerminalWorkspaceStageProjectionOptions) {
   const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [paneAspects, setPaneAspects] = useState<Record<string, number>>({});
@@ -334,8 +332,6 @@ export function useTerminalWorkspaceStageProjection({
         onToggleNetworkHud={() => writeSharedNetworkHudOpen(!networkHudOpen)}
         floatingWindowActive={floatingWindowActive}
         onToggleFloatingWindow={onToggleFloatingWindow}
-        floatingOrbActive={floatingOrbActive}
-        onMinimizeToOrb={onMinimizeToOrb}
         actions={
           <>
             <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>
@@ -391,6 +387,18 @@ const actions = (
                   <MinimalIcon name={direction === 'right' ? 'split-vertical' : 'split-horizontal'} size={15} />
                 </button>
               ))}
+            {onDetachPaneToFloating && !(quad && focused) && (
+              <button
+                type="button"
+                data-testid={`pane-detach-floating-${pane.id}`}
+                aria-label={`将面板 ${entry.paneIndex + 1} 独立为浮窗`}
+                title="独立为浮窗 / 悬浮球"
+                style={{ fontSize: 11, fontWeight: 600 }}
+                onClick={() => onDetachPaneToFloating(pane.id)}
+              >
+                浮
+              </button>
+            )}
             {splitVisible && !(quad && focused) && (
               <button
                 type="button"
@@ -423,7 +431,7 @@ return (session) ? (() => {
             ...entry,
             title: label,
             sourceAspect: 1.33,
-            railActions: splitVisible ? (
+            railActions: (splitVisible || onDetachPaneToFloating) ? (
               <div
                 className="workspace-pane-actions"
                 role="toolbar"
@@ -434,13 +442,27 @@ return (session) ? (() => {
                 }}
                 onClick={(event) => event.stopPropagation()}
               >
-                <button
-                  type="button"
-                  aria-label={`关闭面板 ${entry.paneIndex + 1}`}
-                  onClick={() => closePane(pane.id)}
-                >
-                  ×
-                </button>
+                {onDetachPaneToFloating && (
+                  <button
+                    type="button"
+                    data-testid={`pane-detach-floating-${pane.id}`}
+                    aria-label={`将${label}独立为浮窗`}
+                    title="独立为浮窗 / 悬浮球"
+                    style={{ fontSize: 11, fontWeight: 600 }}
+                    onClick={() => onDetachPaneToFloating(pane.id)}
+                  >
+                    浮
+                  </button>
+                )}
+                {splitVisible && (
+                  <button
+                    type="button"
+                    aria-label={`关闭面板 ${entry.paneIndex + 1}`}
+                    onClick={() => closePane(pane.id)}
+                  >
+                    ×
+                  </button>
+                )}
               </div>
             ) : undefined,
             actions: promote ? <>{actions}{promote}</> : actions,
@@ -472,7 +494,7 @@ const sameHostStreamCount = stream && !/^(?:app-window:0:display:|display:)/.tes
           : 0;
 const canToggleSolo = Boolean(onWorkspaceLayoutChange && stream && sameHostStreamCount >= 2);
 const isSoloStream = stream?.streamIsolation === 'solo';
-const railCloseAction = splitVisible ? (
+const railCloseAction = (splitVisible || (onDetachPaneToFloating && stream)) ? (
           <div
             className="workspace-pane-actions"
             role="toolbar"
@@ -483,13 +505,27 @@ const railCloseAction = splitVisible ? (
             }}
             onClick={(event) => event.stopPropagation()}
           >
-            <button
-              type="button"
-              aria-label={`关闭面板 ${entry.paneIndex + 1}`}
-              onClick={() => closePane(pane.id)}
-            >
-              ×
-            </button>
+            {onDetachPaneToFloating && stream && (
+              <button
+                type="button"
+                data-testid={`pane-detach-floating-${pane.id}`}
+                aria-label={`将${appLabel}独立为浮窗`}
+                title="独立为浮窗 / 悬浮球"
+                style={{ fontSize: 11, fontWeight: 600 }}
+                onClick={() => onDetachPaneToFloating(pane.id)}
+              >
+                浮
+              </button>
+            )}
+            {splitVisible && (
+              <button
+                type="button"
+                aria-label={`关闭面板 ${entry.paneIndex + 1}`}
+                onClick={() => closePane(pane.id)}
+              >
+                ×
+              </button>
+            )}
           </div>
         ) : undefined;
 const renderActiveStreamRailPreview = stream && focused && !single
