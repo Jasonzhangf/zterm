@@ -137,20 +137,16 @@ test('keeps developer-machine-only gates out of the CI profile', () => {
 
   assert.ok(LOCAL_ONLY_GATE_SCRIPTS.includes('test:terminal:regression:core'));
 
-  // The relay smoke needs a live relay and real tmux; it must stay local.
+  // The removed legacy TS relay smoke must not remain in any gate profile.
   assert.ok(
-    !ciCommands.some((invokedCommand) => invokedCommand.includes('traversal-relay-local-smoke.ts')),
-    'CI profile must not run the relay smoke',
-  );
-  assert.ok(
-    prebuildCommands.some((invokedCommand) => invokedCommand.includes('traversal-relay-local-smoke.ts')),
-    'local prebuild profile must still run the relay smoke',
+    !prebuildCommands.some((invokedCommand) => invokedCommand.includes('traversal-relay-local-smoke.ts')),
+    'legacy TS relay smoke must not remain a prebuild gate',
   );
 
   // The contracts gate expands into its own vitest command, so assert on the
   // expanded command rather than the script filename.
   const contractsCommand = prebuildCommands.find((invokedCommand) =>
-    invokedCommand.includes('src/server/terminal-mirror-runtime.backpressure.test.ts'));
+    invokedCommand.includes('src/contexts/SessionContext.ws-refresh.test.tsx'));
   assert.ok(contractsCommand, 'local prebuild profile must still run the terminal contracts suite');
   assert.ok(
     !ciCommands.includes(contractsCommand),

@@ -898,7 +898,6 @@
         "src/lib/relay-account-directory.test.ts",
         "src/lib/traversal-relay-client.ts",
         "src/lib/traversal-relay-client.test.ts",
-        "scripts/traversal-relay-local-smoke.ts",
         "scripts/prepare-relay-server-npm-package.mjs",
         "scripts/prepare-relay-server-npm-package.test.mjs",
         "scripts/verify-relay-server-package.mjs",
@@ -920,7 +919,6 @@
         "src/traversal-relay/relay-server-release-package.test.ts",
         "src/lib/relay-account-directory.test.ts",
         "src/lib/traversal-relay-client.test.ts",
-        "scripts/traversal-relay-local-smoke.ts",
         "src/lib/traversal/socket.test.ts"
       ],
       "truth_sources": [
@@ -1220,7 +1218,6 @@
         "scripts/collect-runtime-audit.ts",
         "scripts/analyze-runtime-debug.ts",
         "scripts/terminal-real-device-evidence.ts",
-        "scripts/traversal-relay-local-smoke.ts",
         "scripts/daemon-mirror-close-loop.ts",
         "scripts/weak-network-byte-proxy.ts",
         "scripts/terminal-performance-probe.ts",
