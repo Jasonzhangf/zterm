@@ -1,5 +1,9 @@
 pub use crate::windows_key_injection_policy::*;
 
+use pipeline_runtime::operators::lut;
+
+// @table:decisions object=WindowsScancode module=zterm_input
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowsScancodeSpec {
     pub code: &'static str,
@@ -121,50 +125,99 @@ pub const WINDOWS_DOM_CODE_SCANCODES: &[WindowsScancodeSpec] = &[
     WindowsScancodeSpec { code: "ContextMenu", vk: 0x5D, scan: 0x5D, extended: true },
 ];
 
+const WINDOWS_KEY_FALLBACK_CODES: &[(&str, &str)] = &[
+    ("Enter", "Enter"),
+    ("Tab", "Tab"),
+    ("Backspace", "Backspace"),
+    ("Delete", "Delete"),
+    ("Escape", "Escape"),
+    ("ArrowLeft", "ArrowLeft"),
+    ("ArrowUp", "ArrowUp"),
+    ("ArrowRight", "ArrowRight"),
+    ("ArrowDown", "ArrowDown"),
+    (" ", "Space"),
+    ("Shift", "ShiftLeft"),
+    ("Control", "ControlLeft"),
+    ("Alt", "AltLeft"),
+    ("Meta", "MetaLeft"),
+    ("A", "KeyA"),
+    ("a", "KeyA"),
+    ("B", "KeyB"),
+    ("b", "KeyB"),
+    ("C", "KeyC"),
+    ("c", "KeyC"),
+    ("D", "KeyD"),
+    ("d", "KeyD"),
+    ("E", "KeyE"),
+    ("e", "KeyE"),
+    ("F", "KeyF"),
+    ("f", "KeyF"),
+    ("G", "KeyG"),
+    ("g", "KeyG"),
+    ("H", "KeyH"),
+    ("h", "KeyH"),
+    ("I", "KeyI"),
+    ("i", "KeyI"),
+    ("J", "KeyJ"),
+    ("j", "KeyJ"),
+    ("K", "KeyK"),
+    ("k", "KeyK"),
+    ("L", "KeyL"),
+    ("l", "KeyL"),
+    ("M", "KeyM"),
+    ("m", "KeyM"),
+    ("N", "KeyN"),
+    ("n", "KeyN"),
+    ("O", "KeyO"),
+    ("o", "KeyO"),
+    ("P", "KeyP"),
+    ("p", "KeyP"),
+    ("Q", "KeyQ"),
+    ("q", "KeyQ"),
+    ("R", "KeyR"),
+    ("r", "KeyR"),
+    ("S", "KeyS"),
+    ("s", "KeyS"),
+    ("T", "KeyT"),
+    ("t", "KeyT"),
+    ("U", "KeyU"),
+    ("u", "KeyU"),
+    ("V", "KeyV"),
+    ("v", "KeyV"),
+    ("W", "KeyW"),
+    ("w", "KeyW"),
+    ("X", "KeyX"),
+    ("x", "KeyX"),
+    ("Y", "KeyY"),
+    ("y", "KeyY"),
+    ("Z", "KeyZ"),
+    ("z", "KeyZ"),
+    ("1", "Digit1"),
+    ("2", "Digit2"),
+    ("3", "Digit3"),
+    ("4", "Digit4"),
+    ("5", "Digit5"),
+    ("6", "Digit6"),
+    ("7", "Digit7"),
+    ("8", "Digit8"),
+    ("9", "Digit9"),
+    ("0", "Digit0"),
+];
+
+fn lookup_scancode(code: &str) -> Option<WindowsScancodeSpec> {
+    lut::lookup_unique(WINDOWS_DOM_CODE_SCANCODES, |entry| entry.code == code)
+        .ok()
+        .copied()
+}
+
 pub fn dom_code_to_windows_scancode(code: &str, key: &str) -> Option<(u16, u16, bool)> {
-    if let Some(found) = WINDOWS_DOM_CODE_SCANCODES.iter().find(|entry| entry.code == code) {
-        return Some((found.vk, found.scan, found.extended));
-    }
-    let fallback_code = match key {
-        "Enter" => "Enter",
-        "Tab" => "Tab",
-        "Backspace" => "Backspace",
-        "Delete" => "Delete",
-        "Escape" => "Escape",
-        "ArrowLeft" => "ArrowLeft",
-        "ArrowUp" => "ArrowUp",
-        "ArrowRight" => "ArrowRight",
-        "ArrowDown" => "ArrowDown",
-        " " => "Space",
-        "Shift" => "ShiftLeft",
-        "Control" => "ControlLeft",
-        "Alt" => "AltLeft",
-        "Meta" => "MetaLeft",
-        k if k.len() == 1 => {
-            let b = k.as_bytes()[0];
-            if b.is_ascii_alphabetic() {
-                let upper = b.to_ascii_uppercase();
-                let target = format!("Key{}", upper as char);
-                return WINDOWS_DOM_CODE_SCANCODES
-                    .iter()
-                    .find(|entry| entry.code == target)
-                    .map(|entry| (entry.vk, entry.scan, entry.extended));
-            }
-            if b.is_ascii_digit() {
-                let target = format!("Digit{}", b as char);
-                return WINDOWS_DOM_CODE_SCANCODES
-                    .iter()
-                    .find(|entry| entry.code == target)
-                    .map(|entry| (entry.vk, entry.scan, entry.extended));
-            }
-            return None;
-        }
-        _ => return None,
-    };
-    WINDOWS_DOM_CODE_SCANCODES
-        .iter()
-        .find(|entry| entry.code == fallback_code)
-        .map(|entry| (entry.vk, entry.scan, entry.extended))
+    let direct = lookup_scancode(code);
+    let fallback = lut::lookup_value(WINDOWS_KEY_FALLBACK_CODES, &key)
+        .ok()
+        .flatten()
+        .and_then(lookup_scancode);
+    let spec = [direct, fallback][direct.is_none() as usize]?;
+    Some((spec.vk, spec.scan, spec.extended))
 }
 
 #[cfg(test)]
@@ -181,6 +234,10 @@ mod tests {
         assert_eq!(dom_code_to_windows_scancode("ArrowUp", "ArrowUp"), Some((0x26, 0x48, true)));
         assert_eq!(dom_code_to_windows_scancode("ControlRight", "Control"), Some((0xA3, 0x1D, true)));
         assert_eq!(dom_code_to_windows_scancode("", "w"), Some((b'W' as u16, 0x11, false)));
+        assert_eq!(dom_code_to_windows_scancode("", "W"), Some((b'W' as u16, 0x11, false)));
+        assert_eq!(dom_code_to_windows_scancode("", "5"), Some(b'5' as u16).map(|vk| (vk, 0x06, false)));
+        assert_eq!(dom_code_to_windows_scancode("", "!"), None);
+        assert_eq!(dom_code_to_windows_scancode("", "Unknown"), None);
     }
 
     #[test]

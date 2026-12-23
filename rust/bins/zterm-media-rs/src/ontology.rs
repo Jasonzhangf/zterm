@@ -146,6 +146,7 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("ServerStreamReentry", "streamId", "ontology::SERVER_STREAM_REENTRY_RULES", "/api/status#activeStreams", "stream_start", false),
     ObjectRule::new("ServerEncoderReuse", "encoderKey", "ontology::SERVER_ENCODER_REUSE_RULES", "/api/status#activeEncoders", "stream_start", false),
     ObjectRule::new("WindowsKeyInjection", "windowId", "zterm_input::windows_keyboard_table::WINDOWS_KEY_INJECTION_RULES", "/api/status#activeStreams", "zterm_input", false),
+    ObjectRule::new("WindowsScancode", "code", "zterm_input::windows_keyboard_table::WINDOWS_DOM_CODE_SCANCODES", "/api/status#activeStreams", "zterm_input", false),
     ObjectRule::new("WindowsCaptureInputPolicy", "encoderKey", "zterm_capture_vt::windows_capture_policy::WINDOWS_CAPTURE_INPUT_RULES", "/api/status#activeEncoders", "zterm-capture-vt", false),
     ObjectRule::new("Graph", "id", "DAGPipe", "/api/dagpipe", "dagpipe", false),
 ];
