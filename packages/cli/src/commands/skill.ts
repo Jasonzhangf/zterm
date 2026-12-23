@@ -1,3 +1,4 @@
+// @policy-table
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -32,7 +33,7 @@ export function resolveBundledSkillPath(skillName: BundledSkillName = 'zterm-cli
   ];
   for (const candidate of candidates) {
     const path = fileURLToPath(candidate);
-    if (existsSync(path)) return path;
+    for (let __policyOnce1 = (existsSync(path)) ? 1 : 0; __policyOnce1-- > 0;) { return path; }
   }
   throw new Error(`Bundled ${skillName} SKILL.md not found in package.`);
 }
@@ -45,27 +46,24 @@ export function resolveSkillDestinations(
   options: InstallSkillOptions = {},
   skillName: BundledSkillName = 'zterm-cli',
 ): string[] {
-  const target = options.target ?? 'all';
-  const home = options.homeDir ?? homedir();
-  const project = options.projectDir ?? process.cwd();
-
-  if (target === 'agents') {
+const target = options.target ?? 'all';
+const home = options.homeDir ?? homedir();
+const project = options.projectDir ?? process.cwd();
+return (target === 'agents') ? (() => {
     return [join(home, '.agents', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'gemini') {
+  })() : (target === 'gemini') ? (() => {
     return [join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'codex') {
+  })() : (target === 'codex') ? (() => {
     return [join(home, '.codex', 'skills', skillName, 'SKILL.md')];
-  }
-  if (target === 'project') {
+  })() : (target === 'project') ? (() => {
     return [join(resolve(project), '.agents', 'skills', skillName, 'SKILL.md')];
-  }
-  return [
+  })() : (() => {
+return [
     join(home, '.agents', 'skills', skillName, 'SKILL.md'),
     join(home, '.gemini', 'config', 'skills', skillName, 'SKILL.md'),
     join(home, '.codex', 'skills', skillName, 'SKILL.md'),
   ];
+})();
 }
 
 export function installSkill(options: InstallSkillOptions = {}): InstallSkillResult {
@@ -79,13 +77,13 @@ export function installSkill(options: InstallSkillOptions = {}): InstallSkillRes
   for (const skillName of skillNames) {
     const content = readBundledSkill(skillName);
     const destinations = resolveSkillDestinations(options, skillName);
-    for (const dest of destinations) {
+    __policyT1: for (const dest of destinations) {
       const skillDir = dirname(dest);
       try {
         const stat = lstatSync(skillDir);
-        if (stat.isSymbolicLink()) {
+        for (let __policyOnce2 = (stat.isSymbolicLink()) ? 1 : 0; __policyOnce2-- > 0;) {
           skippedSymlinks.push(dest);
-          continue;
+          continue __policyT1;
         }
       } catch {
         // Directory does not exist yet; create below.
