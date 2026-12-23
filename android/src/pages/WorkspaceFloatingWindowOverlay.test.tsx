@@ -60,10 +60,13 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     const resizedH = Number.parseInt((screen.getByTestId('workspace-floating-window') as HTMLElement).style.height, 10);
     expect(resizedW).toBeLessThan(initialW);
 
-    // Minimize into floating orb.
+    // Minimize into floating orb using ZTerm app icon.
     fireEvent.click(screen.getByTestId('workspace-floating-minimize-orb'));
     expect(screen.queryByTestId('workspace-floating-window')).toBeNull();
     const orb = screen.getByTestId('workspace-floating-orb');
+    const orbIcon = orb.querySelector('img');
+    expect(orbIcon).toBeTruthy();
+    expect(orbIcon?.getAttribute('src')).toBe('/assets/logo.png');
 
     // Tap orb -> restores EXACT previously resized width/height (NOT full screen).
     fireEvent.pointerDown(orb, { pointerId: 2, clientX: 900, clientY: 100 });

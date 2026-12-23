@@ -19,6 +19,46 @@ static LAST_CLICKED_WINDOW_POINT: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>
 
 pub use crate::input_policy::{decide_remembered_input_point_choice, RememberedInputPointChoice};
 
+/// EventSourceUserData tag stamped onto every synthetic CGEvent posted by ZTerm
+/// so the local CGEventTap human-activity monitor never confuses Agent input
+/// with genuine physical mouse or keyboard activity.
+pub const ZTERM_INJECTED_EVENT_TAG: i64 = 0x5A54_524D_4355_0001;
+
+#[derive(Debug, Clone)]
+pub struct UiTreeNode {
+    pub r#ref: String,
+    pub role: String,
+    pub subrole: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub value: Option<String>,
+    pub enabled: bool,
+    pub focused: bool,
+    pub actions: Vec<String>,
+    pub bounds: Option<[f64; 4]>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UiTreeSnapshot {
+    pub snapshot_rev: u64,
+    pub pid: i32,
+    pub window_id: u32,
+    pub owner_name: Option<String>,
+    pub window_title: Option<String>,
+    pub window_bounds: Option<[f64; 4]>,
+    pub nodes: Vec<UiTreeNode>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct AxActionResult {
+    pub ok: bool,
+    pub applied_action: String,
+    pub fallback_used: bool,
+    pub bounds: Option<[f64; 4]>,
+    pub error: Option<String>,
+}
+
 fn remembered_input_map() -> &'static Mutex<HashMap<(i32, u32), (f64, f64)>> {
     REMEMBERED_INPUT_BOX.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -148,12 +188,41 @@ pub use macos::{
     close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused,
     ensure_window_capturable, focus_app_window, focus_remembered_input_box, focus_specific_window,
     frontmost_app_pid, frontmost_focused_window, get_window_bounds, get_window_owner_name,
-    is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_alive,
-    is_window_already_focused, list_visible_app_windows, main_display_bounds,
-    process_path_for_pid, remember_clicked_input_box, resize_app_window, set_window_bounds,
-    set_window_bounds_for_window, set_window_minimized, window_at_point, InputCommand,
-    InputExecutor,
+    inject_direct_cu_input, is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm,
+    is_window_alive, is_window_already_focused, list_visible_app_windows, main_display_bounds,
+    perform_ax_action, process_path_for_pid, remember_clicked_input_box, resize_app_window,
+    set_window_bounds, set_window_bounds_for_window, set_window_minimized, snapshot_ui_tree,
+    window_at_point, InputCommand, InputExecutor,
 };
+
+#[cfg(not(target_os = "macos"))]
+pub fn snapshot_ui_tree(
+    _pid: Option<i32>,
+    _window_id: Option<u32>,
+    _max_depth: usize,
+    _max_nodes: usize,
+) -> Result<UiTreeSnapshot, String> {
+    Err("macos_only".to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn perform_ax_action(
+    _snapshot_rev: u64,
+    _ref_id: &str,
+    _action: &str,
+    _value: Option<&str>,
+) -> Result<AxActionResult, String> {
+    Err("macos_only".to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn inject_direct_cu_input(
+    _event: &zterm_protocol::RemoteWindowInputEvent,
+    _screen_x: Option<f64>,
+    _screen_y: Option<f64>,
+) -> Result<(), String> {
+    Err("macos_only".to_string())
+}
 
 #[cfg(not(target_os = "macos"))]
 pub fn frontmost_app_pid() -> Option<i32> {

@@ -774,6 +774,32 @@ extern "C" {
     fn zterm_vt_stop_macos_main_loop();
     fn zterm_vt_set_privacy_screen_active(active: bool);
     fn zterm_vt_set_local_audio_muted(muted: bool);
+    fn zterm_cu_capture_screenshot_json(
+        display_id: u32,
+        window_id: u32,
+        max_edge: u32,
+        quality: u32,
+        format: *const c_char,
+    ) -> *mut c_char;
+    fn zterm_cu_start_human_activity_monitor(
+        injected_tag: i64,
+        cb: Option<extern "C" fn(i64, u32)>,
+    );
+    fn zterm_cu_human_idle_seconds() -> u64;
+    fn zterm_cu_prompt_approval(
+        req_id: u64,
+        requester: *const c_char,
+        reason: *const c_char,
+        scope: *const c_char,
+        timeout_secs: u32,
+        cb: Option<extern "C" fn(u64, i32)>,
+    );
+    fn zterm_cu_dismiss_approval(req_id: u64);
+    fn zterm_cu_set_control_banner(
+        visible: bool,
+        text: *const c_char,
+        on_stop: Option<extern "C" fn()>,
+    );
 }
 
 pub fn run_macos_main_loop() {
@@ -790,6 +816,68 @@ pub fn set_privacy_screen_active(active: bool) {
 
 pub fn set_local_audio_muted(muted: bool) {
     unsafe { zterm_vt_set_local_audio_muted(muted) }
+}
+
+pub fn cu_capture_screenshot_json(
+    display_id: u32,
+    window_id: u32,
+    max_edge: u32,
+    quality: u32,
+    format: &str,
+) -> Result<String, String> {
+    let c_fmt = std::ffi::CString::new(format).map_err(|_| "invalid_format".to_string())?;
+    let ptr = unsafe {
+        zterm_cu_capture_screenshot_json(display_id, window_id, max_edge, quality, c_fmt.as_ptr())
+    };
+    if ptr.is_null() {
+        return Err("screenshot_null_response".to_string());
+    }
+    let json_str = unsafe { std::ffi::CStr::from_ptr(ptr).to_string_lossy().into_owned() };
+    unsafe { zterm_free_cstring(ptr) };
+    Ok(json_str)
+}
+
+pub fn cu_start_human_activity_monitor(
+    injected_tag: i64,
+    cb: Option<extern "C" fn(i64, u32)>,
+) {
+    unsafe { zterm_cu_start_human_activity_monitor(injected_tag, cb) }
+}
+
+pub fn cu_human_idle_seconds() -> u64 {
+    unsafe { zterm_cu_human_idle_seconds() }
+}
+
+pub fn cu_prompt_approval(
+    req_id: u64,
+    requester: &str,
+    reason: &str,
+    scope: &str,
+    timeout_secs: u32,
+    cb: Option<extern "C" fn(u64, i32)>,
+) {
+    let c_req = std::ffi::CString::new(requester).unwrap_or_default();
+    let c_reason = std::ffi::CString::new(reason).unwrap_or_default();
+    let c_scope = std::ffi::CString::new(scope).unwrap_or_default();
+    unsafe {
+        zterm_cu_prompt_approval(
+            req_id,
+            c_req.as_ptr(),
+            c_reason.as_ptr(),
+            c_scope.as_ptr(),
+            timeout_secs,
+            cb,
+        );
+    }
+}
+
+pub fn cu_dismiss_approval(req_id: u64) {
+    unsafe { zterm_cu_dismiss_approval(req_id) }
+}
+
+pub fn cu_set_control_banner(visible: bool, text: &str, on_stop: Option<extern "C" fn()>) {
+    let c_text = std::ffi::CString::new(text).unwrap_or_default();
+    unsafe { zterm_cu_set_control_banner(visible, c_text.as_ptr(), on_stop) }
 }
 
 const ENCODER_WEDGE_TIMEOUT_MS: u64 = 5_000;
@@ -1668,9 +1756,48 @@ pub(crate) fn covers_superset_window_pairs(current: &[[u32; 6]], windows: &[(i32
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    run_macos_main_loop, set_local_audio_muted, set_privacy_screen_active, stop_macos_main_loop,
-    CaptureVtSession,
+    cu_capture_screenshot_json, cu_dismiss_approval, cu_human_idle_seconds, cu_prompt_approval,
+    cu_set_control_banner, cu_start_human_activity_monitor, run_macos_main_loop,
+    set_local_audio_muted, set_privacy_screen_active, stop_macos_main_loop, CaptureVtSession,
 };
+
+#[cfg(not(target_os = "macos"))]
+pub fn cu_capture_screenshot_json(
+    _display_id: u32,
+    _window_id: u32,
+    _max_edge: u32,
+    _quality: u32,
+    _format: &str,
+) -> Result<String, String> {
+    Err("macos_only".to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn cu_start_human_activity_monitor(
+    _injected_tag: i64,
+    _cb: Option<extern "C" fn(i64, u32)>,
+) {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn cu_human_idle_seconds() -> u64 {
+    0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn cu_prompt_approval(
+    _req_id: u64,
+    _requester: &str,
+    _reason: &str,
+    _scope: &str,
+    _timeout_secs: u32,
+    _cb: Option<extern "C" fn(u64, i32)>,
+) {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn cu_dismiss_approval(_req_id: u64) {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn cu_set_control_banner(_visible: bool, _text: &str, _on_stop: Option<extern "C" fn()>) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn run_macos_main_loop() {}

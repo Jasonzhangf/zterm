@@ -352,6 +352,7 @@ pub(crate) async fn handle_remote_input_envelope(
     input_payload: RemoteWindowInputEventPayload,
     ack_sequence: Option<String>,
 ) {
+    state.computer_use.record_remote_human_input();
     let (epoch, atlas) = {
         let streams = state.active_streams.lock().await;
         let stream = streams.get(&input_payload.stream_id);

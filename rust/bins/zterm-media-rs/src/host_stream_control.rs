@@ -48,6 +48,7 @@ pub(crate) struct HostStreamControlInput<'a> {
     pub mute_local_audio: bool,
     pub privacy_curtain_active: bool,
     pub local_audio_muted: bool,
+    pub computer_use: Option<&'a Value>,
 }
 
 pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>) -> Value {
@@ -186,6 +187,7 @@ pub(crate) fn build_host_stream_control_json(input: &HostStreamControlInput<'_>)
         "muteLocalAudio": input.mute_local_audio,
         "privacyCurtainActive": input.privacy_curtain_active,
         "localAudioMuted": input.local_audio_muted,
+        "computerUse": input.computer_use.cloned().unwrap_or(Value::Null),
     });
 
     let digest_material = json!({
@@ -252,6 +254,7 @@ pub(crate) async fn snapshot_host_stream_control(
         .load(std::sync::atomic::Ordering::Relaxed);
     let global_net = *state.global_network_priority.lock().await;
     let privacy = state.privacy_audio.snapshot();
+    let computer_use_summary = state.computer_use.summary_json(state).await;
 
     build_host_stream_control_json(&HostStreamControlInput {
         os: std::env::consts::OS,
@@ -273,6 +276,7 @@ pub(crate) async fn snapshot_host_stream_control(
         mute_local_audio: privacy.mute_local_audio,
         privacy_curtain_active: privacy.privacy_curtain_active,
         local_audio_muted: privacy.local_audio_muted,
+        computer_use: Some(&computer_use_summary),
     })
 }
 
@@ -301,6 +305,7 @@ mod tests {
             mute_local_audio: true,
             privacy_curtain_active: false,
             local_audio_muted: false,
+            computer_use: None,
         }
     }
 

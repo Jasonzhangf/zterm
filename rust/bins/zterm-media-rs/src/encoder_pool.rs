@@ -739,7 +739,7 @@ pub(crate) struct AppState {
     pub next_conn_id: AtomicU64,
     pub next_epoch: AtomicU64,
     pub atlas_layout_rev: AtomicU64,
-    pub stream_control_revision: AtomicU64,
+    pub stream_control_revision: Arc<AtomicU64>,
     pub ipc_token: Option<String>,
     pub active_streams: Mutex<HashMap<String, ActiveStreamOwner>>,
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,
@@ -765,6 +765,7 @@ pub(crate) struct AppState {
     pub vmic: VirtualMicManager,
     pub audio_subscribers: AudioSubscriberRegistry,
     pub privacy_audio: crate::host_privacy_audio::HostPrivacyAudioManager,
+    pub computer_use: Arc<crate::computer_use::ComputerUseManager>,
 }
 
 /// Shared encoder demand = table-declared per-lane fold over every subscriber demand

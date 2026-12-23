@@ -50,6 +50,14 @@ pub(super) const K_CG_EVENT_FLAG_MASK_SHIFT: CGEventFlags = 0x0002_0000;
 pub(super) const K_CG_EVENT_FLAG_MASK_CONTROL: CGEventFlags = 0x0004_0000;
 pub(super) const K_CG_EVENT_FLAG_MASK_ALTERNATE: CGEventFlags = 0x0008_0000;
 pub(super) const K_CG_EVENT_FLAG_MASK_COMMAND: CGEventFlags = 0x0010_0000;
+pub(super) const K_CG_EVENT_SOURCE_USER_DATA: u32 = 42;
+
+pub(super) unsafe fn post_tagged_cg_event(tap: CGEventTapLocation, event: CGEventRef) {
+    if !event.is_null() {
+        CGEventSetIntegerValueField(event, K_CG_EVENT_SOURCE_USER_DATA, crate::ZTERM_INJECTED_EVENT_TAG);
+        CGEventPost(tap, event);
+    }
+}
 
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {

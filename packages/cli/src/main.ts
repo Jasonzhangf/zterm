@@ -18,6 +18,7 @@ import { runExecSession } from './exec-session.js';
 import { readBundledApiDoc } from './commands/api-doc.js';
 import { upgradeCli } from './release.js';
 import { runAppCommand } from './commands/app-messaging.js';
+import { runCuCommand } from './commands/cu.js';
 import {
   commandExitCode,
   isUsageError,
@@ -79,6 +80,7 @@ const HELP = `用法：
   zterm hub put|list|get|rm [--help]
   zterm sync publish|pull|schedule|status [--help]
   zterm app stream|send|send-file|status|ack|consume
+  zterm cu status|targets|screenshot|tree|claim|act|handoff|release|stop|config [--help]
   zterm api --help
   zterm help [api]
   zterm --help
@@ -174,6 +176,7 @@ const CLI_COMMAND_SPEC_TABLE: Readonly<Record<string, CliSubcommandHandler>> = {
   hub: runHubCommand,
   sync: runSyncCommand,
   app: runAppCommand,
+  cu: runCuCommand,
   api: (args, ctx) => {
 return (args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help'))) ? (() => {
       write(ctx.stdout, readBundledApiDoc());

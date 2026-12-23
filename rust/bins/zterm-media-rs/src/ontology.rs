@@ -67,6 +67,7 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("FileBrowserPreview", "id", "zterm_network::file_browser::FILE_BROWSER_PREVIEW_RULES", "/api/status#fileBrowser", "zterm_network", false),
     ObjectRule::new("LinuxBrowserPolicy", "id", "crate::linux_browser_policy::LINUX_BROWSER_UA_PROFILES", "/api/status#linuxBrowserPolicy", "linux_browser_policy", false),
     ObjectRule::new("HostPrivacyAudioPolicy", "id", "crate::stream_privacy_policy::STREAM_PRIVACY_CONTROL_TABLE", "/api/status#hostPrivacy", "stream_privacy_policy", false),
+    ObjectRule::new("ComputerUsePolicy", "id", "crate::computer_use_policy::COMPUTER_USE_ADMISSION_TABLE", "/api/status#computerUse", "computer_use_policy", false),
     ObjectRule::new("UiProjectionOtaButton", "state", "zterm_network::ui_projection::UI_PROJECTION_OTA_BUTTON_RULES", "/api/status#uiProjection", "zterm_network", false),
     ObjectRule::new("UiProjectionNetworkRoute", "state", "zterm_network::ui_projection::UI_PROJECTION_NETWORK_ROUTE_RULES", "/api/status#uiProjection", "zterm_network", false),
     ObjectRule::new("UiProjectionStreamLifecycle", "state", "zterm_network::ui_projection::UI_PROJECTION_STREAM_LIFECYCLE_RULES", "/api/status#uiProjection", "zterm_network", false),
