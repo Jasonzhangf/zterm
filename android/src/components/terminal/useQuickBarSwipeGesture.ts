@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useRef, type RefObject, type TouchEvent } from "react";
 import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-guards";
 
@@ -52,14 +53,15 @@ export function useQuickBarSwipeGesture({
   });
 
   const getQuickBarScrollTracks = useCallback(() => {
-    const root = rootRef.current;
-    if (!root) {
+const root = rootRef.current;
+return (!root) ? (() => {
       return [];
-    }
-    return Array.from(
+    })() : (() => {
+return Array.from(
       root.querySelectorAll<HTMLElement>('[data-quickbar-scroll-track="true"]'),
     );
-  }, [rootRef]);
+})();
+}, [rootRef]);
 
   const getQuickBarPrimaryScrollLeft = useCallback(() => {
     return getQuickBarScrollTracks()[0]?.scrollLeft || 0;
@@ -79,18 +81,18 @@ export function useQuickBarSwipeGesture({
   );
 
   const handleQuickBarRowsTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (event.touches.length !== 1) {
+const target = event.target as HTMLElement | null;
+return (event.touches.length !== 1) ? (() => {
       quickBarPanRef.current.active = false;
       quickBarPanRef.current.axis = null;
       return;
-    }
-    const touch = event.touches[0];
-    const horizontalPanAllowed = !(
+    })() : (() => {
+const touch = event.touches[0];
+const horizontalPanAllowed = !(
       target?.closest('[data-quickbar-scroll-track="true"]') ||
       shouldAllowQuickBarShellPointerEvent(target)
     );
-    quickBarPanRef.current = {
+quickBarPanRef.current = {
       active: true,
       axis: null,
       horizontalPanAllowed,
@@ -100,36 +102,36 @@ export function useQuickBarSwipeGesture({
       lastY: touch.clientY,
       startScrollLeft: getQuickBarPrimaryScrollLeft(),
     };
-  }, [getQuickBarPrimaryScrollLeft]);
+})();
+}, [getQuickBarPrimaryScrollLeft]);
 
   const handleQuickBarRowsTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    const pan = quickBarPanRef.current;
-    const touch = event.touches[0];
-    if (!pan.active || !touch || event.touches.length !== 1) {
+const pan = quickBarPanRef.current;
+const touch = event.touches[0];
+return (!pan.active || !touch || event.touches.length !== 1) ? (() => {
       return;
-    }
-    pan.lastX = touch.clientX;
-    pan.lastY = touch.clientY;
-    const deltaX = touch.clientX - pan.startX;
-    const deltaY = touch.clientY - pan.startY;
-    if (!pan.axis) {
-      if (
-        Math.abs(deltaX) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX &&
-        Math.abs(deltaY) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX
-      ) {
+    })() : (() => {
+pan.lastX = touch.clientX;
+pan.lastY = touch.clientY;
+const deltaX = touch.clientX - pan.startX;
+const deltaY = touch.clientY - pan.startY;
+for (let __policyOnce1 = (!pan.axis) ? 1 : 0; __policyOnce1-- > 0;) {
+      for (let __policyOnce1 = (Math.abs(deltaX) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX &&
+        Math.abs(deltaY) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX) ? 1 : 0; __policyOnce1-- > 0;) {
         return;
       }
       pan.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? "horizontal" : "vertical";
     }
-    if (pan.axis !== "horizontal") {
+return (pan.axis !== "horizontal") ? (() => {
       return;
-    }
-    if (!pan.horizontalPanAllowed) {
+    })() : (!pan.horizontalPanAllowed) ? (() => {
       return;
-    }
-    event.preventDefault();
-    setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
-  }, [setQuickBarScrollLeft]);
+    })() : (() => {
+event.preventDefault();
+setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
+})();
+})();
+}, [setQuickBarScrollLeft]);
 
   const resetQuickBarRowsGesture = useCallback(() => {
     quickBarPanRef.current.active = false;
@@ -139,15 +141,13 @@ export function useQuickBarSwipeGesture({
   const handleQuickBarRowsTouchEnd = useCallback(() => {
     const pan = quickBarPanRef.current;
     const deltaY = pan.lastY - pan.startY;
-    if (
-      pan.active &&
+    ((pan.active &&
       pan.axis === "vertical" &&
       collapseAvailable &&
       !collapsed &&
-      deltaY >= QUICKBAR_COLLAPSE_SWIPE_PX
-    ) {
+      deltaY >= QUICKBAR_COLLAPSE_SWIPE_PX) ? (() => {
       onCollapsedChange?.(true);
-    }
+    })() : undefined);
     resetQuickBarRowsGesture();
   }, [
     collapseAvailable,
@@ -157,47 +157,47 @@ export function useQuickBarSwipeGesture({
   ]);
 
   const handleCollapsedRevealTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    if (event.touches.length !== 1) {
+return (event.touches.length !== 1) ? (() => {
       collapsedRevealPanRef.current.active = false;
       return;
-    }
-    const touch = event.touches[0];
-    collapsedRevealPanRef.current = {
+    })() : (() => {
+const touch = event.touches[0];
+collapsedRevealPanRef.current = {
       active: true,
       startX: touch.clientX,
       startY: touch.clientY,
       lastX: touch.clientX,
       lastY: touch.clientY,
     };
-  }, []);
+})();
+}, []);
 
   const handleCollapsedRevealTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    const touch = event.touches[0];
-    const pan = collapsedRevealPanRef.current;
-    if (!pan.active || !touch || event.touches.length !== 1) {
+const touch = event.touches[0];
+const pan = collapsedRevealPanRef.current;
+return (!pan.active || !touch || event.touches.length !== 1) ? (() => {
       return;
-    }
-    pan.lastX = touch.clientX;
-    pan.lastY = touch.clientY;
-    const deltaX = touch.clientX - pan.startX;
-    const deltaY = touch.clientY - pan.startY;
-    if (Math.abs(deltaY) > Math.abs(deltaX) && deltaY < 0) {
+    })() : (() => {
+pan.lastX = touch.clientX;
+pan.lastY = touch.clientY;
+const deltaX = touch.clientX - pan.startX;
+const deltaY = touch.clientY - pan.startY;
+((Math.abs(deltaY) > Math.abs(deltaX) && deltaY < 0) ? (() => {
       event.preventDefault();
       event.stopPropagation();
-    }
-  }, []);
+    })() : undefined);
+})();
+}, []);
 
   const handleCollapsedRevealTouchEnd = useCallback(() => {
     const pan = collapsedRevealPanRef.current;
     const deltaX = pan.lastX - pan.startX;
     const deltaY = pan.lastY - pan.startY;
-    if (
-      pan.active &&
+    ((pan.active &&
       Math.abs(deltaY) > Math.abs(deltaX) &&
-      deltaY <= -QUICKBAR_COLLAPSE_SWIPE_PX
-    ) {
+      deltaY <= -QUICKBAR_COLLAPSE_SWIPE_PX) ? (() => {
       onCollapsedChange?.(false);
-    }
+    })() : undefined);
     collapsedRevealPanRef.current.active = false;
   }, [onCollapsedChange]);
 

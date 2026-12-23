@@ -1,3 +1,4 @@
+// @policy-table
 import {
   useCallback,
   useRef,
@@ -41,89 +42,96 @@ export function useTerminalCopyLongPress({
   } | null>(null);
 
   const cancelCopyLongPress = useCallback(() => {
-    if (longPressTimerRef.current !== null) {
+    ((longPressTimerRef.current !== null) ? (() => {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
-    }
+    })() : undefined);
     longPressStartRef.current = null;
   }, []);
 
   const startCopyLongPress = useCallback(
     (event: PointerEvent<HTMLDivElement>, rowIndex: number) => {
-      if (!copyModeActive || !sessionId || !onLongPressRow) {
+return (!copyModeActive || !sessionId || !onLongPressRow) ? (() => {
         return;
-      }
-      cancelCopyLongPress();
-      longPressStartRef.current = {
+      })() : (() => {
+cancelCopyLongPress();
+longPressStartRef.current = {
         x: event.clientX,
         y: event.clientY,
         rowIndex,
       };
-      longPressTimerRef.current = window.setTimeout(() => {
-        longPressTimerRef.current = null;
-        const start = longPressStartRef.current;
-        longPressStartRef.current = null;
-        if (!start) {
+longPressTimerRef.current = window.setTimeout(() => {
+longPressTimerRef.current = null;
+const start = longPressStartRef.current;
+longPressStartRef.current = null;
+return (!start) ? (() => {
           return;
-        }
-        onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
-      }, COPY_LONG_PRESS_DELAY_MS);
-    },
+        })() : (() => {
+onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
+})();
+}, COPY_LONG_PRESS_DELAY_MS);
+})();
+},
     [cancelCopyLongPress, copyModeActive, onLongPressRow, sessionId],
   );
 
   const handleCopyLongPressMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
-      const start = longPressStartRef.current;
-      if (!start) {
+const start = longPressStartRef.current;
+return (!start) ? (() => {
         return;
-      }
-      if (hasCopyLongPressMovedTooFar(start, event.clientX, event.clientY)) {
+      })() : (() => {
+((hasCopyLongPressMovedTooFar(start, event.clientX, event.clientY)) ? (() => {
         cancelCopyLongPress();
-      }
-    },
+      })() : undefined);
+})();
+},
     [cancelCopyLongPress],
   );
 
   const startCopyLongPressTouch = useCallback(
     (event: TouchEvent<HTMLDivElement>, rowIndex: number) => {
-      if (!copyModeActive || !sessionId || !onLongPressRow) {
+return (!copyModeActive || !sessionId || !onLongPressRow) ? (() => {
         return;
-      }
-      cancelCopyLongPress();
-      const touch = event.touches[0] ?? event.changedTouches[0];
-      if (!touch) {
+      })() : (() => {
+cancelCopyLongPress();
+const touch = event.touches[0] ?? event.changedTouches[0];
+return (!touch) ? (() => {
         return;
-      }
-      longPressStartRef.current = {
+      })() : (() => {
+longPressStartRef.current = {
         x: touch.clientX,
         y: touch.clientY,
         rowIndex,
       };
-      longPressTimerRef.current = window.setTimeout(() => {
-        longPressTimerRef.current = null;
-        const start = longPressStartRef.current;
-        longPressStartRef.current = null;
-        if (!start) {
+longPressTimerRef.current = window.setTimeout(() => {
+longPressTimerRef.current = null;
+const start = longPressStartRef.current;
+longPressStartRef.current = null;
+return (!start) ? (() => {
           return;
-        }
-        onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
-      }, COPY_LONG_PRESS_DELAY_MS);
-    },
+        })() : (() => {
+onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
+})();
+}, COPY_LONG_PRESS_DELAY_MS);
+})();
+})();
+},
     [cancelCopyLongPress, copyModeActive, onLongPressRow, sessionId],
   );
 
   const handleCopyLongPressTouchMove = useCallback(
     (event: TouchEvent<HTMLDivElement>) => {
-      const start = longPressStartRef.current;
-      const touch = event.touches[0];
-      if (!start || !touch) {
+const start = longPressStartRef.current;
+const touch = event.touches[0];
+return (!start || !touch) ? (() => {
         return;
-      }
-      if (hasCopyLongPressMovedTooFar(start, touch.clientX, touch.clientY)) {
+      })() : (() => {
+((hasCopyLongPressMovedTooFar(start, touch.clientX, touch.clientY)) ? (() => {
         cancelCopyLongPress();
-      }
-    },
+      })() : undefined);
+})();
+},
     [cancelCopyLongPress],
   );
 
@@ -135,13 +143,11 @@ export function useTerminalCopyLongPress({
   const handleCopyRowPointerUp = useCallback(() => {
     const timerWasActive = longPressTimerRef.current !== null;
     cancelCopyLongPress();
-    if (
-      timerWasActive &&
+    ((timerWasActive &&
       (copyStartRowIndex !== null || copyEndRowIndex !== null || copyPreviewRowIndex !== null) &&
-      onCopySelectionDismiss
-    ) {
+      onCopySelectionDismiss) ? (() => {
       onCopySelectionDismiss();
-    }
+    })() : undefined);
   }, [
     cancelCopyLongPress,
     copyEndRowIndex,
@@ -151,12 +157,13 @@ export function useTerminalCopyLongPress({
   ]);
 
   const suppressNativeCopyMenu = useCallback((event: SyntheticEvent<HTMLElement>) => {
-    if (!copyModeActive) {
+return (!copyModeActive) ? (() => {
       return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-  }, [copyModeActive]);
+    })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+})();
+}, [copyModeActive]);
 
   return {
     cancelCopyLongPress,

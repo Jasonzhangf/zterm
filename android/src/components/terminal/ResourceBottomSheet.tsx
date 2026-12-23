@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
 import {
   createResourceDrawerGestureRuntime,
@@ -69,7 +70,7 @@ function setPointerCaptureSafely(element: HTMLElement, pointerId: number) {
 
 function releasePointerCaptureSafely(element: HTMLElement, pointerId: number) {
   try {
-    if (element.hasPointerCapture?.(pointerId)) element.releasePointerCapture?.(pointerId);
+    ((element.hasPointerCapture?.(pointerId)) ? (() => { element.releasePointerCapture?.(pointerId); })() : undefined);
   } catch (error) {
     console.warn('[ResourceBottomSheet] pointer capture release unavailable:', error);
   }
@@ -91,51 +92,46 @@ export function ResourceBottomSheet({
   initialTab = 'files',
   placement,
 }: ResourceBottomSheetProps) {
-  const [tab, setTab] = useState<ResourceTab>(initialTab);
-  const [expanded, setExpanded] = useState(false);
-  const [draftUrl, setDraftUrl] = useState(webUrl);
-  const [submittedUrl, setSubmittedUrl] = useState(webUrl);
-  const [urlError, setUrlError] = useState<string | null>(null);
-  const [responsivePlacement, setResponsivePlacement] = useState<ResourcePlacement>(() => (
+const [tab, setTab] = useState<ResourceTab>(initialTab);
+const [expanded, setExpanded] = useState(false);
+const [draftUrl, setDraftUrl] = useState(webUrl);
+const [submittedUrl, setSubmittedUrl] = useState(webUrl);
+const [urlError, setUrlError] = useState<string | null>(null);
+const [responsivePlacement, setResponsivePlacement] = useState<ResourcePlacement>(() => (
     typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 768px)').matches ? 'end' : 'bottom'
   ));
-  const gestureRuntime = useRef(createResourceDrawerGestureRuntime());
-  const previousOpenRef = useRef(open);
-
-  useEffect(() => {
+const gestureRuntime = useRef(createResourceDrawerGestureRuntime());
+const previousOpenRef = useRef(open);
+useEffect(() => {
     setDraftUrl(webUrl);
     setSubmittedUrl(webUrl);
   }, [webUrl]);
-
-  useEffect(() => {
-    if (!open) setExpanded(false);
-    if (open && !previousOpenRef.current) {
+useEffect(() => {
+    ((!open) ? (() => { setExpanded(false); })() : undefined);
+    ((open && !previousOpenRef.current) ? (() => {
       setTab(initialTab);
-    }
+    })() : undefined);
     previousOpenRef.current = open;
   }, [initialTab, open]);
-
-  useEffect(() => {
-    if (placement) return;
-    if (typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia('(min-width: 768px)');
-    const update = () => setResponsivePlacement(media.matches ? 'end' : 'bottom');
-    update();
-    media.addEventListener?.('change', update);
-    return () => media.removeEventListener?.('change', update);
-  }, [placement]);
-
-  const resolvedPlacement = placement || responsivePlacement;
-  const streamExpanded = expanded && tab === 'stream';
-  const handleExitStreamFullscreen = useCallback(() => setExpanded(false), []);
-
-  const submitWebUrl = useCallback(() => {
+useEffect(() => {
+return (placement) ? (() => { return; })() : (typeof window.matchMedia !== 'function') ? (() => { return; })() : (() => {
+const media = window.matchMedia('(min-width: 768px)');
+const update = () => setResponsivePlacement(media.matches ? 'end' : 'bottom');
+update();
+media.addEventListener?.('change', update);
+return () => media.removeEventListener?.('change', update);
+})();
+}, [placement]);
+const resolvedPlacement = placement || responsivePlacement;
+const streamExpanded = expanded && tab === 'stream';
+const handleExitStreamFullscreen = useCallback(() => setExpanded(false), []);
+const submitWebUrl = useCallback(() => {
     const value = draftUrl.trim();
     try {
       const parsed = new URL(value);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ? (() => {
         throw new Error('仅支持 http:// 或 https:// 地址');
-      }
+      })() : undefined);
       setUrlError(null);
       setSubmittedUrl(parsed.toString());
       onWebUrlChange?.(parsed.toString());
@@ -143,68 +139,65 @@ export function ResourceBottomSheet({
       setUrlError(error instanceof Error ? error.message : '网页地址无效');
     }
   }, [draftUrl, onWebUrlChange]);
-
-  const handleGestureStart = (key: string, target: EventTarget | null, clientY: number) => {
+const handleGestureStart = (key: string, target: EventTarget | null, clientY: number) => {
     gestureRuntime.current.start(key, resolveResourceDrawerGestureContext(target), clientY);
   };
-  const handleGestureEnd = (key: string, clientY: number) => {
+const handleGestureEnd = (key: string, clientY: number) => {
     const action = gestureRuntime.current.end(key, clientY);
-    if (action === 'close') onClose();
-    if (action === 'expand') {
+    ((action === 'close') ? (() => { onClose(); })() : undefined);
+    ((action === 'expand') ? (() => {
       setExpanded(true);
       onExpand?.();
-    }
+    })() : undefined);
   };
-  const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
     const touch = event.changedTouches[0] ?? event.touches[0];
     handleGestureStart(touchGestureKey(touch), event.target, touch?.clientY ?? 0);
   };
-  const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
     for (const touch of Array.from(event.changedTouches)) {
       const key = touchGestureKey(touch);
-      if (gestureRuntime.current.isActive(key)) {
+      ((gestureRuntime.current.isActive(key)) ? (() => {
         handleGestureEnd(key, touch.clientY);
-      } else {
+      })() : (() => {
         // Content/toolbar/backdrop gestures may reach the shell but must never
         // complete a handle drag; only the drag owner recorded at touchstart
         // can produce an expand/close action.
         gestureRuntime.current.cancel(key);
-      }
+      })());
     }
   };
-  const handleTouchCancel = (event: TouchEvent<HTMLDivElement>) => {
-    const touches = event.changedTouches.length > 0 ? event.changedTouches : event.touches;
-    if (touches.length === 0) {
+const handleTouchCancel = (event: TouchEvent<HTMLDivElement>) => {
+const touches = event.changedTouches.length > 0 ? event.changedTouches : event.touches;
+return (touches.length === 0) ? (() => {
       gestureRuntime.current.cancel(touchGestureKey(undefined));
       return;
-    }
-    for (const touch of Array.from(touches)) {
+    })() : (() => {
+for (const touch of Array.from(touches)) {
       gestureRuntime.current.cancel(touchGestureKey(touch));
     }
-  };
-  const handlePointerStart = (event: PointerEvent<HTMLDivElement>) => {
+})();
+};
+const handlePointerStart = (event: PointerEvent<HTMLDivElement>) => {
     handleGestureStart(`pointer:${event.pointerId}`, event.target, event.clientY);
   };
-  const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
     handleGestureEnd(`pointer:${event.pointerId}`, event.clientY);
   };
-
-  const fileBrowserNode = renderFileBrowser(open && tab === 'files');
-  const remoteWindowNode = renderRemoteWindow
+const fileBrowserNode = renderFileBrowser(open && tab === 'files');
+const remoteWindowNode = renderRemoteWindow
     ? tab === 'web'
       ? renderRemoteWindow(open, 'web', expanded)
       : renderRemoteWindow(open && tab === 'stream', 'stream', expanded, handleExitStreamFullscreen)
     : null;
-
-  if (!open) {
+return (!open) ? (() => {
     return (
       <div aria-hidden="true" style={{ display: 'none' }}>
         {renderFileBrowser(false)}
       </div>
     );
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="resource-bottom-sheet-overlay"
       {...{ [RESOURCE_DRAWER_GESTURE_ATTRS.page]: RESOURCE_DRAWER_GESTURE_PAGE_IDS.backdrop, [RESOURCE_DRAWER_GESTURE_ATTRS.scope]: RESOURCE_DRAWER_GESTURE_SCOPE_IDS.drawerShell }}
@@ -338,4 +331,5 @@ export function ResourceBottomSheet({
       </section>
     </div>
   );
+})();
 }

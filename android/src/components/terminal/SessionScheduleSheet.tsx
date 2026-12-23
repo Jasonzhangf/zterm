@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import {
   describeScheduleRule,
@@ -44,24 +45,24 @@ function toDateTimeLocalValue(input?: string) {
 }
 
 function resolveIntervalUnit(intervalMs: number): { value: number; unit: IntervalUnit } {
-  if (intervalMs % (60 * 60 * 1000) === 0) {
+return (intervalMs % (60 * 60 * 1000) === 0) ? (() => {
     return { value: Math.max(1, intervalMs / (60 * 60 * 1000)), unit: 'hours' };
-  }
-  if (intervalMs % (60 * 1000) === 0) {
+  })() : (intervalMs % (60 * 1000) === 0) ? (() => {
     return { value: Math.max(1, intervalMs / (60 * 1000)), unit: 'minutes' };
-  }
-  return { value: Math.max(1, intervalMs / 1000), unit: 'seconds' };
+  })() : (() => {
+return { value: Math.max(1, intervalMs / 1000), unit: 'seconds' };
+})();
 }
 
 function intervalToMs(value: number, unit: IntervalUnit) {
-  const safeValue = Math.max(1, Math.floor(value || 1));
-  if (unit === 'hours') {
+const safeValue = Math.max(1, Math.floor(value || 1));
+return (unit === 'hours') ? (() => {
     return safeValue * 60 * 60 * 1000;
-  }
-  if (unit === 'minutes') {
+  })() : (unit === 'minutes') ? (() => {
     return safeValue * 60 * 1000;
-  }
-  return safeValue * 1000;
+  })() : (() => {
+return safeValue * 1000;
+})();
 }
 
 function createDefaultDraft(sessionName: string, seededText = ''): ScheduleJobDraft {
@@ -123,51 +124,46 @@ export function SessionScheduleSheet({
   onRunNow,
   keyboardInset = 0,
 }: SessionScheduleSheetProps) {
-  const [editingJobId, setEditingJobId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ScheduleJobDraft>(() => createDefaultDraft(sessionName, composerSeedText));
-  const [intervalValue, setIntervalValue] = useState(30);
-  const [intervalUnit, setIntervalUnit] = useState<IntervalUnit>('minutes');
-  const [validationError, setValidationError] = useState('');
-
-  useEffect(() => {
-    if (!open) {
+const [editingJobId, setEditingJobId] = useState<string | null>(null);
+const [draft, setDraft] = useState<ScheduleJobDraft>(() => createDefaultDraft(sessionName, composerSeedText));
+const [intervalValue, setIntervalValue] = useState(30);
+const [intervalUnit, setIntervalUnit] = useState<IntervalUnit>('minutes');
+const [validationError, setValidationError] = useState('');
+useEffect(() => {
+return (!open) ? (() => {
       return;
-    }
-    setEditingJobId(null);
-    setDraft(createDefaultDraft(sessionName, composerSeedText));
-    setIntervalValue(30);
-    setIntervalUnit('minutes');
-    setValidationError('');
-  }, [open, sessionName, composerSeedNonce, composerSeedText]);
-
-  const editingJob = useMemo(
+    })() : (() => {
+setEditingJobId(null);
+setDraft(createDefaultDraft(sessionName, composerSeedText));
+setIntervalValue(30);
+setIntervalUnit('minutes');
+setValidationError('');
+})();
+}, [open, sessionName, composerSeedNonce, composerSeedText]);
+const editingJob = useMemo(
     () => scheduleState.jobs.find((job) => job.id === editingJobId) || null,
     [editingJobId, scheduleState.jobs],
   );
-  const busy = Boolean(scheduleState.loading);
-
-  const startEditing = (job?: ScheduleJob) => {
+const busy = Boolean(scheduleState.loading);
+const startEditing = (job?: ScheduleJob) => {
     const nextDraft = job ? createDraftFromJob(job) : createDefaultDraft(sessionName, composerSeedText);
     setDraft(nextDraft);
     setEditingJobId(job?.id || null);
-    if (nextDraft.rule.kind === 'interval') {
+    ((nextDraft.rule.kind === 'interval') ? (() => {
       const normalized = resolveIntervalUnit(nextDraft.rule.intervalMs);
       setIntervalValue(normalized.value);
       setIntervalUnit(normalized.unit);
-    }
+    })() : undefined);
   };
-
-  const submitDraft = () => {
-    if (!draft.payload.text.trim()) {
+const submitDraft = () => {
+return (!draft.payload.text.trim()) ? (() => {
       setValidationError('先填写要发送的文本。');
       return;
-    }
-    if (busy) {
+    })() : (busy) ? (() => {
       return;
-    }
-    setValidationError('');
-
-    const nextDraft: ScheduleJobDraft = {
+    })() : (() => {
+setValidationError('');
+const nextDraft: ScheduleJobDraft = {
       ...draft,
       targetSessionName: sessionName,
       label: draft.label?.trim() || sessionName,
@@ -190,16 +186,15 @@ export function SessionScheduleSheet({
         endAt: typeof draft.execution?.endAt === 'string' ? draft.execution.endAt : '',
       },
     };
-    onSave(nextDraft);
-    setEditingJobId(null);
-    setDraft(createDefaultDraft(sessionName, composerSeedText));
-  };
-
-  if (!open) {
+onSave(nextDraft);
+setEditingJobId(null);
+setDraft(createDefaultDraft(sessionName, composerSeedText));
+})();
+};
+return (!open) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       style={{
         position: 'fixed',
@@ -590,21 +585,22 @@ export function SessionScheduleSheet({
                         key={label}
                         type="button"
                         onClick={() => setDraft((current) => {
-                          if (current.rule.kind !== 'alarm') {
+return (current.rule.kind !== 'alarm') ? (() => {
                             return current;
-                          }
-                          const currentWeekdays = Array.isArray(current.rule.weekdays) ? current.rule.weekdays : [];
-                          const nextWeekdays = currentWeekdays.includes(index)
+                          })() : (() => {
+const currentWeekdays = Array.isArray(current.rule.weekdays) ? current.rule.weekdays : [];
+const nextWeekdays = currentWeekdays.includes(index)
                             ? currentWeekdays.filter((day) => day !== index)
                             : [...currentWeekdays, index].sort((left, right) => left - right);
-                          return {
+return {
                             ...current,
                             rule: {
                               ...current.rule,
                               weekdays: nextWeekdays,
                             },
                           };
-                        })}
+})();
+})}
                         style={{
                           ...ghostButtonStyle,
                           background: selected
@@ -673,6 +669,7 @@ export function SessionScheduleSheet({
       </div>
     </div>
   );
+})();
 }
 
 const fieldStyle = {

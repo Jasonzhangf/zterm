@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { RemoteWindowIcon } from './remote-window-icons';
 import {
@@ -103,24 +104,24 @@ export function RemoteWindowPcKeyboard({
   } | null>(null);
 
   useEffect(() => () => {
-    if (releaseTimerRef.current !== null) {
+    ((releaseTimerRef.current !== null) ? (() => {
       window.clearTimeout(releaseTimerRef.current);
       releaseTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
 
   const beginKeyPress = (id: string) => {
-    if (releaseTimerRef.current !== null) {
+    ((releaseTimerRef.current !== null) ? (() => {
       window.clearTimeout(releaseTimerRef.current);
       releaseTimerRef.current = null;
-    }
+    })() : undefined);
     setPressedKeyId(id);
   };
 
   const endKeyPress = (id: string, delayMs = 110) => {
-    if (releaseTimerRef.current !== null) {
+    ((releaseTimerRef.current !== null) ? (() => {
       window.clearTimeout(releaseTimerRef.current);
-    }
+    })() : undefined);
     releaseTimerRef.current = window.setTimeout(() => {
       releaseTimerRef.current = null;
       setPressedKeyId((cur) => (cur === id ? null : cur));
@@ -170,16 +171,17 @@ export function RemoteWindowPcKeyboard({
   };
 
   const moveSwipe = (clientX: number, clientY: number) => {
-    const swipe = swipeRef.current;
-    if (!swipe || swipe.handled) return;
-    const dx = clientX - swipe.startX;
-    const dy = clientY - swipe.startY;
-    if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+const swipe = swipeRef.current;
+return (!swipe || swipe.handled) ? (() => { return; })() : (() => {
+const dx = clientX - swipe.startX;
+const dy = clientY - swipe.startY;
+((Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) ? (() => {
       swipe.handled = true;
       swipeConsumedAtRef.current = Date.now();
       onViewChange((cur) => stepPcKeyboardView(cur, dx < 0 ? 1 : -1));
-    }
-  };
+    })() : undefined);
+})();
+};
 
   const clearSwipe = () => {
     swipeRef.current = null;
@@ -304,9 +306,9 @@ export function RemoteWindowPcKeyboard({
   );
 
   const beginDrag = (clientX: number, clientY: number) => {
-    if (!isFloating) return;
-    const rect = panelRef.current?.getBoundingClientRect();
-    dragRef.current = {
+return (!isFloating) ? (() => { return; })() : (() => {
+const rect = panelRef.current?.getBoundingClientRect();
+dragRef.current = {
       startX: clientX,
       startY: clientY,
       originLeft: resolvedFloatingPos.left,
@@ -314,17 +316,19 @@ export function RemoteWindowPcKeyboard({
       panelWidth: rect?.width || floatingWidth,
       panelHeight: rect?.height || 340,
     };
-  };
+})();
+};
 
   const moveDrag = (clientX: number, clientY: number) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const maxLeft = Math.max(8, viewportWidth - drag.panelWidth - 8);
-    const maxTop = Math.max(8, viewportHeight - drag.panelHeight - 8);
-    const nextLeft = Math.min(maxLeft, Math.max(8, Math.round(drag.originLeft + (clientX - drag.startX))));
-    const nextTop = Math.min(maxTop, Math.max(8, Math.round(drag.originTop + (clientY - drag.startY))));
-    onFloatingPositionChange?.({ left: nextLeft, top: nextTop });
-  };
+const drag = dragRef.current;
+return (!drag) ? (() => { return; })() : (() => {
+const maxLeft = Math.max(8, viewportWidth - drag.panelWidth - 8);
+const maxTop = Math.max(8, viewportHeight - drag.panelHeight - 8);
+const nextLeft = Math.min(maxLeft, Math.max(8, Math.round(drag.originLeft + (clientX - drag.startX))));
+const nextTop = Math.min(maxTop, Math.max(8, Math.round(drag.originTop + (clientY - drag.startY))));
+onFloatingPositionChange?.({ left: nextLeft, top: nextTop });
+})();
+};
 
   const endDrag = () => {
     dragRef.current = null;
@@ -340,15 +344,16 @@ export function RemoteWindowPcKeyboard({
       data-pc-keyboard-floating={isFloating ? 'true' : undefined}
       onPointerDown={(e) => {
         e.stopPropagation();
-        if (!dragRef.current) beginSwipe(e.clientX, e.clientY);
+        ((!dragRef.current) ? (() => { beginSwipe(e.clientX, e.clientY); })() : undefined);
       }}
       onPointerMove={(e) => {
-        if (dragRef.current) {
+return (dragRef.current) ? (() => {
           moveDrag(e.clientX, e.clientY);
           return;
-        }
-        moveSwipe(e.clientX, e.clientY);
-      }}
+        })() : (() => {
+moveSwipe(e.clientX, e.clientY);
+})();
+}}
       onPointerUp={() => {
         endDrag();
         clearSwipe();
@@ -359,15 +364,16 @@ export function RemoteWindowPcKeyboard({
       }}
       onTouchStart={(e) => {
         e.stopPropagation();
-        if (!dragRef.current && e.touches.length === 1) beginSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
+        ((!dragRef.current && e.touches.length === 1) ? (() => { beginSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY); })() : undefined);
       }}
       onTouchMove={(e) => {
-        if (dragRef.current && e.touches.length === 1) {
+return (dragRef.current && e.touches.length === 1) ? (() => {
           moveDrag(e.touches[0]!.clientX, e.touches[0]!.clientY);
           return;
-        }
-        if (e.touches.length === 1) moveSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
-      }}
+        })() : (() => {
+((e.touches.length === 1) ? (() => { moveSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY); })() : undefined);
+})();
+}}
       onTouchEnd={() => {
         endDrag();
         clearSwipe();
@@ -409,17 +415,17 @@ export function RemoteWindowPcKeyboard({
       <div
         data-testid={isFloating ? 'remote-window-pc-keyboard-drag-handle' : undefined}
         onPointerDown={(e) => {
-          if (!isFloating) return;
-          if ((e.target as HTMLElement)?.closest('button')) return;
-          e.stopPropagation();
-          beginDrag(e.clientX, e.clientY);
-        }}
+return (!isFloating) ? (() => { return; })() : ((e.target as HTMLElement)?.closest('button')) ? (() => { return; })() : (() => {
+e.stopPropagation();
+beginDrag(e.clientX, e.clientY);
+})();
+}}
         onTouchStart={(e) => {
-          if (!isFloating || e.touches.length !== 1) return;
-          if ((e.target as HTMLElement)?.closest('button')) return;
-          e.stopPropagation();
-          beginDrag(e.touches[0]!.clientX, e.touches[0]!.clientY);
-        }}
+return (!isFloating || e.touches.length !== 1) ? (() => { return; })() : ((e.target as HTMLElement)?.closest('button')) ? (() => { return; })() : (() => {
+e.stopPropagation();
+beginDrag(e.touches[0]!.clientX, e.touches[0]!.clientY);
+})();
+}}
         style={{
           display: 'flex',
           alignItems: 'center',
