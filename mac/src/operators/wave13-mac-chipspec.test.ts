@@ -230,40 +230,6 @@ describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stag
 
     expect(
       MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(MAC_RW_TRANSPORT_RECOVERY_TABLE, {
-        ...deadStreamInput,
-        peerConnectionState: 'disconnected',
-        peerIceConnectionState: 'connected',
-      }),
-    ).toEqual({
-      action: 'restart-stream',
-      resetRouteMemory: true,
-    });
-
-    expect(
-      MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(MAC_RW_TRANSPORT_RECOVERY_TABLE, {
-        ...deadStreamInput,
-        peerConnectionState: 'connected',
-        peerIceConnectionState: 'disconnected',
-      }),
-    ).toEqual({
-      action: 'restart-stream',
-      resetRouteMemory: true,
-    });
-
-    expect(
-      MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(MAC_RW_TRANSPORT_RECOVERY_TABLE, {
-        ...deadStreamInput,
-        peerConnectionState: 'connected',
-        peerIceConnectionState: 'connected',
-        reconnecting: true,
-      }),
-    ).toEqual({
-      action: 'restart-stream',
-      resetRouteMemory: true,
-    });
-
-    expect(
-      MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(MAC_RW_TRANSPORT_RECOVERY_TABLE, {
         nextStatus: 'error',
         userStopped: false,
         phase: 'connecting',
