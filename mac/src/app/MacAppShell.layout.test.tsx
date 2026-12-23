@@ -538,8 +538,10 @@ describe('MacAppShell layout (red baseline)', () => {
 
   it('routes New Window button through the Mac window owner IPC bridge', () => {
     const { container } = renderShell(createInitialWorkbenchState());
-    const newWindowButton = Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('New Window'),
+    fireEvent.click(container.querySelector('[data-testid="mac-settings-button"]')!);
+    const settingsMenu = container.querySelector('[data-testid="mac-settings-menu"]')!;
+    const newWindowButton = Array.from(settingsMenu.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('新建窗口'),
     ) as HTMLButtonElement | undefined;
 
     expect(newWindowButton).toBeTruthy();
@@ -681,8 +683,12 @@ describe('MacAppShell layout (red baseline)', () => {
       />,
     );
 
-    fireEvent.click(container.querySelector('[data-testid="mac-open-connection-hub"]')!);
-    fireEvent.click(container.querySelector('[data-testid="mac-hub-open-launcher"]')!);
+    fireEvent.click(container.querySelector('[data-testid="mac-settings-button"]')!);
+    const settingsMenu = container.querySelector('[data-testid="mac-settings-menu"]')!;
+    const newConnBtn = Array.from(settingsMenu.querySelectorAll('button')).find((b) =>
+      (b.textContent ?? '').includes('管理/添加机器'),
+    )!;
+    fireEvent.click(newConnBtn);
     ensureRuntimeMock.mockClear();
 
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>

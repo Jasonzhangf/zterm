@@ -185,6 +185,7 @@ contextBridge.exposeInMainWorld('ztermMac', {
     fetchForDelivery: (payload: { itemId: string; fileName?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:fetch-for-delivery', payload),
     rm: (payload: { itemId: string }) => ipcRenderer.invoke('zterm:file-hub:rm', payload),
+    revealPath: (localPath: string) => ipcRenderer.invoke('zterm:file-hub:reveal-path', { localPath }),
     storageList: () => ipcRenderer.invoke('zterm:file-hub:storage-list'),
     storageRegister: (payload: {
       device: string;

@@ -137,6 +137,14 @@ declare global {
         ) => () => void;
       };
       runtimeGateway: DesktopGatewayPreloadApi;
+      fs?: {
+        readdir: (dirPath: string) => Promise<{ ok: boolean; path: string; entries: Array<{ name: string; type: 'file' | 'directory'; size: number; modified: number; modifiedMs: number; path: string }>; error?: string }>;
+        saveFile: (dirPath: string, fileName: string, dataBase64: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+        readFile: (filePath: string) => Promise<{ ok: boolean; dataBase64: string; size: number; error?: string }>;
+        mkdir: (dirPath: string) => Promise<{ ok: boolean; error?: string }>;
+        getDownloadDir: () => Promise<string>;
+        selectDirectory: () => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
+      };
       fileHub?: {
         selectFiles: () => Promise<{ ok: boolean; paths: string[]; canceled?: boolean; error?: string }>;
         list: () => Promise<{
@@ -178,7 +186,16 @@ declare global {
           error?: string;
         }>;
         get: (payload: { itemId: string; outDir?: string }) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
+        fetchForDelivery?: (payload: { itemId: string; fileName?: string }) => Promise<{
+          ok: boolean;
+          fileName: string;
+          mimeType: string;
+          bytesBase64: string;
+          localPath?: string;
+          error?: string;
+        }>;
         rm: (payload: { itemId: string }) => Promise<{ ok: boolean; removedId?: string; error?: string }>;
+        revealPath?: (localPath: string) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
         storageList?: () => Promise<{
           ok: boolean;
           defaultStorageDeviceId?: string | null;

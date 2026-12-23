@@ -315,7 +315,7 @@ export interface MacPanelDeliveryHandler {
   readonly canDeliverImage?: boolean;
   readonly deliverText: (text: string) => void;
   readonly deliverImage: (pngBase64: string) => void;
-  readonly deliverFile: (item: { itemId: string; fileName?: string; mimeType?: string }) => Promise<void> | void;
+  readonly deliverFile: (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => Promise<void> | void;
 }
 
 interface MacRemoteWindowStageProps {
@@ -2015,7 +2015,18 @@ void uploadFileToRemoteDownloads((m) => transport.sendRawJson(m), file, { httpBa
       });
 })();
 }, [bridgeSettings?.targetAuthToken, deliverTextToActiveTarget, focusActiveDropTarget, hostEndpoint?.authToken, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort, transport]);
-const deliverHubFileToActiveTarget = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string }) => {
+const deliverHubFileToActiveTarget = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => {
+const deliverBase64 = (bytesBase64: string, fileName?: string, mimeType?: string) => {
+  const binary = atob(bytesBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  deliverExternalFileToActiveTarget(new File([bytes], fileName || item.fileName || 'transfer-file', { type: mimeType || item.mimeType || 'application/octet-stream' }));
+};
+return (item.bytesBase64) ? (() => {
+  deliverBase64(item.bytesBase64, item.fileName, item.mimeType);
+})() : (() => {
 const fileHubApi = (typeof window !== 'undefined'
       ? (window as unknown as {
           ztermMac?: {
@@ -2040,14 +2051,8 @@ return (!fetched.ok || !fetched.bytesBase64) ? (() => {
       flashClipboardFeedback(`拉取中转文件失败：${fetched.error || '未知错误'}`);
       return;
     })() : (async () => {
-const binary = atob(fetched.bytesBase64!);
-const bytes = new Uint8Array(binary.length);
-for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-const fileName = fetched.fileName || item.fileName || 'transfer-file';
-const mimeType = fetched.mimeType || item.mimeType || 'application/octet-stream';
-deliverExternalFileToActiveTarget(new File([bytes], fileName, { type: mimeType }));
+deliverBase64(fetched.bytesBase64!, fetched.fileName, fetched.mimeType);
+})();
 })();
 })();
 }, [deliverExternalFileToActiveTarget]);

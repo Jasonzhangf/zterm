@@ -210,4 +210,123 @@ describe('UnifiedTransferHubDrawer', () => {
       expect(screen.getByText('pushed after event')).toBeTruthy();
     });
   });
+
+  it('downloads files to local Mac, reveals in Finder, and falls back to remote storage host when zterm CLI is missing', async () => {
+    const fileItem = {
+      itemId: 'hub-dl-1',
+      fileName: 'build.zip',
+      bytes: 12,
+      sha256: '',
+      sourceDevice: 'HarmonyOS',
+      targetDevices: ['*'],
+      route: 't2s-shared-hub',
+      storageKind: 't2s-hub',
+      hubRelPath: 'share/build.zip',
+      createdAt: '2026-12-23T00:00:00.000Z',
+    };
+    const manifestB64 = btoa(JSON.stringify({
+      schemaVersion: 'zterm-file-hub/v1',
+      updatedAt: '2026-12-23T00:00:00.000Z',
+      items: [fileItem],
+    }));
+    const payloadB64 = btoa('zip-contents');
+    const listeners = new Set<(msg: unknown) => void>();
+    const emit = (reply: Record<string, unknown>) => listeners.forEach((cb) => cb(reply));
+    const fakeRuntime = {
+      getState: () => ({ connection: { status: 'connected' } }),
+      sendRawJson: (raw: unknown) => {
+        const msg = raw as { type: string; payload: Record<string, unknown> };
+        const requestId = String(msg.payload.requestId ?? '');
+        if (msg.type === 'file-download-request') {
+          const isManifest = String(msg.payload.remotePath).endsWith('hub-manifest.json');
+          queueMicrotask(() => {
+            emit({ type: 'file-download-chunk', payload: { requestId, chunkIndex: 0, dataBase64: isManifest ? manifestB64 : payloadB64 } });
+            emit({ type: 'file-download-complete', payload: { requestId } });
+          });
+          return true;
+        }
+        if (msg.type === 'file-list-request') {
+          queueMicrotask(() => {
+            emit({ type: 'file-list-response', payload: { requestId, entries: [{ name: 'build.zip', type: 'file', size: 12, modified: 100 }] } });
+          });
+          return true;
+        }
+        if (msg.type === 'file-upload-start' || msg.type === 'file-upload-chunk') return true;
+        if (msg.type === 'file-upload-end') {
+          queueMicrotask(() => emit({ type: 'file-upload-complete', payload: { requestId } }));
+          return true;
+        }
+        return false;
+      },
+      onFileTransferMessage: (cb: (msg: unknown) => void) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    };
+    const runtimeRegistry = {
+      ensureRuntime: vi.fn(() => fakeRuntime),
+      subscribeRuntime: vi.fn(() => () => {}),
+    } as any;
+    const revealPath = vi.fn().mockResolvedValue({ ok: true });
+    const saveFile = vi.fn().mockResolvedValue({ ok: true, path: '/Users/jason/Downloads/zterm/build.zip' });
+    const readFile = vi.fn().mockResolvedValue({ ok: true, dataBase64: payloadB64, size: 12 });
+    const enoent = { ok: false, error: 'spawn zterm ENOENT' };
+
+    Object.defineProperty(window, 'ztermMac', {
+      configurable: true,
+      writable: true,
+      value: {
+        platform: 'mac',
+        fileHub: {
+          list: vi.fn().mockResolvedValue(enoent),
+          put: vi.fn().mockResolvedValue(enoent),
+          get: vi.fn().mockResolvedValue(enoent),
+          rm: vi.fn().mockResolvedValue(enoent),
+          selectFiles: vi.fn().mockResolvedValue({ ok: true, paths: ['/tmp/build.zip'] }),
+          revealPath,
+        },
+        fs: {
+          getDownloadDir: vi.fn().mockResolvedValue('/Users/jason/Downloads'),
+          mkdir: vi.fn().mockResolvedValue({ ok: true }),
+          saveFile,
+          readFile,
+        },
+      },
+    });
+
+    render(
+      <UnifiedTransferHubDrawer
+        open
+        requestedTab={{ tab: 'file', seq: 1 }}
+        hosts={[{
+          id: 't2s',
+          name: 'T2S',
+          bridgeHost: '192.168.0.13',
+          bridgePort: 3333,
+          sessionName: 'main',
+          authType: 'token',
+          authToken: 'tok',
+          createdAt: 1,
+        } as any]}
+        runtimeRegistry={runtimeRegistry}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const downloadBtn = await screen.findByTestId('unified-transfer-hub-download-hub-dl-1');
+    fireEvent.click(downloadBtn);
+    await waitFor(() => {
+      expect(saveFile).toHaveBeenCalledWith('/Users/jason/Downloads/zterm', 'build.zip', payloadB64);
+      expect(screen.getByText(/已下载到本机：\/Users\/jason\/Downloads\/zterm\/build\.zip/)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-reveal-btn'));
+    expect(revealPath).toHaveBeenCalledWith('/Users/jason/Downloads/zterm/build.zip');
+
+    fireEvent.click(screen.getByTestId('unified-transfer-hub-upload-btn'));
+    await waitFor(() => {
+      expect(readFile).toHaveBeenCalledWith('/tmp/build.zip');
+      expect(screen.getByText(/已上传到中转站：build\.zip/)).toBeTruthy();
+    });
+  });
 });

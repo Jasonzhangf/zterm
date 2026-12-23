@@ -56,11 +56,15 @@ it('keeps the window chooser and pane actions reachable from the real shell', as
   expect(view.getAllByTestId('pane-stage-frame')).toHaveLength(2);
   fireEvent.click(header.getByRole('button', { name: '文件浏览' }));
   expect(view.getByTestId('mac-file-browser-panel')).toBeVisible();
-  // Clicking 连接 in the header toggles Local Connection Hub, then "+ 新建主机连接" opens ConnectionLauncher
-  fireEvent.click(header.getByTestId('mac-open-connection-hub'));
-  const hub = view.getByTestId('mac-local-connection-hub');
-  expect(hub).toBeVisible();
-  fireEvent.click(within(hub).getByTestId('mac-hub-open-launcher'));
+  // Redundant window-level layout/connection buttons are removed from the top bar
+  expect(header.queryByRole('button', { name: '向右分屏' })).toBeNull();
+  expect(header.queryByTestId('mac-display-projection-button')).toBeNull();
+  expect(header.queryByTestId('mac-window-apply-display-layout-button')).toBeNull();
+  expect(header.queryByTestId('mac-open-connection-hub')).toBeNull();
+  expect(header.queryByTestId('mac-new-window-button')).toBeNull();
+  // ConnectionLauncher remains reachable via Settings menu
+  fireEvent.click(header.getByRole('button', { name: '布局与设置' }));
+  fireEvent.click(within(view.getByTestId('mac-settings-menu')).getByRole('button', { name: '+ 管理/添加机器' }));
   expect(view.queryByTestId('mac-file-browser-panel')).toBeNull();
   expect(await view.findByRole('heading', { name: 'Open connection' })).toBeVisible();
 });

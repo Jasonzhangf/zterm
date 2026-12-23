@@ -474,8 +474,15 @@ const localPath = (file as File & { path?: string }).path || file.name;
     })() : undefined);
 })();
 }, [activeTab?.kind, activeTarget?.authToken, activeTarget?.bridgeHost, activeTarget?.bridgePort, bridgeSettings.targetAuthToken, runtimeKey, runtimeRegistry]);
-  const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string }) => {
-return (!runtimeKey) ? (() => { return; })() : (async () => {
+  const deliverTerminalHubFile = useCallback(async (item: { itemId: string; fileName?: string; mimeType?: string; bytesBase64?: string }) => {
+return (!runtimeKey) ? (() => { return; })() : (item.bytesBase64) ? (async () => {
+  const binary = atob(item.bytesBase64!);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  await deliverTerminalExternalFile(new File([bytes], item.fileName || 'transfer-file', { type: item.mimeType || 'application/octet-stream' }));
+})() : (async () => {
 const fileHubApi = typeof window !== 'undefined'
       ? (window as unknown as {
           ztermMac?: {

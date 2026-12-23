@@ -209,7 +209,7 @@ describe('MacAppShell multi-display projection', () => {
     delete (window as any).ztermMac;
   });
 
-  it('lists 3 Mac displays and projects independent windows across all screens', async () => {
+  it('removes redundant display projection, apply-layout, and new-window buttons from the topbar', () => {
     const { container } = render(
       <MacAppShell
         hosts={[makeHost('h1', 'host-a')]}
@@ -222,28 +222,10 @@ describe('MacAppShell multi-display projection', () => {
       />,
     );
 
-    const toggleBtn = container.querySelector('[data-testid="mac-display-projection-button"]') as HTMLButtonElement;
-    expect(toggleBtn).toBeTruthy();
-
-    fireEvent.click(toggleBtn);
-    await waitFor(() => {
-      expect(container.querySelector('[data-testid="mac-display-projection-popover"]')).toBeTruthy();
-      expect(container.textContent).toContain('内建显示器');
-      expect(container.textContent).toContain('外接显示器 1');
-      expect(container.textContent).toContain('外接显示器 2');
-    });
-
-    const projectAllBtn = container.querySelector('[data-testid="mac-display-project-all"]') as HTMLButtonElement;
-    expect(projectAllBtn).toBeTruthy();
-    fireEvent.click(projectAllBtn);
-
-    await waitFor(() => {
-      expect((window as any).ztermMac.windowManager.projectDisplays).toHaveBeenCalledWith([
-        { displayId: 101, layoutPreset: 'split-horizontal' },
-        { displayId: 202, layoutPreset: 'grid-2x2' },
-        { displayId: 303, layoutPreset: 'grid-2x2' },
-      ]);
-    });
+    expect(container.querySelector('[data-testid="mac-display-projection-button"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-window-apply-display-layout-button"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-new-window-button"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-open-connection-hub"]')).toBeNull();
   });
 
   it('initializes projected window panes by initialDisplayLayout independently per window', () => {
@@ -335,13 +317,13 @@ describe('MacAppShell multi-display projection', () => {
     );
 
     expect(container.querySelector('.mac-shell-root')).toBeTruthy();
-    expect(container.querySelector('[data-testid="mac-display-projection-button"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="mac-display-projection-button"]')).toBeNull();
     expect(container.querySelector('[data-testid="mac-window-collapse-button"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="mac-window-fit-display-button"]')).toBeTruthy();
     expect(container.querySelector('[data-testid="mac-window-fullscreen-button"]')).toBeTruthy();
   });
 
-  it('creates independent window instances and applies current display layout dynamically', async () => {
+  it('keeps redundant layout/new-window buttons absent from the shell header', () => {
     const { container } = render(
       <MacAppShell
         windowId="mac-window-1"
@@ -355,29 +337,8 @@ describe('MacAppShell multi-display projection', () => {
       />,
     );
 
-    const newWinBtn = container.querySelector('[data-testid="mac-new-window-button"]') as HTMLButtonElement;
-    expect(newWinBtn).toBeTruthy();
-    fireEvent.click(newWinBtn);
-    await waitFor(() => {
-      expect((window as any).ztermMac.windowManager.createWindow).toHaveBeenCalledTimes(1);
-    });
-
-    const applyBtn = container.querySelector('[data-testid="mac-window-apply-display-layout-button"]') as HTMLButtonElement;
-    expect(applyBtn).toBeTruthy();
-    fireEvent.click(applyBtn);
-    await waitFor(() => {
-      expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(4);
-    });
-
-    fireEvent.click(container.querySelector('[data-testid="mac-display-projection-button"]')!);
-    const perDisplayNewWin = container.querySelector('[data-testid="mac-display-new-window-202"]') as HTMLButtonElement;
-    expect(perDisplayNewWin).toBeTruthy();
-    fireEvent.click(perDisplayNewWin);
-    await waitFor(() => {
-      expect((window as any).ztermMac.windowManager.createWindowOnDisplay).toHaveBeenCalledWith(
-        202,
-        'grid-2x2',
-      );
-    });
+    expect(container.querySelector('[data-testid="mac-new-window-button"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-window-apply-display-layout-button"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-display-projection-button"]')).toBeNull();
   });
 });

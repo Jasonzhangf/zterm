@@ -1,5 +1,5 @@
 // @policy-table
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, session, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, session, shell, systemPreferences } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -1455,6 +1455,16 @@ try {
   {
     channel: 'zterm:file-hub:rm',
     handler: async (_event, payload: { itemId: string }) => runZtermHubCli(['rm', payload.itemId]),
+  },
+  {
+    channel: 'zterm:file-hub:reveal-path',
+    handler: async (_event, payload: { localPath?: string }) => {
+      const target = typeof payload?.localPath === 'string' ? payload.localPath.trim() : '';
+      return (!target || !existsSync(target)) ? { ok: false, error: '文件不存在' } : (() => {
+        shell.showItemInFolder(target);
+        return { ok: true, localPath: target };
+      })();
+    },
   },
   {
     channel: 'zterm:file-hub:storage-list',
