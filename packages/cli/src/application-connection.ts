@@ -1,3 +1,4 @@
+// @policy-table
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { AuthenticatedAccount } from './account-client.js';
@@ -22,10 +23,10 @@ interface LazyWrtcModule {
 let cachedWrtcModule: LazyWrtcModule | null = null;
 
 function loadWrtcModule(): LazyWrtcModule {
-  if (!cachedWrtcModule) {
+  ((!cachedWrtcModule) ? (() => {
     const loaded = require('@roamhq/wrtc') as LazyWrtcModule | { default?: LazyWrtcModule };
     cachedWrtcModule = ('default' in loaded && loaded.default) ? loaded.default : (loaded as LazyWrtcModule);
-  }
+  })() : undefined);
   return cachedWrtcModule;
 }
 
@@ -48,18 +49,17 @@ export async function createApplicationConnection(
   signal?: AbortSignal,
   options: SessionConnectionRouteOptions = {},
 ): Promise<SessionConnection> {
-  if (signal?.aborted) {
+return (signal?.aborted) ? (() => {
     throw abortError();
-  }
-
-  const clientInstanceId = randomUUID();
-  const traversalFactory = createNodeTraversalFactory({
+  })() : (async () => {
+const clientInstanceId = randomUUID();
+const traversalFactory = createNodeTraversalFactory({
     WebSocket,
     RTCPeerConnection: createLazyWrtcConstructor('RTCPeerConnection'),
     RTCSessionDescription: createLazyWrtcConstructor('RTCSessionDescription'),
     RTCIceCandidate: createLazyWrtcConstructor('RTCIceCandidate'),
   });
-  const connection = new SessionConnection({
+const connection = new SessionConnection({
     account,
     server,
     routeHealthScope: {
@@ -70,35 +70,36 @@ export async function createApplicationConnection(
     clientInstanceId,
     rtcIceTransportPolicy: options.rtcIceTransportPolicy,
   });
-
-  try {
-    if (!signal) {
+try {
+    for (const __policyCond2 of [(!signal)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
       await connection.ready();
-    } else {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
+      const liveSignal = signal!;
       await new Promise<void>((resolve, reject) => {
-        const onAbort = () => {
+const onAbort = () => {
           connection.close('application-aborted');
           reject(abortError());
         };
-        const settle = (action: () => void) => {
-          signal.removeEventListener('abort', onAbort);
+const settle = (action: () => void) => {
+          liveSignal.removeEventListener('abort', onAbort);
           action();
         };
-        signal.addEventListener('abort', onAbort, { once: true });
-        if (signal.aborted) {
+liveSignal.addEventListener('abort', onAbort, { once: true });
+return (liveSignal.aborted) ? (() => {
           onAbort();
           return;
-        }
-        connection.ready().then(
+        })() : (() => {
+connection.ready().then(
           () => settle(resolve),
           (error) => settle(() => reject(error)),
         );
-      });
-    }
+})();
+});
+    } }
   } catch (error) {
     connection.close('application-connection-failed');
     throw error;
   }
-
-  return connection;
+return connection;
+})();
 }

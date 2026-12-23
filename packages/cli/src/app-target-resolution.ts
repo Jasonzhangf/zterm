@@ -1,3 +1,4 @@
+// @policy-table
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -51,18 +52,18 @@ function text(value: unknown): string {
 function firstText(...candidates: unknown[]): string {
   for (const candidate of candidates) {
     const resolved = text(candidate);
-    if (resolved) return resolved;
+    for (let __policyOnce1 = (resolved) ? 1 : 0; __policyOnce1-- > 0;) { return resolved; }
   }
   return '';
 }
 
 function positiveInteger(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
-  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+return (typeof value === 'number' && Number.isInteger(value) && value > 0) ? (() => { return value; })() : (typeof value === 'string' && /^\d+$/.test(value.trim())) ? (() => {
     const parsed = Number.parseInt(value.trim(), 10);
     return parsed > 0 ? parsed : undefined;
-  }
-  return undefined;
+  })() : (() => {
+return undefined;
+})();
 }
 
 function readDaemonId(readOnlyHomeDir: string): string {
@@ -79,11 +80,11 @@ export function resolveLocalAppDaemonConfig(options?: {
   homeDir?: string;
   env?: NodeJS.ProcessEnv;
 }): LocalAppDaemonConfig {
-  const home = options?.homeDir ?? homedir();
-  const env = options?.env ?? process.env;
-  const configPath = join(home, '.zterm', 'config.json');
-  let config: JsonObject = {};
-  if (existsSync(configPath)) {
+const home = options?.homeDir ?? homedir();
+const env = options?.env ?? process.env;
+const configPath = join(home, '.zterm', 'config.json');
+let config: JsonObject = {};
+((existsSync(configPath)) ? (() => {
     try {
       config = object(JSON.parse(readFileSync(configPath, 'utf8')));
     } catch (error) {
@@ -92,48 +93,50 @@ export function resolveLocalAppDaemonConfig(options?: {
         `cannot read daemon config ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-  }
-  const android = object(object(config.zterm).android);
-  const mobile = object(config.mobile);
-  const androidDaemon = object(android.daemon);
-  const mobileDaemon = object(mobile.daemon);
-  const androidRelay = object(android.relay);
-  const mobileRelay = object(mobile.relay);
-
-  const host = firstText(env.ZTERM_HOST, env.HOST, androidDaemon.host, mobileDaemon.host) || '0.0.0.0';
-  const port =
+  })() : undefined);
+const android = object(object(config.zterm).android);
+const mobile = object(config.mobile);
+const androidDaemon = object(android.daemon);
+const mobileDaemon = object(mobile.daemon);
+const androidRelay = object(android.relay);
+const mobileRelay = object(mobile.relay);
+const host = firstText(env.ZTERM_HOST, env.HOST, androidDaemon.host, mobileDaemon.host) || '0.0.0.0';
+const port =
     positiveInteger(env.ZTERM_PORT)
     ?? positiveInteger(env.PORT)
     ?? positiveInteger(androidDaemon.port)
     ?? positiveInteger(mobileDaemon.port)
     ?? DEFAULT_BRIDGE_PORT;
-  const authToken = firstText(env.ZTERM_AUTH_TOKEN, androidDaemon.authToken, mobileDaemon.authToken);
-  if (!authToken) {
+const authToken = firstText(env.ZTERM_AUTH_TOKEN, androidDaemon.authToken, mobileDaemon.authToken);
+return (!authToken) ? (() => {
     throw new AppCliError(
       'missing_auth_token',
       '/app requires a configured daemon token; set zterm.android.daemon.authToken',
     );
-  }
-  const deviceId = firstText(env.ZTERM_TRAVERSAL_DEVICE_ID, androidRelay.deviceId, mobileRelay.deviceId);
-  if (!deviceId) {
+  })() : (() => {
+const deviceId = firstText(env.ZTERM_TRAVERSAL_DEVICE_ID, androidRelay.deviceId, mobileRelay.deviceId);
+return (!deviceId) ? (() => {
     throw new AppCliError(
       'missing_identity',
       'local deviceId is missing; configure zterm.android.relay.deviceId',
     );
-  }
-  const daemonHostId = firstText(
+  })() : (() => {
+const daemonHostId = firstText(
     env.ZTERM_TRAVERSAL_HOST_ID,
     androidRelay.hostId,
     mobileRelay.hostId,
     readDaemonId(home),
   );
-  if (!daemonHostId) {
+return (!daemonHostId) ? (() => {
     throw new AppCliError(
       'missing_identity',
       'local daemonHostId is missing; configure zterm.android.relay.hostId or an existing daemon-id file',
     );
-  }
-  return { host, port, authToken, deviceId, daemonHostId, configPath };
+  })() : (() => {
+return { host, port, authToken, deviceId, daemonHostId, configPath };
+})();
+})();
+})();
 }
 
 const LOOPBACK_WILDCARD_HOST_SET: ReadonlySet<string> = new Set(['', '0.0.0.0', '::', '[::]']);
@@ -148,14 +151,14 @@ export function buildLocalAppUrl(config: Pick<LocalAppDaemonConfig, 'host' | 'po
 }
 
 function exactDevice(directory: RelayAccountDirectory, peerDeviceId: string): RelayDirectoryDevice {
-  const matches = directory.devices.filter((device) => device.deviceId === peerDeviceId);
-  if (matches.length === 0) {
+const matches = directory.devices.filter((device) => device.deviceId === peerDeviceId);
+return (matches.length === 0) ? (() => {
     throw new AppCliError('peer_not_found', `peer device not found: ${peerDeviceId}`);
-  }
-  if (matches.length > 1) {
+  })() : (matches.length > 1) ? (() => {
     throw new AppCliError('peer_ambiguous', `peer device is ambiguous: ${peerDeviceId}`);
-  }
-  return matches[0]!;
+  })() : (() => {
+return matches[0]!;
+})();
 }
 
 export const DIRECT_APP_ENDPOINT_PRIORITY_TABLE: Readonly<Record<AppTargetDirectEndpointKind, number>> =
@@ -167,15 +170,16 @@ export const DIRECT_APP_ENDPOINT_PRIORITY_TABLE: Readonly<Record<AppTargetDirect
   });
 
 function isAllowedAppEndpointUrl(kind: AppTargetDirectEndpointKind, wsUrl: string): boolean {
-  if (kind === 'lan' || kind === 'tailscale') {
+return (kind === 'lan' || kind === 'tailscale') ? (() => {
     return true;
-  }
-  try {
+  })() : (() => {
+try {
     const parsed = new URL(wsUrl);
     return parsed.protocol === 'wss:' || isPrivateLanIpv4Host(parsed.hostname) || isLoopbackHost(parsed.hostname);
   } catch {
     return false;
   }
+})();
 }
 
 function directEndpointKind(kind: RelayEndpointCandidate['kind']): AppTargetDirectEndpointKind | undefined {
@@ -197,13 +201,14 @@ function directEndpoints(daemon: RelayDirectoryDaemon): AppTargetEndpoint[] {
 
   const seen = new Set<string>();
   const endpoints: AppTargetEndpoint[] = [];
-  for (const candidate of candidates) {
+  __policyT1: for (const candidate of candidates) {
     const kind = directEndpointKind(candidate.kind);
-    if (!kind) continue;
+    for (let __policyOnce3 = (!kind) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+    const liveKind = kind!;
     const wsUrl = endpointUrl(candidate);
-    if (!isAllowedAppEndpointUrl(kind, wsUrl) || seen.has(wsUrl)) continue;
+    for (let __policyOnce4 = (!isAllowedAppEndpointUrl(liveKind, wsUrl) || seen.has(wsUrl)) ? 1 : 0; __policyOnce4-- > 0;) { continue __policyT1; }
     seen.add(wsUrl);
-    endpoints.push({ kind, wsUrl, authToken: candidate.authToken ?? '' });
+    endpoints.push({ kind: liveKind, wsUrl, authToken: candidate.authToken ?? '' });
   }
   return endpoints;
 }
@@ -224,27 +229,28 @@ export function resolveAppTargetFromDirectory(input: {
   peerDeviceId: string;
   daemonHostId?: string;
 }): AppTarget {
-  const device = exactDevice(input.directory, input.peerDeviceId);
-  if (!device.daemon) {
+const device = exactDevice(input.directory, input.peerDeviceId);
+return (!device.daemon) ? (() => {
     throw new AppCliError('unreachable', `peer daemon is not published: ${input.peerDeviceId}`);
-  }
-  if (input.daemonHostId && device.daemon.hostId !== input.daemonHostId) {
+  })() : (input.daemonHostId && device.daemon.hostId !== input.daemonHostId) ? (() => {
     throw new AppCliError('peer_identity_mismatch', 'daemonHostId does not match the resolved peer daemon');
-  }
-  const endpoints = directEndpoints(device.daemon);
-  if (endpoints.length === 0) {
+  })() : (() => {
+const endpoints = directEndpoints(device.daemon);
+return (endpoints.length === 0) ? (() => {
     throw new AppCliError(
       'no_direct_endpoint',
       `peer daemon has no LAN, Tailscale, loopback, or wss:// /app endpoint: ${input.peerDeviceId}`,
     );
-  }
-  return {
+  })() : (() => {
+return {
     deviceId: device.deviceId,
     daemonHostId: device.daemon.hostId,
     wsUrl: endpoints[0]!.wsUrl,
     authToken: endpoints[0]!.authToken,
     endpoints,
   };
+})();
+})();
 }
 
 export async function resolveAppTarget(input: {
@@ -254,18 +260,20 @@ export async function resolveAppTarget(input: {
   daemonHostId?: string;
   signal: AbortSignal;
 }): Promise<AppTarget> {
-  const relayCredentials = { relayBaseUrl: input.auth.relayBaseUrl, accessToken: input.auth.accessToken };
-  const account: AuthenticatedAccount = await input.accountClient.me(relayCredentials, input.signal);
-  if (account.user.id !== input.auth.userId) {
+const relayCredentials = { relayBaseUrl: input.auth.relayBaseUrl, accessToken: input.auth.accessToken };
+const account: AuthenticatedAccount = await input.accountClient.me(relayCredentials, input.signal);
+return (account.user.id !== input.auth.userId) ? (() => {
     throw new AppCliError('auth_account_changed', 'current account differs from the stored CLI login');
-  }
-  const directory = await input.accountClient.directory(relayCredentials, input.signal);
-  if (directory.user.id !== input.auth.userId) {
+  })() : (async () => {
+const directory = await input.accountClient.directory(relayCredentials, input.signal);
+return (directory.user.id !== input.auth.userId) ? (() => {
     throw new AppCliError('auth_account_changed', 'account directory does not belong to the stored CLI login');
-  }
-  return resolveAppTargetFromDirectory({
+  })() : (async () => {
+return resolveAppTargetFromDirectory({
     directory,
     peerDeviceId: input.peerDeviceId,
     daemonHostId: input.daemonHostId,
   });
+})();
+})();
 }

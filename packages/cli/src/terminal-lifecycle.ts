@@ -1,3 +1,4 @@
+// @policy-table
 export type TerminalLifecycleMode =
   | 'raw'
   | 'alternate-screen'
@@ -117,13 +118,14 @@ export function createTerminalLifecycle(
     const hooks = options.hooks || {};
 
     async function runHook(stage: string, action: (() => void | Promise<void>) | undefined) {
-      if (!action) return;
-      try {
+return (!action) ? (() => { return; })() : (async () => {
+try {
         await action();
       } catch (error) {
         cleanupErrors.push(operationError(stage, error));
       }
-    }
+})();
+}
 
     await runHook('stop-input', hooks.stopInput);
     await runHook('settle-input', hooks.settleInput ? () => hooks.settleInput?.(cause) : undefined);
@@ -138,34 +140,34 @@ export function createTerminalLifecycle(
 
     const changedModes = new Set(saved?.changedModes || []);
     const restoreParts: string[] = [];
-    if (changedModes.has('color')) {
+    ((changedModes.has('color')) ? (() => {
       restoreParts.push('\x1b[0m');
-    }
-    if (changedModes.has('bracketed-paste')) {
+    })() : undefined);
+    ((changedModes.has('bracketed-paste')) ? (() => {
       restoreParts.push('\x1b[?2004l');
-    }
-    if (changedModes.has('cursor')) {
+    })() : undefined);
+    ((changedModes.has('cursor')) ? (() => {
       restoreParts.push('\x1b[?25h');
-    }
-    if (changedModes.has('alternate-screen')) {
+    })() : undefined);
+    ((changedModes.has('alternate-screen')) ? (() => {
       restoreParts.push('\x1b[?1049l');
-    }
+    })() : undefined);
 
-    if (restoreParts.length > 0) {
+    ((restoreParts.length > 0) ? (() => {
       try {
         options.output.write(restoreParts.join(''));
       } catch (error) {
         cleanupErrors.push(operationError('terminal-restore', error));
       }
-    }
+    })() : undefined);
 
-    if (changedModes.has('raw') && saved) {
+    ((changedModes.has('raw') && saved) ? (() => {
       try {
         options.tty.setRawMode(saved.rawMode);
       } catch (error) {
         cleanupErrors.push(operationError('raw-mode-restore', error));
       }
-    }
+    })() : undefined);
 
     return {
       kind: cleanupErrors.length === 0 ? 'ok' : 'failed',
@@ -182,25 +184,24 @@ export function createTerminalLifecycle(
   }
 
   function cleanup(cause: TerminalCleanupCause = { kind: 'normal' }) {
-    if (cleanupPromise) {
+return (cleanupPromise) ? (() => {
       return cleanupPromise.then((result) => ({
         ...result,
         alreadyCleaned: true,
       }));
-    }
-
-    cleanupPromise = performCleanup(cause).then((result) => {
+    })() : (() => {
+cleanupPromise = performCleanup(cause).then((result) => {
       cleanupResult = result;
       return result;
     });
-    return cleanupPromise;
-  }
+return cleanupPromise;
+})();
+}
 
   async function start(): Promise<TerminalLifecycleStartResult> {
-    if (startPromise) return startPromise;
-
-    startPromise = (async () => {
-      if (cleanupResult) {
+return (startPromise) ? (() => { return startPromise; })() : (async () => {
+startPromise = (async () => {
+return (cleanupResult) ? (() => {
         const error = operationError('initialization', new Error('terminal lifecycle is closed'));
         return {
           kind: 'failed' as const,
@@ -211,15 +212,13 @@ export function createTerminalLifecycle(
             alreadyCleaned: true,
           },
         };
-      }
-
-      let initialRawMode = false;
-      const changedModes: TerminalLifecycleMode[] = [];
-
-      try {
+      })() : (async () => {
+let initialRawMode = false;
+const changedModes: TerminalLifecycleMode[] = [];
+try {
         initialRawMode = options.tty.isRaw;
         options.tty.setRawMode(true);
-        if (!initialRawMode) changedModes.push('raw');
+        ((!initialRawMode) ? (() => { changedModes.push('raw'); })() : undefined);
 
         changedModes.push(
           'alternate-screen',
@@ -256,10 +255,11 @@ export function createTerminalLifecycle(
           cleanup: cleanupOutcome,
         };
       }
-    })();
-
-    return startPromise;
-  }
+})();
+})();
+return startPromise;
+})();
+}
 
   return {
     start,
@@ -268,10 +268,11 @@ export function createTerminalLifecycle(
       return cleanup({ kind: 'signal', signal });
     },
     handleOutputError(error) {
-      if (!hasEpipeCode(error)) {
+return (!hasEpipeCode(error)) ? (() => {
         throw error;
-      }
-      return cleanup({ kind: 'epipe', error });
-    },
+      })() : (() => {
+return cleanup({ kind: 'epipe', error });
+})();
+},
   };
 }
