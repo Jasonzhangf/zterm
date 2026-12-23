@@ -72,6 +72,9 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   onOpenStateChange?: (open: boolean) => void;
   onBodySubscriptionSuppressedChange?: (suppressed: boolean) => void;
   onInputContextChange?: (context: TInputContext | null) => void;
+  liveStreamSessionContext?: { sessionId: string; streamId: string; targetId: string; pasteShortcut: 'cmd+v' | 'ctrl+v' } | null;
+  liveStreamSessionContextKey?: string;
+  onStreamSessionContextChange?: (context: { sessionId: string; streamId: string; targetId: string; pasteShortcut: 'cmd+v' | 'ctrl+v' } | null) => void;
   updateReceiverVideoVisibility: (visible: boolean) => void;
   lastAutoBrowserUaStreamIdRef: MutableRefObject<string | null>;
   setBrowserUserAgentRequest?: (sessionId: string, target: RemoteWindowStreamTargetManifest, ua: RemoteWindowBrowserUserAgent) => Promise<unknown>;
@@ -137,6 +140,9 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     onOpenStateChange,
     onBodySubscriptionSuppressedChange,
     onInputContextChange,
+    liveStreamSessionContext = null,
+    liveStreamSessionContextKey = '',
+    onStreamSessionContextChange,
     updateReceiverVideoVisibility,
     lastAutoBrowserUaStreamIdRef,
     setBrowserUserAgentRequest,
@@ -374,15 +380,25 @@ onInputContextChange?.(inputContext);
 })();
 }, [inputContext, inputContextKey, lastReportedInputContextKeyRef, onInputContextChange]);
 
+  useEffect(() => {
+    return (!onStreamSessionContextChange)
+      ? undefined
+      : (() => {
+          onStreamSessionContextChange(liveStreamSessionContext);
+        })();
+  }, [liveStreamSessionContextKey, onStreamSessionContextChange]);
+
   const unmountCallbacksRef = useRef({
     onOpenStateChange,
     onBodySubscriptionSuppressedChange,
     onInputContextChange,
+    onStreamSessionContextChange,
   });
   unmountCallbacksRef.current = {
     onOpenStateChange,
     onBodySubscriptionSuppressedChange,
     onInputContextChange,
+    onStreamSessionContextChange,
   };
   useEffect(() => () => {
     lastReportedQuickBarSuppressionRef.current = false;
@@ -391,6 +407,7 @@ onInputContextChange?.(inputContext);
     unmountCallbacksRef.current.onOpenStateChange?.(false);
     unmountCallbacksRef.current.onBodySubscriptionSuppressedChange?.(false);
     unmountCallbacksRef.current.onInputContextChange?.(null);
+    unmountCallbacksRef.current.onStreamSessionContextChange?.(null);
   }, [lastReportedBodySuppressionRef, lastReportedInputContextKeyRef, lastReportedQuickBarSuppressionRef]);
 
   useEffect(() => {

@@ -44,8 +44,8 @@ interface Props {
 
 // @table:ui object=WorkspaceLayoutEditor kind=display_options module=WorkspaceLayoutEditor
 const DISPLAY_OPTIONS = [
-  { mode: 'left', label: '左大右三', lines: 'M15 2v16M15 7h8M15 13h8' },
-  { mode: 'bottom', label: '上三下大', lines: 'M1 8h22M8 2v6M16 2v6' },
+  { mode: 'left', label: '左主右缩', lines: 'M15 2v16M15 7h8M15 13h8' },
+  { mode: 'bottom', label: '上缩下主', lines: 'M1 8h22M8 2v6M16 2v6' },
   { mode: undefined, label: '单屏', lines: '' },
 ] as const;
 
@@ -60,7 +60,7 @@ const SLOT_ROWS = [
 const APPLY_ROWS = [
   { quad: true, multiple: null, note: '选择主位和其他窗口，应用后生效。', label: '应用' },
   { quad: false, multiple: false, note: '单屏仅保留第 {slot} 格，不会关闭其他远程应用。', label: '应用' },
-  { quad: false, multiple: true, note: '已选择 {count} 项。要同时显示，请选择“左大右三”或“上三下大”。', label: '仅应用第 {slot} 格' },
+  { quad: false, multiple: true, note: '已选择 {count} 项。要同时显示，请选择“左主右缩”或“上缩下主”。', label: '仅应用第 {slot} 格' },
 ] as const;
 
 // @table:decisions object=SyncedWindowGroupSync module=workspace_layout_editor

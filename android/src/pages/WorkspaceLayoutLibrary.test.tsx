@@ -206,3 +206,25 @@ it('WorkspaceHomeCloudLayouts loads cloud layouts when signed in, applies in one
   expect(onApplyLayout.mock.calls[0]![0].quadLayout).toBe('bottom');
   expect(loadWorkspaceLayout('上三下大工作台')).toBeTruthy();
 });
+
+it('updates an existing saved preset in one click to include cross-host streams', () => {
+  saveWorkspaceLayout('macstudio', quad);
+  const mixedLayout = {
+    activePaneId: 'm1',
+    quadLayout: 'bottom' as const,
+    panes: [
+      { id: 'm1', size: 0.5, activeTabId: 'tm1', tabs: [{ id: 'tm1', sessionId: 'tm1', content: { kind: 'stream' as const, connectionRef: 'mac-host', targetRef: 'app-window:1:10', ownerName: 'Chrome', title: 'Chrome' } }] },
+      { id: 'w1', size: 0.5, activeTabId: 'tw1', tabs: [{ id: 'tw1', sessionId: 'tw1', content: { kind: 'stream' as const, connectionRef: 'win-host', targetRef: 'app-window:0:display:1', title: '全屏桌面' } }] },
+    ],
+  };
+  render(<WorkspaceLayoutLibrary layout={mixedLayout} onLoad={vi.fn()} />);
+  const lib = within(screen.getByRole('group', { name: '保存和加载布局' }));
+  fireEvent.click(lib.getByRole('button', { name: '更新本地布局 macstudio' }));
+  const saved = loadWorkspaceLayout('macstudio');
+  expect(saved?.panes).toHaveLength(2);
+  expect(saved?.panes[1]?.tabs[0]?.content).toMatchObject({
+    kind: 'stream',
+    connectionRef: 'win-host',
+    targetRef: 'app-window:0:display:1',
+  });
+});

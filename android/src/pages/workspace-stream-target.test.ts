@@ -244,3 +244,24 @@ it('measures the real mounted stream container element instead of falling back t
     (globalThis as { document?: unknown }).document = prevDocument;
   }
 });
+
+it('resolves saved desktop display references to a live Windows desktop target', () => {
+  const winDesktop: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:0:display:2',
+    streamMode: 'interactive',
+    inputRoute: 'os-event',
+    focusPolicy: 'no-focus-steal',
+    videoTarget: {
+      kind: 'app-window',
+      windowId: 'display:2',
+      pid: 0,
+      appBundleId: '',
+      title: '全屏桌面',
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+    },
+    inputTarget: { kind: 'app-window' },
+    capture: { source: 'X11', coordinateSpace: 'x11-root-px', scale: 1, createdAt: '2026-12-23T00:00:00Z' },
+  };
+  expect(resolveWorkspaceStreamTarget([winDesktop], 'app-window:0:display:1', 'stream')).toBe(winDesktop);
+  expect(resolveWorkspaceStreamTarget([winDesktop], 'display:1', 'stream')).toBe(winDesktop);
+});

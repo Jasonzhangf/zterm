@@ -24,6 +24,8 @@ export interface PaneSlotDefinition<TTabId extends string = string> {
   hideHeader?: boolean;
   /** Source width/height aspect ratio for proportional preview rail sizing. */
   sourceAspect?: number;
+  /** When detached to floating/orb mode, hide from main stage & preview rail while staying mounted offscreen. */
+  detachedToFloating?: boolean;
   /** Optional live thumbnail preview rendered in the active rail slot (with focus ring). */
   renderRailPreview?: () => ReactNode;
   /** Optional compact actions (e.g. close ×) rendered on the active rail tile. */
@@ -89,6 +91,18 @@ const PANE_BASE_STYLE: CSSProperties = {
   minHeight: 0,
   boxSizing: 'border-box',
   position: 'relative',
+};
+
+export const DETACHED_OFFSCREEN_FRAME_STYLE: CSSProperties = {
+  position: 'fixed',
+  left: -9999,
+  top: -9999,
+  width: 640,
+  height: 640,
+  opacity: 0,
+  pointerEvents: 'none',
+  overflow: 'hidden',
+  zIndex: -1,
 };
 
 function PaneFrame<TTabId extends string>({
@@ -316,12 +330,32 @@ return (
         <PaneFrame
           slot={first}
           profile={profile}
-          onActivate={onActivatePane}
+          style={first.detachedToFloating ? DETACHED_OFFSCREEN_FRAME_STYLE : undefined}
+          onActivate={first.detachedToFloating ? undefined : onActivatePane}
         />
+        {first.detachedToFloating ? (
+          <div
+            data-testid="pane-stage-all-detached-placeholder"
+            style={{
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--zterm-stage-muted, #94a3b8)',
+              fontSize: 13,
+              fontWeight: 600,
+              textAlign: 'center',
+              padding: 16,
+            }}
+          >
+            当前窗口已独立为浮窗 / 悬浮球
+          </div>
+        ) : null}
       </main>
     );
 })();
 })() : (() => {
+const visibleSplitIds = new Set(slots.filter((slot) => !slot.detachedToFloating).map((slot) => slot.id));
 return (
     <main
       data-testid="pane-stage-split"
@@ -337,21 +371,23 @@ return (
       }}
     >
       {slots.map((slot, index) => {
-        const next = slots[index + 1];
+        const nextVisible = slots.slice(index + 1).find((candidate) => visibleSplitIds.has(candidate.id));
+        const isDetached = Boolean(slot.detachedToFloating);
         return (
           <div
-            key={slot.id}
+            key={slot.mountKey ?? slot.id}
             style={{ display: 'contents' }}
           >
             <PaneFrame
               slot={slot}
               profile={profile}
-              onActivate={onActivatePane}
+              style={isDetached ? DETACHED_OFFSCREEN_FRAME_STYLE : undefined}
+              onActivate={isDetached ? undefined : onActivatePane}
             />
-            {next ? (
+            {!isDetached && nextVisible ? (
               <PaneDivider
                 sourceSlot={slot}
-                targetSlot={next}
+                targetSlot={nextVisible}
                 profile={profile}
                 onPaneRatioChange={onPaneRatioChange}
                 onActivatePane={onActivatePane}
@@ -360,6 +396,24 @@ return (
           </div>
         );
       })}
+      {visibleSplitIds.size === 0 && slots.length > 0 ? (
+        <div
+          data-testid="pane-stage-all-detached-placeholder"
+          style={{
+            flex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--zterm-stage-muted, #94a3b8)',
+            fontSize: 13,
+            fontWeight: 600,
+            textAlign: 'center',
+            padding: 16,
+          }}
+        >
+          当前窗口已独立为浮窗 / 悬浮球
+        </div>
+      ) : null}
     </main>
   );
 })();

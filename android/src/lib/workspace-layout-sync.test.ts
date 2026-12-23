@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeSyncedLayoutContentHash,
+  parseSyncedWindowGroupDraft,
   type SyncedWindowGroup,
 } from '@zterm/shared/workspace/synced-layout';
 import type { AndroidWorkspaceState, Host } from './types';
@@ -191,6 +192,84 @@ describe('Android workspace layout sync conversions', () => {
       kind: 'window',
       appName: 'iTerm',
       windowTitle: 'Default (tmux)',
+    });
+  });
+
+  it('preserves cross-host Mac Studio windows plus tailscale-only Windows desktop streams through draft validation and reload', () => {
+    const winHost: Host = {
+      id: 'win-hw-local-id',
+      createdAt: 200,
+      name: 'HW Windows',
+      bridgeHost: '',
+      bridgePort: 3333,
+      tailscaleHost: '100.77.0.99',
+      sessionName: 'main',
+      authType: 'password',
+      tags: [],
+      pinned: false,
+    };
+    const layout: AndroidWorkspaceState = {
+      activePaneId: 'p1',
+      quadLayout: 'bottom',
+      panes: [
+        ...['Chrome', 'Gemini', 'Antigravity', 'Doubao'].map((app, i) => ({
+          id: `p${i + 1}`,
+          size: 0.2,
+          activeTabId: `t${i + 1}`,
+          tabs: [{
+            id: `t${i + 1}`,
+            sessionId: `t${i + 1}`,
+            content: {
+              kind: 'stream' as const,
+              connectionRef: MAC_HOST.id,
+              targetRef: `app-window:${100 + i}:${200 + i}`,
+              ownerName: app,
+              title: app,
+            },
+          }],
+        })),
+        {
+          id: 'p5',
+          size: 0.2,
+          activeTabId: 't5',
+          tabs: [{
+            id: 't5',
+            sessionId: 't5',
+            content: {
+              kind: 'stream' as const,
+              connectionRef: winHost.id,
+              targetRef: 'app-window:0:display:1',
+              title: '全屏桌面',
+            },
+          }],
+        },
+      ],
+    };
+
+    const draft = androidLayoutToSyncedDraft('macstudio', layout, [MAC_HOST, winHost]);
+    const parsed = parseSyncedWindowGroupDraft(draft);
+    expect(parsed.items).toHaveLength(5);
+    expect(parsed.items[4]).toMatchObject({
+      id: 't5',
+      host: { hostname: '100.77.0.99', displayName: 'HW Windows' },
+      target: { kind: 'display', displayName: 'app-window:0:display:1' },
+    });
+
+    const cloud: SyncedWindowGroup = {
+      schemaVersion: 1,
+      id: 'cloud-mixed',
+      ...parsed,
+      version: 1,
+      contentHash: computeSyncedLayoutContentHash(parsed),
+      updatedAt: 5000,
+    };
+    const restored = syncedGroupToAndroidLayout(cloud, [MAC_HOST, winHost]);
+    expect(restored.panes).toHaveLength(5);
+    expect(restored.panes[4]?.tabs[0]?.content).toMatchObject({
+      kind: 'stream',
+      connectionRef: winHost.id,
+      targetRef: 'app-window:0:display:1',
+      title: '全屏桌面',
     });
   });
 });

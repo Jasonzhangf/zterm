@@ -11,20 +11,67 @@ export interface FloatingLiveStreamMirrorProps {
   readonly title: string;
   readonly onActiveWorkspace: boolean;
   readonly onJumpToWorkspace?: () => void;
+  readonly onMeasuredAspect?: (aspect: number) => void;
   readonly sendInput?: (sessionId: string, payload: RemoteWindowInputEventPayload) => unknown;
 }
 
-function readDrawableDimensions(
+interface DrawableSource {
+  readonly sx: number;
+  readonly sy: number;
+  readonly sw: number;
+  readonly sh: number;
+  readonly destW: number;
+  readonly destH: number;
+  readonly aspect: number;
+}
+
+function parseCanvasContentRect(canvas: HTMLCanvasElement): { sx: number; sy: number; sw: number; sh: number } | null {
+  const raw = canvas.dataset?.paneContentRect;
+  const parts = raw ? raw.split(',').map((item) => Number(item)) : [];
+  const valid = parts.length === 4 && parts.every((n) => Number.isFinite(n)) && parts[2]! > 0 && parts[3]! > 0;
+  return !valid
+    ? null
+    : (() => {
+        const sx = Math.max(0, Math.min(canvas.width, parts[0]!));
+        const sy = Math.max(0, Math.min(canvas.height, parts[1]!));
+        const sw = Math.max(1, Math.min(canvas.width - sx, parts[2]!));
+        const sh = Math.max(1, Math.min(canvas.height - sy, parts[3]!));
+        return { sx, sy, sw, sh };
+      })();
+}
+
+function readDrawableSource(
   drawable: HTMLVideoElement | HTMLCanvasElement | null,
-): { width: number; height: number } | null {
+): DrawableSource | null {
   return !drawable
     ? null
     : drawable instanceof HTMLVideoElement
       ? (drawable.readyState >= 2 && drawable.videoWidth > 0 && drawable.videoHeight > 0
-          ? { width: drawable.videoWidth, height: drawable.videoHeight }
+          ? {
+              sx: 0,
+              sy: 0,
+              sw: drawable.videoWidth,
+              sh: drawable.videoHeight,
+              destW: drawable.videoWidth,
+              destH: drawable.videoHeight,
+              aspect: drawable.videoWidth / drawable.videoHeight,
+            }
           : null)
       : (drawable.width > 0 && drawable.height > 0
-          ? { width: drawable.width, height: drawable.height }
+          ? (() => {
+              const crop = parseCanvasContentRect(drawable);
+              const sx = crop ? crop.sx : 0;
+              const sy = crop ? crop.sy : 0;
+              const sw = crop ? crop.sw : drawable.width;
+              const sh = crop ? crop.sh : drawable.height;
+              const destW = Math.max(1, Math.round(sw));
+              const destH = Math.max(1, Math.round(sh));
+              const parsedAspect = Number(drawable.dataset?.paneSourceAspect);
+              const aspect = Number.isFinite(parsedAspect) && parsedAspect > 0
+                ? parsedAspect
+                : destW / Math.max(1, destH);
+              return { sx, sy, sw, sh, destW, destH, aspect };
+            })()
           : null);
 }
 
@@ -59,11 +106,19 @@ export function FloatingLiveStreamMirror({
   title,
   onActiveWorkspace,
   onJumpToWorkspace,
+  onMeasuredAspect,
   sendInput,
 }: FloatingLiveStreamMirrorProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const lastReportedAspectRef = useRef<number | null>(null);
+  const onMeasuredAspectRef = useRef(onMeasuredAspect);
+  onMeasuredAspectRef.current = onMeasuredAspect;
+  const [inputOpen, setInputOpen] = useState(false);
+  const [draft, setDraft] = useState('');
   const [hasDrawable, setHasDrawable] = useState<boolean>(() =>
-    Boolean(readDrawableDimensions(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null)),
+    Boolean(readDrawableSource(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null)),
   );
   const renderDecision = decideFloatingMirrorRender({
     mode,
@@ -72,9 +127,34 @@ export function FloatingLiveStreamMirror({
   });
 
   useEffect(() => {
+    lastReportedAspectRef.current = null;
+    activePointerIdRef.current = null;
+  }, [paneKey]);
+
+  useEffect(() => {
+    ((inputOpen && renderDecision.interactive)
+      ? (() => {
+          inputRef.current?.focus();
+        })()
+      : undefined);
+  }, [inputOpen, renderDecision.interactive]);
+
+  useEffect(() => {
     const syncDrawableFlag = () => {
-      const dims = readDrawableDimensions(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null);
-      setHasDrawable((prev) => (prev === Boolean(dims) ? prev : Boolean(dims)));
+      const source = readDrawableSource(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null);
+      setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
+      ((source && onMeasuredAspectRef.current)
+        ? (() => {
+            const nextAspect = source.aspect;
+            const prevAspect = lastReportedAspectRef.current;
+            ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
+              ? (() => {
+                  lastReportedAspectRef.current = nextAspect;
+                  onMeasuredAspectRef.current?.(nextAspect);
+                })()
+              : undefined);
+          })()
+        : undefined);
     };
     syncDrawableFlag();
     return (!renderDecision.runRafBlit)
@@ -88,21 +168,43 @@ export function FloatingLiveStreamMirror({
               : (() => {
                   const canvas = canvasRef.current;
                   const drawable = getFloatingLiveSurface(paneKey)?.getDrawable() ?? null;
-                  const dims = readDrawableDimensions(drawable);
-                  setHasDrawable((prev) => (prev === Boolean(dims) ? prev : Boolean(dims)));
-                  ((canvas && drawable && dims)
+                  const source = readDrawableSource(drawable);
+                  setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
+                  ((source && onMeasuredAspectRef.current)
                     ? (() => {
-                        ((canvas.width !== dims.width || canvas.height !== dims.height)
+                        const nextAspect = source.aspect;
+                        const prevAspect = lastReportedAspectRef.current;
+                        ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
                           ? (() => {
-                              canvas.width = dims.width;
-                              canvas.height = dims.height;
+                              lastReportedAspectRef.current = nextAspect;
+                              onMeasuredAspectRef.current?.(nextAspect);
+                            })()
+                          : undefined);
+                      })()
+                    : undefined);
+                  ((canvas && drawable && source)
+                    ? (() => {
+                        ((canvas.width !== source.destW || canvas.height !== source.destH)
+                          ? (() => {
+                              canvas.width = source.destW;
+                              canvas.height = source.destH;
                             })()
                           : undefined);
                         const ctx = canvas.getContext('2d');
                         ((ctx)
                           ? (() => {
                               try {
-                                ctx.drawImage(drawable, 0, 0, canvas.width, canvas.height);
+                                ctx.drawImage(
+                                  drawable,
+                                  source.sx,
+                                  source.sy,
+                                  source.sw,
+                                  source.sh,
+                                  0,
+                                  0,
+                                  canvas.width,
+                                  canvas.height,
+                                );
                               } catch {
                                 // Hold previous painted frame on transient read error; never clear to black.
                               }
@@ -121,10 +223,57 @@ export function FloatingLiveStreamMirror({
         })();
   }, [paneKey, renderDecision.runRafBlit]);
 
+  const sendTextToFloating = (text: string) => {
+    const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
+    return (!renderDecision.interactive || !sendInput || !sessionCtx || !text)
+      ? undefined
+      : (() => {
+          sendInput(sessionCtx.sessionId, {
+            streamId: sessionCtx.streamId,
+            targetId: sessionCtx.targetId,
+            event: {
+              kind: 'key',
+              phase: 'down',
+              key: text,
+              code: '',
+              text,
+            },
+          });
+        })();
+  };
+
+  const sendKeyToFloating = (key: string, code: string) => {
+    const sessionCtx = getFloatingLiveSurface(paneKey)?.getSessionContext() ?? null;
+    return (!renderDecision.interactive || !sendInput || !sessionCtx)
+      ? undefined
+      : (() => {
+          sendInput(sessionCtx.sessionId, {
+            streamId: sessionCtx.streamId,
+            targetId: sessionCtx.targetId,
+            event: { kind: 'key', phase: 'down', key, code },
+          });
+          sendInput(sessionCtx.sessionId, {
+            streamId: sessionCtx.streamId,
+            targetId: sessionCtx.targetId,
+            event: { kind: 'key', phase: 'up', key, code },
+          });
+        })();
+  };
+
+  const submitFloatingDraft = () => {
+    return draft.length > 0
+      ? (() => {
+          sendTextToFloating(draft);
+          setDraft('');
+        })()
+      : sendKeyToFloating('Enter', 'Enter');
+  };
+
   const dispatchPointer = (
     event: ReactPointerEvent<HTMLCanvasElement>,
-    phase: 'down' | 'up',
+    phase: 'down' | 'move' | 'up',
   ) => {
+    event.stopPropagation();
     const canvas = canvasRef.current;
     const provider = getFloatingLiveSurface(paneKey);
     const sessionCtx = provider?.getSessionContext() ?? null;
@@ -134,7 +283,26 @@ export function FloatingLiveStreamMirror({
       : event.button === 1
         ? 'middle'
         : 'left';
-    return (!renderDecision.interactive || !sendInput || !sessionCtx || !point)
+    const pressedMask = phase === 'up'
+      ? 0
+      : mappedButton === 'right'
+        ? 2
+        : mappedButton === 'middle'
+          ? 4
+          : 1;
+    ((phase === 'down')
+      ? (() => {
+          activePointerIdRef.current = event.pointerId;
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        })()
+      : (phase === 'up' && activePointerIdRef.current === event.pointerId)
+        ? (() => {
+            activePointerIdRef.current = null;
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+          })()
+        : undefined);
+    const allowMove = phase !== 'move' || activePointerIdRef.current === event.pointerId;
+    return (!allowMove || !renderDecision.interactive || !sendInput || !sessionCtx || !point)
       ? undefined
       : (() => {
           sendInput(sessionCtx.sessionId, {
@@ -145,7 +313,7 @@ export function FloatingLiveStreamMirror({
               phase,
               pointerId: event.pointerId,
               button: mappedButton,
-              buttons: phase === 'down' ? (mappedButton === 'right' ? 2 : mappedButton === 'middle' ? 4 : 1) : 0,
+              buttons: pressedMask,
               x: Math.round(event.clientX),
               y: Math.round(event.clientY),
               normalizedX: point.x,
@@ -156,6 +324,7 @@ export function FloatingLiveStreamMirror({
   };
 
   const handleWheel = (event: ReactWheelEvent<HTMLCanvasElement>) => {
+    event.stopPropagation();
     const canvas = canvasRef.current;
     const provider = getFloatingLiveSurface(paneKey);
     const sessionCtx = provider?.getSessionContext() ?? null;
@@ -180,9 +349,24 @@ export function FloatingLiveStreamMirror({
         })();
   };
 
+  const floatingBtnStyle = {
+    height: 26,
+    padding: '0 7px',
+    borderRadius: 6,
+    border: '1px solid rgba(148, 163, 184, 0.35)',
+    background: 'rgba(15, 23, 42, 0.92)',
+    color: '#e2e8f0',
+    fontSize: 11,
+    fontWeight: 600,
+    flexShrink: 0,
+    cursor: 'pointer',
+  } as const;
+
   return (
     <div
       data-testid="floating-live-mirror"
+      onKeyDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
       style={{
         position: 'relative',
         width: '100%',
@@ -196,7 +380,9 @@ export function FloatingLiveStreamMirror({
         data-testid="floating-live-mirror-canvas"
         aria-label={title}
         onPointerDown={(e) => dispatchPointer(e, 'down')}
+        onPointerMove={(e) => dispatchPointer(e, 'move')}
         onPointerUp={(e) => dispatchPointer(e, 'up')}
+        onPointerCancel={(e) => dispatchPointer(e, 'up')}
         onWheel={handleWheel}
         style={{
           width: '100%',
@@ -206,6 +392,141 @@ export function FloatingLiveStreamMirror({
           touchAction: 'none',
         }}
       />
+      {renderDecision.interactive && !inputOpen ? (
+        <button
+          type="button"
+          data-testid="floating-mirror-input-toggle"
+          aria-label="输入到浮窗"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setInputOpen(true);
+          }}
+          style={{
+            position: 'absolute',
+            left: 8,
+            bottom: 8,
+            height: 28,
+            padding: '0 10px',
+            borderRadius: 999,
+            border: '1px solid rgba(56, 189, 248, 0.5)',
+            background: 'rgba(15, 23, 42, 0.88)',
+            color: '#e0f2fe',
+            fontSize: 11,
+            fontWeight: 700,
+            cursor: 'pointer',
+            zIndex: 5,
+          }}
+        >
+          输入
+        </button>
+      ) : null}
+      {renderDecision.interactive && inputOpen ? (
+        <div
+          data-testid="floating-mirror-input-bar"
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            left: 6,
+            right: 40,
+            bottom: 6,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            padding: 4,
+            borderRadius: 8,
+            border: '1px solid rgba(148, 163, 184, 0.4)',
+            background: 'rgba(15, 23, 42, 0.94)',
+            zIndex: 6,
+            overflowX: 'auto',
+          }}
+        >
+          <input
+            ref={inputRef}
+            data-testid="floating-mirror-text-input"
+            aria-label="输入到浮窗"
+            placeholder="输入到浮窗..."
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              ((e.key === 'Enter')
+                ? (() => {
+                    e.preventDefault();
+                    submitFloatingDraft();
+                  })()
+                : (e.key === 'Escape')
+                  ? (() => {
+                      e.preventDefault();
+                      sendKeyToFloating('Escape', 'Escape');
+                    })()
+                  : undefined);
+            }}
+            style={{
+              flex: 1,
+              minWidth: 72,
+              height: 26,
+              padding: '0 8px',
+              borderRadius: 6,
+              border: '1px solid rgba(148, 163, 184, 0.35)',
+              background: '#0f172a',
+              color: '#f8fafc',
+              fontSize: 12,
+              outline: 'none',
+            }}
+          />
+          <button
+            type="button"
+            data-testid="floating-mirror-send-btn"
+            aria-label="发送到浮窗"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={submitFloatingDraft}
+            style={{ ...floatingBtnStyle, borderColor: 'rgba(56, 189, 248, 0.55)', color: '#bae6fd' }}
+          >
+            发送
+          </button>
+          <button
+            type="button"
+            data-testid="floating-mirror-enter-btn"
+            aria-label="浮窗回车"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => sendKeyToFloating('Enter', 'Enter')}
+            style={floatingBtnStyle}
+          >
+            回车
+          </button>
+          <button
+            type="button"
+            data-testid="floating-mirror-bksp-btn"
+            aria-label="浮窗退格"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => sendKeyToFloating('Backspace', 'Backspace')}
+            style={floatingBtnStyle}
+          >
+            退格
+          </button>
+          <button
+            type="button"
+            data-testid="floating-mirror-esc-btn"
+            aria-label="浮窗Esc"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => sendKeyToFloating('Escape', 'Escape')}
+            style={floatingBtnStyle}
+          >
+            Esc
+          </button>
+          <button
+            type="button"
+            data-testid="floating-mirror-input-close"
+            aria-label="收起浮窗输入"
+            onClick={() => setInputOpen(false)}
+            style={floatingBtnStyle}
+          >
+            收起
+          </button>
+        </div>
+      ) : null}
       {renderDecision.showFallbackBanner ? (
         <div
           data-testid="floating-live-mirror-fallback"

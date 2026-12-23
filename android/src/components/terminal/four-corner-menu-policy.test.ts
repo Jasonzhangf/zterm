@@ -18,6 +18,7 @@ describe('four-corner-menu-policy', () => {
     });
     expect(workspaceFull.showToolsSettingsButton).toBe(false);
     expect(workspaceFull.showToolsDirectImeControls).toBe(false);
+    expect(workspaceFull.showToolsWindowStrip).toBe(false);
     expect(workspaceFull.showQuickToolsNetworkToggle).toBe(false);
     expect(workspaceFull.showQuickToolsFloatingToggle).toBe(false);
     expect(workspaceFull.showMorePanelPrimaryRouteControls).toBe(false);
@@ -29,6 +30,7 @@ describe('four-corner-menu-policy', () => {
     });
     expect(standalone.showToolsSettingsButton).toBe(true);
     expect(standalone.showToolsDirectImeControls).toBe(false);
+    expect(standalone.showToolsWindowStrip).toBe(false);
     expect(standalone.showQuickToolsNetworkToggle).toBe(true);
     expect(standalone.showQuickToolsFloatingToggle).toBe(true);
     expect(standalone.showMorePanelPrimaryRouteControls).toBe(true);

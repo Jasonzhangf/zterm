@@ -1667,4 +1667,21 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       }),
     );
   });
+
+  it('omits duplicate window switch strip inside the quick tools drawer in workspace mode', () => {
+    const other = { ...activeTarget, streamTargetId: 'other', videoTarget: {
+      ...activeTarget.videoTarget, pid: 77, appBundleId: 'org.example.Editor', title: 'Editor', windowId: '303',
+    } };
+    render(
+      <RemoteWindowBottomDocks
+        {...createProps({
+          workspace: true,
+          openCorner: 'tools',
+          targets: [activeTarget, other],
+        })}
+      />,
+    );
+    const panel = screen.getByTestId('remote-window-corner-panel-tools');
+    expect(within(panel).queryByTestId('remote-window-quickbar-window-strip')).toBeNull();
+  });
 });

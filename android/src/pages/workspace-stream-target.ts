@@ -4,6 +4,7 @@ import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-w
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
 import {
   canonicalAppIdentityMatches,
+  isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   resolveCanonicalAppTarget,
 } from '@zterm/shared';
@@ -140,13 +141,22 @@ export function resolveWorkspaceStreamTarget(
     })()
     : (() => {
       const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
+      const isDesktopRef = /^(?:app-window:0:display:|display:)/.test(streamTargetId);
       const identity = (t: RemoteWindowStreamTargetManifest) =>
         sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
       const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
+      const desktopMatch = exact.length === 0 && isDesktopRef && kind === 'stream'
+        ? (() => {
+            const desktops = eligible.filter((t) => isDesktopDisplayTarget(t) && !isWorkspaceVirtualDisplayTarget(t));
+            const suffix = streamTargetId.replace(/^app-window:0:/, '');
+            const bySuffix = desktops.filter((t) => t.videoTarget.windowId === suffix || t.streamTargetId.endsWith(suffix));
+            return bySuffix.length === 1 ? bySuffix[0]! : (desktops.length === 1 ? desktops[0]! : null);
+          })()
+        : null;
       const exactOffScreen = exact.length === 1 && exact[0]!.videoTarget.isOnScreen === false;
       // The host lists windows front-to-back. Keep distinct live siblings reserved
       // for their own slots. Never substitute a desktop, composite or another host.
-      const canonicalCandidate = resolveCanonicalAppTarget({
+      const canonicalCandidate = desktopMatch ?? resolveCanonicalAppTarget({
         saved: {
           targetRef: streamTargetId,
           appBundleId: saved?.appBundleId || (exact.length === 1 ? exact[0]!.videoTarget.appBundleId : undefined),

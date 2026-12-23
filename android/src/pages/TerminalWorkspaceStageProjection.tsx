@@ -51,6 +51,7 @@ export interface VisibleWorkspacePaneEntry {
   readonly mountKey?: string;
   readonly content?: ReactNode;
   readonly sourceAspect?: number;
+  readonly detachedToFloating?: boolean;
   readonly renderRailPreview?: () => ReactNode;
   readonly railActions?: ReactNode;
 }
@@ -466,6 +467,7 @@ return (session) ? (() => {
             ...entry,
             title: label,
             sourceAspect: 1.33,
+            detachedToFloating: Boolean(floatingPaneId && pane.id === floatingPaneId),
             railActions: (splitVisible || onDetachPaneToFloating) ? (
               <div
                 className="workspace-pane-actions"
@@ -580,6 +582,7 @@ return {
           ...entry,
           title: appLabel,
           sourceAspect: measuredAspect ?? (stream?.kind === 'host-browser' ? 1.25 : 0.78),
+          detachedToFloating: Boolean(floatingPaneId && pane.id === floatingPaneId),
           renderRailPreview: renderActiveStreamRailPreview,
           railActions: railCloseAction,
           actions,
@@ -854,10 +857,42 @@ return { ...prev, [stream.targetRef]: nextAspect };
                               sessionId: context.sessionId,
                               streamId: context.streamId,
                               targetId: context.targetId,
+                              pasteShortcut: context.pasteShortcut,
                             });
                           })()
                         : undefined);
                       ((focused) ? (() => { handleRemoteWindowInputContextChange(context); })() : undefined);
+                    },
+                    onStreamSessionContextChange: (context) => {
+                      const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
+                      return (!paneKey)
+                        ? undefined
+                        : (!context)
+                          ? (() => {
+                              floatingPaneSessionCtxRef.current.delete(paneKey);
+                              ((grouped && group)
+                                ? (() => {
+                                    for (const member of group.members) {
+                                      floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
+                                    }
+                                  })()
+                                : undefined);
+                            })()
+                          : (() => {
+                              floatingPaneSessionCtxRef.current.set(paneKey, context);
+                              ((grouped && group)
+                                ? (() => {
+                                    for (const member of group.members) {
+                                      floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
+                                        sessionId: context.sessionId,
+                                        streamId: context.streamId,
+                                        targetId: member.targetRef,
+                                        pasteShortcut: context.pasteShortcut,
+                                      });
+                                    }
+                                  })()
+                                : undefined);
+                            })();
                     },
                     onPipSurfaceChange: focused ? reportStreamSurface : undefined,
                     onOpenStateChange: focused ? handleRemoteWindowOverlayOpenStateChange : undefined,

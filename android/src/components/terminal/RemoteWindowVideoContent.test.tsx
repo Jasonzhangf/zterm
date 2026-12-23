@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { RemoteWindowVideoContent } from './RemoteWindowVideoContent';
+import { useRemoteWindowRuntimeStatus } from './RemoteWindowRuntimeStatusOverlays';
+import {
+  REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS,
+  REMOTE_WINDOW_RECONNECT_COPY_TABLE,
+  decideRemoteWindowReconnectCopy,
+} from './remote-window-recovery-state';
 
 afterEach(cleanup);
 
@@ -207,5 +213,111 @@ describe('RemoteWindowVideoContent view owner', () => {
     // The stage chip disappears once frames actually play.
     rerender(<RemoteWindowVideoContent streamStarted streamStatus="streaming" {...common} videoHasPlayed />);
     expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+  });
+
+  it('keeps frozen scene completely silent for 4s and reveals delayed copy on top of the same frozen background', () => {
+    vi.useFakeTimers();
+    try {
+      const common = {
+        target,
+        receiverAttached: false,
+        overviewCropVisible: false,
+        videoHasPlayed: false,
+        hasDecodedFrame: false,
+        frozenFrameAvailable: true,
+        silentRetryActive: true,
+        reconnectStatusText: '正在自动重连 (1)...',
+        focusedVideoStyle: null,
+        ...refs,
+        onVideoLifecycle: vi.fn(),
+      };
+      const { rerender } = render(<RemoteWindowVideoContent streamStarted={false} streamStatus="starting" {...common} />);
+      expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+      expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+      expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+      expect(screen.queryByTestId('remote-window-reconnect-delayed-status')).toBeNull();
+
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS - 1); });
+      expect(screen.queryByTestId('remote-window-reconnect-delayed-status')).toBeNull();
+
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.getByTestId('remote-window-reconnect-delayed-status').textContent).toBe('正在自动重连 (1)...');
+      expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+      expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+
+      // Once streaming resumes, delayed status disappears immediately.
+      rerender(<RemoteWindowVideoContent {...common} streamStarted receiverAttached streamStatus="streaming" videoHasPlayed hasDecodedFrame />);
+      expect(screen.queryByTestId('remote-window-reconnect-delayed-status')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('delays background reconnect badge by 4s and cancels it when streaming recovers early', () => {
+    vi.useFakeTimers();
+    try {
+      const startSelectedTargetRef = { current: vi.fn() };
+      const streamRequestEpochRef = { current: 1 };
+      const pendingNetworkPriorityPreferenceRef = { current: null };
+      const lockedState = {
+        phase: 'targetLocked',
+        streamId: 'dead-1',
+        streamStatus: 'starting',
+        streamHandoff: null,
+        target,
+        targets: [target],
+      } as unknown as Parameters<typeof useRemoteWindowRuntimeStatus>[0]['state'];
+      const { result, rerender } = renderHook(
+        ({ hasDecodedFrame, state }) => useRemoteWindowRuntimeStatus({
+          activeSessionId: 'sess-1',
+          state,
+          hasDecodedFrame,
+          startSelectedTargetRef,
+          streamRequestEpochRef,
+          pendingNetworkPriorityPreferenceRef,
+        }),
+        { initialProps: { hasDecodedFrame: false, state: lockedState } },
+      );
+
+      act(() => { result.current.handleBackgroundReconnect('dead-1', '网络重连中…'); });
+      expect(startSelectedTargetRef.current).toHaveBeenCalledTimes(1);
+      expect(result.current.backgroundReconnectMessage).toBeNull();
+
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS - 1); });
+      expect(result.current.backgroundReconnectMessage).toBeNull();
+
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(result.current.backgroundReconnectMessage).toBe('网络重连中…');
+
+      rerender({ hasDecodedFrame: true, state: { ...lockedState, streamStatus: 'streaming' } as typeof lockedState });
+      expect(result.current.backgroundReconnectMessage).toBeNull();
+
+      // Early recovery cancels pending timer before 4s.
+      rerender({ hasDecodedFrame: false, state: lockedState });
+      act(() => { result.current.handleBackgroundReconnect('dead-1', '网络重连中…'); });
+      act(() => { vi.advanceTimersByTime(1000); });
+      rerender({ hasDecodedFrame: true, state: { ...lockedState, streamStatus: 'streaming' } as typeof lockedState });
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS); });
+      expect(result.current.backgroundReconnectMessage).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('evaluates reconnect copy policy table exhaustively and honors table swaps', () => {
+    for (const row of REMOTE_WINDOW_RECONNECT_COPY_TABLE) {
+      expect(decideRemoteWindowReconnectCopy(row)).toEqual(row);
+    }
+    const swapped = REMOTE_WINDOW_RECONNECT_COPY_TABLE.map((row) =>
+      row.recovering && row.hasFrozenScene && row.silentRetryActive && !row.graceElapsed
+        ? { ...row, showReconnectCopy: true }
+        : row,
+    );
+    expect(decideRemoteWindowReconnectCopy({
+      recovering: true,
+      hasFrozenScene: true,
+      silentRetryActive: true,
+      graceElapsed: false,
+    }, swapped).showReconnectCopy).toBe(true);
   });
 });

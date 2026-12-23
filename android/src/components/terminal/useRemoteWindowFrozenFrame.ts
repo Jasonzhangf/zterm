@@ -56,6 +56,7 @@ export function useRemoteWindowFrozenFrame({
   const hasStoredFrame = Boolean(targetKey && buffer.hasFrame(targetKey));
   const available = hasStoredFrame && paintFailedKey !== targetKey;
   const prevForegroundRef = useRef(appForegroundActive);
+  const prevStreamingRef = useRef(streaming);
   const frameSizeRef = useRef<SurfaceSize | null>(frameSize);
   frameSizeRef.current = frameSize;
   const resolvedSourceCropRef = useRef<FrozenFrameSourceRect | null>(resolvedSourceCrop);
@@ -141,6 +142,12 @@ export function useRemoteWindowFrozenFrame({
     prevForegroundRef.current = appForegroundActive;
     ((enteringBackground) ? (() => { captureNow(); })() : undefined);
   }, [appForegroundActive, captureNow]);
+
+  useEffect(() => {
+    const leavingStreaming = prevStreamingRef.current && !streaming;
+    prevStreamingRef.current = streaming;
+    ((leavingStreaming) ? (() => { captureNow(); })() : undefined);
+  }, [captureNow, streaming]);
 
   useEffect(() => {
     const onVisibilityChange = () => {

@@ -299,6 +299,7 @@ try {
             cropH: cropWindow.height * scaleY,
           });
           publishSourceAspect(canvas, sourceW, sourceH);
+          delete canvas.dataset.paneContentRect;
           const focusKey = `${cropWindow.windowId}:${cropWindow.offsetX}:${cropWindow.offsetY}`;
           const focusChanged = focusKey !== lastThumbnailFocusKey;
           const canStepReadyThumbnail = presentedFrames === null
@@ -352,6 +353,10 @@ thumbCtx.drawImage(
                 plan.dh,
               );
 publishSourceAspect(thumbnail, plan.sw, plan.sh);
+const contentRect = `${plan.dx},${plan.dy},${plan.dw},${plan.dh}`;
+((thumbnail.dataset.paneContentRect !== contentRect)
+  ? (() => { thumbnail.dataset.paneContentRect = contentRect; })()
+  : undefined);
 ((!thumbnail.hasAttribute('data-preview-ready')) ? (() => { thumbnail.setAttribute('data-preview-ready', ''); })() : undefined);
 return true;
 })();

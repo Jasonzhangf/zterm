@@ -154,4 +154,109 @@ describe('FloatingLiveStreamMirror', () => {
     fireEvent.click(screen.getByTestId('floating-live-mirror-jump-btn'));
     expect(onJumpToWorkspace).toHaveBeenCalledTimes(1);
   });
+
+  it('stops pointer/key propagation, forwards drag moves, and sends floating bar text/Enter/Esc directly to the detached pane session', () => {
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 640;
+    sourceCanvas.height = 360;
+    const unregister = registerFloatingLiveSurface('ws-1::pane-float', {
+      getDrawable: () => sourceCanvas,
+      getSessionContext: () => ({ sessionId: 'sess-float', streamId: 'stream-float', targetId: 'win-float' }),
+    });
+    const sendInput = vi.fn();
+    const parentPointerDown = vi.fn();
+    const parentKeyDown = vi.fn();
+    render(
+      <div onPointerDown={parentPointerDown} onKeyDown={parentKeyDown}>
+        <FloatingLiveStreamMirror
+          paneKey="ws-1::pane-float"
+          mode="window"
+          title="Float App"
+          onActiveWorkspace
+          sendInput={sendInput}
+        />
+      </div>,
+    );
+
+    const mirrorCanvas = screen.getByTestId('floating-live-mirror-canvas') as HTMLCanvasElement;
+    vi.spyOn(mirrorCanvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 180));
+
+    fireEvent.pointerDown(mirrorCanvas, { pointerId: 9, clientX: 80, clientY: 45, button: 0 });
+    fireEvent.pointerMove(mirrorCanvas, { pointerId: 9, clientX: 160, clientY: 90, button: 0 });
+    fireEvent.pointerUp(mirrorCanvas, { pointerId: 9, clientX: 160, clientY: 90, button: 0 });
+    expect(parentPointerDown).not.toHaveBeenCalled();
+    expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
+      streamId: 'stream-float',
+      targetId: 'win-float',
+      event: expect.objectContaining({ kind: 'pointer', phase: 'move', normalizedX: 0.5, normalizedY: 0.5 }),
+    }));
+
+    fireEvent.click(screen.getByTestId('floating-mirror-input-toggle'));
+    const input = screen.getByTestId('floating-mirror-text-input');
+    fireEvent.change(input, { target: { value: 'hello float' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
+      streamId: 'stream-float',
+      targetId: 'win-float',
+      event: expect.objectContaining({ kind: 'key', phase: 'down', text: 'hello float' }),
+    }));
+
+    fireEvent.click(screen.getByTestId('floating-mirror-esc-btn'));
+    expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
+      streamId: 'stream-float',
+      targetId: 'win-float',
+      event: expect.objectContaining({ kind: 'key', phase: 'down', key: 'Escape', code: 'Escape' }),
+    }));
+    expect(sendInput).toHaveBeenCalledWith('sess-float', expect.objectContaining({
+      streamId: 'stream-float',
+      targetId: 'win-float',
+      event: expect.objectContaining({ kind: 'key', phase: 'up', key: 'Escape', code: 'Escape' }),
+    }));
+
+    unregister();
+  });
+
+  it('crops letterboxed atlas thumbnails using paneContentRect and reports exact sourceAspect', () => {
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 640;
+    sourceCanvas.height = 640;
+    sourceCanvas.dataset.paneContentRect = '160,0,320,640';
+    sourceCanvas.dataset.paneSourceAspect = '0.5';
+
+    const unregister = registerFloatingLiveSurface('ws-1::pane-atlas-portrait', {
+      getDrawable: () => sourceCanvas,
+      getSessionContext: () => ({ sessionId: 'sess-p', streamId: 'stream-p', targetId: 'win-p' }),
+    });
+
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+      clearRect: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+
+    const onMeasuredAspect = vi.fn();
+    render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-atlas-portrait"
+        mode="window"
+        title="Portrait App"
+        onActiveWorkspace
+        onMeasuredAspect={onMeasuredAspect}
+      />,
+    );
+
+    const mirrorCanvas = screen.getByTestId('floating-live-mirror-canvas') as HTMLCanvasElement;
+    act(() => {
+      const cb = rafQueue.shift();
+      cb?.(16);
+    });
+
+    expect(mirrorCanvas.width).toBe(320);
+    expect(mirrorCanvas.height).toBe(640);
+    expect(onMeasuredAspect).toHaveBeenCalledWith(0.5);
+    expect(drawImage).toHaveBeenCalledWith(sourceCanvas, 160, 0, 320, 640, 0, 0, 320, 640);
+
+    unregister();
+  });
 });
