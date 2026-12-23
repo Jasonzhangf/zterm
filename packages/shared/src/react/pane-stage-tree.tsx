@@ -253,7 +253,8 @@ function projectQuad<TTabId extends string>(
     stageHeight: size.height,
     showAddButton,
   });
-  const mainIndex = slots.findIndex((slot) => slot.isActive);
+  const rawMainIndex = slots.findIndex((slot) => slot.isActive);
+  const mainIndex = rawMainIndex >= 0 ? rawMainIndex : 0;
   const main = slots[mainIndex]!;
   panes.set(main.id, projected.mainRect);
   const railSlots = [...slots];
@@ -332,7 +333,8 @@ export function PaneTreeStage<TTabId extends string>({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const quadLayout = rawQuadLayout && slots.length >= 2 ? rawQuadLayout : undefined;
+  const visibleSlots = slots.filter((slot) => !slot.detachedToFloating);
+  const quadLayout = rawQuadLayout && visibleSlots.length >= 2 ? rawQuadLayout : undefined;
   const isDesktop = profile.platform === 'desktop';
   const seam = resolveTreeSeamPolicy(isDesktop);
   const divider = seam.seamPx;
@@ -341,14 +343,20 @@ export function PaneTreeStage<TTabId extends string>({
   const canvas = { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) };
   const panes = new Map<string, Rect>();
   const splits: SplitRect[] = [];
-  const previewRail = quadLayout ? projectQuad(quadLayout, slots, canvas, panes, Boolean(onPreviewRailAdd)) : null;
-  ((!quadLayout && tree) ? (() => { projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits); })() : undefined);
-  ((!quadLayout && !tree && slots.length === 1) ? (() => { panes.set(slots[0]!.id, { left: 0, top: 0, ...canvas }); })() : undefined);
+  const previewRail = quadLayout && visibleSlots.length > 0 ? projectQuad(quadLayout, visibleSlots, canvas, panes, Boolean(onPreviewRailAdd)) : null;
+  ((!quadLayout && tree && visibleSlots.length === slots.length) ? (() => { projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits); })() : undefined);
+  ((!quadLayout && visibleSlots.length === 1) ? (() => { panes.set(visibleSlots[0]!.id, { left: 0, top: 0, ...canvas }); })() : undefined);
+  ((!quadLayout && tree && visibleSlots.length >= 2 && visibleSlots.length < slots.length) ? (() => {
+    const share = canvas.width / visibleSlots.length;
+    visibleSlots.forEach((slot, idx) => {
+      panes.set(slot.id, { left: idx * share, top: 0, width: share, height: canvas.height });
+    });
+  })() : undefined);
   const slotIds = new Set(slots.map(slot => slot.id));
   for (const id of panes.keys()) ((!slotIds.has(id)) ? (() => { throw new Error(`PaneStage: missing slot for pane ${id}`); })() : undefined);
   const zoom = zoomedPaneId && panes.has(zoomedPaneId) ? zoomedPaneId : null;
   const zoomRect = { left: 0, top: 0, width: Math.max(size.width, PANE_TREE_LAYOUT.minWidth), height: Math.max(size.height, PANE_TREE_LAYOUT.minHeight) };
-  const activeId = slots.find(slot => slot.isActive)?.id;
+  const activeId = visibleSlots.find(slot => slot.isActive)?.id ?? visibleSlots[0]?.id;
   const activeRect = activeId ? panes.get(activeId) : undefined;
   useLayoutEffect(() => {
 const element = container.current!;
@@ -796,33 +804,64 @@ setRailScrollOffset(nextScroll);
             </div>
           );
         })()}
-        {slots.filter(slot => panes.has(slot.id) || previewById.has(slot.id)).map(slot => {
+        {slots.filter(slot => slot.detachedToFloating || panes.has(slot.id) || previewById.has(slot.id)).map(slot => {
           const railRect = previewById.get(slot.id);
           const isZoomedTarget = zoom === slot.id;
-          let frameStyle: CSSProperties;
-          ((isZoomedTarget) ? (() => {
-            frameStyle = { position: 'absolute', ...zoomRect };
-          })() : (() => { ((railRect) ? (() => {
-            const { pos, clipStyle } = scrollablePreviewLayout(slot.id, railRect);
-            frameStyle = {
-              position: 'absolute',
-              ...pos,
-              ...previewTransformStyle(slot.id, previewRail?.scrollable ?? false, true),
-              ...clipStyle,
-            };
-          })() : (() => {
-            frameStyle = {
-              position: 'absolute',
-              ...panes.get(slot.id)!,
-              ...previewTransformStyle(slot.id, false),
-            };
-          })()); })());
+          const isDetached = Boolean(slot.detachedToFloating);
+          const frameStyle: CSSProperties = isDetached
+            ? {
+                position: 'fixed',
+                left: -9999,
+                top: -9999,
+                width: 320,
+                height: 240,
+                opacity: 0,
+                pointerEvents: 'none',
+                overflow: 'hidden',
+                zIndex: -1,
+              }
+            : isZoomedTarget
+              ? { position: 'absolute', ...zoomRect }
+              : railRect
+                ? (() => {
+                    const { pos, clipStyle } = scrollablePreviewLayout(slot.id, railRect);
+                    return {
+                      position: 'absolute',
+                      ...pos,
+                      ...previewTransformStyle(slot.id, previewRail?.scrollable ?? false, true),
+                      ...clipStyle,
+                    };
+                  })()
+                : {
+                    position: 'absolute',
+                    ...panes.get(slot.id)!,
+                    ...previewTransformStyle(slot.id, false),
+                  };
           return (
             <Fragment key={slot.mountKey ?? slot.id}>
-              {renderFrame(slot, frameStyle, Boolean(zoom && zoom !== slot.id))}
+              {renderFrame(slot, frameStyle, !isDetached && Boolean(zoom && zoom !== slot.id))}
             </Fragment>
           );
         })}
+        {visibleSlots.length === 0 && slots.length > 0 ? (
+          <div
+            data-testid="pane-stage-all-detached-placeholder"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'var(--zterm-stage-muted, #94a3b8)',
+              fontSize: 13,
+              fontWeight: 600,
+              textAlign: 'center',
+              padding: 16,
+            }}
+          >
+            当前窗口已独立为浮窗 / 悬浮球
+          </div>
+        ) : null}
         {!zoom && previewRail?.addButtonRect && onPreviewRailAdd && (() => {
           const { pos, clipStyle } = scrollablePreviewLayout('__preview-rail-add__', previewRail.addButtonRect);
           return (

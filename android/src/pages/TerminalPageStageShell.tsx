@@ -183,6 +183,7 @@ const TerminalStageShell = ReactMemo(
       actions?: React.ReactNode;
       mountKey?: string;
       sourceAspect?: number;
+      detachedToFloating?: boolean;
       renderRailPreview?: () => React.ReactNode;
       railActions?: React.ReactNode;
     }[];
@@ -378,10 +379,11 @@ return () => document.removeEventListener('keydown', dismiss, true);
             actions: undefined,
             mountKey: undefined,
             sourceAspect: undefined,
+            detachedToFloating: undefined,
             renderRailPreview: undefined,
             railActions: undefined,
           }));
-      return entries.map(({ pane, paneIndex, session, title, content, actions, mountKey, sourceAspect, renderRailPreview, railActions }) => {
+      return entries.map(({ pane, paneIndex, session, title, content, actions, mountKey, sourceAspect, detachedToFloating, renderRailPreview, railActions }) => {
         const sessionIsActive = Boolean(session && session.id === interactiveSession?.id && (!splitVisible || pane.id === activePaneId));
         return {
           id: pane.id,
@@ -390,6 +392,7 @@ return () => document.removeEventListener('keydown', dismiss, true);
           size: pane.size ?? 1,
           isActive: splitVisible || actions ? pane.id === activePaneId : sessionIsActive,
           sourceAspect,
+          detachedToFloating,
           renderRailPreview,
           railActions,
           activeTabId: session?.id ?? null,
@@ -612,7 +615,10 @@ onActivatePane?.(pane.id);
     prev.copySelection === next.copySelection &&
     prev.onLongPressRow === next.onLongPressRow &&
     prev.onCopySelectionDismiss === next.onCopySelectionDismiss &&
-    prev.visiblePaneEntries.every((entry, index) => entry.content === next.visiblePaneEntries[index]?.content) &&
+    prev.visiblePaneEntries.every((entry, index) => (
+      entry.content === next.visiblePaneEntries[index]?.content
+      && entry.detachedToFloating === next.visiblePaneEntries[index]?.detachedToFloating
+    )) &&
     prev.visiblePaneEntries
       .map((entry) => `${entry.pane.id}:${entry.session?.id || ""}`)
       .join("||") ===

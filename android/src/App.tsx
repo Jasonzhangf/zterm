@@ -535,6 +535,10 @@ sendMessageRaw(sid, {
     lastOpenMode: BusinessFloatingOpenMode;
     targetKey: string | null;
   }>({ mode: 'closed', lastOpenMode: 'window', targetKey: null });
+  const [floatingMeasuredAspect, setFloatingMeasuredAspect] = useState<number | null>(null);
+  useEffect(() => {
+    setFloatingMeasuredAspect(null);
+  }, [floatingEntity.targetKey]);
   const [floatingViewport, setFloatingViewport] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 390,
     height: typeof window !== 'undefined' ? window.innerHeight : 844,
@@ -1445,15 +1449,25 @@ setExitedWorkspace(false);
   }, [book.pages, selectWorkspace, workspaceBook]);
 
   const dispatchFloatingEvent = useCallback((event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => {
-    setFloatingEntity((prev) => {
-      const next = reduceBusinessFloatingWindowMode(prev, event);
-      return {
-        mode: next.mode,
-        lastOpenMode: next.lastOpenMode,
-        targetKey: next.clearTarget ? null : prev.targetKey,
-      };
+    const prevTargetKey = floatingEntity.targetKey;
+    const next = reduceBusinessFloatingWindowMode(floatingEntity, event);
+    setFloatingEntity({
+      mode: next.mode,
+      lastOpenMode: next.lastOpenMode,
+      targetKey: next.clearTarget ? null : prevTargetKey,
     });
-  }, []);
+    ((next.clearTarget && prevTargetKey)
+      ? (() => {
+          const [wsId, paneId] = prevTargetKey.split('::');
+          const page = wsId ? book.pages.find((item) => item.id === wsId) : null;
+          ((wsId && paneId && page && page.layout.panes.some((pane) => pane.id === paneId))
+            ? (() => {
+                workspaceBook.setLayout(wsId, { ...page.layout, activePaneId: paneId });
+              })()
+            : undefined);
+        })()
+      : undefined);
+  }, [book.pages, floatingEntity, workspaceBook]);
 
   const detachPaneToFloating = useCallback((workspaceId: string, paneId: string) => {
     const targetKey = `${workspaceId}::${paneId}`;
@@ -1523,6 +1537,10 @@ setExitedWorkspace(false);
     [allFloatingCandidates],
   );
 
+  const floatingControlsActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
+    && Boolean(activeFloatingCandidate)
+    && pageState.kind !== 'settings';
+
   const floatingStreamContent = useMemo(() => {
     return (!activeFloatingCandidate || floatingEntity.mode === 'closed')
       ? null
@@ -1534,6 +1552,7 @@ setExitedWorkspace(false);
             title={activeFloatingCandidate.title}
             onActiveWorkspace={activeFloatingCandidate.workspaceId === activePage.id}
             onJumpToWorkspace={() => selectWorkspace(activeFloatingCandidate.workspaceId)}
+            onMeasuredAspect={setFloatingMeasuredAspect}
             sendInput={sendRemoteWindowInput}
           />
         )
@@ -1769,7 +1788,7 @@ setAppDialog({
         )}
 
         {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
-          <WorkspaceControlsProvider blocked={Boolean(editor || shellOverlayBlocked)} onLayout={() => edit('edit')}>
+          <WorkspaceControlsProvider blocked={Boolean(editor || floatingControlsActive || shellOverlayBlocked)} onLayout={() => edit('edit')}>
           <WorkspaceBackController onExit={exitWorkspace}
             picking={workspacePickerOpen && pageState.kind !== 'connection-properties'}
             onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
@@ -2011,6 +2030,7 @@ workspacePickerOriginRef.current = null;
               mode={floatingEntity.mode}
               viewportWidth={floatingViewport.width}
               viewportHeight={floatingViewport.height}
+              measuredAspect={floatingMeasuredAspect}
               onSelectSource={handleSwitchFloatingSource}
               onDispatchEvent={dispatchFloatingEvent}
               streamContent={floatingStreamContent}

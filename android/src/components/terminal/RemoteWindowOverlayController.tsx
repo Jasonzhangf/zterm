@@ -178,6 +178,7 @@ export interface RemoteWindowOverlayProps extends
   onPipSurfaceChange?: (surface: RemoteWindowPipSurface) => void;
   onBodySubscriptionSuppressedChange?: (suppressed: boolean) => void;
   onInputContextChange?: (context: RemoteWindowInputContext | null) => void;
+  onStreamSessionContextChange?: (context: { sessionId: string; streamId: string; targetId: string; pasteShortcut: 'cmd+v' | 'ctrl+v' } | null) => void;
   onRequestKeyboard?: (owner?: 'composer') => void;
   onVideoDebug?: (snapshot: RemoteWindowVideoDebugSnapshot) => void;
   onRemoteWindowMessage?: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
@@ -201,7 +202,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   requestTargets, startStream, updateStreamQuality, setBrowserUserAgentRequest, updateFocus, stopStream, closeRemoteWindowStream, unlockRemoteHost, requestScreenshot,
   sendInput: sendConfirmedInput, resizeTargetWindow, sendStageControl, onInputDebug,
   bottomInsetPx = 0, bottomChromeInsetPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
-  onOpenResourceDrawer, onOpenStateChange, onExplicitClose, onPipSurfaceChange, onBodySubscriptionSuppressedChange, onInputContextChange, onRequestKeyboard,
+  onOpenResourceDrawer, onOpenStateChange, onExplicitClose, onPipSurfaceChange, onBodySubscriptionSuppressedChange, onInputContextChange, onStreamSessionContextChange, onRequestKeyboard,
   onVideoDebug, onRemoteWindowMessage, onImagePaste, onFileAttach,
   virtualMicActive = false, virtualMicPending = false, onToggleVirtualMic, onChangeHostOrTarget, workspaceMenuActions, networkRouteControls,
   renderStreamQuickBar, pendingStreamLaunchIntent = null, onStreamLaunchIntentConsumed, onStreamPlaying,
@@ -626,6 +627,8 @@ return true;
   const inputContextKey = inputContext
     ? [inputContext.sessionId, inputContext.streamId, inputContext.targetId, inputContext.targetKind, inputContext.inputTargetKind, inputContext.focusPolicy, inputContext.inputRoute, inputContext.pasteShortcut ?? 'cmd+v'].join('|')
     : '';
+  const liveStreamSessionContext = state.phase === 'targetLocked' && state.streamId && activeSessionId ? { sessionId: activeSessionId, streamId: state.streamId, targetId: state.target.streamTargetId, pasteShortcut: effectivePasteShortcut } : null;
+  const liveStreamSessionContextKey = liveStreamSessionContext ? `${liveStreamSessionContext.sessionId}|${liveStreamSessionContext.streamId}|${liveStreamSessionContext.targetId}|${liveStreamSessionContext.pasteShortcut}` : '';
   const currentLockedStreamId = lockedSlice.streamId;
   const currentLockedTarget = lockedSlice.target;
   const currentLockedTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(currentLockedTarget);
@@ -911,6 +914,7 @@ onRequestKeyboard?.(owner);
     onOpenStateChange,
     onBodySubscriptionSuppressedChange,
     onInputContextChange,
+    liveStreamSessionContext, liveStreamSessionContextKey, onStreamSessionContextChange,
     updateReceiverVideoVisibility,
     lastAutoBrowserUaStreamIdRef,
     setBrowserUserAgentRequest,

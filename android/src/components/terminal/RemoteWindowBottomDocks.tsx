@@ -2206,7 +2206,11 @@ const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence
                       </button>
                     </div>
                   ) : null}
-                  {!inputDockExpanded && quickSlots.length >= 2 ? (
+                  {decideFourCornerToolSurface({
+                    workspace: Boolean(workspace),
+                    hasTopNetworkHud: Boolean(workspace),
+                    hasTopFloatingToggle: Boolean(workspace),
+                  }).showToolsWindowStrip && !inputDockExpanded && quickSlots.length >= 2 ? (
                     <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', paddingTop: 2 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
                       {windowButtons}

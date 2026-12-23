@@ -30,6 +30,7 @@ export interface FourCornerToolSurfaceFacts {
 export interface FourCornerToolSurfaceRow extends FourCornerToolSurfaceFacts {
   readonly showToolsSettingsButton: boolean;
   readonly showToolsDirectImeControls: boolean;
+  readonly showToolsWindowStrip: boolean;
   readonly showQuickToolsNetworkToggle: boolean;
   readonly showQuickToolsFloatingToggle: boolean;
   readonly showMorePanelPrimaryRouteControls: boolean;
@@ -50,6 +51,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: false,
     showToolsSettingsButton: true,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: true,
     showQuickToolsFloatingToggle: true,
     showMorePanelPrimaryRouteControls: true,
@@ -60,6 +62,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: true,
     showToolsSettingsButton: true,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: true,
     showQuickToolsFloatingToggle: false,
     showMorePanelPrimaryRouteControls: true,
@@ -70,6 +73,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: false,
     showToolsSettingsButton: true,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: false,
     showQuickToolsFloatingToggle: true,
     showMorePanelPrimaryRouteControls: true,
@@ -80,6 +84,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: true,
     showToolsSettingsButton: true,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: false,
     showQuickToolsFloatingToggle: false,
     showMorePanelPrimaryRouteControls: true,
@@ -90,6 +95,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: false,
     showToolsSettingsButton: false,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: true,
     showQuickToolsFloatingToggle: true,
     showMorePanelPrimaryRouteControls: false,
@@ -100,6 +106,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: true,
     showToolsSettingsButton: false,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: true,
     showQuickToolsFloatingToggle: false,
     showMorePanelPrimaryRouteControls: false,
@@ -110,6 +117,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: false,
     showToolsSettingsButton: false,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: false,
     showQuickToolsFloatingToggle: true,
     showMorePanelPrimaryRouteControls: false,
@@ -120,6 +128,7 @@ export const FOUR_CORNER_TOOL_SURFACE_TABLE: readonly FourCornerToolSurfaceRow[]
     hasTopFloatingToggle: true,
     showToolsSettingsButton: false,
     showToolsDirectImeControls: false,
+    showToolsWindowStrip: false,
     showQuickToolsNetworkToggle: false,
     showQuickToolsFloatingToggle: false,
     showMorePanelPrimaryRouteControls: false,

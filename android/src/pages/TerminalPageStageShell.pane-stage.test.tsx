@@ -641,4 +641,62 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     const unfocusedWidthModeCalls = onTerminalWidthModeChange.mock.calls.filter(([sid]) => sid === 'tui-preview');
     expect(unfocusedWidthModeCalls).toHaveLength(0);
   });
+
+  it('hides detachedToFloating pane from preview rail and main stage while keeping its DOM node mounted offscreen', async () => {
+    const { TerminalStageShell } = await import('./TerminalPageStageShell');
+    const renderStage = (detachedP1: boolean, detachedP2: boolean) => (
+      <TerminalStageShell
+        interactiveSession={null}
+        renderedPaneSessions={[]}
+        visiblePaneEntries={[
+          { pane: { id: 'p1', size: 0.5, tabs: [], activeTabId: 't1' } as any, paneIndex: 0, session: null, title: 'App 1', content: <div data-testid="stream-p1">S1</div>, actions: <div />, detachedToFloating: detachedP1 },
+          { pane: { id: 'p2', size: 0.5, tabs: [], activeTabId: 't2' } as any, paneIndex: 1, session: null, title: 'App 2', content: <div data-testid="stream-p2">S2</div>, actions: <div />, detachedToFloating: detachedP2 },
+        ]}
+        splitVisible
+        quadLayout="bottom"
+        activePaneId="p1"
+        terminalChromeBottomPx={0}
+        terminalKeyboardRequested={false}
+        isAndroid
+        onResize={vi.fn()}
+        onTerminalWidthModeChange={vi.fn()}
+        handleTerminalViewportChange={vi.fn()}
+        handleSwipeTab={vi.fn()}
+        handleActiveTerminalActivateInput={vi.fn()}
+        onActivatePane={vi.fn()}
+        focusNonce={0}
+        terminalFontSize={12}
+        terminalThemeId="default"
+        terminalWidthMode="adaptive-phone"
+        absoluteLineNumbersVisible={false}
+        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
+        onLongPressRow={vi.fn()}
+      />
+    );
+
+    const { rerender } = render(renderStage(false, false));
+    const p1Node = screen.getByTestId('stream-p1');
+    expect(screen.getByTestId('pane-stage-active-rail-slot').getAttribute('data-active-rail-pane-id')).toBe('p1');
+
+    // Detaching p1 removes it from rail & main stage, promotes p2, and keeps p1 mounted offscreen.
+    rerender(renderStage(true, false));
+    expect(screen.queryByTestId('pane-stage-active-rail-slot')).toBeNull();
+    expect(screen.getByTestId('stream-p1')).toBe(p1Node);
+    const p1Frame = p1Node.closest('[data-testid="pane-stage-frame"]') as HTMLElement;
+    expect(p1Frame.style.left).toBe('-9999px');
+    expect(p1Frame.style.display).not.toBe('none');
+
+    // Detaching all panes shows placeholder while keeping both panes mounted offscreen.
+    rerender(renderStage(true, true));
+    expect(screen.getByTestId('pane-stage-all-detached-placeholder')).toBeTruthy();
+    expect(screen.getByTestId('stream-p1')).toBe(p1Node);
+
+    // Restoring p1 brings it back to the exact same mounted node & rail slot.
+    rerender(renderStage(false, false));
+    expect(screen.queryByTestId('pane-stage-all-detached-placeholder')).toBeNull();
+    expect(screen.getByTestId('pane-stage-active-rail-slot').getAttribute('data-active-rail-pane-id')).toBe('p1');
+    expect(screen.getByTestId('stream-p1')).toBe(p1Node);
+    const restoredP1Frame = p1Node.closest('[data-testid="pane-stage-frame"]') as HTMLElement;
+    expect(restoredP1Frame.style.left).not.toBe('-9999px');
+  });
 });
