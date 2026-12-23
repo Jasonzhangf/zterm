@@ -530,12 +530,22 @@ fn classify_pane_micro_header(_: &MacColdPolicy, r: MacValueRequest) -> Result<V
     let (s2, t2) = split.clone().unwrap_or((String::new(), String::new()));
     server = mux::mux2_lazy(apply_split, (), |_| s2.clone(), |_| server);
     target = mux::mux2_lazy((nonempty(&target) == false && apply_split), (), |_| t2.clone(), |_| target);
-    let kind_default_server = [("local-tmux", "本机"), ("web", "Web")].iter().find(|(k, _)| *k == kind).map(|(_, v)| v.to_string())
+    let kind_key = kind.as_str();
+    let kind_default_server = lut::lookup_value(&[("local-tmux", "本机"), ("web", "Web")], &kind_key)
+        .ok()
+        .flatten()
+        .map(str::to_string)
         .or(mux::mux2_lazy((kind == "empty"), (), |_| Some( format!("P{}", pane_idx)), |_| None))
         .unwrap_or(mux::mux2_lazy(nonempty(&raw_title), (), |_| raw_title.clone(), |_| format!("P{}", pane_idx)));
     let server_final = mux::mux2_lazy(nonempty(&server), (), |_| server.clone(), |_| kind_default_server);
-    let kind_default_target = [("remote-stream", "桌面/窗口"), ("connection", "main"), ("local-tmux", "tmux"), ("web", "浏览器")]
-        .iter().find(|(k, _)| *k == kind).map(|(_, v)| v.to_string()).unwrap_or("选择服务器或应用".to_string());
+    let kind_default_target = lut::lookup_value(
+        &[("remote-stream", "桌面/窗口"), ("connection", "main"), ("local-tmux", "tmux"), ("web", "浏览器")],
+        &kind_key,
+    )
+    .ok()
+    .flatten()
+    .map(str::to_string)
+    .unwrap_or("选择服务器或应用".to_string());
     let target_from_title = strip_title_prefix(&raw_title, &server_final);
     let target_final = mux::mux2_lazy(nonempty(&target), (), |_| Some( target.clone()), |_| None)
         .or(mux::mux2_lazy((nonempty(&raw_title) && raw_title != server_final), (), |_| Some( target_from_title.clone()), |_| None))

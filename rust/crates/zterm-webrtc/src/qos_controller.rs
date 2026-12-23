@@ -1380,7 +1380,7 @@ mod qos_tests {
     }
 
     #[test]
-    fn wan_learned_ceiling_holds_full_90s_and_relaxes_gently_by_5_pct() {
+    fn wan_learned_ceiling_holds_full_45s_and_relaxes_gently() {
         let t0 = Instant::now();
         let mut qos = VideoQosController::with_route_and_preference(
             4_000_000,
@@ -1391,17 +1391,17 @@ mod qos_tests {
         let cut = qos.on_rtcp_sample(140, 10, 20_000_000, 60, t0).expect("cut");
         let cap0 = qos.reg.learned_ceiling().expect("locked ceiling");
         assert!(cap0 <= cut.0);
-        // Start clean window at t0+1s. At t0+60s (59s clean < 90s hold), ceiling must NOT relax.
+        // Start clean window at t0+1s. At t0+40s (39s clean < 45s WanDirect hold), ceiling must NOT relax.
         assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(1)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(60)), None);
+        assert_eq!(qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(40)), None);
         assert_eq!(qos.reg.learned_ceiling(), Some(cap0));
-        // At t0+92s (91s continuous 0% loss >= 90s), ceiling relaxes gently by +5% + 50kbps.
-        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(92));
+        // At t0+47s (46s continuous 0% loss >= 45s), ceiling relaxes gently by WanDirect policy (+12% + 250kbps).
+        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(47));
         let cap1 = qos.reg.learned_ceiling().expect("still capped");
-        let expected = ((cap0 as u64 * 105) / 100 + 50_000) as u32;
+        let expected = ((cap0 as u64 * 112) / 100 + 250_000) as u32;
         assert_eq!(cap1, expected);
-        // Next relaxation requires another FULL 90s (t0+140s = 48s < 90s -> stays cap1).
-        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(140));
+        // Next relaxation requires another FULL 45s (t0+80s = 33s < 45s -> stays cap1).
+        let _ = qos.on_rtcp_sample(0, 5, 20_000_000, 60, t0 + Duration::from_secs(80));
         assert_eq!(qos.reg.learned_ceiling(), Some(cap1));
     }
 

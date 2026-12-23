@@ -24,6 +24,7 @@ use crate::windows_keyboard_table::{
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
+use pipeline_runtime::operators::lut;
 
 /// Copies up to `N` bytes of a UTF-8 role/class string into a fixed stack buffer.
 pub fn pack_fixed_str<const N: usize>(s: &str) -> ([u8; N], u8) {
@@ -224,9 +225,8 @@ fn chip_lookup_windows_uia_requirement(
     cold: &WindowsUiaEditableColdPolicy,
     input: WindowsUiaEditorChipInput,
 ) -> Result<WindowsUiaRequirementMatch, String> {
-    let requirement = table_engine::find_rule(cold.rules, |row| row.0 == input.control_type_id)
-        .map_err(str::to_string)?
-        .map(|row| row.1);
+    let requirement =
+        lut::lookup_value(cold.rules, &input.control_type_id).map_err(str::to_string)?;
     Ok(WindowsUiaRequirementMatch { input, requirement })
 }
 
@@ -342,9 +342,7 @@ fn chip_decide_windows_fallback_allow(
     cold: &WindowsFocusedFallbackColdPolicy,
     facts: WindowsFocusedFallbackFacts,
 ) -> Result<bool, String> {
-    let found = table_engine::find_rule(cold.rules, |r| r.0 == facts.hit_id && r.1)
-        .map_err(str::to_string)?
-        .is_some();
+    let found = lut::enabled_key(cold.rules, &facts.hit_id).map_err(str::to_string)?;
     Ok(!facts.has_hit || found)
 }
 
@@ -501,10 +499,9 @@ pub const POINTER_BUTTON_STR_RULES: &[(&str, PointerButtonKind)] = &[
 
 impl PointerButtonKind {
     pub fn from_str(s: &str) -> Self {
-        table_engine::find_rule(POINTER_BUTTON_STR_RULES, |row| row.0 == s)
+        lut::lookup_value(POINTER_BUTTON_STR_RULES, &s)
             .ok()
             .flatten()
-            .map(|row| row.1)
             .unwrap_or(Self::Left)
     }
 }
@@ -528,10 +525,9 @@ pub const POINTER_PHASE_STR_RULES: &[(&str, PointerPhaseKind)] = &[
 
 impl PointerPhaseKind {
     pub fn from_str(s: &str) -> Self {
-        table_engine::find_rule(POINTER_PHASE_STR_RULES, |row| row.0 == s)
+        lut::lookup_value(POINTER_PHASE_STR_RULES, &s)
             .ok()
             .flatten()
-            .map(|row| row.1)
             .unwrap_or(Self::Other)
     }
 }
@@ -691,10 +687,7 @@ pub const DEFAULT_MAC_EDITABLE_HIT_COLD_POLICY: MacEditableHitColdPolicy =
     };
 
 pub fn is_mac_editor_role(cold: &MacEditableHitColdPolicy, role: &str) -> bool {
-    matches!(
-        table_engine::find_rule(cold.editor_roles, |row| row.0 == role),
-        Ok(Some(_))
-    )
+    lut::contains_key(cold.editor_roles, &role).unwrap_or(false)
 }
 
 pub fn can_mac_inherit_editor(cold: &MacEditableHitColdPolicy, role: &str) -> bool {
@@ -726,9 +719,7 @@ fn chip_lookup_mac_editor_role(
     input: MacEditableHitInput,
 ) -> Result<MacEditableRoleMatch, String> {
     let role = unpack_fixed_str(&input.role_buf, input.role_len)?;
-    let role_allowed = table_engine::find_rule(cold.editor_roles, |row| row.0 == role)
-        .map_err(str::to_string)?
-        .is_some_and(|row| row.1);
+    let role_allowed = lut::enabled_key(cold.editor_roles, &role).map_err(str::to_string)?;
     Ok(MacEditableRoleMatch { input, role_allowed })
 }
 
@@ -829,9 +820,7 @@ fn chip_decide_mac_fallback_allow(
 ) -> Result<bool, String> {
     let compute = || -> Result<bool, String> {
         let role = unpack_fixed_str(&facts.role_buf, facts.role_len)?;
-        Ok(table_engine::find_rule(cold.rules, |r| r.0 == role && r.1)
-            .map_err(str::to_string)?
-            .is_some())
+        lut::enabled_key(cold.rules, &role).map_err(str::to_string)
     };
     [Ok(true), compute()][facts.has_role as usize].clone()
 }
@@ -1445,6 +1434,38 @@ pub fn compute_clamped_window_origin(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_lut_keys_fail_closed_in_input_circuits() {
+        const DUP_FALLBACK_TYPES: &[(i32, bool)] = &[(UIA_PANE_CONTROL_TYPE_ID, true), (UIA_PANE_CONTROL_TYPE_ID, true)];
+        let dup_cold = WindowsFocusedFallbackColdPolicy { rules: DUP_FALLBACK_TYPES };
+        let err = windows_focused_fallback_chips()
+            .run(
+                &dup_cold,
+                WindowsFocusedFallbackInput { hit_control_type_id: Some(UIA_PANE_CONTROL_TYPE_ID) },
+            )
+            .unwrap_err();
+        assert_eq!(err, "TABLE_RULE_AMBIGUOUS");
+
+        const DUP_ROLES: &[(&str, bool)] = &[("AXTextArea", true), ("AXTextArea", true)];
+        let dup_mac = MacEditableHitColdPolicy { editor_roles: DUP_ROLES, descendant_roles: MAC_EDITOR_DESCENDANTS };
+        let (role_buf, role_len) = pack_fixed_str("AXTextArea");
+        let err = mac_editable_hit_chips()
+            .run(
+                &dup_mac,
+                MacEditableHitInput {
+                    role_buf,
+                    role_len,
+                    enabled: Some(true),
+                    read_only: Some(false),
+                    editable: Some(true),
+                    value_writable: true,
+                    selected_text_writable: false,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err, "TABLE_RULE_AMBIGUOUS");
+    }
 
     #[test]
     fn windows_key_injection_circuit_covers_all_6_rows() {

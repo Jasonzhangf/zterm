@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{mpsc, Mutex, OnceLock};
+use pipeline_runtime::operators::lut;
 use zterm_protocol::RemoteWindowInputEvent;
 
 pub enum InputCommand {
@@ -329,8 +330,11 @@ const LINUX_KEY_NAME_TABLE: &[(&str, &str)] = &[
 ];
 
 fn xdotool_key_name(key: &str, code: &str) -> String {
-    if let Some((_, xname)) = LINUX_KEY_NAME_TABLE.iter().find(|(dom, _)| *dom == key) {
-        return (*xname).to_string();
+    if let Some(xname) = lut::lookup_value(LINUX_KEY_NAME_TABLE, &key)
+        .ok()
+        .flatten()
+    {
+        return xname.to_string();
     }
     if !key.is_empty() && key.chars().count() == 1 {
         return key.to_string();
