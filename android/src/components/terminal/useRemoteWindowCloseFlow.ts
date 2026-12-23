@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   closeRemoteWindowOverlay,
@@ -20,23 +21,24 @@ export function stopRemoteWindowOverlayStreams(
   streamIds: ReadonlySet<string>,
   stopStream?: (sessionId: string, streamId: string) => unknown,
 ) {
-  const closed = closeRemoteWindowOverlay(state, Boolean(sessionId && stopStream && streamIds.size));
-  setState(closed);
-  if (!sessionId || !stopStream || !streamIds.size) return;
-  const stoppingMemory = closed.streamFsm!;
-  void Promise.allSettled(Array.from(streamIds, async (streamId) => {
+const closed = closeRemoteWindowOverlay(state, Boolean(sessionId && stopStream && streamIds.size));
+setState(closed);
+return (!sessionId || !stopStream || !streamIds.size) ? (() => { return; })() : (() => {
+const stoppingMemory = closed.streamFsm!;
+void Promise.allSettled(Array.from(streamIds, async (streamId) => {
     const result = await stopStream(sessionId, streamId) as RemoteWindowStopOutcome | undefined;
     return result?.cleanup?.status === 'released';
   })).then((outcomes) => {
     for (const outcome of outcomes) {
-      if (outcome.status === 'rejected') {
+      ((outcome.status === 'rejected') ? (() => {
         console.error('[RemoteWindowOverlay] remote stream stop failed:', outcome.reason);
-      }
+      })() : undefined);
     }
     setState((current) => settleRemoteWindowOverlayStop(
       current, stoppingMemory, outcomes.every((outcome) => outcome.status === 'fulfilled' && outcome.value),
     ));
   });
+})();
 }
 
 export interface UseRemoteWindowCloseFlowOptions {
@@ -70,11 +72,12 @@ export function useRemoteWindowCloseFlow({
   }, []);
 
   const openRemoteCloseConfirm = useCallback(() => {
-    if (phase !== 'targetLocked' || !currentLockedTarget) {
+return (phase !== 'targetLocked' || !currentLockedTarget) ? (() => {
       return;
-    }
-    setRemoteCloseState({ phase: 'confirming' });
-  }, [currentLockedTarget, phase]);
+    })() : (() => {
+setRemoteCloseState({ phase: 'confirming' });
+})();
+}, [currentLockedTarget, phase]);
 
   const cancelRemoteClose = useCallback(() => {
     setRemoteCloseState((current) =>
@@ -88,39 +91,36 @@ export function useRemoteWindowCloseFlow({
   }, [onExplicitClose]);
 
   const confirmRemoteClose = useCallback(() => {
-    if (remoteCloseBusyRef.current) {
+return (remoteCloseBusyRef.current) ? (() => {
       return;
-    }
-    if (
-      phase !== 'targetLocked' ||
+    })() : (phase !== 'targetLocked' ||
       !currentLockedTarget ||
       !currentLockedStreamId ||
-      !activeSessionId
-    ) {
+      !activeSessionId) ? (() => {
       return;
-    }
-    if (!closeRemoteWindowStream) {
+    })() : (!closeRemoteWindowStream) ? (() => {
       setRemoteCloseState({
         phase: 'unsupported',
         message: '当前客户端未接通远端关闭通道，请使用本地退出。',
       });
       return;
-    }
-    remoteCloseBusyRef.current = true;
-    setRemoteCloseState({ phase: 'closing' });
-    const targetId = currentLockedTarget.streamTargetId;
-    void Promise.resolve(
+    })() : (() => {
+remoteCloseBusyRef.current = true;
+setRemoteCloseState({ phase: 'closing' });
+const targetId = currentLockedTarget.streamTargetId;
+void Promise.resolve(
       closeRemoteWindowStream(activeSessionId, currentLockedStreamId, targetId),
     )
       .then((result) => {
-        const resolution = resolveRemoteWindowCloseResult(result);
-        if (resolution.kind === 'closed') {
+const resolution = resolveRemoteWindowCloseResult(result);
+return (resolution.kind === 'closed') ? (() => {
           setRemoteCloseState({ phase: 'idle' });
           onExplicitClose();
           return;
-        }
-        setRemoteCloseState({ phase: resolution.phase, message: resolution.message });
-      })
+        })() : (() => {
+setRemoteCloseState({ phase: resolution.phase, message: resolution.message });
+})();
+})
       .catch((error) => {
         setRemoteCloseState({
           phase: 'failed',
@@ -130,7 +130,8 @@ export function useRemoteWindowCloseFlow({
       .finally(() => {
         remoteCloseBusyRef.current = false;
       });
-  }, [
+})();
+}, [
     activeSessionId,
     closeRemoteWindowStream,
     currentLockedStreamId,

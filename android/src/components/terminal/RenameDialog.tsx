@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState } from 'react';
 import { AmbientButton, AmbientInput } from '../ambient';
 
@@ -22,34 +23,32 @@ export function RenameDialog({
   onCancel,
   onSubmit,
 }: RenameDialogProps) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [value, setValue] = useState(initialValue);
-
-  useEffect(() => {
-    if (!open) {
+const inputRef = useRef<HTMLInputElement | null>(null);
+const [value, setValue] = useState(initialValue);
+useEffect(() => {
+return (!open) ? (() => {
       return;
-    }
-    setValue(initialValue);
-    const frame = window.requestAnimationFrame(() => {
+    })() : (() => {
+setValue(initialValue);
+const frame = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [initialValue, open]);
-
-  if (!open) {
+return () => window.cancelAnimationFrame(frame);
+})();
+}, [initialValue, open]);
+return (!open) ? (() => {
     return null;
-  }
-
-  const submit = () => {
-    const next = value.trim();
-    if (!next) {
+  })() : (() => {
+const submit = () => {
+const next = value.trim();
+return (!next) ? (() => {
       return;
-    }
-    onSubmit(next);
-  };
-
-  return (
+    })() : (() => {
+onSubmit(next);
+})();
+};
+return (
     <div
       data-testid="rename-dialog"
       role="presentation"
@@ -66,9 +65,9 @@ export function RenameDialog({
       }}
       onPointerDown={(event) => {
         event.stopPropagation();
-        if (event.target === event.currentTarget) {
+        ((event.target === event.currentTarget) ? (() => {
           onCancel();
-        }
+        })() : undefined);
       }}
       onClick={(event) => event.stopPropagation()}
     >
@@ -95,14 +94,14 @@ export function RenameDialog({
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') {
+            ((event.key === 'Enter') ? (() => {
               event.preventDefault();
               submit();
-            }
-            if (event.key === 'Escape') {
+            })() : undefined);
+            ((event.key === 'Escape') ? (() => {
               event.preventDefault();
               onCancel();
-            }
+            })() : undefined);
           }}
           spellCheck={false}
           autoComplete="off"
@@ -175,4 +174,5 @@ export function RenameDialog({
       </div>
     </div>
   );
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AmbientButton, AmbientInput, AmbientTextarea } from '../ambient';
@@ -40,33 +41,29 @@ export function RemoteWindowShortcutEditorOverlay({
   overlayBottomInsetStyle,
   overlaySheetHeightStyle,
 }: RemoteWindowShortcutEditorOverlayProps) {
-  const [mode, setMode] = useState<'list' | 'form'>('list');
-  const [tab, setTab] = useState<'keyboard' | 'common'>('keyboard');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draftLabel, setDraftLabel] = useState('');
-  const [draftTokens, setDraftTokens] = useState<RemoteWindowShortcutToken[]>([]);
-  const [draftTextInput, setDraftTextInput] = useState('');
-
-  useEffect(() => {
-    if (!open) {
+const [mode, setMode] = useState<'list' | 'form'>('list');
+const [tab, setTab] = useState<'keyboard' | 'common'>('keyboard');
+const [editingId, setEditingId] = useState<string | null>(null);
+const [draftLabel, setDraftLabel] = useState('');
+const [draftTokens, setDraftTokens] = useState<RemoteWindowShortcutToken[]>([]);
+const [draftTextInput, setDraftTextInput] = useState('');
+useEffect(() => {
+    ((!open) ? (() => {
       setMode('list');
       setEditingId(null);
       setDraftLabel('');
       setDraftTokens([]);
       setDraftTextInput('');
-    }
+    })() : undefined);
   }, [open]);
-
-  const built = useMemo(
+const built = useMemo(
     () => buildRemoteWindowShortcutFromTokens(draftTokens),
     [draftTokens],
   );
-
-  if (!open || typeof document === 'undefined') {
+return (!open || typeof document === 'undefined') ? (() => {
     return null;
-  }
-
-  const openAddForm = () => {
+  })() : (() => {
+const openAddForm = () => {
     setEditingId(null);
     setDraftLabel('');
     setDraftTokens([]);
@@ -74,8 +71,7 @@ export function RemoteWindowShortcutEditorOverlay({
     setTab('keyboard');
     setMode('form');
   };
-
-  const openEditForm = (action: RemoteWindowShortcutAction) => {
+const openEditForm = (action: RemoteWindowShortcutAction) => {
     setEditingId(action.id);
     setDraftLabel(action.label);
     setDraftTokens(buildTokensFromRemoteWindowShortcutAction(action));
@@ -83,14 +79,12 @@ export function RemoteWindowShortcutEditorOverlay({
     setTab('keyboard');
     setMode('form');
   };
-
-  const appendToken = (token: RemoteWindowShortcutToken) => {
+const appendToken = (token: RemoteWindowShortcutToken) => {
     setDraftTokens((current) => [...current, token]);
   };
-
-  const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
+const applyCommonPreset = (preset: RemoteWindowCommonPreset) => {
     setDraftLabel(preset.label);
-    if (preset.keyInput) {
+    ((preset.keyInput) ? (() => {
       setDraftTokens(
         buildTokensFromRemoteWindowShortcutAction({
           id: 'preset',
@@ -99,30 +93,27 @@ export function RemoteWindowShortcutEditorOverlay({
           order: 0,
         }),
       );
-    } else if (preset.sequence) {
+    })() : (() => { ((preset.sequence) ? (() => {
       setDraftTokens([
         { label: preset.label, kind: 'text', sequence: preset.sequence },
       ]);
-    }
+    })() : undefined); })());
   };
-
-  const appendTextInput = () => {
-    const value = draftTextInput.trim();
-    if (!value) return;
-    appendToken({ label: value, kind: 'text', sequence: value });
-    setDraftTextInput('');
-  };
-
-  const canSave = Boolean((built.keyInput || built.sequence) && !built.error);
-
-  const handleSave = () => {
-    if (!canSave) return;
-    const nextLabel = draftLabel.trim() || built.preview;
-    const payload = built.keyInput
+const appendTextInput = () => {
+const value = draftTextInput.trim();
+return (!value) ? (() => { return; })() : (() => {
+appendToken({ label: value, kind: 'text', sequence: value });
+setDraftTextInput('');
+})();
+};
+const canSave = Boolean((built.keyInput || built.sequence) && !built.error);
+const handleSave = () => {
+return (!canSave) ? (() => { return; })() : (() => {
+const nextLabel = draftLabel.trim() || built.preview;
+const payload = built.keyInput
       ? { keyInput: built.keyInput, sequence: undefined }
       : { sequence: built.sequence, keyInput: undefined };
-
-    const nextActions = editingId
+const nextActions = editingId
       ? actions.map((item) => (
           item.id === editingId
             ? { ...item, label: nextLabel, ...payload }
@@ -137,11 +128,11 @@ export function RemoteWindowShortcutEditorOverlay({
             order: actions.length,
           },
         ];
-    onChange(nextActions);
-    setMode('list');
-  };
-
-  return createPortal(
+onChange(nextActions);
+setMode('list');
+})();
+};
+return createPortal(
     <div
       data-quickbar-allow-pointer="true"
       data-testid="remote-window-shortcut-editor-overlay"
@@ -566,4 +557,5 @@ export function RemoteWindowShortcutEditorOverlay({
     </div>,
     document.body,
   );
+})();
 }

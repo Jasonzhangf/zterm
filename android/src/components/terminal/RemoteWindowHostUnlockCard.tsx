@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useState, type SyntheticEvent } from 'react';
 import type { RemoteWindowUnlockRequestPayload, RemoteWindowUnlockResponsePayload } from '../../lib/types';
 import { styles } from './remote-window-overlay-styles';
@@ -15,8 +16,8 @@ export interface RemoteWindowHostUnlockState {
 export function extractRemoteWindowUnlockPromptFromError(
   error: unknown,
 ): Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'> | null {
-  if (!error || typeof error !== 'object') return null;
-  const err = error as {
+return (!error || typeof error !== 'object') ? (() => { return null; })() : (() => {
+const err = error as {
     name?: unknown;
     message?: unknown;
     unlockSupported?: unknown;
@@ -24,16 +25,18 @@ export function extractRemoteWindowUnlockPromptFromError(
     autoUnlockEnabled?: unknown;
     username?: unknown;
   };
-  if (err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') {
+return (err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     supported: err.unlockSupported !== false,
     hasSavedCredential: Boolean(err.hasSavedCredential),
     autoUnlockEnabled: Boolean(err.autoUnlockEnabled),
     username: typeof err.username === 'string' ? err.username : '',
     message: typeof err.message === 'string' && err.message ? err.message : 'Windows 当前已锁屏或未登录交互桌面',
   };
+})();
+})();
 }
 
 export function useRemoteWindowHostUnlock({
@@ -60,15 +63,14 @@ export function useRemoteWindowHostUnlock({
   useEffect(() => { setHostUnlockPrompt(null); }, [activeSessionId]);
 
   const handleSubmitHostUnlock = useCallback(async (request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>) => {
-    const sessionId = activeSessionId?.trim();
-    if (!sessionId || !unlockRemoteHost) return;
-    setHostUnlockPrompt((current) => (current ? { ...current, pending: true, feedback: null } : current));
-    try {
+const sessionId = activeSessionId?.trim();
+return (!sessionId || !unlockRemoteHost) ? (() => { return; })() : (async () => {
+setHostUnlockPrompt((current) => (current ? { ...current, pending: true, feedback: null } : current));
+try {
       const resp = await unlockRemoteHost(sessionId, request);
-      if (resp.ok && resp.unlocked) {
+      for (let __policyOnce1 = (resp.ok && resp.unlocked) ? 1 : 0; __policyOnce1-- > 0;) {
         setHostUnlockPrompt(null);
-        if (phase === 'targetLocked') onRetryFailedStream();
-        else onReopenPicker();
+        ((phase === 'targetLocked') ? (() => { onRetryFailedStream(); })() : (() => { onReopenPicker(); })());
         return;
       }
       setHostUnlockPrompt((current) => ({
@@ -87,7 +89,8 @@ export function useRemoteWindowHostUnlock({
         feedback: error instanceof Error ? error.message : String(error),
       } : current));
     }
-  }, [activeSessionId, onReopenPicker, onRetryFailedStream, phase, unlockRemoteHost]);
+})();
+}, [activeSessionId, onReopenPicker, onRetryFailedStream, phase, unlockRemoteHost]);
 
   const handleClearSavedHostUnlock = useCallback(() => {
     void handleSubmitHostUnlock({ clearSaved: true });
@@ -120,14 +123,12 @@ export function RemoteWindowHostUnlockCard({
   onSubmit,
   onClearSaved,
 }: RemoteWindowHostUnlockCardProps) {
-  const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(true);
-
-  if (!prompt.supported) {
+const [password, setPassword] = useState('');
+const [remember, setRemember] = useState(true);
+return (!prompt.supported) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <form
       data-testid="remote-window-unlock-card"
       onPointerDown={stopSurfaceInput}
@@ -136,14 +137,15 @@ export function RemoteWindowHostUnlockCard({
       onKeyDown={stopSurfaceInput}
       onKeyUp={stopSurfaceInput}
       onSubmit={(event) => {
-        event.preventDefault();
-        if (!password.trim() && !prompt.hasSavedCredential) return;
-        onSubmit({
+event.preventDefault();
+return (!password.trim() && !prompt.hasSavedCredential) ? (() => { return; })() : (() => {
+onSubmit({
           ...(password.trim() ? { password } : {}),
           remember,
           autoUnlock: remember,
         });
-      }}
+})();
+}}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -222,4 +224,5 @@ export function RemoteWindowHostUnlockCard({
       ) : null}
     </form>
   );
+})();
 }

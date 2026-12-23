@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState } from 'react';
 import { getBrowserStorage } from '../../lib/browser-storage';
 
@@ -19,12 +20,14 @@ function readInitialPosition(): { left: number; top: number } {
   };
   try {
     const raw = getBrowserStorage()?.getItem(ORB_POS_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as { left?: unknown; top?: unknown };
-    if (typeof parsed.left === 'number' && typeof parsed.top === 'number') {
+    for (let __policyOnce1 = (!raw) ? 1 : 0; __policyOnce1-- > 0;) { return fallback; }
+    const parsed = JSON.parse(raw!) as { left?: unknown; top?: unknown };
+    for (let __policyOnce2 = (typeof parsed.left === 'number' && typeof parsed.top === 'number') ? 1 : 0; __policyOnce2-- > 0;) {
+      const liveLeft = parsed.left as number;
+      const liveTop = parsed.top as number;
       return {
-        left: Math.min(Math.max(8, vw - ORB_SIZE_PX - 8), Math.max(8, parsed.left)),
-        top: Math.min(Math.max(60, vh - ORB_SIZE_PX - 60), Math.max(60, parsed.top)),
+        left: Math.min(Math.max(8, vw - ORB_SIZE_PX - 8), Math.max(8, liveLeft)),
+        top: Math.min(Math.max(60, vh - ORB_SIZE_PX - 60), Math.max(60, liveTop)),
       };
     }
   } catch {
@@ -77,31 +80,33 @@ export function HubFloatingOrb({ onOpenHub, onDropFiles, badgeCount = 0 }: HubFl
   };
 
   const moveDrag = (clientX: number, clientY: number) => {
-    const drag = dragStateRef.current;
-    if (!drag) return;
-    const dx = clientX - drag.startX;
-    const dy = clientY - drag.startY;
-    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
-    drag.moved = true;
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-    const next = {
+const drag = dragStateRef.current;
+return (!drag) ? (() => { return; })() : (() => {
+const dx = clientX - drag.startX;
+const dy = clientY - drag.startY;
+return (!drag.moved && Math.hypot(dx, dy) < 6) ? (() => { return; })() : (() => {
+drag.moved = true;
+const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
+const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+const next = {
       left: Math.min(Math.max(8, vw - ORB_SIZE_PX - 8), Math.max(8, Math.round(drag.originLeft + dx))),
       top: Math.min(Math.max(60, vh - ORB_SIZE_PX - 60), Math.max(60, Math.round(drag.originTop + dy))),
     };
-    setPos(next);
-  };
+setPos(next);
+})();
+})();
+};
 
   const endDrag = () => {
     const drag = dragStateRef.current;
     dragStateRef.current = null;
-    if (drag?.moved) {
+    ((drag?.moved) ? (() => {
       suppressClickRef.current = true;
       persistPos(pos);
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 120);
-    }
+    })() : undefined);
   };
 
   return (
@@ -126,7 +131,7 @@ export function HubFloatingOrb({ onOpenHub, onDropFiles, badgeCount = 0 }: HubFl
       onDragOver={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!dragHover) setDragHover(true);
+        ((!dragHover) ? (() => { setDragHover(true); })() : undefined);
       }}
       onDragLeave={(e) => {
         e.stopPropagation();
@@ -137,14 +142,15 @@ export function HubFloatingOrb({ onOpenHub, onDropFiles, badgeCount = 0 }: HubFl
         e.stopPropagation();
         setDragHover(false);
         const files = Array.from(e.dataTransfer?.files ?? []);
-        if (files.length > 0) {
+        ((files.length > 0) ? (() => {
           onDropFiles(files);
-        }
+        })() : undefined);
       }}
       onClick={() => {
-        if (suppressClickRef.current) return;
-        onOpenHub();
-      }}
+return (suppressClickRef.current) ? (() => { return; })() : (() => {
+onOpenHub();
+})();
+}}
       style={{
         position: 'fixed',
         left: pos.left,

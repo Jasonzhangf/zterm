@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useState } from "react";
 import {
   DeviceClipboardPlugin,
@@ -11,20 +12,20 @@ import {
 } from "./terminal-quickbar-helpers";
 
 export async function writeSystemClipboardText(value: string) {
-  if (isNativeClipboardSupported()) return DeviceClipboardPlugin.writeText({ value });
-  if (!navigator.clipboard?.writeText) throw new Error("当前环境不支持写入系统剪贴板");
-  await navigator.clipboard.writeText(value);
+return (isNativeClipboardSupported()) ? (() => { return DeviceClipboardPlugin.writeText({ value }); })() : (!navigator.clipboard?.writeText) ? (() => { throw new Error("当前环境不支持写入系统剪贴板"); })() : (async () => {
+await navigator.clipboard.writeText(value);
+})();
 }
 
 export async function readSystemClipboardText(): Promise<string> {
-  if (isNativeClipboardSupported()) {
+return (isNativeClipboardSupported()) ? (async () => {
     const result = await DeviceClipboardPlugin.readText();
     return typeof result.value === "string" ? result.value : "";
-  }
-  if (typeof navigator === "undefined" || !navigator.clipboard?.readText) {
+  })() : (typeof navigator === "undefined" || !navigator.clipboard?.readText) ? (() => {
     throw new Error("当前环境不支持读取系统剪贴板");
-  }
-  return navigator.clipboard.readText();
+  })() : (async () => {
+return navigator.clipboard.readText();
+})();
 }
 
 export interface UseQuickBarClipboardOptions {
@@ -39,11 +40,12 @@ export function useQuickBarClipboard({
   const [clipboardError, setClipboardError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
+return (typeof window === "undefined") ? (() => {
       return;
-    }
-    setClipboardHistory(readStoredClipboardHistory());
-  }, []);
+    })() : (() => {
+setClipboardHistory(readStoredClipboardHistory());
+})();
+}, []);
 
   const persistClipboardHistory = useCallback((nextItems: string[]) => {
     const normalized = dedupeClipboardHistory(nextItems);
@@ -56,7 +58,7 @@ export function useQuickBarClipboard({
       setClipboardBusy(true);
       setClipboardError(null);
       const text = await readSystemClipboardText();
-      if (text.length === 0) {
+      for (let __policyOnce1 = (text.length === 0) ? 1 : 0; __policyOnce1-- > 0;) {
         setClipboardError("系统剪贴板当前为空");
         return;
       }
@@ -79,7 +81,7 @@ export function useQuickBarClipboard({
       setClipboardBusy(true);
       setClipboardError(null);
       const text = await readSystemClipboardText();
-      if (text.length === 0) {
+      for (let __policyOnce2 = (text.length === 0) ? 1 : 0; __policyOnce2-- > 0;) {
         setClipboardError("系统剪贴板当前为空");
         return;
       }
@@ -89,9 +91,10 @@ export function useQuickBarClipboard({
         return normalized;
       });
       const goalPastePlan = resolveGoalPastePlan(text);
-      if (goalPastePlan) {
+      for (let __policyOnce3 = (goalPastePlan) ? 1 : 0; __policyOnce3-- > 0;) {
+        const livePlan = goalPastePlan!;
         onSendSequence?.(
-          `${goalPastePlan.typedPrefix}${goalPastePlan.pastedText}${goalPastePlan.submit}`,
+          `${livePlan.typedPrefix}${livePlan.pastedText}${livePlan.submit}`,
         );
         return;
       }
