@@ -1,6 +1,6 @@
+import { buildTerminalMuxReady } from '../../../../packages/shared/src/connection/testing/mux-frames';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TraversalSocket } from './socket';
-import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 import {
   RTC_DIRECT_CANDIDATE_TIMEOUT_MS,
   RTC_DIRECT_OPEN_STABILITY_MS,

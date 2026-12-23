@@ -1,5 +1,5 @@
+import { buildTerminalMuxReady } from '../../../packages/shared/src/connection/testing/mux-frames';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 
 const plugin = vi.hoisted(() => ({
   readSnapshot: vi.fn(),

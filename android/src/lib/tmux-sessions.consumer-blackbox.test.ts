@@ -3,11 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, type RawData, type WebSocket as ServerWebSocket } from 'ws';
 import {
-  buildTerminalMuxError,
-  buildTerminalMuxReady,
-  buildTerminalMuxServerTargetMessage,
   isTerminalMuxClientFrame,
 } from '@zterm/shared/protocol';
+import { buildTerminalMuxError, buildTerminalMuxReady, buildTerminalMuxServerTargetMessage } from '../../../packages/shared/src/connection/testing/mux-frames';
 import type { BridgeSettings } from './bridge-settings';
 import { resetTmuxSessionTransportPoolForTests } from './tmux-sessions';
 

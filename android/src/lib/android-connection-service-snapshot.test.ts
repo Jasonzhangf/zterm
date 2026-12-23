@@ -1,9 +1,9 @@
+import { buildTerminalMuxReady } from '../../../packages/shared/src/connection/testing/mux-frames';
 import { describe, expect, it } from 'vitest';
 import {
   createAndroidConnectionServiceStateMachine,
   type AndroidConnectionServiceEvent,
 } from './android-connection-service-snapshot';
-import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 
 const target = {
   targetKey: 'daemon:mac-studio',

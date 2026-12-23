@@ -1,8 +1,8 @@
+import { buildTerminalMuxReady } from '../../../packages/shared/src/connection/testing/mux-frames';
 // @vitest-environment node
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { expect, it, vi } from 'vitest';
-import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 import { DEFAULT_BRIDGE_SETTINGS } from '../lib/bridge-settings';
 import { buildTraversalSocketForHostRuntime } from './session-context-infra-runtime';
 
