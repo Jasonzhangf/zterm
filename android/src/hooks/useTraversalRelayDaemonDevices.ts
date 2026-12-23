@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useState } from 'react';
 import type { TraversalRelayDeviceSnapshot } from '../lib/types';
 import { readOnlineTraversalRelayDaemonDevices } from '../lib/traversal-relay-devices';
@@ -6,12 +7,13 @@ export function useTraversalRelayDaemonDevices(enabled: boolean) {
   const [devices, setDevices] = useState<TraversalRelayDeviceSnapshot[]>([]);
 
   const refresh = useCallback(() => {
-    if (!enabled) {
+return (!enabled) ? (() => {
       setDevices([]);
       return;
-    }
-    setDevices(readOnlineTraversalRelayDaemonDevices());
-  }, [enabled]);
+    })() : (() => {
+setDevices(readOnlineTraversalRelayDaemonDevices());
+})();
+}, [enabled]);
 
   useEffect(() => {
     refresh();

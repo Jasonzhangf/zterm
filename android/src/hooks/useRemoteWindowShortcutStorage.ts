@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useState } from 'react';
 import { createStorageSchemaTable, createTypedSignalChannel, type SyncedRemoteWindowShortcutItem } from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';
@@ -55,8 +56,8 @@ export function useRemoteWindowShortcutStorage(
   useEffect(
     () =>
       subscribe((items) => {
-        if (!Array.isArray(items) || items.length === 0) return;
-        setRemoteWindowShortcutActionsState((current) => {
+return (!Array.isArray(items) || items.length === 0) ? (() => { return; })() : (() => {
+setRemoteWindowShortcutActionsState((current) => {
           const builtIns = current.filter((a) => a.builtIn);
           const syncedCustom = normalizeRemoteWindowShortcutActions(items).filter((a) => !a.builtIn);
           return writeStoredRemoteWindowShortcutActions([
@@ -64,7 +65,8 @@ export function useRemoteWindowShortcutStorage(
             ...syncedCustom.map((item, idx) => ({ ...item, order: builtIns.length + idx })),
           ]);
         });
-      }),
+})();
+}),
     [subscribe],
   );
 

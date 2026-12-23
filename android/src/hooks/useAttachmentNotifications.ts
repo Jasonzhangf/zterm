@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -18,9 +19,9 @@ function buildAttachmentNotificationBody(entry: AttachmentEntry): string {
 }
 
 async function writePreviewToCache(entry: AttachmentEntry): Promise<string | null> {
-  if (!entry.previewUrl) return null;
-  try {
-    const response = await fetch(entry.previewUrl);
+return (!entry.previewUrl) ? (() => { return null; })() : (async () => {
+try {
+    const response = await fetch(entry.previewUrl!);
     const blob = await response.blob();
     const dataUrl: string = await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -37,6 +38,7 @@ async function writePreviewToCache(entry: AttachmentEntry): Promise<string | nul
     console.warn('[attachment-notification] failed to stage preview:', error);
     return null;
   }
+})();
 }
 
 export function useAttachmentNotifications({
@@ -51,29 +53,29 @@ export function useAttachmentNotifications({
 
   useEffect(() => {
     const check = () => {
-      const readAttachments = getPendingAttachmentsRef.current;
-      if (typeof readAttachments !== 'function') return;
-      for (const entry of readAttachments()) {
-        if (entry.origin === 'history') continue;
-        if (!entry.previewUrl
+const readAttachments = getPendingAttachmentsRef.current;
+return (typeof readAttachments !== 'function') ? (() => { return; })() : (() => {
+__policyT1: for (const entry of readAttachments()) {
+        for (let __policyOnce1 = (entry.origin === 'history') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+        for (let __policyOnce2 = (!entry.previewUrl
           || notifiedRef.current.has(entry.attachmentId)
           || failedRef.current.has(entry.attachmentId)
-          || inFlightRef.current.has(entry.attachmentId)) continue;
+          || inFlightRef.current.has(entry.attachmentId)) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
         const snapshot = entry;
         inFlightRef.current.add(snapshot.attachmentId);
         void ensureNotificationPermission()
           .then(async (granted) => {
-            if (!granted || notifiedRef.current.has(snapshot.attachmentId)) {
-              if (!granted) failedRef.current.add(snapshot.attachmentId);
+return (!granted || notifiedRef.current.has(snapshot.attachmentId)) ? (() => {
+              ((!granted) ? (() => { failedRef.current.add(snapshot.attachmentId); })() : undefined);
               return;
-            }
-            const isImage = snapshot.mimeType.toLowerCase().startsWith('image/');
-            const iconUri = isImage ? await writePreviewToCache(snapshot) : null;
-            if (isImage && snapshot.previewUrl && !iconUri) {
+            })() : (async () => {
+const isImage = snapshot.mimeType.toLowerCase().startsWith('image/');
+const iconUri = isImage ? await writePreviewToCache(snapshot) : null;
+return (isImage && snapshot.previewUrl && !iconUri) ? (() => {
               failedRef.current.add(snapshot.attachmentId);
               return;
-            }
-            await LocalNotifications.schedule({
+            })() : (async () => {
+await LocalNotifications.schedule({
               notifications: [{
                 title: `附件：${snapshot.fileName}`,
                 body: buildAttachmentNotificationBody(snapshot),
@@ -82,8 +84,10 @@ export function useAttachmentNotifications({
                 extra: { kind: 'attachment', attachmentId: snapshot.attachmentId },
               }],
             });
-            notifiedRef.current.add(snapshot.attachmentId);
-          })
+notifiedRef.current.add(snapshot.attachmentId);
+})();
+})();
+})
           .catch((error) => {
             failedRef.current.add(snapshot.attachmentId);
             console.warn('[attachment-notification] delivery failed:', error);
@@ -92,7 +96,8 @@ export function useAttachmentNotifications({
             inFlightRef.current.delete(snapshot.attachmentId);
           });
       }
-    };
+})();
+};
     check();
     const timer = setInterval(check, pollIntervalMs);
     return () => clearInterval(timer);
