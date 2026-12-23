@@ -81,6 +81,8 @@ const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
 const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
 return (!ctx) ? (() => { return; })() : (() => {
 ctx.drawImage(video, 0, 0, targetW, targetH);
+const aspect = String(video.videoWidth / Math.max(1, video.videoHeight));
+((canvas.dataset.paneSourceAspect !== aspect) ? (() => { canvas.dataset.paneSourceAspect = aspect; })() : undefined);
 lastDrawAt = now;
 })();
 })();

@@ -15,17 +15,63 @@ export interface FloatingLiveStreamMirrorProps {
   readonly sendInput?: (sessionId: string, payload: RemoteWindowInputEventPayload) => unknown;
 }
 
-function readDrawableDimensions(
+interface DrawableSource {
+  readonly sx: number;
+  readonly sy: number;
+  readonly sw: number;
+  readonly sh: number;
+  readonly destW: number;
+  readonly destH: number;
+  readonly aspect: number;
+}
+
+function parseCanvasContentRect(canvas: HTMLCanvasElement): { sx: number; sy: number; sw: number; sh: number } | null {
+  const raw = canvas.dataset?.paneContentRect;
+  const parts = raw ? raw.split(',').map((item) => Number(item)) : [];
+  const valid = parts.length === 4 && parts.every((n) => Number.isFinite(n)) && parts[2]! > 0 && parts[3]! > 0;
+  return !valid
+    ? null
+    : (() => {
+        const sx = Math.max(0, Math.min(canvas.width, parts[0]!));
+        const sy = Math.max(0, Math.min(canvas.height, parts[1]!));
+        const sw = Math.max(1, Math.min(canvas.width - sx, parts[2]!));
+        const sh = Math.max(1, Math.min(canvas.height - sy, parts[3]!));
+        return { sx, sy, sw, sh };
+      })();
+}
+
+function readDrawableSource(
   drawable: HTMLVideoElement | HTMLCanvasElement | null,
-): { width: number; height: number } | null {
+): DrawableSource | null {
   return !drawable
     ? null
     : drawable instanceof HTMLVideoElement
       ? (drawable.readyState >= 2 && drawable.videoWidth > 0 && drawable.videoHeight > 0
-          ? { width: drawable.videoWidth, height: drawable.videoHeight }
+          ? {
+              sx: 0,
+              sy: 0,
+              sw: drawable.videoWidth,
+              sh: drawable.videoHeight,
+              destW: drawable.videoWidth,
+              destH: drawable.videoHeight,
+              aspect: drawable.videoWidth / drawable.videoHeight,
+            }
           : null)
       : (drawable.width > 0 && drawable.height > 0
-          ? { width: drawable.width, height: drawable.height }
+          ? (() => {
+              const crop = parseCanvasContentRect(drawable);
+              const sx = crop ? crop.sx : 0;
+              const sy = crop ? crop.sy : 0;
+              const sw = crop ? crop.sw : drawable.width;
+              const sh = crop ? crop.sh : drawable.height;
+              const destW = Math.max(1, Math.round(sw));
+              const destH = Math.max(1, Math.round(sh));
+              const parsedAspect = Number(drawable.dataset?.paneSourceAspect);
+              const aspect = Number.isFinite(parsedAspect) && parsedAspect > 0
+                ? parsedAspect
+                : destW / Math.max(1, destH);
+              return { sx, sy, sw, sh, destW, destH, aspect };
+            })()
           : null);
 }
 
@@ -72,7 +118,7 @@ export function FloatingLiveStreamMirror({
   const [inputOpen, setInputOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [hasDrawable, setHasDrawable] = useState<boolean>(() =>
-    Boolean(readDrawableDimensions(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null)),
+    Boolean(readDrawableSource(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null)),
   );
   const renderDecision = decideFloatingMirrorRender({
     mode,
@@ -95,13 +141,13 @@ export function FloatingLiveStreamMirror({
 
   useEffect(() => {
     const syncDrawableFlag = () => {
-      const dims = readDrawableDimensions(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null);
-      setHasDrawable((prev) => (prev === Boolean(dims) ? prev : Boolean(dims)));
-      ((dims && onMeasuredAspectRef.current)
+      const source = readDrawableSource(getFloatingLiveSurface(paneKey)?.getDrawable() ?? null);
+      setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
+      ((source && onMeasuredAspectRef.current)
         ? (() => {
-            const nextAspect = dims.width / Math.max(1, dims.height);
+            const nextAspect = source.aspect;
             const prevAspect = lastReportedAspectRef.current;
-            ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.02)
+            ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
               ? (() => {
                   lastReportedAspectRef.current = nextAspect;
                   onMeasuredAspectRef.current?.(nextAspect);
@@ -122,13 +168,13 @@ export function FloatingLiveStreamMirror({
               : (() => {
                   const canvas = canvasRef.current;
                   const drawable = getFloatingLiveSurface(paneKey)?.getDrawable() ?? null;
-                  const dims = readDrawableDimensions(drawable);
-                  setHasDrawable((prev) => (prev === Boolean(dims) ? prev : Boolean(dims)));
-                  ((dims && onMeasuredAspectRef.current)
+                  const source = readDrawableSource(drawable);
+                  setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
+                  ((source && onMeasuredAspectRef.current)
                     ? (() => {
-                        const nextAspect = dims.width / Math.max(1, dims.height);
+                        const nextAspect = source.aspect;
                         const prevAspect = lastReportedAspectRef.current;
-                        ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.02)
+                        ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
                           ? (() => {
                               lastReportedAspectRef.current = nextAspect;
                               onMeasuredAspectRef.current?.(nextAspect);
@@ -136,19 +182,29 @@ export function FloatingLiveStreamMirror({
                           : undefined);
                       })()
                     : undefined);
-                  ((canvas && drawable && dims)
+                  ((canvas && drawable && source)
                     ? (() => {
-                        ((canvas.width !== dims.width || canvas.height !== dims.height)
+                        ((canvas.width !== source.destW || canvas.height !== source.destH)
                           ? (() => {
-                              canvas.width = dims.width;
-                              canvas.height = dims.height;
+                              canvas.width = source.destW;
+                              canvas.height = source.destH;
                             })()
                           : undefined);
                         const ctx = canvas.getContext('2d');
                         ((ctx)
                           ? (() => {
                               try {
-                                ctx.drawImage(drawable, 0, 0, canvas.width, canvas.height);
+                                ctx.drawImage(
+                                  drawable,
+                                  source.sx,
+                                  source.sy,
+                                  source.sw,
+                                  source.sh,
+                                  0,
+                                  0,
+                                  canvas.width,
+                                  canvas.height,
+                                );
                               } catch {
                                 // Hold previous painted frame on transient read error; never clear to black.
                               }

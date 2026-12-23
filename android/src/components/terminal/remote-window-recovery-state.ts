@@ -42,7 +42,53 @@ export interface RemoteWindowRecoveryDecision {
 export const REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS = 8;
 export const REMOTE_WINDOW_SILENT_RETRY_ATTEMPTS = 3;
 export const REMOTE_WINDOW_SILENT_RETRY_GRACE_MS = 10_000;
+export const REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS = 4_000;
 const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [80, 200, 400, 800, 1500, 2500, 4000, 6000] as const;
+
+export interface RemoteWindowReconnectCopyFacts {
+  readonly recovering: boolean;
+  readonly hasFrozenScene: boolean;
+  readonly silentRetryActive: boolean;
+  readonly graceElapsed: boolean;
+}
+
+export interface RemoteWindowReconnectCopyRow extends RemoteWindowReconnectCopyFacts {
+  readonly holdFrozenBackground: boolean;
+  readonly showReconnectCopy: boolean;
+  readonly showManualActions: boolean;
+}
+
+// @table:decisions module=remote_window_recovery_state object=RemoteWindowOverlay
+export const REMOTE_WINDOW_RECONNECT_COPY_TABLE: readonly RemoteWindowReconnectCopyRow[] = Object.freeze([
+  { recovering: false, hasFrozenScene: false, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: false, hasFrozenScene: false, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: false, hasFrozenScene: false, silentRetryActive: true, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: false, hasFrozenScene: false, silentRetryActive: true, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: false, hasFrozenScene: true, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: false, hasFrozenScene: true, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: false, hasFrozenScene: true, silentRetryActive: true, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: false, hasFrozenScene: true, silentRetryActive: true, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: true, hasFrozenScene: false, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: true, showManualActions: true },
+  { recovering: true, hasFrozenScene: false, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: true, showManualActions: true },
+  { recovering: true, hasFrozenScene: false, silentRetryActive: true, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
+  { recovering: true, hasFrozenScene: false, silentRetryActive: true, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: true, showManualActions: false },
+  { recovering: true, hasFrozenScene: true, silentRetryActive: true, graceElapsed: false, holdFrozenBackground: true, showReconnectCopy: false, showManualActions: false },
+  { recovering: true, hasFrozenScene: true, silentRetryActive: true, graceElapsed: true, holdFrozenBackground: true, showReconnectCopy: true, showManualActions: false },
+  { recovering: true, hasFrozenScene: true, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: true, showReconnectCopy: false, showManualActions: false },
+  { recovering: true, hasFrozenScene: true, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: true, showReconnectCopy: true, showManualActions: true },
+]);
+
+export function decideRemoteWindowReconnectCopy(
+  facts: RemoteWindowReconnectCopyFacts,
+  table: readonly RemoteWindowReconnectCopyRow[] = REMOTE_WINDOW_RECONNECT_COPY_TABLE,
+): RemoteWindowReconnectCopyRow {
+  return decideWorkspaceExact(table, {
+    recovering: Boolean(facts.recovering),
+    hasFrozenScene: Boolean(facts.hasFrozenScene),
+    silentRetryActive: Boolean(facts.silentRetryActive),
+    graceElapsed: Boolean(facts.graceElapsed),
+  });
+}
 
 interface RemoteWindowLivenessProbeDelayRule {
   readonly trigger: RemoteWindowLivenessProbeTrigger;
