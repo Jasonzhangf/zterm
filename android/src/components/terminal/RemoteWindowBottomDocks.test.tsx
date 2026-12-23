@@ -883,18 +883,22 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.getByTestId('remote-window-input-fav-dock')).toBeTruthy();
     expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
     expect(screen.getByTestId('remote-window-direct-ime-toggle')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-input-secondary').tagName).toBe('DETAILS');
+    expect((screen.getByTestId('remote-window-input-secondary') as HTMLDetailsElement).open).toBe(false);
 
-    // Tools panel keeps Settings ('设置'), direct-IME toggle, and explicit draft composer button.
+    // Workspace tools panel deduplicates Settings and Direct-IME/composer toggles (uniquely owned by top-right and bottom-right).
     rerender(<RemoteWindowBottomDocks {...props} openCorner="tools" onToggleOrientation={vi.fn()} />);
-    expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
-    expect(screen.getByTestId('remote-window-tools-direct-ime-toggle').getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('remote-window-tools-open-composer')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-more-toggle')).toBeNull();
+    expect(screen.queryByTestId('remote-window-tools-direct-ime-toggle')).toBeNull();
+    expect(screen.queryByTestId('remote-window-tools-open-composer')).toBeNull();
     expect(screen.queryByTestId('remote-window-tools-orientation-toggle')).toBeNull();
     expect(screen.getByTestId('remote-window-tools-collapse-bar')).toBeTruthy();
 
-    // Standalone (non-workspace) tools panel also keeps '设置'.
+    // Standalone (non-workspace) tools panel keeps '设置' while omitting duplicate direct-IME/composer toggles.
     rerender(<RemoteWindowBottomDocks {...props} workspace={false} openCorner="tools" onToggleOrientation={vi.fn()} />);
     expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
+    expect(screen.queryByTestId('remote-window-tools-direct-ime-toggle')).toBeNull();
+    expect(screen.queryByTestId('remote-window-tools-open-composer')).toBeNull();
   });
 
   it('keeps workspace drafts scoped and cancels a retry or delayed Enter across focus changes', () => {

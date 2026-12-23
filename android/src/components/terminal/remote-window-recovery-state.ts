@@ -42,7 +42,7 @@ export interface RemoteWindowRecoveryDecision {
 export const REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS = 8;
 export const REMOTE_WINDOW_SILENT_RETRY_ATTEMPTS = 3;
 export const REMOTE_WINDOW_SILENT_RETRY_GRACE_MS = 10_000;
-const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [80, 250, 600, 1200, 2500, 4000, 6000, 8000] as const;
+const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [80, 200, 400, 800, 1500, 2500, 4000, 6000] as const;
 
 interface RemoteWindowLivenessProbeDelayRule {
   readonly trigger: RemoteWindowLivenessProbeTrigger;
@@ -52,7 +52,7 @@ interface RemoteWindowLivenessProbeDelayRule {
 // @table:decisions module=remote_window_recovery_state object=RemoteWindowOverlay
 export const REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE: readonly RemoteWindowLivenessProbeDelayRule[] = Object.freeze([
   { trigger: 'foreground-resume', delayMs: 150 },
-  { trigger: 'foreground-resume-pending', delayMs: 1500 },
+  { trigger: 'foreground-resume-pending', delayMs: 1200 },
   { trigger: 'network-change', delayMs: 350 },
 ]);
 

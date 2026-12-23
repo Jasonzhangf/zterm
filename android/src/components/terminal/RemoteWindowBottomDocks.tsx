@@ -60,6 +60,10 @@ import {
   type PcKeyboardOverlayEvent,
   type PcKeyboardView,
 } from './remote-window-bottom-docks-policy';
+import {
+  decideFourCornerToolSurface,
+  resolveFourCornerLayerSpec,
+} from './four-corner-menu-policy';
 
 function keyboardBridge() {
   return (window as Window & { ZTermHarmonyKeyboard?: { show(): void; hide?(): void; showRemoteIme?(): void } }).ZTermHarmonyKeyboard;
@@ -2085,7 +2089,11 @@ const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence
                     data-testid="remote-window-tool-primary-grid"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                      gridTemplateColumns: decideFourCornerToolSurface({
+                        workspace: Boolean(workspace),
+                        hasTopNetworkHud: Boolean(workspace),
+                        hasTopFloatingToggle: Boolean(workspace),
+                      }).showToolsSettingsButton ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',
                       gap: 6,
                       width: '100%',
                     }}
@@ -2124,68 +2132,80 @@ const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence
                     >
                       <RemoteWindowIcon name="file-hub" size={15} /> 中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
                     </button>
-                    <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
-                      aria-expanded={moreOpen} onClick={onToggleMore}
-                      style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
-                      <RemoteWindowIcon name="settings" size={15} /> 设置
-                    </button>
+                    {decideFourCornerToolSurface({
+                      workspace: Boolean(workspace),
+                      hasTopNetworkHud: Boolean(workspace),
+                      hasTopFloatingToggle: Boolean(workspace),
+                    }).showToolsSettingsButton ? (
+                      <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
+                        aria-expanded={moreOpen} onClick={onToggleMore}
+                        style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
+                        <RemoteWindowIcon name="settings" size={15} /> 设置
+                      </button>
+                    ) : null}
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, width: '100%' }}>
-                    <button
-                      type="button"
-                      data-testid="remote-window-tools-direct-ime-toggle"
-                      data-no-drag="true"
-                      aria-pressed={directImeInput}
-                      onClick={() => {
-                        const next = !directImeInput;
-                        setDirectImeInputPersisted(next);
-                        ((next) ? (() => { summonDirectImeOnly(); })() : undefined);
-                      }}
-                      style={{
-                        ...pillBaseStyle,
-                        position: 'static',
-                        minHeight: 34,
-                        height: 34,
-                        borderRadius: 10,
-                        padding: '0 8px',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        ...(directImeInput ? {
-                          background: 'var(--zterm-settings-accent)',
-                          color: 'var(--zterm-settings-accent-text)',
-                          borderColor: 'transparent',
-                        } : {}),
-                      }}
-                    >
-                      {directImeInput ? '直输模式：已开' : '直输模式：已关'}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="remote-window-tools-open-composer"
-                      data-no-drag="true"
-                      onClick={openComposerPanel}
-                      style={{
-                        ...pillBaseStyle,
-                        position: 'static',
-                        minHeight: 34,
-                        height: 34,
-                        borderRadius: 10,
-                        padding: '0 8px',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      草稿输入框
-                    </button>
-                  </div>
+                  {decideFourCornerToolSurface({
+                    workspace: Boolean(workspace),
+                    hasTopNetworkHud: Boolean(workspace),
+                    hasTopFloatingToggle: Boolean(workspace),
+                  }).showToolsDirectImeControls ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6, width: '100%' }}>
+                      <button
+                        type="button"
+                        data-testid="remote-window-tools-direct-ime-toggle"
+                        data-no-drag="true"
+                        aria-pressed={directImeInput}
+                        onClick={() => {
+                          const next = !directImeInput;
+                          setDirectImeInputPersisted(next);
+                          ((next) ? (() => { summonDirectImeOnly(); })() : undefined);
+                        }}
+                        style={{
+                          ...pillBaseStyle,
+                          position: 'static',
+                          minHeight: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          padding: '0 8px',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                          ...(directImeInput ? {
+                            background: 'var(--zterm-settings-accent)',
+                            color: 'var(--zterm-settings-accent-text)',
+                            borderColor: 'transparent',
+                          } : {}),
+                        }}
+                      >
+                        {directImeInput ? '直输模式：已开' : '直输模式：已关'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="remote-window-tools-open-composer"
+                        data-no-drag="true"
+                        onClick={openComposerPanel}
+                        style={{
+                          ...pillBaseStyle,
+                          position: 'static',
+                          minHeight: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          padding: '0 8px',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        草稿输入框
+                      </button>
+                    </div>
+                  ) : null}
                   {!inputDockExpanded && quickSlots.length >= 2 ? (
                     <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', paddingTop: 2 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
@@ -2367,34 +2387,66 @@ const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence
               </button>
             </div>
           </div>
-          <div data-testid="remote-window-favorite-slots" className="stream-window-row">
-            {windowButtons}
-            {!inputDockDraft && lastSentDraft ? (
-              <button
-                type="button"
-                data-testid="remote-window-restore-last-draft"
-                onClick={() => setInputDockDraft(lastSentDraft)}
-                className="stream-action stream-window"
-                title="恢复刚才发送的文本到输入框，防止断网丢失"
-              >
-                找回上次
-              </button>
-            ) : null}
-            {currentAppGroup ? (
-              <button
-                type="button"
-                data-testid="remote-window-fav-current-toggle"
-                onClick={() => setFavoriteApps((prev) => toggleRemoteWindowFavoriteApp(prev, currentAppGroup.favoriteKey, !currentAppGroup.favorite))}
-                aria-pressed={currentAppGroup.favorite}
-                className="stream-action stream-window"
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <RemoteWindowIcon name={currentAppGroup.favorite ? 'star-filled' : 'star'} size={13} />
-                  <span>{currentAppGroup.favorite ? '已收藏' : '收藏'}</span>
-                </span>
-              </button>
-            ) : null}
-          </div>
+          <details
+            data-testid={resolveFourCornerLayerSpec('inputSecondaryOptions').testId}
+            open={resolveFourCornerLayerSpec('inputSecondaryOptions').defaultOpen || undefined}
+            style={{
+              padding: '6px 8px',
+              borderRadius: 10,
+              border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+              background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
+            }}
+          >
+            <summary style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
+              {resolveFourCornerLayerSpec('inputSecondaryOptions').summaryLabel}
+            </summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
+              <div data-testid="remote-window-favorite-slots" className="stream-window-row">
+                {windowButtons}
+                {!inputDockDraft && lastSentDraft ? (
+                  <button
+                    type="button"
+                    data-testid="remote-window-restore-last-draft"
+                    onClick={() => setInputDockDraft(lastSentDraft)}
+                    className="stream-action stream-window"
+                    title="恢复刚才发送的文本到输入框，防止断网丢失"
+                  >
+                    找回上次
+                  </button>
+                ) : null}
+                {currentAppGroup ? (
+                  <button
+                    type="button"
+                    data-testid="remote-window-fav-current-toggle"
+                    onClick={() => setFavoriteApps((prev) => toggleRemoteWindowFavoriteApp(prev, currentAppGroup.favoriteKey, !currentAppGroup.favorite))}
+                    aria-pressed={currentAppGroup.favorite}
+                    className="stream-action stream-window"
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <RemoteWindowIcon name={currentAppGroup.favorite ? 'star-filled' : 'star'} size={13} />
+                      <span>{currentAppGroup.favorite ? '已收藏' : '收藏'}</span>
+                    </span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  data-testid="remote-window-auto-collapse-toggle"
+                  aria-pressed={autoCollapseAfterSend}
+                  title="开启后，发送文本会自动收起输入框与键盘"
+                  onClick={() => {
+                    setAutoCollapseAfterSend((prev) => {
+                      const next = !prev;
+                      REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.autoCollapseAfterSend.write(next);
+                      return next;
+                    });
+                  }}
+                  className="stream-action"
+                >
+                  {autoCollapseAfterSend ? '发后收起✓' : '发后收起'}
+                </button>
+              </div>
+            </div>
+          </details>
           {dialogUploadPreviews.length > 0 || dialogTransferStatus ? (
             <div
               data-testid="remote-window-dialog-upload-preview"
@@ -2550,22 +2602,6 @@ const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence
                 className="stream-action"
               >
                 {directImeInput ? '直输✓' : '直输'}
-              </button>
-              <button
-                type="button"
-                data-testid="remote-window-auto-collapse-toggle"
-                aria-pressed={autoCollapseAfterSend}
-                title="开启后，发送文本会自动收起输入框与键盘"
-                onClick={() => {
-                  setAutoCollapseAfterSend((prev) => {
-                    const next = !prev;
-                    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.autoCollapseAfterSend.write(next);
-                    return next;
-                  });
-                }}
-                className="stream-action"
-              >
-                {autoCollapseAfterSend ? '发后收起✓' : '发后收起'}
               </button>
               <button
                 type="button"

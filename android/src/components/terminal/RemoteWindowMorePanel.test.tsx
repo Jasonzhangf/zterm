@@ -156,13 +156,17 @@ describe('RemoteWindowMorePanel live quality apply', () => {
     expect(screen.queryByTestId('remote-window-browser-user-agent-select')).toBeNull();
   });
 
-  it('filters categorized settings sections and triggers network route and workspace actions', () => {
+  it('filters categorized settings sections, defaults workspace mode to quick tab, and layers advanced controls in details', () => {
     const onUseAuto = vi.fn();
     const onForceRelay = vi.fn();
     const onUseWebSocket = vi.fn();
     const onWorkspaceAction = vi.fn();
+    const onNetworkHudOpenChange = vi.fn();
+    const onDismiss = vi.fn();
 
     renderPanel({
+      onDismiss,
+      onNetworkHudOpenChange,
       networkRouteControls: {
         resolvedPath: 'lan',
         onUseAuto,
@@ -176,16 +180,35 @@ describe('RemoteWindowMorePanel live quality apply', () => {
       ),
     });
 
+    // Workspace mode opens on curated high-frequency quick tab first.
+    expect(screen.getByTestId('remote-window-section-quick')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-section-performance')).toBeNull();
+    expect(screen.getByTestId('remote-window-audio-enabled-toggle')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-game-mode-toggle')).toBeTruthy();
+
+    // Clicking "查看全部设置" transitions to all categorized sections with inner <details>.
+    fireEvent.click(screen.getByTestId('remote-window-quick-open-all'));
+    expect(screen.queryByTestId('remote-window-section-quick')).toBeNull();
     expect(screen.getByTestId('remote-window-section-performance')).toBeTruthy();
     expect(screen.getByTestId('remote-window-section-network')).toBeTruthy();
     expect(screen.getByTestId('remote-window-section-input')).toBeTruthy();
     expect(screen.getByTestId('remote-window-section-display')).toBeTruthy();
     expect(screen.getByTestId('remote-window-section-system')).toBeTruthy();
 
+    expect(screen.getByTestId('remote-window-advanced-performance').tagName).toBe('DETAILS');
+    expect(screen.getByTestId('remote-window-advanced-network').tagName).toBe('DETAILS');
+    expect(screen.getByTestId('remote-window-advanced-input').tagName).toBe('DETAILS');
+    expect(screen.getByTestId('remote-window-advanced-display').tagName).toBe('DETAILS');
+    expect(screen.getByTestId('remote-window-advanced-system').tagName).toBe('DETAILS');
+
     fireEvent.click(screen.getByTestId('remote-window-settings-tab-network'));
     expect(screen.queryByTestId('remote-window-section-performance')).toBeNull();
     expect(screen.queryByTestId('remote-window-network-hud-select')).toBeNull();
     expect(screen.getByTestId('remote-window-network-route-current').textContent).toContain('直连 (LAN)');
+    fireEvent.click(screen.getByTestId('remote-window-more-open-network-hud'));
+    expect(onNetworkHudOpenChange).toHaveBeenCalledWith(true);
+    expect(onDismiss).toHaveBeenCalled();
+
     fireEvent.click(screen.getByTestId('remote-window-route-relay'));
     fireEvent.click(screen.getByTestId('remote-window-route-auto'));
     fireEvent.click(screen.getByTestId('remote-window-route-ws'));

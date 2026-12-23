@@ -179,6 +179,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
   setStreamCapability: Dispatch<SetStateAction<RemoteWindowStreamCapabilityTelemetry | null>>;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
+  captureFrozenFrameNow?: () => boolean;
   onUnlockRequired?: (prompt: Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'>) => void;
 }
 
@@ -246,6 +247,7 @@ export function useRemoteWindowStreamStarter({
   setReceiverStartupTelemetry,
   setStreamCapability,
   setCanvasLayout,
+  captureFrozenFrameNow,
   onUnlockRequired,
 }: UseRemoteWindowStreamStarterOptions) {
   const stateRef = useRef(state);
@@ -333,6 +335,7 @@ const selectEffectiveTarget = (current: RemoteWindowOverlayState) => selectRemot
       admissionIntent.selectionPresentationMode,
     );
 const targetSessionId = activeSessionId?.trim() || '';
+const frozenCaptured = sameTargetRetry ? (captureFrozenFrameNow?.() ?? false) : false;
 invalidatePlayback();
 setAppSwitchOpen(false);
 resetCatalog();
@@ -344,7 +347,7 @@ resetCatalog();
       ((admissionIntent.resetUntrackedViewport) ? (() => {
         resetFullscreenViewport();
       })() : undefined);
-      setReceiverMediaStream(null);
+      ((!sameTargetRetry || frozenCaptured) ? (() => { setReceiverMediaStream(null); })() : undefined);
       setOverviewMediaStream(null);
       setPlaybackBindingsByLane(new Map());
       setReceiverDecodedCommit(null);
@@ -352,7 +355,7 @@ resetCatalog();
       setReceiverStartupTelemetry(null);
       setStreamCapability(null);
     })() : undefined);
-updateReceiverVideoVisibility(false);
+updateReceiverVideoVisibility(sameTargetRetry && !frozenCaptured ? previousVideoWasVisible : false);
 const selectedSettings = readRemoteWindowVideoQualitySettings(target);
 const profileMode = STREAM_START_VIDEO_PROFILE_MODE_CHIPS.run(
       STREAM_START_VIDEO_PROFILE_MODE_TABLE,

@@ -225,6 +225,7 @@ function TerminalPageComponent({
   onWorkspaceAdd,
   onAddWorkspaceContent,
   floatingWindowActive = false,
+  floatingPaneId = null,
   onToggleFloatingWindow,
   onDetachPaneToFloating,
 }: TerminalPageProps) {
@@ -965,6 +966,7 @@ handleRemoteWindowBodySubscriptionSuppressedChange(false);
     onPreviewRailReorder,
   } = useTerminalWorkspaceStageProjection({
     floatingWindowActive: Boolean(floatingWindowActive),
+    floatingPaneId,
     onToggleFloatingWindow,
     onDetachPaneToFloating,
     workspace,

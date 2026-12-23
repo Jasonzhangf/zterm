@@ -92,6 +92,7 @@ export interface TerminalPageProps {
   onWorkspaceAdd?: () => void;
   onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean }) => void;
   floatingWindowActive?: boolean;
+  floatingPaneId?: string | null;
   onToggleFloatingWindow?: () => void;
   onDetachPaneToFloating?: (paneId: string) => void;
   appForegroundActive?: boolean;

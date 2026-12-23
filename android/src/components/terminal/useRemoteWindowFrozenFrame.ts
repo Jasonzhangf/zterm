@@ -1,5 +1,5 @@
 // @policy-table
-import { useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   RemoteWindowFrozenFrameBuffer,
   type FrozenFrameSourceRect,
@@ -34,7 +34,7 @@ function resolveAtlasFrozenFrameSourceCrop(
 }
 
 export function useRemoteWindowFrozenFrame({
-  canvasRef, videoRef, targetKey, frameSize, cropped, sourceCrop, atlasLayout, focusedSlot, decoded, streaming,
+  canvasRef, videoRef, targetKey, frameSize, cropped, sourceCrop, atlasLayout, focusedSlot, decoded, streaming, appForegroundActive = true,
 }: {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   videoRef?: RefObject<HTMLVideoElement | null>;
@@ -46,56 +46,115 @@ export function useRemoteWindowFrozenFrame({
   focusedSlot?: FrozenFrameAtlasSlot | null;
   decoded: boolean;
   streaming: boolean;
+  appForegroundActive?: boolean;
 }) {
   const [buffer] = useState(() => new RemoteWindowFrozenFrameBuffer());
   const [paintFailedKey, setPaintFailedKey] = useState<string | null>(null);
+  const [capturedKey, setCapturedKey] = useState<string>('');
+  void capturedKey;
   const resolvedSourceCrop = sourceCrop ?? (cropped ? resolveAtlasFrozenFrameSourceCrop(atlasLayout, focusedSlot, frameSize) : null);
   const hasStoredFrame = Boolean(targetKey && buffer.hasFrame(targetKey));
   const available = hasStoredFrame && paintFailedKey !== targetKey;
+  const prevForegroundRef = useRef(appForegroundActive);
+  const frameSizeRef = useRef<SurfaceSize | null>(frameSize);
+  frameSizeRef.current = frameSize;
+  const resolvedSourceCropRef = useRef<FrozenFrameSourceRect | null>(resolvedSourceCrop);
+  resolvedSourceCropRef.current = resolvedSourceCrop;
+  const croppedRef = useRef(cropped);
+  croppedRef.current = cropped;
+
+  const frameWidth = frameSize?.width ?? 0;
+  const frameHeight = frameSize?.height ?? 0;
+
+  const captureNow = useCallback((): boolean => {
+    return (!targetKey)
+      ? false
+      : (() => {
+          const video = videoRef?.current ?? null;
+          const canvas = canvasRef.current;
+          const currentFrameSize = frameSizeRef.current;
+          const currentCrop = resolvedSourceCropRef.current;
+          const isCropped = croppedRef.current;
+          const usableVideo = Boolean(video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0);
+          const usableCanvas = Boolean(canvas && canvas.width > 0 && canvas.height > 0);
+          const captureFromVideo = usableVideo && (!isCropped || Boolean(currentCrop && currentCrop.sw > 0 && currentCrop.sh > 0));
+          const mediaSource = captureFromVideo ? video : (usableCanvas ? canvas : null);
+          return (!mediaSource)
+            ? false
+            : (() => {
+                const fallbackWidth = usableVideo ? video!.videoWidth : (canvas?.width ?? 0);
+                const fallbackHeight = usableVideo ? video!.videoHeight : (canvas?.height ?? 0);
+                const destWidth = captureFromVideo && currentCrop && currentCrop.sw > 0
+                  ? Math.max(1, Math.round(currentCrop.sw))
+                  : isCropped && usableCanvas
+                    ? canvas!.width
+                    : (currentFrameSize?.width ?? fallbackWidth);
+                const destHeight = captureFromVideo && currentCrop && currentCrop.sh > 0
+                  ? Math.max(1, Math.round(currentCrop.sh))
+                  : isCropped && usableCanvas
+                    ? canvas!.height
+                    : (currentFrameSize?.height ?? fallbackHeight);
+                const ok = buffer.captureFromCanvas(
+                  targetKey,
+                  mediaSource,
+                  destWidth,
+                  destHeight,
+                  Date.now(),
+                  captureFromVideo ? currentCrop : null,
+                );
+                ((ok)
+                  ? (() => {
+                      setCapturedKey((prev) => (prev === targetKey ? prev : targetKey));
+                      setPaintFailedKey((prev) => (prev === targetKey ? null : prev));
+                    })()
+                  : undefined);
+                return ok;
+              })();
+        })();
+  }, [buffer, canvasRef, targetKey, videoRef]);
+
+  useLayoutEffect(() => {
+    return (!targetKey || decoded || !hasStoredFrame || !canvasRef.current)
+      ? undefined
+      : (() => {
+          const painted = buffer.paintToCanvas(targetKey, canvasRef.current);
+          setPaintFailedKey(painted ? null : targetKey);
+        })();
+  }, [buffer, canvasRef, decoded, hasStoredFrame, targetKey]);
+
   useEffect(() => {
-return (!targetKey) ? (() => { return; })() : (!decoded) ? (() => {
-      ((hasStoredFrame && canvasRef.current) ? (() => {
-        const painted = buffer.paintToCanvas(targetKey, canvasRef.current);
-        setPaintFailedKey(painted ? null : targetKey);
-      })() : undefined);
-      return;
-    })() : (!frameSize) ? (() => { return; })() : (() => {
-const capture = () => {
-const video = videoRef?.current ?? null;
-const usableVideo = Boolean(video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0);
-const captureFromVideo = usableVideo && (!cropped || Boolean(resolvedSourceCrop && resolvedSourceCrop.sw > 0 && resolvedSourceCrop.sh > 0));
-const mediaSource = captureFromVideo ? video : canvasRef.current;
-return (!mediaSource) ? (() => { return; })() : (() => {
-const destWidth = captureFromVideo && resolvedSourceCrop && resolvedSourceCrop.sw > 0
-  ? Math.max(1, Math.round(resolvedSourceCrop.sw))
-  : cropped && canvasRef.current
-    ? canvasRef.current.width
-    : frameSize.width;
-const destHeight = captureFromVideo && resolvedSourceCrop && resolvedSourceCrop.sh > 0
-  ? Math.max(1, Math.round(resolvedSourceCrop.sh))
-  : cropped && canvasRef.current
-    ? canvasRef.current.height
-    : frameSize.height;
-const ok = buffer.captureFromCanvas(
-  targetKey,
-  mediaSource,
-  destWidth,
-  destHeight,
-  Date.now(),
-  captureFromVideo ? resolvedSourceCrop : null,
-);
-((ok) ? (() => { setPaintFailedKey((prev) => (prev === targetKey ? null : prev)); })() : undefined);
-})();
-};
-capture();
-return (!streaming) ? (() => { return; })() : (() => {
-const timer = window.setInterval(capture, 5000);
-return () => window.clearInterval(timer);
-})();
-})();
-}, [buffer, canvasRef, cropped, decoded, frameSize, hasStoredFrame, resolvedSourceCrop, streaming, targetKey, videoRef]);
+    return (!targetKey || !decoded || frameWidth <= 0 || frameHeight <= 0)
+      ? undefined
+      : (() => {
+          captureNow();
+          return (!streaming)
+            ? undefined
+            : (() => {
+                const timer = window.setInterval(captureNow, 2000);
+                return () => window.clearInterval(timer);
+              })();
+        })();
+  }, [captureNow, decoded, frameHeight, frameWidth, streaming, targetKey]);
+
+  useEffect(() => {
+    const enteringBackground = prevForegroundRef.current && appForegroundActive === false;
+    prevForegroundRef.current = appForegroundActive;
+    ((enteringBackground) ? (() => { captureNow(); })() : undefined);
+  }, [appForegroundActive, captureNow]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      ((typeof document !== 'undefined' && document.visibilityState === 'hidden')
+        ? (() => { captureNow(); })()
+        : undefined);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [captureNow]);
+
   useEffect(() => () => {
     buffer.clearAll();
   }, [buffer]);
-  return { buffer, available };
+
+  return { buffer, available, captureNow };
 }

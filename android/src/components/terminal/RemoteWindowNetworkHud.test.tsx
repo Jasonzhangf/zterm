@@ -41,6 +41,11 @@ describe('RemoteWindowNetworkHud quick controls', () => {
     const hud = screen.getByTestId('remote-window-network-hud');
     expect(hud.style.zIndex).toBe('142');
     expect(screen.getByTestId('remote-window-network-hud-tier-good').getAttribute('aria-pressed')).toBe('true');
+    const advanced = screen.getByTestId('remote-window-network-hud-advanced') as HTMLDetailsElement;
+    expect(advanced.tagName).toBe('DETAILS');
+    expect(advanced.open).toBe(false);
+    expect(advanced.contains(screen.getByTestId('remote-window-network-hud-control-path'))).toBe(true);
+    expect(advanced.contains(screen.getByTestId('remote-window-network-hud-route-relay'))).toBe(true);
 
     fireEvent.click(screen.getByTestId('remote-window-network-hud-tier-ultra-good'));
     expect(onBitrateTierChange).toHaveBeenCalledWith('ultra-good');

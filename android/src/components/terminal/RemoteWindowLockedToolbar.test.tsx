@@ -37,3 +37,53 @@ it.each(['布局', '目标'])('keeps %s inside the top half of its own pane on a
   rerender(panel(null));
   expect(screen.getByRole('button', { name }).style.translate).toBe('');
 });
+
+it('deduplicates 网络 and 浮窗 from quickTools in workspace mode while keeping them in standalone mode', () => {
+  const renderToolbar = (inWorkspaceHeader: boolean) => (
+    <RemoteWindowLockedToolbar
+      mode="fullscreen"
+      inWorkspaceHeader={inWorkspaceHeader}
+      openCorner={null}
+      onToggleCorner={vi.fn()}
+      activeTitle="A"
+      appSwitchContent={null}
+      appSwitchOpen={false}
+      dragHandleProps={{}}
+      gestureGuide=""
+      inputMode="touch"
+      inputSupported
+      moreContent={(tools) => <div data-testid="toolbar-tools-slot">{tools}</div>}
+      moreOpen
+      networkHudOpen={false}
+      onToggleNetworkHud={vi.fn()}
+      screenshotBusy={false}
+      screenshotButtonStyle={{}}
+      streamStatusText=""
+      targetKindLabel=""
+      onClose={vi.fn()}
+      onFullscreen={vi.fn()}
+      onRequestKeyboard={vi.fn()}
+      onScreenshot={vi.fn()}
+      onShrink={vi.fn()}
+      onToggleAppSwitch={vi.fn()}
+      onToggleInputMode={vi.fn()}
+      onToggleMore={vi.fn()}
+      deviceError={false}
+      onPictureAction={vi.fn()}
+    />
+  );
+
+  // Force compact width so tools are passed into moreContent(tools).
+  const widthSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 48));
+  try {
+    const { rerender } = render(renderToolbar(true));
+    expect(screen.queryByTestId('remote-window-network-hud-toggle')).toBeNull();
+    expect(screen.queryByTestId('remote-window-floating-toggle')).toBeNull();
+
+    rerender(renderToolbar(false));
+    expect(screen.getByTestId('remote-window-network-hud-toggle')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-floating-toggle')).toBeTruthy();
+  } finally {
+    widthSpy.mockRestore();
+  }
+});

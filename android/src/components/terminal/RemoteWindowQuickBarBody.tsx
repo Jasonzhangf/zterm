@@ -622,35 +622,50 @@ return (
               ) : null}
             </div>
           </div>
-          <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, width: '100%' }}>
-            <div
-              data-testid="remote-window-quickbar-scroll-row-2"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                gap: 6,
-                width: '100%',
-                minWidth: 0,
-              }}
-            >
-              {streamTopComboItems.map((action) => renderShortcutBtn(action, GRID_CELL_BTN_STYLE))}
-              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>传文件</AmbientButton>
-              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>写剪贴板</AmbientButton>
-              <AmbientButton variant="quickbar"
-                type="button"
-                data-testid="remote-window-quickbar-shortcut-edit"
-                aria-label="编辑快捷键"
-                onClick={() => onOpenShortcutEditor?.()}
+          <details
+            data-testid="remote-window-quickbar-advanced"
+            style={{
+              width: '100%',
+              padding: '6px 8px',
+              borderRadius: 10,
+              border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+              background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
+              boxSizing: 'border-box',
+            }}
+          >
+            <summary style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
+              更多组合键与扩展传输
+            </summary>
+            <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, width: '100%', paddingTop: 6 }}>
+              <div
+                data-testid="remote-window-quickbar-scroll-row-2"
                 style={{
-                  ...REMOTE_WINDOW_BUTTON_STYLE,
-                  ...GRID_CELL_BTN_STYLE,
-                  borderStyle: 'dashed',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                  gap: 6,
+                  width: '100%',
+                  minWidth: 0,
                 }}
               >
-                + 快捷键
-              </AmbientButton>
+                {streamTopComboItems.map((action) => renderShortcutBtn(action, GRID_CELL_BTN_STYLE))}
+                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>传文件</AmbientButton>
+                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>写剪贴板</AmbientButton>
+                <AmbientButton variant="quickbar"
+                  type="button"
+                  data-testid="remote-window-quickbar-shortcut-edit"
+                  aria-label="编辑快捷键"
+                  onClick={() => onOpenShortcutEditor?.()}
+                  style={{
+                    ...REMOTE_WINDOW_BUTTON_STYLE,
+                    ...GRID_CELL_BTN_STYLE,
+                    borderStyle: 'dashed',
+                  }}
+                >
+                  + 快捷键
+                </AmbientButton>
+              </div>
             </div>
-          </div>
+          </details>
         </>
       ) : !inputFocused ? (
         <>

@@ -15,6 +15,7 @@ import {
   projectVideoConnectionRoute,
   type RemoteWindowVideoRouteMode,
 } from './remote-window-network-route-policy';
+import { resolveFourCornerLayerSpec } from './four-corner-menu-policy';
 
 export function useRemoteWindowNetworkHud(): [boolean, (open: boolean) => void] {
   const [open, setOpenState] = useState<boolean>(() => readSharedNetworkHudOpen());
@@ -149,6 +150,7 @@ export function RemoteWindowNetworkHud({
   const resumeSnapshot = useForegroundResumeSnapshot();
   const resumeElapsedMs = resumeSnapshot.durationsMs.totalMs
     ?? (resumeSnapshot.resumedAt > 0 ? Math.max(0, Math.round(Date.now() - resumeSnapshot.resumedAt)) : 0);
+  const advancedLayerSpec = resolveFourCornerLayerSpec('networkHudAdvanced');
 
   return (
     <div
@@ -189,8 +191,6 @@ export function RemoteWindowNetworkHud({
         </AmbientButton>
       </div>
       <div>状态：{streamStatusText}</div>
-      <div data-testid="remote-window-network-hud-control-path">控制连接：{controlProjection.label}</div>
-      <div data-testid="remote-window-network-hud-video-path">视频连接：{videoProjection.label}{videoProjection.detail ? ` (${videoProjection.detail})` : ''}</div>
       <div>接收：{downlinkMbps}</div>
       <div>上限：{targetMbps}</div>
       {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
@@ -283,6 +283,25 @@ export function RemoteWindowNetworkHud({
               </div>
             </div>
           ) : null}
+        </div>
+      ) : null}
+      <details
+        data-testid={advancedLayerSpec.testId}
+        open={advancedLayerSpec.defaultOpen || undefined}
+        style={{
+          marginTop: 8,
+          padding: '6px 8px',
+          borderRadius: 8,
+          border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
+          background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
+        }}
+      >
+        <summary style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
+          {advancedLayerSpec.summaryLabel}
+        </summary>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6 }}>
+          <div data-testid="remote-window-network-hud-control-path">控制连接：{controlProjection.label}</div>
+          <div data-testid="remote-window-network-hud-video-path">视频连接：{videoProjection.label}{videoProjection.detail ? ` (${videoProjection.detail})` : ''}</div>
           {onPreferenceChange ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>串流偏好</span>
@@ -391,7 +410,7 @@ export function RemoteWindowNetworkHud({
             </AmbientButton>
           ) : null}
         </div>
-      ) : null}
+      </details>
     </div>
   );
 }

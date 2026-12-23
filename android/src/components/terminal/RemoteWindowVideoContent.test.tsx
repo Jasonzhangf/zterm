@@ -133,6 +133,37 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(screen.getByText('等待视频流')).toBeTruthy();
   });
 
+  it('holds the cached frozen frame with zero black screen or waiting text across transient recovery states', () => {
+    const common = {
+      target,
+      receiverAttached: false,
+      overviewCropVisible: false,
+      videoHasPlayed: false,
+      hasDecodedFrame: false,
+      frozenFrameAvailable: true,
+      silentRetryActive: true,
+      focusedVideoStyle: null,
+      ...refs,
+      onVideoLifecycle: vi.fn(),
+    };
+    const { rerender } = render(<RemoteWindowVideoContent streamStarted streamStatus="starting" {...common} />);
+    expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+    expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+    expect(screen.queryByTestId('remote-window-stream-error')).toBeNull();
+    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+
+    rerender(<RemoteWindowVideoContent streamStarted streamStatus="awaiting-first-frame" {...common} />);
+    expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+    expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+
+    rerender(<RemoteWindowVideoContent streamStarted={false} streamStatus="error" streamErrorMessage="transient" {...common} />);
+    expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+    expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+    expect(screen.queryByTestId('remote-window-stream-error')).toBeNull();
+    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+  });
+
   it.each([
     { label: 'attached frozen media', streamStarted: true, receiverAttached: true },
     { label: 'unattached media', streamStarted: false, receiverAttached: false },

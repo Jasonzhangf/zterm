@@ -855,6 +855,7 @@ onRequestKeyboard?.(owner);
 }, [onRequestKeyboard, publishRemoteWindowInputContext, authority.input, workspacePane]);
 
   const lastAutoResizedKeyRef = useRef<string | null>(null);
+  const captureFrozenFrameNowRef = useRef<(() => boolean) | null>(null); const captureFrozenFrameNow = useCallback(() => captureFrozenFrameNowRef.current?.() ?? false, []);
   const imeOpenForAspectResize = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
   ((!pipActive && isRemoteWindowLockedInFullscreen(state) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) ? (() => {
@@ -914,8 +915,7 @@ onRequestKeyboard?.(owner);
     lastAutoBrowserUaStreamIdRef,
     setBrowserUserAgentRequest,
     setBrowserUserAgent,
-    setBrowserUserAgentStatus,
-    setBrowserUserAgentError,
+    setBrowserUserAgentStatus, setBrowserUserAgentError, captureFrozenFrameNow,
   });
   const handleResizePolicyChange = setResizePolicy;
   const handleDisplayModeChange = useCallback((mode: 'fit' | 'fill') => {
@@ -1053,8 +1053,7 @@ writeRemoteWindowInputMode(next);
     setReceiverFrameSize,
     setReceiverStartupTelemetry,
     setStreamCapability,
-    setCanvasLayout,
-    onUnlockRequired: handleUnlockRequired,
+    setCanvasLayout, captureFrozenFrameNow, onUnlockRequired: handleUnlockRequired,
   });
   const requestSelectedTarget = useCallback((target: RemoteWindowStreamTargetManifest, targets: RemoteWindowStreamTargetManifest[], epoch: number, intent?: 'direct-launch' | 'takeover') => {
     const result = startSelectedTarget(target, targets, epoch, intent === 'takeover', intent === 'direct-launch');
@@ -1201,12 +1200,8 @@ void screenshotController.capture(state.target);
     && focusedWindowSlot
     && dualStreamSwitch.phase === 'overview-crop-visible',
   );
-  const { buffer: frozenFrameBuffer, available: frozenFrameAvailable } = useRemoteWindowFrozenFrame({
-    canvasRef: focusDisplayCanvasRef, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame,
-    targetKey: state.phase === 'targetLocked' && !atlasFreezeActive ? state.target.streamTargetId : '',
-    cropped: Boolean(workspaceAtlasTargets), atlasLayout: compositeLayout, focusedSlot: focusedWindowSlot,
-    streaming: lockedStreamStatus === 'streaming',
-  });
+  const { buffer: frozenFrameBuffer, available: frozenFrameAvailable, captureNow: captureFrozenFrameNowImpl } = useRemoteWindowFrozenFrame({ canvasRef: focusDisplayCanvasRef, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame, targetKey: state.phase === 'targetLocked' ? state.target.streamTargetId : '', cropped: Boolean(workspaceAtlasTargets), atlasLayout: compositeLayout, focusedSlot: focusedWindowSlot, streaming: lockedStreamStatus === 'streaming', appForegroundActive });
+  captureFrozenFrameNowRef.current = captureFrozenFrameNowImpl;
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
