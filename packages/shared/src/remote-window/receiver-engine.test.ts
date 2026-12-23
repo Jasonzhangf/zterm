@@ -117,6 +117,35 @@ describe('receiver engine decode-stall recovery policy', () => {
       'reset', 'reset', 'escalate', 'observe', 'observe', 'observe', 'observe',
     ]);
   });
+
+  it('detects post-input silent freezes, requests keyframes, escalates, and resets on frame progress', () => {
+    const tracker = createReceiverStatsTracker();
+    tracker.sample({ counters: counters({ framesDecoded: 10 }), nowMs: 0, armed: true });
+    expect(tracker.sample({ counters: counters({ framesDecoded: 12 }), nowMs: 1_000, armed: true }).action).toBe('reset');
+
+    // Idle screen without input stays healthy.
+    expect(tracker.sample({ counters: counters({ framesDecoded: 12 }), nowMs: 3_000, armed: true })).toMatchObject({
+      action: 'reset',
+      mediaStalled: false,
+      decisionId: 'decode-idle-static-vfr',
+    });
+
+    // Reliable user input with zero subsequent frames triggers observe -> request-keyframe -> escalate.
+    tracker.recordInput(3_500);
+    const actions: string[] = [];
+    for (const nowMs of [5_000, 7_000, 9_000, 11_000, 13_000]) {
+      actions.push(tracker.sample({ counters: counters({ framesDecoded: 12 }), nowMs, armed: true }).action);
+    }
+    expect(actions).toEqual(['observe', 'request-keyframe', 'request-keyframe', 'request-keyframe', 'escalate']);
+
+    // Frame progress after recovery clears the pending input stall.
+    expect(tracker.sample({ counters: counters({ framesDecoded: 13 }), nowMs: 14_000, armed: true }).action).toBe('reset');
+    expect(tracker.sample({ counters: counters({ framesDecoded: 13 }), nowMs: 16_000, armed: true })).toMatchObject({
+      action: 'reset',
+      mediaStalled: false,
+      decisionId: 'decode-idle-static-vfr',
+    });
+  });
 });
 
 describe('receiver engine peer lifecycle', () => {

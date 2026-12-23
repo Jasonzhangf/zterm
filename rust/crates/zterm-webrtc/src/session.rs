@@ -325,6 +325,39 @@ pub(crate) fn media_request(data: &[u8]) -> Option<bool> {
     }
 }
 
+type SlotSwapCell = (StdMutex<Option<Arc<LatestFrameSlot>>>, std::sync::Condvar);
+
+fn wait_for_swapped_slot_or_close(
+    slot_swap: &SlotSwapCell,
+    closed: &AtomicBool,
+    event_tx: &mpsc::UnboundedSender<WebRtcEvent>,
+) -> Option<Arc<LatestFrameSlot>> {
+    if closed.load(Ordering::Acquire) {
+        return None;
+    }
+    if let Ok(mut guard) = slot_swap.0.lock() {
+        if let Some(swapped) = guard.take() {
+            return Some(swapped);
+        }
+    }
+    tracing::warn!("capture frame slot closed before session close; emitting SourceStopped and awaiting replacement slot");
+    let _ = event_tx.send(WebRtcEvent::SourceStopped);
+    let mut guard = slot_swap.0.lock().ok()?;
+    loop {
+        if let Some(swapped) = guard.take() {
+            return Some(swapped);
+        }
+        if closed.load(Ordering::Acquire) {
+            return None;
+        }
+        let (next_guard, _) = slot_swap
+            .1
+            .wait_timeout(guard, Duration::from_millis(250))
+            .ok()?;
+        guard = next_guard;
+    }
+}
+
 pub struct WebRtcStreamSession {
     pc: Arc<RTCPeerConnection>,
     audio_dc: Arc<RTCDataChannel>,
@@ -333,7 +366,7 @@ pub struct WebRtcStreamSession {
     lan_capture: StdMutex<Option<std::sync::Weak<CaptureVtSession>>>,
     active_cap: Arc<StdMutex<Option<std::sync::Weak<CaptureVtSession>>>>,
     active_slot: Arc<StdMutex<Arc<LatestFrameSlot>>>,
-    slot_swap: Arc<StdMutex<Option<Arc<LatestFrameSlot>>>>,
+    slot_swap: Arc<SlotSwapCell>,
     wan_init_override: Arc<StdMutex<Option<(u32, u32, u32)>>>,
     sent: Arc<AtomicU64>,
     pacer_bps: Arc<AtomicU64>,
@@ -520,7 +553,7 @@ impl WebRtcStreamSession {
             lan_capture: StdMutex::new(None),
             active_cap: Arc::new(StdMutex::new(None)),
             active_slot: Arc::new(StdMutex::new(LatestFrameSlot::new())),
-            slot_swap: Arc::new(StdMutex::new(None)),
+            slot_swap: Arc::new((StdMutex::new(None), std::sync::Condvar::new())),
             wan_init_override,
             sent: Arc::new(AtomicU64::new(0)),
             pacer_bps: Arc::new(AtomicU64::new(0)),
@@ -766,7 +799,7 @@ impl WebRtcStreamSession {
             shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::downgrade),
         ));
         let active_slot = Arc::new(StdMutex::new(Arc::clone(&slot)));
-        let slot_swap: Arc<StdMutex<Option<Arc<LatestFrameSlot>>>> = Arc::new(StdMutex::new(None));
+        let slot_swap: Arc<SlotSwapCell> = Arc::new((StdMutex::new(None), std::sync::Condvar::new()));
         let heartbeat_tracker: Arc<StdMutex<Option<Arc<AtomicU64>>>> = Arc::new(StdMutex::new(None));
         if let Some(cap) = shared_capture.as_ref().or(owned_capture.as_ref()) {
             let (cap_w_init, cap_h_init) = cap.dimensions();
@@ -1476,7 +1509,7 @@ impl WebRtcStreamSession {
         let video_paused_for_pump = Arc::clone(&video_paused);
         let overflow_for_pump = Arc::clone(&last_overflow_ms);
         let lan_direct_for_pump = Arc::clone(&is_lan_direct);
-        let _event_tx_for_pump = event_tx.clone();
+        let event_tx_for_pump = event_tx.clone();
         let rt_handle = tokio::runtime::Handle::current();
         std::thread::Builder::new()
             .name("zterm-webrtc-pump".to_string())
@@ -1486,7 +1519,7 @@ impl WebRtcStreamSession {
                 let mut sent_frames: u64 = 0;
                 let mut last_overflow_kf = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_write_timeouts: u32 = 0;
-                loop {
+                'pump: loop {
                 while let Some(frame) = current_slot.take_blocking(|| {
                     overflow_for_pump.store(session_epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
                     if connected_for_pump.load(Ordering::Acquire)
@@ -1593,25 +1626,41 @@ impl WebRtcStreamSession {
                         }
                         Err(_) => {
                             consecutive_write_timeouts = consecutive_write_timeouts.saturating_add(1);
-                            if consecutive_write_timeouts == 1 || consecutive_write_timeouts % 5 == 0 {
-                                tracing::warn!(
-                                    consecutive_write_timeouts,
-                                    "webrtc write_sample timed out after 4s; dropping frame without closing channel"
-                                );
+                            match crate::pump_policy::decide_write_sample_timeout(consecutive_write_timeouts) {
+                                crate::pump_policy::WriteSampleTimeoutAction::CloseWedgedSubscriber => {
+                                    tracing::warn!(
+                                        consecutive_write_timeouts,
+                                        "webrtc write_sample exceeded timeout threshold; closing wedged subscriber"
+                                    );
+                                    let _ = event_tx_for_pump.send(WebRtcEvent::WriteSampleTimedOut {
+                                        consecutive_timeouts: consecutive_write_timeouts,
+                                    });
+                                    break 'pump;
+                                }
+                                crate::pump_policy::WriteSampleTimeoutAction::DropAndWarn => {
+                                    if crate::pump_policy::should_log_write_sample_timeout(consecutive_write_timeouts) {
+                                        tracing::warn!(
+                                            consecutive_write_timeouts,
+                                            "webrtc write_sample timed out after 4s; dropping frame without closing channel"
+                                        );
+                                    }
+                                }
+                                crate::pump_policy::WriteSampleTimeoutAction::Ok => {}
                             }
                         }
                     }
                 }
-                if !closed_for_pump.load(Ordering::Acquire) {
-                    let next_slot = slot_swap_for_pump.lock().ok().and_then(|mut g| g.take());
-                    if let Some(swapped) = next_slot {
-                        current_slot = swapped;
-                        last_pts_us = None;
-                        consecutive_write_timeouts = 0;
-                        continue;
-                    }
+                if let Some(swapped) = wait_for_swapped_slot_or_close(
+                    &slot_swap_for_pump,
+                    &closed_for_pump,
+                    &event_tx_for_pump,
+                ) {
+                    current_slot = swapped;
+                    last_pts_us = None;
+                    consecutive_write_timeouts = 0;
+                    continue 'pump;
                 }
-                break;
+                break 'pump;
                 }
             })?;
 
@@ -1771,9 +1820,10 @@ impl WebRtcStreamSession {
         } else {
             None
         };
-        if let Ok(mut guard) = self.slot_swap.lock() {
+        if let Ok(mut guard) = self.slot_swap.0.lock() {
             *guard = Some(Arc::clone(&new_slot));
         }
+        self.slot_swap.1.notify_all();
         if let Ok(mut guard) = self.wan_init_override.lock() {
             *guard = Some((start_bps, start_fps, start_scale));
         }
@@ -1814,9 +1864,10 @@ impl WebRtcStreamSession {
         } else {
             None
         };
-        if let Ok(mut guard) = self.slot_swap.lock() {
+        if let Ok(mut guard) = self.slot_swap.0.lock() {
             *guard = Some(Arc::clone(&new_slot));
         }
+        self.slot_swap.1.notify_all();
         if let (Some(prev_cap), Some(prev_slot)) = (old_cap, old_slot) {
             prev_cap.unsubscribe(&prev_slot);
         }
@@ -1920,6 +1971,10 @@ impl WebRtcStreamSession {
 
     pub async fn close(&self) {
         self.is_closed.store(true, Ordering::Release);
+        {
+            let _guard = self.slot_swap.0.lock();
+            self.slot_swap.1.notify_all();
+        }
         if self.registered_lan_sub.swap(false, Ordering::AcqRel) {
             if let Ok(mut guard) = self.lan_capture.lock() {
                 if let Some(cap) = guard.take().and_then(|w| w.upgrade()) {
@@ -2189,5 +2244,76 @@ mod pause_tests {
             123456
         );
         assert!(super::parse_diag_probe_start(br#"{"type":"other"}"#).is_none());
+    }
+
+    #[test]
+    fn pump_emits_source_stopped_and_resumes_after_async_slot_swap() {
+        let slot_swap = super::Arc::new((
+            super::StdMutex::new(None),
+            std::sync::Condvar::new(),
+        ));
+        let closed = super::Arc::new(AtomicBool::new(false));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+        let swap_bg = super::Arc::clone(&slot_swap);
+        let closed_bg = super::Arc::clone(&closed);
+        let waiter = std::thread::spawn(move || {
+            super::wait_for_swapped_slot_or_close(&swap_bg, &closed_bg, &tx)
+        });
+
+        let ev = rx.blocking_recv().expect("expected SourceStopped event");
+        assert!(matches!(ev, crate::WebRtcEvent::SourceStopped));
+
+        let replacement = zterm_capture_vt::LatestFrameSlot::new();
+        {
+            let mut guard = slot_swap.0.lock().unwrap();
+            *guard = Some(super::Arc::clone(&replacement));
+        }
+        slot_swap.1.notify_all();
+
+        let received = waiter.join().unwrap().expect("expected replacement slot");
+        assert!(super::Arc::ptr_eq(&received, &replacement));
+    }
+
+    #[test]
+    fn pump_wait_exits_cleanly_when_session_closes() {
+        let slot_swap = super::Arc::new((
+            super::StdMutex::new(None),
+            std::sync::Condvar::new(),
+        ));
+        let closed = super::Arc::new(AtomicBool::new(false));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+        let swap_bg = super::Arc::clone(&slot_swap);
+        let closed_bg = super::Arc::clone(&closed);
+        let waiter = std::thread::spawn(move || {
+            super::wait_for_swapped_slot_or_close(&swap_bg, &closed_bg, &tx)
+        });
+
+        let ev = rx.blocking_recv().expect("expected SourceStopped event");
+        assert!(matches!(ev, crate::WebRtcEvent::SourceStopped));
+
+        closed.store(true, std::sync::atomic::Ordering::Release);
+        {
+            let _guard = slot_swap.0.lock().unwrap();
+            slot_swap.1.notify_all();
+        }
+        assert!(waiter.join().unwrap().is_none());
+    }
+
+    #[test]
+    fn pump_returns_pending_slot_without_emitting_source_stopped() {
+        let replacement = zterm_capture_vt::LatestFrameSlot::new();
+        let slot_swap = (
+            super::StdMutex::new(Some(super::Arc::clone(&replacement))),
+            std::sync::Condvar::new(),
+        );
+        let closed = AtomicBool::new(false);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+        let received = super::wait_for_swapped_slot_or_close(&slot_swap, &closed, &tx)
+            .expect("expected pre-queued swap slot");
+        assert!(super::Arc::ptr_eq(&received, &replacement));
+        assert!(rx.try_recv().is_err());
     }
 }

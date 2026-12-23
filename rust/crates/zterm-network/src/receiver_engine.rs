@@ -183,6 +183,8 @@ pub struct ReceiverDecodeStallMemory {
     #[serde(default)]
     pub stall_started_at_ms: Option<f64>,
     pub escalated: bool,
+    #[serde(default)]
+    pub last_decode_progress_at_ms: Option<f64>,
 }
 
 fn initial_decode_stall_memory() -> ReceiverDecodeStallMemory {
@@ -190,6 +192,7 @@ fn initial_decode_stall_memory() -> ReceiverDecodeStallMemory {
         stalled_ticks: 0,
         stall_started_at_ms: None,
         escalated: false,
+        last_decode_progress_at_ms: None,
     }
 }
 
@@ -203,6 +206,8 @@ pub struct ReceiverStatsTickInput {
     pub now_ms: f64,
     pub armed: bool,
     pub track_ended: bool,
+    #[serde(default)]
+    pub last_input_at_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -238,7 +243,10 @@ struct ReceiverDecodeFacts {
     stalled_ticks: i64,
     stall_started_at_ms: Option<f64>,
     stall_duration_ms: f64,
+    last_decode_progress_at_ms: Option<f64>,
 }
+
+const INPUT_PENDING_WINDOW_MS: f64 = 15_000.0;
 
 fn chip_fold_receiver_stats(
     _: &ReceiverEngineColdPolicy,
@@ -279,19 +287,50 @@ fn chip_classify_receiver_decode_evidence(
         cmp::gt(folded.deltas.pli_delta.unwrap_or(0.0), 0.0),
         cmp::gt(folded.deltas.freeze_delta.unwrap_or(0.0), 0.0),
     );
+    let input_pending_frame = folded
+        .input
+        .last_input_at_ms
+        .map(|inp| {
+            let age_ms = folded.input.now_ms - inp;
+            let in_window = logic::and(cmp::ge(age_ms, 0.0), cmp::le(age_ms, INPUT_PENDING_WINDOW_MS));
+            let after_last_decode = folded
+                .input
+                .memory
+                .last_decode_progress_at_ms
+                .map_or(true, |prog| cmp::gt(inp, prog));
+            logic::and(in_window, after_last_decode)
+        })
+        .unwrap_or(false);
     let evidence = decoded.map_or_else(
         || "decode-unknown".to_string(),
         |decoded| {
-            mux::mux_opt_lazy(cmp::gt(decoded, 0.0)
-                .then_some("decode-progress"), |value| value, || {
-                    logic::or(receive_progressed, distress)
-                        .then_some("decode-stalled")
-                        .unwrap_or("decode-idle")
-                })
-                .to_string()
+            mux::mux_opt_lazy(
+                cmp::gt(decoded, 0.0).then_some("decode-progress"),
+                |value| value,
+                || {
+                    mux::mux_opt_lazy(
+                        logic::or(receive_progressed, distress).then_some("decode-stalled"),
+                        |value| value,
+                        || {
+                            input_pending_frame
+                                .then_some("input-no-frame")
+                                .unwrap_or("decode-idle")
+                        },
+                    )
+                },
+            )
+            .to_string()
         },
     );
-    let stalled = cmp::eq(evidence.as_str(), "decode-stalled");
+    let stalled = logic::or(
+        cmp::eq(evidence.as_str(), "decode-stalled"),
+        cmp::eq(evidence.as_str(), "input-no-frame"),
+    );
+    let last_decode_progress_at_ms = mux::mux2(
+        cmp::eq(evidence.as_str(), "decode-progress"),
+        Some(folded.input.now_ms),
+        folded.input.memory.last_decode_progress_at_ms,
+    );
     let stall_started_at_ms = mux::mux2_lazy(stalled, (), |_| Some( {
             folded
                 .input
@@ -310,6 +349,7 @@ fn chip_classify_receiver_decode_evidence(
         stalled_ticks,
         stall_started_at_ms,
         stall_duration_ms,
+        last_decode_progress_at_ms,
     })
 }
 
@@ -341,11 +381,15 @@ fn chip_decide_receiver_decode_recovery(
     let is_reset = cmp::eq(row.action.as_str(), "reset");
     let memory = mux::mux2_owned(
         is_reset,
-        initial_decode_stall_memory(),
+        ReceiverDecodeStallMemory {
+            last_decode_progress_at_ms: facts.last_decode_progress_at_ms,
+            ..initial_decode_stall_memory()
+        },
         ReceiverDecodeStallMemory {
             stalled_ticks: facts.stalled_ticks,
             stall_started_at_ms: facts.stall_started_at_ms,
             escalated: logic::or(already_escalated, cmp::eq(row.action.as_str(), "escalate")),
+            last_decode_progress_at_ms: facts.last_decode_progress_at_ms,
         },
     );
     Ok(ReceiverStatsTickOutput {
@@ -410,6 +454,7 @@ fn chip_decide_with_table(
                 now_ms: carried.facts.folded.input.now_ms,
                 armed: carried.facts.folded.input.armed,
                 track_ended: carried.facts.folded.input.track_ended,
+                last_input_at_ms: carried.facts.folded.input.last_input_at_ms,
             },
         },
         carried.facts,
@@ -773,5 +818,137 @@ mod tests {
             )
             .unwrap();
         assert_eq!(lost.memory.state, "lost");
+    }
+
+    fn default_stall_table() -> Vec<ReceiverDecodeStallPolicyRow> {
+        vec![
+            ReceiverDecodeStallPolicyRow { id: "progress".into(), evidence: "decode-progress".into(), already_escalated: None, min_stalled_ticks: 0, min_stall_duration_ms: 0.0, action: "reset".into(), media_stalled: false },
+            ReceiverDecodeStallPolicyRow { id: "idle".into(), evidence: "decode-idle".into(), already_escalated: None, min_stalled_ticks: 0, min_stall_duration_ms: 0.0, action: "reset".into(), media_stalled: false },
+            ReceiverDecodeStallPolicyRow { id: "inp-after-esc".into(), evidence: "input-no-frame".into(), already_escalated: Some(true), min_stalled_ticks: 1, min_stall_duration_ms: 0.0, action: "observe".into(), media_stalled: true },
+            ReceiverDecodeStallPolicyRow { id: "inp-esc".into(), evidence: "input-no-frame".into(), already_escalated: Some(false), min_stalled_ticks: 5, min_stall_duration_ms: 8_000.0, action: "escalate".into(), media_stalled: true },
+            ReceiverDecodeStallPolicyRow { id: "inp-kf".into(), evidence: "input-no-frame".into(), already_escalated: Some(false), min_stalled_ticks: 2, min_stall_duration_ms: 2_500.0, action: "request-keyframe".into(), media_stalled: true },
+            ReceiverDecodeStallPolicyRow { id: "inp-obs".into(), evidence: "input-no-frame".into(), already_escalated: Some(false), min_stalled_ticks: 1, min_stall_duration_ms: 0.0, action: "observe".into(), media_stalled: false },
+        ]
+    }
+
+    #[test]
+    fn post_input_no_frame_escalates_and_static_idle_stays_healthy() {
+        let table = default_stall_table();
+        let chips = receiver_stats_recovery_chips();
+
+        // Initial progress at t=1000
+        let s0 = chips
+            .run(
+                &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                ReceiverStatsRecoveryRequest {
+                    table: table.clone(),
+                    input: ReceiverStatsTickInput {
+                        memory: initial_decode_stall_memory(),
+                        previous: Some(ReceiverStatsBaseline {
+                            sampled_at_ms: 0.0,
+                            counters: ReceiverRawCounters { frames_decoded: Some(1.0), ..counters() },
+                        }),
+                        counters: ReceiverRawCounters { frames_decoded: Some(5.0), ..counters() },
+                        now_ms: 1_000.0,
+                        armed: true,
+                        track_ended: false,
+                        last_input_at_ms: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(s0.action, "reset");
+        assert_eq!(s0.memory.last_decode_progress_at_ms, Some(1_000.0));
+
+        // Static idle without input stays healthy
+        let idle = chips
+            .run(
+                &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                ReceiverStatsRecoveryRequest {
+                    table: table.clone(),
+                    input: ReceiverStatsTickInput {
+                        memory: s0.memory.clone(),
+                        previous: Some(s0.baseline.clone()),
+                        counters: ReceiverRawCounters { frames_decoded: Some(5.0), ..counters() },
+                        now_ms: 3_000.0,
+                        armed: true,
+                        track_ended: false,
+                        last_input_at_ms: None,
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(idle.decision_id, "idle");
+        assert!(!idle.media_stalled);
+
+        // Input at t=3500 with zero subsequent frames triggers observe -> request-keyframe -> escalate
+        let mut mem = idle.memory;
+        let mut prev = idle.baseline;
+        let mut actions = Vec::new();
+        for tick_ms in [5_000.0, 7_000.0, 9_000.0, 11_000.0, 13_000.0] {
+            let out = chips
+                .run(
+                    &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                    ReceiverStatsRecoveryRequest {
+                        table: table.clone(),
+                        input: ReceiverStatsTickInput {
+                            memory: mem,
+                            previous: Some(prev),
+                            counters: ReceiverRawCounters { frames_decoded: Some(5.0), ..counters() },
+                            now_ms: tick_ms,
+                            armed: true,
+                            track_ended: false,
+                            last_input_at_ms: Some(3_500.0),
+                        },
+                    },
+                )
+                .unwrap();
+            actions.push(out.action);
+            mem = out.memory;
+            prev = out.baseline;
+        }
+        assert_eq!(
+            actions,
+            vec!["observe", "request-keyframe", "request-keyframe", "request-keyframe", "escalate"]
+        );
+
+        // Fresh decoded frame clears pending input stall
+        let recovered = chips
+            .run(
+                &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                ReceiverStatsRecoveryRequest {
+                    table: table.clone(),
+                    input: ReceiverStatsTickInput {
+                        memory: mem,
+                        previous: Some(prev),
+                        counters: ReceiverRawCounters { frames_decoded: Some(6.0), ..counters() },
+                        now_ms: 14_000.0,
+                        armed: true,
+                        track_ended: false,
+                        last_input_at_ms: Some(3_500.0),
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(recovered.action, "reset");
+        let settled_idle = chips
+            .run(
+                &DEFAULT_RECEIVER_ENGINE_COLD_POLICY,
+                ReceiverStatsRecoveryRequest {
+                    table,
+                    input: ReceiverStatsTickInput {
+                        memory: recovered.memory,
+                        previous: Some(recovered.baseline),
+                        counters: ReceiverRawCounters { frames_decoded: Some(6.0), ..counters() },
+                        now_ms: 16_000.0,
+                        armed: true,
+                        track_ended: false,
+                        last_input_at_ms: Some(3_500.0),
+                    },
+                },
+            )
+            .unwrap();
+        assert_eq!(settled_idle.decision_id, "idle");
+        assert!(!settled_idle.media_stalled);
     }
 }

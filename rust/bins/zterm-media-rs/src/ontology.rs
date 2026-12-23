@@ -22,6 +22,8 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("EncoderAdmission", "encoderKey", "encoder_pool::EncoderAdmission", "/api/status#activeEncoders", "encoder_pool", false),
     ObjectRule::new("EncodingTier", "tierId", "encoder_pool::EncodingTier", "/api/status#activeEncoders", "encoder_pool", false),
     ObjectRule::new("EncoderLifecycle", "encoderKey", "encoder_fsm::EncoderLifecycle", "/api/status#activeEncoders", "encoder_fsm", true),
+    ObjectRule::new("EncoderRuntimeRecoveryPolicy", "encoderKey", "zterm_media_rs::encoder_recovery_policy::ENCODER_RECOVERY_POLICY_RULES", "/api/status#activeEncoders", "encoder_recovery_policy", false),
+    ObjectRule::new("WebRtcPumpWriteTimeoutPolicy", "id", "zterm_webrtc::pump_policy::WRITE_SAMPLE_TIMEOUT_POLICY_RULES", "/api/status#activeStreams", "zterm_webrtc", false),
     ObjectRule::new("StageCapacity", "stageId", "stage_fsm::StageCapacity", "/api/status#desktopStage", "stage_fsm", true),
     ObjectRule::new("MacDisplayCaptureWakePolicy", "displayId", "zterm_capture_vt::WakePolicy", "/api/targets", "zterm-capture-vt", false),
     ObjectRule::new("MacWindowCaptureFilterPolicy", "windowId", "zterm_capture_vt::MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC", "/api/targets", "zterm-capture-vt", false),

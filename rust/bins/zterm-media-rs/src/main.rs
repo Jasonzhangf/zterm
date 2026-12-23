@@ -8,6 +8,7 @@ mod browser_launch_policy;
 mod encoder_fsm;
 mod encoder_pool;
 mod encoder_pool_policy;
+mod encoder_recovery_policy;
 mod host_privacy_audio;
 mod host_stream_control;
 mod host_stream_control_policy;
@@ -224,6 +225,7 @@ async fn async_main() -> anyhow::Result<()> {
         ipc_token,
         active_streams: Mutex::new(HashMap::new()),
         shared_encoders: Mutex::new(HashMap::new()),
+        encoder_recovery_state: Mutex::new(HashMap::new()),
         atlas_metas: Mutex::new(HashMap::new()),
         encoder_starts: Default::default(),
         encoder_priority: Mutex::new(HashMap::new()),

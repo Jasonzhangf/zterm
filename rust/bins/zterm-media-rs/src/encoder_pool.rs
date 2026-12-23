@@ -727,6 +727,13 @@ impl ActiveStreamOwner {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct EncoderRecoveryTracker {
+    pub(crate) in_flight: bool,
+    pub(crate) attempts_in_window: u32,
+    pub(crate) last_attempt_ms: u64,
+}
+
 pub(crate) struct AppState {
     pub next_conn_id: AtomicU64,
     pub next_epoch: AtomicU64,
@@ -735,6 +742,7 @@ pub(crate) struct AppState {
     pub ipc_token: Option<String>,
     pub active_streams: Mutex<HashMap<String, ActiveStreamOwner>>,
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,
+    pub encoder_recovery_state: Mutex<HashMap<EncoderKey, EncoderRecoveryTracker>>,
     pub atlas_metas: Mutex<HashMap<EncoderKey, crate::workspace_atlas::AtlasMeta>>,
     pub encoder_starts: std::sync::Mutex<EncoderStarts>,
     pub encoder_priority: Mutex<HashMap<EncoderKey, EncoderPriorityPolicy>>,

@@ -882,6 +882,18 @@ impl CaptureVtSession {
         false
     }
 
+    pub fn is_source_stopped(&self) -> bool {
+        self.inner.stop_flag.load(Ordering::Acquire)
+    }
+
+    pub fn start_config(&self) -> CaptureConfig {
+        let mut cfg = self.inner.cfg.lock().unwrap().clone();
+        let (bitrate_bps, fps, _scale) = self.applied_encoding();
+        cfg.bitrate_bps = bitrate_bps;
+        cfg.fps = fps;
+        cfg
+    }
+
     pub fn set_audio_capture_enabled(&self, _enabled: bool) {}
 
     pub fn refresh_capture_region(&self) {
