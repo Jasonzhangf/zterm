@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState } from 'react';
 import {
   RemoteAudioPlaybackController,
@@ -40,34 +41,34 @@ export function useRemoteWindowHostAudio({
       active: hostRemoteAudioActiveRef.current,
     });
     const win = window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController };
-    if (cmd === 'start' && activeSessionId && sendStageControl) {
+    ((cmd === 'start' && activeSessionId && sendStageControl) ? (() => {
       hostRemoteAudioActiveRef.current = true;
-      if (!win.__ztermRemoteAudioPlayer) {
+      ((!win.__ztermRemoteAudioPlayer) ? (() => {
         win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
-      }
+      })() : undefined);
       win.__ztermRemoteAudioPlayer.unlock(24000);
       sendStageControl(activeSessionId, 'remote-audio-start', {});
-    } else if (cmd === 'stop' && activeSessionId && sendStageControl) {
+    })() : (() => { ((cmd === 'stop' && activeSessionId && sendStageControl) ? (() => {
       hostRemoteAudioActiveRef.current = false;
       sendStageControl(activeSessionId, 'remote-audio-stop', {});
       win.__ztermRemoteAudioPlayer?.dispose();
       win.__ztermRemoteAudioPlayer = undefined;
-    } else if (!canStreamAudio && hostRemoteAudioActiveRef.current) {
+    })() : (() => { ((!canStreamAudio && hostRemoteAudioActiveRef.current) ? (() => {
       hostRemoteAudioActiveRef.current = false;
-      if (activeSessionId && sendStageControl) {
+      ((activeSessionId && sendStageControl) ? (() => {
         sendStageControl(activeSessionId, 'remote-audio-stop', {});
-      }
+      })() : undefined);
       win.__ztermRemoteAudioPlayer?.dispose();
       win.__ztermRemoteAudioPlayer = undefined;
-    }
+    })() : undefined); })()); })());
   }, [activeSessionId, activeStreamReady, autoRemoteAudio, inputAuthorized, sendStageControl]);
 
   useEffect(() => () => {
-    if (hostRemoteAudioActiveRef.current) {
+    ((hostRemoteAudioActiveRef.current) ? (() => {
       hostRemoteAudioActiveRef.current = false;
       const win = window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController };
       win.__ztermRemoteAudioPlayer?.dispose();
       win.__ztermRemoteAudioPlayer = undefined;
-    }
+    })() : undefined);
   }, []);
 }

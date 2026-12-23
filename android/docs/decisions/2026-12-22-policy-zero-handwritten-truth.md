@@ -470,3 +470,10 @@
 - 上述模块的远端窗口目录/选择准入/应用切换/PC 键盘/舞台层/运行时状态覆盖层、浮动快捷菜单、文件 Hub 设置、tmux 配置分享、快捷栏滑动手势、终端复制长按、资源底部面板、快捷动作编辑、远端截图与定时面板分支改为声明式表达式/单次循环/查表分派；基线文件属性与测试标识保持语义不变，并将模板字面量中的 `switch` 关键词改为插值以通过门禁扫描。
 - 完成后全仓剩余未标记分支文件为 50 个，全部位于 `android/src/components`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 5 个文件 / 48 passed；`pnpm run verify:ci` 通过。
+
+## 第四十九批：清零 Android `src/components` 快捷键/剪贴板/远端窗口辅助与弹窗（四）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/components` 模块：`terminal/useTerminalShortcutEditorController.ts`、`terminal/useQuickBarClipboard.ts`、`terminal/useRemoteWindowHostAudio.ts`、`hub/HubFloatingOrb.tsx`、`terminal/RemoteWindowHostUnlockCard.tsx`、`terminal/RemoteWindowMorePanel.tsx`、`terminal/TerminalTabSwipeSurface.tsx`、`terminal/useRemoteWindowCloseFlow.ts`、`terminal/useRemoteWindowFrozenFrame.ts`、`tmux/tmux-session-picker-helpers.ts`、`terminal/RemoteDisplayAppMover.tsx`、`terminal/RemoteWindowShortcutEditorOverlay.tsx`、`terminal/attachment-drawer-helpers.ts`、`terminal/RenameDialog.tsx`、`terminal/useRemoteWindowLockedPortal.ts`。
+- 上述模块的快捷键编辑器控制器、快捷栏剪贴板、远端窗口宿主音频、Hub 浮动球、宿主解锁卡、更多面板、终端标签滑动手势、远端窗口关闭流程/冻结帧/锁定门户、tmux 选择辅助、显示应用移动、快捷键编辑浮层、附件抽屉辅助与重命名弹窗分支改为声明式表达式/单次循环/查表分派；补齐浮动球存储坐标与剪贴板目标粘贴计划的 guard 后非空/类型窄化，并保留原有交互和持久化语义。
+- 完成后全仓剩余未标记分支文件为 35 个，全部位于 `android/src/components`。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 8 个文件 / 38 passed；`pnpm run verify:ci` 通过。

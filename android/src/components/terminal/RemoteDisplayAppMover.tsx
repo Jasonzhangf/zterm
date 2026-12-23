@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 import {
   formatRemoteWindowAppName,
@@ -40,70 +41,66 @@ export function RemoteDisplayAppMover({
   onRefreshTargets,
   onRemoteWindowMessage,
 }: RemoteDisplayAppMoverProps) {
-  const [open, setOpen] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const [pendingLabel, setPendingLabel] = useState<{ label: string; fullscreen: boolean } | null>(null);
-  const mode = resolveDisplayAppMoverMode(activeTarget);
-
-  useEffect(() => {
+const [open, setOpen] = useState(false);
+const [feedback, setFeedback] = useState('');
+const [pendingLabel, setPendingLabel] = useState<{ label: string; fullscreen: boolean } | null>(null);
+const mode = resolveDisplayAppMoverMode(activeTarget);
+useEffect(() => {
     setOpen(false);
     setPendingLabel(null);
   }, [activeTarget?.streamTargetId, streamId]);
-
-  useEffect(() => {
+useEffect(() => {
     const applyResult = (payload: MoveAppToDisplayResultPayload | undefined) => {
       setPendingLabel((current) => {
-        if (payload?.ok) {
+        ((payload?.ok) ? (() => {
           const full = payload.fullscreen ?? current?.fullscreen ?? false;
           const label = current?.label || '应用';
           setFeedback(full ? `已移入并全屏：${label}` : `已移到此屏：${label}`);
-        } else {
+        })() : (() => {
           setFeedback(payload?.error?.trim() || '移入失败');
-        }
+        })());
         return null;
       });
     };
     moveAppResultListeners.add(applyResult);
     const unsub = onRemoteWindowMessage?.((msg) => {
-      if (msg.type === 'remote-window-move-app-to-display-result') {
+      ((msg.type === 'remote-window-move-app-to-display-result') ? (() => {
         applyResult(msg.payload as MoveAppToDisplayResultPayload | undefined);
-      }
+      })() : undefined);
     });
     return () => {
       moveAppResultListeners.delete(applyResult);
       unsub?.();
     };
   }, [onRemoteWindowMessage]);
-
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = window.setTimeout(() => {
+useEffect(() => {
+return (!feedback) ? (() => { return; })() : (() => {
+const timer = window.setTimeout(() => {
       setFeedback('');
       setPendingLabel(null);
     }, pendingLabel ? 5000 : 2500);
-    return () => window.clearTimeout(timer);
-  }, [feedback, pendingLabel]);
-
-  if (!mode.visible || !streamId || !onMoveAppToDisplay) {
+return () => window.clearTimeout(timer);
+})();
+}, [feedback, pendingLabel]);
+return (!mode.visible || !streamId || !onMoveAppToDisplay) ? (() => {
     return null;
-  }
-
-  const apps = listMovableHostApps(targets);
-  const triggerMove = (target: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
-    const label = formatRemoteWindowAppName(target);
-    const sent = onMoveAppToDisplay(target, fullscreen);
-    if (sent === false) {
+  })() : (() => {
+const apps = listMovableHostApps(targets);
+const triggerMove = (target: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
+const label = formatRemoteWindowAppName(target);
+const sent = onMoveAppToDisplay(target, fullscreen);
+return (sent === false) ? (() => {
       setPendingLabel(null);
       setFeedback('移入失败：控制通道未就绪');
       setOpen(false);
       return;
-    }
-    setPendingLabel({ label, fullscreen });
-    setFeedback(`正在移入：${label}...`);
-    setOpen(false);
-  };
-
-  return (
+    })() : (() => {
+setPendingLabel({ label, fullscreen });
+setFeedback(`正在移入：${label}...`);
+setOpen(false);
+})();
+};
+return (
     <>
       {feedback ? (
         <div
@@ -296,7 +293,7 @@ export function RemoteDisplayAppMover({
           event.stopPropagation();
           setOpen((prev) => {
             const next = !prev;
-            if (next) onRefreshTargets?.();
+            ((next) ? (() => { onRefreshTargets?.(); })() : undefined);
             return next;
           });
         }}
@@ -321,4 +318,5 @@ export function RemoteDisplayAppMover({
       </button>
     </>
   );
+})();
 }

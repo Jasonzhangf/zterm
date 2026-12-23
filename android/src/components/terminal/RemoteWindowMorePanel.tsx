@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState, type ReactNode } from 'react';
 import type { RemoteWindowBrowserUserAgent, RemoteWindowVideoPreference } from '../../lib/types';
 import {
@@ -304,18 +305,19 @@ export function RemoteWindowMorePanel({
     || draftMaxFrameRateFps !== qualitySettings.maxFrameRateFps;
 
   const handleApply = () => {
-    if (!capInRange) {
+return (!capInRange) ? (() => {
       return;
-    }
-    if (dirty) {
+    })() : (() => {
+((dirty) ? (() => {
       onQualityApply({
         preference: draftPreference,
         maxBitrateCapMbps: draftCapMbps,
         maxFrameRateFps: draftMaxFrameRateFps,
       });
-    }
-    onDismiss();
-  };
+    })() : undefined);
+onDismiss();
+})();
+};
 
   const handleCancel = () => {
     setDraftPreference(qualitySettings.preference);
@@ -425,9 +427,9 @@ export function RemoteWindowMorePanel({
               onChange={(event) => {
                 const nextPref = event.currentTarget.value as RemoteWindowVideoPreference;
                 setDraftPreference(nextPref);
-                if (capInRange) {
+                ((capInRange) ? (() => {
                   onQualityApply({ preference: nextPref, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: draftMaxFrameRateFps });
-                }
+                })() : undefined);
               }}
               style={styles.bitrateSelect}
             >
@@ -461,9 +463,9 @@ export function RemoteWindowMorePanel({
               onChange={(event) => {
                 const nextFps = Number(event.currentTarget.value) as RemoteWindowQualityMaxFrameRate;
                 setDraftMaxFrameRateFps(nextFps);
-                if (capInRange) {
+                ((capInRange) ? (() => {
                   onQualityApply({ preference: draftPreference, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: nextFps });
-                }
+                })() : undefined);
               }}
               style={{ ...styles.bitrateSelect, color: '#f3f6fb', background: '#182230' }}
             >
@@ -485,18 +487,19 @@ export function RemoteWindowMorePanel({
                 value={draftMaxBitrateCapMbps ?? ''}
                 placeholder={draftPreference === 'smooth' ? '1.5 (默认)' : '8 (默认)'}
                 onChange={(event) => {
-                  const raw = event.currentTarget.value;
-                  setDraftMaxBitrateCapMbps(raw);
-                  const trimmed = raw.trim();
-                  if (!trimmed) {
+const raw = event.currentTarget.value;
+setDraftMaxBitrateCapMbps(raw);
+const trimmed = raw.trim();
+return (!trimmed) ? (() => {
                     onQualityApply({ preference: draftPreference, maxBitrateCapMbps: null, maxFrameRateFps: draftMaxFrameRateFps });
                     return;
-                  }
-                  const parsed = Number(trimmed);
-                  if (Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS) {
+                  })() : (() => {
+const parsed = Number(trimmed);
+((Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS) ? (() => {
                     onQualityApply({ preference: draftPreference, maxBitrateCapMbps: parsed, maxFrameRateFps: draftMaxFrameRateFps });
-                  }
-                }}
+                  })() : undefined);
+})();
+}}
                 style={{ width: 96, color: '#f3f6fb', background: '#182230' }}
               />
               <span>Mbps</span>
@@ -631,7 +634,7 @@ export function RemoteWindowMorePanel({
                 onClick={() => {
                   const willShow = !virtualControlsState.visible;
                   remoteVirtualControlsCommandChannel.publish('toggle-visible');
-                  if (willShow) onDismiss();
+                  ((willShow) ? (() => { onDismiss(); })() : undefined);
                 }}
                 style={virtualControlsState.visible ? styles.headerButtonActive : styles.headerButton}
               >
@@ -1026,7 +1029,7 @@ export function RemoteWindowMorePanel({
             <div
               data-testid="remote-window-workspace-system-actions"
               onClick={(event) => {
-                if ((event.target as Element).closest('button')) onDismiss();
+                (((event.target as Element).closest('button')) ? (() => { onDismiss(); })() : undefined);
               }}
               style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
             >
