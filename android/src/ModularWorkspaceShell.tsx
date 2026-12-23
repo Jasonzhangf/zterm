@@ -360,8 +360,8 @@ export function ModularWorkspaceShell({
       kind: 'stream',
       connectionRef: streamConnectionRef,
       targetRef: target.targetWindowId,
-      title: target.title,
-      ...(target.appName ? { appBundleId: target.appName } : {}),
+      title: target.appName?.trim() || target.title,
+      ...(target.appName ? { ownerName: target.appName, appBundleId: target.appName } : {}),
     })),
     [streamSnapshot.availableTargets, streamConnectionRef],
   );
@@ -454,8 +454,8 @@ export function ModularWorkspaceShell({
     kind: 'stream',
     connectionRef: streamConnectionRef,
     targetRef: target.targetWindowId,
-    title: target.title,
-    ...(target.appName ? { appBundleId: target.appName } : {}),
+    title: target.appName?.trim() || target.title,
+    ...(target.appName ? { ownerName: target.appName, appBundleId: target.appName } : {}),
   }), [streamConnectionRef]);
 
   const togglePickerContent = useCallback((key: string, content: WorkspaceContent) => {

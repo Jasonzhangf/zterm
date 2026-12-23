@@ -125,6 +125,7 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onWorkspaceExit?: () => void;
   readonly onWorkspaceAutoRestore?: (enabled: boolean) => void;
   readonly onOpenSettings?: () => void;
+  readonly onOpenMonitor?: () => void;
   readonly onWorkspacePrepared?: (group: string, control: WorkspaceControl) => void;
   readonly onWorkspaceReady?: (group: string) => void;
   readonly onWorkspaceFailure?: (error: string, conflict?: import('../hooks/useWorkspaceEditor').WorkspaceLayoutConflict) => void;
@@ -189,6 +190,7 @@ export function useTerminalWorkspaceStageProjection({
   onWorkspaceExit,
   onWorkspaceAutoRestore,
   onOpenSettings,
+  onOpenMonitor,
   onWorkspacePrepared,
   onWorkspaceReady,
   onWorkspaceFailure,
@@ -311,6 +313,11 @@ export function useTerminalWorkspaceStageProjection({
           >
             {`启动时恢复上次布局：${workspaceAutoRestore ? '已开启' : '已关闭'}`}
           </button>
+          {onOpenMonitor ? (
+            <button type="button" data-testid="workspace-menu-open-monitor" style={menuActionBtnStyle} onClick={onOpenMonitor}>
+              系统监控
+            </button>
+          ) : null}
           <button type="button" style={menuActionBtnStyle} onClick={onOpenSettings}>
             设置和升级
           </button>

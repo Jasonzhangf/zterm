@@ -245,7 +245,7 @@ setWindowStreams((prev) => ({
             windowId,
             streamId,
             targetWindowId: target.streamTargetId,
-            targetTitle: target.videoTarget.title || target.videoTarget.ownerName || target.streamTargetId,
+            targetTitle: target.videoTarget.ownerName?.trim() || target.videoTarget.title || target.streamTargetId,
             status: 'negotiating',
             qualityPreset: preset,
             fps: preset === 'quality' ? 45 : 60,
@@ -404,7 +404,7 @@ latestCtxRef.current.resizeRemoteWindowTarget(anchor.id, {
     const targets = catalog && catalog.sessionId === anchorSession?.id && catalog.hostId === anchorSession.hostId ? catalog.targets : [];
     const availableTargets: StreamTargetItem[] = targets.map((t) => ({
       targetWindowId: t.streamTargetId,
-      title: t.videoTarget.title || t.videoTarget.ownerName || t.streamTargetId,
+      title: t.videoTarget.ownerName?.trim() || t.videoTarget.title || t.streamTargetId,
       resolution: `${t.videoTarget.windowBoundsTopLeftPx.width}×${t.videoTarget.windowBoundsTopLeftPx.height}`,
       appName: t.videoTarget.ownerName,
     }));

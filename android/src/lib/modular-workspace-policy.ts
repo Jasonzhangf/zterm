@@ -124,7 +124,9 @@ export function resolveWorkspacePaneTitle(
   fallback: string,
 ): string {
   const kind = content?.kind ?? 'tui';
-  const contentTitle = content && content.kind !== 'tui' ? content.title : undefined;
+  const contentTitle = content && content.kind !== 'tui'
+    ? (content.ownerName?.trim() || content.title)
+    : undefined;
   const source = decideWorkspaceExact(PANE_TITLE_ROWS, {
     kind,
     hasTitle: Boolean(contentTitle),

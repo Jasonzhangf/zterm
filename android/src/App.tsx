@@ -120,7 +120,7 @@ import {
 } from './pages/WorkspaceFloatingWindowOverlay';
 import { WorkspaceControlsProvider, WorkspaceControls, decideWorkspaceBack, useWorkspaceNavigation } from './components/terminal/WorkspaceControls';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
-import type { AndroidWorkspaceState, Host, TerminalWidthMode, WorkspaceContent } from './lib/types';
+import type { AndroidWorkspaceState, Host, TerminalWidthMode, TraversalRelayDeviceSnapshot, WorkspaceContent } from './lib/types';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
 import { useAttachmentNotifications } from './hooks/useAttachmentNotifications';
 import { buildTransportTargetKey } from './lib/session-transport-runtime';
@@ -180,6 +180,9 @@ interface AppContentProps {
   onForegroundResume?: (reason: 'visibilitychange' | 'resume' | 'appStateChange') => void;
   latestSessionHostsRef?: MutableRefObject<Host[] | undefined>;
   networkIdentity?: NetworkIdentityRuntime;
+  shellOverlayBlocked?: boolean;
+  onOpenMonitor?: () => void;
+  onRelayDevicesSnapshot?: (devices: TraversalRelayDeviceSnapshot[]) => void;
   renderDebugConsole?: TerminalDebugOverlaySlot['render'];
   renderFileBrowser?: TerminalFileBrowserSlot['render'];
   renderSettingsUpdate?: SettingsUpdateUiSlot['render'];
@@ -230,6 +233,9 @@ export function AppContent({
   onForegroundResume,
   latestSessionHostsRef,
   networkIdentity,
+  shellOverlayBlocked = false,
+  onOpenMonitor,
+  onRelayDevicesSnapshot,
   renderDebugConsole,
   renderFileBrowser,
   renderSettingsUpdate,
@@ -348,6 +354,9 @@ setPendingSuperHubDrop(resolved);
     onPersistenceError: reportBridgeSettingsPersistenceFailure,
     onAuthenticationInvalidated: reportRelayAuthenticationInvalidated,
   });
+  useEffect(() => {
+    onRelayDevicesSnapshot?.(relayDevices);
+  }, [onRelayDevicesSnapshot, relayDevices]);
   const handleForegroundResumeAfterControlRefresh = useCallback((reason: 'visibilitychange' | 'resume' | 'appStateChange') => {
     void refreshControlDirectory('foreground-resume');
     onForegroundResume?.(reason);
@@ -1563,7 +1572,8 @@ setExitedWorkspace(false);
 
   const floatingControlsActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
     && Boolean(activeFloatingCandidate)
-    && pageState.kind !== 'settings';
+    && pageState.kind !== 'settings'
+    && !shellOverlayBlocked;
 
   const floatingStreamContent = useMemo(() => {
     return (!activeFloatingCandidate || floatingEntity.mode === 'closed')
@@ -1720,6 +1730,9 @@ setExitedWorkspace(false);
             <label><input type="checkbox" checked={book.autoRestore}
               onChange={event => workspaceBook.setAutoRestore(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
             <button type="button" data-testid="workspace-home-file-hub" onClick={() => setFileHubOpen(true)}>文件中转站 (T2S Hub)</button>
+            {onOpenMonitor ? (
+              <button type="button" data-testid="workspace-home-monitor" onClick={onOpenMonitor}>系统监控</button>
+            ) : null}
             <button type="button" aria-label="设置和升级" ref={button => {
               ((button && focusHomeSettings.current) ? (() => {
                 focusHomeSettings.current = false;
@@ -1856,7 +1869,7 @@ setAppDialog({
         )}
 
         {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
-          <WorkspaceControlsProvider blocked={Boolean(editor || floatingControlsActive)} onLayout={() => edit('edit')}>
+          <WorkspaceControlsProvider blocked={Boolean(editor || floatingControlsActive || shellOverlayBlocked)} onLayout={() => edit('edit')}>
           <WorkspaceBackController onExit={exitWorkspace}
             picking={workspacePickerOpen && pageState.kind !== 'connection-properties'}
             onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
@@ -2015,6 +2028,7 @@ workspacePickerOriginRef.current = null;
             onImagePaste={sendImagePaste}
             onFileAttach={sendFileAttach}
             onOpenSettings={handleOpenSettingsPage}
+            onOpenMonitor={onOpenMonitor}
             onOpenFileHub={() => setFileHubOpen(true)}
             onOpenClipboardHub={() => setClipboardHubOpen(true)}
             onRequestRemoteScreenshot={requestRemoteScreenshot}
@@ -2089,26 +2103,28 @@ workspacePickerOriginRef.current = null;
           </WorkspaceControlsProvider>
         )}
         {floatingEntity.mode !== 'closed' && activeFloatingCandidate && pageState.kind !== 'settings' ? (
-          <WorkspaceControlsProvider blocked={!floatingControlsActive} onLayout={() => {}}>
-            <WorkspaceFloatingWindowOverlay
-              entries={floatingOverlayEntries}
-              activeKey={activeFloatingCandidate.key}
-              mode={floatingEntity.mode}
-              viewportWidth={floatingViewport.width}
-              viewportHeight={floatingViewport.height}
-              onSelectSource={handleSwitchFloatingSource}
-              onDispatchEvent={dispatchFloatingEvent}
-              streamContent={floatingStreamContent}
-            />
-            {floatingControlsActive ? (
-              <div
-                data-testid="workspace-floating-controls-layer"
-                style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 88 }}
-              >
-                <WorkspaceControls hideToolbar />
-              </div>
-            ) : null}
-          </WorkspaceControlsProvider>
+          <div style={shellOverlayBlocked ? { display: 'none' } : undefined}>
+            <WorkspaceControlsProvider blocked={!floatingControlsActive} onLayout={() => {}}>
+              <WorkspaceFloatingWindowOverlay
+                entries={floatingOverlayEntries}
+                activeKey={activeFloatingCandidate.key}
+                mode={floatingEntity.mode}
+                viewportWidth={floatingViewport.width}
+                viewportHeight={floatingViewport.height}
+                onSelectSource={handleSwitchFloatingSource}
+                onDispatchEvent={dispatchFloatingEvent}
+                streamContent={floatingStreamContent}
+              />
+              {floatingControlsActive ? (
+                <div
+                  data-testid="workspace-floating-controls-layer"
+                  style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 88 }}
+                >
+                  <WorkspaceControls hideToolbar />
+                </div>
+              ) : null}
+            </WorkspaceControlsProvider>
+          </div>
         ) : null}
       </div>
 
@@ -2262,7 +2278,7 @@ workspacePickerOriginRef.current = null;
           </div>
         </div>
       ) : null}
-      {!fileHubOpen && !clipboardHubOpen && (
+      {!fileHubOpen && !clipboardHubOpen && !shellOverlayBlocked && (
         <HubFloatingOrb
           onOpenHub={() => setFileHubOpen(true)}
           onDropFiles={(files) => {
@@ -2323,7 +2339,7 @@ workspacePickerOriginRef.current = null;
   );
 }
 
-export default function App({ initialStream }: Pick<AppContentProps, 'initialStream'> = {}) {
+export function useAppRuntimeHost() {
 const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
 const [appForegroundActive, setAppForegroundActive] = useState(
     typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -2486,67 +2502,93 @@ const settingsUpdateRender = readReadyUiSlot<SettingsUpdateUiProps>(SETTINGS_UPD
 const remoteWindowRender = readReadyUiSlot<RemoteWindowUiProps>(REMOTE_WINDOW_UI_SLOT_ID);
 const quickBarRender = readReadyUiSlot<QuickBarUiProps>(QUICKBAR_UI_SLOT_ID);
 const terminalShellRender = readReadyUiSlot<TerminalShellUiProps>(TERMINAL_SHELL_UI_SLOT_ID);
-return (pluginRuntimeError) ? (() => {
-    console.error('[zterm:plugin-runtime-error]', pluginRuntimeError);
-    return (
-      <main
-        style={{
-          position: 'fixed',
-          inset: 0,
-          padding: '16px',
-          display: 'grid',
-          placeItems: 'center',
-          backgroundColor: '#16191f',
-          color: '#f5f7fb',
-        }}
-      >
-        <section style={{ width: 'min(100%, 420px)', display: 'grid', gap: '12px' }}>
-          <h1 style={{ margin: 0, fontSize: '20px' }}>应用初始化失败</h1>
-          <p style={{ margin: 0, lineHeight: 1.5, color: '#9b9da5' }}>
-            {pluginRuntimeError.message || String(pluginRuntimeError)}
-          </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            style={{
-              minHeight: '44px',
-              border: 0,
-              borderRadius: '8px',
-              background: '#38d47d',
-              color: '#07110b',
-              fontWeight: 700,
-            }}
-          >
-            重新加载
-          </button>
-        </section>
-      </main>
-    );
+return {
+  bridgeSettings,
+  setBridgeSettings,
+  appForegroundActive,
+  setAppForegroundActive,
+  foregroundResumeEpoch,
+  handleForegroundResume,
+  latestSessionHostsRef,
+  pluginRuntimeReady,
+  pluginRuntimeError,
+  networkIdentityRuntime,
+  debugConsoleRender,
+  fileBrowserRender,
+  settingsUpdateRender,
+  remoteWindowRender,
+  quickBarRender,
+  terminalShellRender,
+};
+}
+
+export function AppPluginRuntimeErrorView({ error }: { error: Error }) {
+  console.error('[zterm:plugin-runtime-error]', error);
+  return (
+    <main
+      style={{
+        position: 'fixed',
+        inset: 0,
+        padding: '16px',
+        display: 'grid',
+        placeItems: 'center',
+        backgroundColor: '#16191f',
+        color: '#f5f7fb',
+      }}
+    >
+      <section style={{ width: 'min(100%, 420px)', display: 'grid', gap: '12px' }}>
+        <h1 style={{ margin: 0, fontSize: '20px' }}>应用初始化失败</h1>
+        <p style={{ margin: 0, lineHeight: 1.5, color: '#9b9da5' }}>
+          {error.message || String(error)}
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          style={{
+            minHeight: '44px',
+            border: 0,
+            borderRadius: '8px',
+            background: '#38d47d',
+            color: '#07110b',
+            fontWeight: 700,
+          }}
+        >
+          重新加载
+        </button>
+      </section>
+    </main>
+  );
+}
+
+export default function App({ initialStream }: Pick<AppContentProps, 'initialStream'> = {}) {
+const runtime = useAppRuntimeHost();
+return (runtime.pluginRuntimeError) ? (() => {
+    return <AppPluginRuntimeErrorView error={runtime.pluginRuntimeError} />;
   })() : (() => {
 return (
     <SessionProvider
-      terminalCacheLines={bridgeSettings.terminalCacheLines}
-      bridgeSettings={bridgeSettings}
-      appForegroundActive={appForegroundActive}
-      foregroundResumeEpoch={foregroundResumeEpoch}
-      latestSessionHostsRef={latestSessionHostsRef}
-      networkIdentity={networkIdentityRuntime}
+      terminalCacheLines={runtime.bridgeSettings.terminalCacheLines}
+      bridgeSettings={runtime.bridgeSettings}
+      appForegroundActive={runtime.appForegroundActive}
+      foregroundResumeEpoch={runtime.foregroundResumeEpoch}
+      latestSessionHostsRef={runtime.latestSessionHostsRef}
+      networkIdentity={runtime.networkIdentityRuntime}
     >
       <AppContent
         initialStream={initialStream}
-        bridgeSettings={bridgeSettings}
-        setBridgeSettings={setBridgeSettings}
-        appForegroundActive={appForegroundActive}
-        onForegroundActiveChange={setAppForegroundActive}
-        onForegroundResume={handleForegroundResume}
-        latestSessionHostsRef={latestSessionHostsRef}
-        networkIdentity={networkIdentityRuntime}
-        renderDebugConsole={debugConsoleRender}
-        renderFileBrowser={fileBrowserRender}
-        renderSettingsUpdate={settingsUpdateRender}
-        renderRemoteWindow={remoteWindowRender}
-        renderQuickBar={quickBarRender}
-        renderTerminalShell={terminalShellRender}
+        bridgeSettings={runtime.bridgeSettings}
+        setBridgeSettings={runtime.setBridgeSettings}
+        appForegroundActive={runtime.appForegroundActive}
+        onForegroundActiveChange={runtime.setAppForegroundActive}
+        onForegroundResume={runtime.handleForegroundResume}
+        latestSessionHostsRef={runtime.latestSessionHostsRef}
+        networkIdentity={runtime.networkIdentityRuntime}
+        renderDebugConsole={runtime.debugConsoleRender}
+        renderFileBrowser={runtime.fileBrowserRender}
+        renderSettingsUpdate={runtime.settingsUpdateRender}
+        renderRemoteWindow={runtime.remoteWindowRender}
+        renderQuickBar={runtime.quickBarRender}
+        renderTerminalShell={runtime.terminalShellRender}
       />
     </SessionProvider>
   );
