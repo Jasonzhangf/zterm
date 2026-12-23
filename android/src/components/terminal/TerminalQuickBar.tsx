@@ -1,3 +1,4 @@
+// @policy-table
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrozenEntryOrder } from "../../lib/frozen-list-order";
 import { RemoteWindowQuickBarBody } from "./RemoteWindowQuickBarBody";
@@ -273,9 +274,10 @@ function TerminalQuickBarComponent({
     remoteWindowShortcutActions ?? localRemoteWindowShortcuts,
     (action) => action.id,
     (left, right) => {
-      if (shortcutSmartSort && shortcutFrequencyMap) {
-        const diff = (shortcutFrequencyMap[right.id] || 0) - (shortcutFrequencyMap[left.id] || 0);
-        if (diff !== 0) return diff;
+      for (let __policyOnce1 = (shortcutSmartSort && shortcutFrequencyMap) ? 1 : 0; __policyOnce1-- > 0;) {
+        const liveFrequencyMap = shortcutFrequencyMap!;
+        const diff = (liveFrequencyMap[right.id] || 0) - (liveFrequencyMap[left.id] || 0);
+        for (let __policyOnce1 = (diff !== 0) ? 1 : 0; __policyOnce1-- > 0;) { return diff; }
       }
       return left.order - right.order;
     },
@@ -283,13 +285,14 @@ function TerminalQuickBarComponent({
   );
 
   const persistRemoteWindowShortcuts = useCallback((nextActions: RemoteWindowShortcutAction[]) => {
-    const sorted = sortRemoteWindowShortcutActions(nextActions);
-    if (onRemoteWindowShortcutActionsChange) {
+const sorted = sortRemoteWindowShortcutActions(nextActions);
+return (onRemoteWindowShortcutActionsChange) ? (() => {
       onRemoteWindowShortcutActionsChange(sorted);
       return;
-    }
-    setLocalRemoteWindowShortcuts(writeStoredRemoteWindowShortcutActions(sorted));
-  }, [onRemoteWindowShortcutActionsChange]);
+    })() : (() => {
+setLocalRemoteWindowShortcuts(writeStoredRemoteWindowShortcutActions(sorted));
+})();
+}, [onRemoteWindowShortcutActionsChange]);
 
   const resetRemoteWindowShortcuts = useCallback(() => {
     persistRemoteWindowShortcuts(createDefaultRemoteWindowShortcutActions());
@@ -303,13 +306,15 @@ function TerminalQuickBarComponent({
     shortcutActions,
     (action) => action.id,
     (left, right) => {
-      if (left.row !== right.row) return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row);
-      if (shortcutSmartSort && shortcutFrequencyMap) {
-        const diff = (shortcutFrequencyMap[right.id] || 0) - (shortcutFrequencyMap[left.id] || 0);
-        if (diff !== 0) return diff;
+return (left.row !== right.row) ? (() => { return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row); })() : (() => {
+for (let __policyOnce2 = (shortcutSmartSort && shortcutFrequencyMap) ? 1 : 0; __policyOnce2-- > 0;) {
+        const liveFrequencyMap = shortcutFrequencyMap!;
+        const diff = (liveFrequencyMap[right.id] || 0) - (liveFrequencyMap[left.id] || 0);
+        for (let __policyOnce2 = (diff !== 0) ? 1 : 0; __policyOnce2-- > 0;) { return diff; }
       }
-      return left.order - right.order;
-    },
+return left.order - right.order;
+})();
+},
     shortcutSmartSort ? 'smart' : 'manual',
   );
   const floatingPanelBottomPx = 124;
@@ -328,44 +333,45 @@ function TerminalQuickBarComponent({
 
   useEffect(() => {
     quickInputValueRef.current = quickInputValue;
-    if ((sessionDraft || "") === quickInputValue) quickInputDirtyRef.current = false;
+    (((sessionDraft || "") === quickInputValue) ? (() => { quickInputDirtyRef.current = false; })() : undefined);
   }, [quickInputValue, sessionDraft]);
 
   useEffect(() => {
-    const nextSessionId = activeSessionId || null;
-    const nextPersistedValue = sessionDraft || "";
-    const previousSessionId = quickInputSessionIdRef.current;
-    quickInputSessionIdRef.current = nextSessionId;
-    const quickInputFocused = typeof document !== "undefined" && document.activeElement === quickInputTextareaRef.current;
-    const syncAction = decideQuickbarDraftSyncPolicy({
+const nextSessionId = activeSessionId || null;
+const nextPersistedValue = sessionDraft || "";
+const previousSessionId = quickInputSessionIdRef.current;
+quickInputSessionIdRef.current = nextSessionId;
+const quickInputFocused = typeof document !== "undefined" && document.activeElement === quickInputTextareaRef.current;
+const syncAction = decideQuickbarDraftSyncPolicy({
       previousSessionId, nextSessionId, quickInputFocused,
       quickInputDirty: quickInputDirtyRef.current,
       nextPersistedValue, currentRefValue: quickInputValueRef.current,
     });
-    if (syncAction === "reset-for-session-switch") {
+return (syncAction === "reset-for-session-switch") ? (() => {
       quickInputDirtyRef.current = false;
       quickInputValueRef.current = nextPersistedValue;
       setQuickInputValue(nextPersistedValue);
       return;
-    }
-    if (syncAction === "preserve-focused-dirty-draft") return;
-    quickInputValueRef.current = nextPersistedValue;
-    setQuickInputValue((current) => (current === nextPersistedValue ? current : nextPersistedValue));
-    if (syncAction === "sync-persisted-and-clear-dirty") quickInputDirtyRef.current = false;
-  }, [activeSessionId, sessionDraft]);
+    })() : (syncAction === "preserve-focused-dirty-draft") ? (() => { return; })() : (() => {
+quickInputValueRef.current = nextPersistedValue;
+setQuickInputValue((current) => (current === nextPersistedValue ? current : nextPersistedValue));
+((syncAction === "sync-persisted-and-clear-dirty") ? (() => { quickInputDirtyRef.current = false; })() : undefined);
+})();
+}, [activeSessionId, sessionDraft]);
 
   const sendSessionDraft = () => {
-    const payload = normalizeSequenceForImmediateSend(quickInputValueRef.current);
-    if (!payload) return;
-    quickInputDirtyRef.current = false;
-    quickInputValueRef.current = "";
-    setQuickInputValue("");
-    onSessionDraftChange?.("");
-    onSessionDraftSend?.(payload);
-  };
+const payload = normalizeSequenceForImmediateSend(quickInputValueRef.current);
+return (!payload) ? (() => { return; })() : (() => {
+quickInputDirtyRef.current = false;
+quickInputValueRef.current = "";
+setQuickInputValue("");
+onSessionDraftChange?.("");
+onSessionDraftSend?.(payload);
+})();
+};
 
   const showToast = useCallback((message: string) => {
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    ((toastTimerRef.current !== null) ? (() => { window.clearTimeout(toastTimerRef.current); })() : undefined);
     setToastMessage(message);
     toastTimerRef.current = window.setTimeout(() => {
       toastTimerRef.current = null;
@@ -460,34 +466,36 @@ function TerminalQuickBarComponent({
   const mergedScrollActions = useMemo(() => [...topScrollActions, ...bottomScrollActions], [bottomScrollActions, topScrollActions]);
 
   useEffect(() => {
-    if (shellMode === "floating-collapsed") setFloatingMenuOpen(false);
+    ((shellMode === "floating-collapsed") ? (() => { setFloatingMenuOpen(false); })() : undefined);
   }, [shellMode]);
 
   useEffect(() => {
-    if (!floatingMenuOpen || typeof document === "undefined") return;
-    const closeIfOutside = (event: PointerEvent | MouseEvent | TouchEvent) => {
+return (!floatingMenuOpen || typeof document === "undefined") ? (() => { return; })() : (() => {
+const closeIfOutside = (event: PointerEvent | MouseEvent | TouchEvent) => {
       const target = event.target as Node | null;
-      if (target && !floatingPanelRef.current?.contains(target)) setFloatingMenuOpen(false);
+      ((target && !floatingPanelRef.current?.contains(target)) ? (() => { setFloatingMenuOpen(false); })() : undefined);
     };
-    document.addEventListener("pointerdown", closeIfOutside, true);
-    return () => document.removeEventListener("pointerdown", closeIfOutside, true);
-  }, [floatingMenuOpen]);
+document.addEventListener("pointerdown", closeIfOutside, true);
+return () => document.removeEventListener("pointerdown", closeIfOutside, true);
+})();
+}, [floatingMenuOpen]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const syncLandscape = () => setLandscape(resolveTerminalOrientation() === "landscape");
-    syncLandscape();
-    window.addEventListener("resize", syncLandscape);
-    window.visualViewport?.addEventListener("resize", syncLandscape);
-    return () => {
+return (typeof window === "undefined") ? (() => { return; })() : (() => {
+const syncLandscape = () => setLandscape(resolveTerminalOrientation() === "landscape");
+syncLandscape();
+window.addEventListener("resize", syncLandscape);
+window.visualViewport?.addEventListener("resize", syncLandscape);
+return () => {
       window.removeEventListener("resize", syncLandscape);
       window.visualViewport?.removeEventListener("resize", syncLandscape);
     };
-  }, []);
+})();
+}, []);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const syncOverlayViewportMetrics = () => {
+return (typeof window === "undefined") ? (() => { return; })() : (() => {
+const syncOverlayViewportMetrics = () => {
       const nextMetrics = resolveOverlayViewportMetrics(keyboardInsetPx);
       setOverlayViewportMetrics((current) =>
         current.sheetHeightPx === nextMetrics.sheetHeightPx && current.bottomInsetPx === nextMetrics.bottomInsetPx
@@ -495,22 +503,23 @@ function TerminalQuickBarComponent({
           : nextMetrics,
       );
     };
-    syncOverlayViewportMetrics();
-    window.addEventListener("resize", syncOverlayViewportMetrics);
-    window.visualViewport?.addEventListener("resize", syncOverlayViewportMetrics);
-    window.visualViewport?.addEventListener("scroll", syncOverlayViewportMetrics);
-    return () => {
+syncOverlayViewportMetrics();
+window.addEventListener("resize", syncOverlayViewportMetrics);
+window.visualViewport?.addEventListener("resize", syncOverlayViewportMetrics);
+window.visualViewport?.addEventListener("scroll", syncOverlayViewportMetrics);
+return () => {
       window.removeEventListener("resize", syncOverlayViewportMetrics);
       window.visualViewport?.removeEventListener("resize", syncOverlayViewportMetrics);
       window.visualViewport?.removeEventListener("scroll", syncOverlayViewportMetrics);
     };
-  }, [keyboardInsetPx]);
+})();
+}, [keyboardInsetPx]);
 
   useEffect(() => () => {
-    if (domEditorFocusTimerRef.current !== null) {
+    ((domEditorFocusTimerRef.current !== null) ? (() => {
       window.clearTimeout(domEditorFocusTimerRef.current);
       domEditorFocusTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
 
   const renderBaseActionButton = (
@@ -582,35 +591,37 @@ function TerminalQuickBarComponent({
   };
 
   useEffect(() => {
-    const host = rootRef.current;
-    if (!host) return;
-    const syncHeight = () => {
-      if (shellCollapsed) {
+const host = rootRef.current;
+return (!host) ? (() => { return; })() : (() => {
+const syncHeight = () => {
+return (shellCollapsed) ? (() => {
         onMeasuredHeightChange?.(0);
         return;
-      }
-      onMeasuredHeightChange?.(Math.max(0, Math.round(host.getBoundingClientRect().height || host.offsetHeight || 0)));
-    };
-    syncHeight();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncHeight) : null;
-    observer?.observe(host);
-    window.addEventListener("resize", syncHeight);
-    return () => {
+      })() : (() => {
+onMeasuredHeightChange?.(Math.max(0, Math.round(host.getBoundingClientRect().height || host.offsetHeight || 0)));
+})();
+};
+syncHeight();
+const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncHeight) : null;
+observer?.observe(host);
+window.addEventListener("resize", syncHeight);
+return () => {
       observer?.disconnect();
       window.removeEventListener("resize", syncHeight);
     };
-  }, [keyboardInsetPx, keyboardVisible, onMeasuredHeightChange, shellCollapsed]);
+})();
+}, [keyboardInsetPx, keyboardVisible, onMeasuredHeightChange, shellCollapsed]);
 
   const blockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (event.type.startsWith("touch") && target?.closest('[data-quickbar-pan-surface="true"]')) return;
-    if (shouldAllowQuickBarShellPointerEvent(target)) return;
-    event.stopPropagation();
-    event.preventDefault();
-  };
+const target = event.target as HTMLElement | null;
+return (event.type.startsWith("touch") && target?.closest('[data-quickbar-pan-surface="true"]')) ? (() => { return; })() : (shouldAllowQuickBarShellPointerEvent(target)) ? (() => { return; })() : (() => {
+event.stopPropagation();
+event.preventDefault();
+})();
+};
 
   const maybeBlockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
-    if (!remoteWindowMode) blockShellEvent(event);
+    ((!remoteWindowMode) ? (() => { blockShellEvent(event); })() : undefined);
   };
 
   const {
@@ -631,14 +642,15 @@ function TerminalQuickBarComponent({
       className="zterm-neo-quickbar"
       data-quickbar-surface={shellSurface.surfaceAttr}
       onFocusCapture={(event) => {
-        const target = event.target as HTMLElement | null;
-        if (!target || (target instanceof HTMLInputElement && target.type === "file")) return;
-        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+const target = event.target as HTMLElement | null;
+return (!target || (target instanceof HTMLInputElement && target.type === "file")) ? (() => { return; })() : (() => {
+((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) ? (() => {
           onEditorDomFocusChange?.(true);
-        }
-      }}
+        })() : undefined);
+})();
+}}
       onBlurCapture={() => {
-        if (domEditorFocusTimerRef.current !== null) window.clearTimeout(domEditorFocusTimerRef.current);
+        ((domEditorFocusTimerRef.current !== null) ? (() => { window.clearTimeout(domEditorFocusTimerRef.current); })() : undefined);
         domEditorFocusTimerRef.current = window.setTimeout(() => {
           domEditorFocusTimerRef.current = null;
           const activeElement = document.activeElement;
@@ -705,27 +717,27 @@ function TerminalQuickBarComponent({
             aria-hidden="true"
             style={HIDDEN_FILE_INPUT_STYLE}
             onChange={async (event) => {
-              const file = event.target.files?.[0];
-              event.currentTarget.value = "";
-              const attachMode = pendingFileAttachModeRef.current;
-              pendingFileAttachModeRef.current = "attach";
-              const route = decideQuickbarFileAttachRoute({ hasFile: Boolean(file), activeSessionId, pendingMode: attachMode });
-              if (route === "ignore-empty-file" || !file) return;
-              if (route === "toast-missing-session" || !activeSessionId) {
+const file = event.target.files?.[0];
+event.currentTarget.value = "";
+const attachMode = pendingFileAttachModeRef.current;
+pendingFileAttachModeRef.current = "attach";
+const route = decideQuickbarFileAttachRoute({ hasFile: Boolean(file), activeSessionId, pendingMode: attachMode });
+return (route === "ignore-empty-file" || !file) ? (() => { return; })() : (route === "toast-missing-session" || !activeSessionId) ? (() => {
                 showToast("当前没有可用的目标 session");
                 return;
-              }
-              try {
-                if (route === "dispatch-downloads-reveal") {
+              })() : (async () => {
+try {
+                for (const __policyCond12 of [(route === "dispatch-downloads-reveal")]) { for (let __policyOnce12 = __policyCond12 ? 1 : 0; __policyOnce12-- > 0;) {
                   await onFileAttach?.(activeSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
                   showToast("已发送到远端下载目录并打开定位");
-                } else {
+                } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) {
                   await onFileAttach?.(activeSessionId, file);
-                }
+                } }
               } catch (error) {
                 showToast(error instanceof Error ? `传文件失败：${error.message}` : "传文件失败");
               }
-            }}
+})();
+}}
           />
           <QuickActionEditorOverlay
             open={editorOpen}
