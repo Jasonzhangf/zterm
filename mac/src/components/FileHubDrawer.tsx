@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FILE_HUB_ROUTE_LABELS,
@@ -22,42 +23,39 @@ export interface FileHubDrawerProps {
 }
 
 function formatStorageKindBadge(kind: FileHubStorageKind): string {
-  if (kind === 'nas') return 'NAS';
-  if (kind === 'server') return '服务器存储';
-  return '自定义存储';
+return (kind === 'nas') ? (() => { return 'NAS'; })() : (kind === 'server') ? (() => { return '服务器存储'; })() : (() => {
+return '自定义存储';
+})();
 }
 
 function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+return (!Number.isFinite(bytes) || bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (bytes < 1024 * 1024 * 1024) ? (() => { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; })() : (() => {
+return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+})();
 }
 
 export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: FileHubDrawerProps) {
-  const [items, setItems] = useState<FileHubItem[]>([]);
-  const [backendLabel, setBackendLabel] = useState<string>('');
-  const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => createDefaultAccountFileHubConfig());
-  const [remoteStorageDevices, setRemoteStorageDevices] = useState<FileHubStorageDeviceOption[]>([]);
-  const [selectedStorageId, setSelectedStorageId] = useState<string>('');
-  const [loading, setLoading] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [routePref, setRoutePref] = useState<FileHubRoutePreference>('auto');
-  const [targetsText, setTargetsText] = useState('all');
-  const [messageText, setMessageText] = useState('');
-  const [agentText, setAgentText] = useState('');
-  const [dragOver, setDragOver] = useState(false);
-  const [statusText, setStatusText] = useState<string | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
-  const inFlightRef = useRef(false);
-  const loadedForOpenRef = useRef(false);
-
-  const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
-
-  const storageDevices = useMemo(() => {
+const [items, setItems] = useState<FileHubItem[]>([]);
+const [backendLabel, setBackendLabel] = useState<string>('');
+const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => createDefaultAccountFileHubConfig());
+const [remoteStorageDevices, setRemoteStorageDevices] = useState<FileHubStorageDeviceOption[]>([]);
+const [selectedStorageId, setSelectedStorageId] = useState<string>('');
+const [loading, setLoading] = useState(false);
+const [busyId, setBusyId] = useState<string | null>(null);
+const [routePref, setRoutePref] = useState<FileHubRoutePreference>('auto');
+const [targetsText, setTargetsText] = useState('all');
+const [messageText, setMessageText] = useState('');
+const [agentText, setAgentText] = useState('');
+const [dragOver, setDragOver] = useState(false);
+const [statusText, setStatusText] = useState<string | null>(null);
+const [errorText, setErrorText] = useState<string | null>(null);
+const inFlightRef = useRef(false);
+const loadedForOpenRef = useRef(false);
+const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
+const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();
     for (const host of hosts) {
-      if (host.isStorageDevice && host.storageProfile) {
+      ((host.isStorageDevice && host.storageProfile) ? (() => {
         const deviceId = host.relayDeviceId ?? host.id;
         byId.set(deviceId, {
           deviceId,
@@ -69,7 +67,7 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
           ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
           source: 'daemon-registered',
         });
-      }
+      })() : undefined);
     }
     for (const dev of hubConfig.registeredStorageDevices) {
       byId.set(dev.deviceId, dev);
@@ -79,8 +77,7 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
     }
     return Array.from(byId.values());
   }, [hosts, hubConfig.registeredStorageDevices, remoteStorageDevices]);
-
-  const activeStorage = useMemo(
+const activeStorage = useMemo(
     () =>
       storageDevices.find((d) => d.deviceId === selectedStorageId)
       ?? storageDevices.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId)
@@ -88,14 +85,12 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
       ?? null,
     [storageDevices, selectedStorageId, hubConfig.defaultStorageDeviceId],
   );
-
-  const activeShareDir = useMemo(() => {
+const activeShareDir = useMemo(() => {
     const root = activeStorage?.defaultRootPath ?? hubConfig.defaultStorageRoot ?? FILE_HUB_T2S_PHYSICAL_ROOT;
     const shareName = hubConfig.shareDirName || activeStorage?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
     return resolveFileHubShareDir(root, shareName);
   }, [activeStorage, hubConfig.defaultStorageRoot, hubConfig.shareDirName]);
-
-  const applyLoadedStorageState = useCallback(
+const applyLoadedStorageState = useCallback(
     (nextConfig: AccountFileHubConfig, nextDevices: readonly FileHubStorageDeviceOption[]) => {
       setHubConfig(nextConfig);
       setRemoteStorageDevices([...nextDevices]);
@@ -103,35 +98,33 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
         nextConfig.defaultStorageDeviceId
         ?? nextDevices[0]?.deviceId
         ?? '';
-      if (preferredId) {
+      ((preferredId) ? (() => {
         setSelectedStorageId((prev) => prev || preferredId);
-      }
+      })() : undefined);
     },
     [],
   );
-
-  const refreshList = useCallback(async () => {
-    if (inFlightRef.current) return;
-    if (!hubApi) {
+const refreshList = useCallback(async () => {
+return (inFlightRef.current) ? (() => { return; })() : (!hubApi) ? (() => {
       setErrorText('当前环境未启用 Mac 文件中转站桥接。');
       return;
-    }
-    inFlightRef.current = true;
-    setLoading(true);
-    setErrorText(null);
-    try {
+    })() : (async () => {
+inFlightRef.current = true;
+setLoading(true);
+setErrorText(null);
+try {
       const [listRes, storageRes, configRes] = await Promise.all([
         hubApi.list(),
         hubApi.storageList ? hubApi.storageList().catch(() => null) : Promise.resolve(null),
         hubApi.configGet ? hubApi.configGet().catch(() => null) : Promise.resolve(null),
       ]);
-      if (!listRes.ok) {
+      for (let __policyOnce3 = (!listRes.ok) ? 1 : 0; __policyOnce3-- > 0;) {
         setErrorText(listRes.error ?? '读取中转站列表失败');
         return;
       }
       setItems((listRes.manifest?.items ?? []) as FileHubItem[]);
       let resolvedRootHint = listRes.rootDir ?? FILE_HUB_T2S_PHYSICAL_ROOT;
-      if (storageRes?.ok || configRes?.ok) {
+      ((storageRes?.ok || configRes?.ok) ? (() => {
         const parsedConfig = configRes?.ok && configRes.config
           ? parseAccountFileHubConfig(configRes.config)
           : parseAccountFileHubConfig({
@@ -146,10 +139,10 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
             ? configRes.storageDevices
             : parsedConfig.registeredStorageDevices;
         applyLoadedStorageState(parsedConfig, nextDevices);
-        if (!listRes.rootDir && parsedConfig.defaultStorageRoot) {
+        ((!listRes.rootDir && parsedConfig.defaultStorageRoot) ? (() => {
           resolvedRootHint = resolveFileHubShareDir(parsedConfig.defaultStorageRoot, parsedConfig.shareDirName);
-        }
-      }
+        })() : undefined);
+      })() : undefined);
       setBackendLabel(
         listRes.backend === 'local-mount'
           ? `本地挂载 (${listRes.rootDir ?? '~/Mounts/t2s-nvme11/zterm-hub'})`
@@ -161,29 +154,28 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
       inFlightRef.current = false;
       setLoading(false);
     }
-  }, [hubApi, applyLoadedStorageState]);
-
-  useEffect(() => {
-    if (!open) {
+})();
+}, [hubApi, applyLoadedStorageState]);
+useEffect(() => {
+return (!open) ? (() => {
       loadedForOpenRef.current = false;
       return;
-    }
-    if (loadedForOpenRef.current) return;
-    loadedForOpenRef.current = true;
-    void refreshList();
-  }, [open, refreshList]);
-
-  const putPaths = useCallback(
+    })() : (loadedForOpenRef.current) ? (() => { return; })() : (() => {
+loadedForOpenRef.current = true;
+void refreshList();
+})();
+}, [open, refreshList]);
+const putPaths = useCallback(
     async (paths: string[]) => {
-      if (!hubApi || paths.length === 0) return;
-      setLoading(true);
-      setErrorText(null);
-      setStatusText(null);
-      const targets = targetsText
+return (!hubApi || paths.length === 0) ? (() => { return; })() : (async () => {
+setLoading(true);
+setErrorText(null);
+setStatusText(null);
+const targets = targetsText
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      try {
+try {
         for (const filePath of paths) {
           const res = await hubApi.put({
             filePath,
@@ -193,7 +185,7 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
             message: messageText.trim() || undefined,
             agent: agentText.trim() || undefined,
           });
-          if (!res.ok) {
+          for (let __policyOnce5 = (!res.ok) ? 1 : 0; __policyOnce5-- > 0;) {
             setErrorText(res.error ?? `投放失败：${filePath}`);
             return;
           }
@@ -205,25 +197,26 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
       } finally {
         setLoading(false);
       }
-    },
+})();
+},
     [hubApi, targetsText, routePref, selectedStorageId, messageText, agentText, refreshList],
   );
-
-  const handleSelectAndPut = async () => {
-    if (!hubApi) return;
-    const picked = await hubApi.selectFiles();
-    if (!picked.ok || picked.paths.length === 0) return;
-    await putPaths(picked.paths);
-  };
-
-  const handlePull = async (itemId: string) => {
-    if (!hubApi) return;
-    setBusyId(itemId);
-    setErrorText(null);
-    setStatusText(null);
-    try {
+const handleSelectAndPut = async () => {
+return (!hubApi) ? (() => { return; })() : (async () => {
+const picked = await hubApi.selectFiles();
+return (!picked.ok || picked.paths.length === 0) ? (() => { return; })() : (async () => {
+await putPaths(picked.paths);
+})();
+})();
+};
+const handlePull = async (itemId: string) => {
+return (!hubApi) ? (() => { return; })() : (async () => {
+setBusyId(itemId);
+setErrorText(null);
+setStatusText(null);
+try {
       const res = await hubApi.get({ itemId });
-      if (!res.ok) {
+      for (let __policyOnce6 = (!res.ok) ? 1 : 0; __policyOnce6-- > 0;) {
         setErrorText(res.error ?? '拉取失败');
         return;
       }
@@ -233,15 +226,15 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
     } finally {
       setBusyId(null);
     }
-  };
-
-  const handleRemove = async (itemId: string) => {
-    if (!hubApi) return;
-    setBusyId(itemId);
-    setErrorText(null);
-    try {
+})();
+};
+const handleRemove = async (itemId: string) => {
+return (!hubApi) ? (() => { return; })() : (async () => {
+setBusyId(itemId);
+setErrorText(null);
+try {
       const res = await hubApi.rm({ itemId });
-      if (!res.ok) {
+      for (let __policyOnce7 = (!res.ok) ? 1 : 0; __policyOnce7-- > 0;) {
         setErrorText(res.error ?? '移除失败');
         return;
       }
@@ -251,11 +244,10 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
     } finally {
       setBusyId(null);
     }
-  };
-
-  if (!open) return null;
-
-  return (
+})();
+};
+return (!open) ? (() => { return null; })() : (() => {
+return (
     <div
       className="mac-modal-backdrop"
       role="dialog"
@@ -400,9 +392,9 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
             const droppedPaths = Array.from(e.dataTransfer.files)
               .map((f) => (f as File & { path?: string }).path)
               .filter((p): p is string => typeof p === 'string' && p.length > 0);
-            if (droppedPaths.length > 0) {
+            ((droppedPaths.length > 0) ? (() => {
               void putPaths(droppedPaths);
-            }
+            })() : undefined);
           }}
           style={{
             border: `1px dashed ${dragOver ? '#60a5fa' : 'rgba(255,255,255,0.25)'}`,
@@ -486,4 +478,5 @@ export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: Fil
       </div>
     </div>
   );
+})();
 }

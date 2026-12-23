@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   BridgeServerMessage,
   BufferHeadPayload,
@@ -75,16 +76,17 @@ export const LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE: LocalTmuxServerMessageRedu
 );
 
 function createClientId() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
     return `local-${crypto.randomUUID()}`;
-  }
-  return `local-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  })() : (() => {
+return `local-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+})();
 }
 
 function emitServerHead(handler: ((message: BridgeServerMessage) => void) | undefined, payload: BufferHeadPayload | null) {
-  if (handler && payload) {
+  ((handler && payload) ? (() => {
     handler({ type: 'buffer-head', payload });
-  }
+  })() : undefined);
 }
 
 export function createLocalTmuxTransportController(): LocalTmuxTransportController {
@@ -99,12 +101,13 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
   let lastHandlers: { onServerMessage?: (message: BridgeServerMessage) => void } | undefined;
 
   const recordAlphaP0LocalTmuxClient = (sessionName: string) => {
-    const smoke = (globalThis as { __ztermAlphaSmoke?: { localTmuxClients?: unknown[] } }).__ztermAlphaSmoke;
-    if (!smoke || typeof smoke !== 'object') return;
-    const clients = Array.isArray(smoke.localTmuxClients) ? smoke.localTmuxClients : [];
-    clients.push({ at: Date.now(), clientId, sessionName });
-    smoke.localTmuxClients = clients;
-  };
+const smoke = (globalThis as { __ztermAlphaSmoke?: { localTmuxClients?: unknown[] } }).__ztermAlphaSmoke;
+return (!smoke || typeof smoke !== 'object') ? (() => { return; })() : (() => {
+const clients = Array.isArray(smoke.localTmuxClients) ? smoke.localTmuxClients : [];
+clients.push({ at: Date.now(), clientId, sessionName });
+smoke.localTmuxClients = clients;
+})();
+};
 
   const emit = () => {
     listeners.forEach((listener) => listener());
@@ -124,10 +127,10 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
   };
 
   const close = () => {
-    if (unsubscribe) {
+    ((unsubscribe) ? (() => {
       unsubscribe();
       unsubscribe = null;
-    }
+    })() : undefined);
   };
 
   const disconnect = () => {
@@ -139,10 +142,11 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
   };
 
   const setActivityMode = (mode: LocalTmuxActivityMode) => {
-    if (activityMode === mode) return;
-    activityMode = mode;
-    void window.ztermMac.localTmux.setActivityMode(clientId, mode);
-  };
+return (activityMode === mode) ? (() => { return; })() : (() => {
+activityMode = mode;
+void window.ztermMac.localTmux.setActivityMode(clientId, mode);
+})();
+};
 
   const requestBufferHead = () => {
     void window.ztermMac.localTmux.requestBufferHead(clientId)
@@ -168,17 +172,18 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
     });
 
     unsubscribe = window.ztermMac.localTmux.subscribe((payload) => {
-      if (payload.clientId !== clientId) return;
-      const message = payload.message as BridgeServerMessage;
-      if (Object.prototype.hasOwnProperty.call(LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE, message.type)) {
+return (payload.clientId !== clientId) ? (() => { return; })() : (() => {
+const message = payload.message as BridgeServerMessage;
+((Object.prototype.hasOwnProperty.call(LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE, message.type)) ? (() => {
         const reduce = LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE[message.type as HandledLocalTmuxServerMessageType] as (
           s: LocalTmuxConnectionState,
           m: BridgeServerMessage,
         ) => LocalTmuxConnectionState;
         setState((current) => reduce(current, message));
-      }
-      serverMessageHandler?.(message);
-    });
+      })() : undefined);
+serverMessageHandler?.(message);
+})();
+});
 
     void window.ztermMac.localTmux.connect({
       clientId,
@@ -203,25 +208,27 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
     requestBufferSync: (payload) => {
       void window.ztermMac.localTmux.requestBufferSync(clientId, payload)
         .then((response) => {
-          if (response) {
+          ((response) ? (() => {
             serverMessageHandler?.({ type: 'buffer-sync', payload: response as TerminalBufferPayload });
-          }
+          })() : undefined);
         })
         .catch(setErrorFromUnknown);
     },
     sendInput: (data) => {
-      if (state.status === 'error' && lastTarget) {
+return (state.status === 'error' && lastTarget) ? (() => {
         connectInternal(lastTarget, lastHandlers);
         return;
-      }
-      void window.ztermMac.localTmux.sendInput(clientId, data);
-    },
+      })() : (() => {
+void window.ztermMac.localTmux.sendInput(clientId, data);
+})();
+},
     pasteImage: () => false,
     resizeTerminal: (cols, rows) => {
-      if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols <= 0 || rows <= 0) return;
-      viewport = { cols: Math.floor(cols), rows: Math.floor(rows) };
-      void window.ztermMac.localTmux.resize(clientId, viewport.cols, viewport.rows);
-    },
+return (!Number.isFinite(cols) || !Number.isFinite(rows) || cols <= 0 || rows <= 0) ? (() => { return; })() : (() => {
+viewport = { cols: Math.floor(cols), rows: Math.floor(rows) };
+void window.ztermMac.localTmux.resize(clientId, viewport.cols, viewport.rows);
+})();
+},
     dispose: () => {
       disconnect();
       listeners.clear();

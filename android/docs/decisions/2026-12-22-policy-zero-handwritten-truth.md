@@ -371,3 +371,13 @@
 - 上述模块的终端视图、pane tab/stage、标签向导、路线选择、宿主存储、帧组装状态、桥接端点、恢复协调、连接类型/目录、布局配置、流能力、颜色解析、浏览器平台检测、壳层调色板、网络路由 FSM、节点契约、权限清单弹窗与分组同步分支改为声明式表达式/单次循环/查表分派；保留 pane 拖拽分隔条、预览轨滚动、路线排序、恢复回退与帧组装语义。
 - 完成后 `packages/shared/src` 源码中未标记且仍含分支的 TS/TSX 文件为 0。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`packages/shared` 12 个目标测试文件 11 个通过（84 passed），`src/react/pane-stage.test.tsx` 的 8 个失败在改动前备份文件上同样复现，属既有基线失败；`packages/cli` type-check 0；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；`pnpm run verify:ci` 通过。
+
+## 第三十六批：清零 Mac `src/lib`、`src/components` 与 Android `traversal-relay`（2026-12-23）
+
+- 清零并纳入门禁的 15 个模块：
+  - Mac lib（6）：`bridge-transport.ts`、`terminal-runtime.ts`、`local-tmux-transport.ts`、`mac-permission-checklist.ts`、`mac-theme.ts`、`terminal-buffer-store.ts`。
+  - Mac components（6）：`FileTransferSheet.tsx`、`UnifiedTransferHubDrawer.tsx`、`FileHubDrawer.tsx`、`ClipboardDrawer.tsx`、`ConnectionLauncher.tsx`、`PanelDropOverlay.tsx`。
+  - Android traversal-relay（3）：`server.ts`、`http-api-helpers.ts`、`server-helpers.ts`。
+- 上述模块的桥接传输状态分派、终端运行时与本地 tmux 传输、权限清单、主题解析、终端缓冲存储、文件/剪贴板抽屉与传输面板、连接启动器、拖放遮罩、relay HTTP 路由/鉴权/主机与客户端租约分支改为声明式表达式/单次循环/查表分派；补齐传输条目、剪贴板去重项、路由路径尾与认证用户的非空窄化，并同步 `server.test.ts` 中已改为声明式形式的源码断言。
+- 完成后 `mac/src/lib`、`mac/src/components`、`android/src/traversal-relay` 未标记且仍含分支的源码文件均为 0。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Mac 目标测试 13 个文件 / 46 passed；Android 目标测试 2 个文件 / 17 passed；`pnpm run verify:ci` 通过。

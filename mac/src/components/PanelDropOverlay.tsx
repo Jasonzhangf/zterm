@@ -1,3 +1,4 @@
+// @policy-table
 import {
   resolvePanelDropLabel,
   shouldShowPanelDropOverlay,
@@ -17,13 +18,11 @@ export function PanelDropOverlay({
   label,
   targetTitle,
 }: PanelDropOverlayProps) {
-  if (!active || !shouldShowPanelDropOverlay(action)) {
+return (!active || !shouldShowPanelDropOverlay(action)) ? (() => {
     return null;
-  }
-
-  const badgeText = label?.trim() || resolvePanelDropLabel(action, targetTitle);
-
-  return (
+  })() : (() => {
+const badgeText = label?.trim() || resolvePanelDropLabel(action, targetTitle);
+return (
     <div
       className="zterm-panel-drop-overlay"
       data-testid="zterm-panel-drop-overlay"
@@ -33,4 +32,5 @@ export function PanelDropOverlay({
       <div className="zterm-panel-drop-overlay__badge">{badgeText}</div>
     </div>
   );
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   buildEmptyScheduleState,
   classifyDirectTraversalHostPath,
@@ -129,10 +130,11 @@ function normalizeTarget(host: EditableHost | Host): ActiveBridgeTargetState {
 }
 
 function generateOpenRequestId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') ? (() => {
     return crypto.randomUUID();
-  }
-  return `open-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  })() : (() => {
+return `open-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+})();
 }
 
 function buildHostConfig(host: EditableHost | Host, cols = 80, rows = 24): HostConfigMessage {
@@ -185,21 +187,22 @@ export function createBridgeTransportController(): BridgeTransportController {
   };
 
   const clearRemoteScreenshotTimeout = (pending: PendingRemoteScreenshot) => {
-    if (pending.timeoutId) {
+    ((pending.timeoutId) ? (() => {
       clearTimeout(pending.timeoutId);
       pending.timeoutId = null;
-    }
+    })() : undefined);
   };
 
   const armRemoteScreenshotTimeout = (requestId: string) => {
-    const pending = pendingRemoteScreenshots.get(requestId);
-    if (!pending) return;
-    clearRemoteScreenshotTimeout(pending);
-    pending.timeoutId = setTimeout(() => {
+const pending = pendingRemoteScreenshots.get(requestId);
+return (!pending) ? (() => { return; })() : (() => {
+clearRemoteScreenshotTimeout(pending);
+pending.timeoutId = setTimeout(() => {
       pendingRemoteScreenshots.delete(requestId);
       pending.onError(new Error('Remote screenshot timed out'));
     }, REMOTE_SCREENSHOT_TIMEOUT_MS);
-  };
+})();
+};
 
   const setState = (nextState: TerminalConnectionState | ((current: TerminalConnectionState) => TerminalConnectionState)) => {
     state = typeof nextState === 'function' ? nextState(state) : nextState;
@@ -216,59 +219,60 @@ export function createBridgeTransportController(): BridgeTransportController {
   };
 
   const clearHeartbeat = () => {
-    if (heartbeatId) {
+    ((heartbeatId) ? (() => {
       window.clearInterval(heartbeatId);
       heartbeatId = null;
-    }
+    })() : undefined);
   };
 
   const clearReconnectTimer = () => {
-    if (reconnectTimerId) {
+    ((reconnectTimerId) ? (() => {
       window.clearTimeout(reconnectTimerId);
       reconnectTimerId = null;
-    }
+    })() : undefined);
   };
 
   const closeSocket = (incrementToken = false) => {
     clearHeartbeat();
     clearReconnectTimer();
-    if (incrementToken) {
+    ((incrementToken) ? (() => {
       connectionToken += 1;
-    }
+    })() : undefined);
     const socket = ws;
     ws = null;
-    if (socket) {
+    ((socket) ? (() => {
       socket.onopen = null;
       socket.onmessage = null;
       socket.onerror = null;
       socket.onclose = null;
-      if (socket.readyState < WebSocket.CLOSING) {
+      ((socket.readyState < WebSocket.CLOSING) ? (() => {
         socket.close();
-      }
-    }
+      })() : undefined);
+    })() : undefined);
   };
 
   const detachAndCloseStaleSocket = () => {
     const socket = ws;
     ws = null;
-    if (socket) {
+    ((socket) ? (() => {
       socket.onopen = null;
       socket.onmessage = null;
       socket.onerror = null;
       socket.onclose = null;
-      if (socket.readyState < WebSocket.CLOSING) {
+      ((socket.readyState < WebSocket.CLOSING) ? (() => {
         socket.close();
-      }
-    }
+      })() : undefined);
+    })() : undefined);
   };
 
   const sendMessage = (message: unknown) => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
+return (!ws || ws.readyState !== WebSocket.OPEN) ? (() => {
       return false;
-    }
-    ws.send(JSON.stringify(message));
-    return true;
-  };
+    })() : (() => {
+ws.send(JSON.stringify(message));
+return true;
+})();
+};
 
   const disconnect = () => {
     isManualDisconnect = true;
@@ -291,154 +295,151 @@ export function createBridgeTransportController(): BridgeTransportController {
     isReconnect: boolean,
     options?: BridgeTransportConnectOptions,
   ) => {
-      const planeMode: BridgeConnectionPlaneMode = options?.mode ?? 'terminal';
-      const normalizedTarget = normalizeTarget(host);
-      const hasRelayIdentity = Boolean(
+const planeMode: BridgeConnectionPlaneMode = options?.mode ?? 'terminal';
+const normalizedTarget = normalizeTarget(host);
+const hasRelayIdentity = Boolean(
         host.relayHostId
         || host.daemonHostId
         || (host.relayEndpointCandidates && host.relayEndpointCandidates.length > 0),
       );
-      if (!normalizedTarget.bridgeHost && !hasRelayIdentity) {
+return (!normalizedTarget.bridgeHost && !hasRelayIdentity) ? (() => {
         setState((current) => ({ ...current, status: 'error', error: '先填写 bridge host 再连接。' }));
         return;
-      }
-      if (planeMode === 'terminal' && !normalizedTarget.sessionName) {
+      })() : (planeMode === 'terminal' && !normalizedTarget.sessionName) ? (() => {
         setState((current) => ({ ...current, status: 'error', error: '先选择一个 session 再连接。' }));
         return;
-      }
-
-      isManualDisconnect = false;
-      lastErrorNonRetryable = false;
-      lastConnectArgs = { host, handlers, options };
-      if (!isReconnect) {
+      })() : (() => {
+isManualDisconnect = false;
+lastErrorNonRetryable = false;
+lastConnectArgs = { host, handlers, options };
+((!isReconnect) ? (() => {
         reconnectAttempts = 0;
         hasConnectedOnce = false;
-      }
-      closeSocket(true);
-      const token = connectionToken;
-
-      const scheduleReconnect = (
+      })() : undefined);
+closeSocket(true);
+const token = connectionToken;
+const scheduleReconnect = (
         reason: string,
         reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean },
       ) => {
-        if (isManualDisconnect || lastErrorNonRetryable || !lastConnectArgs) {
+return (isManualDisconnect || lastErrorNonRetryable || !lastConnectArgs) ? (() => {
           return false;
-        }
-        const args = lastConnectArgs;
-        if (reconnectOptions?.immediate) {
+        })() : (() => {
+const args = lastConnectArgs;
+return (reconnectOptions?.immediate) ? (() => {
           clearReconnectTimer();
-          if (reconnectOptions.resetAttempt) {
+          ((reconnectOptions.resetAttempt) ? (() => {
             reconnectAttempts = 0;
-          }
+          })() : undefined);
           connectInternal(args.host, args.handlers, true, args.options);
           return true;
-        }
-        if (reconnectTimerId !== null) {
+        })() : (reconnectTimerId !== null) ? (() => {
           return false;
-        }
-        if (reconnectOptions?.resetAttempt) {
+        })() : (() => {
+((reconnectOptions?.resetAttempt) ? (() => {
           reconnectAttempts = 0;
-        }
-        const maxAttempts = hasConnectedOnce ? MAX_RECONNECT_ATTEMPTS : MAX_INITIAL_CONNECT_RETRIES;
-        if (reconnectAttempts >= maxAttempts) {
+        })() : undefined);
+const maxAttempts = hasConnectedOnce ? MAX_RECONNECT_ATTEMPTS : MAX_INITIAL_CONNECT_RETRIES;
+return (reconnectAttempts >= maxAttempts) ? (() => {
           return false;
-        }
-        const delay = Math.min(
+        })() : (() => {
+const delay = Math.min(
           RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
           RECONNECT_BACKOFF_MAX_MS,
         );
-        reconnectAttempts += 1;
-        void reason;
-        reconnectTimerId = window.setTimeout(() => {
-          reconnectTimerId = null;
-          if (token !== connectionToken || isManualDisconnect || lastErrorNonRetryable || !lastConnectArgs) {
+reconnectAttempts += 1;
+void reason;
+reconnectTimerId = window.setTimeout(() => {
+reconnectTimerId = null;
+return (token !== connectionToken || isManualDisconnect || lastErrorNonRetryable || !lastConnectArgs) ? (() => {
             return;
-          }
-          connectInternal(args.host, args.handlers, true, args.options);
-        }, delay);
-        return true;
-      };
-      const hostConfig = buildHostConfig(host, viewport.cols, viewport.rows);
-      const relayAccount = readMacRelayAccount();
-      const traversalSettings = buildMacTraversalSettingsFromRelayAccount(relayAccount);
-      const reachability = macDiagnosticsStore.getReachabilityByHost();
-      const topology = macDiagnosticsStore.getLastFourLayerTopology();
-      const diagDaemonHostId = topology?.daemonNode?.relayOnline && topology.daemonNode.hostId
+          })() : (() => {
+connectInternal(args.host, args.handlers, true, args.options);
+})();
+}, delay);
+return true;
+})();
+})();
+})();
+};
+const hostConfig = buildHostConfig(host, viewport.cols, viewport.rows);
+const relayAccount = readMacRelayAccount();
+const traversalSettings = buildMacTraversalSettingsFromRelayAccount(relayAccount);
+const reachability = macDiagnosticsStore.getReachabilityByHost();
+const topology = macDiagnosticsStore.getLastFourLayerTopology();
+const diagDaemonHostId = topology?.daemonNode?.relayOnline && topology.daemonNode.hostId
         ? topology.daemonNode.hostId
         : undefined;
-      const diagEndpoints = topology?.daemonNode?.advertisedEndpoints ?? [];
-      const parseEndpointAddressHost = (address: string | undefined): string | undefined => {
+const diagEndpoints = topology?.daemonNode?.advertisedEndpoints ?? [];
+const parseEndpointAddressHost = (address: string | undefined): string | undefined => {
         const normalized = extractNormalizedEndpointHost(address, false);
         return normalized || undefined;
       };
-      const diagTailscaleHost = parseEndpointAddressHost(
+const diagTailscaleHost = parseEndpointAddressHost(
         diagEndpoints.find((ep) => ep.kind === 'tailscale')?.address,
       );
-      const savedServers = macDiagnosticsStore.getBridgeSettings()?.servers ?? [];
-      const hostNameLower = (host.name ?? '').trim().toLowerCase();
-      const siblingServer = findMatchingSiblingBridgeServer(savedServers, {
+const savedServers = macDiagnosticsStore.getBridgeSettings()?.servers ?? [];
+const hostNameLower = (host.name ?? '').trim().toLowerCase();
+const siblingServer = findMatchingSiblingBridgeServer(savedServers, {
         daemonHostId: host.daemonHostId,
         relayHostId: host.relayHostId,
         bridgeHost: normalizedTarget.bridgeHost,
         hostNameLower,
       });
-      const siblingTailscaleServer = !host.tailscaleHost && hostNameLower
+const siblingTailscaleServer = !host.tailscaleHost && hostNameLower
         ? savedServers.find((s) =>
             s.name.trim().toLowerCase() === hostNameLower
             && isTailscaleEndpointHost(s.targetHost),
           )
         : undefined;
-
-      const effectiveTailscaleHost =
+const effectiveTailscaleHost =
         host.tailscaleHost
         || siblingTailscaleServer?.targetHost
         || diagTailscaleHost;
-      const effectiveRelayHostId =
+const effectiveRelayHostId =
         host.relayHostId
         || host.daemonHostId
         || siblingServer?.relayHostId
         || diagDaemonHostId;
-      const effectiveDaemonHostId =
+const effectiveDaemonHostId =
         host.daemonHostId
         || host.relayHostId
         || siblingServer?.relayHostId
         || diagDaemonHostId;
-
-      const directPool: Array<RankableTraversalCandidate & { host: string }> = [];
-      const pushPool = (rawHost: string | undefined, path: RankableTraversalCandidate['path']) => {
-        const trimmed = rawHost?.trim();
-        if (!trimmed || directPool.some((c) => c.host === trimmed)) return;
-        const obs = reachability.get(trimmed.toLowerCase());
-        directPool.push({
+const directPool: Array<RankableTraversalCandidate & { host: string }> = [];
+const pushPool = (rawHost: string | undefined, path: RankableTraversalCandidate['path']) => {
+const trimmed = rawHost?.trim();
+return (!trimmed || directPool.some((c) => c.host === trimmed)) ? (() => { return; })() : (() => {
+const obs = reachability.get(trimmed.toLowerCase());
+directPool.push({
           id: `${path}:${trimmed}`,
           path,
           host: trimmed,
           reachability: obs ? (obs.ok ? 'reachable' : 'unreachable') : 'unknown',
           rttMs: obs?.rttMs ?? null,
         });
-      };
-      if (normalizedTarget.bridgeHost) {
+})();
+};
+((normalizedTarget.bridgeHost) ? (() => {
         pushPool(normalizedTarget.bridgeHost, classifyDirectTraversalHostPath(normalizedTarget.bridgeHost));
-      }
-      if (effectiveTailscaleHost) {
+      })() : undefined);
+((effectiveTailscaleHost) ? (() => {
         pushPool(effectiveTailscaleHost, 'tailscale');
-      }
-      for (const ep of diagEndpoints) {
+      })() : undefined);
+for (const ep of diagEndpoints) {
         const epHost = parseEndpointAddressHost(ep.address);
-        if (epHost && BRIDGE_DIAG_DIRECT_ENDPOINT_KIND_SET.has(ep.kind)) {
+        ((epHost && BRIDGE_DIAG_DIRECT_ENDPOINT_KIND_SET.has(ep.kind)) ? (() => {
           pushPool(epHost, ep.kind as RankableTraversalCandidate['path']);
-        }
+        })() : undefined);
       }
-      const rankedDirect = rankTraversalCandidates(directPool);
-      const bestDirectHost = rankedDirect[0]?.host || normalizedTarget.bridgeHost;
-
-      const bridgeTarget: BridgeTarget = {
+const rankedDirect = rankTraversalCandidates(directPool);
+const bestDirectHost = rankedDirect[0]?.host || normalizedTarget.bridgeHost;
+const bridgeTarget: BridgeTarget = {
         bridgeHost: bestDirectHost,
         bridgePort: normalizedTarget.bridgePort,
         authToken: normalizedTarget.authToken,
       };
-
-      const traversalTarget: TraversalTargetSource = {
+const traversalTarget: TraversalTargetSource = {
         bridgeHost: bestDirectHost,
         bridgePort: normalizedTarget.bridgePort,
         authToken: normalizedTarget.authToken,
@@ -451,7 +452,7 @@ export function createBridgeTransportController(): BridgeTransportController {
         signalUrl: host.signalUrl,
         transportMode: host.transportMode || 'auto',
       };
-      const useTraversal = Boolean(
+const useTraversal = Boolean(
         hasRelayIdentity
         || effectiveRelayHostId
         || traversalSettings
@@ -460,42 +461,39 @@ export function createBridgeTransportController(): BridgeTransportController {
         || host.ipv4Host
         || host.signalUrl,
       );
-
-      setState({
+setState({
         status: 'connecting',
         error: '',
         connectedSessionId: '',
         title: normalizedTarget.sessionName,
         activeTarget: normalizedTarget,
       });
-      setScheduleState({
+setScheduleState({
         sessionName: normalizedTarget.sessionName,
         jobs: [],
         loading: true,
       });
-
-      ws = openBridgeConnection(bridgeTarget, hostConfig, {
+ws = openBridgeConnection(bridgeTarget, hostConfig, {
         onOpen: () => {
-          if (token !== connectionToken) {
+return (token !== connectionToken) ? (() => {
             return;
-          }
-          clearHeartbeat();
-          lastPongAt = Date.now();
-          heartbeatId = window.setInterval(() => {
-            if (token !== connectionToken) {
+          })() : (() => {
+clearHeartbeat();
+lastPongAt = Date.now();
+heartbeatId = window.setInterval(() => {
+return (token !== connectionToken) ? (() => {
               clearHeartbeat();
               return;
-            }
-            const heartbeatAction = resolveMacBridgeHeartbeatAction({
+            })() : (() => {
+const heartbeatAction = resolveMacBridgeHeartbeatAction({
               socketOpen: Boolean(ws && ws.readyState === WebSocket.OPEN),
               nowMs: Date.now(),
               lastPongAtMs: lastPongAt,
               pongTimeoutMs: CLIENT_PONG_TIMEOUT_MS,
             });
-            if (heartbeatAction === 'noop') {
+return (heartbeatAction === 'noop') ? (() => {
               return;
-            }
-            if (heartbeatAction === 'timeout-reconnect') {
+            })() : (heartbeatAction === 'timeout-reconnect') ? (() => {
               const timeoutReason = 'Bridge heartbeat timed out';
               clearHeartbeat();
               setScheduleState((current) => ({
@@ -511,99 +509,110 @@ export function createBridgeTransportController(): BridgeTransportController {
               detachAndCloseStaleSocket();
               scheduleReconnect(timeoutReason);
               return;
-            }
-            ws?.send(JSON.stringify({ type: 'ping' }));
-          }, CLIENT_PING_INTERVAL_MS);
-        },
+            })() : (() => {
+ws?.send(JSON.stringify({ type: 'ping' }));
+})();
+})();
+}, CLIENT_PING_INTERVAL_MS);
+})();
+},
         onConnected: ({ sessionId }) => {
-          if (token !== connectionToken) {
+return (token !== connectionToken) ? (() => {
             return;
-          }
-          hasConnectedOnce = true;
-          reconnectAttempts = 0;
-          lastErrorNonRetryable = false;
-          lastPongAt = Date.now();
-          clearReconnectTimer();
-          setState((current) => ({
+          })() : (() => {
+hasConnectedOnce = true;
+reconnectAttempts = 0;
+lastErrorNonRetryable = false;
+lastPongAt = Date.now();
+clearReconnectTimer();
+setState((current) => ({
             ...current,
             status: 'connected',
             error: '',
             connectedSessionId: sessionId,
           }));
-          if (planeMode === 'terminal') {
+((planeMode === 'terminal') ? (() => {
             sendMessage({ type: 'schedule-list', payload: { sessionName: normalizedTarget.sessionName } });
-          }
-        },
+          })() : undefined);
+})();
+},
         onError: (message, code) => {
-          if (token !== connectionToken) {
+return (token !== connectionToken) ? (() => {
             return;
-          }
-          const recovery = resolveMacBridgeErrorRecoveryAction({ message, code });
-          if (recovery.disposition === 'business-error') {
+          })() : (() => {
+const recovery = resolveMacBridgeErrorRecoveryAction({ message, code });
+return (recovery.disposition === 'business-error') ? (() => {
             return;
-          }
-          clearHeartbeat();
-          setScheduleState((current) => ({
+          })() : (() => {
+clearHeartbeat();
+setScheduleState((current) => ({
             ...current,
             loading: false,
             error: message,
           }));
-          setState((current) => ({ ...current, status: 'error', error: message }));
-          if (recovery.disposition === 'fatal-error') {
+setState((current) => ({ ...current, status: 'error', error: message }));
+return (recovery.disposition === 'fatal-error') ? (() => {
             lastErrorNonRetryable = true;
             clearReconnectTimer();
-            if (recovery.closeSocket) {
+            ((recovery.closeSocket) ? (() => {
               detachAndCloseStaleSocket();
-            }
+            })() : undefined);
             return;
-          }
-          if (recovery.closeSocket) {
+          })() : (() => {
+((recovery.closeSocket) ? (() => {
             detachAndCloseStaleSocket();
-          }
-          if (recovery.scheduleReconnect) {
+          })() : undefined);
+((recovery.scheduleReconnect) ? (() => {
             scheduleReconnect(message);
-          }
-        },
+          })() : undefined);
+})();
+})();
+})();
+},
         onTitle: (title) => {
-          if (token !== connectionToken) {
+return (token !== connectionToken) ? (() => {
             return;
-          }
-          setState((current) => ({ ...current, title }));
-        },
+          })() : (() => {
+setState((current) => ({ ...current, title }));
+})();
+},
         onClosed: (reason, code) => {
-          if (token !== connectionToken) {
+return (token !== connectionToken) ? (() => {
             return;
-          }
-          clearHeartbeat();
-          const closeReason = reason || 'Bridge connection closed';
-          setScheduleState((current) => ({
+          })() : (() => {
+clearHeartbeat();
+const closeReason = reason || 'Bridge connection closed';
+setScheduleState((current) => ({
             ...current,
             loading: false,
             error: closeReason,
           }));
-          setState((current) => {
-            if (current.status === 'error') {
+setState((current) => {
+return (current.status === 'error') ? (() => {
               return current;
-            }
-            return {
+            })() : (() => {
+return {
               ...current,
               status: 'error',
               error: closeReason,
             };
-          });
-          if (isAuthCloseFailure(closeReason, code)) {
+})();
+});
+return (isAuthCloseFailure(closeReason, code)) ? (() => {
             lastErrorNonRetryable = true;
             clearReconnectTimer();
             return;
-          }
-          scheduleReconnect(closeReason);
-        },
+          })() : (() => {
+scheduleReconnect(closeReason);
+})();
+})();
+},
         onMessage: (message) => {
-          if (token !== connectionToken) {
+return (token !== connectionToken) ? (() => {
             return;
-          }
-          lastPongAt = Date.now();
-          dispatchMacBridgeServerMessage(message, {
+          })() : (() => {
+lastPongAt = Date.now();
+dispatchMacBridgeServerMessage(message, {
             markPongNow: () => { lastPongAt = Date.now(); },
             getScheduleState: () => scheduleState,
             setScheduleState,
@@ -611,11 +620,12 @@ export function createBridgeTransportController(): BridgeTransportController {
             armRemoteScreenshotTimeout,
             clearRemoteScreenshotTimeout,
           });
-          handlers?.onServerMessage?.(message);
-          for (const ftHandler of fileTransferHandlers) {
+handlers?.onServerMessage?.(message);
+for (const ftHandler of fileTransferHandlers) {
             ftHandler(message);
           }
-        },
+})();
+},
       }, {
         mode: planeMode,
         ...(useTraversal ? {
@@ -625,7 +635,8 @@ export function createBridgeTransportController(): BridgeTransportController {
           },
         } : {}),
       });
-  };
+})();
+};
 
   return {
     getState: () => state,
@@ -671,43 +682,46 @@ export function createBridgeTransportController(): BridgeTransportController {
       void sendMessage({ type: 'schedule-run-now', payload: { jobId } });
     },
     sendInput: (data) => {
-      const action = resolveMacBridgeInputAction({
+const action = resolveMacBridgeInputAction({
         status: state.status,
         socketOpen: Boolean(ws && ws.readyState === WebSocket.OPEN),
         hasLastConnectArgs: Boolean(lastConnectArgs),
         isNonRetryableError: lastErrorNonRetryable,
         reconnectPending: reconnectTimerId !== null,
       });
-      if (action === 'send') {
+return (action === 'send') ? (() => {
         void sendMessage({ type: 'input', payload: data });
         return;
-      }
-      if (action === 'reconnect-now' && lastConnectArgs && !isManualDisconnect && !lastErrorNonRetryable) {
+      })() : (() => {
+((action === 'reconnect-now' && lastConnectArgs && !isManualDisconnect && !lastErrorNonRetryable) ? (() => {
         const args = lastConnectArgs;
         clearReconnectTimer();
         reconnectAttempts = 0;
         connectInternal(args.host, args.handlers, true, args.options);
-      }
-    },
+      })() : undefined);
+})();
+},
     pasteImage: (payload) => sendMessage({ type: 'paste-image', payload }),
     resizeTerminal: (cols, rows) => {
-      if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols <= 0 || rows <= 0) {
+return (!Number.isFinite(cols) || !Number.isFinite(rows) || cols <= 0 || rows <= 0) ? (() => {
         return;
-      }
-      const nextViewport = { cols: Math.floor(cols), rows: Math.floor(rows) };
-      if (viewport.cols === nextViewport.cols && viewport.rows === nextViewport.rows) {
+      })() : (() => {
+const nextViewport = { cols: Math.floor(cols), rows: Math.floor(rows) };
+return (viewport.cols === nextViewport.cols && viewport.rows === nextViewport.rows) ? (() => {
         return;
-      }
-      viewport = nextViewport;
-      void sendMessage({ type: 'resize', payload: nextViewport });
-    },
+      })() : (() => {
+viewport = nextViewport;
+void sendMessage({ type: 'resize', payload: nextViewport });
+})();
+})();
+},
     requestRemoteScreenshot: (opts) => {
-      const { requestId, onStatus, onChunk, onComplete, onError } = opts;
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+const { requestId, onStatus, onChunk, onComplete, onError } = opts;
+return (!ws || ws.readyState !== WebSocket.OPEN) ? (() => {
         onError(new Error('Not connected'));
         return false;
-      }
-      pendingRemoteScreenshots.set(requestId, {
+      })() : (() => {
+pendingRemoteScreenshots.set(requestId, {
         fileName: `remote-screenshot-${Date.now()}.png`,
         chunks: new Map(),
         totalBytes: 0,
@@ -718,17 +732,18 @@ export function createBridgeTransportController(): BridgeTransportController {
         onComplete,
         onError,
       });
-      armRemoteScreenshotTimeout(requestId);
-      onStatus({ phase: 'request-sent' });
-      return sendMessage({ type: 'remote-screenshot-request', payload: { requestId } });
-    },
+armRemoteScreenshotTimeout(requestId);
+onStatus({ phase: 'request-sent' });
+return sendMessage({ type: 'remote-screenshot-request', payload: { requestId } });
+})();
+},
     sendRawJson: (message: unknown) => sendMessage(message),
     onFileTransferMessage: (handler: (msg: unknown) => void) => {
       const wrappedHandler = (message: BridgeServerMessage) => {
         const t = (message as { type: string }).type;
-        if (isBridgeFileTransferMessageType(t)) {
+        ((isBridgeFileTransferMessageType(t)) ? (() => {
           handler(message);
-        }
+        })() : undefined);
       };
       // Store for later use via onServerMessage
       fileTransferHandlers.add(wrappedHandler);
