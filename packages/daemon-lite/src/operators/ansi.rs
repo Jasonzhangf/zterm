@@ -2,6 +2,7 @@
 //! `@zterm/shared`'s terminal cell contract (`color.ts`, `renderer.ts`, `terminal-buffer.ts`).
 
 use crate::operators::pty::CompactIndexedLine;
+use pipeline_runtime::operators::lut;
 
 pub const DEFAULT_TERMINAL_COLOR: u32 = 256;
 pub const TRUECOLOR_COLOR_FLAG: u32 = 0x0100_0000;
@@ -224,19 +225,20 @@ fn apply_sgr_params(style: &mut AnsiStyleState, raw: &str) {
             i += 1;
             continue;
         }
-        if let Some((_, mask)) = SGR_SET_FLAGS.iter().find(|&&(c, _)| c == code) {
-            style.flags |= *mask;
+        if let Some(mask) = lut::lookup_value(SGR_SET_FLAGS, &code).ok().flatten() {
+            style.flags |= mask;
             i += 1;
             continue;
         }
-        if let Some((_, mask)) = SGR_CLEAR_FLAGS.iter().find(|&&(c, _)| c == code) {
-            style.flags &= !*mask;
+        if let Some(mask) = lut::lookup_value(SGR_CLEAR_FLAGS, &code).ok().flatten() {
+            style.flags &= !mask;
             i += 1;
             continue;
         }
-        if let Some(&(min, _, target, base)) = SGR_COLOR_RANGES
-            .iter()
-            .find(|&&(min, max, _, _)| code >= min && code <= max)
+        if let Ok(Some(&(min, _, target, base))) =
+            table_engine::find_rule(SGR_COLOR_RANGES, |&(min, max, _, _)| {
+                code >= min && code <= max
+            })
         {
             set_target_color(style, target, base + (code - min) as u32);
         }
