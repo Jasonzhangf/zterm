@@ -9,6 +9,7 @@ import {
   resolveWorkspaceGridPreset,
   resolveWorkspaceLayoutMode,
   resolveWorkspacePaneCellStyle,
+  resolveWorkspacePaneTitle,
   resolveWorkspaceVisiblePanes,
   transitionModularFloating,
   type ModularFloatingState,
@@ -97,5 +98,24 @@ describe('modular workspace policy', () => {
     expect(resolveWorkspacePaneCellStyle('single', 'pane-a', 'pane-a', 0, 1)).toEqual({});
     const content: WorkspaceContent = { kind: 'tui', sessionId: 's1', connectionRef: 'h1' };
     expect(content.kind).toBe('tui');
+  });
+
+  it('uses app ownerName instead of raw window title for stream pane labels', () => {
+    const streamWithOwner: WorkspaceContent = {
+      kind: 'stream',
+      connectionRef: 'h1',
+      targetRef: 'app-window:1:2',
+      ownerName: 'Google Chrome',
+      title: 'Some Long Document Title - Profile 1',
+    };
+    expect(resolveWorkspacePaneTitle(streamWithOwner, new Map(), 'fallback')).toBe('Google Chrome');
+
+    const streamWithoutOwner: WorkspaceContent = {
+      kind: 'stream',
+      connectionRef: 'h1',
+      targetRef: 'app-window:1:3',
+      title: 'Fallback Title',
+    };
+    expect(resolveWorkspacePaneTitle(streamWithoutOwner, new Map(), 'fallback')).toBe('Fallback Title');
   });
 });

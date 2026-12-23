@@ -147,6 +147,7 @@ export interface TerminalPageProps {
     options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
   ) => Promise<void> | void;
   onOpenSettings?: () => void;
+  onOpenMonitor?: () => void;
   onOpenFileHub?: () => void;
   onOpenClipboardHub?: () => void;
   onRequestRemoteScreenshot?: (
@@ -313,6 +314,7 @@ export function terminalPagePropsEqual(
     && prev.onImagePaste === next.onImagePaste
     && prev.onFileAttach === next.onFileAttach
     && prev.onOpenSettings === next.onOpenSettings
+    && prev.onOpenMonitor === next.onOpenMonitor
     && prev.onOpenFileHub === next.onOpenFileHub
     && prev.onOpenClipboardHub === next.onOpenClipboardHub
     && prev.onRequestRemoteScreenshot === next.onRequestRemoteScreenshot

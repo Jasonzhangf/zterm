@@ -192,7 +192,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <RootErrorBoundary>
       <Suspense fallback={null}>
-        <LazyModularShellHost />
+        <LazyModularShellHost singleTrack />
       </Suspense>
     </RootErrorBoundary>
   </React.StrictMode>,

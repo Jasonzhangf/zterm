@@ -16,6 +16,7 @@ import {
   type WorkspaceLayoutConflict,
 } from '../hooks/useWorkspaceEditor';
 import { WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
+import { formatCompactWorkspaceTabLabel } from './workspace-tab-label';
 import './WorkspaceLayoutEditor.css';
 
 interface Props {
@@ -125,7 +126,9 @@ function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
     const host = ref && (hostName?.(ref) || ref);
     const kind = item?.kind ?? 'tui';
     const type = { tui: '终端', stream: '窗口串流', 'host-browser': '浏览器' }[kind];
-    const title = !item || item.kind === 'tui' ? tab.sessionId : item.title || item.targetRef;
+    const title = !item || item.kind === 'tui'
+      ? tab.sessionId
+      : formatCompactWorkspaceTabLabel(item, item.ownerName || item.title || item.targetRef);
     return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
   })() : null;
 }
