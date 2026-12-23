@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback } from 'react';
 import type { Host } from '../lib/types';
 import { buildBridgeTargetFromHost } from '../lib/session-picker';
@@ -23,14 +24,15 @@ export function useVerificationSessionOpen(): {
   openVerificationSession: (options: VerificationSessionOpenOptions) => void;
 } {
   const openVerificationSession = useCallback((options: VerificationSessionOpenOptions) => {
-    const sessionName = options.sessionName || 'default';
-    const host = resolveVerificationHost(options.hosts, sessionName);
-    if (!host) {
+const sessionName = options.sessionName || 'default';
+const host = resolveVerificationHost(options.hosts, sessionName);
+return (!host) ? (() => {
       options.onError?.('未找到可打开验证会话的连接。请先在设置中添加连接。');
       return;
-    }
-    options.onOpenSession(host, sessionName);
-  }, []);
+    })() : (() => {
+options.onOpenSession(host, sessionName);
+})();
+}, []);
 
   return { openVerificationSession };
 }

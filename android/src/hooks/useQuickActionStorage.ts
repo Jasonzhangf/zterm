@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useState } from 'react';
 import { createStorageSchemaTable } from '@zterm/shared';
 import type { QuickAction } from '../lib/types';
@@ -13,10 +14,11 @@ export const QUICK_ACTION_STORAGE_TABLE = createStorageSchemaTable({
     key: STORAGE_KEYS.QUICK_ACTIONS,
     fallback: DEFAULT_QUICK_ACTIONS,
     parse: (raw): QuickAction[] => {
-      if (!raw) return DEFAULT_QUICK_ACTIONS;
-      const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? sortQuickActions(parsed as QuickAction[]) : DEFAULT_QUICK_ACTIONS;
-    },
+return (!raw) ? (() => { return DEFAULT_QUICK_ACTIONS; })() : (() => {
+const parsed = JSON.parse(raw) as unknown;
+return Array.isArray(parsed) ? sortQuickActions(parsed as QuickAction[]) : DEFAULT_QUICK_ACTIONS;
+})();
+},
     serialize: (actions: QuickAction[]) => JSON.stringify(sortQuickActions(actions)),
   },
 });

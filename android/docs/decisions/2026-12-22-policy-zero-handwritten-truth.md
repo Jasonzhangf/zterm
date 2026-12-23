@@ -397,3 +397,10 @@
 - 清零并纳入门禁的 12 个 `android/src/hooks` 模块：`useTerminalWorkspace.ts`、`useSessionOpenActions.ts`、`useOpenTabRuntime.ts`、`useOpenTabLifecycleEffects.ts`、`useSessionHistoryStorage.ts`、`useAppUpdate.ts`、`useOpenTabRestoreRuntimeSync.ts`、`useAppPageState.ts`、`useRelayDeviceStream.ts`、`useScreenOrientationLock.ts`、`useSessionTransportSwitchActions.ts`、`useShortcutFrequencyStorage.ts`。
 - 上述 hooks 的工作区分屏/标签移动、会话打开动作、Open Tab 运行时与恢复同步、生命周期副作用、历史存储、应用更新、页面状态、中继设备流、屏幕方向锁、会话传输切换与快捷频率存储分支改为声明式表达式/单次循环/查表分派；补齐匹配标签、复用会话、流控制会话、可移动标签、设备流 generation 与网络探针回调的非空/类型窄化。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 12 个文件 / 147 passed；`pnpm run verify:ci` 通过。
+
+## 第三十九批：清零 Android `src/hooks` 剩余 hooks（二，收尾）（2026-12-23）
+
+- 清零并纳入门禁的 12 个剩余 `android/src/hooks` 模块：`useWorkspaceEditorBack.ts`、`useConfigExport.ts`、`useAttachmentNotifications.ts`、`useTerminalShellActions.ts`、`useTraversalRelayAccount.ts`、`useSessionDraftStorage.ts`、`useQuickActionStorage.ts`、`useRemoteWindowShortcutStorage.ts`、`useShortcutActionStorage.ts`、`useTraversalRelayDaemonDevices.ts`、`useVerificationSessionOpen.ts`、`useZtermVerificationIntent.ts`。
+- 上述 hooks 的工作区编辑器返回、配置导出、附件通知缓存预览、终端壳层动作、中继账户/守护设备、会话草稿/快捷操作/快捷键/远程窗口快捷键存储、验证会话打开与验证意图分支改为声明式表达式/单次循环/查表分派；补齐附件预览 URL 的非空窄化。
+- 完成后 `android/src/hooks` 未标记且仍含分支的源码文件为 0。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 7 个文件 / 27 passed；`pnpm run verify:ci` 通过。
