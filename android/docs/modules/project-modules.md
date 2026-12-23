@@ -131,11 +131,9 @@ Daemon hard boundary:
 | `client.remote_window_ui` | `resource.remote_window_ui_contract` | remote-window overlay projection types | transport/session/mirror/sparse/renderer/UI projection/remote-window media/capture truth |
 | `client.quickbar_ui` | `resource.quickbar_ui_contract` | platform input channel contract types | transport/session/mirror/sparse/renderer/UI projection truth |
 | `client.terminal_shell_ui` | `resource.terminal_shell_ui_contract` | typed terminal shell slot render contract | transport/session/mirror/sparse/renderer/UI projection/terminal shell truth |
-| `client.shell_skeleton` | `resource.client_shell_skeleton` | shared pane profile resolver | domain module implementations (`tui`/`stream`/`monitor`), mirror/daemon/transport body truth |
-| `client.monitor_probe` | `resource.client_monitor_probe` | none | `tui`/`stream` domain modules, mirror/terminal channel/sparse buffer truth |
-| `client.domain_tui` | `resource.client_domain_tui` | `resource.client_shell_skeleton` | `client.domain_stream`, `client.domain_monitor`, `client.monitor_probe`, daemon server |
-| `client.domain_stream` | `resource.client_domain_stream` | `resource.client_shell_skeleton` | `client.domain_tui`, `client.domain_monitor`, `client.monitor_probe`, daemon server |
-| `client.domain_monitor` | `resource.client_domain_monitor` | `resource.client_shell_skeleton`, `resource.client_monitor_probe` | `client.domain_tui`, `client.domain_stream`, terminal channel, sparse buffer |
+| `client.shell_skeleton` | `resource.client_shell_skeleton` | shared pane profile resolver | domain module implementations (`monitor`), mirror/daemon/transport body truth |
+| `client.monitor_probe` | `resource.client_monitor_probe` | none | mirror/terminal channel/sparse buffer truth |
+| `client.domain_monitor` | `resource.client_domain_monitor` | `resource.client_shell_skeleton`, `resource.client_monitor_probe` | terminal channel, sparse buffer |
 
 Client connection boundary:
 

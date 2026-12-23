@@ -47,7 +47,7 @@ describe('ModularShellHost single-track real workspace', () => {
   });
 
   it('boots directly into the real workspace without mocks or dual-track buttons and toggles Monitor cleanly', async () => {
-    render(<ModularShellHost singleTrack viewportOverride={{ widthPx: 390, heightPx: 844 }} />);
+    render(<ModularShellHost viewportOverride={{ widthPx: 390, heightPx: 844 }} />);
 
     const home = await screen.findByTestId('workspace-home');
     expect(home).toBeTruthy();

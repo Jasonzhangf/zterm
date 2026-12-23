@@ -2,21 +2,15 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { dirname, join, normalize } from 'path';
 import { describe, expect, it } from 'vitest';
 import { ALL_CORNER_SLOTS, validateShellModuleConfig } from './shell-skeleton';
-import { createTuiShellModuleConfig } from '../modules/tui';
-import { createStreamShellModuleConfig } from '../modules/stream';
 import { createMonitorShellModuleConfig } from '../modules/monitor';
 
 const root = process.cwd();
 
 const DOMAIN_MODULE_IDS = [
-  'client.domain_tui',
-  'client.domain_stream',
   'client.domain_monitor',
 ] as const;
 
 const DOMAIN_DIRS: Record<(typeof DOMAIN_MODULE_IDS)[number], string> = {
-  'client.domain_tui': 'src/modules/tui',
-  'client.domain_stream': 'src/modules/stream',
   'client.domain_monitor': 'src/modules/monitor',
 };
 
@@ -76,7 +70,7 @@ describe('v1 modular refactor — domain zero-coupling & three-layer skeleton tr
     }>;
   };
 
-  it('registers shell_skeleton, monitor_probe, and all three domain modules as active', () => {
+  it('registers shell_skeleton, monitor_probe, and client.domain_monitor as active', () => {
     const byId = new Map(moduleRegistry.modules.map((m) => [m.module_id, m]));
     for (const requiredId of [
       'client.shell_skeleton',
@@ -87,20 +81,19 @@ describe('v1 modular refactor — domain zero-coupling & three-layer skeleton tr
       expect(mod, `missing module ${requiredId}`).toBeDefined();
       expect(mod?.status).toBe('active');
     }
+    expect(byId.has('client.domain_tui')).toBe(false);
+    expect(byId.has('client.domain_stream')).toBe(false);
   });
 
-  it('forbids any import_edges between client.domain_tui, client.domain_stream, and client.domain_monitor', () => {
-    const domainSet = new Set<string>(DOMAIN_MODULE_IDS);
-    const crossDomainEdges = edgeRegistry.import_edges.filter(
-      (edge) =>
-        domainSet.has(edge.from_module) &&
-        domainSet.has(edge.to_module) &&
-        edge.from_module !== edge.to_module,
+  it('forbids retired duplicate domain modules from import_edges', () => {
+    const retiredSet = new Set(['client.domain_tui', 'client.domain_stream']);
+    const retiredEdges = edgeRegistry.import_edges.filter(
+      (edge) => retiredSet.has(edge.from_module) || retiredSet.has(edge.to_module),
     );
-    expect(crossDomainEdges).toEqual([]);
+    expect(retiredEdges).toEqual([]);
   });
 
-  it('enforces zero physical cross-imports among src/modules/tui, src/modules/stream, and src/modules/monitor', () => {
+  it('enforces zero physical imports from daemon server paths in src/modules/monitor', () => {
     const violations: string[] = [];
 
     for (const [moduleId, dir] of Object.entries(DOMAIN_DIRS)) {
@@ -134,8 +127,8 @@ describe('v1 modular refactor — domain zero-coupling & three-layer skeleton tr
   it('keeps Layer 1 monitor-probe and Layer 2 shell-skeleton free of domain-module, page, or daemon imports', () => {
     const violations: string[] = [];
     const foundationFiles = [
-      ...listTsFiles('src/lib/shell-skeleton').filter((f) => !f.endsWith('.test.ts')),
-      ...listTsFiles('src/lib/monitor-probe').filter((f) => !f.endsWith('.test.ts')),
+      ...listTsFiles('src/lib/shell-skeleton').filter((f) => !/\.test\.tsx?$/.test(f)),
+      ...listTsFiles('src/lib/monitor-probe').filter((f) => !/\.test\.tsx?$/.test(f)),
     ];
 
     expect(foundationFiles.length).toBeGreaterThan(0);
@@ -162,14 +155,10 @@ describe('v1 modular refactor — domain zero-coupling & three-layer skeleton tr
     expect(violations).toEqual([]);
   });
 
-  it('validates declarative 4-corner ShellModuleConfig contracts for tui, stream, and monitor', () => {
-    const configs = [
-      createTuiShellModuleConfig(),
-      createStreamShellModuleConfig(),
-      createMonitorShellModuleConfig(),
-    ];
+  it('validates declarative 4-corner ShellModuleConfig contract for monitor', () => {
+    const configs = [createMonitorShellModuleConfig()];
 
-    expect(configs.map((c) => c.moduleId)).toEqual(['tui', 'stream', 'monitor']);
+    expect(configs.map((c) => c.moduleId)).toEqual(['monitor']);
 
     for (const cfg of configs) {
       const check = validateShellModuleConfig(cfg);

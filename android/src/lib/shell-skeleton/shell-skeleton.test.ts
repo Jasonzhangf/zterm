@@ -9,8 +9,6 @@ import {
   validateShellModuleConfig,
   type ShellModuleConfig,
 } from './index';
-import { createTuiShellModuleConfig } from '../../modules/tui';
-import { createStreamShellModuleConfig } from '../../modules/stream';
 import { createMonitorShellModuleConfig } from '../../modules/monitor';
 
 interface CounterState {
@@ -190,52 +188,37 @@ describe('shell-skeleton / BaseModuleOperator & OperatorRegistry', () => {
     const viewport = resolveShellViewportProfile({ widthPx: 390, heightPx: 844 });
     const ctx = { eventBus: bus, getViewportProfile: () => viewport };
 
-    const tuiCfg = createTuiShellModuleConfig();
-    const streamCfg = createStreamShellModuleConfig();
     const monitorCfg = createMonitorShellModuleConfig();
+    const counterOp = new CounterTestOperator(bus);
 
     const registry = new OperatorRegistry();
-    registry.register('tui', tuiCfg.createOperator(ctx));
-    registry.register('stream', streamCfg.createOperator(ctx));
+    registry.register('tui', counterOp);
     registry.register('monitor', monitorCfg.createOperator(ctx));
 
-    expect(registry.listRegisteredModules()).toEqual(['tui', 'stream', 'monitor']);
-    expect(() => registry.register('tui', tuiCfg.createOperator(ctx))).toThrow(/already registered/);
+    expect(registry.listRegisteredModules()).toEqual(['tui', 'monitor']);
+    expect(() => registry.register('monitor', monitorCfg.createOperator(ctx))).toThrow(/already registered/);
 
     await registry.startAll();
-    await registry.dispatchIntent('tui', 'pane-1', {
-      type: 'select-session',
-      serverId: 'srv-mac',
-      sessionId: 'tmux-main',
-    });
-    await registry.dispatchIntent('stream', 'pane-2', {
-      type: 'attach-target',
-      targetWindowId: 'cg-42',
-      targetTitle: 'Xcode',
-    });
+    await registry.dispatchIntent('tui', 'pane-1', { type: 'increment', delta: 2 });
 
-    const tuiProjection = registry.getOperator<unknown, unknown, { activeSessionId: string | null }>('tui').getProjection('pane-1');
-    const streamProjection = registry.getOperator<unknown, unknown, { targetTitle: string | null; fps: number }>('stream').getProjection('pane-2');
-    expect(tuiProjection.activeSessionId).toBe('tmux-main');
-    expect(streamProjection.targetTitle).toBe('Xcode');
-    expect(streamProjection.fps).toBe(60);
+    const counterProjection = registry.getOperator<unknown, unknown, CounterProjection>('tui').getProjection('pane-1');
+    expect(counterProjection.summary).toBe('win:pane-1=2');
 
     registry.disposeAll('shutdown');
     expect(registry.listRegisteredModules()).toEqual([]);
+    expect(counterOp.disposedReason).toBe('shutdown');
   });
 });
 
 describe('shell-skeleton / validateShellModuleConfig', () => {
-  it('validates tui, stream, and monitor declarative module configs and catches malformed slots', () => {
-    expect(validateShellModuleConfig(createTuiShellModuleConfig()).valid).toBe(true);
-    expect(validateShellModuleConfig(createStreamShellModuleConfig()).valid).toBe(true);
+  it('validates monitor declarative module config and catches malformed slots', () => {
     expect(validateShellModuleConfig(createMonitorShellModuleConfig()).valid).toBe(true);
 
     const brokenConfig = {
-      ...createTuiShellModuleConfig(),
+      ...createMonitorShellModuleConfig(),
       displayName: '   ',
       corners: {
-        ...createTuiShellModuleConfig().corners,
+        ...createMonitorShellModuleConfig().corners,
         br: {
           slot: 'bl',
           overlayKind: 'popover',

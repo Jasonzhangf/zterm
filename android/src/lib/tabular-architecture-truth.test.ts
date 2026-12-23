@@ -101,7 +101,6 @@ describe('tabular architecture truth gate (structural invariants & live table_to
       'projectTransferRowView',
       'projectFileTransferView',
       'projectTransportSessionStatusView',
-      'projectTuiRuntimeConnectionState',
       'canSessionSyncBufferOverTransport',
       'selectBestRouteCandidate',
     ];
