@@ -27,11 +27,6 @@ pub use session::{
 };
 pub use zterm_network::{resolve_initial_encode_cap, VideoQualityPreference};
 
-/// Inspection of every `#[compile_chips(typed)]` circuit backing this crate.
-pub fn inspect_webrtc_chips() -> [pipeline_runtime::ontology::Inspection; 8] {
-    zterm_network::inspect_network_chips()
-}
-
 pub fn has_udp_media_turn(servers: &[RemoteWindowIceServer]) -> bool {
     servers.iter().any(|server| {
         server.username.as_deref().is_some_and(|value| !value.is_empty())

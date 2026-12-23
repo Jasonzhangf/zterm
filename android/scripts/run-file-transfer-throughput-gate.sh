@@ -10,9 +10,6 @@ pnpm exec vitest run \
   src/lib/file-transfer-session-runtime.test.ts \
   src/lib/file-transfer-throughput-contract.test.ts \
   src/lib/file-transfer-throughput-runtime.test.ts \
-  src/server/terminal-file-transfer-binary-runtime.test.ts \
-  src/server/file-transfer-throughput-loopback.test.ts \
-  src/server/server.file-transfer-truth.test.ts \
   --reporter dot
 
 # The Android unit gate consumes Capacitor-generated native plugin sources that

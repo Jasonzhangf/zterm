@@ -781,12 +781,6 @@ pub fn order_supported_groups(
     group_prompt_order_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, request)
 }
 
-pub fn have_group_members_changed(
-    request: GroupMembersChangedRequest,
-) -> Result<GroupMembersChangedOutcome, String> {
-    group_members_changed_chips().run(&DEFAULT_REMOTE_WINDOW_POLICY_COLD_POLICY, request)
-}
-
 pub fn sync_shared_group_member_selection(
     request: GroupMemberSyncRequest,
 ) -> Result<GroupMemberSyncOutcome, String> {

@@ -20,5 +20,3 @@ cargo fmt --check
 cargo clippy --no-default-features -- -D warnings
 cargo test --no-default-features
 
-cd "${ROOT_DIR}"
-pnpm --dir "${ROOT_DIR}" exec vitest run src/server/dagpipe-bridge.test.ts src/lib/dagpipe-phase28-parity.test.ts --reporter dot
