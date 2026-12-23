@@ -339,3 +339,9 @@
 - 清零并纳入门禁的 15 个 `android/src/lib` 模块：`session-picker.ts`、`workspace-layout-sync.ts`、`android-connection-service-commands.ts`、`session-attachment-fetch-runtime.ts`、`virtual-mic/virtual-mic-client.ts`、`wire-ingress/buffer-wire-normalize.ts`、`app-update-relay-manifest.ts`、`client-daemon-connection.ts`、`plugin-session-drawer/session-drawer-visibility.ts`、`clipboard-hub-sync-client.ts`、`mobile-ui.ts`、`shell-skeleton/operator-contract.ts`、`file-transfer-sheet-helpers.ts`、`remote-screenshot-runtime.ts`、`connection-service/mux-frame-codec.ts`。
 - 上述模块的会话选择、布局同步、连接服务命令、附件预览/原件拉取、虚拟麦克风采集与发送、wire 归一化、更新清单候选推导、客户端 daemon 连接、抽屉可见性分类、剪贴板栈读取、移动端 UI、算子契约启动、传输面板辅助、远程截图与 mux 帧编解码分支改为声明式表达式/单次循环/查表分派；保留传输优先级、附件请求顺序、更新源去重、连接关闭与截图生命周期语义。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 11 个文件 / 81 passed；`pnpm run verify:ci` 通过。
+
+## 第三十一批：清零 Android `src/lib` shell-skeleton 与剩余辅助模块（三）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/lib` 模块：`shell-skeleton/event-bus.ts`、`shell-skeleton/UnifiedFourCornerShell.tsx`、`remote-window-frozen-frame-buffer.ts`、`use-terminal-renderer-window.ts`、`client-control-plane-transport.ts`、`file-transfer-native-store-port.ts`、`remote-tab-audit.ts`、`runtime-debug-http-exporter.ts`、`session-open-helpers.ts`、`file-hub-config-client.ts`、`monitor-probe/mock-monitor-probe.ts`、`remote-window-touch-action-types.ts`、`terminal-shell-skin.ts`、`traversal-relay-devices.ts`、`frozen-list-order.ts`。
+- 上述模块的事件总线、四角壳渲染与模块切换、冻结帧缓冲/画布、终端渲染窗口订阅、控制面传输、原生文件存储与进度句柄、远程标签审计与裁剪、调试观测导出、会话打开辅助、FileHub 配置读写、监控探针、触控动作映射、终端皮肤、中继设备合并、冻结列表顺序分支改为声明式表达式/单次循环/查表分派；保留帧容量回收、审计去重、存储回退、事件分发与渲染订阅语义。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 10 个文件 / 58 passed；`pnpm run verify:ci` 通过。

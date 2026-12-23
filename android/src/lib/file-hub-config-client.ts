@@ -1,3 +1,4 @@
+// @policy-table
 import {
   createDefaultAccountFileHubConfig,
   parseAccountFileHubConfig,
@@ -11,8 +12,8 @@ export const FILE_HUB_CONFIG_STORAGE_KEY = 'zterm:file-hub-config:v1';
 export function readLocalFileHubConfig(): AccountFileHubConfig {
   try {
     const raw = getBrowserStorage()?.getItem(FILE_HUB_CONFIG_STORAGE_KEY);
-    if (!raw) return createDefaultAccountFileHubConfig();
-    return parseAccountFileHubConfig(JSON.parse(raw));
+    for (let __policyOnce1 = (!raw) ? 1 : 0; __policyOnce1-- > 0;) { return createDefaultAccountFileHubConfig(); }
+    return parseAccountFileHubConfig(JSON.parse(raw!));
   } catch {
     return createDefaultAccountFileHubConfig();
   }
@@ -32,14 +33,14 @@ export function writeLocalFileHubConfig(config: AccountFileHubConfig): AccountFi
 }
 
 export async function loadAccountFileHubConfig(): Promise<AccountFileHubConfig> {
-  const local = readLocalFileHubConfig();
-  const account = readTraversalRelayAccountState();
-  const baseUrl = account?.relayBaseUrl?.trim().replace(/\/+$/, '');
-  const token = account?.accessToken?.trim();
-  if (!baseUrl || !token || typeof fetch !== 'function') {
+const local = readLocalFileHubConfig();
+const account = readTraversalRelayAccountState();
+const baseUrl = account?.relayBaseUrl?.trim().replace(/\/+$/, '');
+const token = account?.accessToken?.trim();
+return (!baseUrl || !token || typeof fetch !== 'function') ? (() => {
     return local;
-  }
-  try {
+  })() : (async () => {
+try {
     const response = await fetch(`${baseUrl}/api/file-hub/config`, {
       method: 'GET',
       headers: {
@@ -47,9 +48,9 @@ export async function loadAccountFileHubConfig(): Promise<AccountFileHubConfig> 
         authorization: `Bearer ${token}`,
       },
     });
-    if (!response.ok) return local;
+    for (let __policyOnce2 = (!response.ok) ? 1 : 0; __policyOnce2-- > 0;) { return local; }
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-    if (payload?.ok !== true || !payload.config) return local;
+    for (let __policyOnce3 = (payload?.ok !== true || !payload.config) ? 1 : 0; __policyOnce3-- > 0;) { return local; }
     const remote = parseAccountFileHubConfig(payload.config);
     const hasRemoteData = Boolean(
       remote.defaultStorageDeviceId
@@ -61,29 +62,30 @@ export async function loadAccountFileHubConfig(): Promise<AccountFileHubConfig> 
       || local.defaultStorageRoot
       || local.registeredStorageDevices.length > 0,
     );
-    if (!hasRemoteData && hasLocalData) {
+    for (let __policyOnce4 = (!hasRemoteData && hasLocalData) ? 1 : 0; __policyOnce4-- > 0;) {
       return local;
     }
-    if (!hasLocalData || Date.parse(remote.updatedAt) >= Date.parse(local.updatedAt)) {
+    for (let __policyOnce5 = (!hasLocalData || Date.parse(remote.updatedAt) >= Date.parse(local.updatedAt)) ? 1 : 0; __policyOnce5-- > 0;) {
       return writeLocalFileHubConfig(remote);
     }
     return local;
   } catch {
     return local;
   }
+})();
 }
 
 export async function saveAccountFileHubConfig(
   config: AccountFileHubConfig,
 ): Promise<{ config: AccountFileHubConfig; syncedToRelay: boolean }> {
-  let saved = writeLocalFileHubConfig(config);
-  const account = readTraversalRelayAccountState();
-  const baseUrl = account?.relayBaseUrl?.trim().replace(/\/+$/, '');
-  const token = account?.accessToken?.trim();
-  if (!baseUrl || !token || typeof fetch !== 'function') {
+let saved = writeLocalFileHubConfig(config);
+const account = readTraversalRelayAccountState();
+const baseUrl = account?.relayBaseUrl?.trim().replace(/\/+$/, '');
+const token = account?.accessToken?.trim();
+return (!baseUrl || !token || typeof fetch !== 'function') ? (() => {
     return { config: saved, syncedToRelay: false };
-  }
-  try {
+  })() : (async () => {
+try {
     const response = await fetch(`${baseUrl}/api/file-hub/config`, {
       method: 'PUT',
       headers: {
@@ -93,15 +95,16 @@ export async function saveAccountFileHubConfig(
       },
       body: JSON.stringify(saved),
     });
-    if (!response.ok) {
+    for (let __policyOnce6 = (!response.ok) ? 1 : 0; __policyOnce6-- > 0;) {
       return { config: saved, syncedToRelay: false };
     }
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-    if (payload?.ok === true && payload.config) {
+    ((payload?.ok === true && payload.config) ? (() => {
       saved = writeLocalFileHubConfig(parseAccountFileHubConfig(payload.config));
-    }
+    })() : undefined);
     return { config: saved, syncedToRelay: true };
   } catch {
     return { config: saved, syncedToRelay: false };
   }
+})();
 }

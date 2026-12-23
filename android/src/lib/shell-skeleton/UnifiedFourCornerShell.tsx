@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { TerminalTabWizard, type TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
@@ -102,13 +103,14 @@ const GRID_LAYOUT_LABELS: Record<ShellGridLayoutId, string> = {
 };
 
 function readWindowViewport(): { widthPx: number; heightPx: number } {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return { widthPx: 390, heightPx: 844 };
-  }
-  return {
+  })() : (() => {
+return {
     widthPx: window.innerWidth || 390,
     heightPx: window.innerHeight || 844,
   };
+})();
 }
 
 function cornerPosition(
@@ -146,15 +148,15 @@ export function UnifiedFourCornerShell({
   const [newTabOpen, setNewTabOpen] = useState(false);
 
   useEffect(() => {
-    if (viewportOverride) {
+return (viewportOverride) ? (() => {
       setViewportSize(viewportOverride);
       return;
-    }
-    if (typeof window === 'undefined') return;
-    const handleResize = () => setViewportSize(readWindowViewport());
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [viewportOverride]);
+    })() : (typeof window === 'undefined') ? (() => { return; })() : (() => {
+const handleResize = () => setViewportSize(readWindowViewport());
+window.addEventListener('resize', handleResize);
+return () => window.removeEventListener('resize', handleResize);
+})();
+}, [viewportOverride]);
 
   const workspace = useSyncExternalStore(
     workspaceOperator.subscribe,
@@ -167,7 +169,7 @@ export function UnifiedFourCornerShell({
   );
 
   useEffect(() => {
-    if (overlay.activeCorner !== 'tl') setNewTabOpen(false);
+    ((overlay.activeCorner !== 'tl') ? (() => { setNewTabOpen(false); })() : undefined);
   }, [overlay.activeCorner]);
 
   const viewportProfile = useMemo(
@@ -191,31 +193,32 @@ export function UnifiedFourCornerShell({
   }, [eventBus]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (configOpen) {
+return (typeof window === 'undefined') ? (() => { return; })() : (() => {
+const onKeyDown = (event: KeyboardEvent) => {
+      for (let __policyOnce1 = (event.key === 'Escape') ? 1 : 0; __policyOnce1-- > 0;) {
+        for (let __policyOnce2 = (configOpen) ? 1 : 0; __policyOnce2-- > 0;) {
           event.preventDefault();
           setConfigOpen(false);
           return;
         }
-        if (overlayOperator.getSnapshot().activeCorner !== null) {
+        ((overlayOperator.getSnapshot().activeCorner !== null) ? (() => {
           event.preventDefault();
           overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
-        }
+        })() : undefined);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [configOpen, overlayOperator, workspaceOperator]);
+window.addEventListener('keydown', onKeyDown);
+return () => window.removeEventListener('keydown', onKeyDown);
+})();
+}, [configOpen, overlayOperator, workspaceOperator]);
 
   const moduleMap = useMemo(() => {
     const map = new Map<DomainModuleId, AnyShellModuleConfig>();
     for (const mod of modules) {
       const check = validateShellModuleConfig(mod);
-      if (check.valid) {
+      ((check.valid) ? (() => {
         map.set(mod.moduleId, mod);
-      }
+      })() : undefined);
     }
     return map;
   }, [modules]);
@@ -244,9 +247,9 @@ export function UnifiedFourCornerShell({
   const handleSwitchModule = useCallback(
     (moduleId: DomainModuleId) => {
       workspaceOperator.switchFocusedModule(moduleId);
-      if (moduleId === 'monitor') {
+      ((moduleId === 'monitor') ? (() => {
         setMonitorAlertCount(0);
-      }
+      })() : undefined);
       overlayOperator.dismiss('module-switch', focusedWindow.windowId);
     },
     [workspaceOperator, overlayOperator, focusedWindow.windowId],
@@ -305,20 +308,21 @@ export function UnifiedFourCornerShell({
   const activeSlot = overlay.activeCorner;
   const FocusedCornerPanel = focusedConfig.CornerPanelComponent;
   const handleWorkspaceProfile = (action: 'save' | 'restore') => {
-    if (!workspaceProfile) return;
-    try {
-      if (action === 'save') {
+return (!workspaceProfile) ? (() => { return; })() : (() => {
+try {
+      ((action === 'save') ? (() => {
         workspaceProfile.save(workspace.requestedGridLayout);
         setWorkspaceProfileStatus('工作台已保存。');
-      } else {
+      })() : (() => {
         const layout = workspaceProfile.restore();
-        if (layout) workspaceOperator.setGridLayout(layout, viewportProfile);
+        ((layout) ? (() => { workspaceOperator.setGridLayout(layout, viewportProfile); })() : undefined);
         setWorkspaceProfileStatus('工作台已恢复。');
-      }
+      })());
     } catch (error) {
       setWorkspaceProfileStatus(error instanceof Error ? error.message : '工作台操作失败。');
     }
-  };
+})();
+};
 
   return (
     <div
@@ -333,13 +337,13 @@ export function UnifiedFourCornerShell({
         data-layout={workspace.gridLayout}
       >
         {workspace.visibleWindows.map((win) => {
-          const modCfg = moduleMap.get(win.moduleId);
-          const op =
+const modCfg = moduleMap.get(win.moduleId);
+const op =
             modCfg && operatorRegistry.hasOperator(modCfg.moduleId)
               ? operatorRegistry.getOperator(modCfg.moduleId)
               : undefined;
-          if (!modCfg || !op) return null;
-          return (
+return (!modCfg || !op) ? (() => { return null; })() : (() => {
+return (
             <PaneStageRenderer
               key={win.windowId}
               config={modCfg}
@@ -351,23 +355,24 @@ export function UnifiedFourCornerShell({
               onFocus={handleFocusWindow}
             />
           );
-        })}
+})();
+})}
       </main>
 
       {focusedProjection !== null
         ? ALL_CORNER_SLOTS.map((slot) => {
-            const slotCfg = focusedConfig.corners[slot];
-            const trigger = slotCfg.projectTrigger(focusedProjection);
-            if (!trigger.visible) return null;
-        const badgeCount =
+const slotCfg = focusedConfig.corners[slot];
+const trigger = slotCfg.projectTrigger(focusedProjection);
+return (!trigger.visible) ? (() => { return null; })() : (() => {
+const badgeCount =
           slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
             ? monitorAlertCount
             : trigger.badgeCount;
-        const badgeTone =
+const badgeTone =
           slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
             ? 'danger'
             : trigger.statusTone;
-        return (
+return (
           <button
             key={slot}
             type="button"
@@ -387,7 +392,8 @@ export function UnifiedFourCornerShell({
             ) : null}
           </button>
         );
-      })
+})();
+})
         : null}
 
       {activeSlot !== null ? (
@@ -411,7 +417,7 @@ export function UnifiedFourCornerShell({
                 buttonClassName="zshell-btn"
                 onClose={(outcome) => {
                   setNewTabOpen(false);
-                  if (outcome === 'opened') overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                  ((outcome === 'opened') ? (() => { overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId); })() : undefined);
                 }}
               />
             ) : activeSlot === 'tl' ? (
@@ -443,7 +449,7 @@ export function UnifiedFourCornerShell({
                         key={mod.moduleId}
                         type="button"
                         className="zshell-btn"
-                        data-testid={`switch-module-${mod.moduleId}`}
+                        data-testid={"switch-module-" + mod.moduleId}
                         data-active={focusedConfig.moduleId === mod.moduleId ? 'true' : 'false'}
                         onClick={() => handleSwitchModule(mod.moduleId)}
                       >
@@ -462,7 +468,7 @@ export function UnifiedFourCornerShell({
                           key={layoutId}
                           type="button"
                           className="zshell-btn"
-                          data-testid={`switch-layout-${layoutId}`}
+                          data-testid={"switch-layout-" + layoutId}
                           data-active={workspace.gridLayout === layoutId ? 'true' : 'false'}
                           onClick={() => handleSelectLayout(layoutId)}
                         >

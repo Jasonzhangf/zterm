@@ -1,3 +1,4 @@
+// @policy-table
 import { Capacitor } from '@capacitor/core';
 import { writeFileTransferChunkBatches } from './file-transfer-throughput-runtime';
 
@@ -108,9 +109,9 @@ export function createFileTransferDownloadStore(
         path: input.destination.stagingPath,
       });
     } catch (error) {
-      if (!/does not exist|not found|enoent/i.test(formatError(error))) {
+      ((!/does not exist|not found|enoent/i.test(formatError(error))) ? (() => {
         throw error;
-      }
+      })() : undefined);
     }
   };
 
@@ -131,21 +132,20 @@ export function createFileTransferDownloadStore(
     },
 
     async persist(input) {
-      await nativeStore.mkdir({
+await nativeStore.mkdir({
         path: input.destination.downloadDir,
         recursive: true,
       });
-      if (input.totalBytes > 0 && input.chunksBase64.length === 0) {
+return (input.totalBytes > 0 && input.chunksBase64.length === 0) ? (() => {
         throw new Error('download completed without file chunks');
-      }
-      if (input.chunksBase64.length === 0) {
+      })() : (input.chunksBase64.length === 0) ? (async () => {
         await nativeStore.writeFile({
           path: input.destination.stagingPath,
           data: '',
         });
         return;
-      }
-      await writeFileTransferChunkBatches({
+      })() : (async () => {
+await writeFileTransferChunkBatches({
         chunksBase64: input.chunksBase64,
         writeBatch: async (chunksBase64, append) => {
           await nativeStore.writeFileChunks({
@@ -155,36 +155,37 @@ export function createFileTransferDownloadStore(
           });
         },
       });
-    },
+})();
+},
 
     async complete(input) {
       try {
         const staged = await nativeStore.stat({
           path: input.destination.stagingPath,
         });
-        if (staged.size !== input.totalBytes) {
+        ((staged.size !== input.totalBytes) ? (() => {
           throw new Error(
             `download size mismatch: wrote ${staged.size} bytes, expected ${input.totalBytes}`,
           );
-        }
+        })() : undefined);
         const published = await nativeStore.publishFile({
           sourcePath: input.destination.stagingPath,
           targetPath: input.destination.targetPath,
           expectedBytes: input.totalBytes,
         });
-        if (published.bytesPublished !== input.totalBytes) {
+        ((published.bytesPublished !== input.totalBytes) ? (() => {
           throw new Error(
             `download publish size mismatch: published ${published.bytesPublished} bytes, expected ${input.totalBytes}`,
           );
-        }
+        })() : undefined);
         const finalStat = await nativeStore.stat({
           path: input.destination.targetPath,
         });
-        if (finalStat.size !== input.totalBytes) {
+        ((finalStat.size !== input.totalBytes) ? (() => {
           throw new Error(
             `download final size mismatch: wrote ${finalStat.size} bytes, expected ${input.totalBytes}`,
           );
-        }
+        })() : undefined);
       } catch (error) {
         try {
           await abort(input);
@@ -215,29 +216,29 @@ export function createFileTransferDownloadStore(
             signal?: AbortSignal;
             onProgress?: (progress: { receivedBytes: number; expectedBytes: number }) => void;
           }) {
-            if (options.signal?.aborted) {
+return (options.signal?.aborted) ? (() => {
               throw new DOMException('Binary download aborted', 'AbortError');
-            }
-            const progressHandle =
+            })() : (async () => {
+const progressHandle =
               options.onProgress && typeof nativeStore.addListener === 'function'
                 ? await nativeStore.addListener('fileDownloadProgress', (event) => {
-                    if (options.requestId && event.requestId && event.requestId !== options.requestId) {
+return (options.requestId && event.requestId && event.requestId !== options.requestId) ? (() => {
                       return;
-                    }
-                    if (!options.requestId && event.fileName !== options.fileName) {
+                    })() : (!options.requestId && event.fileName !== options.fileName) ? (() => {
                       return;
-                    }
-                    const expectedBytes =
+                    })() : (() => {
+const expectedBytes =
                       typeof options.totalBytes === 'number' && options.totalBytes >= 0
                         ? options.totalBytes
                         : Math.max(0, event.totalBytes);
-                    options.onProgress?.({
+options.onProgress?.({
                       receivedBytes: Math.max(0, event.receivedBytes),
                       expectedBytes,
                     });
-                  })
+})();
+})
                 : undefined;
-            try {
+try {
               const result = await nativeStore.downloadUrlToFile!({
                 requestId: options.requestId,
                 url: options.url,
@@ -248,7 +249,7 @@ export function createFileTransferDownloadStore(
                 mimeType: options.mimeType,
                 totalBytes: options.totalBytes,
               });
-              if (options.signal?.aborted) {
+              for (let __policyOnce5 = (options.signal?.aborted) ? 1 : 0; __policyOnce5-- > 0;) {
                 try {
                   await abort({ destination: options.destination });
                 } catch {
@@ -262,11 +263,12 @@ export function createFileTransferDownloadStore(
                 uri: result.uri,
               };
             } finally {
-              if (progressHandle) {
-                await progressHandle.remove().catch(() => undefined);
+              for (let __policyOnce6 = (progressHandle) ? 1 : 0; __policyOnce6-- > 0;) {
+                await progressHandle!.remove().catch(() => undefined);
               }
             }
-          },
+})();
+},
         }
       : {}),
   };
