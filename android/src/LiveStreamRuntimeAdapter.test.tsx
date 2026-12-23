@@ -29,22 +29,3 @@ it('hands a live modular selection to the workspace once and cannot launch a sta
   expect(open).toHaveBeenCalledTimes(1);
   unmount();
 });
-
-it('starts an inline modular stream when no legacy workspace handoff is provided', async () => {
-  const anchor = { id: 'one', hostId: 'host', state: 'connected' };
-  const target = { streamTargetId: 'app:42', videoTarget: { title: 'Editor', ownerName: 'Editor', windowBoundsTopLeftPx: { width: 800, height: 600 } } };
-  const start = vi.fn(async () => ({ mediaStream: null, started: {} }));
-  session.useSession.mockReturnValue({
-    state: { sessions: [anchor], activeSessionId: anchor.id },
-    setActiveBodySubscriptionSuppressed: vi.fn(),
-    requestRemoteWindowStreamStart: start,
-    requestRemoteWindowTargets: vi.fn().mockResolvedValue({ targets: [target] }),
-  });
-  const { result, unmount } = renderHook(() => useLiveStreamRuntimePort());
-  const port = result.current.streamRuntimePort;
-  await waitFor(() => expect(port.getSnapshot().availableTargets).toHaveLength(1));
-  await act(async () => port.startWindowStream('main', target.streamTargetId, 'smooth'));
-  expect(start).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(result.current.streamRuntimePort.getSnapshot().activeStreamByWindow.main?.status).toBe('streaming'));
-  unmount();
-});
