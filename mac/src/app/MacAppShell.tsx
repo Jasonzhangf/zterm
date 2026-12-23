@@ -76,6 +76,7 @@ import {
   closeAppTab,
   closeWorkspacePane,
   createInitialWorkbenchState,
+  detachFloatedTabFromWorkbench,
   ensureAppTabs,
   listWorkbenchRuntimeKeys,
   openConnectionInWorkbench,
@@ -2078,9 +2079,7 @@ void detach({
       preferredContentHeight: info.contentHeight,
     }).then((res) => {
 return (!res?.ok) ? (() => { return; })() : (() => {
-setWorkbench((current) => (
-        current.workspace.panes.length > 1 ? closeWorkspacePane(current, paneId) : current
-      ));
+setWorkbench((current) => detachFloatedTabFromWorkbench(current, paneId, info.tab.id));
 })();
 });
 })();
@@ -2176,11 +2175,11 @@ return (
               className="mac-secondary-button"
               data-testid="mac-floating-pin-button"
               aria-pressed={windowDisplayState.alwaysOnTop !== false}
-              title={windowDisplayState.alwaysOnTop !== false ? '取消始终置顶' : '钉在最上面'}
+              title={windowDisplayState.alwaysOnTop !== false ? '当前已钉在最前，点击取消' : '点击钉在最前（跨全屏应用置顶）'}
               style={{ minHeight: 22, padding: '0 8px', fontSize: 11 }}
               onClick={() => handleToggleFloatingPinOnTop()}
             >
-              {windowDisplayState.alwaysOnTop !== false ? '已置顶' : '置顶'}
+              {windowDisplayState.alwaysOnTop !== false ? '已钉最前' : '钉在最前'}
             </button>
             <button
               type="button"

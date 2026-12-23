@@ -1042,8 +1042,8 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
             const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
             const menuWidth = Math.min(310, Math.max(220, vw - 20));
             const fixedLeft = btnRect ? Math.max(8, Math.min(btnRect.left, vw - menuWidth - 8)) : 8;
-            const fixedTop = btnRect ? Math.max(8, Math.min(btnRect.bottom + 4, vh - 320)) : 40;
-            const maxH = Math.max(180, Math.min(380, vh - fixedTop - 12));
+            const fixedTop = btnRect ? Math.max(btnRect.bottom + 4, 8) : 40;
+            const maxH = Math.max(120, Math.min(380, vh - fixedTop - 8));
             return (
             <div
               ref={targetMenuRef}
@@ -1659,7 +1659,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                     className={floatingPinnedOnTop ? 'mac-primary-button' : 'mac-secondary-button'}
                     data-testid="mac-floating-pin-button"
                     aria-pressed={floatingPinnedOnTop}
-                    title={floatingPinnedOnTop ? '当前已钉在最上面，点击取消置顶' : '点击钉在最上面（跨全屏应用置顶）'}
+                    title={floatingPinnedOnTop ? '当前已钉在最前，点击取消' : '点击钉在最前（跨全屏应用置顶）'}
                     style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
@@ -1667,7 +1667,7 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                       onToggleFloatingPinOnTop();
                     }}
                   >
-                    {floatingPinnedOnTop ? '已置顶' : '置顶'}
+                    {floatingPinnedOnTop ? '已钉最前' : '钉在最前'}
                   </button>
                 ) : null}
                 {onMinimizeFloatingToOrb ? (
