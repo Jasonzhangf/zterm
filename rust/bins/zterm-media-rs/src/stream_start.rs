@@ -1871,8 +1871,6 @@ pub(crate) async fn reconcile_atlas_packing_mode(
     let snapshot = {
         let guard = state.active_streams.lock().await;
         let mut has_any = false;
-        let mut has_mobile = false;
-        let mut bw_ok = true;
         let mut is_lan_direct = false;
         let mut audio_enabled = false;
         let mut max_bps = 0u32;
@@ -1883,15 +1881,6 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         let mut focus_acc: Option<Option<(i32, u32)>> = None;
         for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
             has_any = true;
-            if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
-                has_mobile = true;
-            }
-            if active.relay_only
-                || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
-                || active.quality_lane == EncoderQualityLane::Smooth
-            {
-                bw_ok = false;
-            }
             if active.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect {
                 is_lan_direct = true;
             }
@@ -2049,20 +2038,9 @@ pub(crate) async fn reconcile_atlas_packing_mode(
         Some(_) => {
             let guard = state.active_streams.lock().await;
             let mut has_any = false;
-            let mut has_mobile = false;
-            let mut bw_ok = true;
             let mut focus_acc: Option<Option<(i32, u32)>> = None;
             for active in guard.values().filter(|a| !a.overview && a.encoder_key == encoder_key) {
                 has_any = true;
-                if active.client_class == crate::encoder_pool::SubscriberClientClass::Mobile {
-                    has_mobile = true;
-                }
-                if active.relay_only
-                    || active.network_tier == crate::encoder_pool::SubscriberNetworkTier::Relay
-                    || active.quality_lane == EncoderQualityLane::Smooth
-                {
-                    bw_ok = false;
-                }
                 if !active.video_paused && active.focused_pid > 0 && active.focused_window_id > 0 {
                     let f = (active.focused_pid, active.focused_window_id);
                     focus_acc = Some(match focus_acc {

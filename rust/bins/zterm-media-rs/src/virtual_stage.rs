@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 const TOP_MENU_MARGIN: f64 = if cfg!(target_os = "windows") { 0.0 } else { 38.0 };
-const BOTTOM_MARGIN: f64 = 4.0;
 const TILE_GAP: f64 = 8.0;
 const MIN_WINDOW_SIZE: f64 = 120.;
 
@@ -19,9 +18,6 @@ pub(crate) fn visible_windows() -> Result<Vec<(i32, u32)>, &'static str> {
     zterm_input::list_visible_app_windows(MIN_WINDOW_SIZE)
         .inspect_err(|reason| tracing::error!(reason, "cannot sample desktop windows"))
 }
-
-/// Canonical APP window aspect ratio: 10:12 (width / height).
-pub(crate) const UNIFIED_CELL_ASPECT: f64 = 10.0 / 12.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -297,48 +293,6 @@ pub(crate) struct MultiStageResult {
     /// True when windows could not be arranged without self-occlusion or overflow,
     /// instructing stream_start to omit `tiled_layout` and transmit the whole frame.
     pub is_whole_frame_fallback: bool,
-}
-
-impl MultiStageResult {
-    pub(crate) fn to_active_slots(&self) -> Vec<crate::encoder_pool::ActiveStagedSlot> {
-        self.slots
-            .iter()
-            .map(|s| crate::encoder_pool::ActiveStagedSlot {
-                anchor: s.anchor,
-                pid: s.pid,
-                window_id: s.window_id,
-                target_id: s.target_id.clone(),
-                x: s.slot.x,
-                y: s.slot.y,
-                w: s.slot.w,
-                h: s.slot.h,
-            })
-            .collect()
-    }
-    pub(crate) fn to_tiled_layout(&self) -> Option<zterm_protocol::RemoteWindowTiledLayout> {
-        (!self.is_whole_frame_fallback).then(|| zterm_protocol::RemoteWindowTiledLayout {
-            cols: self.cols,
-            rows: self.rows,
-            slots: self
-                .slots
-                .iter()
-                .map(|s| zterm_protocol::RemoteWindowTiledSlot {
-                    target_id: s.target_id.clone(),
-                    pid: s.pid,
-                    window_id: s.window_id,
-                    nx: s.nx,
-                    ny: s.ny,
-                    nw: s.nw,
-                    nh: s.nh,
-                })
-                .collect(),
-            mask_rects: self
-                .mask_rects
-                .iter()
-                .map(|&(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect { nx, ny, nw, nh })
-                .collect(),
-        })
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -804,10 +758,6 @@ impl DesktopStageManager {
             return false;
         }
         std::env::var("ZTERM_DESKTOP_STAGE").ok().as_deref() != Some("0")
-    }
-
-    pub(crate) fn current_layout(&self) -> Option<DesktopStageLayout> {
-        self.layout
     }
 
     pub(crate) fn font_tier_config(&self) -> &StageFontTierConfig {

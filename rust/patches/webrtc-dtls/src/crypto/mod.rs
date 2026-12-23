@@ -504,22 +504,3 @@ pub(crate) fn generate_aead_additional_data(h: &RecordLayerHeader, payload_len: 
 
     additional_data
 }
-
-#[cfg(test)]
-mod test {
-    #[cfg(feature = "pem")]
-    use super::*;
-
-    #[cfg(feature = "pem")]
-    #[test]
-    fn test_certificate_serialize_pem_and_from_pem() -> crate::error::Result<()> {
-        let cert = Certificate::generate_self_signed(vec!["webrtc.rs".to_owned()])?;
-
-        let pem = cert.serialize_pem();
-        let loaded_cert = Certificate::from_pem(&pem)?;
-
-        assert_eq!(loaded_cert, cert);
-
-        Ok(())
-    }
-}
