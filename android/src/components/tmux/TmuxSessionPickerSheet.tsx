@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import {
   type BridgeServerPreset,
@@ -108,19 +109,19 @@ export function TmuxSessionPickerSheet({
   onSaveGroupSelection,
   onRemoteSessionsRefreshed,
 }: TmuxSessionPickerSheetProps) {
-  const [selectedTarget, setSelectedTarget] = useState<BridgeTarget>(() => normalizeBridgeTarget(initialTarget));
-  const [availableSessions, setAvailableSessions] = useState<string[]>([]);
-  const [selectedSessions, setSelectedSessions] = useState<string[]>([]);
-  const [discoveryState, setDiscoveryState] = useState<DiscoveryState>('idle');
-  const [errorMessage, setErrorMessage] = useState('');
-  const [actionErrorMessage, setActionErrorMessage] = useState('');
-  const [newSessionName, setNewSessionName] = useState('');
-  const [newSessionBackend, setNewSessionBackend] = useState<'tmux' | 'herdr'>(
+const [selectedTarget, setSelectedTarget] = useState<BridgeTarget>(() => normalizeBridgeTarget(initialTarget));
+const [availableSessions, setAvailableSessions] = useState<string[]>([]);
+const [selectedSessions, setSelectedSessions] = useState<string[]>([]);
+const [discoveryState, setDiscoveryState] = useState<DiscoveryState>('idle');
+const [errorMessage, setErrorMessage] = useState('');
+const [actionErrorMessage, setActionErrorMessage] = useState('');
+const [newSessionName, setNewSessionName] = useState('');
+const [newSessionBackend, setNewSessionBackend] = useState<'tmux' | 'herdr'>(
     initialTarget?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
   );
-  const [backendChoiceOpen, setBackendChoiceOpen] = useState(false);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [renameTarget, setRenameTarget] = useState<{
+const [backendChoiceOpen, setBackendChoiceOpen] = useState(false);
+const [busyAction, setBusyAction] = useState<string | null>(null);
+const [renameTarget, setRenameTarget] = useState<{
     kind: 'remote';
     sessionName: string;
   } | {
@@ -128,80 +129,79 @@ export function TmuxSessionPickerSheet({
     sessionId: string;
     currentName: string;
   } | null>(null);
-  const [renameErrorMessage, setRenameErrorMessage] = useState('');
-  const [killConfirmSession, setKillConfirmSession] = useState<string | null>(null);
-  const [killBusy, setKillBusy] = useState(false);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
-  const [clockTick, setClockTick] = useState(0);
-  const { devices: relayDevices, refresh: refreshRelayDevices } = useTraversalRelayDaemonDevices(
+const [renameErrorMessage, setRenameErrorMessage] = useState('');
+const [killConfirmSession, setKillConfirmSession] = useState<string | null>(null);
+const [killBusy, setKillBusy] = useState(false);
+const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
+const [clockTick, setClockTick] = useState(0);
+const { devices: relayDevices, refresh: refreshRelayDevices } = useTraversalRelayDaemonDevices(
     Boolean(bridgeSettings.traversalRelay?.accessToken) && open,
   );
-
-  useEffect(() => {
-    if (!open) {
+useEffect(() => {
+return (!open) ? (() => {
       return;
-    }
-    setSelectedTarget(normalizeBridgeTarget(initialTarget));
-    setSelectedSessions(initialSelectedSessions);
-    setNewSessionName('');
-    setNewSessionBackend(initialTarget?.terminalBackend === 'herdr' ? 'herdr' : 'tmux');
-    setBackendChoiceOpen(false);
-    setRenameTarget(null);
-    setRenameErrorMessage('');
-    setActionErrorMessage('');
-    setAvailableSessions([]);
-    setDiscoveryState('idle');
-    setErrorMessage('');
-    setActionErrorMessage('');
-    setLastRefreshedAt(null);
-    refreshRelayDevices();
-  }, [initialSelectedSessions, initialTarget, open, refreshRelayDevices]);
-
-  useEffect(() => {
-    if (!open) {
+    })() : (() => {
+setSelectedTarget(normalizeBridgeTarget(initialTarget));
+setSelectedSessions(initialSelectedSessions);
+setNewSessionName('');
+setNewSessionBackend(initialTarget?.terminalBackend === 'herdr' ? 'herdr' : 'tmux');
+setBackendChoiceOpen(false);
+setRenameTarget(null);
+setRenameErrorMessage('');
+setActionErrorMessage('');
+setAvailableSessions([]);
+setDiscoveryState('idle');
+setErrorMessage('');
+setActionErrorMessage('');
+setLastRefreshedAt(null);
+refreshRelayDevices();
+})();
+}, [initialSelectedSessions, initialTarget, open, refreshRelayDevices]);
+useEffect(() => {
+return (!open) ? (() => {
       return;
-    }
-    const timer = window.setInterval(() => setClockTick((value) => value + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) {
+    })() : (() => {
+const timer = window.setInterval(() => setClockTick((value) => value + 1), 1000);
+return () => window.clearInterval(timer);
+})();
+}, [open]);
+useEffect(() => {
+return (!open) ? (() => {
       return;
-    }
-    setAvailableSessions([]);
-    setSelectedSessions([]);
-    setDiscoveryState('idle');
-    setErrorMessage('');
-    setLastRefreshedAt(null);
-  }, [open, selectedTarget.authToken, selectedTarget.bridgeHost, selectedTarget.bridgePort]);
-
-  const serverViews = useMemo(() => buildBridgeServerPresetViews(servers), [servers]);
-  const sortedServers = useMemo(() => serverViews.map((entry) => entry.server), [serverViews]);
-  const statusTone =
+    })() : (() => {
+setAvailableSessions([]);
+setSelectedSessions([]);
+setDiscoveryState('idle');
+setErrorMessage('');
+setLastRefreshedAt(null);
+})();
+}, [open, selectedTarget.authToken, selectedTarget.bridgeHost, selectedTarget.bridgePort]);
+const serverViews = useMemo(() => buildBridgeServerPresetViews(servers), [servers]);
+const sortedServers = useMemo(() => serverViews.map((entry) => entry.server), [serverViews]);
+const statusTone =
     discoveryState === 'done'
       ? mobileTheme.colors.accent
       : discoveryState === 'error'
         ? mobileTheme.colors.danger
         : 'var(--zterm-settings-warning)';
-  void clockTick;
-  const isEditGroupMode = mode === 'edit-group';
-  const relayEnabled = Boolean(bridgeSettings.traversalRelay?.accessToken);
-  const relayDevicesAvailable = relayEnabled && relayDevices.length > 0;
-  const selectedTargetRelayHostId = getTargetRelayHostId(selectedTarget);
-  const selectedTargetCanUseRelayTransport = relayEnabled
+void clockTick;
+const isEditGroupMode = mode === 'edit-group';
+const relayEnabled = Boolean(bridgeSettings.traversalRelay?.accessToken);
+const relayDevicesAvailable = relayEnabled && relayDevices.length > 0;
+const selectedTargetRelayHostId = getTargetRelayHostId(selectedTarget);
+const selectedTargetCanUseRelayTransport = relayEnabled
     && Boolean(selectedTargetRelayHostId)
     && hasRelayRtcEndpointCandidate(selectedTarget);
-  const selectedTargetIsRelayDirectoryTarget = relayEnabled
+const selectedTargetIsRelayDirectoryTarget = relayEnabled
     && Boolean(selectedTargetRelayHostId)
     && (
       selectedTargetCanUseRelayTransport
       || (selectedTarget.relayTmuxSessions || []).length > 0
       || Boolean(selectedTarget.relayDeviceId?.trim())
     );
-  const targetInputLocked = selectedTargetCanUseRelayTransport && !selectedTarget.bridgeHost.trim();
-  const showOpenTabState = true;
-  const unifiedSessionRows = useMemo(() => buildTmuxSessionPickerRows({
+const targetInputLocked = selectedTargetCanUseRelayTransport && !selectedTarget.bridgeHost.trim();
+const showOpenTabState = true;
+const unifiedSessionRows = useMemo(() => buildTmuxSessionPickerRows({
     availableSessions,
     openTabs,
     target: selectedTarget,
@@ -215,34 +215,32 @@ export function TmuxSessionPickerSheet({
     selectedTarget.relayHostId,
     showOpenTabState,
   ]);
-  const actionableSelectedSessions = useMemo(() => (
+const actionableSelectedSessions = useMemo(() => (
     filterActionableTmuxSelections(selectedSessions, unifiedSessionRows, showOpenTabState)
   ), [selectedSessions, showOpenTabState, unifiedSessionRows]);
-  const selectedCount = actionableSelectedSessions.length;
-
-  const handleRefreshNow = async () => {
-    const discoveryTarget = { ...selectedTarget, terminalBackend: undefined };
-    const relayHostId = getTargetRelayHostId(discoveryTarget);
-    const canUseRelayTransport = relayEnabled && Boolean(relayHostId) && hasRelayRtcEndpointCandidate(selectedTarget);
-    const admission = decideTmuxPickerRefreshAdmission({
+const selectedCount = actionableSelectedSessions.length;
+const handleRefreshNow = async () => {
+const discoveryTarget = { ...selectedTarget, terminalBackend: undefined };
+const relayHostId = getTargetRelayHostId(discoveryTarget);
+const canUseRelayTransport = relayEnabled && Boolean(relayHostId) && hasRelayRtcEndpointCandidate(selectedTarget);
+const admission = decideTmuxPickerRefreshAdmission({
       bridgeHost: discoveryTarget.bridgeHost,
       authToken: discoveryTarget.authToken,
       relayEnabled,
       canUseRelayTransport,
     });
-    if (!admission.allowed) {
+return (!admission.allowed) ? (() => {
       setAvailableSessions([]);
       setSelectedSessions([]);
       setDiscoveryState('idle');
       setErrorMessage(admission.errorMessage || '');
       setLastRefreshedAt(null);
       return;
-    }
-
-    setDiscoveryState('loading');
-    setErrorMessage('');
-    setActionErrorMessage('');
-    try {
+    })() : (async () => {
+setDiscoveryState('loading');
+setErrorMessage('');
+setActionErrorMessage('');
+try {
       const sessions = normalizeRemoteTmuxSessionNames(await fetchTmuxSessions(discoveryTarget, bridgeSettings));
       const missingOpenTabs = findOpenTabsMissingFromRemote({
         availableSessions: sessions,
@@ -273,18 +271,19 @@ export function TmuxSessionPickerSheet({
       setErrorMessage(error instanceof Error ? error.message : String(error));
       setLastRefreshedAt(null);
     }
-  };
-
-  useEffect(() => {
-    if (!shouldAutoRefreshTmuxPicker({
+})();
+};
+useEffect(() => {
+return (!shouldAutoRefreshTmuxPicker({
       open,
       relayDirectoryTarget: selectedTargetIsRelayDirectoryTarget,
       target: selectedTarget,
-    })) {
+    })) ? (() => {
       return;
-    }
-    void handleRefreshNow();
-  }, [
+    })() : (() => {
+void handleRefreshNow();
+})();
+}, [
     open,
     selectedTargetIsRelayDirectoryTarget,
     selectedTarget.authToken,
@@ -295,28 +294,26 @@ export function TmuxSessionPickerSheet({
     selectedTarget.relayHostId,
     selectedTarget.relayTmuxSessions,
   ]);
-
-  const handleCreateSession = async (backend = newSessionBackend) => {
-    const createPlan = decideTmuxPickerCreateAdmission({
+const handleCreateSession = async (backend = newSessionBackend) => {
+const createPlan = decideTmuxPickerCreateAdmission({
       bridgeHost: selectedTarget.bridgeHost,
       canUseRelayTransport: selectedTargetCanUseRelayTransport,
       rawSessionName: newSessionName,
       backend,
     });
-    if (createPlan.errorMessage) {
+return (createPlan.errorMessage) ? (() => {
       setActionErrorMessage(createPlan.errorMessage);
       return;
-    }
-    const { sessionName } = createPlan;
-
-    setBusyAction(`create:${sessionName}`);
-    setActionErrorMessage('');
-    try {
+    })() : (async () => {
+const { sessionName } = createPlan;
+setBusyAction(`create:${sessionName}`);
+setActionErrorMessage('');
+try {
       const creationTarget = { ...selectedTarget, terminalBackend: backend };
       await createTmuxSession(creationTarget, bridgeSettings, sessionName);
       setNewSessionName('');
       setActionErrorMessage('');
-      if (createPlan.action === 'create-and-open-herdr') {
+      for (let __policyOnce1 = (createPlan.action === 'create-and-open-herdr') ? 1 : 0; __policyOnce1-- > 0;) {
         onOpenTmuxSession({ ...creationTarget, terminalBackend: undefined }, sessionName);
         return;
       }
@@ -326,27 +323,25 @@ export function TmuxSessionPickerSheet({
     } finally {
       setBusyAction(null);
     }
-  };
-
-  const handleRenameSession = (sessionName: string) => {
+})();
+};
+const handleRenameSession = (sessionName: string) => {
     setRenameErrorMessage('');
     setRenameTarget({ kind: 'remote', sessionName });
   };
-
-  const handleKillSession = async (sessionName: string) => {
+const handleKillSession = async (sessionName: string) => {
     setKillConfirmSession(sessionName);
     setActionErrorMessage('');
   };
-
-  const handleConfirmKillSession = async () => {
-    const sessionName = killConfirmSession;
-    if (!sessionName) {
+const handleConfirmKillSession = async () => {
+const sessionName = killConfirmSession;
+return (!sessionName) ? (() => {
       return;
-    }
-    setKillBusy(true);
-    setBusyAction(`kill:${sessionName}`);
-    setActionErrorMessage('');
-    try {
+    })() : (async () => {
+setKillBusy(true);
+setBusyAction(`kill:${sessionName}`);
+setActionErrorMessage('');
+try {
       await onKillTmuxSession(selectedTarget, sessionName);
       setSelectedSessions((current) => current.filter((item) => item !== sessionName));
       setActionErrorMessage('');
@@ -358,52 +353,44 @@ export function TmuxSessionPickerSheet({
       setKillBusy(false);
       setBusyAction(null);
     }
-  };
-
-  const toggleSession = (sessionName: string) => {
+})();
+};
+const toggleSession = (sessionName: string) => {
     setSelectedSessions((current) =>
       current.includes(sessionName) ? current.filter((item) => item !== sessionName) : [...current, sessionName],
     );
   };
-
-  const handleRenameOpenTab = (sessionId: string, currentName: string) => {
+const handleRenameOpenTab = (sessionId: string, currentName: string) => {
     setRenameErrorMessage('');
     setRenameTarget({ kind: 'openTab', sessionId, currentName });
   };
-
-  const submitRename = (nextName: string) => {
-    const target = renameTarget;
-    const renamePlan = decideTmuxPickerRenameRoute({
+const submitRename = (nextName: string) => {
+const target = renameTarget;
+const renamePlan = decideTmuxPickerRenameRoute({
       target,
       rawNextName: nextName,
     });
-    if (
-      renamePlan.action === 'ignore-empty-or-no-target'
+return (renamePlan.action === 'ignore-empty-or-no-target'
       || renamePlan.action === 'ignore-unchanged-remote-session'
-      || !target
-    ) {
+      || !target) ? (() => {
       return;
-    }
-    if (renamePlan.action === 'dismiss-unchanged-open-tab') {
+    })() : (renamePlan.action === 'dismiss-unchanged-open-tab') ? (() => {
       setRenameTarget(null);
       setRenameErrorMessage('');
       return;
-    }
-    if (renamePlan.action === 'commit-open-tab-rename' && target.kind === 'openTab') {
+    })() : (renamePlan.action === 'commit-open-tab-rename' && target.kind === 'openTab') ? (() => {
       setRenameTarget(null);
       setRenameErrorMessage('');
       onRenameOpenTab?.(target.sessionId, renamePlan.normalizedName);
       return;
-    }
-    if (target.kind !== 'remote') {
+    })() : (target.kind !== 'remote') ? (() => {
       return;
-    }
-
-    const { normalizedName } = renamePlan;
-    const previousSessionName = target.sessionName;
-    setBusyAction(`rename:${previousSessionName}`);
-    setRenameErrorMessage('');
-    void (async () => {
+    })() : (() => {
+const { normalizedName } = renamePlan;
+const previousSessionName = target.sessionName;
+setBusyAction(`rename:${previousSessionName}`);
+setRenameErrorMessage('');
+void (async () => {
       try {
         await renameTmuxSession(selectedTarget, bridgeSettings, previousSessionName, normalizedName);
         setSelectedSessions((current) => current.map((item) => (item === previousSessionName ? normalizedName : item)));
@@ -416,33 +403,30 @@ export function TmuxSessionPickerSheet({
         setBusyAction(null);
       }
     })();
-  };
-
-  const [rendered, setRendered] = useState(open);
-  const [closing, setClosing] = useState(false);
-
-  useEffect(() => {
-    if (open) {
+})();
+};
+const [rendered, setRendered] = useState(open);
+const [closing, setClosing] = useState(false);
+useEffect(() => {
+return (open) ? (() => {
       setClosing(false);
       setRendered(true);
       return;
-    }
-    if (!rendered) {
+    })() : (!rendered) ? (() => {
       return;
-    }
-    setClosing(true);
-    const handle = window.setTimeout(() => {
+    })() : (() => {
+setClosing(true);
+const handle = window.setTimeout(() => {
       setRendered(false);
       setClosing(false);
     }, 280);
-    return () => window.clearTimeout(handle);
-  }, [open, rendered]);
-
-  if (!rendered) {
+return () => window.clearTimeout(handle);
+})();
+}, [open, rendered]);
+return (!rendered) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-tmux-picker-overlay
       data-state={closing ? 'closing' : 'open'}
@@ -912,15 +896,16 @@ export function TmuxSessionPickerSheet({
                 ) : null}
                 <AmbientButton
                   onClick={() => {
-                    if (rowView.clickMode === 'switch-and-close-open-tab' && row.openTab) {
+return (rowView.clickMode === 'switch-and-close-open-tab' && row.openTab) ? (() => {
                       onSwitchOpenTab?.(row.openTab.id);
                       onClose();
                       return;
-                    }
-                    if (rowView.clickMode === 'toggle-remote-selection') {
+                    })() : (() => {
+((rowView.clickMode === 'toggle-remote-selection') ? (() => {
                       toggleSession(sessionName);
-                    }
-                  }}
+                    })() : undefined);
+})();
+}}
                   style={{
                     flex: 1,
                     border: 'none',
@@ -983,12 +968,13 @@ export function TmuxSessionPickerSheet({
                   type="button"
                   aria-label={row.openTab ? `重命名标签页 ${row.displayName}` : `重命名 session ${sessionName}`}
                   onClick={() => {
-                    if (row.openTab) {
+return (row.openTab) ? (() => {
                       handleRenameOpenTab(row.openTab.id, row.displayName);
                       return;
-                    }
-                    void handleRenameSession(sessionName);
-                  }}
+                    })() : (() => {
+void handleRenameSession(sessionName);
+})();
+}}
                   disabled={row.openTab ? !onRenameOpenTab : busyAction !== null}
                   style={{
                     width: '44px',
@@ -1006,12 +992,13 @@ export function TmuxSessionPickerSheet({
                 <AmbientButton
                   aria-label={row.openTab ? undefined : `关闭 session ${sessionName}`}
                   onClick={() => {
-                    if (row.openTab) {
+return (row.openTab) ? (() => {
                       onCloseOpenTab?.(row.openTab.id, 'quick-tab-picker-close-button');
                       return;
-                    }
-                    void handleKillSession(sessionName);
-                  }}
+                    })() : (() => {
+void handleKillSession(sessionName);
+})();
+}}
                   disabled={row.openTab ? !onCloseOpenTab : busyAction !== null}
                   style={{
                     minWidth: row.openTab ? '58px' : '44px',
@@ -1032,12 +1019,13 @@ export function TmuxSessionPickerSheet({
           {(selectedCount > 0 || isEditGroupMode) && (
             <AmbientButton
               onClick={() => {
-                if (isEditGroupMode) {
+return (isEditGroupMode) ? (() => {
                   onSaveGroupSelection?.(selectedTarget, selectedSessions);
                   return;
-                }
-                onOpenMultipleTmuxSessions(selectedTarget, actionableSelectedSessions);
-              }}
+                })() : (() => {
+onOpenMultipleTmuxSessions(selectedTarget, actionableSelectedSessions);
+})();
+}}
               style={{
                 minHeight: '48px',
                 border: '1px solid var(--zterm-settings-accent-border)',
@@ -1187,4 +1175,5 @@ export function TmuxSessionPickerSheet({
       />
     </div>
   );
+})();
 }

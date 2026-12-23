@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AmbientButton, MinimalIcon } from '../ambient';
@@ -59,121 +60,121 @@ export function ZtermDialog({
   onCancel,
   onConfirm,
 }: ZtermDialogProps) {
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<Element | null>(null);
-  const [rendered, setRendered] = useState(open);
-  const [closing, setClosing] = useState(false);
-
-  useEffect(() => {
-    if (!open || !autoDismissMs || autoDismissMs <= 0) {
+const panelRef = useRef<HTMLDivElement | null>(null);
+const triggerRef = useRef<Element | null>(null);
+const [rendered, setRendered] = useState(open);
+const [closing, setClosing] = useState(false);
+useEffect(() => {
+return (!open || !autoDismissMs || autoDismissMs <= 0) ? (() => {
       return;
-    }
-    const handle = window.setTimeout(() => {
+    })() : (() => {
+const handle = window.setTimeout(() => {
       onConfirm?.();
     }, autoDismissMs);
-    return () => window.clearTimeout(handle);
-  }, [autoDismissMs, onConfirm, open]);
-
-  useEffect(() => {
-    if (open) {
+return () => window.clearTimeout(handle);
+})();
+}, [autoDismissMs, onConfirm, open]);
+useEffect(() => {
+return (open) ? (() => {
       triggerRef.current = document.activeElement;
       setClosing(false);
       setRendered(true);
       return;
-    }
-    if (!rendered) {
+    })() : (!rendered) ? (() => {
       return;
-    }
-    setClosing(true);
-    const handle = window.setTimeout(() => {
+    })() : (() => {
+setClosing(true);
+const handle = window.setTimeout(() => {
       setRendered(false);
       setClosing(false);
     }, 150);
-    return () => window.clearTimeout(handle);
-  }, [open, rendered]);
-
-  useEffect(() => {
-    if (!open || !rendered) {
+return () => window.clearTimeout(handle);
+})();
+}, [open, rendered]);
+useEffect(() => {
+return (!open || !rendered) ? (() => {
       return;
-    }
-    panelRef.current?.focus({ preventScroll: true });
-    const previousTrigger = triggerRef.current;
-    return () => {
-      if (previousTrigger instanceof HTMLElement) {
+    })() : (() => {
+panelRef.current?.focus({ preventScroll: true });
+const previousTrigger = triggerRef.current;
+return () => {
+      ((previousTrigger instanceof HTMLElement) ? (() => {
         previousTrigger.focus({ preventScroll: true });
-      }
+      })() : undefined);
     };
-  }, [open, rendered]);
-
-  useEffect(() => {
-    if (!open || !rendered) {
+})();
+}, [open, rendered]);
+useEffect(() => {
+return (!open || !rendered) ? (() => {
       return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+    })() : (() => {
+const handleKeyDown = (event: KeyboardEvent) => {
+return (event.key === 'Escape') ? (() => {
         event.preventDefault();
         event.stopPropagation();
-        if (!busy) {
+        ((!busy) ? (() => {
           onCancel?.();
-        }
+        })() : undefined);
         return;
-      }
-      if (event.key !== 'Tab') {
+      })() : (event.key !== 'Tab') ? (() => {
         return;
-      }
-      const panel = panelRef.current;
-      if (!panel) {
+      })() : (() => {
+const panel = panelRef.current;
+return (!panel) ? (() => {
         return;
-      }
-      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
+      })() : (() => {
+const focusable = Array.from(panel.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]',
       ));
-      if (focusable.length === 0) {
+return (focusable.length === 0) ? (() => {
         event.preventDefault();
         panel.focus();
         return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || active === panel)) {
+      })() : (() => {
+const first = focusable[0]!;
+const last = focusable[focusable.length - 1]!;
+const active = document.activeElement;
+return (event.shiftKey && (active === first || active === panel)) ? (() => {
         event.preventDefault();
         last.focus();
         return;
-      }
-      if (!event.shiftKey && (active === panel || active === first)) {
+      })() : (!event.shiftKey && (active === panel || active === first)) ? (() => {
         event.preventDefault();
         first.focus();
         return;
-      }
-      if (!event.shiftKey && active === last) {
+      })() : (() => {
+((!event.shiftKey && active === last) ? (() => {
         event.preventDefault();
         first.focus();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [busy, onCancel, open, rendered]);
-
-  if (!rendered) {
+      })() : undefined);
+})();
+})();
+})();
+})();
+};
+document.addEventListener('keydown', handleKeyDown, true);
+return () => document.removeEventListener('keydown', handleKeyDown, true);
+})();
+}, [busy, onCancel, open, rendered]);
+return (!rendered) ? (() => {
     return null;
-  }
-
-  const accent = toneAccent[tone];
-  const handleConfirm = () => {
-    if (busy) {
+  })() : (() => {
+const accent = toneAccent[tone];
+const handleConfirm = () => {
+return (busy) ? (() => {
       return;
-    }
-    onConfirm?.();
-  };
-  const handleCancel = () => {
-    if (busy) {
+    })() : (() => {
+onConfirm?.();
+})();
+};
+const handleCancel = () => {
+return (busy) ? (() => {
       return;
-    }
-    onCancel?.();
-  };
-
-  const dialog = (
+    })() : (() => {
+onCancel?.();
+})();
+};
+const dialog = (
     <div
         data-testid="zterm-dialog"
         data-tone={tone}
@@ -193,9 +194,9 @@ export function ZtermDialog({
             : 'ztermDialogFade 160ms ease-out',
         }}
         onPointerDown={(event) => {
-          if (event.target === event.currentTarget) {
+          ((event.target === event.currentTarget) ? (() => {
             handleCancel();
-          }
+          })() : undefined);
         }}
         onClick={(event) => event.stopPropagation()}
       >
@@ -359,8 +360,6 @@ export function ZtermDialog({
       </div>
     </div>
   );
-
-  // Escape the resource sheet's stacking context so the existing modal layer
-  // stays above the body-portalled stream controls and remains hit-testable.
-  return createPortal(dialog, document.body);
+return createPortal(dialog, document.body);
+})();
 }

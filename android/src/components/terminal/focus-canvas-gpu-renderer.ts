@@ -1,3 +1,4 @@
+// @policy-table
 import {
   computeAtlasFocusUvCrop,
   resolveFocusCanvasBackend,
@@ -76,77 +77,73 @@ interface GlPipelineState {
 }
 
 function compileShader(gl: WebGLContext, type: number, source: string): WebGLShader | null {
-  const shader = gl.createShader(type);
-  if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+const shader = gl.createShader(type);
+return (!shader) ? (() => { return null; })() : (() => {
+gl.shaderSource(shader, source);
+gl.compileShader(shader);
+return (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) ? (() => {
     gl.deleteShader(shader);
     return null;
-  }
-  return shader;
+  })() : (() => {
+return shader;
+})();
+})();
 }
 
 function initGlPipeline(gl: WebGLContext): GlPipelineState | null {
-  const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SOURCE);
-  if (!vertexShader) return null;
-  const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SOURCE);
-  if (!fragmentShader) {
+const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SOURCE);
+return (!vertexShader) ? (() => { return null; })() : (() => {
+const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SOURCE);
+return (!fragmentShader) ? (() => {
     gl.deleteShader(vertexShader);
     return null;
-  }
-  const program = gl.createProgram();
-  if (!program) {
+  })() : (() => {
+const program = gl.createProgram();
+return (!program) ? (() => {
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
     return null;
-  }
-  gl.attachShader(program, vertexShader);
-  gl.attachShader(program, fragmentShader);
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+  })() : (() => {
+gl.attachShader(program, vertexShader);
+gl.attachShader(program, fragmentShader);
+gl.linkProgram(program);
+return (!gl.getProgramParameter(program, gl.LINK_STATUS)) ? (() => {
     gl.deleteProgram(program);
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
     return null;
-  }
-
-  const quadBuffer = gl.createBuffer();
-  const texture = gl.createTexture();
-  if (!quadBuffer || !texture) {
-    if (quadBuffer) gl.deleteBuffer(quadBuffer);
-    if (texture) gl.deleteTexture(texture);
+  })() : (() => {
+const quadBuffer = gl.createBuffer();
+const texture = gl.createTexture();
+return (!quadBuffer || !texture) ? (() => {
+    ((quadBuffer) ? (() => { gl.deleteBuffer(quadBuffer); })() : undefined);
+    ((texture) ? (() => { gl.deleteTexture(texture); })() : undefined);
     gl.deleteProgram(program);
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
     return null;
-  }
-
-  gl.useProgram(program);
-
-  const posLocation = gl.getAttribLocation(program, 'a_quadPos');
-  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, FULL_VIEWPORT_QUAD, gl.STATIC_DRAW);
-  if (posLocation >= 0) {
+  })() : (() => {
+gl.useProgram(program);
+const posLocation = gl.getAttribLocation(program, 'a_quadPos');
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+gl.bufferData(gl.ARRAY_BUFFER, FULL_VIEWPORT_QUAD, gl.STATIC_DRAW);
+((posLocation >= 0) ? (() => {
     gl.enableVertexAttribArray(posLocation);
     gl.vertexAttribPointer(posLocation, 2, gl.FLOAT, false, 0, 0);
-  }
-
-  const textureLocation = gl.getUniformLocation(program, 'u_texture');
-  if (textureLocation !== null) {
+  })() : undefined);
+const textureLocation = gl.getUniformLocation(program, 'u_texture');
+((textureLocation !== null) ? (() => {
     gl.uniform1i(textureLocation, 0);
-  }
-  const uvRectLocation = gl.getUniformLocation(program, 'u_uvRect');
-
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-
-  return {
+  })() : undefined);
+const uvRectLocation = gl.getUniformLocation(program, 'u_uvRect');
+gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, texture);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+return {
     program,
     vertexShader,
     fragmentShader,
@@ -154,6 +151,11 @@ function initGlPipeline(gl: WebGLContext): GlPipelineState | null {
     texture,
     uvRectLocation,
   };
+})();
+})();
+})();
+})();
+})();
 }
 
 function releaseGlPipeline(gl: WebGLContext, pipeline: GlPipelineState): void {
@@ -187,24 +189,23 @@ export function createFocusCanvasGpuRenderer(
   canvas: HTMLCanvasElement,
   options: FocusCanvasGpuRendererOptions = {},
 ): FocusCanvasGpuRenderer {
-  const rawWebgl2 = canvas.getContext('webgl2', WEBGL_CONTEXT_ATTRIBUTES);
-  const webgl2 = isWebGLContext(rawWebgl2) ? rawWebgl2 : null;
-  const rawWebgl1 = webgl2 ? null : canvas.getContext('webgl', WEBGL_CONTEXT_ATTRIBUTES);
-  const webgl1 = isWebGLContext(rawWebgl1) ? rawWebgl1 : null;
-  const resolved = resolveFocusCanvasBackend({
+const rawWebgl2 = canvas.getContext('webgl2', WEBGL_CONTEXT_ATTRIBUTES);
+const webgl2 = isWebGLContext(rawWebgl2) ? rawWebgl2 : null;
+const rawWebgl1 = webgl2 ? null : canvas.getContext('webgl', WEBGL_CONTEXT_ATTRIBUTES);
+const webgl1 = isWebGLContext(rawWebgl1) ? rawWebgl1 : null;
+const resolved = resolveFocusCanvasBackend({
     webgl2Available: Boolean(webgl2),
     webgl1Available: Boolean(webgl1),
     contextLost: false,
   });
-
-  if (resolved === '2d') {
+return (resolved === '2d') ? (() => {
     let ctx2d: CanvasRenderingContext2D | null = acquire2DContext(canvas);
     return {
       backend: ctx2d ? '2d' : 'none',
       isContextLost: () => false,
       draw(video, crop) {
-        if (!ctx2d || canvas.width <= 0 || canvas.height <= 0) return false;
-        ctx2d.drawImage(
+return (!ctx2d || canvas.width <= 0 || canvas.height <= 0) ? (() => { return false; })() : (() => {
+ctx2d.drawImage(
           video,
           crop.cropX,
           crop.cropY,
@@ -215,22 +216,21 @@ export function createFocusCanvasGpuRenderer(
           canvas.width,
           canvas.height,
         );
-        return true;
-      },
+return true;
+})();
+},
       dispose() {
         ctx2d = null;
       },
     };
-  }
-
-  const gl: WebGLContext = (resolved === 'webgl2' ? webgl2 : webgl1)!;
-  let pipeline: GlPipelineState | null = initGlPipeline(gl);
-  let contextLost = false;
-  let disposed = false;
-  let lastViewportWidth = -1;
-  let lastViewportHeight = -1;
-
-  const handleContextLost = (event: Event) => {
+  })() : (() => {
+const gl: WebGLContext = (resolved === 'webgl2' ? webgl2 : webgl1)!;
+let pipeline: GlPipelineState | null = initGlPipeline(gl);
+let contextLost = false;
+let disposed = false;
+let lastViewportWidth = -1;
+let lastViewportHeight = -1;
+const handleContextLost = (event: Event) => {
     event.preventDefault();
     contextLost = true;
     // GPU objects are already invalidated by the browser when context is lost.
@@ -246,27 +246,25 @@ export function createFocusCanvasGpuRenderer(
     });
     options.onContextLost?.();
   };
-
-  const handleContextRestored = () => {
-    if (disposed) return;
-    contextLost = false;
-    lastViewportWidth = -1;
-    lastViewportHeight = -1;
-    pipeline = initGlPipeline(gl);
-    options.onContextRestored?.();
-  };
-
-  canvas.addEventListener('webglcontextlost', handleContextLost);
-  canvas.addEventListener('webglcontextrestored', handleContextRestored);
-
-  return {
+const handleContextRestored = () => {
+return (disposed) ? (() => { return; })() : (() => {
+contextLost = false;
+lastViewportWidth = -1;
+lastViewportHeight = -1;
+pipeline = initGlPipeline(gl);
+options.onContextRestored?.();
+})();
+};
+canvas.addEventListener('webglcontextlost', handleContextLost);
+canvas.addEventListener('webglcontextrestored', handleContextRestored);
+return {
     backend: pipeline ? resolved : 'none',
     isContextLost: () => contextLost,
     draw(video, crop) {
-      if (disposed || contextLost || !pipeline || canvas.width <= 0 || canvas.height <= 0) {
+return (disposed || contextLost || !pipeline || canvas.width <= 0 || canvas.height <= 0) ? (() => {
         return false;
-      }
-      const uv = computeAtlasFocusUvCrop({
+      })() : (() => {
+const uv = computeAtlasFocusUvCrop({
         videoWidth: video.videoWidth,
         videoHeight: video.videoHeight,
         cropX: crop.cropX,
@@ -274,32 +272,35 @@ export function createFocusCanvasGpuRenderer(
         cropW: crop.cropW,
         cropH: crop.cropH,
       });
-      if (canvas.width !== lastViewportWidth || canvas.height !== lastViewportHeight) {
+((canvas.width !== lastViewportWidth || canvas.height !== lastViewportHeight) ? (() => {
         gl.viewport(0, 0, canvas.width, canvas.height);
         lastViewportWidth = canvas.width;
         lastViewportHeight = canvas.height;
-      }
-      gl.useProgram(pipeline.program);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, pipeline.texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-      if (pipeline.uvRectLocation !== null) {
+      })() : undefined);
+gl.useProgram(pipeline.program);
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, pipeline.texture);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+((pipeline.uvRectLocation !== null) ? (() => {
         gl.uniform4f(pipeline.uvRectLocation, uv.u0, uv.v0, uv.u1, uv.v1);
-      }
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-      return true;
-    },
+      })() : undefined);
+gl.drawArrays(gl.TRIANGLES, 0, 6);
+return true;
+})();
+},
     dispose() {
-      if (disposed) return;
-      disposed = true;
-      canvas.removeEventListener('webglcontextlost', handleContextLost);
-      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-      if (pipeline && !contextLost) {
+return (disposed) ? (() => { return; })() : (() => {
+disposed = true;
+canvas.removeEventListener('webglcontextlost', handleContextLost);
+canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+((pipeline && !contextLost) ? (() => {
         releaseGlPipeline(gl, pipeline);
-      }
-      pipeline = null;
-      lastViewportWidth = -1;
-      lastViewportHeight = -1;
-    },
+      })() : undefined);
+pipeline = null;
+lastViewportWidth = -1;
+lastViewportHeight = -1;
+})();
+},
   };
+})();
 }

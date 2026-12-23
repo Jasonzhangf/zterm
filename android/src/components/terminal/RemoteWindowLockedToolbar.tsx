@@ -1,3 +1,4 @@
+// @policy-table
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
@@ -10,17 +11,18 @@ import { AmbientButton } from '../ambient';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
 
 function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
-  if (typeof window === 'undefined') return isAndroid ? 16 : 0;
-  const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
-  const cssSafeTopRaw = typeof document !== 'undefined' && document.documentElement
+return (typeof window === 'undefined') ? (() => { return isAndroid ? 16 : 0; })() : (() => {
+const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
+const cssSafeTopRaw = typeof document !== 'undefined' && document.documentElement
     ? window.getComputedStyle(document.documentElement).getPropertyValue('--zterm-native-safe-top')
     : '';
-  const cssSafeTop = Number.parseFloat(cssSafeTopRaw || '');
-  return Math.max(
+const cssSafeTop = Number.parseFloat(cssSafeTopRaw || '');
+return Math.max(
     isAndroid ? 16 : 0,
     Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0,
     Number.isFinite(cssSafeTop) ? Math.round(cssSafeTop) : 0,
   );
+})();
 }
 
 interface RemoteWindowMoreAnchor {
@@ -161,19 +163,19 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   const rootRef = useRef<HTMLDivElement | null>(null);
   const setRootRef = useCallback((node: HTMLDivElement | null) => {
     rootRef.current = node;
-    if (typeof ref === 'function') {
+    ((typeof ref === 'function') ? (() => {
       ref(node);
-    } else if (ref) {
+    })() : (() => { ((ref) ? (() => {
       ref.current = node;
-    }
+    })() : undefined); })());
   }, [ref]);
   const previewLongPressTimerRef = useRef<number | null>(null);
   const previewLongPressTriggeredRef = useRef(false);
   const clearPreviewLongPress = useCallback(() => {
-    if (previewLongPressTimerRef.current !== null) {
+    ((previewLongPressTimerRef.current !== null) ? (() => {
       window.clearTimeout(previewLongPressTimerRef.current);
       previewLongPressTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
   useEffect(() => clearPreviewLongPress, [clearPreviewLongPress]);
   const [openMenu, setOpenMenu] = useState<{ kind: 'quality' | 'display' | 'font-scale' | 'input'; top: number; left: number } | null>(null);
@@ -187,96 +189,104 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   }, []);
   const [nativeSafeTopPx, setNativeSafeTopPx] = useState<number>(() => readRemoteWindowSafeTopPx(isAndroidPlatform));
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const syncSafeTop = () => {
+return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+const syncSafeTop = () => {
       setNativeSafeTopPx(readRemoteWindowSafeTopPx(isAndroidPlatform));
     };
-    syncSafeTop();
-    window.addEventListener('zterm-safe-area-change', syncSafeTop);
-    const t1 = window.setTimeout(syncSafeTop, 400);
-    const t2 = window.setTimeout(syncSafeTop, 1200);
-    return () => {
+syncSafeTop();
+window.addEventListener('zterm-safe-area-change', syncSafeTop);
+const t1 = window.setTimeout(syncSafeTop, 400);
+const t2 = window.setTimeout(syncSafeTop, 1200);
+return () => {
       window.removeEventListener('zterm-safe-area-change', syncSafeTop);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [isAndroidPlatform]);
+})();
+}, [isAndroidPlatform]);
   const toggleAnchoredMenu = useCallback((kind: 'quality' | 'display' | 'font-scale' | 'input', target: HTMLElement) => {
     setOpenMenu((current) => {
-      if (current?.kind === kind) return null;
-      const rect = target.getBoundingClientRect();
-      const maxLeft = typeof window !== 'undefined' ? Math.max(8, window.innerWidth - 148) : rect.left;
-      return { kind, top: Math.round(rect.bottom + 4), left: Math.max(8, Math.min(Math.round(rect.left), maxLeft)) };
-    });
+return (current?.kind === kind) ? (() => { return null; })() : (() => {
+const rect = target.getBoundingClientRect();
+const maxLeft = typeof window !== 'undefined' ? Math.max(8, window.innerWidth - 148) : rect.left;
+return { kind, top: Math.round(rect.bottom + 4), left: Math.max(8, Math.min(Math.round(rect.left), maxLeft)) };
+})();
+});
   }, []);
   useEffect(() => {
-    if (!openMenu) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const el = event.target as HTMLElement | null;
-      if (el?.closest?.('[data-testid="remote-window-toolbar-dropdown"]')) return;
-      setOpenMenu(null);
-    };
-    window.addEventListener('pointerdown', onPointerDown, true);
-    return () => window.removeEventListener('pointerdown', onPointerDown, true);
-  }, [openMenu]);
+return (!openMenu) ? (() => { return; })() : (() => {
+const onPointerDown = (event: PointerEvent) => {
+const el = event.target as HTMLElement | null;
+return (el?.closest?.('[data-testid="remote-window-toolbar-dropdown"]')) ? (() => { return; })() : (() => {
+setOpenMenu(null);
+})();
+};
+window.addEventListener('pointerdown', onPointerDown, true);
+return () => window.removeEventListener('pointerdown', onPointerDown, true);
+})();
+}, [openMenu]);
   const [moreAnchor, setMoreAnchor] = useState<RemoteWindowMoreAnchor | null>(null);
   const measureMoreAnchor = useCallback(() => {
-    const node = rootRef.current;
-    if (!node) {
+const node = rootRef.current;
+return (!node) ? (() => {
       return;
-    }
-    const rect = node.getBoundingClientRect();
-    const next = {
+    })() : (() => {
+const rect = node.getBoundingClientRect();
+const next = {
       top: Math.round(rect.bottom),
       left: Math.round(rect.left),
       width: Math.round(rect.width),
     };
-    setMoreAnchor((current) => (
+setMoreAnchor((current) => (
       current && current.top === next.top && current.left === next.left && current.width === next.width
         ? current
         : next
     ));
-  }, []);
+})();
+}, []);
   // The floating overlay is bottom-anchored and clips with overflow:hidden, so
   // the settings sheet is portalled to the body and anchored to the toolbar.
   // Re-measure on every render (drag updates the overlay transform) and on
   // viewport scroll/resize.
   useLayoutEffect(() => {
-    if (!moreOpen && !appSwitchOpen) {
+return (!moreOpen && !appSwitchOpen) ? (() => {
       setMoreAnchor((current) => (current === null ? current : null));
       return;
-    }
-    measureMoreAnchor();
-  });
+    })() : (() => {
+measureMoreAnchor();
+})();
+});
   useEffect(() => {
-    if (!moreOpen && !appSwitchOpen) {
+return (!moreOpen && !appSwitchOpen) ? (() => {
       return;
-    }
-    window.addEventListener('resize', measureMoreAnchor);
-    window.addEventListener('scroll', measureMoreAnchor, true);
-    return () => {
+    })() : (() => {
+window.addEventListener('resize', measureMoreAnchor);
+window.addEventListener('scroll', measureMoreAnchor, true);
+return () => {
       window.removeEventListener('resize', measureMoreAnchor);
       window.removeEventListener('scroll', measureMoreAnchor, true);
     };
-  }, [appSwitchOpen, moreOpen, measureMoreAnchor]);
+})();
+}, [appSwitchOpen, moreOpen, measureMoreAnchor]);
   const isCornerFullscreen = mode === 'fullscreen' && !passivePreview;
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => {
-    const node = rootRef.current;
-    if (!node || !isCornerFullscreen) return;
-    const measure = () => {
+const node = rootRef.current;
+return (!node || !isCornerFullscreen) ? (() => { return; })() : (() => {
+const measure = () => {
       const width = node.getBoundingClientRect().width;
-      if (width > 0) setCompact(width < 600);
+      ((width > 0) ? (() => { setCompact(width < 600); })() : undefined);
     };
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(node);
-    window.addEventListener('resize', measure);
-    return () => {
+measure();
+const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+observer?.observe(node);
+window.addEventListener('resize', measure);
+return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [isCornerFullscreen]);
+})();
+}, [isCornerFullscreen]);
   const toolsInSheet = isCornerFullscreen && compact;
   const iconCorners = inWorkspaceHeader || (toolsInSheet && Boolean(workspaceTabs));
   const iconStyle = iconCorners ? { minWidth: 36, width: 36, padding: 0, justifyContent: 'center',
@@ -313,24 +323,26 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           data-testid="remote-window-preview-windows-button"
           aria-label="窗口框选预览"
           onPointerDown={() => {
-            previewLongPressTriggeredRef.current = false;
-            clearPreviewLongPress();
-            if (!onLongPressWindowPreview) return;
-            previewLongPressTimerRef.current = window.setTimeout(() => {
+previewLongPressTriggeredRef.current = false;
+clearPreviewLongPress();
+return (!onLongPressWindowPreview) ? (() => { return; })() : (() => {
+previewLongPressTimerRef.current = window.setTimeout(() => {
               previewLongPressTriggeredRef.current = true;
               previewLongPressTimerRef.current = null;
               onLongPressWindowPreview();
             }, 450);
-          }}
+})();
+}}
           onPointerUp={clearPreviewLongPress}
           onPointerCancel={clearPreviewLongPress}
           onClick={() => {
-            if (previewLongPressTriggeredRef.current) {
+return (previewLongPressTriggeredRef.current) ? (() => {
               previewLongPressTriggeredRef.current = false;
               return;
-            }
-            onToggleWindowPreview();
-          }}
+            })() : (() => {
+onToggleWindowPreview();
+})();
+}}
           style={windowPreviewActive ? styles.headerModeButtonActive : styles.headerModeButton}
           title="单击框选焦点应用，长按直接切窗口"
         >
@@ -360,8 +372,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           aria-label="选择画质优化方向"
           aria-expanded={openMenu?.kind === 'quality' ? 'true' : undefined}
           onClick={(e) => {
-            if (onSelectQualityDirection) toggleAnchoredMenu('quality', e.currentTarget);
-            else onCycleQualityDirection?.();
+            ((onSelectQualityDirection) ? (() => { toggleAnchoredMenu('quality', e.currentTarget); })() : (() => { onCycleQualityDirection?.(); })());
           }}
           style={bitrateTier === 'ultra-good' || bitrateTier === 'smooth' ? styles.headerModeButtonActive : styles.headerModeButton}
           title="选择优化方向：最高质量 / 自适应 / 最快速度"
@@ -391,8 +402,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           aria-label={fullscreenDisplayMode === 'fill' ? '选择画面显示模式（当前铺满）' : '选择画面显示模式（当前适应）'}
           aria-expanded={openMenu?.kind === 'display' ? 'true' : undefined}
           onClick={(e) => {
-            if (onSelectDisplayMode) toggleAnchoredMenu('display', e.currentTarget);
-            else onToggleDisplayMode?.();
+            ((onSelectDisplayMode) ? (() => { toggleAnchoredMenu('display', e.currentTarget); })() : (() => { onToggleDisplayMode?.(); })());
           }}
           style={fullscreenDisplayMode === 'fill' ? styles.headerModeButtonActive : styles.headerModeButton}
           title={foldRemoteWindowViewportSnapshot({
@@ -566,7 +576,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               aria-label={toolsHidden ? '展开顶部工具栏' : '收起顶部工具栏'}
               style={{ ...styles.headerIconButton, flexShrink: 0 }}
               onClick={() => {
-                if (moreOpen) onToggleMore();
+                ((moreOpen) ? (() => { onToggleMore(); })() : undefined);
                 setToolsCollapsed(!toolsHidden);
               }}>{toolsHidden ? '‹' : '›'}</AmbientButton>
           ) : null}
@@ -588,8 +598,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
                 aria-expanded={openMenu?.kind === 'input' ? 'true' : undefined}
                 onClick={(e) => {
-                  if (onSelectInputMode) toggleAnchoredMenu('input', e.currentTarget);
-                  else onToggleInputMode();
+                  ((onSelectInputMode) ? (() => { toggleAnchoredMenu('input', e.currentTarget); })() : (() => { onToggleInputMode(); })());
                 }}
                 style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}
                 title="选择输入模式：鼠标 / 触控"

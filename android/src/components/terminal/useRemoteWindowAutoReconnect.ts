@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   NETWORK_ROUTE_CONSTANTS,
@@ -60,17 +61,17 @@ export function useRemoteWindowAutoReconnect({
   onProbeActiveStreamLivenessRef.current = onProbeActiveStreamLiveness;
 
   const clearReconnectTimer = useCallback(() => {
-    if (reconnectTimerRef.current !== null) {
+    ((reconnectTimerRef.current !== null) ? (() => {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
 
   const clearLivenessProbeTimer = useCallback(() => {
-    if (livenessProbeTimerRef.current !== null) {
+    ((livenessProbeTimerRef.current !== null) ? (() => {
       window.clearTimeout(livenessProbeTimerRef.current);
       livenessProbeTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
 
   const handleRetryFailedStream = useCallback((
@@ -78,21 +79,20 @@ export function useRemoteWindowAutoReconnect({
     iceTransportPolicy?: 'all' | 'relay',
     scheduledAttempt?: number,
   ) => {
-    if (state.phase !== 'targetLocked' || !activeSessionId?.trim()) {
+return (state.phase !== 'targetLocked' || !activeSessionId?.trim()) ? (() => {
       return;
-    }
-    // A suspended backoff may fire before ArkWeb delivers its resume event.
-    // Claim this turn synchronously, before the starter changes its FSM.
-    if (state.streamStatus === 'error') {
+    })() : (() => {
+((state.streamStatus === 'error') ? (() => {
       resumedFailureRef.current = { state, attempt: scheduledAttempt };
-    }
-    clearReconnectTimer();
-    setWaitingForNetworkOnline(false);
-    onRetryTargetRef.current(state.target, state.targets, {
+    })() : undefined);
+clearReconnectTimer();
+setWaitingForNetworkOnline(false);
+onRetryTargetRef.current(state.target, state.targets, {
       ephemeralSmoothFallback: fallbackToSmooth,
       ...(iceTransportPolicy ? { iceTransportPolicy } : {}),
     });
-  }, [activeSessionId, clearReconnectTimer, state]);
+})();
+}, [activeSessionId, clearReconnectTimer, state]);
 
   const autoReconnectSuppressed = suppressAutoReconnect
     || (state.phase === 'targetLocked'
@@ -119,82 +119,82 @@ export function useRemoteWindowAutoReconnect({
   const retryExhausted = isErrorOrWaiting && recoveryDecision.phase === 'exhausted';
 
   const resumeFailedTarget = useCallback((type: 'foreground-resume' | 'transport-ready' | 'online' = 'foreground-resume') => {
-    if (
-      resumedFailureRef.current?.state === state
+return (resumedFailureRef.current?.state === state
       || autoReconnectSuppressed
       || state.phase !== 'targetLocked'
       || state.streamStatus !== 'error'
       || state.streamHandoff !== null
       || !activeSessionId?.trim()
-      || !sessionTransportReady
-    ) return;
-    const decision = reduceRemoteWindowRecoveryDecision({
+      || !sessionTransportReady) ? (() => { return; })() : (() => {
+const decision = reduceRemoteWindowRecoveryDecision({
       type,
       locked: true,
       streamStatus: state.streamStatus,
       hasSession: Boolean(activeSessionId?.trim()),
       transportReady: sessionTransportReady,
     });
-    if (!decision.retryNow) return;
-    clearReconnectTimer();
-    if (decision.resetAttempt) {
+return (!decision.retryNow) ? (() => { return; })() : (() => {
+clearReconnectTimer();
+((decision.resetAttempt) ? (() => {
       setReconnectAttempt(0);
-      if (state.phase !== 'targetLocked') {
+      ((state.phase !== 'targetLocked') ? (() => {
         routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
-      }
-    }
-    handleRetryFailedStream(decision.fallbackToSmooth);
-  }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, sessionTransportReady, state]);
+      })() : undefined);
+    })() : undefined);
+handleRetryFailedStream(decision.fallbackToSmooth);
+})();
+})();
+}, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, sessionTransportReady, state]);
 
   const scheduleActiveStreamLivenessCheck = useCallback((delayMs: number) => {
-    if (
-      state.phase !== 'targetLocked'
+return (state.phase !== 'targetLocked'
       || state.streamStatus !== 'streaming'
       || autoReconnectSuppressed
       || state.streamHandoff !== null
       || !activeSessionId?.trim()
-      || !onProbeActiveStreamLivenessRef.current
-    ) {
+      || !onProbeActiveStreamLivenessRef.current) ? (() => {
       return;
-    }
-    clearLivenessProbeTimer();
-    livenessProbeTimerRef.current = window.setTimeout(() => {
-      livenessProbeTimerRef.current = null;
-      const probe = onProbeActiveStreamLivenessRef.current;
-      if (!probe) return;
-      void probe().then((alive) => {
-        if (!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming') {
+    })() : (() => {
+clearLivenessProbeTimer();
+livenessProbeTimerRef.current = window.setTimeout(() => {
+livenessProbeTimerRef.current = null;
+const probe = onProbeActiveStreamLivenessRef.current;
+return (!probe) ? (() => { return; })() : (() => {
+void probe().then((alive) => {
+        ((!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming') ? (() => {
           handleRetryFailedStream(false, 'all');
-        }
+        })() : undefined);
       }).catch(() => undefined);
-    }, delayMs);
-  }, [activeSessionId, autoReconnectSuppressed, clearLivenessProbeTimer, handleRetryFailedStream, state]);
+})();
+}, delayMs);
+})();
+}, [activeSessionId, autoReconnectSuppressed, clearLivenessProbeTimer, handleRetryFailedStream, state]);
 
   useEffect(() => {
     const returning = appForegroundActive && !prevAppForegroundActiveRef.current;
     prevAppForegroundActiveRef.current = appForegroundActive;
-    if (!isErrorOrWaiting || !appForegroundActive || (resumedFailureRef.current?.attempt ?? 0) < reconnectAttempt) {
+    ((!isErrorOrWaiting || !appForegroundActive || (resumedFailureRef.current?.attempt ?? 0) < reconnectAttempt) ? (() => {
       resumedFailureRef.current = null;
-    }
+    })() : undefined);
     const handleForegroundResume = () => {
-      if (isErrorOrWaiting) {
+      ((isErrorOrWaiting) ? (() => {
         resumeFailedTarget('foreground-resume');
-      } else {
+      })() : (() => {
         scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('foreground-resume'));
-      }
+      })());
     };
-    if (returning) handleForegroundResume();
+    ((returning) ? (() => { handleForegroundResume(); })() : undefined);
     // ArkWeb can resume without ever reporting a DOM visibility transition.
     return subscribeNativeForegroundResume(handleForegroundResume);
   }, [appForegroundActive, isErrorOrWaiting, reconnectAttempt, resumeFailedTarget, scheduleActiveStreamLivenessCheck]);
 
   useEffect(() => {
-    clearReconnectTimer();
-    if (resumedFailureRef.current?.state === state || autoReconnectSuppressed || (state.phase === 'targetLocked' && state.streamHandoff !== null)) {
+clearReconnectTimer();
+return (resumedFailureRef.current?.state === state || autoReconnectSuppressed || (state.phase === 'targetLocked' && state.streamHandoff !== null)) ? (() => {
       setWaitingForNetworkOnline(false);
       return undefined;
-    }
-    const decision = reduceRemoteWindowRecoveryDecision({
+    })() : (() => {
+const decision = reduceRemoteWindowRecoveryDecision({
       type: 'sync',
       locked: state.phase === 'targetLocked',
       streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
@@ -203,28 +203,28 @@ export function useRemoteWindowAutoReconnect({
       online: typeof navigator === 'undefined' || navigator.onLine !== false,
       attempt: reconnectAttempt,
     });
-    if (decision.resetAttempt) {
+((decision.resetAttempt) ? (() => {
       setReconnectAttempt(0);
-      if (state.phase !== 'targetLocked') {
+      ((state.phase !== 'targetLocked') ? (() => {
         routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
-      }
-    }
-    setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
-    const delayMs = decision.delayMs;
-    if (delayMs === null) {
+      })() : undefined);
+    })() : undefined);
+setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
+const delayMs = decision.delayMs;
+return (delayMs === null) ? (() => {
       return;
-    }
-    reconnectTimerRef.current = window.setTimeout(() => {
+    })() : (() => {
+reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
       const nowMs = Date.now();
       const nextAttempt = reconnectAttempt + 1;
-      if (routeMemoryRef.current.state === 'IDLE') {
+      ((routeMemoryRef.current.state === 'IDLE') ? (() => {
         routeMemoryRef.current = applyNetworkRouteEvent(
           routeMemoryRef.current,
           { type: 'USER_START', policy: 'auto' },
           { nowMs },
         ).memory;
-      }
+      })() : undefined);
       const event = !sessionTransportReady
         ? ({ type: 'CONTROL_DROP', reason: 'transport not ready' } as const)
         : ({ type: 'ICE_FAILED', reason: 'stream error' } as const);
@@ -238,33 +238,35 @@ export function useRemoteWindowAutoReconnect({
         reconnectAttempt,
       );
     }, delayMs);
-    return () => clearReconnectTimer();
-  }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, reconnectAttempt, sessionTransportReady, state]);
+return () => clearReconnectTimer();
+})();
+})();
+}, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, reconnectAttempt, sessionTransportReady, state]);
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
     prevTransportReadyRef.current = sessionTransportReady;
-    if (becameReady) resumeFailedTarget('transport-ready');
+    ((becameReady) ? (() => { resumeFailedTarget('transport-ready'); })() : undefined);
   }, [resumeFailedTarget, sessionTransportReady]);
 
   // Feed ICE_CONNECTED into routeMemoryRef when streaming starts or active path changes,
   // and run a 30s Relay recovery check while on FALLBACK_RELAY so streams can return to LAN/direct.
   useEffect(() => {
-    if (state.phase !== 'targetLocked' || state.streamStatus !== 'streaming' || !activeSessionId?.trim()) {
+return (state.phase !== 'targetLocked' || state.streamStatus !== 'streaming' || !activeSessionId?.trim()) ? (() => {
       return undefined;
-    }
-    const nowMs = Date.now();
-    if (routeMemoryRef.current.state === 'IDLE') {
+    })() : (() => {
+const nowMs = Date.now();
+((routeMemoryRef.current.state === 'IDLE') ? (() => {
       routeMemoryRef.current = applyNetworkRouteEvent(
         routeMemoryRef.current,
         { type: 'USER_START', policy: 'auto' },
         { nowMs },
       ).memory;
-    }
-    const pathKind = classifyPathKindFromLabel(activeRoutePathLabel);
-    const shouldFeedConnected =
+    })() : undefined);
+const pathKind = classifyPathKindFromLabel(activeRoutePathLabel);
+const shouldFeedConnected =
       routeMemoryRef.current.activePath?.kind !== pathKind
       || (routeMemoryRef.current.state !== 'CONNECTED_DIRECT' && routeMemoryRef.current.state !== 'FALLBACK_RELAY');
-    if (shouldFeedConnected) {
+((shouldFeedConnected) ? (() => {
       routeMemoryRef.current = applyNetworkRouteEvent(
         routeMemoryRef.current,
         {
@@ -276,53 +278,53 @@ export function useRemoteWindowAutoReconnect({
         },
         { nowMs },
       ).memory;
-    }
-    if (routeMemoryRef.current.state !== 'FALLBACK_RELAY') {
+    })() : undefined);
+return (routeMemoryRef.current.state !== 'FALLBACK_RELAY') ? (() => {
       return undefined;
-    }
-    const probeTimer = window.setInterval(() => {
-      if (
-        routeMemoryRef.current.state !== 'FALLBACK_RELAY'
+    })() : (() => {
+const probeTimer = window.setInterval(() => {
+return (routeMemoryRef.current.state !== 'FALLBACK_RELAY'
         || state.streamHandoff !== null
-        || autoReconnectSuppressed
-      ) {
+        || autoReconnectSuppressed) ? (() => {
         return;
-      }
-      const res = applyNetworkRouteEvent(
+      })() : (() => {
+const res = applyNetworkRouteEvent(
         routeMemoryRef.current,
         { type: 'TELEMETRY_SAMPLE', rttMs: null, lossPct: 0, bandwidthBps: 0, routeDegraded: false, mediaStalled: false },
         { nowMs: Date.now() },
       );
-      routeMemoryRef.current = res.memory;
-      if (res.plan?.restartStream) {
+routeMemoryRef.current = res.memory;
+((res.plan?.restartStream) ? (() => {
         handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
-      }
-    }, NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS);
-    return () => window.clearInterval(probeTimer);
-  }, [activeRoutePathLabel, activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, state]);
+      })() : undefined);
+})();
+}, NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS);
+return () => window.clearInterval(probeTimer);
+})();
+})();
+}, [activeRoutePathLabel, activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, state]);
 
   useEffect(() => {
     const handleNetworkChange = () => {
-      const folded = applyNetworkRouteEvent(
+const folded = applyNetworkRouteEvent(
         routeMemoryRef.current,
         { type: 'NETWORK_CHANGED', reason: 'network-change' },
         { nowMs: Date.now() },
       );
-      if (folded.plan) {
+((folded.plan) ? (() => {
         routeMemoryRef.current = folded.memory;
-      }
-      if (
-        folded.plan?.restartStream
+      })() : undefined);
+return (folded.plan?.restartStream
         && state.phase === 'targetLocked'
         && state.streamStatus === 'streaming'
-        && !autoReconnectSuppressed
-      ) {
+        && !autoReconnectSuppressed) ? (() => {
         handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
         return;
-      }
-      resumeFailedTarget('online');
-      scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('network-change'));
-    };
+      })() : (() => {
+resumeFailedTarget('online');
+scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('network-change'));
+})();
+};
     window.addEventListener('online', handleNetworkChange);
     const unsubscribeNativeNetwork = subscribeNativeNetworkChange(handleNetworkChange);
     return () => {

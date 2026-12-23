@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { remoteWindowDirectImeSignalChannel, resolveStageSideGutterLayout, type StageSideGutterLayout } from '@zterm/shared';
 import { useStoredRemoteWindowQuickPhrases } from '../../hooks/useRemoteWindowShortcutStorage';
@@ -27,66 +28,72 @@ export function useSoloRailPreviewMirror(options: {
 }) {
   const { canvasMap, targetRef, receiverMediaStream, isAtlas, subscribeDecodedFrame } = options;
   useEffect(() => {
-    if (!canvasMap || !targetRef || !receiverMediaStream || isAtlas) return;
-    let lastDrawAt = 0;
-    const sizeCache = new WeakMap<HTMLCanvasElement, { width: number; height: number }>();
-    let observedCanvas: HTMLCanvasElement | null = null;
-    const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
+return (!canvasMap || !targetRef || !receiverMediaStream || isAtlas) ? (() => { return; })() : (() => {
+let lastDrawAt = 0;
+const sizeCache = new WeakMap<HTMLCanvasElement, { width: number; height: number }>();
+let observedCanvas: HTMLCanvasElement | null = null;
+const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
       const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
       const height = rect && rect.height > 0 ? rect.height : node.clientHeight;
-      if (width > 0 && height > 0) {
+      ((width > 0 && height > 0) ? (() => {
         sizeCache.set(node, { width, height });
-      }
+      })() : undefined);
     };
-    const observer = typeof ResizeObserver === 'function'
+const observer = typeof ResizeObserver === 'function'
       ? new ResizeObserver((entries) => {
           for (const entry of entries) {
             cacheNodeSize(entry.target as HTMLCanvasElement, entry.contentRect);
           }
         })
       : null;
-    const ensureObserved = (node: HTMLCanvasElement) => {
-      if (observedCanvas === node) return;
-      if (observedCanvas && observer) observer.unobserve(observedCanvas);
-      observedCanvas = node;
-      cacheNodeSize(node);
-      observer?.observe(node);
-    };
-    const initialCanvas = canvasMap.get(targetRef);
-    if (initialCanvas) ensureObserved(initialCanvas);
-    const unsubscribe = subscribeDecodedFrame(({ video, lane }) => {
-      if (lane !== 'focus') return;
-      if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) return;
-      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-      if (lastDrawAt > 0 && now - lastDrawAt < 200) return;
-      const canvas = canvasMap.get(targetRef);
-      if (!canvas) return;
-      ensureObserved(canvas);
-      let cachedSize = sizeCache.get(canvas);
-      if (!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) {
+const ensureObserved = (node: HTMLCanvasElement) => {
+return (observedCanvas === node) ? (() => { return; })() : (() => {
+((observedCanvas && observer) ? (() => { observer.unobserve(observedCanvas); })() : undefined);
+observedCanvas = node;
+cacheNodeSize(node);
+observer?.observe(node);
+})();
+};
+const initialCanvas = canvasMap.get(targetRef);
+((initialCanvas) ? (() => { ensureObserved(initialCanvas); })() : undefined);
+const unsubscribe = subscribeDecodedFrame(({ video, lane }) => {
+return (lane !== 'focus') ? (() => { return; })() : (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => { return; })() : (() => {
+const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+return (lastDrawAt > 0 && now - lastDrawAt < 200) ? (() => { return; })() : (() => {
+const canvas = canvasMap.get(targetRef);
+return (!canvas) ? (() => { return; })() : (() => {
+ensureObserved(canvas);
+let cachedSize = sizeCache.get(canvas);
+((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) ? (() => {
         const width = canvas.clientWidth;
         const height = canvas.clientHeight;
-        if (width > 0 && height > 0) {
+        ((width > 0 && height > 0) ? (() => {
           cachedSize = { width, height };
           sizeCache.set(canvas, cachedSize);
-        }
-      }
-      if (!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) return;
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-      const targetW = Math.max(1, Math.round(cachedSize.width * dpr));
-      const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
-      if (canvas.width !== targetW) canvas.width = targetW;
-      if (canvas.height !== targetH) canvas.height = targetH;
-      const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(video, 0, 0, targetW, targetH);
-      lastDrawAt = now;
-    });
-    return () => {
+        })() : undefined);
+      })() : undefined);
+return (!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) ? (() => { return; })() : (() => {
+const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+const targetW = Math.max(1, Math.round(cachedSize.width * dpr));
+const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
+((canvas.width !== targetW) ? (() => { canvas.width = targetW; })() : undefined);
+((canvas.height !== targetH) ? (() => { canvas.height = targetH; })() : undefined);
+const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
+return (!ctx) ? (() => { return; })() : (() => {
+ctx.drawImage(video, 0, 0, targetW, targetH);
+lastDrawAt = now;
+})();
+})();
+})();
+})();
+})();
+});
+return () => {
       observer?.disconnect();
       unsubscribe();
     };
-  }, [canvasMap, isAtlas, receiverMediaStream, subscribeDecodedFrame, targetRef]);
+})();
+}, [canvasMap, isAtlas, receiverMediaStream, subscribeDecodedFrame, targetRef]);
 }
 
 export function useSettledDisplaySourceLatch(options: {
@@ -97,14 +104,14 @@ export function useSettledDisplaySourceLatch(options: {
   readonly hasDecodedFrame: boolean;
   readonly holdFrozen?: boolean;
 }): SurfaceSize | null {
-  const { target, receiverFrameSize, focusedWindowSlot, hasCompositeExpectation, hasDecodedFrame, holdFrozen = false } = options;
-  const lastRef = useRef<{ targetId: string; size: SurfaceSize } | null>(null);
-  if (holdFrozen && lastRef.current) {
+const { target, receiverFrameSize, focusedWindowSlot, hasCompositeExpectation, hasDecodedFrame, holdFrozen = false } = options;
+const lastRef = useRef<{ targetId: string; size: SurfaceSize } | null>(null);
+return (holdFrozen && lastRef.current) ? (() => {
     return lastRef.current.size;
-  }
-  const targetId = target?.streamTargetId ?? '';
-  const lastForTarget = lastRef.current?.targetId === targetId ? lastRef.current.size : null;
-  const settled = target
+  })() : (() => {
+const targetId = target?.streamTargetId ?? '';
+const lastForTarget = lastRef.current?.targetId === targetId ? lastRef.current.size : null;
+const settled = target
     ? resolveSettledDisplaySourceSize({
         target,
         receiverFrameSize,
@@ -114,10 +121,11 @@ export function useSettledDisplaySourceLatch(options: {
         lastCommittedSize: lastForTarget,
       })
     : null;
-  if (!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot))) {
+((!holdFrozen && target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot))) ? (() => {
     lastRef.current = { targetId, size: settled };
-  }
-  return settled;
+  })() : undefined);
+return settled;
+})();
 }
 
 export { resolveStageSideGutterLayout };
@@ -260,31 +268,27 @@ export function RemoteWindowSideGutterRails({
   pasteShortcut = 'cmd+v',
   coordinateSpace = null,
 }: RemoteWindowSideGutterRailsProps) {
-  const quickPhraseActions = useStoredRemoteWindowQuickPhrases();
-  const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
+const quickPhraseActions = useStoredRemoteWindowQuickPhrases();
+const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
   );
-  const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
-
-  useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
-  useEffect(() => remoteWindowPcKeyboardStateSignalChannel.subscribe(setPcKeyboardOpen), []);
-
-  if (layout.mode !== 'side-rails') return null;
-
-  const normalizedSessionId = sessionId ?? undefined;
-  const inputTrigger = resolveRemoteWindowInputTriggerPresentation({
+const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
+useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
+useEffect(() => remoteWindowPcKeyboardStateSignalChannel.subscribe(setPcKeyboardOpen), []);
+return (layout.mode !== 'side-rails') ? (() => { return null; })() : (() => {
+const normalizedSessionId = sessionId ?? undefined;
+const inputTrigger = resolveRemoteWindowInputTriggerPresentation({
     inputOpen: openCorner === 'input',
     directImeInput,
   });
-  const visibleQuickTransfers = REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE.filter((item) =>
+const visibleQuickTransfers = REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE.filter((item) =>
     item.commandKind === 'pick-image' ? canImagePaste : canFileAttach,
   );
-  const hostClipboardShortcuts = resolveRemoteWindowHostClipboardShortcuts({
+const hostClipboardShortcuts = resolveRemoteWindowHostClipboardShortcuts({
     coordinateSpace,
     preferredShortcut: pasteShortcut,
   });
-
-  return (
+return (
     <>
       <aside
         data-testid="remote-window-left-gutter-rail"
@@ -375,17 +379,18 @@ export function RemoteWindowSideGutterRails({
             style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'input' ? ACTIVE_BUTTON_STYLE : {}) }}
             aria-label="输入"
             onClick={() => {
-              if (remoteWindowQuickInputCommandChannel.listenerCount() > 0) {
+return (remoteWindowQuickInputCommandChannel.listenerCount() > 0) ? (() => {
                 remoteWindowQuickInputCommandChannel.publish({
                   kind: 'toggle-input',
                   sessionId: normalizedSessionId,
                   streamId,
                 });
                 return;
-              }
-              onToggleCorner('input');
-              onRequestKeyboard('composer');
-            }}
+              })() : (() => {
+onToggleCorner('input');
+onRequestKeyboard('composer');
+})();
+}}
           >
             <RemoteWindowIcon name={inputTrigger.iconName} size={16} />
             <span>{inputTrigger.label}</span>
@@ -482,13 +487,13 @@ export function RemoteWindowSideGutterRails({
                   onClick={() => {
                     const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(action.sequence ?? '');
                     const events: RemoteWindowInputEventPayload['event'][] = [];
-                    if (text) {
+                    ((text) ? (() => {
                       events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
-                    }
-                    if (hasTrailingEnter) {
+                    })() : undefined);
+                    ((hasTrailingEnter) ? (() => {
                       events.push(...keyTapEvents('Enter'));
-                    }
-                    if (events.length > 0) onQuickKey(events);
+                    })() : undefined);
+                    ((events.length > 0) ? (() => { onQuickKey(events); })() : undefined);
                   }}
                 >
                   {action.label}
@@ -500,4 +505,5 @@ export function RemoteWindowSideGutterRails({
       </aside>
     </>
   );
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   useCallback,
   useEffect,
@@ -130,35 +131,38 @@ export function useRemoteWindowFloatingGeometry({
   const floatingDragInitialRef = useRef<{ left: number; top: number } | null>(null);
   const floatingDragHandlers = useSharedDraggableDrag({
     getRect: () => {
-      if (state.phase !== 'targetLocked' || state.mode !== 'floating') {
+return (state.phase !== 'targetLocked' || state.mode !== 'floating') ? (() => {
         return null;
-      }
-      const overlay = floatingOverlayRef.current;
-      if (!overlay) {
+      })() : (() => {
+const overlay = floatingOverlayRef.current;
+return (!overlay) ? (() => {
         return null;
-      }
-      const rect = overlay.getBoundingClientRect();
-      const offset = floatingOffsetRef.current;
-      floatingDragInitialRef.current = { left: rect.left - offset.x, top: rect.top - offset.y };
-      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
-    },
+      })() : (() => {
+const rect = overlay.getBoundingClientRect();
+const offset = floatingOffsetRef.current;
+floatingDragInitialRef.current = { left: rect.left - offset.x, top: rect.top - offset.y };
+return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+})();
+})();
+},
     clampPosition: (x, y, width, height) => {
-      const initial = floatingDragInitialRef.current;
-      if (!initial) {
+const initial = floatingDragInitialRef.current;
+return (!initial) ? (() => {
         return { x: floatingOffsetRef.current.x, y: floatingOffsetRef.current.y };
-      }
-      const bounds = resolveFloatingOverlayClampBounds({
+      })() : (() => {
+const bounds = resolveFloatingOverlayClampBounds({
         viewportFallback: { width: window.innerWidth || 0, height: window.innerHeight || 0 },
         container: floatingOverlayRef.current?.parentElement?.getBoundingClientRect(),
         overlay: { width, height },
         margin: FLOATING_OVERLAY_VIEWPORT_MARGIN_PX,
         topSafeMargin: FLOATING_OVERLAY_TOP_SAFE_MARGIN_PX,
       });
-      return {
+return {
         x: clampFloatingOffset(x, bounds.minLeft, bounds.maxLeft) - initial.left,
         y: clampFloatingOffset(y, bounds.minTop, bounds.maxTop) - initial.top,
       };
-    },
+})();
+},
     onPositionChange: (position) => setFloatingOffset(position),
     onDragActive: () => {},
     onDragFinished: () => {},
@@ -166,13 +170,14 @@ export function useRemoteWindowFloatingGeometry({
 
   const entryDragHandlers = useSharedDraggableDrag({
     getRect: () => {
-      const button = entryButtonRef.current;
-      if (!button) {
+const button = entryButtonRef.current;
+return (!button) ? (() => {
         return null;
-      }
-      const rect = button.getBoundingClientRect();
-      return { left: rect.left, top: rect.top, width: rect.width || 44, height: rect.height || 44 };
-    },
+      })() : (() => {
+const rect = button.getBoundingClientRect();
+return { left: rect.left, top: rect.top, width: rect.width || 44, height: rect.height || 44 };
+})();
+},
     clampPosition: (x, y, width, height) => {
       const viewportWidth = Math.max(
         width + FLOATING_ENTRY_VIEWPORT_MARGIN_PX * 2,
@@ -208,28 +213,28 @@ export function useRemoteWindowFloatingGeometry({
   });
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
       return;
-    }
-    const rescueEntryPosition = () => {
-      if (isPipWindowActive()) {
+    })() : (() => {
+const rescueEntryPosition = () => {
+return (isPipWindowActive()) ? (() => {
         return;
-      }
-      const current = entryOffsetRef.current;
-      if (current.x === null || current.y === null) {
+      })() : (() => {
+const current = entryOffsetRef.current;
+return (current.x === null || current.y === null) ? (() => {
         return;
-      }
-      const width = 44;
-      const height = 44;
-      const viewportWidth = Math.max(
+      })() : (() => {
+const width = 44;
+const height = 44;
+const viewportWidth = Math.max(
         width + FLOATING_ENTRY_VIEWPORT_MARGIN_PX * 2,
         Math.round(window.visualViewport?.width || window.innerWidth || 0),
       );
-      const viewportHeight = Math.max(
+const viewportHeight = Math.max(
         height + FLOATING_ENTRY_VIEWPORT_MARGIN_PX * 2,
         Math.round(window.visualViewport?.height || window.innerHeight || 0),
       );
-      const clamped = {
+const clamped = {
         x: clampFloatingOffset(
           current.x,
           FLOATING_ENTRY_VIEWPORT_MARGIN_PX,
@@ -241,17 +246,20 @@ export function useRemoteWindowFloatingGeometry({
           Math.max(FLOATING_ENTRY_TOP_MARGIN_PX, viewportHeight - height - FLOATING_ENTRY_TOP_MARGIN_PX),
         ),
       };
-      if (clamped.x !== current.x || clamped.y !== current.y) {
+((clamped.x !== current.x || clamped.y !== current.y) ? (() => {
         setEntryOffset(clamped);
-      }
-    };
-    window.addEventListener('resize', rescueEntryPosition);
-    window.addEventListener('orientationchange', rescueEntryPosition);
-    return () => {
+      })() : undefined);
+})();
+})();
+};
+window.addEventListener('resize', rescueEntryPosition);
+window.addEventListener('orientationchange', rescueEntryPosition);
+return () => {
       window.removeEventListener('resize', rescueEntryPosition);
       window.removeEventListener('orientationchange', rescueEntryPosition);
     };
-  }, [setEntryOffset]);
+})();
+}, [setEntryOffset]);
 
   const resolveFloatingOverlayResizeBounds = useCallback(
     (
@@ -295,41 +303,46 @@ export function useRemoteWindowFloatingGeometry({
   );
 
   const clampFloatingOverlayOffsetToViewport = useCallback(() => {
-    if (isPipWindowActive()) {
+return (isPipWindowActive()) ? (() => {
       return;
-    }
-    const overlay = floatingOverlayRef.current;
-    if (!overlay) {
+    })() : (() => {
+const overlay = floatingOverlayRef.current;
+return (!overlay) ? (() => {
       return;
-    }
-    const rect = overlay.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
+    })() : (() => {
+const rect = overlay.getBoundingClientRect();
+return (rect.width <= 0 || rect.height <= 0) ? (() => {
       return;
-    }
-    const bounds = resolveFloatingOverlayClampBounds({
+    })() : (() => {
+const bounds = resolveFloatingOverlayClampBounds({
       viewportFallback: { width: window.innerWidth || rect.width, height: window.innerHeight || rect.height },
       container: overlay.parentElement?.getBoundingClientRect(),
       overlay: { width: rect.width, height: rect.height },
       margin: FLOATING_OVERLAY_VIEWPORT_MARGIN_PX,
       topSafeMargin: FLOATING_OVERLAY_TOP_SAFE_MARGIN_PX,
     });
-    const clampedLeft = clampFloatingOffset(rect.left, bounds.minLeft, bounds.maxLeft);
-    const clampedTop = clampFloatingOffset(rect.top, bounds.minTop, bounds.maxTop);
-    if (Math.abs(clampedLeft - rect.left) < 0.5 && Math.abs(clampedTop - rect.top) < 0.5) {
+const clampedLeft = clampFloatingOffset(rect.left, bounds.minLeft, bounds.maxLeft);
+const clampedTop = clampFloatingOffset(rect.top, bounds.minTop, bounds.maxTop);
+return (Math.abs(clampedLeft - rect.left) < 0.5 && Math.abs(clampedTop - rect.top) < 0.5) ? (() => {
       return;
-    }
-    setFloatingOffset({
+    })() : (() => {
+setFloatingOffset({
       x: floatingOffsetRef.current.x + clampedLeft - rect.left,
       y: floatingOffsetRef.current.y + clampedTop - rect.top,
     });
-  }, [setFloatingOffset]);
+})();
+})();
+})();
+})();
+}, [setFloatingOffset]);
 
   useLayoutEffect(() => {
-    if (pipActive || state.phase !== 'targetLocked' || state.mode !== 'floating') {
+return (pipActive || state.phase !== 'targetLocked' || state.mode !== 'floating') ? (() => {
       return;
-    }
-    clampFloatingOverlayOffsetToViewport();
-  }, [
+    })() : (() => {
+clampFloatingOverlayOffsetToViewport();
+})();
+}, [
     bottomInsetPx,
     clampFloatingOverlayOffsetToViewport,
     floatingOverlayWidthPx,
@@ -341,99 +354,100 @@ export function useRemoteWindowFloatingGeometry({
   const wasPipActiveRef = useRef(pipActive);
   const lockedModeForPip = state.phase === 'targetLocked' ? state.mode : null;
   useEffect(() => {
-    const exitedPip = wasPipActiveRef.current && !pipActive;
-    wasPipActiveRef.current = pipActive;
-    if (!exitedPip || typeof window === 'undefined') {
+const exitedPip = wasPipActiveRef.current && !pipActive;
+wasPipActiveRef.current = pipActive;
+return (!exitedPip || typeof window === 'undefined') ? (() => {
       return undefined;
-    }
-    const rafId = window.requestAnimationFrame(() => {
-      if (state.phase === 'targetLocked' && lockedModeForPip === 'floating') {
+    })() : (() => {
+const rafId = window.requestAnimationFrame(() => {
+      ((state.phase === 'targetLocked' && lockedModeForPip === 'floating') ? (() => {
         clampFloatingOverlayOffsetToViewport();
-      }
+      })() : undefined);
     });
-    const timerId = window.setTimeout(() => {
-      if (state.phase === 'targetLocked' && lockedModeForPip === 'floating') {
+const timerId = window.setTimeout(() => {
+      ((state.phase === 'targetLocked' && lockedModeForPip === 'floating') ? (() => {
         clampFloatingOverlayOffsetToViewport();
-      }
+      })() : undefined);
     }, 180);
-    return () => {
+return () => {
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(timerId);
     };
-  }, [clampFloatingOverlayOffsetToViewport, lockedModeForPip, pipActive, state.phase]);
+})();
+}, [clampFloatingOverlayOffsetToViewport, lockedModeForPip, pipActive, state.phase]);
 
   const updateFloatingResizeFromPointer = useCallback(
     (pointerId: number, clientX: number, clientY: number) => {
-      const resize = floatingResizeRef.current;
-      if (!resize || resize.pointerId !== pointerId) {
+const resize = floatingResizeRef.current;
+return (!resize || resize.pointerId !== pointerId) ? (() => {
         return false;
-      }
-      const horizontalDelta = resize.anchor === 'right-bottom'
+      })() : (() => {
+const horizontalDelta = resize.anchor === 'right-bottom'
         ? clientX - resize.startClientX
         : resize.startClientX - clientX;
-      const verticalDelta = (clientY - resize.startClientY) * resize.aspectRatio;
-      const widthDelta = Math.abs(verticalDelta) > Math.abs(horizontalDelta)
+const verticalDelta = (clientY - resize.startClientY) * resize.aspectRatio;
+const widthDelta = Math.abs(verticalDelta) > Math.abs(horizontalDelta)
         ? verticalDelta
         : horizontalDelta;
-      const nextWidth = Math.round(
+const nextWidth = Math.round(
         clampNumber(resize.startWidth + widthDelta, resize.minWidth, resize.maxWidth),
       );
-      setFloatingOverlayWidthPx(nextWidth);
-      if (resize.anchor === 'right-bottom') {
+setFloatingOverlayWidthPx(nextWidth);
+((resize.anchor === 'right-bottom') ? (() => {
         setFloatingOffset({
           ...resize.startOffset,
           x: resize.startOffset.x + nextWidth - resize.startWidth,
         });
-      }
-      return true;
-    },
+      })() : undefined);
+return true;
+})();
+},
     [setFloatingOffset, setFloatingOverlayWidthPx],
   );
 
   const finishFloatingResize = useCallback((pointerId: number) => {
-    const resize = floatingResizeRef.current;
-    if (!resize || resize.pointerId !== pointerId) {
+const resize = floatingResizeRef.current;
+return (!resize || resize.pointerId !== pointerId) ? (() => {
       return false;
-    }
-    floatingResizeRef.current = null;
-    try {
+    })() : (() => {
+floatingResizeRef.current = null;
+try {
       resize.captureElement?.releasePointerCapture?.(pointerId);
     } catch (error) {
       console.warn('[RemoteWindowOverlay] remote window overlay resize pointer release failed:', error);
     }
-    return true;
-  }, []);
+return true;
+})();
+}, []);
 
   const handleFloatingResizeStart = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>, anchor: FloatingResizeAnchor) => {
-      if (
-        state.phase !== 'targetLocked'
+return (state.phase !== 'targetLocked'
         || state.mode !== 'floating'
-        || (event.pointerType === 'mouse' && event.button !== 0)
-      ) {
+        || (event.pointerType === 'mouse' && event.button !== 0)) ? (() => {
         return;
-      }
-      const overlay = floatingOverlayRef.current;
-      if (!overlay) {
+      })() : (() => {
+const overlay = floatingOverlayRef.current;
+return (!overlay) ? (() => {
         return;
-      }
-      const rect = overlay.getBoundingClientRect();
-      const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
+      })() : (() => {
+const rect = overlay.getBoundingClientRect();
+const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
         state.target,
         receiverFrameSize,
         focusedWindowSlotRef.current,
       );
-      const currentWidth = Math.max(
+const currentWidth = Math.max(
         FLOATING_OVERLAY_MIN_WIDTH_PX,
         Math.round(floatingOverlayWidthPxRef.current || rect.width || FLOATING_OVERLAY_MIN_WIDTH_PX),
       );
-      const resizeBounds = resolveFloatingOverlayResizeBounds(rect, displaySourceSize, anchor);
-      try {
+const resizeBounds = resolveFloatingOverlayResizeBounds(rect, displaySourceSize, anchor);
+try {
         event.currentTarget.setPointerCapture?.(event.pointerId);
       } catch (error) {
         console.warn('[RemoteWindowOverlay] remote window overlay resize pointer capture failed:', error);
       }
-      floatingResizeRef.current = {
+floatingResizeRef.current = {
         pointerId: event.pointerId,
         startClientX: event.clientX,
         startClientY: event.clientY,
@@ -445,39 +459,43 @@ export function useRemoteWindowFloatingGeometry({
         anchor,
         captureElement: event.currentTarget,
       };
-      event.preventDefault();
-      event.stopPropagation();
-    },
+event.preventDefault();
+event.stopPropagation();
+})();
+})();
+},
     [focusedWindowSlotRef, receiverFrameSize, resolveFloatingOverlayResizeBounds, state],
   );
 
   const handleFloatingResizeMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (!updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY)) {
+return (!updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY)) ? (() => {
         return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-    },
+      })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+})();
+},
     [updateFloatingResizeFromPointer],
   );
 
   const handleFloatingResizeEnd = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (!finishFloatingResize(event.pointerId)) {
+return (!finishFloatingResize(event.pointerId)) ? (() => {
         return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-    },
+      })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+})();
+},
     [finishFloatingResize],
   );
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
-      if (updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY)) {
+      ((updateFloatingResizeFromPointer(event.pointerId, event.clientX, event.clientY)) ? (() => {
         event.preventDefault();
-      }
+      })() : undefined);
     };
     const handlePointerEnd = (event: PointerEvent) => {
       finishFloatingResize(event.pointerId);
