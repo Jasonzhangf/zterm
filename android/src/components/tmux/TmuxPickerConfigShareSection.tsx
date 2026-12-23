@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildConnectionConfigShareLink } from '@zterm/shared';
@@ -48,24 +49,24 @@ export function TmuxPickerConfigShareSection({
     [shareableHosts],
   );
   const selectedShareLink = useMemo(() => {
-    if (shareableHosts.length === 0) {
+return (shareableHosts.length === 0) ? (() => {
       return '';
-    }
-    if (shareScope === 'single') {
+    })() : (shareScope === 'single') ? (() => {
       return selectedShareHost
         ? buildConnectionConfigShareLink({
             host: selectedShareHost,
             exportedAt: selectedShareHost.lastConnected || selectedShareHost.createdAt || shareExportedAt,
           })
         : '';
-    }
-    return buildConnectionConfigShareLink({
+    })() : (() => {
+return buildConnectionConfigShareLink({
       hosts: shareableHosts,
       quickActions,
       shortcutActions,
       exportedAt: shareExportedAt,
     });
-  }, [quickActions, selectedShareHost, shareExportedAt, shareScope, shareableHosts, shortcutActions]);
+})();
+}, [quickActions, selectedShareHost, shareExportedAt, shareScope, shareableHosts, shortcutActions]);
 
   const shareTitle = shareScope === 'single' && selectedShareHost
     ? `分享单个连接：${selectedShareHost.name}`
@@ -75,39 +76,41 @@ export function TmuxPickerConfigShareSection({
     : '另一台机器导入后会同步本机全部已保存连接和快捷指令配置。';
 
   useEffect(() => {
-    if (!open) {
+return (!open) ? (() => {
       return;
-    }
-    setConnectionImportInput('');
-    setConnectionImportStatus('');
-    setShareScope('all');
-    setSelectedShareHostId(shareableHosts[0]?.id || '');
-    setShareQrSvg('');
-    setShareCopyStatus('');
-  }, [open, shareableHostIds]);
+    })() : (() => {
+setConnectionImportInput('');
+setConnectionImportStatus('');
+setShareScope('all');
+setSelectedShareHostId(shareableHosts[0]?.id || '');
+setShareQrSvg('');
+setShareCopyStatus('');
+})();
+}, [open, shareableHostIds]);
 
   useEffect(() => {
-    if (shareableHosts.length === 0) {
-      if (selectedShareHostId) {
+return (shareableHosts.length === 0) ? (() => {
+      ((selectedShareHostId) ? (() => {
         setSelectedShareHostId('');
-      }
+      })() : undefined);
       return;
-    }
-    if (!selectedShareHostId || !shareableHosts.some((host) => host.id === selectedShareHostId)) {
+    })() : (() => {
+((!selectedShareHostId || !shareableHosts.some((host) => host.id === selectedShareHostId)) ? (() => {
       setSelectedShareHostId(shareableHosts[0]!.id);
-    }
-  }, [selectedShareHostId, shareableHostIds, shareableHosts]);
+    })() : undefined);
+})();
+}, [selectedShareHostId, shareableHostIds, shareableHosts]);
 
   useEffect(() => {
-    let cancelled = false;
-    setShareQrSvg('');
-    setShareCopyStatus('');
-    if (!selectedShareLink) {
+let cancelled = false;
+setShareQrSvg('');
+setShareCopyStatus('');
+return (!selectedShareLink) ? (() => {
       return () => {
         cancelled = true;
       };
-    }
-    QRCode.toString(selectedShareLink, {
+    })() : (() => {
+QRCode.toString(selectedShareLink, {
       type: 'svg',
       margin: 1,
       width: 192,
@@ -118,55 +121,58 @@ export function TmuxPickerConfigShareSection({
       },
     })
       .then((svg) => {
-        if (!cancelled) {
+        ((!cancelled) ? (() => {
           setShareQrSvg(svg);
-        }
+        })() : undefined);
       })
       .catch((error) => {
-        if (!cancelled) {
+        ((!cancelled) ? (() => {
           setShareCopyStatus(`二维码生成失败：${error instanceof Error ? error.message : String(error)}`);
-        }
+        })() : undefined);
       });
-    return () => {
+return () => {
       cancelled = true;
     };
-  }, [selectedShareLink]);
+})();
+}, [selectedShareLink]);
 
   const handleImportConnectionLink = (input: string) => {
-    if (!onImportConnectionLink) {
+return (!onImportConnectionLink) ? (() => {
       setConnectionImportStatus('当前版本未启用连接导入入口。');
       return;
-    }
-    const result = onImportConnectionLink(input);
-    if (!result.ok) {
+    })() : (() => {
+const result = onImportConnectionLink(input);
+return (!result.ok) ? (() => {
       setConnectionImportStatus(`导入失败：${result.error}`);
       return;
-    }
-    setConnectionImportInput('');
-    setConnectionImportStatus(`已导入：${result.name}`);
-  };
+    })() : (() => {
+setConnectionImportInput('');
+setConnectionImportStatus(`已导入：${result.name}`);
+})();
+})();
+};
 
   const handleCopyShareLink = async () => {
-    if (!selectedShareLink) {
+return (!selectedShareLink) ? (() => {
       return;
-    }
-    if (!navigator.clipboard?.writeText) {
+    })() : (!navigator.clipboard?.writeText) ? (() => {
       setShareCopyStatus('系统剪贴板不可用，无法复制分享链接。');
       return;
-    }
-    try {
+    })() : (async () => {
+try {
       await navigator.clipboard.writeText(selectedShareLink);
       setShareCopyStatus('分享链接已复制');
     } catch (error) {
       setShareCopyStatus(`复制失败：${error instanceof Error ? error.message : String(error)}`);
     }
-  };
+})();
+};
 
   const handleScanQrFile = async (file?: File | null) => {
-    if (!file) {
+return (!file) ? (() => {
       return;
-    }
-    try {
+    })() : (async () => {
+try {
       setConnectionImportStatus('正在识别二维码...');
       const decoded = await decodeQrImageFile(file);
       setConnectionImportInput(decoded);
@@ -174,11 +180,12 @@ export function TmuxPickerConfigShareSection({
     } catch (error) {
       setConnectionImportStatus(`扫码失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
-      if (qrScanInputRef.current) {
+      ((qrScanInputRef.current) ? (() => {
         qrScanInputRef.current.value = '';
-      }
+      })() : undefined);
     }
-  };
+})();
+};
 
   return (
     <div

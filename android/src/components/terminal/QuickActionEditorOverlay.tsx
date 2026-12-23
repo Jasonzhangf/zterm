@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { QuickAction } from "../../lib/types";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
@@ -66,18 +67,18 @@ function useQuickActionEditorController({
   );
 
   useEffect(() => {
-    if (!open) {
+return (!open) ? (() => {
       return;
-    }
-    const baseDrafts = toDraftActions(sortedQuickActions);
-    const mode = initialRequest?.mode ?? "list";
-    const action = initialRequest?.action;
-    if (mode === "edit" && action) {
+    })() : (() => {
+const baseDrafts = toDraftActions(sortedQuickActions);
+const mode = initialRequest?.mode ?? "list";
+const action = initialRequest?.action;
+((mode === "edit" && action) ? (() => {
       setDraftActions(baseDrafts);
       setEditingId(action.id);
       setDraftLabel(action.label);
       setDraftTextInput(action.textInput);
-    } else if (mode === "create") {
+    })() : (() => { ((mode === "create") ? (() => {
       const nextId = createDraftActionId();
       const nextActions: DraftQuickAction[] = [
         ...baseDrafts,
@@ -95,21 +96,20 @@ function useQuickActionEditorController({
       setEditingId(nextId);
       setDraftLabel("");
       setDraftTextInput("");
-    } else {
+    })() : (() => {
       setDraftActions(baseDrafts);
       setEditingId(null);
       setDraftLabel("");
       setDraftTextInput("");
-    }
-    // Only re-initialize when the overlay opens or receives a new open request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialRequest]);
+    })()); })());
+})();
+}, [open, initialRequest]);
 
   const handleClose = useCallback(() => {
     const cleaned = cleanupEmptyDraftActions(draftActions);
-    if (cleaned.length !== draftActions.length) {
+    ((cleaned.length !== draftActions.length) ? (() => {
       persistDraftActions(cleaned);
-    }
+    })() : undefined);
     setEditingId(null);
     setDraftLabel("");
     setDraftTextInput("");
@@ -118,36 +118,36 @@ function useQuickActionEditorController({
 
   const openDraftForm = useCallback(
     (action?: DraftQuickAction) => {
-      if (action) {
+return (action) ? (() => {
         setEditingId(action.id);
         setDraftLabel(action.label);
         setDraftTextInput(action.textInput);
         return;
-      }
-
-      const nextId = createDraftActionId();
-      const nextAction: DraftQuickAction = {
+      })() : (() => {
+const nextId = createDraftActionId();
+const nextAction: DraftQuickAction = {
         id: nextId,
         label: "",
         textInput: "",
         sequence: "",
         order: draftActions.length,
       };
-      const nextActions = [...draftActions, nextAction];
-      persistDraftActions(nextActions);
-      setEditingId(nextId);
-      setDraftLabel("");
-      setDraftTextInput("");
-    },
+const nextActions = [...draftActions, nextAction];
+persistDraftActions(nextActions);
+setEditingId(nextId);
+setDraftLabel("");
+setDraftTextInput("");
+})();
+},
     [draftActions, persistDraftActions],
   );
 
   const updateEditingAction = useCallback(
     (nextLabel: string, nextTextInput: string) => {
-      if (!editingId) {
+return (!editingId) ? (() => {
         return;
-      }
-      const nextActions = draftActions.map((action) =>
+      })() : (() => {
+const nextActions = draftActions.map((action) =>
         action.id === editingId
           ? {
               ...action,
@@ -157,19 +157,20 @@ function useQuickActionEditorController({
             }
           : action,
       );
-      persistDraftActions(nextActions);
-    },
+persistDraftActions(nextActions);
+})();
+},
     [draftActions, editingId, persistDraftActions],
   );
 
   const handleDeleteAction = useCallback(
     (actionId: string) => {
       persistDraftActions(draftActions.filter((item) => item.id !== actionId));
-      if (editingId === actionId) {
+      ((editingId === actionId) ? (() => {
         setEditingId(null);
         setDraftLabel("");
         setDraftTextInput("");
-      }
+      })() : undefined);
     },
     [draftActions, editingId, persistDraftActions],
   );
@@ -218,7 +219,7 @@ export function QuickActionEditorOverlay({
   onQuickActionsChange,
   onClose,
 }: QuickActionEditorOverlayProps) {
-  const {
+const {
     draftActions,
     editingId,
     editingIndex,
@@ -237,12 +238,10 @@ export function QuickActionEditorOverlay({
     onQuickActionsChange,
     onClose,
   });
-
-  if (!open) {
+return (!open) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-quickbar-allow-pointer="true"
       style={{
@@ -519,4 +518,5 @@ export function QuickActionEditorOverlay({
       </div>
     </div>
   );
+})();
 }

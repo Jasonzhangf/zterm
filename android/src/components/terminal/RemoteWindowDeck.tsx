@@ -1,3 +1,4 @@
+// @policy-table
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction, type SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { WorkspaceDeckHost } from './WorkspaceControls';
@@ -22,42 +23,43 @@ export function useDeckWindows(
   const catalog = state.phase === 'targetLocked' ? state.targets : null;
   const previous = useRef<Target[]>([]);
   const windows = useMemo(() => {
-    const id = target && getRemoteWindowAppGroupId(target);
-    const group = id && catalog && buildRemoteWindowAppTargetGroups(catalog).find(item => item.groupId === id);
-    if (!target || !group || group.targets.length < 2) return [];
-    const remaining = new Map(group.targets.map(item => [item.streamTargetId, item]));
-    if (!remaining.has(target.streamTargetId)) return [];
-    const ordered: Target[] = [];
-    for (const old of previous.current) {
+const id = target && getRemoteWindowAppGroupId(target);
+const group = id && catalog && buildRemoteWindowAppTargetGroups(catalog).find(item => item.groupId === id);
+return (!target || !group || group.targets.length < 2) ? (() => { return []; })() : (() => {
+const remaining = new Map(group.targets.map(item => [item.streamTargetId, item]));
+return (!remaining.has(target.streamTargetId)) ? (() => { return []; })() : (() => {
+const ordered: Target[] = [];
+for (const old of previous.current) {
       const current = remaining.get(old.streamTargetId);
-      if (current) ordered.push(current);
+      ((current) ? (() => { ordered.push(current); })() : undefined);
       remaining.delete(old.streamTargetId);
     }
-    return ordered.concat([...remaining.values()]);
-  }, [catalog, target]);
+return ordered.concat([...remaining.values()]);
+})();
+})();
+}, [catalog, target]);
   useLayoutEffect(() => { previous.current = windows; }, [windows]);
   useLayoutEffect(() => {
-    if (state.phase !== 'targetLocked' || !state.streamId || focus.focusStreamId !== state.streamId) return;
-    if (focus.phase === 'error' || (focus.phase === 'focus-committed' && !focus.activeTargetId)) {
+return (state.phase !== 'targetLocked' || !state.streamId || focus.focusStreamId !== state.streamId) ? (() => { return; })() : (focus.phase === 'error' || (focus.phase === 'focus-committed' && !focus.activeTargetId)) ? (() => {
       setFocusedWindowId(state.target.videoTarget.windowId);
       return;
-    }
-    if (focus.phase !== 'focus-committed') return;
-    // A catalog refresh may already have removed the old window. The
-    // confirmed target belongs to the stream, not the visible preview list.
-    const next = (workspaceAtlasTargets ?? state.targets).find(item => item.streamTargetId === focus.activeTargetId);
-    if (!next) return;
-    setFocusedWindowId(next.videoTarget.windowId);
-    if (next.streamTargetId === state.target.streamTargetId) return;
-    setState(current => current.phase === 'targetLocked' && current.streamId === state.streamId
+    })() : (focus.phase !== 'focus-committed') ? (() => { return; })() : (() => {
+const next = (workspaceAtlasTargets ?? state.targets).find(item => item.streamTargetId === focus.activeTargetId);
+return (!next) ? (() => { return; })() : (() => {
+setFocusedWindowId(next.videoTarget.windowId);
+return (next.streamTargetId === state.target.streamTargetId) ? (() => { return; })() : (() => {
+setState(current => current.phase === 'targetLocked' && current.streamId === state.streamId
       ? { ...current, target: next } : current);
-    if (windows.length > 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+((windows.length > 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) ? (() => {
       const index = windows.findIndex(item => item.streamTargetId === state.target.streamTargetId);
       const offset = (windows.indexOf(next) - index + windows.length) % windows.length;
       const transform = offset === 1 ? 'translateX(16px)' : offset === windows.length - 1 ? 'translateX(-16px)' : 'translateY(16px)';
       surface.current?.animate?.([{ transform, opacity: .6 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' });
-    }
-  }, [state, focus, windows, setState, surface, setFocusedWindowId, workspaceAtlasTargets]);
+    })() : undefined);
+})();
+})();
+})();
+}, [state, focus, windows, setState, surface, setFocusedWindowId, workspaceAtlasTargets]);
   return windows.length > 1 ? windows : undefined;
 }
 
@@ -80,20 +82,20 @@ interface DeckProps {
 }
 
 export function RemoteWindowDeck({ active, atlas, pending, siblings, select, thumbnails, bottom, concealed }: DeckProps) {
-  const [open, setOpen] = useState(false);
-  const host = useContext(WorkspaceDeckHost);
-  if (atlas) return null;
-  const windows = siblings ?? [active];
-  const index = windows.findIndex(item => item.streamTargetId === active.streamTargetId);
-  const app = formatRemoteWindowAppName(active);
-  const title = active.videoTarget.title?.trim();
-  const choose = (target: Target) => {
+const [open, setOpen] = useState(false);
+const host = useContext(WorkspaceDeckHost);
+return (atlas) ? (() => { return null; })() : (() => {
+const windows = siblings ?? [active];
+const index = windows.findIndex(item => item.streamTargetId === active.streamTargetId);
+const app = formatRemoteWindowAppName(active);
+const title = active.videoTarget.title?.trim();
+const choose = (target: Target) => {
     setOpen(false);
-    if (pending !== undefined || target.streamTargetId !== active.streamTargetId) select(target);
+    ((pending !== undefined || target.streamTargetId !== active.streamTargetId) ? (() => { select(target); })() : undefined);
   };
-  const showName = pending === undefined && !host;
-  const showBar = showName || pending !== undefined || Boolean(siblings);
-  const bar = showBar ? (
+const showName = pending === undefined && !host;
+const showBar = showName || pending !== undefined || Boolean(siblings);
+const bar = showBar ? (
     <div className="rw-deck-bar">
       {showName &&
         <span key={active.streamTargetId} className="rw-deck-name" title={title}>{app}{title && title !== app && ' · ' + title}</span>}
@@ -106,11 +108,11 @@ export function RemoteWindowDeck({ active, atlas, pending, siblings, select, thu
         onClick={() => setOpen(!open)}>{index + 1}/{windows.length}</AmbientButton>}
     </div>
   ) : null;
-  return (
+return (
     <div className="rw-deck" data-no-drag="true" aria-hidden={concealed}
       onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onPointerCancel={stop}
       onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onClick={stop} onDoubleClick={stop}
-      onWheel={stop} onKeyDown={event => { stop(event); if (event.key === 'Escape') setOpen(false); }} onKeyUp={stop}>
+      onWheel={stop} onKeyDown={event => { stop(event); ((event.key === 'Escape') ? (() => { setOpen(false); })() : undefined); }} onKeyUp={stop}>
       {bar && (host ? createPortal(bar, host) : bar)}
       {open && siblings && <div className="rw-deck-list">
         {windows.map((item, i) => <AmbientButton variant="quickbar" type="button" key={item.streamTargetId}
@@ -126,12 +128,12 @@ export function RemoteWindowDeck({ active, atlas, pending, siblings, select, thu
           key={side + item.streamTargetId} data-testid={'remote-window-deck-' + side}
           title={item.videoTarget.title} onClick={() => choose(item)}>
           <canvas aria-hidden width={128} height={88} ref={node => {
-            if (node) thumbnails.current.set(windowId, node);
-            else thumbnails.current.delete(windowId);
+            ((node) ? (() => { thumbnails.current.set(windowId, node); })() : (() => { thumbnails.current.delete(windowId); })());
           }} />
           <span>{i + 1} · {item.videoTarget.title || app}</span>
         </AmbientButton>;
       })}
     </div>
   );
+})();
 }

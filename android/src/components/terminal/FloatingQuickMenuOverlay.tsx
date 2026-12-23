@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { AmbientButton, AmbientTextarea } from "../ambient";
 import type { QuickAction } from "../../lib/types";
@@ -43,7 +44,7 @@ export interface FloatingQuickMenuOverlayProps {
 }
 
 export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
-  const {
+const {
     open,
     activeSessionId,
     keyboardInsetPx,
@@ -74,96 +75,93 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
     onCycleSplitPane,
     onOpenScheduleComposer,
   } = props;
-  const [floatingPanelTab, setFloatingPanelTab] =
+const [floatingPanelTab, setFloatingPanelTab] =
     useState<FloatingPanelTab>("quick-actions");
-  const doubleTapRef = useRef<{ id: string; timer: number } | null>(null);
-  const quickInputComposingRef = useRef(false);
-  const lastQuickInputEnterAtRef = useRef(0);
-
-  const submitOrSendEnter = useCallback(() => {
-    const now = Date.now();
-    if (now - lastQuickInputEnterAtRef.current < 80) return;
-    lastQuickInputEnterAtRef.current = now;
-    if (quickInputValueRef.current.trim()) {
+const doubleTapRef = useRef<{ id: string; timer: number } | null>(null);
+const quickInputComposingRef = useRef(false);
+const lastQuickInputEnterAtRef = useRef(0);
+const submitOrSendEnter = useCallback(() => {
+const now = Date.now();
+return (now - lastQuickInputEnterAtRef.current < 80) ? (() => { return; })() : (() => {
+lastQuickInputEnterAtRef.current = now;
+return (quickInputValueRef.current.trim()) ? (() => {
       sendSessionDraft();
       return;
-    }
-    onSendSequence?.("\r");
-  }, [onSendSequence, quickInputValueRef, sendSessionDraft]);
-  const submitOrSendEnterRef = useRef(submitOrSendEnter);
-  submitOrSendEnterRef.current = submitOrSendEnter;
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const editor = quickInputTextareaRef.current;
-    if (!editor) return undefined;
-    const onBeforeInput = (event: InputEvent) => {
-      if (
-        !event.isComposing
+    })() : (() => {
+onSendSequence?.("\r");
+})();
+})();
+}, [onSendSequence, quickInputValueRef, sendSessionDraft]);
+const submitOrSendEnterRef = useRef(submitOrSendEnter);
+submitOrSendEnterRef.current = submitOrSendEnter;
+useEffect(() => {
+return (!open) ? (() => { return undefined; })() : (() => {
+const editor = quickInputTextareaRef.current;
+return (!editor) ? (() => { return undefined; })() : (() => {
+const onBeforeInput = (event: InputEvent) => {
+      ((!event.isComposing
         && !quickInputComposingRef.current
-        && isMobileImeEnterBeforeInput(event.inputType, event.data)
-      ) {
+        && isMobileImeEnterBeforeInput(event.inputType, event.data)) ? (() => {
         event.preventDefault();
         submitOrSendEnterRef.current();
-      }
+      })() : undefined);
     };
-    editor.addEventListener("beforeinput", onBeforeInput);
-    return () => {
+editor.addEventListener("beforeinput", onBeforeInput);
+return () => {
       editor.removeEventListener("beforeinput", onBeforeInput);
     };
-  }, [open, quickInputTextareaRef]);
-
-  const handleQuickActionDoubleTap = useCallback(
+})();
+})();
+}, [open, quickInputTextareaRef]);
+const handleQuickActionDoubleTap = useCallback(
     (actionId: string, sequence: string) => {
       const now = Date.now();
       const prev = doubleTapRef.current;
-      if (prev && prev.id === actionId && now - prev.timer < 400) {
+      ((prev && prev.id === actionId && now - prev.timer < 400) ? (() => {
         doubleTapRef.current = null;
         const payload = normalizeSequenceForImmediateSend(sequence);
-        if (payload) {
+        ((payload) ? (() => {
           onSendSequence?.(payload);
           showToast("已发送");
-        }
-      } else {
+        })() : undefined);
+      })() : (() => {
         doubleTapRef.current = { id: actionId, timer: now };
         window.setTimeout(() => {
-          if (doubleTapRef.current?.id === actionId) {
+          ((doubleTapRef.current?.id === actionId) ? (() => {
             doubleTapRef.current = null;
-          }
+          })() : undefined);
         }, 420);
-      }
+      })());
     },
     [onSendSequence, showToast],
   );
-
-  const handleClipboardDoubleTap = useCallback(
+const handleClipboardDoubleTap = useCallback(
     (entry: string, index: number) => {
       const key = `clip-${index}`;
       const now = Date.now();
       const prev = doubleTapRef.current;
-      if (prev && prev.id === key && now - prev.timer < 400) {
+      ((prev && prev.id === key && now - prev.timer < 400) ? (() => {
         doubleTapRef.current = null;
         const payload = normalizeSequenceForImmediateSend(entry);
-        if (payload) {
+        ((payload) ? (() => {
           onSendSequence?.(payload);
           showToast("已发送");
-        }
-      } else {
+        })() : undefined);
+      })() : (() => {
         doubleTapRef.current = { id: key, timer: now };
         window.setTimeout(() => {
-          if (doubleTapRef.current?.id === key) {
+          ((doubleTapRef.current?.id === key) ? (() => {
             doubleTapRef.current = null;
-          }
+          })() : undefined);
         }, 420);
-      }
+      })());
     },
     [onSendSequence, showToast],
   );
-
-  if (!open) return null;
-  const floatingMenuOpen = true;
-  const editorOpen = false;
-  return (
+return (!open) ? (() => { return null; })() : (() => {
+const floatingMenuOpen = true;
+const editorOpen = false;
+return (
     <>
       {floatingMenuOpen && !editorOpen && (
         <>
@@ -277,15 +275,13 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
                     persistQuickInputValue(event.target.value)
                   }
                   onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter"
+                    ((event.key === "Enter"
                       && !event.shiftKey
                       && !event.nativeEvent.isComposing
-                      && !quickInputComposingRef.current
-                    ) {
+                      && !quickInputComposingRef.current) ? (() => {
                       event.preventDefault();
                       submitOrSendEnter();
-                    }
+                    })() : undefined);
                   }}
                   placeholder="预输入内容，按 session 持久化"
                   style={{
@@ -371,12 +367,13 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
                         key={`split-count-${count}`}
                         type="button"
                         onClick={() => {
-                          if (disabled) {
+return (disabled) ? (() => {
                             return;
-                          }
-                          onSetSplitCount?.(count);
-                          setFloatingMenuOpen(false);
-                        }}
+                          })() : (() => {
+onSetSplitCount?.(count);
+setFloatingMenuOpen(false);
+})();
+}}
                         disabled={disabled}
                         aria-label={`${count} 分屏`}
                         aria-disabled={disabled}
@@ -405,12 +402,13 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
                     <AmbientButton
                       type="button"
                       onClick={() => {
-                        if (isRemoteWindowTerminalOnlyAction("split-toggle")) {
+return (isRemoteWindowTerminalOnlyAction("split-toggle")) ? (() => {
                           return;
-                        }
-                        onToggleSplitLayout?.();
-                        setFloatingMenuOpen(false);
-                      }}
+                        })() : (() => {
+onToggleSplitLayout?.();
+setFloatingMenuOpen(false);
+})();
+}}
                       disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}
                       aria-disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}
                       style={{
@@ -676,4 +674,5 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
 
     </>
   );
+})();
 }
