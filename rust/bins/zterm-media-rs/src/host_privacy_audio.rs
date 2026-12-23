@@ -218,8 +218,20 @@ impl HostPrivacyAudioManager {
     }
 }
 
+async fn count_manual_active_streams(
+    state: &std::sync::Arc<crate::encoder_pool::AppState>,
+) -> usize {
+    state
+        .active_streams
+        .lock()
+        .await
+        .values()
+        .filter(|a| a.manual_connect)
+        .count()
+}
+
 pub(crate) async fn reconcile_state(state: &std::sync::Arc<crate::encoder_pool::AppState>) {
-    let count = state.active_streams.lock().await.len();
+    let count = count_manual_active_streams(state).await;
     state.privacy_audio.reconcile(count);
 }
 
@@ -250,7 +262,7 @@ pub(crate) async fn set_host_privacy_http(
     }
     let privacy = body.get("privacyScreen").and_then(serde_json::Value::as_bool);
     let mute = body.get("muteLocalAudio").and_then(serde_json::Value::as_bool);
-    let count = state.active_streams.lock().await.len();
+    let count = count_manual_active_streams(&state).await;
     let snap = state.privacy_audio.update_prefs(privacy, mute, count);
     state.stream_control_revision.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     (
@@ -277,7 +289,7 @@ pub(crate) async fn handle_host_privacy_ws_if_matching(
     let payload = msg.get("payload").unwrap_or(msg);
     let privacy = payload.get("privacyScreen").and_then(serde_json::Value::as_bool);
     let mute = payload.get("muteLocalAudio").and_then(serde_json::Value::as_bool);
-    let count = state.active_streams.lock().await.len();
+    let count = count_manual_active_streams(state).await;
     let snap = state.privacy_audio.update_prefs(privacy, mute, count);
     state.stream_control_revision.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let _ = out_tx.send(serde_json::json!({

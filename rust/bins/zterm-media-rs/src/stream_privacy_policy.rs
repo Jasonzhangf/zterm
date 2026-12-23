@@ -6,7 +6,7 @@ use pipeline_runtime::operators::{cmp, mux};
 
 pub const DEFAULT_PRIVACY_SCREEN_ENABLED: bool = true;
 pub const DEFAULT_MUTE_LOCAL_AUDIO_ENABLED: bool = true;
-pub const DEFAULT_REMOTE_AUDIO_ENABLED: bool = true;
+pub const DEFAULT_REMOTE_AUDIO_ENABLED: bool = false;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamPrivacyControlWord {
@@ -15,7 +15,7 @@ pub struct StreamPrivacyControlWord {
 }
 
 // @table:decisions object=HostPrivacyAudioPolicy module=stream_privacy_policy
-// Indexed by `(has_active_stream << 3) | (privacy_pref << 2) | (mute_local_audio_pref << 1) | has_physical_display`.
+// Indexed by `(has_manual_active_stream << 3) | (privacy_pref << 2) | (mute_local_audio_pref << 1) | has_physical_display`.
 pub const STREAM_PRIVACY_CONTROL_TABLE: [StreamPrivacyControlWord; 16] = [
     // 0b0000..0b0111: no active stream -> curtain off, speakers restored
     StreamPrivacyControlWord { privacy_curtain_active: false, local_audio_muted: false },
@@ -44,14 +44,16 @@ pub const STREAM_PRIVACY_CONTROL_TABLE: [StreamPrivacyControlWord; 16] = [
     StreamPrivacyControlWord { privacy_curtain_active: true, local_audio_muted: true },
 ];
 
+/// Pure decision function indexed by manual active stream count.
+/// Only explicit manual user-initiated streams may engage privacy curtain or host local audio mute.
 pub fn decide_stream_privacy_control_with_table(
-    active_stream_count: usize,
+    manual_stream_count: usize,
     privacy_pref: bool,
     mute_local_audio_pref: bool,
     has_physical_display: bool,
     table: &[StreamPrivacyControlWord; 16],
 ) -> StreamPrivacyControlWord {
-    let b0 = mux::mux2(cmp::gt(active_stream_count, 0usize), 8usize, 0usize);
+    let b0 = mux::mux2(cmp::gt(manual_stream_count, 0usize), 8usize, 0usize);
     let b1 = mux::mux2(privacy_pref, 4usize, 0usize);
     let b2 = mux::mux2(mute_local_audio_pref, 2usize, 0usize);
     let b3 = mux::mux2(has_physical_display, 1usize, 0usize);
@@ -59,13 +61,13 @@ pub fn decide_stream_privacy_control_with_table(
 }
 
 pub fn decide_stream_privacy_control(
-    active_stream_count: usize,
+    manual_stream_count: usize,
     privacy_pref: bool,
     mute_local_audio_pref: bool,
     has_physical_display: bool,
 ) -> StreamPrivacyControlWord {
     decide_stream_privacy_control_with_table(
-        active_stream_count,
+        manual_stream_count,
         privacy_pref,
         mute_local_audio_pref,
         has_physical_display,
@@ -110,12 +112,18 @@ mod tests {
     }
 
     #[test]
-    fn defaults_enable_privacy_mute_and_remote_audio() {
+    fn defaults_keep_privacy_mute_and_remote_audio_off_by_default() {
         assert!(DEFAULT_PRIVACY_SCREEN_ENABLED);
         assert!(DEFAULT_MUTE_LOCAL_AUDIO_ENABLED);
-        assert!(DEFAULT_REMOTE_AUDIO_ENABLED);
-        assert!(resolve_default_remote_audio_enabled(None));
+        assert!(!DEFAULT_REMOTE_AUDIO_ENABLED);
+        assert!(!resolve_default_remote_audio_enabled(None));
         assert!(!resolve_default_remote_audio_enabled(Some(false)));
         assert!(resolve_default_remote_audio_enabled(Some(true)));
+        let non_manual = decide_stream_privacy_control(0, true, true, true);
+        assert!(!non_manual.privacy_curtain_active);
+        assert!(!non_manual.local_audio_muted);
+        let manual = decide_stream_privacy_control(1, true, true, true);
+        assert!(manual.privacy_curtain_active);
+        assert!(manual.local_audio_muted);
     }
 }

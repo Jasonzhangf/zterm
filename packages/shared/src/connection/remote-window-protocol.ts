@@ -397,6 +397,8 @@ export interface RemoteWindowStreamStartRequestV2Payload {
   iceTransportPolicy?: 'all' | 'relay';
   evictStreamId?: string;
   joinGroupId?: string;
+  audioEnabled?: boolean;
+  manualConnect?: boolean;
   networkPathHint?: 'lan' | 'wan';
   networkPriorityPreference?: 'lan' | 'wan';
   videoProfile: RemoteWindowVideoProfile;
