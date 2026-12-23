@@ -1,5 +1,7 @@
 //! Pure virtual display restore/move/resize policy tables.
 
+use pipeline_runtime::operators::lut;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct VirtualDisplayRestoreFacts {
     pub(crate) has_orig_bounds: bool,
@@ -65,10 +67,9 @@ pub(crate) fn resolve_virtual_display_restore(
         has_orig_bounds,
         was_minimized,
     };
-    appsdk_table_engine::find_rule(VIRTUAL_DISPLAY_RESTORE_RULES, |row| row.0 == facts)
+    lut::lookup_value(VIRTUAL_DISPLAY_RESTORE_RULES, &facts)
         .ok()
         .flatten()
-        .map(|row| row.1)
         .unwrap_or(VirtualDisplayRestoreAction {
             restore_orig_bounds: false,
             minimize_after_restore: true,
@@ -139,10 +140,9 @@ pub(crate) fn resolve_move_app_to_display(
         is_virtual_display,
         requested_fullscreen,
     };
-    appsdk_table_engine::find_rule(MOVE_APP_TO_DISPLAY_RULES, |row| row.0 == facts)
+    lut::lookup_value(MOVE_APP_TO_DISPLAY_RULES, &facts)
         .ok()
         .flatten()
-        .map(|row| row.1)
         .unwrap_or(MoveAppToDisplayAction {
             fill_display: requested_fullscreen,
             track_virtual_restore: is_virtual_display,
