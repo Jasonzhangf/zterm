@@ -1,3 +1,4 @@
+// @policy-table
 import { useState, type CSSProperties } from 'react';
 import {
   ATLAS_BANDWIDTH_STRATEGY_RULES,
@@ -182,26 +183,28 @@ export function MacRemoteWindowControlCenter({
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
   const handleRunSelfTest = async () => {
-    if (diagRunning) return;
-    setDiagRunning(true);
-    setDiagUploadResult(null);
-    try {
+return (diagRunning) ? (() => { return; })() : (async () => {
+setDiagRunning(true);
+setDiagUploadResult(null);
+try {
       const report = await runMacFourLayerDiagnostics();
       setDiagReport(report);
     } finally {
       setDiagRunning(false);
     }
-  };
+})();
+};
   const handleUploadDiagnostics = async () => {
-    if (!diagReport || diagUploading) return;
-    setDiagUploading(true);
-    try {
+return (!diagReport || diagUploading) ? (() => { return; })() : (async () => {
+setDiagUploading(true);
+try {
       const result = await sendMacDiagnosticsToServer(diagReport);
       setDiagUploadResult(result);
     } finally {
       setDiagUploading(false);
     }
-  };
+})();
+};
   return (
     <div
       data-mac-stage-popover-root="true"

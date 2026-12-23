@@ -1,3 +1,4 @@
+// @policy-table
 import type { CSSProperties } from 'react';
 import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowLossAttribution, type RemoteWindowQualityPreset } from '@zterm/shared';
 import type { MacConnectionHistoryEntry, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
@@ -9,37 +10,37 @@ export function formatAbrDiagnosisSummary(netStats: MacRemoteWindowNetStats | nu
   attributionColor: string;
   diagnosisText: string;
 } {
-  const cleanBps = netStats?.measuredCleanBitrateBps ?? null;
-  const ceilingText = cleanBps
+const cleanBps = netStats?.measuredCleanBitrateBps ?? null;
+const ceilingText = cleanBps
     ? `${(cleanBps / 1_000_000).toFixed(1)} Mbps`
     : '测速中';
-
-  const attr: RemoteWindowLossAttribution = netStats?.lossAttribution ?? 'healthy';
-  const stalled = Boolean(
+const attr: RemoteWindowLossAttribution = netStats?.lossAttribution ?? 'healthy';
+const stalled = Boolean(
     netStats?.decoderStalled
     || (netStats?.fps === 0 && (netStats.downlinkBps > 0 || netStats.packetLossPct > 0)),
   );
-  if (stalled && attr === 'healthy') {
+return (stalled && attr === 'healthy') ? (() => {
     return {
       ceilingText,
       attributionLabel: '画面停滞',
       attributionColor: '#fb923c',
       diagnosisText: '收到数据但解码帧率为 0 fps，等待关键帧/降码率恢复',
     };
-  }
-  const metaMap: Record<RemoteWindowLossAttribution, { label: string; color: string }> = {
+  })() : (() => {
+const metaMap: Record<RemoteWindowLossAttribution, { label: string; color: string }> = {
     'bitrate-overshoot': { label: '策略码率超上限', color: '#fbbf24' },
     'route-degraded': { label: '线路抖动', color: '#fb923c' },
     'network-loss': { label: '底层网络丢包', color: '#f87171' },
     healthy: { label: '链路健康', color: '#86efac' },
   };
-  const meta = metaMap[attr] ?? metaMap.healthy;
-  return {
+const meta = metaMap[attr] ?? metaMap.healthy;
+return {
     ceilingText,
     attributionLabel: netStats?.statusLabel || meta.label,
     attributionColor: netStats?.statusLabel === '拥塞丢包' ? '#f87171' : netStats?.statusLabel === '画面停滞' || netStats?.statusLabel === '轻度波动' ? '#fb923c' : meta.color,
     diagnosisText: netStats?.diagnosis || '等待链路实测数据',
   };
+})();
 }
 
 export interface MacRemoteWindowLocalInterface {

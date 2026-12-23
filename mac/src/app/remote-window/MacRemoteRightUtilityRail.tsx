@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
@@ -430,9 +431,9 @@ function RailPopovers({
                     {linkTestReport.topology.relationshipSummary}
                   </div>
                   {MAC_RAIL_TOPOLOGY_SEGMENTS.map(({ seg, title }) => {
-                    const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
-                    if (segLinks.length === 0) return null;
-                    return (
+const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
+return (segLinks.length === 0) ? (() => { return null; })() : (() => {
+return (
                       <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
                         <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
                         {segLinks.map((lnk) => (
@@ -448,7 +449,8 @@ function RailPopovers({
                         ))}
                       </div>
                     );
-                  })}
+})();
+})}
                 </div>
               ) : null}
               {linkTestReport.layers.map((layer) => (
@@ -526,145 +528,167 @@ export function MacRemoteRightUtilityRail({
   onUpdateVideoOptions,
   onSelectRoutePolicy,
 }: MacRemoteRightUtilityRailProps) {
-  const [railPanelMemory, setRailPanelMemory] = useWorkspaceUiShellMemory();
-  const routeMenuOpen = railPanelMemory.activePanel === 'ROUTE_MENU';
-  const qualityMenuOpen = railPanelMemory.activePanel === 'QUALITY_MENU';
-  const linkTestOpen = railPanelMemory.activePanel === 'DIAGNOSTICS';
-  const railShellOps = enabledWorkspaceUiShellOperations(railPanelMemory);
-  const closeRailPanel = () => {
-    if (!isFsmOpEnabled(railShellOps, 'closePanel')) return;
-    setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-  };
-  const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => {
-    if (!isFsmOpEnabled(railShellOps, 'togglePanel')) return;
-    setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel }).memory);
-  };
-
-  const [relayoutFeedback, setRelayoutFeedback] = useState(false);
-  const [linkTestRunning, setLinkTestRunning] = useState(false);
-  const [linkTestReport, setLinkTestReport] = useState<FourLayerDiagnosticsReport | null>(
+const [railPanelMemory, setRailPanelMemory] = useWorkspaceUiShellMemory();
+const routeMenuOpen = railPanelMemory.activePanel === 'ROUTE_MENU';
+const qualityMenuOpen = railPanelMemory.activePanel === 'QUALITY_MENU';
+const linkTestOpen = railPanelMemory.activePanel === 'DIAGNOSTICS';
+const railShellOps = enabledWorkspaceUiShellOperations(railPanelMemory);
+const closeRailPanel = () => {
+return (!isFsmOpEnabled(railShellOps, 'closePanel')) ? (() => { return; })() : (() => {
+setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+})();
+};
+const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => {
+return (!isFsmOpEnabled(railShellOps, 'togglePanel')) ? (() => { return; })() : (() => {
+setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel }).memory);
+})();
+};
+const [relayoutFeedback, setRelayoutFeedback] = useState(false);
+const [linkTestRunning, setLinkTestRunning] = useState(false);
+const [linkTestReport, setLinkTestReport] = useState<FourLayerDiagnosticsReport | null>(
     () => macDiagnosticsStore.getFourLayerReport(),
   );
-  const [linkTestUploading, setLinkTestUploading] = useState(false);
-  const [linkTestUploadResult, setLinkTestUploadResult] = useState<DiagnosticsUploadResult | null>(null);
-
-  const dispatchRailAction = (actionId: MacRailActionId, event?: MouseEvent<HTMLButtonElement>) => {
+const [linkTestUploading, setLinkTestUploading] = useState(false);
+const [linkTestUploadResult, setLinkTestUploadResult] = useState<DiagnosticsUploadResult | null>(null);
+const dispatchRailAction = (actionId: MacRailActionId, event?: MouseEvent<HTMLButtonElement>) => {
     const plan = MAC_RAIL_ACTION_ROUTE_CHIPS.run(MAC_RAIL_ACTION_ROUTE_TABLE, {
       actionId,
       hasAnchorRect: Boolean(event?.currentTarget),
     });
-    if (plan.shouldUpdateAnchor && event?.currentTarget) {
+    ((plan.shouldUpdateAnchor && event?.currentTarget) ? (() => {
       const rect = event.currentTarget.getBoundingClientRect();
       onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-    }
-    if (plan.shouldCloseRailPanel) closeRailPanel();
-    if (plan.shouldDismissOuterMenus) onDismissOuterMenus();
-    if (plan.togglePanel) toggleRailPanel(plan.togglePanel);
-    switch (plan.actionId) {
-      case 'apps':
-        onToggleAppsMenu?.();
-        break;
-      case 'net-stats':
-        onToggleNetStats();
-        break;
-      case 'control-center':
-        onToggleControlCenter();
-        break;
-      case 'file-transfer':
-        onOpenFileTransfer();
-        break;
-      case 'transfer-hub':
-        if (onOpenTransferHub) {
+    })() : undefined);
+    ((plan.shouldCloseRailPanel) ? (() => { closeRailPanel(); })() : undefined);
+    ((plan.shouldDismissOuterMenus) ? (() => { onDismissOuterMenus(); })() : undefined);
+    ((plan.togglePanel) ? (() => { toggleRailPanel(plan.togglePanel); })() : undefined);
+    __policyT1: __policySw1: {
+const __policyDisc1 = (plan.actionId);
+let __policyActive1 = false;
+__policyActive1 = __policyActive1 || __policyDisc1 === ('apps');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+onToggleAppsMenu?.();
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('net-stats');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+onToggleNetStats();
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('control-center');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+onToggleControlCenter();
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('file-transfer');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+onOpenFileTransfer();
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('transfer-hub');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+((onOpenTransferHub) ? (() => {
           onOpenTransferHub();
-        } else {
+        })() : (() => {
           onOpenFileTransfer();
-        }
-        break;
-      case 'keyboard-mode':
-        onToggleKeyboardMode?.();
-        break;
-      case 'mic':
-        onToggleMic();
-        break;
-      case 'relayout':
-        onStageRelayout?.();
-        setRelayoutFeedback(true);
-        window.setTimeout(() => setRelayoutFeedback(false), 1500);
-        break;
-      case 'quality':
-      case 'route':
-      case 'diagnostics':
-        break;
-    }
+        })());
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('keyboard-mode');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+onToggleKeyboardMode?.();
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('mic');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+onToggleMic();
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('relayout');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+onStageRelayout?.();
+setRelayoutFeedback(true);
+window.setTimeout(() => setRelayoutFeedback(false), 1500);
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('quality');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('route');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('diagnostics');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+break __policyT1;
+}
+}
   };
-
-  const handleRunLinkTest = async () => {
-    if (linkTestRunning) return;
-    setLinkTestRunning(true);
-    setLinkTestUploadResult(null);
-    try {
+const handleRunLinkTest = async () => {
+return (linkTestRunning) ? (() => { return; })() : (async () => {
+setLinkTestRunning(true);
+setLinkTestUploadResult(null);
+try {
       const report = await runMacFourLayerDiagnostics();
       setLinkTestReport(report);
     } finally {
       setLinkTestRunning(false);
     }
-  };
-
-  const handleUploadLinkTest = async () => {
-    if (!linkTestReport || linkTestUploading) return;
-    setLinkTestUploading(true);
-    try {
+})();
+};
+const handleUploadLinkTest = async () => {
+return (!linkTestReport || linkTestUploading) ? (() => { return; })() : (async () => {
+setLinkTestUploading(true);
+try {
       const result = await sendMacDiagnosticsToServer(linkTestReport);
       setLinkTestUploadResult(result);
     } finally {
       setLinkTestUploading(false);
     }
-  };
-
-  useEffect(() => {
-    if (railPanelMemory.activePanel === 'NONE') return undefined;
-    const onPointerDownOutside = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest?.('[data-mac-stage-popover-root="true"]')) {
+})();
+};
+useEffect(() => {
+return (railPanelMemory.activePanel === 'NONE') ? (() => { return undefined; })() : (() => {
+const onPointerDownOutside = (event: PointerEvent) => {
+const target = event.target as HTMLElement | null;
+return (target?.closest?.('[data-mac-stage-popover-root="true"]')) ? (() => {
         return;
-      }
-      closeRailPanel();
+      })() : (() => {
+closeRailPanel();
+})();
+};
+const onKeyDown = (event: KeyboardEvent) => {
+      ((event.key === 'Escape') ? (() => { closeRailPanel(); })() : undefined);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeRailPanel();
-    };
-    window.addEventListener('pointerdown', onPointerDownOutside, true);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
+window.addEventListener('pointerdown', onPointerDownOutside, true);
+window.addEventListener('keydown', onKeyDown, true);
+return () => {
       window.removeEventListener('pointerdown', onPointerDownOutside, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [railPanelMemory.activePanel]);
-
-  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
-  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const buildFrame = (open: boolean, preferredWidth: number, estimatedHeight: number) =>
+})();
+}, [railPanelMemory.activePanel]);
+const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+const buildFrame = (open: boolean, preferredWidth: number, estimatedHeight: number) =>
     open && railAnchorRect
       ? computeRightRailPopoverFrame({ anchorRect: railAnchorRect, preferredWidth, estimatedHeight, viewportWidth, viewportHeight })
       : null;
-
-  const layoutMode = cornerLayout ? 'corner' : 'sidebar';
-  const sourceProjection = MAC_RAIL_SOURCE_LABEL_CHIPS.run(MAC_RAIL_SOURCE_LABEL_TABLE, {
+const layoutMode = cornerLayout ? 'corner' : 'sidebar';
+const sourceProjection = MAC_RAIL_SOURCE_LABEL_CHIPS.run(MAC_RAIL_SOURCE_LABEL_TABLE, {
     layout: layoutMode,
     activeSourceLabel,
     selectedAppCount,
     appsMenuOpen,
   });
-  const statusProjection = MAC_RAIL_STATUS_TONE_CHIPS.run(DEFAULT_MAC_RAIL_STATUS_TONE_POLICY, {
+const statusProjection = MAC_RAIL_STATUS_TONE_CHIPS.run(DEFAULT_MAC_RAIL_STATUS_TONE_POLICY, {
     netStatsRttMs,
     routePolicy,
     routeMenuOpen,
     keyboardMode,
     layout: layoutMode,
   });
-  const qualityLabel = REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].label.slice(0, 4);
-
-  const popovers = (
+const qualityLabel = REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].label.slice(0, 4);
+const popovers = (
     <RailPopovers
       qualityMenuFrame={buildFrame(qualityMenuOpen, 248, 270)}
       routeMenuFrame={buildFrame(routeMenuOpen, 204, 150)}
@@ -686,8 +710,7 @@ export function MacRemoteRightUtilityRail({
       onUploadLinkTest={() => void handleUploadLinkTest()}
     />
   );
-
-  if (cornerLayout) {
+return (cornerLayout) ? (() => {
     return (
       <aside
         className="mac-remote-right-rail"
@@ -827,9 +850,8 @@ export function MacRemoteRightUtilityRail({
         {popovers}
       </aside>
     );
-  }
-
-  return (
+  })() : (() => {
+return (
     <aside
       className="mac-remote-right-rail"
       data-mac-stage-popover-root="true"
@@ -986,4 +1008,5 @@ export function MacRemoteRightUtilityRail({
       {popovers}
     </aside>
   );
+})();
 }

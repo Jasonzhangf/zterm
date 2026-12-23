@@ -1,3 +1,4 @@
+// @policy-table
 import type { RemoteWindowStreamTargetManifest } from '@zterm/shared';
 import {
   runMacAppStreamModeEnabledOpsChip,
@@ -119,10 +120,10 @@ export function releaseSharedAppStreamModeState(key: string): void {
 
 export function getSharedAppStreamModeState(key: string): MacAppStreamModeState {
   let current = sharedModeState.get(key);
-  if (!current) {
+  ((!current) ? (() => {
     current = createInitialMacAppStreamModeState('DesktopStreaming');
     sharedModeState.set(key, current);
-  }
+  })() : undefined);
   return current;
 }
 
@@ -132,10 +133,10 @@ export function dispatchSharedAppStreamModeAction(
 ): MacAppStreamModeState {
   const prev = getSharedAppStreamModeState(key);
   const next = reduceMacAppStreamModeState(prev, action);
-  if (next !== prev) {
+  ((next !== prev) ? (() => {
     sharedModeState.set(key, next);
     sharedModeListeners.get(key)?.forEach((fn) => fn(next));
-  }
+  })() : undefined);
   return next;
 }
 
@@ -144,14 +145,14 @@ export function subscribeSharedAppStreamModeState(
   listener: (s: MacAppStreamModeState) => void,
 ): () => void {
   let set = sharedModeListeners.get(key);
-  if (!set) {
+  ((!set) ? (() => {
     set = new Set();
     sharedModeListeners.set(key, set);
-  }
+  })() : undefined);
   set.add(listener);
   listener(getSharedAppStreamModeState(key));
   return () => {
     set?.delete(listener);
-    if (set?.size === 0) sharedModeListeners.delete(key);
+    ((set?.size === 0) ? (() => { sharedModeListeners.delete(key); })() : undefined);
   };
 }

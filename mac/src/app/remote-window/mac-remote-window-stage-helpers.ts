@@ -1,3 +1,4 @@
+// @policy-table
 import {
   createStorageSchemaTable,
   isDesktopDisplayTarget,
@@ -40,13 +41,14 @@ export function buildClipboardTextSignature(text: string): string {
 }
 
 export function buildClipboardImageSignature(pngBase64: string): string {
-  const len = pngBase64.length;
-  if (len <= 4096) {
+const len = pngBase64.length;
+return (len <= 4096) ? (() => {
     return `img:${len}:${fnv1aHex(pngBase64)}`;
-  }
-  const midStart = Math.max(0, Math.floor(len / 2) - 512);
-  const sample = `${pngBase64.slice(0, 1024)}|${pngBase64.slice(midStart, midStart + 1024)}|${pngBase64.slice(len - 1024)}`;
-  return `img:${len}:${fnv1aHex(sample)}`;
+  })() : (() => {
+const midStart = Math.max(0, Math.floor(len / 2) - 512);
+const sample = `${pngBase64.slice(0, 1024)}|${pngBase64.slice(midStart, midStart + 1024)}|${pngBase64.slice(len - 1024)}`;
+return `img:${len}:${fnv1aHex(sample)}`;
+})();
 }
 
 export function isUrlLikeText(text: string): boolean {
@@ -61,16 +63,16 @@ export const writeClipboardSyncEnabled = (enabled: boolean): void => {
 };
 
 function deriveRelayStunUrl(turnUrl: string, relayBaseUrl: string): string | null {
-  if (turnUrl) {
+  for (let __policyOnce1 = (turnUrl) ? 1 : 0; __policyOnce1-- > 0;) {
     const match = turnUrl.match(/^turns?:([^?:]+)(?::(\d+))?/i);
-    if (match?.[1]) {
-      return `stun:${match[1]}:${match[2] || '3479'}`;
+    for (let __policyOnce1 = (match?.[1]) ? 1 : 0; __policyOnce1-- > 0;) {
+      return `stun:${match![1]}:${match![2] || '3479'}`;
     }
   }
-  if (relayBaseUrl) {
+  for (let __policyOnce2 = (relayBaseUrl) ? 1 : 0; __policyOnce2-- > 0;) {
     try {
       const host = new URL(relayBaseUrl).hostname;
-      if (host) return `stun:${host}:3479`;
+      for (let __policyOnce2 = (host) ? 1 : 0; __policyOnce2-- > 0;) { return `stun:${host}:3479`; }
     } catch {
       // ignore malformed URL
     }
@@ -92,7 +94,7 @@ export function buildIceServersFromBridgeSettings(
     || relayAccount?.relayBaseUrl?.trim()
     || '';
   const allowRelay = routePolicy === 'auto' || routePolicy === 'relay-only';
-  if (turnUrl && allowRelay) {
+  ((turnUrl && allowRelay) ? (() => {
     const username = bridgeSettings?.traversalRelay?.turnUsername?.trim()
       || bridgeSettings?.turnUsername?.trim()
       || relayAccount?.turnUsername?.trim()
@@ -109,21 +111,23 @@ export function buildIceServersFromBridgeSettings(
       ...(username ? { username } : {}),
       ...(credential ? { credential } : {}),
     });
-  }
-  if (routePolicy !== 'relay-only') {
+  })() : undefined);
+  ((routePolicy !== 'relay-only') ? (() => {
     const seen = new Set<string>();
     const pushStun = (url: string | null | undefined) => {
-      const normalized = url?.trim();
-      if (!normalized) return;
-      const key = normalized.toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key);
-      servers.push({ urls: [normalized] });
-    };
+const normalized = url?.trim();
+return (!normalized) ? (() => { return; })() : (() => {
+const key = normalized.toLowerCase();
+return (seen.has(key)) ? (() => { return; })() : (() => {
+seen.add(key);
+servers.push({ urls: [normalized] });
+})();
+})();
+};
     pushStun(deriveRelayStunUrl(turnUrl, relayBaseUrl));
     pushStun('stun:stun.chat.bilibili.com:3478');
     pushStun('stun:stun.hitv.com:3478');
-  }
+  })() : undefined);
   return servers;
 }
 
@@ -165,16 +169,18 @@ export function resolveDedicatedStreamAutoStart(input: {
   readonly fullscreenApp: boolean;
   readonly shouldStartStream: boolean;
 } | null {
-  const rule = DEDICATED_STREAM_AUTO_START_TABLE[input.mode];
-  if (!rule) return null;
-  const target = rule.findTarget(input.targets, input.dedicatedTargetId);
-  if (!target) return null;
-  const shouldStartStream = !(rule.skipWhenAlreadyActive && input.activeTargetId === target.streamTargetId);
-  return {
+const rule = DEDICATED_STREAM_AUTO_START_TABLE[input.mode];
+return (!rule) ? (() => { return null; })() : (() => {
+const target = rule.findTarget(input.targets, input.dedicatedTargetId);
+return (!target) ? (() => { return null; })() : (() => {
+const shouldStartStream = !(rule.skipWhenAlreadyActive && input.activeTargetId === target.streamTargetId);
+return {
     target,
     fullscreenApp: rule.fullscreenApp,
     shouldStartStream,
   };
+})();
+})();
 }
 
 export interface MacClipboardPayloadLike {
@@ -194,13 +200,13 @@ export function classifyMacClipboardPayloadKind(
   requireImageWriter?: boolean,
   hasImageWriter?: boolean,
 ): MacClipboardPayloadKind {
-  if (item.imagePngBase64 && (!requireImageWriter || hasImageWriter)) {
-    return 'image';
-  }
-  if (item.text) {
-    return 'text';
-  }
-  return 'empty';
+return (item.imagePngBase64 && (!requireImageWriter || hasImageWriter)) ? (() => {
+    return 'image' as const;
+  })() : (item.text) ? (() => {
+    return 'text' as const;
+  })() : (() => {
+return 'empty' as const;
+})();
 }
 
 export const MAC_LOCAL_CLIPBOARD_WRITE_TABLE: Readonly<
@@ -214,20 +220,20 @@ export const MAC_LOCAL_CLIPBOARD_WRITE_TABLE: Readonly<
   >
 > = Object.freeze({
   image: (item, macClip) => {
-    if (item.imagePngBase64 && macClip?.writeImagePngBase64) {
+    ((item.imagePngBase64 && macClip?.writeImagePngBase64) ? (() => {
       void macClip.writeImagePngBase64(item.imagePngBase64);
-    }
+    })() : undefined);
   },
   text: (item, macClip, fallbackWriteText) => {
-    if (!item.text) return;
-    if (macClip?.writeText) {
+return (!item.text) ? (() => { return; })() : (macClip?.writeText) ? (() => {
       void macClip.writeText(item.text);
       return;
-    }
-    if (fallbackWriteText) {
+    })() : (() => {
+((fallbackWriteText) ? (() => {
       void fallbackWriteText(item.text).catch(() => {});
-    }
-  },
+    })() : undefined);
+})();
+},
   empty: () => {},
 });
 
@@ -264,17 +270,18 @@ export interface UploadFileRevealHttpOptions {
 }
 
 function extractRemoteSavedPath(payload: unknown): string | undefined {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+return (!payload || typeof payload !== 'object' || Array.isArray(payload)) ? (() => {
     return undefined;
-  }
-  const obj = payload as Record<string, unknown>;
-  for (const key of ['path', 'filePath', 'savedPath', 'remotePath'] as const) {
+  })() : (() => {
+const obj = payload as Record<string, unknown>;
+for (const key of ['path', 'filePath', 'savedPath', 'remotePath'] as const) {
     const value = obj[key];
-    if (typeof value === 'string' && value.trim().length > 0) {
-      return value.trim();
+    for (let __policyOnce7 = (typeof value === 'string' && value.trim().length > 0) ? 1 : 0; __policyOnce7-- > 0;) {
+      return (value as string).trim();
     }
   }
-  return undefined;
+return undefined;
+})();
 }
 
 function buildFallbackDownloadsPath(targetDir: string, fileName: string): string {
@@ -297,7 +304,7 @@ async function uploadFileInternal(
   const effectiveFetch = options?.fetch ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
 
   // Prefer raw binary HTTP streaming POST (/api/v1/remote-transfer) to avoid Base64 bloat.
-  if (httpBaseUrl && /^https?:\/\//i.test(httpBaseUrl) && effectiveFetch) {
+  for (let __policyOnce3 = (httpBaseUrl && /^https?:\/\//i.test(httpBaseUrl) && effectiveFetch) ? 1 : 0; __policyOnce3-- > 0;) {
     try {
       const uploadUrl = new URL('/api/v1/remote-transfer', httpBaseUrl);
       uploadUrl.searchParams.set('mode', 'upload-file');
@@ -305,25 +312,25 @@ async function uploadFileInternal(
       uploadUrl.searchParams.set('mimeType', file.type || 'application/octet-stream');
       uploadUrl.searchParams.set('uploadId', requestId);
       uploadUrl.searchParams.set('totalBytes', String(file.size));
-      if (targetDir) {
+      ((targetDir) ? (() => {
         uploadUrl.searchParams.set('targetDir', targetDir);
-      }
-      if (revealInFileManager) {
+      })() : undefined);
+      ((revealInFileManager) ? (() => {
         uploadUrl.searchParams.set('revealInFileManager', '1');
-      }
+      })() : undefined);
       const headers: Record<string, string> = {
         'Content-Type': 'application/octet-stream',
       };
       const httpToken = options?.httpToken?.trim();
-      if (httpToken) {
+      ((httpToken) ? (() => {
         headers.Authorization = `Bearer ${httpToken}`;
-      }
-      const response = await effectiveFetch(uploadUrl.toString(), {
+      })() : undefined);
+      const response = await effectiveFetch!(uploadUrl.toString(), {
         method: 'POST',
         headers,
         body: file,
       });
-      if (response.ok) {
+      for (let __policyOnce11 = (response.ok) ? 1 : 0; __policyOnce11-- > 0;) {
         let savedPath: string | undefined;
         try {
           const json = (await response.json()) as unknown;

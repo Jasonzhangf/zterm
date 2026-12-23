@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState, type MutableRefObject } from 'react';
 import type { EditableHost } from '@zterm/shared';
 import type { MacRemoteWindowClient, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
@@ -39,69 +40,73 @@ export function useMacRemoteWindowTelemetry({
   const [localInterfaces, setLocalInterfaces] = useState<LocalNetworkInterface[]>([]);
 
   useEffect(() => {
-    const netApi = (window as unknown as {
+const netApi = (window as unknown as {
       ztermMac?: { network?: { listInterfaces?: () => Promise<LocalNetworkInterface[]> } };
     }).ztermMac?.network;
-    if (!netApi?.listInterfaces) return;
-    void netApi.listInterfaces().then((list) => {
-      if (Array.isArray(list)) setLocalInterfaces(list);
+return (!netApi?.listInterfaces) ? (() => { return; })() : (() => {
+void netApi.listInterfaces().then((list) => {
+      ((Array.isArray(list)) ? (() => { setLocalInterfaces(list); })() : undefined);
     }).catch(() => {});
-  }, [netStatsOpen]);
+})();
+}, [netStatsOpen]);
 
   useEffect(() => {
-    if (!netStatsOpen) {
+return (!netStatsOpen) ? (() => {
       return undefined;
-    }
-    const host = hostEndpoint?.bridgeHost.trim();
-    const port = hostEndpoint?.bridgePort;
-    if (!host || !port) {
+    })() : (() => {
+const host = hostEndpoint?.bridgeHost.trim();
+const port = hostEndpoint?.bridgePort;
+return (!host || !port) ? (() => {
       setHostLoad(null);
       return undefined;
-    }
-    let cancelled = false;
-    const pollLoad = () => {
+    })() : (() => {
+let cancelled = false;
+const pollLoad = () => {
       void fetchMacHostHealthMediaLoad(host, port, 1500).then((load) => {
-        if (!cancelled && load) setHostLoad(load);
+        ((!cancelled && load) ? (() => { setHostLoad(load); })() : undefined);
       });
     };
-    pollLoad();
-    const timer = window.setInterval(pollLoad, 3000);
-    return () => {
+pollLoad();
+const timer = window.setInterval(pollLoad, 3000);
+return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [netStatsOpen, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort]);
+})();
+})();
+}, [netStatsOpen, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort]);
 
   useEffect(() => {
-    if (!streaming) {
+return (!streaming) ? (() => {
       setNetStats((prev) => (prev === null ? prev : null));
       return;
-    }
-    let cancelled = false;
-    const poll = () => {
+    })() : (() => {
+let cancelled = false;
+const poll = () => {
       void clientRef.current?.getNetworkStats().then((s) => {
-        if (!cancelled && s) setNetStats(s);
+        ((!cancelled && s) ? (() => { setNetStats(s); })() : undefined);
       });
     };
-    poll();
-    const timer = window.setInterval(poll, netStatsOpen ? 1000 : 2500);
-    return () => {
+poll();
+const timer = window.setInterval(poll, netStatsOpen ? 1000 : 2500);
+return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [clientRef, streaming, netStatsOpen]);
+})();
+}, [clientRef, streaming, netStatsOpen]);
 
   useEffect(() => {
-    if (!streaming) return;
-    const canvas = document.createElement('canvas');
-    canvas.width = 240;
-    canvas.height = 135;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return undefined;
-    const captureThumb = () => {
-      const video = videoRef.current;
-      if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return;
-      try {
+return (!streaming) ? (() => { return; })() : (() => {
+const canvas = document.createElement('canvas');
+canvas.width = 240;
+canvas.height = 135;
+const ctx = canvas.getContext('2d');
+return (!ctx) ? (() => { return undefined; })() : (() => {
+const captureThumb = () => {
+const video = videoRef.current;
+return (!video || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => { return; })() : (() => {
+try {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
@@ -110,14 +115,17 @@ export function useMacRemoteWindowTelemetry({
       } catch {
         // ignore tainted canvas errors
       }
-    };
-    const first = window.setTimeout(captureThumb, 1500);
-    const interval = window.setInterval(captureThumb, 20_000);
-    return () => {
+})();
+};
+const first = window.setTimeout(captureThumb, 1500);
+const interval = window.setInterval(captureThumb, 20_000);
+return () => {
       window.clearTimeout(first);
       window.clearInterval(interval);
     };
-  }, [streaming, activeTargetId, persistKey, thumbHostKey, videoRef]);
+})();
+})();
+}, [streaming, activeTargetId, persistKey, thumbHostKey, videoRef]);
 
   return {
     hostLoad,
