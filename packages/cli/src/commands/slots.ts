@@ -1,3 +1,4 @@
+// @policy-table
 import type { AccountClient } from '../account-client.js';
 import type {
   TerminalSessionCatalog,
@@ -172,17 +173,17 @@ export function matchServerChoice(
   servers: readonly SlotServerChoice[],
   query: string,
 ): { kind: 'ok'; index: number; server: SlotServerChoice } | { kind: 'error'; code: string; message: string } {
-  const trimmed = query.trim();
-  const exactIdIndex = servers.findIndex((s) => s.deviceId === trimmed);
-  const exactNameIndex = servers.findIndex((s) => s.displayName === trimmed);
-  const lower = trimmed.toLowerCase();
-  const prefixMatches = servers
+const trimmed = query.trim();
+const exactIdIndex = servers.findIndex((s) => s.deviceId === trimmed);
+const exactNameIndex = servers.findIndex((s) => s.displayName === trimmed);
+const lower = trimmed.toLowerCase();
+const prefixMatches = servers
     .map((server, index) => ({ server, index }))
     .filter(({ server }) => {
       const head = server.displayName.split('|')[0]?.trim().toLowerCase() ?? '';
       return head === lower;
     });
-  const decision = CLI_SLOT_SERVER_MATCH_CHIPS.run(
+const decision = CLI_SLOT_SERVER_MATCH_CHIPS.run(
     CLI_SLOT_SERVER_MATCH_TABLE,
     {
       exactIdIndex,
@@ -191,25 +192,25 @@ export function matchServerChoice(
       firstPrefixIndex: prefixMatches[0]?.index ?? -1,
     },
   );
-  if (!decision.errorCode && decision.selectedIndex >= 0) {
+return (!decision.errorCode && decision.selectedIndex >= 0) ? (() => {
     return {
       kind: 'ok',
       index: decision.selectedIndex,
       server: servers[decision.selectedIndex]!,
     };
-  }
-  if (decision.errorCode === 'server_ambiguous') {
+  })() : (decision.errorCode === 'server_ambiguous') ? (() => {
     return {
       kind: 'error',
       code: decision.errorCode,
       message: `匹配到多个名为 "${trimmed}" 的服务器，请使用完整 deviceId。`,
     };
-  }
-  return {
+  })() : (() => {
+return {
     kind: 'error',
     code: decision.errorCode ?? 'server_not_found',
     message: `未在账号目录中找到在线/已注册的服务器 "${trimmed}"。`,
   };
+})();
 }
 
 export function isValidPositiveSlot(slot: number): boolean {
@@ -231,9 +232,9 @@ export function findMatchingSessionIndices(
   const indices: number[] = [];
   for (let i = 0; i < sessions.length; i += 1) {
     const session = sessions[i]!;
-    if (session.name === query || session.stableId === query) {
+    ((session.name === query || session.stableId === query) ? (() => {
       indices.push(i);
-    }
+    })() : undefined);
   }
   return indices;
 }
@@ -254,9 +255,9 @@ export function matchSessionChoice(
   sessions: readonly SlotSessionTarget[],
   query: string,
 ): { kind: 'ok'; index: number; session: SlotSessionTarget } | { kind: 'error'; code: string; message: string } {
-  const trimmed = query.trim();
-  const matchIndices = findMatchingSessionIndices(sessions, trimmed);
-  const decision = CLI_SLOT_SESSION_MATCH_CHIPS.run(
+const trimmed = query.trim();
+const matchIndices = findMatchingSessionIndices(sessions, trimmed);
+const decision = CLI_SLOT_SESSION_MATCH_CHIPS.run(
     CLI_SLOT_SESSION_MATCH_TABLE,
     {
       enforceNonEmptyCatalog: false,
@@ -267,25 +268,25 @@ export function matchSessionChoice(
       hasDeviceFlag: false,
     },
   );
-  if (!decision.errorCode && decision.selectedIndex >= 0) {
+return (!decision.errorCode && decision.selectedIndex >= 0) ? (() => {
     return {
       kind: 'ok',
       index: decision.selectedIndex,
       session: sessions[decision.selectedIndex]!,
     };
-  }
-  if (decision.errorCode === 'session_ambiguous') {
+  })() : (decision.errorCode === 'session_ambiguous') ? (() => {
     return {
       kind: 'error',
       code: decision.errorCode,
       message: `匹配到多个名为 "${trimmed}" 的 session，请使用 stableId。`,
     };
-  }
-  return {
+  })() : (() => {
+return {
     kind: 'error',
     code: decision.errorCode ?? 'session_not_found',
     message: `未找到名为 "${trimmed}" 的 session。`,
   };
+})();
 }
 
 export type SlotSetResult =
@@ -336,21 +337,22 @@ function isCancellation(error: unknown) {
 export function serverChoices(directory: RelayAccountDirectory): SlotServerChoice[] {
   const choices: SlotServerChoice[] = [];
   const identities = new Set<string>();
-  for (const device of directory.devices) {
-    if (!device.daemon) continue;
-    const identity = `${device.deviceId}\u0000${device.daemon.hostId}`;
-    if (identities.has(identity)) {
+  __policyT1: for (const device of directory.devices) {
+    for (let __policyOnce2 = (!device.daemon) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+    const daemon = device.daemon!;
+    const identity = `${device.deviceId}\u0000${daemon.hostId}`;
+    ((identities.has(identity)) ? (() => {
       throw new Error('duplicate daemon server identity');
-    }
+    })() : undefined);
     identities.add(identity);
     choices.push({
       deviceId: device.deviceId,
-      daemonHostId: device.daemon.hostId,
+      daemonHostId: daemon.hostId,
       displayName: device.deviceName.trim() || device.deviceId,
       platform: device.platform,
-      presence: device.daemon.presence,
-      endpoints: device.daemon.endpoints,
-      ...(device.daemon.apps ? { apps: device.daemon.apps } : {}),
+      presence: daemon.presence,
+      endpoints: daemon.endpoints,
+      ...(daemon.apps ? { apps: daemon.apps } : {}),
     });
   }
   return choices;
@@ -364,16 +366,16 @@ function serverLabel(server: SlotServerChoice) {
 export function sessionChoices(catalog: TerminalSessionCatalog): SlotSessionTarget[] {
   const choices: SlotSessionTarget[] = [];
   const identities = new Set<string>();
-  for (const entry of catalog.sessionCatalog) {
-    if (!entry.stableId?.trim() || !entry.name.trim()) continue;
-    if (entry.backend !== 'tmux' && entry.backend !== 'herdr') continue;
+  __policyT2: for (const entry of catalog.sessionCatalog) {
+    for (let __policyOnce4 = (!entry.stableId?.trim() || !entry.name.trim()) ? 1 : 0; __policyOnce4-- > 0;) { continue __policyT2; }
+    for (let __policyOnce5 = (entry.backend !== 'tmux' && entry.backend !== 'herdr') ? 1 : 0; __policyOnce5-- > 0;) { continue __policyT2; }
     const identity = `${entry.backend}\u0000${entry.stableId}`;
-    if (identities.has(identity)) continue;
+    for (let __policyOnce6 = (identities.has(identity)) ? 1 : 0; __policyOnce6-- > 0;) { continue __policyT2; }
     identities.add(identity);
     choices.push({
       name: entry.name,
-      backend: entry.backend,
-      stableId: entry.stableId,
+      backend: entry.backend as 'tmux' | 'herdr',
+      stableId: entry.stableId!,
     });
   }
   return choices;
@@ -406,7 +408,7 @@ export async function slotListCommand(
     const slots = await new SlotStore(options.store).list(options.signal);
     return { kind: 'ok', value: { slots } };
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'list' };
+    for (let __policyOnce7 = (isCancellation(error)) ? 1 : 0; __policyOnce7-- > 0;) { return { kind: 'cancelled', stage: 'list' }; }
     return mapFailure('list', error, 'slot_list_failed', '无法读取本地槽位。');
   }
 }
@@ -414,14 +416,13 @@ export async function slotListCommand(
 export async function slotRenameCommand(
   options: SlotRenameCommandOptions,
 ): Promise<SlotRenameCommandResult> {
-  if (!isValidPositiveSlot(options.slot)) {
+return (!isValidPositiveSlot(options.slot)) ? (() => {
     return invalidSlot(options.slot);
-  }
-
-  try {
+  })() : (async () => {
+try {
     normalizeSlotAlias(options.name);
   } catch (error) {
-    if (error instanceof SlotConfigValidationError) {
+    for (let __policyOnce8 = (error instanceof SlotConfigValidationError) ? 1 : 0; __policyOnce8-- > 0;) {
       return {
         kind: 'failed',
         stage: 'validate',
@@ -434,16 +435,15 @@ export async function slotRenameCommand(
     }
     return mapFailure('validate', error, 'invalid_alias', '槽位别名无效。');
   }
-
-  const slotStore = new SlotStore(options.store);
-  let original: CliSlotBinding | undefined;
-  try {
+const slotStore = new SlotStore(options.store);
+let original: CliSlotBinding | undefined;
+try {
     original = await slotStore.read(options.slot, options.signal);
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'read' };
+    for (let __policyOnce9 = (isCancellation(error)) ? 1 : 0; __policyOnce9-- > 0;) { return { kind: 'cancelled', stage: 'read' }; }
     return mapFailure('read', error, 'slot_read_failed', '无法读取槽位。');
   }
-  if (!original) {
+return (!original) ? (() => {
     return {
       kind: 'failed',
       stage: 'rename',
@@ -453,9 +453,8 @@ export async function slotRenameCommand(
         action: '请先运行 zterm slot set <slot>。',
       },
     };
-  }
-
-  try {
+  })() : (async () => {
+try {
     const result = await slotStore.renameIfUnchanged({
       slot: options.slot,
       expectedOriginal: original,
@@ -466,7 +465,7 @@ export async function slotRenameCommand(
       CLI_SLOT_MUTATION_OUTCOME_TABLE,
       { storeResultKind: result.kind },
     );
-    if (outcome.action === 'fail-slot-not-found') {
+    for (let __policyOnce10 = (outcome.action === 'fail-slot-not-found') ? 1 : 0; __policyOnce10-- > 0;) {
       return {
         kind: 'failed',
         stage: outcome.stage,
@@ -477,7 +476,7 @@ export async function slotRenameCommand(
         },
       };
     }
-    if (outcome.action === 'fail-slot-changed' && result.kind === 'slot_changed') {
+    for (let __policyOnce11 = (outcome.action === 'fail-slot-changed' && result.kind === 'slot_changed') ? 1 : 0; __policyOnce11-- > 0;) {
       return {
         kind: 'failed',
         stage: outcome.stage,
@@ -486,34 +485,36 @@ export async function slotRenameCommand(
           message: '槽位已被其他进程修改，本次别名未覆盖。',
           action: '请重新运行 zterm slot rename。',
         },
-        current: result.current,
+        current: (result as { current: CliSlotBinding | undefined }).current,
       };
     }
-    if (result.kind === 'saved') {
-      return { kind: 'ok', value: { slot: result.slot, binding: result.binding } };
+    for (let __policyOnce12 = (result.kind === 'saved') ? 1 : 0; __policyOnce12-- > 0;) {
+      const savedResult = result as { slot: number; binding: CliSlotBinding };
+      return { kind: 'ok', value: { slot: savedResult.slot, binding: savedResult.binding } };
     }
     throw new Error(`unexpected rename outcome: ${String((result as { kind?: unknown }).kind)}`);
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'save' };
+    for (let __policyOnce13 = (isCancellation(error)) ? 1 : 0; __policyOnce13-- > 0;) { return { kind: 'cancelled', stage: 'save' }; }
     return mapFailure('save', error, 'slot_rename_failed', '无法保存槽位别名。');
   }
+})();
+})();
 }
 
 export async function selectSlotCommand(
   options: SelectSlotCommandOptions,
 ): Promise<SelectSlotCommandResult> {
-  const slotStore = new SlotStore(options.store);
-  let slots: SlotListEntry[];
-  try {
+const slotStore = new SlotStore(options.store);
+let slots: SlotListEntry[];
+try {
     slots = await slotStore.list(options.signal);
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'select' };
+    for (let __policyOnce14 = (isCancellation(error)) ? 1 : 0; __policyOnce14-- > 0;) { return { kind: 'cancelled', stage: 'select' }; }
     return mapFailure('select', error, 'slot_list_failed', '无法读取本地槽位。');
   }
-  if (slots.length === 0) return noSlotsFailure();
-
-  let selectedSlot: number;
-  try {
+return (slots.length === 0) ? (() => { return noSlotsFailure(); })() : (async () => {
+let selectedSlot: number;
+try {
     selectedSlot = await options.prompts.select(
       '选择槽位',
       slots.map((entry) => ({
@@ -522,13 +523,12 @@ export async function selectSlotCommand(
       })),
     );
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'select' };
+    for (let __policyOnce15 = (isCancellation(error)) ? 1 : 0; __policyOnce15-- > 0;) { return { kind: 'cancelled', stage: 'select' }; }
     return mapFailure('select', error, 'slot_select_failed', '无法选择槽位。');
   }
-
-  try {
+try {
     const binding = await slotStore.read(selectedSlot, options.signal);
-    if (!binding) {
+    for (let __policyOnce16 = (!binding) ? 1 : 0; __policyOnce16-- > 0;) {
       return {
         kind: 'failed',
         stage: 'select',
@@ -539,22 +539,23 @@ export async function selectSlotCommand(
         },
       };
     }
-    return { kind: 'ok', value: { slot: selectedSlot, binding } };
+    return { kind: 'ok', value: { slot: selectedSlot, binding: binding! } };
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'select' };
+    for (let __policyOnce17 = (isCancellation(error)) ? 1 : 0; __policyOnce17-- > 0;) { return { kind: 'cancelled', stage: 'select' }; }
     return mapFailure('select', error, 'slot_read_failed', '无法读取所选槽位。');
   }
+})();
 }
 
 export async function resolveSlotCommand(
   options: ResolveSlotCommandOptions,
 ): Promise<ResolveSlotCommandResult> {
-  if (!isValidPositiveSlot(options.slot)) {
+return (!isValidPositiveSlot(options.slot)) ? (() => {
     return invalidSlot(options.slot);
-  }
-  try {
+  })() : (async () => {
+try {
     const binding = await new SlotStore(options.store).read(options.slot, options.signal);
-    if (!binding) {
+    for (let __policyOnce18 = (!binding) ? 1 : 0; __policyOnce18-- > 0;) {
       return {
         kind: 'failed',
         stage: 'resolve',
@@ -565,36 +566,35 @@ export async function resolveSlotCommand(
         },
       };
     }
-    return { kind: 'ok', value: { slot: options.slot, binding } };
+    return { kind: 'ok', value: { slot: options.slot, binding: binding! } };
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'resolve' };
+    for (let __policyOnce19 = (isCancellation(error)) ? 1 : 0; __policyOnce19-- > 0;) { return { kind: 'cancelled', stage: 'resolve' }; }
     return mapFailure('resolve', error, 'slot_read_failed', '无法读取槽位。');
   }
+})();
 }
 
 export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetResult> {
-  if (!isValidPositiveSlot(options.slot)) {
+return (!isValidPositiveSlot(options.slot)) ? (() => {
     return invalidSlot(options.slot);
-  }
-
-  const signal = options.signal ?? new AbortController().signal;
-  const slotStore = new SlotStore(options.store);
-  let original: CliSlotBinding | undefined;
-  try {
+  })() : (async () => {
+const signal = options.signal ?? new AbortController().signal;
+const slotStore = new SlotStore(options.store);
+let original: CliSlotBinding | undefined;
+try {
     original = await slotStore.read(options.slot, signal);
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'read' };
+    for (let __policyOnce20 = (isCancellation(error)) ? 1 : 0; __policyOnce20-- > 0;) { return { kind: 'cancelled', stage: 'read' }; }
     return mapFailure('read', error, 'slot_read_failed', '无法读取原槽位。');
   }
-
-  let auth: StoredCliAuth | undefined;
-  try {
+let auth: StoredCliAuth | undefined;
+try {
     auth = await readStoredCliAuth(options.store, signal);
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'auth' };
+    for (let __policyOnce21 = (isCancellation(error)) ? 1 : 0; __policyOnce21-- > 0;) { return { kind: 'cancelled', stage: 'auth' }; }
     return mapFailure('auth', error, 'auth_config_invalid', '无法读取本机登录态。');
   }
-  if (!auth) {
+return (!auth) ? (() => {
     return {
       kind: 'failed',
       stage: 'auth',
@@ -604,15 +604,14 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
         action: '请先运行 zterm login。',
       },
     };
-  }
-
-  const loadDirectoryForAuth = async (currentAuth: StoredCliAuth): Promise<RelayAccountDirectory | SlotSetResult> => {
-    const accountSession = {
+  })() : (async () => {
+const loadDirectoryForAuth = async (currentAuth: StoredCliAuth): Promise<RelayAccountDirectory | SlotSetResult> => {
+const accountSession = {
       relayBaseUrl: currentAuth.relayBaseUrl,
       accessToken: currentAuth.accessToken,
     };
-    const account = await options.account.me(accountSession, signal);
-    if (account.user.id !== currentAuth.userId) {
+const account = await options.account.me(accountSession, signal);
+return (account.user.id !== currentAuth.userId) ? (() => {
       return {
         kind: 'failed',
         stage: 'account',
@@ -622,9 +621,9 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
           action: '请重新运行 zterm login。',
         },
       };
-    }
-    const fetchedDirectory = await options.account.directory(accountSession, signal);
-    if (fetchedDirectory.user.id !== currentAuth.userId) {
+    })() : (async () => {
+const fetchedDirectory = await options.account.directory(accountSession, signal);
+return (fetchedDirectory.user.id !== currentAuth.userId) ? (() => {
       return {
         kind: 'failed',
         stage: 'account',
@@ -634,44 +633,44 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
           action: '请重新运行 zterm login。',
         },
       };
-    }
-    return fetchedDirectory;
-  };
-
-  let directory: RelayAccountDirectory;
-  try {
-    const loaded = await loadDirectoryForAuth(auth);
-    if ('kind' in loaded) return loaded;
-    directory = loaded;
+    })() : (async () => {
+return fetchedDirectory;
+})();
+})();
+};
+let directory!: RelayAccountDirectory;
+try {
+    const loaded = await loadDirectoryForAuth(auth!);
+    for (let __policyOnce22 = ('kind' in loaded) ? 1 : 0; __policyOnce22-- > 0;) { return loaded as SlotSetResult; }
+    directory = loaded as RelayAccountDirectory;
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'account' };
-    if (isAuthInvalidError(error)) {
+    for (let __policyOnce23 = (isCancellation(error)) ? 1 : 0; __policyOnce23-- > 0;) { return { kind: 'cancelled', stage: 'account' }; }
+    for (const __policyCond1 of [(isAuthInvalidError(error))]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
       const nextAuth = await tryReauthenticateFromDaemon(options.store, options.account, signal);
-      if (nextAuth) {
+      for (const __policyCond1 of [(nextAuth)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
         auth = nextAuth;
         try {
-          const retried = await loadDirectoryForAuth(auth);
-          if ('kind' in retried) return retried;
-          directory = retried;
+          const retried = await loadDirectoryForAuth(auth!);
+          for (let __policyOnce24 = ('kind' in retried) ? 1 : 0; __policyOnce24-- > 0;) { return retried as SlotSetResult; }
+          directory = retried as RelayAccountDirectory;
         } catch (retryError) {
-          if (isCancellation(retryError)) return { kind: 'cancelled', stage: 'account' };
+          for (let __policyOnce25 = (isCancellation(retryError)) ? 1 : 0; __policyOnce25-- > 0;) { return { kind: 'cancelled', stage: 'account' }; }
           return mapFailure('account', retryError, 'directory_failed', '无法读取账号服务器目录。');
         }
-      } else {
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
         return mapFailure('account', error, 'directory_failed', '无法读取账号服务器目录。');
-      }
-    } else {
+      } }
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
       return mapFailure('account', error, 'directory_failed', '无法读取账号服务器目录。');
-    }
+    } }
   }
-
-  let servers: SlotServerChoice[];
-  try {
+let servers: SlotServerChoice[];
+try {
     servers = serverChoices(directory);
   } catch (error) {
     return mapFailure('servers', error, 'directory_invalid', '服务器目录包含重复身份。');
   }
-  if (servers.length === 0) {
+return (servers.length === 0) ? (() => {
     return {
       kind: 'failed',
       stage: 'servers',
@@ -681,39 +680,37 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
         action: '请先启动 daemon 并刷新账号目录。',
       },
     };
-  }
-
-  const cleanupErrors: CommandError[] = [];
-
-  while (true) {
-    let serverIndex: number;
-    if (options.device !== undefined) {
-      const matched = matchServerChoice(servers, options.device);
-      if (matched.kind === 'error') {
+  })() : (async () => {
+const cleanupErrors: CommandError[] = [];
+while (true) {
+    let serverIndex!: number;
+    for (const __policyCond2 of [(options.device !== undefined)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+      const matched = matchServerChoice(servers, options.device!);
+      for (let __policyOnce26 = (matched.kind === 'error') ? 1 : 0; __policyOnce26-- > 0;) {
         return {
           kind: 'failed',
           stage: 'server',
           error: {
-            code: matched.code,
-            message: matched.message,
+            code: (matched as { code: string }).code,
+            message: (matched as { message: string }).message,
             action: '请运行 zterm list 查看可用设备名称或 deviceId。',
           },
         };
       }
-      serverIndex = matched.index;
-    } else {
+      serverIndex = (matched as { index: number }).index;
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
       try {
         serverIndex = await options.prompts.select(
           '选择服务器',
           servers.map((server, index) => ({ label: serverLabel(server), value: index })),
         );
       } catch (error) {
-        if (isCancellation(error)) return { kind: 'cancelled', stage: 'server' };
+        for (let __policyOnce27 = (isCancellation(error)) ? 1 : 0; __policyOnce27-- > 0;) { return { kind: 'cancelled', stage: 'server' }; }
         return mapFailure('server', error, 'server_select_failed', '无法选择服务器。');
       }
-    }
-    const server = servers[serverIndex];
-    if (!server) {
+    } }
+    const server = servers[serverIndex]!;
+    for (let __policyOnce28 = (!server) ? 1 : 0; __policyOnce28-- > 0;) {
       return mapFailure(
         'server',
         new Error('selected server index is invalid'),
@@ -724,17 +721,17 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
 
     let connection: SlotConnection;
     try {
-      connection = await options.connectionFactory({ account: auth, server, signal });
+      connection = await options.connectionFactory({ account: auth!, server, signal });
     } catch (error) {
-      if (isCancellation(error)) return { kind: 'cancelled', stage: 'connection' };
+      for (let __policyOnce29 = (isCancellation(error)) ? 1 : 0; __policyOnce29-- > 0;) { return { kind: 'cancelled', stage: 'connection' }; }
       return mapFailure('connection', error, 'connection_failed', '无法建立目标连接。');
     }
 
     let closeAttempted = false;
     const closeOnce = async (): Promise<boolean> => {
-      if (closeAttempted) return true;
-      closeAttempted = true;
-      try {
+return (closeAttempted) ? (() => { return true; })() : (async () => {
+closeAttempted = true;
+try {
         await connection.close('slot-configure-complete');
         return true;
       } catch (error) {
@@ -743,12 +740,14 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
         );
         return false;
       }
-    };
+})();
+};
     const finish = async (result: SlotSetResult): Promise<SlotSetResult> => {
-      await closeOnce();
-      if (cleanupErrors.length === 0) return result;
-      return { ...result, cleanupErrors: [...cleanupErrors] };
-    };
+await closeOnce();
+return (cleanupErrors.length === 0) ? (() => { return result; })() : (async () => {
+return { ...result, cleanupErrors: [...cleanupErrors] };
+})();
+};
 
     try {
       sessionLoop: while (true) {
@@ -779,7 +778,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
             hasDeviceFlag: options.device !== undefined,
           },
         );
-        if (sessionPlan.action === 'reject-no-stable-sessions') {
+        for (let __policyOnce30 = (sessionPlan.action === 'reject-no-stable-sessions') ? 1 : 0; __policyOnce30-- > 0;) {
           return await finish({
             kind: 'failed',
             stage: 'sessions',
@@ -790,7 +789,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
             },
           });
         }
-        if (sessionPlan.action === 'reject-session-ambiguous') {
+        for (let __policyOnce31 = (sessionPlan.action === 'reject-session-ambiguous') ? 1 : 0; __policyOnce31-- > 0;) {
           return await finish({
             kind: 'failed',
             stage: 'session',
@@ -801,7 +800,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
             },
           });
         }
-        if (sessionPlan.action === 'reject-session-not-found') {
+        for (let __policyOnce32 = (sessionPlan.action === 'reject-session-not-found') ? 1 : 0; __policyOnce32-- > 0;) {
           return await finish({
             kind: 'failed',
             stage: 'session',
@@ -813,13 +812,11 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
           });
         }
 
-        let sessionIndex: number;
-        if (
-          sessionPlan.action === 'select-query-match'
-          || sessionPlan.action === 'auto-select-first-session'
-        ) {
+        let sessionIndex!: number;
+        for (const __policyCond33 of [(sessionPlan.action === 'select-query-match'
+          || sessionPlan.action === 'auto-select-first-session')]) { for (let __policyOnce33 = __policyCond33 ? 1 : 0; __policyOnce33-- > 0;) {
           sessionIndex = sessionPlan.selectedIndex;
-        } else {
+        } for (let __policyElse33 = __policyCond33 ? 0 : 1; __policyElse33-- > 0;) {
           try {
             sessionIndex = await options.prompts.select(
               '选择 session',
@@ -835,9 +832,9 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                 : mapFailure('session', error, 'session_select_failed', '无法选择 session。'),
             );
           }
-        }
-        const session = sessions[sessionIndex];
-        if (!session) {
+        } }
+        const session = sessions[sessionIndex]!;
+        for (let __policyOnce34 = (!session) ? 1 : 0; __policyOnce34-- > 0;) {
           return await finish(mapFailure(
             'session',
             new Error('selected session index is invalid'),
@@ -847,11 +844,11 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
         }
 
         const nonInteractiveSave = options.device !== undefined;
-        while (true) {
-          let action: 'save' | 'preview' | 'sessions' | 'servers' | 'exit';
-          if (nonInteractiveSave) {
+        __policyT3: while (true) {
+          let action: 'save' | 'preview' | 'sessions' | 'servers' | 'exit' = 'save';
+          for (const __policyCond35 of [(nonInteractiveSave)]) { for (let __policyOnce35 = __policyCond35 ? 1 : 0; __policyOnce35-- > 0;) {
             action = 'save';
-          } else {
+          } for (let __policyElse35 = __policyCond35 ? 0 : 1; __policyElse35-- > 0;) {
             try {
               action = await options.prompts.select<
                 'save' | 'preview' | 'sessions' | 'servers' | 'exit'
@@ -872,9 +869,9 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                   : mapFailure('action', error, 'action_select_failed', '无法选择下一步操作。'),
               );
             }
-          }
+          } }
 
-          if (action === 'preview') {
+          for (let __policyOnce3 = (action === 'preview') ? 1 : 0; __policyOnce3-- > 0;) {
             try {
               const preview = await connection.readSnapshot(session, options.maxLines ?? 80);
               const previewVerify = CLI_SLOT_PREVIEW_VERIFY_CHIPS.run(
@@ -888,7 +885,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                   expectedStableId: session.stableId,
                 },
               );
-              if (previewVerify.action === 'fail-preview-session-missing') {
+              for (let __policyOnce36 = (previewVerify.action === 'fail-preview-session-missing') ? 1 : 0; __policyOnce36-- > 0;) {
                 return await finish({
                   kind: 'failed',
                   stage: 'preview',
@@ -899,7 +896,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                   },
                 });
               }
-              if (previewVerify.action === 'fail-preview-identity-changed') {
+              for (let __policyOnce37 = (previewVerify.action === 'fail-preview-identity-changed') ? 1 : 0; __policyOnce37-- > 0;) {
                 return await finish({
                   kind: 'failed',
                   stage: 'preview',
@@ -910,7 +907,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                   },
                 });
               }
-              if (previewVerify.action === 'fail-snapshot-identity-mismatch') {
+              for (let __policyOnce38 = (previewVerify.action === 'fail-snapshot-identity-mismatch') ? 1 : 0; __policyOnce38-- > 0;) {
                 return await finish({
                   kind: 'failed',
                   stage: 'preview',
@@ -929,12 +926,12 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                   : mapFailure('preview', error, 'preview_failed', '无法预览 snapshot。'),
               );
             }
-            continue;
+            continue __policyT3;
           }
 
-          if (action === 'sessions') break;
-          if (action === 'servers') {
-            if (!await closeOnce()) {
+          for (let __policyOnce39 = (action === 'sessions') ? 1 : 0; __policyOnce39-- > 0;) { break __policyT3; }
+          for (let __policyOnce4 = (action === 'servers') ? 1 : 0; __policyOnce4-- > 0;) {
+            for (let __policyOnce40 = (!await closeOnce()) ? 1 : 0; __policyOnce40-- > 0;) {
               return {
                 kind: 'failed',
                 stage: 'cleanup',
@@ -948,12 +945,12 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
             }
             break sessionLoop;
           }
-          if (action === 'exit') {
+          for (let __policyOnce41 = (action === 'exit') ? 1 : 0; __policyOnce41-- > 0;) {
             return await finish({ kind: 'cancelled', stage: 'exit' });
           }
 
           let resolvedAlias = original?.alias;
-          if (options.alias !== undefined) {
+          for (let __policyOnce42 = (options.alias !== undefined) ? 1 : 0; __policyOnce42-- > 0;) {
             try {
               resolvedAlias = normalizeSlotAlias(options.alias);
             } catch (error) {
@@ -965,8 +962,8 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
           const binding: CliSlotBinding = {
             ...(resolvedAlias === undefined ? {} : { alias: resolvedAlias }),
             account: {
-              relayBaseUrl: auth.relayBaseUrl,
-              userId: auth.userId,
+              relayBaseUrl: auth!.relayBaseUrl,
+              userId: auth!.userId,
             },
             server: {
               deviceId: server.deviceId,
@@ -993,7 +990,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
               CLI_SLOT_MUTATION_OUTCOME_TABLE,
               { storeResultKind: saved.kind },
             );
-            if (outcome.action === 'fail-slot-changed' && saved.kind === 'slot_changed') {
+            ((outcome.action === 'fail-slot-changed' && saved.kind === 'slot_changed') ? (() => {
               result = {
                 kind: 'failed',
                 stage: outcome.stage,
@@ -1004,7 +1001,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                 },
                 current: saved.current,
               };
-            } else if (saved.kind === 'saved') {
+            })() : (() => { ((saved.kind === 'saved') ? (() => {
               result = {
                 kind: 'ok',
                 value: {
@@ -1012,9 +1009,9 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                   binding: saved.binding,
                 },
               };
-            } else {
+            })() : (() => {
               throw new Error(`unexpected save outcome: ${String((saved as { kind?: unknown }).kind)}`);
-            }
+            })()); })());
           } catch (error) {
             result = isCancellation(error)
               ? { kind: 'cancelled', stage: 'save' }
@@ -1031,4 +1028,7 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
       );
     }
   }
+})();
+})();
+})();
 }

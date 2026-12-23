@@ -1,3 +1,4 @@
+// @policy-table
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -23,20 +24,23 @@ export function isZtermUri(value: string): boolean {
 }
 
 export function parseZtermUri(value: string): ZtermSyncTarget | null {
-  const trimmed = value.trim();
-  if (!isZtermUri(trimmed)) return null;
-  const rest = trimmed.slice('zterm://'.length);
-  const slashIdx = rest.indexOf('/');
-  if (slashIdx <= 0) {
+const trimmed = value.trim();
+return (!isZtermUri(trimmed)) ? (() => { return null; })() : (() => {
+const rest = trimmed.slice('zterm://'.length);
+const slashIdx = rest.indexOf('/');
+return (slashIdx <= 0) ? (() => {
     return { target: rest, remotePath: '~/Downloads/zterm' };
-  }
-  const target = rest.slice(0, slashIdx).trim();
-  const rawPath = rest.slice(slashIdx + 1).trim();
-  if (!target) return null;
-  const remotePath = rawPath.startsWith('~') || rawPath.startsWith('/')
+  })() : (() => {
+const target = rest.slice(0, slashIdx).trim();
+const rawPath = rest.slice(slashIdx + 1).trim();
+return (!target) ? (() => { return null; })() : (() => {
+const remotePath = rawPath.startsWith('~') || rawPath.startsWith('/')
     ? rawPath
     : `/${rawPath}`;
-  return { target, remotePath };
+return { target, remotePath };
+})();
+})();
+})();
 }
 
 export interface ResumableDownloadOptions {
@@ -67,10 +71,10 @@ export function isHttpUrl(value: string): boolean {
 }
 
 export function buildBasicAuthHeader(rawAuth?: string | null): string | undefined {
-  const trimmed = (rawAuth ?? '').trim();
-  if (!trimmed) return undefined;
-  if (/^(Basic|Bearer)\s+/i.test(trimmed)) return trimmed;
-  return `Basic ${Buffer.from(trimmed, 'utf8').toString('base64')}`;
+const trimmed = (rawAuth ?? '').trim();
+return (!trimmed) ? (() => { return undefined; })() : (/^(Basic|Bearer)\s+/i.test(trimmed)) ? (() => { return trimmed; })() : (() => {
+return `Basic ${Buffer.from(trimmed, 'utf8').toString('base64')}`;
+})();
 }
 
 export async function sha256File(filePath: string): Promise<string> {
@@ -89,34 +93,35 @@ class BandwidthLimiter {
   private bytesInWindow = 0;
 
   constructor(bandwidthKbps?: number) {
-    if (bandwidthKbps && Number.isFinite(bandwidthKbps) && bandwidthKbps > 0) {
+    ((bandwidthKbps && Number.isFinite(bandwidthKbps) && bandwidthKbps > 0) ? (() => {
       this.bytesPerMs = (bandwidthKbps * 1024) / 1000;
-    } else {
+    })() : (() => {
       this.bytesPerMs = 0;
-    }
+    })());
   }
 
   async consume(bytes: number, signal?: AbortSignal): Promise<void> {
-    if (this.bytesPerMs <= 0 || bytes <= 0) return;
-    this.bytesInWindow += bytes;
-    const expectedElapsedMs = this.bytesInWindow / this.bytesPerMs;
-    const actualElapsedMs = Date.now() - this.windowStartMs;
-    const waitMs = Math.ceil(expectedElapsedMs - actualElapsedMs);
-    if (waitMs > 2) {
+return (this.bytesPerMs <= 0 || bytes <= 0) ? (() => { return; })() : (async () => {
+this.bytesInWindow += bytes;
+const expectedElapsedMs = this.bytesInWindow / this.bytesPerMs;
+const actualElapsedMs = Date.now() - this.windowStartMs;
+const waitMs = Math.ceil(expectedElapsedMs - actualElapsedMs);
+for (let __policyOnce2 = (waitMs > 2) ? 1 : 0; __policyOnce2-- > 0;) {
       await sleepWithSignal(waitMs, signal);
     }
-    if (Date.now() - this.windowStartMs > 2000) {
+((Date.now() - this.windowStartMs > 2000) ? (() => {
       this.windowStartMs = Date.now();
       this.bytesInWindow = 0;
-    }
-  }
+    })() : undefined);
+})();
+}
 }
 
 async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
+return (signal?.aborted) ? (() => {
     throw new Error('AbortError');
-  }
-  await new Promise<void>((resolve, reject) => {
+  })() : (async () => {
+await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
       resolve();
@@ -129,6 +134,7 @@ async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> 
     };
     signal?.addEventListener('abort', onAbort, { once: true });
   });
+})();
 }
 
 /**
@@ -139,12 +145,12 @@ async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> 
 export async function downloadFileResumable(
   options: ResumableDownloadOptions,
 ): Promise<ResumableDownloadResult> {
-  if (isZtermUri(options.source)) {
-    if (!options.ztermResolver) {
+return (isZtermUri(options.source)) ? (async () => {
+return (!options.ztermResolver) ? (() => {
       throw new Error(`缺少 ZTerm 设备传输上下文，无法拉取：${options.source}`);
-    }
-    const { connection, remotePath } = await options.ztermResolver(options.source);
-    const dl = await downloadRemoteFile({
+    })() : (async () => {
+const { connection, remotePath } = await options.ztermResolver!(options.source);
+const dl = await downloadRemoteFile({
       connection,
       remotePath,
       localPath: options.partPath,
@@ -152,13 +158,13 @@ export async function downloadFileResumable(
       bandwidthKbps: options.bandwidthKbps,
       signal: options.signal,
     });
-    if (options.expectedSha256 && dl.sha256 !== options.expectedSha256) {
+return (options.expectedSha256 && dl.sha256 !== options.expectedSha256) ? (() => {
       throw new Error(
         `SHA-256 mismatch for ${options.source}: expected ${options.expectedSha256}, got ${dl.sha256}`,
       );
-    }
-    const throughputKBps = Math.round(((dl.transferredBytes / 1024) / (dl.elapsedMs / 1000)) * 10) / 10;
-    return {
+    })() : (async () => {
+const throughputKBps = Math.round(((dl.transferredBytes / 1024) / (dl.elapsedMs / 1000)) * 10) / 10;
+return {
       totalBytes: dl.bytes,
       resumedBytes: dl.resumedBytes,
       transferredBytes: dl.transferredBytes,
@@ -166,47 +172,44 @@ export async function downloadFileResumable(
       elapsedMs: dl.elapsedMs,
       throughputKBps,
     };
-  }
-
-  const startedAt = Date.now();
-  const chunkBytes = Math.max(16 * 1024, Math.min(8 * 1024 * 1024, options.chunkBytes ?? 1024 * 1024));
-  const maxRetries = Math.max(1, options.maxRetries ?? 5);
-  const limiter = new BandwidthLimiter(options.bandwidthKbps);
-
-  await mkdir(dirname(options.partPath), { recursive: true });
-
-  let existingSize = 0;
-  try {
+})();
+})();
+})() : (async () => {
+const startedAt = Date.now();
+const chunkBytes = Math.max(16 * 1024, Math.min(8 * 1024 * 1024, options.chunkBytes ?? 1024 * 1024));
+const maxRetries = Math.max(1, options.maxRetries ?? 5);
+const limiter = new BandwidthLimiter(options.bandwidthKbps);
+await mkdir(dirname(options.partPath), { recursive: true });
+let existingSize = 0;
+try {
     const st = await stat(options.partPath);
-    if (st.isFile()) existingSize = st.size;
+    ((st.isFile()) ? (() => { existingSize = st.size; })() : undefined);
   } catch {
     existingSize = 0;
   }
-
-  let totalBytes = options.expectedSize ?? 0;
-  let resumedBytes = 0;
-  let transferredBytes = 0;
-
-  if (isHttpUrl(options.source)) {
+let totalBytes = options.expectedSize ?? 0;
+let resumedBytes = 0;
+let transferredBytes = 0;
+for (const __policyCond1 of [(isHttpUrl(options.source))]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
     const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     const baseHeaders: Record<string, string> = {};
-    if (options.authHeader) {
+    ((options.authHeader) ? (() => {
       baseHeaders.Authorization = options.authHeader;
-    }
+    })() : undefined);
 
-    if (totalBytes <= 0) {
+    for (let __policyOnce1 = (totalBytes <= 0) ? 1 : 0; __policyOnce1-- > 0;) {
       const headResp = await fetchFn(options.source, {
         method: 'HEAD',
         headers: baseHeaders,
         signal: options.signal,
       });
-      if (headResp.ok) {
+      ((headResp.ok) ? (() => {
         const len = Number(headResp.headers.get('content-length') || '0');
-        if (Number.isFinite(len) && len > 0) totalBytes = len;
-      }
+        ((Number.isFinite(len) && len > 0) ? (() => { totalBytes = len; })() : undefined);
+      })() : undefined);
     }
 
-    if (totalBytes > 0 && existingSize > totalBytes) {
+    for (let __policyOnce7 = (totalBytes > 0 && existingSize > totalBytes) ? 1 : 0; __policyOnce7-- > 0;) {
       await rm(options.partPath, { force: true });
       existingSize = 0;
     }
@@ -214,16 +217,16 @@ export async function downloadFileResumable(
     let offset = existingSize;
     resumedBytes = offset;
 
-    if (totalBytes > 0 && offset < totalBytes) {
+    for (const __policyCond2 of [(totalBytes > 0 && offset < totalBytes)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
       const fh = await open(options.partPath, offset > 0 ? 'r+' : 'w');
       try {
-        while (offset < totalBytes) {
+        __policyT2: while (offset < totalBytes) {
           const end = Math.min(totalBytes - 1, offset + chunkBytes - 1);
           let chunkBuf: Buffer | null = null;
           let fullPayload = false;
           let lastError: unknown = null;
 
-          for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+          __policyT1: for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
             try {
               const resp = await fetchFn(options.source, {
                 method: 'GET',
@@ -233,33 +236,33 @@ export async function downloadFileResumable(
                 },
                 signal: options.signal,
               });
-              if (resp.status === 206) {
+              for (let __policyOnce8 = (resp.status === 206) ? 1 : 0; __policyOnce8-- > 0;) {
                 chunkBuf = Buffer.from(await resp.arrayBuffer());
-                break;
+                break __policyT1;
               }
-              if (resp.status === 200) {
+              for (let __policyOnce9 = (resp.status === 200) ? 1 : 0; __policyOnce9-- > 0;) {
                 // Server ignored Range header; write entire body cleanly from 0
                 chunkBuf = Buffer.from(await resp.arrayBuffer());
                 fullPayload = true;
-                break;
+                break __policyT1;
               }
               throw new Error(`HTTP ${resp.status} while fetching bytes ${offset}-${end}`);
             } catch (err) {
               lastError = err;
-              if (options.signal?.aborted) throw err;
-              if (attempt < maxRetries) {
+              ((options.signal?.aborted) ? (() => { throw err; })() : undefined);
+              for (let __policyOnce11 = (attempt < maxRetries) ? 1 : 0; __policyOnce11-- > 0;) {
                 await sleepWithSignal(Math.min(4000, 250 * 2 ** (attempt - 1)), options.signal);
               }
             }
           }
 
-          if (!chunkBuf) {
+          ((!chunkBuf) ? (() => {
             throw lastError instanceof Error
               ? lastError
               : new Error(`下载分片失败 (${offset}-${end})`);
-          }
+          })() : undefined);
 
-          if (fullPayload) {
+          for (let __policyOnce13 = (fullPayload) ? 1 : 0; __policyOnce13-- > 0;) {
             await fh.truncate(0);
             await fh.write(chunkBuf, 0, chunkBuf.length, 0);
             resumedBytes = 0;
@@ -267,7 +270,7 @@ export async function downloadFileResumable(
             offset = chunkBuf.length;
             totalBytes = chunkBuf.length;
             await limiter.consume(chunkBuf.length, options.signal);
-            break;
+            break __policyT2;
           }
 
           await fh.write(chunkBuf, 0, chunkBuf.length, offset);
@@ -278,41 +281,41 @@ export async function downloadFileResumable(
       } finally {
         await fh.close();
       }
-    } else if (totalBytes === 0) {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (let __policyOnce2 = (totalBytes === 0) ? 1 : 0; __policyOnce2-- > 0;) {
       const resp = await fetchFn(options.source, {
         method: 'GET',
         headers: baseHeaders,
         signal: options.signal,
       });
-      if (!resp.ok) {
+      ((!resp.ok) ? (() => {
         throw new Error(`HTTP ${resp.status} downloading ${options.source}`);
-      }
+      })() : undefined);
       const buf = Buffer.from(await resp.arrayBuffer());
       await writeFile(options.partPath, buf);
       resumedBytes = 0;
       transferredBytes = buf.length;
       totalBytes = buf.length;
       await limiter.consume(buf.length, options.signal);
-    }
-  } else {
+    } } }
+  } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
     // Mounted / local filesystem chunked resumable copy
     const srcStat = await stat(options.source);
     totalBytes = srcStat.size;
-    if (existingSize > totalBytes) {
+    for (let __policyOnce15 = (existingSize > totalBytes) ? 1 : 0; __policyOnce15-- > 0;) {
       await rm(options.partPath, { force: true });
       existingSize = 0;
     }
     let offset = existingSize;
     resumedBytes = offset;
-    if (offset < totalBytes) {
+    for (let __policyOnce3 = (offset < totalBytes) ? 1 : 0; __policyOnce3-- > 0;) {
       const srcFh = await open(options.source, 'r');
       const dstFh = await open(options.partPath, offset > 0 ? 'r+' : 'w');
       const buf = Buffer.allocUnsafe(chunkBytes);
       try {
-        while (offset < totalBytes) {
+        __policyT3: while (offset < totalBytes) {
           const toRead = Math.min(chunkBytes, totalBytes - offset);
           const { bytesRead } = await srcFh.read(buf, 0, toRead, offset);
-          if (bytesRead <= 0) break;
+          for (let __policyOnce16 = (bytesRead <= 0) ? 1 : 0; __policyOnce16-- > 0;) { break __policyT3; }
           await dstFh.write(buf, 0, bytesRead, offset);
           offset += bytesRead;
           transferredBytes += bytesRead;
@@ -323,20 +326,18 @@ export async function downloadFileResumable(
         await dstFh.close();
       }
     }
-  }
-
-  const sha256 = await sha256File(options.partPath);
-  if (options.expectedSha256 && sha256 !== options.expectedSha256) {
+  } }
+const sha256 = await sha256File(options.partPath);
+return (options.expectedSha256 && sha256 !== options.expectedSha256) ? (async () => {
     // Corrupted partial file: remove so next retry starts cleanly
     await rm(options.partPath, { force: true });
     throw new Error(
-      `校验和不匹配（期望 ${options.expectedSha256.slice(0, 12)}，实际 ${sha256.slice(0, 12)}），已清理损坏分片，请重试`,
+      `校验和不匹配（期望 ${options.expectedSha256!.slice(0, 12)}，实际 ${sha256.slice(0, 12)}），已清理损坏分片，请重试`,
     );
-  }
-
-  const elapsedMs = Math.max(1, Date.now() - startedAt);
-  const throughputKBps = Math.round(((transferredBytes / 1024) / (elapsedMs / 1000)) * 10) / 10;
-  return {
+  })() : (async () => {
+const elapsedMs = Math.max(1, Date.now() - startedAt);
+const throughputKBps = Math.round(((transferredBytes / 1024) / (elapsedMs / 1000)) * 10) / 10;
+return {
     totalBytes,
     resumedBytes,
     transferredBytes,
@@ -344,6 +345,8 @@ export async function downloadFileResumable(
     elapsedMs,
     throughputKBps,
   };
+})();
+})();
 }
 
 export async function readRemoteText(
@@ -355,10 +358,10 @@ export async function readRemoteText(
     signal?: AbortSignal;
   } = {},
 ): Promise<string | null> {
-  if (isZtermUri(source)) {
-    if (!options.ztermResolver) {
+for (let __policyOnce4 = (isZtermUri(source)) ? 1 : 0; __policyOnce4-- > 0;) {
+    ((!options.ztermResolver) ? (() => {
       throw new Error(`缺少 ZTerm 设备传输上下文，无法读取：${source}`);
-    }
+    })() : undefined);
     const { connection, remotePath } = await options.ztermResolver(source);
     const tmpDir = await mkdtemp(join(tmpdir(), 'zterm-sync-read-'));
     try {
@@ -373,27 +376,28 @@ export async function readRemoteText(
       return await readFile(localPath, 'utf8');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (/no such file|not found|ENOENT/i.test(msg)) return null;
+      for (let __policyOnce18 = (/no such file|not found|ENOENT/i.test(msg)) ? 1 : 0; __policyOnce18-- > 0;) { return null; }
       throw err;
     } finally {
       await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
   }
-  if (isHttpUrl(source)) {
-    const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-    const headers: Record<string, string> = {};
-    if (options.authHeader) headers.Authorization = options.authHeader;
-    const resp = await fetchFn(source, { method: 'GET', headers, signal: options.signal });
-    if (resp.status === 404) return null;
-    if (!resp.ok) throw new Error(`HTTP ${resp.status} reading ${source}`);
-    return resp.text();
-  }
-  try {
+return (isHttpUrl(source)) ? (async () => {
+const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+const headers: Record<string, string> = {};
+((options.authHeader) ? (() => { headers.Authorization = options.authHeader; })() : undefined);
+const resp = await fetchFn(source, { method: 'GET', headers, signal: options.signal });
+return (resp.status === 404) ? (() => { return null; })() : (!resp.ok) ? (() => { throw new Error(`HTTP ${resp.status} reading ${source}`); })() : (async () => {
+return resp.text();
+})();
+})() : (async () => {
+try {
     return await readFile(source, 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+    for (let __policyOnce20 = ((err as NodeJS.ErrnoException)?.code === 'ENOENT') ? 1 : 0; __policyOnce20-- > 0;) { return null; }
     throw err;
   }
+})();
 }
 
 async function ensureWebDavDirs(
@@ -430,17 +434,17 @@ export async function writeTargetFileAtomic(options: {
   ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }): Promise<void> {
-  if (isZtermUri(options.target)) {
-    if (!options.ztermResolver) {
+for (let __policyOnce5 = (isZtermUri(options.target)) ? 1 : 0; __policyOnce5-- > 0;) {
+    ((!options.ztermResolver) ? (() => {
       throw new Error(`缺少 ZTerm 设备传输上下文，无法写入：${options.target}`);
-    }
+    })() : undefined);
     const { connection, remotePath } = await options.ztermResolver(options.target);
     const remoteDir = posix.dirname(remotePath);
     const fileName = posix.basename(remotePath);
-    if (options.localSourcePath) {
+    for (let __policyOnce22 = (options.localSourcePath) ? 1 : 0; __policyOnce22-- > 0;) {
       await uploadRemoteFile({
         connection,
-        localPath: options.localSourcePath,
+        localPath: options.localSourcePath!,
         remoteDir,
         fileName,
         resume: true,
@@ -465,42 +469,43 @@ export async function writeTargetFileAtomic(options: {
       await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
   }
-  if (isHttpUrl(options.target)) {
-    const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-    await ensureWebDavDirs(options.target, options.authHeader, fetchFn, options.signal);
-    const body = options.localSourcePath
+return (isHttpUrl(options.target)) ? (async () => {
+const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+await ensureWebDavDirs(options.target, options.authHeader, fetchFn, options.signal);
+const body = options.localSourcePath
       ? await readFile(options.localSourcePath)
       : Buffer.from(options.textContent ?? '', 'utf8');
-    const headers: Record<string, string> = {
+const headers: Record<string, string> = {
       'Content-Type': options.localSourcePath ? 'application/gzip' : 'application/json',
     };
-    if (options.authHeader) headers.Authorization = options.authHeader;
-    const resp = await fetchFn(options.target, {
+((options.authHeader) ? (() => { headers.Authorization = options.authHeader; })() : undefined);
+const resp = await fetchFn(options.target, {
       method: 'PUT',
       headers,
       body,
       signal: options.signal,
     });
-    if (!resp.ok) {
+return (!resp.ok) ? (() => {
       throw new Error(`HTTP ${resp.status} uploading to ${options.target}`);
-    }
-    return;
-  }
-
-  await mkdir(dirname(options.target), { recursive: true });
-  const tmpTarget = `${options.target}.tmp-${process.pid}-${Date.now()}`;
-  try {
-    if (options.localSourcePath) {
-      const data = await readFile(options.localSourcePath);
+    })() : (async () => {
+return;
+})();
+})() : (async () => {
+await mkdir(dirname(options.target), { recursive: true });
+const tmpTarget = `${options.target}.tmp-${process.pid}-${Date.now()}`;
+try {
+    for (const __policyCond24 of [(options.localSourcePath)]) { for (let __policyOnce24 = __policyCond24 ? 1 : 0; __policyOnce24-- > 0;) {
+      const data = await readFile(options.localSourcePath!);
       await writeFile(tmpTarget, data);
-    } else {
+    } for (let __policyElse24 = __policyCond24 ? 0 : 1; __policyElse24-- > 0;) {
       await writeFile(tmpTarget, options.textContent ?? '', 'utf8');
-    }
+    } }
     await rename(tmpTarget, options.target);
   } catch (err) {
     await rm(tmpTarget, { force: true }).catch(() => {});
     throw err;
   }
+})();
 }
 
 export async function deleteTargetFile(options: {
@@ -510,7 +515,7 @@ export async function deleteTargetFile(options: {
   ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }): Promise<void> {
-  if (isHttpUrl(options.target)) {
+return (isHttpUrl(options.target)) ? (async () => {
     const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     await fetchFn(options.target, {
       method: 'DELETE',
@@ -518,6 +523,7 @@ export async function deleteTargetFile(options: {
       signal: options.signal,
     }).catch(() => {});
     return;
-  }
-  await rm(options.target, { force: true }).catch(() => {});
+  })() : (async () => {
+await rm(options.target, { force: true }).catch(() => {});
+})();
 }

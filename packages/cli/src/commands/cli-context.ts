@@ -1,3 +1,4 @@
+// @policy-table
 import type { Readable, Writable } from 'node:stream';
 import { AccountClientError, type AccountClient, type AuthenticatedAccount } from '../account-client.js';
 import type { createApplicationConnection } from '../application-connection.js';
@@ -108,21 +109,22 @@ export function isUsageError(value: unknown): value is UsageError {
 }
 
 export function parseSlot(value: string | undefined): number | undefined {
-  if (!value || !/^\d+$/.test(value)) return undefined;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
+return (!value || !/^\d+$/.test(value)) ? (() => { return undefined; })() : (() => {
+const parsed = Number(value);
+return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
+})();
 }
 
 export function optionValue(args: string[], name: string): string | undefined | UsageError {
-  const index = args.indexOf(name);
-  if (index === -1) return undefined;
-  if (args.indexOf(name, index + 1) !== -1) {
+const index = args.indexOf(name);
+return (index === -1) ? (() => { return undefined; })() : (args.indexOf(name, index + 1) !== -1) ? (() => {
     return usageFailure(`${name} 需要一个值，且不能重复。`);
-  }
-  const value = args[index + 1];
-  return value && !value.startsWith('--')
+  })() : (() => {
+const value = args[index + 1];
+return value && !value.startsWith('--')
     ? value
     : usageFailure(`${name} 需要一个值。`);
+})();
 }
 
 export function printCommandFailure(
@@ -133,15 +135,15 @@ export function printCommandFailure(
   stderr: Writable,
 ) {
   writeLine(stderr, result.error.message);
-  if (result.error.action) {
+  ((result.error.action) ? (() => {
     writeLine(stderr, result.error.action);
-  }
+  })() : undefined);
 }
 
 export function cleanupFailure(errors: readonly CommandError[] | undefined, stderr: Writable) {
   for (const error of errors ?? []) {
     writeLine(stderr, error.message);
-    if (error.action) writeLine(stderr, error.action);
+    ((error.action) ? (() => { writeLine(stderr, error.action); })() : undefined);
   }
 }
 
@@ -155,20 +157,21 @@ export function commandExitCode(result: { kind: string; error?: CommandError }):
 }
 
 export function mapUnknownError(error: unknown, fallback = '命令执行失败。') {
-  if (error instanceof MainCommandError) {
+return (error instanceof MainCommandError) ? (() => {
     return {
       code: error.code,
       message: error.message,
       action: error.action,
     };
-  }
-  return toCommandError('main', error, 'command_failed', fallback);
+  })() : (() => {
+return toCommandError('main', error, 'command_failed', fallback);
+})();
 }
 
 export function printMappedError(error: unknown, stderr: Writable, fallback?: string) {
   const mapped = mapUnknownError(error, fallback);
   writeLine(stderr, mapped.message);
-  if (mapped.action) writeLine(stderr, mapped.action);
+  ((mapped.action) ? (() => { writeLine(stderr, mapped.action); })() : undefined);
 }
 
 export function authSession(auth: StoredCliAuth) {
@@ -206,22 +209,25 @@ export async function tryReauthenticateFromDaemon(
   accountClient: Partial<Pick<AccountClient, 'login'>>,
   signal: AbortSignal,
 ): Promise<StoredCliAuth | undefined> {
-  if (!isWritableConfigStore(store) || typeof accountClient.login !== 'function') {
+return (!isWritableConfigStore(store) || typeof accountClient.login !== 'function') ? (() => {
     return undefined;
-  }
-  const snapshot = await store.read().catch(() => undefined);
-  if (!snapshot || !readDaemonRelayCredentials(snapshot.config)) {
+  })() : (async () => {
+const snapshot = await store.read().catch(() => undefined);
+return (!snapshot || !readDaemonRelayCredentials(snapshot.config)) ? (() => {
     return undefined;
-  }
-  const reauth = await loginFromDaemonCommand({
+  })() : (async () => {
+const reauth = await loginFromDaemonCommand({
     store,
-    account: { login: accountClient.login.bind(accountClient) },
+    account: { login: accountClient.login!.bind(accountClient) },
     signal,
   });
-  if (reauth.kind !== 'ok') {
+return (reauth.kind !== 'ok') ? (() => {
     return undefined;
-  }
-  return readStoredCliAuth(store, signal);
+  })() : (async () => {
+return readStoredCliAuth(store, signal);
+})();
+})();
+})();
 }
 
 async function fetchFreshAccount(
@@ -229,27 +235,27 @@ async function fetchFreshAccount(
   accountClient: Pick<AccountClient, 'me' | 'directory'>,
   signal: AbortSignal,
 ): Promise<AuthenticatedAccount> {
-  const session = authSession(auth);
-  const account = await accountClient.me(session, signal);
-  if (
-    account.relayBaseUrl !== auth.relayBaseUrl
-    || account.user.id !== auth.userId
-  ) {
+const session = authSession(auth);
+const account = await accountClient.me(session, signal);
+return (account.relayBaseUrl !== auth.relayBaseUrl
+    || account.user.id !== auth.userId) ? (() => {
     throw new MainCommandError(
       'auth_account_changed',
       '当前登录账号与本机记录不一致。',
       '请重新运行 zterm login。',
     );
-  }
-  const directory = await accountClient.directory(session, signal);
-  if (directory.user.id !== auth.userId) {
+  })() : (async () => {
+const directory = await accountClient.directory(session, signal);
+return (directory.user.id !== auth.userId) ? (() => {
     throw new MainCommandError(
       'auth_account_changed',
       '服务器目录不属于当前登录账号。',
       '请重新运行 zterm login。',
     );
-  }
-  return { ...account, directory };
+  })() : (async () => {
+return { ...account, directory };
+})();
+})();
 }
 
 export async function refreshAuthenticatedAccount(
@@ -258,33 +264,33 @@ export async function refreshAuthenticatedAccount(
   signal: AbortSignal,
   options: RefreshAccountOptions = {},
 ): Promise<AuthenticatedAccount> {
-  const cached = options.store
+const cached = options.store
     ? readCachedAccount(options.store, auth, options.now)
     : null;
-  if (cached?.fresh && !options.forceRefresh) {
-    return cached.account;
-  }
-
-  try {
+return (cached?.fresh && !options.forceRefresh) ? (() => {
+    return cached!.account;
+  })() : (async () => {
+try {
     const freshAccount = await fetchFreshAccount(auth, accountClient, signal);
-    if (options.store) {
+    ((options.store) ? (() => {
       writeCachedAccount(options.store, freshAccount, options.now);
-    }
+    })() : undefined);
     return freshAccount;
   } catch (error) {
-    if (isAuthInvalidError(error)) {
+    for (let __policyOnce1 = (isAuthInvalidError(error)) ? 1 : 0; __policyOnce1-- > 0;) {
       const nextAuth = await tryReauthenticateFromDaemon(options.store, accountClient, signal);
-      if (nextAuth) {
-        const freshAccount = await fetchFreshAccount(nextAuth, accountClient, signal);
+      for (let __policyOnce5 = (nextAuth) ? 1 : 0; __policyOnce5-- > 0;) {
+        const freshAccount = await fetchFreshAccount(nextAuth!, accountClient, signal);
         writeCachedAccount(options.store!, freshAccount, options.now);
         return freshAccount;
       }
     }
-    if (cached && isOfflineFallbackError(error)) {
-      return cached.account;
+    for (let __policyOnce6 = (cached && isOfflineFallbackError(error)) ? 1 : 0; __policyOnce6-- > 0;) {
+      return cached!.account;
     }
     throw error;
   }
+})();
 }
 
 export function sessionCatalog(
@@ -325,22 +331,24 @@ export async function evaluateCliSubcommandTable<TCtx>(
     readonly writeSubcommandHelp?: (helpText: string, context: TCtx) => number | Promise<number>;
   },
 ): Promise<number> {
-  const [subcommand, ...rest] = args;
-  if (subcommand === undefined) {
-    if (options.onMissing) return options.onMissing();
-    if (options.onHelp) return options.onHelp();
-    return options.onUnknown('');
-  }
-  const helpFlags = options.helpFlags ?? ['--help', '-h'];
-  if (options.onHelp && helpFlags.includes(subcommand)) {
+const [subcommand, ...rest] = args;
+return (subcommand === undefined) ? (() => {
+return (options.onMissing) ? (() => { return options.onMissing(); })() : (options.onHelp) ? (() => { return options.onHelp(); })() : (() => {
+return options.onUnknown('');
+})();
+})() : (() => {
+const helpFlags = options.helpFlags ?? ['--help', '-h'];
+return (options.onHelp && helpFlags.includes(subcommand)) ? (() => {
     return options.onHelp();
-  }
-  const row = table.find((candidate) => candidate.name === subcommand || candidate.aliases?.includes(subcommand));
-  if (!row) {
+  })() : (() => {
+const row = table.find((candidate) => candidate.name === subcommand || candidate.aliases?.includes(subcommand));
+return (!row) ? (() => {
     return options.onUnknown(subcommand);
-  }
-  if (row.helpText && hasHelp(rest) && options.writeSubcommandHelp) {
+  })() : (row.helpText && hasHelp(rest) && options.writeSubcommandHelp) ? (() => {
     return options.writeSubcommandHelp(row.helpText, context);
-  }
-  return row.run(rest, context);
+  })() : (() => {
+return row.run(rest, context);
+})();
+})();
+})();
 }

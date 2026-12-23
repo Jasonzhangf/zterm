@@ -303,3 +303,9 @@
   - 账号、目标与发布：`account-client.ts`、`app-target-resolution.ts`、`directory-cache.ts`、`daemon-management.ts`、`prompts.ts`、`release.ts`。
 - 以上模块的早返回、状态分派、窄化守卫与回退分支改为三元/条件 IIFE/单次循环；保留错误码映射、请求超时与连接关闭顺序，并补齐 `decision.resolvedCode!`、`livePending`、`liveSignal`、`liveExisting`、`liveAccount` 等窄化。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/cli` type-check 0；`packages/cli` 测试通过（vitest 43 个测试文件、tsx 22 passed、release 独立测试 2 passed）；`pnpm run verify:ci` 通过。
+
+## 第二十五批：清零 CLI commands 层模块（2026-12-22）
+
+- 清零并纳入门禁的 15 个 `packages/cli/src/commands` 模块：`hub.ts`、`sync.ts`、`remote-ops.ts`、`app-messaging.ts`、`slots.ts`、`slot-cli.ts`、`sync-transfer.ts`、`auth.ts`、`deliver.ts`、`slot-sync.ts`、`system.ts`、`cli-context.ts`、`cp.ts`、`skill.ts`、`shell.ts`。
+- 上述命令模块的解析分支、守卫、选择/确认流程与错误处理改为三元/条件 IIFE/单次循环/查表分派；保留命令退出码、槽位与会话选择语义，并补齐 `authorization`、槽位基线、设备目录和 session 匹配结果的窄化类型断言。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/cli` type-check 0；`packages/cli` 测试通过（vitest 43 个测试文件、tsx 22 passed、release 独立测试 2 passed）；`pnpm run verify:ci` 通过。

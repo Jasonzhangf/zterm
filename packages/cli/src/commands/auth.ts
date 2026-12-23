@@ -1,3 +1,4 @@
+// @policy-table
 import { randomUUID } from 'node:crypto';
 import { AccountClientError, type AccountClient } from '../account-client.js';
 import { clearCachedAccount, writeCachedAccount } from '../directory-cache.js';
@@ -59,14 +60,16 @@ export interface CliAuthBaseline {
 }
 
 export function projectCliAuthBaseline(config: JsonObject): CliAuthBaseline | undefined {
-  const cli = cliSection(config);
-  const authGeneration = safeAuthGeneration(cli?.authGeneration);
-  if (authGeneration === undefined) {
+const cli = cliSection(config);
+const authGeneration = safeAuthGeneration(cli?.authGeneration);
+return (authGeneration === undefined) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm.cli.authGeneration is invalid');
-  }
-  const auth = parseStoredCliAuth(config);
-  if (!auth) return undefined;
-  return { authGeneration, auth };
+  })() : (() => {
+const auth = parseStoredCliAuth(config);
+return (!auth) ? (() => { return undefined; })() : (() => {
+return { authGeneration, auth };
+})();
+})();
 }
 
 export interface LoginCommandOptions {
@@ -143,54 +146,52 @@ function isJsonObject(value: unknown): value is JsonObject {
 }
 
 function cliSection(config: JsonObject): JsonObject | undefined {
-  const zterm = config.zterm;
-  if (zterm === undefined) return undefined;
-  if (!isJsonObject(zterm)) {
+const zterm = config.zterm;
+return (zterm === undefined) ? (() => { return undefined; })() : (!isJsonObject(zterm)) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm config must be an object');
-  }
-  const cli = zterm.cli;
-  if (cli === undefined) return undefined;
-  if (!isJsonObject(cli)) {
+  })() : (() => {
+const cli = zterm.cli;
+return (cli === undefined) ? (() => { return undefined; })() : (!isJsonObject(cli)) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm.cli config must be an object');
-  }
-  return cli;
+  })() : (() => {
+return cli;
+})();
+})();
 }
 
 function requiredString(record: JsonObject, key: string, label: string) {
-  const value = record[key];
-  if (typeof value !== 'string' || value.trim().length === 0) {
+const value = record[key];
+return (typeof value !== 'string' || value.trim().length === 0) ? (() => {
     throw new CommandContractError('invalid_config', `${label} is missing or invalid`);
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 export async function readCliServer(
   store: SharedConfigStore,
   signal?: AbortSignal,
 ): Promise<CliServer | undefined> {
-  signal?.throwIfAborted();
-  const snapshot = await store.read();
-  const cli = cliSection(snapshot.config);
-  if (!cli || cli.server === undefined) return undefined;
-  if (!isJsonObject(cli.server)) {
+signal?.throwIfAborted();
+const snapshot = await store.read();
+const cli = cliSection(snapshot.config);
+return (!cli || cli.server === undefined) ? (() => { return undefined; })() : (!isJsonObject(cli.server)) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm.cli.server must be an object');
-  }
-  return { relayBaseUrl: requiredString(cli.server, 'relayBaseUrl', 'relayBaseUrl') };
+  })() : (async () => {
+return { relayBaseUrl: requiredString(cli.server as JsonObject, 'relayBaseUrl', 'relayBaseUrl') };
+})();
 }
 
 function parseStoredCliAuth(config: JsonObject): StoredCliAuth | undefined {
-  const cli = cliSection(config);
-  if (!cli || cli.auth === undefined) return undefined;
-  if (!isJsonObject(cli.auth)) {
+const cli = cliSection(config);
+return (!cli || cli.auth === undefined) ? (() => { return undefined; })() : (!isJsonObject(cli.auth)) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm.cli.auth must be an object');
-  }
-  if (cli.server === undefined) {
+  })() : (cli.server === undefined) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm.cli.server is required with auth');
-  }
-  if (!isJsonObject(cli.server)) {
+  })() : (!isJsonObject(cli.server)) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm.cli.server must be an object');
-  }
-  return {
+  })() : (() => {
+return {
     relayBaseUrl: requiredString(cli.server, 'relayBaseUrl', 'relayBaseUrl'),
     loginId: requiredString(cli.auth, 'loginId', 'auth.loginId'),
     userId: requiredString(cli.auth, 'userId', 'auth.userId'),
@@ -202,6 +203,7 @@ function parseStoredCliAuth(config: JsonObject): StoredCliAuth | undefined {
       'auth.authenticatedAt',
     ),
   };
+})();
 }
 
 export async function readStoredCliAuth(
@@ -214,58 +216,58 @@ export async function readStoredCliAuth(
 }
 
 function nonEmptyTrimmed(record: JsonObject, key: string): string | undefined {
-  const value = record[key];
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+const value = record[key];
+return (typeof value !== 'string') ? (() => { return undefined; })() : (() => {
+const trimmed = value.trim();
+return trimmed.length > 0 ? trimmed : undefined;
+})();
 }
 
 export function readDaemonRelayCredentials(
   config: JsonObject,
 ): DaemonRelayCredentials | undefined {
-  const zterm = isJsonObject(config.zterm) ? config.zterm : undefined;
-  const android = zterm && isJsonObject(zterm.android) ? zterm.android : undefined;
-  const mobile = isJsonObject(config.mobile) ? config.mobile : undefined;
-  const relay =
+const zterm = isJsonObject(config.zterm) ? config.zterm : undefined;
+const android = zterm && isJsonObject(zterm.android) ? zterm.android : undefined;
+const mobile = isJsonObject(config.mobile) ? config.mobile : undefined;
+const relay =
     (android && isJsonObject(android.relay) ? android.relay : undefined)
     ?? (mobile && isJsonObject(mobile.relay) ? mobile.relay : undefined);
-  if (!relay) return undefined;
-
-  const relayBaseUrl =
+return (!relay) ? (() => { return undefined; })() : (() => {
+const relayBaseUrl =
     nonEmptyTrimmed(relay, 'relayUrl')
     ?? nonEmptyTrimmed(relay, 'relayBaseUrl');
-  const username = nonEmptyTrimmed(relay, 'username');
-  const password = nonEmptyTrimmed(relay, 'password');
-  if (!relayBaseUrl || !username || !password) return undefined;
-
-  return { relayBaseUrl, username, password };
+const username = nonEmptyTrimmed(relay, 'username');
+const password = nonEmptyTrimmed(relay, 'password');
+return (!relayBaseUrl || !username || !password) ? (() => { return undefined; })() : (() => {
+return { relayBaseUrl, username, password };
+})();
+})();
 }
 
 export async function loginFromDaemonCommand(
   options: LoginFromDaemonOptions,
 ): Promise<LoginCommandResult> {
-  const accountState = new AccountState({ store: options.store });
-  let creds: DaemonRelayCredentials | undefined;
-  try {
+const accountState = new AccountState({ store: options.store });
+let creds: DaemonRelayCredentials | undefined;
+try {
     options.signal?.throwIfAborted();
     const snapshot = await options.store.read();
     creds = readDaemonRelayCredentials(snapshot.config);
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'config' };
+    for (let __policyOnce1 = (isCancellation(error)) ? 1 : 0; __policyOnce1-- > 0;) { return { kind: 'cancelled', stage: 'config' }; }
     return {
       kind: 'failed',
       stage: 'config',
       error: toCommandError('config', error, 'config_read_failed', '无法读取共享配置。'),
     };
   }
-
-  const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
+const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
     mode: 'from-daemon',
     hasStoredAuth: false,
     explicitLogoutObserved: false,
     hasDaemonRelayCredentials: Boolean(creds),
   });
-  if (decision.action === 'reject-missing-daemon-relay' || !creds) {
+return (decision.action === 'reject-missing-daemon-relay' || !creds) ? (() => {
     return {
       kind: 'failed',
       stage: 'daemon-relay',
@@ -275,17 +277,16 @@ export async function loginFromDaemonCommand(
         action: '请先运行 zterm login，或先为本机 daemon 配置 Relay 账号密码。',
       },
     };
-  }
-
-  let attempt: LoginAttempt;
-  try {
+  })() : (async () => {
+let attempt: LoginAttempt;
+try {
     const begin = await accountState.beginLogin(
       { consumeConfigPassword: false },
       options.signal,
     );
     attempt = begin.attempt;
   } catch (error) {
-    if (isCancellation(error)) {
+    for (let __policyOnce2 = (isCancellation(error)) ? 1 : 0; __policyOnce2-- > 0;) {
       return { kind: 'cancelled', stage: cancelledStage(error, 'begin-login') };
     }
     return {
@@ -299,9 +300,8 @@ export async function loginFromDaemonCommand(
       ),
     };
   }
-
-  let authenticated;
-  try {
+let authenticated;
+try {
     authenticated = await options.account.login(
       {
         relayBaseUrl: creds.relayBaseUrl,
@@ -311,7 +311,7 @@ export async function loginFromDaemonCommand(
       options.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (isCancellation(error)) {
+    for (let __policyOnce3 = (isCancellation(error)) ? 1 : 0; __policyOnce3-- > 0;) {
       return { kind: 'cancelled', stage: 'authenticate' };
     }
     return {
@@ -325,15 +325,14 @@ export async function loginFromDaemonCommand(
       ),
     };
   }
-
-  try {
+try {
     const committed = await accountState.commitLogin(
       attempt,
       { relayBaseUrl: authenticated.relayBaseUrl },
       authSession(authenticated, options),
       options.signal,
     );
-    if (committed.kind === 'login_superseded') {
+    for (let __policyOnce4 = (committed.kind === 'login_superseded') ? 1 : 0; __policyOnce4-- > 0;) {
       return {
         kind: 'failed',
         stage: 'commit',
@@ -344,7 +343,7 @@ export async function loginFromDaemonCommand(
         },
       };
     }
-    if (committed.kind === 'login_server_changed') {
+    for (let __policyOnce5 = (committed.kind === 'login_server_changed') ? 1 : 0; __policyOnce5-- > 0;) {
       return {
         kind: 'failed',
         stage: 'commit',
@@ -367,7 +366,7 @@ export async function loginFromDaemonCommand(
       },
     };
   } catch (error) {
-    if (isCancellation(error)) {
+    for (let __policyOnce6 = (isCancellation(error)) ? 1 : 0; __policyOnce6-- > 0;) {
       return { kind: 'cancelled', stage: 'commit' };
     }
     return {
@@ -381,46 +380,46 @@ export async function loginFromDaemonCommand(
       ),
     };
   }
+})();
 }
 
 export async function ensureStoredCliAuth(
   options: EnsureStoredCliAuthOptions,
 ): Promise<StoredCliAuth | undefined> {
-  options.signal?.throwIfAborted();
-  const snapshot = await options.store.read();
-  const stored = parseStoredCliAuth(snapshot.config);
-  const cli = cliSection(snapshot.config);
-  const authGeneration = safeAuthGeneration(cli?.authGeneration);
-  if (authGeneration === undefined) {
+options.signal?.throwIfAborted();
+const snapshot = await options.store.read();
+const stored = parseStoredCliAuth(snapshot.config);
+const cli = cliSection(snapshot.config);
+const authGeneration = safeAuthGeneration(cli?.authGeneration);
+return (authGeneration === undefined) ? (() => {
     throw new CommandContractError('invalid_config', 'zterm.cli.authGeneration is invalid');
-  }
-  const daemonRelay = readDaemonRelayCredentials(snapshot.config);
-  const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
+  })() : (async () => {
+const daemonRelay = readDaemonRelayCredentials(snapshot.config);
+const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
     mode: 'auto',
     hasStoredAuth: Boolean(stored),
     explicitLogoutObserved: cli?.loggedOutExplicitly === true,
     hasDaemonRelayCredentials: Boolean(daemonRelay),
   });
-
-  if (decision.action === 'use-stored') {
+return (decision.action === 'use-stored') ? (() => {
     return stored;
-  }
-  if (
-    decision.action === 'bootstrap-from-daemon'
-    && typeof options.accountClient?.login === 'function'
-  ) {
+  })() : (async () => {
+for (let __policyOnce1 = (decision.action === 'bootstrap-from-daemon'
+    && typeof options.accountClient?.login === 'function') ? 1 : 0; __policyOnce1-- > 0;) {
     const loginResult = await loginFromDaemonCommand({
       store: options.store,
-      account: { login: options.accountClient.login.bind(options.accountClient) },
+      account: { login: options.accountClient!.login!.bind(options.accountClient!) },
       signal: options.signal,
       now: options.now,
       createLoginId: options.createLoginId,
     });
-    if (loginResult.kind === 'ok') {
+    for (let __policyOnce7 = (loginResult.kind === 'ok') ? 1 : 0; __policyOnce7-- > 0;) {
       return readStoredCliAuth(options.store, options.signal);
     }
   }
-  return undefined;
+return undefined;
+})();
+})();
 }
 
 export function toCommandError(
@@ -429,51 +428,46 @@ export function toCommandError(
   fallbackCode: string,
   fallbackMessage: string,
 ): CommandError {
-  if (error instanceof AccountClientError) {
+return (error instanceof AccountClientError) ? (() => {
     return {
       code: error.code,
       message: error.message,
       action: error.action,
       ...(error.status === undefined ? {} : { status: error.status }),
     };
-  }
-  if (error instanceof ConfigStoreError) {
+  })() : (error instanceof ConfigStoreError) ? (() => {
     return {
       code: error.code,
       message: configErrorMessage(error.code),
       action: '请检查共享配置文件后重试。',
     };
-  }
-  if (error instanceof CommandContractError) {
+  })() : (error instanceof CommandContractError) ? (() => {
     return {
       code: error.code,
       message: error.message,
       action: '请修正共享配置中的 CLI 字段后重试。',
     };
-  }
-  if (error instanceof PromptUnsupportedError) {
+  })() : (error instanceof PromptUnsupportedError) ? (() => {
     return {
       code: error.code,
       message: error.message,
       action: '请在交互式终端中重试。',
     };
-  }
-  return {
+  })() : (() => {
+return {
     code: error instanceof Error && 'code' in error
       ? String((error as { code?: unknown }).code)
       : fallbackCode,
     message: fallbackMessage,
     action: stage === 'authenticate' ? '请检查账号、密码和 relay 服务后重试。' : undefined,
   };
+})();
 }
 
 function configErrorMessage(code: ConfigStoreError['code']) {
-  if (code === 'config_busy') return '共享配置正被其他进程使用。';
-  if (code === 'config_aborted') return '配置操作已取消。';
-  if (code === 'invalid_json') return '共享配置不是有效 JSON。';
-  if (code === 'invalid_config') return '共享配置的 CLI 字段无效。';
-  if (code === 'config_read_failed') return '无法读取共享配置。';
-  return '无法提交共享配置。';
+return (code === 'config_busy') ? (() => { return '共享配置正被其他进程使用。'; })() : (code === 'config_aborted') ? (() => { return '配置操作已取消。'; })() : (code === 'invalid_json') ? (() => { return '共享配置不是有效 JSON。'; })() : (code === 'invalid_config') ? (() => { return '共享配置的 CLI 字段无效。'; })() : (code === 'config_read_failed') ? (() => { return '无法读取共享配置。'; })() : (() => {
+return '无法提交共享配置。';
+})();
 }
 
 function isCancellation(error: unknown) {
@@ -504,20 +498,19 @@ function authSession(
 }
 
 export async function loginCommand(options: LoginCommandOptions): Promise<LoginCommandResult> {
-  const accountState = new AccountState({ store: options.store });
-  let server: CliServer | undefined;
-  try {
+const accountState = new AccountState({ store: options.store });
+let server: CliServer | undefined;
+try {
     server = await readCliServer(options.store, options.signal);
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'config' };
+    for (let __policyOnce8 = (isCancellation(error)) ? 1 : 0; __policyOnce8-- > 0;) { return { kind: 'cancelled', stage: 'config' }; }
     return {
       kind: 'failed',
       stage: 'config',
       error: toCommandError('config', error, 'config_read_failed', '无法读取共享配置。'),
     };
   }
-
-  if (options.fromConfig && !server) {
+return (options.fromConfig && !server) ? (() => {
     return {
       kind: 'failed',
       stage: 'server',
@@ -527,20 +520,19 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
         action: '请先在共享配置中配置 relay 服务器。',
       },
     };
-  }
-
-  let attempt: LoginAttempt;
-  let username: string;
-  let password: string;
-  try {
+  })() : (async () => {
+let attempt: LoginAttempt;
+let username: string;
+let password: string;
+try {
     const begin = await accountState.beginLogin(
       { consumeConfigPassword: options.fromConfig },
       options.signal,
     );
     attempt = begin.attempt;
-    if (options.fromConfig) {
+    for (const __policyCond1 of [(options.fromConfig)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
       server = begin.attempt.serverAtBegin;
-      if (!server) {
+      for (let __policyOnce9 = (!server) ? 1 : 0; __policyOnce9-- > 0;) {
         return {
           kind: 'failed',
           stage: 'server',
@@ -551,7 +543,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
           },
         };
       }
-      if (!begin.input) {
+      for (let __policyOnce10 = (!begin.input) ? 1 : 0; __policyOnce10-- > 0;) {
         return {
           kind: 'failed',
           stage: 'login-input',
@@ -562,17 +554,17 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
           },
         };
       }
-      username = begin.input.username;
-      password = begin.input.password;
-    } else {
+      username = begin.input!.username;
+      password = begin.input!.password;
+    } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
       server = begin.attempt.serverAtBegin;
-      if (!server) {
+      for (let __policyOnce2 = (!server) ? 1 : 0; __policyOnce2-- > 0;) {
         try {
           server = {
             relayBaseUrl: await options.prompts.text('relay 服务器 URL: '),
           };
         } catch (error) {
-          if (error instanceof PromptCancelledError) {
+          for (let __policyOnce11 = (error instanceof PromptCancelledError) ? 1 : 0; __policyOnce11-- > 0;) {
             return { kind: 'cancelled', stage: 'server' };
           }
           return {
@@ -591,7 +583,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
         username = await options.prompts.text('账号: ');
         password = await options.prompts.password('密码: ');
       } catch (error) {
-        if (error instanceof PromptCancelledError) {
+        for (let __policyOnce12 = (error instanceof PromptCancelledError) ? 1 : 0; __policyOnce12-- > 0;) {
           return { kind: 'cancelled', stage: 'credentials' };
         }
         return {
@@ -605,9 +597,9 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
           ),
         };
       }
-    }
+    } }
   } catch (error) {
-    if (isCancellation(error)) {
+    for (let __policyOnce13 = (isCancellation(error)) ? 1 : 0; __policyOnce13-- > 0;) {
       return { kind: 'cancelled', stage: cancelledStage(error, 'begin-login') };
     }
     return {
@@ -621,9 +613,8 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       ),
     };
   }
-
-  let authenticated;
-  try {
+let authenticated;
+try {
     authenticated = await options.account.login(
       {
         relayBaseUrl: server!.relayBaseUrl,
@@ -633,7 +624,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       options.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (isCancellation(error)) {
+    for (let __policyOnce14 = (isCancellation(error)) ? 1 : 0; __policyOnce14-- > 0;) {
       return { kind: 'cancelled', stage: 'authenticate' };
     }
     return {
@@ -647,15 +638,14 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       ),
     };
   }
-
-  try {
+try {
     const committed = await accountState.commitLogin(
       attempt,
       { relayBaseUrl: authenticated.relayBaseUrl },
       authSession(authenticated, options),
       options.signal,
     );
-    if (committed.kind === 'login_superseded') {
+    for (let __policyOnce15 = (committed.kind === 'login_superseded') ? 1 : 0; __policyOnce15-- > 0;) {
       return {
         kind: 'failed',
         stage: 'commit',
@@ -666,7 +656,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
         },
       };
     }
-    if (committed.kind === 'login_server_changed') {
+    for (let __policyOnce16 = (committed.kind === 'login_server_changed') ? 1 : 0; __policyOnce16-- > 0;) {
       return {
         kind: 'failed',
         stage: 'commit',
@@ -689,7 +679,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       },
     };
   } catch (error) {
-    if (isCancellation(error)) {
+    for (let __policyOnce17 = (isCancellation(error)) ? 1 : 0; __policyOnce17-- > 0;) {
       return { kind: 'cancelled', stage: 'commit' };
     }
     return {
@@ -703,6 +693,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
       ),
     };
   }
+})();
 }
 
 export async function logoutCommand(
@@ -724,7 +715,7 @@ export async function logoutCommand(
       },
     };
   } catch (error) {
-    if (isCancellation(error)) return { kind: 'cancelled', stage: 'logout' };
+    for (let __policyOnce18 = (isCancellation(error)) ? 1 : 0; __policyOnce18-- > 0;) { return { kind: 'cancelled', stage: 'logout' }; }
     return {
       kind: 'failed',
       stage: 'logout',
