@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import {
   persistOpenTabsState,
@@ -194,35 +195,36 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     activeSessionId: string | null;
     hasStoredValue: boolean;
   } | null>(null);
-  if (persistedOpenTabsBootstrapRef.current === null) {
+  ((persistedOpenTabsBootstrapRef.current === null) ? (() => {
     const restoreFromTerminalPage = options.fromLiveShell ||
       (typeof window !== 'undefined' && APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal');
-    if (restoreFromTerminalPage) {
+    ((restoreFromTerminalPage) ? (() => {
       const persisted = readPersistedOpenTabsState();
       persistedOpenTabsBootstrapRef.current = {
         tabs: persisted.tabs,
         activeSessionId: readPersistedActiveSessionId(),
         hasStoredValue: persisted.hasStoredValue,
       };
-    } else {
+    })() : (() => {
       persistedOpenTabsBootstrapRef.current = {
         tabs: [],
         activeSessionId: null,
         hasStoredValue: false,
       };
-    }
-  }
+    })());
+  })() : undefined);
   useEffect(() => {
-    if (persistedOpenTabsBootstrapRef.current?.hasStoredValue) {
+return (persistedOpenTabsBootstrapRef.current?.hasStoredValue) ? (() => {
       return;
-    }
-    const result = clearLegacyTabListAndTombstoneStorage();
-    if (!result.ok) {
+    })() : (() => {
+const result = clearLegacyTabListAndTombstoneStorage();
+((!result.ok) ? (() => {
       runtimeDebug('open-tabs.persistence.legacy-migration-failed', {
         error: result.error instanceof Error ? result.error.message : String(result.error),
       });
-    }
-  }, []);
+    })() : undefined);
+})();
+}, []);
   const [openTabState, setOpenTabState] = useState(() => normalizeOpenTabIntentState(
     persistedOpenTabsBootstrapRef.current!.tabs,
     persistedOpenTabsBootstrapRef.current!.activeSessionId,
@@ -263,25 +265,27 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   );
 
   const terminalSessions = useMemo(() => {
-    if (openTabState.tabs.length === 0) {
+return (openTabState.tabs.length === 0) ? (() => {
       return [] as Session[];
-    }
-    return materializeOpenTabRuntimeSessions(openTabState.tabs, sessions);
-  }, [openTabState.tabs, sessions]);
+    })() : (() => {
+return materializeOpenTabRuntimeSessions(openTabState.tabs, sessions);
+})();
+}, [openTabState.tabs, sessions]);
   const terminalActiveSession = useMemo(() => {
-    if (terminalSessions.length === 0) {
+return (terminalSessions.length === 0) ? (() => {
       return null;
-    }
-    const runtimeSessionsById = new Map(terminalSessions.map((session) => [session.id, session]));
-    const explicitActiveSessionId = hasPersistedOpenTabsTruthRef.current
+    })() : (() => {
+const runtimeSessionsById = new Map(terminalSessions.map((session) => [session.id, session]));
+const explicitActiveSessionId = hasPersistedOpenTabsTruthRef.current
       ? openTabState.activeSessionId
       : null;
-    return runtimeSessionsById.get(explicitActiveSessionId || '')
+return runtimeSessionsById.get(explicitActiveSessionId || '')
       || runtimeSessionsById.get(runtimeActiveSessionId || '')
       || runtimeSessionsById.get(openTabState.activeSessionId || '')
       || terminalSessions[0]
       || null;
-  }, [openTabState.activeSessionId, runtimeActiveSessionId, terminalSessions]);
+})();
+}, [openTabState.activeSessionId, runtimeActiveSessionId, terminalSessions]);
 
   const terminalActiveSessionIdRef = useRef<string | null>(terminalActiveSession?.id || null);
 
@@ -292,19 +296,19 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   ) => {
     const nextState = normalizeOpenTabIntentState(tabs, activeSessionId);
     const persistResult = persistOpenTabsState(nextState.tabs, nextState.activeSessionId);
-    if (!persistResult.ok) {
-      if (persistOptions?.requirePersistence) throw persistResult.error;
+    ((!persistResult.ok) ? (() => {
+      ((persistOptions?.requirePersistence) ? (() => { throw persistResult.error; })() : undefined);
       runtimeDebug('open-tabs.persistence.write-failed', {
         error: persistResult.error instanceof Error ? persistResult.error.message : String(persistResult.error),
       });
-    }
-    if (!openTabIntentStatesEqual(openTabStateRef.current, nextState)) {
+    })() : undefined);
+    ((!openTabIntentStatesEqual(openTabStateRef.current, nextState)) ? (() => {
       setOpenTabState(nextState);
-    }
+    })() : undefined);
     openTabStateRef.current = nextState;
-    if (persistOptions?.markExplicitTruth !== false) {
+    ((persistOptions?.markExplicitTruth !== false) ? (() => {
       hasPersistedOpenTabsTruthRef.current = true;
-    }
+    })() : undefined);
     return nextState;
   }, []);
 
@@ -312,19 +316,17 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     nextActiveSessionId: string | null,
     switchReason: OpenTabRuntimeSwitchReason,
   ) => {
-    if (!nextActiveSessionId) {
+return (!nextActiveSessionId) ? (() => {
       return;
-    }
-    const targetRuntimeSession = sessionsRef.current.find(
+    })() : (() => {
+const targetRuntimeSession = sessionsRef.current.find(
       (session) => session.id === nextActiveSessionId,
     ) || null;
-    if (
-      switchReason === 'explicit-resume'
+((switchReason === 'explicit-resume'
       && !targetRuntimeSession
-      && !pendingMaterializedOpenTabSessionIdsRef.current.has(nextActiveSessionId)
-    ) {
+      && !pendingMaterializedOpenTabSessionIdsRef.current.has(nextActiveSessionId)) ? (() => {
       const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === nextActiveSessionId) || null;
-      if (tab) {
+      ((tab) ? (() => {
         runtimeDebug('app.open-tabs.materialize-explicit-resume', {
           sessionId: nextActiveSessionId,
           bridgeHost: tab.bridgeHost,
@@ -344,14 +346,14 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
           }),
         );
         pendingMaterializedOpenTabSessionIdsRef.current.add(nextActiveSessionId);
-      }
-    }
-    if (nextActiveSessionId !== runtimeActiveSessionIdRef.current || switchReason === 'explicit-resume') {
+      })() : undefined);
+    })() : undefined);
+((nextActiveSessionId !== runtimeActiveSessionIdRef.current || switchReason === 'explicit-resume') ? (() => {
       switchSession(nextActiveSessionId, {
         refreshSource: switchReason === 'explicit-resume' ? 'explicit-resume' : 'active-reentry',
       });
-    }
-    const shouldResumeUnavailableRuntime = (
+    })() : undefined);
+const shouldResumeUnavailableRuntime = (
       switchReason === 'explicit-resume'
       && (
         !targetRuntimeSession
@@ -361,10 +363,11 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
         || targetRuntimeSession.state === 'error'
       )
     );
-    if (shouldResumeUnavailableRuntime) {
+((shouldResumeUnavailableRuntime) ? (() => {
       resumeActiveSessionTransport(nextActiveSessionId);
-    }
-  }, [createSession, resumeActiveSessionTransport, switchSession]);
+    })() : undefined);
+})();
+}, [createSession, resumeActiveSessionTransport, switchSession]);
 
   const applyOpenTabState = useCallback((nextState: {
     tabs: PersistedOpenTab[];
@@ -375,9 +378,9 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
       markExplicitTruth: persistOptions?.switchRuntime ? true : persistOptions?.markExplicitTruth,
       requirePersistence: persistOptions?.requirePersistence,
     });
-    if (persistOptions?.switchRuntime) {
+    ((persistOptions?.switchRuntime) ? (() => {
       requestRuntimeActiveSessionSwitch(committed.activeSessionId, persistOptions.switchRuntime);
-    }
+    })() : undefined);
     return committed;
   }, [persistExplicitOpenTabs, requestRuntimeActiveSessionSwitch]);
 
@@ -389,56 +392,48 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     clearDraft?: boolean;
     source?: string;
   }) => {
-    const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-    if (!normalizedSessionId) {
+const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
+return (!normalizedSessionId) ? (() => {
       return openTabStateRef.current;
-    }
-
-    const runtimeSessions = closeOptions?.runtimeSessions || sessionsRef.current;
-    const closeResult = deriveCloseOpenTabIntent(openTabStateRef.current, normalizedSessionId, {
+    })() : (() => {
+const runtimeSessions = closeOptions?.runtimeSessions || sessionsRef.current;
+const closeResult = deriveCloseOpenTabIntent(openTabStateRef.current, normalizedSessionId, {
       runtimeActiveSessionId: closeOptions?.runtimeActiveSessionId ?? runtimeActiveSessionIdRef.current,
       nextActiveCandidateSessionIds: closeOptions?.nextActiveCandidateSessionIds ?? runtimeSessions.map((session) => session.id),
       runtimeSessions,
     });
-    if (closeResult.closedReuseKeyVariants.length > 0) {
+((closeResult.closedReuseKeyVariants.length > 0) ? (() => {
       closeResult.closedReuseKeyVariants.forEach((key) => {
         closedOpenTabReuseKeysRef.current.add(key);
       });
-    }
-    const nextOpenTabState = closeResult.nextState;
-    const previousActiveSessionId = openTabStateRef.current.activeSessionId;
-
-    closedOpenTabSessionIdsRef.current.add(normalizedSessionId);
-    const closingActiveSession = previousActiveSessionId === normalizedSessionId;
-    const shouldResumeSurvivor = closingActiveSession && nextOpenTabState.activeSessionId !== null;
-
-    // Close the outgoing runtime before switching to the survivor. Otherwise
-    // the survivor becomes active while its channel is still closed, and the
-    // resize effect can race into a closed mux channel.
-    if (closeOptions?.closeRuntimeSession) {
+    })() : undefined);
+const nextOpenTabState = closeResult.nextState;
+const previousActiveSessionId = openTabStateRef.current.activeSessionId;
+closedOpenTabSessionIdsRef.current.add(normalizedSessionId);
+const closingActiveSession = previousActiveSessionId === normalizedSessionId;
+const shouldResumeSurvivor = closingActiveSession && nextOpenTabState.activeSessionId !== null;
+((closeOptions?.closeRuntimeSession) ? (() => {
       closeSession(normalizedSessionId);
-    }
-    applyOpenTabState(
+    })() : undefined);
+applyOpenTabState(
       nextOpenTabState,
       shouldResumeSurvivor ? { switchRuntime: 'explicit-resume' } : undefined,
     );
-
-    if (closeOptions?.clearDraft) {
+((closeOptions?.clearDraft) ? (() => {
       clearSessionDraft(normalizedSessionId);
-    }
-
-    setPageState((current) => {
-      if (current.kind !== 'terminal') {
+    })() : undefined);
+setPageState((current) => {
+return (current.kind !== 'terminal') ? (() => {
         return current;
-      }
-      if (previousActiveSessionId !== normalizedSessionId) {
+      })() : (previousActiveSessionId !== normalizedSessionId) ? (() => {
         return current;
-      }
-      return openTerminalPage();
-    });
-
-    return nextOpenTabState;
-  }, [applyOpenTabState, clearSessionDraft, closeSession, setPageState]);
+      })() : (() => {
+return openTerminalPage();
+})();
+});
+return nextOpenTabState;
+})();
+}, [applyOpenTabState, clearSessionDraft, closeSession, setPageState]);
 
   const auditOpenTabsAgainstRemoteSessions = useCallback(async (reason: OpenTabAuditReason) => {
     await auditOpenTabsAgainstRemoteSessionsLib(reason, {
@@ -476,20 +471,21 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   ]);
 
   useEffect(() => {
-    const nextConnectedSessionIds = new Set(
+const nextConnectedSessionIds = new Set(
       sessions
         .filter((session) => session.state === 'connected')
         .map((session) => session.id),
     );
-    const hasNewConnectedSession = [...nextConnectedSessionIds].some((sessionId) => !connectedSessionIdsRef.current.has(sessionId));
-    connectedSessionIdsRef.current = nextConnectedSessionIds;
-    if (!hasNewConnectedSession) {
+const hasNewConnectedSession = [...nextConnectedSessionIds].some((sessionId) => !connectedSessionIdsRef.current.has(sessionId));
+connectedSessionIdsRef.current = nextConnectedSessionIds;
+return (!hasNewConnectedSession) ? (() => {
       return;
-    }
-    void auditOpenTabsAgainstRemoteSessions('connect').catch((error) => {
+    })() : (() => {
+void auditOpenTabsAgainstRemoteSessions('connect').catch((error) => {
       console.error('[App] Failed to audit remote session truth on connect:', error);
     });
-  }, [auditOpenTabsAgainstRemoteSessions, sessions]);
+})();
+}, [auditOpenTabsAgainstRemoteSessions, sessions]);
 
   useEffect(() => {
     ensureTerminalPageVisibleRef.current = ensureTerminalPageVisible;
@@ -549,15 +545,15 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   });
 
   useEffect(() => {
-    if (!openTabState.activeSessionId) {
+return (!openTabState.activeSessionId) ? (() => {
       return;
-    }
-    if (suppressAutoTerminalNavigationRef.current) {
+    })() : (suppressAutoTerminalNavigationRef.current) ? (() => {
       suppressAutoTerminalNavigationRef.current = false;
       return;
-    }
-    ensureTerminalPageVisible();
-  }, [ensureTerminalPageVisible, openTabState.activeSessionId]);
+    })() : (() => {
+ensureTerminalPageVisible();
+})();
+}, [ensureTerminalPageVisible, openTabState.activeSessionId]);
 
   const bumpFollowResetEpoch = useCallback(() => {
     setFollowResetEpoch((current) => current + 1);

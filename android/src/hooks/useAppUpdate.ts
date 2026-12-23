@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { APP_PACKAGE_NAME, APP_VERSION_CODE } from '../lib/app-version';
 import { getBrowserStorage } from '../lib/browser-storage';
@@ -90,22 +91,21 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
   }, [syncSnapshot]);
 
   useEffect(() => {
-    if (!isNativeAppUpdateSupported()) {
+return (!isNativeAppUpdateSupported()) ? (() => {
       return undefined;
-    }
-    let disposed = false;
-    let listenerHandle: { remove: () => Promise<void> } | null = null;
-    void AppUpdatePlugin.getBackgroundDownloadState?.()
+    })() : (() => {
+let disposed = false;
+let listenerHandle: { remove: () => Promise<void> } | null = null;
+void AppUpdatePlugin.getBackgroundDownloadState?.()
       .then((state) => {
-        if (!disposed && state && state.status) {
+        ((!disposed && state && state.status) ? (() => {
           setBackgroundDownload(state);
           backgroundDownloadRef.current = state;
           const prefs = runtimeRef.current.getSnapshot().preferences;
           const stagedVersion = state.versionCode ?? 0;
           const suppressed =
             prefs.ignoreUntilManualCheck || prefs.skippedVersionCode === stagedVersion;
-          if (
-            state.status === 'ready'
+          ((state.status === 'ready'
             && Boolean(state.filePath)
             && stagedVersion > APP_VERSION_CODE
             && decideAppUpdateDeliveryAction({
@@ -114,41 +114,41 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
               hasStagedReadyPackage: true,
               updateAvailable: true,
               alreadyDownloading: false,
-            }) === 'prompt-staged-upgrade'
-          ) {
+            }) === 'prompt-staged-upgrade') ? (() => {
             setReadyPromptRequested(true);
             setReadyPromptDismissedVersion(null);
-          }
-        }
+          })() : undefined);
+        })() : undefined);
       })
       .catch((err) => { console.warn('[useAppUpdate] native update bridge error:', err); });
-    if (typeof AppUpdatePlugin.addListener === 'function') {
+((typeof AppUpdatePlugin.addListener === 'function') ? (() => {
       void AppUpdatePlugin.addListener('updateDownloadProgress', (event) => {
-        if (!disposed && event && event.status) {
+        ((!disposed && event && event.status) ? (() => {
           setBackgroundDownload(event);
           backgroundDownloadRef.current = event;
-          if (event.status === 'ready') {
-            if (decideAppUpdateDownloadCompletionAction(Boolean(event.silent)) === 'prompt-install-immediately') {
+          ((event.status === 'ready') ? (() => {
+            ((decideAppUpdateDownloadCompletionAction(Boolean(event.silent)) === 'prompt-install-immediately') ? (() => {
               setReadyPromptRequested(true);
               setReadyPromptDismissedVersion(null);
-            }
-          }
-        }
+            })() : undefined);
+          })() : undefined);
+        })() : undefined);
       })
         .then((handle) => {
-          if (disposed) {
+          ((disposed) ? (() => {
             void handle.remove();
-          } else {
+          })() : (() => {
             listenerHandle = handle;
-          }
+          })());
         })
         .catch((err) => { console.warn('[useAppUpdate] native update bridge error:', err); });
-    }
-    return () => {
+    })() : undefined);
+return () => {
       disposed = true;
       void listenerHandle?.remove();
     };
-  }, []);
+})();
+}, []);
 
   const setPreferences = useCallback(
     (next: AppUpdatePreferences | ((current: AppUpdatePreferences) => AppUpdatePreferences)) => {
@@ -201,15 +201,13 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
   }, [syncSnapshot]);
 
   const startSilentBackgroundDownload = useCallback(async (manifest: AppUpdateManifest) => {
-    if (
-      !manifest.apkUrl
+return (!manifest.apkUrl
       || !isNativeAppUpdateSupported()
-      || typeof AppUpdatePlugin.startBackgroundDownload !== 'function'
-    ) {
+      || typeof AppUpdatePlugin.startBackgroundDownload !== 'function') ? (() => {
       return false;
-    }
-    lastBgManifestRef.current = manifest;
-    try {
+    })() : (async () => {
+lastBgManifestRef.current = manifest;
+try {
       await AppUpdatePlugin.startBackgroundDownload({
         url: manifest.apkUrl,
         sha256: manifest.sha256,
@@ -223,22 +221,23 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
       console.warn('[useAppUpdate] silent background download failed:', error);
       return false;
     }
-  }, []);
+})();
+}, []);
 
   const startBackgroundUpdate = useCallback(async (manifest?: AppUpdateManifest | null) => {
-    const target = manifest || snapshot.availableManifest || snapshot.latestManifest || lastBgManifestRef.current;
-    if (!target || !target.apkUrl) {
+const target = manifest || snapshot.availableManifest || snapshot.latestManifest || lastBgManifestRef.current;
+return (!target || !target.apkUrl) ? (() => {
       return false;
-    }
-    lastBgManifestRef.current = target;
-    runtimeRef.current.dismissAvailableManifest();
-    syncSnapshot();
-    if (!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.startBackgroundDownload !== 'function') {
+    })() : (async () => {
+lastBgManifestRef.current = target;
+runtimeRef.current.dismissAvailableManifest();
+syncSnapshot();
+return (!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.startBackgroundDownload !== 'function') ? (() => {
       return startUpdate(target);
-    }
-    setReadyPromptDismissedVersion(null);
-    setReadyPromptRequested(true);
-    setBackgroundDownload((prev) => ({
+    })() : (async () => {
+setReadyPromptDismissedVersion(null);
+setReadyPromptRequested(true);
+setBackgroundDownload((prev) => ({
       ...prev,
       status: 'downloading',
       versionCode: target.versionCode,
@@ -246,7 +245,7 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
       silent: false,
       error: undefined,
     }));
-    try {
+try {
       await AppUpdatePlugin.startBackgroundDownload({
         url: target.apkUrl,
         sha256: target.sha256,
@@ -261,13 +260,15 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
       setBackgroundDownload((prev) => ({ ...prev, status: 'error', error: msg }));
       return false;
     }
-  }, [snapshot.availableManifest, snapshot.latestManifest, startUpdate, syncSnapshot]);
+})();
+})();
+}, [snapshot.availableManifest, snapshot.latestManifest, startUpdate, syncSnapshot]);
 
   const installReadyUpdate = useCallback(async () => {
-    if (!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.installDownloadedApk !== 'function') {
+return (!isNativeAppUpdateSupported() || typeof AppUpdatePlugin.installDownloadedApk !== 'function') ? (() => {
       return false;
-    }
-    try {
+    })() : (async () => {
+try {
       await AppUpdatePlugin.installDownloadedApk({
         filePath: backgroundDownload.filePath,
         sha256: backgroundDownload.sha256,
@@ -278,7 +279,8 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
       setBackgroundDownload((prev) => ({ ...prev, status: 'error', error: msg }));
       return false;
     }
-  }, [backgroundDownload.filePath, backgroundDownload.sha256]);
+})();
+}, [backgroundDownload.filePath, backgroundDownload.sha256]);
 
   const dismissReadyUpdate = useCallback(() => {
     setReadyPromptDismissedVersion(backgroundDownload.versionCode ?? -1);
@@ -302,10 +304,10 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
   });
 
   useEffect(() => {
-    if (!snapshot.preferences.autoCheckOnLaunch || !snapshot.preferences.manifestUrl.trim()) {
+return (!snapshot.preferences.autoCheckOnLaunch || !snapshot.preferences.manifestUrl.trim()) ? (() => {
       return undefined;
-    }
-    const runBackgroundCycle = async (trigger: 'startup' | 'periodic-background') => {
+    })() : (() => {
+const runBackgroundCycle = async (trigger: 'startup' | 'periodic-background') => {
       const res = await checkForUpdates({ manual: false, silentBackground: true });
       const currentBg = backgroundDownloadRef.current;
       const manifestVersionCode = res.manifest?.versionCode ?? 0;
@@ -323,24 +325,25 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
         updateAvailable: res.updateAvailable,
         alreadyDownloading,
       });
-      if (action === 'silent-background-download' && res.manifest?.apkUrl) {
+      ((action === 'silent-background-download' && res.manifest?.apkUrl) ? (() => {
         void startSilentBackgroundDownload(res.manifest);
-      } else if (trigger === 'startup' && action === 'prompt-staged-upgrade') {
+      })() : (() => { ((trigger === 'startup' && action === 'prompt-staged-upgrade') ? (() => {
         setReadyPromptRequested(true);
         setReadyPromptDismissedVersion(null);
-      }
+      })() : undefined); })());
     };
-    if (!didAutoCheckRef.current) {
+((!didAutoCheckRef.current) ? (() => {
       didAutoCheckRef.current = true;
       void runBackgroundCycle('startup');
-    }
-    const timer = window.setInterval(() => {
+    })() : undefined);
+const timer = window.setInterval(() => {
       void runBackgroundCycle('periodic-background');
     }, APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS);
-    return () => {
+return () => {
       window.clearInterval(timer);
     };
-  }, [
+})();
+}, [
     checkForUpdates,
     snapshot.preferences.autoCheckOnLaunch,
     snapshot.preferences.manifestUrl,

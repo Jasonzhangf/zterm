@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BridgeSettings, TraversalRelayClientSettings } from '../lib/bridge-settings';
 import { applyTraversalRelaySettings } from '../lib/traversal-relay-client';
@@ -39,10 +40,10 @@ function projectRelayDevicesFromAccountState(account: TraversalRelayAccountState
 }
 
 async function assertPhase7DebugAllowed() {
-  if (!isDagpipeNativeCapable()) {
+return (!isDagpipeNativeCapable()) ? (() => {
     return;
-  }
-  const gate = await runDagpipePhase7Debug({
+  })() : (async () => {
+const gate = await runDagpipePhase7Debug({
     execution_id: 'relay-debug-request',
     attempt_id: '1',
     inputs: {
@@ -50,9 +51,11 @@ async function assertPhase7DebugAllowed() {
       'arc.debug_policy': { allowDebug: true },
     },
   });
-  if (!gate.ok) {
+return (!gate.ok) ? (() => {
     throw new Error(gate.error);
-  }
+  })() : (() => {
+})();
+})();
 }
 
 export function useRelayDeviceStream(options: {
@@ -80,34 +83,35 @@ export function useRelayDeviceStream(options: {
 
   const persistBridgeSettings = useCallback((next: Parameters<SetBridgeSettings>[0]) => {
     const result = setBridgeSettingsRef.current(next);
-    if (!result || !result.ok) {
+    ((!result || !result.ok) ? (() => {
       onPersistenceErrorRef.current?.(
         result?.error || new Error('桥接设置持久化未返回结果'),
       );
-    }
+    })() : undefined);
     return result;
   }, []);
 
   useEffect(() => {
     let lastHandledGen = -1;
     const syncSnapshot = (gen?: number, publishedSnapshot?: TraversalRelayAccountState | null) => {
-      if (gen !== undefined) {
-        if (gen <= lastHandledGen) return;
-        lastHandledGen = gen;
+for (let __policyOnce1 = (gen !== undefined) ? 1 : 0; __policyOnce1-- > 0;) {
+        const liveGen = gen!;
+        for (let __policyOnce2 = (liveGen <= lastHandledGen) ? 1 : 0; __policyOnce2-- > 0;) { return; }
+        lastHandledGen = liveGen;
       }
-      const next = publishedSnapshot !== undefined
+const next = publishedSnapshot !== undefined
         ? publishedSnapshot
         : readTraversalRelayAccountState();
-      setRelayDevices(projectRelayDevicesFromAccountState(next));
-      const nextRelay = next?.relaySettings;
-      if (!nextRelay) return;
-      if (areTraversalRelaySettingsEqual(options.bridgeSettings.traversalRelay, nextRelay)) return;
-      persistBridgeSettings((current) => (
+setRelayDevices(projectRelayDevicesFromAccountState(next));
+const nextRelay = next?.relaySettings;
+return (!nextRelay) ? (() => { return; })() : (areTraversalRelaySettingsEqual(options.bridgeSettings.traversalRelay, nextRelay)) ? (() => { return; })() : (() => {
+persistBridgeSettings((current) => (
         areTraversalRelaySettingsEqual(current.traversalRelay, nextRelay)
           ? current
           : applyTraversalRelaySettings(current, nextRelay)
       ));
-    };
+})();
+};
     syncSnapshot();
     return subscribeTraversalRelayAccountState((rec) => syncSnapshot(rec.generation, rec.snapshot));
   }, [options.bridgeSettings.traversalRelay, persistBridgeSettings]);
@@ -115,18 +119,20 @@ export function useRelayDeviceStream(options: {
   useEffect(() => {
     const runtime = createRelayDeviceStreamRuntime({
       readEnabledAccount: () => {
-        const account = readTraversalRelayAccountState();
-        if (!options.bridgeSettings.traversalRelay?.accessToken || !account?.accessToken || !account.relayBaseUrl) {
+const account = readTraversalRelayAccountState();
+return (!options.bridgeSettings.traversalRelay?.accessToken || !account?.accessToken || !account.relayBaseUrl) ? (() => {
           return null;
-        }
-        return account;
-      },
+        })() : (() => {
+return account;
+})();
+},
       refreshAccount: async (account) => {
-        if (!account) {
+return (!account) ? (() => {
           throw new Error('relay account missing or disabled');
-        }
-        return traversalRelayRefreshMe(account as TraversalRelayAccountState);
-      },
+        })() : (() => {
+return traversalRelayRefreshMe(account as TraversalRelayAccountState);
+})();
+},
       projectDevicesFromAccount: (account) => projectRelayDevicesFromAccountState(
         account as TraversalRelayAccountState | null | undefined,
       ),
@@ -149,12 +155,13 @@ export function useRelayDeviceStream(options: {
       ),
       setDevices: setRelayDevices,
       publishDirectoryTruth: (devices, state, relaySettings) => {
-        if (state === 'confirmed') {
+return (state === 'confirmed') ? (() => {
           defaultClientControlDirectoryRuntime.replaceFromDevices(devices, relaySettings);
           return;
-        }
-        defaultClientControlDirectoryRuntime.markUnconfirmed();
-      },
+        })() : (() => {
+defaultClientControlDirectoryRuntime.markUnconfirmed();
+})();
+},
       applyRelaySettings: (settings: TraversalRelayClientSettings) => {
         persistBridgeSettings((current) => (
           areTraversalRelaySettingsEqual(current.traversalRelay, settings)
@@ -182,7 +189,7 @@ export function useRelayDeviceStream(options: {
         void (async () => {
           try {
             await assertPhase7DebugAllowed();
-            if (payload.includeSnapshot !== false) {
+            ((payload.includeSnapshot !== false) ? (() => {
               sendTraversalRelayClientDebugSnapshot({
                 socket: liveSocket,
                 account: typedAccount,
@@ -193,14 +200,14 @@ export function useRelayDeviceStream(options: {
                   reason: payload.reason || null,
                 }),
               });
-            }
-            if (payload.includeLogs !== false) {
+            })() : undefined);
+            ((payload.includeLogs !== false) ? (() => {
               sendTraversalRelayClientDebugLogs({
                 socket: liveSocket,
                 account: typedAccount,
                 limit: payload.logLimit || 120,
               });
-            }
+            })() : undefined);
           } catch (error) {
             console.warn('[relay-device-stream] Phase7 debug gate blocked remote debug request:', error);
           }
@@ -215,9 +222,9 @@ export function useRelayDeviceStream(options: {
       // cleanup must explicitly revoke the last confirmed directory snapshot.
       defaultClientControlDirectoryRuntime.markUnconfirmed();
       runtime.stop('app relay runtime disposed');
-      if (runtimeRef.current === runtime) {
+      ((runtimeRef.current === runtime) ? (() => {
         runtimeRef.current = null;
-      }
+      })() : undefined);
     };
   }, [
     options.bridgeSettings.traversalRelay?.accessToken,

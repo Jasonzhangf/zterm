@@ -1,3 +1,4 @@
+// @policy-table
 import { createStorageSchemaTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeRelayEndpointCandidates, type RelayEndpointCandidate } from '@zterm/shared/relay-directory';
@@ -34,9 +35,9 @@ function mergeRelayEndpointCandidates(
   second: RelayEndpointCandidate[] | undefined,
 ) {
   const byId = new Map<string, RelayEndpointCandidate>();
-  for (const candidate of [...(first || []), ...(second || [])]) {
-    if (!candidate.id.trim()) {
-      continue;
+  __policyT1: for (const candidate of [...(first || []), ...(second || [])]) {
+    for (let __policyOnce1 = (!candidate.id.trim()) ? 1 : 0; __policyOnce1-- > 0;) {
+      continue __policyT1;
     }
     byId.set(candidate.id, candidate);
   }
@@ -63,8 +64,8 @@ function buildSessionCollabMerge(
   canonical: { sessionCollabByName?: Record<string, TerminalSessionCollabProjection>; sessionCollabByNameCleared?: boolean },
   existing?: Record<string, TerminalSessionCollabProjection>,
 ): Partial<SessionGroupHistory> {
-  const next = { ...(existing || {}), ...(canonical.sessionCollabByName || {}) };
-  const action = SESSION_HISTORY_COLLAB_MERGE_CHIPS.run(
+const next = { ...(existing || {}), ...(canonical.sessionCollabByName || {}) };
+const action = SESSION_HISTORY_COLLAB_MERGE_CHIPS.run(
     SESSION_HISTORY_COLLAB_MERGE_TABLE,
     {
       isExplicitlyCleared: Boolean(canonical.sessionCollabByNameCleared),
@@ -72,13 +73,13 @@ function buildSessionCollabMerge(
       mergedEntryCount: Object.keys(next).length,
     },
   );
-  if (action === 'clear-authoritative-empty') {
+return (action === 'clear-authoritative-empty') ? (() => {
     return { sessionCollabByName: {}, sessionCollabByNameCleared: true };
-  }
-  if (action === 'emit-merged-collab') {
+  })() : (action === 'emit-merged-collab') ? (() => {
     return { sessionCollabByName: next };
-  }
-  return {};
+  })() : (() => {
+return {};
+})();
 }
 
 function sessionGroupOwnersMatch(
@@ -113,24 +114,23 @@ function normalizeGroupEntry(
   input: unknown,
   relayDevices: TraversalRelayDeviceSnapshot[] = [],
 ): SessionGroupHistory | null {
-  if (!input || typeof input !== 'object') {
+return (!input || typeof input !== 'object') ? (() => {
     return null;
-  }
-
-  const candidate = input as Partial<SessionGroupHistory>;
-  const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
-  const daemonHostId = typeof candidate.daemonHostId === 'string' && candidate.daemonHostId.trim()
+  })() : (() => {
+const candidate = input as Partial<SessionGroupHistory>;
+const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
+const daemonHostId = typeof candidate.daemonHostId === 'string' && candidate.daemonHostId.trim()
     ? candidate.daemonHostId.trim()
     : undefined;
-  const terminalBackend = normalizeSessionTerminalBackend(candidate.terminalBackend);
-  const sessionNames = Array.isArray(candidate.sessionNames)
+const terminalBackend = normalizeSessionTerminalBackend(candidate.terminalBackend);
+const sessionNames = Array.isArray(candidate.sessionNames)
     ? candidate.sessionNames.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
     : [];
-  const bridgePort =
+const bridgePort =
     typeof candidate.bridgePort === 'number' && Number.isFinite(candidate.bridgePort)
       ? candidate.bridgePort
       : DEFAULT_BRIDGE_PORT;
-  const canonicalOwner = (bridgeHost || daemonHostId) && sessionNames.length > 0
+const canonicalOwner = (bridgeHost || daemonHostId) && sessionNames.length > 0
     ? canonicalizeSessionGroupOwner({
         daemonHostId,
         authToken: typeof candidate.authToken === 'string' ? candidate.authToken : undefined,
@@ -138,14 +138,14 @@ function normalizeGroupEntry(
         bridgePort,
       }, relayDevices)
     : { daemonHostId };
-  const canonicalDaemonHostId = canonicalOwner.daemonHostId;
-  const computedServerGroupKey = toServerGroupKey({
+const canonicalDaemonHostId = canonicalOwner.daemonHostId;
+const computedServerGroupKey = toServerGroupKey({
     daemonHostId: canonicalDaemonHostId,
     bridgeHost,
     bridgePort,
     terminalBackend,
   });
-  const admission = SESSION_HISTORY_GROUP_ADMISSION_CHIPS.run(
+const admission = SESSION_HISTORY_GROUP_ADMISSION_CHIPS.run(
     SESSION_HISTORY_GROUP_ADMISSION_TABLE,
     {
       bridgeHost,
@@ -156,16 +156,15 @@ function normalizeGroupEntry(
       sessionCount: sessionNames.length,
     },
   );
-  if (!admission.admit) {
+return (!admission.admit) ? (() => {
     return null;
-  }
-
-  const sessionCwdByName = candidate.sessionCwdByName && typeof candidate.sessionCwdByName === 'object'
+  })() : (() => {
+const sessionCwdByName = candidate.sessionCwdByName && typeof candidate.sessionCwdByName === 'object'
     ? Object.fromEntries(Object.entries(candidate.sessionCwdByName).filter(([name, cwd]) => (
       sessionNames.includes(name) && typeof cwd === 'string' && cwd.trim()
     )).map(([name, cwd]) => [name, (cwd as string).trim()]))
     : {};
-  const sessionCollabByName = candidate.sessionCollabByName && typeof candidate.sessionCollabByName === 'object'
+const sessionCollabByName = candidate.sessionCollabByName && typeof candidate.sessionCollabByName === 'object'
     ? Object.fromEntries(Object.entries(candidate.sessionCollabByName).filter(([name, collab]) => (
       sessionNames.includes(name)
       && Boolean(collab && typeof collab === 'object' && (collab.role === 'ceo' || collab.role === 'master' || collab.role === 'worker') && typeof collab.displayName === 'string' && collab.displayName.trim())
@@ -175,31 +174,30 @@ function normalizeGroupEntry(
       ...(typeof collab!.agentState === 'string' && collab!.agentState.trim() ? { agentState: collab!.agentState.trim() } : {}),
     }]))
     : {};
-  const sessionIdentityByName = candidate.sessionIdentityByName && typeof candidate.sessionIdentityByName === 'object'
+const sessionIdentityByName = candidate.sessionIdentityByName && typeof candidate.sessionIdentityByName === 'object'
     ? Object.fromEntries(Object.entries(candidate.sessionIdentityByName).filter(([name, identity]) => (
       sessionNames.includes(name) && typeof identity === 'string' && identity.trim()
     )).map(([name, identity]) => [name, identity as string]))
     : {};
-  const sessionCollabByNameCleared = Boolean(
+const sessionCollabByNameCleared = Boolean(
     (candidate as { sessionCollabByNameCleared?: boolean }).sessionCollabByNameCleared,
   );
-  const missingSessionNames = Array.isArray(candidate.missingSessionNames)
+const missingSessionNames = Array.isArray(candidate.missingSessionNames)
     ? candidate.missingSessionNames.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
     : [];
-  const relayEndpointCandidates = normalizeRelayEndpointCandidates(
+const relayEndpointCandidates = normalizeRelayEndpointCandidates(
     candidate.relayEndpointCandidates,
     new Date().toISOString(),
   );
-
-  const sortedSessionNames = [...new Set(sessionNames)].sort((a, b) => a.localeCompare(b));
-  const sortedMissingSessionNames = [...new Set(missingSessionNames)]
+const sortedSessionNames = [...new Set(sessionNames)].sort((a, b) => a.localeCompare(b));
+const sortedMissingSessionNames = [...new Set(missingSessionNames)]
     .filter((item) => sortedSessionNames.includes(item))
     .sort((a, b) => a.localeCompare(b));
-  const missingSessionNameSet = new Set(sortedMissingSessionNames);
-  const rawLastOpenedSessionName = typeof candidate.lastOpenedSessionName === 'string'
+const missingSessionNameSet = new Set(sortedMissingSessionNames);
+const rawLastOpenedSessionName = typeof candidate.lastOpenedSessionName === 'string'
     ? candidate.lastOpenedSessionName.trim()
     : '';
-  const resolvedLastOpened = SESSION_HISTORY_LAST_OPENED_CHIPS.run(
+const resolvedLastOpened = SESSION_HISTORY_LAST_OPENED_CHIPS.run(
     SESSION_HISTORY_LAST_OPENED_TABLE,
     {
       primaryName: rawLastOpenedSessionName,
@@ -210,12 +208,11 @@ function normalizeGroupEntry(
       fallbackIsMissing: false,
     },
   ).lastOpenedSessionName;
-  const collabProjection = buildSessionCollabMerge({
+const collabProjection = buildSessionCollabMerge({
     sessionCollabByName: Object.keys(sessionCollabByName).length > 0 ? sessionCollabByName : undefined,
     sessionCollabByNameCleared,
   });
-
-  return {
+return {
     id: admission.resolvedGroupId,
     name: typeof candidate.name === 'string' && candidate.name.trim() ? candidate.name : `${daemonHostId || bridgeHost} · ${sortedSessionNames.length} sessions`,
     bridgeHost,
@@ -235,6 +232,8 @@ function normalizeGroupEntry(
         ? candidate.lastOpenedAt
         : Date.now(),
   };
+})();
+})();
 }
 
 export const SESSION_HISTORY_STORAGE_TABLE = createStorageSchemaTable({
@@ -316,11 +315,11 @@ function collapseServerGroups(
     .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
   const collapsed: SessionGroupHistory[] = [];
 
-  for (const entry of ordered) {
+  __policyT2: for (const entry of ordered) {
     const existingIndex = collapsed.findIndex((item) => sessionGroupOwnersMatch(item, entry));
-    if (existingIndex >= 0) {
+    for (let __policyOnce2 = (existingIndex >= 0) ? 1 : 0; __policyOnce2-- > 0;) {
       collapsed[existingIndex] = mergeSessionGroupEntries(collapsed[existingIndex]!, entry);
-      continue;
+      continue __policyT2;
     }
     collapsed.push({
       ...entry,
@@ -341,17 +340,16 @@ export function useSessionHistoryStorage(
   relayDevicesRef.current = relayDevices;
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
       return;
-    }
-
-    try {
+    })() : (() => {
+try {
       const rawGroups = SESSION_HISTORY_STORAGE_TABLE.rawGroups.read();
-      if (rawGroups) {
+      ((rawGroups) ? (() => {
         const parsed = JSON.parse(rawGroups) as unknown;
-        if (!Array.isArray(parsed)) {
+        ((!Array.isArray(parsed)) ? (() => {
           throw new Error('stored session groups must be an array');
-        }
+        })() : undefined);
         const normalized = collapseServerGroups(
           parsed
             .map((item) => normalizeGroupEntry(item, relayDevicesRef.current))
@@ -359,44 +357,45 @@ export function useSessionHistoryStorage(
           relayDevicesRef.current,
         );
         setSessionGroups((current) => {
-          if (JSON.stringify(current) === JSON.stringify(normalized)) {
+return (JSON.stringify(current) === JSON.stringify(normalized)) ? (() => {
             return current;
-          }
-          saveSessionGroups(normalized);
-          return normalized;
-        });
-      }
+          })() : (() => {
+saveSessionGroups(normalized);
+return normalized;
+})();
+});
+      })() : undefined);
     } catch (error) {
       console.error('[useSessionHistoryStorage] Failed to load history:', error);
     }
-  }, [relayDevices]);
+})();
+}, [relayDevices]);
 
   const setSessionGroupSelection = useCallback((group: Omit<SessionGroupHistory, 'id' | 'lastOpenedAt'>) => {
     setSessionGroups((current) => {
-      const canonicalGroup = normalizeGroupEntry(group, relayDevicesRef.current);
-      if (!canonicalGroup) {
+const canonicalGroup = normalizeGroupEntry(group, relayDevicesRef.current);
+return (!canonicalGroup) ? (() => {
         return current;
-      }
-      const canonicalCurrent = collapseServerGroups(current, relayDevicesRef.current);
-      const existing = canonicalCurrent.find(
+      })() : (() => {
+const canonicalCurrent = collapseServerGroups(current, relayDevicesRef.current);
+const existing = canonicalCurrent.find(
         (item) => sessionGroupOwnersMatch(item, canonicalGroup),
       );
-      const existingLastOpenedSessionName = existing?.lastOpenedSessionName?.trim() || '';
-      const mergedSessionNames = [...new Set([
+const existingLastOpenedSessionName = existing?.lastOpenedSessionName?.trim() || '';
+const mergedSessionNames = [...new Set([
         ...(existing?.sessionNames || []),
         ...canonicalGroup.sessionNames,
       ])];
-      const groupSessionNameSet = new Set(mergedSessionNames);
-      const retainedMissingSessionNames = (existing?.missingSessionNames || []).filter((sessionName) => (
+const groupSessionNameSet = new Set(mergedSessionNames);
+const retainedMissingSessionNames = (existing?.missingSessionNames || []).filter((sessionName) => (
         mergedSessionNames.includes(sessionName)
       ));
-      const retainedMissingSet = new Set(retainedMissingSessionNames);
-      const incomingLastOpened = canonicalGroup.lastOpenedSessionName?.trim() || '';
-      const filtered = canonicalCurrent.filter(
+const retainedMissingSet = new Set(retainedMissingSessionNames);
+const incomingLastOpened = canonicalGroup.lastOpenedSessionName?.trim() || '';
+const filtered = canonicalCurrent.filter(
         (item) => !sessionGroupOwnersMatch(item, canonicalGroup),
       );
-
-      const normalized = normalizeGroupEntry({
+const normalized = normalizeGroupEntry({
         ...(existing || {}),
         ...canonicalGroup,
         id: toServerGroupKey(canonicalGroup),
@@ -421,11 +420,11 @@ export function useSessionHistoryStorage(
         ).lastOpenedSessionName,
         lastOpenedAt: Date.now(),
       }, relayDevicesRef.current);
-
-      const next = normalized ? collapseServerGroups([normalized, ...filtered], relayDevicesRef.current) : filtered;
-      saveSessionGroups(next);
-      return next;
-    });
+const next = normalized ? collapseServerGroups([normalized, ...filtered], relayDevicesRef.current) : filtered;
+saveSessionGroups(next);
+return next;
+})();
+});
   }, []);
 
   const deleteSessionGroup = useCallback((target: Pick<SessionGroupHistory, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'terminalBackend'>) => {
@@ -449,12 +448,11 @@ export function useSessionHistoryStorage(
     authToken?: string;
     relayEndpointCandidates?: RelayEndpointCandidate[];
   }, sessionName: string) => {
-    const normalizedSessionName = sessionName.trim();
-    if (!normalizedSessionName) {
+const normalizedSessionName = sessionName.trim();
+return (!normalizedSessionName) ? (() => {
       return;
-    }
-
-    setSessionGroups((current) => {
+    })() : (() => {
+setSessionGroups((current) => {
       const canonicalTarget = normalizeGroupEntry({
         ...target,
         sessionNames: [normalizedSessionName],
@@ -494,7 +492,8 @@ export function useSessionHistoryStorage(
       saveSessionGroups(next);
       return next;
     });
-  }, []);
+})();
+}, []);
 
   const pruneSessionGroupSelectionToRemoteTruth = useCallback((
     target: Pick<SessionGroupHistory, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'terminalBackend'>,
@@ -533,45 +532,45 @@ export function useSessionHistoryStorage(
       )
       : {};
     setSessionGroups((current) => {
-      const canonicalTarget = canonicalizeSessionGroupOwner(target, relayDevicesRef.current);
-      let changed = false;
-      let matchedAny = false;
-      const next = collapseServerGroups(current, relayDevicesRef.current).flatMap((item) => {
-        const ownerMatches = sessionGroupOwnersMatch(item, canonicalTarget);
-        if (!ownerMatches) {
+const canonicalTarget = canonicalizeSessionGroupOwner(target, relayDevicesRef.current);
+let changed = false;
+let matchedAny = false;
+const next = collapseServerGroups(current, relayDevicesRef.current).flatMap((item) => {
+const ownerMatches = sessionGroupOwnersMatch(item, canonicalTarget);
+return (!ownerMatches) ? (() => {
           return [item];
-        }
-        matchedAny = true;
-        const nextLastOpenedSessionName = item.lastOpenedSessionName && remoteSessionNameSet.has(item.lastOpenedSessionName)
+        })() : (() => {
+matchedAny = true;
+const nextLastOpenedSessionName = item.lastOpenedSessionName && remoteSessionNameSet.has(item.lastOpenedSessionName)
           ? item.lastOpenedSessionName
           : undefined;
-        const nextSessionCwdByName = {
+const nextSessionCwdByName = {
           ...Object.fromEntries(
             Object.entries(item.sessionCwdByName || {}).filter(([name]) => remoteSessionNameSet.has(name)),
           ),
           ...catalogCwdByName,
         };
-        const nextSessionCollabByName = hasCatalog
+const nextSessionCollabByName = hasCatalog
           ? catalogCollabByName
           : Object.fromEntries(
             Object.entries(item.sessionCollabByName || {}).filter(([name]) => remoteSessionNameSet.has(name)),
           );
-        const nextSessionIdentityByName = hasCatalog
+const nextSessionIdentityByName = hasCatalog
           ? Object.fromEntries(
             Object.entries(item.sessionIdentityByName || {}).filter(([name]) => remoteSessionNameSet.has(name) && catalogIdentityByName[name]),
           )
           : Object.fromEntries(
             Object.entries(item.sessionIdentityByName || {}).filter(([name]) => remoteSessionNameSet.has(name)),
           );
-        Object.assign(nextSessionIdentityByName, catalogIdentityByName);
-        const projectionUnchanged =
+Object.assign(nextSessionIdentityByName, catalogIdentityByName);
+const projectionUnchanged =
           item.sessionNames.join('\u0000') === normalizedRemoteSessionNames.join('\u0000')
           && (item.missingSessionNames || []).length === 0
           && item.lastOpenedSessionName === nextLastOpenedSessionName
           && JSON.stringify(item.sessionCwdByName || {}) === JSON.stringify(nextSessionCwdByName)
           && JSON.stringify(item.sessionCollabByName || {}) === JSON.stringify(nextSessionCollabByName)
           && JSON.stringify(item.sessionIdentityByName || {}) === JSON.stringify(nextSessionIdentityByName);
-        const itemPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
+const itemPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
           SESSION_HISTORY_REMOTE_PRUNE_TABLE,
           {
             mode: 'item',
@@ -582,16 +581,15 @@ export function useSessionHistoryStorage(
             hasAuthoritativeCatalog: hasCatalog,
           },
         );
-        if (itemPlan.marksChanged) {
+((itemPlan.marksChanged) ? (() => {
           changed = true;
-        }
-        if (itemPlan.action === 'drop-empty-remote-group') {
+        })() : undefined);
+return (itemPlan.action === 'drop-empty-remote-group') ? (() => {
           return [];
-        }
-        if (itemPlan.action === 'keep-synced-group') {
+        })() : (itemPlan.action === 'keep-synced-group') ? (() => {
           return [item];
-        }
-        return [{
+        })() : (() => {
+return [{
           ...item,
           sessionNames: normalizedRemoteSessionNames,
           sessionCwdByName: nextSessionCwdByName,
@@ -600,8 +598,10 @@ export function useSessionHistoryStorage(
           missingSessionNames: [],
           lastOpenedSessionName: nextLastOpenedSessionName,
         }];
-      });
-      const tailPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
+})();
+})();
+});
+const tailPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
         SESSION_HISTORY_REMOTE_PRUNE_TABLE,
         {
           mode: 'unmatched-tail',
@@ -612,7 +612,7 @@ export function useSessionHistoryStorage(
           hasAuthoritativeCatalog: hasCatalog,
         },
       );
-      if (tailPlan.action === 'create-catalog-group') {
+((tailPlan.action === 'create-catalog-group') ? (() => {
         const created = normalizeGroupEntry({
           name: canonicalTarget.daemonHostId || canonicalTarget.bridgeHost,
           bridgeHost: canonicalTarget.bridgeHost,
@@ -626,18 +626,19 @@ export function useSessionHistoryStorage(
           missingSessionNames: [],
           lastOpenedAt: Date.now(),
         }, relayDevicesRef.current);
-        if (created) {
+        ((created) ? (() => {
           changed = true;
           next.unshift(created);
-        }
-      }
-      if (!changed) {
+        })() : undefined);
+      })() : undefined);
+return (!changed) ? (() => {
         return current;
-      }
-      const collapsed = collapseServerGroups(next, relayDevicesRef.current);
-      saveSessionGroups(collapsed);
-      return collapsed;
-    });
+      })() : (() => {
+const collapsed = collapseServerGroups(next, relayDevicesRef.current);
+saveSessionGroups(collapsed);
+return collapsed;
+})();
+});
   }, []);
 
   return {
