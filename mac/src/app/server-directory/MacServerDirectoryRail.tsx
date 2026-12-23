@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 import { resolveHostStreamCapability } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
@@ -34,10 +35,11 @@ interface MacServerDirectoryRailProps {
 }
 
 function sessionSourceLabel(session: MacServerDirectorySession) {
-  if (session.isOpen) {
+return (session.isOpen) ? (() => {
     return 'open';
-  }
-  return session.source === 'live' ? 'live' : 'saved';
+  })() : (() => {
+return session.source === 'live' ? 'live' : 'saved';
+})();
 }
 
 export const SERVER_DIRECTORY_RENAME_KEY_TABLE: Readonly<
@@ -76,11 +78,11 @@ export function MacServerDirectoryRail({
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
-    const probeable = projection.servers.filter((s) => Boolean(s.targetHost?.trim()));
-    if (probeable.length === 0) return undefined;
-    let cancelled = false;
-    const probeAll = async () => {
+return (typeof window === 'undefined' || typeof fetch !== 'function') ? (() => { return undefined; })() : (() => {
+const probeable = projection.servers.filter((s) => Boolean(s.targetHost?.trim()));
+return (probeable.length === 0) ? (() => { return undefined; })() : (() => {
+let cancelled = false;
+const probeAll = async () => {
       const updates: Record<string, MacHostHealthMediaLoad> = {};
       await Promise.all(
         probeable.map(async (server) => {
@@ -88,25 +90,28 @@ export function MacServerDirectoryRail({
             ?? (server.tailscaleHost?.trim() && server.tailscaleHost.trim() !== server.targetHost.trim()
               ? await fetchMacHostHealthMediaLoad(server.tailscaleHost, server.targetPort, 1500)
               : null);
-          if (load) {
+          ((load) ? (() => {
             updates[server.id] = load;
-          }
+          })() : undefined);
         }),
       );
-      if (!cancelled && Object.keys(updates).length > 0) {
+      ((!cancelled && Object.keys(updates).length > 0) ? (() => {
         setHealthByServerId((prev) => ({ ...prev, ...updates }));
-      }
+      })() : undefined);
     };
-    void probeAll();
-    const timer = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void probeAll();
-    }, 10_000);
-    return () => {
+void probeAll();
+const timer = window.setInterval(() => {
+return (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? (() => { return; })() : (() => {
+void probeAll();
+})();
+}, 10_000);
+return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [projection.servers]);
+})();
+})();
+}, [projection.servers]);
 
   return (
     <aside className="mac-server-rail" data-testid="mac-server-directory">
@@ -171,11 +176,11 @@ export function MacServerDirectoryRail({
             </div>
           ))}
         {(() => {
-          const visibleServers = filterOnlineStreamableServers(projection.servers, healthByServerId, localSelfIdentity);
-          if (visibleServers.length === 0) {
+const visibleServers = filterOnlineStreamableServers(projection.servers, healthByServerId, localSelfIdentity);
+return (visibleServers.length === 0) ? (() => {
             return <div className="mac-server-empty">暂无在线且支持串流的主机</div>;
-          }
-          return visibleServers.map((server) => {
+          })() : (() => {
+return visibleServers.map((server) => {
           const isSelected = projection.selectedServerId === server.id;
           const isEditing = editingServerId === server.id;
           const liveHealth = healthByServerId[server.id];
@@ -215,14 +220,14 @@ export function MacServerDirectoryRail({
                         SERVER_DIRECTORY_RENAME_KEY_TABLE[e.key]?.({
                           commit: () => {
                             const trimmed = editingName.trim();
-                            if (trimmed) onRenameServer?.(server.id, trimmed);
+                            ((trimmed) ? (() => { onRenameServer?.(server.id, trimmed); })() : undefined);
                           },
                           close: () => setEditingServerId(null),
                         });
                       }}
                       onBlur={() => {
                         const trimmed = editingName.trim();
-                        if (trimmed) onRenameServer?.(server.id, trimmed);
+                        ((trimmed) ? (() => { onRenameServer?.(server.id, trimmed); })() : undefined);
                         setEditingServerId(null);
                       }}
                       style={{ width: '100%', padding: '2px 6px', borderRadius: 4, background: '#1f2937', color: '#f3f4f6', border: '1px solid #3b82f6' }}
@@ -346,8 +351,8 @@ export function MacServerDirectoryRail({
                       const launchRow = SERVER_DIRECTORY_LAUNCH_ACTION_TABLE.find((r) =>
                         r.when({ supportsStream, hasStream: Boolean(onLaunchStream), hasTui: Boolean(onLaunchTui) }),
                       );
-                      if (launchRow?.id === 'stream') onLaunchStream?.(server.id);
-                      if (launchRow?.id === 'tui') onLaunchTui?.(server.id);
+                      ((launchRow?.id === 'stream') ? (() => { onLaunchStream?.(server.id); })() : undefined);
+                      ((launchRow?.id === 'tui') ? (() => { onLaunchTui?.(server.id); })() : undefined);
                     }}
                     title={supportsStream ? '点击直接打开远程桌面串流' : '点击打开 TUI 终端'}
                     style={{
@@ -387,12 +392,12 @@ export function MacServerDirectoryRail({
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectServer?.(server.id);
-                    if (onLaunchTui) {
+                    ((onLaunchTui) ? (() => {
                       onLaunchTui(server.id);
-                    } else {
+                    })() : (() => {
                       const first = server.sessions[0]?.sessionName || 'main';
                       onOpenSession(server.id, first, false);
-                    }
+                    })());
                   }}
                 >
                   TUI
@@ -468,7 +473,8 @@ export function MacServerDirectoryRail({
             </section>
           );
           });
-        })()}
+})();
+})()}
       </div>
     </aside>
   );

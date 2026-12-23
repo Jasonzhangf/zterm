@@ -414,3 +414,10 @@
 - 上述模块的窗口/屏幕/托盘菜单、本地 tmux 控制序列与输入解析、更新清单/下载/暂存、截图助手与权限、文件系统 IPC、标准 tmux socket、Windows 工作区/标签/终端会话/文件浏览器/状态栏分支改为声明式表达式/单次循环/查表分派；补齐更新清单、流读取、窗口显示、路径解析、剪贴板记录与配置草稿的非空窄化，并保留既有协议与错误语义。
 - 完成后 `mac/electron`、`mac/src/test/setup.ts` 与 `win/src` 未标记且仍含分支的源码文件均为 0。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` type-check 0；`win` type-check 0；Mac 目标测试 8 个文件 / 35 passed；Windows 全部测试 9 个文件 / 73 passed；`pnpm run verify:ci` 通过。
+
+## 第四十一批：清零 Mac `src/app` 核心壳层、工作区与服务目录（一）（2026-12-23）
+
+- 清零并纳入门禁的 19 个 `mac/src/app` 模块：`MacAppShell.tsx`、`MacPanelScreenshot.tsx`、`MacPaneWorkbench.tsx`、`MacDesktopApp.tsx`、`runtime/MacRuntimeRegistry.ts`、`server-directory/MacServerDirectory.ts`、`server-directory/MacRelayAccount.ts`、`server-directory/MacServerDirectoryRail.tsx`、`server-directory/MacRelayLoginModal.tsx`、`file-browser/MacFileBrowserPanel.tsx`、`workspace/workbench-model.ts`、`workspace/mac-session-layout-persistence.ts`、`workspace/shared-group-layout-memory.ts`、`workspace/MacSettingsMenu.tsx`、`workspace/MacNewTabHome.tsx`、`workspace/workbench-profile.ts`、`workspace/MacStartupRestoreModal.tsx`、`window/MacLocalConnectionHubPopover.tsx`、`window/MacDisplayProjectionPopover.tsx`。
+- 上述模块的应用壳层布局同步/冲突处理/中继主机合并、面板截图剪贴板、工作台激活/标签打开/分组布局恢复、运行时注册表、服务器目录与中继账户、文件浏览器、工作区同步配置/菜单/首页/启动恢复/配置持久化分支改为声明式表达式/单次循环/查表分派；补齐同步结果、实例列表、存储、已存在主机与标签、守护进程端点、持久化归一化对象的非空/类型窄化。
+- 完成后 `mac/src/app` 剩余未标记分支文件仅 14 个，全部位于 `mac/src/app/remote-window`。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` type-check 0；Mac 全部测试 74 个文件通过、2 个文件既有基线失败（`MacRemoteWindow.test.tsx` 5 个 + `MacRemoteWindowClient.test.ts` 1 个，均已在改动前主仓复现）；`pnpm run verify:ci` 通过。

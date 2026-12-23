@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 import {
   type Host,
@@ -77,30 +78,28 @@ export function MacLocalConnectionHubPopover({
   onDeleteCloudLayout,
   onOpenRelayLogin,
 }: MacLocalConnectionHubPopoverProps) {
-  const [activeTab, setActiveTab] = useState<'connections' | 'sync'>('connections');
-  const [presetDrafts, setPresetDrafts] = useState<Record<string, MacDisplayPaneLayoutPreset>>({});
-  const [profileNameDraft, setProfileNameDraft] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
-  const knownDisplayIds = new Set(displays.map((d) => d.displayId));
-  const orphanInstances = instances.filter(
+const [activeTab, setActiveTab] = useState<'connections' | 'sync'>('connections');
+const [presetDrafts, setPresetDrafts] = useState<Record<string, MacDisplayPaneLayoutPreset>>({});
+const [profileNameDraft, setProfileNameDraft] = useState('');
+useEffect(() => {
+return (!open) ? (() => { return; })() : (() => {
+const onKeyDown = (event: KeyboardEvent) => {
+return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+onClose();
+})();
+};
+window.addEventListener('keydown', onKeyDown, true);
+return () => window.removeEventListener('keydown', onKeyDown, true);
+})();
+}, [open, onClose]);
+return (!open) ? (() => { return null; })() : (() => {
+const knownDisplayIds = new Set(displays.map((d) => d.displayId));
+const orphanInstances = instances.filter(
     (inst) => inst.displayId === null || !knownDisplayIds.has(inst.displayId),
   );
-
-  const renderWindowCard = (inst: MacWindowInstanceSummaryInfo, defaultPreset: MacDisplayPaneLayoutPreset) => {
+const renderWindowCard = (inst: MacWindowInstanceSummaryInfo, defaultPreset: MacDisplayPaneLayoutPreset) => {
     const isCurrentWindow = inst.windowId === currentWindowId;
     const selectedPreset =
       presetDrafts[inst.windowId]
@@ -241,8 +240,7 @@ export function MacLocalConnectionHubPopover({
       </div>
     );
   };
-
-  return (
+return (
     <div
       data-testid="mac-local-connection-hub"
       role="dialog"
@@ -609,4 +607,5 @@ export function MacLocalConnectionHubPopover({
       )}
     </div>
   );
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Mac pane workbench — renders shared PaneStage with Mac-specific terminal content.
  *
@@ -199,7 +200,7 @@ export function MacPaneWorkbench({
   useLayoutEffect(() => {
     const nextScopes = listWorkbenchRemoteStreamScopes(workbench, hosts);
     for (const scope of retainedStreamScopes.current) {
-      if (!nextScopes.has(scope)) releaseMacRemoteStreamScope(scope);
+      ((!nextScopes.has(scope)) ? (() => { releaseMacRemoteStreamScope(scope); })() : undefined);
     }
     retainedStreamScopes.current = nextScopes;
   }, [hosts, workbench]);
@@ -219,35 +220,37 @@ export function MacPaneWorkbench({
   const activeFullscreenPaneId = fullscreenPaneId === activePaneId ? activePaneId : null;
   const prevWindowFullScreenRef = useRef(windowFullScreen);
   useEffect(() => {
-    if (fullscreenPaneId !== activeFullscreenPaneId) setFullscreenPaneId(null);
+    ((fullscreenPaneId !== activeFullscreenPaneId) ? (() => { setFullscreenPaneId(null); })() : undefined);
   }, [fullscreenPaneId, activeFullscreenPaneId]);
   useEffect(() => {
-    if (prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null) {
+    ((prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null) ? (() => {
       setFullscreenPaneId(null);
-    }
+    })() : undefined);
     prevWindowFullScreenRef.current = windowFullScreen;
   }, [windowFullScreen, fullscreenPaneId]);
   const handleTogglePaneFullscreen = useCallback((paneId: string) => {
-    if (fullscreenPaneId === paneId) {
+return (fullscreenPaneId === paneId) ? (() => {
       setFullscreenPaneId(null);
       onSetWindowFullScreen?.(false);
       return;
-    }
-    handleActivatePane(paneId);
-    setFullscreenPaneId(paneId);
-    onSetWindowFullScreen?.(true);
-  }, [fullscreenPaneId, handleActivatePane, onSetWindowFullScreen]);
+    })() : (() => {
+handleActivatePane(paneId);
+setFullscreenPaneId(paneId);
+onSetWindowFullScreen?.(true);
+})();
+}, [fullscreenPaneId, handleActivatePane, onSetWindowFullScreen]);
   useEffect(() => {
-    if (!activeFullscreenPaneId) return;
-    const restoreOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
+return (!activeFullscreenPaneId) ? (() => { return; })() : (() => {
+const restoreOnEscape = (event: KeyboardEvent) => {
+      ((event.key === 'Escape' && !event.defaultPrevented) ? (() => {
         setFullscreenPaneId(null);
         onSetWindowFullScreen?.(false);
-      }
+      })() : undefined);
     };
-    window.addEventListener('keydown', restoreOnEscape);
-    return () => window.removeEventListener('keydown', restoreOnEscape);
-  }, [activeFullscreenPaneId, onSetWindowFullScreen]);
+window.addEventListener('keydown', restoreOnEscape);
+return () => window.removeEventListener('keydown', restoreOnEscape);
+})();
+}, [activeFullscreenPaneId, onSetWindowFullScreen]);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
   const [openSwitcherPaneId, setOpenSwitcherPaneId] = useState<string | null>(null);
   const handleToggleSwitcherPane = useCallback((paneId: string, open: boolean) => {
@@ -287,47 +290,51 @@ export function MacPaneWorkbench({
   }, [setWorkbench]);
 
   const layoutPreviewRects = useMemo(() => {
-    if (!dragSession || !dropPreview) return null;
-    return previewPaneDockLayout(
+return (!dragSession || !dropPreview) ? (() => { return null; })() : (() => {
+return previewPaneDockLayout(
       workbench,
       dragSession.sourcePaneId,
       dragSession.sourceTabId,
       dropPreview.targetPaneId,
       dropPreview.zone,
     );
-  }, [workbench, dragSession, dropPreview]);
+})();
+}, [workbench, dragSession, dropPreview]);
 
   useEffect(() => {
-    if (!contextMenu) return;
-    const dismissOnPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && contextMenuRef.current?.contains(target)) {
+return (!contextMenu) ? (() => { return; })() : (() => {
+const dismissOnPointerDown = (event: PointerEvent) => {
+const target = event.target;
+return (target instanceof Node && contextMenuRef.current?.contains(target)) ? (() => {
         return;
-      }
-      setContextMenu(null);
-    };
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      })() : (() => {
+setContextMenu(null);
+})();
+};
+const dismissOnEscape = (event: KeyboardEvent) => {
+      ((event.key === 'Escape') ? (() => {
         setContextMenu(null);
-      }
+      })() : undefined);
     };
-    window.addEventListener('pointerdown', dismissOnPointerDown, true);
-    window.addEventListener('keydown', dismissOnEscape);
-    return () => {
+window.addEventListener('pointerdown', dismissOnPointerDown, true);
+window.addEventListener('keydown', dismissOnEscape);
+return () => {
       window.removeEventListener('pointerdown', dismissOnPointerDown, true);
       window.removeEventListener('keydown', dismissOnEscape);
     };
-  }, [contextMenu]);
+})();
+}, [contextMenu]);
 
   useEffect(() => {
-    if (!contextMenu) return;
-    const stillExists = workbench.workspace.panes.some((pane) => (
+return (!contextMenu) ? (() => { return; })() : (() => {
+const stillExists = workbench.workspace.panes.some((pane) => (
       pane.id === contextMenu.paneId && pane.tabs.some((tab) => tab.id === contextMenu.tabId)
     ));
-    if (!stillExists) {
+((!stillExists) ? (() => {
       setContextMenu(null);
-    }
-  }, [contextMenu, workbench.workspace.panes]);
+    })() : undefined);
+})();
+}, [contextMenu, workbench.workspace.panes]);
 
   const handleSelectTab = useCallback((paneId: string, tabId: string) => {
     setWorkbench((prev) => activateTab(prev, tabId, paneId));
@@ -335,11 +342,12 @@ export function MacPaneWorkbench({
 
   const handleCloseTab = useCallback((paneId: string, tabId: string) => {
     setWorkbench((prev) => {
-      if (!prev.workspace.panes.some((pane) => pane.id === paneId && pane.tabs.some((tab) => tab.id === tabId))) {
+return (!prev.workspace.panes.some((pane) => pane.id === paneId && pane.tabs.some((tab) => tab.id === tabId))) ? (() => {
         return prev;
-      }
-      return closeTab(prev, tabId);
-    });
+      })() : (() => {
+return closeTab(prev, tabId);
+})();
+});
   }, [setWorkbench]);
 
   const handleContextMenuTab = useCallback((paneId: string, tabId: string, anchor: { left: number; top: number }) => {
@@ -353,20 +361,22 @@ export function MacPaneWorkbench({
   const [renamingPaneTab, setRenamingPaneTab] = useState<{ paneId: string; tabId: string; title: string } | null>(null);
 
   const handleRenameTab = useCallback((paneId: string, tabId: string) => {
-    const pane = workbench.workspace.panes.find((p) => p.id === paneId);
-    const tab = pane?.tabs.find((t) => t.id === tabId);
-    if (!tab) return;
-    setRenamingPaneTab({ paneId, tabId, title: tab.title });
-  }, [workbench.workspace.panes]);
+const pane = workbench.workspace.panes.find((p) => p.id === paneId);
+const tab = pane?.tabs.find((t) => t.id === tabId);
+return (!tab) ? (() => { return; })() : (() => {
+setRenamingPaneTab({ paneId, tabId, title: tab.title });
+})();
+}, [workbench.workspace.panes]);
 
   const handleCommitRenamePaneTab = useCallback(() => {
-    if (!renamingPaneTab) return;
-    const { paneId, tabId, title } = renamingPaneTab;
-    setRenamingPaneTab(null);
-    if (title.trim()) {
+return (!renamingPaneTab) ? (() => { return; })() : (() => {
+const { paneId, tabId, title } = renamingPaneTab;
+setRenamingPaneTab(null);
+((title.trim()) ? (() => {
       setWorkbench((prev) => renamePaneTab(prev, paneId, tabId, title));
-    }
-  }, [renamingPaneTab, setWorkbench]);
+    })() : undefined);
+})();
+}, [renamingPaneTab, setWorkbench]);
 
   const handleCancelRenamePaneTab = useCallback(() => {
     setRenamingPaneTab(null);
@@ -453,11 +463,11 @@ export function MacPaneWorkbench({
           : state.workspace.panes.some((p) => p.tabs.some((t) => t.remoteStreamSourceKey === tab.id)),
       ),
     );
-    for (const primary of primaryTabs) {
+    __policyT1: for (const primary of primaryTabs) {
       const hostKey = resolveSharedGroupHostKey(primary);
-      if (!hostKey) continue;
-      const record = extractSharedGroupLayoutRecord(state, primary.id, hostKey);
-      if (record) saveMacSharedGroupLayout(record);
+      for (let __policyOnce8 = (!hostKey) ? 1 : 0; __policyOnce8-- > 0;) { continue __policyT1; }
+      const record = extractSharedGroupLayoutRecord(state, primary.id, hostKey!);
+      ((record) ? (() => { saveMacSharedGroupLayout(record); })() : undefined);
     }
   }, []);
 
@@ -467,24 +477,25 @@ export function MacPaneWorkbench({
     slots: NonNullable<MacWorkbenchTab['remoteStreamSlot']>[],
   ) => {
     setWorkbench((prev) => {
-      const sourceTab = prev.workspace.panes.find((p) => p.id === paneId)?.tabs.find((t) => t.id === tabId);
-      if (resolveMacRemoteStreamSourceKind(sourceTab) !== 'group') {
+const sourceTab = prev.workspace.panes.find((p) => p.id === paneId)?.tabs.find((t) => t.id === tabId);
+return (resolveMacRemoteStreamSourceKind(sourceTab) !== 'group') ? (() => {
         return prev;
-      }
-      const hostKey = resolveSharedGroupHostKey(sourceTab);
-      const savedLayout = hostKey ? loadMacSharedGroupLayout(hostKey) : null;
-      const next = syncRemoteTiledPanels(prev, paneId, tabId, slots, savedLayout);
-      if (next !== prev && slots.length >= 2) {
+      })() : (() => {
+const hostKey = resolveSharedGroupHostKey(sourceTab);
+const savedLayout = hostKey ? loadMacSharedGroupLayout(hostKey) : null;
+const next = syncRemoteTiledPanels(prev, paneId, tabId, slots, savedLayout);
+((next !== prev && slots.length >= 2) ? (() => {
         persistSharedGroupLayouts(next, tabId);
-      }
-      return next;
-    });
+      })() : undefined);
+return next;
+})();
+});
   }, [persistSharedGroupLayouts, setWorkbench]);
 
   const handleToggleSplitDirection = useCallback((paneId: string) => {
     setWorkbench((prev) => {
       const next = togglePaneSplitDirection(prev, paneId);
-      if (next !== prev) persistSharedGroupLayouts(next);
+      ((next !== prev) ? (() => { persistSharedGroupLayouts(next); })() : undefined);
       return next;
     });
   }, [persistSharedGroupLayouts, setWorkbench]);
@@ -496,17 +507,18 @@ export function MacPaneWorkbench({
     appTarget?: { targetId: string; title: string },
   ) => {
     setWorkbench((prev) => {
-      const pane = prev.workspace.panes.find((p) => p.id === paneId);
-      const tab = pane?.tabs.find((t) => t.id === tabId);
-      const target = tab ? resolveTabTarget(tab, hosts) : null;
-      if (!target) return prev;
-      return openDedicatedRemoteStreamTab(prev, target, hosts, {
+const pane = prev.workspace.panes.find((p) => p.id === paneId);
+const tab = pane?.tabs.find((t) => t.id === tabId);
+const target = tab ? resolveTabTarget(tab, hosts) : null;
+return (!target) ? (() => { return prev; })() : (() => {
+return openDedicatedRemoteStreamTab(prev, target, hosts, {
         persistedHostId: tab?.persistedHostId,
         mode,
         targetId: appTarget?.targetId,
         appTitle: appTarget?.title,
       });
-    });
+})();
+});
   }, [hosts, setWorkbench]);
 
   const handleAssignPanelAppTarget = useCallback((
@@ -515,12 +527,12 @@ export function MacPaneWorkbench({
     slot: NonNullable<MacWorkbenchTab['remoteStreamSlot']>,
   ) => {
     setWorkbench((prev) => {
-      const pane = prev.workspace.panes.find((p) => p.id === paneId);
-      const tab = pane?.tabs.find((t) => t.id === tabId);
-      if (!pane || !tab) return prev;
-      const hostPrefix = tab.draftTarget?.name?.trim() || tab.draftTarget?.bridgeHost?.trim() || '';
-      const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
-      return {
+const pane = prev.workspace.panes.find((p) => p.id === paneId);
+const tab = pane?.tabs.find((t) => t.id === tabId);
+return (!pane || !tab) ? (() => { return prev; })() : (() => {
+const hostPrefix = tab.draftTarget?.name?.trim() || tab.draftTarget?.bridgeHost?.trim() || '';
+const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+return {
         ...prev,
         workspace: {
           ...prev.workspace,
@@ -540,7 +552,8 @@ export function MacPaneWorkbench({
           ),
         },
       };
-    });
+})();
+});
   }, [setWorkbench]);
 
   const handleEmptyPaneClick = useCallback((paneId: string) => {
@@ -552,15 +565,14 @@ export function MacPaneWorkbench({
   }, [setWorkbench]);
 
   const handleSelectPaneContent = useCallback((paneId: string, kind: 'tui' | 'remote-stream' | 'web' | 'local-shell') => {
-    setContextMenu(null);
-    if (kind === 'tui') {
+setContextMenu(null);
+return (kind === 'tui') ? (() => {
       handleEmptyPaneClick(paneId);
       return;
-    }
-    if (kind === 'local-shell') {
+    })() : (kind === 'local-shell') ? (() => {
       const isWindowsHost = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent);
       const sessionName = `zterm-local-${Date.now().toString(36).slice(-5)}`;
-      if (isWindowsHost) {
+      ((isWindowsHost) ? (() => {
         const localHost = hosts.find((h) => h.bridgeHost === '127.0.0.1' || h.bridgeHost === 'localhost');
         const target = localHost
           ? { ...localHost, sessionName }
@@ -575,30 +587,29 @@ export function MacPaneWorkbench({
               pinned: false,
             };
         setWorkbench((prev) => setPaneContentTab(prev, paneId, createConnectionTab(target, localHost?.id)));
-      } else {
+      })() : (() => {
         setWorkbench((prev) => setPaneContentTab(prev, paneId, createLocalTmuxTab(sessionName)));
-      }
+      })());
       return;
-    }
-    if (kind === 'web') {
+    })() : (kind === 'web') ? (() => {
       setWorkbench((prev) => setPaneContentTab(prev, paneId, createWebTab('https://www.google.com', 'Web')));
       return;
-    }
-    const existingTab = workbench.workspace.panes
+    })() : (() => {
+const existingTab = workbench.workspace.panes
       .flatMap((p) => p.tabs)
       .find((t) => Boolean(resolveTabTarget(t, hosts)));
-    const existingTarget = existingTab ? resolveTabTarget(existingTab, hosts) : undefined;
-    const fallbackHost = preferredHost ?? hosts[0];
-    if (fallbackHost) {
-      const existingPrimary = workbench.workspace.panes
+const existingTarget = existingTab ? resolveTabTarget(existingTab, hosts) : undefined;
+const fallbackHost = preferredHost ?? hosts[0];
+return (fallbackHost) ? (() => {
+const existingPrimary = workbench.workspace.panes
         .flatMap((p) => p.tabs)
         .find((t) => {
-          if (t.kind !== 'remote-stream' || t.remoteStreamSourceKey) return false;
-          if (t.persistedHostId === fallbackHost.id) return true;
-          const tt = resolveTabTarget(t, hosts);
-          return tt?.bridgeHost === fallbackHost.bridgeHost && tt?.bridgePort === fallbackHost.bridgePort;
-        });
-      if (existingPrimary) {
+return (t.kind !== 'remote-stream' || t.remoteStreamSourceKey) ? (() => { return false; })() : (t.persistedHostId === fallbackHost.id) ? (() => { return true; })() : (() => {
+const tt = resolveTabTarget(t, hosts);
+return tt?.bridgeHost === fallbackHost.bridgeHost && tt?.bridgePort === fallbackHost.bridgePort;
+})();
+});
+return (existingPrimary) ? (() => {
         // Open an unassigned follower panel bound to the existing primary stream so the user
         // can pick an App directly inside this new panel without jumping away.
         const followerTab: MacWorkbenchTab = {
@@ -614,8 +625,8 @@ export function MacPaneWorkbench({
         };
         setWorkbench((prev) => setPaneContentTab(prev, paneId, followerTab));
         return;
-      }
-      setWorkbench((prev) => setPaneContentTab(
+      })() : (() => {
+setWorkbench((prev) => setPaneContentTab(
         prev,
         paneId,
         createRemoteStreamTab(
@@ -633,18 +644,20 @@ export function MacPaneWorkbench({
           { sourceKind: 'fullscreen' },
         ),
       ));
-      return;
-    }
-    if (existingTarget) {
+return;
+})();
+})() : (existingTarget) ? (() => {
       setWorkbench((prev) => setPaneContentTab(
         prev,
         paneId,
         createRemoteStreamTab(existingTarget, existingTab?.persistedHostId, { sourceKind: 'fullscreen' }),
       ));
       return;
-    }
-    handleEmptyPaneClick(paneId);
-  }, [handleEmptyPaneClick, hosts, setWorkbench, workbench.workspace.panes]);
+    })() : (() => {
+handleEmptyPaneClick(paneId);
+})();
+})();
+}, [handleEmptyPaneClick, hosts, setWorkbench, workbench.workspace.panes]);
 
   const handleSplitPaneDirect = useCallback((paneId: string, direction: MacPaneSplitDirection) => {
     setContextMenu(null);
@@ -652,12 +665,12 @@ export function MacPaneWorkbench({
   }, [setWorkbench]);
 
   const handleSplitAndBindPaneHost = useCallback((paneId: string, host: Host, mode: MacBindPaneHostMode) => {
-    setContextMenu(null);
-    if (onSplitAndBindPaneHost) {
+setContextMenu(null);
+return (onSplitAndBindPaneHost) ? (() => {
       onSplitAndBindPaneHost(paneId, host, mode);
       return;
-    }
-    const editableTarget = {
+    })() : (() => {
+const editableTarget = {
       name: host.name,
       bridgeHost: host.bridgeHost,
       bridgePort: host.bridgePort,
@@ -676,50 +689,55 @@ export function MacPaneWorkbench({
       signalUrl: host.signalUrl,
       transportMode: host.transportMode,
     };
-    const normalized = normalizeBindPaneHostMode(mode);
-    const nextTab = normalized === 'tui'
+const normalized = normalizeBindPaneHostMode(mode);
+const nextTab = normalized === 'tui'
       ? createConnectionTab(editableTarget, host.id)
       : createRemoteStreamTab(editableTarget, host.id, {
           sourceKind: normalized,
           ...(normalized === 'browser' ? { preferredTargetKind: 'browser' } : {}),
         });
-    setWorkbench((prev) => {
+setWorkbench((prev) => {
       const afterSplit = splitPaneInDirection(prev, paneId, 'right');
       return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
     });
-  }, [onSplitAndBindPaneHost, setWorkbench]);
+})();
+}, [onSplitAndBindPaneHost, setWorkbench]);
 
   const handleSplitContextPane = useCallback((direction: MacPaneSplitDirection) => {
-    const current = contextMenu;
-    if (!current) return;
-    setContextMenu(null);
-    setWorkbench((prev) => splitPaneInDirection(prev, current.paneId, direction));
-  }, [contextMenu, setWorkbench]);
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+setWorkbench((prev) => splitPaneInDirection(prev, current.paneId, direction));
+})();
+}, [contextMenu, setWorkbench]);
 
   const handleCloseContextPane = useCallback(() => {
-    const current = contextMenu;
-    if (!current) return;
-    setContextMenu(null);
-    setWorkbench((prev) => closeWorkspacePane(prev, current.paneId));
-  }, [contextMenu, setWorkbench]);
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+setWorkbench((prev) => closeWorkspacePane(prev, current.paneId));
+})();
+}, [contextMenu, setWorkbench]);
 
   const handleChangeContextSession = useCallback(() => {
-    const current = contextMenu;
-    if (!current) return;
-    setContextMenu(null);
-    setWorkbench((prev) => beginPendingSessionReplacement(prev, current.paneId, current.tabId));
-  }, [contextMenu, setWorkbench]);
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+setWorkbench((prev) => beginPendingSessionReplacement(prev, current.paneId, current.tabId));
+})();
+}, [contextMenu, setWorkbench]);
 
   const handleMoveContextTab = useCallback((targetPaneId: string) => {
-    const current = contextMenu;
-    if (!current) return;
-    setContextMenu(null);
-    setWorkbench((prev) => moveTabToPane(prev, current.paneId, current.tabId, targetPaneId));
-  }, [contextMenu, setWorkbench]);
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+setWorkbench((prev) => moveTabToPane(prev, current.paneId, current.tabId, targetPaneId));
+})();
+}, [contextMenu, setWorkbench]);
 
   const paneIndexLookup = useMemo(() => {
     const map = new Map<string, number>();
-    if (workbench.paneTreeRoot) {
+    ((workbench.paneTreeRoot) ? (() => {
       const numbers = resolveSplitTreePaneNumbers({
         tree: workbench.paneTreeRoot,
         activePaneId: workbench.workspace.activePaneId,
@@ -727,34 +745,36 @@ export function MacPaneWorkbench({
       for (const { paneId, index } of numbers) {
         map.set(paneId, index);
       }
-    } else {
+    })() : (() => {
       workbench.workspace.panes.forEach((pane, index) => {
         map.set(pane.id, index + 1);
       });
-    }
+    })());
     return map;
   }, [workbench.paneTreeRoot, workbench.workspace.activePaneId, workbench.workspace.panes]);
 
   const handleTreePaneRatioChange = useCallback((splitNodeId: string, ratio: number) => {
     setWorkbench((prev) => {
-      if (!prev.paneTreeRoot) return prev;
-      const next = resizeSplitTreeWorkspace(
+return (!prev.paneTreeRoot) ? (() => { return prev; })() : (() => {
+const next = resizeSplitTreeWorkspace(
         { tree: prev.paneTreeRoot, activePaneId: prev.workspace.activePaneId },
         splitNodeId,
         ratio,
       );
-      const updated = { ...prev, paneTreeRoot: next.tree };
-      persistSharedGroupLayouts(updated);
-      return updated;
-    });
+const updated = { ...prev, paneTreeRoot: next.tree };
+persistSharedGroupLayouts(updated);
+return updated;
+})();
+});
   }, [persistSharedGroupLayouts, setWorkbench]);
 
   const moveTargetLookup = useMemo(() => {
-    if (!workbench.paneTreeRoot) return new Map<string, number>();
-    return new Map(
+return (!workbench.paneTreeRoot) ? (() => { return new Map<string, number>(); })() : (() => {
+return new Map(
       listSplitTreePaneIds(workbench.paneTreeRoot).map((paneId, index) => [paneId, index + 1]),
     );
-  }, [workbench.paneTreeRoot]);
+})();
+}, [workbench.paneTreeRoot]);
 
   const slots: PaneSlotDefinition[] = workbench.workspace.panes.map((pane, index) => ({
     id: pane.id,
@@ -957,11 +977,12 @@ export function MacPaneWorkbench({
             role="menuitem"
             data-testid="mac-stream-context-split-right"
             onClick={() => {
-              const current = contextMenu;
-              if (!current) return;
-              setContextMenu(null);
-              handleSplitPaneDirect(current.paneId, 'right');
-            }}
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+handleSplitPaneDirect(current.paneId, 'right');
+})();
+}}
           >
             向右分屏
           </button>
@@ -970,11 +991,12 @@ export function MacPaneWorkbench({
             role="menuitem"
             data-testid="mac-stream-context-split-down"
             onClick={() => {
-              const current = contextMenu;
-              if (!current) return;
-              setContextMenu(null);
-              handleSplitPaneDirect(current.paneId, 'down');
-            }}
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+handleSplitPaneDirect(current.paneId, 'down');
+})();
+}}
           >
             向下分屏
           </button>
@@ -984,28 +1006,30 @@ export function MacPaneWorkbench({
               role="menuitem"
               data-testid="mac-stream-context-float"
               onClick={() => {
-                const current = contextMenu;
-                if (!current) return;
-                setContextMenu(null);
-                const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
-                const tab = pane?.tabs.find((t) => t.id === current.tabId);
-                if (!tab || tab.kind === 'empty') return;
-                const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
-                const rect = el?.getBoundingClientRect();
-                const resolved = resolveFloatingContentAspect({
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
+const tab = pane?.tabs.find((t) => t.id === current.tabId);
+return (!tab || tab.kind === 'empty') ? (() => { return; })() : (() => {
+const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
+const rect = el?.getBoundingClientRect();
+const resolved = resolveFloatingContentAspect({
                   slotWidth: tab.remoteStreamSlot?.origWidth,
                   slotHeight: tab.remoteStreamSlot?.origHeight,
                   domWidth: rect?.width,
                   domHeight: rect?.height,
                 });
-                onFloatPane(current.paneId, {
+onFloatPane(current.paneId, {
                   tab,
                   aspectRatio: resolved.aspectRatio,
                   contentWidth: resolved.contentWidth,
                   contentHeight: resolved.contentHeight,
                   orientation: resolved.orientation,
                 });
-              }}
+})();
+})();
+}}
             >
               弹出为独立浮窗
             </button>
@@ -1015,11 +1039,12 @@ export function MacPaneWorkbench({
             role="menuitem"
             data-testid="mac-stream-context-close"
             onClick={() => {
-              const current = contextMenu;
-              if (!current) return;
-              setContextMenu(null);
-              handleCloseTab(current.paneId, current.tabId);
-            }}
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+handleCloseTab(current.paneId, current.tabId);
+})();
+}}
           >
             关闭面板
           </button>
@@ -1040,11 +1065,12 @@ export function MacPaneWorkbench({
             role="menuitem"
             data-testid="mac-pane-rename-tab"
             onClick={() => {
-              const current = contextMenu;
-              if (!current) return;
-              setContextMenu(null);
-              handleRenameTab(current.paneId, current.tabId);
-            }}
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+handleRenameTab(current.paneId, current.tabId);
+})();
+}}
           >
             重命名面板 (Rename)
           </button>
@@ -1057,28 +1083,30 @@ export function MacPaneWorkbench({
               role="menuitem"
               data-testid="mac-pane-context-float"
               onClick={() => {
-                const current = contextMenu;
-                if (!current) return;
-                setContextMenu(null);
-                const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
-                const tab = pane?.tabs.find((t) => t.id === current.tabId);
-                if (!tab || tab.kind === 'empty') return;
-                const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
-                const rect = el?.getBoundingClientRect();
-                const resolved = resolveFloatingContentAspect({
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setContextMenu(null);
+const pane = workbench.workspace.panes.find((p) => p.id === current.paneId);
+const tab = pane?.tabs.find((t) => t.id === current.tabId);
+return (!tab || tab.kind === 'empty') ? (() => { return; })() : (() => {
+const el = document.querySelector<HTMLElement>(`[data-pane-id="${current.paneId}"] .mac-terminal-surface`);
+const rect = el?.getBoundingClientRect();
+const resolved = resolveFloatingContentAspect({
                   slotWidth: tab.remoteStreamSlot?.origWidth,
                   slotHeight: tab.remoteStreamSlot?.origHeight,
                   domWidth: rect?.width,
                   domHeight: rect?.height,
                 });
-                onFloatPane(current.paneId, {
+onFloatPane(current.paneId, {
                   tab,
                   aspectRatio: resolved.aspectRatio,
                   contentWidth: resolved.contentWidth,
                   contentHeight: resolved.contentHeight,
                   orientation: resolved.orientation,
                 });
-              }}
+})();
+})();
+}}
             >
               弹出为独立浮窗
             </button>

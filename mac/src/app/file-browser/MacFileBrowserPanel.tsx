@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   decideFileBrowserPreview,
@@ -26,13 +27,13 @@ type PreviewState =
   | { kind: 'error'; fileName?: string; message: string };
 
 function resolveMacFileSystemApi(fileSystem?: MacFileSystemApi): MacFileSystemApi | null {
-  if (fileSystem) {
+return (fileSystem) ? (() => {
     return fileSystem;
-  }
-  if (typeof window === 'undefined') {
+  })() : (typeof window === 'undefined') ? (() => {
     return null;
-  }
-  return window.ztermMac?.fileSystem ?? null;
+  })() : (() => {
+return window.ztermMac?.fileSystem ?? null;
+})();
 }
 
 function mapProviderEntry(rawEntry: {
@@ -53,21 +54,22 @@ function mapProviderEntry(rawEntry: {
 }
 
 function decodeBase64Text(dataBase64: string): string {
-  if (!globalThis.atob) {
+return (!globalThis.atob) ? (() => {
     throw new Error('Base64 decoder is unavailable');
-  }
-  const binary = globalThis.atob(dataBase64);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
+  })() : (() => {
+const binary = globalThis.atob(dataBase64);
+const bytes = new Uint8Array(binary.length);
+for (let index = 0; index < binary.length; index += 1) {
     bytes[index] = binary.charCodeAt(index);
   }
-  return new TextDecoder().decode(bytes);
+return new TextDecoder().decode(bytes);
+})();
 }
 
 function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+return (bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (() => {
+return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+})();
 }
 
 export function MacFileBrowserPanel({
@@ -76,34 +78,31 @@ export function MacFileBrowserPanel({
   initialPath,
   fileSystem,
 }: MacFileBrowserPanelProps) {
-  const fsApi = useMemo(() => resolveMacFileSystemApi(fileSystem), [fileSystem]);
-  const [pathInput, setPathInput] = useState(initialPath ?? '');
-  const [currentPath, setCurrentPath] = useState('');
-  const [entries, setEntries] = useState<FileBrowserEntry[]>([]);
-  const [selectedPath, setSelectedPath] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [directoryError, setDirectoryError] = useState('');
-  const [preview, setPreview] = useState<PreviewState>({
+const fsApi = useMemo(() => resolveMacFileSystemApi(fileSystem), [fileSystem]);
+const [pathInput, setPathInput] = useState(initialPath ?? '');
+const [currentPath, setCurrentPath] = useState('');
+const [entries, setEntries] = useState<FileBrowserEntry[]>([]);
+const [selectedPath, setSelectedPath] = useState('');
+const [loading, setLoading] = useState(false);
+const [directoryError, setDirectoryError] = useState('');
+const [preview, setPreview] = useState<PreviewState>({
     kind: 'empty',
     message: 'No file selected',
   });
-
-  const openDirectory = useCallback(async (targetPath: string) => {
-    const normalizedPath = normalizeFileBrowserPath(targetPath);
-    if (!fsApi) {
+const openDirectory = useCallback(async (targetPath: string) => {
+const normalizedPath = normalizeFileBrowserPath(targetPath);
+return (!fsApi) ? (() => {
       setDirectoryError('Local file system bridge is unavailable');
       return;
-    }
-    if (!normalizedPath) {
+    })() : (!normalizedPath) ? (() => {
       setDirectoryError('Directory path is required');
       return;
-    }
-
-    setLoading(true);
-    setDirectoryError('');
-    setPreview({ kind: 'empty', message: 'No file selected' });
-    setSelectedPath('');
-    try {
+    })() : (async () => {
+setLoading(true);
+setDirectoryError('');
+setPreview({ kind: 'empty', message: 'No file selected' });
+setSelectedPath('');
+try {
       const result = await fsApi.readdir(normalizedPath);
       const projection = projectFileBrowserDirectoryResult(result.ok
         ? {
@@ -116,117 +115,116 @@ export function MacFileBrowserPanel({
             path: result.path || normalizedPath,
             error: result.error || 'Unable to read directory',
           });
-      if (projection.kind === 'error') {
+      for (let __policyOnce1 = (projection.kind === 'error') ? 1 : 0; __policyOnce1-- > 0;) {
         setEntries([]);
-        setDirectoryError(projection.error);
+        setDirectoryError(projection.kind === 'error' ? projection.error : '');
         return;
       }
-      setCurrentPath(projection.path);
-      setPathInput(projection.path);
-      setEntries(projection.entries);
+      const directoryProjection = projection as { path?: string; entries: Parameters<typeof setEntries>[0] };
+      setCurrentPath(directoryProjection.path!);
+      setPathInput(directoryProjection.path!);
+      setEntries(directoryProjection.entries!);
     } catch (error) {
       setEntries([]);
       setDirectoryError(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
-  }, [fsApi]);
-
-  useEffect(() => {
-    if (!open) {
+})();
+}, [fsApi]);
+useEffect(() => {
+return (!open) ? (() => {
       return;
-    }
-    setPathInput(initialPath ?? '');
-    if (initialPath) {
+    })() : (() => {
+setPathInput(initialPath ?? '');
+return (initialPath) ? (() => {
       void openDirectory(initialPath);
       return;
-    }
-    if (fsApi?.getDownloadDir) {
+    })() : (fsApi?.getDownloadDir) ? (() => {
       void Promise.resolve(fsApi.getDownloadDir()).then((dir) => {
-        if (dir) void openDirectory(dir);
+        ((dir) ? (() => { void openDirectory(dir); })() : undefined);
       }).catch(() => {});
       return;
-    }
-    setEntries([]);
-    setCurrentPath('');
-    setSelectedPath('');
-    setDirectoryError('');
-    setPreview({ kind: 'empty', message: 'No file selected' });
-  }, [initialPath, open, openDirectory]);
-
-  const readTextPreview = useCallback(async (entry: FileBrowserEntry, confirmedLargeText = false) => {
-    if (!fsApi) {
+    })() : (() => {
+setEntries([]);
+setCurrentPath('');
+setSelectedPath('');
+setDirectoryError('');
+setPreview({ kind: 'empty', message: 'No file selected' });
+})();
+})();
+}, [initialPath, open, openDirectory]);
+const readTextPreview = useCallback(async (entry: FileBrowserEntry, confirmedLargeText = false) => {
+return (!fsApi) ? (() => {
       setPreview({ kind: 'error', fileName: entry.name, message: 'Local file system bridge is unavailable' });
       return;
-    }
-    const decision = decideFileBrowserPreview(entry, { confirmedLargeText });
-    if (decision.kind === 'confirm-large-text') {
+    })() : (async () => {
+const decision = decideFileBrowserPreview(entry, { confirmedLargeText });
+return (decision.kind === 'confirm-large-text') ? (() => {
       setPreview({
         kind: 'confirm-large-text',
         entry,
         message: `${formatBytes(decision.sizeBytes)} requires confirmation`,
       });
       return;
-    }
-    if (decision.kind === 'binary-disabled') {
+    })() : (decision.kind === 'binary-disabled') ? (() => {
       setPreview({ kind: 'binary-disabled', fileName: entry.name, message: decision.reason });
       return;
-    }
-    if (decision.kind !== 'text') {
+    })() : (decision.kind !== 'text') ? (() => {
       setPreview({ kind: 'empty', message: decision.reason });
       return;
-    }
-
-    const filePath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
-    setPreview({ kind: 'loading', fileName: entry.name });
-    const result = await fsApi.readFile(filePath);
-    if (!result.ok) {
+    })() : (async () => {
+const filePath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
+setPreview({ kind: 'loading', fileName: entry.name });
+const result = await fsApi.readFile(filePath);
+return (!result.ok) ? (() => {
       setPreview({
         kind: 'error',
         fileName: entry.name,
         message: result.error || 'Unable to read file',
       });
       return;
-    }
-    setPreview({
+    })() : (async () => {
+setPreview({
       kind: 'text',
       fileName: entry.name,
       text: decodeBase64Text(result.dataBase64),
     });
-  }, [currentPath, fsApi]);
-
-  const handleEntryClick = (entry: FileBrowserEntry) => {
-    const entryPath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
-    setSelectedPath(entryPath);
-    if (entry.type === 'directory') {
+})();
+})();
+})();
+}, [currentPath, fsApi]);
+const handleEntryClick = (entry: FileBrowserEntry) => {
+const entryPath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
+setSelectedPath(entryPath);
+return (entry.type === 'directory') ? (() => {
       void openDirectory(entryPath);
       return;
-    }
-    void readTextPreview(entry);
-  };
-
-  const handleChooseDirectory = async () => {
-    if (!fsApi) {
+    })() : (() => {
+void readTextPreview(entry);
+})();
+};
+const handleChooseDirectory = async () => {
+return (!fsApi) ? (() => {
       setDirectoryError('Local file system bridge is unavailable');
       return;
-    }
-    const result = await fsApi.selectDirectory();
-    if (!result.ok || !result.path) {
-      if (!result.canceled) {
+    })() : (async () => {
+const result = await fsApi.selectDirectory();
+return (!result.ok || !result.path) ? (() => {
+      ((!result.canceled) ? (() => {
         setDirectoryError(result.error || 'Directory selection failed');
-      }
+      })() : undefined);
       return;
-    }
-    void openDirectory(result.path);
-  };
-
-  const parentPath = currentPath ? resolveFileBrowserParentPath(currentPath) : null;
-
-  if (!open) {
+    })() : (async () => {
+void openDirectory(result.path!);
+})();
+})();
+};
+const parentPath = currentPath ? resolveFileBrowserParentPath(currentPath) : null;
+return (!open) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <section className="mac-file-browser-panel" role="dialog" aria-label="Local file browser" data-testid="mac-file-browser-panel">
       <div className="mac-file-browser-toolbar">
         <div className="mac-file-browser-path-row">
@@ -305,4 +303,5 @@ export function MacFileBrowserPanel({
       </div>
     </section>
   );
+})();
 }

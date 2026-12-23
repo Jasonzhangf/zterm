@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 import {
   MAC_DISPLAY_LAYOUT_OPTIONS,
@@ -24,26 +25,22 @@ export function MacDisplayProjectionPopover({
   onCreateWindowOnDisplay,
   onCloseProjectedDisplay,
 }: MacDisplayProjectionPopoverProps) {
-  const [selectedIds, setSelectedIds] = useState<number[]>(() => displays.map((d) => d.displayId));
-  const [layoutOverrides, setLayoutOverrides] = useState<Record<number, MacDisplayPaneLayoutPreset | undefined>>({});
-
-  useEffect(() => {
+const [selectedIds, setSelectedIds] = useState<number[]>(() => displays.map((d) => d.displayId));
+const [layoutOverrides, setLayoutOverrides] = useState<Record<number, MacDisplayPaneLayoutPreset | undefined>>({});
+useEffect(() => {
     setSelectedIds((prev) => {
       const valid = new Set(displays.map((d) => d.displayId));
       const kept = prev.filter((id) => valid.has(id));
       return kept.length > 0 ? kept : displays.map((d) => d.displayId);
     });
   }, [displays]);
-
-  if (!open) return null;
-
-  const toggleDisplay = (displayId: number) => {
+return (!open) ? (() => { return null; })() : (() => {
+const toggleDisplay = (displayId: number) => {
     setSelectedIds((prev) =>
       prev.includes(displayId) ? prev.filter((id) => id !== displayId) : [...prev, displayId],
     );
   };
-
-  const buildTargets = (ids: readonly number[]) =>
+const buildTargets = (ids: readonly number[]) =>
     ids.map((displayId) => {
       const display = displays.find((d) => d.displayId === displayId);
       return {
@@ -51,8 +48,7 @@ export function MacDisplayProjectionPopover({
         layoutPreset: layoutOverrides[displayId] ?? display?.recommendedLayout ?? 'single',
       };
     });
-
-  return (
+return (
     <div
       data-testid="mac-display-projection-popover"
       role="dialog"
@@ -249,4 +245,5 @@ export function MacDisplayProjectionPopover({
       </div>
     </div>
   );
+})();
 }

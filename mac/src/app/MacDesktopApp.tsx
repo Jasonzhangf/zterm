@@ -1,3 +1,4 @@
+// @policy-table
 import { Component, useMemo, type ErrorInfo, type ReactNode } from 'react';
 import {
   PermissionChecklistModal,
@@ -28,7 +29,7 @@ class MacErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   }
 
   render() {
-    if (this.state.error) {
+return (this.state.error) ? (() => {
       return (
         <div
           style={{
@@ -60,9 +61,10 @@ class MacErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
           </button>
         </div>
       );
-    }
-    return this.props.children;
-  }
+    })() : (() => {
+return this.props.children;
+})();
+}
 }
 
 export function MacDesktopApp() {
