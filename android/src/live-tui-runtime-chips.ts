@@ -5,11 +5,11 @@ import { bindWasmDecisionChips } from '@zterm/shared/workspace/workspace-policy-
 // 1. Live TUI Tool Action Route Policy
 export type LiveTuiKnownToolKey =
   | 'file-transfer' | 'image-paste' | 'buffer-sync' | 'remote-screenshot'
-  | 'schedule' | 'scroll-up' | 'scroll-down' | 'other';
+  | 'schedule' | 'scroll-up' | 'scroll-down' | 'shortcut-editor' | 'quick-action-editor' | 'other';
 
 export type LiveTuiToolExecutionRoute =
   | 'open-file-transfer' | 'trigger-image-picker' | 'resume-transport'
-  | 'request-remote-screenshot' | 'open-schedule-sheet' | 'send-ansi-sequence' | 'noop';
+  | 'request-remote-screenshot' | 'open-schedule-sheet' | 'send-ansi-sequence' | 'open-shortcut-editor' | 'open-quick-action-editor' | 'noop';
 
 export interface LiveTuiToolActionRouteRow {
   readonly toolKey: LiveTuiKnownToolKey;
@@ -26,11 +26,13 @@ export const LIVE_TUI_TOOL_ACTION_ROUTE_TABLE: readonly LiveTuiToolActionRouteRo
   { toolKey: 'schedule', route: 'open-schedule-sheet', ansiSequence: null },
   { toolKey: 'scroll-up', route: 'send-ansi-sequence', ansiSequence: '\x1b[5~' },
   { toolKey: 'scroll-down', route: 'send-ansi-sequence', ansiSequence: '\x1b[6~' },
+  { toolKey: 'shortcut-editor', route: 'open-shortcut-editor', ansiSequence: null },
+  { toolKey: 'quick-action-editor', route: 'open-quick-action-editor', ansiSequence: null },
   { toolKey: 'other', route: 'noop', ansiSequence: null },
 ]);
 
 const KNOWN_TOOL_KEYS = new Set<LiveTuiKnownToolKey>([
-  'file-transfer', 'image-paste', 'buffer-sync', 'remote-screenshot', 'schedule', 'scroll-up', 'scroll-down',
+  'file-transfer', 'image-paste', 'buffer-sync', 'remote-screenshot', 'schedule', 'scroll-up', 'scroll-down', 'shortcut-editor', 'quick-action-editor',
 ]);
 
 export interface LiveTuiToolActionRouteHotInput { readonly toolId: string; }

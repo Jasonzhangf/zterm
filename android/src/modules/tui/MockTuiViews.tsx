@@ -523,6 +523,7 @@ requestDismiss('commit');
                 type="button"
                 className="zshell-qkey"
                 title="自定义快捷键"
+                data-testid="tui-edit-shortcuts"
                 onClick={() => triggerTool('shortcut-editor', '打开自定义快捷键编辑器')}
               >
                 +
@@ -607,7 +608,42 @@ requestDismiss('commit');
               >
                 定时
               </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                data-testid="tui-edit-quick-actions"
+                onClick={() => triggerTool('quick-action-editor', '打开文本快捷指令编辑器')}
+              >
+                编辑快捷
+              </button>
             </div>
+
+            {(projection.quickActions.length > 0 || projection.shortcutActions.length > 0) && (
+              <div className="zshell-qstrip">
+                {projection.quickActions.map((action) => (
+                  <button
+                    key={`qa-${action.id}`}
+                    type="button"
+                    className="zshell-qkey"
+                    data-testid={`tui-quick-action-${action.id}`}
+                    onClick={() => dispatchIntent({ type: 'send-literal', text: action.sequence })}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+                {projection.shortcutActions.map((action) => (
+                  <button
+                    key={`sc-${action.id}`}
+                    type="button"
+                    className="zshell-qkey"
+                    data-testid={`tui-shortcut-action-${action.id}`}
+                    onClick={() => dispatchIntent({ type: 'send-literal', text: action.sequence })}
+                  >
+                    {action.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

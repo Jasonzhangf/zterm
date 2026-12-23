@@ -1,6 +1,6 @@
 // @policy-table
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, ReactElement } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { TerminalTabWizard, type TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import {
@@ -30,30 +30,47 @@ export interface UnifiedFourCornerShellProps {
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly onExitModularShell?: () => void;
   readonly renderConnectionSection?: () => ReactElement;
+  readonly openConfigRequest?: number;
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
   readonly workspaceProfile?: {
     save(layout: ShellGridLayoutId): void;
     restore(): ShellGridLayoutId | undefined;
   };
   readonly newTerminalTab?: TerminalTabWizardEntry;
+  readonly onOpenFileHub?: () => void;
+  readonly onOpenClipboardHub?: () => void;
+  readonly topChrome?: ReactNode;
+  readonly stageOverride?: ShellStageOverride;
 }
 
-interface PaneStageRendererProps {
+export interface ShellStageOverride {
+  readonly focusedWindowId: string;
+  readonly focusedModuleId: DomainModuleId;
+  readonly layout: string;
+  readonly content: ReactNode;
+  readonly onFocusWindow?: (windowId: string) => void;
+  readonly onSwitchModule?: (moduleId: DomainModuleId) => void;
+  readonly onSelectLayout?: (layout: ShellGridLayoutId) => void;
+}
+
+export interface PaneStageRendererProps {
   readonly config: AnyShellModuleConfig;
   readonly operator: ModuleOperator<unknown, unknown, unknown>;
   readonly windowId: string;
   readonly focused: boolean;
   readonly showFocusChip: boolean;
+  readonly stageLabel?: string;
   readonly viewportProfile: ShellViewportProfile;
   readonly onFocus: (windowId: string) => void;
 }
 
-function PaneStageRenderer({
+export function ShellPaneStage({
   config,
   operator,
   windowId,
   focused,
   showFocusChip,
+  stageLabel,
   viewportProfile,
   onFocus,
 }: PaneStageRendererProps) {
@@ -81,7 +98,7 @@ function PaneStageRenderer({
     >
       {showFocusChip ? (
         <div className="zshell-pane-focus-chip">
-          {config.displayName} · {focused ? '当前焦点' : '点按聚焦'}
+          {stageLabel ?? config.displayName} · {focused ? '当前焦点' : '点按聚焦'}
         </div>
       ) : null}
       <StageComponent
@@ -135,15 +152,23 @@ export function UnifiedFourCornerShell({
   viewportOverride,
   onExitModularShell,
   renderConnectionSection,
+  openConfigRequest,
   liveTerminalConfig,
   workspaceProfile,
   newTerminalTab,
+  onOpenFileHub,
+  onOpenClipboardHub,
+  topChrome,
+  stageOverride,
 }: UnifiedFourCornerShellProps) {
   const [viewportSize, setViewportSize] = useState<{ widthPx: number; heightPx: number }>(
     () => viewportOverride ?? readWindowViewport(),
   );
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
   const [configOpen, setConfigOpen] = useState(false);
+  useEffect(() => {
+    setConfigOpen((prev) => prev || Boolean(openConfigRequest && openConfigRequest > 0));
+  }, [openConfigRequest]);
   const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
   const [newTabOpen, setNewTabOpen] = useState(false);
 
@@ -223,9 +248,10 @@ return () => window.removeEventListener('keydown', onKeyDown);
     return map;
   }, [modules]);
 
-  const focusedWindow =
-    workspace.visibleWindows.find((w) => w.windowId === workspace.focusedWindowId) ??
-    workspace.visibleWindows[0];
+  const focusedWindow = stageOverride
+    ? { windowId: stageOverride.focusedWindowId, moduleId: stageOverride.focusedModuleId }
+    : workspace.visibleWindows.find((w) => w.windowId === workspace.focusedWindowId)
+      ?? workspace.visibleWindows[0];
 
   const focusedConfig = moduleMap.get(focusedWindow.moduleId) ?? modules[0];
   const focusedOperator = operatorRegistry.hasOperator(focusedConfig.moduleId)
@@ -239,28 +265,28 @@ return () => window.removeEventListener('keydown', onKeyDown);
 
   const handleFocusWindow = useCallback(
     (windowId: string) => {
-      workspaceOperator.focusWindow(windowId);
+      (stageOverride?.onFocusWindow ?? ((targetId: string) => workspaceOperator.focusWindow(targetId)))(windowId);
     },
-    [workspaceOperator],
+    [workspaceOperator, stageOverride],
   );
 
   const handleSwitchModule = useCallback(
     (moduleId: DomainModuleId) => {
-      workspaceOperator.switchFocusedModule(moduleId);
+      (stageOverride?.onSwitchModule ?? ((targetId: DomainModuleId) => workspaceOperator.switchFocusedModule(targetId)))(moduleId);
       ((moduleId === 'monitor') ? (() => {
         setMonitorAlertCount(0);
       })() : undefined);
       overlayOperator.dismiss('module-switch', focusedWindow.windowId);
     },
-    [workspaceOperator, overlayOperator, focusedWindow.windowId],
+    [workspaceOperator, overlayOperator, focusedWindow.windowId, stageOverride],
   );
 
   const handleSelectLayout = useCallback(
     (layout: ShellGridLayoutId) => {
-      workspaceOperator.setGridLayout(layout, viewportProfile);
+      (stageOverride?.onSelectLayout ?? ((targetLayout: ShellGridLayoutId) => workspaceOperator.setGridLayout(targetLayout, viewportProfile)))(layout);
       overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
     },
-    [workspaceOperator, overlayOperator, viewportProfile, focusedWindow.windowId],
+    [workspaceOperator, overlayOperator, viewportProfile, focusedWindow.windowId, stageOverride],
   );
 
   const dispatchFocusedIntent = useCallback(
@@ -280,12 +306,13 @@ return () => window.removeEventListener('keydown', onKeyDown);
     [overlayOperator, focusedWindow.windowId],
   );
 
+  const topChromeOffsetPx = topChrome ? 44 : 0;
   const getCornerTriggerStyle = (slot: CornerSlotId): CSSProperties => {
     const isTop = slot === 'tl' || slot === 'tr';
     return {
       ...cornerPosition(
         slot,
-        isTop ? viewportProfile.topTriggerOffsetPx : viewportProfile.bottomTriggerLiftPx,
+        (isTop ? viewportProfile.topTriggerOffsetPx : viewportProfile.bottomTriggerLiftPx) + (isTop ? topChromeOffsetPx : 0),
         viewportProfile.corners[slot].anchorOffsetHorizontalPx,
       ),
       height: `${viewportProfile.triggerPillHeightPx}px`,
@@ -296,8 +323,9 @@ return () => window.removeEventListener('keydown', onKeyDown);
   const getOverlaySurfaceStyle = (slot: CornerSlotId): CSSProperties => {
     const geom = viewportProfile.corners[slot];
     const isWideQuickBar = slot === 'bl' && focusedConfig.moduleId === 'tui';
+    const isTop = slot === 'tl' || slot === 'tr';
     return {
-      ...cornerPosition(slot, geom.anchorOffsetVerticalPx, geom.anchorOffsetHorizontalPx),
+      ...cornerPosition(slot, geom.anchorOffsetVerticalPx + (isTop ? topChromeOffsetPx : 0), geom.anchorOffsetHorizontalPx),
       width: isWideQuickBar
         ? 'min(760px, calc(100vw - 24px))'
         : `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
@@ -330,13 +358,15 @@ try {
       data-testid="unified-four-corner-shell"
       data-theme={workspace.themeMode}
       data-viewport-mode={viewportProfile.mode}
+      data-has-top-chrome={topChrome ? 'true' : 'false'}
     >
+      {topChrome ? <div className="zshell-top-chrome" data-testid="shell-top-chrome">{topChrome}</div> : null}
       <main
         className="zshell-stage-grid"
         data-testid="shell-center-stage"
-        data-layout={workspace.gridLayout}
+        data-layout={stageOverride ? stageOverride.layout : workspace.gridLayout}
       >
-        {workspace.visibleWindows.map((win) => {
+        {stageOverride ? stageOverride.content : workspace.visibleWindows.map((win) => {
 const modCfg = moduleMap.get(win.moduleId);
 const op =
             modCfg && operatorRegistry.hasOperator(modCfg.moduleId)
@@ -344,7 +374,7 @@ const op =
               : undefined;
 return (!modCfg || !op) ? (() => { return null; })() : (() => {
 return (
-            <PaneStageRenderer
+            <ShellPaneStage
               key={win.windowId}
               config={modCfg}
               operator={op}
@@ -518,6 +548,38 @@ return (
                 ) : null}
 
                 <div className="zshell-divider" />
+                {onOpenFileHub ? (
+                  <div>
+                    <div className="zshell-section-label">跨设备协同</div>
+                    <div className="zshell-chip-grid">
+                      <button
+                        type="button"
+                        className="zshell-btn"
+                        data-testid="workspace-open-file-hub"
+                        onClick={() => {
+                          onOpenFileHub();
+                          overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                        }}
+                      >
+                        文件中转站
+                      </button>
+                      {onOpenClipboardHub ? (
+                        <button
+                          type="button"
+                          className="zshell-btn"
+                          data-testid="workspace-open-clipboard-hub"
+                          onClick={() => {
+                            onOpenClipboardHub();
+                            overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                          }}
+                        >
+                          剪贴板
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+
                 <button
                   type="button"
                   className="zshell-btn zshell-btn-block"

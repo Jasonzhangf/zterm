@@ -53,6 +53,7 @@ function Harness() {
           workspaceId: 'ws-2',
           paneId: 'pane-portrait',
           title: '微信竖屏',
+          subtitle: '窗口串流 · Android 主机',
           sourceAspect: 9 / 16,
         },
       ]}
@@ -117,10 +118,13 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     expect(win.getAttribute('data-floating-mode')).toBe('window');
     expect(initialW).toBeGreaterThan(initialH);
 
-    // Switch source across tabs -> aspect ratio updates dynamically, surface stays mounted.
-    fireEvent.change(screen.getByTestId('workspace-floating-source-switcher'), {
+    // Switch source across tabs -> aspect ratio updates dynamically, surface stays mounted, subtitle shown.
+    const switcher = screen.getByTestId('workspace-floating-source-switcher') as HTMLSelectElement;
+    expect(switcher.options[switcher.selectedIndex]?.textContent).toBe('桌面 16:9');
+    fireEvent.change(switcher, {
       target: { value: 'ws-2::pane-portrait' },
     });
+    expect(switcher.options[switcher.selectedIndex]?.textContent).toBe('微信竖屏 · 窗口串流 · Android 主机');
     const portraitH = Number.parseInt((screen.getByTestId('workspace-floating-window') as HTMLElement).style.height, 10);
     expect(portraitH).toBeGreaterThan(initialH);
     expect(screen.getByTestId('persistent-live-stream')).toBe(liveSurfaceNode);

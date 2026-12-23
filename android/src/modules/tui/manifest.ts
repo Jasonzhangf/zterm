@@ -1,4 +1,5 @@
 // @policy-table
+import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   assertValidShellModuleConfig,
   BaseModuleOperator,
@@ -12,6 +13,8 @@ import {
   resolveQuickKeyVtSequence,
   type TuiLiveHostItem,
   type TuiLiveSessionItem,
+  type TuiQuickActionItem,
+  type TuiShortcutActionItem,
   type TuiQuickConnectInput,
   type TuiRuntimePort,
   type TuiToolActionId,
@@ -40,6 +43,7 @@ export interface TuiWindowState {
   readonly liveSessions: readonly TuiLiveSessionItem[];
   readonly activeLiveSessionId: string | null;
   readonly boundLiveSessionId: string | null;
+  readonly pinnedLiveSessionId: string | null;
   readonly lastGlobalActiveSessionId: string | null;
   readonly draft: string;
 }
@@ -50,6 +54,7 @@ export type TuiModuleIntent =
   | { readonly type: 'open-session-picker'; readonly hostId?: string }
   | { readonly type: 'quick-connect'; readonly input: TuiQuickConnectInput }
   | { readonly type: 'select-live-session'; readonly sessionId: string }
+  | { readonly type: 'bind-live-session'; readonly sessionId: string }
   | { readonly type: 'close-live-session'; readonly sessionId: string }
   | { readonly type: 'reconnect-live-session'; readonly sessionId: string }
   | { readonly type: 'toggle-modifier'; readonly modifier: 'ctrl' | 'alt' | 'shift' }
@@ -57,6 +62,7 @@ export type TuiModuleIntent =
   | { readonly type: 'set-connection-state'; readonly state: TuiWindowState['connectionState'] }
   | { readonly type: 'set-draft'; readonly draft: string }
   | { readonly type: 'send-command'; readonly command: string }
+  | { readonly type: 'send-literal'; readonly text: string }
   | { readonly type: 'send-quick-key'; readonly key: string }
   | { readonly type: 'trigger-tool'; readonly tool: string; readonly label: string }
   | { readonly type: 'toggle-copy-mode' }
@@ -83,6 +89,8 @@ export interface TuiShellProjection {
   readonly liveSessions: readonly TuiLiveSessionItem[];
   readonly activeLiveSessionId: string | null;
   readonly draft: string;
+  readonly quickActions: readonly TuiQuickActionItem[];
+  readonly shortcutActions: readonly TuiShortcutActionItem[];
   readonly canOpenSessionPicker: boolean;
   readonly renderLiveStage?: TuiRuntimePort['renderStage'];
 }
@@ -145,11 +153,23 @@ export const TUI_INTENT_HANDLER_TABLE: TuiIntentHandlerTable = Object.freeze({
       syncFromRuntimePort();
     })() : undefined);
   },
-  'select-live-session': ({ windowId, runtimePort, syncFromRuntimePort, updateWindow }, intent) => {
+  'bind-live-session': ({ updateWindow }, intent) => {
     updateWindow((prev) => ({
       ...prev,
       boundLiveSessionId: intent.sessionId,
       activeLiveSessionId: intent.sessionId,
+      pinnedLiveSessionId: intent.sessionId,
+    }));
+  },
+  'select-live-session': ({ windowId, runtimePort, syncFromRuntimePort, updateWindow }, intent) => {
+    const selectionPlan = decideWorkspaceExact(SELECT_LIVE_BIND_ROWS, {
+      workspacePane: windowId.startsWith('pane-'),
+    });
+    updateWindow((prev) => ({
+      ...prev,
+      boundLiveSessionId: intent.sessionId,
+      activeLiveSessionId: intent.sessionId,
+      pinnedLiveSessionId: selectionPlan.op === 'pin' ? intent.sessionId : prev.pinnedLiveSessionId,
     }));
     ((runtimePort) ? (() => {
       runtimePort.selectSession(intent.sessionId, windowId);
@@ -223,6 +243,17 @@ updateWindow((prev) => ({
     }));
 })();
 },
+  'send-literal': ({ runtimePort, liveSessionId, updateWindow }, intent) => {
+return (runtimePort && liveSessionId) ? (() => {
+      runtimePort.sendInput(liveSessionId, intent.text);
+      return;
+    })() : (() => {
+updateWindow((prev) => ({
+        ...prev,
+        lines: [...prev.lines.slice(-40), `$ ${intent.text}`],
+      }));
+})();
+},
   'send-quick-key': ({ current, runtimePort, liveSessionId, updateWindow }, intent) => {
 const vtSeq = resolveQuickKeyVtSequence(intent.key, current.activeModifierMask);
 return (runtimePort && liveSessionId) ? (() => {
@@ -275,6 +306,29 @@ updateWindow((prev) => ({
 },
 });
 
+// @table:objects module=tui_module
+export const TUI_MODULE_OBJECTS = Object.freeze([
+  { object: 'TuiLiveBinding', idField: 'sessionId', authorityStore: 'tui-module', derivedViews: 'TuiStage', owner: 'tui_module', stateful: false },
+]);
+
+// @table:decisions object=TuiLiveBinding module=tui_module
+const SELECT_LIVE_BIND_ROWS = [
+  { workspacePane: true, op: 'pin' },
+  { workspacePane: false, op: 'follow-global' },
+] as const;
+
+// @table:decisions object=TuiLiveBinding module=tui_module
+const EFFECTIVE_LIVE_SESSION_ROWS = [
+  { mode: 'mock', pinned: null, globalChanged: null, active: null, bound: null, source: 'none' },
+  { mode: 'live', pinned: true, globalChanged: null, active: null, bound: null, source: 'pinned' },
+  { mode: 'live', pinned: false, globalChanged: true, active: true, bound: null, source: 'global' },
+  { mode: 'live', pinned: false, globalChanged: true, active: false, bound: true, source: 'bound' },
+  { mode: 'live', pinned: false, globalChanged: true, active: false, bound: false, source: 'none' },
+  { mode: 'live', pinned: false, globalChanged: false, active: null, bound: true, source: 'bound' },
+  { mode: 'live', pinned: false, globalChanged: false, active: true, bound: false, source: 'active' },
+  { mode: 'live', pinned: false, globalChanged: false, active: false, bound: false, source: 'none' },
+] as const;
+
 export class TuiContractOperator extends BaseModuleOperator<
   TuiWindowState,
   TuiModuleIntent,
@@ -295,6 +349,7 @@ export class TuiContractOperator extends BaseModuleOperator<
       createInitialWindowState: () => {
         const snap = resolvedPort?.getSnapshot();
         const hasLive = Boolean(snap && snap.mode === 'live' && snap.activeSessionId);
+
         const liveSessionId = snap?.activeSessionId ?? null;
         return {
           activeServerId: hasLive ? snap!.activeHostName : 'demo-host',
@@ -316,6 +371,7 @@ export class TuiContractOperator extends BaseModuleOperator<
           liveSessions: snap?.sessions ?? [],
           activeLiveSessionId: liveSessionId,
           boundLiveSessionId: liveSessionId,
+          pinnedLiveSessionId: null,
           lastGlobalActiveSessionId: liveSessionId,
           draft: liveSessionId && resolvedPort?.getDraft ? resolvedPort.getDraft(liveSessionId) : '',
         };
@@ -339,6 +395,8 @@ export class TuiContractOperator extends BaseModuleOperator<
         liveSessions: state.liveSessions,
         activeLiveSessionId: state.activeLiveSessionId,
         draft: state.draft,
+        quickActions: resolvedPort?.getSnapshot().quickActions ?? [],
+        shortcutActions: resolvedPort?.getSnapshot().shortcutActions ?? [],
         canOpenSessionPicker: Boolean(resolvedPort?.openSessionPicker),
         renderLiveStage: resolvedPort?.renderStage,
       }),
@@ -389,14 +447,24 @@ for (const windowId of windowIds) {
         const boundExists =
           prev.boundLiveSessionId &&
           snap.sessions.some((s) => s.sessionId === prev.boundLiveSessionId);
-        const effectiveLiveId =
-          snap.mode === 'live'
-            ? globalActiveChanged && snap.activeSessionId
-              ? snap.activeSessionId
-              : boundExists
-                ? prev.boundLiveSessionId
-                : snap.activeSessionId
-            : null;
+        const liveSource = decideWorkspaceExact(EFFECTIVE_LIVE_SESSION_ROWS, {
+          mode: snap.mode,
+          pinned: Boolean(
+            prev.pinnedLiveSessionId &&
+              (snap.sessions.length === 0 ||
+                snap.sessions.some((s) => s.sessionId === prev.pinnedLiveSessionId)),
+          ),
+          globalChanged: globalActiveChanged,
+          active: Boolean(snap.activeSessionId),
+          bound: Boolean(boundExists),
+        }).source;
+        const effectiveLiveId = {
+          pinned: prev.pinnedLiveSessionId,
+          global: snap.activeSessionId,
+          bound: prev.boundLiveSessionId,
+          active: snap.activeSessionId,
+          none: null,
+        }[liveSource];
         const hasLiveSession = Boolean(snap.mode === 'live' && effectiveLiveId);
         const activeLiveItem = snap.sessions.find((s) => s.sessionId === effectiveLiveId);
         const liveConnectionState: TuiWindowState['connectionState'] = activeLiveItem
@@ -408,7 +476,7 @@ for (const windowId of windowIds) {
           liveHosts: snap.hosts,
           liveSessions: snap.sessions,
           activeLiveSessionId: effectiveLiveId,
-          boundLiveSessionId: effectiveLiveId,
+          boundLiveSessionId: prev.pinnedLiveSessionId ?? effectiveLiveId,
           lastGlobalActiveSessionId: snap.activeSessionId,
           activeServerId: hasLiveSession
             ? (activeLiveItem?.hostName ?? snap.activeHostName ?? prev.activeServerId)
