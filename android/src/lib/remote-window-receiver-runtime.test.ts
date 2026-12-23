@@ -2196,4 +2196,65 @@ describe('remote window receiver runtime', () => {
       win.window = prevWindow;
     }
   });
+
+  it('treats an explicitly closing or closed zterm-input channel as dead even when mediaProbeSupported is false', async () => {
+    const onConnectionLost = vi.fn();
+    const runtime = createRuntime(undefined, undefined, onConnectionLost);
+    const pending = runtime.startStream({
+      streamId: 'dead-dc-unprobed',
+      target: makeTarget(),
+      protocolVersion: 2,
+      sendIceCandidate: vi.fn(),
+      sendAnswer: vi.fn(),
+      startRemote: vi.fn(async () => ({
+        requestId: 'rw-dead-dc',
+        streamId: 'dead-dc-unprobed',
+        targetId: 'pane-1',
+        mediaPlan: 'single-focus' as const,
+        mediaPlanVersion: 2 as const,
+        offer: { type: 'offer' as const, sdp: 'host-offer' },
+        mediaBindings: [{
+          role: 'focus' as const,
+          epoch: 0,
+          mediaStreamId: 'sender-focus-stream',
+          trackId: 'sender-focus-track',
+        }],
+        capture: {
+          source: 'ScreenCaptureKit' as const,
+          frameWidth: 640,
+          frameHeight: 360,
+          frameRate: 30,
+          targetKind: 'iterm2-pane' as const,
+        },
+        transport: { kind: 'webrtc-video' as const },
+      })),
+    });
+    await flushMicrotasks(20);
+    const peer = MockRTCPeerConnection.instances[0]!;
+    const track = new MockMediaTrack();
+    track.id = 'receiver-focus-track-dead-dc';
+    peer.emitVideoTrack(new MockMediaStream([track]), '0');
+    const channel = {
+      label: 'zterm-input',
+      readyState: 'closed',
+      bufferedAmount: 0,
+      send: vi.fn(),
+      close: vi.fn(),
+      onmessage: null as null | ((e: MessageEvent) => void),
+    };
+    peer.ondatachannel?.({ channel } as unknown as RTCDataChannelEvent);
+    await pending;
+
+    peer.getStats.mockResolvedValue(inboundStatsReport([
+      { id: 'inbound-focus', trackId: track.id, mid: '0', ssrc: 111, bytesReceived: 1000, framesDecoded: 10 },
+    ]));
+    await expect(runtime.getMediaActivitySample('dead-dc-unprobed')).resolves.toMatchObject({
+      peerChannelClosed: true,
+    });
+    expect(runtime.probeAndEvictDisconnected('resume probe')).toBe(1);
+    expect(onConnectionLost).toHaveBeenCalledWith({
+      streamId: 'dead-dc-unprobed',
+      reason: 'Client network changed with closed data channel',
+    });
+  });
 });

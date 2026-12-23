@@ -8,7 +8,10 @@ export type RemoteWindowRecoveryPhase =
   | 'backoff-scheduled'
   | 'exhausted';
 
-export type RemoteWindowLivenessProbeTrigger = 'foreground-resume' | 'network-change';
+export type RemoteWindowLivenessProbeTrigger =
+  | 'foreground-resume'
+  | 'foreground-resume-pending'
+  | 'network-change';
 
 export type RemoteWindowRecoverySignal =
   | {
@@ -49,6 +52,7 @@ interface RemoteWindowLivenessProbeDelayRule {
 // @table:decisions module=remote_window_recovery_state object=RemoteWindowOverlay
 export const REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE: readonly RemoteWindowLivenessProbeDelayRule[] = Object.freeze([
   { trigger: 'foreground-resume', delayMs: 150 },
+  { trigger: 'foreground-resume-pending', delayMs: 1500 },
   { trigger: 'network-change', delayMs: 350 },
 ]);
 

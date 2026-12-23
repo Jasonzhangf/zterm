@@ -13,6 +13,13 @@ export interface FrozenFrameEntry {
   readonly canvas: HTMLCanvasElement | null;
 }
 
+export interface FrozenFrameSourceRect {
+  readonly sx: number;
+  readonly sy: number;
+  readonly sw: number;
+  readonly sh: number;
+}
+
 const DEFAULT_MAX_FROZEN_FRAME_ENTRIES = 4;
 
 function releaseFrozenFrameEntry(entry: FrozenFrameEntry | undefined): void {
@@ -38,6 +45,7 @@ export class RemoteWindowFrozenFrameBuffer {
     width: number,
     height: number,
     nowMs = Date.now(),
+    sourceRect?: FrozenFrameSourceRect | null,
   ): boolean {
 return (!targetKey || width <= 0 || height <= 0) ? (() => {
       return false;
@@ -62,7 +70,11 @@ for (let __policyOnce2 = (backingCanvas) ? 1 : 0; __policyOnce2-- > 0;) {
       const ctx = backingCanvas!.getContext('2d');
       for (let __policyOnce3 = (ctx) ? 1 : 0; __policyOnce3-- > 0;) {
         try {
-          ctx!.drawImage(source, 0, 0, width, height);
+          ((sourceRect && sourceRect.sw > 0 && sourceRect.sh > 0) ? (() => {
+            ctx!.drawImage(source, sourceRect.sx, sourceRect.sy, sourceRect.sw, sourceRect.sh, 0, 0, width, height);
+          })() : (() => {
+            ctx!.drawImage(source, 0, 0, width, height);
+          })());
         } catch {
           return false;
         }

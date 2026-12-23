@@ -1223,4 +1223,100 @@ describe('useRemoteWindowPlayback owner', () => {
     view.unmount();
     vi.useRealTimers();
   });
+
+  it('rearms on tick 1 and restarts on tick 2 when decoded surface becomes blank after native foreground resume', async () => {
+    vi.useFakeTimers();
+    await import('../../lib/native-lifecycle-channel');
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: (now: number, metadata: unknown) => void) => number;
+    };
+    let readyState = 2;
+    let videoWidth = 1280;
+    let videoHeight = 720;
+    Object.defineProperties(video, {
+      readyState: { configurable: true, get: () => readyState },
+      videoWidth: { configurable: true, get: () => videoWidth },
+      videoHeight: { configurable: true, get: () => videoHeight },
+    });
+    const frameCallbacks: Array<(now: number, metadata: unknown) => void> = [];
+    video.requestVideoFrameCallback = vi.fn((cb) => {
+      frameCallbacks.push(cb);
+      return frameCallbacks.length;
+    });
+    video.cancelVideoFrameCallback = vi.fn();
+    const playSpy = vi.fn(() => Promise.resolve());
+    video.play = playSpy;
+
+    const receiver = stream('resumed-blank-surface');
+    const track = receiver.getTracks()[0] as MediaStreamTrack;
+    const onProjectionError = vi.fn();
+    const readActivity = vi.fn(async () => ({
+      streamId: receiver.id,
+      lane: 'focus' as const,
+      mediaEpoch: 1,
+      trackId: track.id,
+      sampledAtMs: Date.now(),
+      bytesReceived: 1000,
+      framesDecoded: 10,
+      framesSent: 10,
+      peerDisconnected: false,
+      peerChannelClosed: false,
+    }));
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const readMediaActivityRef = { current: readActivity };
+    const receiverPlaybackBinding = {
+      streamId: receiver.id,
+      lane: 'focus' as const,
+      mediaPlanVersion: 2 as const,
+      mediaEpoch: 1,
+      mediaStream: receiver,
+      trackId: track.id,
+    };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      receiverPlaybackBinding,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    // Deliver initial decoded frame so decodedFirstFrameAt !== null.
+    act(() => {
+      frameCallbacks[0]?.(100, { presentedFrames: 1 });
+    });
+    // Simulate ArkWeb surface eviction on background -> foreground resume.
+    readyState = 0;
+    videoWidth = 0;
+    videoHeight = 0;
+    const playCallsBeforeResume = playSpy.mock.calls.length;
+
+    act(() => {
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+    });
+    // Tick 1: immediate health sample (150ms) -> rearmBoundPlayback.
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(playSpy.mock.calls.length).toBeGreaterThan(playCallsBeforeResume);
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // Tick 2: next 1000ms interval -> restart via onProjectionError.
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onProjectionError).toHaveBeenCalledWith(
+      'remote window video surface lost after foreground resume',
+    );
+    view.unmount();
+    vi.useRealTimers();
+  });
 });

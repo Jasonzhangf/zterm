@@ -44,6 +44,7 @@ import {
   type RemoteWindowVideoStatsSample,
 } from '../../lib/remote-window-video-quality';
 import { readStoredNetworkPolicy } from '../../lib/mobile-ui';
+import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 import {
   getRemoteWindowNetworkConnection,
   readRemoteWindowNetworkQuality,
@@ -60,6 +61,7 @@ export interface UseRemoteWindowQualityOptions {
   targetId: string | null;
   mediaPlan: RemoteWindowStreamQualityRequestPayload['mediaPlan'] | null;
   streamReady: boolean;
+  sessionTransportReady?: boolean;
   // The stream id sent to the daemon is the one that owns quality. Readiness
   // of that exact stream is enough; comparing it to a secondary focus ref made
   // the first/active stream unable to accept quality changes.
@@ -150,6 +152,7 @@ export function useRemoteWindowQuality({
   targetId,
   mediaPlan,
   streamReady,
+  sessionTransportReady = true,
   qualityStreamActive,
   videoPreference,
   bitrateTier,
@@ -596,8 +599,29 @@ setQualityApplyState(next);
   }, []);
 
   const lastAppliedUserQualityEpochRef = useRef(0);
+  const prevTransportReadyRef = useRef(sessionTransportReady);
+  const [resumeRetryEpoch, setResumeRetryEpoch] = useState(0);
+  const rearmRejectedQuality = useCallback(() => {
+    const current = qualityApplyStateRef.current;
+    ((current.phase === 'rejected' || current.phase === 'idle') ? (() => {
+      const next = createRemoteWindowQualityApplyState();
+      qualityApplyStateRef.current = next;
+      setQualityApplyState(next);
+      setResumeRetryEpoch((prev) => prev + 1);
+    })() : (() => { ((visibilityPolicy?.videoPaused === false && current.acknowledged?.profile?.videoPaused === true) ? (() => {
+      setResumeRetryEpoch((prev) => prev + 1);
+    })() : undefined); })());
+  }, [visibilityPolicy?.videoPaused]);
   useEffect(() => {
-return (!streamReady || !qualityStreamActive || !activeSessionId || !streamId || !targetId) ? (() => {
+    const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
+    prevTransportReadyRef.current = sessionTransportReady;
+    ((becameReady) ? (() => { rearmRejectedQuality(); })() : undefined);
+  }, [rearmRejectedQuality, sessionTransportReady]);
+  useEffect(() => subscribeNativeForegroundResume(() => {
+    ((sessionTransportReady) ? (() => { rearmRejectedQuality(); })() : undefined);
+  }), [rearmRejectedQuality, sessionTransportReady]);
+  useEffect(() => {
+return (!streamReady || !qualityStreamActive || !sessionTransportReady || !activeSessionId || !streamId || !targetId) ? (() => {
       return;
     })() : (() => {
 const userInitiated = userQualityEpoch > 0 && userQualityEpoch !== lastAppliedUserQualityEpochRef.current;
@@ -614,7 +638,7 @@ requestAcknowledgedQuality({
       userInitiated,
     });
 })();
-}, [activeSessionId, audioEnabled, desiredProfile, qualityStreamActive, requestAcknowledgedQuality, streamId, streamReady, targetId, userQualityEpoch]);
+}, [activeSessionId, audioEnabled, desiredProfile, qualityStreamActive, requestAcknowledgedQuality, resumeRetryEpoch, sessionTransportReady, streamId, streamReady, targetId, userQualityEpoch]);
 
   useEffect(() => {
 return (!streamReady || !qualityStreamActive || !activeSessionId || !streamId || !targetId) ? (() => {

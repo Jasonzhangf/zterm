@@ -354,27 +354,52 @@ test('KeyboardBridge commits streaming voice setPreviewText once on finishTextPr
   assert.equal(events.size, 0);
 });
 
-test('native page show explicitly notifies the Web foreground recovery owner', () => {
-  const method = source.match(/  onPageShow\(\): void \{[\s\S]*?\n  \}/)?.[0];
-  assert.ok(method, 'the entry page must handle native page show');
-  const js = method.replace('onPageShow(): void', 'onPageShow()').replace(/: Error/g, '');
+test('native page show and ability foreground explicitly notify the Web foreground recovery owner with dedupe', () => {
+  const notifyMethod = source.match(/  private notifyForegroundResume\(\): void \{[\s\S]*?\n  \}/)?.[0];
+  const abilityChangedMethod = source.match(/  private onAbilityForegroundChanged\(\): void \{[\s\S]*?\n  \}/)?.[0];
+  const pageShowMethod = source.match(/  onPageShow\(\): void \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(notifyMethod && abilityChangedMethod && pageShowMethod, 'the entry page must handle native foreground resume');
+  const js = [
+    notifyMethod.replace('private notifyForegroundResume(): void', 'notifyForegroundResume()'),
+    abilityChangedMethod.replace('private onAbilityForegroundChanged(): void', 'onAbilityForegroundChanged()'),
+    pageShowMethod.replace('onPageShow(): void', 'onPageShow()'),
+  ].join('\n').replace(/: Error/g, '');
+  let now = 1000;
   const page = vm.runInNewContext(`new (class Page { ${js} })()`, {
     NATIVE_FOREGROUND_RESUME_SCRIPT:
       'window.ZTermNativeLifecycle.notifyForegroundResume()',
+    Date: { now: () => now },
   });
   const calls = [];
   page.controllerAttached = true;
+  page.abilityInForeground = true;
+  page.lastResumeNotifiedAt = 0;
   page.controller = {
     onActive() { calls.push('active'); },
     runJavaScript(script) { calls.push(script); return Promise.resolve(''); },
   };
 
   page.onPageShow();
-
+  // Immediate duplicate from onForeground should dedupe.
+  page.onAbilityForegroundChanged();
   assert.deepEqual(calls, [
     'active',
     'window.ZTermNativeLifecycle.notifyForegroundResume()',
   ]);
+
+  // Later ability foreground triggers a fresh notify.
+  now += 500;
+  page.onAbilityForegroundChanged();
+  assert.deepEqual(calls, [
+    'active',
+    'window.ZTermNativeLifecycle.notifyForegroundResume()',
+    'active',
+    'window.ZTermNativeLifecycle.notifyForegroundResume()',
+  ]);
+
+  assert.match(source, /@StorageProp\('ztermAbilityForegroundEpoch'\) @Watch\('onAbilityForegroundChanged'\)/);
+  assert.match(ability, /onForeground\(\): void[\s\S]*ABILITY_FOREGROUND_EPOCH_KEY/);
+  assert.match(ability, /onBackground\(\): void[\s\S]*ABILITY_IN_FOREGROUND_KEY, false/);
   assert.match(source, /NATIVE_FOREGROUND_RESUME_SCRIPT[\s\S]*ZTermNativeLifecycle\.notifyForegroundResume/);
 });
 
