@@ -117,6 +117,8 @@ export interface MacWindowDisplayState {
   readonly collapsed: boolean;
   readonly fullScreen: boolean;
   readonly floating?: boolean;
+  readonly alwaysOnTop?: boolean;
+  readonly floatingOrb?: boolean;
   readonly aspectRatio?: number | null;
   readonly chromeHeight?: number;
   readonly physicalWidth?: number;

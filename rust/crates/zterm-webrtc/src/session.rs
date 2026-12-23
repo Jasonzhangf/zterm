@@ -947,9 +947,12 @@ impl WebRtcStreamSession {
                             frame_pixels,
                             shared_subs > 1,
                         ));
-                        let queue_overflow_recent = ov > 0
-                            && now_ms.saturating_sub(ov) < 6_000
-                            && (!lan_direct_now || loss_pct_now > 0 || jitter_ms >= 80);
+                        let queue_overflow_recent = zterm_network::resolve_queue_overflow_congestion(
+                            path_class,
+                            ov > 0 && now_ms.saturating_sub(ov) < 6_000,
+                            loss_pct_now,
+                            jitter_ms,
+                        );
                         if let Some((next_bps, next_fps, reason)) = qos.on_rtcp_sample_with_overflow(
                             frac,
                             jitter_ms,

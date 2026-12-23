@@ -18,13 +18,13 @@ use crate::qos_fsm::{
 use crate::qos_tables::{
     apply_locked_probe_config, resolve_pli_recovery_plan, resolve_qos_adaptive_ceiling_probe_policy,
     resolve_qos_degradation_stage, resolve_qos_preference_priority_policy,
-    resolve_qos_recovery_stage, resolve_qos_route_preference_policy,
-    resolve_resolution_degrade_action, resolve_sampling_gradient_step, resolve_severe_cut_factor,
-    resolve_wan_early_brake_action, resolve_wan_fps_plus_gate, PliRecoveryPlan,
-    QosAdaptiveCeilingProbeRule, QosDegradeBitrateOp, QosPreferencePriorityRule, QosProbeAxisRule,
-    QosProbeStreakOp, QosProbeStreakRule, QosRecoverOp, ResolutionDegradeAction,
-    SamplingGradientDirection, VideoQualityPreference, WanEarlyBrakeAction,
-    WanInitialEncodeCapRule, QOS_ADAPTIVE_CEILING_PROBE_RULES, QOS_FPS_LADDER,
+    resolve_qos_ramp_phase_override, resolve_qos_recovery_stage,
+    resolve_qos_route_preference_policy, resolve_resolution_degrade_action,
+    resolve_sampling_gradient_step, resolve_severe_cut_factor, resolve_wan_early_brake_action,
+    resolve_wan_fps_plus_gate, PliRecoveryPlan, QosAdaptiveCeilingProbeRule, QosDegradeBitrateOp,
+    QosPreferencePriorityRule, QosProbeAxisRule, QosProbeStreakOp, QosProbeStreakRule,
+    QosRecoverOp, ResolutionDegradeAction, SamplingGradientDirection, VideoQualityPreference,
+    WanEarlyBrakeAction, WanInitialEncodeCapRule, QOS_ADAPTIVE_CEILING_PROBE_RULES, QOS_FPS_LADDER,
     QOS_PREFERENCE_PRIORITY_RULES, QOS_PROBE_AXIS_RULES, QOS_PROBE_STREAK_RULES,
     QOS_SAMPLING_LADDER, WAN_INITIAL_ENCODE_CAP_RULES,
 };
@@ -379,7 +379,7 @@ fn chip_classify_probe_facts(
         ),
     );
     let fps_headroom = logic::and(cmp::lt(base_fps_cap, probe.max_probe_fps), fps_plus_unlocked);
-    let clean_window_min_secs = mux::priority_mux([(is_lan_direct, 0u64), (is_wan_direct, 60)], 90);
+    let clean_window_min_secs = mux::priority_mux([(is_lan_direct, 0u64), (is_wan_direct, 20)], 90);
     let eligible = logic::all(&[
         hot.probe_enabled,
         cmp::le(hot.jitter_ms, probe.max_probe_jitter_ms),
@@ -1338,23 +1338,34 @@ fn chip_qos_compute_action(
     // ---- RampUp wires ----
     let inc_post_cut = reg.post_cut_clean_streak.saturating_add(1);
     let has_cut = cmp::is_some(&last_cut_after_relax);
+    let discovery_phase = logic::and(
+        logic::not(has_cut),
+        logic::not(cmp::is_some(&learned_after_relax)),
+    );
+    let phase_override = resolve_qos_ramp_phase_override(reg.path_class, discovery_phase);
+    let eff_ramp_interval_secs =
+        phase_override.map_or(route_policy.ramp_interval_secs, |p| p.ramp_interval_secs);
+    let eff_ramp_clean_interval =
+        phase_override.map_or(route_policy.ramp_clean_interval, |p| p.ramp_clean_interval);
+    let eff_ramp_num = phase_override.map_or(route_policy.ramp_num, |p| p.ramp_num);
+    let eff_ramp_add_bps = phase_override.map_or(route_policy.ramp_add_bps, |p| p.ramp_add_bps);
     let required_clean = mux::mux2(
         has_cut,
         route_policy.post_cut_clean_required,
-        route_policy.ramp_clean_interval,
+        eff_ramp_clean_interval,
     );
     let streak_gate_ok = cmp::ge(inc_post_cut, required_clean);
     let required_clean_secs = mux::mux2(
         has_cut,
         route_policy.post_cut_clean_secs,
-        route_policy.ramp_interval_secs,
+        eff_ramp_interval_secs,
     );
     let wan_window_ok = cmp::ge(f.clean_window_secs, required_clean_secs);
     let wan_interval_ok = reg.last_ramp_at().is_none_or(|t| {
         cmp::elapsed_ge(
             cold.now_ms,
             t,
-            route_policy.ramp_interval_secs.saturating_mul(1000),
+            eff_ramp_interval_secs.saturating_mul(1000),
         )
     });
     let ramp_allowed = logic::and(
@@ -1365,9 +1376,9 @@ fn chip_qos_compute_action(
         resolve_qos_recovery_stage(is_lan, cmp::lt(cur_scale, 100), cmp::le(cur_bps, floor));
     let ramped_bps = arith::scale_ratio_u32(
         cur_bps,
-        route_policy.ramp_num,
+        eff_ramp_num,
         100,
-        route_policy.ramp_add_bps,
+        eff_ramp_add_bps,
         0,
         f.effective_ceiling,
     );

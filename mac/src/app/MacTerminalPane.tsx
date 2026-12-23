@@ -148,6 +148,12 @@ export function MacTerminalPane({
   onSplitPane,
   onTogglePaneFullscreen,
   onFloatPane,
+  isFloatingWindow = false,
+  floatingPinnedOnTop = true,
+  floatingAspectLabel = null,
+  onToggleFloatingPinOnTop,
+  onMinimizeFloatingToOrb,
+  onExitFloating,
   onPaneContentAspectChange,
   paneFullscreen = false,
   onOpenFiles,
@@ -224,6 +230,12 @@ export function MacTerminalPane({
     contentHeight: number;
     orientation: FloatingContentOrientation;
   }) => void;
+  isFloatingWindow?: boolean;
+  floatingPinnedOnTop?: boolean;
+  floatingAspectLabel?: string | null;
+  onToggleFloatingPinOnTop?: () => void;
+  onMinimizeFloatingToOrb?: () => void;
+  onExitFloating?: () => void;
   onPaneContentAspectChange?: (paneId: string, info: {
     aspectRatio: number;
     contentWidth: number;
@@ -573,13 +585,14 @@ return undefined;
   const [streamContentDims, setStreamContentDims] = useState<{ width: number; height: number; source: 'video' | 'slot' | 'target' } | null>(null);
   useEffect(() => {
     setStreamContentDims(null);
-  }, [activeTab?.id]);
+  }, [activeTab?.id, activeTab?.remoteStreamTargetId, activeTab?.remoteStreamSlot?.targetId]);
   const resolvePaneFloatingAspect = useCallback(() => {
     const rect = paneSurfaceRef.current?.getBoundingClientRect();
     const slot = activeTab?.remoteStreamSlot;
+    const useSlotDims = streamContentDims?.source === 'slot' || !streamContentDims;
     return resolveFloatingContentAspect({
-      slotWidth: streamContentDims?.source === 'slot' ? streamContentDims.width : slot?.origWidth,
-      slotHeight: streamContentDims?.source === 'slot' ? streamContentDims.height : slot?.origHeight,
+      slotWidth: useSlotDims ? (streamContentDims?.source === 'slot' ? streamContentDims.width : slot?.origWidth) : undefined,
+      slotHeight: useSlotDims ? (streamContentDims?.source === 'slot' ? streamContentDims.height : slot?.origHeight) : undefined,
       videoWidth: streamContentDims?.source === 'video' ? streamContentDims.width : undefined,
       videoHeight: streamContentDims?.source === 'video' ? streamContentDims.height : undefined,
       targetWidth: streamContentDims?.source === 'target' ? streamContentDims.width : undefined,
@@ -902,10 +915,10 @@ try {
 }}
       onContextMenu={undefined}
     >
-      {activeTab || splitVisible || paneFullscreen ? (
+      {activeTab || splitVisible || paneFullscreen || isFloatingWindow ? (
         <div
-          data-testid={`mac-pane-rex-header-${pane.id}`}
-          className="mac-pane-heading"
+          data-testid={isFloatingWindow ? 'mac-floating-window-header' : `mac-pane-rex-header-${pane.id}`}
+          className={isFloatingWindow ? 'mac-pane-heading mac-pane-heading--floating' : 'mac-pane-heading'}
           style={{ position: 'relative' }}
           onContextMenu={(event) => {
 return (!activeTab) ? (() => { return; })() : (() => {
@@ -917,8 +930,8 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
         >
           <div
             data-testid={`mac-pane-move-handle-${pane.id}`}
-            title="按住拖拽可移动此面板并预览合并布局"
-            onPointerDown={activeTab ? startPointerPaneDrag : undefined}
+            title={isFloatingWindow ? '按住拖拽可移动浮窗' : '按住拖拽可移动此面板并预览合并布局'}
+            onPointerDown={activeTab && !isFloatingWindow ? startPointerPaneDrag : undefined}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -926,25 +939,29 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
               minWidth: 0,
               flex: 1,
               height: '100%',
-              cursor: activeTab ? (isBeingDragged ? 'grabbing' : 'grab') : 'default',
+              cursor: isFloatingWindow ? 'default' : activeTab ? (isBeingDragged ? 'grabbing' : 'grab') : 'default',
               fontSize: 11,
               fontWeight: 600,
               touchAction: 'none',
             }}
           >
-            <span style={{ opacity: 0.72, fontSize: 10, letterSpacing: '-1px' }}>⋮⋮</span>
-            <span
-              style={{
-                fontSize: 10,
-                fontWeight: 700,
-                padding: '0 4px',
-                borderRadius: 4,
-                background: 'color-mix(in srgb, var(--shell-panelMuted) 20%, transparent)',
-                flexShrink: 0,
-              }}
-            >
-              P{paneIndex}
-            </span>
+            {!isFloatingWindow ? (
+              <>
+                <span style={{ opacity: 0.72, fontSize: 10, letterSpacing: '-1px' }}>⋮⋮</span>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: '0 4px',
+                    borderRadius: 4,
+                    background: 'color-mix(in srgb, var(--shell-panelMuted) 20%, transparent)',
+                    flexShrink: 0,
+                  }}
+                >
+                  P{paneIndex}
+                </span>
+              </>
+            ) : null}
             <button
               ref={targetSwitcherBtnRef}
               type="button"
@@ -1628,7 +1645,66 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
             </div>
             );
           })() : null}
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, position: 'relative' }}>
+          <div className={isFloatingWindow ? 'mac-floating-window-header__actions' : undefined} style={isFloatingWindow ? undefined : { display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0, position: 'relative' }}>
+            {isFloatingWindow ? (
+              <>
+                {floatingAspectLabel ? (
+                  <span className="mac-floating-window-header__ratio" data-testid="mac-floating-window-ratio">
+                    {floatingAspectLabel}
+                  </span>
+                ) : null}
+                {onToggleFloatingPinOnTop ? (
+                  <button
+                    type="button"
+                    className={floatingPinnedOnTop ? 'mac-primary-button' : 'mac-secondary-button'}
+                    data-testid="mac-floating-pin-button"
+                    aria-pressed={floatingPinnedOnTop}
+                    title={floatingPinnedOnTop ? '当前已钉在最上面，点击取消置顶' : '点击钉在最上面（跨全屏应用置顶）'}
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFloatingPinOnTop();
+                    }}
+                  >
+                    {floatingPinnedOnTop ? '已置顶' : '置顶'}
+                  </button>
+                ) : null}
+                {onMinimizeFloatingToOrb ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-floating-orb-button"
+                    title="缩小为悬浮小球"
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onMinimizeFloatingToOrb();
+                    }}
+                  >
+                    缩球
+                  </button>
+                ) : null}
+                {onExitFloating ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-floating-unfloat-button"
+                    title="退出浮窗并恢复常规窗口尺寸"
+                    style={{ minHeight: 22, padding: '0 7px', fontSize: 10 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onExitFloating();
+                    }}
+                  >
+                    解浮
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <>
             {panelTargetMenuState?.canDetachStandalone && panelTargetMenuState.onDetachStandalone ? (
               <button
                 type="button"
@@ -1751,6 +1827,8 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
                 <MinimalIcon name={resolveMacPaneHeaderActionSpec('close').icon} size={16} />
               </button>
             ) : null}
+              </>
+            )}
           </div>
         </div>
       ) : null}

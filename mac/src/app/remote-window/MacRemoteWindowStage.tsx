@@ -2394,6 +2394,9 @@ const nextStream = snapshot.mediaStream ?? null;
 const onContentAspectRatioChangeRef = useRef(onContentAspectRatioChange);
 onContentAspectRatioChangeRef.current = onContentAspectRatioChange;
 useEffect(() => {
+  setVideoDims(null);
+}, [snapshot.activeTarget?.streamTargetId]);
+useEffect(() => {
 const cb = onContentAspectRatioChangeRef.current;
 return (!cb) ? (() => { return; })() : (slotCrop?.origWidth && slotCrop?.origHeight && slotCrop.origWidth > 0 && slotCrop.origHeight > 0) ? (() => {
       cb({ width: slotCrop.origWidth, height: slotCrop.origHeight, source: 'slot' });

@@ -88,6 +88,7 @@ import {
   RemoteWindowDirectLaunchShield,
   useTerminalWorkspaceStageProjection,
 } from './TerminalWorkspaceStageProjection';
+import { WorkspaceFloatingWindowOverlay } from './WorkspaceFloatingWindowOverlay';
 
 export {
   NETWORK_BANNER_GRACE_MS,
@@ -951,6 +952,15 @@ handleRemoteWindowBodySubscriptionSuppressedChange(false);
   };
 
   const [visiblePreviewPaneIds, setVisiblePreviewPaneIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [floatingPaneId, setFloatingPaneId] = useState<string | null>(null);
+  const [floatingMinimizedToOrb, setFloatingMinimizedToOrb] = useState(false);
+  const handleToggleFloatingWindow = () => {
+    setFloatingPaneId((prev) => {
+      const next = prev ? null : workspace.activePaneId;
+      setFloatingMinimizedToOrb(false);
+      return next;
+    });
+  };
   const {
     quad,
     splitTree: adaptiveSplitTree,
@@ -960,6 +970,8 @@ handleRemoteWindowBodySubscriptionSuppressedChange(false);
     onPreviewRailAdd,
     onPreviewRailReorder,
   } = useTerminalWorkspaceStageProjection({
+    floatingWindowActive: Boolean(floatingPaneId),
+    onToggleFloatingWindow: handleToggleFloatingWindow,
     workspace,
     workspaceId,
     workspaceLayout,
@@ -1225,6 +1237,31 @@ handleRemoteWindowBodySubscriptionSuppressedChange(false);
         terminalDialog={terminalDialog}
         onCloseTerminalDialog={() => setTerminalDialog(null)}
       />
+      {floatingPaneId && stageEntries.some((entry) => entry.pane.id === floatingPaneId) ? (
+        <WorkspaceFloatingWindowOverlay
+          entries={stageEntries.map((entry) => ({
+            paneId: entry.pane.id,
+            title: entry.title || entry.session?.title || entry.pane.id,
+            sourceAspect: entry.sourceAspect,
+            renderPreview: entry.renderRailPreview,
+          }))}
+          floatingPaneId={floatingPaneId}
+          minimizedToOrb={floatingMinimizedToOrb}
+          viewportWidth={viewportWidth}
+          viewportHeight={currentLayoutViewportHeight}
+          onSelectFloatingPane={(paneId) => setFloatingPaneId(paneId)}
+          onToggleMinimizedToOrb={setFloatingMinimizedToOrb}
+          onPromoteToMain={(paneId) => {
+            activatePaneAndSession(paneId);
+            setFloatingPaneId(null);
+            setFloatingMinimizedToOrb(false);
+          }}
+          onCloseFloating={() => {
+            setFloatingPaneId(null);
+            setFloatingMinimizedToOrb(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

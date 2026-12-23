@@ -363,6 +363,8 @@ describe('MacWindowManager', () => {
       collapsed: true,
       fullScreen: false,
       floating: false,
+      alwaysOnTop: false,
+      floatingOrb: false,
       aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(true);
@@ -377,6 +379,8 @@ describe('MacWindowManager', () => {
       collapsed: false,
       fullScreen: false,
       floating: false,
+      alwaysOnTop: false,
+      floatingOrb: false,
       aspectRatio: null,
     });
     expect(win.alwaysOnTop).toBe(false);
@@ -507,5 +511,73 @@ describe('MacWindowManager', () => {
     expect(win.alwaysOnTop).toBe(false);
     expect(win.aspectRatio).toBe(0);
     expect(win.getBounds()).toEqual({ x: 100, y: 120, width: 1200, height: 800 });
+  });
+
+  it('pins floating window on top by default, toggles pin state, and collapses/restores exact resized floating bounds via orb', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 3000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+
+    const created = manager.createFloatingWindow({
+      title: 'Remote Mac',
+      tab: { id: 'tab-remote', kind: 'remote-stream', title: 'Remote Mac' },
+      aspectRatio: 16 / 9,
+      chromeHeight: 32,
+      preferredContentWidth: 640,
+      displayContext: displayCtx,
+    });
+    const win = created.window as FakeWindow;
+    win.emit('ready-to-show');
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver');
+    expect(win.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(true, { visibleOnFullScreen: true });
+
+    // Resize floating window manually to a custom size.
+    const customBounds = { x: 220, y: 160, width: 520, height: 325 };
+    win.setBounds(customBounds);
+
+    // Toggle pin off and back on.
+    const unpinned = manager.setFloatingAlwaysOnTop(created.windowId, {
+      alwaysOnTop: false,
+      displayContext: displayCtx,
+    });
+    expect(unpinned?.alwaysOnTop).toBe(false);
+    expect(win.alwaysOnTop).toBe(false);
+
+    const repinned = manager.setFloatingAlwaysOnTop(created.windowId, {
+      alwaysOnTop: true,
+      displayContext: displayCtx,
+    });
+    expect(repinned?.alwaysOnTop).toBe(true);
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'screen-saver');
+
+    // Native minimize collapses floating window into 56x56 hovering orb instead of disappearing.
+    win.emit('minimize');
+    expect(win.restore).toHaveBeenCalled();
+    expect(win.getBounds().width).toBe(56);
+    expect(win.getBounds().height).toBe(56);
+    expect(manager.getWindowDisplayState(created.windowId, displayCtx).floatingOrb).toBe(true);
+
+    // Expanding from orb restores EXACT previously resized floating bounds (NOT full-screen workArea).
+    const restored = manager.applyWindowDisplayAction(created.windowId, 'expand', displayCtx);
+    expect(restored?.floating).toBe(true);
+    expect(restored?.floatingOrb).toBe(false);
+    expect(win.getBounds()).toEqual(customBounds);
+
+    // Collapse action on floating window also turns it into an orb and toggle-collapse restores exact bounds.
+    const orbState = manager.applyWindowDisplayAction(created.windowId, 'collapse', displayCtx);
+    expect(orbState?.floatingOrb).toBe(true);
+    expect(win.getBounds().width).toBe(56);
+    const expandedAgain = manager.applyWindowDisplayAction(created.windowId, 'toggle-collapse', displayCtx);
+    expect(expandedAgain?.floatingOrb).toBe(false);
+    expect(win.getBounds()).toEqual(customBounds);
   });
 });

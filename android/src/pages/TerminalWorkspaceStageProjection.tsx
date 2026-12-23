@@ -151,6 +151,8 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly handleRemoteWindowOverlayOpenStateChange: (open: boolean) => void;
   readonly handleRemoteWindowBodySubscriptionSuppressedChange: (suppressed: boolean) => void;
   readonly reportStreamSurface: SharedRemoteWindowSlotProps['onPipSurfaceChange'];
+  readonly floatingWindowActive?: boolean;
+  readonly onToggleFloatingWindow?: () => void;
 }
 
 export function useTerminalWorkspaceStageProjection({
@@ -204,6 +206,8 @@ export function useTerminalWorkspaceStageProjection({
   handleRemoteWindowOverlayOpenStateChange,
   handleRemoteWindowBodySubscriptionSuppressedChange,
   reportStreamSurface,
+  floatingWindowActive = false,
+  onToggleFloatingWindow,
 }: UseTerminalWorkspaceStageProjectionOptions) {
   const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [paneAspects, setPaneAspects] = useState<Record<string, number>>({});
@@ -324,6 +328,8 @@ export function useTerminalWorkspaceStageProjection({
         moreOpen={streamSettingsBridge.moreOpen}
         networkHudOpen={networkHudOpen}
         onToggleNetworkHud={() => writeSharedNetworkHudOpen(!networkHudOpen)}
+        floatingWindowActive={floatingWindowActive}
+        onToggleFloatingWindow={onToggleFloatingWindow}
         actions={
           <>
             <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>

@@ -1,6 +1,6 @@
 # Network Policy Scenarios, FSM Selection, Lock Contract & Debug Protocol
 
-Status: Active (locked baseline `2026-12-22.2`, SHA-256 `39f32cdbdda29eefae708dff2409ce6b9cc85113fae77d12f17ceddb6ea53723`; prior baseline `59658b28` / PR #649).
+Status: Active (locked baseline `2026-12-23.1`, SHA-256 `2304bb0da5aeac8ee449b09534a116e79cda34a5b1cd095313ccdbd73bce4dda`; prior baseline `2026-12-22.3` / `e09a05ad`).
 Owner: `rust/crates/zterm-network` (standalone, zero-IO, chip-compiled Rust crate).
 
 ## 1. Why This Exists

@@ -360,12 +360,12 @@ pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
         is_atlas: Some(true),
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 12_000_000,
+            max_probe_bps: 25_000_000,
             max_probe_fps: 60,
             max_probe_jitter_ms: 50,
-            clean_ticks_required: 8,
-            step_num: 110,
-            step_add_bps: 250_000,
+            clean_ticks_required: 4,
+            step_num: 120,
+            step_add_bps: 1_000_000,
             lan_game_floor_bps: 2_000_000,
         },
     },
@@ -374,12 +374,12 @@ pub const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
         is_atlas: Some(false),
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 12_000_000,
+            max_probe_bps: 25_000_000,
             max_probe_fps: 60,
             max_probe_jitter_ms: 50,
-            clean_ticks_required: 8,
-            step_num: 110,
-            step_add_bps: 250_000,
+            clean_ticks_required: 4,
+            step_num: 120,
+            step_add_bps: 1_000_000,
             lan_game_floor_bps: 2_000_000,
         },
     },
@@ -1286,16 +1286,16 @@ pub const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Quality,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 90,
-            learned_ceiling_relax_num: 105,
-            learned_ceiling_relax_add_bps: 50_000,
-            post_cut_clean_secs: 30,
-            ramp_interval_secs: 20,
+            learned_ceiling_hold_secs: 45,
+            learned_ceiling_relax_num: 112,
+            learned_ceiling_relax_add_bps: 250_000,
+            post_cut_clean_secs: 15,
+            ramp_interval_secs: 8,
             ramp_max_jitter_ms: 50,
-            ramp_num: 105,
-            ramp_add_bps: 50_000,
-            post_cut_clean_required: 6,
-            ramp_clean_interval: 5,
+            ramp_num: 115,
+            ramp_add_bps: 300_000,
+            post_cut_clean_required: 4,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 1_200_000,
         },
@@ -1305,16 +1305,16 @@ pub const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Balanced,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 90,
-            learned_ceiling_relax_num: 105,
-            learned_ceiling_relax_add_bps: 50_000,
-            post_cut_clean_secs: 30,
-            ramp_interval_secs: 20,
+            learned_ceiling_hold_secs: 45,
+            learned_ceiling_relax_num: 112,
+            learned_ceiling_relax_add_bps: 250_000,
+            post_cut_clean_secs: 15,
+            ramp_interval_secs: 8,
             ramp_max_jitter_ms: 50,
-            ramp_num: 105,
-            ramp_add_bps: 50_000,
-            post_cut_clean_required: 6,
-            ramp_clean_interval: 5,
+            ramp_num: 115,
+            ramp_add_bps: 300_000,
+            post_cut_clean_required: 4,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 800_000,
         },
@@ -1324,16 +1324,16 @@ pub const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         preference: VideoQualityPreference::Smooth,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 50,
-            learned_ceiling_hold_secs: 90,
-            learned_ceiling_relax_num: 105,
-            learned_ceiling_relax_add_bps: 50_000,
-            post_cut_clean_secs: 30,
-            ramp_interval_secs: 20,
+            learned_ceiling_hold_secs: 45,
+            learned_ceiling_relax_num: 112,
+            learned_ceiling_relax_add_bps: 250_000,
+            post_cut_clean_secs: 15,
+            ramp_interval_secs: 8,
             ramp_max_jitter_ms: 50,
-            ramp_num: 105,
-            ramp_add_bps: 50_000,
-            post_cut_clean_required: 6,
-            ramp_clean_interval: 5,
+            ramp_num: 115,
+            ramp_add_bps: 300_000,
+            post_cut_clean_required: 4,
+            ramp_clean_interval: 3,
             min_bitrate_pct_of_ceiling: 0,
             min_bitrate_bps: 500_000,
         },
@@ -1407,6 +1407,184 @@ pub fn resolve_qos_route_preference_policy(
         |row| Ok(row.policy),
     )
     .unwrap_or(QOS_ROUTE_PREFERENCE_RULES[4].policy)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueOverflowAttributionRule {
+    pub path_class: NetworkPathClass,
+    pub overflow_recent_raw: bool,
+    pub has_loss: Option<bool>,
+    pub high_jitter: Option<bool>,
+    pub treat_as_congestion: bool,
+}
+
+// Local pacer queue overflow attribution:
+// - Relay stays strict (always counts as congestion to protect shared relay buffers).
+// - WanDirect & LanDirect only count overflow as network congestion when accompanied by
+//   actual packet loss (>0%) or elevated jitter (>=50ms WAN / >=80ms LAN), preventing
+//   local 4K IDR pacer backpressure from permanently locking bitrate discovery at 2.5 Mbps.
+// @table:decisions object=VideoQos module=zterm_network
+pub const QUEUE_OVERFLOW_ATTRIBUTION_RULES: &[QueueOverflowAttributionRule] = &[
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::Relay,
+        overflow_recent_raw: false,
+        has_loss: None,
+        high_jitter: None,
+        treat_as_congestion: false,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::Relay,
+        overflow_recent_raw: true,
+        has_loss: None,
+        high_jitter: None,
+        treat_as_congestion: true,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::WanDirect,
+        overflow_recent_raw: false,
+        has_loss: None,
+        high_jitter: None,
+        treat_as_congestion: false,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::WanDirect,
+        overflow_recent_raw: true,
+        has_loss: Some(true),
+        high_jitter: None,
+        treat_as_congestion: true,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::WanDirect,
+        overflow_recent_raw: true,
+        has_loss: Some(false),
+        high_jitter: Some(true),
+        treat_as_congestion: true,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::WanDirect,
+        overflow_recent_raw: true,
+        has_loss: Some(false),
+        high_jitter: Some(false),
+        treat_as_congestion: false,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::LanDirect,
+        overflow_recent_raw: false,
+        has_loss: None,
+        high_jitter: None,
+        treat_as_congestion: false,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::LanDirect,
+        overflow_recent_raw: true,
+        has_loss: Some(true),
+        high_jitter: None,
+        treat_as_congestion: true,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::LanDirect,
+        overflow_recent_raw: true,
+        has_loss: Some(false),
+        high_jitter: Some(true),
+        treat_as_congestion: true,
+    },
+    QueueOverflowAttributionRule {
+        path_class: NetworkPathClass::LanDirect,
+        overflow_recent_raw: true,
+        has_loss: Some(false),
+        high_jitter: Some(false),
+        treat_as_congestion: false,
+    },
+];
+
+pub fn resolve_queue_overflow_congestion(
+    path_class: NetworkPathClass,
+    overflow_recent_raw: bool,
+    loss_pct: u8,
+    jitter_ms: u32,
+) -> bool {
+    let jitter_threshold = mux::mux2(cmp::eq(path_class, NetworkPathClass::LanDirect), 80u32, 50u32);
+    let has_loss = cmp::gt(loss_pct, 0u8);
+    let high_jitter = cmp::ge(jitter_ms, jitter_threshold);
+    lut::pla_unique(
+        QUEUE_OVERFLOW_ATTRIBUTION_RULES,
+        |row| {
+            logic::all(&[
+                cmp::eq(row.path_class, path_class),
+                cmp::eq(row.overflow_recent_raw, overflow_recent_raw),
+                row.has_loss.is_none_or(|v| cmp::eq(v, has_loss)),
+                row.high_jitter.is_none_or(|v| cmp::eq(v, high_jitter)),
+            ])
+        },
+        |row| Ok(row.treat_as_congestion),
+    )
+    .expect("complete disjoint QUEUE_OVERFLOW_ATTRIBUTION_RULES")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QosRampPhasePolicy {
+    pub ramp_interval_secs: u64,
+    pub ramp_clean_interval: u8,
+    pub ramp_num: u64,
+    pub ramp_add_bps: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct QosRampPhaseRule {
+    pub path_class: NetworkPathClass,
+    pub discovery_phase: Option<bool>,
+    pub override_policy: Option<QosRampPhasePolicy>,
+}
+
+// Two-phase WAN discovery slow-start vs steady ramp:
+// Before the first loss cut or learned ceiling on WanDirect, probe bandwidth aggressively
+// (+45% or +1 Mbps every 3s) so clean P2P links discover real capacity quickly, then latch
+// immediately on the first early brake / loss signal and switch to cautious steady climbing.
+// @table:decisions object=VideoQos module=zterm_network
+pub const QOS_RAMP_PHASE_RULES: &[QosRampPhaseRule] = &[
+    QosRampPhaseRule {
+        path_class: NetworkPathClass::WanDirect,
+        discovery_phase: Some(true),
+        override_policy: Some(QosRampPhasePolicy {
+            ramp_interval_secs: 3,
+            ramp_clean_interval: 2,
+            ramp_num: 145,
+            ramp_add_bps: 1_000_000,
+        }),
+    },
+    QosRampPhaseRule {
+        path_class: NetworkPathClass::WanDirect,
+        discovery_phase: Some(false),
+        override_policy: None,
+    },
+    QosRampPhaseRule {
+        path_class: NetworkPathClass::LanDirect,
+        discovery_phase: None,
+        override_policy: None,
+    },
+    QosRampPhaseRule {
+        path_class: NetworkPathClass::Relay,
+        discovery_phase: None,
+        override_policy: None,
+    },
+];
+
+pub fn resolve_qos_ramp_phase_override(
+    path_class: NetworkPathClass,
+    discovery_phase: bool,
+) -> Option<QosRampPhasePolicy> {
+    lut::pla_unique(
+        QOS_RAMP_PHASE_RULES,
+        |row| {
+            logic::and(
+                cmp::eq(row.path_class, path_class),
+                row.discovery_phase
+                    .is_none_or(|v| cmp::eq(v, discovery_phase)),
+            )
+        },
+        |row| Ok(row.override_policy),
+    )
+    .expect("complete disjoint QOS_RAMP_PHASE_RULES")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1728,7 +1906,7 @@ pub const STREAM_STEADY_GOP_RATE_RULES: &[SteadyGopRateRule] = &[
         policy: SteadyGopRatePolicy {
             gop_sec: 10,
             headroom_pct: 80,
-            steady_ceiling_bps: 10_000_000,
+            steady_ceiling_bps: 25_000_000,
             idr_budget_window_ms: 80,
             idr_min_bytes: 32_000,
             idr_max_bytes: 85_000,
@@ -1741,7 +1919,7 @@ pub const STREAM_STEADY_GOP_RATE_RULES: &[SteadyGopRateRule] = &[
         policy: SteadyGopRatePolicy {
             gop_sec: 6,
             headroom_pct: 75,
-            steady_ceiling_bps: 6_000_000,
+            steady_ceiling_bps: 12_000_000,
             idr_budget_window_ms: 60,
             idr_min_bytes: 28_000,
             idr_max_bytes: 65_000,
@@ -1875,5 +2053,40 @@ mod steady_gop_rate_tests {
         assert_eq!(out.gop_sec, 12);
         assert_eq!(out.effective_ceiling_bps, 7_000_000);
         assert_eq!(out.idr_max_bytes, 43_750);
+    }
+
+    #[test]
+    fn queue_overflow_attribution_distinguishes_local_pacer_spikes_from_network_congestion() {
+        // No raw overflow -> never congestion.
+        assert!(!resolve_queue_overflow_congestion(NetworkPathClass::Relay, false, 10, 120));
+        assert!(!resolve_queue_overflow_congestion(NetworkPathClass::WanDirect, false, 10, 120));
+        assert!(!resolve_queue_overflow_congestion(NetworkPathClass::LanDirect, false, 10, 120));
+
+        // Relay stays strict unconditionally.
+        assert!(resolve_queue_overflow_congestion(NetworkPathClass::Relay, true, 0, 5));
+
+        // WanDirect ignores local overflow when loss==0 and jitter<50ms.
+        assert!(!resolve_queue_overflow_congestion(NetworkPathClass::WanDirect, true, 0, 49));
+        assert!(resolve_queue_overflow_congestion(NetworkPathClass::WanDirect, true, 1, 10));
+        assert!(resolve_queue_overflow_congestion(NetworkPathClass::WanDirect, true, 0, 50));
+
+        // LanDirect ignores local overflow when loss==0 and jitter<80ms.
+        assert!(!resolve_queue_overflow_congestion(NetworkPathClass::LanDirect, true, 0, 79));
+        assert!(resolve_queue_overflow_congestion(NetworkPathClass::LanDirect, true, 1, 10));
+        assert!(resolve_queue_overflow_congestion(NetworkPathClass::LanDirect, true, 0, 80));
+    }
+
+    #[test]
+    fn wan_discovery_phase_override_applies_only_to_wandirect_discovery() {
+        let wan_disc = resolve_qos_ramp_phase_override(NetworkPathClass::WanDirect, true)
+            .expect("wan discovery override");
+        assert_eq!(wan_disc.ramp_interval_secs, 3);
+        assert_eq!(wan_disc.ramp_clean_interval, 2);
+        assert_eq!(wan_disc.ramp_num, 145);
+        assert_eq!(wan_disc.ramp_add_bps, 1_000_000);
+
+        assert!(resolve_qos_ramp_phase_override(NetworkPathClass::WanDirect, false).is_none());
+        assert!(resolve_qos_ramp_phase_override(NetworkPathClass::LanDirect, true).is_none());
+        assert!(resolve_qos_ramp_phase_override(NetworkPathClass::Relay, true).is_none());
     }
 }
