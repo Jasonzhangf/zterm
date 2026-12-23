@@ -571,4 +571,62 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     act(() => draw({ video, lane: 'focus', presentedFrames: 12 }));
     expect(main.drawImage).toHaveBeenCalledTimes(3);
   });
+
+  it('clears data-preview-ready and repaints all workspace atlas preview canvases on native foreground resume', async () => {
+    await import('../../lib/native-lifecycle-channel');
+    const receiver = {} as MediaStream;
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 2, configurable: true },
+      videoWidth: { value: 1800, configurable: true },
+      videoHeight: { value: 1000, configurable: true },
+    });
+    video.srcObject = receiver;
+    const focus = document.createElement('canvas');
+    const main = { drawImage: vi.fn() };
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? main : null)) as unknown as HTMLCanvasElement['getContext'];
+    const p1 = document.createElement('canvas');
+    const p2 = document.createElement('canvas');
+    const p1Ctx = { drawImage: vi.fn(), fillRect: vi.fn(), fillStyle: '' };
+    const p2Ctx = { drawImage: vi.fn(), fillRect: vi.fn(), fillStyle: '' };
+    Object.defineProperties(p1, { clientWidth: { value: 200 }, clientHeight: { value: 120 } });
+    Object.defineProperties(p2, { clientWidth: { value: 200 }, clientHeight: { value: 120 } });
+    p1.getContext = vi.fn(() => p1Ctx) as unknown as HTMLCanvasElement['getContext'];
+    p2.getContext = vi.fn(() => p2Ctx) as unknown as HTMLCanvasElement['getContext'];
+    const slot1 = { windowId: 'w1', offsetX: 0, offsetY: 0, width: 900, height: 1000 };
+    const slot2 = { windowId: 'w2', offsetX: 900, offsetY: 0, width: 900, height: 1000 };
+    const previewMap = new Map<string, HTMLCanvasElement>([
+      ['w1', p1],
+      ['w2', p2],
+    ]);
+    let draw!: (frame: RemoteWindowDecodedFrame) => void;
+    renderHook(() => useRemoteWindowCompositeCanvas({
+      layout: { windows: [slot1, slot2], canvasWidth: 1800, canvasHeight: 1000, atlasBoundsKnown: true, layoutGeneration: 1 },
+      focusedWindow: slot1,
+      overviewCropVisible: false,
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      videoElementRef: { current: video },
+      overviewVideoElementRef: { current: null },
+      overviewCanvasRef: { current: null },
+      focusDisplayCanvasRef: { current: focus },
+      thumbnailCanvasRefs: { current: new Map() },
+      workspaceAtlasPreviews: previewMap,
+      subscribeDecodedFrame: (callback) => { draw = callback; return () => {}; },
+    }));
+
+    act(() => draw({ video, lane: 'focus', presentedFrames: 1 }));
+    expect(p1.hasAttribute('data-preview-ready')).toBe(true);
+    expect(p2.hasAttribute('data-preview-ready')).toBe(true);
+    const p1DrawsBefore = p1Ctx.drawImage.mock.calls.length;
+    const p2DrawsBefore = p2Ctx.drawImage.mock.calls.length;
+
+    act(() => {
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+    });
+    expect(p1.hasAttribute('data-preview-ready')).toBe(true);
+    expect(p2.hasAttribute('data-preview-ready')).toBe(true);
+    expect(p1Ctx.drawImage.mock.calls.length).toBeGreaterThan(p1DrawsBefore);
+    expect(p2Ctx.drawImage.mock.calls.length).toBeGreaterThan(p2DrawsBefore);
+  });
 });

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SessionScheduleState } from '../lib/types';
 import { createFileTransferMessageRuntime } from '../lib/file-transfer-message-runtime';
-import { subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
+import {
+  subscribeNativeForegroundResume,
+  subscribeNativeNetworkChange,
+} from '../lib/native-lifecycle-channel';
 import { createRemoteScreenshotRuntime } from '../lib/remote-screenshot-runtime';
 import { createRemoteWindowMessageRuntime } from '../lib/remote-window-message-runtime';
 import { createRemoteWindowReceiverRuntime } from '../lib/remote-window-receiver-runtime';
@@ -149,8 +152,17 @@ export function useSessionProviderRuntime(options: {
         'Client network changed with disconnected WebRTC peer',
       );
     });
+    const unsubscribeForeground = subscribeNativeForegroundResume(() => {
+      remoteWindowReceiverRuntimeRef.current.abortPendingSetups(
+        'Client resumed foreground during WebRTC setup',
+      );
+      remoteWindowReceiverRuntimeRef.current.probeAndEvictDisconnected(
+        'Client resumed foreground with disconnected WebRTC peer',
+      );
+    });
     return () => {
       unsubscribeNetwork();
+      unsubscribeForeground();
       targetNetworkProbeRuntimeRef.current.dispose();
       imagePasteWaiterRuntimeRef.current.dispose();
     };

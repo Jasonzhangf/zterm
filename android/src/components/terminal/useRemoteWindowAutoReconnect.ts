@@ -51,6 +51,9 @@ export function useRemoteWindowAutoReconnect({
   const [waitingForNetworkOnline, setWaitingForNetworkOnline] = useState(false);
   const reconnectTimerRef = useRef<number | null>(null);
   const livenessProbeTimerRef = useRef<number | null>(null);
+  const pendingResumeTimerRef = useRef<number | null>(null);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
   const prevAppForegroundActiveRef = useRef(appForegroundActive);
@@ -71,6 +74,13 @@ export function useRemoteWindowAutoReconnect({
     ((livenessProbeTimerRef.current !== null) ? (() => {
       window.clearTimeout(livenessProbeTimerRef.current);
       livenessProbeTimerRef.current = null;
+    })() : undefined);
+  }, []);
+
+  const clearPendingResumeTimer = useCallback(() => {
+    ((pendingResumeTimerRef.current !== null) ? (() => {
+      window.clearTimeout(pendingResumeTimerRef.current);
+      pendingResumeTimerRef.current = null;
     })() : undefined);
   }, []);
 
@@ -170,23 +180,62 @@ void probe().then((alive) => {
 })();
 }, [activeSessionId, autoReconnectSuppressed, clearLivenessProbeTimer, handleRetryFailedStream, state]);
 
+  const schedulePendingResumeRecovery = useCallback(() => {
+    const isPending = state.phase === 'targetLocked'
+      && (state.streamStatus === 'starting'
+        || state.streamStatus === 'awaiting-first-data'
+        || state.streamStatus === 'awaiting-first-frame');
+    return (!isPending
+      || autoReconnectSuppressed
+      || !activeSessionId?.trim()
+      || !sessionTransportReady
+      || (state.phase === 'targetLocked' && state.streamHandoff !== null)) ? (() => {
+      return;
+    })() : (() => {
+      clearPendingResumeTimer();
+      pendingResumeTimerRef.current = window.setTimeout(() => {
+        pendingResumeTimerRef.current = null;
+        const latest = latestStateRef.current;
+        const stillPending = latest.phase === 'targetLocked'
+          && (latest.streamStatus === 'starting'
+            || latest.streamStatus === 'awaiting-first-data'
+            || latest.streamStatus === 'awaiting-first-frame')
+          && latest.streamHandoff === null;
+        ((stillPending) ? (() => {
+          handleRetryFailedStream(false, 'all');
+        })() : undefined);
+      }, resolveRemoteWindowLivenessProbeDelayMs('foreground-resume-pending'));
+    })();
+  }, [activeSessionId, autoReconnectSuppressed, clearPendingResumeTimer, handleRetryFailedStream, sessionTransportReady, state]);
+
   useEffect(() => {
     const returning = appForegroundActive && !prevAppForegroundActiveRef.current;
     prevAppForegroundActiveRef.current = appForegroundActive;
     ((!isErrorOrWaiting || !appForegroundActive || (resumedFailureRef.current?.attempt ?? 0) < reconnectAttempt) ? (() => {
       resumedFailureRef.current = null;
     })() : undefined);
+    const isPending = state.phase === 'targetLocked'
+      && (state.streamStatus === 'starting'
+        || state.streamStatus === 'awaiting-first-data'
+        || state.streamStatus === 'awaiting-first-frame');
+    ((!isPending) ? (() => { clearPendingResumeTimer(); })() : undefined);
     const handleForegroundResume = () => {
       ((isErrorOrWaiting) ? (() => {
         resumeFailedTarget('foreground-resume');
+      })() : (isPending) ? (() => {
+        schedulePendingResumeRecovery();
       })() : (() => {
         scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('foreground-resume'));
       })());
     };
     ((returning) ? (() => { handleForegroundResume(); })() : undefined);
     // ArkWeb can resume without ever reporting a DOM visibility transition.
-    return subscribeNativeForegroundResume(handleForegroundResume);
-  }, [appForegroundActive, isErrorOrWaiting, reconnectAttempt, resumeFailedTarget, scheduleActiveStreamLivenessCheck]);
+    const unsubscribe = subscribeNativeForegroundResume(handleForegroundResume);
+    return () => {
+      unsubscribe();
+      clearPendingResumeTimer();
+    };
+  }, [appForegroundActive, clearPendingResumeTimer, isErrorOrWaiting, reconnectAttempt, resumeFailedTarget, scheduleActiveStreamLivenessCheck, schedulePendingResumeRecovery, state]);
 
   useEffect(() => {
 clearReconnectTimer();

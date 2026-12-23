@@ -75,7 +75,9 @@ export interface UseRemoteWindowPlaybackOptions {
 const FOREGROUND_MEDIA_HEALTH_ROWS = Object.freeze([
   { state: 'observing', fact: 'peer-disconnected', op: 'dead-peer', probe: 1, restart: 1, rearm: false },
   { state: 'observing', fact: 'peer-unresponsive', op: 'unresponsive', probe: 1, restart: 3, rearm: false },
+  { state: 'observing', fact: 'resumed-surface-blank', op: 'resumed-surface', probe: 1, restart: 2, rearm: true },
   { state: 'observing', fact: 'resumed-muted-without-progress', op: 'resumed-muted', probe: 1, restart: 2, rearm: true },
+  { state: 'observing', fact: 'resumed-decoded-without-presentation', op: 'resumed-present', probe: 1, restart: 2, rearm: true },
   { state: 'observing', fact: 'muted-without-progress', op: 'probe', probe: 1, restart: null, rearm: true },
   { state: 'observing', fact: 'unknown-or-quiet', op: 'hold', probe: null, restart: null, rearm: false },
   { state: 'observing', fact: 'sent-without-receive', op: 'receive', probe: 1, restart: 3, rearm: false },
@@ -874,8 +876,14 @@ const peerUnresponsive = Boolean(
               && !decoded
               && !sent,
             );
+const surfaceEvicted = Boolean(
+              health.resumed
+              && playbackStatsRef.current.decodedFirstFrameAt !== null
+              && (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0),
+            );
 const input = peerDead ? 'peer-disconnected'
-              : decoded ? 'decoded-without-presentation'
+              : surfaceEvicted ? 'resumed-surface-blank'
+              : decoded ? (health.resumed ? 'resumed-decoded-without-presentation' : 'decoded-without-presentation')
               : unchanged && advanced ? 'rtcp-progress'
               : unchanged && sent ? 'sent-without-receive'
               : peerUnresponsive ? 'peer-unresponsive'
@@ -900,8 +908,10 @@ health.fault = action;
               resumeHealth.current = null;
               markForegroundResumeWebRtcStart(input);
               onProjectionError?.(
-                action === 'present'
+                action === 'present' || action === 'resumed-present'
                   ? 'remote window video presentation stalled while decoding'
+                  : action === 'resumed-surface'
+                    ? 'remote window video surface lost after foreground resume'
                   : action === 'dead-peer'
                     ? (health.resumed
                         ? 'remote window video peer disconnected after foreground resume'

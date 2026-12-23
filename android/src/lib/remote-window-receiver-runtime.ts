@@ -1189,7 +1189,11 @@ return cleanupEntry(entry, 'Remote window stream stopped');
           continue __policyT7;
         }
         const deadPeer = isPeerUnhealthy(entry.peerConnection);
-        const deadChannel = entry.mediaProbeSupported && entry.inputChannel?.readyState !== 'open';
+        const channelState = entry.inputChannel?.readyState;
+        const channelExplicitlyClosed = entry.inputChannel !== null
+          && (channelState === 'closing' || channelState === 'closed');
+        const deadChannel = channelExplicitlyClosed
+          || (entry.mediaProbeSupported && channelState !== 'open');
         for (let __policyOnce48 = (!deadPeer && !deadChannel) ? 1 : 0; __policyOnce48-- > 0;) {
           continue __policyT7;
         }
@@ -1334,7 +1338,11 @@ const bytesReceived = typeof inbound?.bytesReceived === 'number' && Number.isFin
         ? inbound.bytesReceived
         : null;
 const peerDisconnected = isPeerUnhealthy(entry.peerConnection);
-const peerChannelClosed = entry.mediaProbeSupported && entry.inputChannel?.readyState !== 'open';
+const channelState = entry.inputChannel?.readyState;
+const channelExplicitlyClosed = entry.inputChannel !== null
+  && (channelState === 'closing' || channelState === 'closed');
+const peerChannelClosed = channelExplicitlyClosed
+  || (entry.mediaProbeSupported && channelState !== 'open');
 return (bytesReceived === null && entry.framesSent === undefined && !peerDisconnected && !peerChannelClosed) ? (() => { return null; })() : (() => {
 let packetsSent: number | undefined;
 ((entry.framesSent === undefined && typeof inbound?.ssrc === 'number') ? (() => {

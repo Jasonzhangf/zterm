@@ -62,4 +62,34 @@ describe('RemoteWindowFrozenFrameBuffer', () => {
       createSpy.mockRestore();
     }
   });
+
+  it('captures cropped sourceRect region and reports false when painting onto a WebGL-bound canvas', () => {
+    const buffer = new RemoteWindowFrozenFrameBuffer();
+    const video = document.createElement('video');
+    const dst = document.createElement('canvas');
+    const origCreate = document.createElement.bind(document);
+    const backingDrawImage = vi.fn();
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const el = origCreate(tagName);
+      if (tagName === 'canvas') {
+        vi.spyOn(el as HTMLCanvasElement, 'getContext').mockReturnValue({
+          drawImage: backingDrawImage,
+        } as unknown as CanvasRenderingContext2D);
+      }
+      return el;
+    });
+    vi.spyOn(dst, 'getContext').mockReturnValue(null);
+    try {
+      expect(buffer.captureFromCanvas('atlas-slot', video, 640, 360, 1234, {
+        sx: 100,
+        sy: 50,
+        sw: 640,
+        sh: 360,
+      })).toBe(true);
+      expect(backingDrawImage).toHaveBeenCalledWith(video, 100, 50, 640, 360, 0, 0, 640, 360);
+      expect(buffer.paintToCanvas('atlas-slot', dst)).toBe(false);
+    } finally {
+      createSpy.mockRestore();
+    }
+  });
 });

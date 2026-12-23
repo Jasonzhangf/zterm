@@ -5,6 +5,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 const CONTINUATION_STATE_KEY = 'ztermContinuationState';
 const PENDING_CONTINUATION_KEY = 'ztermPendingContinuation';
 const CONTINUATION_PARAM_KEY = 'ztermContinuation';
+const ABILITY_FOREGROUND_EPOCH_KEY = 'ztermAbilityForegroundEpoch';
+const ABILITY_IN_FOREGROUND_KEY = 'ztermAbilityInForeground';
 
 function storeIncomingContinuation(want: Want, launchParam: AbilityConstant.LaunchParam): void {
   if (launchParam.launchReason !== AbilityConstant.LaunchReason.CONTINUATION) {
@@ -65,5 +67,15 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageRestore(windowStage: window.WindowStage): void {
     this.onWindowStageCreate(windowStage);
+  }
+
+  onForeground(): void {
+    const previous = AppStorage.get<number>(ABILITY_FOREGROUND_EPOCH_KEY) ?? 0;
+    AppStorage.setOrCreate(ABILITY_IN_FOREGROUND_KEY, true);
+    AppStorage.setOrCreate(ABILITY_FOREGROUND_EPOCH_KEY, previous + 1);
+  }
+
+  onBackground(): void {
+    AppStorage.setOrCreate(ABILITY_IN_FOREGROUND_KEY, false);
   }
 }

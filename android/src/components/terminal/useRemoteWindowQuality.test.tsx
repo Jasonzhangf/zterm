@@ -865,4 +865,36 @@ describe('useRemoteWindowQuality adaptive wiring', () => {
       Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: origDpr });
     }
   });
+
+  it('skips quality dispatch while transport is unready and retries rejected profile on transport/foreground resume', async () => {
+    await import('../../lib/native-lifecycle-channel');
+    const updateStreamQuality = vi.fn<Parameters<RemoteWindowQualityUpdater>, ReturnType<RemoteWindowQualityUpdater>>()
+      .mockRejectedValueOnce(new Error('half-open ws'))
+      .mockImplementation(async (_sessionId, payload) => appliedResult(payload));
+    const { rerender } = renderHook(
+      ({ sessionTransportReady }: { sessionTransportReady: boolean }) => useRemoteWindowQuality({
+        activeSessionId: 'session',
+        streamId: 'stream',
+        targetId: 'target-1',
+        mediaPlan: 'single-focus',
+        streamReady: true,
+        sessionTransportReady,
+        qualityStreamActive: true,
+        videoPreference: 'quality',
+        updateStreamQuality,
+        collectStatsRef: { current: null },
+      }),
+      { initialProps: { sessionTransportReady: false } },
+    );
+    expect(updateStreamQuality).not.toHaveBeenCalled();
+
+    rerender({ sessionTransportReady: true });
+    await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      window.ZTermNativeLifecycle?.notifyForegroundResume();
+    });
+    await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(2));
+  });
 });

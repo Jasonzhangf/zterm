@@ -6,6 +6,7 @@ import {
   decideAtlasFrameCommitGate,
 } from '@zterm/shared';
 import type { RemoteWindowDecodedFrame } from './useRemoteWindowPlayback';
+import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 import { resolveRemoteWindowCanvasPixelSize } from './remote-window-overlay-helpers';
 import {
   createFocusCanvasGpuRenderer,
@@ -194,6 +195,13 @@ let nextThumbnailIndex = 0;
 const THUMBNAIL_STEP_INTERVAL_MS = 180;
 let cachedCanvas: HTMLCanvasElement | null = null;
 let focusRenderer: FocusCanvasGpuRenderer | null = null;
+let contextLostTimer: number | null = null;
+const clearContextLostTimer = () => {
+  ((contextLostTimer !== null) ? (() => {
+    window.clearTimeout(contextLostTimer);
+    contextLostTimer = null;
+  })() : undefined);
+};
 const thumbnailContexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
 const sizeCache = thumbnailSizesRef.current;
 const drawFocus = (frame: RemoteWindowDecodedFrame) => {
@@ -262,7 +270,18 @@ const { width: targetW, height: targetH } = resolveRemoteWindowCanvasPixelSize(
         focusRenderer?.dispose();
         cachedCanvas = canvas;
         focusRenderer = createFocusCanvasGpuRenderer(canvas, {
+          onContextLost: () => {
+            clearContextLostTimer();
+            contextLostTimer = window.setTimeout(() => {
+              contextLostTimer = null;
+              ((!cancelled && focusRenderer?.isContextLost()) ? (() => {
+                onProjectionError?.('remote window focus canvas WebGL context stayed lost after resume');
+              })() : undefined);
+            }, 1500);
+          },
           onContextRestored: () => {
+            clearContextLostTimer();
+            lastPresentedFrames = null;
             ((!cancelled) ? (() => { redrawDecodedFrame.current?.(); })() : undefined);
           },
         });
@@ -420,6 +439,20 @@ return true;
 })();
 };
 const unsubscribe = subscribeDecodedFrame(drawFocus);
+const unsubscribeResume = subscribeNativeForegroundResume(() => {
+      ((cancelled) ? (() => { return; })() : (() => {
+        lastPresentedFrames = null;
+        lastThumbnailDrawAt = 0;
+        const activeWindows = focusProjectionRef.current.layout?.windows ?? [];
+        for (const slot of activeWindows) {
+          const preview = workspaceAtlasPreviews?.get(slot.windowId);
+          ((preview?.hasAttribute?.('data-preview-ready')) ? (() => {
+            preview.removeAttribute('data-preview-ready');
+          })() : undefined);
+        }
+        redrawDecodedFrame.current?.();
+      })());
+    });
 redrawDecodedFrame.current = () => {
       const video = videoElementRef.current;
       ((video) ? (() => { drawFocus({ video, lane: 'focus' }); })() : undefined);
@@ -427,9 +460,11 @@ redrawDecodedFrame.current = () => {
 return () => {
       redrawDecodedFrame.current = null;
       cancelled = true;
+      clearContextLostTimer();
       focusRenderer?.dispose();
       focusRenderer = null;
       cachedCanvas = null;
+      unsubscribeResume();
       unsubscribe();
     };
 })();

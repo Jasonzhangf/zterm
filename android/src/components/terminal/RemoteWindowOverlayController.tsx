@@ -579,6 +579,7 @@ return true;
     targetId: qualityTargetId,
     mediaPlan: streamCapability?.mediaPlan ?? null,
     streamReady: lockedSlice.streamStarted,
+    sessionTransportReady,
     // state.streamId is the active stream that receives input/resize/status.
     // The old strict focus-ref equality dropped quality updates for the first
     // stream whenever focus projection lagged the committed active stream.
@@ -1203,7 +1204,8 @@ void screenshotController.capture(state.target);
   const { buffer: frozenFrameBuffer, available: frozenFrameAvailable } = useRemoteWindowFrozenFrame({
     canvasRef: focusDisplayCanvasRef, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame,
     targetKey: state.phase === 'targetLocked' && !atlasFreezeActive ? state.target.streamTargetId : '',
-    cropped: Boolean(workspaceAtlasTargets), streaming: lockedStreamStatus === 'streaming',
+    cropped: Boolean(workspaceAtlasTargets), atlasLayout: compositeLayout, focusedSlot: focusedWindowSlot,
+    streaming: lockedStreamStatus === 'streaming',
   });
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent

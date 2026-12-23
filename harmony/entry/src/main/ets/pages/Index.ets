@@ -804,6 +804,9 @@ struct Index {
     });
   };
   @State private themeBackground: string = 'transparent';
+  @StorageProp('ztermAbilityForegroundEpoch') @Watch('onAbilityForegroundChanged') private abilityForegroundEpoch: number = 0;
+  @StorageProp('ztermAbilityInForeground') private abilityInForeground: boolean = true;
+  private lastResumeNotifiedAt: number = 0;
   private systemBars: SystemBarsBridge = new SystemBarsBridge(async (light: boolean, background: string, foreground: string) => {
     const name = this.getUIContext().getWindowName();
     if (!name) {
@@ -828,12 +831,24 @@ struct Index {
     hilog.error(0x0000, 'ZTerm', 'Cannot apply system bar theme: %{public}s', message);
   });
 
-  onPageShow(): void {
+  private notifyForegroundResume(): void {
     if (!this.controllerAttached) return;
+    const now = Date.now();
+    if (now - this.lastResumeNotifiedAt < 120) return;
+    this.lastResumeNotifiedAt = now;
     this.controller.onActive();
     this.controller.runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot notify Web foreground recovery: %{public}s', error.message);
     });
+  }
+
+  private onAbilityForegroundChanged(): void {
+    if (!this.abilityInForeground) return;
+    this.notifyForegroundResume();
+  }
+
+  onPageShow(): void {
+    this.notifyForegroundResume();
   }
 
   onPageHide(): void {
