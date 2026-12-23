@@ -43,7 +43,7 @@ verify_bundle_signature() {
   local bundle="$1"
   codesign --verify --deep --strict "${bundle}"
   local info
-  info="$(codesign -dv "${bundle}" 2>&1)"
+  info="$(codesign -dv --verbose=4 "${bundle}" 2>&1)"
   if echo "${info}" | grep -Fq "Signature=adhoc"; then
     echo "[deploy-mac-daemon] signature check failed: ad-hoc signature is forbidden (${bundle})" >&2
     exit 1
@@ -56,8 +56,9 @@ verify_bundle_signature() {
 }
 
 echo "[deploy-mac-daemon] building release zterm-media-rs..."
+TARGET_DIR="${CARGO_TARGET_DIR:-${ROOT_DIR}/rust/target}"
 cargo build --locked --release --manifest-path "${ROOT_DIR}/rust/Cargo.toml" -p zterm-media-rs
-BUILT_BIN="${ROOT_DIR}/rust/target/release/zterm-media-rs"
+BUILT_BIN="${TARGET_DIR}/release/zterm-media-rs"
 if [[ ! -x "${BUILT_BIN}" ]]; then
   echo "[deploy-mac-daemon] missing built binary: ${BUILT_BIN}" >&2
   exit 1
@@ -81,6 +82,8 @@ SIGN_IDENTITY="$(select_sign_identity)"
 echo "[deploy-mac-daemon] signing ${STAGED_APP} with: ${SIGN_IDENTITY}"
 codesign --force --deep --sign "${SIGN_IDENTITY}" "${STAGED_APP}"
 verify_bundle_signature "${STAGED_APP}"
+SIGNED_SHA="$(shasum -a 256 "${STAGED_APP}/Contents/MacOS/zterm-media-rs" | awk '{print $1}')"
+echo "[deploy-mac-daemon] signed zterm-media-rs sha256=${SIGNED_SHA}"
 
 if [[ -z "${REMOTE_HOST}" ]]; then
   BACKUP_APP="${APP_DST}.bak.$$"
@@ -93,8 +96,8 @@ if [[ -z "${REMOTE_HOST}" ]]; then
   rm -rf "${BACKUP_APP}"
   verify_bundle_signature "${APP_DST}"
   INSTALLED_SHA="$(shasum -a 256 "${APP_DST}/Contents/MacOS/zterm-media-rs" | awk '{print $1}')"
-  if [[ "${INSTALLED_SHA}" != "${BUILT_SHA}" ]]; then
-    echo "[deploy-mac-daemon] installed sha mismatch: ${INSTALLED_SHA} != ${BUILT_SHA}" >&2
+  if [[ "${INSTALLED_SHA}" != "${SIGNED_SHA}" ]]; then
+    echo "[deploy-mac-daemon] installed sha mismatch: ${INSTALLED_SHA} != ${SIGNED_SHA}" >&2
     exit 1
   fi
   launchctl kickstart -k "gui/$(id -u)/${LAUNCHD_LABEL}"
@@ -131,8 +134,8 @@ else
     fi
     rm -rf \"\${BACKUP}\"
     INSTALLED_SHA=\"\$(shasum -a 256 \"${APP_DST}/Contents/MacOS/zterm-media-rs\" | awk '{print \$1}')\"
-    if [ \"\${INSTALLED_SHA}\" != \"${BUILT_SHA}\" ]; then
-      echo \"remote sha mismatch: \${INSTALLED_SHA} != ${BUILT_SHA}\" >&2
+    if [ \"\${INSTALLED_SHA}\" != \"${SIGNED_SHA}\" ]; then
+      echo \"remote sha mismatch: \${INSTALLED_SHA} != ${SIGNED_SHA}\" >&2
       exit 1
     fi
     launchctl kickstart -k \"gui/\$(id -u)/${LAUNCHD_LABEL}\"
@@ -142,7 +145,7 @@ else
       fi
       sleep 1
     done
-    codesign -dv \"${APP_DST}\" 2>&1 | grep -E \"Authority=|Signature=|TeamIdentifier=\"
+    codesign -dv --verbose=4 \"${APP_DST}\" 2>&1 | grep -E \"Authority=|Signature=|TeamIdentifier=\"
     curl -fsS \"${HEALTH_URL}\"
     echo \"\"
   "
