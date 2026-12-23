@@ -66,7 +66,8 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     const orb = screen.getByTestId('workspace-floating-orb');
     const orbIcon = orb.querySelector('img');
     expect(orbIcon).toBeTruthy();
-    expect(orbIcon?.getAttribute('src')).toBe('/assets/logo.png');
+    expect(orbIcon?.getAttribute('src')).toBeTruthy();
+    expect(orbIcon?.getAttribute('src')).not.toMatch(/^\/assets\//);
 
     // Tap orb -> restores EXACT previously resized width/height (NOT full screen).
     fireEvent.pointerDown(orb, { pointerId: 2, clientX: 900, clientY: 100 });

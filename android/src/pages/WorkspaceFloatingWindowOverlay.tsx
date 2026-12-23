@@ -1,5 +1,6 @@
 // @policy-table
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import ztermAppLogoUrl from '../../../assets/logo.png';
 
 export interface WorkspaceFloatingWindowEntry {
   readonly paneId: string;
@@ -167,7 +168,7 @@ export function WorkspaceFloatingWindowOverlay({
       }}
     >
       <img
-        src="/assets/logo.png"
+        src={ztermAppLogoUrl}
         alt="ZTerm"
         draggable={false}
         style={{
