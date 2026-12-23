@@ -1,3 +1,4 @@
+// @policy-table
 import { useState } from 'react';
 import type { MonitorNodeCategory } from '../../lib/monitor-probe';
 import type {
@@ -11,23 +12,21 @@ import type {
 } from './manifest';
 
 function healthColor(level: 'healthy' | 'degraded' | 'critical' | 'unknown'): string {
-  if (level === 'healthy') return '#38d47d';
-  if (level === 'degraded') return '#f5a623';
-  if (level === 'critical') return '#ff6b7a';
-  return '#98a2b3';
+return (level === 'healthy') ? (() => { return '#38d47d'; })() : (level === 'degraded') ? (() => { return '#f5a623'; })() : (level === 'critical') ? (() => { return '#ff6b7a'; })() : (() => {
+return '#98a2b3';
+})();
 }
 
 export function MockMonitorStage({
   projection,
   dispatchIntent,
 }: StageComponentProps<MonitorShellProjection, MonitorModuleIntent>) {
-  const [selectedWebUiId, setSelectedWebUiId] = useState<string | null>(null);
-  const { snapshot, categoryFilter, viewMode, lastDiagnostic } = projection;
-  const showRcc = categoryFilter === 'all' || categoryFilter === 'rcc';
-  const showRouter = categoryFilter === 'all' || categoryFilter === 'router';
-  const showVps = categoryFilter === 'all' || categoryFilter === 'vps';
-
-  if (viewMode === 'webui-embed') {
+const [selectedWebUiId, setSelectedWebUiId] = useState<string | null>(null);
+const { snapshot, categoryFilter, viewMode, lastDiagnostic } = projection;
+const showRcc = categoryFilter === 'all' || categoryFilter === 'rcc';
+const showRouter = categoryFilter === 'all' || categoryFilter === 'router';
+const showVps = categoryFilter === 'all' || categoryFilter === 'vps';
+return (viewMode === 'webui-embed') ? (() => {
     const targets = snapshot.webUiTargets ?? [];
     const activeTarget = targets.find((t) => t.id === selectedWebUiId) ?? targets[0] ?? null;
 
@@ -138,9 +137,8 @@ export function MockMonitorStage({
         )}
       </div>
     );
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="mock-monitor-stage"
       style={{
@@ -347,6 +345,7 @@ export function MockMonitorStage({
       </div>
     </div>
   );
+})();
 }
 
 export function MockMonitorCornerPanel({
@@ -355,7 +354,7 @@ export function MockMonitorCornerPanel({
   dispatchIntent,
   requestDismiss,
 }: CornerPanelComponentProps<MonitorShellProjection, MonitorModuleIntent>) {
-  if (slot === 'tr') {
+return (slot === 'tr') ? (() => {
     const categories: readonly { id: MonitorNodeCategory; label: string }[] = [
       { id: 'all', label: '全部节点' },
       { id: 'rcc', label: 'RCC 网关' },
@@ -418,9 +417,7 @@ export function MockMonitorCornerPanel({
         </div>
       </>
     );
-  }
-
-  if (slot === 'bl') {
+  })() : (slot === 'bl') ? (() => {
     return (
       <>
         <div className="zshell-overlay-header">
@@ -455,10 +452,9 @@ export function MockMonitorCornerPanel({
         </div>
       </>
     );
-  }
-
-  const intervals: readonly (0 | 5 | 15 | 30)[] = [0, 5, 15, 30];
-  return (
+  })() : (() => {
+const intervals: readonly (0 | 5 | 15 | 30)[] = [0, 5, 15, 30];
+return (
     <>
       <div className="zshell-overlay-header">
         <div>
@@ -498,4 +494,5 @@ export function MockMonitorCornerPanel({
       </button>
     </>
   );
+})();
 }

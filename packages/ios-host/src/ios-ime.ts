@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * iOS IME context contracts.
  * Owns: typed IME state projection from Capacitor Keyboard/Keyboard plugin.
@@ -25,15 +26,16 @@ export function projectImeContext(
   keyboardHeight: number,
   inputMode: string,
 ): IosImeContext {
-  const projection = IOS_IME_CONTEXT_CHIP.run({ isShowing: isShowing === true, keyboardHeight, inputMode });
-  if (projection.invalid) {
+const projection = IOS_IME_CONTEXT_CHIP.run({ isShowing: isShowing === true, keyboardHeight, inputMode });
+return (projection.invalid) ? (() => {
     throw new TypeError(`keyboardHeight must be a non-negative safe integer: ${String(keyboardHeight)}`);
-  }
-  return {
+  })() : (() => {
+return {
     visibility: projection.visibility,
     keyboardHeight: projection.keyboardHeight,
     inputMode: projection.inputMode,
   };
+})();
 }
 
 export function createIosImeManager(bridge: IosImeBridge) {

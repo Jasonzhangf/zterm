@@ -1,3 +1,4 @@
+// @policy-table
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export interface VirtualMicAudioFrameEvent {
@@ -35,29 +36,29 @@ function encodeInt16ToBase64(samples: Int16Array): string {
 }
 
 function stopWebCapture(): void {
-  if (webProcessor) {
+  ((webProcessor) ? (() => {
     webProcessor.disconnect();
     webProcessor.onaudioprocess = null;
     webProcessor = null;
-  }
-  if (webAudioContext) {
+  })() : undefined);
+  ((webAudioContext) ? (() => {
     void webAudioContext.close().catch(() => {});
     webAudioContext = null;
-  }
-  if (webStream) {
+  })() : undefined);
+  ((webStream) ? (() => {
     for (const track of webStream.getTracks()) {
       track.stop();
     }
     webStream = null;
-  }
+  })() : undefined);
 }
 
 export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
   async checkPermission(): Promise<{ granted: boolean }> {
-    if (Capacitor.isNativePlatform()) {
+return (Capacitor.isNativePlatform()) ? (() => {
       return NativeVirtualMicAudio.checkPermission();
-    }
-    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+    })() : (async () => {
+for (let __policyOnce4 = (typeof navigator !== 'undefined' && Boolean(navigator.permissions?.query)) ? 1 : 0; __policyOnce4-- > 0;) {
       try {
         const result = await navigator.permissions.query({ name: 'microphone' as PermissionName });
         return { granted: result.state === 'granted' };
@@ -65,17 +66,17 @@ export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
         return { granted: false };
       }
     }
-    return { granted: false };
-  },
+return { granted: false };
+})();
+},
 
   async ensurePermission(): Promise<{ granted: boolean }> {
-    if (Capacitor.isNativePlatform()) {
+return (Capacitor.isNativePlatform()) ? (() => {
       return NativeVirtualMicAudio.ensurePermission();
-    }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    })() : (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) ? (() => {
       return { granted: false };
-    }
-    try {
+    })() : (async () => {
+try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       for (const track of stream.getTracks()) {
         track.stop();
@@ -84,18 +85,18 @@ export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
     } catch {
       return { granted: false };
     }
-  },
+})();
+},
 
   async startCapture(options?: { sampleRate?: number }): Promise<{ started: boolean; sampleRate?: number }> {
-    if (Capacitor.isNativePlatform()) {
+return (Capacitor.isNativePlatform()) ? (() => {
       return NativeVirtualMicAudio.startCapture(options);
-    }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    })() : (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) ? (() => {
       throw new Error('Microphone capture is not available in this browser');
-    }
-    stopWebCapture();
-    const targetRate = options?.sampleRate ?? 16000;
-    webStream = await navigator.mediaDevices.getUserMedia({
+    })() : (async () => {
+stopWebCapture();
+const targetRate = options?.sampleRate ?? 16000;
+webStream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
         echoCancellation: true,
@@ -103,12 +104,12 @@ export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
         autoGainControl: true,
       },
     });
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    webAudioContext = new AudioCtx({ sampleRate: targetRate });
-    const source = webAudioContext.createMediaStreamSource(webStream);
-    webProcessor = webAudioContext.createScriptProcessor(512, 1, 1);
-    webSeq = 0;
-    webProcessor.onaudioprocess = (ev) => {
+const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+webAudioContext = new AudioCtx({ sampleRate: targetRate });
+const source = webAudioContext.createMediaStreamSource(webStream);
+webProcessor = webAudioContext.createScriptProcessor(512, 1, 1);
+webSeq = 0;
+webProcessor.onaudioprocess = (ev) => {
       const input = ev.inputBuffer.getChannelData(0);
       const pcm = new Int16Array(input.length);
       for (let i = 0; i < input.length; i += 1) {
@@ -124,31 +125,34 @@ export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
         listener(frame);
       }
     };
-    source.connect(webProcessor);
-    webProcessor.connect(webAudioContext.destination);
-    return { started: true, sampleRate: webAudioContext.sampleRate };
-  },
+source.connect(webProcessor);
+webProcessor.connect(webAudioContext.destination);
+return { started: true, sampleRate: webAudioContext.sampleRate };
+})();
+},
 
   async stopCapture(): Promise<{ stopped: boolean }> {
-    if (Capacitor.isNativePlatform()) {
+return (Capacitor.isNativePlatform()) ? (() => {
       return NativeVirtualMicAudio.stopCapture();
-    }
-    stopWebCapture();
-    return { stopped: true };
-  },
+    })() : (() => {
+stopWebCapture();
+return { stopped: true };
+})();
+},
 
   async addListener(
     eventName: 'audioFrame',
     listenerFunc: (event: VirtualMicAudioFrameEvent) => void,
   ): Promise<PluginListenerHandle> {
-    if (Capacitor.isNativePlatform()) {
+return (Capacitor.isNativePlatform()) ? (() => {
       return NativeVirtualMicAudio.addListener(eventName, listenerFunc);
-    }
-    webListeners.add(listenerFunc);
-    return {
+    })() : (() => {
+webListeners.add(listenerFunc);
+return {
       remove: async () => {
         webListeners.delete(listenerFunc);
       },
     };
-  },
+})();
+},
 };

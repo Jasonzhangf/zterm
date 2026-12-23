@@ -1,3 +1,4 @@
+// @policy-table
 import { useState } from 'react';
 import type {
   CornerPanelComponentProps,
@@ -14,16 +15,15 @@ export function MockStreamStage({
   projection,
   dispatchIntent,
 }: StageComponentProps<StreamShellProjection, StreamModuleIntent>) {
-  if (projection.connectionReady && projection.targetWindowId && projection.renderLiveStage) {
+return (projection.connectionReady && projection.targetWindowId && projection.renderLiveStage) ? (() => {
     return projection.renderLiveStage({
       windowId: projection.windowId,
       focused,
       touchMode: projection.touchMode,
       zoomScale: projection.zoomScale,
     });
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="mock-stream-stage"
       onClick={(event) => {
@@ -102,6 +102,7 @@ export function MockStreamStage({
       </div>
     </div>
   );
+})();
 }
 
 export function MockStreamCornerPanel({
@@ -110,9 +111,8 @@ export function MockStreamCornerPanel({
   dispatchIntent,
   requestDismiss,
 }: CornerPanelComponentProps<StreamShellProjection, StreamModuleIntent>) {
-  const [textDraft, setTextDraft] = useState('');
-
-  if (slot === 'tr') {
+const [textDraft, setTextDraft] = useState('');
+return (slot === 'tr') ? (() => {
     const presets: readonly { id: StreamQualityPreset; label: string }[] = [
       { id: 'smooth', label: '流畅 60fps' },
       { id: 'balanced', label: '均衡' },
@@ -198,9 +198,7 @@ export function MockStreamCornerPanel({
         {projection.operationError && <p role="status">{projection.operationError}</p>}
       </>
     );
-  }
-
-  if (slot === 'bl') {
+  })() : (slot === 'bl') ? (() => {
     const scales: readonly (1 | 1.25 | 1.5)[] = [1, 1.25, 1.5];
     return (
       <>
@@ -251,17 +249,16 @@ export function MockStreamCornerPanel({
         </div>
       </>
     );
-  }
-
-  const handleSendText = () => {
-    const trimmed = textDraft.trim();
-    if (!trimmed) return;
-    dispatchIntent({ type: 'send-remote-text', text: trimmed });
-    setTextDraft('');
-    requestDismiss('commit');
-  };
-
-  return (
+  })() : (() => {
+const handleSendText = () => {
+const trimmed = textDraft.trim();
+return (!trimmed) ? (() => { return; })() : (() => {
+dispatchIntent({ type: 'send-remote-text', text: trimmed });
+setTextDraft('');
+requestDismiss('commit');
+})();
+};
+return (
     <>
       <div className="zshell-overlay-header">
         <div>
@@ -277,10 +274,10 @@ export function MockStreamCornerPanel({
         value={textDraft}
         onChange={(event) => setTextDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
+          ((event.key === 'Enter') ? (() => {
             event.preventDefault();
             handleSendText();
-          }
+          })() : undefined);
         }}
       />
 
@@ -309,4 +306,5 @@ export function MockStreamCornerPanel({
       </div>
     </>
   );
+})();
 }

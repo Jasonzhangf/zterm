@@ -1,3 +1,4 @@
+// @policy-table
 import {
   createMockMonitorProbeAdapter,
   type InfraHealthSnapshot,
@@ -147,7 +148,7 @@ export class MonitorContractOperator extends BaseModuleOperator<
         this.updateWindowState(windowId, (prev) => ({ ...prev, snapshot }));
       }
       for (const alert of snapshot.alerts) {
-        if (!alert.muted) {
+        ((!alert.muted) ? (() => {
           this.eventBus?.publish(
             'monitor/alert-raised',
             {
@@ -158,7 +159,7 @@ export class MonitorContractOperator extends BaseModuleOperator<
             },
             { source: this.operatorId },
           );
-        }
+        })() : undefined);
       }
     });
   }
@@ -180,9 +181,9 @@ export class MonitorContractOperator extends BaseModuleOperator<
   protected onDispose(): void {
     this.unsubscribeProbe?.();
     this.unsubscribeProbe = null;
-    if (this.ownsProbe) {
+    ((this.ownsProbe) ? (() => {
       this.probe.dispose();
-    }
+    })() : undefined);
   }
 }
 

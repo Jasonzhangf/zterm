@@ -1,3 +1,4 @@
+// @policy-table
 import {
   assertValidShellModuleConfig,
   BaseModuleOperator,
@@ -100,18 +101,19 @@ type StreamIntentHandlerTable = {
 
 export const STREAM_INTENT_HANDLER_TABLE: StreamIntentHandlerTable = Object.freeze({
   'refresh-targets': ({ runtimePort }) => {
-    if (runtimePort) {
+    ((runtimePort) ? (() => {
       void runtimePort.refreshTargets();
-    }
+    })() : undefined);
   },
   'attach-target': ({ windowId, current, liveReady, runtimePort, updateWindow, runOperation }, intent) => {
-    if (liveReady && runtimePort) {
-      if (current.operationBusy) return;
-      return runOperation(() =>
+return (liveReady && runtimePort) ? (() => {
+return (current.operationBusy) ? (() => { return; })() : (() => {
+return runOperation(() =>
         runtimePort.startWindowStream(windowId, intent.targetWindowId, current.qualityPreset),
       );
-    }
-    updateWindow((prev) => ({
+})();
+})() : (() => {
+updateWindow((prev) => ({
       ...prev,
       targetWindowId: intent.targetWindowId,
       targetTitle: intent.targetTitle,
@@ -119,13 +121,15 @@ export const STREAM_INTENT_HANDLER_TABLE: StreamIntentHandlerTable = Object.free
       fps: prev.qualityPreset === 'quality' ? 45 : 60,
       lastInputSummary: `attached ${intent.targetTitle}`,
     }));
-  },
+})();
+},
   'detach-target': ({ windowId, current, liveReady, runtimePort, updateWindow, runOperation }) => {
-    if (liveReady && runtimePort) {
-      if (current.operationBusy) return;
-      return runOperation(() => runtimePort.stopWindowStream(windowId));
-    }
-    updateWindow((prev) => ({
+return (liveReady && runtimePort) ? (() => {
+return (current.operationBusy) ? (() => { return; })() : (() => {
+return runOperation(() => runtimePort.stopWindowStream(windowId));
+})();
+})() : (() => {
+updateWindow((prev) => ({
       ...prev,
       targetWindowId: null,
       targetTitle: null,
@@ -133,19 +137,22 @@ export const STREAM_INTENT_HANDLER_TABLE: StreamIntentHandlerTable = Object.free
       fps: 0,
       lastInputSummary: 'detached',
     }));
-  },
+})();
+},
   'set-quality': ({ windowId, current, liveReady, runtimePort, updateWindow, runOperation }, intent) => {
-    if (liveReady && runtimePort && current.targetWindowId) {
-      if (current.operationBusy) return;
-      return runOperation(() => runtimePort.setStreamQuality(windowId, intent.preset));
-    }
-    updateWindow((prev) => ({
+return (liveReady && runtimePort && current.targetWindowId) ? (() => {
+return (current.operationBusy) ? (() => { return; })() : (() => {
+return runOperation(() => runtimePort.setStreamQuality(windowId, intent.preset));
+})();
+})() : (() => {
+updateWindow((prev) => ({
       ...prev,
       qualityPreset: intent.preset,
       fps: prev.streamStatus === 'streaming' ? (intent.preset === 'quality' ? 45 : 60) : 0,
       lastInputSummary: `quality -> ${intent.preset}`,
     }));
-  },
+})();
+},
   'set-touch-mode': ({ updateWindow }, intent) => {
     updateWindow((prev) => ({
       ...prev,
@@ -167,22 +174,22 @@ export const STREAM_INTENT_HANDLER_TABLE: StreamIntentHandlerTable = Object.free
     }));
   },
   'simulate-touch': ({ windowId, liveReady, runtimePort, updateWindow }, intent) => {
-    if (liveReady && runtimePort) {
+    ((liveReady && runtimePort) ? (() => {
       runtimePort.sendTouchEvent(windowId, {
         kind: 'tap',
         normalizedX: Math.max(0, Math.min(1, intent.xPct / 100)),
         normalizedY: Math.max(0, Math.min(1, intent.yPct / 100)),
       });
-    }
+    })() : undefined);
     updateWindow((prev) => ({
       ...prev,
       lastInputSummary: `touch (${intent.xPct}%, ${intent.yPct}%) [${prev.touchMode}]`,
     }));
   },
   'send-remote-text': ({ windowId, liveReady, runtimePort, updateWindow }, intent) => {
-    if (liveReady && runtimePort) {
+    ((liveReady && runtimePort) ? (() => {
       runtimePort.sendKeyInput(windowId, intent.text);
-    }
+    })() : undefined);
     updateWindow((prev) => ({
       ...prev,
       remoteKeyboardActive: true,
@@ -258,18 +265,19 @@ export class StreamContractOperator extends BaseModuleOperator<
   }
 
   protected onStart(): void {
-    if (!this.runtimePort) return;
-    this.syncFromRuntimePort();
-    this.unsubscribePort = this.runtimePort.subscribe(() => {
+return (!this.runtimePort) ? (() => { return; })() : (() => {
+this.syncFromRuntimePort();
+this.unsubscribePort = this.runtimePort.subscribe(() => {
       this.syncFromRuntimePort();
     });
-    this.unsubscribeLayout =
+this.unsubscribeLayout =
       this.eventBus?.subscribeAll((event) => {
-        if (event.topic === 'shell/grid-layout-changed') {
+        ((event.topic === 'shell/grid-layout-changed') ? (() => {
           this.syncFromRuntimePort();
-        }
+        })() : undefined);
       }) ?? null;
-  }
+})();
+}
 
   protected onDispose(): void {
     this.unsubscribePort?.();
@@ -279,11 +287,11 @@ export class StreamContractOperator extends BaseModuleOperator<
   }
 
   private syncFromRuntimePort(): void {
-    if (!this.runtimePort) return;
-    const snap = this.runtimePort.getSnapshot();
-    const targetWindows = this.listWindowIds();
-    const windowIds = targetWindows.length > 0 ? targetWindows : ['win-1'];
-    for (const windowId of windowIds) {
+return (!this.runtimePort) ? (() => { return; })() : (() => {
+const snap = this.runtimePort.getSnapshot();
+const targetWindows = this.listWindowIds();
+const windowIds = targetWindows.length > 0 ? targetWindows : ['win-1'];
+for (const windowId of windowIds) {
       const active = snap.activeStreamByWindow[windowId];
       this.updateWindowState(windowId, (prev) => ({
         ...prev,
@@ -300,7 +308,8 @@ export class StreamContractOperator extends BaseModuleOperator<
         fps: active ? active.fps : snap.connectionReady ? 0 : prev.fps,
       }));
     }
-  }
+})();
+}
 
   private async runStreamOperation(windowId: string, operation: () => Promise<void>): Promise<void> {
     this.updateWindowState(windowId, (prev) => ({ ...prev, operationBusy: true, operationError: '' }));

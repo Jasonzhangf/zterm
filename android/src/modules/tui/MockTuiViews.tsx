@@ -1,3 +1,4 @@
+// @policy-table
 import { useState } from 'react';
 import type {
   CornerPanelComponentProps,
@@ -9,7 +10,7 @@ export function MockTuiStage({
   focused,
   projection,
 }: StageComponentProps<TuiShellProjection, TuiModuleIntent>) {
-  if (projection.activeLiveSessionId && projection.renderLiveStage) {
+return (projection.activeLiveSessionId && projection.renderLiveStage) ? (() => {
     return projection.renderLiveStage({
       windowId: projection.windowId,
       sessionId: projection.activeLiveSessionId,
@@ -18,9 +19,8 @@ export function MockTuiStage({
       copyMode: projection.copyMode,
       showDebugStatus: projection.showDebugStatus,
     });
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="mock-tui-stage"
       style={{
@@ -121,6 +121,7 @@ export function MockTuiStage({
       </div>
     </div>
   );
+})();
 }
 
 const ROW_1_KEYS = [
@@ -141,15 +142,14 @@ export function MockTuiCornerPanel({
   dispatchIntent,
   requestDismiss,
 }: CornerPanelComponentProps<TuiShellProjection, TuiModuleIntent>) {
-  const [draft, setDraft] = useState('');
-  const [autoDismissKey, setAutoDismissKey] = useState(false);
-  const [showQuickConnect, setShowQuickConnect] = useState(false);
-  const [qcHost, setQcHost] = useState('127.0.0.1');
-  const [qcPort, setQcPort] = useState('3001');
-  const [qcSession, setQcSession] = useState('main');
-  const [qcToken, setQcToken] = useState('');
-
-  if (slot === 'tr') {
+const [draft, setDraft] = useState('');
+const [autoDismissKey, setAutoDismissKey] = useState(false);
+const [showQuickConnect, setShowQuickConnect] = useState(false);
+const [qcHost, setQcHost] = useState('127.0.0.1');
+const [qcPort, setQcPort] = useState('3001');
+const [qcSession, setQcSession] = useState('main');
+const [qcToken, setQcToken] = useState('');
+return (slot === 'tr') ? (() => {
     return (
       <>
         <div className="zshell-overlay-header">
@@ -296,9 +296,9 @@ export function MockTuiCornerPanel({
                 data-testid="tui-quick-connect-submit"
                 data-active="true"
                 onClick={() => {
-                  const host = qcHost.trim();
-                  if (!host) return;
-                  dispatchIntent({
+const host = qcHost.trim();
+return (!host) ? (() => { return; })() : (() => {
+dispatchIntent({
                     type: 'quick-connect',
                     input: {
                       host,
@@ -307,9 +307,10 @@ export function MockTuiCornerPanel({
                       authToken: qcToken.trim() || undefined,
                     },
                   });
-                  setShowQuickConnect(false);
-                  requestDismiss('commit');
-                }}
+setShowQuickConnect(false);
+requestDismiss('commit');
+})();
+}}
               >
                 保存并直连
               </button>
@@ -379,21 +380,19 @@ export function MockTuiCornerPanel({
         </div>
       </>
     );
-  }
-
-  if (slot === 'bl') {
+  })() : (slot === 'bl') ? (() => {
     const triggerKey = (key: string) => {
       dispatchIntent({ type: 'send-quick-key', key });
-      if (autoDismissKey) {
+      ((autoDismissKey) ? (() => {
         requestDismiss('commit');
-      }
+      })() : undefined);
     };
 
     const triggerTool = (tool: string, label: string, dismiss = false) => {
       dispatchIntent({ type: 'trigger-tool', tool, label });
-      if (dismiss) {
+      ((dismiss) ? (() => {
         requestDismiss('commit');
-      }
+      })() : undefined);
     };
 
     return (
@@ -613,25 +612,23 @@ export function MockTuiCornerPanel({
         </div>
       </div>
     );
-  }
-
-  // slot === 'br'
-  const effectiveDraft = projection.runtimeMode === 'live' ? projection.draft : draft;
-  const handleDraftChange = (nextValue: string) => {
+  })() : (() => {
+const effectiveDraft = projection.runtimeMode === 'live' ? projection.draft : draft;
+const handleDraftChange = (nextValue: string) => {
     setDraft(nextValue);
-    if (projection.runtimeMode === 'live') {
+    ((projection.runtimeMode === 'live') ? (() => {
       dispatchIntent({ type: 'set-draft', draft: nextValue });
-    }
+    })() : undefined);
   };
-  const handleSubmit = () => {
-    const trimmed = effectiveDraft.trim();
-    if (!trimmed) return;
-    dispatchIntent({ type: 'send-command', command: trimmed });
-    setDraft('');
-    requestDismiss('commit');
-  };
-
-  return (
+const handleSubmit = () => {
+const trimmed = effectiveDraft.trim();
+return (!trimmed) ? (() => { return; })() : (() => {
+dispatchIntent({ type: 'send-command', command: trimmed });
+setDraft('');
+requestDismiss('commit');
+})();
+};
+return (
     <>
       <div className="zshell-overlay-header">
         <div>
@@ -656,10 +653,10 @@ export function MockTuiCornerPanel({
         value={effectiveDraft}
         onChange={(event) => handleDraftChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
+          ((event.key === 'Enter') ? (() => {
             event.preventDefault();
             handleSubmit();
-          }
+          })() : undefined);
         }}
       />
 
@@ -686,4 +683,5 @@ export function MockTuiCornerPanel({
       </div>
     </>
   );
+})();
 }

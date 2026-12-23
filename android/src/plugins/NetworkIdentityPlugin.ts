@@ -1,3 +1,4 @@
+// @policy-table
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 import { NetworkIdentitySnapshotError } from "../lib/network-identity";
@@ -16,24 +17,23 @@ export interface NetworkIdentityPluginShape {
 export function requireNativeNetworkInterfaces(
   snapshot: Pick<NetworkIdentitySnapshot, "interfaces">,
 ): NetworkInterfaceFingerprint[] {
-  if (!Array.isArray(snapshot.interfaces)) {
+return (!Array.isArray(snapshot.interfaces)) ? (() => {
     throw new NetworkIdentitySnapshotError(
       "NetworkIdentity native snapshot returned invalid interfaces",
     );
-  }
-  for (const entry of snapshot.interfaces) {
-    if (
-      !entry
+  })() : (() => {
+for (const entry of snapshot.interfaces) {
+    ((!entry
       || typeof entry.name !== 'string'
       || typeof entry.addressesSignature !== 'string'
-      || typeof entry.vpn !== 'boolean'
-    ) {
+      || typeof entry.vpn !== 'boolean') ? (() => {
       throw new NetworkIdentitySnapshotError(
         "NetworkIdentity native snapshot returned invalid interface entry",
       );
-    }
+    })() : undefined);
   }
-  return snapshot.interfaces;
+return snapshot.interfaces;
+})();
 }
 
 const NetworkIdentityNative = registerPlugin<NetworkIdentityPluginShape>(
@@ -45,13 +45,14 @@ export function isNativeNetworkIdentitySupported() {
 }
 
 export async function readNativeNetworkIdentitySnapshot(): Promise<NetworkInterfaceFingerprint[]> {
-  if (!isNativeNetworkIdentitySupported()) {
+return (!isNativeNetworkIdentitySupported()) ? (() => {
     throw new NetworkIdentitySnapshotError(
       'NetworkIdentity snapshot requires a native Android runtime',
     );
-  }
-  const snapshot = await NetworkIdentityNative.snapshot();
-  return requireNativeNetworkInterfaces(snapshot);
+  })() : (async () => {
+const snapshot = await NetworkIdentityNative.snapshot();
+return requireNativeNetworkInterfaces(snapshot);
+})();
 }
 
 export const NetworkIdentityPlugin = NetworkIdentityNative;

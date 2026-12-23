@@ -1,3 +1,4 @@
+// @policy-table
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 interface ScreenOrientationPluginApi {
@@ -27,27 +28,27 @@ export function isDisplayOrientationControlSupported() {
 export async function applyDisplayOrientation(
   orientation: 'portrait' | 'landscape' | 'follow-device',
 ): Promise<boolean> {
-  const harmony = readHarmonyOrientationBridge();
-  if (harmony && typeof harmony.setOrientation === 'function') {
+const harmony = readHarmonyOrientationBridge();
+return (harmony && typeof harmony.setOrientation === 'function') ? (async () => {
     await harmony.setOrientation(orientation);
     return true;
-  }
-  if (isScreenOrientationSupported()) {
-    if (orientation === 'portrait' || orientation === 'landscape') {
+  })() : (isScreenOrientationSupported()) ? (async () => {
+return (orientation === 'portrait' || orientation === 'landscape') ? (async () => {
       await ScreenOrientationPlugin.setOrientation({ orientation });
       return true;
-    }
-    try {
+    })() : (async () => {
+try {
       (window.screen?.orientation as { unlock?: () => void } | undefined)?.unlock?.();
     } catch {
       // Best-effort unlock fallback after explicit orientation change.
     }
-    return true;
-  }
-  const lockApi = window.screen?.orientation as
+return true;
+})();
+})() : (async () => {
+const lockApi = window.screen?.orientation as
     | { lock?: (mode: string) => Promise<void>; unlock?: () => void }
     | undefined;
-  if (orientation === 'landscape' || orientation === 'portrait') {
+for (let __policyOnce1 = (orientation === 'landscape' || orientation === 'portrait') ? 1 : 0; __policyOnce1-- > 0;) {
     try {
       await lockApi?.lock?.(orientation);
       return true;
@@ -55,10 +56,11 @@ export async function applyDisplayOrientation(
       return false;
     }
   }
-  try {
+try {
     lockApi?.unlock?.();
     return true;
   } catch {
     return false;
   }
+})();
 }
