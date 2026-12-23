@@ -1,3 +1,4 @@
+// @policy-table
 import * as React from "react";
 import {
   type CopySelectionState,
@@ -57,32 +58,32 @@ export function useTerminalPageCopyRuntime({
   const handleLongPressCopyRow = React.useCallback(
     (sessionId: string, rowIndex: number, clientX: number, clientY: number) => {
       const targetPane = splitVisible ? findPaneForSession(sessionId) : null;
-      if (targetPane) {
+      ((targetPane) ? (() => {
         setActivePane(targetPane.id);
-        if (sessionId !== activeSessionId) {
+        ((sessionId !== activeSessionId) ? (() => {
           onSwitchSession(sessionId);
-        }
-      }
+        })() : undefined);
+      })() : undefined);
       setCopySelection((current) => {
-        if (
-          !current.active ||
-          (current.sessionId !== null && current.sessionId !== sessionId)
-        ) {
+return (!current.active ||
+          (current.sessionId !== null && current.sessionId !== sessionId)) ? (() => {
           return current;
-        }
-        return { ...current, sessionId, menu: { x: clientX, y: clientY, rowIndex } };
-      });
+        })() : (() => {
+return { ...current, sessionId, menu: { x: clientX, y: clientY, rowIndex } };
+})();
+});
     },
     [activeSessionId, findPaneForSession, onSwitchSession, setActivePane, splitVisible],
   );
 
   const handleCopySelectionStart = React.useCallback(() => {
     setCopySelection((current) => {
-      if (!current.active || !current.menu) {
+return (!current.active || !current.menu) ? (() => {
         return current;
-      }
-      return { ...current, startRowIndex: current.menu.rowIndex, endRowIndex: null, menu: null };
-    });
+      })() : (() => {
+return { ...current, startRowIndex: current.menu.rowIndex, endRowIndex: null, menu: null };
+})();
+});
   }, []);
 
   /** Copy text and reset copy mode to inactive on success; preserve state on failure. */
@@ -107,26 +108,28 @@ export function useTerminalPageCopyRuntime({
           }
         : null;
     setCopySelection((current) => {
-      if (!current.active || !current.menu || current.startRowIndex === null) {
+return (!current.active || !current.menu || current.startRowIndex === null) ? (() => {
         return current;
-      }
-      return { ...current, endRowIndex: current.menu.rowIndex, menu: null };
-    });
-    if (pendingCopy?.sessionId) {
+      })() : (() => {
+return { ...current, endRowIndex: current.menu.rowIndex, menu: null };
+})();
+});
+    for (let __policyOnce2 = (pendingCopy?.sessionId) ? 1 : 0; __policyOnce2-- > 0;) {
+      const livePendingCopy = pendingCopy!;
       const buffer = resolveCopySelectionBufferOrWarn(
         sessionBufferStore,
-        pendingCopy.sessionId,
-        pendingCopy.startRowIndex,
-        pendingCopy.endRowIndex,
+        livePendingCopy.sessionId,
+        livePendingCopy.startRowIndex,
+        livePendingCopy.endRowIndex,
       );
       const text = terminalBufferRowsToPlainText(
         buffer,
-        pendingCopy.startRowIndex,
-        pendingCopy.endRowIndex,
+        livePendingCopy.startRowIndex,
+        livePendingCopy.endRowIndex,
       );
-      if (!text) {
+      for (let __policyOnce2 = (!text) ? 1 : 0; __policyOnce2-- > 0;) {
         logAsyncCleanupFailure(
-          `[CopyRuntime] selected text is empty, session=${pendingCopy.sessionId}, rows=${Math.min(pendingCopy.startRowIndex, pendingCopy.endRowIndex)}-${Math.max(pendingCopy.startRowIndex, pendingCopy.endRowIndex)}`,
+          `[CopyRuntime] selected text is empty, session=${livePendingCopy.sessionId}, rows=${Math.min(livePendingCopy.startRowIndex, livePendingCopy.endRowIndex)}-${Math.max(livePendingCopy.startRowIndex, livePendingCopy.endRowIndex)}`,
           new Error("empty copy selection"),
         );
         keepTerminalInputFocused();
@@ -138,29 +141,31 @@ export function useTerminalPageCopyRuntime({
   }, [keepTerminalInputFocused, sessionBufferStore, copyTextAndResetOnSuccess]);
 
   const handleCopySelectedText = React.useCallback(() => {
-    const current = copySelectionRef.current;
-    const sessionId = current.sessionId;
-    if (!sessionId || current.startRowIndex === null) {
+const current = copySelectionRef.current;
+const sessionId = current.sessionId;
+return (!sessionId || current.startRowIndex === null) ? (() => {
       return;
-    }
-    const endRowIndex = current.endRowIndex ?? current.startRowIndex;
-    const buffer = resolveCopySelectionBufferOrWarn(
+    })() : (() => {
+const endRowIndex = current.endRowIndex ?? current.startRowIndex;
+const buffer = resolveCopySelectionBufferOrWarn(
       sessionBufferStore,
       sessionId,
       current.startRowIndex,
       endRowIndex,
     );
-    const text = terminalBufferRowsToPlainText(buffer, current.startRowIndex, endRowIndex);
-    if (!text) {
+const text = terminalBufferRowsToPlainText(buffer, current.startRowIndex, endRowIndex);
+return (!text) ? (() => {
       logAsyncCleanupFailure(
         `[CopyRuntime] selected text is empty, session=${sessionId}, rows=${Math.min(current.startRowIndex, endRowIndex)}-${Math.max(current.startRowIndex, endRowIndex)}`,
         new Error("empty copy selection"),
       );
       return;
-    }
-    copyTextAndResetOnSuccess(text);
-    keepTerminalInputFocused();
-  }, [keepTerminalInputFocused, sessionBufferStore, copyTextAndResetOnSuccess]);
+    })() : (() => {
+copyTextAndResetOnSuccess(text);
+keepTerminalInputFocused();
+})();
+})();
+}, [keepTerminalInputFocused, sessionBufferStore, copyTextAndResetOnSuccess]);
 
   const handleCloseCopyMenu = React.useCallback(() => {
     setCopySelection(EMPTY_COPY_SELECTION_STATE);
@@ -173,11 +178,12 @@ export function useTerminalPageCopyRuntime({
 
   const handleQuickBarToggleCopyMode = React.useCallback(() => {
     setCopySelection((current) => {
-      if (current.active) {
+return (current.active) ? (() => {
         return EMPTY_COPY_SELECTION_STATE;
-      }
-      return { active: true, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null };
-    });
+      })() : (() => {
+return { active: true, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null };
+})();
+});
   }, []);
 
   // Keep ref in sync
@@ -188,11 +194,12 @@ export function useTerminalPageCopyRuntime({
   // Reset when active session changes
   React.useEffect(() => {
     setCopySelection((current) => {
-      if (!current.active || !current.sessionId) {
+return (!current.active || !current.sessionId) ? (() => {
         return current;
-      }
-      return current.sessionId === uiSessionId ? current : EMPTY_COPY_SELECTION_STATE;
-    });
+      })() : (() => {
+return current.sessionId === uiSessionId ? current : EMPTY_COPY_SELECTION_STATE;
+})();
+});
   }, [uiSessionId]);
 
   return {

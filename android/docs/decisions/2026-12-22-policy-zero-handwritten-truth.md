@@ -442,3 +442,10 @@
 - 上述模块的连接页/属性页/设置页/文件与剪贴板抽屉/终端页、键盘视口与抬升域、连接状态条与横幅域、连接主机健康探针、应用 URL/通知监听器、远端窗口输入桥、页面/抽屉动作与工作区舞台投影分支改为声明式表达式/单次循环/查表分派；补齐剪贴板 guard 后的主机/文本/图片 base64 非空窄化、剪贴板函数可用性检查、连接流准备与重试延迟、已解析目标/会话/流结果、文件抽屉暂存路径/浏览器文件/清单元数据/直传目标、舞台流绑定与目标 pane 的非空/类型窄化，并保留原有错误与回退语义。
 - 完成后全仓剩余未标记分支文件为 111 个，位于 `android/src/components`（95）与 `android/src/pages`（16）。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android `src/pages` 测试 50 个文件通过、4 个文件 10 个失败（`WorkspaceLayoutLibrary` 2 + `TerminalPage.real-quickbar-split` 6 + `ConnectionsPage` 1 + `TerminalPage.session-content-identity` 1，均已在主仓基线复现）；`pnpm run verify:ci` 通过。
+
+## 第四十五批：清零 Android `src/pages` 剩余全部模块（二，收尾）（2026-12-23）
+
+- 清零并纳入门禁的 16 个剩余 `android/src/pages` 模块：`useTerminalPageCopyRuntime.ts`、`useTerminalRemoteWindowDebug.ts`、`TerminalPageStageShell.tsx`、`TerminalPageDebugOverlay.tsx`、`terminal-page-debug-helpers.ts`、`terminal-page-helpers.ts`、`useTerminalFileAndResourceDomain.ts`、`useTerminalRemoteScreenshotDomain.ts`、`WorkspaceTabStrip.tsx`、`terminal-page-render-keys.ts`、`terminal-page-status-helpers.ts`、`useAppDebugSnapshot.ts`、`terminal-page-shell-ui.tsx`、`useTerminalPageDebugSnapshot.ts`、`useTerminalPageQuickBarNode.ts`、`ConnectionsSavedServersSection.tsx`。
+- 上述模块的终端复制运行时、远端窗口调试、舞台壳层、调试覆盖层与辅助、终端页辅助与渲染键、文件/资源域、远端截图域、工作区标签条、状态辅助、应用调试快照、壳层 UI、调试快照/快捷栏节点与已保存服务器区域分支改为声明式表达式/单次循环/查表分派；补齐调试/连接状态字面量 `as const`、复制 guard 后的待复制选择非空窄化与截图 base64 非空窄化，并保留原有状态映射与回退语义。
+- 完成后 `android/src/pages` 未标记且仍含分支的源码文件为 0；全仓剩余未标记分支文件为 95 个，全部位于 `android/src/components`。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android `src/pages` 测试 50 个文件通过、4 个文件 10 个失败（`WorkspaceLayoutLibrary` 2 + `TerminalPage.real-quickbar-split` 6 + `ConnectionsPage` 1 + `TerminalPage.session-content-identity` 1，均已在主仓基线复现）；`pnpm run verify:ci` 通过。

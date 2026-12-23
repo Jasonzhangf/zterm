@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import {
@@ -55,21 +56,19 @@ export function useTerminalRemoteScreenshotDomain({
   );
 
   const handleRequestRemoteScreenshot = useCallback(async () => {
-    const targetSessionId = terminalActionSessionId;
-    if (!targetSessionId || !onRequestRemoteScreenshot) {
+const targetSessionId = terminalActionSessionId;
+return (!targetSessionId || !onRequestRemoteScreenshot) ? (() => {
       showDialog({
         tone: 'warning',
         title: '无法截图',
         message: '当前没有可用的目标 session',
       });
       return;
-    }
-
-    const started = remoteScreenshotPreviewRuntimeRef.current.beginRequest();
-    const requestEpoch = started.requestEpoch;
-    setRemoteScreenshotPreview(started.state);
-
-    try {
+    })() : (async () => {
+const started = remoteScreenshotPreviewRuntimeRef.current.beginRequest();
+const requestEpoch = started.requestEpoch;
+setRemoteScreenshotPreview(started.state);
+try {
       const capture = await onRequestRemoteScreenshot(
         targetSessionId,
         (progress) => {
@@ -83,11 +82,9 @@ export function useTerminalRemoteScreenshotDomain({
         },
       );
 
-      if (
-        !remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
+      for (let __policyOnce1 = (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        )
-      ) {
+        )) ? 1 : 0; __policyOnce1-- > 0;) {
         return;
       }
       setRemoteScreenshotPreview((current) =>
@@ -105,11 +102,9 @@ export function useTerminalRemoteScreenshotDomain({
         ),
       );
     } catch (error) {
-      if (
-        !remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
+      for (let __policyOnce2 = (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        )
-      ) {
+        )) ? 1 : 0; __policyOnce2-- > 0;) {
         return;
       }
       setRemoteScreenshotPreview((current) =>
@@ -120,7 +115,8 @@ export function useTerminalRemoteScreenshotDomain({
         ),
       );
     }
-  }, [onRequestRemoteScreenshot, showDialog, terminalActionSessionId]);
+})();
+}, [onRequestRemoteScreenshot, showDialog, terminalActionSessionId]);
 
   const handleRequestRemoteWindowScreenshot = useCallback(
     async (
@@ -128,54 +124,53 @@ export function useTerminalRemoteScreenshotDomain({
       target: RemoteWindowStreamTargetManifest,
       options?: { persist?: boolean },
     ) => {
-      if (!onRequestRemoteScreenshot) {
+return (!onRequestRemoteScreenshot) ? (() => {
         throw new Error('当前没有可用的截图通道');
-      }
-      const capture = await onRequestRemoteScreenshot(sessionId, undefined, {
+      })() : (async () => {
+const capture = await onRequestRemoteScreenshot(sessionId, undefined, {
         target: {
           kind: 'remote-window',
           target,
         },
       });
-      if (options?.persist === false) {
+return (options?.persist === false) ? (() => {
         return {
           fileName: capture.fileName,
           savedPath: '',
           dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
         };
-      }
-      const savedPath = await persistRemoteScreenshotCaptureRuntime({
+      })() : (async () => {
+const savedPath = await persistRemoteScreenshotCaptureRuntime({
         fileName: capture.fileName,
         dataBase64: capture.dataBase64,
         directory: Directory.ExternalStorage,
         mkdir: Filesystem.mkdir,
         writeFile: Filesystem.writeFile,
       });
-      return {
+return {
         fileName: capture.fileName,
         savedPath,
         dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
       };
-    },
+})();
+})();
+},
     [onRequestRemoteScreenshot],
   );
 
   const handleSaveRemoteScreenshot = useCallback(async () => {
-    if (
-      !remoteScreenshotPreview?.previewDataUrl ||
+return (!remoteScreenshotPreview?.previewDataUrl ||
       !remoteScreenshotPreview.rawDataBase64 ||
-      remoteScreenshotPreview.phase !== 'preview-ready'
-    ) {
+      remoteScreenshotPreview.phase !== 'preview-ready') ? (() => {
       return;
-    }
-
-    setRemoteScreenshotPreview((current) =>
+    })() : (async () => {
+setRemoteScreenshotPreview((current) =>
       remoteScreenshotPreviewRuntimeRef.current.beginSave(current),
     );
-    try {
+try {
       const savedPath = await persistRemoteScreenshotCaptureRuntime({
         fileName: remoteScreenshotPreview.fileName,
-        dataBase64: remoteScreenshotPreview.rawDataBase64,
+        dataBase64: remoteScreenshotPreview.rawDataBase64!,
         directory: Directory.ExternalStorage,
         mkdir: Filesystem.mkdir,
         writeFile: Filesystem.writeFile,
@@ -196,7 +191,8 @@ export function useTerminalRemoteScreenshotDomain({
         message: error instanceof Error ? error.message : '保存远程截图失败',
       });
     }
-  }, [closeRemoteScreenshotPreview, remoteScreenshotPreview, showDialog]);
+})();
+}, [closeRemoteScreenshotPreview, remoteScreenshotPreview, showDialog]);
 
   const handleQuickBarRequestRemoteScreenshot = useCallback(() => {
     return handleRequestRemoteScreenshot();

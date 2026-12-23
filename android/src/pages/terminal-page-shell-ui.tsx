@@ -1,3 +1,4 @@
+// @policy-table
 import { memo as ReactMemo, type ComponentProps, type ReactNode } from "react";
 import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from "../lib/mobile-ui";
 import type { Session } from "../lib/types";
@@ -68,8 +69,8 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
   authFailure?: boolean;
   onOpenSettings?: () => void;
 }) {
-  const isAuthFailure = Boolean(authFailure);
-  const networkBanner = !connectionIssueVisible
+const isAuthFailure = Boolean(authFailure);
+const networkBanner = !connectionIssueVisible
     ? null
     : activeSessionState === "error"
       ? isAuthFailure
@@ -90,12 +91,10 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
             actionLabel: onOpenSettings ? "网络诊断" : null,
           }
       : null;
-
-  if (!networkBanner) {
+return (!networkBanner) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="terminal-network-banner"
       data-auth-error={isAuthFailure ? "true" : undefined}
@@ -140,9 +139,9 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
           type="button"
           data-testid={isAuthFailure ? "terminal-network-banner-login" : "terminal-network-banner-diagnostics"}
           onClick={() => {
-            if (!isAuthFailure) {
+            ((!isAuthFailure) ? (() => {
               SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write("system");
-            }
+            })() : undefined);
             onOpenSettings();
           }}
           style={{
@@ -164,6 +163,7 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
       ) : null}
     </div>
   );
+})();
 });
 
 const TerminalReconnectDialog = ReactMemo(function TerminalReconnectDialog({

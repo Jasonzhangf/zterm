@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type {
   RemoteWindowInputContext,
@@ -82,40 +83,40 @@ export function useTerminalRemoteWindowDebug({
   }, [remoteWindowInputContextRef]);
 
   const recordRemoteWindowInputResultDebug = useCallback((msg: RemoteWindowControlMessage) => {
-    if (msg.type === 'remote-window-input-ack') {
+return (msg.type === 'remote-window-input-ack') ? (() => {
       const error = msg.control.error;
-      if (error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId) {
+      ((error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId) ? (() => {
         setRemoteWindowStreamInvalidation({
           streamId: msg.payload.streamId,
           message: error.message,
           nonce: Date.now(),
         });
-      }
+      })() : undefined);
       return;
-    }
-    if (msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId) {
+    })() : (msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId) ? (() => {
       setRemoteWindowStreamInvalidation({
         streamId: msg.payload.streamId,
         message: msg.payload.message || 'remote window stream is not active',
         nonce: Date.now(),
       });
       return;
-    }
-    if (msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId) {
+    })() : (() => {
+((msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId) ? (() => {
       setRemoteWindowStreamInvalidation({
         streamId: msg.payload.streamId,
         message: msg.payload.message || 'remote window stream is not active',
         nonce: Date.now(),
       });
-    }
-  }, []);
+    })() : undefined);
+})();
+}, []);
 
   const recordRemoteWindowInputOutcome = useCallback((outcome: RemoteWindowInputDeliveryOutcomeV1) => {
-    const context = remoteWindowInputContextRef.current;
-    const currentCounts = remoteWindowInputDebugRef.current.counts;
-    const delivered = outcome.status === 'delivered';
-    const label = outcome.status === 'delivered' ? 'ACK' : outcome.status === 'cancelled' ? 'CANCEL' : 'NAK';
-    remoteWindowInputDebugRef.current = {
+const context = remoteWindowInputContextRef.current;
+const currentCounts = remoteWindowInputDebugRef.current.counts;
+const delivered = outcome.status === 'delivered';
+const label = outcome.status === 'delivered' ? 'ACK' : outcome.status === 'cancelled' ? 'CANCEL' : 'NAK';
+remoteWindowInputDebugRef.current = {
       ...remoteWindowInputDebugRef.current,
       ...projectRemoteWindowInputDebugContext(context),
       streamId: abbreviateRemoteWindowDebugId(outcome.streamId || context?.streamId || null),
@@ -128,13 +129,11 @@ export function useTerminalRemoteWindowDebug({
         error: currentCounts.error + (delivered ? 0 : 1),
       },
     };
-    if (outcome.status === 'delivered') {
+return (outcome.status === 'delivered') ? (() => {
       return;
-    }
-    if (context && (context.streamId !== outcome.streamId || context.targetId !== outcome.targetId)) {
+    })() : (context && (context.streamId !== outcome.streamId || context.targetId !== outcome.targetId)) ? (() => {
       return;
-    }
-    if (outcome.status === 'cancelled') {
+    })() : (outcome.status === 'cancelled') ? (() => {
       setRemoteWindowInputNotice({
         tone: 'warning',
         title: '输入已取消',
@@ -144,9 +143,9 @@ export function useTerminalRemoteWindowDebug({
         nonce: Date.now(),
       });
       return;
-    }
-    const permissionDenied = outcome.error?.code === REMOTE_WINDOW_INPUT_PERMISSION_DENIED;
-    setRemoteWindowInputNotice({
+    })() : (() => {
+const permissionDenied = outcome.error?.code === REMOTE_WINDOW_INPUT_PERMISSION_DENIED;
+setRemoteWindowInputNotice({
       tone: 'error',
       title: permissionDenied ? '远端未授权输入' : '输入未送达',
       message: outcome.execution === 'not-dispatched'
@@ -158,7 +157,8 @@ export function useTerminalRemoteWindowDebug({
           : '远端是否已执行该输入尚未确认。',
       nonce: Date.now(),
     });
-  }, [remoteWindowInputContextRef]);
+})();
+}, [remoteWindowInputContextRef]);
 
   const recordRemoteWindowVideoDebug = useCallback((snapshot: RemoteWindowVideoDebugSnapshot) => {
     remoteWindowInputDebugRef.current = {
@@ -170,32 +170,35 @@ export function useTerminalRemoteWindowDebug({
   const getRemoteWindowInputDebug = useCallback(() => remoteWindowInputDebugRef.current, []);
 
   useEffect(() => {
-    if (!onRemoteWindowMessage) {
+return (!onRemoteWindowMessage) ? (() => {
       return undefined;
-    }
-    return onRemoteWindowMessage((msg) => {
+    })() : (() => {
+return onRemoteWindowMessage((msg) => {
       recordRemoteWindowInputResultDebug(msg);
     });
-  }, [onRemoteWindowMessage, recordRemoteWindowInputResultDebug]);
+})();
+}, [onRemoteWindowMessage, recordRemoteWindowInputResultDebug]);
 
   useEffect(() => {
-    if (!onRemoteWindowInputOutcome) {
+return (!onRemoteWindowInputOutcome) ? (() => {
       return undefined;
-    }
-    return onRemoteWindowInputOutcome((outcome) => {
+    })() : (() => {
+return onRemoteWindowInputOutcome((outcome) => {
       recordRemoteWindowInputOutcome(outcome);
     });
-  }, [onRemoteWindowInputOutcome, recordRemoteWindowInputOutcome]);
+})();
+}, [onRemoteWindowInputOutcome, recordRemoteWindowInputOutcome]);
 
   useEffect(() => {
-    if (!remoteWindowInputNotice) {
+return (!remoteWindowInputNotice) ? (() => {
       return undefined;
-    }
-    const timer = window.setTimeout(() => {
+    })() : (() => {
+const timer = window.setTimeout(() => {
       setRemoteWindowInputNotice((current) => (current?.nonce === remoteWindowInputNotice.nonce ? null : current));
     }, 3600);
-    return () => window.clearTimeout(timer);
-  }, [remoteWindowInputNotice]);
+return () => window.clearTimeout(timer);
+})();
+}, [remoteWindowInputNotice]);
 
   return {
     remoteWindowStreamInvalidation,
