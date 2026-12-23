@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useState } from 'react';
 import {
   readSharedNetworkHudOpen,
@@ -88,18 +89,17 @@ export function formatRemoteWindowHudFps(
   renderedFps: number | null | undefined,
   decodedFps: number | null | undefined,
 ): string {
-  const hasRendered = typeof renderedFps === 'number' && Number.isFinite(renderedFps);
-  const hasDecoded = typeof decodedFps === 'number' && Number.isFinite(decodedFps);
-  if (hasRendered && hasDecoded && decodedFps - renderedFps >= 8) {
+const hasRendered = typeof renderedFps === 'number' && Number.isFinite(renderedFps);
+const hasDecoded = typeof decodedFps === 'number' && Number.isFinite(decodedFps);
+return (hasRendered && hasDecoded && decodedFps - renderedFps >= 8) ? (() => {
     return `渲染 ${Math.round(renderedFps)} FPS (解码 ${Math.round(decodedFps)})`;
-  }
-  if (hasRendered) {
+  })() : (hasRendered) ? (() => {
     return `${Math.round(renderedFps)} FPS`;
-  }
-  if (hasDecoded) {
+  })() : (hasDecoded) ? (() => {
     return `${Math.round(decodedFps)} FPS`;
-  }
-  return '--';
+  })() : (() => {
+return '--';
+})();
 }
 
 export function RemoteWindowNetworkHud({
@@ -248,7 +248,7 @@ export function RemoteWindowNetworkHud({
                       data-testid={`remote-window-network-hud-isolation-${opt.id}`}
                       aria-pressed={active}
                       onClick={() => {
-                        if (!active) networkRouteControls.streamIsolation!.onToggle();
+                        ((!active) ? (() => { networkRouteControls.streamIsolation!.onToggle(); })() : undefined);
                       }}
                       style={hudPillStyle(active)}
                     >

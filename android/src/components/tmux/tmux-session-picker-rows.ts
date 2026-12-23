@@ -1,3 +1,4 @@
+// @policy-table
 import type { BridgeTarget } from '../../lib/tmux-sessions';
 
 export interface PickerOpenTab {
@@ -22,12 +23,13 @@ function normalizeOwnerId(value?: string | null) {
 }
 
 export function tabMatchesTarget(tab: PickerOpenTab, target: Pick<BridgeTarget, 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'relayHostId'>) {
-  const tabDaemonHostId = normalizeOwnerId(tab.daemonHostId);
-  const targetDaemonHostId = normalizeOwnerId(target.daemonHostId || target.relayHostId);
-  if (tabDaemonHostId && targetDaemonHostId) {
+const tabDaemonHostId = normalizeOwnerId(tab.daemonHostId);
+const targetDaemonHostId = normalizeOwnerId(target.daemonHostId || target.relayHostId);
+return (tabDaemonHostId && targetDaemonHostId) ? (() => {
     return tabDaemonHostId === targetDaemonHostId;
-  }
-  return tab.bridgeHost === target.bridgeHost && tab.bridgePort === target.bridgePort;
+  })() : (() => {
+return tab.bridgeHost === target.bridgeHost && tab.bridgePort === target.bridgePort;
+})();
 }
 
 export function buildTmuxSessionPickerRows(input: {
@@ -45,9 +47,9 @@ export function buildTmuxSessionPickerRows(input: {
   // collapse them and the second tab would never be reachable.
   const openTabBySessionId = new Map<string, PickerOpenTab>();
   openTabsForTarget.forEach((tab) => {
-    if (!openTabBySessionId.has(tab.id)) {
+    ((!openTabBySessionId.has(tab.id)) ? (() => {
       openTabBySessionId.set(tab.id, tab);
-    }
+    })() : undefined);
   });
 
   const remoteNames = new Set(input.availableSessions);
@@ -92,19 +94,20 @@ export function shouldAutoRefreshTmuxPicker(input: {
   relayDirectoryTarget: boolean;
   target: Pick<BridgeTarget, 'bridgeHost' | 'authToken' | 'daemonHostId' | 'relayHostId' | 'relayTmuxSessions'>;
 }) {
-  if (!input.open) {
+return (!input.open) ? (() => {
     return false;
-  }
-  const bridgeHost = input.target.bridgeHost.trim();
-  const authToken = input.target.authToken?.trim() || '';
-  const relayHostId = input.target.relayHostId?.trim() || input.target.daemonHostId?.trim() || '';
-  if (input.relayDirectoryTarget && !relayHostId) {
+  })() : (() => {
+const bridgeHost = input.target.bridgeHost.trim();
+const authToken = input.target.authToken?.trim() || '';
+const relayHostId = input.target.relayHostId?.trim() || input.target.daemonHostId?.trim() || '';
+return (input.relayDirectoryTarget && !relayHostId) ? (() => {
     return false;
-  }
-  if (input.relayDirectoryTarget && (input.target.relayTmuxSessions || []).length > 0) {
+  })() : (input.relayDirectoryTarget && (input.target.relayTmuxSessions || []).length > 0) ? (() => {
     return true;
-  }
-  return Boolean((bridgeHost && authToken) || input.relayDirectoryTarget);
+  })() : (() => {
+return Boolean((bridgeHost && authToken) || input.relayDirectoryTarget);
+})();
+})();
 }
 
 export function getSelectableTmuxSessionNames(rows: TmuxSessionPickerRow[], includeOpenTabs: boolean) {

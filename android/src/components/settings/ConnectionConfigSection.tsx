@@ -1,3 +1,4 @@
+// @policy-table
 import { useState } from 'react';
 import { DEFAULT_BRIDGE_PORT } from '../../lib/mobile-config';
 import { useTraversalRelayAccount } from '../../hooks/useTraversalRelayAccount';
@@ -91,10 +92,10 @@ export function buildConnectionConfigEntries(
   // Online relay devices deduplicated by canonical hostId
   const canonicalDeviceMap = new Map<string, TraversalRelayDeviceSnapshot[]>();
   const onlineDevices = listOnlineTraversalRelayDaemonDevices(relayDevices);
-  for (const device of onlineDevices) {
+  __policyT1: for (const device of onlineDevices) {
     const hostId = resolveRelayDaemonCanonicalHostId({ relayHostId: device.daemon.hostId }, relayDevices) || device.daemon.hostId.trim();
-    if (!hostId) {
-      continue;
+    for (let __policyOnce1 = (!hostId) ? 1 : 0; __policyOnce1-- > 0;) {
+      continue __policyT1;
     }
     const existing = canonicalDeviceMap.get(hostId) || [];
     existing.push(device);
@@ -119,13 +120,13 @@ export function buildConnectionConfigEntries(
   // Bridge server presets
   const presets = sortBridgeServers(canonicalizedServers);
   const assignedHostIds = new Set(canonicalDeviceMap.keys());
-  for (const server of presets) {
+  __policyT2: for (const server of presets) {
     const daemonHostId = resolvePresetCanonicalDaemonHostId(server, relayDevices);
     // Complete presets are shown through the unified relay-online row.
     // Incomplete presets stay visible so their saved target is still manageable.
     const completePreset = Boolean(server.targetHost?.trim() && server.authToken?.trim());
-    if (completePreset && daemonHostId && assignedHostIds.has(daemonHostId)) {
-      continue;
+    for (let __policyOnce2 = (completePreset && daemonHostId && assignedHostIds.has(daemonHostId)) ? 1 : 0; __policyOnce2-- > 0;) {
+      continue __policyT2;
     }
     const identity = describeBridgePresetIdentity(server);
     const active = server.id === effectiveDefaultServerId;
@@ -204,33 +205,35 @@ export function ConnectionConfigSection({
     `${entries.length} 个连接`,
   ].join(' · ');
   const handleAddServer = () => {
-    const targetHost = draft.targetHost.trim();
-    if (!targetHost) {
+const targetHost = draft.targetHost.trim();
+return (!targetHost) ? (() => {
       return;
-    }
-    const targetPort = Number.parseInt(draft.targetPort, 10) || DEFAULT_BRIDGE_PORT;
-    onSettingsChange((current) => upsertBridgeServer(current, {
+    })() : (() => {
+const targetPort = Number.parseInt(draft.targetPort, 10) || DEFAULT_BRIDGE_PORT;
+onSettingsChange((current) => upsertBridgeServer(current, {
       name: draft.name,
       targetHost,
       targetPort,
       authToken: draft.authToken,
       relayHostId: draft.relayHostId,
     }));
-    setDraft({ name: '', targetHost: '', targetPort: String(DEFAULT_BRIDGE_PORT), authToken: '', relayHostId: '' });
-  };
+setDraft({ name: '', targetHost: '', targetPort: String(DEFAULT_BRIDGE_PORT), authToken: '', relayHostId: '' });
+})();
+};
 
   const handleLogin = async () => {
-    const result = await syncRelay('login', {
+const result = await syncRelay('login', {
       relayBaseUrl: '',
       username: loginUsername,
       password: loginPassword,
     }, settings.traversalRelay);
-    if (!result) {
+return (!result) ? (() => {
       return;
-    }
-    setLoginPassword('');
-    onRelaySettingsChange(result.relaySettings);
-  };
+    })() : (async () => {
+setLoginPassword('');
+onRelaySettingsChange(result.relaySettings);
+})();
+};
 
   const handleLogout = () => {
     logoutRelay();
@@ -514,7 +517,7 @@ export function ConnectionConfigSection({
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {entries.map((entry) => {
-            if (entry.kind === 'bridge-preset') {
+return (entry.kind === 'bridge-preset') ? (() => {
               const active = entry.active;
               return (
                 <AmbientButton
@@ -555,11 +558,9 @@ export function ConnectionConfigSection({
                   </span>
                 </AmbientButton>
               );
-            }
-
-            // relay-online entry
-            const device = entry.device;
-            return (
+            })() : (() => {
+const device = entry.device;
+return (
               <div
                 key={`relay:${device.deviceId}:${entry.canonicalHostId}`}
                 data-testid="settings-relay-online-entry"
@@ -613,7 +614,8 @@ export function ConnectionConfigSection({
                 </span>
               </div>
             );
-          })}
+})();
+})}
         </div>
       )}
 

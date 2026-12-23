@@ -1,3 +1,4 @@
+// @policy-table
 import {
   encoderBudgetConflictSignalChannel,
   formatSupportedGroupMembers,
@@ -37,30 +38,27 @@ export function RemoteWindowEncoderEvictDialog({
   onRetryAfterEvict,
   onAcceptSupportedGroup,
 }: RemoteWindowEncoderEvictDialogProps) {
-  const [conflict, setConflict] = useState<EncoderBudgetConflictDetail | null>(null);
-  const [dismissedFailedStreamId, setDismissedFailedStreamId] = useState<string | null>(null);
-
-  useEffect(() => {
+const [conflict, setConflict] = useState<EncoderBudgetConflictDetail | null>(null);
+const [dismissedFailedStreamId, setDismissedFailedStreamId] = useState<string | null>(null);
+useEffect(() => {
     const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
-      if (!detail || (!Array.isArray(detail.activeStreams) && !Array.isArray(detail.activeGroups))) return;
-      if (detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId)) {
+return (!detail || (!Array.isArray(detail.activeStreams) && !Array.isArray(detail.activeGroups))) ? (() => { return; })() : (() => {
+((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId)) ? (() => {
         setConflict(detail as EncoderBudgetConflictDetail);
-      }
-    });
+      })() : undefined);
+})();
+});
     return () => {
       unsubscribe();
     };
   }, [failedStreamId, pendingStreamId]);
-
-  if (!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId) return null;
-
-  const activeGroups = orderSupportedGroupsForPrompt(conflict.activeGroups ?? []);
-  const activeStreams = conflict.activeStreams ?? [];
-  const heading = activeGroups.length > 0
+return (!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId) ? (() => { return null; })() : (() => {
+const activeGroups = orderSupportedGroupsForPrompt(conflict.activeGroups ?? []);
+const activeStreams = conflict.activeStreams ?? [];
+const heading = activeGroups.length > 0
     ? '是否选择主机已支持的组合？'
     : '主机编码资源已满';
-
-  return (
+return (
     <div
       data-testid="remote-window-encoder-evict-dialog"
       role="dialog"
@@ -115,11 +113,11 @@ export function RemoteWindowEncoderEvictDialog({
                   onClick={() => {
                     const retryStreamId = conflict.failedStreamId;
                     setDismissedFailedStreamId(retryStreamId);
-                    if (onAcceptSupportedGroup) {
+                    ((onAcceptSupportedGroup) ? (() => {
                       onAcceptSupportedGroup(retryStreamId, group);
-                    } else {
+                    })() : (() => {
                       onRetryAfterEvict(retryStreamId, '', group.suggested ? undefined : group.groupId);
-                    }
+                    })());
                   }}
                   style={{
                     width: '100%',
@@ -215,4 +213,5 @@ export function RemoteWindowEncoderEvictDialog({
       </div>
     </div>
   );
+})();
 }

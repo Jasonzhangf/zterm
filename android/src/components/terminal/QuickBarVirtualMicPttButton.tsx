@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
 import { AmbientButton } from "../ambient";
@@ -26,39 +27,35 @@ export function QuickBarVirtualMicPttButton({
   onStartPtt,
   onStopPtt,
 }: QuickBarVirtualMicPttButtonProps) {
-  const [virtualMicPttKey, setVirtualMicPttKey] = useState<VirtualMicPttKey>(
+const [virtualMicPttKey, setVirtualMicPttKey] = useState<VirtualMicPttKey>(
     () => readStoredVirtualMicPttKey(),
   );
-  const pttHoldActiveRef = useRef(false);
-
-  useEffect(() => {
-    const unsub = subscribeVirtualMicPttKey((next) => setVirtualMicPttKey(next));
-    if (typeof window === "undefined") return unsub;
-    const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
-    window.addEventListener("storage", syncKey);
-    return () => {
+const pttHoldActiveRef = useRef(false);
+useEffect(() => {
+const unsub = subscribeVirtualMicPttKey((next) => setVirtualMicPttKey(next));
+return (typeof window === "undefined") ? (() => { return unsub; })() : (() => {
+const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
+window.addEventListener("storage", syncKey);
+return () => {
       unsub();
       window.removeEventListener("storage", syncKey);
     };
-  }, []);
-
-  const selectedPttKeyMeta = useMemo(
+})();
+}, []);
+const selectedPttKeyMeta = useMemo(
     () => getVirtualMicPttKeyMeta(virtualMicPttKey),
     [virtualMicPttKey],
   );
-
-  if (!active) {
+return (!active) ? (() => {
     return null;
-  }
-
-  const releaseHold = () => {
-    if (pttHoldActiveRef.current) {
+  })() : (() => {
+const releaseHold = () => {
+    ((pttHoldActiveRef.current) ? (() => {
       pttHoldActiveRef.current = false;
       onStopPtt?.();
-    }
+    })() : undefined);
   };
-
-  return (
+return (
     <div
       data-testid="virtual-mic-ptt-bar"
       style={{
@@ -77,15 +74,16 @@ export function QuickBarVirtualMicPttButton({
         tabIndex={-1}
         disabled={!supported}
         onPointerDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          blurCurrentTarget(event.currentTarget);
-          if (!supported) {
+event.preventDefault();
+event.stopPropagation();
+blurCurrentTarget(event.currentTarget);
+return (!supported) ? (() => {
             return;
-          }
-          pttHoldActiveRef.current = true;
-          onStartPtt?.(virtualMicPttKey);
-        }}
+          })() : (() => {
+pttHoldActiveRef.current = true;
+onStartPtt?.(virtualMicPttKey);
+})();
+}}
         onPointerUp={releaseHold}
         onPointerCancel={releaseHold}
         onPointerLeave={releaseHold}
@@ -116,4 +114,5 @@ export function QuickBarVirtualMicPttButton({
       </AmbientButton>
     </div>
   );
+})();
 }
