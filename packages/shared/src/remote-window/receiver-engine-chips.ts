@@ -98,7 +98,7 @@ export function foldReceiverStatsDeltas(
 // 2. Decode-stall recovery policy
 // ---------------------------------------------------------------------------
 
-export type ReceiverDecodeEvidence = 'decode-progress' | 'decode-unknown' | 'decode-idle' | 'decode-stalled';
+export type ReceiverDecodeEvidence = 'decode-progress' | 'decode-unknown' | 'decode-idle' | 'decode-stalled' | 'input-no-frame';
 export type ReceiverDecodeRecoveryAction = 'reset' | 'observe' | 'request-keyframe' | 'escalate';
 
 export interface ReceiverDecodeStallPolicyRow {
@@ -118,6 +118,10 @@ export const RECEIVER_DECODE_STALL_POLICY_TABLE: readonly ReceiverDecodeStallPol
   { id: 'decode-progress-resets', evidence: 'decode-progress', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
   { id: 'decode-unknown-resets', evidence: 'decode-unknown', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
   { id: 'decode-idle-static-vfr', evidence: 'decode-idle', alreadyEscalated: null, minStalledTicks: 0, minStallDurationMs: 0, action: 'reset', mediaStalled: false },
+  { id: 'input-no-frame-after-escalation-observes', evidence: 'input-no-frame', alreadyEscalated: true, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: true },
+  { id: 'input-no-frame-confirmed-escalates', evidence: 'input-no-frame', alreadyEscalated: false, minStalledTicks: 5, minStallDurationMs: 8_000, action: 'escalate', mediaStalled: true },
+  { id: 'input-no-frame-repeated-requests-keyframe', evidence: 'input-no-frame', alreadyEscalated: false, minStalledTicks: 2, minStallDurationMs: 2_500, action: 'request-keyframe', mediaStalled: true },
+  { id: 'input-no-frame-first-tick-observes', evidence: 'input-no-frame', alreadyEscalated: false, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: false },
   { id: 'stall-after-escalation-observes', evidence: 'decode-stalled', alreadyEscalated: true, minStalledTicks: 1, minStallDurationMs: 0, action: 'observe', mediaStalled: true },
   { id: 'stall-confirmed-escalates', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 6, minStallDurationMs: 10_000, action: 'escalate', mediaStalled: true },
   { id: 'stall-repeated-requests-keyframe', evidence: 'decode-stalled', alreadyEscalated: false, minStalledTicks: 2, minStallDurationMs: 0, action: 'request-keyframe', mediaStalled: true },
@@ -128,12 +132,14 @@ export interface ReceiverDecodeStallMemory {
   readonly stalledTicks: number;
   readonly stallStartedAtMs: number | null;
   readonly escalated: boolean;
+  readonly lastDecodeProgressAtMs?: number | null;
 }
 
 export const INITIAL_RECEIVER_DECODE_STALL_MEMORY: ReceiverDecodeStallMemory = Object.freeze({
   stalledTicks: 0,
   stallStartedAtMs: null,
   escalated: false,
+  lastDecodeProgressAtMs: null,
 });
 
 export interface ReceiverStatsTickInput {
@@ -145,6 +151,8 @@ export interface ReceiverStatsTickInput {
   readonly armed: boolean;
   /** true when the receiving track has ended (frames-received evidence ignored). */
   readonly trackEnded: boolean;
+  /** Timestamp of the most recent reliable user input sent to the host. */
+  readonly lastInputAtMs?: number | null;
 }
 
 export interface ReceiverStatsTickOutput {

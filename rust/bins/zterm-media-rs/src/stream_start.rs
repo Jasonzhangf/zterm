@@ -5193,6 +5193,231 @@ pub(crate) async fn handle_start_v2(
     );
 }
 
+async fn abort_failed_encoder_subscribers(
+    encoder_key: EncoderKey,
+    old_cap: Option<Arc<CaptureVtSession>>,
+    reason: &str,
+    state: &Arc<AppState>,
+) {
+    {
+        let mut encoders = state.shared_encoders.lock().await;
+        let matches = match (&old_cap, encoders.get(&encoder_key)) {
+            (Some(old), Some(cur)) => Arc::ptr_eq(old, cur),
+            (None, Some(_)) => false,
+            _ => false,
+        };
+        if matches {
+            encoders.remove(&encoder_key);
+        }
+    }
+    if let Some(cap) = old_cap {
+        crate::encoder_pool::drop_captures_blocking(vec![cap]).await;
+    }
+    state.encoder_recovery_state.lock().await.remove(&encoder_key);
+    let removed_subs: Vec<(String, crate::encoder_pool::ActiveStreamOwner)> = {
+        let mut guard = state.active_streams.lock().await;
+        let keys: Vec<String> = guard
+            .iter()
+            .filter(|(_, a)| a.encoder_key == encoder_key)
+            .map(|(sid, _)| sid.clone())
+            .collect();
+        keys.into_iter()
+            .filter_map(|sid| guard.remove(&sid).map(|owner| (sid, owner)))
+            .collect()
+    };
+    for (sid, owner) in removed_subs {
+        let _ = owner.out_tx.send(json!({
+            "type": "remote-window-error",
+            "payload": {
+                "streamId": sid,
+                "code": "remote_window_capture_stopped",
+                "message": format!("capture recovery failed: {reason}"),
+            }
+        }));
+        release_stream_owner(owner, state).await;
+    }
+}
+
+pub(crate) async fn recover_shared_encoder_in_place(
+    encoder_key: EncoderKey,
+    reason: &'static str,
+    state: &Arc<AppState>,
+) {
+    let Some(old_cap) = state.shared_encoders.lock().await.get(&encoder_key).cloned() else {
+        return;
+    };
+    let has_active_subscribers = {
+        let guard = state.active_streams.lock().await;
+        guard.values().any(|a| a.encoder_key == encoder_key)
+    };
+    let source_stopped = old_cap.is_source_stopped();
+    let encoder_wedged = old_cap.is_encoder_wedged();
+    let now_ms = crate::encoder_pool::current_epoch_ms();
+    let (action, attempts_now) = {
+        let mut trackers = state.encoder_recovery_state.lock().await;
+        let entry = trackers.entry(encoder_key).or_default();
+        let decayed = crate::encoder_recovery_policy::next_attempts_in_window(
+            entry.attempts_in_window,
+            entry.last_attempt_ms,
+            now_ms,
+            crate::encoder_recovery_policy::ENCODER_RECOVERY_WINDOW_MS,
+        );
+        entry.attempts_in_window = decayed;
+        let input = crate::encoder_recovery_policy::EncoderRecoveryInput {
+            has_active_subscribers,
+            source_stopped,
+            encoder_wedged,
+            recovery_in_flight: entry.in_flight,
+            attempts_in_window: entry.attempts_in_window,
+            ms_since_last_attempt: now_ms.saturating_sub(entry.last_attempt_ms),
+        };
+        let decision = crate::encoder_recovery_policy::decide_encoder_recovery(input);
+        if decision == crate::encoder_recovery_policy::EncoderRecoveryAction::RebuildAndSwapInPlace {
+            entry.in_flight = true;
+            entry.attempts_in_window = entry.attempts_in_window.saturating_add(1);
+            entry.last_attempt_ms = now_ms;
+        }
+        (decision, entry.attempts_in_window)
+    };
+    match action {
+        crate::encoder_recovery_policy::EncoderRecoveryAction::Noop
+        | crate::encoder_recovery_policy::EncoderRecoveryAction::DeferCooldown => {
+            return;
+        }
+        crate::encoder_recovery_policy::EncoderRecoveryAction::AbortAndNotifyError => {
+            tracing::error!(
+                ?encoder_key,
+                reason,
+                attempts_now,
+                "aborting encoder recovery after exhausting retry window; notifying subscribers"
+            );
+            abort_failed_encoder_subscribers(encoder_key, Some(old_cap), reason, state).await;
+            return;
+        }
+        crate::encoder_recovery_policy::EncoderRecoveryAction::RebuildAndSwapInPlace => {}
+    }
+
+    tracing::warn!(
+        ?encoder_key,
+        reason,
+        source_stopped,
+        encoder_wedged,
+        attempts_now,
+        "attempting in-place hardware encoder recovery"
+    );
+
+    let cfg = old_cap.start_config();
+    let budget = old_cap.dimensions();
+    let tiles = old_cap.tiles();
+    let start_res = tokio::task::spawn_blocking(move || {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        let started = CaptureVtSession::start_with_tiles(cfg, budget, &tiles);
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let started = CaptureVtSession::start(cfg);
+        let (cap, _default_slot) = started?;
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            let timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
+            cap.wait_for_startup(timeout_ms)?;
+        }
+        Ok::<CaptureVtSession, anyhow::Error>(cap)
+    })
+    .await;
+
+    let new_cap = match start_res {
+        Ok(Ok(cap)) => Arc::new(cap),
+        Ok(Err(err)) => {
+            tracing::error!(?encoder_key, reason, attempts_now, error = %err, "in-place encoder recovery start failed");
+            {
+                let mut trackers = state.encoder_recovery_state.lock().await;
+                if let Some(entry) = trackers.get_mut(&encoder_key) {
+                    entry.in_flight = false;
+                }
+            }
+            if attempts_now >= crate::encoder_recovery_policy::ENCODER_RECOVERY_MAX_ATTEMPTS {
+                abort_failed_encoder_subscribers(encoder_key, Some(old_cap), reason, state).await;
+            }
+            return;
+        }
+        Err(join_err) => {
+            tracing::error!(?encoder_key, reason, attempts_now, error = %join_err, "in-place encoder recovery task panicked");
+            {
+                let mut trackers = state.encoder_recovery_state.lock().await;
+                if let Some(entry) = trackers.get_mut(&encoder_key) {
+                    entry.in_flight = false;
+                }
+            }
+            return;
+        }
+    };
+
+    let subs: Vec<(String, Arc<WebRtcStreamSession>)> = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .iter()
+            .filter(|(_, a)| a.encoder_key == encoder_key)
+            .map(|(sid, a)| (sid.clone(), Arc::clone(&a.webrtc)))
+            .collect()
+    };
+    if subs.is_empty() {
+        crate::encoder_pool::drop_captures_blocking(vec![new_cap]).await;
+        let mut trackers = state.encoder_recovery_state.lock().await;
+        if let Some(entry) = trackers.get_mut(&encoder_key) {
+            entry.in_flight = false;
+        }
+        return;
+    }
+
+    let replaced = {
+        let mut encoders = state.shared_encoders.lock().await;
+        match encoders.get(&encoder_key) {
+            Some(cur) if Arc::ptr_eq(cur, &old_cap) => {
+                encoders.insert(encoder_key, Arc::clone(&new_cap));
+                true
+            }
+            None => {
+                encoders.insert(encoder_key, Arc::clone(&new_cap));
+                true
+            }
+            _ => false,
+        }
+    };
+    if !replaced {
+        crate::encoder_pool::drop_captures_blocking(vec![new_cap]).await;
+        let mut trackers = state.encoder_recovery_state.lock().await;
+        if let Some(entry) = trackers.get_mut(&encoder_key) {
+            entry.in_flight = false;
+        }
+        return;
+    }
+
+    for (_, webrtc) in &subs {
+        let slot = new_cap.subscribe();
+        webrtc.swap_shared_group_capture(Arc::clone(&new_cap), slot).await;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut guard = state.active_streams.lock().await;
+        for active in guard.values_mut().filter(|a| a.encoder_key == encoder_key) {
+            active.source_slot = new_cap.source_slot();
+        }
+    }
+    crate::encoder_pool::drop_captures_blocking(vec![old_cap]).await;
+    reconcile_shared_encoder(encoder_key, state).await;
+    {
+        let mut trackers = state.encoder_recovery_state.lock().await;
+        if let Some(entry) = trackers.get_mut(&encoder_key) {
+            entry.in_flight = false;
+        }
+    }
+    tracing::info!(
+        ?encoder_key,
+        reason,
+        subs = subs.len(),
+        "recovered shared hardware encoder in place"
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_webrtc_event_loop(
     conn_id: u64,
@@ -5275,9 +5500,77 @@ fn spawn_webrtc_event_loop(
             }
         }
     });
+    let wd_state = Arc::clone(&state_clone);
+    let wd_stream_id = stream_id.clone();
+    tokio::spawn(async move {
+        let interval = std::time::Duration::from_secs(5);
+        loop {
+            tokio::time::sleep(interval).await;
+            let current_key = {
+                let guard = wd_state.active_streams.lock().await;
+                guard
+                    .get(&wd_stream_id)
+                    .filter(|a| a.epoch == epoch)
+                    .map(|a| a.encoder_key)
+            };
+            let Some(current_key) = current_key else {
+                break;
+            };
+            let needs_recovery = {
+                let encoders = wd_state.shared_encoders.lock().await;
+                encoders
+                    .get(&current_key)
+                    .is_some_and(|cap| cap.is_source_stopped() || cap.is_encoder_wedged())
+            };
+            if needs_recovery {
+                recover_shared_encoder_in_place(current_key, "watchdog_encoder_wedged", &wd_state).await;
+            }
+        }
+    });
     tokio::spawn(async move {
         while let Some(ev) = ev_rx.recv().await {
             match ev {
+                WebRtcEvent::SourceStopped => {
+                    let current_key = {
+                        let guard = state_clone.active_streams.lock().await;
+                        guard
+                            .get(&stream_id)
+                            .filter(|a| a.epoch == epoch)
+                            .map(|a| a.encoder_key)
+                    }
+                    .unwrap_or(encoder_key);
+                    let rec_state = Arc::clone(&state_clone);
+                    tokio::spawn(async move {
+                        recover_shared_encoder_in_place(current_key, "scstream_source_stopped", &rec_state).await;
+                    });
+                }
+                WebRtcEvent::WriteSampleTimedOut { consecutive_timeouts } => {
+                    tracing::warn!(
+                        stream_id = %stream_id,
+                        consecutive_timeouts,
+                        "releasing wedged subscriber after repeated write_sample timeouts"
+                    );
+                    let removed = {
+                        let mut guard = state_clone.active_streams.lock().await;
+                        if guard.get(&stream_id).is_some_and(|a| a.epoch == epoch) {
+                            guard.remove(&stream_id)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(removed) = removed {
+                        let _ = removed.out_tx.send(json!({
+                            "type": "remote-window-stream-status",
+                            "payload": {
+                                "streamId": stream_id,
+                                "phase": "stopped",
+                                "message": "write_sample_timeout",
+                            }
+                        }));
+                        release_stream_owner(removed, &state_clone).await;
+                    }
+                    break;
+                }
                 WebRtcEvent::IceCandidate(candidate) => {
                     let msg = RemoteWindowStreamIceCandidatePayload {
                         request_id: None,

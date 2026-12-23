@@ -1852,6 +1852,9 @@ const { streamId, activeTarget, atlasExpanding } = this.snapshot;
 return (!streamId || !activeTarget || atlasExpanding || this.pendingFocusId) ? (() => {
       return;
     })() : (() => {
+((lane === 'reliable') ? (() => {
+      this.statsTracker.recordInput(Date.now());
+    })() : undefined);
 this.inputPacketLane.enqueue(event, lane);
 })();
 }

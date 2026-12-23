@@ -6,6 +6,7 @@
 //! - `ice`            : ICE candidate helper re-exports from `zterm-network`.
 //! - `qos_controller` : thin `Instant` <-> `u64 ms` shell delegating all decisions to `net.qos.tick`.
 //! - `qos_fsm`        : re-export of `zterm_network::qos_fsm`.
+pub mod pump_policy;
 pub mod qos_fsm;
 
 mod h265_payloader;
@@ -50,4 +51,6 @@ pub enum WebRtcEvent {
     DataChannelInput(Bytes),
     AudioPcm { sample_rate: u32, pcm16le: Vec<u8> },
     VirtualMicPcm { sample_rate: u32, pcm_le: Bytes },
+    SourceStopped,
+    WriteSampleTimedOut { consecutive_timeouts: u32 },
 }

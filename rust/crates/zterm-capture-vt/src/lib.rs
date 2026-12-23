@@ -666,6 +666,7 @@ pub fn fit_canvas(budget: (u32, u32), w: f64, h: f64) -> (u32, u32) {
 #[cfg(target_os = "macos")]
 mod macos {
 use super::*;
+use std::sync::atomic::AtomicBool;
 
 use capture_policy_chips::{AtlasQualityColdPolicy, AtlasQualityHotInput, AtlasQualityRule, ATLAS_QUALITY_RULES as ATLAS_QUALITY};
 
@@ -813,6 +814,7 @@ struct CallbackState {
     on_audio: Option<AudioPcmCallback>,
     last_encoded_frame_ms: AtomicU64,
     pending_keyframe_since_ms: AtomicU64,
+    source_stopped: AtomicBool,
 }
 
 extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize, sample_rate: u32) {
@@ -917,6 +919,7 @@ mod frame_buf_ffi_tests {
             on_audio: None,
             last_encoded_frame_ms: AtomicU64::new(0),
             pending_keyframe_since_ms: AtomicU64::new(0),
+            source_stopped: AtomicBool::new(false),
         };
         let payload = b"\x00\x00\x00\x01\x65hello-zero-copy";
         let mut write_ptr: *mut u8 = std::ptr::null_mut();
@@ -984,6 +987,7 @@ extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char, source_s
     }
     let state = unsafe { &*(ctx as *const CallbackState) };
     if source_stopped {
+        state.source_stopped.store(true, Ordering::Release);
         let mut cached = state.last_keyframe.lock().unwrap();
         state.slot.invalidate_source();
         *cached = None;
@@ -999,6 +1003,7 @@ extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char, source_s
 pub struct CaptureVtSession {
     tiles: Vec<[u32; 6]>,
     live_tiles: Mutex<Vec<[u32; 6]>>,
+    start_config: CaptureConfig,
     is_fullscreen_display: bool,
     atlas_budget: Mutex<atlas_budget::AtlasBudget>,
     handle: *mut c_void,
@@ -1096,9 +1101,10 @@ impl CaptureVtSession {
             subscribers,
             last_keyframe: Mutex::new(None),
             last_error: Mutex::new(None),
-            on_audio: cfg.on_audio,
+            on_audio: cfg.on_audio.clone(),
             last_encoded_frame_ms: AtomicU64::new(0),
             pending_keyframe_since_ms: AtomicU64::new(0),
+            source_stopped: AtomicBool::new(false),
         });
         let ctx_ptr = (&*state as *const CallbackState) as *mut c_void;
         let handle = unsafe {
@@ -1139,6 +1145,7 @@ impl CaptureVtSession {
             Self {
                 tiles: tiles.to_vec(),
                 live_tiles: Mutex::new(tiles.to_vec()),
+                start_config: cfg.clone(),
                 is_fullscreen_display: cfg.target_window_id == 0 && tiles.is_empty(),
                 atlas_budget: Mutex::new(atlas_budget::AtlasBudget::new(cfg.bitrate_bps, cfg.fps)),
                 handle,
@@ -1373,6 +1380,28 @@ impl CaptureVtSession {
         is_pending_keyframe_wedged(pending_since, unix_now_ms())
     }
 
+    /// Returns true after ScreenCaptureKit invokes `didStopWithError` with `source_stopped=true`.
+    pub fn is_source_stopped(&self) -> bool {
+        self.state.source_stopped.load(Ordering::Acquire)
+    }
+
+    /// Returns a snapshot of the startup config refreshed with live encoding and crop parameters.
+    pub fn start_config(&self) -> CaptureConfig {
+        let mut cfg = self.start_config.clone();
+        let (bitrate_bps, fps, _scale) = self.applied_encoding();
+        let (crop_x, crop_y, crop_w, crop_h) = *self.crop_rect.lock().unwrap();
+        let (width, height) = self.dimensions();
+        cfg.bitrate_bps = bitrate_bps;
+        cfg.fps = fps;
+        cfg.width = width;
+        cfg.height = height;
+        cfg.crop_x = crop_x;
+        cfg.crop_y = crop_y;
+        cfg.crop_w = crop_w;
+        cfg.crop_h = crop_h;
+        cfg
+    }
+
     pub fn force_keyframe(&self) {
         self.mark_keyframe_requested();
         unsafe {
@@ -1519,6 +1548,7 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
         on_audio: None,
         last_encoded_frame_ms: AtomicU64::new(0),
         pending_keyframe_since_ms: AtomicU64::new(0),
+        source_stopped: AtomicBool::new(false),
     });
     let ctx = (&*state as *const CallbackState) as *mut c_void;
     let frame = [1u8, 2, 3];
@@ -1537,9 +1567,31 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
     let error = std::ffi::CString::new("secondary stopped").unwrap();
     on_error_trampoline(ctx, error.as_ptr(), true);
     deliver();
+    assert!(state.source_stopped.load(Ordering::Acquire));
     assert!(state.last_keyframe.lock().unwrap().is_none());
     assert!(subscriber.take_blocking(|| unreachable!()).is_none());
     assert!(state.slot.while_open(|| panic!("replayed dead capture")).is_none());
+}
+
+#[test]
+fn non_terminal_error_does_not_mark_source_stopped() {
+    let state = Box::new(CallbackState {
+        slot: LatestFrameSlot::new(),
+        subscribers: Arc::new(Mutex::new(Vec::new())),
+        last_keyframe: Mutex::new(None),
+        last_error: Mutex::new(None),
+        on_audio: None,
+        last_encoded_frame_ms: AtomicU64::new(0),
+        pending_keyframe_since_ms: AtomicU64::new(0),
+        source_stopped: AtomicBool::new(false),
+    });
+    let ctx = (&*state as *const CallbackState) as *mut c_void;
+    let warning = std::ffi::CString::new("transient warning").unwrap();
+    on_error_trampoline(ctx, warning.as_ptr(), false);
+    assert!(!state.source_stopped.load(Ordering::Acquire));
+    let fatal = std::ffi::CString::new("stream stopped").unwrap();
+    on_error_trampoline(ctx, fatal.as_ptr(), true);
+    assert!(state.source_stopped.load(Ordering::Acquire));
 }
 
 #[test]
@@ -1554,6 +1606,7 @@ fn nalu_delivery_clears_wedged_pending_keyframe_timestamp() {
         on_audio: None,
         last_encoded_frame_ms: AtomicU64::new(0),
         pending_keyframe_since_ms: AtomicU64::new(now_ms.saturating_sub(6_000)),
+        source_stopped: AtomicBool::new(false),
     });
     assert!(is_pending_keyframe_wedged(
         state.pending_keyframe_since_ms.load(Ordering::Acquire),

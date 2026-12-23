@@ -74,6 +74,8 @@ export function sumReceiverInboundCounters(
 }
 
 export interface ReceiverStatsTracker {
+  /** Records a reliable user input event so post-input silent freezes are detected. */
+  recordInput(nowMs?: number): void;
   /** Folds one stats sample and returns deltas plus the recovery action key. */
   sample(input: { counters: ReceiverRawCounters; nowMs: number; armed: boolean; trackEnded?: boolean }): ReceiverStatsTickOutput;
   /** Drops the baseline (new binding / new stream) and the stall episode. */
@@ -86,7 +88,11 @@ export function createReceiverStatsTracker(
 ): ReceiverStatsTracker {
   let baseline: ReceiverStatsBaseline | null = null;
   let memory: ReceiverDecodeStallMemory = INITIAL_RECEIVER_DECODE_STALL_MEMORY;
+  let lastInputAtMs: number | null = null;
   return {
+    recordInput(nowMs = Date.now()) {
+      lastInputAtMs = nowMs;
+    },
     sample({ counters, nowMs, armed, trackEnded = false }) {
       const output = RECEIVER_STATS_RECOVERY_CHIPS.run(policy, {
         memory,
@@ -95,6 +101,7 @@ export function createReceiverStatsTracker(
         nowMs,
         armed,
         trackEnded,
+        lastInputAtMs,
       });
       baseline = output.baseline;
       memory = output.memory;
@@ -103,6 +110,7 @@ export function createReceiverStatsTracker(
     reset() {
       baseline = null;
       memory = INITIAL_RECEIVER_DECODE_STALL_MEMORY;
+      lastInputAtMs = null;
     },
     get memory() {
       return memory;
