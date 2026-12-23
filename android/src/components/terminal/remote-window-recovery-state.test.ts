@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { reduceRemoteWindowRecoveryDecision } from './remote-window-recovery-state';
+import {
+  decideRemoteWindowReconnectCopy,
+  formatRemoteWindowReconnectUserCopy,
+  reduceRemoteWindowRecoveryDecision,
+} from './remote-window-recovery-state';
 
 describe('reduceRemoteWindowRecoveryDecision', () => {
   it('resets recovery when unlocked or streaming', () => {
@@ -127,5 +131,41 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       phase: 'exhausted',
       delayMs: null,
     });
+  });
+
+  it('keeps reconnect copy silent during the grace window and maps internal statuses to plain copy', () => {
+    expect(decideRemoteWindowReconnectCopy({
+      recovering: true,
+      hasFrozenScene: false,
+      silentRetryActive: false,
+      graceElapsed: false,
+    })).toMatchObject({
+      showReconnectCopy: false,
+      showManualActions: false,
+    });
+    expect(decideRemoteWindowReconnectCopy({
+      recovering: true,
+      hasFrozenScene: true,
+      silentRetryActive: false,
+      graceElapsed: false,
+    })).toMatchObject({
+      holdFrozenBackground: true,
+      showReconnectCopy: false,
+      showManualActions: false,
+    });
+    expect(decideRemoteWindowReconnectCopy({
+      recovering: true,
+      hasFrozenScene: true,
+      silentRetryActive: false,
+      graceElapsed: true,
+    })).toMatchObject({
+      holdFrozenBackground: true,
+      showReconnectCopy: true,
+      showManualActions: true,
+    });
+    expect(formatRemoteWindowReconnectUserCopy('awaiting-first-data', true)).toBe('正在重连…');
+    expect(formatRemoteWindowReconnectUserCopy('awaiting-first-data', false)).toBe('正在连接…');
+    expect(formatRemoteWindowReconnectUserCopy('awaiting-first-frame', true)).toBe('正在重连…');
+    expect(formatRemoteWindowReconnectUserCopy('error', true)).toBe('连接已断开');
   });
 });

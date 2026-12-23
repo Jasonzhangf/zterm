@@ -295,8 +295,8 @@ export function WorkspaceFloatingWindowOverlay({
           borderRadius: 12,
           overflow: 'hidden' as const,
           background: '#0f172a',
-          border: '1px solid rgba(148, 163, 184, 0.35)',
-          boxShadow: '0 18px 42px rgba(0, 0, 0, 0.55)',
+          border: 'none',
+          boxShadow: '0 0 0 1px rgba(148, 163, 184, 0.35), 0 18px 42px rgba(0, 0, 0, 0.55)',
           display: 'flex',
           flexDirection: 'column' as const,
         };

@@ -109,7 +109,7 @@ describe('RemoteWindowVideoContent view owner', () => {
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed={false} hasDecodedFrame={false} />);
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
     expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
-    expect(screen.getByTestId('remote-window-stage-status')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed hasDecodedFrame />);
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('1');
     expect(screen.getByTestId('remote-window-video').style.visibility).toBe('visible');
@@ -120,23 +120,30 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
   });
 
-  it('renders explicit starting, error, and waiting truth', () => {
-    const common = {
-      target,
-      receiverAttached: false,
-      overviewCropVisible: false,
-      videoHasPlayed: false,
-      
-      focusedVideoStyle: null,
-      ...refs,
-      onVideoLifecycle: vi.fn(),
-    };
-    const { rerender } = render(<RemoteWindowVideoContent streamStarted={false} streamStatus="starting" {...common} />);
-    expect(screen.getByText('正在建立视频流')).toBeTruthy();
-    rerender(<RemoteWindowVideoContent streamStarted={false} streamStatus="error" streamErrorMessage="capture failed" {...common} />);
-    expect(screen.getByTestId('remote-window-stream-error').textContent).toContain('capture failed');
-    rerender(<RemoteWindowVideoContent streamStarted={false} streamStatus="idle" {...common} />);
-    expect(screen.getByText('等待视频流')).toBeTruthy();
+  it('renders explicit starting, error, and waiting truth after grace delay using plain copy', () => {
+    vi.useFakeTimers();
+    try {
+      const common = {
+        target,
+        receiverAttached: false,
+        overviewCropVisible: false,
+        videoHasPlayed: false,
+        focusedVideoStyle: null,
+        ...refs,
+        onVideoLifecycle: vi.fn(),
+      };
+      const { rerender } = render(<RemoteWindowVideoContent streamStarted={false} streamStatus="starting" {...common} />);
+      expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS); });
+      expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('正在连接…');
+      rerender(<RemoteWindowVideoContent streamStarted={false} streamStatus="error" streamErrorMessage="capture failed" {...common} />);
+      expect(screen.getByTestId('remote-window-stream-error').textContent).toContain('capture failed');
+      rerender(<RemoteWindowVideoContent streamStarted={false} streamStatus="idle" {...common} />);
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS); });
+      expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('正在连接…');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('holds the cached frozen frame with zero black screen or waiting text across transient recovery states', () => {
@@ -196,23 +203,74 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(onRetryStream).toHaveBeenCalledTimes(1);
   });
 
-  it('names the post-connect gap instead of reusing the idle text', () => {
-    const common = {
-      target,
-      receiverAttached: true,
-      overviewCropVisible: false,
-      videoHasPlayed: false,
-      focusedVideoStyle: null,
-      ...refs,
-      onVideoLifecycle: vi.fn(),
-    };
-    const { rerender } = render(<RemoteWindowVideoContent streamStarted streamStatus="awaiting-first-data" {...common} />);
-    expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('已完成信令协商，等待视频数据');
-    rerender(<RemoteWindowVideoContent streamStarted streamStatus="awaiting-first-frame" {...common} />);
-    expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('正在接收视频数据，等待首帧');
-    // The stage chip disappears once frames actually play.
-    rerender(<RemoteWindowVideoContent streamStarted streamStatus="streaming" {...common} videoHasPlayed />);
-    expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+  it('keeps connecting states silent for 4s and uses plain user copy without internal signaling or target jargon', () => {
+    vi.useFakeTimers();
+    try {
+      const common = {
+        target,
+        receiverAttached: true,
+        overviewCropVisible: false,
+        videoHasPlayed: false,
+        focusedVideoStyle: null,
+        ...refs,
+        onVideoLifecycle: vi.fn(),
+      };
+      const { rerender } = render(<RemoteWindowVideoContent streamStarted streamStatus="awaiting-first-data" {...common} />);
+      expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+      expect(document.body.textContent).not.toContain('已完成信令协商');
+      expect(document.body.textContent).not.toContain('1280x720');
+
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS - 1); });
+      expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('正在连接…');
+      expect(document.body.textContent).not.toContain('已完成信令协商');
+
+      rerender(<RemoteWindowVideoContent streamStarted streamStatus="awaiting-first-frame" {...common} />);
+      expect(document.body.textContent).not.toContain('正在接收视频数据');
+
+      // The stage chip disappears once frames actually play.
+      rerender(<RemoteWindowVideoContent streamStarted streamStatus="streaming" {...common} videoHasPlayed />);
+      expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renders dedicated 2D frozen-frame canvas on top without WebGL canvas collision and hides copy for 4s', () => {
+    vi.useFakeTimers();
+    try {
+      const frozenDisplayCanvasRef = { current: null };
+      const common = {
+        target,
+        receiverAttached: false,
+        overviewCropVisible: false,
+        compositeSource: true,
+        videoHasPlayed: false,
+        hasDecodedFrame: false,
+        frozenFrameAvailable: true,
+        silentRetryActive: false,
+        focusedVideoStyle: null,
+        ...refs,
+        frozenDisplayCanvasRef,
+        onVideoLifecycle: vi.fn(),
+      };
+      render(<RemoteWindowVideoContent streamStarted={false} streamStatus="awaiting-first-data" {...common} />);
+      expect(screen.getByTestId('remote-window-frozen-frame-canvas').style.opacity).toBe('1');
+      expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('0');
+      expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+      expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
+      expect(screen.queryByTestId('remote-window-reconnect-delayed-status')).toBeNull();
+      expect(document.body.textContent).not.toContain('已完成信令协商');
+
+      act(() => { vi.advanceTimersByTime(REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS); });
+      expect(screen.getByTestId('remote-window-reconnect-delayed-status').textContent).toBe('正在重连…');
+      expect(screen.getByTestId('remote-window-frozen-frame-canvas').style.opacity).toBe('1');
+      expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps frozen scene completely silent for 4s and reveals delayed copy on top of the same frozen background', () => {

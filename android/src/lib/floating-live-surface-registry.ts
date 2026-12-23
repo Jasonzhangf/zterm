@@ -7,6 +7,7 @@ export interface FloatingLiveSurfaceSessionContext {
 
 export interface FloatingLiveSurfaceProvider {
   readonly getDrawable: () => HTMLVideoElement | HTMLCanvasElement | null;
+  readonly getSourceAspect?: () => number | null;
   readonly getSessionContext: () => FloatingLiveSurfaceSessionContext | null;
 }
 

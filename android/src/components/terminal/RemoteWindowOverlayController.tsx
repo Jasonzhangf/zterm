@@ -275,7 +275,7 @@ return initialRemoteWindowOverlayState;
     overviewCropTargetId: null,
     error: null,
   });
-  const compositeOverviewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const compositeOverviewCanvasRef = useRef<HTMLCanvasElement | null>(null), frozenDisplayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const focusDisplayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositeThumbCanvasRefs = useRef<Map<string, HTMLCanvasElement | null>>(new Map());
   const clearCompositeThumbCanvases = useCallback(() => {
@@ -701,7 +701,7 @@ switchRemoteWindowFocus({ target: atlasTarget, targetId, windowId: atlasTarget.v
     collectStreamStatsRef.current = null;
     readMediaActivityRef.current = null;
     lastAutoResizedKeyRef.current = null;
-    frozenFrameBuffer.clearAll();
+    ((state.phase === 'targetLocked') ? (() => { frozenFrameBuffer.clear(state.target.streamTargetId); })() : undefined);
     ephemeralRecoverySmoothRef.current = false;
     resetQualityApplyState();
     setReceiverMediaStream(null);
@@ -1204,7 +1204,7 @@ void screenshotController.capture(state.target);
     && focusedWindowSlot
     && dualStreamSwitch.phase === 'overview-crop-visible',
   );
-  const { buffer: frozenFrameBuffer, available: frozenFrameAvailable, captureNow: captureFrozenFrameNowImpl } = useRemoteWindowFrozenFrame({ canvasRef: focusDisplayCanvasRef, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame, targetKey: state.phase === 'targetLocked' ? state.target.streamTargetId : '', cropped: Boolean(workspaceAtlasTargets), atlasLayout: compositeLayout, focusedSlot: focusedWindowSlot, streaming: lockedStreamStatus === 'streaming', appForegroundActive });
+  const { buffer: frozenFrameBuffer, available: frozenFrameAvailable, captureNow: captureFrozenFrameNowImpl } = useRemoteWindowFrozenFrame({ canvasRef: frozenDisplayCanvasRef, sourceCanvasRef: focusDisplayCanvasRef, previewCanvasMap: workspaceAtlasPreviews, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame, targetKey: state.phase === 'targetLocked' ? state.target.streamTargetId : '', cropped: Boolean(workspaceAtlasTargets), atlasLayout: compositeLayout, focusedSlot: focusedWindowSlot, streaming: lockedStreamStatus === 'streaming', appForegroundActive });
   captureFrozenFrameNowRef.current = captureFrozenFrameNowImpl;
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent
@@ -1227,6 +1227,7 @@ void screenshotController.capture(state.target);
       videoElementRef={videoElementRef}
       overviewVideoElementRef={overviewVideoElementRef}
       focusDisplayCanvasRef={focusDisplayCanvasRef}
+      frozenDisplayCanvasRef={frozenDisplayCanvasRef}
       onVideoLifecycle={(event) => {
         publishVideoDebugSnapshot(event);
         requestBoundVideoPlayback();
