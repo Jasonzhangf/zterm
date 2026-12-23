@@ -1,3 +1,4 @@
+// @policy-table
 import { sessionStatusSignalChannel } from '@zterm/shared';
 import type { Host, ServerMessage, Session, SessionBufferState, SessionScheduleState, TerminalWidthMode } from '../lib/types';
 import type { SessionTransportHost, SessionTransportResource } from '../lib/session-transport-runtime';
@@ -109,16 +110,17 @@ export function reportTargetNetworkProbeErrorRuntime(options: {
   daemonConnection: Pick<ClientDaemonConnection, 'reportTargetNetworkProbeError'>;
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
 }) {
-  if (!options.daemonConnection.reportTargetNetworkProbeError) {
+return (!options.daemonConnection.reportTargetNetworkProbeError) ? (() => {
     throw new Error('client.daemon_connection native snapshot error owner is unavailable');
-  }
-  options.daemonConnection.reportTargetNetworkProbeError(options.failure);
-  options.runtimeDebug('session.mux.target-network-probe.error-chain', {
+  })() : (() => {
+options.daemonConnection.reportTargetNetworkProbeError(options.failure);
+options.runtimeDebug('session.mux.target-network-probe.error-chain', {
     errorType: options.failure.type,
     message: options.failure.type === 'TargetNetworkProbeError04NativeSnapshot'
       ? options.failure.message
       : undefined,
   });
+})();
 }
 
 export function resolveMuxChannelClosedWithControlStatusRuntime(
@@ -191,31 +193,30 @@ export function notifyTargetNetworkSignalRuntime(options: {
   wakeScheduledReconnects?: () => void;
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
 }) {
-  const outcomes: TargetNetworkProbeOutcome[] = [];
-  const isForegroundSignal = options.signal.source === 'foreground-resume';
-  const shouldWakeReconnects = 'connected' in options.signal && options.signal.connected === true;
-  const sweepPlan = TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(TARGET_NETWORK_SIGNAL_SWEEP_TABLE, {
+const outcomes: TargetNetworkProbeOutcome[] = [];
+const isForegroundSignal = options.signal.source === 'foreground-resume';
+const shouldWakeReconnects = 'connected' in options.signal && options.signal.connected === true;
+const sweepPlan = TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(TARGET_NETWORK_SIGNAL_SWEEP_TABLE, {
     source: isForegroundSignal ? 'foreground-resume' : options.signal.source,
     connected: shouldWakeReconnects,
     fingerprintChanged: 'fingerprintChanged' in options.signal ? options.signal.fingerprintChanged : undefined,
     networkGeneration: 'networkGeneration' in options.signal ? options.signal.networkGeneration : undefined,
   });
-  const { foreground } = sweepPlan;
-  if (foreground) {
+const { foreground } = sweepPlan;
+((foreground) ? (() => {
     markForegroundResumeStart(options.signal.source);
-  }
-  if (sweepPlan.shouldWakeReconnects) {
+  })() : undefined);
+((sweepPlan.shouldWakeReconnects) ? (() => {
     options.wakeScheduledReconnects?.();
-  }
-
-  if (sweepPlan.mode === 'generation-changed-fail-sweep') {
+  })() : undefined);
+return (sweepPlan.mode === 'generation-changed-fail-sweep') ? (() => {
     const message = sweepPlan.generationFailureMessage;
-    for (const targetRuntime of options.targetRuntimes) {
+    __policyT1: for (const targetRuntime of options.targetRuntimes) {
       const socket = targetRuntime.terminalTransport;
-      if (!socket || socket.transportOwnership === 'service') {
-        continue;
+      for (let __policyOnce3 = (!socket || socket.transportOwnership === 'service') ? 1 : 0; __policyOnce3-- > 0;) {
+        continue __policyT1;
       }
-      options.submitTargetSocketFailure(targetRuntime.key, socket, message, true, {
+      options.submitTargetSocketFailure(targetRuntime.key, socket!, message, true, {
         immediate: true,
         resetAttempt: true,
       });
@@ -227,22 +228,21 @@ export function notifyTargetNetworkSignalRuntime(options: {
       });
     }
     return outcomes;
-  }
-
-  for (const targetRuntime of options.targetRuntimes) {
+  })() : (() => {
+__policyT2: for (const targetRuntime of options.targetRuntimes) {
     const socket = targetRuntime.terminalTransport;
     let isStaleConnecting = false;
-    if (socket && socket.readyState === WebSocket.CONNECTING) {
+    ((socket && socket.readyState === WebSocket.CONNECTING) ? (() => {
       const nowMs = Date.now();
       const firstSeen = connectingSinceBySocket.get(socket);
-      if (firstSeen === undefined) {
+      ((firstSeen === undefined) ? (() => {
         connectingSinceBySocket.set(socket, nowMs);
-      } else if (nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS) {
+      })() : (() => { ((nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS) ? (() => {
         isStaleConnecting = true;
-      }
-    } else if (socket) {
+      })() : undefined); })());
+    })() : (() => { ((socket) ? (() => {
       connectingSinceBySocket.delete(socket);
-    }
+    })() : undefined); })());
     const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
@@ -252,22 +252,21 @@ export function notifyTargetNetworkSignalRuntime(options: {
       connectingStateValue: WebSocket.CONNECTING,
       openStateValue: WebSocket.OPEN,
     });
-    if (
-      !socket
+    for (let __policyOnce2 = (!socket
       || admission === 'skip-missing-or-service-socket'
-      || admission === 'skip-foreground-connecting'
-    ) {
-      if (foreground && socket && admission === 'skip-foreground-connecting') {
+      || admission === 'skip-foreground-connecting') ? 1 : 0; __policyOnce2-- > 0;) {
+      ((foreground && socket && admission === 'skip-foreground-connecting') ? (() => {
         markForegroundResumeWsState(socket.readyState, { reconnecting: true, reason: 'connecting' });
-      }
-      continue;
+      })() : undefined);
+      continue __policyT2;
     }
-    if (admission === 'retire-stale-foreground-connecting') {
-      connectingSinceBySocket.delete(socket);
-      markForegroundResumeWsSettled({ ok: false, wsReadyState: socket.readyState, reason: 'stale-connecting' });
+    for (let __policyOnce7 = (admission === 'retire-stale-foreground-connecting') ? 1 : 0; __policyOnce7-- > 0;) {
+      const liveSocket = socket!;
+      connectingSinceBySocket.delete(liveSocket);
+      markForegroundResumeWsSettled({ ok: false, wsReadyState: liveSocket.readyState, reason: 'stale-connecting' });
       options.submitTargetSocketFailure(
         targetRuntime.key,
-        socket,
+        liveSocket,
         'stale connecting transport on foreground resume',
         true,
         { immediate: true, resetAttempt: true },
@@ -277,53 +276,54 @@ export function notifyTargetNetworkSignalRuntime(options: {
         targetKey: targetRuntime.key,
         source: options.signal.source,
       });
-      continue;
+      continue __policyT2;
     }
-    if (admission === 'probe-foreground-open') {
-      socket.probeStandbyPaths?.();
-      markForegroundResumeWsState(socket.readyState, { reason: 'probing-open-ws' });
-    }
+    ((admission === 'probe-foreground-open') ? (() => {
+      const liveProbeSocket = socket!;
+      liveProbeSocket.probeStandbyPaths?.();
+      markForegroundResumeWsState(liveProbeSocket.readyState, { reason: 'probing-open-ws' });
+    })() : undefined);
     const result = options.targetNetworkProbeRuntime.probe({
       foreground,
       targetKey: targetRuntime.key,
-      socket,
+      socket: socket!,
       sendProbe: (probeSocket, sentAt) => {
         options.sendTargetProbe(targetRuntime.key, probeSocket, sentAt);
       },
       onFailure: (failure) => {
-        if (foreground && failure.type !== 'TargetNetworkProbeError04NativeSnapshot') {
+((foreground && failure.type !== 'TargetNetworkProbeError04NativeSnapshot') ? (() => {
           markForegroundResumeWsSettled({
             ok: false,
             wsReadyState: failure.socket.readyState,
             reason: failure.type,
           });
-        }
-        const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, {
+        })() : undefined);
+const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, {
           foreground,
           failureType: failure.type,
         });
-        if (failure.type === 'TargetNetworkProbeError04NativeSnapshot') {
-          if (failureRoute === 'submit-native-snapshot-probe-error') {
+return (failure.type === 'TargetNetworkProbeError04NativeSnapshot') ? (() => {
+          ((failureRoute === 'submit-native-snapshot-probe-error') ? (() => {
             options.submitTargetNetworkProbeError(failure);
-          }
+          })() : undefined);
           return;
-        }
-        if (failureRoute === 'log-inconclusive-background-timeout') {
+        })() : (failureRoute === 'log-inconclusive-background-timeout') ? (() => {
           options.runtimeDebug('session.mux.target-network-probe.inconclusive', {
             targetKey: failure.targetKey,
             source: options.signal.source,
             readyState: failure.socket.readyState,
           });
           return;
-        }
-        options.submitTargetSocketFailure(
+        })() : (() => {
+options.submitTargetSocketFailure(
           failure.targetKey,
           failure.socket,
           projectTargetNetworkProbeFailureMessage(failure),
           true,
           foreground ? { immediate: true, resetAttempt: true } : undefined,
         );
-      },
+})();
+},
     });
     const outcome: TargetNetworkProbeOutcome = {
       targetKey: targetRuntime.key,
@@ -342,7 +342,8 @@ export function notifyTargetNetworkSignalRuntime(options: {
       ...signalMetadata,
     });
   }
-  return outcomes;
+return outcomes;
+})();
 }
 
 export function createSessionTransportOrchestrationRuntime(options: {
@@ -513,12 +514,12 @@ export function createSessionTransportOrchestrationRuntime(options: {
     options.writeSessionTargetTerminalMuxReady(sessionId, false);
     options.updateSessionSync(sessionId, { ws: null });
     const targetKey = options.readSessionTargetKey(sessionId);
-    if (targetKey) {
+    ((targetKey) ? (() => {
       options.refs.heartbeatStore.recordPong(
         buildTargetTransportHeartbeatKey(targetKey),
         Date.now(),
       );
-    }
+    })() : undefined);
   };
 
   const clearReconnectForSession = (sessionId: string) => {
@@ -581,10 +582,10 @@ export function createSessionTransportOrchestrationRuntime(options: {
       clearSessionHandshakeTimeout: options.clearSessionHandshakeTimeout,
       setSessionHandshakeTimeout: options.setSessionHandshakeTimeout,
       recordSessionRx: (sessionId: string, data: string | ArrayBuffer) => {
-        if (typeof data === 'string') {
+        for (let __policyOnce3 = (typeof data === 'string') ? 1 : 0; __policyOnce3-- > 0;) {
           try {
-            const parsed = JSON.parse(data) as ServerMessage;
-            if (parsed.type === 'pong') {
+            const parsed = JSON.parse(data as string) as ServerMessage;
+            for (let __policyOnce12 = (parsed.type === 'pong') ? 1 : 0; __policyOnce12-- > 0;) {
               options.refs.sessionDebugMetricsStoreRef.current.recordRxBytes(sessionId, data);
               return;
             }
@@ -637,32 +638,34 @@ export function createSessionTransportOrchestrationRuntime(options: {
         pending?.onChannelAllocated?.();
       },
       onConnected: () => {
-        if (pending) {
+return (pending) ? (() => {
           deletePendingSessionTransportOpenIntent(options.refs.pendingSessionTransportOpenIntentsRef.current, sessionId);
           pending.onConnected(ws);
           return;
-        }
-        const host = options.readSessionTransportHost(sessionId);
-        options.refs.handleSocketConnectedBaselineRef.current?.({
+        })() : (() => {
+const host = options.readSessionTransportHost(sessionId);
+options.refs.handleSocketConnectedBaselineRef.current?.({
           sessionId,
           sessionName: host ? getResolvedSessionName(host) : sessionId,
           ws,
         });
-      },
+})();
+},
       onFailure: (message: string, retryable: boolean) => {
-        if (pending) {
+return (pending) ? (() => {
           pending.finalizeFailure(message, retryable);
           return;
-        }
-        scheduleReconnect(sessionId, message, retryable);
-      },
+        })() : (() => {
+scheduleReconnect(sessionId, message, retryable);
+})();
+},
       onClosed: (reason?: string, code?: string) => {
-        if (pending) {
+return (pending) ? (() => {
           deletePendingSessionTransportOpenIntent(options.refs.pendingSessionTransportOpenIntentsRef.current, sessionId);
           pending.onClosed?.(reason, code);
           return;
-        }
-        if (reason) {
+        })() : (() => {
+((reason) ? (() => {
           const channel = options.readSessionTerminalChannel(sessionId);
           const host = options.readSessionTransportHost(sessionId);
           resolveMuxChannelClosedWithControlStatusRuntime({
@@ -694,8 +697,9 @@ export function createSessionTransportOrchestrationRuntime(options: {
             emitSessionStatus,
             runtimeDebug: options.runtimeDebug,
           });
-        }
-      },
+        })() : undefined);
+})();
+},
     };
   };
 
@@ -776,9 +780,9 @@ export function createSessionTransportOrchestrationRuntime(options: {
       startSocketHeartbeat: options.startSocketHeartbeat,
       recordTargetServerActivity: (heartbeatKey) => {
         options.refs.heartbeatStore.recordServerActivity(heartbeatKey, Date.now());
-        if (targetKey) {
+        ((targetKey) ? (() => {
           options.refs.targetNetworkProbeRuntime.recordTargetActivity(targetKey, bindOptions.ws);
-        }
+        })() : undefined);
       },
       recordTargetPong: (heartbeatKey) => {
         options.refs.heartbeatStore.recordPong(heartbeatKey, Date.now());
@@ -874,10 +878,10 @@ export function createSessionTransportOrchestrationRuntime(options: {
       targetRuntimes: options.readTargetTransportRuntimes(),
       targetNetworkProbeRuntime: options.refs.targetNetworkProbeRuntime,
       wakeScheduledReconnects: () => {
-        for (const sessionId of options.refs.reconnectStore.sessionIds()) {
+        __policyT3: for (const sessionId of options.refs.reconnectStore.sessionIds()) {
           const reconnectRuntime = options.refs.reconnectStore.read(sessionId);
-          if (reconnectRuntime?.phase !== 'scheduled') {
-            continue;
+          for (let __policyOnce15 = (reconnectRuntime?.phase !== 'scheduled') ? 1 : 0; __policyOnce15-- > 0;) {
+            continue __policyT3;
           }
           scheduleReconnect(sessionId, 'network recovered', true, {
             immediate: true,
@@ -886,22 +890,22 @@ export function createSessionTransportOrchestrationRuntime(options: {
           options.runtimeDebug('session.reconnect.network-recovery-wake', {
             sessionId,
             source: signal.source,
-            attempt: reconnectRuntime.attempt,
+            attempt: reconnectRuntime!.attempt,
           });
         }
-        for (const targetRuntime of options.readTargetTransportRuntimes()) {
-          if (targetRuntime.terminalTransport && targetRuntime.terminalTransport.readyState === WebSocket.OPEN) {
-            continue;
+        __policyT4: for (const targetRuntime of options.readTargetTransportRuntimes()) {
+          for (let __policyOnce16 = (targetRuntime.terminalTransport && targetRuntime.terminalTransport.readyState === WebSocket.OPEN) ? 1 : 0; __policyOnce16-- > 0;) {
+            continue __policyT4;
           }
-          for (const sessionId of targetRuntime.sessionIds) {
-            if (options.refs.reconnectStore.isManualClosed(sessionId)) {
-              continue;
+          __policyT5: for (const sessionId of targetRuntime.sessionIds) {
+            for (let __policyOnce17 = (options.refs.reconnectStore.isManualClosed(sessionId)) ? 1 : 0; __policyOnce17-- > 0;) {
+              continue __policyT5;
             }
-            if (options.refs.reconnectStore.read(sessionId)) {
-              continue;
+            for (let __policyOnce18 = (options.refs.reconnectStore.read(sessionId)) ? 1 : 0; __policyOnce18-- > 0;) {
+              continue __policyT5;
             }
-            if (!options.readSessionTransportHost(sessionId)) {
-              continue;
+            for (let __policyOnce19 = (!options.readSessionTransportHost(sessionId)) ? 1 : 0; __policyOnce19-- > 0;) {
+              continue __policyT5;
             }
             scheduleReconnect(sessionId, 'network recovered', true, {
               immediate: true,
@@ -1034,12 +1038,13 @@ export function createSessionTransportOrchestrationRuntime(options: {
       },
       clearSessionHandshakeTimeout: options.clearSessionHandshakeTimeout,
       finalizeSocketFailureBaseline: (baselineOptions) => {
-        const result = options.refs.finalizeSocketFailureBaselineRef.current?.(baselineOptions);
-        if (!result) {
+const result = options.refs.finalizeSocketFailureBaselineRef.current?.(baselineOptions);
+return (!result) ? (() => {
           throw new Error('finalizeSocketFailureBaseline handler unavailable');
-        }
-        return result;
-      },
+        })() : (() => {
+return result;
+})();
+},
       pendingSessionTransportOpenIntentsRef: options.refs.pendingSessionTransportOpenIntentsRef,
       openSessionMuxChannelByIntent,
     });

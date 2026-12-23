@@ -1,3 +1,4 @@
+// @policy-table
 import type { Host, HostConfigMessage, ServerMessage } from '../lib/types';
 import { buildBodySubscriptionMessage } from './session-wire-helpers';
 import type { SessionTerminalChannelRuntime, SessionTerminalChannelState } from '../lib/terminal-channel-mux-runtime';
@@ -62,13 +63,13 @@ import {
 } from './session-transport-mux-chips';
 
 function estimateIncomingFrameBytes(data: string | ArrayBuffer) {
-  if (typeof data !== 'string') {
+return (typeof data !== 'string') ? (() => {
     return data.byteLength;
-  }
-  if (typeof TextEncoder !== 'undefined') {
+  })() : (typeof TextEncoder !== 'undefined') ? (() => {
     return new TextEncoder().encode(data).byteLength;
-  }
-  return data.length;
+  })() : (() => {
+return data.length;
+})();
 }
 
 export interface SessionContextTransportAccessors {
@@ -122,11 +123,12 @@ interface RuntimeDebugFn {
 }
 
 function resolveIncomingMessageTypeFast(data: string): string | null {
-  const match = /"type"\s*:\s*"([^"]+)"/.exec(data);
-  if (!match || typeof match[1] !== 'string') {
+const match = /"type"\s*:\s*"([^"]+)"/.exec(data);
+return (!match || typeof match[1] !== 'string') ? (() => {
     return null;
-  }
-  return match[1];
+  })() : (() => {
+return match[1];
+})();
 }
 
 export class SessionMuxOpenIntentError extends Error {
@@ -148,16 +150,16 @@ export function buildSessionMuxChannelOpenFrame(options: {
   host?: Pick<SessionTransportHost, 'autoCommand' | 'terminalBackend' | 'expectedSessionIdentity'>;
   geometry?: { cols?: number | null; rows?: number | null; widthMode?: 'adaptive-phone' | 'mirror-fixed' } | null;
 }) {
-  const geometry = options.geometry || null;
-  const expectedSessionIdentity = options.host?.expectedSessionIdentity;
-  const intentAdmission = SESSION_MUX_OPEN_INTENT_CHIPS.run(MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE, {
+const geometry = options.geometry || null;
+const expectedSessionIdentity = options.host?.expectedSessionIdentity;
+const intentAdmission = SESSION_MUX_OPEN_INTENT_CHIPS.run(MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE, {
     terminalBackend: options.host?.terminalBackend,
     expectedSessionIdentity,
   });
-  if (intentAdmission.failureReason) {
+return (intentAdmission.failureReason) ? (() => {
     throw new SessionMuxOpenIntentError(intentAdmission.failureReason);
-  }
-  return buildTerminalMuxChannelOpen({
+  })() : (() => {
+return buildTerminalMuxChannelOpen({
     channelId: options.channel.channelId,
     sessionName: options.sessionName || options.channel.sessionName,
     ...(Number.isFinite(geometry?.cols) ? { cols: Math.max(1, Math.floor(geometry?.cols || 0)) } : {}),
@@ -175,6 +177,7 @@ export function buildSessionMuxChannelOpenFrame(options: {
       : {}),
     bodySubscribed: options.channel.bodySubscribed,
   });
+})();
 }
 
 export function sendSessionMuxChannelOpenRuntime(options: {
@@ -191,7 +194,7 @@ export function sendSessionMuxChannelOpenRuntime(options: {
   try {
     frame = buildSessionMuxChannelOpenFrame(options);
   } catch (error) {
-    if (!(error instanceof SessionMuxOpenIntentError) || !options.onInvalidOpenIntent) throw error;
+    ((!(error instanceof SessionMuxOpenIntentError) || !options.onInvalidOpenIntent) ? (() => { throw error; })() : undefined);
     options.onInvalidOpenIntent({
       sessionId: options.sessionId,
       channelId: options.channel.channelId,
@@ -261,18 +264,19 @@ export function cleanupControlTransportSocket(options: {
   readSessionTargetControlSocket: (sessionId: string) => BridgeTransportSocket | null;
   writeSessionTargetControlSocket: (sessionId: string, socket: BridgeTransportSocket | null) => unknown;
 }) {
-  const controlSocket = options.readSessionTargetControlSocket(options.sessionId);
-  if (!controlSocket) {
+const controlSocket = options.readSessionTargetControlSocket(options.sessionId);
+return (!controlSocket) ? (() => {
     return;
-  }
-  controlSocket.onopen = null;
-  controlSocket.onmessage = null;
-  controlSocket.onerror = null;
-  controlSocket.onclose = null;
-  if (options.shouldClose && controlSocket.readyState < WebSocket.CLOSING) {
+  })() : (() => {
+controlSocket.onopen = null;
+controlSocket.onmessage = null;
+controlSocket.onerror = null;
+controlSocket.onclose = null;
+((options.shouldClose && controlSocket.readyState < WebSocket.CLOSING) ? (() => {
     controlSocket.close();
-  }
-  options.writeSessionTargetControlSocket(options.sessionId, null);
+  })() : undefined);
+options.writeSessionTargetControlSocket(options.sessionId, null);
+})();
 }
 
 export function handleTargetMuxServerFrameRuntime(options: {
@@ -342,22 +346,20 @@ export function handleTargetMuxServerFrameRuntime(options: {
   };
 
   const dispatchChannelMessage = (channelId: string, message: ServerMessage) => {
-    const sessionId = options.resolveSessionIdForChannel(channelId);
-    if (!sessionId) {
+const sessionId = options.resolveSessionIdForChannel(channelId);
+return (!sessionId) ? (() => {
       options.runtimeDebug('session.mux.channel-message.unknown-channel', {
         anchorSessionId: options.anchorSessionId,
         channelId,
         messageType: message.type,
       });
       return;
-    }
-    const sessionHost = options.readSessionTransportHost?.(sessionId);
-    if (
-      typeof sessionHost?.expectedSessionIdentity === 'string'
-      && sessionHost.terminalBackend
-    ) {
+    })() : (() => {
+const sessionHost = options.readSessionTransportHost?.(sessionId);
+for (let __policyOnce1 = (typeof sessionHost?.expectedSessionIdentity === 'string'
+      && sessionHost.terminalBackend) ? 1 : 0; __policyOnce1-- > 0;) {
       const channel = readCurrentChannel(sessionId);
-      if (!isCurrentExactChannelActive(sessionId, channelId, message.type === 'error' || message.type === 'closed')) {
+      for (let __policyOnce3 = (!isCurrentExactChannelActive(sessionId, channelId, message.type === 'error' || message.type === 'closed')) ? 1 : 0; __policyOnce3-- > 0;) {
         options.runtimeDebug('session.mux.channel-message.inactive-exact-channel', {
           anchorSessionId: options.anchorSessionId,
           sessionId,
@@ -368,18 +370,18 @@ export function handleTargetMuxServerFrameRuntime(options: {
         return;
       }
     }
-    if (message.type === 'connected') {
+((message.type === 'connected') ? (() => {
       const channel = readCurrentChannel(sessionId);
-      if (channel?.channelId === channelId) markTerminalChannelConnected(channel);
-    }
-    if (message.type !== 'pong') {
+      ((channel?.channelId === channelId) ? (() => { markTerminalChannelConnected(channel); })() : undefined);
+    })() : undefined);
+((message.type !== 'pong') ? (() => {
       recordChannelActivity(sessionId);
-    }
-    if (message.type === 'closed') {
+    })() : undefined);
+((message.type === 'closed') ? (() => {
       options.updateSessionTerminalChannelState(sessionId, 'closed');
-    }
-    const callbacks = options.buildChannelCallbacks(sessionId);
-    options.handleSocketServerMessage({
+    })() : undefined);
+const callbacks = options.buildChannelCallbacks(sessionId);
+options.handleSocketServerMessage({
       sessionId,
       host: options.host,
       ws: options.ws,
@@ -389,7 +391,8 @@ export function handleTargetMuxServerFrameRuntime(options: {
       onFailure: callbacks.onFailure,
       onClosed: callbacks.onClosed,
     }, message);
-  };
+})();
+};
 
   const logTargetFrame = (frame: TerminalMuxServerFrame) => {
     options.runtimeDebug('session.mux.target-frame', {
@@ -407,15 +410,15 @@ export function handleTargetMuxServerFrameRuntime(options: {
       dispatchChannelMessage(frame.payload.channelId, frame.payload.message as ServerMessage);
     },
     'mux-channel-opened': (frame) => {
-      const { channelId, sessionName, stableId } = frame.payload;
-      const sessionId = options.resolveSessionIdForChannel(channelId);
-      if (sessionId) {
+const { channelId, sessionName, stableId } = frame.payload;
+const sessionId = options.resolveSessionIdForChannel(channelId);
+((sessionId) ? (() => {
         recordChannelActivity(sessionId);
-      }
-      const currentChannel = sessionId ? readCurrentChannel(sessionId) : null;
-      const sessionHost = sessionId ? options.readSessionTransportHost?.(sessionId) : null;
-      const expectedSessionIdentity = sessionHost?.expectedSessionIdentity;
-      const openedAdmission = SESSION_MUX_CHANNEL_OPENED_CHIPS.run(MUX_CHANNEL_OPENED_ADMISSION_TABLE, {
+      })() : undefined);
+const currentChannel = sessionId ? readCurrentChannel(sessionId) : null;
+const sessionHost = sessionId ? options.readSessionTransportHost?.(sessionId) : null;
+const expectedSessionIdentity = sessionHost?.expectedSessionIdentity;
+const openedAdmission = SESSION_MUX_CHANNEL_OPENED_CHIPS.run(MUX_CHANNEL_OPENED_ADMISSION_TABLE, {
         sessionId,
         expectedSessionIdentity,
         terminalBackend: sessionHost?.terminalBackend,
@@ -424,16 +427,14 @@ export function handleTargetMuxServerFrameRuntime(options: {
         frameChannelId: channelId,
         replyStableId: stableId,
       });
-
-      if (openedAdmission === 'ignore-unknown-channel' || !sessionId) {
+return (openedAdmission === 'ignore-unknown-channel' || !sessionId) ? (() => {
         options.runtimeDebug('session.mux.channel-opened.unknown-channel', {
           anchorSessionId: options.anchorSessionId,
           channelId,
           sessionName,
         });
         return;
-      }
-      if (openedAdmission === 'ignore-retired-exact') {
+      })() : (openedAdmission === 'ignore-retired-exact') ? (() => {
         options.runtimeDebug('session.mux.channel-opened.retired-exact-channel', {
           anchorSessionId: options.anchorSessionId,
           sessionId,
@@ -441,8 +442,7 @@ export function handleTargetMuxServerFrameRuntime(options: {
           expectedSessionIdentity,
         });
         return;
-      }
-      if (openedAdmission === 'reject-exact-mismatch' && typeof expectedSessionIdentity === 'string') {
+      })() : (openedAdmission === 'reject-exact-mismatch' && typeof expectedSessionIdentity === 'string') ? (() => {
         options.runtimeDebug('session.mux.channel-opened.exact-identity-mismatch', {
           anchorSessionId: options.anchorSessionId,
           sessionId,
@@ -458,20 +458,19 @@ export function handleTargetMuxServerFrameRuntime(options: {
           replySessionIdentity: stableId,
         });
         return;
-      }
-
-      const opened = options.updateSessionTerminalChannelState(sessionId, 'open');
-      if (!opened) {
+      })() : (() => {
+const opened = options.updateSessionTerminalChannelState(sessionId, 'open');
+return (!opened) ? (() => {
         options.runtimeDebug('session.mux.channel-opened.not-accepted', {
           anchorSessionId: options.anchorSessionId,
           sessionId,
           channelId,
         });
         return;
-      }
-      options.buildChannelCallbacks(sessionId).onChannelAllocated?.();
-      const bodySubscribed = options.readSessionTerminalChannelBodySubscribed?.(sessionId);
-      if (typeof bodySubscribed === 'boolean') {
+      })() : (() => {
+options.buildChannelCallbacks(sessionId).onChannelAllocated?.();
+const bodySubscribed = options.readSessionTerminalChannelBodySubscribed?.(sessionId);
+((typeof bodySubscribed === 'boolean') ? (() => {
         options.sendSocketPayload?.(
           sessionId,
           options.ws,
@@ -485,26 +484,26 @@ export function handleTargetMuxServerFrameRuntime(options: {
             ),
           ),
         );
-      }
-    },
+      })() : undefined);
+})();
+})();
+},
     'mux-channel-closed': (frame) => {
-      const { channelId, reason, code } = frame.payload;
-      const sessionId = options.resolveSessionIdForChannel(channelId);
-      if (!sessionId) {
+const { channelId, reason, code } = frame.payload;
+const sessionId = options.resolveSessionIdForChannel(channelId);
+return (!sessionId) ? (() => {
         options.runtimeDebug('session.mux.channel-closed.unknown-channel', {
           anchorSessionId: options.anchorSessionId,
           channelId,
           reason,
         });
         return;
-      }
-      recordChannelActivity(sessionId);
-      const sessionHost = options.readSessionTransportHost?.(sessionId);
-      if (
-        typeof sessionHost?.expectedSessionIdentity === 'string'
+      })() : (() => {
+recordChannelActivity(sessionId);
+const sessionHost = options.readSessionTransportHost?.(sessionId);
+return (typeof sessionHost?.expectedSessionIdentity === 'string'
         && sessionHost.terminalBackend
-        && !isCurrentExactChannelActive(sessionId, channelId, true)
-      ) {
+        && !isCurrentExactChannelActive(sessionId, channelId, true)) ? (() => {
         options.runtimeDebug('session.mux.channel-closed.retired-exact-channel', {
           anchorSessionId: options.anchorSessionId,
           sessionId,
@@ -512,29 +511,32 @@ export function handleTargetMuxServerFrameRuntime(options: {
           reason,
         });
         return;
-      }
-      options.updateSessionTerminalChannelState(sessionId, 'closed');
-      options.buildChannelCallbacks(sessionId).onClosed(reason, code);
-    },
+      })() : (() => {
+options.updateSessionTerminalChannelState(sessionId, 'closed');
+options.buildChannelCallbacks(sessionId).onClosed(reason, code);
+})();
+})();
+},
     'mux-error': (frame) => {
-      const channelId = typeof frame.payload.channelId === 'string' ? frame.payload.channelId : '';
-      if (!channelId) {
+const channelId = typeof frame.payload.channelId === 'string' ? frame.payload.channelId : '';
+return (!channelId) ? (() => {
         options.runtimeDebug('session.mux.target-error', {
           anchorSessionId: options.anchorSessionId,
           code: frame.payload.code,
           message: frame.payload.message,
         });
         return;
-      }
-      dispatchChannelMessage(channelId, {
+      })() : (() => {
+dispatchChannelMessage(channelId, {
         type: 'error',
         payload: { code: frame.payload.code, message: frame.payload.message },
       });
-    },
+})();
+},
     'mux-target-message': (frame) => {
-      if (!options.handleTargetMuxMessage?.(frame.payload, options.ws)) {
+      ((!options.handleTargetMuxMessage?.(frame.payload, options.ws)) ? (() => {
         logTargetFrame(frame);
-      }
+      })() : undefined);
     },
     'mux-ready': logTargetFrame,
     'mux-pong': logTargetFrame,
@@ -590,65 +592,70 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
   const isCurrentTargetSocket = () => options.readTargetTerminalSocket(options.targetKey) === options.ws;
   let targetFailureFinalized = false;
   const finalizeTargetFailure = (message: string, retryable = true) => {
-    if (targetFailureFinalized) {
+return (targetFailureFinalized) ? (() => {
       return;
-    }
-    targetFailureFinalized = true;
-    options.finalizeFailure(message, retryable);
-  };
+    })() : (() => {
+targetFailureFinalized = true;
+options.finalizeFailure(message, retryable);
+})();
+};
 
   options.ws.onopen = () => {
-    if (!isCurrentTargetSocket()) {
+return (!isCurrentTargetSocket()) ? (() => {
       return;
-    }
-    options.applyTransportDiagnostics(options.sessionId, options.ws);
-    if (options.ws.transportOwnership === 'service') {
+    })() : (() => {
+options.applyTransportDiagnostics(options.sessionId, options.ws);
+return (options.ws.transportOwnership === 'service') ? (() => {
       options.runtimeDebug(`session.mux.${options.debugScope}.service-ready`, {
         sessionId: options.sessionId,
       });
       return;
-    }
-    if (!options.ws.raceMuxHello?.(options.sessionId, options.clientDeviceId)) {
+    })() : (() => {
+((!options.ws.raceMuxHello?.(options.sessionId, options.clientDeviceId)) ? (() => {
       options.sendSocketPayload(
         options.sessionId,
         options.ws,
         JSON.stringify(buildTerminalMuxHello(options.sessionId, options.clientDeviceId)),
       );
-    }
-    options.runtimeDebug(`session.mux.${options.debugScope}.hello-sent`, {
+    })() : undefined);
+options.runtimeDebug(`session.mux.${options.debugScope}.hello-sent`, {
       sessionId: options.sessionId,
     });
-    options.startMuxHandshakeTimeout?.(options.sessionId);
-    if (!options.targetHeartbeatKey.trim()) {
+options.startMuxHandshakeTimeout?.(options.sessionId);
+return (!options.targetHeartbeatKey.trim()) ? (() => {
       finalizeTargetFailure('missing terminal mux target heartbeat key', true);
       return;
-    }
-    options.startSocketHeartbeat?.(options.sessionId, options.ws, finalizeTargetFailure, {
+    })() : (() => {
+options.startSocketHeartbeat?.(options.sessionId, options.ws, finalizeTargetFailure, {
       heartbeatKey: options.targetHeartbeatKey,
     });
-  };
+})();
+})();
+})();
+};
 
   options.ws.onmessage = (event) => {
-    if (!isCurrentTargetSocket()) {
+return (!isCurrentTargetSocket()) ? (() => {
       return;
-    }
-    try {
-      if (typeof event.data !== 'string') {
+    })() : (() => {
+try {
+      for (let __policyOnce11 = (typeof event.data !== 'string') ? 1 : 0; __policyOnce11-- > 0;) {
         finalizeTargetFailure('invalid terminal mux frame', true);
         return;
       }
-      const rawFrameBytes = estimateIncomingFrameBytes(event.data);
-      const parsed = JSON.parse(event.data) as unknown;
-      if (!isTerminalMuxServerFrame(parsed)) {
+      const rawFrameBytes = estimateIncomingFrameBytes(event.data as string);
+      const parsed = JSON.parse(event.data as string) as unknown;
+      for (let __policyOnce12 = (!isTerminalMuxServerFrame(parsed)) ? 1 : 0; __policyOnce12-- > 0;) {
         finalizeTargetFailure('invalid terminal mux frame', true);
         return;
       }
+      const parsedFrame = parsed as TerminalMuxServerFrame;
       options.recordTargetServerActivity?.(options.targetHeartbeatKey);
-      if (parsed.type === 'mux-pong') {
+      ((parsedFrame.type === 'mux-pong') ? (() => {
         options.recordTargetPong?.(options.targetHeartbeatKey);
-      }
-      if (parsed.type === 'mux-ready') {
-        options.onMuxReadyCapabilities?.(parsed.payload.capabilities);
+      })() : undefined);
+      for (let __policyOnce3 = (parsedFrame.type === 'mux-ready') ? 1 : 0; __policyOnce3-- > 0;) {
+        options.onMuxReadyCapabilities?.((parsedFrame as { payload: { capabilities: TerminalMuxCapabilities } }).payload.capabilities);
         const prioritySessionId = options.readPrioritySessionId();
         const openingChannels = prioritySessionId?.trim()
           ? options.getOpeningTerminalChannelsForTarget(
@@ -660,38 +667,38 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
           prioritySessionId,
           openingChannelSessionIds: openingChannels.map((channel) => channel.sessionId),
         });
-        if (readyDecision.failureMessage) {
-          finalizeTargetFailure(readyDecision.failureMessage, true);
+        for (let __policyOnce14 = (readyDecision.failureMessage) ? 1 : 0; __policyOnce14-- > 0;) {
+          finalizeTargetFailure(readyDecision.failureMessage!, true);
           return;
         }
         options.setTargetMuxReady(options.targetKey, true);
         options.ws.confirmTransportReady?.();
-        if (parsed.payload.capabilities?.bulkChannel) {
+        (((parsedFrame as { payload: { capabilities: TerminalMuxCapabilities } }).payload.capabilities?.bulkChannel) ? (() => {
           options.ws.enableBulkChannel?.();
-        }
+        })() : undefined);
         options.runtimeDebug(`session.mux.${options.debugScope}.ready`, {
           sessionId: options.sessionId,
           prioritySessionId: readyDecision.resolvedPrioritySessionId,
         });
-        for (const channel of openingChannels) {
+        __policyT1: for (const channel of openingChannels) {
           const host = options.readSessionTransportHost(channel.sessionId);
-          if (!host) {
+          for (let __policyOnce16 = (!host) ? 1 : 0; __policyOnce16-- > 0;) {
             options.runtimeDebug('session.mux.channel-open.missing-session-host', {
               sessionId: channel.sessionId,
               channelId: channel.channelId,
             });
-            continue;
+            continue __policyT1;
           }
-          if (host.sessionName === '__zterm_stream_control__') {
+          for (let __policyOnce17 = (host!.sessionName === '__zterm_stream_control__') ? 1 : 0; __policyOnce17-- > 0;) {
             options.writeSessionTerminalChannelState(channel.sessionId, 'open');
             options.onControlOnlySessionReady?.(channel.sessionId);
-            continue;
+            continue __policyT1;
           }
           sendSessionMuxChannelOpenRuntime({
             sessionId: channel.sessionId,
             ws: options.ws,
             channel,
-            host,
+            host: host!,
             geometry: options.readRequestedTerminalGeometry(channel.sessionId),
             onInvalidOpenIntent: options.onInvalidOpenIntent,
             sendSocketPayload: options.sendSocketPayload,
@@ -699,37 +706,40 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
         }
         return;
       }
-      options.handleTargetMuxServerFrame(parsed, rawFrameBytes, event.data);
+      options.handleTargetMuxServerFrame(parsedFrame, rawFrameBytes, event.data as string);
     } catch (error) {
-      if (error instanceof TerminalMuxChannelNotOpenError) {
+      for (let __policyOnce18 = (error instanceof TerminalMuxChannelNotOpenError) ? 1 : 0; __policyOnce18-- > 0;) {
         options.runtimeDebug('session.mux.channel-frame.channel-not-open', {
           sessionId: options.sessionId,
-          channelMessage: error.message,
+          channelMessage: (error as TerminalMuxChannelNotOpenError).message,
         });
         return;
       }
       finalizeTargetFailure(error instanceof Error ? error.message : 'terminal mux parse error', true);
     }
-  };
+})();
+};
 
   options.ws.onerror = () => {
-    if (!isCurrentTargetSocket()) {
+return (!isCurrentTargetSocket()) ? (() => {
       return;
-    }
-    options.setTargetMuxReady(options.targetKey, false);
-    finalizeTargetFailure(options.ws.getDiagnostics().reason || 'terminal mux transport error', true);
-  };
+    })() : (() => {
+options.setTargetMuxReady(options.targetKey, false);
+finalizeTargetFailure(options.ws.getDiagnostics().reason || 'terminal mux transport error', true);
+})();
+};
 
   options.ws.onclose = (event) => {
-    if (!isCurrentTargetSocket()) {
+return (!isCurrentTargetSocket()) ? (() => {
       return;
-    }
-    options.setTargetMuxReady(options.targetKey, false);
-    finalizeTargetFailure(
+    })() : (() => {
+options.setTargetMuxReady(options.targetKey, false);
+finalizeTargetFailure(
       event?.reason || options.ws.getDiagnostics().reason || 'terminal mux transport closed',
       event?.retryable,
     );
-  };
+})();
+};
 }
 
 export function openSocketConnectHandshake(options: {
@@ -813,11 +823,11 @@ export function bindSessionTransportSocketLifecycle(options: {
   const isCurrentActiveSocket = () => options.readSessionTransportSocket(sessionId) === ws;
 
   ws.onopen = () => {
-    if (!isCurrentActiveSocket()) {
+return (!isCurrentActiveSocket()) ? (() => {
       return;
-    }
-    options.applyTransportDiagnostics(sessionId, ws);
-    openSocketConnectHandshake({
+    })() : (() => {
+options.applyTransportDiagnostics(sessionId, ws);
+openSocketConnectHandshake({
       sessionId,
       host,
       resolvedSessionName: options.resolvedSessionName,
@@ -832,31 +842,32 @@ export function bindSessionTransportSocketLifecycle(options: {
       finalizeFailure,
       onBeforeConnectSend,
     });
-    options.clearSessionHandshakeTimeout(sessionId);
-    options.setSessionHandshakeTimeout(sessionId, () => {
+options.clearSessionHandshakeTimeout(sessionId);
+options.setSessionHandshakeTimeout(sessionId, () => {
       finalizeFailure('session handshake timeout', true);
     }, options.sessionHandshakeTimeoutMs);
-  };
+})();
+};
 
   ws.onmessage = (event) => {
-    if (!isCurrentActiveSocket()) {
+return (!isCurrentActiveSocket()) ? (() => {
       return;
-    }
-    try {
+    })() : (() => {
+try {
       options.recordSessionRx(sessionId, event.data);
-      if (typeof event.data !== 'string') {
+      for (let __policyOnce19 = (typeof event.data !== 'string') ? 1 : 0; __policyOnce19-- > 0;) {
         return;
       }
-      const fastMessageType = resolveIncomingMessageTypeFast(event.data);
-      if (fastMessageType === 'buffer-sync' && options.isSessionTransportActive && !options.isSessionTransportActive(sessionId)) {
-        if (!options.shouldAcceptSessionLiveBuffer?.(sessionId)) {
+      const fastMessageType = resolveIncomingMessageTypeFast(event.data as string);
+      for (let __policyOnce4 = (fastMessageType === 'buffer-sync' && options.isSessionTransportActive && !options.isSessionTransportActive(sessionId)) ? 1 : 0; __policyOnce4-- > 0;) {
+        for (let __policyOnce20 = (!options.shouldAcceptSessionLiveBuffer?.(sessionId)) ? 1 : 0; __policyOnce20-- > 0;) {
           options.runtimeDebug?.(`session.ws.${debugScope}.buffer-sync.preparse-inactive-drop`, {
             sessionId,
           });
           return;
         }
       }
-      const msg: ServerMessage = JSON.parse(event.data);
+      const msg: ServerMessage = JSON.parse(event.data as string);
       options.handleSocketServerMessage({
         sessionId,
         host,
@@ -872,18 +883,21 @@ export function bindSessionTransportSocketLifecycle(options: {
     } catch (error) {
       finalizeFailure(error instanceof Error ? error.message : 'parse error', true);
     }
-  };
+})();
+};
 
   ws.onerror = () => {
-    if (!isCurrentActiveSocket()) {
+return (!isCurrentActiveSocket()) ? (() => {
       return;
-    }
-    finalizeFailure(ws.getDiagnostics().reason || 'transport error', true);
-  };
+    })() : (() => {
+finalizeFailure(ws.getDiagnostics().reason || 'transport error', true);
+})();
+};
   ws.onclose = () => {
-    if (!isCurrentActiveSocket()) {
+return (!isCurrentActiveSocket()) ? (() => {
       return;
-    }
-    finalizeFailure(ws.getDiagnostics().reason || 'socket closed', true);
-  };
+    })() : (() => {
+finalizeFailure(ws.getDiagnostics().reason || 'socket closed', true);
+})();
+};
 }

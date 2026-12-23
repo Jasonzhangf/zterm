@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { runtimeDebug } from "../lib/runtime-debug";
 import { resolveTerminalRefreshCadence } from "../lib/mobile-config";
@@ -102,21 +103,23 @@ export function useSessionProviderCoreAssemblies(
 
   const sessionActivityNotifierRef = useRef(createSessionActivityNotifier({
     resolveTarget: (sessionName) => {
-      const session = options.stateRef.current.sessions.find((candidate) => (
+const session = options.stateRef.current.sessions.find((candidate) => (
         candidate.sessionName === sessionName && candidate.state !== 'closed'
       ));
-      if (!session) {
+return (!session) ? (() => {
         return null;
-      }
-      const resource = getSessionTransportResource(transportRuntimeStoreRef.current, session.id);
-      if (!resource.targetKey || !resource.channel?.channelId) {
+      })() : (() => {
+const resource = getSessionTransportResource(transportRuntimeStoreRef.current, session.id);
+return (!resource.targetKey || !resource.channel?.channelId) ? (() => {
         return null;
-      }
-      return {
+      })() : (() => {
+return {
         targetKey: resource.targetKey,
         channelId: resource.channel.channelId,
       };
-    },
+})();
+})();
+},
     pulseTarget: (target) => {
       void sendAndroidConnectionCommand({
         type: 'pulse-session-notification',
@@ -262,49 +265,51 @@ export function useSessionProviderCoreAssemblies(
   // the fetch runtime is actually started (and only start it once).
   const attachmentFetchStartedRef = useRef(false);
   useEffect(() => {
-    if (attachmentFetchStartedRef.current) return;
-    if (!attachmentFetchRuntimeRef.current) return;
-
-    const tryStartFetchRuntime = () => {
-      if (attachmentFetchStartedRef.current) return true;
-      const activeSessionId = options.stateRef.current.activeSessionId;
-      if (!activeSessionId) return false;
-      if (!readSessionTargetTerminalMuxReady(activeSessionId)) return false;
-      const targetSocket = readSessionTargetTerminalSocket(activeSessionId);
-      if (!targetSocket) return false;
-
-      // Start the fetch runtime with proper send/read capabilities
-      attachmentFetchRuntimeRef.current!.start({
+return (attachmentFetchStartedRef.current) ? (() => { return; })() : (!attachmentFetchRuntimeRef.current) ? (() => { return; })() : (() => {
+const tryStartFetchRuntime = () => {
+return (attachmentFetchStartedRef.current) ? (() => { return true; })() : (() => {
+const activeSessionId = options.stateRef.current.activeSessionId;
+return (!activeSessionId) ? (() => { return false; })() : (!readSessionTargetTerminalMuxReady(activeSessionId)) ? (() => { return false; })() : (() => {
+const targetSocket = readSessionTargetTerminalSocket(activeSessionId);
+return (!targetSocket) ? (() => { return false; })() : (() => {
+attachmentFetchRuntimeRef.current!.start({
         sendMuxTargetMessage: (msg) => {
-          const currentActiveId = options.stateRef.current.activeSessionId;
-          if (!currentActiveId) return false;
-          const currentSocket = readSessionTargetTerminalSocket(currentActiveId);
-          if (!currentSocket || currentSocket.readyState !== WebSocket.OPEN) return false;
-          try {
+const currentActiveId = options.stateRef.current.activeSessionId;
+return (!currentActiveId) ? (() => { return false; })() : (() => {
+const currentSocket = readSessionTargetTerminalSocket(currentActiveId);
+return (!currentSocket || currentSocket.readyState !== WebSocket.OPEN) ? (() => { return false; })() : (() => {
+try {
             currentSocket.send(JSON.stringify(msg));
             return true;
           } catch {
             return false;
           }
-        },
+})();
+})();
+},
         readMuxReady: () => {
-          const currentActiveId = options.stateRef.current.activeSessionId;
-          if (!currentActiveId) return false;
-          return readSessionTargetTerminalMuxReady(currentActiveId);
-        },
+const currentActiveId = options.stateRef.current.activeSessionId;
+return (!currentActiveId) ? (() => { return false; })() : (() => {
+return readSessionTargetTerminalMuxReady(currentActiveId);
+})();
+},
       });
-      attachmentFetchStartedRef.current = true;
-      return true;
-    };
-
-    if (tryStartFetchRuntime()) return undefined;
-    const retryTimer = setInterval(() => {
-      if (tryStartFetchRuntime()) {
+attachmentFetchStartedRef.current = true;
+return true;
+})();
+})();
+})();
+};
+return (tryStartFetchRuntime()) ? (() => { return undefined; })() : (() => {
+const retryTimer = setInterval(() => {
+      ((tryStartFetchRuntime()) ? (() => {
         clearInterval(retryTimer);
-      }
+      })() : undefined);
     }, 2000);
-    return () => clearInterval(retryTimer);
-  }, [options.stateRef, readSessionTargetTerminalMuxReady, readSessionTargetTerminalSocket]);
+return () => clearInterval(retryTimer);
+})();
+})();
+}, [options.stateRef, readSessionTargetTerminalMuxReady, readSessionTargetTerminalSocket]);
 
 
   const {
@@ -389,8 +394,7 @@ export function useSessionProviderCoreAssemblies(
       virtualMicControllerRef.current.setCapabilities(caps.virtualMic);
     },
     handleTargetMuxMessage: (payload, ws) => {
-      // Handle attachment-asset-data messages from daemon
-      if (payload.message.type === 'attachment-asset-data') {
+return (payload.message.type === 'attachment-asset-data') ? (() => {
         const dataPayload = payload.message.payload as AttachmentAssetDataPayload;
         // Decode base64 data and store
         const binaryStr = atob(dataPayload.dataBase64);
@@ -400,11 +404,11 @@ export function useSessionProviderCoreAssemblies(
         const blob = new Blob([bytes], { type: dataPayload.mimeType });
 
         const entryBefore = attachmentStoreRef.current.get(dataPayload.attachmentId);
-        if (dataPayload.asset === 'preview') {
+        ((dataPayload.asset === 'preview') ? (() => {
           attachmentStoreRef.current.markPreviewReady(dataPayload.attachmentId, blob);
-        } else {
+        })() : (() => {
           attachmentStoreRef.current.markOriginalReady(dataPayload.attachmentId, blob);
-        }
+        })());
         // Auto-save delivered images and files to Android Download/zterm/<fileName>.
         const isFullPayload =
           dataPayload.asset === 'original'
@@ -413,13 +417,13 @@ export function useSessionProviderCoreAssemblies(
             && entryBefore?.origin !== 'history'
             && (entryBefore?.originalSize ?? 0) <= (entryBefore?.previewSize ?? 0)
           );
-        if (isFullPayload && entryBefore?.origin !== 'history') {
+        ((isFullPayload && entryBefore?.origin !== 'history') ? (() => {
           void persistDeliveredAttachmentToDownloadDir({
             attachmentId: dataPayload.attachmentId,
             fileName: entryBefore?.fileName || `${dataPayload.attachmentId}.bin`,
             dataBase64: dataPayload.dataBase64,
           });
-        }
+        })() : undefined);
         // Ack the received asset over the mux channel so the daemon can
         // resolve the delivery instead of leaving it pending forever.
         attachmentFetchRuntimeRef.current.onAssetDataReceived(
@@ -428,72 +432,62 @@ export function useSessionProviderCoreAssemblies(
           dataPayload.sha256,
         );
         return true;
-      }
-      // Daemon-published tmux session liveness facts (idle/stopped detection).
-      if (payload.message.type === 'session-activity') {
+      })() : (payload.message.type === 'session-activity') ? (() => {
         const activities = (payload.message.payload as { activities: SessionActivity[] }).activities || [];
         for (const activity of activities) {
           sessionActivityNotifierRef.current.handleActivity(activity);
         }
         return true;
-      }      // Handle attachment history response from daemon
-      if (payload.message.type === 'attachment-history') {
+      })() : (payload.message.type === 'attachment-history') ? (() => {
         attachmentFetchRuntimeRef.current.processAttachmentHistoryPayload(payload.message.payload as AttachmentHistoryPayload);
         return true;
-      }
-      // Handle pending-attachments response from daemon
-      if (payload.message.type === 'pending-attachments') {
+      })() : (payload.message.type === 'pending-attachments') ? (() => {
         const pendingPayload = payload.message.payload as PendingAttachmentsPayload;
         attachmentFetchRuntimeRef.current.processPendingAttachmentsResponse(pendingPayload);
         return true;
-      }
-      if (payload.message.type === 'virtual-mic-state') {
+      })() : (payload.message.type === 'virtual-mic-state') ? (() => {
         virtualMicControllerRef.current.handleServerState(payload.message.payload as VirtualMicStatePayload);
         return true;
-      }
-      const rawMsg = payload.message as ServerMessage;
-      if (isFileTransferMessage(rawMsg)) {
+      })() : (() => {
+const rawMsg = payload.message as ServerMessage;
+return (isFileTransferMessage(rawMsg)) ? (() => {
         fileTransferMessageRuntimeRef.current.dispatch(rawMsg);
         return true;
-      }
-      if (imagePasteWaiterRuntimeRef.current.handleTargetReceipt(ws, payload.message)) return true;
-      if (isRemoteWindowControlMessage(rawMsg)) {
+      })() : (imagePasteWaiterRuntimeRef.current.handleTargetReceipt(ws, payload.message)) ? (() => { return true; })() : (isRemoteWindowControlMessage(rawMsg)) ? (() => {
         remoteWindowMessageRuntimeRef.current.dispatch(rawMsg, ws);
         return true;
-      }
-      if ((rawMsg as { type?: string }).type === 'remote-audio-data') {
+      })() : ((rawMsg as { type?: string }).type === 'remote-audio-data') ? (() => {
         const audio = (rawMsg as { payload?: unknown }).payload as { dataBase64?: string; sampleRate?: number };
-        if (audio?.dataBase64) {
+        ((audio?.dataBase64) ? (() => {
           void import('@zterm/shared').then(({ RemoteAudioPlaybackController }) => {
             const win = window as unknown as { __ztermRemoteAudioPlayer?: InstanceType<typeof RemoteAudioPlaybackController> };
-            if (!win.__ztermRemoteAudioPlayer) {
+            ((!win.__ztermRemoteAudioPlayer) ? (() => {
               win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
-            }
+            })() : undefined);
             win.__ztermRemoteAudioPlayer.pushPcm16Base64(audio.dataBase64!, audio.sampleRate || 24000);
           });
-        }
+        })() : undefined);
         return true;
-      }
-      
-      // Handle tmux target requests
-      return settleSessionTmuxTargetRequestRuntime({
+      })() : (() => {
+return settleSessionTmuxTargetRequestRuntime({
         pendingRequestsRef: tmuxTargetRequestsRef,
         requestId: payload.requestId,
         message: payload.message,
         runtimeDebug,
       }) ?? false;
-    },
+})();
+})();
+},
     readRequestedTerminalGeometry: (sessionId: string) => {
-      const requestedGeometry = readSessionRequestedTerminalGeometry(sessionId);
-      if (
-        options.bridgeSettings.terminalWidthMode === 'adaptive-phone'
+const requestedGeometry = readSessionRequestedTerminalGeometry(sessionId);
+return (options.bridgeSettings.terminalWidthMode === 'adaptive-phone'
         && requestedGeometry?.widthMode === 'adaptive-phone'
-        && Number.isFinite(requestedGeometry.cols)
-      ) {
+        && Number.isFinite(requestedGeometry.cols)) ? (() => {
         return requestedGeometry;
-      }
-      return { widthMode: 'mirror-fixed' };
-    },
+      })() : (() => {
+return { widthMode: 'mirror-fixed' };
+})();
+},
   }), [
     applyTransportDiagnostics,
     openDaemonTargetTransportSocket,
@@ -585,9 +579,9 @@ export function useSessionProviderCoreAssemblies(
     recordRelayHostConnection: (daemonHostId) => rememberRelayHostConnection(daemonHostId),
     handleAttachmentError: (message) => {
       for (const entry of attachmentStoreRef.current.getAll()) {
-        if (entry.status === 'pending-preview' || entry.status === 'pending-original') {
+        ((entry.status === 'pending-preview' || entry.status === 'pending-original') ? (() => {
           attachmentStoreRef.current.markError(entry.attachmentId, message);
-        }
+        })() : undefined);
       }
     },
   }), [

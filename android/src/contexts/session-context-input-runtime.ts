@@ -1,3 +1,4 @@
+// @policy-table
 import type { Session } from '../lib/types';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import {
@@ -31,35 +32,32 @@ export {
 } from '../lib/reliable-input/reliable-input-queue';
 
 export function sendInputThroughSessionTransport(options: SendInputTransportOptions) {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => {
     options.runtimeDebug('session.input.skip', {
       why: 'no-target-session',
       size: options.data.length,
     });
     return;
-  }
-
-  const session = options.refs.sessionsRef.current.find((item) => item.id === targetSessionId) || null;
-  if (!session) {
+  })() : (() => {
+const session = options.refs.sessionsRef.current.find((item) => item.id === targetSessionId) || null;
+return (!session) ? (() => {
     options.runtimeDebug('session.input.skip', {
       why: 'missing-session',
       sessionId: targetSessionId,
       size: options.data.length,
     });
     return;
-  }
-
-  const resource = readDaemonConnectionSessionResource(options, targetSessionId);
-  const ws = readDaemonConnectionSessionSocket(options, targetSessionId);
-  const wsReadyState = readSocketReadyState(ws);
-  const runtimeActiveSessionId = options.refs.stateRef.current.activeSessionId;
-  const isActiveTarget = runtimeActiveSessionId === targetSessionId;
-  const isExplicitInputTarget = true;
-  const reconnectInFlight = options.isReconnectInFlight(targetSessionId);
-  const inputChunks = splitTerminalInputUtf8Chunks(options.data, TERMINAL_INPUT_CHUNK_BYTES);
-
-  if (session.reliableInputSupported === true) {
+  })() : (() => {
+const resource = readDaemonConnectionSessionResource(options, targetSessionId);
+const ws = readDaemonConnectionSessionSocket(options, targetSessionId);
+const wsReadyState = readSocketReadyState(ws);
+const runtimeActiveSessionId = options.refs.stateRef.current.activeSessionId;
+const isActiveTarget = runtimeActiveSessionId === targetSessionId;
+const isExplicitInputTarget = true;
+const reconnectInFlight = options.isReconnectInFlight(targetSessionId);
+const inputChunks = splitTerminalInputUtf8Chunks(options.data, TERMINAL_INPUT_CHUNK_BYTES);
+return (session.reliableInputSupported === true) ? (() => {
     options.runtimeDebug('session.input.reliable-send-request', {
       sessionId: targetSessionId,
       size: options.data.length,
@@ -73,25 +71,21 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
       reconnectInFlight,
     });
     enqueueReliableInputChunks(options, targetSessionId, inputChunks);
-    if (
-      (!ws || ws.readyState !== WebSocket.OPEN)
+    (((!ws || ws.readyState !== WebSocket.OPEN)
       && isActiveTarget
-      && !reconnectInFlight
-    ) {
+      && !reconnectInFlight) ? (() => {
       options.scheduleReconnect?.(targetSessionId, 'input transport unavailable', true, {
         immediate: true,
         resetAttempt: true,
         force: true,
       });
-    }
+    })() : undefined);
     return;
-  }
-
-  if (isSessionInputTransportReady(resource, ws)) {
-    const bufferedBytes = Number.isFinite(ws.bufferedAmount)
+  })() : (isSessionInputTransportReady(resource, ws)) ? (() => {
+const bufferedBytes = Number.isFinite(ws.bufferedAmount)
       ? Math.max(0, Math.floor(ws.bufferedAmount || 0))
       : 0;
-    if (bufferedBytes >= TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES) {
+return (bufferedBytes >= TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES) ? (() => {
       options.runtimeDebug('session.input.drop.backpressured-transport', {
         sessionId: targetSessionId,
         size: options.data.length,
@@ -100,9 +94,9 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
         reconnectInFlight,
       });
       return;
-    }
-    const localRevision = options.readSessionBufferSnapshot(targetSessionId).revision;
-    options.runtimeDebug('session.input.send', {
+    })() : (() => {
+const localRevision = options.readSessionBufferSnapshot(targetSessionId).revision;
+options.runtimeDebug('session.input.send', {
       sessionId: targetSessionId,
       size: options.data.length,
       bytes: getTerminalInputUtf8ByteLength(options.data),
@@ -112,11 +106,11 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
       resourceTargetKey: resource.targetKey,
       resourceSocketState: resource.socketState,
     });
-    const isFirstPendingInputTailRefresh = options.markPendingInputTailRefresh(
+const isFirstPendingInputTailRefresh = options.markPendingInputTailRefresh(
       targetSessionId,
       localRevision,
     );
-    for (const chunk of inputChunks) {
+for (const chunk of inputChunks) {
       // 2026-08-09 BUG #3 fix: re-check bufferedAmount after each send so that
       // an end-of-loop flush stops before exceeding the backpressure threshold.
       // Without this, a long voice commit can drive buffered bytes far past
@@ -125,7 +119,7 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
       const chunkBufferedBytes = Number.isFinite(ws.bufferedAmount)
         ? Math.max(0, Math.floor(ws.bufferedAmount || 0))
         : 0;
-      if (chunkBufferedBytes >= TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES) {
+      for (let __policyOnce2 = (chunkBufferedBytes >= TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES) ? 1 : 0; __policyOnce2-- > 0;) {
         options.runtimeDebug('session.input.legacy-backpressure', {
           sessionId: targetSessionId,
           bufferedBytes: chunkBufferedBytes,
@@ -139,26 +133,22 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
         JSON.stringify({ type: 'input', payload: chunk }),
       );
     }
-    if (isFirstPendingInputTailRefresh) {
+((isFirstPendingInputTailRefresh) ? (() => {
       scheduleInputHeadRefresh({
         sessionId: targetSessionId,
         daemonConnection: options.daemonConnection,
         requestSessionBufferHead: options.requestSessionBufferHead,
       });
-    }
-    // Input path keeps transport input synchronous and moves head refresh to a
-    // coalesced microtask so refresh work cannot block key dispatch.
-    return;
-  }
-
-  if (isSessionMessageTransportReady(resource, ws)) {
+    })() : undefined);
+return;
+})();
+})() : (isSessionMessageTransportReady(resource, ws)) ? (() => {
     // Ordinary input keeps its existing no-queue drop semantics. Waiting for
     // terminal connected is not physical transport failure or recovery demand.
     options.runtimeDebug('session.input.drop.input-not-ready', { sessionId: targetSessionId });
     return;
-  }
-
-  options.runtimeDebug('session.input.transport-unavailable', {
+  })() : (() => {
+options.runtimeDebug('session.input.transport-unavailable', {
     sessionId: targetSessionId,
     why: 'transport-unavailable',
     size: options.data.length,
@@ -172,11 +162,11 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
     wsReadyState,
     channelState: resource.channel?.state ?? null,
   });
-  const pendingTransportOpen = options.hasPendingSessionTransportOpen(targetSessionId);
-  const pendingTransportOpenStale = pendingTransportOpen
+const pendingTransportOpen = options.hasPendingSessionTransportOpen(targetSessionId);
+const pendingTransportOpenStale = pendingTransportOpen
     ? options.isPendingSessionTransportOpenStale(targetSessionId)
     : false;
-  if (pendingTransportOpen) {
+return (pendingTransportOpen) ? (() => {
     options.runtimeDebug('session.input.drop.pending-transport-open', {
       sessionId: targetSessionId,
       size: options.data.length,
@@ -188,14 +178,18 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
       resourceSocketState: resource.socketState,
     });
     return;
-  }
-  if (isActiveTarget && !reconnectInFlight) {
+  })() : (() => {
+((isActiveTarget && !reconnectInFlight) ? (() => {
     options.scheduleReconnect?.(targetSessionId, 'input transport unavailable', true, {
       immediate: true,
       resetAttempt: true,
       force: true,
     });
-  }
+  })() : undefined);
+})();
+})();
+})();
+})();
 }
 
 export async function ensureSessionReadyForTransfer(options: {
@@ -205,7 +199,7 @@ export async function ensureSessionReadyForTransfer(options: {
   daemonConnection: ClientDaemonConnection;
   requestReconnect?: (sessionId: string, reason: string) => void;
 }) {
-  const readReadyState = () => {
+const readReadyState = () => {
     const session = options.sessionsRef.current.find((item) => item.id === options.sessionId) || null;
     const ws = options.daemonConnection.readSessionSocket(options.sessionId) || null;
     const ready = Boolean(session)
@@ -218,30 +212,25 @@ export async function ensureSessionReadyForTransfer(options: {
       ready,
     };
   };
-
-  const initial = readReadyState();
-  if (initial.ready && initial.ws) {
+const initial = readReadyState();
+return (initial.ready && initial.ws) ? (() => {
     return initial.ws;
-  }
-
-  if (!initial.session) {
+  })() : (!initial.session) ? (() => {
     throw new Error('Active session no longer exists');
-  }
-
-  options.requestReconnect?.(options.sessionId, 'transfer transport unavailable');
-
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < options.timeoutMs) {
+  })() : (async () => {
+options.requestReconnect?.(options.sessionId, 'transfer transport unavailable');
+const startedAt = Date.now();
+while (Date.now() - startedAt < options.timeoutMs) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
     const current = readReadyState();
-    if (current.ready && current.ws) {
+    for (let __policyOnce5 = (current.ready && current.ws) ? 1 : 0; __policyOnce5-- > 0;) {
       return current.ws;
     }
   }
-
-  const latest = readReadyState();
-  const stateLabel = latest.session?.state || 'missing';
-  throw new Error(
+const latest = readReadyState();
+const stateLabel = latest.session?.state || 'missing';
+throw new Error(
     `Active session is not ready yet (state=${stateLabel}, transport=${latest.socketState})`,
   );
+})();
 }

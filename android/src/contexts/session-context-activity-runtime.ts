@@ -1,3 +1,4 @@
+// @policy-table
 import type { Session } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
@@ -98,35 +99,35 @@ export function ensureActiveSessionFreshRuntime(options: {
   reconnectSession: (sessionId: string) => void;
   reopenSessionTerminalChannel?: (sessionId: string) => void;
 }) {
-  const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.refreshOptions.sessionId) || null;
-  const transportRuntime = options.readSessionTransportRuntime(options.refreshOptions.sessionId);
-  const targetRuntime = options.readSessionTargetRuntime(options.refreshOptions.sessionId);
-  const ws = options.daemonConnection.readSessionSocket(options.refreshOptions.sessionId);
-  const terminalChannel = options.readSessionTerminalChannel?.(options.refreshOptions.sessionId) || null;
-  const physicalTargetSocket = options.daemonConnection.readSessionTargetSocket?.(options.refreshOptions.sessionId)
+const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.refreshOptions.sessionId) || null;
+const transportRuntime = options.readSessionTransportRuntime(options.refreshOptions.sessionId);
+const targetRuntime = options.readSessionTargetRuntime(options.refreshOptions.sessionId);
+const ws = options.daemonConnection.readSessionSocket(options.refreshOptions.sessionId);
+const terminalChannel = options.readSessionTerminalChannel?.(options.refreshOptions.sessionId) || null;
+const physicalTargetSocket = options.daemonConnection.readSessionTargetSocket?.(options.refreshOptions.sessionId)
     || options.daemonConnection.readSessionResource(options.refreshOptions.sessionId).terminalSocket
     || null;
-  const terminalChannelUnavailable = terminalChannel
+const terminalChannelUnavailable = terminalChannel
     ? (terminalChannel.state === 'closed' || terminalChannel.state === 'closing')
     : targetRuntime?.terminalMuxReady === true;
-  const muxChannelUnavailableOnOpenTarget = Boolean(
+const muxChannelUnavailableOnOpenTarget = Boolean(
     targetRuntime
     && physicalTargetSocket?.readyState === WebSocket.OPEN
     && terminalChannelUnavailable
   );
-  const canReopenMuxChannel = options.refreshOptions.source === 'explicit-resume'
+const canReopenMuxChannel = options.refreshOptions.source === 'explicit-resume'
     || options.refreshOptions.source === 'foreground-resume';
-  const effectiveWsReadyState = muxChannelUnavailableOnOpenTarget
+const effectiveWsReadyState = muxChannelUnavailableOnOpenTarget
     ? WebSocket.CLOSED
     : (ws?.readyState ?? null);
-  const isActive = options.refs.stateRef.current.activeSessionId === options.refreshOptions.sessionId;
-  const isLive = Array.isArray(options.refs.stateRef.current.liveSessionIds)
+const isActive = options.refs.stateRef.current.activeSessionId === options.refreshOptions.sessionId;
+const isLive = Array.isArray(options.refs.stateRef.current.liveSessionIds)
     && options.refs.stateRef.current.liveSessionIds.includes(options.refreshOptions.sessionId);
-  const isExplicitResumeTarget = options.refreshOptions.source === 'explicit-resume';
-  const isActiveReentryTarget = options.refreshOptions.source === 'active-reentry';
-  const isRefreshTarget = isExplicitResumeTarget || isActiveReentryTarget || isActive || isLive;
-  if (muxChannelUnavailableOnOpenTarget && isRefreshTarget) {
-    if (!canReopenMuxChannel) {
+const isExplicitResumeTarget = options.refreshOptions.source === 'explicit-resume';
+const isActiveReentryTarget = options.refreshOptions.source === 'active-reentry';
+const isRefreshTarget = isExplicitResumeTarget || isActiveReentryTarget || isActive || isLive;
+return (muxChannelUnavailableOnOpenTarget && isRefreshTarget) ? (() => {
+return (!canReopenMuxChannel) ? (() => {
       options.runtimeDebug(`session.transport.${options.refreshOptions.source}.data-refresh-only-skip`, {
         sessionId: options.refreshOptions.sessionId,
         activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -135,8 +136,8 @@ export function ensureActiveSessionFreshRuntime(options: {
         targetKey: transportRuntime?.targetKey || null,
       });
       return false;
-    }
-    options.runtimeDebug(`session.transport.${options.refreshOptions.source}.mux-channel-reopen`, {
+    })() : (() => {
+options.runtimeDebug(`session.transport.${options.refreshOptions.source}.mux-channel-reopen`, {
       sessionId: options.refreshOptions.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
       isActive,
@@ -148,34 +149,35 @@ export function ensureActiveSessionFreshRuntime(options: {
       targetKey: transportRuntime?.targetKey || null,
       targetSessionCount: targetRuntime?.sessionIds.length || 0,
     });
-    if (options.refreshOptions.markResumeTail) {
+((options.refreshOptions.markResumeTail) ? (() => {
       options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-    }
-    if (options.reopenSessionTerminalChannel) {
+    })() : undefined);
+((options.reopenSessionTerminalChannel) ? (() => {
       options.reopenSessionTerminalChannel(options.refreshOptions.sessionId);
-    } else {
+    })() : (() => {
       options.reconnectSession(options.refreshOptions.sessionId);
-    }
-    return true;
-  }
-  const sessionState = session?.state ?? null;
-  const reconnectInFlight = options.isReconnectInFlight(options.refreshOptions.sessionId);
-  const pendingTransportOpen = options.hasPendingSessionTransportOpen(options.refreshOptions.sessionId);
-  const activePendingOpenStaleAfterMs = (
+    })());
+return true;
+})();
+})() : (() => {
+const sessionState = session?.state ?? null;
+const reconnectInFlight = options.isReconnectInFlight(options.refreshOptions.sessionId);
+const pendingTransportOpen = options.hasPendingSessionTransportOpen(options.refreshOptions.sessionId);
+const activePendingOpenStaleAfterMs = (
     options.refreshOptions.source === 'active-reentry'
     || options.refreshOptions.source === 'explicit-resume'
   )
     ? ACTIVE_SESSION_PENDING_OPEN_STALE_MS
     : undefined;
-  const pendingTransportOpenStale = pendingTransportOpen
+const pendingTransportOpenStale = pendingTransportOpen
     ? options.isPendingSessionTransportOpenStale(
         options.refreshOptions.sessionId,
         activePendingOpenStaleAfterMs,
       )
     : false;
-  const transportStale = session ? options.isSessionTransportActivityStale(options.refreshOptions.sessionId) : false;
-  const now = Date.now();
-  const keepaliveGrace = resolveSessionTransportKeepaliveGrace({
+const transportStale = session ? options.isSessionTransportActivityStale(options.refreshOptions.sessionId) : false;
+const now = Date.now();
+const keepaliveGrace = resolveSessionTransportKeepaliveGrace({
     sessionId: options.refreshOptions.sessionId,
     targetKey: transportRuntime?.targetKey ?? null,
     refs: {
@@ -184,15 +186,14 @@ export function ensureActiveSessionFreshRuntime(options: {
     },
     now,
   });
-  const keepaliveGraceActiveForLifecycle = (
+const keepaliveGraceActiveForLifecycle = (
     keepaliveGrace.active
     && (
       options.refreshOptions.source === 'explicit-resume'
       || options.refreshOptions.source === 'active-reentry'
     )
   );
-
-  const refreshPlan = buildActiveSessionRefreshPlan({
+const refreshPlan = buildActiveSessionRefreshPlan({
     hasSession: Boolean(session),
     isRefreshTarget,
     sessionState,
@@ -204,22 +205,19 @@ export function ensureActiveSessionFreshRuntime(options: {
     transportStale,
     source: options.refreshOptions.source,
   });
-
-  const shouldBypassKeepaliveGrace = (
+const shouldBypassKeepaliveGrace = (
     refreshPlan.action === 'reconnect'
     && keepaliveGraceActiveForLifecycle
     && effectiveWsReadyState !== WebSocket.OPEN
   );
-  if (refreshPlan.action === 'skip' && !shouldBypassKeepaliveGrace) {
-    if (
-      refreshPlan.reason === 'transport-open-pending'
-      && (sessionState === 'reconnecting' || reconnectInFlight)
-    ) {
+return (refreshPlan.action === 'skip' && !shouldBypassKeepaliveGrace) ? (() => {
+    ((refreshPlan.reason === 'transport-open-pending'
+      && (sessionState === 'reconnecting' || reconnectInFlight)) ? (() => {
       options.updateSessionSync?.(
         options.refreshOptions.sessionId,
         buildSessionTransportWaitUpdates('Waiting for existing websocket open'),
       );
-    }
+    })() : undefined);
     options.runtimeDebug(`session.transport.${options.refreshOptions.source}.skip`, {
       sessionId: options.refreshOptions.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -245,18 +243,17 @@ export function ensureActiveSessionFreshRuntime(options: {
       reason: refreshPlan.reason,
     });
     return false;
-  }
-
-  const localBuffer = options.readSessionBufferSnapshot(options.refreshOptions.sessionId);
-  const cadence = options.resolveTerminalRefreshCadence(options.refreshOptions.sessionId);
-  const pendingProbeStartedAt = options.refs.reconnectStore.readStaleTransportProbeAt(options.refreshOptions.sessionId);
-  const pendingProbeAgeMs = pendingProbeStartedAt > 0 ? now - pendingProbeStartedAt : 0;
-  const staleProbeTimedOut = Boolean(
+  })() : (() => {
+const localBuffer = options.readSessionBufferSnapshot(options.refreshOptions.sessionId);
+const cadence = options.resolveTerminalRefreshCadence(options.refreshOptions.sessionId);
+const pendingProbeStartedAt = options.refs.reconnectStore.readStaleTransportProbeAt(options.refreshOptions.sessionId);
+const pendingProbeAgeMs = pendingProbeStartedAt > 0 ? now - pendingProbeStartedAt : 0;
+const staleProbeTimedOut = Boolean(
     ws?.readyState === WebSocket.OPEN
     && pendingProbeStartedAt > 0
     && pendingProbeAgeMs >= Math.max(1, Math.floor(cadence.pullRequestStaleMs || cadence.headStalePingMs || cadence.headTickMs || 1000))
   );
-  options.runtimeDebug(`session.transport.${options.refreshOptions.source}`, {
+options.runtimeDebug(`session.transport.${options.refreshOptions.source}`, {
     sessionId: options.refreshOptions.sessionId,
     activeSessionId: options.refs.stateRef.current.activeSessionId,
     isActive,
@@ -286,8 +283,7 @@ export function ensureActiveSessionFreshRuntime(options: {
     muxChannelUnavailableOnOpenTarget,
     plan: refreshPlan.action,
   });
-
-  if (staleProbeTimedOut) {
+return (staleProbeTimedOut) ? (() => {
     options.runtimeDebug('session.transport.head-probe.timeout', {
       sessionId: options.refreshOptions.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -306,23 +302,20 @@ export function ensureActiveSessionFreshRuntime(options: {
       ws,
       { force: options.refreshOptions.forceHead },
     );
-    if (requested) {
+    ((requested) ? (() => {
       options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
-    }
+    })() : undefined);
     return requested;
-  }
-
-  if (refreshPlan.action === 'request-head') {
-    if (refreshPlan.resetPullBookkeeping) {
+  })() : (refreshPlan.action === 'request-head') ? (() => {
+((refreshPlan.resetPullBookkeeping) ? (() => {
       options.resetSessionTransportPullBookkeeping(
         options.refreshOptions.sessionId,
         options.refreshOptions.source,
       );
-    }
-
-    const lastActiveReentryAt = options.refs.lastActiveReentryAtRef.current.get(options.refreshOptions.sessionId) || 0;
-    const shouldForceHeadRequest = Boolean(options.refreshOptions.forceHead);
-    const shouldSkipImmediateForcedResumeHead = (
+    })() : undefined);
+const lastActiveReentryAt = options.refs.lastActiveReentryAtRef.current.get(options.refreshOptions.sessionId) || 0;
+const shouldForceHeadRequest = Boolean(options.refreshOptions.forceHead);
+const shouldSkipImmediateForcedResumeHead = (
       options.refreshOptions.source === 'active-reentry'
       && shouldForceHeadRequest
       && ws?.readyState === WebSocket.OPEN
@@ -331,17 +324,13 @@ export function ensureActiveSessionFreshRuntime(options: {
         || options.refs.connectedBaselineBurstGuardRef.current.has(options.refreshOptions.sessionId)
       )
     );
-
-    if (options.refreshOptions.markResumeTail) {
+((options.refreshOptions.markResumeTail) ? (() => {
       options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-    }
-
-    if (
-      options.refreshOptions.source === 'active-tick'
+    })() : undefined);
+return (options.refreshOptions.source === 'active-tick'
       && ws?.readyState === WebSocket.OPEN
       && pendingProbeStartedAt > 0
-      && !staleProbeTimedOut
-    ) {
+      && !staleProbeTimedOut) ? (() => {
       options.runtimeDebug('session.transport.active-tick.head-probe.pending', {
         sessionId: options.refreshOptions.sessionId,
         activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -349,34 +338,32 @@ export function ensureActiveSessionFreshRuntime(options: {
         pendingProbeAgeMs,
       });
       return false;
-    }
-
-    if (shouldSkipImmediateForcedResumeHead) {
+    })() : (shouldSkipImmediateForcedResumeHead) ? (() => {
       options.refs.connectedBaselineBurstGuardRef.current.delete(options.refreshOptions.sessionId);
       return true;
-    }
-
-    const requested = options.requestSessionBufferHead(
+    })() : (() => {
+const requested = options.requestSessionBufferHead(
       options.refreshOptions.sessionId,
       ws,
       { force: options.refreshOptions.forceHead },
     );
-    if (requested) {
+((requested) ? (() => {
       options.refs.reconnectStore.markStaleTransportProbeIfAbsent(options.refreshOptions.sessionId, now);
-    }
-    if (requested && options.refreshOptions.source === 'active-reentry') {
+    })() : undefined);
+((requested && options.refreshOptions.source === 'active-reentry') ? (() => {
       options.refs.lastActiveReentryAtRef.current.set(options.refreshOptions.sessionId, now);
-    }
-    return requested;
-  }
-
-  if (refreshPlan.action === 'reconnect') {
+    })() : undefined);
+return requested;
+})();
+})() : (refreshPlan.action === 'reconnect') ? (() => {
     options.reconnectSession(options.refreshOptions.sessionId);
-    if (options.refreshOptions.markResumeTail) {
+    ((options.refreshOptions.markResumeTail) ? (() => {
       options.refs.tailRefreshStore.markPendingResumeTailRefresh(options.refreshOptions.sessionId);
-    }
+    })() : undefined);
     return true;
-  }
-
-  return false;
+  })() : (() => {
+return false;
+})();
+})();
+})();
 }

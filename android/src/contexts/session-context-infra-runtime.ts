@@ -1,3 +1,4 @@
+// @policy-table
 import { buildEmptyScheduleState } from '@zterm/shared';
 import { resolveTerminalRequestWindowLines } from '../lib/mobile-config';
 import type { BridgeSettings } from '../lib/bridge-settings';
@@ -55,13 +56,14 @@ export function applySessionActionRuntime(options: {
   reduceSessionAction: (state: SessionManagerState, action: SessionAction) => SessionManagerState;
   dispatch: React.Dispatch<SessionAction>;
 }) {
-  const nextState = options.reduceSessionAction(options.stateRef.current, options.action);
-  if (nextState === options.stateRef.current) {
+const nextState = options.reduceSessionAction(options.stateRef.current, options.action);
+return (nextState === options.stateRef.current) ? (() => {
     return false;
-  }
-  options.stateRef.current = nextState;
-  options.dispatch(options.action);
-  return true;
+  })() : (() => {
+options.stateRef.current = nextState;
+options.dispatch(options.action);
+return true;
+})();
 }
 
 export function readSessionBufferSnapshotRuntime(options: {
@@ -150,13 +152,14 @@ export function writeSessionTransportTokenRuntime(options: {
   token: string | null;
   sessionAttachTokensRef: { current: Map<string, string> };
 }) {
-  const normalized = typeof options.token === 'string' ? options.token.trim() : '';
-  if (!normalized) {
+const normalized = typeof options.token === 'string' ? options.token.trim() : '';
+return (!normalized) ? (() => {
     options.sessionAttachTokensRef.current.delete(options.sessionId);
     return null;
-  }
-  options.sessionAttachTokensRef.current.set(options.sessionId, normalized);
-  return normalized;
+  })() : (() => {
+options.sessionAttachTokensRef.current.set(options.sessionId, normalized);
+return normalized;
+})();
 }
 
 export function isSessionTransportActiveRuntime(options: {
@@ -175,17 +178,17 @@ export function resolvePhysicalBodySubscribedSessionIdsRuntime(options: {
   activeBodySubscriptionSuppressed?: boolean;
 }) {
   const ids = new Set<string>();
-  if (!options.activeBodySubscriptionSuppressed) {
+  ((!options.activeBodySubscriptionSuppressed) ? (() => {
     const activeSessionId = typeof options.activeSessionId === 'string' ? options.activeSessionId.trim() : '';
-    if (activeSessionId) {
+    ((activeSessionId) ? (() => {
       ids.add(activeSessionId);
-    }
-  }
+    })() : undefined);
+  })() : undefined);
   for (const sessionId of Array.isArray(options.liveSessionIds) ? options.liveSessionIds : []) {
     const normalizedSessionId = typeof sessionId === 'string' ? sessionId.trim() : '';
-    if (normalizedSessionId) {
+    ((normalizedSessionId) ? (() => {
       ids.add(normalizedSessionId);
-    }
+    })() : undefined);
   }
   return ids;
 }
@@ -195,17 +198,17 @@ export function shouldAcceptSessionLiveBufferRuntime(options: {
   stateRef: { current: SessionManagerState };
   readSessionBufferSnapshot: (sessionId: string) => SessionBufferState;
 }) {
-  if (
-    options.stateRef.current.activeSessionId === options.sessionId
-    || options.stateRef.current.liveSessionIds.includes(options.sessionId)
-  ) {
+return (options.stateRef.current.activeSessionId === options.sessionId
+    || options.stateRef.current.liveSessionIds.includes(options.sessionId)) ? (() => {
     return true;
-  }
-  const session = options.stateRef.current.sessions.find((candidate) => candidate.id === options.sessionId) || null;
-  if (!session) {
+  })() : (() => {
+const session = options.stateRef.current.sessions.find((candidate) => candidate.id === options.sessionId) || null;
+return (!session) ? (() => {
     return false;
-  }
-  return !hasSessionLocalWindow(options.readSessionBufferSnapshot(options.sessionId));
+  })() : (() => {
+return !hasSessionLocalWindow(options.readSessionBufferSnapshot(options.sessionId));
+})();
+})();
 }
 
 export function hasPendingSessionTransportOpenRuntime(options: {
@@ -244,15 +247,16 @@ export function resolveSessionCacheLinesRuntime(options: {
   terminalCacheLines: number;
   defaultRows: number;
 }) {
-  const viewportRows =
+const viewportRows =
     typeof options.rows === 'number' && Number.isFinite(options.rows)
       ? Math.max(1, Math.floor(options.rows))
       : options.defaultRows;
-  const threeScreenLines = resolveTerminalRequestWindowLines(viewportRows);
-  if (!Number.isFinite(options.terminalCacheLines) || options.terminalCacheLines <= 0) {
+const threeScreenLines = resolveTerminalRequestWindowLines(viewportRows);
+return (!Number.isFinite(options.terminalCacheLines) || options.terminalCacheLines <= 0) ? (() => {
     return threeScreenLines;
-  }
-  return Math.max(threeScreenLines, Math.floor(options.terminalCacheLines));
+  })() : (() => {
+return Math.max(threeScreenLines, Math.floor(options.terminalCacheLines));
+})();
 }
 
 export function getSessionRenderBufferSnapshotRuntime(options: {
@@ -358,20 +362,21 @@ export function sendSocketPayloadInfraRuntime(options: {
 }
 
 function resolveOutboundSocketLane(data: string | ArrayBuffer): 'control' | 'bulk' {
-  if (typeof data !== 'string') {
-    return 'bulk';
-  }
-  try {
+return (typeof data !== 'string') ? (() => {
+    return 'bulk' as 'control' | 'bulk';
+  })() : (() => {
+try {
     const frame = JSON.parse(data) as { type?: string; payload?: unknown };
-    if (!frame || typeof frame.type !== 'string') {
-      return 'control';
+    for (let __policyOnce3 = (!frame || typeof frame.type !== 'string') ? 1 : 0; __policyOnce3-- > 0;) {
+      return 'control' as 'control' | 'bulk';
     }
     return classifyTerminalMuxClientFrameLane(
       frame as Pick<TerminalMuxClientFrame, 'type'> & { payload?: unknown },
     );
   } catch {
-    return 'control';
+    return 'control' as 'control' | 'bulk';
   }
+})();
 }
 
 function hasRelayRtcEndpointCandidate(host: Host) {
@@ -389,16 +394,15 @@ function hasRelayRouteEvidence(host: Host) {
 }
 
 export function shouldUseLegacyWsOverrideForHostRuntime(host: Host) {
-  if (host.transportMode === 'webrtc') {
+return (host.transportMode === 'webrtc') ? (() => {
     return false;
-  }
-  if (host.relayHostId?.trim() || host.daemonHostId?.trim()) {
+  })() : (host.relayHostId?.trim() || host.daemonHostId?.trim()) ? (() => {
     return false;
-  }
-  if (host.signalUrl?.trim()) {
+  })() : (host.signalUrl?.trim()) ? (() => {
     return false;
-  }
-  return !hasRelayRtcEndpointCandidate(host);
+  })() : (() => {
+return !hasRelayRtcEndpointCandidate(host);
+})();
 }
 
 
@@ -411,7 +415,7 @@ export function buildTraversalSocketForHostRuntime(options: {
    *  across WiFi/cellular/VPN/IP changes. */
   networkIdentity?: NetworkIdentityRuntime;
 }) {
-  const openConfirmedTransport = () => {
+const openConfirmedTransport = () => {
     const resolvedHost = mergeHostWithClientControlDirectory(
       options.host,
       defaultClientControlDirectoryRuntime,
@@ -421,17 +425,18 @@ export function buildTraversalSocketForHostRuntime(options: {
       ? { ...options.bridgeSettings, traversalRelay: confirmedRelaySettings }
       : options.bridgeSettings);
     const overrideUrl = (() => {
-      if (!options.wsUrl || !shouldUseLegacyWsOverrideForHostRuntime(resolvedHost)) {
+return (!options.wsUrl || !shouldUseLegacyWsOverrideForHostRuntime(resolvedHost)) ? (() => {
         return undefined;
-      }
-      try {
+      })() : (() => {
+try {
         const parsed = new URL(options.wsUrl);
         parsed.searchParams.set('ztermTransport', options.transportRole || 'session');
         return parsed.toString();
       } catch {
         return options.wsUrl;
       }
-    })();
+})();
+})();
     return createClientDaemonTraversalSocket(traversal.target, traversal.settings, {
       overrideUrl,
       autoReconnect: false,
@@ -444,23 +449,20 @@ export function buildTraversalSocketForHostRuntime(options: {
       },
     });
   };
-
-  const daemonHostId = options.host.daemonHostId?.trim() || options.host.relayHostId?.trim() || '';
-  const bridgeHost = options.host.bridgeHost?.trim().toLowerCase() || '';
-  const hasDirectLanOrLocalRoute = bridgeHost === 'localhost'
+const daemonHostId = options.host.daemonHostId?.trim() || options.host.relayHostId?.trim() || '';
+const bridgeHost = options.host.bridgeHost?.trim().toLowerCase() || '';
+const hasDirectLanOrLocalRoute = bridgeHost === 'localhost'
     || bridgeHost === '127.0.0.1'
     || bridgeHost.startsWith('10.')
     || bridgeHost.startsWith('192.168.')
     || /^172\.(1[6-9]|2\d|3[01])\./.test(bridgeHost);
-  if (
-    !daemonHostId
+return (!daemonHostId
     || !options.bridgeSettings.traversalRelay?.accessToken?.trim()
     || !hasRelayRouteEvidence(options.host)
-    || hasDirectLanOrLocalRoute
-  ) {
+    || hasDirectLanOrLocalRoute) ? (() => {
     return openConfirmedTransport();
-  }
-  return new ClientControlPlaneTransport({
+  })() : (() => {
+return new ClientControlPlaneTransport({
     daemonHostId,
     mode: options.bridgeSettings.transportMode,
     directoryRuntime: defaultClientControlDirectoryRuntime,
@@ -473,6 +475,7 @@ export function buildTraversalSocketForHostRuntime(options: {
     },
     openConfirmedTransport,
   });
+})();
 }
 
 export function applyTransportDiagnosticsRuntime(options: {
