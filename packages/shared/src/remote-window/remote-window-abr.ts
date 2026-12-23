@@ -9,7 +9,13 @@
  * IO helpers remain in TypeScript.
  */
 
-import type { ClientCodecNegotiationOutput } from './remote-window-abr-chips';
+type ClientNegotiatedCodec = 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1';
+
+interface ClientCodecNegotiationOutput {
+  readonly preferredCodec: ClientNegotiatedCodec;
+  readonly supportedCodecs: readonly string[];
+  readonly initiateHevc: boolean;
+}
 import { evalNetworkWasm } from './zterm-network-wasm';
 
 export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 45, 60, 75, 90, 120, 144] as const;
