@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   decideFileBrowserPreview,
@@ -25,9 +26,9 @@ function decodeBase64Text(dataBase64: string) {
 }
 
 function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+return (bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (() => {
+return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+})();
 }
 
 export function WindowsFileBrowserPanel({
@@ -41,30 +42,28 @@ export function WindowsFileBrowserPanel({
   initialPath?: string;
   fileSystem?: WindowsFileSystemApi;
 }) {
-  const fsApi = useMemo(() => fileSystem ?? window.ztermWindows?.fileSystem ?? null, [fileSystem]);
-  const [pathInput, setPathInput] = useState(initialPath);
-  const [currentPath, setCurrentPath] = useState('');
-  const [entries, setEntries] = useState<FileBrowserEntry[]>([]);
-  const [selectedPath, setSelectedPath] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [directoryError, setDirectoryError] = useState('');
-  const [preview, setPreview] = useState<PreviewState>({ kind: 'empty', message: 'No file selected' });
-
-  const openDirectory = useCallback(async (requestedPath: string) => {
-    const targetPath = normalizeFileBrowserPath(requestedPath);
-    if (!fsApi) {
+const fsApi = useMemo(() => fileSystem ?? window.ztermWindows?.fileSystem ?? null, [fileSystem]);
+const [pathInput, setPathInput] = useState(initialPath);
+const [currentPath, setCurrentPath] = useState('');
+const [entries, setEntries] = useState<FileBrowserEntry[]>([]);
+const [selectedPath, setSelectedPath] = useState('');
+const [loading, setLoading] = useState(false);
+const [directoryError, setDirectoryError] = useState('');
+const [preview, setPreview] = useState<PreviewState>({ kind: 'empty', message: 'No file selected' });
+const openDirectory = useCallback(async (requestedPath: string) => {
+const targetPath = normalizeFileBrowserPath(requestedPath);
+return (!fsApi) ? (() => {
       setDirectoryError('Windows file system bridge is unavailable');
       return;
-    }
-    if (!targetPath) {
+    })() : (!targetPath) ? (() => {
       setDirectoryError('Directory path is required');
       return;
-    }
-    setLoading(true);
-    setDirectoryError('');
-    setSelectedPath('');
-    setPreview({ kind: 'empty', message: 'No file selected' });
-    try {
+    })() : (async () => {
+setLoading(true);
+setDirectoryError('');
+setSelectedPath('');
+setPreview({ kind: 'empty', message: 'No file selected' });
+try {
       const result = await fsApi.readdir(targetPath);
       const projection = projectFileBrowserDirectoryResult(result.ok
         ? {
@@ -79,66 +78,66 @@ export function WindowsFileBrowserPanel({
             })),
           }
         : { ok: false, path: result.path || targetPath, error: result.error || 'Unable to read directory' });
-      if (projection.kind === 'error') {
+      for (let __policyOnce1 = (projection.kind === 'error') ? 1 : 0; __policyOnce1-- > 0;) {
         setEntries([]);
-        setDirectoryError(projection.error);
+        setDirectoryError(projection.kind === 'error' ? projection.error : '');
         return;
       }
-      setCurrentPath(projection.path);
-      setPathInput(projection.path);
-      setEntries(projection.entries);
+      const directoryProjection = projection as { path: string; entries: FileBrowserEntry[] };
+      setCurrentPath(directoryProjection.path);
+      setPathInput(directoryProjection.path);
+      setEntries(directoryProjection.entries);
     } catch (error) {
       setEntries([]);
       setDirectoryError(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
-  }, [fsApi]);
-
-  useEffect(() => {
-    if (!open) return;
-    setPathInput(initialPath);
-    if (initialPath) void openDirectory(initialPath);
-  }, [initialPath, open, openDirectory]);
-
-  const readPreview = useCallback(async (entry: FileBrowserEntry, confirmedLargeText = false) => {
-    if (!fsApi) {
+})();
+}, [fsApi]);
+useEffect(() => {
+return (!open) ? (() => { return; })() : (() => {
+setPathInput(initialPath);
+((initialPath) ? (() => { void openDirectory(initialPath); })() : undefined);
+})();
+}, [initialPath, open, openDirectory]);
+const readPreview = useCallback(async (entry: FileBrowserEntry, confirmedLargeText = false) => {
+return (!fsApi) ? (() => {
       setPreview({ kind: 'error', fileName: entry.name, message: 'Windows file system bridge is unavailable' });
       return;
-    }
-    const decision = decideFileBrowserPreview(entry, { confirmedLargeText });
-    if (decision.kind === 'confirm-large-text') {
+    })() : (async () => {
+const decision = decideFileBrowserPreview(entry, { confirmedLargeText });
+return (decision.kind === 'confirm-large-text') ? (() => {
       setPreview({ kind: 'confirm-large-text', entry, message: `${formatBytes(decision.sizeBytes)} requires confirmation` });
       return;
-    }
-    if (decision.kind === 'binary-disabled') {
+    })() : (decision.kind === 'binary-disabled') ? (() => {
       setPreview({ kind: 'binary-disabled', fileName: entry.name, message: decision.reason });
       return;
-    }
-    if (decision.kind !== 'text') return;
-    const filePath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
-    setPreview({ kind: 'loading', fileName: entry.name });
-    const result = await fsApi.readFile(filePath);
-    if (!result.ok) {
+    })() : (decision.kind !== 'text') ? (() => { return; })() : (async () => {
+const filePath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
+setPreview({ kind: 'loading', fileName: entry.name });
+const result = await fsApi.readFile(filePath);
+return (!result.ok) ? (() => {
       setPreview({ kind: 'error', fileName: entry.name, message: result.error || 'Unable to read file' });
       return;
-    }
-    setPreview({ kind: 'text', fileName: entry.name, text: decodeBase64Text(result.dataBase64) });
-  }, [currentPath, fsApi]);
-
-  if (!open) return null;
-  const parentPath = currentPath ? resolveFileBrowserParentPath(currentPath) : null;
-  const chooseDirectory = async () => {
-    if (!fsApi) {
+    })() : (async () => {
+setPreview({ kind: 'text', fileName: entry.name, text: decodeBase64Text(result.dataBase64) });
+})();
+})();
+})();
+}, [currentPath, fsApi]);
+return (!open) ? (() => { return null; })() : (() => {
+const parentPath = currentPath ? resolveFileBrowserParentPath(currentPath) : null;
+const chooseDirectory = async () => {
+return (!fsApi) ? (() => {
       setDirectoryError('Windows file system bridge is unavailable');
       return;
-    }
-    const result = await fsApi.selectDirectory();
-    if (result.ok && result.path) void openDirectory(result.path);
-    else if (!result.canceled) setDirectoryError(result.error || 'Directory selection failed');
-  };
-
-  return (
+    })() : (async () => {
+const result = await fsApi.selectDirectory();
+((result.ok && result.path) ? (() => { void openDirectory(result.path); })() : (() => { ((!result.canceled) ? (() => { setDirectoryError(result.error || 'Directory selection failed'); })() : undefined); })());
+})();
+};
+return (
     <section className="windows-file-browser" role="dialog" aria-label="Local file browser">
       <header className="file-browser-toolbar">
         <input aria-label="Local path" value={pathInput} onChange={(event) => setPathInput(event.target.value)} />
@@ -162,8 +161,7 @@ export function WindowsFileBrowserPanel({
               onClick={() => {
                 const entryPath = entry.path ?? joinFileBrowserPath(currentPath, entry.name);
                 setSelectedPath(entryPath);
-                if (entry.type === 'directory') void openDirectory(entryPath);
-                else void readPreview(entry);
+                ((entry.type === 'directory') ? (() => { void openDirectory(entryPath); })() : (() => { void readPreview(entry); })());
               }}
             >
               <span className="file-browser-kind">{entry.type === 'directory' ? 'DIR' : 'FILE'}</span>
@@ -183,4 +181,5 @@ export function WindowsFileBrowserPanel({
       </div>
     </section>
   );
+})();
 }

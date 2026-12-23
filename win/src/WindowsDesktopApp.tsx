@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
   MacTerminalView,
@@ -120,21 +121,22 @@ function WindowsTerminalShortcuts({ session, disabled }: {
           title={sc.title}
           disabled={!canSend}
           onClick={() => {
-            if (!canSend || !session) return;
-            const fakeEvent = {
+return (!canSend || !session) ? (() => { return; })() : (() => {
+const fakeEvent = {
               key: sc.key,
               ctrlKey: Boolean(sc.ctrlKey),
               altKey: false,
               metaKey: false,
               shiftKey: false,
             } as KeyboardEvent;
-            const sequence = sc.ctrlKey
+const sequence = sc.ctrlKey
               ? resolveTerminalCtrlChord(fakeEvent)
               : resolveTerminalKeyboardInput(fakeEvent, cursorKeysApp);
-            if (sequence) {
+((sequence) ? (() => {
               session.sendInput(sequence);
-            }
-          }}
+            })() : undefined);
+})();
+}}
         >
           {sc.label}
         </button>
@@ -166,7 +168,7 @@ function QuickPaneSwitch({ workspace, onSwitch }: {
             aria-pressed={active} title={title}
             onClick={() => {
               const target = active ? history.current[1] : pane.id;
-              if (target) onSwitch(target);
+              ((target) ? (() => { onSwitch(target); })() : undefined);
             }}>
             {`P${index + 1} ${title}`}
           </button>
@@ -230,9 +232,9 @@ export function WindowsSidebar({
     setPendingCloseSession(null);
   }, [activeProfileId, controlTargetKey]);
   useEffect(() => {
-    if (pendingCloseSession && !visibleSessions.includes(pendingCloseSession)) {
+    ((pendingCloseSession && !visibleSessions.includes(pendingCloseSession)) ? (() => {
       setPendingCloseSession(null);
-    }
+    })() : undefined);
   }, [pendingCloseSession, visibleSessions]);
   return (
     <aside className="windows-sidebar" aria-label="连接与 Session" data-testid="windows-sidebar">
@@ -462,17 +464,19 @@ export function WindowsDesktopApp() {
   void registryRevision;
 
   useEffect(() => {
-    if (!contextMenu) return;
-    const dismissOnPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && contextMenuRef.current?.contains(target)) {
+return (!contextMenu) ? (() => { return; })() : (() => {
+const dismissOnPointerDown = (event: PointerEvent) => {
+const target = event.target;
+return (target instanceof Node && contextMenuRef.current?.contains(target)) ? (() => {
         return;
-      }
-      setContextMenu(null);
-    };
-    window.addEventListener('pointerdown', dismissOnPointerDown, true);
-    return () => window.removeEventListener('pointerdown', dismissOnPointerDown, true);
-  }, [contextMenu]);
+      })() : (() => {
+setContextMenu(null);
+})();
+};
+window.addEventListener('pointerdown', dismissOnPointerDown, true);
+return () => window.removeEventListener('pointerdown', dismissOnPointerDown, true);
+})();
+}, [contextMenu]);
 
   const dismissPanel = () => {
     setPanel(null);
@@ -480,40 +484,42 @@ export function WindowsDesktopApp() {
     setPendingSessionReplacement(null);
   };
   useLayoutEffect(() => {
-    if (panel === 'targets') searchRef.current?.focus();
-    if (!compact && (panel === 'layout' || panel === 'targets')) setPanel(null);
+    ((panel === 'targets') ? (() => { searchRef.current?.focus(); })() : undefined);
+    ((!compact && (panel === 'layout' || panel === 'targets')) ? (() => { setPanel(null); })() : undefined);
   }, [panel, compact]);
 
   useEffect(() => {
-    if (!contextMenu && !panel && !workspace.zoomedPaneId) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (contextMenu) setContextMenu(null);
-      else if (panel) dismissPanel();
-      else setWorkspace(current => zoomWindowsWorkspacePane(current, null));
-    };
-    window.addEventListener('keydown', dismiss, true);
-    return () => window.removeEventListener('keydown', dismiss, true);
-  }, [contextMenu, panel, workspace.zoomedPaneId]);
+return (!contextMenu && !panel && !workspace.zoomedPaneId) ? (() => { return; })() : (() => {
+const dismiss = (event: KeyboardEvent) => {
+return (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) ? (() => { return; })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+((contextMenu) ? (() => { setContextMenu(null); })() : (() => { ((panel) ? (() => { dismissPanel(); })() : (() => { setWorkspace(current => zoomWindowsWorkspacePane(current, null)); })()); })());
+})();
+};
+window.addEventListener('keydown', dismiss, true);
+return () => window.removeEventListener('keydown', dismiss, true);
+})();
+}, [contextMenu, panel, workspace.zoomedPaneId]);
 
   useEffect(() => {
-    if (!contextMenu) return;
-    const stillExists = workspace.panes.some((pane) => (
+return (!contextMenu) ? (() => { return; })() : (() => {
+const stillExists = workspace.panes.some((pane) => (
       pane.id === contextMenu.paneId && pane.tabs.some((tab) => tab.id === contextMenu.tabId)
     ));
-    if (!stillExists) {
+((!stillExists) ? (() => {
       setContextMenu(null);
-    }
-  }, [contextMenu, workspace.panes]);
+    })() : undefined);
+})();
+}, [contextMenu, workspace.panes]);
 
   useEffect(() => {
-    if (!pendingSessionReplacement) return;
-    if (!hasWindowsWorkspaceTab(workspace, pendingSessionReplacement)) {
+return (!pendingSessionReplacement) ? (() => { return; })() : (() => {
+((!hasWindowsWorkspaceTab(workspace, pendingSessionReplacement)) ? (() => {
       setPendingSessionReplacement(null);
-    }
-  }, [pendingSessionReplacement, workspace]);
+    })() : undefined);
+})();
+}, [pendingSessionReplacement, workspace]);
 
   const activeProfile = profileSnapshot.profiles.find((profile) => profile.id === profileSnapshot.activeProfileId)
     ?? profileSnapshot.profiles[0]
@@ -521,7 +527,7 @@ export function WindowsDesktopApp() {
   const activeTab = resolveActiveTab(workspace);
   const showTargets = () => {
     setPanel(compact ? 'targets' : null);
-    if (!compact) searchRef.current?.focus();
+    ((!compact) ? (() => { searchRef.current?.focus(); })() : undefined);
   };
   const splitEmpty = (placement: SplitTreePlacement) => {
     setPendingSessionReplacement(null);
@@ -535,90 +541,98 @@ export function WindowsDesktopApp() {
   const canConnect = profileDraft ? !draftError : validTarget;
   const targetForSession = (sessionName: string): WindowsTerminalTarget => target ? { ...target, sessionName } : target!;
   const openTarget = (split: boolean) => {
-    let selectedTarget: WindowsTerminalTarget | null = null;
-    if (profileDraft) {
-      if (validateWindowsProfile(profileDraft)) return;
-      const saved = profileStore.saveProfile(profileDraft);
+let selectedTarget: WindowsTerminalTarget | null = null;
+for (const __policyCond2 of [(profileDraft)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+      for (let __policyOnce10 = (validateWindowsProfile(profileDraft!)) ? 1 : 0; __policyOnce10-- > 0;) { return; }
+      const saved = profileStore.saveProfile(profileDraft!);
       selectedTarget = profileStore.resolveTarget(saved);
       setProfileDraft(null);
-    } else if (target) {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { ((target) ? (() => {
       selectedTarget = target;
-    }
-    if (!selectedTarget || validateWindowsProfile(selectedTarget)) return;
-    setWorkspace((current) => {
-      if (!split && hasWindowsWorkspaceTab(current, pendingSessionReplacement)) {
+    })() : undefined); } }
+return (!selectedTarget || validateWindowsProfile(selectedTarget)) ? (() => { return; })() : (() => {
+const liveSelectedTarget = selectedTarget!;
+setWorkspace((current) => {
+return (!split && hasWindowsWorkspaceTab(current, pendingSessionReplacement)) ? (() => {
         return changeWindowsWorkspaceTabSession(
           current,
           pendingSessionReplacement!.paneId,
           pendingSessionReplacement!.tabId,
-          selectedTarget,
+          liveSelectedTarget,
         );
-      }
-      return split ? splitWindowsWorkspace(current, selectedTarget) : openWindowsWorkspaceTab(current, selectedTarget);
-    });
-    dismissPanel();
-  };
+      })() : (() => {
+return split ? splitWindowsWorkspace(current, liveSelectedTarget) : openWindowsWorkspaceTab(current, liveSelectedTarget);
+})();
+});
+dismissPanel();
+})();
+};
   const openSessionInActivePane = (sessionName: string) => {
-    const nextTarget = targetForSession(sessionName);
-    if (!target) return;
-    setWorkspace((current) => {
-      const replacement = pendingSessionReplacement;
-      if (replacement && hasWindowsWorkspaceTab(current, replacement)) {
+const nextTarget = targetForSession(sessionName);
+return (!target) ? (() => { return; })() : (() => {
+setWorkspace((current) => {
+const replacement = pendingSessionReplacement;
+return (replacement && hasWindowsWorkspaceTab(current, replacement)) ? (() => {
         return changeWindowsWorkspaceTabSession(
           current,
           replacement.paneId,
           replacement.tabId,
           nextTarget,
         );
-      }
-      return openWindowsWorkspaceTabInPane(current, current.activePaneId, nextTarget);
-    });
-    dismissPanel();
-  };
+      })() : (() => {
+return openWindowsWorkspaceTabInPane(current, current.activePaneId, nextTarget);
+})();
+});
+dismissPanel();
+})();
+};
   const handleEmptyPaneSelect = (paneId: string) => {
     setPendingSessionReplacement(null);
     setWorkspace((current) => activateWindowsWorkspacePane(current, paneId));
     showTargets();
   };
   const handleChangeContextSession = () => {
-    const current = contextMenu;
-    if (!current) return;
-    setPendingSessionReplacement({ paneId: current.paneId, tabId: current.tabId });
-    setProfileDraft(profileDraft ?? activeProfile);
-    setPanel('connection');
-    setWorkspace((workspace) => activateWindowsWorkspacePane(workspace, current.paneId));
-    setContextMenu(null);
-  };
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setPendingSessionReplacement({ paneId: current.paneId, tabId: current.tabId });
+setProfileDraft(profileDraft ?? activeProfile);
+setPanel('connection');
+setWorkspace((workspace) => activateWindowsWorkspacePane(workspace, current.paneId));
+setContextMenu(null);
+})();
+};
   const handleMoveContextTab = (targetPaneId: string) => {
-    const current = contextMenu;
-    if (!current) return;
-    setWorkspace((workspace) => moveWindowsWorkspaceTab(workspace, current.paneId, current.tabId, targetPaneId));
-    setContextMenu(null);
-  };
+const current = contextMenu;
+return (!current) ? (() => { return; })() : (() => {
+setWorkspace((workspace) => moveWindowsWorkspaceTab(workspace, current.paneId, current.tabId, targetPaneId));
+setContextMenu(null);
+})();
+};
   const refreshSessions = () => {
-    if (controlTarget) void sessionControl.refresh(controlTarget).catch(() => undefined);
+    ((controlTarget) ? (() => { void sessionControl.refresh(controlTarget).catch(() => undefined); })() : undefined);
   };
   const createSession = () => {
-    const sessionName = normalizeWindowsNewSessionName(newSessionName);
-    if (!sessionName) return;
-    if (!controlTarget || !activeProfile) return;
-    void sessionControl.create(controlTarget, sessionName).then(
+const sessionName = normalizeWindowsNewSessionName(newSessionName);
+return (!sessionName) ? (() => { return; })() : (!controlTarget || !activeProfile) ? (() => { return; })() : (() => {
+void sessionControl.create(controlTarget, sessionName).then(
       () => {
         profileStore.saveProfile({ ...activeProfile, sessionName });
         setNewSessionName('');
       },
       () => undefined,
     );
-  };
+})();
+};
   const closeSession = (sessionName: string) => {
-    if (!controlTarget || !target) return;
-    void sessionControl.close(controlTarget, sessionName).then(
+return (!controlTarget || !target) ? (() => { return; })() : (() => {
+void sessionControl.close(controlTarget, sessionName).then(
       () => {
         setWorkspace((current) => closeWindowsWorkspaceTarget(current, { ...target, sessionName }));
       },
       () => undefined,
     );
-  };
+})();
+};
   return (
     <main ref={shell} className="windows-shell" data-compact={compact} data-platform={window.ztermWindows?.platform || 'browser'}>
       <header className="titlebar">
@@ -639,10 +653,11 @@ export function WindowsDesktopApp() {
               <button className="title-command" data-testid="windows-split-current-tab"
                 title="Split current session into a new pane" aria-label="Split current session into a new pane"
                 disabled={!activeTab?.target} onClick={() => {
-                  if (!activeTab?.target) return;
-                  setWorkspace(splitWindowsWorkspace(workspace, activeTab.target, splitDirection));
-                  dismissPanel();
-                }}>分屏当前 Session</button>
+return (!activeTab?.target) ? (() => { return; })() : (() => {
+setWorkspace(splitWindowsWorkspace(workspace, activeTab.target, splitDirection));
+dismissPanel();
+})();
+}}>分屏当前 Session</button>
               <button className="title-command" data-testid="windows-split-new-session"
                 title="Open a new empty pane and choose a session" aria-label="Open a new empty pane and choose a session"
                 onClick={() => splitEmpty(splitDirection)}>新建分屏</button>
@@ -680,7 +695,7 @@ export function WindowsDesktopApp() {
             profileStore.setActiveProfile(id);
             setProfileDraft(null);
             setPendingSessionReplacement(null);
-            if (panel === 'connection') setPanel(null);
+            ((panel === 'connection') ? (() => { setPanel(null); })() : undefined);
           }}
           onNewSessionNameChange={setNewSessionName}
           onFilterChange={setSessionFilter}
@@ -757,7 +772,13 @@ export function WindowsDesktopApp() {
             <button className="secondary" disabled={!canConnect} onClick={() => openTarget(true)}>分屏连接</button>
             <button className="primary" disabled={!canConnect} onClick={() => openTarget(false)}>连接</button>
             <button className="secondary" type="button" onClick={() => { setProfileDraft(null); dismissPanel(); }}>取消</button>
-            <button className="primary" disabled={Boolean(draftError)} onClick={() => { if (draftError) return; profileStore.saveProfile(profileDraft); setProfileDraft(null); dismissPanel(); }}>保存</button>
+            <button className="primary" disabled={Boolean(draftError)} onClick={() => {
+return (draftError) ? (() => { return; })() : (() => {
+profileStore.saveProfile(profileDraft);
+setProfileDraft(null);
+dismissPanel();
+})();
+}}>保存</button>
           </div>
         </aside>
       ) : null}

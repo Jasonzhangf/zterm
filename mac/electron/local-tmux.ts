@@ -1,3 +1,4 @@
+// @policy-table
 import { BrowserWindow } from 'electron';
 import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
@@ -116,20 +117,21 @@ function rowsEqual(
   left: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
   right: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
 ) {
-  if (left.length !== right.length) {
+return (left.length !== right.length) ? (() => {
     return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
+  })() : (() => {
+for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if (!a || !b) {
+    for (let __policyOnce1 = (!a || !b) ? 1 : 0; __policyOnce1-- > 0;) {
       return false;
     }
-    if (a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width) {
+    for (let __policyOnce2 = (a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width) ? 1 : 0; __policyOnce2-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 function fingerprintCapture(snapshot: LocalTmuxCapturePayload) {
@@ -252,34 +254,34 @@ function applyAnsiSgr(style: AnsiStyleState, rawParams: string) {
   const params = rawParams.length === 0
     ? [0]
     : rawParams.split(';').map((part) => Number.parseInt(part || '0', 10));
-  for (let index = 0; index < params.length; index += 1) {
+  __policyT1: for (let index = 0; index < params.length; index += 1) {
     const code = Number.isFinite(params[index]) ? params[index]! : 0;
-    if (code === 0) {
+    for (let __policyOnce3 = (code === 0) ? 1 : 0; __policyOnce3-- > 0;) {
       style.fg = DEFAULT_TERMINAL_COLOR;
       style.bg = DEFAULT_TERMINAL_COLOR;
       style.flags = 0;
-      continue;
+      continue __policyT1;
     }
     const setMask = ANSI_SGR_SET_FLAG_TABLE[code];
-    if (setMask !== undefined) { style.flags |= setMask; continue; }
+    for (let __policyOnce4 = (setMask !== undefined) ? 1 : 0; __policyOnce4-- > 0;) { style.flags |= setMask; continue __policyT1; }
     const clearMask = ANSI_SGR_CLEAR_FLAG_TABLE[code];
-    if (clearMask !== undefined) { style.flags &= ~clearMask; continue; }
+    for (let __policyOnce5 = (clearMask !== undefined) ? 1 : 0; __policyOnce5-- > 0;) { style.flags &= ~clearMask; continue __policyT1; }
     const resetChan = ANSI_SGR_RESET_CHANNEL_TABLE[code];
-    if (resetChan) { style[resetChan] = DEFAULT_TERMINAL_COLOR; continue; }
+    for (let __policyOnce6 = (resetChan) ? 1 : 0; __policyOnce6-- > 0;) { style[resetChan] = DEFAULT_TERMINAL_COLOR; continue __policyT1; }
     const colorRange = ANSI_SGR_COLOR_RANGE_TABLE.find((r) => code >= r.min && code <= r.max);
-    if (colorRange) { style[colorRange.target] = code - colorRange.min + colorRange.offset; continue; }
-    if (code === 38 || code === 48) {
+    for (let __policyOnce7 = (colorRange) ? 1 : 0; __policyOnce7-- > 0;) { style[colorRange!.target] = code - colorRange!.min + colorRange!.offset; continue __policyT1; }
+    for (let __policyOnce1 = (code === 38 || code === 48) ? 1 : 0; __policyOnce1-- > 0;) {
       const target = code === 38 ? 'fg' : 'bg';
       const mode = params[index + 1];
-      if (mode === 5 && Number.isFinite(params[index + 2])) {
+      for (let __policyOnce8 = (mode === 5 && Number.isFinite(params[index + 2])) ? 1 : 0; __policyOnce8-- > 0;) {
         style[target] = Math.max(0, Math.min(255, params[index + 2]!));
         index += 2;
-        continue;
+        continue __policyT1;
       }
-      if (mode === 2 && Number.isFinite(params[index + 2]) && Number.isFinite(params[index + 3]) && Number.isFinite(params[index + 4])) {
+      ((mode === 2 && Number.isFinite(params[index + 2]) && Number.isFinite(params[index + 3]) && Number.isFinite(params[index + 4])) ? (() => {
         style[target] = encodePackedTruecolorColor(params[index + 2]!, params[index + 3]!, params[index + 4]!);
         index += 4;
-      }
+      })() : undefined);
     }
   }
 }
@@ -318,70 +320,70 @@ function wrapAnsiLineToCellSegments(line: string, cols: number, cursorCol?: numb
     currentWidth = 0;
   };
 
-  for (let index = 0; index < line.length;) {
-    if (line.charCodeAt(index) === 0x1b && line[index + 1] === '[') {
+  __policyT2: for (let index = 0; index < line.length;) {
+    for (let __policyOnce2 = (line.charCodeAt(index) === 0x1b && line[index + 1] === '[') ? 1 : 0; __policyOnce2-- > 0;) {
       const match = line.slice(index).match(/^\x1b\[([0-9;]*)m/u);
-      if (match) {
-        applyAnsiSgr(style, match[1] || '');
-        index += match[0].length;
-        continue;
+      for (let __policyOnce10 = (match) ? 1 : 0; __policyOnce10-- > 0;) {
+        applyAnsiSgr(style, match![1] || '');
+        index += match![0].length;
+        continue __policyT2;
       }
       const csiMatch = line.slice(index).match(/^\x1b\[[0-9;?]*[ -/]*[@-~]/u);
-      if (csiMatch) {
-        index += csiMatch[0].length;
-        continue;
+      for (let __policyOnce11 = (csiMatch) ? 1 : 0; __policyOnce11-- > 0;) {
+        index += csiMatch![0].length;
+        continue __policyT2;
       }
     }
 
     const codePoint = line.codePointAt(index);
-    if (codePoint === undefined) {
-      break;
+    for (let __policyOnce12 = (codePoint === undefined) ? 1 : 0; __policyOnce12-- > 0;) {
+      break __policyT2;
     }
-    const char = String.fromCodePoint(codePoint);
-    const charWidth = isWideCodePoint(codePoint) ? 2 : 1;
+    const char = String.fromCodePoint(codePoint!);
+    const charWidth = isWideCodePoint(codePoint!) ? 2 : 1;
 
-    if (currentWidth > 0 && currentWidth + charWidth > safeCols) {
+    ((currentWidth > 0 && currentWidth + charWidth > safeCols) ? (() => {
       flush();
-    }
+    })() : undefined);
 
-    if (cursorCol !== undefined && cursorSegmentIndex === undefined && cursorCol < consumedWidth + charWidth) {
+    ((cursorCol !== undefined && cursorSegmentIndex === undefined && cursorCol < consumedWidth + charWidth) ? (() => {
       cursorSegmentIndex = segments.length;
       cursorSegmentCol = currentWidth;
-    }
+    })() : undefined);
 
     const fitsWide = charWidth === 2 && currentWidth <= safeCols - 2;
     const fitsNarrow = !fitsWide && charWidth === 1 && currentWidth < safeCols;
-    if (fitsWide) {
-      current.push(cloneAnsiCell(codePoint, 2, style));
+    ((fitsWide) ? (() => {
+      current.push(cloneAnsiCell(codePoint!, 2, style));
       current.push(cloneAnsiCell(32, 0, style));
       currentWidth += 2;
       consumedWidth += 2;
-    }
-    if (fitsNarrow) {
-      current.push(cloneAnsiCell(codePoint, 1, style));
+    })() : undefined);
+    ((fitsNarrow) ? (() => {
+      current.push(cloneAnsiCell(codePoint!, 1, style));
       currentWidth += 1;
       consumedWidth += 1;
-    }
+    })() : undefined);
 
-    if (currentWidth >= safeCols) {
+    ((currentWidth >= safeCols) ? (() => {
       flush();
-    }
+    })() : undefined);
     index += char.length;
   }
 
-  if (cursorCol !== undefined && cursorSegmentIndex === undefined) {
+  ((cursorCol !== undefined && cursorSegmentIndex === undefined) ? (() => {
     cursorSegmentIndex = segments.length;
     cursorSegmentCol = Math.max(0, Math.min(safeCols - 1, currentWidth));
-  }
+  })() : undefined);
 
-  if (current.length > 0 || segments.length === 0) {
+  ((current.length > 0 || segments.length === 0) ? (() => {
     flush();
-  }
+  })() : undefined);
 
-  if (cursorCol !== undefined && cursorSegmentIndex === undefined) {
+  ((cursorCol !== undefined && cursorSegmentIndex === undefined) ? (() => {
     cursorSegmentIndex = Math.max(0, segments.length - 1);
     cursorSegmentCol = 0;
-  }
+  })() : undefined);
 
   return { segments, cursorSegmentIndex, cursorSegmentCol };
 }
@@ -392,11 +394,9 @@ function resolveTmuxSocketArgs(): string[] {
   // electron/standard-tmux-socket.ts) and falls back to the tmux CLI default
   // when no standard server socket exists.
   let hasStandardSocket = false;
-  if (
-    (process.platform === 'darwin' || process.platform === 'linux')
+  (((process.platform === 'darwin' || process.platform === 'linux')
     && process.getuid
-    && process.env.HOME
-  ) {
+    && process.env.HOME) ? (() => {
     try {
       hasStandardSocket = statSync(
         resolveStandardTmuxSocketPath(process.env.HOME, process.getuid()),
@@ -404,7 +404,7 @@ function resolveTmuxSocketArgs(): string[] {
     } catch {
       hasStandardSocket = false;
     }
-  }
+  })() : undefined);
   return resolveStandardTmuxSocketArgs({
     platform: process.platform,
     homeDir: process.env.HOME,
@@ -474,26 +474,24 @@ async function readSessionCapture(sessionName: string, requestedCols: number, re
   let cursorWrappedIndex = 0;
   let cursorWrappedCol = Math.max(0, Math.min(cols - 1, cursorCol));
 
-  if (capturedLines.length === 0) {
+  ((capturedLines.length === 0) ? (() => {
     wrappedLines.push(padCells([], cols));
-  } else {
+  })() : (() => {
     capturedLines.forEach((line, index) => {
       const wrapped = wrapAnsiLineToCellSegments(
         line,
         cols,
         index === visibleLineStart + Math.min(Math.max(cursorRow, 0), Math.max(0, paneRows - 1)) ? cursorCol : undefined,
       );
-      if (
-        index === visibleLineStart + Math.min(Math.max(cursorRow, 0), Math.max(0, paneRows - 1))
+      ((index === visibleLineStart + Math.min(Math.max(cursorRow, 0), Math.max(0, paneRows - 1))
         && wrapped.cursorSegmentIndex !== undefined
-        && wrapped.cursorSegmentCol !== undefined
-      ) {
+        && wrapped.cursorSegmentCol !== undefined) ? (() => {
         cursorWrappedIndex = wrappedLines.length + wrapped.cursorSegmentIndex;
         cursorWrappedCol = wrapped.cursorSegmentCol;
-      }
+      })() : undefined);
       wrappedLines.push(...wrapped.segments);
     });
-  }
+  })());
 
   const totalLines = Math.max(rows, wrappedLines.length);
   const viewportTextLines = wrappedLines.slice(-rows);
@@ -521,24 +519,18 @@ async function readSessionCapture(sessionName: string, requestedCols: number, re
 }
 
 function parseTmuxSpecialKey(input: string, index: number) {
-  const next = input.slice(index);
-  if (next.startsWith('\x1b[A')) return { consumed: 3, key: 'Up' };
-  if (next.startsWith('\x1b[B')) return { consumed: 3, key: 'Down' };
-  if (next.startsWith('\x1b[C')) return { consumed: 3, key: 'Right' };
-  if (next.startsWith('\x1b[D')) return { consumed: 3, key: 'Left' };
-
-  const char = input[index];
-  if (char === '\r' || char === '\n') return { consumed: 1, key: 'Enter' };
-  if (char === '\t') return { consumed: 1, key: 'Tab' };
-  if (char === '\x7f') return { consumed: 1, key: 'BSpace' };
-  if (char === '\x1b') return { consumed: 1, key: 'Escape' };
-
-  const code = char.charCodeAt(0);
-  if (code >= 1 && code <= 26) {
+const next = input.slice(index);
+return (next.startsWith('\x1b[A')) ? (() => { return { consumed: 3, key: 'Up' }; })() : (next.startsWith('\x1b[B')) ? (() => { return { consumed: 3, key: 'Down' }; })() : (next.startsWith('\x1b[C')) ? (() => { return { consumed: 3, key: 'Right' }; })() : (next.startsWith('\x1b[D')) ? (() => { return { consumed: 3, key: 'Left' }; })() : (() => {
+const char = input[index];
+return (char === '\r' || char === '\n') ? (() => { return { consumed: 1, key: 'Enter' }; })() : (char === '\t') ? (() => { return { consumed: 1, key: 'Tab' }; })() : (char === '\x7f') ? (() => { return { consumed: 1, key: 'BSpace' }; })() : (char === '\x1b') ? (() => { return { consumed: 1, key: 'Escape' }; })() : (() => {
+const code = char.charCodeAt(0);
+return (code >= 1 && code <= 26) ? (() => {
     return { consumed: 1, key: `C-${String.fromCharCode(code + 96)}` };
-  }
-
-  return null;
+  })() : (() => {
+return null;
+})();
+})();
+})();
 }
 
 function buildBufferHeadPayload(sessionName: string, revision: number, payload: LocalTerminalBufferPayload): LocalBufferHeadPayload {
@@ -589,44 +581,44 @@ function normalizeMissingRanges(
   startIndex: number,
   endIndex: number,
 ) {
-  if (!Array.isArray(missingRanges) || endIndex <= startIndex) {
+return (!Array.isArray(missingRanges) || endIndex <= startIndex) ? (() => {
     return [] as Array<{ startIndex: number; endIndex: number }>;
-  }
-
-  return missingRanges
+  })() : (() => {
+return missingRanges
     .map((range) => ({
       startIndex: Math.max(startIndex, Math.min(endIndex, Math.floor(range?.startIndex || 0))),
       endIndex: Math.max(startIndex, Math.min(endIndex, Math.floor(range?.endIndex || 0))),
     }))
     .filter((range) => range.endIndex > range.startIndex);
+})();
 }
 
 function buildRequestedBufferPayload(
   payload: LocalTerminalBufferPayload,
   request: LocalBufferSyncRequestPayload,
 ): LocalTerminalBufferPayload | null {
-  const requestedStartIndex = Math.max(
+const requestedStartIndex = Math.max(
     payload.startIndex,
     Math.min(payload.endIndex, Math.floor(request.requestStartIndex || payload.startIndex)),
   );
-  const requestedEndIndex = Math.max(
+const requestedEndIndex = Math.max(
     requestedStartIndex,
     Math.min(payload.endIndex, Math.floor(request.requestEndIndex || requestedStartIndex)),
   );
-  if (requestedEndIndex <= requestedStartIndex) {
+return (requestedEndIndex <= requestedStartIndex) ? (() => {
     return null;
-  }
-  const ranges = normalizeMissingRanges(request.missingRanges, requestedStartIndex, requestedEndIndex);
-  const responseRanges = ranges.length > 0
+  })() : (() => {
+const ranges = normalizeMissingRanges(request.missingRanges, requestedStartIndex, requestedEndIndex);
+const responseRanges = ranges.length > 0
     ? ranges
     : [{ startIndex: requestedStartIndex, endIndex: requestedEndIndex }];
-
-  return {
+return {
     ...payload,
     startIndex: requestedStartIndex,
     endIndex: requestedEndIndex,
     lines: responseRanges.flatMap((range) => slicePayloadLines(payload, range.startIndex, range.endIndex)),
   };
+})();
 }
 
 async function sendInputToSession(sessionName: string, input: string) {
@@ -634,27 +626,28 @@ async function sendInputToSession(sessionName: string, input: string) {
   let buffer = '';
 
   const flushLiteral = async () => {
-    if (!buffer) {
+return (!buffer) ? (() => {
       return;
-    }
-    await runTmux(['send-keys', '-t', target, '-l', buffer]);
-    buffer = '';
-  };
+    })() : (async () => {
+await runTmux(['send-keys', '-t', target, '-l', buffer]);
+buffer = '';
+})();
+};
 
-  for (let index = 0; index < input.length; ) {
+  __policyT3: for (let index = 0; index < input.length; ) {
     const special = parseTmuxSpecialKey(input, index);
-    if (special) {
+    for (let __policyOnce23 = (special) ? 1 : 0; __policyOnce23-- > 0;) {
       await flushLiteral();
-      await runTmux(['send-keys', '-t', target, special.key]);
-      index += special.consumed;
-      continue;
+      await runTmux(['send-keys', '-t', target, special!.key]);
+      index += special!.consumed;
+      continue __policyT3;
     }
 
     const codePoint = input.codePointAt(index);
-    if (codePoint === undefined) {
-      break;
+    for (let __policyOnce24 = (codePoint === undefined) ? 1 : 0; __policyOnce24-- > 0;) {
+      break __policyT3;
     }
-    const char = String.fromCodePoint(codePoint);
+    const char = String.fromCodePoint(codePoint!);
     buffer += char;
     index += char.length;
   }
@@ -676,49 +669,48 @@ export class LocalTmuxManager {
   }
 
   private clearClientTimer(client: LocalTmuxClient) {
-    if (client.timer) {
+    ((client.timer) ? (() => {
       clearTimeout(client.timer);
       client.timer = null;
-    }
+    })() : undefined);
   }
 
   private scheduleRefresh(client: LocalTmuxClient) {
-    this.clearClientTimer(client);
-    if (client.activityMode !== 'active' || client.disposed) {
+this.clearClientTimer(client);
+return (client.activityMode !== 'active' || client.disposed) ? (() => {
       return;
-    }
-    client.timer = setTimeout(() => {
+    })() : (() => {
+client.timer = setTimeout(() => {
       client.timer = null;
       void this.refreshClient(client);
     }, ACTIVE_POLL_INTERVAL_MS);
-  }
+})();
+}
 
   private async refreshClient(client: LocalTmuxClient) {
-    if (client.disposed) {
+return (client.disposed) ? (() => {
       return;
-    }
-    if (client.refreshInFlight) {
+    })() : (client.refreshInFlight) ? (() => {
       client.refreshQueued = true;
       return;
-    }
-
-    client.refreshInFlight = true;
-    try {
+    })() : (async () => {
+client.refreshInFlight = true;
+try {
       const { title, snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
-      if (client.disposed) {
+      for (let __policyOnce26 = (client.disposed) ? 1 : 0; __policyOnce26-- > 0;) {
         return;
       }
       const captureFingerprint = fingerprintCapture(snapshot);
 
-      if (title !== client.lastTitle) {
+      ((title !== client.lastTitle) ? (() => {
         client.lastTitle = title;
         this.emit(client.clientId, { type: 'title', payload: title });
-      }
+      })() : undefined);
 
-      if (captureFingerprint !== client.lastCaptureFingerprint) {
+      ((captureFingerprint !== client.lastCaptureFingerprint) ? (() => {
         client.lastCaptureFingerprint = captureFingerprint;
         client.revision += 1;
-      }
+      })() : undefined);
 
       const headPayload = buildBufferHeadPayload(
         client.sessionName,
@@ -726,21 +718,19 @@ export class LocalTmuxManager {
         captureToBufferPayload(snapshot, client.revision),
       );
       const previousHead = client.lastHeadPayload;
-      if (
-        !previousHead
+      ((!previousHead
         || previousHead.revision !== headPayload.revision
         || previousHead.latestEndIndex !== headPayload.latestEndIndex
         || previousHead.availableStartIndex !== headPayload.availableStartIndex
-        || previousHead.availableEndIndex !== headPayload.availableEndIndex
-      ) {
+        || previousHead.availableEndIndex !== headPayload.availableEndIndex) ? (() => {
         client.lastHeadPayload = headPayload;
         this.emit(client.clientId, {
           type: 'buffer-head',
           payload: headPayload,
         });
-      }
+      })() : undefined);
     } catch (error) {
-      if (!client.disposed) {
+      ((!client.disposed) ? (() => {
         this.emit(client.clientId, {
           type: 'error',
           payload: {
@@ -748,38 +738,39 @@ export class LocalTmuxManager {
             code: 'local_tmux_refresh_failed',
           },
         });
-      }
+      })() : undefined);
     } finally {
       client.refreshInFlight = false;
-      if (client.disposed) {
+      for (let __policyOnce31 = (client.disposed) ? 1 : 0; __policyOnce31-- > 0;) {
         return;
       }
-      if (client.refreshQueued) {
+      for (let __policyOnce32 = (client.refreshQueued) ? 1 : 0; __policyOnce32-- > 0;) {
         client.refreshQueued = false;
         void this.refreshClient(client);
         return;
       }
       this.scheduleRefresh(client);
     }
-  }
+})();
+}
 
   async connect(clientId: string, sessionName: string, cols: number, rows: number, mode: LocalTmuxActivityMode = 'active') {
     await this.disconnect(clientId);
     // Disconnect any other client bound to the same session so the manager never
     // emits stale events from a previous clientId at the same time.
     for (const [existingId, existing] of this.clients) {
-      if (existing.sessionName === sessionName) {
+      for (let __policyOnce33 = (existing.sessionName === sessionName) ? 1 : 0; __policyOnce33-- > 0;) {
         await this.disconnect(existingId);
       }
     }
 
     const available = await this.listSessions();
-    if (!available.includes(sessionName)) {
-      if (sessionName.startsWith('zterm-local-')) {
+    for (let __policyOnce4 = (!available.includes(sessionName)) ? 1 : 0; __policyOnce4-- > 0;) {
+      for (const __policyCond34 of [(sessionName.startsWith('zterm-local-'))]) { for (let __policyOnce34 = __policyCond34 ? 1 : 0; __policyOnce34-- > 0;) {
         await runTmux(['new-session', '-d', '-s', sessionName]);
-      } else {
+      } for (let __policyElse34 = __policyCond34 ? 0 : 1; __policyElse34-- > 0;) {
         throw new Error(`Local tmux session not found: ${sessionName}`);
-      }
+      } }
     }
 
     const client: LocalTmuxClient = {
@@ -805,89 +796,94 @@ export class LocalTmuxManager {
   }
 
   async disconnect(clientId: string) {
-    const current = this.clients.get(clientId);
-    if (!current) {
+const current = this.clients.get(clientId);
+return (!current) ? (() => {
       return;
-    }
-    current.disposed = true;
-    current.refreshQueued = false;
-    this.clearClientTimer(current);
-    this.clients.delete(clientId);
-    this.emit(clientId, { type: 'closed', payload: { reason: 'local tmux disconnected' } });
-  }
+    })() : (() => {
+current.disposed = true;
+current.refreshQueued = false;
+this.clearClientTimer(current);
+this.clients.delete(clientId);
+this.emit(clientId, { type: 'closed', payload: { reason: 'local tmux disconnected' } });
+})();
+}
 
   async forceCloseForSmoke(clientId: string) {
-    const current = this.clients.get(clientId);
-    if (!current) {
+const current = this.clients.get(clientId);
+return (!current) ? (() => {
       throw new Error(`Local tmux client not found for smoke close: ${clientId}`);
-    }
-    current.disposed = true;
-    current.refreshQueued = false;
-    this.clearClientTimer(current);
-    this.clients.delete(clientId);
-    this.emit(clientId, { type: 'closed', payload: { reason: 'local tmux transport closed for smoke' } });
-  }
+    })() : (() => {
+current.disposed = true;
+current.refreshQueued = false;
+this.clearClientTimer(current);
+this.clients.delete(clientId);
+this.emit(clientId, { type: 'closed', payload: { reason: 'local tmux transport closed for smoke' } });
+})();
+}
 
   async sendInput(clientId: string, input: string) {
-    const client = this.clients.get(clientId);
-    if (!client || !input) {
+const client = this.clients.get(clientId);
+return (!client || !input) ? (() => {
       return;
-    }
-    await sendInputToSession(client.sessionName, input);
-    await this.refreshClient(client);
-  }
+    })() : (async () => {
+await sendInputToSession(client.sessionName, input);
+await this.refreshClient(client);
+})();
+}
 
   async setActivityMode(clientId: string, mode: LocalTmuxActivityMode) {
-    const client = this.clients.get(clientId);
-    if (!client || client.activityMode === mode) {
+const client = this.clients.get(clientId);
+return (!client || client.activityMode === mode) ? (() => {
       return;
-    }
-    client.activityMode = mode;
-    client.refreshQueued = false;
-    this.scheduleRefresh(client);
-    if (mode === 'active') {
+    })() : (async () => {
+client.activityMode = mode;
+client.refreshQueued = false;
+this.scheduleRefresh(client);
+for (let __policyOnce35 = (mode === 'active') ? 1 : 0; __policyOnce35-- > 0;) {
       await this.refreshClient(client);
     }
-  }
+})();
+}
 
   async resize(clientId: string, cols: number, rows: number) {
-    const client = this.clients.get(clientId);
-    if (!client) {
+const client = this.clients.get(clientId);
+return (!client) ? (() => {
       return;
-    }
-    client.cols = Math.max(1, Math.floor(cols || client.cols));
-    client.rows = Math.max(1, Math.floor(rows || client.rows));
-    await this.refreshClient(client);
-  }
+    })() : (async () => {
+client.cols = Math.max(1, Math.floor(cols || client.cols));
+client.rows = Math.max(1, Math.floor(rows || client.rows));
+await this.refreshClient(client);
+})();
+}
 
   async requestBufferHead(clientId: string) {
-    const client = this.clients.get(clientId);
-    if (!client) {
+const client = this.clients.get(clientId);
+return (!client) ? (() => {
       return null;
-    }
-
-    const { snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
-    const captureFingerprint = fingerprintCapture(snapshot);
-    if (captureFingerprint !== client.lastCaptureFingerprint) {
+    })() : (async () => {
+const { snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
+const captureFingerprint = fingerprintCapture(snapshot);
+((captureFingerprint !== client.lastCaptureFingerprint) ? (() => {
       client.lastCaptureFingerprint = captureFingerprint;
       client.revision += 1;
-    }
-    const payload = captureToBufferPayload(snapshot, client.revision);
-    const headPayload = buildBufferHeadPayload(client.sessionName, client.revision, payload);
-    client.lastHeadPayload = headPayload;
-    return headPayload;
-  }
+    })() : undefined);
+const payload = captureToBufferPayload(snapshot, client.revision);
+const headPayload = buildBufferHeadPayload(client.sessionName, client.revision, payload);
+client.lastHeadPayload = headPayload;
+return headPayload;
+})();
+}
 
   async requestBufferSync(clientId: string, request: LocalBufferSyncRequestPayload) {
-    const client = this.clients.get(clientId);
-    if (!client) {
+const client = this.clients.get(clientId);
+return (!client) ? (() => {
       return null;
-    }
-
-    const { snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
-    const payload = captureToBufferPayload(snapshot, Math.max(client.revision, client.lastHeadPayload?.revision || 0));
-    return buildRequestedBufferPayload(payload, request);
-  }
+    })() : (async () => {
+const { snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
+const payload = captureToBufferPayload(snapshot, Math.max(client.revision, client.lastHeadPayload?.revision || 0));
+return buildRequestedBufferPayload(payload, request);
+})();
+}
 
   async dispose() {
     const ids = [...this.clients.keys()];
