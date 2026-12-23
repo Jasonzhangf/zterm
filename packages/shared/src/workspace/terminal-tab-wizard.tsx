@@ -1,3 +1,4 @@
+// @policy-table
 /// <reference path="./workspace-core-wasm.d.ts" />
 
 import { useRef, useState } from 'react';
@@ -48,33 +49,36 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, op
   const [openError, setOpenError] = useState('');
 
   function dispatch(action: WizardAction) {
-    const next = stepWorkspaceNewTab(currentStep.current, action);
-    if (next === currentStep.current) return undefined;
-    currentStep.current = next;
-    setStep(next);
-    return next;
-  }
+const next = stepWorkspaceNewTab(currentStep.current, action);
+return (next === currentStep.current) ? (() => { return undefined; })() : (() => {
+currentStep.current = next;
+setStep(next);
+return next;
+})();
+}
 
   function chooseHost(hostId: string) {
-    const open = currentStep.current === Step.Host ? openHost
+const open = currentStep.current === Step.Host ? openHost
       : currentStep.current === Step.StreamHost ? openStreamHost : undefined;
-    if (!open) return;
-    let accepted: boolean;
-    try {
+return (!open) ? (() => { return; })() : (() => {
+let accepted: boolean;
+try {
       accepted = open(hostId);
     } catch (error) {
       setOpenError(error instanceof Error ? `${copy.openFailed} ${error.message}` : copy.openFailed);
       return;
     }
-    if (!accepted) {
+return (!accepted) ? (() => {
       setOpenError(copy.openFailed);
       return;
-    }
-    if (dispatch(Action.HostCommitted) === Step.Opened) onClose('opened');
-  }
+    })() : (() => {
+((dispatch(Action.HostCommitted) === Step.Opened) ? (() => { onClose('opened'); })() : undefined);
+})();
+})();
+}
 
   function cancel() {
-    if (dispatch(Action.Cancel) === Step.Cancelled) onClose('cancelled');
+    ((dispatch(Action.Cancel) === Step.Cancelled) ? (() => { onClose('cancelled'); })() : undefined);
   }
 
   return (

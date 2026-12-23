@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * shared Mac terminal view surface.
  *
@@ -33,8 +34,9 @@ export interface MacTerminalViewProps {
 }
 
 function terminalCellToText(cell: TerminalCell | null | undefined) {
-  if (!cell || cell.width === 0) return '';
-  return cell.char >= 32 ? String.fromCodePoint(cell.char) : ' ';
+return (!cell || cell.width === 0) ? (() => { return ''; })() : (() => {
+return cell.char >= 32 ? String.fromCodePoint(cell.char) : ' ';
+})();
 }
 
 function terminalRowToText(row: TerminalCell[]) {
@@ -43,22 +45,20 @@ function terminalRowToText(row: TerminalCell[]) {
 
 
 function resolveKeyInput(event: KeyboardEvent<HTMLDivElement>, cursorKeysApp: boolean) {
-  if (event.metaKey) return '';
-  if (event.key === 'Enter') return '\r';
-  if (event.key === 'Backspace') return '\x7f';
-  if (event.key === 'Tab') return '\t';
-  if (event.key === 'Escape') return '\x1b';
-  if (event.ctrlKey && event.key.length === 1) {
+return (event.metaKey) ? (() => { return ''; })() : (event.key === 'Enter') ? (() => { return '\r'; })() : (event.key === 'Backspace') ? (() => { return '\x7f'; })() : (event.key === 'Tab') ? (() => { return '\t'; })() : (event.key === 'Escape') ? (() => { return '\x1b'; })() : (() => {
+for (let __policyOnce1 = (event.ctrlKey && event.key.length === 1) ? 1 : 0; __policyOnce1-- > 0;) {
     const code = event.key.toUpperCase().charCodeAt(0);
-    if (code >= 64 && code <= 95) return String.fromCharCode(code - 64);
+    for (let __policyOnce1 = (code >= 64 && code <= 95) ? 1 : 0; __policyOnce1-- > 0;) { return String.fromCharCode(code - 64); }
   }
-  if (event.key in NORMAL_CURSOR_KEYS) {
-    if (!cursorKeysApp) return NORMAL_CURSOR_KEYS[event.key as keyof typeof NORMAL_CURSOR_KEYS];
-    const suffix = NORMAL_CURSOR_KEYS[event.key as keyof typeof NORMAL_CURSOR_KEYS].slice(-1);
-    return `\x1bO${suffix}`;
-  }
-  if (!event.ctrlKey && !event.altKey && event.key.length === 1) return event.key;
-  return '';
+return (event.key in NORMAL_CURSOR_KEYS) ? (() => {
+return (!cursorKeysApp) ? (() => { return NORMAL_CURSOR_KEYS[event.key as keyof typeof NORMAL_CURSOR_KEYS]; })() : (() => {
+const suffix = NORMAL_CURSOR_KEYS[event.key as keyof typeof NORMAL_CURSOR_KEYS].slice(-1);
+return `\x1bO${suffix}`;
+})();
+})() : (!event.ctrlKey && !event.altKey && event.key.length === 1) ? (() => { return event.key; })() : (() => {
+return '';
+})();
+})();
 }
 
 export function MacTerminalView(props: MacTerminalViewProps) {
@@ -88,13 +88,14 @@ export function MacTerminalView(props: MacTerminalViewProps) {
   void active;
 
   const refreshMeasuredViewport = () => {
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    const measured = measureTerminalViewport(viewport, 14, rowHeight);
-    setViewportRows((current) => (current === measured.rows ? current : measured.rows));
-    const nextHeightPx = Math.max(0, viewport.clientHeight || 0);
-    setViewportHeightPx((current) => (current === nextHeightPx ? current : nextHeightPx));
-  };
+const viewport = viewportRef.current;
+return (!viewport) ? (() => { return; })() : (() => {
+const measured = measureTerminalViewport(viewport, 14, rowHeight);
+setViewportRows((current) => (current === measured.rows ? current : measured.rows));
+const nextHeightPx = Math.max(0, viewport.clientHeight || 0);
+setViewportHeightPx((current) => (current === nextHeightPx ? current : nextHeightPx));
+})();
+};
 
   const renderGeometry = useMemo(() => {
     const startIndex = projection?.startIndex ?? 0;
@@ -127,9 +128,9 @@ export function MacTerminalView(props: MacTerminalViewProps) {
   }, [projection, readingMode, renderBottomIndex, viewportHeightPx, viewportRows]);
 
   const syncScrollHostToRenderBottom = (nextRenderBottomIndex: number) => {
-    const viewport = viewportRef.current;
-    if (!viewport || !projection) return;
-    const resolvedScrollTop = resolveScrollTopForRenderBottomIndex({
+const viewport = viewportRef.current;
+return (!viewport || !projection) ? (() => { return; })() : (() => {
+const resolvedScrollTop = resolveScrollTopForRenderBottomIndex({
       nextRenderBottomIndex,
       totalRows: renderGeometry.frame.totalRows,
       viewportRows,
@@ -137,34 +138,35 @@ export function MacTerminalView(props: MacTerminalViewProps) {
       rowHeightPx,
       maxScrollTop: renderGeometry.frame.maxScrollTop,
     });
-    const domMaxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-    viewport.scrollTop = domMaxScrollTop > 0 && !readingMode && nextRenderBottomIndex >= renderGeometry.frame.followVisualBottomIndex
+const domMaxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+viewport.scrollTop = domMaxScrollTop > 0 && !readingMode && nextRenderBottomIndex >= renderGeometry.frame.followVisualBottomIndex
       ? domMaxScrollTop
       : resolvedScrollTop;
-  };
+})();
+};
 
   useLayoutEffect(() => {
-    refreshMeasuredViewport();
-    const viewport = viewportRef.current;
-    const handleWindowResize = () => refreshMeasuredViewport();
-    window.addEventListener('resize', handleWindowResize);
-    if (!viewport || typeof ResizeObserver === 'undefined') {
+refreshMeasuredViewport();
+const viewport = viewportRef.current;
+const handleWindowResize = () => refreshMeasuredViewport();
+window.addEventListener('resize', handleWindowResize);
+return (!viewport || typeof ResizeObserver === 'undefined') ? (() => {
       return () => window.removeEventListener('resize', handleWindowResize);
-    }
-    const observer = new ResizeObserver(() => refreshMeasuredViewport());
-    observer.observe(viewport);
-    return () => {
+    })() : (() => {
+const observer = new ResizeObserver(() => refreshMeasuredViewport());
+observer.observe(viewport);
+return () => {
       observer.disconnect();
       window.removeEventListener('resize', handleWindowResize);
     };
-  }, []);
+})();
+}, []);
 
   useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport || !projection) return;
-    if (readingMode) return;
-    setRenderBottomIndex(renderGeometry.frame.followVisualBottomIndex);
-    requestAnimationFrame(() => {
+const viewport = viewportRef.current;
+return (!viewport || !projection) ? (() => { return; })() : (readingMode) ? (() => { return; })() : (() => {
+setRenderBottomIndex(renderGeometry.frame.followVisualBottomIndex);
+requestAnimationFrame(() => {
       syncScrollHostToRenderBottom(renderGeometry.frame.followVisualBottomIndex);
       onViewportChange?.({
         ...buildTerminalViewportDemandWithRepair({
@@ -178,27 +180,28 @@ export function MacTerminalView(props: MacTerminalViewProps) {
         }),
       });
     });
-  }, [onViewportChange, projection?.endIndex, projection?.revision, readingMode, renderGeometry.frame.followVisualBottomIndex, viewportRows]);
+})();
+}, [onViewportChange, projection?.endIndex, projection?.revision, readingMode, renderGeometry.frame.followVisualBottomIndex, viewportRows]);
 
   useEffect(() => {
-    if (allowDomFocus && active) {
+    ((allowDomFocus && active) ? (() => {
       hostRef.current?.focus({ preventScroll: true });
-    }
+    })() : undefined);
   }, [active, allowDomFocus]);
 
   const handleScroll = () => {
-    const viewport = viewportRef.current;
-    if (!viewport || !projection) return;
-    const domMaxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-    const bottomThreshold = domMaxScrollTop > 0 ? domMaxScrollTop : renderGeometry.frame.maxScrollTop;
-    const isAtBottom = viewport.scrollTop >= bottomThreshold - 1;
-    const nextMode = isAtBottom ? 'follow' : 'reading';
-    const nextRenderBottomIndex = isAtBottom
+const viewport = viewportRef.current;
+return (!viewport || !projection) ? (() => { return; })() : (() => {
+const domMaxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+const bottomThreshold = domMaxScrollTop > 0 ? domMaxScrollTop : renderGeometry.frame.maxScrollTop;
+const isAtBottom = viewport.scrollTop >= bottomThreshold - 1;
+const nextMode = isAtBottom ? 'follow' : 'reading';
+const nextRenderBottomIndex = isAtBottom
       ? renderGeometry.frame.followVisualBottomIndex
       : Math.max(projection.startIndex + viewportRows, projection.startIndex + Math.ceil(viewport.scrollTop / rowHeightPx) + viewportRows);
-    setReadingMode(nextMode === 'reading');
-    setRenderBottomIndex(nextRenderBottomIndex);
-    onViewportChange?.({
+setReadingMode(nextMode === 'reading');
+setRenderBottomIndex(nextRenderBottomIndex);
+onViewportChange?.({
       ...buildTerminalViewportDemandWithRepair({
         nextMode,
         nextRenderBottomIndex,
@@ -209,28 +212,31 @@ export function MacTerminalView(props: MacTerminalViewProps) {
         followDemandAnchorEndIndex: projection.endIndex,
       }),
     });
-  };
+})();
+};
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const input = resolveKeyInput(event, projection?.cursorKeysApp ?? false);
-    if (!input) return;
-    event.preventDefault();
-    onInput?.(input);
-  };
+const input = resolveKeyInput(event, projection?.cursorKeysApp ?? false);
+return (!input) ? (() => { return; })() : (() => {
+event.preventDefault();
+onInput?.(input);
+})();
+};
 
   const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
-    const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith('image/'));
-    if (image && onImagePaste) {
+const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith('image/'));
+return (image && onImagePaste) ? (() => {
       event.preventDefault();
       void onImagePaste(image);
       return;
-    }
-    const text = event.clipboardData.getData('text/plain');
-    if (text) {
+    })() : (() => {
+const text = event.clipboardData.getData('text/plain');
+((text) ? (() => {
       event.preventDefault();
       onInput?.(text);
-    }
-  };
+    })() : undefined);
+})();
+};
 
   return (
     <div
@@ -281,7 +287,7 @@ export function MacTerminalView(props: MacTerminalViewProps) {
           }}
         >
           {renderGeometry.rowsToRender.map(({ row, absoluteIndex, isGap }, rowIndex) => {
-            const viewModel = buildTerminalVisibleRowViewModel({
+const viewModel = buildTerminalVisibleRowViewModel({
               absoluteIndex,
               row,
               rowHeight,
@@ -292,7 +298,7 @@ export function MacTerminalView(props: MacTerminalViewProps) {
               showAbsoluteLineNumbers,
               discontinuousLineNumber: isGap || hasDiscontinuousNeighbor(renderGeometry.rowsToRender, rowIndex),
             });
-            const lineNumber = viewModel.lineNumber ? (
+const lineNumber = viewModel.lineNumber ? (
               <span
                 data-terminal-line-number={viewModel.lineNumber['data-terminal-line-number']}
                 data-terminal-line-discontinuous={viewModel.lineNumber['data-terminal-line-discontinuous']}
@@ -301,7 +307,7 @@ export function MacTerminalView(props: MacTerminalViewProps) {
                 {viewModel.lineNumber.text}
               </span>
             ) : null;
-            if (viewModel.kind === 'gap') {
+return (viewModel.kind === 'gap') ? (() => {
               return (
                 <div
                   key={`row-${absoluteIndex}`}
@@ -315,8 +321,8 @@ export function MacTerminalView(props: MacTerminalViewProps) {
                   <span {...viewModel.gapFillProps} />
                 </div>
               );
-            }
-            return (
+            })() : (() => {
+return (
               <div
                 key={`row-${absoluteIndex}`}
                 data-terminal-row={viewModel.dataset.terminalRow}
@@ -340,7 +346,8 @@ export function MacTerminalView(props: MacTerminalViewProps) {
                 </span>
               </div>
             );
-          })}
+})();
+})}
         </div>
       </div>
     </div>

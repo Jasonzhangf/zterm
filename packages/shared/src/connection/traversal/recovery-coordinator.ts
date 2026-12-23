@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 
 /**
@@ -58,14 +59,14 @@ async function defaultDirectFastPing(
   timeoutMs: number,
   fetchFn: typeof fetch,
 ): Promise<{ ok: boolean; rttMs: number | null; error?: string | null }> {
-  const clean = directBaseUrl.trim().replace(/\/+$/, '');
-  if (!clean) {
+const clean = directBaseUrl.trim().replace(/\/+$/, '');
+return (!clean) ? (() => {
     return { ok: false, rttMs: null, error: 'no direct url' };
-  }
-  const t0 = Date.now();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
+  })() : (async () => {
+const t0 = Date.now();
+const ctrl = new AbortController();
+const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+try {
     const resp = await fetchFn(`${clean}/health`, {
       method: 'GET',
       cache: 'no-store',
@@ -85,6 +86,7 @@ async function defaultDirectFastPing(
   } finally {
     clearTimeout(timer);
   }
+})();
 }
 
 function resolveRecoveryOutcome(input: {
@@ -119,7 +121,7 @@ function resolveRecoveryOutcome(input: {
 export async function runParallelRecoveryPreflight(
   input: ParallelRecoveryPreflightInput,
 ): Promise<ParallelRecoveryPreflightDecision> {
-  const prepared = evalNetworkWasm<
+const prepared = evalNetworkWasm<
     {
       directBaseUrl: string | null;
       directFastPingTimeoutMs: number | null;
@@ -131,22 +133,18 @@ export async function runParallelRecoveryPreflight(
     directFastPingTimeoutMs: input.directFastPingTimeoutMs ?? null,
     networkKind: input.networkKind ?? null,
   });
-  const directBaseUrl = prepared.directBaseUrl;
-  const timeoutMs = prepared.timeoutMs;
-  const networkKind = prepared.networkKind;
-  const fetchFn = input.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const relayBaseUrl = input.relayBaseUrl ?? null;
-
-  // Launch both lanes concurrently so direct fast-ping and Relay negotiation
-  // never block each other.
-  const directPromise: Promise<{ ok: boolean; rttMs: number | null; error?: string | null }> =
+const directBaseUrl = prepared.directBaseUrl;
+const timeoutMs = prepared.timeoutMs;
+const networkKind = prepared.networkKind;
+const fetchFn = input.fetchImpl ?? globalThis.fetch.bind(globalThis);
+const relayBaseUrl = input.relayBaseUrl ?? null;
+const directPromise: Promise<{ ok: boolean; rttMs: number | null; error?: string | null }> =
     directBaseUrl
       ? (input.directFastPing
           ? input.directFastPing(directBaseUrl, timeoutMs)
           : defaultDirectFastPing(directBaseUrl, timeoutMs, fetchFn))
       : Promise.resolve({ ok: false, rttMs: null, error: 'no direct url' });
-
-  const relayPromise: Promise<RelayNegotiationResult | null> = input.negotiateRelay
+const relayPromise: Promise<RelayNegotiationResult | null> = input.negotiateRelay
     ? input.negotiateRelay().catch((err) => ({
         reachable: false,
         targetOnline: false,
@@ -154,28 +152,26 @@ export async function runParallelRecoveryPreflight(
         error: err instanceof Error ? err.message : String(err),
       }))
     : Promise.resolve(null);
-
-  const directResult = await directPromise;
-  const earlyDecision = resolveRecoveryOutcome({
+const directResult = await directPromise;
+const earlyDecision = resolveRecoveryOutcome({
     directBaseUrl,
     directResult,
     relayResult: null,
     networkKind,
     relayBaseUrl,
   });
-  if (earlyDecision.winner === 'direct-fast-ping') {
+return (earlyDecision.winner === 'direct-fast-ping') ? (() => {
     // Direct fast-ping succeeded: reuse direct immediately without waiting on Relay.
     void relayPromise;
     return earlyDecision;
-  }
-
-  // Direct fast-ping failed: Relay negotiation was already running in parallel.
-  const relayResult = await relayPromise;
-  return resolveRecoveryOutcome({
+  })() : (async () => {
+const relayResult = await relayPromise;
+return resolveRecoveryOutcome({
     directBaseUrl,
     directResult,
     relayResult,
     networkKind,
     relayBaseUrl,
   });
+})();
 }

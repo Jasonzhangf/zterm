@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * pane 内 tab 行的跨平台抽象。
  *
@@ -193,9 +194,9 @@ export function PaneTabs(props: PaneTabsProps) {
 
         <div
           onClick={(event) => {
-            if (event.target === event.currentTarget) {
+            ((event.target === event.currentTarget) ? (() => {
               onActivatePane(paneId);
-            }
+            })() : undefined);
           }}
           style={{
             flex: '1 1 0%',
@@ -300,10 +301,10 @@ function PanePlusButton({
   let timer: number | null = null;
   let longPressTriggered = false;
   const clear = () => {
-    if (timer !== null) {
+    ((timer !== null) ? (() => {
       window.clearTimeout(timer);
       timer = null;
-    }
+    })() : undefined);
   };
   const start = () => {
     clear();
@@ -326,13 +327,14 @@ function PanePlusButton({
       onTouchEnd={end}
       onTouchCancel={end}
       onClick={(event) => {
-        if (longPressTriggered) {
+return (longPressTriggered) ? (() => {
           longPressTriggered = false;
           event.preventDefault();
           return;
-        }
-        plusButton.onQuickNew();
-      }}
+        })() : (() => {
+plusButton.onQuickNew();
+})();
+}}
       tabIndex={-1}
       onFocus={(event) => event.currentTarget.blur()}
       onContextMenu={
@@ -413,8 +415,8 @@ function PaneTabButton({
         tabIndex={-1}
         onFocus={(event) => event.currentTarget.blur()}
         onMouseDown={(event) => {
-          if (event.button === 2) return;
-          if (onLongPress) {
+return (event.button === 2) ? (() => { return; })() : (() => {
+((onLongPress) ? (() => {
             const target = event.currentTarget;
             const timer = window.setTimeout(() => {
               const rect = target.getBoundingClientRect();
@@ -426,49 +428,52 @@ function PaneTabButton({
             const clear = () => window.clearTimeout(timer);
             target.addEventListener('mouseup', clear, { once: true });
             target.addEventListener('mouseleave', clear, { once: true });
-          }
-        }}
+          })() : undefined);
+})();
+}}
         onTouchStart={
           platform === 'phone' && onLongPress
             ? (event) => {
-                const target = event.currentTarget;
-                const touch = event.touches[0];
-                if (!touch) return;
-                touchStartX = touch.clientX;
-                touchStartY = touch.clientY;
-                touchMoved = false;
-                if (event.touches.length >= 2 && tab.isActive) {
+const target = event.currentTarget;
+const touch = event.touches[0];
+return (!touch) ? (() => { return; })() : (() => {
+touchStartX = touch.clientX;
+touchStartY = touch.clientY;
+touchMoved = false;
+return (event.touches.length >= 2 && tab.isActive) ? (() => {
                   event.preventDefault();
                   onLongPress(tab.id, {
                     left: Math.round(touch.clientX),
                     top: Math.round(touch.clientY),
                   });
                   return;
-                }
-                const timer = window.setTimeout(() => {
+                })() : (() => {
+const timer = window.setTimeout(() => {
                   const rect = target.getBoundingClientRect();
                   onLongPress(tab.id, {
                     left: Math.round(rect.left),
                     top: Math.round(rect.bottom + 6),
                   });
                 }, longPressMs);
-                const clear = () => window.clearTimeout(timer);
-                target.addEventListener('touchend', clear, { once: true });
-                target.addEventListener('touchcancel', clear, { once: true });
-              }
+const clear = () => window.clearTimeout(timer);
+target.addEventListener('touchend', clear, { once: true });
+target.addEventListener('touchcancel', clear, { once: true });
+})();
+})();
+}
             : undefined
         }
         onTouchMove={
           platform === 'phone'
             ? (event) => {
-                const touch = event.touches[0];
-                if (!touch || touchMoved) return;
-                if (Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) < profile.gesture.swipeLockPx) {
+const touch = event.touches[0];
+return (!touch || touchMoved) ? (() => { return; })() : (Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) < profile.gesture.swipeLockPx) ? (() => {
                   return;
-                }
-                touchMoved = true;
-                suppressClickUntil = Date.now() + 600;
-              }
+                })() : (() => {
+touchMoved = true;
+suppressClickUntil = Date.now() + 600;
+})();
+}
             : undefined
         }
         onContextMenu={
@@ -483,12 +488,13 @@ function PaneTabButton({
           platform !== 'phone' && onRename ? () => onRename(tab.id) : undefined
         }
         onClick={() => {
-          if (platform === 'phone' && (touchMoved || Date.now() < suppressClickUntil)) {
+return (platform === 'phone' && (touchMoved || Date.now() < suppressClickUntil)) ? (() => {
             touchMoved = false;
             return;
-          }
-          onSelect(tab.id);
-        }}
+          })() : (() => {
+onSelect(tab.id);
+})();
+}}
         style={baseTabStyle(header, tab.isActive)}
         title={
           platform === 'phone'

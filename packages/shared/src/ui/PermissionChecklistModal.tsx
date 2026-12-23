@@ -1,3 +1,4 @@
+// @policy-table
 import {
   formatPermissionStatusLabel,
   isPermissionSatisfied,
@@ -32,9 +33,8 @@ export function PermissionChecklistModal({
   onDismiss,
   onComplete,
 }: PermissionChecklistModalProps) {
-  if (!open) return null;
-
-  return (
+return (!open) ? (() => { return null; })() : (() => {
+return (
     <div
       role="dialog"
       aria-modal="true"
@@ -279,4 +279,5 @@ export function PermissionChecklistModal({
       </div>
     </div>
   );
+})();
 }

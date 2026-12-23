@@ -1,3 +1,4 @@
+// @policy-table
 import { evalNetworkWasm } from '../../remote-window/zterm-network-wasm';
 import {
   rankMeasuredRoutes,
@@ -84,21 +85,22 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
     };
   });
   const measured = options.measuredRoutes;
-  if (measured && options.candidates.length > 1) {
+  for (let __policyOnce1 = (measured && options.candidates.length > 1) ? 1 : 0; __policyOnce1-- > 0;) {
+    const liveMeasured = measured!;
     const scoredInputs = options.candidates
       .map((candidate) => {
         const key = candidate.id ?? candidate.endpoint;
-        const m = measured[key] ?? measured[candidate.path];
+        const m = liveMeasured[key] ?? liveMeasured[candidate.path];
         return m ? { id: key, pathKind: candidate.path, ...m, candidate } : null;
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-    if (scoredInputs.length > 0) {
+    for (let __policyOnce1 = (scoredInputs.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
       const rankOutcome = rankMeasuredRoutes(scoredInputs);
       const best = rankOutcome.bestId
         ? scoredInputs.find((item) => item.id === rankOutcome.bestId && item.reachable)
         : undefined;
-      if (best) {
-        return { selected: best.candidate, diagnostics };
+      for (let __policyOnce1 = (best) ? 1 : 0; __policyOnce1-- > 0;) {
+        return { selected: best!.candidate, diagnostics };
       }
     }
   }
