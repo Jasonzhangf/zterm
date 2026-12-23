@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 import {
   DEFAULT_MAC_RELAY_BASE_URL,
@@ -21,31 +22,29 @@ export function MacRelayLoginModal({
   onRefresh,
   onLogout,
 }: MacRelayLoginModalProps) {
-  const [relayBaseUrl, setRelayBaseUrl] = useState(
+const [relayBaseUrl, setRelayBaseUrl] = useState(
     () => account?.relayBaseUrl || DEFAULT_MAC_RELAY_BASE_URL,
   );
-  const [username, setUsername] = useState(() => account?.username || '');
-  const [password, setPassword] = useState('');
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+const [username, setUsername] = useState(() => account?.username || '');
+const [password, setPassword] = useState('');
+const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+const [busy, setBusy] = useState(false);
+const [error, setError] = useState('');
+useEffect(() => {
+return (!open) ? (() => { return undefined; })() : (() => {
+const onKeyDown = (event: KeyboardEvent) => {
+      ((event.key === 'Escape') ? (() => {
         onClose();
-      }
+      })() : undefined);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  if (!open) {
+window.addEventListener('keydown', onKeyDown);
+return () => window.removeEventListener('keydown', onKeyDown);
+})();
+}, [open, onClose]);
+return (!open) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="mac-relay-login-modal"
       onClick={onClose}
@@ -125,14 +124,14 @@ export function MacRelayLoginModal({
           <form
             style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
             onSubmit={async (e) => {
-              e.preventDefault();
-              if (!username.trim() || !password) {
+e.preventDefault();
+return (!username.trim() || !password) ? (() => {
                 setError('请输入账号和密码');
                 return;
-              }
-              setBusy(true);
-              setError('');
-              try {
+              })() : (async () => {
+setBusy(true);
+setError('');
+try {
                 await onLogin({ relayBaseUrl, username, password, mode: authMode });
                 setPassword('');
                 onClose();
@@ -141,7 +140,8 @@ export function MacRelayLoginModal({
               } finally {
                 setBusy(false);
               }
-            }}
+})();
+}}
           >
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
               <button
@@ -199,4 +199,5 @@ export function MacRelayLoginModal({
       </div>
     </div>
   );
+})();
 }

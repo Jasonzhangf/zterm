@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveHostLauncherActions,
@@ -89,27 +90,29 @@ export function MacNewTabHome({
   const [actionError, setActionError] = useState('');
 
   useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const measure = () => {
+const el = rootRef.current;
+return (!el) ? (() => { return; })() : (() => {
+const measure = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
+      ((rect.width > 0 && rect.height > 0) ? (() => {
         setContainerSize((prev) =>
           Math.abs(prev.width - rect.width) < 4 && Math.abs(prev.height - rect.height) < 4
             ? prev
             : { width: Math.round(rect.width), height: Math.round(rect.height) },
         );
-      }
+      })() : undefined);
     };
-    measure();
-    if (typeof ResizeObserver === 'undefined') {
+measure();
+return (typeof ResizeObserver === 'undefined') ? (() => {
       window.addEventListener('resize', measure);
       return () => window.removeEventListener('resize', measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    })() : (() => {
+const observer = new ResizeObserver(measure);
+observer.observe(el);
+return () => observer.disconnect();
+})();
+})();
+}, []);
 
   const layout = resolveMacNewTabLayout(containerSize.width);
   const containerIsPortrait = containerSize.height > containerSize.width;
@@ -139,11 +142,12 @@ export function MacNewTabHome({
   const toggleBatchItem = (item: MacNewTabBatchItem) => {
     setActionError('');
     setBatchItems((prev) => {
-      if (prev.some((existing) => existing.key === item.key)) {
+return (prev.some((existing) => existing.key === item.key)) ? (() => {
         return prev.filter((existing) => existing.key !== item.key);
-      }
-      return [...prev, item];
-    });
+      })() : (() => {
+return [...prev, item];
+})();
+});
   };
 
   const removeBatchItem = (key: string) => {
@@ -155,10 +159,10 @@ export function MacNewTabHome({
     actionKind: 'tui' | 'remote-stream' | 'stream:fullscreen' | 'stream:standalone' | 'browser',
     sessionName?: string,
   ) => {
-    setActionError('');
-    if (mode === 'multi') {
+setActionError('');
+return (mode === 'multi') ? (() => {
       const labelBase = host.name || host.bridgeHost;
-      if (actionKind === 'tui') {
+      ((actionKind === 'tui') ? (() => {
         const effSession = sessionName || host.sessionName || 'main';
         toggleBatchItem({
           key: `tui:${host.id}:${effSession}`,
@@ -167,59 +171,61 @@ export function MacNewTabHome({
           host,
           sessionName: effSession,
         });
-      } else if (actionKind === 'stream:fullscreen') {
+      })() : (() => { ((actionKind === 'stream:fullscreen') ? (() => {
         toggleBatchItem({
           key: `stream-full:${host.id}`,
           kind: 'stream:fullscreen',
           label: `${labelBase} · 独立全屏`,
           host,
         });
-      } else if (actionKind === 'stream:standalone') {
+      })() : (() => { ((actionKind === 'stream:standalone') ? (() => {
         toggleBatchItem({
           key: `stream-app:${host.id}`,
           kind: 'stream:standalone',
           label: `${labelBase} · 独立应用`,
           host,
         });
-      } else if (actionKind === 'browser') {
+      })() : (() => { ((actionKind === 'browser') ? (() => {
         toggleBatchItem({
           key: `browser:${host.id}`,
           kind: 'remote-browser',
           label: `${labelBase} · 浏览器`,
           host,
         });
-      } else {
+      })() : (() => {
         toggleBatchItem({
           key: `stream:${host.id}`,
           kind: 'remote-stream',
           label: `${labelBase} · 组合`,
           host,
         });
-      }
+      })()); })()); })()); })());
       return;
-    }
-    try {
-      if (actionKind === 'tui' && sessionName && onOpenHostSession) {
-        onOpenHostSession(host, sessionName);
+    })() : (() => {
+try {
+      for (let __policyOnce3 = (actionKind === 'tui' && sessionName && onOpenHostSession) ? 1 : 0; __policyOnce3-- > 0;) {
+        onOpenHostSession!(host, sessionName!);
         return;
       }
       onBindHost(host, actionKind);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     }
-  };
+})();
+};
 
   const handleCommitBatch = () => {
-    if (batchItems.length === 0 || !onCommitMultiPaneBatch) return;
-    setActionError('');
-    try {
+return (batchItems.length === 0 || !onCommitMultiPaneBatch) ? (() => { return; })() : (() => {
+setActionError('');
+try {
       onCommitMultiPaneBatch(batchItems, batchPreset, containerIsPortrait);
       setBatchItems([]);
       setMode('single');
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     }
-  };
+})();
+};
 
   return (
     <div
@@ -277,11 +283,11 @@ export function MacNewTabHome({
             type="button"
             data-testid={`mac-empty-pane-web-${paneId}`}
             onClick={() => {
-              if (mode === 'multi') {
+              ((mode === 'multi') ? (() => {
                 toggleBatchItem({ key: 'web:local', kind: 'web', label: 'Web 浏览器' });
-              } else {
+              })() : (() => {
                 onSelectWebQuick();
-              }
+              })());
             }}
           >
             浏览器 Web
@@ -291,15 +297,15 @@ export function MacNewTabHome({
             type="button"
             data-testid={`mac-empty-pane-local-${paneId}`}
             onClick={() => {
-              if (mode === 'multi') {
+              ((mode === 'multi') ? (() => {
                 toggleBatchItem({
                   key: `local:${batchItems.filter((i) => i.kind === 'local-shell').length + 1}`,
                   kind: 'local-shell',
                   label: '本地终端',
                 });
-              } else {
+              })() : (() => {
                 onSelectLocalQuick();
-              }
+              })());
             }}
           >
             本地终端

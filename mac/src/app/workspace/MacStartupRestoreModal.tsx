@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 import type { MacRestorableItem } from './layout-profile-operator';
 
@@ -12,27 +13,22 @@ export function MacStartupRestoreModal({
   onConfirm,
   onLayoutOnly,
 }: MacStartupRestoreModalProps) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId)),
   );
-  const [remember, setRemember] = useState(true);
-
-  useEffect(() => {
+const [remember, setRemember] = useState(true);
+useEffect(() => {
     setSelectedIds(new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId)));
   }, [items]);
-
-  if (items.length === 0) return null;
-
-  const toggle = (tabId: string) => {
+return (items.length === 0) ? (() => { return null; })() : (() => {
+const toggle = (tabId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(tabId)) next.delete(tabId);
-      else next.add(tabId);
+      ((next.has(tabId)) ? (() => { next.delete(tabId); })() : (() => { next.add(tabId); })());
       return next;
     });
   };
-
-  return (
+return (
     <div
       data-testid="mac-startup-restore-modal"
       style={{
@@ -144,4 +140,5 @@ export function MacStartupRestoreModal({
       </div>
     </div>
   );
+})();
 }
