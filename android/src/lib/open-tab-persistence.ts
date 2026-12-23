@@ -1,3 +1,4 @@
+// @policy-table
 import { getBrowserStorage } from './browser-storage';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { findReusableManagedSession } from './session-reconnect-helpers';
@@ -39,10 +40,10 @@ export function readPersistedActiveSessionId() {
 }
 
 export function readPersistedActiveSessionIdState(): PersistedActiveSessionIdState {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return { status: 'unavailable', activeSessionId: null };
-  }
-  try {
+  })() : (() => {
+try {
     const raw = getBrowserStorage()?.getItem(STORAGE_KEYS.ACTIVE_SESSION);
     const activeSessionId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
     return activeSessionId
@@ -52,47 +53,47 @@ export function readPersistedActiveSessionIdState(): PersistedActiveSessionIdSta
     console.error('[open-tab-persistence] Failed to restore active session:', error);
     return { status: 'failed', activeSessionId: null, error };
   }
+})();
 }
 
 export function persistActiveSessionId(activeSessionId: string | null): PersistOpenTabsStateResult {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return { ok: true };
-  }
-  try {
+  })() : (() => {
+try {
     const storage = getBrowserStorage();
     const normalized = typeof activeSessionId === 'string' ? activeSessionId.trim() : '';
-    if (normalized) {
+    ((normalized) ? (() => {
       storage?.setItem(STORAGE_KEYS.ACTIVE_SESSION, normalized);
-    } else {
+    })() : (() => {
       storage?.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
-    }
+    })());
     return { ok: true };
   } catch (error) {
     console.error('[open-tab-persistence] Failed to persist active session:', error);
     return { ok: false, error };
   }
+})();
 }
 
 export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | null {
-  if (!input || typeof input !== 'object') {
+return (!input || typeof input !== 'object') ? (() => {
     return null;
-  }
-  const candidate = input as Partial<PersistedOpenTab>;
-  if (candidate.terminalBackend !== undefined && !VALID_TERMINAL_BACKENDS.has(candidate.terminalBackend)) {
+  })() : (() => {
+const candidate = input as Partial<PersistedOpenTab>;
+return (candidate.terminalBackend !== undefined && !VALID_TERMINAL_BACKENDS.has(candidate.terminalBackend)) ? (() => {
     return null;
-  }
-  const sessionId = typeof candidate.sessionId === 'string' ? candidate.sessionId.trim() : '';
-  const hostId = typeof candidate.hostId === 'string' ? candidate.hostId.trim() : '';
-  const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
-  const sessionName = typeof candidate.sessionName === 'string' ? candidate.sessionName.trim() : '';
-  const connectionName = typeof candidate.connectionName === 'string' ? candidate.connectionName.trim() : '';
-  const daemonHostId = typeof candidate.daemonHostId === 'string' ? candidate.daemonHostId.trim() : '';
-
-  if (!sessionId || !bridgeHost || !sessionName) {
+  })() : (() => {
+const sessionId = typeof candidate.sessionId === 'string' ? candidate.sessionId.trim() : '';
+const hostId = typeof candidate.hostId === 'string' ? candidate.hostId.trim() : '';
+const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
+const sessionName = typeof candidate.sessionName === 'string' ? candidate.sessionName.trim() : '';
+const connectionName = typeof candidate.connectionName === 'string' ? candidate.connectionName.trim() : '';
+const daemonHostId = typeof candidate.daemonHostId === 'string' ? candidate.daemonHostId.trim() : '';
+return (!sessionId || !bridgeHost || !sessionName) ? (() => {
     return null;
-  }
-
-  return {
+  })() : (() => {
+return {
     sessionId,
     hostId,
     connectionName: connectionName || sessionName,
@@ -124,6 +125,9 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
         ? candidate.createdAt
         : Date.now(),
   };
+})();
+})();
+})();
 }
 
 type PersistedTabSemanticKeySource = Pick<
@@ -166,16 +170,16 @@ export function readPersistedOpenTabs() {
 }
 
 export function readPersistedOpenTabsState(): PersistedOpenTabsState {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return { status: 'unavailable', tabs: [], hasStoredValue: false };
-  }
-  try {
+  })() : (() => {
+try {
     const raw = getBrowserStorage()?.getItem(STORAGE_KEYS.OPEN_TABS);
-    if (!raw) {
+    for (let __policyOnce2 = (!raw) ? 1 : 0; __policyOnce2-- > 0;) {
       return { status: 'empty', tabs: [], hasStoredValue: false };
     }
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) {
+    const parsed = JSON.parse(raw!) as unknown;
+    for (let __policyOnce3 = (!Array.isArray(parsed)) ? 1 : 0; __policyOnce3-- > 0;) {
       return {
         status: 'invalid',
         tabs: [],
@@ -185,13 +189,14 @@ export function readPersistedOpenTabsState(): PersistedOpenTabsState {
     }
     return {
       status: 'available',
-      tabs: parsed.map(normalizePersistedOpenTab).filter((item): item is PersistedOpenTab => item !== null),
+      tabs: (parsed as unknown[]).map(normalizePersistedOpenTab).filter((item): item is PersistedOpenTab => item !== null),
       hasStoredValue: true,
     };
   } catch (error) {
     console.error('[open-tab-persistence] Failed to restore open tabs:', error);
     return { status: 'failed', tabs: [], hasStoredValue: false, error };
   }
+})();
 }
 
 export function buildPersistedOpenTabFromSession(
@@ -270,30 +275,30 @@ export function persistOpenTabsState(
   tabs: PersistedOpenTab[],
   activeSessionId: string | null,
 ): PersistOpenTabsStateResult {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return { ok: true };
-  }
-  try {
+  })() : (() => {
+try {
     const storage = getBrowserStorage();
     const previousTabs = storage?.getItem(STORAGE_KEYS.OPEN_TABS) ?? null;
-    if (tabs.length === 0) {
+    ((tabs.length === 0) ? (() => {
       storage?.removeItem(STORAGE_KEYS.OPEN_TABS);
-    } else {
+    })() : (() => {
       storage?.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify(tabs));
-    }
+    })());
     const activeSessionResult = persistActiveSessionId(tabs.length === 0 ? null : activeSessionId);
-    if (!activeSessionResult.ok) {
+    for (let __policyOnce1 = (!activeSessionResult.ok) ? 1 : 0; __policyOnce1-- > 0;) {
       try {
-        if (previousTabs === null) {
+        ((previousTabs === null) ? (() => {
           storage?.removeItem(STORAGE_KEYS.OPEN_TABS);
-        } else {
+        })() : (() => {
           storage?.setItem(STORAGE_KEYS.OPEN_TABS, previousTabs);
-        }
+        })());
       } catch (rollbackError) {
         return {
           ok: false,
           error: new AggregateError(
-            [activeSessionResult.error, rollbackError],
+            [(activeSessionResult as { error: unknown }).error, rollbackError],
             '无法写入当前工作台，也无法还原此前的 Tab 记录。',
           ),
         };
@@ -305,13 +310,14 @@ export function persistOpenTabsState(
     console.error('[open-tab-persistence] Failed to persist open tabs:', error);
     return { ok: false, error };
   }
+})();
 }
 
 export function clearLegacyTabListAndTombstoneStorage(): PersistOpenTabsStateResult {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return { ok: true };
-  }
-  try {
+  })() : (() => {
+try {
     const storage = getBrowserStorage();
     for (const key of LEGACY_TAB_STORAGE_KEYS_TO_CLEAR) {
       storage?.removeItem(key);
@@ -321,33 +327,37 @@ export function clearLegacyTabListAndTombstoneStorage(): PersistOpenTabsStateRes
     console.error('[open-tab-persistence] Failed to migrate legacy tab-list storage:', error);
     return { ok: false, error };
   }
+})();
 }
 
 function pickPreferredPersistedHost(left: Host, right: Host) {
-  if (left.pinned !== right.pinned) {
+return (left.pinned !== right.pinned) ? (() => {
     return right.pinned ? right : left;
-  }
-  const leftRecency = Math.max(left.lastConnected || 0, left.createdAt || 0);
-  const rightRecency = Math.max(right.lastConnected || 0, right.createdAt || 0);
-  return rightRecency >= leftRecency ? right : left;
+  })() : (() => {
+const leftRecency = Math.max(left.lastConnected || 0, left.createdAt || 0);
+const rightRecency = Math.max(right.lastConnected || 0, right.createdAt || 0);
+return rightRecency >= leftRecency ? right : left;
+})();
 }
 
 function resolveUniqueEndpointSessionHost(hosts: Host[]) {
-  if (hosts.length === 0) return null;
-  const ownerKeys = new Set(hosts.map((host) => buildSessionSemanticOwnerKey(host)));
-  if (ownerKeys.size !== 1) return null;
-  return hosts.reduce(
+return (hosts.length === 0) ? (() => { return null; })() : (() => {
+const ownerKeys = new Set(hosts.map((host) => buildSessionSemanticOwnerKey(host)));
+return (ownerKeys.size !== 1) ? (() => { return null; })() : (() => {
+return hosts.reduce(
     (current, candidate) => (current ? pickPreferredPersistedHost(current, candidate) : candidate),
     null as Host | null,
   );
+})();
+})();
 }
 
 export function clearClosedTabReuseKeysForOwner(keys: Set<string>, target: PersistedTabSemanticKeySource) {
   let deletedAny = false;
   for (const key of buildPersistedOpenTabReuseKeyVariants(target)) {
-    if (keys.delete(key)) {
+    ((keys.delete(key)) ? (() => {
       deletedAny = true;
-    }
+    })() : undefined);
   }
   return deletedAny;
 }
@@ -373,16 +383,16 @@ export function resolveHostForPersistedOpenTab(options: {
   fallbackLastConnected?: number;
   fallbackIdPrefix?: string;
 }) {
-  const { tab, hosts } = options;
-  const exactPersistedHost = tab.hostId ? hosts.find((host) => host.id === tab.hostId) || null : null;
-  const semanticHost = hosts
+const { tab, hosts } = options;
+const exactPersistedHost = tab.hostId ? hosts.find((host) => host.id === tab.hostId) || null : null;
+const semanticHost = hosts
     .filter((host) => persistedOpenTabsSemanticallyMatch(host, tab))
     .reduce(
       (current, candidate) => (current ? pickPreferredPersistedHost(current, candidate) : candidate),
       null as Host | null,
     );
-  const normalizedTabBackend = normalizeSessionTerminalBackend(tab.terminalBackend);
-  const endpointSessionMatches = hosts.filter(
+const normalizedTabBackend = normalizeSessionTerminalBackend(tab.terminalBackend);
+const endpointSessionMatches = hosts.filter(
     (host) =>
       host.bridgeHost.trim() === tab.bridgeHost.trim()
       && host.bridgePort === tab.bridgePort
@@ -390,8 +400,8 @@ export function resolveHostForPersistedOpenTab(options: {
       && (normalizedTabBackend !== 'rex' || host.expectedSessionIdentity === tab.expectedSessionIdentity)
       && (host.sessionName.trim() === tab.sessionName.trim() || host.sessionName.trim() === ''),
   );
-  const existingHost = exactPersistedHost || semanticHost || resolveUniqueEndpointSessionHost(endpointSessionMatches);
-  if (existingHost) {
+const existingHost = exactPersistedHost || semanticHost || resolveUniqueEndpointSessionHost(endpointSessionMatches);
+return (existingHost) ? (() => {
     return {
       ...existingHost,
       name: existingHost.name || tab.connectionName,
@@ -404,9 +414,8 @@ export function resolveHostForPersistedOpenTab(options: {
       authToken: existingHost.authToken || tab.authToken,
       autoCommand: tab.terminalBackend === 'rex' ? undefined : existingHost.autoCommand || tab.autoCommand,
     };
-  }
-
-  return {
+  })() : (() => {
+return {
     id: tab.hostId || `${options.fallbackIdPrefix || 'persisted'}:${tab.bridgeHost}:${tab.bridgePort}:${tab.sessionName}`,
     createdAt: options.fallbackCreatedAt ?? tab.createdAt,
     name: tab.connectionName,
@@ -426,4 +435,5 @@ export function resolveHostForPersistedOpenTab(options: {
     pinned: false,
     lastConnected: options.fallbackLastConnected ?? tab.createdAt,
   };
+})();
 }

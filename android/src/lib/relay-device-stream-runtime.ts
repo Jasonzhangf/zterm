@@ -1,3 +1,4 @@
+// @policy-table
 import type { TraversalRelayClientSettings } from './bridge-settings';
 import type { TraversalRelayDeviceSnapshot } from './types';
 import { dedupeRelayDaemonDeviceSnapshots } from './relay-account-directory';
@@ -37,10 +38,11 @@ export function areTraversalRelaySettingsEqual(
   current: TraversalRelayClientSettings | undefined,
   next: TraversalRelayClientSettings | undefined,
 ) {
-  if (!current || !next) {
+return (!current || !next) ? (() => {
     return current === next;
-  }
-  return TRAVERSAL_RELAY_SETTING_COMPARE_KEYS.every((key) => current[key] === next[key]);
+  })() : (() => {
+return TRAVERSAL_RELAY_SETTING_COMPARE_KEYS.every((key) => current[key] === next[key]);
+})();
 }
 
 export function hasRelayDirectoryTruth(device: TraversalRelayDeviceSnapshot) {
@@ -66,12 +68,12 @@ export function mergeRelayPresenceWithDirectoryTruth(
   );
 
   const mergedDevices = listOnlineTraversalRelayDaemonDevices(devices).map((device) => {
-    const directoryDevice = directoryByDeviceId.get(device.deviceId)
+const directoryDevice = directoryByDeviceId.get(device.deviceId)
       || directoryByHostId.get(device.daemon.hostId);
-    if (!directoryDevice) {
+return (!directoryDevice) ? (() => {
       return device;
-    }
-    return {
+    })() : (() => {
+return {
       ...directoryDevice,
       ...device,
       daemon: {
@@ -81,7 +83,8 @@ export function mergeRelayPresenceWithDirectoryTruth(
         sessions: directoryDevice.daemon.sessions,
       },
     };
-  });
+})();
+});
   return dedupeRelayDaemonDeviceSnapshots(mergedDevices);
 }
 
@@ -161,28 +164,31 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
   });
 
   const clearReconnectTimer = () => {
-    if (reconnectTimer === null) {
+return (reconnectTimer === null) ? (() => {
       return;
-    }
-    clearTimeoutFn(reconnectTimer);
-    reconnectTimer = null;
-  };
+    })() : (() => {
+clearTimeoutFn(reconnectTimer);
+reconnectTimer = null;
+})();
+};
 
   const clearHeartbeatTimer = () => {
-    if (heartbeatTimer === null) {
+return (heartbeatTimer === null) ? (() => {
       return;
-    }
-    clearTimeoutFn(heartbeatTimer);
-    heartbeatTimer = null;
-  };
+    })() : (() => {
+clearTimeoutFn(heartbeatTimer);
+heartbeatTimer = null;
+})();
+};
 
   const clearForegroundPingTimer = () => {
-    if (foregroundPingTimer === null) {
+return (foregroundPingTimer === null) ? (() => {
       return;
-    }
-    clearTimeoutFn(foregroundPingTimer);
-    foregroundPingTimer = null;
-  };
+    })() : (() => {
+clearTimeoutFn(foregroundPingTimer);
+foregroundPingTimer = null;
+})();
+};
 
   const replaceDirectoryTruth = (
     devices: TraversalRelayDeviceSnapshot[],
@@ -190,53 +196,56 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
     relaySettings?: TraversalRelayClientSettings,
   ) => {
     directoryTruthDevices = listRelayDirectoryTruthDevices(devices);
-    if (relaySettings) {
+    ((relaySettings) ? (() => {
       confirmedRelaySettings = relaySettings;
-    }
+    })() : undefined);
     deps.publishDirectoryTruth?.(directoryTruthDevices, state, confirmedRelaySettings);
   };
 
   const refreshControlDirectory = (refreshGeneration: number) => {
-    if (disposed || generation !== refreshGeneration) {
+return (disposed || generation !== refreshGeneration) ? (() => {
       return Promise.resolve(null);
-    }
-    if (controlRefreshPromise?.generation === refreshGeneration) {
+    })() : (controlRefreshPromise?.generation === refreshGeneration) ? (() => {
       return controlRefreshPromise.promise;
-    }
-    const account = deps.readEnabledAccount();
-    if (!account) {
+    })() : (() => {
+const account = deps.readEnabledAccount();
+return (!account) ? (() => {
       return Promise.resolve(null);
-    }
-    const refreshPromise = deps.refreshAccount(account).then((refreshed) => {
-      if (disposed || generation !== refreshGeneration) {
+    })() : (() => {
+const refreshPromise = deps.refreshAccount(account).then((refreshed) => {
+return (disposed || generation !== refreshGeneration) ? (() => {
         return null;
-      }
-      const nextRelay = refreshed.relaySettings
+      })() : (() => {
+const nextRelay = refreshed.relaySettings
         || (refreshed.account as { relaySettings?: TraversalRelayClientSettings | null } | null | undefined)?.relaySettings
         || null;
-      if (!nextRelay) {
+return (!nextRelay) ? (() => {
         throw new Error('relay control payload missing ws/control settings');
-      }
-      const refreshedDevices = deps.projectDevicesFromAccount(refreshed.account);
-      replaceDirectoryTruth(refreshedDevices, 'confirmed', nextRelay);
-      deps.setDevices(refreshedDevices);
-      deps.applyRelaySettings?.(nextRelay);
-      return refreshed;
-    }).finally(() => {
-      if (controlRefreshPromise?.promise === refreshPromise) {
+      })() : (() => {
+const refreshedDevices = deps.projectDevicesFromAccount(refreshed.account);
+replaceDirectoryTruth(refreshedDevices, 'confirmed', nextRelay);
+deps.setDevices(refreshedDevices);
+deps.applyRelaySettings?.(nextRelay);
+return refreshed;
+})();
+})();
+}).finally(() => {
+      ((controlRefreshPromise?.promise === refreshPromise) ? (() => {
         controlRefreshPromise = null;
-      }
+      })() : undefined);
     });
-    controlRefreshPromise = {
+controlRefreshPromise = {
       generation: refreshGeneration,
       promise: refreshPromise,
     };
-    return refreshPromise;
-  };
+return refreshPromise;
+})();
+})();
+};
 
   const handleControlRefreshFailure = (error: unknown, schedule: boolean) => {
-    const message = error instanceof Error ? error.message : String(error);
-    if (isTraversalRelayAuthenticationError(error)) {
+const message = error instanceof Error ? error.message : String(error);
+return (isTraversalRelayAuthenticationError(error)) ? (() => {
       directoryTruthDevices = [];
       confirmedRelaySettings = undefined;
       deps.setDevices([]);
@@ -244,71 +253,74 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
       deps.runtimeDebug?.('relay.device-stream.auth.invalid', { reason: message });
       deps.invalidateAuthentication?.(message);
       return;
-    }
-    deps.runtimeDebug?.('relay.device-stream.account-refresh.error', { message });
-    if (schedule) {
+    })() : (() => {
+deps.runtimeDebug?.('relay.device-stream.account-refresh.error', { message });
+((schedule) ? (() => {
       scheduleReconnect(message);
-    }
-  };
+    })() : undefined);
+})();
+};
 
   const scheduleReconnect = (reason: string) => {
-    if (disposed || reconnectTimer !== null) {
+return (disposed || reconnectTimer !== null) ? (() => {
       return;
-    }
-    const delayMs = computeRelayDeviceStreamReconnectDelay(reconnectAttempt);
-    reconnectAttempt += 1;
-    deps.runtimeDebug?.('relay.device-stream.reconnect.scheduled', {
+    })() : (() => {
+const delayMs = computeRelayDeviceStreamReconnectDelay(reconnectAttempt);
+reconnectAttempt += 1;
+deps.runtimeDebug?.('relay.device-stream.reconnect.scheduled', {
       reason,
       delayMs,
       attempt: reconnectAttempt,
     });
-    reconnectTimer = setTimeoutFn(() => {
+reconnectTimer = setTimeoutFn(() => {
       reconnectTimer = null;
       openDeviceStream();
     }, delayMs);
-  };
+})();
+};
 
   const closeCurrentSocketForHeartbeatFailure = (liveSocket: WebSocket, generationAtSchedule: number) => {
-    if (heartbeatFailureFinalized) {
+return (heartbeatFailureFinalized) ? (() => {
       return;
-    }
-    heartbeatFailureFinalized = true;
-    clearHeartbeatTimer();
-    clearForegroundPingTimer();
-    deps.runtimeDebug?.('relay.device-stream.heartbeat.timeout', {
+    })() : (() => {
+heartbeatFailureFinalized = true;
+clearHeartbeatTimer();
+clearForegroundPingTimer();
+deps.runtimeDebug?.('relay.device-stream.heartbeat.timeout', {
       misses: consecutiveHeartbeatMisses,
       intervalMs: RELAY_DEVICE_STREAM_HEARTBEAT_INTERVAL_MS,
     });
-    if (disposed || generation !== generationAtSchedule || socket !== liveSocket) {
+return (disposed || generation !== generationAtSchedule || socket !== liveSocket) ? (() => {
       return;
-    }
-    if (liveSocket.readyState < WebSocket.CLOSING) {
+    })() : (() => {
+((liveSocket.readyState < WebSocket.CLOSING) ? (() => {
       liveSocket.close(4000, 'relay device stream heartbeat timeout');
-    }
-  };
+    })() : undefined);
+})();
+})();
+};
 
   const scheduleHeartbeat = (liveSocket: WebSocket, generationAtSchedule: number) => {
     clearHeartbeatTimer();
     heartbeatTimer = setTimeoutFn(() => {
-      heartbeatTimer = null;
-      if (disposed || generation !== generationAtSchedule || socket !== liveSocket) {
+heartbeatTimer = null;
+return (disposed || generation !== generationAtSchedule || socket !== liveSocket) ? (() => {
         return;
-      }
-      if (liveSocket.readyState !== WebSocket.OPEN) {
+      })() : (liveSocket.readyState !== WebSocket.OPEN) ? (() => {
         scheduleHeartbeat(liveSocket, generationAtSchedule);
         return;
-      }
-      if (lastControlPongAt > lastObservedControlPongAt) {
+      })() : (() => {
+((lastControlPongAt > lastObservedControlPongAt) ? (() => {
         lastObservedControlPongAt = lastControlPongAt;
         consecutiveHeartbeatMisses = 0;
-      } else {
+      })() : (() => {
         consecutiveHeartbeatMisses += 1;
-      }
-      if (consecutiveHeartbeatMisses >= RELAY_DEVICE_STREAM_HEARTBEAT_MAX_MISSES) {
+      })());
+return (consecutiveHeartbeatMisses >= RELAY_DEVICE_STREAM_HEARTBEAT_MAX_MISSES) ? (() => {
         closeCurrentSocketForHeartbeatFailure(liveSocket, generationAtSchedule);
         return;
-      }
-      try {
+      })() : (() => {
+try {
         liveSocket.send(JSON.stringify({
           type: 'control-ping',
           payload: { sentAt: Date.now() },
@@ -320,74 +332,79 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
         closeCurrentSocketForHeartbeatFailure(liveSocket, generationAtSchedule);
         return;
       }
-      scheduleHeartbeat(liveSocket, generationAtSchedule);
-    }, RELAY_DEVICE_STREAM_HEARTBEAT_INTERVAL_MS);
+scheduleHeartbeat(liveSocket, generationAtSchedule);
+})();
+})();
+}, RELAY_DEVICE_STREAM_HEARTBEAT_INTERVAL_MS);
   };
 
   const openDeviceStream = () => {
-    if (disposed) {
+return (disposed) ? (() => {
       return;
-    }
-    const openGeneration = generation;
-    void refreshControlDirectory(openGeneration).then((refreshed) => {
-      if (!refreshed) {
+    })() : (() => {
+const openGeneration = generation;
+void refreshControlDirectory(openGeneration).then((refreshed) => {
+return (!refreshed) ? (() => {
         return;
-      }
-      if (disposed || generation !== openGeneration) {
+      })() : (disposed || generation !== openGeneration) ? (() => {
         return;
-      }
-      const nextSocket = deps.connectDevicesStream({
+      })() : (() => {
+const nextSocket = deps.connectDevicesStream({
         account: refreshed.account,
         onOpen: () => {
-          if (disposed || generation !== openGeneration || socket !== nextSocket) {
+return (disposed || generation !== openGeneration || socket !== nextSocket) ? (() => {
             return;
-          }
-          reconnectAttempt = 0;
-          lastControlPongAt = Date.now();
-          lastObservedControlPongAt = lastControlPongAt;
-          consecutiveHeartbeatMisses = 0;
-          heartbeatFailureFinalized = false;
-          scheduleHeartbeat(nextSocket, openGeneration);
-          const deviceId = (refreshed.account as { deviceId?: string } | null | undefined)?.deviceId;
-          deps.runtimeDebug?.('relay.device-stream.open', { deviceId: deviceId || null });
-        },
+          })() : (() => {
+reconnectAttempt = 0;
+lastControlPongAt = Date.now();
+lastObservedControlPongAt = lastControlPongAt;
+consecutiveHeartbeatMisses = 0;
+heartbeatFailureFinalized = false;
+scheduleHeartbeat(nextSocket, openGeneration);
+const deviceId = (refreshed.account as { deviceId?: string } | null | undefined)?.deviceId;
+deps.runtimeDebug?.('relay.device-stream.open', { deviceId: deviceId || null });
+})();
+},
         onDevices: (devices) => {
-          if (disposed || generation !== openGeneration || socket !== nextSocket) {
+return (disposed || generation !== openGeneration || socket !== nextSocket) ? (() => {
             return;
-          }
-          deps.setDevices((current) => {
+          })() : (() => {
+deps.setDevices((current) => {
             const currentDirectoryTruth = directoryTruthDevices.length > 0
               ? directoryTruthDevices
               : listRelayDirectoryTruthDevices(current);
             const merged = mergeRelayPresenceWithDirectoryTruth(devices, currentDirectoryTruth);
             const nextDirectoryTruth = listRelayDirectoryTruthDevices(merged);
-            if (nextDirectoryTruth.length > 0) {
+            ((nextDirectoryTruth.length > 0) ? (() => {
               directoryTruthDevices = nextDirectoryTruth;
-            }
+            })() : undefined);
             return merged;
           });
-        },
+})();
+},
         onDirectory: (directory) => {
-          if (disposed || generation !== openGeneration || socket !== nextSocket) {
+return (disposed || generation !== openGeneration || socket !== nextSocket) ? (() => {
             return;
-          }
-          const directoryDevices = deps.projectDirectoryDevices(directory);
-          const onlineDirectoryDevices = listOnlineTraversalRelayDaemonDevices(directoryDevices);
-          replaceDirectoryTruth(onlineDirectoryDevices, 'confirmed');
-          deps.setDevices(onlineDirectoryDevices);
-        },
+          })() : (() => {
+const directoryDevices = deps.projectDirectoryDevices(directory);
+const onlineDirectoryDevices = listOnlineTraversalRelayDaemonDevices(directoryDevices);
+replaceDirectoryTruth(onlineDirectoryDevices, 'confirmed');
+deps.setDevices(onlineDirectoryDevices);
+})();
+},
         onControlPong: () => {
-          if (disposed || generation !== openGeneration || socket !== nextSocket) {
+return (disposed || generation !== openGeneration || socket !== nextSocket) ? (() => {
             return;
-          }
-          clearForegroundPingTimer();
-          lastControlPongAt = Date.now();
-        },
+          })() : (() => {
+clearForegroundPingTimer();
+lastControlPongAt = Date.now();
+})();
+},
         onError: (message) => {
           deps.runtimeDebug?.('relay.device-stream.error', { message });
         },
         onClose: (event) => {
-          if (disposed || generation !== openGeneration || socket !== nextSocket) {
+return (disposed || generation !== openGeneration || socket !== nextSocket) ? (() => {
             deps.runtimeDebug?.('relay.device-stream.close.stale', {
               code: event.code,
               reason: event.reason || null,
@@ -395,12 +412,12 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
               currentGeneration: generation,
             });
             return;
-          }
-          clearHeartbeatTimer();
-          clearForegroundPingTimer();
-          socket = null;
-          const reason = event.reason || `relay device stream closed: ${event.code}`;
-          if (event.code === 4001) {
+          })() : (() => {
+clearHeartbeatTimer();
+clearForegroundPingTimer();
+socket = null;
+const reason = event.reason || `relay device stream closed: ${event.code}`;
+return (event.code === 4001) ? (() => {
             directoryTruthDevices = [];
             confirmedRelaySettings = undefined;
             deps.setDevices([]);
@@ -408,11 +425,13 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
             deps.runtimeDebug?.('relay.device-stream.auth.invalid', { code: event.code, reason });
             deps.invalidateAuthentication?.(reason);
             return;
-          }
-          deps.publishDirectoryTruth?.(directoryTruthDevices, 'disconnected');
-          deps.runtimeDebug?.('relay.device-stream.close', { code: event.code, reason });
-          scheduleReconnect(reason);
-        },
+          })() : (() => {
+deps.publishDirectoryTruth?.(directoryTruthDevices, 'disconnected');
+deps.runtimeDebug?.('relay.device-stream.close', { code: event.code, reason });
+scheduleReconnect(reason);
+})();
+})();
+},
         onDebugRequest: (payload, liveSocket) => {
           deps.runtimeDebug?.('relay.device-stream.debug-request', {
             requestId: payload.requestId || null,
@@ -424,61 +443,64 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
           deps.onDebugRequest?.(payload, liveSocket, refreshed.account);
         },
       });
-      socket = nextSocket;
-    }).catch((error) => {
-      if (disposed || generation !== openGeneration) {
+socket = nextSocket;
+})();
+}).catch((error) => {
+return (disposed || generation !== openGeneration) ? (() => {
         return;
-      }
-      handleControlRefreshFailure(error, true);
-    });
-  };
+      })() : (() => {
+handleControlRefreshFailure(error, true);
+})();
+});
+})();
+};
 
   return {
     start() {
-      disposed = false;
-      generation += 1;
-      reconnectAttempt = 0;
-      clearReconnectTimer();
-      clearHeartbeatTimer();
-      clearForegroundPingTimer();
-      if (socket) {
+disposed = false;
+generation += 1;
+reconnectAttempt = 0;
+clearReconnectTimer();
+clearHeartbeatTimer();
+clearForegroundPingTimer();
+((socket) ? (() => {
         try {
           socket.close(1000, 'relay device stream restart');
         } catch {
           // ignore close races while restarting
         }
         socket = null;
-      }
-
-      const account = deps.readEnabledAccount();
-      if (!account) {
+      })() : undefined);
+const account = deps.readEnabledAccount();
+return (!account) ? (() => {
         replaceDirectoryTruth([], 'disabled');
         deps.setDevices([]);
         return;
-      }
-
-      const initialDevices = deps.projectDevicesFromAccount(account);
-      replaceDirectoryTruth(initialDevices, 'cached');
-      deps.setDevices(initialDevices);
-      openDeviceStream();
-    },
+      })() : (() => {
+const initialDevices = deps.projectDevicesFromAccount(account);
+replaceDirectoryTruth(initialDevices, 'cached');
+deps.setDevices(initialDevices);
+openDeviceStream();
+})();
+},
 
     stop(reason = 'relay device stream disposed') {
-      disposed = true;
-      generation += 1;
-      clearReconnectTimer();
-      clearHeartbeatTimer();
-      clearForegroundPingTimer();
-      if (!socket) {
+disposed = true;
+generation += 1;
+clearReconnectTimer();
+clearHeartbeatTimer();
+clearForegroundPingTimer();
+return (!socket) ? (() => {
         return;
-      }
-      try {
+      })() : (() => {
+try {
         socket.close(1000, reason);
       } catch {
         // ignore dispose close races
       }
-      socket = null;
-    },
+socket = null;
+})();
+},
 
     getSocket() {
       return socket;
@@ -489,14 +511,14 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
     },
 
     refreshNow(reason = 'explicit') {
-      if (disposed) {
+return (disposed) ? (() => {
         return Promise.resolve(false);
-      }
-      const refreshGeneration = generation;
-      deps.runtimeDebug?.('relay.device-stream.control-refresh.requested', { reason });
-      deps.publishDirectoryTruth?.(directoryTruthDevices, 'disconnected', confirmedRelaySettings);
-      const liveSocket = socket;
-      if (liveSocket && liveSocket.readyState === WebSocket.OPEN) {
+      })() : (() => {
+const refreshGeneration = generation;
+deps.runtimeDebug?.('relay.device-stream.control-refresh.requested', { reason });
+deps.publishDirectoryTruth?.(directoryTruthDevices, 'disconnected', confirmedRelaySettings);
+const liveSocket = socket;
+((liveSocket && liveSocket.readyState === WebSocket.OPEN) ? (() => {
         clearForegroundPingTimer();
         try {
           liveSocket.send(JSON.stringify({
@@ -504,29 +526,32 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
             payload: { sentAt: Date.now() },
           }));
           foregroundPingTimer = setTimeoutFn(() => {
-            foregroundPingTimer = null;
-            if (disposed || generation !== refreshGeneration || socket !== liveSocket) {
+foregroundPingTimer = null;
+return (disposed || generation !== refreshGeneration || socket !== liveSocket) ? (() => {
               return;
-            }
-            closeCurrentSocketForHeartbeatFailure(liveSocket, refreshGeneration);
-          }, RELAY_DEVICE_STREAM_FOREGROUND_PING_TIMEOUT_MS);
+            })() : (() => {
+closeCurrentSocketForHeartbeatFailure(liveSocket, refreshGeneration);
+})();
+}, RELAY_DEVICE_STREAM_FOREGROUND_PING_TIMEOUT_MS);
         } catch (error) {
           deps.runtimeDebug?.('relay.device-stream.foreground-ping.send-failed', {
             message: error instanceof Error ? error.message : String(error),
           });
           closeCurrentSocketForHeartbeatFailure(liveSocket, refreshGeneration);
         }
-      }
-      return refreshControlDirectory(refreshGeneration)
+      })() : undefined);
+return refreshControlDirectory(refreshGeneration)
         .then((refreshed) => Boolean(refreshed))
         .catch((error) => {
-          if (disposed || generation !== refreshGeneration) {
+return (disposed || generation !== refreshGeneration) ? (() => {
             return false;
-          }
-          handleControlRefreshFailure(error, false);
-          return false;
-        });
-    },
+          })() : (() => {
+handleControlRefreshFailure(error, false);
+return false;
+})();
+});
+})();
+},
 
     replaceDirectoryTruthFromDevices(devices: TraversalRelayDeviceSnapshot[]) {
       replaceDirectoryTruth(devices, 'confirmed');

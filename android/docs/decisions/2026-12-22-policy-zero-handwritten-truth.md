@@ -309,3 +309,9 @@
 - 清零并纳入门禁的 15 个 `packages/cli/src/commands` 模块：`hub.ts`、`sync.ts`、`remote-ops.ts`、`app-messaging.ts`、`slots.ts`、`slot-cli.ts`、`sync-transfer.ts`、`auth.ts`、`deliver.ts`、`slot-sync.ts`、`system.ts`、`cli-context.ts`、`cp.ts`、`skill.ts`、`shell.ts`。
 - 上述命令模块的解析分支、守卫、选择/确认流程与错误处理改为三元/条件 IIFE/单次循环/查表分派；保留命令退出码、槽位与会话选择语义，并补齐 `authorization`、槽位基线、设备目录和 session 匹配结果的窄化类型断言。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/cli` type-check 0；`packages/cli` 测试通过（vitest 43 个测试文件、tsx 22 passed、release 独立测试 2 passed）；`pnpm run verify:ci` 通过。
+
+## 第二十六批：清零 Android `src/lib` 核心 runtime 模块（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/lib` runtime/策略模块：`remote-window-receiver-runtime.ts`、`remote-window-overlay-runtime.ts`、`android-connection-service-socket.ts`、`remote-window-message-runtime.ts`、`traversal-relay-client.ts`、`remote-window-video-quality.ts`、`android-apk-smoke-device-bridge-target.ts`、`file-transfer-session-runtime.ts`、`session-transport-runtime.ts`、`app-update-runtime.ts`、`tmux-sessions.ts`、`relay-device-stream-runtime.ts`、`open-tab-persistence.ts`、`remote-window-shortcut-actions.ts`、`open-tab-intent.ts`。
+- 上述 runtime 的媒体清理、接收统计/升级、连接投影、OAuth/消息分派、升级清单与安装、tmux 控制、Open Tab 持久化/合并等分支改为声明式条件表达式与单次循环；保留通道生命周期、失联上报和持久化回滚语义。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 15 个文件中 14 个通过（342 passed），`remote-window-receiver-runtime.test.ts` 中 decode-stalled 1 个失败已在 `main` 基线复现为既有失败；`pnpm run verify:ci` 通过。

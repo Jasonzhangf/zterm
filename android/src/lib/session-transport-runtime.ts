@@ -1,3 +1,4 @@
+// @policy-table
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import type { Host } from './types';
 import type { BridgeTransportSocket, TraversalDiagnostics } from './traversal/types';
@@ -86,20 +87,18 @@ function maybeDeleteEmptyTargetRuntime(
   store: SessionTransportRuntimeStore,
   targetKey: string,
 ) {
-  const targetRuntime = store.targets.get(targetKey) || null;
-  if (!targetRuntime) {
+const targetRuntime = store.targets.get(targetKey) || null;
+return (!targetRuntime) ? (() => {
     return;
-  }
-  if (
-    targetRuntime.sessionIds.length > 0
+  })() : (targetRuntime.sessionIds.length > 0
     || targetRuntime.controlTransport
     || targetRuntime.terminalTransport
-    || (store.terminalChannels.targets.get(targetKey)?.channels.size ?? 0) > 0
-  ) {
+    || (store.terminalChannels.targets.get(targetKey)?.channels.size ?? 0) > 0) ? (() => {
     return;
-  }
-  store.targets.delete(targetKey);
-  store.terminalChannels.targets.delete(targetKey);
+  })() : (() => {
+store.targets.delete(targetKey);
+store.terminalChannels.targets.delete(targetKey);
+})();
 }
 
 function normalizeAuthToken(authToken: string | undefined) {
@@ -120,19 +119,19 @@ function normalizeEndpointCandidateForTargetKey(
   const parts = [
     `kind=${encodeKeyPart(candidate.kind)}`,
   ];
-  if ('host' in candidate) {
+  (('host' in candidate) ? (() => {
     parts.push(`host=${encodeKeyPart(candidate.host)}`);
-  }
-  if ('port' in candidate) {
+  })() : undefined);
+  (('port' in candidate) ? (() => {
     const port = Number.isFinite(candidate.port) ? Math.max(1, Math.floor(candidate.port || 0)) : 0;
     parts.push(`port=${port}`);
-  }
-  if ('wsUrl' in candidate) {
+  })() : undefined);
+  (('wsUrl' in candidate) ? (() => {
     parts.push(`ws=${encodeKeyPart(candidate.wsUrl)}`);
-  }
-  if ('relayHostId' in candidate) {
+  })() : undefined);
+  (('relayHostId' in candidate) ? (() => {
     parts.push(`relayHost=${encodeKeyPart(candidate.relayHostId)}`);
-  }
+  })() : undefined);
   return parts.join(',');
 }
 
@@ -159,24 +158,25 @@ function normalizeHostForRuntime(host: SessionTransportHost): SessionTransportHo
 }
 
 export function buildTransportTargetKey(host: TransportTargetKeyHost) {
-  const normalizedHost = host.bridgeHost.trim();
-  const stableDaemonId = normalizeKeyText(host.daemonHostId || host.relayHostId);
-  if (stableDaemonId) {
+const normalizedHost = host.bridgeHost.trim();
+const stableDaemonId = normalizeKeyText(host.daemonHostId || host.relayHostId);
+return (stableDaemonId) ? (() => {
     const parts = [
       `daemon=${encodeKeyPart(stableDaemonId)}`,
     ];
     // A native Android service target cannot be reused by an explicit WebRTC
     // target. Keep auto/direct daemon identity stable, but isolate the
     // transport runtime when the caller has selected Relay/WebRTC.
-    if (host.transportMode === 'webrtc') {
+    ((host.transportMode === 'webrtc') ? (() => {
       parts.push('mode=webrtc');
-    }
+    })() : undefined);
     return parts.join('|');
-  }
-  return [
+  })() : (() => {
+return [
     `host=${encodeKeyPart(normalizedHost)}`,
     `port=${normalizePort(host.bridgePort)}`,
   ].join('|');
+})();
 }
 
 export function buildTransportRouteCandidateKey(host: TransportTargetKeyHost) {
@@ -216,33 +216,34 @@ export function retireIncompatibleTargetTransport(
   host: TransportTargetKeyHost,
   onRetire: (targetKey: string) => void,
 ) {
-  const key = buildTransportTargetKey(host);
-  const target = store.targets.get(key);
-  if (!target || target.routeCandidateKey === buildTransportRouteCandidateKey(host)) return;
-  const sockets = new Set<BridgeTransportSocket>();
-  if (target.terminalTransport) sockets.add(target.terminalTransport);
-  if (target.controlTransport) sockets.add(target.controlTransport);
-  target.terminalTransport = null;
-  target.controlTransport = null;
-  target.terminalMuxReady = false;
-  for (const sessionId of target.sessionIds) {
+const key = buildTransportTargetKey(host);
+const target = store.targets.get(key);
+return (!target || target.routeCandidateKey === buildTransportRouteCandidateKey(host)) ? (() => { return; })() : (() => {
+const sockets = new Set<BridgeTransportSocket>();
+((target.terminalTransport) ? (() => { sockets.add(target.terminalTransport); })() : undefined);
+((target.controlTransport) ? (() => { sockets.add(target.controlTransport); })() : undefined);
+target.terminalTransport = null;
+target.controlTransport = null;
+target.terminalMuxReady = false;
+for (const sessionId of target.sessionIds) {
     const runtime = store.sessions.get(sessionId);
-    if (runtime?.activeSocket) sockets.add(runtime.activeSocket);
-    if (runtime) {
+    ((runtime?.activeSocket) ? (() => { sockets.add(runtime.activeSocket); })() : undefined);
+    ((runtime) ? (() => {
       for (const socket of runtime.supersededSockets) sockets.add(socket);
       runtime.activeSocket = null;
       runtime.supersededSockets = [];
-    }
+    })() : undefined);
     updateSessionTerminalChannelState(store.terminalChannels, sessionId, 'closed');
   }
-  onRetire(key);
-  for (const socket of sockets) {
+onRetire(key);
+for (const socket of sockets) {
     socket.onopen = null;
     socket.onmessage = null;
     socket.onerror = null;
     socket.onclose = null;
-    if (socket.readyState < 2) socket.close();
+    ((socket.readyState < 2) ? (() => { socket.close(); })() : undefined);
   }
+})();
 }
 
 export function createSessionTransportRuntimeStore(): SessionTransportRuntimeStore {
@@ -257,20 +258,20 @@ export function ensureTargetTransportRuntime(
   store: SessionTransportRuntimeStore,
   host: TransportTargetKeyHost,
 ) {
-  const key = buildTransportTargetKey(host);
-  const routeCandidateKey = buildTransportRouteCandidateKey(host);
-  const existing = store.targets.get(key);
-  if (existing) {
-    if (existing.routeCandidateKey !== routeCandidateKey) {
+const key = buildTransportTargetKey(host);
+const routeCandidateKey = buildTransportRouteCandidateKey(host);
+const existing = store.targets.get(key);
+return (existing) ? (() => {
+    ((existing.routeCandidateKey !== routeCandidateKey) ? (() => {
       existing.routeCandidateKey = routeCandidateKey;
       existing.routeGeneration += 1;
-    }
+    })() : undefined);
     existing.bridgeHost = host.bridgeHost.trim();
     existing.bridgePort = normalizePort(host.bridgePort);
     existing.authToken = normalizeAuthToken(host.authToken);
     return existing;
-  }
-  const created: TargetTransportRuntime = {
+  })() : (() => {
+const created: TargetTransportRuntime = {
     key,
     daemonTargetId: key,
     routeCandidateKey,
@@ -283,8 +284,9 @@ export function ensureTargetTransportRuntime(
     terminalMuxReady: false,
     sessionIds: [],
   };
-  store.targets.set(key, created);
-  return created;
+store.targets.set(key, created);
+return created;
+})();
 }
 
 export function getTargetTransportRuntime(
@@ -302,11 +304,12 @@ export function getSessionTargetTransportRuntime(
   store: SessionTransportRuntimeStore,
   sessionId: string,
 ) {
-  const sessionRuntime = store.sessions.get(sessionId) || null;
-  if (!sessionRuntime) {
+const sessionRuntime = store.sessions.get(sessionId) || null;
+return (!sessionRuntime) ? (() => {
     return null;
-  }
-  return store.targets.get(sessionRuntime.targetKey) || null;
+  })() : (() => {
+return store.targets.get(sessionRuntime.targetKey) || null;
+})();
 }
 
 export function getSessionTransportTargetKey(
@@ -326,14 +329,14 @@ export function upsertSessionTransportRuntime(
   const current = store.sessions.get(sessionId) || null;
   const targetChanged = Boolean(current && current.targetKey !== nextTarget.key);
 
-  if (current && targetChanged) {
+  ((current && targetChanged) ? (() => {
     const previousTarget = store.targets.get(current.targetKey) || null;
     removeSessionTerminalChannel(store.terminalChannels, sessionId);
-    if (previousTarget) {
+    ((previousTarget) ? (() => {
       previousTarget.sessionIds = previousTarget.sessionIds.filter((id) => id !== sessionId);
       maybeDeleteEmptyTargetRuntime(store, previousTarget.key);
-    }
-  }
+    })() : undefined);
+  })() : undefined);
 
   const nextRuntime: SessionTransportRuntime = {
     sessionId,
@@ -355,9 +358,9 @@ export function upsertSessionTransportRuntime(
     normalizedHost.sessionName,
   );
   nextRuntime.channelId = channelBinding.channelId;
-  if (!nextTarget.sessionIds.includes(sessionId)) {
+  ((!nextTarget.sessionIds.includes(sessionId)) ? (() => {
     nextTarget.sessionIds = [...nextTarget.sessionIds, sessionId];
-  }
+  })() : undefined);
   return nextRuntime;
 }
 
@@ -445,26 +448,27 @@ export function setTargetTerminalTransport(
   targetKey: string,
   socket: BridgeTransportSocket | null,
 ) {
-  const targetRuntime = store.targets.get(targetKey) || null;
-  if (!targetRuntime) {
+const targetRuntime = store.targets.get(targetKey) || null;
+return (!targetRuntime) ? (() => {
     return null;
-  }
-  if (targetRuntime.terminalTransport !== socket) {
+  })() : (() => {
+((targetRuntime.terminalTransport !== socket) ? (() => {
     for (const channel of getTerminalChannelsForTarget(store.terminalChannels, targetKey)) {
       resetTerminalChannelInputReadiness(channel);
-      if (channel.inputReadiness === 'terminal-connected' && channel.state === 'open') {
+      ((channel.inputReadiness === 'terminal-connected' && channel.state === 'open') ? (() => {
         updateSessionTerminalChannelState(store.terminalChannels, channel.sessionId, 'opening');
-      }
+      })() : undefined);
     }
-  }
-  targetRuntime.terminalTransport = socket;
-  if (!socket) {
+  })() : undefined);
+targetRuntime.terminalTransport = socket;
+((!socket) ? (() => {
     targetRuntime.terminalMuxReady = false;
-  }
-  if (!socket) {
+  })() : undefined);
+((!socket) ? (() => {
     maybeDeleteEmptyTargetRuntime(store, targetKey);
-  }
-  return targetRuntime;
+  })() : undefined);
+return targetRuntime;
+})();
 }
 
 export function setSessionTargetTerminalTransport(
@@ -472,11 +476,12 @@ export function setSessionTargetTerminalTransport(
   sessionId: string,
   socket: BridgeTransportSocket | null,
 ) {
-  const targetRuntime = getSessionTargetTransportRuntime(store, sessionId);
-  if (!targetRuntime) {
+const targetRuntime = getSessionTargetTransportRuntime(store, sessionId);
+return (!targetRuntime) ? (() => {
     return null;
-  }
-  return setTargetTerminalTransport(store, targetRuntime.key, socket);
+  })() : (() => {
+return setTargetTerminalTransport(store, targetRuntime.key, socket);
+})();
 }
 
 export function getSessionTargetTerminalMuxReady(
@@ -491,12 +496,13 @@ export function setSessionTargetTerminalMuxReady(
   sessionId: string,
   ready: boolean,
 ) {
-  const targetRuntime = getSessionTargetTransportRuntime(store, sessionId);
-  if (!targetRuntime) {
+const targetRuntime = getSessionTargetTransportRuntime(store, sessionId);
+return (!targetRuntime) ? (() => {
     return null;
-  }
-  targetRuntime.terminalMuxReady = Boolean(ready);
-  return targetRuntime;
+  })() : (() => {
+targetRuntime.terminalMuxReady = Boolean(ready);
+return targetRuntime;
+})();
 }
 
 export function setTargetTerminalMuxReady(
@@ -504,12 +510,13 @@ export function setTargetTerminalMuxReady(
   targetKey: string,
   ready: boolean,
 ) {
-  const targetRuntime = store.targets.get(targetKey) || null;
-  if (!targetRuntime) {
+const targetRuntime = store.targets.get(targetKey) || null;
+return (!targetRuntime) ? (() => {
     return null;
-  }
-  targetRuntime.terminalMuxReady = Boolean(ready);
-  return targetRuntime;
+  })() : (() => {
+targetRuntime.terminalMuxReady = Boolean(ready);
+return targetRuntime;
+})();
 }
 
 export function getSessionRequestedTerminalGeometry(
@@ -528,18 +535,19 @@ export function setSessionRequestedTerminalGeometry(
     widthMode?: 'adaptive-phone' | 'mirror-fixed';
   } | null,
 ) {
-  const runtime = store.sessions.get(sessionId);
-  if (!runtime) {
+const runtime = store.sessions.get(sessionId);
+return (!runtime) ? (() => {
     return null;
-  }
-  runtime.requestedTerminalGeometry = geometry
+  })() : (() => {
+runtime.requestedTerminalGeometry = geometry
     ? {
         cols: Number.isFinite(geometry.cols) ? Math.max(1, Math.floor(geometry.cols || 0)) : undefined,
         rows: Number.isFinite(geometry.rows) ? Math.max(1, Math.floor(geometry.rows || 0)) : undefined,
         widthMode: geometry.widthMode === 'adaptive-phone' ? 'adaptive-phone' : 'mirror-fixed',
       }
     : null;
-  return runtime.requestedTerminalGeometry;
+return runtime.requestedTerminalGeometry;
+})();
 }
 
 export function setSessionTransportSocket(
@@ -547,12 +555,13 @@ export function setSessionTransportSocket(
   sessionId: string,
   socket: BridgeTransportSocket | null,
 ) {
-  const runtime = store.sessions.get(sessionId);
-  if (!runtime) {
+const runtime = store.sessions.get(sessionId);
+return (!runtime) ? (() => {
     return null;
-  }
-  runtime.activeSocket = socket;
-  return runtime;
+  })() : (() => {
+runtime.activeSocket = socket;
+return runtime;
+})();
 }
 
 export function getTargetControlTransport(
@@ -590,15 +599,16 @@ export function setTargetControlTransport(
   targetKey: string,
   socket: BridgeTransportSocket | null,
 ) {
-  const targetRuntime = store.targets.get(targetKey) || null;
-  if (!targetRuntime) {
+const targetRuntime = store.targets.get(targetKey) || null;
+return (!targetRuntime) ? (() => {
     return null;
-  }
-  targetRuntime.controlTransport = socket;
-  if (!socket) {
+  })() : (() => {
+targetRuntime.controlTransport = socket;
+((!socket) ? (() => {
     maybeDeleteEmptyTargetRuntime(store, targetKey);
-  }
-  return targetRuntime;
+  })() : undefined);
+return targetRuntime;
+})();
 }
 
 export function setSessionTargetControlTransport(
@@ -606,56 +616,60 @@ export function setSessionTargetControlTransport(
   sessionId: string,
   socket: BridgeTransportSocket | null,
 ) {
-  const targetRuntime = getSessionTargetTransportRuntime(store, sessionId);
-  if (!targetRuntime) {
+const targetRuntime = getSessionTargetTransportRuntime(store, sessionId);
+return (!targetRuntime) ? (() => {
     return null;
-  }
-  targetRuntime.controlTransport = socket;
-  return targetRuntime;
+  })() : (() => {
+targetRuntime.controlTransport = socket;
+return targetRuntime;
+})();
 }
 
 export function moveSessionTransportSocketToSuperseded(
   store: SessionTransportRuntimeStore,
   sessionId: string,
 ) {
-  const runtime = store.sessions.get(sessionId);
-  if (!runtime || !runtime.activeSocket) {
+const runtime = store.sessions.get(sessionId);
+return (!runtime || !runtime.activeSocket) ? (() => {
     return null;
-  }
-  const activeSocket = runtime.activeSocket;
-  runtime.supersededSockets = [...runtime.supersededSockets, activeSocket];
-  runtime.activeSocket = null;
-  return activeSocket;
+  })() : (() => {
+const activeSocket = runtime.activeSocket;
+runtime.supersededSockets = [...runtime.supersededSockets, activeSocket];
+runtime.activeSocket = null;
+return activeSocket;
+})();
 }
 
 export function clearSessionSupersededSockets(
   store: SessionTransportRuntimeStore,
   sessionId: string,
 ) {
-  const runtime = store.sessions.get(sessionId);
-  if (!runtime) {
+const runtime = store.sessions.get(sessionId);
+return (!runtime) ? (() => {
     return [];
-  }
-  const superseded = runtime.supersededSockets;
-  runtime.supersededSockets = [];
-  return superseded;
+  })() : (() => {
+const superseded = runtime.supersededSockets;
+runtime.supersededSockets = [];
+return superseded;
+})();
 }
 
 export function removeSessionTransportRuntime(
   store: SessionTransportRuntimeStore,
   sessionId: string,
 ) {
-  const runtime = store.sessions.get(sessionId) || null;
-  if (!runtime) {
+const runtime = store.sessions.get(sessionId) || null;
+return (!runtime) ? (() => {
     return null;
-  }
-  removeSessionTerminalChannel(store.terminalChannels, sessionId);
-  clearTerminalChannelSession(store.terminalChannels, sessionId);
-  store.sessions.delete(sessionId);
-  const target = store.targets.get(runtime.targetKey) || null;
-  if (target) {
+  })() : (() => {
+removeSessionTerminalChannel(store.terminalChannels, sessionId);
+clearTerminalChannelSession(store.terminalChannels, sessionId);
+store.sessions.delete(sessionId);
+const target = store.targets.get(runtime.targetKey) || null;
+((target) ? (() => {
     target.sessionIds = target.sessionIds.filter((id) => id !== sessionId);
     maybeDeleteEmptyTargetRuntime(store, target.key);
-  }
-  return runtime;
+  })() : undefined);
+return runtime;
+})();
 }

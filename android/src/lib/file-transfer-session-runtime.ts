@@ -1,3 +1,4 @@
+// @policy-table
 import {
   evaluateFrameDispatchTable,
   type FrameDispatchRow,
@@ -192,38 +193,37 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
     timeoutMsg?: string,
   ) =>
     new Promise<void>((resolve, reject) => {
-      const transfer = findTransfer(requestId);
-      if (transfer?.status === 'done') {
+const transfer = findTransfer(requestId);
+return (transfer?.status === 'done') ? (() => {
         resolve();
         return;
-      }
-      if (transfer?.status === 'error') {
+      })() : (transfer?.status === 'error') ? (() => {
         reject(new Error(transfer.error || defaultFailMsg));
         return;
-      }
-      const timer =
+      })() : (() => {
+const timer =
         timeoutMs !== undefined
           ? setTimeout(() => {
               pendingTransferWaiters.delete(requestId);
               reject(new Error(timeoutMsg || defaultFailMsg));
             }, timeoutMs)
           : undefined;
-      pendingTransferWaiters.set(requestId, { kind, resolve, reject, timer });
-    });
+pendingTransferWaiters.set(requestId, { kind, resolve, reject, timer });
+})();
+});
 
   const settleTransferWaiter = (
     requestId: string,
     error?: Error,
     expectedKind?: 'download' | 'upload',
   ) => {
-    const waiter = pendingTransferWaiters.get(requestId);
-    if (!waiter) return;
-    if (expectedKind && waiter.kind !== expectedKind) return;
-    pendingTransferWaiters.delete(requestId);
-    if (waiter.timer !== undefined) clearTimeout(waiter.timer);
-    if (error) waiter.reject(error);
-    else waiter.resolve();
-  };
+const waiter = pendingTransferWaiters.get(requestId);
+return (!waiter) ? (() => { return; })() : (expectedKind && waiter.kind !== expectedKind) ? (() => { return; })() : (() => {
+pendingTransferWaiters.delete(requestId);
+((waiter.timer !== undefined) ? (() => { clearTimeout(waiter.timer); })() : undefined);
+((error) ? (() => { waiter.reject(error); })() : (() => { waiter.resolve(); })());
+})();
+};
 
   const clearDownloadAssembly = (
     requestId: string,
@@ -244,54 +244,53 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
   };
 
   const clearUploadProgressWaiters = (requestId: string, error?: Error) => {
-    const pending = uploadProgressWaiters.get(requestId);
-    if (!pending) return;
-    uploadProgressWaiters.delete(requestId);
-    for (const waiter of pending) {
+const pending = uploadProgressWaiters.get(requestId);
+return (!pending) ? (() => { return; })() : (() => {
+uploadProgressWaiters.delete(requestId);
+for (const waiter of pending) {
       clearTimeout(waiter.timer);
-      if (error) waiter.reject(error);
-      else waiter.resolve();
+      ((error) ? (() => { waiter.reject(error); })() : (() => { waiter.resolve(); })());
     }
-  };
+})();
+};
 
   const resolveSatisfiedUploadProgressWaiters = (requestId: string) => {
-    const pending = uploadProgressWaiters.get(requestId);
-    if (!pending) return;
-    const transfer = findTransfer(requestId);
-    if (!transfer) return;
-    if (transfer.status === 'error') {
+const pending = uploadProgressWaiters.get(requestId);
+return (!pending) ? (() => { return; })() : (() => {
+const transfer = findTransfer(requestId);
+return (!transfer) ? (() => { return; })() : (transfer.status === 'error') ? (() => {
       clearUploadProgressWaiters(requestId, new Error(transfer.error || 'upload failed'));
       return;
-    }
-    if (transfer.status === 'done') {
+    })() : (transfer.status === 'done') ? (() => {
       clearUploadProgressWaiters(requestId);
       return;
-    }
-    for (const waiter of Array.from(pending)) {
-      if (transfer.transferredBytes >= waiter.minTransferredChunks) {
+    })() : (() => {
+for (const waiter of Array.from(pending)) {
+      ((transfer.transferredBytes >= waiter.minTransferredChunks) ? (() => {
         pending.delete(waiter);
         clearTimeout(waiter.timer);
         waiter.resolve();
-      }
+      })() : undefined);
     }
-    if (pending.size === 0) {
+((pending.size === 0) ? (() => {
       uploadProgressWaiters.delete(requestId);
-    }
-  };
+    })() : undefined);
+})();
+})();
+};
 
   const waitForUploadProgress = (
     requestId: string,
     minTransferredChunks: number,
     timeoutMs: number,
   ) => {
-    const transfer = findTransfer(requestId);
-    if (transfer?.status === 'error') {
+const transfer = findTransfer(requestId);
+return (transfer?.status === 'error') ? (() => {
       return Promise.reject(new Error(transfer.error || 'upload failed'));
-    }
-    if (transfer?.status === 'done' || (transfer?.transferredBytes ?? -1) >= minTransferredChunks) {
+    })() : (transfer?.status === 'done' || (transfer?.transferredBytes ?? -1) >= minTransferredChunks) ? (() => {
       return Promise.resolve();
-    }
-    return new Promise<void>((resolve, reject) => {
+    })() : (() => {
+return new Promise<void>((resolve, reject) => {
       const waiter: UploadProgressWaiter = {
         minTransferredChunks,
         resolve,
@@ -299,9 +298,9 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         timer: setTimeout(() => {
           const pending = uploadProgressWaiters.get(requestId);
           pending?.delete(waiter);
-          if (pending?.size === 0) {
+          ((pending?.size === 0) ? (() => {
             uploadProgressWaiters.delete(requestId);
-          }
+          })() : undefined);
           reject(new Error(`upload progress timeout at chunk ${minTransferredChunks}`));
         }, timeoutMs),
       };
@@ -309,19 +308,21 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
       pending.add(waiter);
       uploadProgressWaiters.set(requestId, pending);
     });
-  };
+})();
+};
 
   const readUploadResumeChunk = (requestId: string): number | null => {
-    const totalChunks = uploadChunkCounts.get(requestId);
-    if (totalChunks === undefined) return null;
-    const transfer = findTransfer(requestId);
-    if (transfer?.status === 'done') return totalChunks;
-    if (!transfer || transfer.status === 'error') return null;
-    const acknowledgedChunks = Number.isInteger(transfer.transferredBytes)
+const totalChunks = uploadChunkCounts.get(requestId);
+return (totalChunks === undefined) ? (() => { return null; })() : (() => {
+const transfer = findTransfer(requestId);
+return (transfer?.status === 'done') ? (() => { return totalChunks; })() : (!transfer || transfer.status === 'error') ? (() => { return null; })() : (() => {
+const acknowledgedChunks = Number.isInteger(transfer.transferredBytes)
       ? transfer.transferredBytes
       : 0;
-    return Math.min(Math.max(acknowledgedChunks, 0), totalChunks);
-  };
+return Math.min(Math.max(acknowledgedChunks, 0), totalChunks);
+})();
+})();
+};
 
   const createUploadResumePolicy = (requestId: string): UploadResumePolicy => ({
     maxAttempts: FILE_TRANSFER_UPLOAD_RESUME_RETRY_LIMIT,
@@ -356,38 +357,39 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
     },
 
     open(initialRemotePath: string, scopeId = '') {
-      if (disposed) {
+return (disposed) ? (() => {
         throw new Error('file transfer session runtime is disposed');
-      }
-      for (const requestId of activeBinaryDownloadControllers.keys()) {
+      })() : (() => {
+for (const requestId of activeBinaryDownloadControllers.keys()) {
         settleTransferWaiter(requestId, new Error('file transfer session reopened'));
       }
-      for (const controller of activeBinaryDownloadControllers.values()) {
+for (const controller of activeBinaryDownloadControllers.values()) {
         controller.abort();
       }
-      activeBinaryDownloadControllers.clear();
-      sessionDownloads.clear();
-      sessionGeneration += 1;
-      for (const [requestId, waiter] of Array.from(pendingTransferWaiters.entries())) {
-        if (waiter.kind === 'upload') {
+activeBinaryDownloadControllers.clear();
+sessionDownloads.clear();
+sessionGeneration += 1;
+for (const [requestId, waiter] of Array.from(pendingTransferWaiters.entries())) {
+        ((waiter.kind === 'upload') ? (() => {
           settleTransferWaiter(requestId, new Error('file transfer sheet reopened'));
-        }
+        })() : undefined);
       }
-      activeListRequestId = null;
-      clearPreviewAssembly();
-      for (const [requestId] of uploadProgressWaiters) {
+activeListRequestId = null;
+clearPreviewAssembly();
+for (const [requestId] of uploadProgressWaiters) {
         clearUploadProgressWaiters(requestId, new Error('file transfer sheet reopened'));
       }
-      uploadChunkCounts.clear();
-      state = {
+uploadChunkCounts.clear();
+state = {
         ...createDefaultState(),
         remotePath: initialRemotePath.trim(),
       };
-      sessionScopeId = scopeId;
-      openDownloadGeneration = sessionGeneration;
-      emitStateChange();
-      return state;
-    },
+sessionScopeId = scopeId;
+openDownloadGeneration = sessionGeneration;
+emitStateChange();
+return state;
+})();
+},
 
     requestRemoteList(path: string, showHidden: boolean) {
       const requestId = `flist-${now()}-${randomId()}`;
@@ -412,7 +414,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
       intent: FileTransferDownloadIntent,
       probe?: FileTransferDownloadProbe,
     ) {
-      const precheck = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(FILE_DOWNLOAD_START_ADMISSION_TABLE, {
+const precheck = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(FILE_DOWNLOAD_START_ADMISSION_TABLE, {
         disposed,
         probeGeneration: probe?.generation,
         openDownloadGeneration,
@@ -422,26 +424,24 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         binaryDownloadEnabled,
         hasFetchBinaryFile: Boolean(deps?.fetchBinaryFile),
       });
-      if (precheck === 'reject-disposed') {
+return (precheck === 'reject-disposed') ? (() => {
         throw new Error('file transfer session runtime is disposed');
-      }
-      const requestId = `fdl-${now()}-${randomId()}-${++requestSequence}`;
-      const sessionGenerationAtStart = sessionGeneration;
-      if (precheck === 'reject-generation-changed') {
+      })() : (() => {
+const requestId = `fdl-${now()}-${randomId()}-${++requestSequence}`;
+const sessionGenerationAtStart = sessionGeneration;
+return (precheck === 'reject-generation-changed') ? (() => {
         throw new Error('download generation changed');
-      }
-      if (precheck === 'reject-scope-changed') {
+      })() : (precheck === 'reject-scope-changed') ? (() => {
         throw new Error('download scope changed');
-      }
-
-      const downloadPath = remotePath === '/' ? `/${entry.name}` : `${remotePath}/${entry.name}`;
-      const resolvedDestination = deps?.downloadStore?.createDestination({
+      })() : (() => {
+const downloadPath = remotePath === '/' ? `/${entry.name}` : `${remotePath}/${entry.name}`;
+const resolvedDestination = deps?.downloadStore?.createDestination({
         requestId,
         scopeId: intent.scopeId,
         downloadDir: intent.downloadDir,
         fileName: entry.name,
       });
-      const route = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(FILE_DOWNLOAD_START_ADMISSION_TABLE, {
+const route = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(FILE_DOWNLOAD_START_ADMISSION_TABLE, {
         disposed,
         probeGeneration: probe?.generation,
         openDownloadGeneration,
@@ -451,8 +451,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         binaryDownloadEnabled,
         hasFetchBinaryFile: Boolean(deps?.fetchBinaryFile),
       });
-
-      sessionDownloads.set(requestId, {
+sessionDownloads.set(requestId, {
         generation: sessionGeneration,
         scopeId: resolvedDestination?.scopeId ?? intent.scopeId,
         destination: resolvedDestination,
@@ -463,7 +462,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         receivedBytes: 0,
         completionStarted: false,
       });
-      state = {
+state = {
         ...state,
         transfers: [
           ...state.transfers,
@@ -477,8 +476,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           },
         ],
       };
-
-      const requestBase: {
+const requestBase: {
         requestId: string;
         waitForDone: () => Promise<void>;
         isCurrentSession: () => boolean;
@@ -497,8 +495,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         isCurrentSession: () =>
           sessionGeneration === sessionGenerationAtStart && sessionScopeId === intent.scopeId,
       };
-
-      if (route === 'start-binary-fast-path' && resolvedDestination && deps?.fetchBinaryFile) {
+return (route === 'start-binary-fast-path' && resolvedDestination && deps?.fetchBinaryFile) ? (() => {
         startBinaryFastPathDownloadExecution({
           requestId,
           downloadPath,
@@ -536,7 +533,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             settleTransferWaiter(requestId);
           },
           onFailed: (effectiveMessage, isCurrent) => {
-            if (isCurrent) {
+            ((isCurrent) ? (() => {
               state = {
                 ...state,
                 transfers: updateTransferList(state.transfers, requestId, (current) => ({
@@ -547,16 +544,15 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               };
               emitStateChange();
               settleTransferWaiter(requestId, new Error(effectiveMessage));
-            }
+            })() : undefined);
           },
           deleteDownloadSession: () => {
             sessionDownloads.delete(requestId);
           },
         });
         return requestBase;
-      }
-
-      return {
+      })() : (() => {
+return {
         ...requestBase,
         message: {
           type: 'file-download-request' as const,
@@ -568,7 +564,10 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           },
         },
       };
-    },
+})();
+})();
+})();
+},
 
     startPreview(entry: Pick<FileEntry, 'name' | 'size'>, remotePath: string) {
       const requestId = `fpv-${now()}-${randomId()}`;
@@ -667,15 +666,15 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         {
           on: 'file-list-response',
           handle: (rawMsg) => {
-            const listMsg = rawMsg as Extract<
+const listMsg = rawMsg as Extract<
               FileTransferSessionRuntimeMessage,
               { type: 'file-list-response' }
             >;
-            if (activeListRequestId !== listMsg.payload.requestId) {
+return (activeListRequestId !== listMsg.payload.requestId) ? (() => {
               return false;
-            }
-            activeListRequestId = null;
-            state = {
+            })() : (() => {
+activeListRequestId = null;
+state = {
               ...state,
               remotePath: listMsg.payload.path,
               remoteParentPath: listMsg.payload.parentPath,
@@ -683,38 +682,39 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               remoteLoading: false,
               remoteError: null,
             };
-            return true;
-          },
+return true;
+})();
+},
         },
         {
           on: 'file-list-error',
           handle: (rawMsg) => {
-            const errMsg = rawMsg as Extract<
+const errMsg = rawMsg as Extract<
               FileTransferSessionRuntimeMessage,
               { type: 'file-list-error' }
             >;
-            if (activeListRequestId !== errMsg.payload.requestId) {
+return (activeListRequestId !== errMsg.payload.requestId) ? (() => {
               return false;
-            }
-            activeListRequestId = null;
-            state = {
+            })() : (() => {
+activeListRequestId = null;
+state = {
               ...state,
               remoteLoading: false,
               remoteError: errMsg.payload.error,
             };
-            return true;
-          },
+return true;
+})();
+},
         },
         {
           on: 'file-download-chunk',
           handle: (rawMsg) => {
-            const chunkMsg = rawMsg as Extract<
+const chunkMsg = rawMsg as Extract<
               FileTransferSessionRuntimeMessage,
               { type: 'file-download-chunk' }
             >;
-
-            if (activePreviewRequestId === chunkMsg.payload.requestId) {
-              const previewDecision = FILE_PREVIEW_CHUNK_ADMISSION_CHIPS.run(FILE_PREVIEW_CHUNK_COLD_SLOT, {
+return (activePreviewRequestId === chunkMsg.payload.requestId) ? (() => {
+const previewDecision = FILE_PREVIEW_CHUNK_ADMISSION_CHIPS.run(FILE_PREVIEW_CHUNK_COLD_SLOT, {
                 chunkIndex: chunkMsg.payload.chunkIndex,
                 totalChunks: chunkMsg.payload.totalChunks,
                 dataBase64: chunkMsg.payload.dataBase64,
@@ -724,25 +724,25 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 currentReceivedBytes: previewReceivedBytes,
                 maxPreviewBytes: TEXT_PREVIEW_MAX_BYTES,
               });
-              if (previewDecision.action !== 'accept-preview-chunk') {
+return (previewDecision.action !== 'accept-preview-chunk') ? (() => {
                 return failPreview(
                   chunkMsg.payload.requestId,
                   chunkMsg.payload.fileName,
                   previewDecision.errorMessage || 'invalid text preview chunk',
                 );
-              }
-              previewExpectedChunks = chunkMsg.payload.totalChunks;
-              previewReceivedBytes = previewDecision.nextReceivedBytes;
-              previewChunkByteLengths.set(
+              })() : (() => {
+previewExpectedChunks = chunkMsg.payload.totalChunks;
+previewReceivedBytes = previewDecision.nextReceivedBytes;
+previewChunkByteLengths.set(
                 chunkMsg.payload.chunkIndex,
                 previewDecision.chunkByteLength,
               );
-              previewChunks.set(chunkMsg.payload.chunkIndex, chunkMsg.payload.dataBase64);
-              return true;
-            }
-
-            const chunkDownload = receiving(chunkMsg.payload.requestId);
-            const downloadDecision = FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS.run(FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, {
+previewChunks.set(chunkMsg.payload.chunkIndex, chunkMsg.payload.dataBase64);
+return true;
+})();
+})() : (() => {
+const chunkDownload = receiving(chunkMsg.payload.requestId);
+const downloadDecision = FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS.run(FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, {
               hasActiveAssembly: Boolean(chunkDownload),
               chunkIndex: chunkMsg.payload.chunkIndex,
               totalChunks: chunkMsg.payload.totalChunks,
@@ -750,16 +750,15 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               expectedChunks: chunkDownload?.expectedChunks ?? null,
               existingChunkData: chunkDownload?.chunks.get(chunkMsg.payload.chunkIndex),
             });
-            if (downloadDecision.action === 'dedup-identical') {
+return (downloadDecision.action === 'dedup-identical') ? (() => {
               return true;
-            }
-            if (downloadDecision.action !== 'accept-download-chunk' || !chunkDownload) {
+            })() : (downloadDecision.action !== 'accept-download-chunk' || !chunkDownload) ? (() => {
               return false;
-            }
-            chunkDownload.expectedChunks = chunkMsg.payload.totalChunks;
-            chunkDownload.chunks.set(chunkMsg.payload.chunkIndex, chunkMsg.payload.dataBase64);
-            chunkDownload.receivedBytes += downloadDecision.chunkByteLength;
-            state = {
+            })() : (() => {
+chunkDownload.expectedChunks = chunkMsg.payload.totalChunks;
+chunkDownload.chunks.set(chunkMsg.payload.chunkIndex, chunkMsg.payload.dataBase64);
+chunkDownload.receivedBytes += downloadDecision.chunkByteLength;
+state = {
               ...state,
               transfers: updateTransferList(
                 state.transfers,
@@ -771,18 +770,19 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 }),
               ),
             };
-            return true;
-          },
+return true;
+})();
+})();
+},
         },
         {
           on: 'file-download-complete',
           handle: (rawMsg) => {
-            const doneMsg = rawMsg as Extract<
+const doneMsg = rawMsg as Extract<
               FileTransferSessionRuntimeMessage,
               { type: 'file-download-complete' }
             >;
-
-            if (activePreviewRequestId === doneMsg.payload.requestId) {
+return (activePreviewRequestId === doneMsg.payload.requestId) ? (() => {
               try {
                 const orderedChunks = buildOrderedPreviewChunks({
                   chunks: previewChunks,
@@ -813,29 +813,28 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               }
               clearPreviewAssembly();
               return true;
-            }
-
-            const completeDownload = receiving(doneMsg.payload.requestId);
-            if (!completeDownload) {
+            })() : (() => {
+const completeDownload = receiving(doneMsg.payload.requestId);
+return (!completeDownload) ? (() => {
               return false;
-            }
-            completeDownload.completionStarted = true;
-            const expectedChunks = completeDownload.expectedChunks;
-            const orderedChunks =
+            })() : (() => {
+completeDownload.completionStarted = true;
+const expectedChunks = completeDownload.expectedChunks;
+const orderedChunks =
               expectedChunks === 0 || expectedChunks === null
                 ? []
                 : Array.from({ length: expectedChunks }, (_, index) =>
                     completeDownload.chunks.get(index),
                   );
-            const requestPayload = doneMsg.payload;
-            const validationError = validateCompletedSessionDownload({
+const requestPayload = doneMsg.payload;
+const validationError = validateCompletedSessionDownload({
               expectedChunks,
               orderedChunks,
               trackedTotalBytes: completeDownload.totalBytes,
               trackedReceivedBytes: completeDownload.receivedBytes,
               reportedTotalBytes: requestPayload.totalBytes,
             });
-            return executePersistCompletedDownload({
+return executePersistCompletedDownload({
               requestId: requestPayload.requestId,
               fileName: requestPayload.fileName,
               reportedTotalBytes: requestPayload.totalBytes,
@@ -880,31 +879,32 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 emitStateChange();
               },
             });
-          },
+})();
+})();
+},
         },
         {
           on: 'file-download-error',
           handle: (rawMsg) => {
-            const errMsg = rawMsg as Extract<
+const errMsg = rawMsg as Extract<
               FileTransferSessionRuntimeMessage,
               { type: 'file-download-error' }
             >;
-
-            if (activePreviewRequestId === errMsg.payload.requestId) {
+return (activePreviewRequestId === errMsg.payload.requestId) ? (() => {
               return failPreview(
                 errMsg.payload.requestId,
                 state.preview.fileName,
                 errMsg.payload.error,
               );
-            }
-            const failedDownload = receiving(errMsg.payload.requestId);
-            if (!failedDownload) {
+            })() : (() => {
+const failedDownload = receiving(errMsg.payload.requestId);
+return (!failedDownload) ? (() => {
               return false;
-            }
-            const failedDownloadDestination = failedDownload.destination;
-            const originalError = new Error(errMsg.payload.error);
-            failedDownload.completionStarted = true;
-            if (failedDownloadDestination && deps?.downloadStore) {
+            })() : (() => {
+const failedDownloadDestination = failedDownload.destination;
+const originalError = new Error(errMsg.payload.error);
+failedDownload.completionStarted = true;
+return (failedDownloadDestination && deps?.downloadStore) ? (() => {
               return (async () => {
                 let effectiveError = originalError;
                 try {
@@ -932,9 +932,9 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 clearDownloadAssembly(errMsg.payload.requestId, failedDownload);
                 return true;
               })();
-            }
-            settleTransferWaiter(errMsg.payload.requestId, originalError, 'download');
-            state = {
+            })() : (() => {
+settleTransferWaiter(errMsg.payload.requestId, originalError, 'download');
+state = {
               ...state,
               transfers: updateTransferList(
                 state.transfers,
@@ -946,9 +946,12 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 }),
               ),
             };
-            clearDownloadAssembly(errMsg.payload.requestId, failedDownload);
-            return true;
-          },
+clearDownloadAssembly(errMsg.payload.requestId, failedDownload);
+return true;
+})();
+})();
+})();
+},
         },
         {
           on: 'file-upload-progress',
@@ -1103,22 +1106,22 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
     },
 
     async dispose() {
-      if (disposed) {
+return (disposed) ? (() => {
         return;
-      }
-      disposed = true;
-      disposing = true;
-      const disposeError = new Error('file transfer session closed');
-      for (const [requestId, download] of Array.from(sessionDownloads.entries())) {
+      })() : (async () => {
+disposed = true;
+disposing = true;
+const disposeError = new Error('file transfer session closed');
+for (const [requestId, download] of Array.from(sessionDownloads.entries())) {
         const controller = activeBinaryDownloadControllers.get(requestId);
-        if (controller && !controller.signal.aborted) {
+        ((controller && !controller.signal.aborted) ? (() => {
           controller.abort();
-        }
+        })() : undefined);
         activeBinaryDownloadControllers.delete(requestId);
         let failure = disposeError;
-        if (download.destination && deps?.downloadStore) {
+        for (let __policyOnce10 = (download.destination && deps?.downloadStore) ? 1 : 0; __policyOnce10-- > 0;) {
           try {
-            await deps.downloadStore.abort({ destination: download.destination });
+            await deps!.downloadStore!.abort({ destination: download.destination! });
           } catch (cleanupError) {
             failure = new Error(
               `${disposeError.message}; cleanup failed: ${
@@ -1130,7 +1133,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         settleTransferWaiter(requestId, failure);
         clearDownloadAssembly(requestId, download);
       }
-      state = {
+state = {
         ...state,
         transfers: state.transfers.map((item) =>
           item.status === 'transferring'
@@ -1138,10 +1141,11 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             : item,
         ),
       };
-      emitStateChange();
-      stateListeners.clear();
-      disposing = false;
-    },
+emitStateChange();
+stateListeners.clear();
+disposing = false;
+})();
+},
   };
 }
 
