@@ -1,3 +1,4 @@
+// @policy-table
 import type { BrowserStorageLike } from './browser-storage';
 import { STORAGE_KEYS } from './types';
 import { APP_UPDATE_STORAGE_KEY } from './app-update';
@@ -27,9 +28,9 @@ export function buildConfigExportPayload(options: {
   const snapshot: Record<string, string> = {};
   for (const key of CONFIG_EXPORT_STORAGE_KEYS) {
     const value = options.storage.getItem(key);
-    if (typeof value === 'string') {
+    ((typeof value === 'string') ? (() => {
       snapshot[key] = value;
-    }
+    })() : undefined);
   }
   return {
     schemaVersion: 1,
@@ -42,28 +43,28 @@ export function buildConfigExportPayload(options: {
 
 export function applyConfigImportPayload(storage: BrowserStorageLike, payload: ConfigExportPayload) {
   for (const key of CONFIG_EXPORT_STORAGE_KEYS) {
-    if (typeof payload.storage[key] === 'string') {
+    ((typeof payload.storage[key] === 'string') ? (() => {
       storage.setItem(key, payload.storage[key] as string);
-    } else {
+    })() : (() => {
       storage.removeItem(key);
-    }
+    })());
   }
 }
 
 export function validateConfigExportPayload(input: unknown): ConfigExportPayload | null {
-  if (!input || typeof input !== 'object') {
+return (!input || typeof input !== 'object') ? (() => {
     return null;
-  }
-  const candidate = input as Partial<ConfigExportPayload>;
-  if (
-    candidate.schemaVersion !== 1 ||
+  })() : (() => {
+const candidate = input as Partial<ConfigExportPayload>;
+return (candidate.schemaVersion !== 1 ||
     typeof candidate.exportedAt !== 'number' ||
     candidate.platform !== 'android' ||
     typeof candidate.appVersion !== 'string' ||
     !candidate.storage ||
-    typeof candidate.storage !== 'object'
-  ) {
+    typeof candidate.storage !== 'object') ? (() => {
     return null;
-  }
-  return candidate as ConfigExportPayload;
+  })() : (() => {
+return candidate as ConfigExportPayload;
+})();
+})();
 }

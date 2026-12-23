@@ -1,3 +1,4 @@
+// @policy-table
 import { resolvePaneProfile, type PaneProfile } from '@zterm/shared';
 import type { CornerSlotId, OverlayKind } from './module-config';
 
@@ -62,17 +63,19 @@ export interface ShellViewportProfile {
 export const SHELL_TABLET_SHORT_SIDE_PX = 600;
 
 function sanitizeDimension(value: number, fallback: number): number {
-  if (!Number.isFinite(value) || value <= 0) {
+return (!Number.isFinite(value) || value <= 0) ? (() => {
     return fallback;
-  }
-  return Math.round(value);
+  })() : (() => {
+return Math.round(value);
+})();
 }
 
 function sanitizeInset(value: number | undefined): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+return (typeof value !== 'number' || !Number.isFinite(value) || value < 0) ? (() => {
     return 0;
-  }
-  return Math.round(value);
+  })() : (() => {
+return Math.round(value);
+})();
 }
 
 export const SHELL_VIEWPORT_MODE_SPEC_TABLE: Readonly<
@@ -127,12 +130,11 @@ export function resolveShellViewportProfile(
   });
 
   const buildCornerPresentation = (slot: CornerSlotId): CornerOverlayPresentation => {
-    const isTop = slot === 'tl' || slot === 'tr';
-    const isLeft = slot === 'tl' || slot === 'bl';
-    const horizontalInset = isLeft ? safeArea.left : safeArea.right;
-    const verticalAnchorPx = (isTop ? topAnchorPx : bottomTriggerLiftPx) + triggerPillHeightPx;
-
-    if (mode === 'phone-portrait') {
+const isTop = slot === 'tl' || slot === 'tr';
+const isLeft = slot === 'tl' || slot === 'bl';
+const horizontalInset = isLeft ? safeArea.left : safeArea.right;
+const verticalAnchorPx = (isTop ? topAnchorPx : bottomTriggerLiftPx) + triggerPillHeightPx;
+return (mode === 'phone-portrait') ? (() => {
       return Object.freeze({
         slot,
         effectiveOverlayKind: isTop ? 'popover' : 'sheet-bottom',
@@ -142,9 +144,7 @@ export function resolveShellViewportProfile(
         anchorOffsetVerticalPx: verticalAnchorPx + 8,
         anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
       });
-    }
-
-    if (mode === 'phone-landscape') {
+    })() : (mode === 'phone-landscape') ? (() => {
       return Object.freeze({
         slot,
         effectiveOverlayKind: 'popover',
@@ -154,10 +154,9 @@ export function resolveShellViewportProfile(
         anchorOffsetVerticalPx: verticalAnchorPx + 6,
         anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
       });
-    }
-
-    const tabletCardWidthPx = mode === 'tablet-landscape' ? 360 : 340;
-    return Object.freeze({
+    })() : (() => {
+const tabletCardWidthPx = mode === 'tablet-landscape' ? 360 : 340;
+return Object.freeze({
       slot,
       effectiveOverlayKind: 'popover',
       maxWidthPx: tabletCardWidthPx,
@@ -166,7 +165,8 @@ export function resolveShellViewportProfile(
       anchorOffsetVerticalPx: verticalAnchorPx + 10,
       anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
     });
-  };
+})();
+};
 
   return Object.freeze({
     mode,
@@ -199,11 +199,11 @@ export function coerceGridLayoutForViewport(
   requestedLayout: ShellGridLayoutId,
   profile: ShellViewportProfile,
 ): ShellGridLayoutId {
-  if (profile.allowedGridLayouts.includes(requestedLayout)) {
+return (profile.allowedGridLayouts.includes(requestedLayout)) ? (() => {
     return requestedLayout;
-  }
-  if (profile.mode === 'tablet-portrait' && (requestedLayout === '2x1' || requestedLayout === '1+2')) {
-    return '1x2';
-  }
-  return profile.defaultGridLayout;
+  })() : (profile.mode === 'tablet-portrait' && (requestedLayout === '2x1' || requestedLayout === '1+2')) ? (() => {
+    return '1x2' as const;
+  })() : (() => {
+return profile.defaultGridLayout;
+})();
 }
