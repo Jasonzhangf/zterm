@@ -331,6 +331,8 @@ contextBridge.exposeInMainWorld('ztermMac', {
       }>,
     rm: (payload: { itemId: string }) =>
       ipcRenderer.invoke('zterm:file-hub:rm', payload) as Promise<{ ok: boolean; removedId?: string; error?: string }>,
+    revealPath: (localPath: string) =>
+      ipcRenderer.invoke('zterm:file-hub:reveal-path', { localPath }) as Promise<{ ok: boolean; localPath?: string; error?: string }>,
     storageList: () =>
       ipcRenderer.invoke('zterm:file-hub:storage-list') as Promise<{
         ok: boolean;

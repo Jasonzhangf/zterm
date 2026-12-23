@@ -36,6 +36,11 @@ import { ConnectionLauncher } from '../components/ConnectionLauncher';
 import { ClipboardDrawer } from '../components/ClipboardDrawer';
 import { FileHubDrawer } from '../components/FileHubDrawer';
 import { UnifiedTransferHubDrawer } from '../components/UnifiedTransferHubDrawer';
+import {
+  downloadRemoteHubFileBytes,
+  resolveMacHubRootPath,
+  resolveMacStorageHost,
+} from './file-hub/mac-remote-file-hub-client';
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
@@ -95,7 +100,6 @@ import {
   resolveTabRuntimeKey,
   setLauncherOpen,
   setPaneContentTab,
-  splitActivePaneRight,
   splitActivePaneWithTab,
   splitPaneInDirection,
   type MacWorkbenchState,
@@ -160,7 +164,6 @@ import {
   type MacLocalDisplayInfo,
   type MacWindowDisplayState,
 } from './window/display-projection-operator';
-import { MacDisplayProjectionPopover } from './window/MacDisplayProjectionPopover';
 import { MacLocalConnectionHubPopover } from './window/MacLocalConnectionHubPopover';
 import type { MacWindowInstanceSummaryInfo, MacWindowPaneSummaryInfo } from '../vite-env.d';
 import {
@@ -444,7 +447,6 @@ useEffect(() => {
     applyMacShellTheme(appPreferences.themeMode);
   }, [appPreferences.themeMode]);
 const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
-const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
 const [connectionHubOpen, setConnectionHubOpen] = useState(false);
 const [localDisplays, setLocalDisplays] = useState<MacLocalDisplayInfo[]>([]);
 const [windowInstances, setWindowInstances] = useState<MacWindowInstanceSummaryInfo[]>([]);
@@ -638,20 +640,6 @@ return info;
 const handleCreateIndependentWindow = useCallback(() => {
     void window.ztermMac?.windowManager?.createWindow?.();
   }, []);
-const handleApplyCurrentDisplayLayout = useCallback(() => {
-    const sensedDisplay = localDisplays.find((d) => d.displayId === windowDisplayState.displayId);
-    const preset = windowDisplayState.recommendedLayout ?? sensedDisplay?.recommendedLayout ?? 'single';
-    void window.ztermMac?.windowManager?.fitToDisplay?.().then((res) => {
-      ((res?.ok && res.state) ? (() => { setWindowDisplayState(res.state); })() : undefined);
-    });
-    setWorkbench((current) => {
-return (current.workspace.panes.length !== 1 || preset === 'single') ? (() => {
-        return current;
-      })() : (() => {
-return applyInitialDisplayPaneLayout(current, preset);
-})();
-});
-  }, [localDisplays, windowDisplayState.displayId, windowDisplayState.recommendedLayout]);
 const initialStartupRef = useRef<{
     workbench: MacWorkbenchState;
     pausedTabIds: Set<string>;
@@ -2371,82 +2359,11 @@ try {
             title="展开或收起服务器目录与网络策略抽屉"
             onClick={() => {
               setSettingsMenuOpen(false);
-              setDisplayPopoverOpen(false);
               setServerDrawerOpen((v) => !v);
             }}
           >
             <span className="mac-action-label">主机</span>
             <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
-          </button>
-        </div>
-
-        <span className="mac-topbar-divider" aria-hidden="true" />
-
-        <div className="mac-topbar-zone mac-topbar-zone--layout">
-          <button
-            className="mac-secondary-button"
-            type="button"
-            onClick={() => setWorkbench((current) => splitActivePaneRight(current))}
-            aria-label="向右分屏"
-            title="向右分屏 (Split)"
-          >
-            <MinimalIcon name="split" /><span className="mac-action-label">Split</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-display-projection-button"
-            title="读取 Mac 内建与外接显示器，将独立窗口按分辨率投影到多个屏幕"
-            aria-label="多屏投影"
-            aria-expanded={displayPopoverOpen}
-            onClick={() => {
-              setSettingsMenuOpen(false);
-              setFileBrowserOpen(false);
-              setServerDrawerOpen(false);
-              void refreshLocalDisplays();
-              setDisplayPopoverOpen((v) => !v);
-            }}
-          >
-            <span className="mac-action-label">
-              {localDisplays.length > 1 ? `多屏 ${localDisplays.length}` : '多屏'}
-            </span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-window-apply-display-layout-button"
-            title={
-              windowDisplayState.physicalWidth && windowDisplayState.physicalHeight
-                ? `当前屏幕：${windowDisplayState.displayLabel} (${windowDisplayState.physicalWidth}×${windowDisplayState.physicalHeight}) · 按分辨率自动排版并铺满`
-                : '感知当前屏幕分辨率并铺满排版'
-            }
-            onClick={handleApplyCurrentDisplayLayout}
-          >
-            <span className="mac-action-label">按本屏排版</span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-open-connection-hub"
-            aria-label="打开连接"
-            aria-expanded={connectionHubOpen}
-            title="本地屏幕、多窗口实例与云端布局同步"
-            onClick={() => setConnectionHubOpen((prev) => !prev)}
-          >
-            <MinimalIcon name="terminal" />
-            <span className="mac-action-label">
-              {windowInstances.length > 1 ? `连接(${windowInstances.length})` : '连接'}
-            </span>
-          </button>
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-new-window-button"
-            title="新建一个独立 ZTerm 实例窗口（可自由拖放到任意显示器）"
-            onClick={handleCreateIndependentWindow}
-          >
-            <span className="mac-action-label">+新窗</span>
-            <span className="mac-sr-only">New Window</span>
           </button>
         </div>
 
@@ -2812,36 +2729,6 @@ void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
           );
         })()}
       </MacSettingsMenu>
-      <MacDisplayProjectionPopover
-        open={displayPopoverOpen}
-        displays={localDisplays}
-        onClose={() => setDisplayPopoverOpen(false)}
-        onRefresh={() => {
-          void refreshLocalDisplays();
-        }}
-        onProject={(targets) => {
-          void window.ztermMac?.windowManager?.projectDisplays?.(targets).then((res) => {
-            ((res?.ok && Array.isArray(res.displays)) ? (() => {
-              setLocalDisplays(res.displays);
-            })() : undefined);
-          });
-        }}
-        onCreateWindowOnDisplay={(displayId, layoutPreset) => {
-          void window.ztermMac?.windowManager?.createWindowOnDisplay?.(displayId, layoutPreset).then((res) => {
-            ((res?.ok && Array.isArray(res.displays)) ? (() => {
-              setLocalDisplays(res.displays);
-            })() : undefined);
-          });
-          setDisplayPopoverOpen(false);
-        }}
-        onCloseProjectedDisplay={(displayId) => {
-          void window.ztermMac?.windowManager?.closeProjectedDisplay?.(displayId).then((res) => {
-            ((res?.ok && Array.isArray(res.displays)) ? (() => {
-              setLocalDisplays(res.displays);
-            })() : undefined);
-          });
-        }}
-      />
       <MacLocalConnectionHubPopover
         open={connectionHubOpen}
         currentWindowId={windowId}
@@ -2937,6 +2824,7 @@ return (
         open={transferHubOpen}
         requestedTab={transferHubRequestedTab}
         hosts={hosts}
+        runtimeRegistry={runtimeRegistry}
         hasActiveTarget={Boolean(deliveryRevision >= 0 && (getActivePaneDelivery() || activeRuntimeKey))}
         activeTargetTitle={deliveryRevision >= 0 ? getActivePaneDelivery()?.targetTitle : undefined}
         onOpenSettings={() => {
@@ -2966,10 +2854,30 @@ return true;
         onDeliverFile={(item) => {
 const handler = getActivePaneDelivery();
 return (!handler) ? (() => { return false; })() : (() => {
-void handler.deliverFile({
-            itemId: item.itemId,
-            fileName: item.fileName,
-          });
+void (async () => {
+  const fileHubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
+  const fetched = fileHubApi?.fetchForDelivery
+    ? await fileHubApi.fetchForDelivery({ itemId: item.itemId, fileName: item.fileName }).catch(() => null)
+    : null;
+  const remoteBytes = (!fetched?.ok || !fetched.bytesBase64)
+    ? await (() => {
+        const storageHost = resolveMacStorageHost(hosts, item.storageDeviceId ?? null, null);
+        return (!storageHost) ? Promise.resolve(null) : downloadRemoteHubFileBytes(
+          runtimeRegistry,
+          storageHost,
+          resolveMacHubRootPath(storageHost, null, null),
+          item,
+        );
+      })()
+    : null;
+  const bytesBase64 = (fetched?.ok && fetched.bytesBase64) ? fetched.bytesBase64 : remoteBytes?.bytesBase64;
+  await handler.deliverFile({
+    itemId: item.itemId,
+    fileName: fetched?.fileName || item.fileName,
+    ...(fetched?.mimeType ? { mimeType: fetched.mimeType } : {}),
+    ...(bytesBase64 ? { bytesBase64 } : {}),
+  });
+})();
 return true;
 })();
 }}
