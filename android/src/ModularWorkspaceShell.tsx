@@ -25,7 +25,13 @@ import type { TuiRuntimePort, TuiRuntimeSnapshot, TuiLiveSessionItem } from './m
 import type { StreamRuntimePort, StreamRuntimeSnapshot, StreamTargetItem } from './modules/stream';
 import { WorkspaceTabStrip } from './pages/WorkspaceTabStrip';
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
-import { WorkspaceFloatingWindowOverlay, type WorkspaceFloatingWindowEntry } from './pages/WorkspaceFloatingWindowOverlay';
+import {
+  WorkspaceFloatingWindowOverlay,
+  reduceBusinessFloatingWindowMode,
+  type BusinessFloatingEvent,
+  type BusinessFloatingOpenMode,
+  type WorkspaceFloatingWindowEntry,
+} from './pages/WorkspaceFloatingWindowOverlay';
 import { reconcileWorkspaceSplitTree } from './lib/workspace-split-tree';
 import {
   closeWorkspaceFloatingIfTarget,
@@ -257,8 +263,11 @@ export function ModularWorkspaceShell({
     target: null,
     minimizedToOrb: false,
   });
+  const [floatingOpenMode, setFloatingOpenMode] = useState<BusinessFloatingOpenMode>('window');
   const floatingRef = useRef(floatingState);
   floatingRef.current = floatingState;
+  const floatingOpenModeRef = useRef(floatingOpenMode);
+  floatingOpenModeRef.current = floatingOpenMode;
 
   const applyFloatingResult = useCallback((result: ReturnType<typeof transitionModularFloating>) => {
     floatingRef.current = result.state;
@@ -382,16 +391,9 @@ export function ModularWorkspaceShell({
   }, [edit]);
 
   const handleToggleFloatingWindow = useCallback(() => {
+    setFloatingOpenMode('window');
     applyFloatingEvent({ type: 'toggle-floating', target: currentFloatingTarget });
   }, [applyFloatingEvent, currentFloatingTarget]);
-
-  const handleMinimizeToOrb = useCallback(() => {
-    applyFloatingEvent({
-      type: 'minimize-to-orb',
-      target: currentFloatingTarget,
-      neighborWorkspaceId: resolveNeighborWorkspaceId(book, activePage.id),
-    });
-  }, [activePage.id, applyFloatingEvent, book, currentFloatingTarget]);
 
   const handleOpenEditor = useCallback(() => {
     edit('edit');
@@ -651,8 +653,6 @@ export function ModularWorkspaceShell({
         onClose={handleCloseWorkspace}
         floatingWindowActive={Boolean(floatingState.target)}
         onToggleFloatingWindow={handleToggleFloatingWindow}
-        floatingOrbActive={Boolean(floatingState.target && floatingState.minimizedToOrb)}
-        onMinimizeToOrb={handleMinimizeToOrb}
         actions={(
           <>
             <button type="button" data-testid="modular-workspace-edit-layout" onClick={handleOpenEditor}>
@@ -672,13 +672,20 @@ export function ModularWorkspaceShell({
     </div>
   );
 
-  const floatingEntries: WorkspaceFloatingWindowEntry[] = workspaceMode === 'workspace'
+  const floatingEntryRecords: ReadonlyArray<{
+    readonly entry: WorkspaceFloatingWindowEntry;
+    readonly renderPreview: () => ReactNode;
+  }> = workspaceMode === 'workspace'
     ? book.pages.flatMap((page) => page.layout.panes.flatMap((pane) => {
         const content = resolvePaneContent(pane);
         return content ? [{
-          paneId: pane.id,
-          title: resolveWorkspacePaneTitle(content, sessionTitleById, pane.id),
-          subtitle: describeWorkspaceContent(content),
+          entry: {
+            key: `${page.id}::${pane.id}`,
+            workspaceId: page.id,
+            paneId: pane.id,
+            title: resolveWorkspacePaneTitle(content, sessionTitleById, pane.id),
+            subtitle: describeWorkspaceContent(content),
+          },
           renderPreview: () => renderStageForPane(pane, true, false),
         }] : [];
       }))
@@ -688,9 +695,13 @@ export function ModularWorkspaceShell({
           ? operatorRegistry.getOperator(win.moduleId)
           : undefined;
         return {
-          paneId: win.windowId,
-          title: config?.displayName ?? win.windowId,
-          subtitle: '模块窗口',
+          entry: {
+            key: `standard::${win.windowId}`,
+            workspaceId: activePage.id,
+            paneId: win.windowId,
+            title: config?.displayName ?? win.windowId,
+            subtitle: '模块窗口',
+          },
           renderPreview: () => (
             config && operator ? (
               <ShellPaneStage
@@ -712,44 +723,82 @@ export function ModularWorkspaceShell({
         };
       });
 
-  const floatingOverlay = floatingState.target ? (
+  const floatingEntries = floatingEntryRecords.map((item) => item.entry);
+  const activeFloatingRecord = floatingState.target
+    ? floatingEntryRecords.find(
+        (item) => item.entry.workspaceId === floatingState.target!.workspaceId
+          && item.entry.paneId === floatingState.target!.paneId,
+      ) ?? floatingEntryRecords.find((item) => item.entry.paneId === floatingState.target!.paneId) ?? null
+    : null;
+  const floatingOverlayMode: Exclude<'closed' | 'window' | 'expanded' | 'orb', 'closed'> =
+    floatingState.minimizedToOrb ? 'orb' : floatingOpenMode;
+
+  const dispatchFloatingOverlayEvent = useCallback(
+    (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => {
+      const currentTarget = floatingRef.current.target ?? currentFloatingTarget;
+      const currentMode = floatingRef.current.minimizedToOrb ? 'orb' : floatingOpenModeRef.current;
+      const reduced = reduceBusinessFloatingWindowMode(
+        { mode: currentMode, lastOpenMode: floatingOpenModeRef.current },
+        event,
+      );
+      floatingOpenModeRef.current = reduced.lastOpenMode;
+      setFloatingOpenMode(reduced.lastOpenMode);
+      const handlers: Readonly<Record<typeof event, () => void>> = {
+        expand: () => applyFloatingEvent({ type: 'show-floating', target: currentTarget }),
+        'shrink-window': () => applyFloatingEvent({ type: 'show-floating', target: currentTarget }),
+        'minimize-orb': () => applyFloatingEvent({
+          type: 'minimize-to-orb',
+          target: currentTarget,
+          neighborWorkspaceId: resolveNeighborWorkspaceId(book, activePage.id),
+        }),
+        'tap-orb': () => {
+          applyFloatingEvent({ type: 'show-floating', target: currentTarget });
+          (workspaceMode === 'workspace' && currentTarget.workspaceId
+            ? workspaceBook.selectWorkspace(currentTarget.workspaceId)
+            : undefined);
+        },
+        close: () => applyFloatingEvent({ type: 'close' }),
+      };
+      handlers[event]();
+    },
+    [activePage.id, applyFloatingEvent, book, currentFloatingTarget, workspaceBook, workspaceMode],
+  );
+
+  const floatingOverlay = floatingState.target && activeFloatingRecord ? (
     <WorkspaceFloatingWindowOverlay
       entries={floatingEntries}
-      floatingPaneId={floatingState.target.paneId}
-      minimizedToOrb={floatingState.minimizedToOrb}
+      activeKey={activeFloatingRecord.entry.key}
+      mode={floatingOverlayMode}
       viewportWidth={viewportProfile.widthPx}
       viewportHeight={viewportProfile.heightPx}
-      onSelectFloatingPane={(paneId) => {
-        const found = book.pages.flatMap((page) => page.layout.panes
-          .filter((pane) => pane.id === paneId)
-          .map((pane) => ({ page, pane })))[0];
-        found
+      onSelectSource={(key) => {
+        const matched = floatingEntryRecords.find((item) => item.entry.key === key);
+        const found = matched
+          ? book.pages.flatMap((page) => page.layout.panes
+              .filter((pane) => page.id === matched.entry.workspaceId && pane.id === matched.entry.paneId)
+              .map((pane) => ({ page, pane })))[0]
+          : undefined;
+        matched
           ? (() => {
-              applyFloatingEvent({ type: 'show-floating', target: {
-                workspaceId: found.page.id,
-                paneId,
-                title: resolveWorkspacePaneTitle(resolvePaneContent(found.pane), sessionTitleById, paneId),
-              } });
-              workspaceBook.selectWorkspace(found.page.id);
-              workspaceBook.setLayout(found.page.id, { ...found.page.layout, activePaneId: paneId });
+              applyFloatingEvent({
+                type: 'show-floating',
+                target: {
+                  workspaceId: matched.entry.workspaceId,
+                  paneId: matched.entry.paneId,
+                  title: matched.entry.title,
+                },
+              });
+              found
+                ? (() => {
+                    workspaceBook.selectWorkspace(found.page.id);
+                    workspaceBook.setLayout(found.page.id, { ...found.page.layout, activePaneId: found.pane.id });
+                  })()
+                : undefined;
             })()
           : undefined;
       }}
-      onToggleMinimizedToOrb={(orb) => {
-        orb
-          ? applyFloatingEvent({
-              type: 'minimize-to-orb',
-              target: floatingState.target ?? currentFloatingTarget,
-              neighborWorkspaceId: resolveNeighborWorkspaceId(book, activePage.id),
-            })
-          : applyFloatingEvent({
-              type: 'show-floating',
-              target: floatingState.target ?? currentFloatingTarget,
-            });
-      }}
-      onRestoreFromOrb={() => applyFloatingEvent({ type: 'restore' })}
-      onPromoteToMain={() => applyFloatingEvent({ type: 'restore' })}
-      onCloseFloating={() => applyFloatingEvent({ type: 'close' })}
+      onDispatchEvent={dispatchFloatingOverlayEvent}
+      streamContent={activeFloatingRecord.renderPreview()}
     />
   ) : null;
 

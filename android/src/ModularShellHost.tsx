@@ -45,6 +45,7 @@ import { createMonitorShellModuleConfig } from './modules/monitor';
 import { createStreamShellModuleConfig, type StreamRuntimePort } from './modules/stream';
 import { createTuiShellModuleConfig, type TuiRuntimePort } from './modules/tui';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
+import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
 
 export interface ModularShellHostProps {
   readonly hosts?: readonly Host[];
@@ -541,13 +542,28 @@ function ModularSessionProvider({
   readonly latestSessionHostsRef: MutableRefObject<Host[] | undefined>;
   readonly children: ReactNode;
 }) {
-  const [appForegroundActive, setAppForegroundActive] = useState(true);
+  const [appForegroundActive, setAppForegroundActive] = useState(
+    typeof document === 'undefined' || document.visibilityState !== 'hidden',
+  );
+  const [foregroundResumeEpoch, setForegroundResumeEpoch] = useState(0);
   useEffect(() => {
     let disposed = false;
     let listener: { remove: () => Promise<void> | void } | null = null;
+    const markResumed = () => {
+      setAppForegroundActive(true);
+      setForegroundResumeEpoch((current) => current + 1);
+    };
+    const handleVisibilityChange = () => {
+      const visible = document.visibilityState !== 'hidden';
+      setAppForegroundActive(visible);
+      (visible ? setForegroundResumeEpoch((current) => current + 1) : undefined);
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const unsubNativeResume = subscribeNativeForegroundResume(markResumed);
     void Promise.resolve(
       CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         setAppForegroundActive(isActive);
+        (isActive ? setForegroundResumeEpoch((current) => current + 1) : undefined);
       }),
     )
       .then((handle) => {
@@ -556,13 +572,17 @@ function ModularSessionProvider({
       .catch(() => undefined);
     return () => {
       disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      unsubNativeResume();
       (listener ? void listener.remove() : undefined);
     };
   }, []);
   return (
     <SessionProvider
+      terminalCacheLines={bridgeSettings.terminalCacheLines}
       bridgeSettings={bridgeSettings}
       appForegroundActive={appForegroundActive}
+      foregroundResumeEpoch={foregroundResumeEpoch}
       latestSessionHostsRef={latestSessionHostsRef}
     >
       <LiveBackgroundHandoff appForegroundActive={appForegroundActive} />

@@ -139,10 +139,7 @@ describe('ModularWorkspaceShell parity', () => {
     const selectedSource = sourceSwitcher.options[sourceSwitcher.selectedIndex]?.textContent ?? '';
     expect(selectedSource).toContain('终端 2');
     expect(selectedSource).toContain('Host One');
-    fireEvent.click(screen.getByTestId('workspace-floating-close'));
-    await waitFor(() => expect(screen.queryByTestId('workspace-floating-window')).toBeNull());
-
-    fireEvent.click(screen.getByTestId('workspace-minimize-to-orb'));
+    fireEvent.click(screen.getByTestId('workspace-floating-minimize-orb'));
     await waitFor(() => {
       expect(screen.getByTestId('workspace-floating-orb')).toBeTruthy();
       expect(screen.getByText('工作区 1').getAttribute('aria-current')).toBe('page');
@@ -152,6 +149,7 @@ describe('ModularWorkspaceShell parity', () => {
     fireEvent.pointerUp(orb, { pointerId: 1, clientX: 10, clientY: 10 });
     await waitFor(() => {
       expect(screen.queryByTestId('workspace-floating-orb')).toBeNull();
+      expect(screen.getByTestId('workspace-floating-window')).toBeTruthy();
       expect(screen.getByText('工作区 2').getAttribute('aria-current')).toBe('page');
       expect(screen.getByTestId('modular-live-tui').getAttribute('data-session')).toBe('s2');
     });

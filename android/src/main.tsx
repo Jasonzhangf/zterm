@@ -1,9 +1,6 @@
 // @policy-table
-import { createStorageSchemaTable } from '@zterm/shared';
-import React, { Suspense, lazy, useCallback, useState } from 'react';
+import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import type { WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
 import { installHarmonyDropBridge } from './lib/harmony-drop-bridge';
 import { writeTextToClipboard } from './pages/terminal-copy-selection';
@@ -191,64 +188,12 @@ return String(a);
   console.log('[zterm:boot]', 'main.tsx loaded', 'window.innerWidth=', window.innerWidth);
 }
 
-const SHELL_MODE_STORAGE_KEY = 'zterm.v1.shell_mode';
-type ShellModeKind = 'legacy' | 'modular';
-
-const SHELL_MODE_STORAGE_TABLE = createStorageSchemaTable({
-  shellMode: {
-    kind: 'enum',
-    key: SHELL_MODE_STORAGE_KEY,
-    fallback: 'legacy' as ShellModeKind,
-    allowed: ['legacy', 'modular'] as const,
-  },
-});
-
-function resolveInitialShellMode(): ShellModeKind {
-  for (let __policyOnce2 = (typeof window !== 'undefined') ? 1 : 0; __policyOnce2-- > 0;) {
-    try {
-      const queryMode = new URLSearchParams(window.location.search).get('shell');
-      for (let __policyOnce4 = (queryMode === 'legacy' || queryMode === 'modular') ? 1 : 0; __policyOnce4-- > 0;) { return queryMode as ShellModeKind; }
-    } catch {
-      // ignore url errors
-    }
-  }
-  return SHELL_MODE_STORAGE_TABLE.shellMode.read();
-}
-
-function ShellModeBootstrap() {
-const [shellMode, setShellMode] = useState<ShellModeKind>(resolveInitialShellMode);
-const [stream, setStream] = useState<WorkspaceStreamSelection>();
-const switchShellMode = useCallback((next: ShellModeKind) => {
-    setShellMode(next);
-    SHELL_MODE_STORAGE_TABLE.shellMode.write(next);
-  }, []);
-return (shellMode === 'modular' && !stream) ? (() => {
-    return (
-      <Suspense fallback={null}>
-        <LazyModularShellHost onOpenWorkspaceStream={setStream} onExitModularShell={() => switchShellMode('legacy')} />
-      </Suspense>
-    );
-  })() : (() => {
-return (
-    <>
-      <App initialStream={stream} />
-      <button
-        type="button"
-        className="zshell-legacy-enter-pill"
-        data-testid="enter-modular-shell-btn"
-        onClick={() => stream ? setStream(undefined) : switchShellMode('modular')}
-      >
-        返回新版壳
-      </button>
-    </>
-  );
-})();
-}
-
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <RootErrorBoundary>
-      <ShellModeBootstrap />
+      <Suspense fallback={null}>
+        <LazyModularShellHost />
+      </Suspense>
     </RootErrorBoundary>
-  </React.StrictMode>
+  </React.StrictMode>,
 );
