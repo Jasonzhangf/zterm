@@ -2317,44 +2317,136 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 guard let onAudio = onAudio, CMSampleBufferDataIsReady(sampleBuffer) else { return }
                 guard let fmtDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
                       let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fmtDesc)?.pointee else { return }
+                guard asbd.mSampleRate.isFinite, asbd.mSampleRate > 0 else { return }
+                let channels = max(1, Int(asbd.mChannelsPerFrame))
+                let isBigEndian = (asbd.mFormatFlags & kAudioFormatFlagIsBigEndian) != 0
+                let isNonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+                let maxBuffers = isNonInterleaved ? channels : 1
                 var blockBuf: CMBlockBuffer?
-                var audioBufList = AudioBufferList(
-                    mNumberBuffers: 1,
-                    mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: 0, mData: nil)
-                )
+                let ablPtr = AudioBufferList.allocate(maximumBuffers: maxBuffers)
+                defer { free(ablPtr.unsafeMutablePointer) }
+                let listSize = MemoryLayout<AudioBufferList>.size
+                    + max(0, maxBuffers - 1) * MemoryLayout<AudioBuffer>.size
                 let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
                     sampleBuffer,
                     bufferListSizeNeededOut: nil,
-                    bufferListOut: &audioBufList,
-                    bufferListSize: MemoryLayout<AudioBufferList>.size,
+                    bufferListOut: ablPtr.unsafeMutablePointer,
+                    bufferListSize: listSize,
                     blockBufferAllocator: nil,
                     blockBufferMemoryAllocator: nil,
                     flags: 0,
                     blockBufferOut: &blockBuf
                 )
-                guard status == noErr, let rawData = audioBufList.mBuffers.mData else { return }
-                let byteCount = Int(audioBufList.mBuffers.mDataByteSize)
+                guard status == noErr, ablPtr.count > 0, let firstData = ablPtr[0].mData else { return }
+                let firstByteCount = Int(ablPtr[0].mDataByteSize)
+                let sampleRate = UInt32(asbd.mSampleRate)
                 if (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0 && asbd.mBitsPerChannel == 32 {
-                    let floatCount = byteCount / MemoryLayout<Float32>.size
-                    guard floatCount > 0 else { return }
-                    let floats = rawData.assumingMemoryBound(to: Float32.self)
-                    if audioPcmScratch.count < floatCount {
-                        audioPcmScratch = [Int16](repeating: 0, count: floatCount)
+                    let elemCount = firstByteCount / MemoryLayout<UInt32>.size
+                    guard elemCount > 0 else { return }
+                    let frameCount = (isNonInterleaved || channels == 1) ? elemCount : (elemCount / channels)
+                    guard frameCount > 0 else { return }
+                    if audioPcmScratch.count < frameCount {
+                        audioPcmScratch = [Int16](repeating: 0, count: frameCount)
                     }
-                    for i in 0..<floatCount {
-                        let clamped = max(-1.0, min(1.0, floats[i]))
-                        audioPcmScratch[i] = Int16(clamped * 32767.0)
+                    if isNonInterleaved && ablPtr.count >= 2 {
+                        let usedBuffers = ablPtr.count
+                        let invCh = 1.0 / Float32(usedBuffers)
+                        for f in 0..<frameCount {
+                            var sum: Float32 = 0.0
+                            for b in 0..<usedBuffers {
+                                guard let bData = ablPtr[b].mData else { continue }
+                                let bCount = Int(ablPtr[b].mDataByteSize) / MemoryLayout<UInt32>.size
+                                guard f < bCount else { continue }
+                                let rawBits = bData.assumingMemoryBound(to: UInt32.self)[f]
+                                let sample = Float32(bitPattern: isBigEndian ? rawBits.byteSwapped : rawBits)
+                                if sample.isFinite {
+                                    sum += sample
+                                }
+                            }
+                            let clamped = max(-1.0, min(1.0, sum * invCh))
+                            audioPcmScratch[f] = Int16(clamped * 32767.0)
+                        }
+                    } else if !isNonInterleaved && channels > 1 {
+                        let rawWords = firstData.assumingMemoryBound(to: UInt32.self)
+                        let invCh = 1.0 / Float32(channels)
+                        for f in 0..<frameCount {
+                            var sum: Float32 = 0.0
+                            let base = f * channels
+                            for c in 0..<channels {
+                                let rawBits = rawWords[base + c]
+                                let sample = Float32(bitPattern: isBigEndian ? rawBits.byteSwapped : rawBits)
+                                if sample.isFinite {
+                                    sum += sample
+                                }
+                            }
+                            let clamped = max(-1.0, min(1.0, sum * invCh))
+                            audioPcmScratch[f] = Int16(clamped * 32767.0)
+                        }
+                    } else {
+                        let rawWords = firstData.assumingMemoryBound(to: UInt32.self)
+                        for i in 0..<frameCount {
+                            let rawBits = rawWords[i]
+                            let sample = Float32(bitPattern: isBigEndian ? rawBits.byteSwapped : rawBits)
+                            let safe = sample.isFinite ? max(-1.0, min(1.0, sample)) : 0.0
+                            audioPcmScratch[i] = Int16(safe * 32767.0)
+                        }
                     }
                     audioPcmScratch.withUnsafeBufferPointer { buf in
                         if let base = buf.baseAddress {
-                            onAudio(ctx, base, floatCount, UInt32(asbd.mSampleRate))
+                            onAudio(ctx, base, frameCount, sampleRate)
                         }
                     }
                 } else if asbd.mBitsPerChannel == 16 {
-                    let sampleCount = byteCount / MemoryLayout<Int16>.size
-                    guard sampleCount > 0 else { return }
-                    let ptr = rawData.assumingMemoryBound(to: Int16.self)
-                    onAudio(ctx, ptr, sampleCount, UInt32(asbd.mSampleRate))
+                    let elemCount = firstByteCount / MemoryLayout<Int16>.size
+                    guard elemCount > 0 else { return }
+                    let frameCount = (isNonInterleaved || channels == 1) ? elemCount : (elemCount / channels)
+                    guard frameCount > 0 else { return }
+                    if !isBigEndian && (isNonInterleaved && ablPtr.count == 1 || channels == 1) {
+                        let ptr = firstData.assumingMemoryBound(to: Int16.self)
+                        onAudio(ctx, ptr, frameCount, sampleRate)
+                        return
+                    }
+                    if audioPcmScratch.count < frameCount {
+                        audioPcmScratch = [Int16](repeating: 0, count: frameCount)
+                    }
+                    if isNonInterleaved && ablPtr.count >= 2 {
+                        let usedBuffers = ablPtr.count
+                        for f in 0..<frameCount {
+                            var sum: Int32 = 0
+                            for b in 0..<usedBuffers {
+                                guard let bData = ablPtr[b].mData else { continue }
+                                let bCount = Int(ablPtr[b].mDataByteSize) / MemoryLayout<Int16>.size
+                                guard f < bCount else { continue }
+                                let raw = bData.assumingMemoryBound(to: Int16.self)[f]
+                                let sample = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: raw).byteSwapped) : raw
+                                sum += Int32(sample)
+                            }
+                            audioPcmScratch[f] = Int16(max(-32768, min(32767, sum / Int32(usedBuffers))))
+                        }
+                    } else if !isNonInterleaved && channels > 1 {
+                        let ptr = firstData.assumingMemoryBound(to: Int16.self)
+                        for f in 0..<frameCount {
+                            var sum: Int32 = 0
+                            let base = f * channels
+                            for c in 0..<channels {
+                                let raw = ptr[base + c]
+                                let sample = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: raw).byteSwapped) : raw
+                                sum += Int32(sample)
+                            }
+                            audioPcmScratch[f] = Int16(max(-32768, min(32767, sum / Int32(channels))))
+                        }
+                    } else {
+                        let ptr = firstData.assumingMemoryBound(to: Int16.self)
+                        for i in 0..<frameCount {
+                            let raw = ptr[i]
+                            audioPcmScratch[i] = isBigEndian ? Int16(bitPattern: UInt16(bitPattern: raw).byteSwapped) : raw
+                        }
+                    }
+                    audioPcmScratch.withUnsafeBufferPointer { buf in
+                        if let base = buf.baseAddress {
+                            onAudio(ctx, base, frameCount, sampleRate)
+                        }
+                    }
                 }
                 return
             }

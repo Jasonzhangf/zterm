@@ -1560,6 +1560,7 @@ onRemoteStreamTargetChangeRef.current?.(
 clientRef.current?.startStream(sized, { width: w, height: h }, {
               selectedTargets: adaptedApp ? [adaptedApp] : [],
               fullscreenApp: false,
+              manualConnect: true,
             });
 })();
 }
@@ -1603,7 +1604,7 @@ clientRef.current?.startStream(sized, { width: w, height: h }, {
         );
         dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
         lastTiledSigRef.current = '';
-        clientRef.current?.startStream(display, readSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
+        clientRef.current?.startStream(display, readSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
       },
       selectAppTarget: (target, merge = true) => {
 return (!merge && onDetachPanelStandaloneAppRef.current) ? (() => {
@@ -2634,7 +2635,7 @@ return (e.key !== 'Escape' || e.defaultPrevented) ? (() => { return; })() : (app
                 onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
                 onStartStream={railAnchorRect ? undefined : () => {
                   ((snapshot.activeTarget) ? (() => {
-                    clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
+                    clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
                   })() : undefined);
                 }}
               />
@@ -2717,7 +2718,7 @@ return (e.key !== 'Escape' || e.defaultPrevented) ? (() => { return; })() : (app
                     dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
                     lastTiledSigRef.current = '';
                     onTiledSlotsChangeRef.current?.([]);
-                    clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
+                    clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
                   }}
                   style={{
                     width: '100%',
@@ -2771,6 +2772,7 @@ onRemoteStreamTargetChangeRef.current?.(
 clientRef.current?.startStream(sized, { width: w, height: h }, {
                   selectedTargets: adaptedApp ? [adaptedApp] : [],
                   fullscreenApp: false,
+                  manualConnect: true,
                 });
 })();
 };
@@ -3710,7 +3712,7 @@ return (stopStatusText) ? (() => {
                     onStopStream={() => clientRef.current?.stopStream()}
                     onStartStream={() => {
                       ((snapshot.activeTarget) ? (() => {
-                        clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
+                        clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
                       })() : undefined);
                     }}
                   />
@@ -3800,7 +3802,7 @@ return (stopStatusText) ? (() => {
                             dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
                             lastTiledSigRef.current = '';
                             onTiledSlotsChangeRef.current?.([]);
-                            clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
+                            clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false, manualConnect: true });
                           }}
                         >
                           全屏桌面 · {display.videoTarget.title}
@@ -3828,7 +3830,7 @@ return (stopStatusText) ? (() => {
                             dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
                             lastTiledSigRef.current = '';
                             onTiledSlotsChangeRef.current?.([]);
-                            clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [], fullscreenApp: false });
+                            clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
                           }}
                         >
                           虚拟屏 {preset.width}×{preset.height}
@@ -3907,7 +3909,7 @@ return (isAutoBrowser && virtualDisplayTemplate) ? (() => {
                                     onRemoteStreamTargetChangeRef.current?.(
                                       buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'standalone'),
                                     );
-                                    clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [win], fullscreenApp: false });
+                                    clientRef.current?.startStream(sized, { width: w, height: h }, { selectedTargets: [win], fullscreenApp: false, manualConnect: true });
                                     return;
                                   })() : (effectiveSourceKind === 'standalone') ? (() => {
                                     clientRef.current?.setStreamSourceKind('standalone');
@@ -4850,7 +4852,7 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                     onStopStream={() => clientRef.current?.stopStream()}
                     onStartStream={() => {
                       ((snapshot.activeTarget) ? (() => {
-                        clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true });
+                        clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
                       })() : undefined);
                     }}
                   />
@@ -4932,7 +4934,7 @@ return (
                             },
                           } : null);
                         ((matched) ? (() => {
-                          clientRef.current?.startStream(matched, getSurfaceSize());
+                          clientRef.current?.startStream(matched, getSurfaceSize(), { manualConnect: true });
                         })() : undefined);
                       }}
                       style={{

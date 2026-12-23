@@ -53,7 +53,7 @@ import {
   extractWebRtcStatsSnapshot,
   resolveActiveWebRtcCandidatePair,
   attachRemoteAudioBinaryChannel,
-  RemoteAudioPlaybackController,
+  readAutoRemoteAudioEnabled,
   resolveWebRtcDataChannelRole,
   sendReceiverMediaControl,
   sendVirtualMicBinaryFrame,
@@ -478,7 +478,6 @@ export class MacRemoteWindowClient {
   private audioChannel: RTCDataChannel | null = null;
   private detachAudioChannel: (() => void) | null = null;
   private audioBinaryHandler: ((frame: ArrayBuffer | Uint8Array) => void) | null = null;
-  private audioPlayer: RemoteAudioPlaybackController | null = null;
   private pendingRemoteIceCandidates: RTCIceCandidateInit[] = [];
   private listeners = new Set<(snap: MacRemoteWindowSessionSnapshot) => void>();
   private inputSeq = 1;
@@ -802,10 +801,6 @@ try {
 
   public setAudioBinaryHandler(handler: ((frame: ArrayBuffer | Uint8Array) => void) | null) {
     this.audioBinaryHandler = handler;
-    ((handler && this.audioPlayer) ? (() => {
-      this.audioPlayer.dispose();
-      this.audioPlayer = null;
-    })() : undefined);
   }
 
   public sendVirtualMicPcm(pcm16: Int16Array, sampleRate: number): boolean {
@@ -824,7 +819,6 @@ try {
     ((this.fastInputChannel) ? (() => { try { this.fastInputChannel.close(); } catch { /* ignore */ } this.fastInputChannel = null; })() : undefined);
     ((this.detachAudioChannel) ? (() => { this.detachAudioChannel(); this.detachAudioChannel = null; })() : undefined);
     ((this.audioChannel) ? (() => { try { this.audioChannel.close(); } catch { /* ignore */ } this.audioChannel = null; })() : undefined);
-    ((this.audioPlayer) ? (() => { this.audioPlayer.dispose(); this.audioPlayer = null; })() : undefined);
     ((this.pc) ? (() => { try { this.pc.close(); } catch { /* ignore */ } this.pc = null; })() : undefined);
   }
   private dispatchRouteEvent(event: NetworkRouteEvent): NetworkRouteTransitionPlan | undefined {
@@ -1128,6 +1122,7 @@ return (!status || status === 'connected') ? (() => {
       evictStreamId?: string;
       joinGroupId?: string;
       networkPriorityPreference?: 'lan' | 'wan';
+      manualConnect?: boolean;
     },
   ) {
 const startOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs: Date.now(), hasTarget: true });
@@ -1284,6 +1279,8 @@ const payload: RemoteWindowStreamStartRequestV2Payload = {
       ...(options?.takeover ? { takeover: true } : {}),
       ...(options?.evictStreamId ? { evictStreamId: options.evictStreamId } : {}),
       ...(options?.joinGroupId ? { joinGroupId: options.joinGroupId } : {}),
+      audioEnabled: readAutoRemoteAudioEnabled(),
+      ...(options?.manualConnect ? { manualConnect: true } : {}),
       networkPathHint,
       ...(options?.networkPriorityPreference ? { networkPriorityPreference: options.networkPriorityPreference } : {}),
       purpose: 'focus',
@@ -1348,7 +1345,7 @@ return (appTargets.length === 0) ? (() => {
       ) ?? resolveDefaultRemoteWindowTarget(this.snapshot.targets);
       ((desktopTarget) ? (() => {
         this.recordHistory('mode', '切换为全屏桌面模式');
-        this.startStream(desktopTarget, surfaceSize, { selectedTargets: [], fullscreenApp: false });
+        this.startStream(desktopTarget, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
       })() : undefined);
       return;
     })() : (appTargets.length === 1) ? (() => {
@@ -1357,12 +1354,12 @@ return (appTargets.length === 0) ? (() => {
         'mode',
         `切换为单应用面板模式: ${app.videoTarget.ownerName || app.videoTarget.title}`,
       );
-      this.startStream(app, surfaceSize, { selectedTargets: [], fullscreenApp: false });
+      this.startStream(app, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
       return;
     })() : (() => {
 const names = appTargets.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
 this.recordHistory('mode', `切换为多应用拼图模式 (${appTargets.length}): ${names}`);
-this.startStream(appTargets[0]!, surfaceSize, { selectedTargets: appTargets, fullscreenApp: false });
+this.startStream(appTargets[0]!, surfaceSize, { selectedTargets: appTargets, fullscreenApp: false, manualConnect: true });
 })();
 }
 
@@ -1382,7 +1379,7 @@ return (group.kind === 'display') ? (() => {
       ) ?? this.snapshot.targets.find((t) => isDesktopDisplayTarget(t));
       ((display) ? (() => {
         this.recordHistory('mode', `加入共享全屏编码组: ${display.videoTarget.title}`);
-        this.startStream(display, surfaceSize, { selectedTargets: [], fullscreenApp: false });
+        this.startStream(display, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
       })() : undefined);
       return;
     })() : (() => {
@@ -1401,13 +1398,13 @@ return (resolved.length === 0) ? (() => {
     })() : (group.kind === 'standalone-app' || resolved.length === 1) ? (() => {
       const single = resolved[0]!;
       this.recordHistory('mode', `接入独立应用流: ${single.videoTarget.ownerName || single.videoTarget.title}`);
-      this.startStream(single, surfaceSize, { selectedTargets: [], fullscreenApp: false });
+      this.startStream(single, surfaceSize, { selectedTargets: [], fullscreenApp: false, manualConnect: true });
       return;
     })() : (() => {
 const primary = (focusTargetId ? resolved.find((t) => t.streamTargetId === focusTargetId) : null) ?? resolved[0]!;
 const names = resolved.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
 this.recordHistory('mode', `加入 App 组合编码 (${resolved.length}): ${names}`);
-this.startStream(primary, surfaceSize, { selectedTargets: resolved, fullscreenApp: false });
+this.startStream(primary, surfaceSize, { selectedTargets: resolved, fullscreenApp: false, manualConnect: true });
 })();
 })();
 }
@@ -1428,7 +1425,7 @@ this.recordHistory(
       'mode',
       `${exists ? '取消' : '记住'}应用全屏串流: ${target.videoTarget.ownerName || target.videoTarget.title}`,
     );
-this.startStream(target, surfaceSize, { selectedTargets: [], fullscreenApp: !exists });
+this.startStream(target, surfaceSize, { selectedTargets: [], fullscreenApp: !exists, manualConnect: true });
 })();
 }
   chooseEncoderNetworkPriority(
@@ -2269,19 +2266,11 @@ this.scheduleSilentRecovery(copy.reason);
           });
           this.peerLifecycle = peerLifecycle;
           pc.ondatachannel = (ev) => {
-const detachAudio = attachRemoteAudioBinaryChannel(
+            const detachAudio = attachRemoteAudioBinaryChannel(
               ev.channel,
               (frame) => {
-return (this.audioBinaryHandler) ? (() => {
-                  this.audioBinaryHandler(frame);
-                  return;
-                })() : (() => {
-((!this.audioPlayer) ? (() => {
-                  this.audioPlayer = new RemoteAudioPlaybackController();
-                })() : undefined);
-this.audioPlayer.pushPcm16Binary(frame);
-})();
-},
+                this.audioBinaryHandler?.(frame);
+              },
               () => this.pc === pc && this.audioChannel === ev.channel,
             );
 return (detachAudio) ? (() => {
@@ -2753,6 +2742,7 @@ this.startStream(display, surfaceSize, {
         selectedTargets: [],
         fullscreenApp: false,
         joinGroupId,
+        manualConnect: true,
       });
 return;
 })();
@@ -2765,6 +2755,7 @@ return (resolved.length === 0) ? (() => { return; })() : (group.kind === 'standa
         selectedTargets: [single],
         fullscreenApp: false,
         joinGroupId,
+        manualConnect: true,
       });
       return;
     })() : (() => {
@@ -2775,6 +2766,7 @@ this.startStream(primary, surfaceSize, {
       selectedTargets: resolved,
       fullscreenApp: false,
       joinGroupId,
+      manualConnect: true,
     });
 })();
 })();
@@ -2792,6 +2784,7 @@ this.startStream(target, surfaceSize, {
       takeover: true,
       evictStreamId,
       selectedTargets: selectedTargets.length > 0 ? selectedTargets : undefined,
+      manualConnect: true,
     });
 })();
 }

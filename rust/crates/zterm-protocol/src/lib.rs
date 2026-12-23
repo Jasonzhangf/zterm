@@ -142,6 +142,8 @@ pub struct RemoteWindowStreamStartRequestV2Payload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_connect: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_path_hint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network_priority_preference: Option<String>,

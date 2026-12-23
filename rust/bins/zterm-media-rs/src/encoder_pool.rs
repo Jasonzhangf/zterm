@@ -714,6 +714,7 @@ pub(crate) struct ActiveStreamOwner {
     pub webrtc: Arc<WebRtcStreamSession>,
     pub out_tx: OutboundWsTx,
     pub remote_audio_enabled: Arc<AtomicBool>,
+    pub manual_connect: bool,
     pub _audio_subscription: AudioSubscriptionGuard,
     // Drop order is declaration order: per-stream app placements restore if any, then shared virtual display drops.
     pub _virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard>,

@@ -1807,4 +1807,118 @@ describe('MacRemoteWindowClient', () => {
       vClient.dispose();
     }
   });
+
+  it('sends audioEnabled and manualConnect only for manual starts, and drops audio frames without handler', async () => {
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let receive: (msg: unknown) => Promise<void> | void = () => {};
+    const transport: MacRemoteWindowTransportPort = {
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (cb) => {
+        receive = cb as (msg: unknown) => Promise<void> | void;
+        return () => {};
+      },
+      getIceServers: () => [],
+      getState: () => ({ connection: { status: 'connected' }, error: '' }),
+    };
+    const displayTarget: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'display:1',
+      videoTarget: {
+        kind: 'desktop-display',
+        pid: 0,
+        windowId: 'display:1',
+        title: 'Display 1',
+        ownerName: 'Desktop',
+      },
+      inputTarget: {
+        kind: 'desktop-display',
+        pid: 0,
+        windowId: 'display:1',
+      },
+    } as RemoteWindowStreamTargetManifest;
+
+    const { writeAutoRemoteAudioEnabled } = await import('@zterm/shared');
+    const prevAudioCtor = (window as unknown as { AudioContext?: unknown }).AudioContext;
+    const audioCtorSpy = vi.fn();
+    (window as unknown as { AudioContext?: unknown }).AudioContext = audioCtorSpy;
+    const prevPc = (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection;
+    let lastPc: { ondatachannel?: ((ev: { channel: unknown }) => void) | null } | null = null;
+    class FakePc {
+      iceConnectionState = 'new';
+      ondatachannel: ((ev: { channel: unknown }) => void) | null = null;
+      onicecandidate: ((ev: { candidate: unknown }) => void) | null = null;
+      ontrack: ((ev: unknown) => void) | null = null;
+      connectionState = 'new';
+      constructor() {
+        lastPc = this;
+      }
+      setRemoteDescription() { return Promise.resolve(); }
+      createAnswer() { return Promise.resolve({ type: 'answer', sdp: 'v=0' }); }
+      setLocalDescription() { return Promise.resolve(); }
+      getStats() { return Promise.resolve(new Map()); }
+      close() {}
+    }
+    (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = FakePc;
+
+    const client = new MacRemoteWindowClient(transport, {
+      hostKey: 'manual-audio-test',
+      clientInstanceId: 'mac-test-audio',
+    });
+    try {
+      writeAutoRemoteAudioEnabled(false);
+      client.startStream(displayTarget, { width: 1280, height: 720 });
+      const autoReq = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').at(-1);
+      expect(autoReq?.payload?.audioEnabled).toBe(false);
+      expect(autoReq?.payload?.manualConnect).toBeUndefined();
+
+      writeAutoRemoteAudioEnabled(true);
+      client.startStream(displayTarget, { width: 1280, height: 720 }, { manualConnect: true });
+      const manualReq = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').at(-1);
+      expect(manualReq?.payload?.audioEnabled).toBe(true);
+      expect(manualReq?.payload?.manualConnect).toBe(true);
+
+      // Simulate offer so RTCPeerConnection is created, then deliver a ZAU1 binary audio frame
+      // with NO audioBinaryHandler bound — must NOT instantiate AudioContext.
+      const onOffer = manualReq?.payload?.streamId as string;
+      await receive({
+        type: 'remote-window-stream-offer',
+        payload: {
+          requestId: manualReq?.payload?.requestId,
+          streamId: onOffer,
+          mediaPlan: 'single-focus',
+          mediaPlanVersion: 2,
+          targetId: displayTarget.streamTargetId,
+          offer: { type: 'offer', sdp: 'v=0' },
+          mediaBindings: [],
+          capture: { source: 'Screen', frameWidth: 1280, frameHeight: 720, frameRate: 30, targetKind: 'display' },
+        },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      let dcOnMessage: ((ev: { data: ArrayBuffer }) => void) | null = null;
+      const fakeChannel = {
+        label: 'zterm-audio',
+        readyState: 'open',
+        binaryType: 'arraybuffer',
+        set onmessage(fn: ((ev: { data: ArrayBuffer }) => void) | null) { dcOnMessage = fn; },
+        get onmessage() { return dcOnMessage; },
+        onclose: null as (() => void) | null,
+        close() {},
+      };
+      client.setAudioBinaryHandler(null);
+      lastPc?.ondatachannel?.({ channel: fakeChannel });
+      const frame = new Uint8Array(12);
+      frame.set([0x5a, 0x41, 0x55, 0x31], 0);
+      new DataView(frame.buffer).setUint32(4, 24000, true);
+      dcOnMessage?.({ data: frame.buffer });
+      expect(audioCtorSpy).not.toHaveBeenCalled();
+    } finally {
+      writeAutoRemoteAudioEnabled(true);
+      client.dispose();
+      (window as unknown as { AudioContext?: unknown }).AudioContext = prevAudioCtor;
+      (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
+    }
+  });
 });

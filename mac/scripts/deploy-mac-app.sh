@@ -49,7 +49,9 @@ if [ -f "\$HOME/Library/LaunchAgents/com.zterm.mac.screenshot-helper.plist" ]; t
 fi
 xattr -cr ${TARGET_APP} 2>/dev/null || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f ${TARGET_APP} 2>/dev/null || true
-open -a ${TARGET_APP}
+if [ "${ZTERM_SKIP_LAUNCH:-false}" != "true" ]; then
+  open -a ${TARGET_APP}
+fi
 EOF
 )
 
