@@ -64,8 +64,10 @@ describe('layout-profile-operator', () => {
     expect(items).toHaveLength(2);
     const tui = items.find((i) => i.kind === 'connection')!;
     const stream = items.find((i) => i.kind === 'remote-stream')!;
+    expect(DEFAULT_MAC_APP_PREFERENCES.startupRestoreMode).toBe('auto');
+    expect(DEFAULT_MAC_APP_PREFERENCES.autoRestoreStream).toBe(true);
     expect(tui.defaultChecked).toBe(true);
-    expect(stream.defaultChecked).toBe(false);
+    expect(stream.defaultChecked).toBe(true);
 
     const paused = resolvePausedTabIds(items, new Set([tui.tabId]));
     expect(paused.has(tui.tabId)).toBe(false);
@@ -74,14 +76,50 @@ describe('layout-profile-operator', () => {
     const streamTab = createRemoteStreamTab(SAMPLE_HOST, 'h1');
     expect(streamTab.kind).toBe('remote-stream');
 
-    // First launch (no confirmed signature) -> prompts
-    expect(shouldPromptStartupRestore(items, DEFAULT_MAC_APP_PREFERENCES)).toBe(true);
-    // After user confirms and remembers -> unchanged layout skips prompt
+    // Default auto mode skips startup prompt automatically
+    expect(shouldPromptStartupRestore(items, DEFAULT_MAC_APP_PREFERENCES)).toBe(false);
+    // Explicit prompt mode prompts until confirmed
+    const promptPrefs = { ...DEFAULT_MAC_APP_PREFERENCES, startupRestoreMode: 'prompt' as const };
+    expect(shouldPromptStartupRestore(items, promptPrefs)).toBe(true);
     const sig = computeRestorableLayoutSignature(items);
-    const confirmedPrefs = { ...DEFAULT_MAC_APP_PREFERENCES, lastConfirmedLayoutSignature: sig };
+    const confirmedPrefs = { ...promptPrefs, lastConfirmedLayoutSignature: sig };
     expect(shouldPromptStartupRestore(items, confirmedPrefs)).toBe(false);
     // If layout changes (e.g. only 1 item now) -> prompts again
     expect(shouldPromptStartupRestore([tui], confirmedPrefs)).toBe(true);
+  });
+
+  it('migrates legacy v1 preferences to v2 with auto-restore enabled while preserving theme and manual choice', () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+      clear: () => { store.clear(); },
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() { return store.size; },
+    } as Storage;
+
+    store.set('zterm:mac-app-preferences:v1', JSON.stringify({
+      startupRestoreMode: 'prompt',
+      autoRestoreTui: true,
+      autoRestoreStream: false,
+      themeMode: 'black',
+    }));
+    const migrated = loadMacAppPreferences(storage);
+    expect(migrated.startupRestoreMode).toBe('auto');
+    expect(migrated.autoRestoreStream).toBe(true);
+    expect(migrated.themeMode).toBe('black');
+    expect(store.get('zterm:mac-app-preferences:v2')).toBeTruthy();
+
+    store.clear();
+    store.set('zterm:mac-app-preferences:v1', JSON.stringify({
+      startupRestoreMode: 'manual',
+      autoRestoreTui: true,
+      autoRestoreStream: false,
+    }));
+    const migratedManual = loadMacAppPreferences(storage);
+    expect(migratedManual.startupRestoreMode).toBe('manual');
+    expect(migratedManual.autoRestoreStream).toBe(true);
   });
 
   it('persists light, black, and system theme modes and falls back safely on invalid stored values', () => {
@@ -102,7 +140,7 @@ describe('layout-profile-operator', () => {
     saveMacAppPreferences({ ...DEFAULT_MAC_APP_PREFERENCES, themeMode: 'black' }, storage);
     expect(loadMacAppPreferences(storage).themeMode).toBe('black');
 
-    store.set('zterm:mac-app-preferences:v1', JSON.stringify({ themeMode: 'invalid-skin' }));
+    store.set('zterm:mac-app-preferences:v2', JSON.stringify({ themeMode: 'invalid-skin' }));
     expect(loadMacAppPreferences(storage).themeMode).toBe('system');
   });
 

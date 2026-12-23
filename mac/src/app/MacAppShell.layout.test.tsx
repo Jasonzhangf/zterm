@@ -849,4 +849,101 @@ describe('MacAppShell layout (red baseline)', () => {
       writeMacRelayAccount(null);
     }
   });
+
+  it('auto-restores floating window saved virtual display tab on reopen without overwriting last-session', () => {
+    const floatWinId = 'mac-window-float-restore-test';
+    const host = {
+      id: 'h-win',
+      name: 'Windows PC',
+      bridgeHost: '100.75.122.121',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'token' as const,
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    window.localStorage.setItem(
+      'zterm:mac-app-tabs-layout:v1:last-session',
+      JSON.stringify({
+        version: 2,
+        layout: {
+          activeAppTabId: 'main-tab',
+          appTabs: [{
+            id: 'main-tab',
+            title: 'Main',
+            activePaneId: 'main-pane',
+            panes: [{ id: 'main-pane', activeTabId: 'main-stream' }],
+          }],
+        },
+        content: {
+          'main-tab': {
+            'main-pane': [{
+              id: 'main-stream',
+              kind: 'remote-stream',
+              title: 'Main Display',
+              persistedHostId: 'h-win',
+              sourceKind: 'fullscreen',
+              targetId: 'app-window:0:display:1',
+              mode: 'desktop',
+              isolation: 'standalone',
+            }],
+          },
+        },
+      }),
+    );
+    window.localStorage.setItem(
+      `zterm:mac-app-tabs-layout:v1:${floatWinId}`,
+      JSON.stringify({
+        version: 2,
+        layout: {
+          activeAppTabId: 'float-tab',
+          appTabs: [{
+            id: 'float-tab',
+            title: '触控扩展屏',
+            activePaneId: 'float-pane',
+            panes: [{ id: 'float-pane', activeTabId: 'float-stream' }],
+          }],
+        },
+        content: {
+          'float-tab': {
+            'float-pane': [{
+              id: 'float-stream',
+              kind: 'remote-stream',
+              title: '触控扩展屏',
+              persistedHostId: 'h-win',
+              sourceKind: 'fullscreen',
+              targetId: 'app-window:0:display:virtual:800x1066',
+              appBundleId: 'com.zterm.virtual-display',
+              mode: 'desktop',
+              isolation: 'standalone',
+            }],
+          },
+        },
+      }),
+    );
+
+    render(
+      <MacAppShell
+        windowId={floatWinId}
+        initialFloating
+        initialAspectRatio={0.75}
+        hosts={[host]}
+        isLoaded={true}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
+        addHost={vi.fn() as any}
+        updateHost={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('mac-app-tab-float-tab').textContent).toContain('触控扩展屏');
+    expect(document.querySelector('[data-floating="true"]')).toBeTruthy();
+    const lastSession = JSON.parse(window.localStorage.getItem('zterm:mac-app-tabs-layout:v1:last-session') || '{}');
+    expect(lastSession.layout.activeAppTabId).toBe('main-tab');
+    const savedFloat = JSON.parse(window.localStorage.getItem(`zterm:mac-app-tabs-layout:v1:${floatWinId}`) || '{}');
+    expect(savedFloat.content['float-tab']['float-pane'][0].targetId).toBe('app-window:0:display:virtual:800x1066');
+  });
 });

@@ -78,6 +78,10 @@ import {
 import {
   MacFloatingQuickBar,
 } from './MacFloatingQuickBar';
+import {
+  buildSizedVirtualDisplayTarget,
+  isVirtualDisplayTarget,
+} from '../../operators/mac-virtual-display-policy';
 import { FileTransferSheet } from '../../components/FileTransferSheet';
 import { MacRemoteRightUtilityRail } from './MacRemoteRightUtilityRail';
 import type { MacRemoteStreamAppDescriptor } from '../workbench';
@@ -403,8 +407,7 @@ function deduplicateDesktopDisplayTargets(
 ): RemoteWindowStreamTargetManifest[] {
   const seenDisplayKeys = new Set<string>();
   return targets.filter((display) => {
-return (!isDesktopDisplayTarget(display)) ? (() => { return false; })() : (display.videoTarget.appBundleId === 'com.zterm.virtual-display'
-      || display.videoTarget.windowId?.startsWith('display:virtual:')) ? (() => {
+return (!isDesktopDisplayTarget(display)) ? (() => { return false; })() : (isVirtualDisplayTarget(display)) ? (() => {
       return false;
     })() : (() => {
 const key = display.videoTarget.windowId || display.streamTargetId;
@@ -414,30 +417,6 @@ return true;
 })();
 })();
 });
-}
-
-function buildSizedVirtualDisplayTarget(
-  template: RemoteWindowStreamTargetManifest,
-  width: number,
-  height: number,
-  adaptedApp?: RemoteWindowStreamTargetManifest | null,
-): RemoteWindowStreamTargetManifest {
-  const windowId = `display:virtual:${width}x${height}`;
-  const bounds = { ...template.videoTarget.windowBoundsTopLeftPx, x: 0, y: 0, width, height };
-  return {
-    ...template,
-    streamTargetId: `app-window:0:${windowId}`,
-    capture: { ...template.capture, displayBoundsTopLeftPx: bounds },
-    videoTarget: {
-      ...template.videoTarget,
-      windowId,
-      title: adaptedApp
-        ? `虚拟屏 ${width}×${height} · ${adaptedApp.videoTarget.ownerName || adaptedApp.videoTarget.title}`
-        : `虚拟屏 (${width}×${height})`,
-      windowBoundsTopLeftPx: bounds,
-      cropRectTopLeftPx: { x: 0, y: 0, width, height },
-    },
-  };
 }
 
 export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
@@ -1574,6 +1553,10 @@ const adaptedApp = adaptTargetId
               ? appTargets.find((t) => t.streamTargetId === adaptTargetId) ?? null
               : null;
 const sized = buildSizedVirtualDisplayTarget(virtualTemplate, w, h, adaptedApp);
+clientRef.current?.setStreamSourceKind('fullscreen');
+onRemoteStreamTargetChangeRef.current?.(
+  buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+);
 clientRef.current?.startStream(sized, { width: w, height: h }, {
               selectedTargets: adaptedApp ? [adaptedApp] : [],
               fullscreenApp: false,
@@ -2781,6 +2764,10 @@ dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
 lastTiledSigRef.current = '';
 onTiledSlotsChangeRef.current?.([]);
 const sized = buildSizedVirtualDisplayTarget(virtualTemplate, w, h, adaptedApp);
+clientRef.current?.setStreamSourceKind('fullscreen');
+onRemoteStreamTargetChangeRef.current?.(
+  buildRemoteTargetChangeInfo(sized, [sized], 'standalone', 'fullscreen'),
+);
 clientRef.current?.startStream(sized, { width: w, height: h }, {
                   selectedTargets: adaptedApp ? [adaptedApp] : [],
                   fullscreenApp: false,
