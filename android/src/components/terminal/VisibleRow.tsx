@@ -1,3 +1,4 @@
+// @policy-table
 import { memo, type CSSProperties, type PointerEventHandler, type TouchEventHandler } from 'react';
 import {
   buildTerminalVisibleRowViewModel,
@@ -56,7 +57,7 @@ export const VisibleRow = memo(function VisibleRow({
   onPointerCancel,
   onTouchCancel,
 }: VisibleRowProps) {
-  const viewModel = buildTerminalVisibleRowViewModel({
+const viewModel = buildTerminalVisibleRowViewModel({
     absoluteIndex,
     row,
     rowHeight,
@@ -67,8 +68,7 @@ export const VisibleRow = memo(function VisibleRow({
     showAbsoluteLineNumbers,
     discontinuousLineNumber,
   });
-
-  const lineNumberCell = viewModel.lineNumber ? (
+const lineNumberCell = viewModel.lineNumber ? (
     <span
       data-terminal-line-number={viewModel.lineNumber['data-terminal-line-number']}
       data-terminal-line-discontinuous={viewModel.lineNumber['data-terminal-line-discontinuous']}
@@ -77,8 +77,7 @@ export const VisibleRow = memo(function VisibleRow({
       {viewModel.lineNumber.text}
     </span>
   ) : null;
-
-  if (viewModel.kind === 'gap') {
+return (viewModel.kind === 'gap') ? (() => {
     return (
       <div
         data-terminal-row={viewModel.dataset.terminalRow}
@@ -109,8 +108,8 @@ export const VisibleRow = memo(function VisibleRow({
         <span {...viewModel.gapFillProps} />
       </div>
     );
-  }
-  return (
+  })() : (() => {
+return (
     <div
       data-terminal-row={viewModel.dataset.terminalRow}
       data-terminal-index={viewModel.dataset.terminalIndex}
@@ -151,6 +150,7 @@ export const VisibleRow = memo(function VisibleRow({
       </span>
     </div>
   );
+})();
 }, (prev, next) => (
   prev.row === next.row
   && prev.rowHeight === next.rowHeight

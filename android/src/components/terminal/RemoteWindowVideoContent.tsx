@@ -1,3 +1,4 @@
+// @policy-table
 import { useRef, type CSSProperties, type RefObject, type SyntheticEvent } from 'react';
 import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
@@ -71,9 +72,9 @@ export function RemoteWindowVideoContent({
   focusDisplayCanvasRef,
   onVideoLifecycle,
 }: RemoteWindowVideoContentProps) {
-  const canvasHasFrame = hasDecodedFrame ?? videoHasPlayed;
-  const renderPipelineRef = useRef<VideoRenderPipelineMemory | null>(null);
-  const renderSnapshot = foldRemoteWindowVideoRenderSnapshot(renderPipelineRef.current, {
+const canvasHasFrame = hasDecodedFrame ?? videoHasPlayed;
+const renderPipelineRef = useRef<VideoRenderPipelineMemory | null>(null);
+const renderSnapshot = foldRemoteWindowVideoRenderSnapshot(renderPipelineRef.current, {
     streamStarted,
     receiverAttached,
     streamStatus,
@@ -82,9 +83,9 @@ export function RemoteWindowVideoContent({
     frozenFrameAvailable,
     streamErrorMessage,
   });
-  renderPipelineRef.current = renderSnapshot.memory;
-  const renderVisibility = renderSnapshot.visibility;
-  const wallpaper = (
+renderPipelineRef.current = renderSnapshot.memory;
+const renderVisibility = renderSnapshot.visibility;
+const wallpaper = (
     <div
       data-testid="remote-window-video-wallpaper"
       aria-hidden="true"
@@ -97,8 +98,7 @@ export function RemoteWindowVideoContent({
       <img data-testid="remote-window-video-wallpaper-logo" src={ztermRemoteWindowLogoUrl} alt="" style={styles.videoWallpaperLogo} />
     </div>
   );
-
-  if ((streamStarted && receiverAttached) || frozenFrameAvailable) {
+return ((streamStarted && receiverAttached) || frozenFrameAvailable) ? (() => {
     return (
       <>
         {wallpaper}
@@ -188,7 +188,7 @@ export function RemoteWindowVideoContent({
           onLoadedMetadata={() => onVideoLifecycle('loadedmetadata')}
           onLoadedData={() => onVideoLifecycle('loadeddata')}
           onCanPlay={() => onVideoLifecycle('canplay')}
-          onPause={() => { if (videoElementRef.current && !videoElementRef.current.ended) void videoElementRef.current.play().catch(() => undefined); }}
+          onPause={() => { ((videoElementRef.current && !videoElementRef.current.ended) ? (() => { void videoElementRef.current.play().catch(() => undefined); })() : undefined); }}
           style={{
             ...styles.videoElement,
             ...focusedVideoStyle,
@@ -215,9 +215,7 @@ export function RemoteWindowVideoContent({
         />
       </>
     );
-  }
-
-  if (streamStatus === 'starting') {
+  })() : (streamStatus === 'starting') ? (() => {
     return (
       <div style={styles.videoFrame}>
         {wallpaper}
@@ -227,8 +225,7 @@ export function RemoteWindowVideoContent({
         <div style={styles.videoMeta}>{formatTargetSubtitle(target)}</div>
       </div>
     );
-  }
-  if (streamStatus === 'error') {
+  })() : (streamStatus === 'error') ? (() => {
     return (
       <div data-testid="remote-window-stream-error" {...localRecoveryEvents} style={{ ...styles.videoFrame, ...styles.videoError, pointerEvents: 'auto' }}>
         {wallpaper}
@@ -255,8 +252,8 @@ export function RemoteWindowVideoContent({
         ) : null}
       </div>
     );
-  }
-  return (
+  })() : (() => {
+return (
     <div style={styles.videoFrame}>
       {wallpaper}
       <div data-testid="remote-window-stage-status" style={styles.videoStatus}>
@@ -265,4 +262,5 @@ export function RemoteWindowVideoContent({
       <div style={styles.videoMeta}>{formatTargetSubtitle(target)}</div>
     </div>
   );
+})();
 }

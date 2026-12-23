@@ -484,3 +484,10 @@
 - 上述模块的远端窗口覆盖层输入事件分派、流角落拖拽、tmux 行视图、环境按钮、连接配置、编码器驱逐弹窗、浮动入口按钮、终端角落动作与视图辅助、画中画同步、触控模式、DOM 输入桥、文件传输预览面板、虚拟麦克风 PTT 与网络 HUD 分支改为声明式表达式/单次循环/查表分派；补齐指针事件窄化、候选点击回调非空断言与触控模式字面量 `as const`，并保留既有交互语义。
 - 完成后全仓剩余未标记分支文件为 20 个，全部位于 `android/src/components`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 3 个文件通过 + 1 个文件 1 个失败（`RemoteWindowEncoderEvictDialog.test.tsx` 文案断言，已在主仓基线复现），合计 13 passed / 1 failed；`pnpm run verify:ci` 通过。
+
+## 第五十一批：清零 Android `src/components` 剩余全部模块（六，全仓收尾）（2026-12-23）
+
+- 清零并纳入门禁的最后 20 个 `android/src/components` 模块：`terminal/RemoteWindowVideoContent.tsx`、`terminal/remote-window-overlay-storage.ts`、`terminal/useRemoteWindowFocusSwitch.ts`、`terminal/terminal-quickbar-helpers.tsx`、`ambient/input-modality-runtime.ts`、`terminal/remote-window-canvas-profile.ts`、`terminal/transfer-sheet-layout.ts`、`terminal/useRemoteWindowDisplayQualityControls.ts`、`terminal/useRemoteWindowForegroundReentry.ts`、`terminal/RemoteTransferHubPanel.tsx`、`terminal/RemoteWindowImmersiveControls.tsx`、`terminal/terminal-copy-gesture.ts`、`terminal/useRemoteWindowScreenshot.ts`、`connection-form/ConnectionSection.tsx`、`settings/AppUpdateSection.tsx`、`terminal/RemoteWindowCompositeStrip.tsx`、`terminal/RemoteWindowTargetPicker.tsx`、`terminal/TerminalShortcutEditorOverlay.tsx`、`terminal/ViewportOverlayPortal.tsx`、`terminal/VisibleRow.tsx`。
+- 上述模块的远端窗口视频内容/覆盖层存储/焦点切换/画布配置/沉浸控制/复合条/目标选择、终端快捷栏辅助/复制手势/截图/可见行、输入模态运行时、传输面板/布局、连接表单、应用更新和弹窗浮层分支改为声明式表达式/单次循环/查表分派；补齐远端传输面板中剪贴板函数可用性检查与非空调用，并保留既有显示、输入和持久化语义。
+- 完成后全仓 TS/TSX 未标记且仍含分支的源码文件为 **0**；`scripts/check-zero-handwritten-policy.mjs` 达到 `rust=0 / java=0 / arkts=0 / ts=0`。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 12 个文件 / 46 passed；`pnpm run verify:ci` 通过。

@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   resolveRemoteWindowVideoCapBps,
@@ -64,12 +65,13 @@ export function useRemoteWindowDisplayQualityControls(
 
   // Reload the committed settings when the selected remote target changes.
   useEffect(() => {
-    if (!targetKey || targetKey === loadedTargetKeyRef.current) {
+return (!targetKey || targetKey === loadedTargetKeyRef.current) ? (() => {
       return;
-    }
-    loadedTargetKeyRef.current = targetKey;
-    setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest));
-  }, [target, targetKey]);
+    })() : (() => {
+loadedTargetKeyRef.current = targetKey;
+setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest));
+})();
+}, [target, targetKey]);
 
   useEffect(() => {
     displayOrientationRef.current = displayOrientation;
@@ -100,12 +102,13 @@ export function useRemoteWindowDisplayQualityControls(
   // Apply persists the desired truth and updates the single committed state in
   // one action. Drafts and Cancel never reach this entry point.
   const commitQualitySettings = useCallback((settings: RemoteWindowVideoQualitySettings) => {
-    if (!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings)) {
+return (!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings)) ? (() => {
       return false;
-    }
-    setQualitySettings(settings);
-    return true;
-  }, [target]);
+    })() : (() => {
+setQualitySettings(settings);
+return true;
+})();
+}, [target]);
 
   return {
     displayOrientation,

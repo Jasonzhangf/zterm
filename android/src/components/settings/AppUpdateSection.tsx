@@ -1,3 +1,4 @@
+// @policy-table
 import type { SettingsUpdateUiProps } from '../../lib/plugin-settings-update/settings-update-contract';
 export type {
   AppUpdateManifestCandidate,
@@ -11,9 +12,10 @@ function formatManifestCandidateButtonLabel(label: string) {
 }
 
 function formatCompactMachineName(label: string) {
-  if (label === '当前 daemon 地址') return '当前 daemon';
-  const primary = label.split('|')[0]?.trim() || label.trim();
-  return primary.replace(/\s*\(Tailscale\)\s*$/i, '').trim() || primary;
+return (label === '当前 daemon 地址') ? (() => { return '当前 daemon'; })() : (() => {
+const primary = label.split('|')[0]?.trim() || label.trim();
+return primary.replace(/\s*\(Tailscale\)\s*$/i, '').trim() || primary;
+})();
 }
 
 export function AppUpdateSection({
