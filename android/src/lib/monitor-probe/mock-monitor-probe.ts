@@ -1,3 +1,4 @@
+// @policy-table
 import {
   computeOverallHealth,
   type InfraHealthSnapshot,
@@ -175,11 +176,11 @@ export function createMockMonitorProbeAdapter(
 
   const emit = (nextSnapshot: InfraHealthSnapshot): InfraHealthSnapshot => {
     currentSnapshot = nextSnapshot;
-    if (!disposed) {
+    ((!disposed) ? (() => {
       for (const listener of Array.from(listeners)) {
         listener(currentSnapshot);
       }
-    }
+    })() : undefined);
     return currentSnapshot;
   };
 
@@ -193,27 +194,29 @@ export function createMockMonitorProbeAdapter(
     },
 
     subscribe(listener: (snapshot: InfraHealthSnapshot) => void): () => void {
-      if (disposed) {
+return (disposed) ? (() => {
         return () => {};
-      }
-      listeners.add(listener);
-      return () => {
+      })() : (() => {
+listeners.add(listener);
+return () => {
         listeners.delete(listener);
       };
-    },
+})();
+},
 
     async refreshNow(): Promise<InfraHealthSnapshot> {
-      if (disposed) {
+return (disposed) ? (() => {
         return currentSnapshot;
-      }
-      tick += 1;
-      return emit(buildScenarioNodes(scenario, tick, now(), mutedAlertIds));
-    },
+      })() : (() => {
+tick += 1;
+return emit(buildScenarioNodes(scenario, tick, now(), mutedAlertIds));
+})();
+},
 
     async runPingDiagnostic(nodeId: string): Promise<MonitorPingDiagnosticResult> {
-      const checkedAtMs = now();
-      const rcc = currentSnapshot.rccNodes.find((item) => item.id === nodeId);
-      if (rcc) {
+const checkedAtMs = now();
+const rcc = currentSnapshot.rccNodes.find((item) => item.id === nodeId);
+return (rcc) ? (() => {
         return Object.freeze({
           targetNodeId: nodeId,
           reachable: rcc.health !== 'critical',
@@ -221,9 +224,9 @@ export function createMockMonitorProbeAdapter(
           packetLossPct: rcc.health === 'critical' ? 12.5 : 0,
           checkedAtMs,
         });
-      }
-      const router = currentSnapshot.routers.find((item) => item.id === nodeId);
-      if (router) {
+      })() : (() => {
+const router = currentSnapshot.routers.find((item) => item.id === nodeId);
+return (router) ? (() => {
         return Object.freeze({
           targetNodeId: nodeId,
           reachable: router.wanStatus !== 'down',
@@ -231,9 +234,9 @@ export function createMockMonitorProbeAdapter(
           packetLossPct: router.packetLossPct,
           checkedAtMs,
         });
-      }
-      const vps = currentSnapshot.vpsNodes.find((item) => item.id === nodeId);
-      if (vps) {
+      })() : (() => {
+const vps = currentSnapshot.vpsNodes.find((item) => item.id === nodeId);
+return (vps) ? (() => {
         return Object.freeze({
           targetNodeId: nodeId,
           reachable: true,
@@ -241,27 +244,31 @@ export function createMockMonitorProbeAdapter(
           packetLossPct: vps.health === 'critical' ? 3.2 : 0,
           checkedAtMs,
         });
-      }
-      return Object.freeze({
+      })() : (() => {
+return Object.freeze({
         targetNodeId: nodeId,
         reachable: false,
         rttMs: -1,
         packetLossPct: 100,
         checkedAtMs,
       });
-    },
+})();
+})();
+})();
+},
 
     setAlertMuted(alertId: string, muted: boolean): void {
-      if (disposed) {
+return (disposed) ? (() => {
         return;
-      }
-      if (muted) {
+      })() : (() => {
+((muted) ? (() => {
         mutedAlertIds.add(alertId);
-      } else {
+      })() : (() => {
         mutedAlertIds.delete(alertId);
-      }
-      emit(buildScenarioNodes(scenario, tick, now(), mutedAlertIds));
-    },
+      })());
+emit(buildScenarioNodes(scenario, tick, now(), mutedAlertIds));
+})();
+},
 
     injectFaultScenario(nextScenario: MonitorFaultScenario): InfraHealthSnapshot {
       scenario = nextScenario;

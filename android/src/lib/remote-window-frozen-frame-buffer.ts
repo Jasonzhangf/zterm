@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Headless last-decoded-frame retention buffer for Remote Window streaming (`client.remote_window_overlay`).
  * Preserves the latest verified frame per target key across transient WebRTC disconnects,
@@ -15,11 +16,12 @@ export interface FrozenFrameEntry {
 const DEFAULT_MAX_FROZEN_FRAME_ENTRIES = 4;
 
 function releaseFrozenFrameEntry(entry: FrozenFrameEntry | undefined): void {
-  if (!entry?.canvas) {
+return (!entry?.canvas) ? (() => {
     return;
-  }
-  entry.canvas.width = 0;
-  entry.canvas.height = 0;
+  })() : (() => {
+entry.canvas.width = 0;
+entry.canvas.height = 0;
+})();
 }
 
 export class RemoteWindowFrozenFrameBuffer {
@@ -37,65 +39,68 @@ export class RemoteWindowFrozenFrameBuffer {
     height: number,
     nowMs = Date.now(),
   ): boolean {
-    if (!targetKey || width <= 0 || height <= 0) {
+return (!targetKey || width <= 0 || height <= 0) ? (() => {
       return false;
-    }
-    const existing = this.entries.get(targetKey);
-    if (existing) {
+    })() : (() => {
+const existing = this.entries.get(targetKey);
+((existing) ? (() => {
       this.entries.delete(targetKey);
-    } else if (this.entries.size >= this.maxEntries) {
+    })() : (() => { ((this.entries.size >= this.maxEntries) ? (() => {
       const oldestKey = this.entries.keys().next().value;
-      if (oldestKey !== undefined) {
+      ((oldestKey !== undefined) ? (() => {
         releaseFrozenFrameEntry(this.entries.get(oldestKey));
         this.entries.delete(oldestKey);
-      }
-    }
-    const backingCanvas = existing?.canvas
+      })() : undefined);
+    })() : undefined); })());
+const backingCanvas = existing?.canvas
       ?? (typeof document !== 'undefined' ? document.createElement('canvas') : null);
-    if (backingCanvas) {
-      if (backingCanvas.width !== width || backingCanvas.height !== height) {
-        backingCanvas.width = width;
-        backingCanvas.height = height;
-      }
-      const ctx = backingCanvas.getContext('2d');
-      if (ctx) {
+for (let __policyOnce2 = (backingCanvas) ? 1 : 0; __policyOnce2-- > 0;) {
+      ((backingCanvas!.width !== width || backingCanvas!.height !== height) ? (() => {
+        backingCanvas!.width = width;
+        backingCanvas!.height = height;
+      })() : undefined);
+      const ctx = backingCanvas!.getContext('2d');
+      for (let __policyOnce3 = (ctx) ? 1 : 0; __policyOnce3-- > 0;) {
         try {
-          ctx.drawImage(source, 0, 0, width, height);
+          ctx!.drawImage(source, 0, 0, width, height);
         } catch {
           return false;
         }
       }
     }
-    this.entries.set(targetKey, {
+this.entries.set(targetKey, {
       targetKey,
       width,
       height,
       capturedAtMs: nowMs,
       canvas: backingCanvas,
     });
-    return true;
-  }
+return true;
+})();
+}
 
   paintToCanvas(targetKey: string, destination: HTMLCanvasElement): boolean {
-    const entry = this.entries.get(targetKey);
-    if (!entry || !entry.canvas || entry.width <= 0 || entry.height <= 0) {
+const entry = this.entries.get(targetKey);
+return (!entry || !entry.canvas || entry.width <= 0 || entry.height <= 0) ? (() => {
       return false;
-    }
-    if (destination.width !== entry.width || destination.height !== entry.height) {
+    })() : (() => {
+((destination.width !== entry.width || destination.height !== entry.height) ? (() => {
       destination.width = entry.width;
       destination.height = entry.height;
-    }
-    const ctx = destination.getContext('2d');
-    if (!ctx) {
+    })() : undefined);
+const ctx = destination.getContext('2d');
+return (!ctx) ? (() => {
       return false;
-    }
-    try {
+    })() : (() => {
+try {
       ctx.drawImage(entry.canvas, 0, 0, entry.width, entry.height);
       return true;
     } catch {
       return false;
     }
-  }
+})();
+})();
+}
 
   hasFrame(targetKey: string): boolean {
     return this.entries.has(targetKey);

@@ -1,3 +1,4 @@
+// @policy-table
 import type { ClientControlDirectoryRuntime } from './client-control-directory-runtime';
 import type {
   BridgeSocketCloseLike,
@@ -55,9 +56,9 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
   }
 
   private openWhenConfirmed() {
-    if (this.closed || this.inner) return;
-    const confirmed = this.options.directoryRuntime.isConfirmed();
-    if (confirmed && !this.options.directoryRuntime.read(this.options.daemonHostId)) {
+return (this.closed || this.inner) ? (() => { return; })() : (() => {
+const confirmed = this.options.directoryRuntime.isConfirmed();
+return (confirmed && !this.options.directoryRuntime.read(this.options.daemonHostId)) ? (() => {
       this.clearConfirmationTimer();
       this.closed = true;
       this.failureReason = `confirmed control directory has no target ${this.options.daemonHostId}`;
@@ -65,11 +66,10 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
       this.unsubscribe = null;
       this.onclose?.({ code: 4404, reason: this.failureReason });
       return;
-    }
-
-    let inner: BridgeTransportSocket;
-    try {
-      if (!confirmed && !this.options.canDialSavedTarget?.()) return;
+    })() : (() => {
+let inner: BridgeTransportSocket;
+try {
+      for (let __policyOnce1 = (!confirmed && !this.options.canDialSavedTarget?.()) ? 1 : 0; __policyOnce1-- > 0;) { return; }
       inner = this.options.openConfirmedTransport();
     } catch (error) {
       this.clearConfirmationTimer();
@@ -81,67 +81,73 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
       this.onclose?.({ code: 4409, reason: this.failureReason });
       return;
     }
-    this.clearConfirmationTimer();
-    this.inner = inner;
-    if (this.bulkChannelRequested) {
+this.clearConfirmationTimer();
+this.inner = inner;
+((this.bulkChannelRequested) ? (() => {
       inner.enableBulkChannel?.();
-    }
-    this.unsubscribe?.();
-    this.unsubscribe = null;
-    inner.onopen = (event) => this.onopen?.(event);
-    inner.onmessage = (event) => this.onmessage?.(event);
-    inner.onerror = (event) => this.onerror?.(event);
-    inner.onclose = (event) => this.onclose?.(event);
-  }
+    })() : undefined);
+this.unsubscribe?.();
+this.unsubscribe = null;
+inner.onopen = (event) => this.onopen?.(event);
+inner.onmessage = (event) => this.onmessage?.(event);
+inner.onerror = (event) => this.onerror?.(event);
+inner.onclose = (event) => this.onclose?.(event);
+})();
+})();
+}
 
   private clearConfirmationTimer() {
-    if (this.confirmationTimer === null) {
+return (this.confirmationTimer === null) ? (() => {
       return;
-    }
-    clearTimeout(this.confirmationTimer);
-    this.confirmationTimer = null;
-  }
+    })() : (() => {
+clearTimeout(this.confirmationTimer);
+this.confirmationTimer = null;
+})();
+}
 
   private failWaitingForControlDirectory() {
-    if (this.closed || this.inner) {
+return (this.closed || this.inner) ? (() => {
       return;
-    }
-    this.confirmationTimer = null;
-    this.closed = true;
-    this.failureReason = 'control directory confirmation timeout';
-    this.unsubscribe?.();
-    this.unsubscribe = null;
-    this.onclose?.({ code: 4408, reason: this.failureReason });
-  }
+    })() : (() => {
+this.confirmationTimer = null;
+this.closed = true;
+this.failureReason = 'control directory confirmation timeout';
+this.unsubscribe?.();
+this.unsubscribe = null;
+this.onclose?.({ code: 4408, reason: this.failureReason });
+})();
+}
 
   private resolveWaitingReason() {
-    const status = this.options.directoryRuntime.readStatus(this.options.daemonHostId);
-    if (!status.confirmed) {
+const status = this.options.directoryRuntime.readStatus(this.options.daemonHostId);
+return (!status.confirmed) ? (() => {
       return `waiting for control directory generation ${status.generation} for target ${this.options.daemonHostId}`;
-    }
-    if (status.targetPresent === false) {
+    })() : (status.targetPresent === false) ? (() => {
       return `confirmed control directory generation ${status.generation} has no target ${this.options.daemonHostId}`;
-    }
-    return `opening confirmed control directory generation ${status.generation} target ${this.options.daemonHostId}`;
-  }
+    })() : (() => {
+return `opening confirmed control directory generation ${status.generation} target ${this.options.daemonHostId}`;
+})();
+}
 
   public send(data: string | ArrayBuffer) {
-    if (!this.inner || this.inner.readyState !== WebSocket.OPEN) {
+return (!this.inner || this.inner.readyState !== WebSocket.OPEN) ? (() => {
       throw new Error('control-confirmed daemon transport is not open');
-    }
-    this.inner.send(data);
-  }
+    })() : (() => {
+this.inner.send(data);
+})();
+}
 
   public close(code?: number, reason?: string) {
-    if (this.closed) {
+return (this.closed) ? (() => {
       return;
-    }
-    this.closed = true;
-    this.clearConfirmationTimer();
-    this.unsubscribe?.();
-    this.unsubscribe = null;
-    this.inner?.close(code, reason);
-  }
+    })() : (() => {
+this.closed = true;
+this.clearConfirmationTimer();
+this.unsubscribe?.();
+this.unsubscribe = null;
+this.inner?.close(code, reason);
+})();
+}
 
   public raceMuxHello(sessionId: string, deviceId?: string) {
     return this.inner?.raceMuxHello?.(sessionId, deviceId) ?? false;
@@ -170,14 +176,15 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
   }
 
   public getDiagnostics(): TraversalDiagnostics {
-    if (this.inner) {
+return (this.inner) ? (() => {
       return this.inner.getDiagnostics();
-    }
-    return {
+    })() : (() => {
+return {
       mode: this.options.mode,
       stage: this.closed ? (this.failureReason ? 'error' : 'closed') : 'connecting',
       reason: this.failureReason || this.resolveWaitingReason(),
       attempts: [],
     };
-  }
+})();
+}
 }

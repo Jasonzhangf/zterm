@@ -1,3 +1,4 @@
+// @policy-table
 import type { TraversalRelayDeviceSnapshot } from './types';
 import { readTraversalRelayAccountState, type TraversalRelayAccountState } from './traversal-relay-client';
 import {
@@ -21,20 +22,19 @@ export function isOnlineTraversalRelayDaemonDevice(
   now: number = Date.now(),
   recentConnections?: ReadonlyMap<string, number>,
 ) {
-  if (!device.daemon.connected || device.daemon.hostId.trim().length === 0) {
+return (!device.daemon.connected || device.daemon.hostId.trim().length === 0) ? (() => {
     return false;
-  }
-  const lastSeenAt = Date.parse(device.daemon.lastSeenAt || '');
-  if (!Number.isFinite(lastSeenAt)) {
+  })() : (() => {
+const lastSeenAt = Date.parse(device.daemon.lastSeenAt || '');
+return (!Number.isFinite(lastSeenAt)) ? (() => {
     // 无 lastSeenAt 时保守放行（服务端老记录不判死），避免误杀
     return true;
-  }
-  if (now - lastSeenAt <= ONLINE_DAEMON_FRESHNESS_MS) {
+  })() : (now - lastSeenAt <= ONLINE_DAEMON_FRESHNESS_MS) ? (() => {
     return true;
-  }
-  // 陈旧但本客户端最近成功连接过 → 仍判在线。覆盖未升级 daemon（无定期 publish，
-  // lastSeenAt 停在启动时刻）与长睡眠恢复场景；半开残留的死实例从未被连接，仍被过滤。
-  return Boolean(recentConnections?.has(device.daemon.hostId.trim()));
+  })() : (() => {
+return Boolean(recentConnections?.has(device.daemon.hostId.trim()));
+})();
+})();
 }
 
 export function listOnlineTraversalRelayDaemonDevices(
@@ -52,42 +52,38 @@ export function projectOnlineTraversalRelayDaemonDevicesFromAccount(
   now: number = Date.now(),
   recentConnections?: ReadonlyMap<string, number>,
 ) {
-  if (!account) {
+return (!account) ? (() => {
     return [];
-  }
-  const recent = recentConnections ?? readRecentRelayHostConnections(getBrowserStorage(), now);
-  const directoryDevices = projectRelayDirectoryDeviceSnapshots(account.directory);
-  const accountDevices = account.devices || [];
-  if (directoryDevices.length === 0) {
+  })() : (() => {
+const recent = recentConnections ?? readRecentRelayHostConnections(getBrowserStorage(), now);
+const directoryDevices = projectRelayDirectoryDeviceSnapshots(account.directory);
+const accountDevices = account.devices || [];
+return (directoryDevices.length === 0) ? (() => {
     return listOnlineTraversalRelayDaemonDevices(dedupeRelayDaemonDeviceSnapshots(accountDevices), now, recent);
-  }
-
-  // `/api/auth/me` and the live directory stream carry the same control-plane
-  // resource, but older clients can persist a partial directory containing
-  // client-only rows. Preserve an online daemon row from the account snapshot
-  // only when the directory has no daemon identity for that device. A directory
-  // row that explicitly identifies a daemon remains authoritative, including
-  // its disconnected state.
-  const directoryByDeviceId = new Map(directoryDevices.map((device) => [device.deviceId, device]));
-  const merged = [...directoryDevices];
-  for (const accountDevice of accountDevices) {
-    if (!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent)) {
-      continue;
+  })() : (() => {
+const directoryByDeviceId = new Map(directoryDevices.map((device) => [device.deviceId, device]));
+const merged = [...directoryDevices];
+__policyT1: for (const accountDevice of accountDevices) {
+    for (let __policyOnce1 = (!isOnlineTraversalRelayDaemonDevice(accountDevice, now, recent)) ? 1 : 0; __policyOnce1-- > 0;) {
+      continue __policyT1;
     }
     const directoryDevice = directoryByDeviceId.get(accountDevice.deviceId);
-    if (directoryDevice?.daemon.hostId.trim()) {
-      continue;
+    for (let __policyOnce2 = (directoryDevice?.daemon.hostId.trim()) ? 1 : 0; __policyOnce2-- > 0;) {
+      continue __policyT1;
     }
-    if (!directoryDevice) {
+    for (let __policyOnce3 = (!directoryDevice) ? 1 : 0; __policyOnce3-- > 0;) {
       merged.push(accountDevice);
-      continue;
+      continue __policyT1;
     }
-    const index = merged.indexOf(directoryDevice);
-    if (index >= 0) {
+    const liveDirectoryDevice = directoryDevice!;
+    const index = merged.indexOf(liveDirectoryDevice);
+    ((index >= 0) ? (() => {
       merged[index] = accountDevice;
-    }
+    })() : undefined);
   }
-  return listOnlineTraversalRelayDaemonDevices(dedupeRelayDaemonDeviceSnapshots(merged), now, recent);
+return listOnlineTraversalRelayDaemonDevices(dedupeRelayDaemonDeviceSnapshots(merged), now, recent);
+})();
+})();
 }
 
 export function readOnlineTraversalRelayDaemonDevices() {

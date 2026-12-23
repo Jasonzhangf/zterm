@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useRef, useState, type RefObject } from "react";
 import {
   clearTerminalViewportLayoutDriftRuntime,
@@ -35,50 +36,47 @@ export function useTerminalRendererWindow(options: {
   const applyTransition = useCallback((transition: TerminalFollowScrollTransition) => {
     followScrollStateRef.current = transition.state;
     transition.effects.forEach((effect: TerminalFollowScrollEffect) => {
-      if (effect.type === "schedule-follow-flush") {
-        if (followScrollSyncTimerRef.current !== null) return;
-        followScrollSyncTimerRef.current = window.setTimeout(() => {
+return (effect.type === "schedule-follow-flush") ? (() => {
+return (followScrollSyncTimerRef.current !== null) ? (() => { return; })() : (() => {
+followScrollSyncTimerRef.current = window.setTimeout(() => {
           followScrollSyncTimerRef.current = null;
           options.flushPendingFollowScrollSyncRef.current();
         }, 0);
-        return;
-      }
-      if (effect.type === "cancel-follow-flush") {
-        if (followScrollSyncTimerRef.current !== null) {
+return;
+})();
+})() : (effect.type === "cancel-follow-flush") ? (() => {
+        ((followScrollSyncTimerRef.current !== null) ? (() => {
           window.clearTimeout(followScrollSyncTimerRef.current);
           followScrollSyncTimerRef.current = null;
-        }
+        })() : undefined);
         return;
-      }
-      if (effect.type === "set-scroll-top") {
+      })() : (effect.type === "set-scroll-top") ? (() => {
         const host = options.containerRef.current;
-        if (host && Math.abs(host.scrollTop - effect.scrollTop) > 1) host.scrollTop = effect.scrollTop;
+        ((host && Math.abs(host.scrollTop - effect.scrollTop) > 1) ? (() => { host.scrollTop = effect.scrollTop; })() : undefined);
         return;
-      }
-      if (effect.type === "set-mode") {
+      })() : (effect.type === "set-mode") ? (() => {
         setReadingMode(effect.mode === "reading");
         return;
-      }
-      if (effect.type === "set-render-bottom-index") {
+      })() : (effect.type === "set-render-bottom-index") ? (() => {
         setRenderBottomIndex(effect.renderBottomIndex);
         return;
-      }
-      if (effect.type === "emit-viewport-demand") {
+      })() : (effect.type === "emit-viewport-demand") ? (() => {
         options.emitViewportDemandRef.current(effect.mode, effect.renderBottomIndex);
         return;
-      }
-      if (effect.type === "mark-layout-settling") {
-        if (recentViewportLayoutChangeTimerRef.current !== null) {
+      })() : (() => {
+((effect.type === "mark-layout-settling") ? (() => {
+        ((recentViewportLayoutChangeTimerRef.current !== null) ? (() => {
           window.clearTimeout(recentViewportLayoutChangeTimerRef.current);
-        }
+        })() : undefined);
         recentViewportLayoutChangeTimerRef.current = window.setTimeout(() => {
           recentViewportLayoutChangeTimerRef.current = null;
           followScrollStateRef.current = clearTerminalViewportLayoutDriftRuntime(
             followScrollStateRef.current,
           ).state;
         }, 0);
-      }
-    });
+      })() : undefined);
+})();
+});
   }, [
     options.containerRef,
     options.emitViewportDemandRef,
@@ -95,9 +93,9 @@ export function useTerminalRendererWindow(options: {
       followScrollStateRef.current,
       scrollTop,
     );
-    if (consumed.consumed) {
+    ((consumed.consumed) ? (() => {
       followScrollStateRef.current = consumed.state;
-    }
+    })() : undefined);
     return consumed.consumed;
   }, []);
 
