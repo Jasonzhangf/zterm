@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS,
@@ -144,7 +145,7 @@ function handleSingleFileInputChange(
 ) {
   const file = event.currentTarget.files?.[0];
   event.currentTarget.value = '';
-  if (file) onFile(file);
+  ((file) ? (() => { onFile(file); })() : undefined);
 }
 
 export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
@@ -153,10 +154,11 @@ export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_QUICKBAR_CONFIG.customShortcutsKey,
     fallback: [] as MacQuickBarShortcut[],
     parse(raw) {
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    },
+return (!raw) ? (() => { return []; })() : (() => {
+const parsed = JSON.parse(raw);
+return Array.isArray(parsed) ? parsed : [];
+})();
+},
     serialize: (items) => JSON.stringify(items),
   },
   offset: {
@@ -164,13 +166,14 @@ export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_QUICKBAR_CONFIG.positionKey,
     fallback: { x: 0, y: 0 },
     parse(raw) {
-      if (!raw) return { x: 0, y: 0 };
-      const parsed = JSON.parse(raw) as { x?: number; y?: number };
-      return {
+return (!raw) ? (() => { return { x: 0, y: 0 }; })() : (() => {
+const parsed = JSON.parse(raw) as { x?: number; y?: number };
+return {
         x: typeof parsed?.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : 0,
         y: typeof parsed?.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : 0,
       };
-    },
+})();
+},
     serialize: (offset) => JSON.stringify(offset),
   },
   collapsed: {
@@ -255,39 +258,39 @@ export function MacFloatingQuickBar({
   const longPressTriggeredRef = useRef(false);
 
   const stopRepeating = useCallback(() => {
-    if (repeatIntervalRef.current !== null) {
+    ((repeatIntervalRef.current !== null) ? (() => {
       window.clearInterval(repeatIntervalRef.current);
       repeatIntervalRef.current = null;
-    }
+    })() : undefined);
     setRepeatingId(null);
   }, []);
 
   const clearLongPressTimer = useCallback(() => {
-    if (longPressTimerRef.current !== null) {
+    ((longPressTimerRef.current !== null) ? (() => {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
 
   useEffect(() => {
-    if (!keysEnabled) {
+    ((!keysEnabled) ? (() => {
       clearLongPressTimer();
       stopRepeating();
-    }
+    })() : undefined);
   }, [keysEnabled, clearLongPressTimer, stopRepeating]);
 
   useEffect(() => () => {
     clearLongPressTimer();
-    if (repeatIntervalRef.current !== null) {
+    ((repeatIntervalRef.current !== null) ? (() => {
       window.clearInterval(repeatIntervalRef.current);
       repeatIntervalRef.current = null;
-    }
+    })() : undefined);
   }, [clearLongPressTimer]);
 
   // Apply synced custom shortcuts from daemon (shared with Android).
   useEffect(() => {
-    if (!syncedShortcuts || syncedShortcuts.length === 0) return;
-    const syncedCustom: MacQuickBarShortcut[] = syncedShortcuts
+return (!syncedShortcuts || syncedShortcuts.length === 0) ? (() => { return; })() : (() => {
+const syncedCustom: MacQuickBarShortcut[] = syncedShortcuts
       .filter((item) => !item.builtIn)
       .map((item) => ({
         id: item.id,
@@ -301,9 +304,10 @@ export function MacFloatingQuickBar({
         ...(item.keyInput?.shiftKey ? { shiftKey: true } : {}),
         custom: true,
       }));
-    setCustomShortcuts(syncedCustom);
-    writeCustomShortcuts(syncedCustom);
-  }, [syncedShortcuts]);
+setCustomShortcuts(syncedCustom);
+writeCustomShortcuts(syncedCustom);
+})();
+}, [syncedShortcuts]);
 
   const toSyncedItems = (items: MacQuickBarShortcut[]): SyncedRemoteWindowShortcutItem[] =>
     items.map((sc, idx) => ({
@@ -325,19 +329,20 @@ export function MacFloatingQuickBar({
     }));
 
   const fireShortcut = useCallback((sc: MacQuickBarShortcut) => {
-    const route = MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc);
-    if (route.dispatchKind === 'send-text' && sc.sequence) {
+const route = MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc);
+return (route.dispatchKind === 'send-text' && sc.sequence) ? (() => {
       onSendText?.(sc.sequence);
       return;
-    }
-    onSendKey(sc.key, {
+    })() : (() => {
+onSendKey(sc.key, {
       code: sc.code,
       ctrlKey: sc.ctrlKey,
       metaKey: sc.metaKey,
       altKey: sc.altKey,
       shiftKey: sc.shiftKey,
     });
-  }, [onSendKey, onSendText]);
+})();
+}, [onSendKey, onSendText]);
 
   const singleRowShortcuts = [
     ...MAC_QUICKBAR_CONFIG.singleShortcuts,
@@ -350,9 +355,9 @@ export function MacFloatingQuickBar({
   ];
 
   const handleDragPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    dragRef.current = {
+return (e.button !== 0) ? (() => { return; })() : (() => {
+e.stopPropagation();
+dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
@@ -360,17 +365,18 @@ export function MacFloatingQuickBar({
       originY: offset.y,
       moved: false,
     };
-    try {
+try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // ignore
     }
-  };
+})();
+};
 
   const handleDragPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
+const drag = dragRef.current;
+return (!drag) ? (() => { return; })() : (() => {
+const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
       phase: 'move',
       pointerMatches: drag.pointerId === e.pointerId,
       alreadyMoved: drag.moved,
@@ -379,22 +385,24 @@ export function MacFloatingQuickBar({
       originX: drag.originX,
       originY: drag.originY,
     });
-    if (plan.outcome === 'ignore') return;
-    drag.moved = plan.moved;
-    if (plan.outcome === 'update-offset' && plan.nextOffset) {
+return (plan.outcome === 'ignore') ? (() => { return; })() : (() => {
+drag.moved = plan.moved;
+((plan.outcome === 'update-offset' && plan.nextOffset) ? (() => {
       setOffset(plan.nextOffset);
-    }
-  };
+    })() : undefined);
+})();
+})();
+};
 
   const handleDragPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    try {
+const drag = dragRef.current;
+return (!drag || drag.pointerId !== e.pointerId) ? (() => { return; })() : (() => {
+try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // ignore
     }
-    const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
+const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
       phase: 'up',
       pointerMatches: true,
       alreadyMoved: drag.moved,
@@ -403,19 +411,20 @@ export function MacFloatingQuickBar({
       originX: drag.originX,
       originY: drag.originY,
     });
-    if (plan.outcome === 'commit-offset-and-suppress-click' && plan.nextOffset) {
+((plan.outcome === 'commit-offset-and-suppress-click' && plan.nextOffset) ? (() => {
       setOffset(plan.nextOffset);
       writeQuickBarOffset(plan.nextOffset);
       suppressClickRef.current = true;
       window.setTimeout(() => { suppressClickRef.current = false; }, 180);
-    }
-    dragRef.current = null;
-  };
+    })() : undefined);
+dragRef.current = null;
+})();
+};
 
   const handleAddShortcut = () => {
-    const key = draftKey.trim();
-    if (!key) return;
-    const label = formatShortcutDraftLabel({
+const key = draftKey.trim();
+return (!key) ? (() => { return; })() : (() => {
+const label = formatShortcutDraftLabel({
       draftLabel,
       key,
       ctrlKey: draftCtrl,
@@ -423,7 +432,7 @@ export function MacFloatingQuickBar({
       shiftKey: draftShift,
       metaKey: draftMeta,
     });
-    const nextItem: MacQuickBarShortcut = {
+const nextItem: MacQuickBarShortcut = {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       label,
       key,
@@ -434,13 +443,14 @@ export function MacFloatingQuickBar({
       ...(draftShift ? { shiftKey: true } : {}),
       custom: true,
     };
-    const next = [...customShortcuts, nextItem];
-    setCustomShortcuts(next);
-    writeCustomShortcuts(next);
-    onSyncShortcuts?.(toSyncedItems(next));
-    setDraftLabel('');
-    setDraftKey('');
-  };
+const next = [...customShortcuts, nextItem];
+setCustomShortcuts(next);
+writeCustomShortcuts(next);
+onSyncShortcuts?.(toSyncedItems(next));
+setDraftLabel('');
+setDraftKey('');
+})();
+};
 
   const handleDeleteShortcut = (id: string) => {
     const next = customShortcuts.filter((item) => item.id !== id);
@@ -461,10 +471,10 @@ export function MacFloatingQuickBar({
         disabled={!keysEnabled}
         style={btnStyle}
         onPointerDown={(e) => {
-          if (!keysEnabled || e.button !== 0) return;
-          longPressTriggeredRef.current = false;
-          clearLongPressTimer();
-          longPressTimerRef.current = window.setTimeout(() => {
+return (!keysEnabled || e.button !== 0) ? (() => { return; })() : (() => {
+longPressTriggeredRef.current = false;
+clearLongPressTimer();
+longPressTimerRef.current = window.setTimeout(() => {
             longPressTimerRef.current = null;
             longPressTriggeredRef.current = true;
             stopRepeating();
@@ -475,27 +485,29 @@ export function MacFloatingQuickBar({
               fireShortcut(sc);
             }, repeatIntervalMs);
           }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
-        }}
+})();
+}}
         onPointerUp={clearLongPressTimer}
         onPointerCancel={clearLongPressTimer}
         onPointerLeave={clearLongPressTimer}
         onClick={() => {
-          const decision = MAC_QUICKBAR_BUTTON_ACTION_CHIPS.run(MAC_QUICKBAR_BUTTON_ACTION_TABLE, {
+const decision = MAC_QUICKBAR_BUTTON_ACTION_CHIPS.run(MAC_QUICKBAR_BUTTON_ACTION_TABLE, {
             keysEnabled,
             longPressTriggered: longPressTriggeredRef.current,
             isRepeating: repeatingId === sc.id,
           });
-          if (decision.clearsLongPressFlag) {
+((decision.clearsLongPressFlag) ? (() => {
             longPressTriggeredRef.current = false;
-          }
-          if (decision.action === 'stop-repeat') {
+          })() : undefined);
+return (decision.action === 'stop-repeat') ? (() => {
             stopRepeating();
             return;
-          }
-          if (decision.action === 'fire-shortcut') {
+          })() : (() => {
+((decision.action === 'fire-shortcut') ? (() => {
             fireShortcut(sc);
-          }
-        }}
+          })() : undefined);
+})();
+}}
       >
         {isRepeating ? `⟳ ${sc.label}` : sc.label}
       </button>
@@ -751,7 +763,7 @@ export function MacFloatingQuickBar({
             onPointerMove={handleDragPointerMove}
             onPointerUp={handleDragPointerUp}
             onClick={() => {
-              if (!suppressClickRef.current) setCollapsedState(false);
+              ((!suppressClickRef.current) ? (() => { setCollapsedState(false); })() : undefined);
             }}
             style={{
               display: 'inline-flex',

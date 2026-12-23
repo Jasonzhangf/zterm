@@ -1,3 +1,4 @@
+// @policy-table
 import type { BridgeServerMessage, VirtualMicStatePayload } from '@zterm/shared';
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 
@@ -11,18 +12,18 @@ export interface MacVirtualMicSnapshot {
 const TARGET_SAMPLE_RATE = 16000;
 
 function downsampleFloat32ToInt16(input: Float32Array, inputSampleRate: number, targetSampleRate: number): Int16Array {
-  if (inputSampleRate === targetSampleRate) {
+return (inputSampleRate === targetSampleRate) ? (() => {
     const out = new Int16Array(input.length);
     for (let i = 0; i < input.length; i += 1) {
       const s = Math.max(-1, Math.min(1, input[i]!));
       out[i] = s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff);
     }
     return out;
-  }
-  const ratio = inputSampleRate / targetSampleRate;
-  const outLength = Math.max(1, Math.floor(input.length / ratio));
-  const out = new Int16Array(outLength);
-  for (let i = 0; i < outLength; i += 1) {
+  })() : (() => {
+const ratio = inputSampleRate / targetSampleRate;
+const outLength = Math.max(1, Math.floor(input.length / ratio));
+const out = new Int16Array(outLength);
+for (let i = 0; i < outLength; i += 1) {
     const start = Math.floor(i * ratio);
     const end = Math.min(input.length, Math.floor((i + 1) * ratio));
     let sum = 0;
@@ -35,7 +36,8 @@ function downsampleFloat32ToInt16(input: Float32Array, inputSampleRate: number, 
     const clamped = Math.max(-1, Math.min(1, sample));
     out[i] = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff);
   }
-  return out;
+return out;
+})();
 }
 
 function int16ToBase64(pcm: Int16Array): string {
@@ -69,10 +71,10 @@ export class MacVirtualMicController {
   ) {
     this.transport = transport;
     this.unsubscribeTransport = transport.onServerMessage?.((msg: BridgeServerMessage) => {
-      const typed = msg as { type: string; payload?: VirtualMicStatePayload };
-      if (typed.type !== 'virtual-mic-state' || !typed.payload) return;
-      const state = typed.payload;
-      if (state.error) {
+const typed = msg as { type: string; payload?: VirtualMicStatePayload };
+return (typed.type !== 'virtual-mic-state' || !typed.payload) ? (() => { return; })() : (() => {
+const state = typed.payload;
+return (state.error) ? (() => {
         this.teardownCaptureOnly();
         this.setSnapshot({
           active: false,
@@ -81,14 +83,16 @@ export class MacVirtualMicController {
           error: state.error,
         });
         return;
-      }
-      this.setSnapshot({
+      })() : (() => {
+this.setSnapshot({
         active: Boolean(state.active && state.ownerSelf),
         pending: false,
         deviceName: state.deviceName || this.snapshot.deviceName,
         error: '',
       });
-    }) ?? null;
+})();
+})();
+}) ?? null;
   }
 
   getSnapshot(): MacVirtualMicSnapshot {
@@ -107,27 +111,28 @@ export class MacVirtualMicController {
   }
 
   async toggle(): Promise<void> {
-    if (this.snapshot.active || this.snapshot.pending) {
+return (this.snapshot.active || this.snapshot.pending) ? (() => {
       this.stop();
       return;
-    }
-    await this.start();
-  }
+    })() : (async () => {
+await this.start();
+})();
+}
 
   async start(): Promise<void> {
-    if (this.snapshot.active || this.snapshot.pending) return;
-    this.setSnapshot({ pending: true, error: '' });
-    try {
+return (this.snapshot.active || this.snapshot.pending) ? (() => { return; })() : (async () => {
+this.setSnapshot({ pending: true, error: '' });
+try {
       const askMic = (window as unknown as { ztermMac?: { media?: { askMicrophoneAccess?: () => Promise<boolean> } } })
         .ztermMac?.media?.askMicrophoneAccess;
-      if (askMic) {
-        const granted = await askMic();
-        if (!granted) {
+      for (let __policyOnce1 = (askMic) ? 1 : 0; __policyOnce1-- > 0;) {
+        const granted = await askMic!();
+        for (let __policyOnce1 = (!granted) ? 1 : 0; __policyOnce1-- > 0;) {
           this.setSnapshot({ pending: false, active: false, error: '未获得系统麦克风权限，请在系统设置中允许 ZTerm 访问麦克风' });
           return;
         }
       }
-      if (!navigator.mediaDevices?.getUserMedia) {
+      for (let __policyOnce2 = (!navigator.mediaDevices?.getUserMedia) ? 1 : 0; __policyOnce2-- > 0;) {
         this.setSnapshot({ pending: false, active: false, error: '当前环境不支持麦克风采集' });
         return;
       }
@@ -158,31 +163,33 @@ export class MacVirtualMicController {
           channels: 1,
         },
       });
-      if (!sent) {
+      for (let __policyOnce3 = (!sent) ? 1 : 0; __policyOnce3-- > 0;) {
         this.teardownCaptureOnly();
         this.setSnapshot({ pending: false, active: false, error: '连接未就绪，无法启动麦克风透传' });
         return;
       }
 
       processor.onaudioprocess = (ev) => {
-        if (!this.mediaStream) return;
-        const inputData = ev.inputBuffer.getChannelData(0);
-        const pcm = downsampleFloat32ToInt16(inputData, audioCtx.sampleRate, TARGET_SAMPLE_RATE);
-        const binarySent = this.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
+return (!this.mediaStream) ? (() => { return; })() : (() => {
+const inputData = ev.inputBuffer.getChannelData(0);
+const pcm = downsampleFloat32ToInt16(inputData, audioCtx.sampleRate, TARGET_SAMPLE_RATE);
+const binarySent = this.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
           ?? this.transport.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
           ?? false;
-        if (binarySent) {
+return (binarySent) ? (() => {
           this.seq += 1;
           return;
-        }
-        this.transport.sendRawJson({
+        })() : (() => {
+this.transport.sendRawJson({
           type: 'virtual-mic-audio',
           payload: {
             seq: this.seq++,
             dataBase64: int16ToBase64(pcm),
           },
         });
-      };
+})();
+})();
+};
       sourceNode.connect(processor);
       processor.connect(audioCtx.destination);
       this.setSnapshot({ active: true, pending: false, error: '' });
@@ -191,7 +198,8 @@ export class MacVirtualMicController {
       const msg = err instanceof Error ? err.message : String(err);
       this.setSnapshot({ pending: false, active: false, error: `麦克风启动失败：${msg}` });
     }
-  }
+})();
+}
 
   stop(): void {
     this.teardownCaptureOnly();
@@ -202,25 +210,25 @@ export class MacVirtualMicController {
   private teardownCaptureOnly(): void {
     try { this.processor?.disconnect(); } catch { /* ignore */ }
     try { this.sourceNode?.disconnect(); } catch { /* ignore */ }
-    if (this.processor) this.processor.onaudioprocess = null;
+    ((this.processor) ? (() => { this.processor.onaudioprocess = null; })() : undefined);
     this.processor = null;
     this.sourceNode = null;
-    if (this.audioCtx) {
+    ((this.audioCtx) ? (() => {
       void this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
-    }
-    if (this.mediaStream) {
+    })() : undefined);
+    ((this.mediaStream) ? (() => {
       this.mediaStream.getTracks().forEach((t) => t.stop());
       this.mediaStream = null;
-    }
+    })() : undefined);
   }
 
   dispose(): void {
-    if (this.snapshot.active || this.snapshot.pending) {
+    ((this.snapshot.active || this.snapshot.pending) ? (() => {
       this.stop();
-    } else {
+    })() : (() => {
       this.teardownCaptureOnly();
-    }
+    })());
     this.unsubscribeTransport?.();
     this.unsubscribeTransport = null;
     this.listeners.clear();

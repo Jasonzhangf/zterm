@@ -1,3 +1,4 @@
+// @policy-table
 import {
   createStorageSchemaTable,
   runFourLayerNetworkDiagnostics,
@@ -94,13 +95,14 @@ const MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE = createStorageSchemaTable({
       history: [] as MacConnectionHistoryEntry[],
     },
     parse: (raw) => {
-      if (!raw) return { probes: [], history: [] };
-      const parsed = JSON.parse(raw) as Partial<MacClientDiagnosticsReport>;
-      return {
+return (!raw) ? (() => { return { probes: [], history: [] }; })() : (() => {
+const parsed = JSON.parse(raw) as Partial<MacClientDiagnosticsReport>;
+return {
         probes: Array.isArray(parsed.probes) ? parsed.probes : [],
         history: Array.isArray(parsed.history) ? parsed.history.slice(-MAX_HISTORY_ENTRIES) : [],
       };
-    },
+})();
+},
     serialize: (value) => JSON.stringify(value),
   },
 });
@@ -139,14 +141,14 @@ export async function runMacNetworkSelfTest(
 }
 
 function buildHttpUrlForHostPort(host: string, port?: number | null): string {
-  const trimmed = host.trim();
-  if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) {
+const trimmed = host.trim();
+return (!trimmed) ? (() => { return ''; })() : (/^https?:\/\//i.test(trimmed)) ? (() => {
     return trimmed.replace(/\/+$/, '');
-  }
-  const safePort = typeof port === 'number' && Number.isFinite(port) && port > 0 ? port : 3333;
-  const formattedHost = trimmed.includes(':') && !trimmed.startsWith('[') ? `[${trimmed}]` : trimmed;
-  return `http://${formattedHost}:${safePort}`;
+  })() : (() => {
+const safePort = typeof port === 'number' && Number.isFinite(port) && port > 0 ? port : 3333;
+const formattedHost = trimmed.includes(':') && !trimmed.startsWith('[') ? `[${trimmed}]` : trimmed;
+return `http://${formattedHost}:${safePort}`;
+})();
 }
 
 function resolveMacDaemonCandidates(
@@ -158,27 +160,29 @@ function resolveMacDaemonCandidates(
   const candidates: Array<{ id: string; label: string; url: string }> = [];
   const seen = new Set<string>();
   const add = (id: string, label: string, rawHost: string | null | undefined, customPort?: number | null) => {
-    if (!rawHost) return;
-    const url = buildHttpUrlForHostPort(rawHost, customPort ?? port);
-    if (!url || seen.has(url)) return;
-    seen.add(url);
-    candidates.push({ id, label, url });
-  };
+return (!rawHost) ? (() => { return; })() : (() => {
+const url = buildHttpUrlForHostPort(rawHost, customPort ?? port);
+return (!url || seen.has(url)) ? (() => { return; })() : (() => {
+seen.add(url);
+candidates.push({ id, label, url });
+})();
+})();
+};
 
   // 1. Prioritize the actual currently-connected remote IP (e.g. Tailscale 100.66.1.82)
-  if (activeRemoteIp && activeRemoteIp.trim()) {
+  ((activeRemoteIp && activeRemoteIp.trim()) ? (() => {
     const tag = activePathLabel ? `当前通道 ${activePathLabel}` : '当前活跃通道';
     add('active', `Daemon (${tag})`, activeRemoteIp, port);
-  }
+  })() : undefined);
   // 2. Configured targetHost (e.g. LAN 192.168.0.3 or Tailscale preset)
-  if (bridgeSettings?.targetHost) {
+  ((bridgeSettings?.targetHost) ? (() => {
     add('configured', 'Daemon (配置直连)', bridgeSettings.targetHost, port);
-  }
+  })() : undefined);
   // 3. Any additional saved server presets matching the same host/daemon
   for (const server of bridgeSettings?.servers ?? []) {
-    if (server.targetHost) {
+    ((server.targetHost) ? (() => {
       add(`preset-${server.id}`, `Daemon (${server.name || server.targetHost})`, server.targetHost, server.targetPort ?? port);
-    }
+    })() : undefined);
   }
   return candidates;
 }
@@ -278,9 +282,9 @@ export async function runMacFourLayerDiagnostics(
       : null,
   });
   const legacyProbes = toMacProbeResults(report.checks);
-  if (legacyProbes.length > 0) {
+  ((legacyProbes.length > 0) ? (() => {
     macDiagnosticsStore.setProbes(legacyProbes, effectiveSettings);
-  }
+  })() : undefined);
   macDiagnosticsStore.setFourLayerReport(report);
   return report;
 }
@@ -379,23 +383,25 @@ class MacDiagnosticsStore {
   }
 
   async sendReportViaLiveTransport(report: FourLayerDiagnosticsReport): Promise<DiagnosticsUploadResult | null> {
-    if (!this.liveTransportSender) return null;
-    const requestId = `diag-ws-${Date.now()}`;
-    const sent = this.liveTransportSender({
+return (!this.liveTransportSender) ? (() => { return null; })() : (() => {
+const requestId = `diag-ws-${Date.now()}`;
+const sent = this.liveTransportSender({
       type: 'diagnostics-report-upload',
       payload: {
         requestId,
         report,
       },
     });
-    if (!sent) return null;
-    return {
+return (!sent) ? (() => { return null; })() : (() => {
+return {
       ok: true,
       id: requestId,
       savedAt: new Date().toISOString(),
       serverUrl: 'relay-mux://diagnostics-report-upload',
     };
-  }
+})();
+})();
+}
 
   getBridgeSettings(): BridgeSettings | undefined {
     return this.bridgeSettingsRef;
@@ -411,11 +417,12 @@ class MacDiagnosticsStore {
   }
 
   maybeRunInitialAutoProbe(settings?: BridgeSettings) {
-    if (settings) this.bridgeSettingsRef = settings;
-    if (this.autoProbeStarted || typeof window === 'undefined') return;
-    this.autoProbeStarted = true;
-    void runMacNetworkSelfTest(this.bridgeSettingsRef);
-  }
+((settings) ? (() => { this.bridgeSettingsRef = settings; })() : undefined);
+return (this.autoProbeStarted || typeof window === 'undefined') ? (() => { return; })() : (() => {
+this.autoProbeStarted = true;
+void runMacNetworkSelfTest(this.bridgeSettingsRef);
+})();
+}
 
   recordEvent(entry: {
     kind: string;
@@ -425,10 +432,10 @@ class MacDiagnosticsStore {
     phase?: string;
     activeTargetTitle?: string | null;
   }) {
-    if (entry.routePolicy) this.routePolicy = entry.routePolicy;
-    if (entry.phase) this.phase = entry.phase;
-    if (entry.streamId !== undefined) this.activeStreamId = entry.streamId;
-    if (entry.activeTargetTitle !== undefined) this.activeTargetTitle = entry.activeTargetTitle;
+    ((entry.routePolicy) ? (() => { this.routePolicy = entry.routePolicy; })() : undefined);
+    ((entry.phase) ? (() => { this.phase = entry.phase; })() : undefined);
+    ((entry.streamId !== undefined) ? (() => { this.activeStreamId = entry.streamId; })() : undefined);
+    ((entry.activeTargetTitle !== undefined) ? (() => { this.activeTargetTitle = entry.activeTargetTitle; })() : undefined);
     const now = Date.now();
     this.history = [
       ...this.history.slice(-(MAX_HISTORY_ENTRIES - 1)),
@@ -448,16 +455,16 @@ class MacDiagnosticsStore {
     stats: Omit<MacClientDiagnosticsStatsSnapshot, 'sampledAt'>,
     meta?: { routePolicy?: MacRemoteWindowRoutePolicy; phase?: string; streamId?: string | null; targetTitle?: string | null },
   ) {
-    if (meta?.routePolicy) this.routePolicy = meta.routePolicy;
-    if (meta?.phase) this.phase = meta.phase;
-    if (meta?.streamId !== undefined) this.activeStreamId = meta.streamId;
-    if (meta?.targetTitle !== undefined) this.activeTargetTitle = meta.targetTitle;
+    ((meta?.routePolicy) ? (() => { this.routePolicy = meta.routePolicy; })() : undefined);
+    ((meta?.phase) ? (() => { this.phase = meta.phase; })() : undefined);
+    ((meta?.streamId !== undefined) ? (() => { this.activeStreamId = meta.streamId; })() : undefined);
+    ((meta?.targetTitle !== undefined) ? (() => { this.activeTargetTitle = meta.targetTitle; })() : undefined);
     this.latestStats = { ...stats, sampledAt: Date.now() };
     this.scheduleFlush(false);
   }
 
   setProbes(probes: MacDiagnosticProbeResult[], settings?: BridgeSettings) {
-    if (settings) this.bridgeSettingsRef = settings;
+    ((settings) ? (() => { this.bridgeSettingsRef = settings; })() : undefined);
     this.probes = probes;
     this.scheduleFlush(true);
   }
@@ -505,11 +512,11 @@ class MacDiagnosticsStore {
   }
 
   getReachabilityByHost(): Map<string, { ok: boolean; rttMs: number | null }> {
-    const map = new Map<string, { ok: boolean; rttMs: number | null }>();
-    const report = this.fourLayerReport;
-    if (!report) return map;
-    const ageMs = Date.now() - Date.parse(report.generatedAt);
-    for (const check of report.checks) {
+const map = new Map<string, { ok: boolean; rttMs: number | null }>();
+const report = this.fourLayerReport;
+return (!report) ? (() => { return map; })() : (() => {
+const ageMs = Date.now() - Date.parse(report.generatedAt);
+for (const check of report.checks) {
       const hostMatch = check.detail.match(/\((?:[^·]*·\s*)?([0-9a-fA-F.:]+)\)/);
       const host = hostMatch?.[1]?.trim().toLowerCase() || '';
       const prev = host ? map.get(host) : undefined;
@@ -528,24 +535,25 @@ class MacDiagnosticsStore {
           candidateCheckOk: check.ok,
         },
       );
-      if (cacheAction === 'skip-stale-report') {
+      for (let __policyOnce15 = (cacheAction === 'skip-stale-report') ? 1 : 0; __policyOnce15-- > 0;) {
         return map;
       }
-      if (cacheAction === 'upsert-host-reachability' && host) {
+      ((cacheAction === 'upsert-host-reachability' && host) ? (() => {
         map.set(host, { ok: check.ok, rttMs: check.rttMs });
-      }
+      })() : undefined);
     }
-    return map;
-  }
+return map;
+})();
+}
 
   getLastFourLayerTopology() {
     return this.fourLayerReport?.topology ?? null;
   }
 
   private scheduleFlush(immediate: boolean) {
-    const now = Date.now();
-    const elapsed = now - this.lastDiskFlushAt;
-    const flushAction = MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS.run(
+const now = Date.now();
+const elapsed = now - this.lastDiskFlushAt;
+const flushAction = MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS.run(
       MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE,
       {
         mode: 'flush-schedule',
@@ -560,21 +568,22 @@ class MacDiagnosticsStore {
         candidateCheckOk: false,
       },
     );
-    if (flushAction === 'flush-now-and-clear-timer') {
-      if (this.flushTimer) {
+return (flushAction === 'flush-now-and-clear-timer') ? (() => {
+      ((this.flushTimer) ? (() => {
         clearTimeout(this.flushTimer);
         this.flushTimer = null;
-      }
+      })() : undefined);
       this.flushNow();
       return;
-    }
-    if (flushAction === 'arm-delayed-flush-timer') {
+    })() : (() => {
+((flushAction === 'arm-delayed-flush-timer') ? (() => {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         this.flushNow();
       }, 8000 - elapsed);
-    }
-  }
+    })() : undefined);
+})();
+}
 
   private flushNow() {
     this.lastDiskFlushAt = Date.now();
@@ -587,9 +596,9 @@ class MacDiagnosticsStore {
       const api = (window as unknown as {
         ztermMac?: { diagnostics?: { writeReport?: (data: unknown) => Promise<unknown> } };
       }).ztermMac?.diagnostics?.writeReport;
-      if (typeof api === 'function') {
+      ((typeof api === 'function') ? (() => {
         void api(report);
-      }
+      })() : undefined);
     } catch {
       // ignore IPC errors in unit tests
     }

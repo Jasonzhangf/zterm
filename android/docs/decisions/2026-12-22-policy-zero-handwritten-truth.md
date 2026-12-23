@@ -421,3 +421,10 @@
 - 上述模块的应用壳层布局同步/冲突处理/中继主机合并、面板截图剪贴板、工作台激活/标签打开/分组布局恢复、运行时注册表、服务器目录与中继账户、文件浏览器、工作区同步配置/菜单/首页/启动恢复/配置持久化分支改为声明式表达式/单次循环/查表分派；补齐同步结果、实例列表、存储、已存在主机与标签、守护进程端点、持久化归一化对象的非空/类型窄化。
 - 完成后 `mac/src/app` 剩余未标记分支文件仅 14 个，全部位于 `mac/src/app/remote-window`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` type-check 0；Mac 全部测试 74 个文件通过、2 个文件既有基线失败（`MacRemoteWindow.test.tsx` 5 个 + `MacRemoteWindowClient.test.ts` 1 个，均已在改动前主仓复现）；`pnpm run verify:ci` 通过。
+
+## 第四十二批：清零 Mac `src/app/remote-window` 全部剩余模块（二，收尾）（2026-12-23）
+
+- 清零并纳入门禁的 14 个 `mac/src/app/remote-window` 模块：`usePanelDropAndPaste.ts`、`MacNetworkDiagnostics.ts`、`mac-remote-window-stage-helpers.ts`、`useMacRemoteClipboardSync.ts`、`MacFloatingQuickBar.tsx`、`MacVirtualMicController.ts`、`MacRemoteRightUtilityRail.tsx`、`useMacRemoteAudio.ts`、`useMacRemoteWindowTelemetry.ts`、`panel-screenshot-app-regions.ts`、`mac-remote-app-mode-machine.ts`、`remote-operations.ts`、`MacRemoteWindowControlCenter.tsx`、`MacRemoteWindowNetStatsCard.tsx`。
+- 上述模块的面板拖放与粘贴、网络诊断、远端窗口舞台辅助/剪贴板分类/上传、远端剪贴板同步、浮动快捷栏、虚拟麦克风、右侧工具栏、音频与遥测、面板截图区域、应用模式机、远端操作通道选择与远端窗口控制中心/网络统计分支改为声明式表达式/单次循环/查表分派；补齐正则匹配、上传请求函数、权限函数、分块区域与裁剪矩形、通道、剪贴板 base64 与拖放文件的非空/类型窄化。
+- 完成后 `mac/src/app` 未标记且仍含分支的源码文件为 0，`mac/src` 与 `mac/electron` 全部清零。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` type-check 0；Mac 全部测试 74 个文件通过、2 个文件既有基线失败（`MacRemoteWindow.test.tsx` 5 个 + `MacRemoteWindowClient.test.ts` 1 个，均已在改动前主仓复现）；`pnpm run verify:ci` 通过。

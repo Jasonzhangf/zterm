@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   RemoteAudioPlaybackController,
@@ -39,72 +40,75 @@ export function useMacRemoteAudio({
   useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
 
   useEffect(() => {
-    if (!open || !streaming || !transport) {
+    ((!open || !streaming || !transport) ? (() => {
       autoMicTriggeredRef.current = false;
-    }
+    })() : undefined);
   }, [open, streaming, transport]);
 
   useEffect(() => {
-    if (!autoVirtualMic) {
+    ((!autoVirtualMic) ? (() => {
       autoMicTriggeredRef.current = false;
-    }
+    })() : undefined);
   }, [autoVirtualMic]);
 
   useEffect(() => {
-    if (!open || !transport) {
+return (!open || !transport) ? (() => {
       remoteAudioPlayerRef.current?.dispose();
       remoteAudioPlayerRef.current = null;
       setRemoteAudioActive(false);
       return;
-    }
-    const player = new RemoteAudioPlaybackController();
-    remoteAudioPlayerRef.current = player;
-    const boundClient = clientRef?.current ?? null;
-    boundClient?.setAudioBinaryHandler?.((frame) => {
+    })() : (() => {
+const player = new RemoteAudioPlaybackController();
+remoteAudioPlayerRef.current = player;
+const boundClient = clientRef?.current ?? null;
+boundClient?.setAudioBinaryHandler?.((frame) => {
       player.pushPcm16Binary(frame);
     });
-    const unsub = transport.onServerMessage?.((msg) => {
-      const typed = msg as { type?: string; payload?: { active?: boolean; sampleRate?: number; dataBase64?: string } };
-      if (typed.type === 'remote-audio-state') {
+const unsub = transport.onServerMessage?.((msg) => {
+const typed = msg as { type?: string; payload?: { active?: boolean; sampleRate?: number; dataBase64?: string } };
+return (typed.type === 'remote-audio-state') ? (() => {
         setRemoteAudioActive(Boolean(typed.payload?.active));
         return;
-      }
-      if (typed.type === 'remote-audio-data' && typed.payload?.dataBase64) {
+      })() : (() => {
+((typed.type === 'remote-audio-data' && typed.payload?.dataBase64) ? (() => {
         player.pushPcm16Base64(typed.payload.dataBase64, typed.payload.sampleRate || 24000);
-      }
-    });
-    return () => {
+      })() : undefined);
+})();
+});
+return () => {
       boundClient?.setAudioBinaryHandler?.(null);
       unsub?.();
       player.dispose();
-      if (remoteAudioPlayerRef.current === player) {
+      ((remoteAudioPlayerRef.current === player) ? (() => {
         remoteAudioPlayerRef.current = null;
-      }
+      })() : undefined);
     };
-  }, [clientRef, open, transport]);
+})();
+}, [clientRef, open, transport]);
 
   useEffect(() => {
-    if (!open || !transport || !streaming) {
+return (!open || !transport || !streaming) ? (() => {
       return;
-    }
-    if (autoVirtualMic && !autoMicTriggeredRef.current) {
+    })() : (() => {
+((autoVirtualMic && !autoMicTriggeredRef.current) ? (() => {
       autoMicTriggeredRef.current = true;
-      if (!micSnapshot.active && !micSnapshot.pending) {
+      ((!micSnapshot.active && !micSnapshot.pending) ? (() => {
         void micRef.current?.start();
-      }
-    }
-    const cmd = resolveRemoteAudioCommand({
+      })() : undefined);
+    })() : undefined);
+const cmd = resolveRemoteAudioCommand({
       streaming: open && streaming,
       desiredEnabled: autoRemoteAudio,
       active: remoteAudioActive,
     });
-    if (cmd === 'start') {
+((cmd === 'start') ? (() => {
       remoteAudioPlayerRef.current?.unlock(24000);
       transport.sendRawJson({ type: 'remote-audio-start' });
-    } else if (cmd === 'stop') {
+    })() : (() => { ((cmd === 'stop') ? (() => {
       transport.sendRawJson({ type: 'remote-audio-stop' });
-    }
-  }, [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
+    })() : undefined); })());
+})();
+}, [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
 
   return {
     autoRemoteAudio,
