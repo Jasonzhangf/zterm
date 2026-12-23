@@ -80,6 +80,12 @@ declare global {
         setFloatingAspectRatio?: (
           options: { aspectRatio: number; chromeHeight?: number },
         ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        setFloatingAlwaysOnTop?: (
+          options: { alwaysOnTop: boolean },
+        ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        setFloatingOrb?: (
+          options: { orb: boolean },
+        ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
         detachPaneToFloatingWindow?: (payload: {
           tab: unknown;
           title: string;

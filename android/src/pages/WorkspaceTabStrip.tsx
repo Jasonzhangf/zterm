@@ -16,6 +16,8 @@ export function WorkspaceTabStrip({
   moreOpen = false,
   networkHudOpen = false,
   onToggleNetworkHud,
+  floatingWindowActive = false,
+  onToggleFloatingWindow,
 }: {
   tabs: WorkspaceTabItem[];
   onSelect: (id: string) => void;
@@ -27,6 +29,8 @@ export function WorkspaceTabStrip({
   moreOpen?: boolean;
   networkHudOpen?: boolean;
   onToggleNetworkHud?: () => void;
+  floatingWindowActive?: boolean;
+  onToggleFloatingWindow?: () => void;
 }) {
   const [open, setOpen] = useState<'split' | 'menu' | null>(null);
   const active = useRef<HTMLButtonElement>(null);
@@ -87,6 +91,31 @@ return () => {
       {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>
         <MinimalIcon name="split-horizontal" size={16} /><span className="workspace-split-label">分屏</span>
       </button>}
+      {onToggleFloatingWindow && (
+        <button
+          type="button"
+          data-testid="workspace-toggle-floating-window"
+          aria-label={floatingWindowActive ? '关闭悬浮窗' : '将当前窗口设为悬浮窗'}
+          aria-pressed={Boolean(floatingWindowActive)}
+          title={floatingWindowActive ? '关闭悬浮窗' : '将当前窗口设为悬浮窗'}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 3,
+            padding: '0 8px',
+            fontSize: 12,
+            ...(floatingWindowActive ? {
+              background: 'var(--zterm-settings-accent)',
+              color: 'var(--zterm-settings-accent-text)',
+              borderColor: 'transparent',
+            } : {}),
+          }}
+          onClick={onToggleFloatingWindow}
+        >
+          <span>浮窗</span>
+        </button>
+      )}
       {onToggleNetworkHud && (
         <button
           type="button"

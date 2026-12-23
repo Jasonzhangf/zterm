@@ -119,6 +119,12 @@ interface MacPaneWorkbenchProps {
     contentHeight: number;
     orientation: FloatingContentOrientation;
   }) => void;
+  isFloatingWindow?: boolean;
+  floatingPinnedOnTop?: boolean;
+  floatingAspectLabel?: string | null;
+  onToggleFloatingPinOnTop?: () => void;
+  onMinimizeFloatingToOrb?: () => void;
+  onExitFloating?: () => void;
   onPaneContentAspectChange?: (paneId: string, info: {
     aspectRatio: number;
     contentWidth: number;
@@ -178,6 +184,12 @@ export function MacPaneWorkbench({
   windowFullScreen = false,
   onSetWindowFullScreen,
   onFloatPane,
+  isFloatingWindow = false,
+  floatingPinnedOnTop = true,
+  floatingAspectLabel = null,
+  onToggleFloatingPinOnTop,
+  onMinimizeFloatingToOrb,
+  onExitFloating,
   onPaneContentAspectChange,
   serverDirectoryServers,
   localSelfIdentity,
@@ -804,6 +816,12 @@ return new Map(
         onSplitPane={handleSplitPaneDirect}
         onTogglePaneFullscreen={handleTogglePaneFullscreen}
         onFloatPane={onFloatPane}
+        isFloatingWindow={isFloatingWindow}
+        floatingPinnedOnTop={floatingPinnedOnTop}
+        floatingAspectLabel={floatingAspectLabel}
+        onToggleFloatingPinOnTop={onToggleFloatingPinOnTop}
+        onMinimizeFloatingToOrb={onMinimizeFloatingToOrb}
+        onExitFloating={onExitFloating}
         onPaneContentAspectChange={onPaneContentAspectChange}
         paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}

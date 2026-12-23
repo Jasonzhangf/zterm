@@ -245,13 +245,12 @@ mod qos_tests {
         let t0 = Instant::now();
         let cut = qos.on_rtcp_sample(25, 5, 4_000_000, 30, t0);
         assert_eq!(cut, Some((2_600_000, 24, "severe-loss-cut")));
-        // On WAN, brief 17s clean window MUST NOT ramp back up (requires >=30s continuous 0% loss).
+        // On WAN, brief 13s clean window MUST NOT ramp back up (requires >=15s continuous 0% loss).
         assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(5)), None);
         assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(9)), None);
         assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(13)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(17)), None);
-        // After 6+ clean ticks AND >=30s continuous 0% loss, gentle +5% micro-step unlocks (after ceiling hold).
-        let mut now = t0 + Duration::from_secs(21);
+        // After 4+ clean ticks AND >=15s continuous 0% loss, gentle recovery unlocks (after ceiling hold).
+        let mut now = t0 + Duration::from_secs(17);
         let mut ramped = None;
         for _ in 0..30 {
             if let Some(ev) = qos.on_rtcp_sample(0, 5, 4_000_000, 30, now) {
@@ -260,7 +259,7 @@ mod qos_tests {
             }
             now += Duration::from_secs(5);
         }
-        // While learned ceiling stays locked for 90s, first clean ramp after 30s steps FPS 24->30 without pushing bitrate above post-cut ceiling.
+        // While learned ceiling stays locked for 45s, first clean ramp after 15s steps FPS 24->30 without pushing bitrate above post-cut ceiling.
         assert!(matches!(ramped, Some((bps, fps, "clean-link-ramp")) if bps == 2_600_000 && fps == 30));
     }
 
@@ -406,8 +405,35 @@ mod qos_tests {
             let _ = wan_atlas_qos.on_rtcp_sample(0, 10, 2_500_000, 30, now2);
             now2 += Duration::from_secs(10);
         }
-        assert_eq!(wan_atlas_qos.current_bitrate_bps(), 12_000_000);
+        assert_eq!(wan_atlas_qos.current_bitrate_bps(), 25_000_000);
         assert_eq!(wan_atlas_qos.current_fps(), 60);
+    }
+
+    #[test]
+    fn wan_discovery_slow_start_ramps_fast_then_latches_on_early_brake() {
+        let mut qos = VideoQosController::with_path_class_and_preference(
+            2_500_000,
+            30,
+            NetworkPathClass::WanDirect,
+            VideoQualityPreference::Quality,
+        );
+        qos.enable_adaptive_ceiling_probe(true);
+        let t0 = Instant::now();
+        let mut now = t0;
+        for _ in 0..16 {
+            let _ = qos.on_rtcp_sample(0, 8, 25_000_000, 60, now);
+            now += Duration::from_secs(1);
+        }
+        let discovered = qos.current_bitrate_bps();
+        assert!(
+            discovered >= 6_000_000,
+            "expected WAN discovery slow-start to climb rapidly in 15s, got {discovered}"
+        );
+        // First 1% loss triggers early brake and latches learned ceiling immediately.
+        let _ = qos.on_rtcp_sample(3, 12, 25_000_000, 60, now);
+        assert!(qos.reg.learned_ceiling().is_some());
+        let latched = qos.current_bitrate_bps();
+        assert!(latched <= discovered);
     }
 
     #[test]

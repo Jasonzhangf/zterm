@@ -873,7 +873,7 @@ mod tests {
         assert_eq!(s2.next_state, ScenarioFsmState::S2WanDirectFullscreen);
         assert_eq!(s2.vt_window_ms, 250);
         assert_eq!(s2.compact_idr_plan.window_ms, 200);
-        assert_eq!(s2.probe_clean_ticks_required, 8);
+        assert_eq!(s2.probe_clean_ticks_required, 4);
 
         // S3: Shared LAN + WAN -> WAN leads by default
         let s3 = transition_scenario_policy(ScenarioTransitionInput {

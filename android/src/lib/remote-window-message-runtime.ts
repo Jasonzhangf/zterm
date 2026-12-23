@@ -89,6 +89,7 @@ export type RemoteWindowControlMessage = Extract<
   | { type: 'remote-clipboard-data' }
   | { type: 'remote-window-shortcuts-state' }
   | { type: 'remote-window-move-app-to-display-result' }
+  | { type: 'remote-window-encoder-priority-result' }
   | { type: 'remote-window-stream-started' }
   | { type: 'remote-window-stream-offer-v2' }
   | { type: 'remote-window-stream-ice-candidate' }
@@ -158,6 +159,7 @@ const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<
   { on: 'remote-clipboard-data', handle: () => true },
   { on: 'remote-window-shortcuts-state', handle: () => true },
   { on: 'remote-window-move-app-to-display-result', handle: () => true },
+  { on: 'remote-window-encoder-priority-result', handle: () => true },
   { on: 'remote-window-stream-started', handle: () => true },
   { on: 'remote-window-stream-offer-v2', handle: () => true },
   { on: 'remote-window-stream-ice-candidate', handle: () => true },
@@ -587,6 +589,7 @@ return true;
       on: [
         'remote-window-shortcuts-state',
         'remote-window-move-app-to-display-result',
+        'remote-window-encoder-priority-result',
         'remote-window-atlas-expanding',
         'remote-window-atlas-layout',
         'remote-window-stream-focus-result',

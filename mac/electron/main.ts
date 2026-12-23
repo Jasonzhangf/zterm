@@ -1057,6 +1057,44 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
 },
   },
   {
+    channel: 'zterm:window:set-floating-always-on-top',
+    schema: {},
+    handler: (event, payload?: { alwaysOnTop?: boolean }) => {
+      return (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
+        return (!win || win.isDestroyed() || !windowId) ? { ok: false, error: 'Window unavailable' } : (() => {
+          const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
+          const ctx = resolveDisplayContextForWindow(win, record);
+          const state = macWindowManager.setFloatingAlwaysOnTop(windowId, {
+            alwaysOnTop: Boolean(payload?.alwaysOnTop),
+            displayContext: ctx,
+          });
+          return state ? { ok: true, state } : { ok: false, error: 'Window is not floating' };
+        })();
+      })();
+    },
+  },
+  {
+    channel: 'zterm:window:set-floating-orb',
+    schema: {},
+    handler: (event, payload?: { orb?: boolean }) => {
+      return (screenshotHelperOnlyMode || !macWindowManager) ? { ok: false, error: 'Window manager unavailable' } : (() => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
+        return (!win || win.isDestroyed() || !windowId) ? { ok: false, error: 'Window unavailable' } : (() => {
+          const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
+          const ctx = resolveDisplayContextForWindow(win, record);
+          const state = macWindowManager.setFloatingOrb(windowId, {
+            orb: Boolean(payload?.orb),
+            displayContext: ctx,
+          });
+          return state ? { ok: true, state } : { ok: false, error: 'Window is not floating' };
+        })();
+      })();
+    },
+  },
+  {
     channel: 'zterm:window:detach-pane-floating',
     schema: { tab: 'object', title: 'nonEmptyString' },
     handler: (
