@@ -108,7 +108,15 @@ import { dispatchWorkspaceEditorBack, useWorkspaceEditorBack } from './hooks/use
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
 import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
-import { setQuadLayout } from './lib/workspace-split-tree';
+import { setQuadLayout, reconcileWorkspaceSplitTree } from './lib/workspace-split-tree';
+import { WorkspaceStreamPane } from './pages/WorkspaceStreamPane';
+import {
+  WorkspaceFloatingWindowOverlay,
+  reduceBusinessFloatingWindowMode,
+  type BusinessFloatingEvent,
+  type BusinessFloatingMode,
+  type BusinessFloatingOpenMode,
+} from './pages/WorkspaceFloatingWindowOverlay';
 import { WorkspaceControlsProvider, WorkspaceControls, decideWorkspaceBack, useWorkspaceNavigation } from './components/terminal/WorkspaceControls';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import type { AndroidWorkspaceState, Host, TerminalWidthMode, WorkspaceContent } from './lib/types';
@@ -513,6 +521,25 @@ sendMessageRaw(sid, {
   const workspaceBook = useWorkspaceBook(sessions.filter(s => s.sessionName !== '__zterm_stream_control__').map(s => s.id), state.activeSessionId, initialStream);
   const { book, activePage } = workspaceBook;
   const [exitedWorkspace, setExitedWorkspace] = useState(false);
+  const [floatingEntity, setFloatingEntity] = useState<{
+    mode: BusinessFloatingMode;
+    lastOpenMode: BusinessFloatingOpenMode;
+    targetKey: string | null;
+  }>({ mode: 'closed', lastOpenMode: 'window', targetKey: null });
+  const [floatingViewport, setFloatingViewport] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 390,
+    height: typeof window !== 'undefined' ? window.innerHeight : 844,
+  }));
+  useEffect(() => {
+    const syncViewport = () => {
+      setFloatingViewport({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+    };
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
   const [workspaceTabThumbnails, setWorkspaceTabThumbnails] = useState(() => readWorkspaceTabThumbnails());
   const thumbnailCaptureCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -1357,6 +1384,255 @@ setExitedWorkspace(false);
     />
   ) : null;
 
+  const allFloatingCandidates = useMemo(() => {
+    const orderedPages = [
+      ...book.pages.filter((page) => page.id === activePage.id),
+      ...book.pages.filter((page) => page.id !== activePage.id),
+    ];
+    return orderedPages.flatMap((page) => page.layout.panes.flatMap((pane) => {
+      const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
+      const content = tab?.content;
+      const session = tab?.sessionId ? terminalSessions.find((item) => item.id === tab.sessionId) ?? null : null;
+      const title = content && content.kind !== 'tui'
+        ? formatCompactWorkspaceTabLabel(content, content.ownerName || content.title || page.title)
+        : (session?.customName || session?.sessionName || session?.connectionName || page.title);
+      const sourceAspect = content && content.kind !== 'tui'
+        ? (content.kind === 'host-browser' ? 1.25 : 16 / 10)
+        : 1.33;
+      return (!content && !session) ? [] : [{
+        key: `${page.id}::${pane.id}`,
+        workspaceId: page.id,
+        paneId: pane.id,
+        title,
+        content: content ?? null,
+        session,
+        sourceAspect,
+      }];
+    }));
+  }, [activePage.id, book.pages, terminalSessions]);
+
+  const activeFloatingCandidate = useMemo(
+    () => (floatingEntity.mode !== 'closed' && floatingEntity.targetKey)
+      ? allFloatingCandidates.find((item) => item.key === floatingEntity.targetKey) ?? null
+      : null,
+    [allFloatingCandidates, floatingEntity.mode, floatingEntity.targetKey],
+  );
+
+  useEffect(() => {
+    ((floatingEntity.mode !== 'closed' && floatingEntity.targetKey && !activeFloatingCandidate) ? (() => {
+      setFloatingEntity({ mode: 'closed', lastOpenMode: 'window', targetKey: null });
+    })() : undefined);
+  }, [activeFloatingCandidate, floatingEntity.mode, floatingEntity.targetKey]);
+
+  const switchBackgroundAwayFromDetachedPane = useCallback((workspaceId: string, paneId: string) => {
+    const page = book.pages.find((item) => item.id === workspaceId);
+    const otherPane = page?.layout.panes.find((item) => item.id !== paneId) ?? null;
+    const neighborPage = book.pages.find((item) => item.id !== workspaceId) ?? null;
+    return (otherPane && page && page.layout.activePaneId === paneId)
+      ? workspaceBook.setLayout(workspaceId, { ...page.layout, activePaneId: otherPane.id })
+      : (!otherPane && neighborPage)
+        ? selectWorkspace(neighborPage.id)
+        : undefined;
+  }, [book.pages, selectWorkspace, workspaceBook]);
+
+  const dispatchFloatingEvent = useCallback((event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => {
+    setFloatingEntity((prev) => {
+      const next = reduceBusinessFloatingWindowMode(prev, event);
+      return {
+        mode: next.mode,
+        lastOpenMode: next.lastOpenMode,
+        targetKey: next.clearTarget ? null : prev.targetKey,
+      };
+    });
+  }, []);
+
+  const detachPaneToFloating = useCallback((workspaceId: string, paneId: string) => {
+    const targetKey = `${workspaceId}::${paneId}`;
+    const hasCandidate = allFloatingCandidates.some((item) => item.key === targetKey);
+    return (!hasCandidate) ? undefined : (() => {
+      const next = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
+      setFloatingEntity({
+        mode: next.mode,
+        lastOpenMode: next.lastOpenMode,
+        targetKey,
+      });
+      switchBackgroundAwayFromDetachedPane(workspaceId, paneId);
+    })();
+  }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
+
+  const handleToggleTopBarFloating = useCallback(() => {
+    return floatingEntity.mode === 'closed'
+      ? detachPaneToFloating(activePage.id, activePage.layout.activePaneId)
+      : floatingEntity.mode === 'orb'
+        ? dispatchFloatingEvent('tap-orb')
+        : dispatchFloatingEvent('minimize-orb');
+  }, [activePage.id, activePage.layout.activePaneId, detachPaneToFloating, dispatchFloatingEvent, floatingEntity.mode]);
+
+  const handleSwitchFloatingSource = useCallback((nextKey: string) => {
+    const nextCandidate = allFloatingCandidates.find((item) => item.key === nextKey);
+    return (!nextCandidate) ? undefined : (() => {
+      setFloatingEntity((prev) => {
+        const next = reduceBusinessFloatingWindowMode(prev, 'switch-source');
+        return {
+          mode: next.mode,
+          lastOpenMode: next.lastOpenMode,
+          targetKey: nextKey,
+        };
+      });
+      switchBackgroundAwayFromDetachedPane(nextCandidate.workspaceId, nextCandidate.paneId);
+    })();
+  }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
+
+  const effectiveActiveWorkspaceLayout = useMemo<AndroidWorkspaceState>(() => {
+    const detachedId = activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id
+      ? activeFloatingCandidate.paneId
+      : null;
+    return (!detachedId) ? activePage.layout : (() => {
+      const remaining = activePage.layout.panes.filter((pane) => pane.id !== detachedId);
+      return remaining.length === 0
+        ? {
+            panes: [{ id: '__floating_detached_placeholder__', size: 1, tabs: [], activeTabId: '' }],
+            activePaneId: '__floating_detached_placeholder__',
+          }
+        : reconcileWorkspaceSplitTree({
+            ...activePage.layout,
+            panes: remaining,
+            activePaneId: remaining.some((pane) => pane.id === activePage.layout.activePaneId)
+              ? activePage.layout.activePaneId
+              : remaining[0]!.id,
+          });
+    })();
+  }, [activeFloatingCandidate, activePage.id, activePage.layout]);
+
+  const handleActiveWorkspaceLayoutChange = useCallback((nextLayout: AndroidWorkspaceState) => {
+    const detachedId = activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id
+      ? activeFloatingCandidate.paneId
+      : null;
+    const detachedIndex = detachedId ? activePage.layout.panes.findIndex((pane) => pane.id === detachedId) : -1;
+    const detachedPane = detachedIndex >= 0 ? activePage.layout.panes[detachedIndex] : null;
+    return (!detachedPane || nextLayout.panes.some((pane) => pane.id === detachedPane.id))
+      ? changeLayout(nextLayout)
+      : (() => {
+          const cleaned = nextLayout.panes.filter((pane) => pane.id !== '__floating_detached_placeholder__');
+          const insertAt = Math.min(cleaned.length, Math.max(0, detachedIndex));
+          const mergedPanes = [...cleaned.slice(0, insertAt), detachedPane, ...cleaned.slice(insertAt)];
+          const resolvedActivePaneId = nextLayout.activePaneId === '__floating_detached_placeholder__'
+            ? detachedPane.id
+            : nextLayout.activePaneId;
+          changeLayout(reconcileWorkspaceSplitTree({
+            ...nextLayout,
+            panes: mergedPanes,
+            activePaneId: mergedPanes.some((pane) => pane.id === resolvedActivePaneId)
+              ? resolvedActivePaneId
+              : mergedPanes[0]!.id,
+          }));
+        })();
+  }, [activeFloatingCandidate, activePage.id, activePage.layout.panes, changeLayout]);
+
+  const handleSendRemoteWindowStageControl = useCallback((
+    sessionId: string,
+    type:
+      | 'remote-window-stage-relayout-request'
+      | 'remote-window-stage-font-scale-request'
+      | 'remote-window-move-app-to-display-request'
+      | 'remote-window-stream-heartbeat'
+      | 'remote-window-encoder-priority-request'
+      | 'remote-audio-start'
+      | 'remote-audio-stop'
+      | 'remote-window-host-privacy-set',
+    payload: Record<string, unknown>,
+  ) => {
+    try {
+      return sendMessageRaw(sessionId, { type, payload }) !== false;
+    } catch {
+      return false;
+    }
+  }, [sendMessageRaw]);
+
+  const floatingOverlayEntries = useMemo(
+    () => allFloatingCandidates.map((item) => ({
+      key: item.key,
+      workspaceId: item.workspaceId,
+      paneId: item.paneId,
+      title: item.title,
+      sourceAspect: item.sourceAspect,
+    })),
+    [allFloatingCandidates],
+  );
+
+  const floatingStreamContent = useMemo(() => {
+    return (!activeFloatingCandidate || floatingEntity.mode === 'closed')
+      ? null
+      : (activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui')
+        ? (
+          <WorkspaceControlsProvider blocked={true} onLayout={() => {}}>
+            <WorkspaceStreamPane
+              key={`floating::${activeFloatingCandidate.key}::${activeFloatingCandidate.content.targetRef}`}
+              slot={`floating/${activeFloatingCandidate.workspaceId}/${activeFloatingCandidate.paneId}`}
+              content={{ ...activeFloatingCandidate.content, streamIsolation: 'solo' }}
+              workspaceControls={streamControlSessions}
+              workspaceHosts={homeSavedConnections}
+              onPrepareStreamHost={handlePrepareStreamHost}
+              renderRemoteWindow={renderRemoteWindow}
+              onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
+              select={() => {}}
+              overlay={{
+                activeSessionId: activeStreamSession?.id ?? terminalActiveSession?.id ?? null,
+                appForegroundActive,
+                requestTargets: requestRemoteWindowTargets,
+                startStream: requestRemoteWindowStreamStart,
+                updateStreamQuality: updateRemoteWindowStreamQuality,
+                setBrowserUserAgentRequest: setRemoteWindowBrowserUserAgent,
+                updateFocus: updateRemoteWindowFocus,
+                stopStream: stopRemoteWindowStream,
+                closeRemoteWindowStream,
+                unlockRemoteHost: unlockRemoteWindowHost,
+                sendInput: sendRemoteWindowInput,
+                resizeTargetWindow: resizeRemoteWindowTarget,
+                sendStageControl: handleSendRemoteWindowStageControl,
+                onRemoteWindowMessage,
+                workspaceFocused: floatingEntity.mode !== 'orb',
+                workspacePreviewVisible: true,
+                workspaceSplit: false,
+                workspaceQuad: false,
+                onExplicitClose: () => dispatchFloatingEvent('close'),
+              }}
+            />
+          </WorkspaceControlsProvider>
+        )
+        : (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 12, color: '#cbd5e1', fontSize: 12, textAlign: 'center' }}>
+            <strong>{activeFloatingCandidate.title}</strong>
+            <span style={{ opacity: 0.72, fontSize: 11 }}>
+              {activeFloatingCandidate.session?.connectionName || activeFloatingCandidate.session?.sessionName || '独立终端浮窗'}
+            </span>
+          </div>
+        );
+  }, [
+    activeFloatingCandidate,
+    activeStreamSession?.id,
+    appForegroundActive,
+    closeRemoteWindowStream,
+    dispatchFloatingEvent,
+    floatingEntity.mode,
+    handlePrepareStreamHost,
+    handleSendRemoteWindowStageControl,
+    homeSavedConnections,
+    onRemoteWindowMessage,
+    renderRemoteWindow,
+    requestRemoteWindowStreamStart,
+    requestRemoteWindowTargets,
+    resizeRemoteWindowTarget,
+    sendRemoteWindowInput,
+    setRemoteWindowBrowserUserAgent,
+    stopRemoteWindowStream,
+    streamControlSessions,
+    terminalActiveSession?.id,
+    unlockRemoteWindowHost,
+    updateRemoteWindowFocus,
+    updateRemoteWindowStreamQuality,
+  ]);
+
   return (
     <div style={appRootStyle}>
       <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
@@ -1672,12 +1948,15 @@ workspacePickerOriginRef.current = null;
             onWorkspaceExit={editor ? undefined : exitWorkspace}
             onWorkspaceStreamPlaying={candidate ? undefined : workspaceBook.confirmTarget}
             workspaceId={candidate ? editor?.newTab ?? activePage.id : activePage.id}
-            workspaceLayout={candidate?.layout ?? workspaceBook.activePage.layout}
+            workspaceLayout={candidate?.layout ?? effectiveActiveWorkspaceLayout}
             workspaceTabs={workspaceTabs}
-            onWorkspaceLayoutChange={changeLayout}
+            onWorkspaceLayoutChange={handleActiveWorkspaceLayoutChange}
             onWorkspaceSelect={selectWorkspace}
             onWorkspaceAdd={addWorkspace}
             onAddWorkspaceContent={openWorkspacePicker}
+            floatingWindowActive={floatingEntity.mode !== 'closed'}
+            onToggleFloatingWindow={handleToggleTopBarFloating}
+            onDetachPaneToFloating={(paneId) => detachPaneToFloating(activePage.id, paneId)}
             pipBlocked={Boolean(editor || pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
             appForegroundActive={appForegroundActive}
             sessions={terminalSessions}
@@ -1747,13 +2026,7 @@ workspacePickerOriginRef.current = null;
             onUnlockRemoteWindowHost={unlockRemoteWindowHost}
             onSendRemoteWindowInput={sendRemoteWindowInput}
             onResizeRemoteWindowTarget={resizeRemoteWindowTarget}
-            onSendRemoteWindowStageControl={(sessionId, type, payload) => {
-              try {
-                return sendMessageRaw(sessionId, { type, payload }) !== false;
-              } catch {
-                return false;
-              }
-            }}
+            onSendRemoteWindowStageControl={handleSendRemoteWindowStageControl}
             quickActions={quickActions}
             shortcutActions={shortcutActions}
             remoteWindowShortcutActions={remoteWindowShortcutActions}
@@ -1805,6 +2078,18 @@ workspacePickerOriginRef.current = null;
           </div>))}
           </WorkspaceControlsProvider>
         )}
+        {floatingEntity.mode !== 'closed' && activeFloatingCandidate && pageState.kind !== 'settings' ? (
+          <WorkspaceFloatingWindowOverlay
+            entries={floatingOverlayEntries}
+            activeKey={activeFloatingCandidate.key}
+            mode={floatingEntity.mode}
+            viewportWidth={floatingViewport.width}
+            viewportHeight={floatingViewport.height}
+            onSelectSource={handleSwitchFloatingSource}
+            onDispatchEvent={dispatchFloatingEvent}
+            streamContent={floatingStreamContent}
+          />
+        ) : null}
       </div>
 
       <AppOverlaysAndPickers

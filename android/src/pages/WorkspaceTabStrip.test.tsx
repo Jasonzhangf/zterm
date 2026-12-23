@@ -81,20 +81,21 @@ it('closes individual tabs directly without triggering tab selection', () => {
   expect(select).toHaveBeenCalledWith('ws-2');
 });
 
-it('exposes quick minimize-to-orb button on tab strip and invokes onMinimizeToOrb', () => {
-  const onMinimizeToOrb = vi.fn();
+it('exposes a single unified 浮窗 button on tab strip without a duplicate orb button', () => {
+  const onToggleFloatingWindow = vi.fn();
   render(
     <WorkspaceTabStrip
       tabs={[{ id: 'ws-1', title: 'Mac Studio', active: true }]}
       onSelect={vi.fn()}
       onAdd={vi.fn()}
-      floatingOrbActive={false}
-      onMinimizeToOrb={onMinimizeToOrb}
+      floatingWindowActive={false}
+      onToggleFloatingWindow={onToggleFloatingWindow}
     />,
   );
-  const btn = screen.getByTestId('workspace-minimize-to-orb');
-  expect(btn.textContent).toContain('缩球');
+  expect(screen.queryByTestId('workspace-minimize-to-orb')).toBeNull();
+  const btn = screen.getByTestId('workspace-toggle-floating-window');
+  expect(btn.textContent).toContain('浮窗');
   expect(btn.getAttribute('aria-pressed')).toBe('false');
   fireEvent.click(btn);
-  expect(onMinimizeToOrb).toHaveBeenCalledTimes(1);
+  expect(onToggleFloatingWindow).toHaveBeenCalledTimes(1);
 });

@@ -2,56 +2,128 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WorkspaceFloatingWindowOverlay } from './WorkspaceFloatingWindowOverlay';
+import {
+  BUSINESS_FLOATING_WINDOW_TRANSITIONS,
+  WorkspaceFloatingWindowOverlay,
+  reduceBusinessFloatingWindowMode,
+  type BusinessFloatingEvent,
+  type BusinessFloatingMode,
+  type BusinessFloatingOpenMode,
+  type BusinessFloatingTransitionRow,
+} from './WorkspaceFloatingWindowOverlay';
 
 afterEach(cleanup);
 
 function Harness() {
-  const [floatingPaneId, setFloatingPaneId] = useState('pane-landscape');
-  const [minimizedToOrb, setMinimizedToOrb] = useState(false);
-  return (
+  const [state, setState] = useState<{
+    mode: BusinessFloatingMode;
+    lastOpenMode: BusinessFloatingOpenMode;
+    activeKey: string;
+  }>({
+    mode: 'window',
+    lastOpenMode: 'window',
+    activeKey: 'ws-1::pane-landscape',
+  });
+
+  const dispatch = (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => {
+    setState((prev) => {
+      const next = reduceBusinessFloatingWindowMode(prev, event);
+      return {
+        mode: next.mode,
+        lastOpenMode: next.lastOpenMode,
+        activeKey: next.clearTarget ? '' : prev.activeKey,
+      };
+    });
+  };
+
+  return state.mode === 'closed' ? (
+    <div data-testid="floating-closed">closed</div>
+  ) : (
     <WorkspaceFloatingWindowOverlay
       entries={[
         {
+          key: 'ws-1::pane-landscape',
+          workspaceId: 'ws-1',
           paneId: 'pane-landscape',
           title: '桌面 16:9',
           sourceAspect: 16 / 9,
-          renderPreview: () => <div data-testid="preview-landscape">L</div>,
         },
         {
+          key: 'ws-2::pane-portrait',
+          workspaceId: 'ws-2',
           paneId: 'pane-portrait',
           title: '微信竖屏',
           sourceAspect: 9 / 16,
-          renderPreview: () => <div data-testid="preview-portrait">P</div>,
         },
       ]}
-      floatingPaneId={floatingPaneId}
-      minimizedToOrb={minimizedToOrb}
+      activeKey={state.activeKey}
+      mode={state.mode}
       viewportWidth={1000}
       viewportHeight={900}
-      onSelectFloatingPane={setFloatingPaneId}
-      onToggleMinimizedToOrb={setMinimizedToOrb}
-      onPromoteToMain={() => {}}
-      onCloseFloating={() => {}}
+      onSelectSource={(key) => setState((prev) => ({ ...prev, activeKey: key }))}
+      onDispatchEvent={dispatch}
+      streamContent={<div data-testid="persistent-live-stream">LIVE</div>}
     />
   );
 }
 
+describe('BusinessFloatingWindowFSM (table-driven)', () => {
+  it('follows the 3-state transition table across detach, expand, shrink, orb, switch-source, and close', () => {
+    const s1 = reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach');
+    expect(s1).toEqual({ mode: 'window', lastOpenMode: 'window', clearTarget: false });
+
+    const s2 = reduceBusinessFloatingWindowMode(s1, 'expand');
+    expect(s2).toEqual({ mode: 'expanded', lastOpenMode: 'expanded', clearTarget: false });
+
+    const s3 = reduceBusinessFloatingWindowMode(s2, 'switch-source');
+    expect(s3).toEqual({ mode: 'expanded', lastOpenMode: 'expanded', clearTarget: false });
+
+    const s4 = reduceBusinessFloatingWindowMode(s3, 'minimize-orb');
+    expect(s4).toEqual({ mode: 'orb', lastOpenMode: 'expanded', clearTarget: false });
+
+    const s5 = reduceBusinessFloatingWindowMode(s4, 'tap-orb');
+    expect(s5).toEqual({ mode: 'expanded', lastOpenMode: 'expanded', clearTarget: false });
+
+    const s6 = reduceBusinessFloatingWindowMode(s5, 'shrink-window');
+    expect(s6).toEqual({ mode: 'window', lastOpenMode: 'window', clearTarget: false });
+
+    const s7 = reduceBusinessFloatingWindowMode(s6, 'minimize-orb');
+    expect(s7).toEqual({ mode: 'orb', lastOpenMode: 'window', clearTarget: false });
+
+    const s8 = reduceBusinessFloatingWindowMode(s7, 'tap-orb');
+    expect(s8).toEqual({ mode: 'window', lastOpenMode: 'window', clearTarget: false });
+
+    const s9 = reduceBusinessFloatingWindowMode(s8, 'close');
+    expect(s9).toEqual({ mode: 'closed', lastOpenMode: 'window', clearTarget: true });
+  });
+
+  it('changes behavior when the declarative transition table is swapped', () => {
+    const customTable: readonly BusinessFloatingTransitionRow[] = [
+      { mode: 'closed', event: 'detach', lastOpenMode: null, nextMode: 'expanded', nextLastOpenMode: 'expanded', clearTarget: false },
+      ...BUSINESS_FLOATING_WINDOW_TRANSITIONS.slice(1),
+    ];
+    expect(reduceBusinessFloatingWindowMode({ mode: 'closed', lastOpenMode: 'window' }, 'detach', customTable))
+      .toEqual({ mode: 'expanded', lastOpenMode: 'expanded', clearTarget: false });
+  });
+});
+
 describe('WorkspaceFloatingWindowOverlay', () => {
-  it('switches floating target, updates aspect ratio dynamically, and minimizes/restores exact size via orb', () => {
+  it('switches target, updates aspect ratio, keeps ONE persistent live surface across window/expanded/orb, and closes only on ×', () => {
     render(<Harness />);
+    const liveSurfaceNode = screen.getByTestId('persistent-live-stream');
     const win = screen.getByTestId('workspace-floating-window') as HTMLElement;
     const initialW = Number.parseInt(win.style.width, 10);
     const initialH = Number.parseInt(win.style.height, 10);
+    expect(win.getAttribute('data-floating-mode')).toBe('window');
     expect(initialW).toBeGreaterThan(initialH);
 
-    // Switch to portrait target -> aspect ratio updates dynamically.
+    // Switch source across tabs -> aspect ratio updates dynamically, surface stays mounted.
     fireEvent.change(screen.getByTestId('workspace-floating-source-switcher'), {
-      target: { value: 'pane-portrait' },
+      target: { value: 'ws-2::pane-portrait' },
     });
-    expect(screen.getByTestId('preview-portrait')).toBeTruthy();
     const portraitH = Number.parseInt((screen.getByTestId('workspace-floating-window') as HTMLElement).style.height, 10);
     expect(portraitH).toBeGreaterThan(initialH);
+    expect(screen.getByTestId('persistent-live-stream')).toBe(liveSurfaceNode);
 
     // Resize floating window by dragging handle.
     const handle = screen.getByTestId('workspace-floating-resize-handle');
@@ -62,43 +134,57 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     const resizedH = Number.parseInt((screen.getByTestId('workspace-floating-window') as HTMLElement).style.height, 10);
     expect(resizedW).toBeLessThan(initialW);
 
-    // Minimize into floating orb using ZTerm app icon.
+    // Expand -> stays in the SAME floating business entity (no promote/close button).
+    fireEvent.click(screen.getByTestId('workspace-floating-expand'));
+    expect(screen.getByTestId('workspace-floating-window').getAttribute('data-floating-mode')).toBe('expanded');
+    expect(screen.queryByTestId('workspace-floating-promote')).toBeNull();
+    expect(screen.getByTestId('persistent-live-stream')).toBe(liveSurfaceNode);
+
+    // Collapse to orb from expanded -> keeps live surface mounted offscreen with ZTerm icon + label.
     fireEvent.click(screen.getByTestId('workspace-floating-minimize-orb'));
-    expect(screen.queryByTestId('workspace-floating-window')).toBeNull();
     const orb = screen.getByTestId('workspace-floating-orb');
     const orbIcon = orb.querySelector('img');
-    expect(orbIcon).toBeTruthy();
     expect(orbIcon?.getAttribute('src')).toBeTruthy();
     expect(orbIcon?.getAttribute('src')).not.toMatch(/^\/assets\//);
+    expect(screen.getByTestId('workspace-floating-orb-label').textContent).toBe('微信竖屏');
+    expect(screen.getByTestId('persistent-live-stream')).toBe(liveSurfaceNode);
 
-    // Tap orb -> restores EXACT previously resized width/height (NOT full screen).
+    // Tap orb -> restores expanded (lastOpenMode === 'expanded').
     fireEvent.pointerDown(orb, { pointerId: 2, clientX: 900, clientY: 100 });
     fireEvent.pointerUp(orb, { pointerId: 2, clientX: 900, clientY: 100 });
+    expect(screen.getByTestId('workspace-floating-window').getAttribute('data-floating-mode')).toBe('expanded');
+    expect(screen.getByTestId('persistent-live-stream')).toBe(liveSurfaceNode);
+
+    // Shrink back to floating window -> keeps exact resized width/height!
+    fireEvent.click(screen.getByTestId('workspace-floating-shrink-window'));
     const restored = screen.getByTestId('workspace-floating-window') as HTMLElement;
+    expect(restored.getAttribute('data-floating-mode')).toBe('window');
     expect(Number.parseInt(restored.style.width, 10)).toBe(resizedW);
     expect(Number.parseInt(restored.style.height, 10)).toBe(resizedH);
+    expect(screen.getByTestId('persistent-live-stream')).toBe(liveSurfaceNode);
+
+    // Only × closes the floating entity.
+    fireEvent.click(screen.getByTestId('workspace-floating-close'));
+    expect(screen.getByTestId('floating-closed')).toBeTruthy();
   });
 
-  it('calls onRestoreFromOrb directly with paneId and displays compact title label', () => {
-    const onRestoreFromOrb = vi.fn();
+  it('dispatches tap-orb directly from orb mode', () => {
+    const onDispatchEvent = vi.fn();
     render(
       <WorkspaceFloatingWindowOverlay
-        entries={[{ paneId: 'pane-remote', title: 'MacBook Air', sourceAspect: 16 / 10 }]}
-        floatingPaneId="pane-remote"
-        minimizedToOrb
+        entries={[{ key: 'ws-1::pane-remote', workspaceId: 'ws-1', paneId: 'pane-remote', title: 'MacBook Air', sourceAspect: 16 / 10 }]}
+        activeKey="ws-1::pane-remote"
+        mode="orb"
         viewportWidth={400}
         viewportHeight={840}
-        onSelectFloatingPane={vi.fn()}
-        onToggleMinimizedToOrb={vi.fn()}
-        onRestoreFromOrb={onRestoreFromOrb}
-        onPromoteToMain={vi.fn()}
-        onCloseFloating={vi.fn()}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={onDispatchEvent}
       />,
     );
     const orb = screen.getByTestId('workspace-floating-orb');
     expect(screen.getByTestId('workspace-floating-orb-label').textContent).toBe('MacBook Air');
     fireEvent.pointerDown(orb, { pointerId: 3, clientX: 300, clientY: 120 });
     fireEvent.pointerUp(orb, { pointerId: 3, clientX: 300, clientY: 120 });
-    expect(onRestoreFromOrb).toHaveBeenCalledWith('pane-remote');
+    expect(onDispatchEvent).toHaveBeenCalledWith('tap-orb');
   });
 });

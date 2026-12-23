@@ -91,6 +91,9 @@ export interface TerminalPageProps {
   onWorkspaceSelect?: (id: string) => void;
   onWorkspaceAdd?: () => void;
   onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean }) => void;
+  floatingWindowActive?: boolean;
+  onToggleFloatingWindow?: () => void;
+  onDetachPaneToFloating?: (paneId: string) => void;
   appForegroundActive?: boolean;
   sessions: Session[];
   sessionGroups?: SessionGroupHistory[];
@@ -275,6 +278,9 @@ export function terminalPagePropsEqual(
     && prev.onWorkspaceSelect === next.onWorkspaceSelect
     && prev.onWorkspaceAdd === next.onWorkspaceAdd
     && prev.onAddWorkspaceContent === next.onAddWorkspaceContent
+    && prev.floatingWindowActive === next.floatingWindowActive
+    && prev.onToggleFloatingWindow === next.onToggleFloatingWindow
+    && prev.onDetachPaneToFloating === next.onDetachPaneToFloating
     && terminalPageHeaderSessionsUiKey(prev.sessions) === terminalPageHeaderSessionsUiKey(next.sessions)
     && terminalPageActiveRuntimeStatusKey(prev.activeSession)
       === terminalPageActiveRuntimeStatusKey(next.activeSession)
