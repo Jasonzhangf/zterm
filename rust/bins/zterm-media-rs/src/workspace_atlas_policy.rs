@@ -1,6 +1,7 @@
 //! Pure Workspace Atlas grid, packing mode, and bandwidth strategy policy tables.
 
 use appsdk_table_engine::find_rule;
+use pipeline_runtime::operators::lut;
 
 // @table:decisions object=DesktopStage module=workspace_atlas
 const ATLAS_GRID_RULES: &[(u8, u8, u32, u32)] = &[
@@ -69,10 +70,10 @@ const ATLAS_BANDWIDTH_STRATEGY_ALIASES: &[(&str, AtlasBandwidthStrategy)] = &[
 impl AtlasBandwidthStrategy {
     pub(crate) fn from_wire(raw: &str) -> Option<Self> {
         let normalized = raw.trim().to_ascii_lowercase();
-        find_rule(ATLAS_BANDWIDTH_STRATEGY_ALIASES, |r| r.0 == normalized)
+        let normalized_key = normalized.as_str();
+        lut::lookup_value(ATLAS_BANDWIDTH_STRATEGY_ALIASES, &normalized_key)
             .ok()
             .flatten()
-            .map(|r| r.1)
     }
 
     pub(crate) fn as_str(self) -> &'static str {

@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const EXPECTED_TABLE_ENGINE_REV = "ae45194cbfd7a55b6878e9078e9730a4e0630902";
+export const EXPECTED_TABLE_ENGINE_REV = "c1a255e95c34f57a87df61ed36e4897f766c4b09";
 
 export const FORBIDDEN_LAYER_DIRS = new Set([
   "ports",

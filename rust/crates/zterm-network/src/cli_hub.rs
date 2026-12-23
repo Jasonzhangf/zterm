@@ -188,15 +188,17 @@ fn parse_ttl_duration(trimmed: &str) -> Option<(String, f64)> {
 }
 
 fn parse_ttl_bare_duration(trimmed: &str, default_unit_ms: u64) -> Option<(String, f64)> {
-    let (unit, unit_ms) = TTL_UNITS
-        .iter()
-        .find(|(_, unit_ms)| *unit_ms == default_unit_ms)?;
+    let unit = lut::lookup_key(TTL_UNITS, &default_unit_ms)
+        .ok()
+        .flatten()
+        .copied()?;
+    let unit_ms = default_unit_ms;
     let total_ms = pipeline_runtime::operators::parse_gate::parse_duration_ms(
         trimmed,
         default_unit_ms,
     )
     .ok()?;
-    Some((unit.to_string(), total_ms as f64 / *unit_ms as f64))
+    Some((unit.to_string(), total_ms as f64 / unit_ms as f64))
 }
 
 fn classify_ttl_parse(
