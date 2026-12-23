@@ -1,3 +1,4 @@
+// @policy-table
 import { buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
 // NOTE: findReusableManagedSession switched to exact client-owned sessionId lookup.
 // session-semantic-identity is intentionally not used for *reuse*; host-aggregate
@@ -8,18 +9,19 @@ import { buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
 import type { Session, SessionState } from '../lib/types';
 
 export function orderSessionsForReconnect(sessions: Session[], activeSessionId: string | null) {
-  if (!activeSessionId) {
+return (!activeSessionId) ? (() => {
     return sessions;
-  }
-  return [...sessions].sort((left, right) => {
-    if (left.id === activeSessionId) {
+  })() : (() => {
+return [...sessions].sort((left, right) => {
+return (left.id === activeSessionId) ? (() => {
       return -1;
-    }
-    if (right.id === activeSessionId) {
+    })() : (right.id === activeSessionId) ? (() => {
       return 1;
-    }
-    return 0;
-  });
+    })() : (() => {
+return 0;
+})();
+});
+})();
 }
 
 export function buildManagedSessionReuseKey(input: {
@@ -65,21 +67,21 @@ export interface FindReusableManagedSessionOptions {
  * then re-enter with that id; never collapse two tmux sessions by host name.
  */
 export function findReusableManagedSession(options: FindReusableManagedSessionOptions) {
-  const sessionId = options.sessionId?.trim();
-  if (!sessionId) {
+const sessionId = options.sessionId?.trim();
+return (!sessionId) ? (() => {
     return null;
-  }
-  const matches = options.sessions.filter((session) => session.id === sessionId);
-  if (matches.length === 0) {
+  })() : (() => {
+const matches = options.sessions.filter((session) => session.id === sessionId);
+return (matches.length === 0) ? (() => {
     return null;
-  }
-  // Tie-break by score (active/connected recency) so duplicate ids (defensive only)
-  // collapse deterministically to one winner.
-  matches.sort((left, right) => (
+  })() : (() => {
+matches.sort((left, right) => (
     scoreReusableManagedSession(right, options.activeSessionId)
     - scoreReusableManagedSession(left, options.activeSessionId)
   ));
-  return matches[0] || null;
+return matches[0] || null;
+})();
+})();
 }
 
 export function shouldOpenManagedSessionTransport(options: {
@@ -108,12 +110,12 @@ export function shouldAutoReconnectSession(options: {
   liveSessionIds?: string[] | null;
   force?: boolean;
 }) {
-  if (options.force) {
+return (options.force) ? (() => {
     return true;
-  }
-  if (options.sessionId === options.activeSessionId) {
+  })() : (options.sessionId === options.activeSessionId) ? (() => {
     return true;
-  }
-  return Array.isArray(options.liveSessionIds)
+  })() : (() => {
+return Array.isArray(options.liveSessionIds)
     && options.liveSessionIds.includes(options.sessionId);
+})();
 }

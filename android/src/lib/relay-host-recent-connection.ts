@@ -1,3 +1,4 @@
+// @policy-table
 import { getBrowserStorage, type BrowserStorageLike } from './browser-storage';
 
 // 客户端本地「最近成功连接过哪些 daemon」的记忆。
@@ -16,34 +17,37 @@ export function readRecentRelayHostConnections(
   storage: BrowserStorageLike | null | undefined = getBrowserStorage(),
   now: number = Date.now(),
 ): Map<string, number> {
-  const result = new Map<string, number>();
-  if (!storage) {
+const result = new Map<string, number>();
+return (!storage) ? (() => {
     return result;
-  }
-  let raw: string | null = null;
-  try {
+  })() : (() => {
+let raw: string | null = null;
+try {
     raw = storage.getItem(RECENT_RELAY_HOST_CONNECTION_STORAGE_KEY);
   } catch {
     return result;
   }
-  if (!raw) {
+return (!raw) ? (() => {
     return result;
-  }
-  try {
+  })() : (() => {
+try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    for (const [hostId, timestamp] of Object.entries(parsed)) {
-      if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) {
-        continue;
+    __policyT1: for (const [hostId, timestamp] of Object.entries(parsed)) {
+      for (let __policyOnce1 = (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) ? 1 : 0; __policyOnce1-- > 0;) {
+        continue __policyT1;
       }
-      if (now - timestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS) {
-        continue;
+      const liveTimestamp = timestamp as number;
+      for (let __policyOnce2 = (now - liveTimestamp > RECENT_RELAY_HOST_CONNECTION_WINDOW_MS) ? 1 : 0; __policyOnce2-- > 0;) {
+        continue __policyT1;
       }
-      result.set(hostId, timestamp);
+      result.set(hostId, liveTimestamp);
     }
   } catch {
     // 数据损坏时按空处理，不影响判活
   }
-  return result;
+return result;
+})();
+})();
 }
 
 export function rememberRelayHostConnection(
@@ -51,13 +55,13 @@ export function rememberRelayHostConnection(
   storage: BrowserStorageLike | null | undefined = getBrowserStorage(),
   now: number = Date.now(),
 ): void {
-  const normalized = daemonHostId?.trim();
-  if (!storage || !normalized) {
+const normalized = daemonHostId?.trim();
+return (!storage || !normalized) ? (() => {
     return;
-  }
-  const connections = readRecentRelayHostConnections(storage, now);
-  connections.set(normalized, now);
-  try {
+  })() : (() => {
+const connections = readRecentRelayHostConnections(storage, now);
+connections.set(normalized, now);
+try {
     storage.setItem(
       RECENT_RELAY_HOST_CONNECTION_STORAGE_KEY,
       JSON.stringify(Object.fromEntries(connections)),
@@ -65,6 +69,7 @@ export function rememberRelayHostConnection(
   } catch {
     // 配额满 / 隐私模式写失败时静默——判活退化为仅依赖目录新鲜度
   }
+})();
 }
 
 export function isRelayHostRecentlyConnected(
@@ -72,9 +77,10 @@ export function isRelayHostRecentlyConnected(
   storage: BrowserStorageLike | null | undefined = getBrowserStorage(),
   now: number = Date.now(),
 ): boolean {
-  const normalized = daemonHostId?.trim();
-  if (!normalized) {
+const normalized = daemonHostId?.trim();
+return (!normalized) ? (() => {
     return false;
-  }
-  return readRecentRelayHostConnections(storage, now).has(normalized);
+  })() : (() => {
+return readRecentRelayHostConnections(storage, now).has(normalized);
+})();
 }

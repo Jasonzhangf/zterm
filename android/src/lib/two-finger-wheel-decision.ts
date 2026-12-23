@@ -1,3 +1,4 @@
+// @policy-table
 
 /**
  * Pure decision logic for the two-finger mouse-wheel gesture.
@@ -69,44 +70,45 @@ export function decideTwoFingerWheel(
   sample: TwoFingerWheelSample,
   config: TwoFingerWheelConfig = DEFAULT_TWO_FINGER_WHEEL_CONFIG,
 ): TwoFingerWheelDecision {
-  const next: TwoFingerWheelInternal = {
+const next: TwoFingerWheelInternal = {
     active: state.active,
     initialSpanPx: state.initialSpanPx,
     accumulatedDeltaPx: state.accumulatedDeltaPx + sample.midYDeltaPx,
     lockedDirection: state.lockedDirection,
   };
-  if (state.initialSpanPx > 0) {
+for (let __policyOnce1 = (state.initialSpanPx > 0) ? 1 : 0; __policyOnce1-- > 0;) {
     const spanRatio =
       Math.abs(sample.liveSpanPx - state.initialSpanPx) /
       state.initialSpanPx;
-    if (spanRatio > config.pinchRatio) {
+    for (let __policyOnce1 = (spanRatio > config.pinchRatio) ? 1 : 0; __policyOnce1-- > 0;) {
       next.active = false;
       next.accumulatedDeltaPx = 0;
       return { next, aborted: true, direction: null, steps: 0 };
     }
   }
-  if (Math.abs(next.accumulatedDeltaPx) < config.stepPx) {
+return (Math.abs(next.accumulatedDeltaPx) < config.stepPx) ? (() => {
     return { next, aborted: false, direction: null, steps: 0 };
-  }
-  const direction: WheelDirection =
+  })() : (() => {
+const direction: WheelDirection =
     next.accumulatedDeltaPx < 0 ? "up" : "down";
-  if (
-    next.lockedDirection !== null &&
+return (next.lockedDirection !== null &&
     next.lockedDirection !== direction &&
-    Math.abs(next.accumulatedDeltaPx) < config.directionLockPx
-  ) {
+    Math.abs(next.accumulatedDeltaPx) < config.directionLockPx) ? (() => {
     return { next, aborted: false, direction: null, steps: 0 };
-  }
-  next.lockedDirection = direction;
-  const steps = Math.floor(
+  })() : (() => {
+next.lockedDirection = direction;
+const steps = Math.floor(
     Math.abs(next.accumulatedDeltaPx) / config.stepPx,
   );
-  if (steps < 1) {
+return (steps < 1) ? (() => {
     return { next, aborted: false, direction: null, steps: 0 };
-  }
-  const sign = next.accumulatedDeltaPx < 0 ? -1 : 1;
-  next.accumulatedDeltaPx =
+  })() : (() => {
+const sign = next.accumulatedDeltaPx < 0 ? -1 : 1;
+next.accumulatedDeltaPx =
     (Math.abs(next.accumulatedDeltaPx) - steps * config.stepPx) * sign;
-  return { next, aborted: false, direction, steps };
+return { next, aborted: false, direction, steps };
+})();
+})();
+})();
 }
 

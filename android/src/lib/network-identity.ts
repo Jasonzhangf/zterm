@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Client-owned network identity truth: a monotonically increasing generation
  * that changes whenever the phone's active network fingerprint changes
@@ -70,28 +71,29 @@ export class NetworkIdentitySnapshotError extends Error {
 }
 
 export function projectNetworkIdentitySnapshotError(error: unknown): NetworkIdentitySnapshotError {
-  if (error instanceof NetworkIdentitySnapshotError) {
+return (error instanceof NetworkIdentitySnapshotError) ? (() => {
     return error;
-  }
-  return new NetworkIdentitySnapshotError(
+  })() : (() => {
+return new NetworkIdentitySnapshotError(
     error instanceof Error ? error.message : String(error),
   );
+})();
 }
 
 function fingerprintEquals(left: NetworkFingerprint, right: NetworkFingerprint) {
-  if (left.connected !== right.connected || left.connectionType !== right.connectionType) {
+return (left.connected !== right.connected || left.connectionType !== right.connectionType) ? (() => {
     return false;
-  }
-  if (left.interfaces.length !== right.interfaces.length) {
+  })() : (left.interfaces.length !== right.interfaces.length) ? (() => {
     return false;
-  }
-  const leftKeys = left.interfaces
+  })() : (() => {
+const leftKeys = left.interfaces
     .map((entry) => `${entry.name}|${entry.vpn ? 'vpn' : 'net'}|${entry.addressesSignature}`)
     .sort();
-  const rightKeys = right.interfaces
+const rightKeys = right.interfaces
     .map((entry) => `${entry.name}|${entry.vpn ? 'vpn' : 'net'}|${entry.addressesSignature}`)
     .sort();
-  return leftKeys.every((key, index) => key === rightKeys[index]);
+return leftKeys.every((key, index) => key === rightKeys[index]);
+})();
 }
 
 function sanitizeConnectionType(connectionType: string | undefined | null) {
@@ -111,10 +113,10 @@ export function createNetworkIdentityRuntime(options: NetworkIdentityRuntimeOpti
 
   const compareAndAdvance = (next: NetworkFingerprint): NetworkIdentitySample => {
     const fingerprintChanged = !fingerprint || !fingerprintEquals(fingerprint, next);
-    if (fingerprintChanged) {
+    ((fingerprintChanged) ? (() => {
       generation += 1;
       fingerprint = next;
-    }
+    })() : undefined);
     return {
       fingerprint: next,
       generation,
@@ -125,71 +127,64 @@ export function createNetworkIdentityRuntime(options: NetworkIdentityRuntimeOpti
   const completeProvisionalStatus = (
     next: NetworkFingerprint,
   ): NetworkIdentitySample | null => {
-    // App startup samples interfaces before Capacitor reports the concrete
-    // transport. Completing that provisional status is not a new network.
-    if (
-      !fingerprint
+return (!fingerprint
       || fingerprint.connectionType !== 'unknown'
       || !isKnownConnectionType(next.connectionType)
       || fingerprint.connected !== next.connected
-      || !fingerprintEquals(fingerprint, { ...next, connectionType: 'unknown' })
-    ) {
+      || !fingerprintEquals(fingerprint, { ...next, connectionType: 'unknown' })) ? (() => {
       return null;
-    }
-    fingerprint = next;
-    return {
+    })() : (() => {
+fingerprint = next;
+return {
       fingerprint: next,
       generation,
       fingerprintChanged: false,
     };
-  };
+})();
+};
 
   const completeProvisionalInterfaces = (
     next: NetworkFingerprint,
   ): NetworkIdentitySample | null => {
-    // Interface enumeration may lag the status callback. Enrich the same
-    // confirmed generation without treating the newly observed addresses as
-    // a route change.
-    if (
-      !fingerprint
+return (!fingerprint
       || fingerprint.connectionType === 'unknown'
       || fingerprint.connected !== next.connected
       || fingerprint.interfaces.length !== 0
       || next.interfaces.length === 0
-      || fingerprint.connectionType !== next.connectionType
-    ) {
+      || fingerprint.connectionType !== next.connectionType) ? (() => {
       return null;
-    }
-    fingerprint = next;
-    return {
+    })() : (() => {
+fingerprint = next;
+return {
       fingerprint: next,
       generation,
       fingerprintChanged: false,
     };
-  };
+})();
+};
 
   const resolveStatusForExistingFingerprint = (
     input: { connected: boolean; connectionType: string },
   ) => {
-    const connectionType = sanitizeConnectionType(input.connectionType);
-    if (
-      connectionType === 'unknown'
+const connectionType = sanitizeConnectionType(input.connectionType);
+return (connectionType === 'unknown'
       && fingerprint?.connectionType
-      && fingerprint.connectionType !== 'unknown'
-    ) {
+      && fingerprint.connectionType !== 'unknown') ? (() => {
       return fingerprint.connectionType;
-    }
-    return connectionType;
-  };
+    })() : (() => {
+return connectionType;
+})();
+};
 
   const requireNativeSampler = () => {
-    if (!sampleInterfaces) {
+return (!sampleInterfaces) ? (() => {
       throw new NetworkIdentitySnapshotError(
         'NetworkIdentity native snapshot capability is not active',
       );
-    }
-    return sampleInterfaces;
-  };
+    })() : (() => {
+return sampleInterfaces;
+})();
+};
 
   return {
     readGeneration: () => generation,

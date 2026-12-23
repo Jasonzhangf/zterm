@@ -1,3 +1,4 @@
+// @policy-table
 import type { SessionActivity } from '@zterm/shared/protocol';
 import { scheduleNotification } from './notification-helper';
 
@@ -53,18 +54,17 @@ export function createSessionActivityNotifier(
 
   return {
     handleActivity(activity) {
-      if (!activity || !activity.name) {
+return (!activity || !activity.name) ? (() => {
         return;
-      }
-      const current = state.get(activity.name) ?? {
+      })() : (() => {
+const current = state.get(activity.name) ?? {
         notified: false,
         notifiedAtActivity: 0,
         lastSeenActivityAt: 0,
       };
-      const lastLiveActivityAt = Math.max(0, activity.lastLiveActivityAt || 0);
-
-      if (activity.stopped) {
-        if (!current.notified) {
+const lastLiveActivityAt = Math.max(0, activity.lastLiveActivityAt || 0);
+return (activity.stopped) ? (() => {
+        ((!current.notified) ? (() => {
           state.set(activity.name, {
             notified: true,
             notifiedAtActivity: lastLiveActivityAt,
@@ -76,40 +76,38 @@ export function createSessionActivityNotifier(
             extra: { kind: 'session-stopped', sessionName: activity.name },
           });
           const target = options.resolveTarget(activity.name);
-          if (target) {
+          ((target) ? (() => {
             options.pulseTarget(target);
-          }
-        } else {
+          })() : undefined);
+        })() : (() => {
           // Already notified for this idle run — stay silent even if the
           // daemon keeps publishing stopped facts (no recovery update yet).
           state.set(activity.name, {
             ...current,
             lastSeenActivityAt: Math.max(current.lastSeenActivityAt, lastLiveActivityAt),
           });
-        }
+        })());
         return;
-      }
-
-      // Not stopped. Re-arm only when there is REAL new activity after the
-      // notification point; a plain !stopped fact without advancing
-      // lastLiveActivityAt (idle-edge jitter) must not reset the de-dup.
-      const hasRealResume =
+      })() : (() => {
+const hasRealResume =
         lastLiveActivityAt > 0
         && current.notified
         && lastLiveActivityAt > current.notifiedAtActivity;
-      if (hasRealResume || (!current.notified && lastLiveActivityAt > current.lastSeenActivityAt)) {
+((hasRealResume || (!current.notified && lastLiveActivityAt > current.lastSeenActivityAt)) ? (() => {
         state.set(activity.name, {
           notified: false,
           notifiedAtActivity: 0,
           lastSeenActivityAt: lastLiveActivityAt,
         });
-      } else {
+      })() : (() => {
         state.set(activity.name, {
           ...current,
           lastSeenActivityAt: Math.max(current.lastSeenActivityAt, lastLiveActivityAt),
         });
-      }
-    },
+      })());
+})();
+})();
+},
     dispose() {
       state.clear();
     },

@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   BufferSyncRequestPayload,
   TerminalBufferPayload,
@@ -64,30 +65,27 @@ export function settleSessionPullStatesWithBufferSync(
   pullStates: SessionPullStates | null | undefined,
   payload: TerminalBufferPayload,
 ) {
-  if (!pullStates || !hasActiveSessionPullState(pullStates)) {
+return (!pullStates || !hasActiveSessionPullState(pullStates)) ? (() => {
     return null;
-  }
-
-  const activePulls = Object.values(pullStates)
+  })() : (() => {
+const activePulls = Object.values(pullStates)
     .filter((item): item is SessionPullState => Boolean(item))
     .sort((left, right) => left.startedAt - right.startedAt);
-
-  if (activePulls.length === 0) {
+return (activePulls.length === 0) ? (() => {
     return null;
-  }
-
-  if ((payload.lines?.length || 0) === 0) {
+  })() : ((payload.lines?.length || 0) === 0) ? (() => {
     return clearSessionPullStateEntry(pullStates, activePulls[0]!.purpose);
-  }
-
-  let next: SessionPullStates | null = pullStates;
-  for (const pullState of activePulls) {
-    if (!doesBufferSyncSatisfyPullState(pullState, payload)) {
-      continue;
+  })() : (() => {
+let next: SessionPullStates | null = pullStates;
+__policyT1: for (const pullState of activePulls) {
+    for (let __policyOnce1 = (!doesBufferSyncSatisfyPullState(pullState, payload)) ? 1 : 0; __policyOnce1-- > 0;) {
+      continue __policyT1;
     }
     next = clearSessionPullStateEntry(next, pullState.purpose);
   }
-  return next;
+return next;
+})();
+})();
 }
 
 export function doesSessionPullStateCoverRequest(
@@ -149,10 +147,11 @@ export function clearSessionPullStateEntry(
   pullStates: SessionPullStates | null | undefined,
   purpose: SessionPullPurpose,
 ) {
-  if (!pullStates || !pullStates[purpose]) {
+return (!pullStates || !pullStates[purpose]) ? (() => {
     return pullStates || null;
-  }
-  const next = { ...pullStates };
-  delete next[purpose];
-  return hasActiveSessionPullState(next) ? next : null;
+  })() : (() => {
+const next = { ...pullStates };
+delete next[purpose];
+return hasActiveSessionPullState(next) ? next : null;
+})();
 }

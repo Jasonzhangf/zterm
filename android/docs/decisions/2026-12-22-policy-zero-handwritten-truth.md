@@ -345,3 +345,9 @@
 - 清零并纳入门禁的 15 个 `android/src/lib` 模块：`shell-skeleton/event-bus.ts`、`shell-skeleton/UnifiedFourCornerShell.tsx`、`remote-window-frozen-frame-buffer.ts`、`use-terminal-renderer-window.ts`、`client-control-plane-transport.ts`、`file-transfer-native-store-port.ts`、`remote-tab-audit.ts`、`runtime-debug-http-exporter.ts`、`session-open-helpers.ts`、`file-hub-config-client.ts`、`monitor-probe/mock-monitor-probe.ts`、`remote-window-touch-action-types.ts`、`terminal-shell-skin.ts`、`traversal-relay-devices.ts`、`frozen-list-order.ts`。
 - 上述模块的事件总线、四角壳渲染与模块切换、冻结帧缓冲/画布、终端渲染窗口订阅、控制面传输、原生文件存储与进度句柄、远程标签审计与裁剪、调试观测导出、会话打开辅助、FileHub 配置读写、监控探针、触控动作映射、终端皮肤、中继设备合并、冻结列表顺序分支改为声明式表达式/单次循环/查表分派；保留帧容量回收、审计去重、存储回退、事件分发与渲染订阅语义。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 10 个文件 / 58 passed；`pnpm run verify:ci` 通过。
+
+## 第三十二批：清零 Android `src/lib` 网络/会话/权限辅助模块（四）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/lib` 模块：`network-identity.ts`、`network-target.ts`、`session-activity-notify.ts`、`session-reconnect-helpers.ts`、`android-permission-checklist.ts`、`relay-host-recent-connection.ts`、`shell-skeleton/viewport-profile.ts`、`android-apk-smoke-printable-dump.ts`、`config-export.ts`、`session-pull-state-helpers.ts`、`session-semantic-identity.ts`、`two-finger-wheel-decision.ts`、`android-notification-deep-link.ts`、`connection-task.ts`、`native-lifecycle-channel.ts`。
+- 上述模块的网络身份/目标解析、会话活动通知、重连辅助、权限清单、最近中继主机记录、视口网格布局约束、APK 冒烟可打印转储、配置导出、拉取状态与语义身份、双指滚轮决策、通知深链、连接任务与原生生命周期通道分支改为声明式表达式/单次循环/查表分派；保留时间窗口过滤、布局回退与深链解析语义。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 8 个文件 / 55 passed；`pnpm run verify:ci` 通过。

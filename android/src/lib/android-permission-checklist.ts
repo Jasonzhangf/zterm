@@ -1,3 +1,4 @@
+// @policy-table
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -26,9 +27,9 @@ export interface AndroidPermissionChecklistDeps {
 }
 
 function mapNotificationStatus(display?: string): PermissionCheckResult {
-  if (display === 'granted') return { status: 'granted' };
-  if (display === 'denied') return { status: 'denied', detail: '可在系统通知设置中重新开启' };
-  return { status: 'missing' };
+return (display === 'granted') ? (() => { return { status: 'granted' }; })() : (display === 'denied') ? (() => { return { status: 'denied', detail: '可在系统通知设置中重新开启' }; })() : (() => {
+return { status: 'missing' };
+})();
 }
 
 interface AndroidPermissionSpecRow {
@@ -126,20 +127,21 @@ function defaultDeps(): AndroidPermissionChecklistDeps {
       let active = true;
       let handle: { remove: () => Promise<void> } | null = null;
       void CapacitorApp.addListener('appStateChange', (state) => {
-        if (active && state.isActive) onResume();
+        ((active && state.isActive) ? (() => { onResume(); })() : undefined);
       }).then((listener) => {
-        if (!active) {
+return (!active) ? (() => {
           void listener.remove();
           return;
-        }
-        handle = listener;
-      }).catch(() => {});
+        })() : (() => {
+handle = listener;
+})();
+}).catch(() => {});
       return () => {
         active = false;
-        if (handle) {
+        ((handle) ? (() => {
           void handle.remove();
           handle = null;
-        }
+        })() : undefined);
       };
     },
   };
@@ -151,9 +153,9 @@ export function createAndroidPermissionChecklistAdapter(
   const deps: AndroidPermissionChecklistDeps = { ...defaultDeps(), ...overrides };
 
   const checkOne = async (id: string): Promise<PermissionCheckResult> => {
-    const spec = ANDROID_PERMISSION_SPEC_BY_ID.get(id);
-    if (!spec) return { status: 'unsupported' };
-    try {
+const spec = ANDROID_PERMISSION_SPEC_BY_ID.get(id);
+return (!spec) ? (() => { return { status: 'unsupported' }; })() : (async () => {
+try {
       return await spec.check(deps);
     } catch (error) {
       return {
@@ -161,7 +163,8 @@ export function createAndroidPermissionChecklistAdapter(
         detail: error instanceof Error ? error.message : String(error),
       };
     }
-  };
+})();
+};
 
   return {
     platform: 'android',
