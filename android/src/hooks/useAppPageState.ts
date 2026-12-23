@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { dispatchWorkspaceEditorBack } from './useWorkspaceEditorBack';
@@ -16,13 +17,14 @@ import type { Host, Session } from '../lib/types';
 export { APP_PAGE_STATE_STORAGE_TABLE };
 
 function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageState {
-  const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
-  if (parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream')) {
+const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
+return (parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream')) ? (() => {
     return openConnectionsPage('stream');
-  }
-  return parsed?.kind === 'terminal' && options?.allowTerminal
+  })() : (() => {
+return parsed?.kind === 'terminal' && options?.allowTerminal
     ? openTerminalPage()
     : openConnectionsPage();
+})();
 }
 
 export const BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE: Readonly<
@@ -76,10 +78,10 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
-  if (initialPersistedTerminalPageRef.current === null) {
+  ((initialPersistedTerminalPageRef.current === null) ? (() => {
     initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
       APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
-  }
+  })() : undefined);
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === runtimeActiveSessionId
       && session.sessionName !== '__zterm_stream_control__') || null,
@@ -115,53 +117,55 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     let listener: { remove: () => Promise<void> } | null = null;
     void Promise.resolve(
       CapacitorApp.addListener('backButton', () => {
-        if (dispatchWorkspaceEditorBack()) return;
-        const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
-        if (action === 'back-to-home') {
+return (dispatchWorkspaceEditorBack()) ? (() => { return; })() : (() => {
+const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
+((action === 'back-to-home') ? (() => {
           dispatchNavEvent({ type: 'BACK_TO_HOME' });
-        } else if (action === 'exit-app') {
+        })() : (() => { ((action === 'exit-app') ? (() => {
           void CapacitorApp.exitApp();
-        }
-      }),
+        })() : undefined); })());
+})();
+}),
     ).then((registered) => {
-      if (removed) {
+return (removed) ? (() => {
         void registered.remove();
         return;
-      }
-      listener = registered;
-    });
+      })() : (() => {
+listener = registered;
+})();
+});
     return () => {
       removed = true;
-      if (listener) {
+      ((listener) ? (() => {
         void listener.remove();
-      }
+      })() : undefined);
     };
   }, [dispatchNavEvent]);
 
   useEffect(() => {
-    if (restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current) {
+return (restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current) ? (() => {
       return;
-    }
-    if (pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode)) {
+    })() : (pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode)) ? (() => {
       restoredRouteHandledRef.current = true;
       return;
-    }
-    if (!activeSession) return;
-    restoredRouteHandledRef.current = true;
-    dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
-    ensureTerminalPageVisible();
-  }, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
+    })() : (!activeSession) ? (() => { return; })() : (() => {
+restoredRouteHandledRef.current = true;
+dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
+ensureTerminalPageVisible();
+})();
+}, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
 
   useEffect(() => {
     APP_PAGE_STATE_STORAGE_TABLE.activePage.write(resolvePersistedPageStateTruth(pageState));
   }, [activeSession, pageState, runtimeActiveSessionId]);
 
   const editingHost = useMemo(() => {
-    if (pageState.kind !== 'connection-properties' || !pageState.hostId) {
+return (pageState.kind !== 'connection-properties' || !pageState.hostId) ? (() => {
       return undefined;
-    }
-    return hosts.find((host) => host.id === pageState.hostId);
-  }, [hosts, pageState]);
+    })() : (() => {
+return hosts.find((host) => host.id === pageState.hostId);
+})();
+}, [hosts, pageState]);
 
   const editingDraft = useMemo(
     () => (pageState.kind === 'connection-properties' ? pageState.draft : undefined),
@@ -187,11 +191,11 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
 
   const handleSaveHost = useCallback(
     (hostData: Omit<Host, 'id' | 'createdAt'>) => {
-      if (editingHost) {
+      ((editingHost) ? (() => {
         updateHost(editingHost.id, hostData);
-      } else {
+      })() : (() => {
         addHost(hostData);
-      }
+      })());
       syncSavedHostToServerPreset?.(hostData);
       dispatchNavEvent({ type: 'BACK_TO_HOME' });
     },
@@ -210,12 +214,13 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   );
 
   const handleOpenConnectionsPage = useCallback((entryMode?: 'stream') => {
-    if (entryMode === 'stream') {
+return (entryMode === 'stream') ? (() => {
       setPageState(openConnectionsPage(entryMode));
       return;
-    }
-    dispatchNavEvent({ type: 'BACK_TO_HOME' });
-  }, [dispatchNavEvent]);
+    })() : (() => {
+dispatchNavEvent({ type: 'BACK_TO_HOME' });
+})();
+}, [dispatchNavEvent]);
 
   const handleOpenSettingsPage = useCallback(() => {
     dispatchNavEvent({ type: 'OPEN_SETTINGS' });

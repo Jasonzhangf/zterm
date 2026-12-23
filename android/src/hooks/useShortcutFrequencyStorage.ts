@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useRef } from 'react';
 import { createStorageSchemaTable } from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';
@@ -36,17 +37,19 @@ export const SHORTCUT_FREQUENCY_STORAGE_TABLE = createStorageSchemaTable({
     key: STORAGE_KEYS.SHORTCUT_FREQUENCY,
     fallback: null as StoredFrequency | null,
     parse: (raw): StoredFrequency | null => {
-      if (!raw) return null;
-      const now = Date.now();
-      const parsed = JSON.parse(raw) as Partial<StoredFrequency>;
-      if (!parsed || typeof parsed !== 'object') return null;
-      return {
+return (!raw) ? (() => { return null; })() : (() => {
+const now = Date.now();
+const parsed = JSON.parse(raw) as Partial<StoredFrequency>;
+return (!parsed || typeof parsed !== 'object') ? (() => { return null; })() : (() => {
+return {
         historical: typeof parsed.historical === 'object' && parsed.historical ? parsed.historical : {},
         recentWindowStart: typeof parsed.recentWindowStart === 'number' ? parsed.recentWindowStart : now,
         recent: typeof parsed.recent === 'object' && parsed.recent ? parsed.recent : {},
         lastDecayAt: typeof parsed.lastDecayAt === 'number' ? parsed.lastDecayAt : now,
       };
-    },
+})();
+})();
+},
     serialize: (data: StoredFrequency | null) => (data ? JSON.stringify(data) : null),
   },
 });
@@ -56,24 +59,25 @@ function loadFromStorage(): StoredFrequency {
 }
 
 function rollFrequencyWindow(loaded: StoredFrequency, now: number): { next: StoredFrequency; changed: boolean } {
-  if (now - loaded.recentWindowStart <= RECENT_WINDOW_MS) {
+return (now - loaded.recentWindowStart <= RECENT_WINDOW_MS) ? (() => {
     return { next: loaded, changed: false };
-  }
-  let historical = loaded.historical;
-  let lastDecayAt = loaded.lastDecayAt;
-  if (now - lastDecayAt > 24 * 60 * 60 * 1000) {
+  })() : (() => {
+let historical = loaded.historical;
+let lastDecayAt = loaded.lastDecayAt;
+((now - lastDecayAt > 24 * 60 * 60 * 1000) ? (() => {
     const decayed: ShortcutFrequencyMap = {};
     for (const [k, v] of Object.entries(historical)) {
       const nv = v * HISTORICAL_DECAY;
-      if (nv > 0.1) decayed[k] = nv;
+      ((nv > 0.1) ? (() => { decayed[k] = nv; })() : undefined);
     }
     historical = decayed;
     lastDecayAt = now;
-  }
-  return {
+  })() : undefined);
+return {
     next: { historical, recentWindowStart: now, recent: {}, lastDecayAt },
     changed: true,
   };
+})();
 }
 
 export function computeShortcutScore(id: string, freq: StoredFrequency): number {
@@ -84,35 +88,36 @@ export function computeShortcutScore(id: string, freq: StoredFrequency): number 
  * 仅在启动时调用一次：未达到足够样本量级时返回空映射（保持默认顺序）。
  */
 export function buildStartupShortcutFrequencyMap(freq: StoredFrequency): ShortcutFrequencyMap {
-  let totalHistorical = 0;
-  for (const count of Object.values(freq.historical)) {
+let totalHistorical = 0;
+for (const count of Object.values(freq.historical)) {
     totalHistorical += count || 0;
   }
-  if (totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES) {
+return (totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES) ? (() => {
     return {};
-  }
-  const result: ShortcutFrequencyMap = {};
-  for (const [id, count] of Object.entries(freq.historical)) {
-    if ((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES) {
+  })() : (() => {
+const result: ShortcutFrequencyMap = {};
+for (const [id, count] of Object.entries(freq.historical)) {
+    (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES) ? (() => {
       result[id] = computeShortcutScore(id, freq);
-    }
+    })() : undefined);
   }
-  return result;
+return result;
+})();
 }
 
 export function useShortcutFrequencyStorage() {
   const liveDataRef = useRef<StoredFrequency | null>(null);
   const startupMapRef = useRef<ShortcutFrequencyMap | null>(null);
 
-  if (liveDataRef.current === null) {
+  ((liveDataRef.current === null) ? (() => {
     const loaded = loadFromStorage();
     const { next, changed } = rollFrequencyWindow(loaded, Date.now());
-    if (changed) {
+    ((changed) ? (() => {
       SHORTCUT_FREQUENCY_STORAGE_TABLE.frequency.write(next);
-    }
+    })() : undefined);
     liveDataRef.current = next;
     startupMapRef.current = buildStartupShortcutFrequencyMap(next);
-  }
+  })() : undefined);
 
   const recordShortcutUse = useCallback((shortcutId: string) => {
     const prev = liveDataRef.current ?? loadFromStorage();

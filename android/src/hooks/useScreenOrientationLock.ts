@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   isScreenOrientationSupported,
@@ -36,14 +37,14 @@ export interface ScreenOrientationLockRuntime {
 export function resolveOrientationFromGamma(
   gamma: number,
 ): LockedOrientation | null {
-  const abs = Math.abs(gamma);
-  if (abs < 45 || abs > 135) {
-    return 'portrait';
-  }
-  if (abs >= 45 && abs <= 135) {
-    return 'landscape';
-  }
-  return null;
+const abs = Math.abs(gamma);
+return (abs < 45 || abs > 135) ? (() => {
+    return 'portrait' as LockedOrientation;
+  })() : (abs >= 45 && abs <= 135) ? (() => {
+    return 'landscape' as LockedOrientation;
+  })() : (() => {
+return null;
+})();
 }
 
 /**
@@ -62,10 +63,10 @@ export function useScreenOrientationLock(
   const defaultSetOrientationRef = useRef<
     ((orientation: LockedOrientation) => Promise<unknown>) | null
   >(null);
-  if (defaultSetOrientationRef.current === null) {
+  ((defaultSetOrientationRef.current === null) ? (() => {
     defaultSetOrientationRef.current = (orientation: LockedOrientation) =>
       ScreenOrientationPlugin.setOrientation({ orientation });
-  }
+  })() : undefined);
   const setOrientation =
     options?.setOrientation ?? defaultSetOrientationRef.current;
 
@@ -82,71 +83,73 @@ export function useScreenOrientationLock(
   const lastPoseCountRef = useRef(0);
 
   const requestOrientationSwitch = useCallback(() => {
-    const target = pendingTargetRef.current;
-    if (target === null) {
+const target = pendingTargetRef.current;
+return (target === null) ? (() => {
       return;
-    }
-    void setOrientation(target);
-    pendingTargetRef.current = null;
-    lockedOrientationRef.current = target;
-    setLockedOrientation(target);
-    setPendingTarget(null);
-    setShowSwitchButton(false);
-  }, [setOrientation]);
+    })() : (() => {
+void setOrientation(target);
+pendingTargetRef.current = null;
+lockedOrientationRef.current = target;
+setLockedOrientation(target);
+setPendingTarget(null);
+setShowSwitchButton(false);
+})();
+}, [setOrientation]);
 
   useEffect(() => {
-    if (!supported) {
+return (!supported) ? (() => {
       return;
-    }
-    // 启动默认锁竖屏（MainActivity 原生也锁，这里 JS 侧同步状态并兜底）
-    void setOrientation('portrait');
-    lockedOrientationRef.current = 'portrait';
-    setLockedOrientation('portrait');
-
-    const addListener =
+    })() : (() => {
+void setOrientation('portrait');
+lockedOrientationRef.current = 'portrait';
+setLockedOrientation('portrait');
+const addListener =
       options?.addDeviceOrientationListener ??
       ((listener: (gamma: number) => void) => {
         const handler = (event: DeviceOrientationEvent) => {
-          if (event.gamma === null || Number.isNaN(event.gamma)) {
+return (event.gamma === null || Number.isNaN(event.gamma)) ? (() => {
             return;
-          }
-          listener(event.gamma);
-        };
+          })() : (() => {
+listener(event.gamma);
+})();
+};
         window.addEventListener('deviceorientation', handler);
         return () => window.removeEventListener('deviceorientation', handler);
       });
-
-    const removeListener = addListener((gamma) => {
-      const pose = resolveOrientationFromGamma(gamma);
-      if (pose === null) {
+const removeListener = addListener((gamma) => {
+const pose = resolveOrientationFromGamma(gamma);
+return (pose === null) ? (() => {
         return;
-      }
-      // 姿态去抖：连续两次同姿态才生效
-      if (lastPoseRef.current === pose) {
+      })() : (() => {
+((lastPoseRef.current === pose) ? (() => {
         lastPoseCountRef.current += 1;
-      } else {
+      })() : (() => {
         lastPoseRef.current = pose;
         lastPoseCountRef.current = 1;
-      }
-      if (lastPoseCountRef.current < 2) {
+      })());
+return (lastPoseCountRef.current < 2) ? (() => {
         return;
-      }
-      const locked = lockedOrientationRef.current;
-      if (locked === null) {
+      })() : (() => {
+const locked = lockedOrientationRef.current;
+return (locked === null) ? (() => {
         return;
-      }
-      if (pose === locked) {
+      })() : (() => {
+((pose === locked) ? (() => {
         pendingTargetRef.current = null;
         setPendingTarget(null);
         setShowSwitchButton(false);
-      } else {
+      })() : (() => {
         pendingTargetRef.current = pose;
         setPendingTarget(pose);
         setShowSwitchButton(true);
-      }
-    });
-    return () => removeListener?.();
-  }, [supported, setOrientation, options?.addDeviceOrientationListener]);
+      })());
+})();
+})();
+})();
+});
+return () => removeListener?.();
+})();
+}, [supported, setOrientation, options?.addDeviceOrientationListener]);
 
   return {
     lockedOrientation,

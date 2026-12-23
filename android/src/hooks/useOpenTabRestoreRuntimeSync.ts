@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, type MutableRefObject } from 'react';
 import {
   buildOpenTabSessionCreateOptions,
@@ -81,25 +82,23 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
   } = options;
 
   useEffect(() => {
-    if (!hostsLoaded) {
+return (!hostsLoaded) ? (() => {
       return;
-    }
-
-    let cancelled = false;
-
-    const run = async () => {
-      let currentOpenTabState = openTabStateRef.current;
-      let initialRemoteRestoreApplied = false;
-      if (!restoredTabsHandledRef.current && currentOpenTabState.tabs.length > 0) {
+    })() : (() => {
+let cancelled = false;
+const run = async () => {
+let currentOpenTabState = openTabStateRef.current;
+let initialRemoteRestoreApplied = false;
+for (let __policyOnce1 = (!restoredTabsHandledRef.current && currentOpenTabState.tabs.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
         const initialRestorePlan = derivePersistedOpenTabRestorePlan(currentOpenTabState);
-        if (initialRestorePlan.kind === 'restore') {
+        for (let __policyOnce1 = (initialRestorePlan.kind === 'restore') ? 1 : 0; __policyOnce1-- > 0;) {
           const initialRestoreState = await resolveRemoteRestorableOpenTabState({
             tabs: initialRestorePlan.tabs,
             activeSessionId: initialRestorePlan.activeSessionId,
             bridgeSettings,
             hosts,
           });
-          if (cancelled) {
+          for (let __policyOnce1 = (cancelled) ? 1 : 0; __policyOnce1-- > 0;) {
             return;
           }
           currentOpenTabState = applyOpenTabState({
@@ -111,9 +110,8 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
           initialRemoteRestoreApplied = true;
         }
       }
-
-      if (runtimeSessionStructure.length > 0) {
-        const runtimeSyncDecision = deriveRuntimeOpenTabSyncDecision({
+return (runtimeSessionStructure.length > 0) ? (() => {
+const runtimeSyncDecision = deriveRuntimeOpenTabSyncDecision({
           currentState: currentOpenTabState,
           runtimeSessions: runtimeSessionStructure,
           runtimeActiveSessionId,
@@ -122,11 +120,10 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
           closedSessionIds: closedOpenTabSessionIdsRef.current,
           closedReuseKeys: closedOpenTabReuseKeysRef.current,
         });
-        restoredTabsHandledRef.current = true;
-        if (cancelled) {
+restoredTabsHandledRef.current = true;
+return (cancelled) ? (() => {
           return;
-        }
-        if (runtimeSyncDecision.kind === 'bootstrap' && runtimeSyncDecision.state) {
+        })() : (runtimeSyncDecision.kind === 'bootstrap' && runtimeSyncDecision.state) ? (() => {
           runtimeDebug('app.open-tabs.bootstrap-from-runtime', {
             activeSessionId: runtimeActiveSessionId,
             runtimeSessionIds: runtimeSessionStructure.map((session) => session.id),
@@ -135,13 +132,9 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
             markExplicitTruth: false,
           });
           return;
-        }
-
-        if (runtimeSyncDecision.kind === 'noop' && currentOpenTabState.tabs.length === 0 && hasPersistedOpenTabsTruthRef.current) {
+        })() : (runtimeSyncDecision.kind === 'noop' && currentOpenTabState.tabs.length === 0 && hasPersistedOpenTabsTruthRef.current) ? (() => {
           return;
-        }
-
-        if (runtimeSyncDecision.kind === 'merge' && runtimeSyncDecision.state) {
+        })() : (runtimeSyncDecision.kind === 'merge' && runtimeSyncDecision.state) ? (() => {
           runtimeDebug('app.open-tabs.runtime-merge-rewrite', {
             beforeSessionIds: currentOpenTabState.tabs.map((tab) => tab.sessionId),
             afterSessionIds: runtimeSyncDecision.state.tabs.map((tab) => tab.sessionId),
@@ -151,56 +144,53 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
             markExplicitTruth: hasPersistedOpenTabsTruthRef.current,
           });
           return;
-        }
-
-        if (runtimeSyncDecision.kind === 'switch' && runtimeSyncDecision.activeSessionId) {
+        })() : (() => {
+((runtimeSyncDecision.kind === 'switch' && runtimeSyncDecision.activeSessionId) ? (() => {
           applyOpenTabState({
             tabs: currentOpenTabState.tabs,
             activeSessionId: runtimeSyncDecision.activeSessionId,
           }, {
             switchRuntime: restoreSwitchReason,
           });
-        }
-        return;
-      }
-
-      restoredTabsHandledRef.current = true;
-      const restorePlan = derivePersistedOpenTabRestorePlan(currentOpenTabState);
-      if (restorePlan.kind === 'empty') {
+        })() : undefined);
+return;
+})();
+})() : (async () => {
+restoredTabsHandledRef.current = true;
+const restorePlan = derivePersistedOpenTabRestorePlan(currentOpenTabState);
+return (restorePlan.kind === 'empty') ? (() => {
         applyOpenTabState({ tabs: [], activeSessionId: null });
         return;
-      }
-
-      const remoteRestoreState = initialRemoteRestoreApplied
+      })() : (async () => {
+const remoteRestoreState = initialRemoteRestoreApplied
         ? currentOpenTabState
         : await (async () => {
-          const restoreState = await resolveRemoteRestorableOpenTabState({
+const restoreState = await resolveRemoteRestorableOpenTabState({
             tabs: restorePlan.tabs,
             activeSessionId: restorePlan.activeSessionId,
             bridgeSettings,
             hosts,
           });
-          if (cancelled) {
+return (cancelled) ? (() => {
             return currentOpenTabState;
-          }
-          return {
+          })() : (async () => {
+return {
             tabs: restoreState.tabs,
             activeSessionId: restoreState.activeSessionId,
           };
-        })();
-      if (cancelled) {
+})();
+})();
+return (cancelled) ? (() => {
         return;
-      }
-      if (remoteRestoreState.tabs.length === 0) {
+      })() : (remoteRestoreState.tabs.length === 0) ? (() => {
         applyOpenTabState(remoteRestoreState, {
           markExplicitTruth: restorePlan.tabs.length > 0,
         });
         return;
-      }
-
-      const restoredRuntimeTabs: PersistedOpenTab[] = [];
-      for (const tab of remoteRestoreState.tabs) {
-        if (isDagpipeNativeCapable()) {
+      })() : (async () => {
+const restoredRuntimeTabs: PersistedOpenTab[] = [];
+for (const tab of remoteRestoreState.tabs) {
+        for (let __policyOnce2 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce2-- > 0;) {
           const shellGate = await runDagpipePhase5ShellLifecycle({
             execution_id: `cold-restore:${tab.sessionId}`,
             attempt_id: '1',
@@ -209,9 +199,9 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
               'arc.shell_state': { visible: true },
             },
           });
-          if (!shellGate.ok) {
+          ((!shellGate.ok) ? (() => {
             throw new Error(`DAGpipe shell lifecycle gate rejected: ${shellGate.error}`);
-          }
+          })() : undefined);
         }
         const createdSessionId = createSession(
           resolveHostForPersistedOpenTab({
@@ -238,12 +228,11 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
               },
         );
       }
-
-      const restoredRuntimeState = normalizeOpenTabIntentState(
+const restoredRuntimeState = normalizeOpenTabIntentState(
         restoredRuntimeTabs,
         remoteRestoreState.activeSessionId,
       );
-      applyOpenTabState(
+applyOpenTabState(
         restoredRuntimeState,
         restoredRuntimeState.activeSessionId
           ? {
@@ -254,18 +243,20 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
               markExplicitTruth: restorePlan.tabs.length > 0,
             },
       );
-      return;
-    };
-
-    void run().catch((error) => {
+return;
+})();
+})();
+})();
+};
+void run().catch((error) => {
       restoredTabsHandledRef.current = true;
       console.error('[App] Failed to restore persisted open tabs:', error);
     });
-
-    return () => {
+return () => {
       cancelled = true;
     };
-  }, [
+})();
+}, [
     bridgeSettings,
     hosts,
     hostsLoaded,

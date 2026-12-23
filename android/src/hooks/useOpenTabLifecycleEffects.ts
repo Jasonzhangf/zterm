@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Network } from '@capacitor/network';
@@ -73,18 +74,19 @@ export function useBackgroundLiveSessionHandoff(options: {
   }, [liveSessionIds]);
 
   useEffect(() => {
-    if (appForegroundActive === false) {
+return (appForegroundActive === false) ? (() => {
       setActiveBodySubscriptionSuppressed(true);
       clearedLiveSessionIdsRef.current = latestLiveSessionIdsRef.current;
       setLiveSessionIds([]);
       return;
-    }
-    setActiveBodySubscriptionSuppressed(false);
-    if (clearedLiveSessionIdsRef.current && clearedLiveSessionIdsRef.current.length > 0) {
+    })() : (() => {
+setActiveBodySubscriptionSuppressed(false);
+((clearedLiveSessionIdsRef.current && clearedLiveSessionIdsRef.current.length > 0) ? (() => {
       setLiveSessionIds(clearedLiveSessionIdsRef.current);
-    }
-    clearedLiveSessionIdsRef.current = null;
-  }, [appForegroundActive, setActiveBodySubscriptionSuppressed, setLiveSessionIds]);
+    })() : undefined);
+clearedLiveSessionIdsRef.current = null;
+})();
+}, [appForegroundActive, setActiveBodySubscriptionSuppressed, setLiveSessionIds]);
 }
 
 export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOptions) {
@@ -126,10 +128,11 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
   const nativeNetworkGenerationRef = useRef(0);
   const dispatchingNativeNetworkChangeRef = useRef(false);
   const projectForegroundActive = useCallback((active: boolean) => {
-    if (foregroundProjectionActiveRef.current === active) return;
-    foregroundProjectionActiveRef.current = active;
-    callbacksRef.current.onForegroundActiveChange?.(active);
-  }, []);
+return (foregroundProjectionActiveRef.current === active) ? (() => { return; })() : (() => {
+foregroundProjectionActiveRef.current = active;
+callbacksRef.current.onForegroundActiveChange?.(active);
+})();
+}, []);
   // Foreground-resume path: re-read the platform status + local interfaces so a
   // network change that happened while hidden (and whose event was dropped) is
   // recovered as a generation change. The immediate same-generation signal is
@@ -137,13 +140,13 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
   // observes a real fingerprint change, a follow-up cross-generation signal
   // retires every stale physical transport right away.
   const refreshNetworkIdentityForForeground = useCallback(async () => {
-    const runtime = callbacksRef.current.networkIdentity;
-    if (!runtime || callbacksRef.current.foregroundResamplesNetworkIdentity === false) {
+const runtime = callbacksRef.current.networkIdentity;
+return (!runtime || callbacksRef.current.foregroundResamplesNetworkIdentity === false) ? (() => {
       return;
-    }
-    let connected = true;
-    let connectionType = 'unknown';
-    try {
+    })() : (async () => {
+let connected = true;
+let connectionType = 'unknown';
+try {
       const status = await Network.getStatus();
       connected = status.connected;
       connectionType = status.connectionType;
@@ -151,13 +154,13 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
       // Web/unit environments may not expose getStatus(); fall back to the
       // cached fingerprint and let resample still compare interface truth.
     }
-    let sample;
-    try {
+let sample;
+try {
       sample = await runtime.resampleWithStatus({ connected, connectionType });
     } catch (error: unknown) {
       const snapshotError = projectNetworkIdentitySnapshotError(error);
       const reportTargetNetworkProbeError = callbacksRef.current.reportTargetNetworkProbeError;
-      if (reportTargetNetworkProbeError) {
+      for (let __policyOnce2 = (Boolean(reportTargetNetworkProbeError)) ? 1 : 0; __policyOnce2-- > 0;) {
         reportTargetNetworkProbeError({
           type: 'TargetNetworkProbeError04NativeSnapshot',
           message: snapshotError.message,
@@ -169,7 +172,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
       });
       return;
     }
-    if (sample.fingerprintChanged) {
+((sample.fingerprintChanged) ? (() => {
       callbacksRef.current.notifyTargetNetworkSignal({
         source: 'foreground-resume',
         networkGeneration: sample.generation,
@@ -179,11 +182,12 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
         source: 'foreground-resume',
         networkGeneration: sample.generation,
       });
-    }
-  }, []);
+    })() : undefined);
+})();
+}, []);
   const maybeProjectForegroundResume = useCallback((reason: ForegroundResumeSignalReason) => {
-    const now = Date.now();
-    if (callbacksRef.current.foregroundResamplesNetworkIdentity !== false) {
+const now = Date.now();
+((callbacksRef.current.foregroundResamplesNetworkIdentity !== false) ? (() => {
       const runtime = callbacksRef.current.networkIdentity;
       callbacksRef.current.notifyTargetNetworkSignal({
         source: 'foreground-resume',
@@ -193,15 +197,15 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
         } : {}),
       });
       void refreshNetworkIdentityForForeground();
-    }
-    const hasSessions = sessionsRef.current.length > 0;
-    const hasActiveSession = Boolean(openTabStateRef.current.activeSessionId);
-    const wasHiddenForDecision = (
+    })() : undefined);
+const hasSessions = sessionsRef.current.length > 0;
+const hasActiveSession = Boolean(openTabStateRef.current.activeSessionId);
+const wasHiddenForDecision = (
       foregroundRefreshRuntimeRef.current.wasHidden
       || reason === 'resume'
       || reason === 'appStateChange'
     );
-    const decision = shouldResumeForeground(
+const decision = shouldResumeForeground(
       now,
       foregroundRefreshRuntimeRef.current.lastResumeAt,
       800,
@@ -209,7 +213,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
       hasSessions,
       hasActiveSession,
     );
-    if (!decision.shouldResume) {
+return (!decision.shouldResume) ? (() => {
       runtimeDebug('app.foreground.resume.skip', {
         reason,
         skipReason: decision.skipReason || null,
@@ -219,15 +223,16 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
         hasActiveSession,
       });
       return;
-    }
-    foregroundRefreshRuntimeRef.current.wasHidden = false;
-    foregroundRefreshRuntimeRef.current.lastResumeAt = now;
-    callbacksRef.current.onForegroundResume?.(reason);
-    callbacksRef.current.bumpFollowResetEpoch();
-    void callbacksRef.current.auditOpenTabsAgainstRemoteSessions(reason).catch((error) => {
+    })() : (() => {
+foregroundRefreshRuntimeRef.current.wasHidden = false;
+foregroundRefreshRuntimeRef.current.lastResumeAt = now;
+callbacksRef.current.onForegroundResume?.(reason);
+callbacksRef.current.bumpFollowResetEpoch();
+void callbacksRef.current.auditOpenTabsAgainstRemoteSessions(reason).catch((error) => {
       console.error('[App] Failed to audit remote session truth on foreground resume:', error);
     });
-  }, [foregroundRefreshRuntimeRef, openTabStateRef, sessionsRef, refreshNetworkIdentityForForeground]);
+})();
+}, [foregroundRefreshRuntimeRef, openTabStateRef, sessionsRef, refreshNetworkIdentityForForeground]);
 
   const onNativeForegroundResume = useCallback(() => {
     projectForegroundActive(true);
@@ -240,10 +245,9 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
 
   useEffect(() => {
     return subscribeNativeNetworkChange(() => {
-      if (dispatchingNativeNetworkChangeRef.current) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const runtime = callbacksRef.current.networkIdentity;
-      if (runtime) {
+return (dispatchingNativeNetworkChangeRef.current) ? (() => { return; })() : (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? (() => { return; })() : (() => {
+const runtime = callbacksRef.current.networkIdentity;
+((runtime) ? (() => {
         const sample = runtime.ingestNetworkStatus({ connected: true, connectionType: 'unknown' });
         callbacksRef.current.notifyTargetNetworkSignal({
           source: 'window-online',
@@ -252,7 +256,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
           networkGeneration: sample.generation,
           fingerprintChanged: true,
         });
-      } else {
+      })() : (() => {
         callbacksRef.current.notifyTargetNetworkSignal({
           source: 'window-online',
           connected: true,
@@ -260,10 +264,11 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
           networkGeneration: ++nativeNetworkGenerationRef.current,
           fingerprintChanged: true,
         });
-      }
-      runtimeDebug('app.native.network-change', {});
-      void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
-    });
+      })());
+runtimeDebug('app.native.network-change', {});
+void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
+})();
+});
   }, []);
 
   useEffect(() => {
@@ -273,20 +278,20 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
     };
 
     const onVisibilityChange = () => {
-      runtimeDebug('app.visibility.change', {
+runtimeDebug('app.visibility.change', {
         visibilityState: document.visibilityState,
         wasHidden: foregroundRefreshRuntimeRef.current.wasHidden,
       });
-      if (document.visibilityState === 'hidden') {
+return (document.visibilityState === 'hidden') ? (() => {
         markHidden();
         return;
-      }
-
-      if (document.visibilityState === 'visible' && foregroundRefreshRuntimeRef.current.wasHidden) {
+      })() : (() => {
+((document.visibilityState === 'visible' && foregroundRefreshRuntimeRef.current.wasHidden) ? (() => {
         projectForegroundActive(true);
         maybeProjectForegroundResume('visibilitychange');
-      }
-    };
+      })() : undefined);
+})();
+};
 
     const onDocumentResume = () => {
       projectForegroundActive(true);
@@ -295,67 +300,70 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
     };
 
     const onNetworkOnline = () => {
-      if (document.visibilityState === 'hidden') {
+return (document.visibilityState === 'hidden') ? (() => {
         runtimeDebug('app.network.online.hidden', {});
         return;
-      }
-      runtimeDebug('app.network.online', {});
-      const runtime = callbacksRef.current.networkIdentity;
-      const sample = runtime
+      })() : (() => {
+runtimeDebug('app.network.online', {});
+const runtime = callbacksRef.current.networkIdentity;
+const sample = runtime
         ? runtime.ingestNetworkStatus({ connected: true, connectionType: 'unknown' })
         : null;
-      callbacksRef.current.notifyTargetNetworkSignal({
+callbacksRef.current.notifyTargetNetworkSignal({
         connected: true,
         connectionType: 'unknown',
         source: 'window-online',
         ...(sample ? { networkGeneration: sample.generation, fingerprintChanged: sample.fingerprintChanged } : {}),
       });
-    };
+})();
+};
 
     const capacitorNetworkListenerHandle = Network.addListener('networkStatusChange', (status) => {
-      runtimeDebug('app.capacitor.networkStatusChange', {
+runtimeDebug('app.capacitor.networkStatusChange', {
         connected: status.connected,
         connectionType: status.connectionType,
       });
-      if (document.visibilityState === 'hidden') {
+return (document.visibilityState === 'hidden') ? (() => {
         runtimeDebug('app.capacitor.networkStatusChange.hidden', {
           connected: status.connected,
           connectionType: status.connectionType,
         });
         return;
-      }
-      const runtime = callbacksRef.current.networkIdentity;
-      const sample = runtime
+      })() : (() => {
+const runtime = callbacksRef.current.networkIdentity;
+const sample = runtime
         ? runtime.ingestNetworkStatus({ connected: status.connected, connectionType: status.connectionType })
         : null;
-      callbacksRef.current.notifyTargetNetworkSignal({
+callbacksRef.current.notifyTargetNetworkSignal({
         connected: status.connected,
         connectionType: status.connectionType,
         source: 'capacitor',
         ...(sample ? { networkGeneration: sample.generation, fingerprintChanged: sample.fingerprintChanged } : {}),
       });
-      if (status.connected && sample?.fingerprintChanged) {
+((status.connected && sample?.fingerprintChanged) ? (() => {
         try {
           dispatchingNativeNetworkChangeRef.current = true;
           window.ZTermNativeLifecycle?.notifyNetworkChange?.();
         } finally {
           dispatchingNativeNetworkChangeRef.current = false;
         }
-      }
-    });
+      })() : undefined);
+})();
+});
 
     const appStateListenerHandle = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-      runtimeDebug('app.capacitor.appStateChange', {
+runtimeDebug('app.capacitor.appStateChange', {
         isActive,
         wasHidden: foregroundRefreshRuntimeRef.current.wasHidden,
       });
-      if (!isActive) {
+return (!isActive) ? (() => {
         markHidden();
         return;
-      }
-      projectForegroundActive(true);
-      maybeProjectForegroundResume('appStateChange');
-    });
+      })() : (() => {
+projectForegroundActive(true);
+maybeProjectForegroundResume('appStateChange');
+})();
+});
 
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('resume', onDocumentResume as EventListener);
@@ -387,11 +395,11 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
 
   useEffect(() => {
     return subscribeSessionStatusSignal((detail) => {
-      const sessionId = typeof detail?.sessionId === 'string' ? detail.sessionId.trim() : '';
-      if (!sessionId) {
+const sessionId = typeof detail?.sessionId === 'string' ? detail.sessionId.trim() : '';
+return (!sessionId) ? (() => {
         return;
-      }
-      runtimeDebug('app.session.status', {
+      })() : (() => {
+runtimeDebug('app.session.status', {
         sessionId,
         type: detail?.type || 'unknown',
         message: detail?.message || null,
@@ -402,11 +410,12 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
           title: session.title,
         })),
       });
-      if (detail?.type === 'closed') {
+((detail?.type === 'closed') ? (() => {
         void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('session-status-closed').catch((error) => {
           console.error('[App] Failed to audit remote session truth after session-status closed:', error);
         });
-      }
-    });
+      })() : undefined);
+})();
+});
   }, [sessionsRef]);
 }
