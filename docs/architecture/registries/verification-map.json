@@ -140,16 +140,7 @@
     },
     {
       "gate_id": "gate.session.route.replay",
-      "command": "pnpm exec vitest run --root packages/shared src/domain/session-route-projection.test.ts src/domain/session-domain.test.ts",
-      "type": "runtime",
-      "required_for": [
-        "phase4"
-      ],
-      "status": "active"
-    },
-    {
-      "gate_id": "gate.persistence.settings.replay",
-      "command": "node_modules/.bin/vitest run --root packages/shared -c vitest.config.ts src/domain/persistence-settings-projection.test.ts",
+      "command": "pnpm exec vitest run --root packages/shared src/domain/session-domain.test.ts",
       "type": "runtime",
       "required_for": [
         "phase4"

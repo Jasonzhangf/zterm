@@ -26,7 +26,6 @@
     "./terminal/reliable-input": "./src/terminal/reliable-input/reliable-input-queue.ts",
     "./terminal/reliable-input/*": "./src/terminal/reliable-input/*.ts",
     "./node/shared-config": "./src/node/shared-config.ts",
-    "./node/daemon-config-projection": "./src/node/daemon-config-projection.ts",
     "./types": "./src/connection/types.ts",
     "./protocol": "./src/connection/protocol.ts",
     "./app-protocol": "./src/connection/app-protocol.ts",
@@ -66,8 +65,6 @@
     "./terminal/node-contract": "./src/terminal/node-contract.ts",
     "./terminal/debug-contract": "./src/terminal/debug-contract.ts",
     "./domain/session-domain": "./src/domain/session-domain.ts",
-    "./domain/session-route-projection": "./src/domain/session-route-projection.ts",
-    "./domain/persistence-settings-projection": "./src/domain/persistence-settings-projection.ts",
     "./ui/minimal-icons": "./src/ui/minimal-icons.ts",
     "./fsm/table-engine": {
       "types": "./dist/fsm/table-engine.d.ts",

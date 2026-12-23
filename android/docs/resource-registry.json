@@ -4173,7 +4173,7 @@
       "resource_type": "shared_runtime_config_truth",
       "identity": "Shared ~/.zterm/config.json path, lock, atomic field-preserving commit, and daemon provenance/redaction projection for CLI and daemon writers",
       "owner_feature": "mainline_source.cli",
-      "truth_store": "packages/shared/src/node/shared-config.ts and packages/shared/src/node/daemon-config-projection.ts",
+      "truth_store": "packages/shared/src/node/shared-config.ts",
       "allowed_operations": [
         "read_shared_config",
         "begin_shared_config_mutation",
@@ -4195,8 +4195,7 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "packages/shared/src/node/shared-config.test.ts",
-        "packages/shared/src/node/daemon-config-projection.test.ts"
+        "packages/shared/src/node/shared-config.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
