@@ -121,7 +121,8 @@ use zterm_network::route_auth::{
 };
 use zterm_network::endpoint_host::{
     endpoint_host_loopback_chips, endpoint_host_parse_chips, endpoint_host_private_lan_chips,
-    EndpointHostLoopbackRequest, EndpointHostParseRequest, EndpointHostPrivateLanRequest,
+    endpoint_host_split_port_chips, EndpointHostLoopbackRequest, EndpointHostParseRequest,
+    EndpointHostPrivateLanRequest, EndpointHostSplitPortRequest,
     DEFAULT_ENDPOINT_HOST_COLD_POLICY,
 };
 use zterm_network::file_browser::{
@@ -1502,6 +1503,12 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "endpoint_host_loopback" => {
             let req: EndpointHostLoopbackRequest = parse(req)?;
             let out = endpoint_host_loopback_chips()
+                .run(&DEFAULT_ENDPOINT_HOST_COLD_POLICY, req)?;
+            to_json(&out)
+        }
+        "endpoint_host_split_port" => {
+            let req: EndpointHostSplitPortRequest = parse(req)?;
+            let out = endpoint_host_split_port_chips()
                 .run(&DEFAULT_ENDPOINT_HOST_COLD_POLICY, req)?;
             to_json(&out)
         }

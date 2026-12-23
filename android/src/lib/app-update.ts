@@ -1,4 +1,5 @@
 // @policy-table
+import { isLoopbackEndpointHost, isPrivateLanIpv4EndpointHost, isTailscaleEndpointHost } from '@zterm/shared';
 import { DEFAULT_RELAY_HOST } from './mobile-config';
 
 export const APP_UPDATE_STORAGE_KEY = 'zterm:app-update-settings';
@@ -120,21 +121,11 @@ function isValidManifestSource(value: unknown): value is AppUpdateManifestSource
 }
 
 function isPrivateOrLocalHost(hostname: string) {
-const host = hostname.trim().toLowerCase();
-return (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') ? (() => {
-    return true;
-  })() : (() => {
-const parts = host.split('.').map((part) => Number.parseInt(part, 10));
-return (parts.length !== 4 || parts.some((part) => !Number.isFinite(part) || part < 0 || part > 255)) ? (() => {
-    return false;
-  })() : (() => {
-const [a, b] = parts;
-return a === 10
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168)
-    || (a === 100 && b >= 64 && b <= 127);
-})();
-})();
+const host = hostname.trim();
+return !host
+    || isLoopbackEndpointHost(host)
+    || isPrivateLanIpv4EndpointHost(host)
+    || isTailscaleEndpointHost(host);
 }
 
 function inferLegacyManifestSource(manifestUrl: string): AppUpdateManifestSource {

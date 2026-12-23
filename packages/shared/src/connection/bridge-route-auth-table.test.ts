@@ -41,6 +41,7 @@ describe('bridge-route-auth-table', () => {
     expect(isTailscaleEndpointHost('100.63.255.1')).toBe(false);
     expect(isTailscaleEndpointHost('fd7a:115c:a1e0::9')).toBe(true);
     expect(isTailscaleEndpointHost('studio.tail123.ts.net')).toBe(true);
+    expect(isTailscaleEndpointHost('macstudio.tailnet')).toBe(true);
 
     expect(isPrivateLanIpv4EndpointHost('192.168.0.3:8765')).toBe(true);
     expect(isPrivateLanIpv4EndpointHost('10.0.1.9')).toBe(true);

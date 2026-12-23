@@ -1,4 +1,5 @@
 // @policy-table
+import { extractNormalizedEndpointHost } from '@zterm/shared';
 import { getServerColorToneByKey, type ServerColorTone } from './server-color';
 
 export type ServerIdentityInput = {
@@ -15,22 +16,7 @@ function trimOrEmpty(value?: string | null) {
 }
 
 function stripPort(host: string) {
-const trimmed = host.trim();
-return (!trimmed) ? (() => {
-    return '';
-  })() : (() => {
-const ipv6Match = trimmed.match(/^\[(.+)\]:(\d+)$/);
-return (ipv6Match) ? (() => {
-    return ipv6Match[1];
-  })() : (() => {
-const hostParts = trimmed.split(':');
-return (hostParts.length === 2 && /^\d+$/.test(hostParts[1])) ? (() => {
-    return hostParts[0];
-  })() : (() => {
-return trimmed;
-})();
-})();
-})();
+return extractNormalizedEndpointHost(host, false);
 }
 
 function stripSessionSuffix(label: string) {

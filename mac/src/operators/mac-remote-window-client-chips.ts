@@ -35,10 +35,6 @@ export const MAC_RW_ICE_CANDIDATE_POLICY_TABLE: readonly MacRwIceCandidatePolicy
   { isEmpty: false, routePolicy: 'auto', isPlainUdpIpv4NonTailscale: undefined, isDirectUdpIpv6: undefined, isDirectIpv4: undefined, isRelay: undefined, isIpv6: true, allowed: false },
 ]);
 
-const TAILSCALE_CGNAT_REGEX = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
-const PRIVATE_172_REGEX = /^172\.(1[6-9]|2\d|3[01])\./;
-const KNOWN_ROUTE_POLICIES = new Set<MacRemoteWindowRoutePolicyMode>(['auto', 'webrtc-udp-ipv4', 'webrtc-udp-ipv6', 'direct-only', 'relay-only']);
-
 export interface MacRwIceCandidatePolicyHotInput {
   readonly candidateStr: string;
   readonly routePolicy: MacRemoteWindowRoutePolicyMode;

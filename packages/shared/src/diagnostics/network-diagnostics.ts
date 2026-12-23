@@ -1,4 +1,5 @@
 // @policy-table
+import { isPrivateLanIpv4EndpointHost, isTailscaleEndpointHost } from '../connection/bridge-route-auth-table';
 import type { RelayPresence } from '../connection/relay-directory';
 import {
   CLIENT_PLATFORM_LABEL_TABLE,
@@ -794,11 +795,13 @@ export async function runFourLayerNetworkDiagnostics(
 
   for (const probe of directDaemonProbes) {
     const labelLower = probe.candidate.label.toLowerCase();
+    const probeIsTailscale = isTailscaleEndpointHost(probe.host);
+    const probeIsLan = isPrivateLanIpv4EndpointHost(probe.host);
     const isActive = Boolean(
       activePathLower
       && (
-        (activePathLower.includes('tailscale') && (labelLower.includes('tailscale') || probe.host.startsWith('100.')))
-        || (activePathLower.includes('lan') && (labelLower.includes('lan') || probe.host.startsWith('192.168.') || probe.host.startsWith('10.')))
+        (activePathLower.includes('tailscale') && (labelLower.includes('tailscale') || probeIsTailscale))
+        || (activePathLower.includes('lan') && (labelLower.includes('lan') || probeIsLan))
         || activePathLower.includes(probe.host.toLowerCase())
       ),
     );

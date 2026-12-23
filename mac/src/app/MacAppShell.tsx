@@ -10,6 +10,9 @@ import {
   decideAppUpdateDeliveryAction,
   fetchHostRemoteWindowSharedGroup,
   formatBridgeEndpoint,
+  isLoopbackHost,
+  isTailscaleEndpointHost,
+  parseEndpointHost,
   formatBridgeSessionTarget,
   projectOtaButtonView,
   resolveDefaultBrowserStorage,
@@ -1475,7 +1478,7 @@ return first;
 })();
 };
 const isLocalOrTailscale = (ip: string) =>
-      ip === '127.0.0.1' || ip === 'localhost' || ip.startsWith('100.');
+      isLoopbackHost(ip) || isTailscaleEndpointHost(ip);
 const targets = currentHosts
       .filter((host) => supportsRemoteWindowHost(host))
       .map((host) => {
@@ -1870,7 +1873,7 @@ const handleLaunchTui = (serverId: string) => {
 const handleLaunchStream = (serverId: string) => {
 const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
 return (!server) ? (() => { return; })() : (() => {
-const host = hosts.find((h) => h.id === server.id || h.bridgeHost === server.endpointLabel.split(':')[0]);
+const host = hosts.find((h) => h.id === server.id || h.bridgeHost === parseEndpointHost(server.endpointLabel));
 return (host) ? (() => {
       openUnifiedRemoteStream({
         ...toEditableHost(host),
@@ -2662,7 +2665,7 @@ const onlineServer = serverDirectoryProjection.servers.find(
               ) ?? serverDirectoryProjection.servers.find((s) => s.sessions.length > 0)
                 ?? serverDirectoryProjection.servers[0];
 return (!onlineServer) ? (() => { return hosts[0] ?? null; })() : (() => {
-return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === onlineServer.endpointLabel.split(':')[0]) ?? hosts[0] ?? null;
+return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === parseEndpointHost(onlineServer.endpointLabel)) ?? hosts[0] ?? null;
 })();
 })()}
             platform={platform}

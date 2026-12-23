@@ -20,3 +20,16 @@ export function isLoopbackHost(host?: string | null): boolean {
     { host: host ?? null },
   ).isLoopback;
 }
+
+export interface EndpointHostPort {
+  readonly valid: boolean;
+  readonly host: string;
+  readonly port: number | null;
+}
+
+export function splitEndpointHostPort(raw?: string | null): EndpointHostPort {
+  return evalNetworkWasm<{ raw: string | null }, EndpointHostPort>(
+    'endpoint_host_split_port',
+    { raw: raw ?? null },
+  );
+}

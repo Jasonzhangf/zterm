@@ -484,10 +484,10 @@ export function getHostEndpoint(
 
 export function getHostBadge(host: Host) {
   const tagText = (host.tags || []).join(' ').toLowerCase();
-  const endpoint = getHostEndpoint(host).toLowerCase();
+  const endpoint = getHostEndpoint(host);
   return hasRelayRtcCandidate(host)
     ? '自动线路'
-    : tagText.includes('tailscale') || endpoint.includes('100.') || endpoint.includes('.ts.net')
+    : tagText.includes('tailscale') || isTailscaleHost(endpoint)
       ? 'Tailscale 线路'
       : tagText.includes('bridge-server') ? '服务器预设' : '直连';
 }

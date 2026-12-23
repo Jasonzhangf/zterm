@@ -97,6 +97,7 @@ export * from './remote-window/virtual-controls';
 export * from './remote-window/app-stream-routing-policy';
 export * from './remote-window/app-launch-shortcuts';
 export * from './connection/bridge-route-auth-table';
+export * from './connection/traversal/endpoint-host';
 export * from './connection/terminal-buffer-window-table';
 export * from './workspace/synced-layout';
 export * from './workspace/group-sync';
