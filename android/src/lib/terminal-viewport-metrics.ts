@@ -1,3 +1,4 @@
+// @policy-table
 export interface TerminalViewportMetrics {
   layoutWidth: number;
   layoutHeight: number;
@@ -10,7 +11,7 @@ export interface TerminalViewportMetrics {
 }
 
 export function resolveTerminalViewportMetrics(): TerminalViewportMetrics {
-  if (typeof window === 'undefined') {
+return (typeof window === 'undefined') ? (() => {
     return {
       layoutWidth: 0,
       layoutHeight: 0,
@@ -21,15 +22,14 @@ export function resolveTerminalViewportMetrics(): TerminalViewportMetrics {
       visualBottom: 0,
       orientation: 'portrait',
     };
-  }
-
-  const visualViewport = window.visualViewport;
-  const visualWidth = Math.max(0, Math.round(visualViewport?.width || 0));
-  const visualHeight = Math.max(0, Math.round(visualViewport?.height || 0));
-  const visualOffsetTop = Math.max(0, Math.round(visualViewport?.offsetTop || 0));
-  const visualOffsetLeft = Math.max(0, Math.round(visualViewport?.offsetLeft || 0));
-  const visualBottom = Math.max(0, visualHeight + visualOffsetTop);
-  const layoutWidth = Math.max(
+  })() : (() => {
+const visualViewport = window.visualViewport;
+const visualWidth = Math.max(0, Math.round(visualViewport?.width || 0));
+const visualHeight = Math.max(0, Math.round(visualViewport?.height || 0));
+const visualOffsetTop = Math.max(0, Math.round(visualViewport?.offsetTop || 0));
+const visualOffsetLeft = Math.max(0, Math.round(visualViewport?.offsetLeft || 0));
+const visualBottom = Math.max(0, visualHeight + visualOffsetTop);
+const layoutWidth = Math.max(
     0,
     Math.round(
       Math.max(
@@ -39,16 +39,13 @@ export function resolveTerminalViewportMetrics(): TerminalViewportMetrics {
       ),
     ),
   );
-  const currentClientHeight = Math.max(
+const currentClientHeight = Math.max(
     0,
     Math.round(window.document?.documentElement?.clientHeight || 0),
   );
-  // Only the keyboard domain freezes the pre-IME height. A transferred
-  // workspace can shrink without a change of orientation or width.
-  const layoutHeight = Math.max(currentClientHeight, visualBottom);
-  const orientation = layoutWidth > layoutHeight ? 'landscape' : 'portrait';
-
-  return {
+const layoutHeight = Math.max(currentClientHeight, visualBottom);
+const orientation = layoutWidth > layoutHeight ? 'landscape' : 'portrait';
+return {
     layoutWidth,
     layoutHeight,
     visualWidth,
@@ -58,6 +55,7 @@ export function resolveTerminalViewportMetrics(): TerminalViewportMetrics {
     visualBottom,
     orientation,
   };
+})();
 }
 
 export function resolveTerminalOrientation() {
