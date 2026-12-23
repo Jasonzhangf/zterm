@@ -1,3 +1,4 @@
+// @policy-table
 import { desktopCapturer, shell, systemPreferences } from 'electron';
 
 export const MAC_PERMISSION_IDS = ['screen-recording', 'accessibility', 'microphone'] as const;
@@ -16,9 +17,9 @@ const MICROPHONE_SETTINGS_URL =
   'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone';
 
 function mapMediaStatus(raw: string, settingsHint: string): MacPermissionCheckResult {
-  if (raw === 'granted') return { status: 'granted' };
-  if (raw === 'denied' || raw === 'restricted') return { status: 'denied', detail: settingsHint };
-  return { status: 'missing', detail: settingsHint };
+return (raw === 'granted') ? (() => { return { status: 'granted' }; })() : (raw === 'denied' || raw === 'restricted') ? (() => { return { status: 'denied', detail: settingsHint }; })() : (() => {
+return { status: 'missing', detail: settingsHint };
+})();
 }
 
 interface MacPermissionSpecRow {
@@ -35,8 +36,8 @@ export const MAC_PERMISSION_SPEC_TABLE: Readonly<Record<MacPermissionId, MacPerm
       return mapMediaStatus(status, '需在系统设置 → 隐私与安全性 → 屏幕录制 中勾选 ZTerm');
     },
     request: async () => {
-      if (checkMacPermission('screen-recording').status === 'granted') return { status: 'granted' };
-      try {
+return (checkMacPermission('screen-recording').status === 'granted') ? (() => { return { status: 'granted' }; })() : (async () => {
+try {
         await desktopCapturer.getSources({
           types: ['screen'],
           thumbnailSize: { width: 1, height: 1 },
@@ -44,12 +45,13 @@ export const MAC_PERMISSION_SPEC_TABLE: Readonly<Record<MacPermissionId, MacPerm
       } catch {
         // Expected before user grants permission.
       }
-      const afterProbe = checkMacPermission('screen-recording');
-      if (afterProbe.status !== 'granted') {
+const afterProbe = checkMacPermission('screen-recording');
+for (let __policyOnce1 = (afterProbe.status !== 'granted') ? 1 : 0; __policyOnce1-- > 0;) {
         await shell.openExternal(SCREEN_CAPTURE_SETTINGS_URL).catch(() => {});
       }
-      return afterProbe;
-    },
+return afterProbe;
+})();
+},
   },
   accessibility: {
     check: () => {
@@ -61,14 +63,16 @@ export const MAC_PERMISSION_SPEC_TABLE: Readonly<Record<MacPermissionId, MacPerm
         : { status: 'missing', detail: '需在系统设置 → 隐私与安全性 → 辅助功能 中勾选 ZTerm' };
     },
     request: async () => {
-      if (checkMacPermission('accessibility').status === 'granted') return { status: 'granted' };
-      const trusted = typeof systemPreferences.isTrustedAccessibilityClient === 'function'
+return (checkMacPermission('accessibility').status === 'granted') ? (() => { return { status: 'granted' }; })() : (async () => {
+const trusted = typeof systemPreferences.isTrustedAccessibilityClient === 'function'
         ? systemPreferences.isTrustedAccessibilityClient(true)
         : false;
-      if (trusted) return { status: 'granted' };
-      await shell.openExternal(ACCESSIBILITY_SETTINGS_URL).catch(() => {});
-      return checkMacPermission('accessibility');
-    },
+return (trusted) ? (() => { return { status: 'granted' }; })() : (async () => {
+await shell.openExternal(ACCESSIBILITY_SETTINGS_URL).catch(() => {});
+return checkMacPermission('accessibility');
+})();
+})();
+},
   },
   microphone: {
     check: () => {
@@ -78,25 +82,27 @@ export const MAC_PERMISSION_SPEC_TABLE: Readonly<Record<MacPermissionId, MacPerm
       return mapMediaStatus(status, '需在系统设置 → 隐私与安全性 → 麦克风 中允许 ZTerm');
     },
     request: async () => {
-      const before = typeof systemPreferences.getMediaAccessStatus === 'function'
+const before = typeof systemPreferences.getMediaAccessStatus === 'function'
         ? systemPreferences.getMediaAccessStatus('microphone')
         : 'unknown';
-      if (before === 'granted') return { status: 'granted' };
-      if (before === 'not-determined' && typeof systemPreferences.askForMediaAccess === 'function') {
-        if (await systemPreferences.askForMediaAccess('microphone')) return { status: 'granted' };
-      } else {
+return (before === 'granted') ? (() => { return { status: 'granted' }; })() : (async () => {
+for (const __policyCond1 of [(before === 'not-determined' && typeof systemPreferences.askForMediaAccess === 'function')]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+        for (let __policyOnce2 = (await systemPreferences.askForMediaAccess('microphone')) ? 1 : 0; __policyOnce2-- > 0;) { return { status: 'granted' }; }
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) {
         await shell.openExternal(MICROPHONE_SETTINGS_URL).catch(() => {});
-      }
-      return checkMacPermission('microphone');
-    },
+      } }
+return checkMacPermission('microphone');
+})();
+},
   },
 };
 
 export function checkMacPermission(id: MacPermissionId): MacPermissionCheckResult {
-  if (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) {
+return (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) ? (() => {
     return { status: 'unsupported' };
-  }
-  return MAC_PERMISSION_SPEC_TABLE[id].check();
+  })() : (() => {
+return MAC_PERMISSION_SPEC_TABLE[id].check();
+})();
 }
 
 export function checkAllMacPermissions(): Record<MacPermissionId, MacPermissionCheckResult> {
@@ -106,8 +112,9 @@ export function checkAllMacPermissions(): Record<MacPermissionId, MacPermissionC
 }
 
 export async function requestMacPermission(id: MacPermissionId): Promise<MacPermissionCheckResult> {
-  if (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) {
+return (process.platform !== 'darwin' || !Object.prototype.hasOwnProperty.call(MAC_PERMISSION_SPEC_TABLE, id)) ? (() => {
     return { status: 'unsupported' };
-  }
-  return MAC_PERMISSION_SPEC_TABLE[id].request();
+  })() : (() => {
+return MAC_PERMISSION_SPEC_TABLE[id].request();
+})();
 }

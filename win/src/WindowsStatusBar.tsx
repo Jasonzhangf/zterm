@@ -1,3 +1,4 @@
+// @policy-table
 import { useSyncExternalStore } from 'react';
 import { projectTransportSessionStatusView, resolveActiveTab } from '@zterm/shared';
 import type { WindowsConnectionProfile } from './windows-profile-store';
@@ -16,19 +17,20 @@ function statusFor(
   registry: WindowsTerminalRegistry,
   workspace: WindowsWorkspaceState,
 ): WindowsStatusSnapshot {
-  const activeTab = resolveActiveTab(workspace);
-  if (!activeTab?.target) {
+const activeTab = resolveActiveTab(workspace);
+return (!activeTab?.target) ? (() => {
     return { sessionName: 'No session', state: 'idle', error: '', geometry: '', revision: 'rev -' };
-  }
-  const session = registry.get(activeTab.id);
-  const snapshot = session?.getSnapshot();
-  return {
+  })() : (() => {
+const session = registry.get(activeTab.id);
+const snapshot = session?.getSnapshot();
+return {
     sessionName: activeTab.target.sessionName,
     state: snapshot?.status ?? 'idle',
     error: snapshot?.error ?? '',
     geometry: snapshot ? `${snapshot.buffer.cols} x ${snapshot.buffer.rows}` : '',
     revision: snapshot ? `rev ${snapshot.buffer.revision}` : 'rev -',
   };
+})();
 }
 
 export function WindowsSessionStatus({

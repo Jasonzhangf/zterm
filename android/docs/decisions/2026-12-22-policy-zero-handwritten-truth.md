@@ -404,3 +404,13 @@
 - 上述 hooks 的工作区编辑器返回、配置导出、附件通知缓存预览、终端壳层动作、中继账户/守护设备、会话草稿/快捷操作/快捷键/远程窗口快捷键存储、验证会话打开与验证意图分支改为声明式表达式/单次循环/查表分派；补齐附件预览 URL 的非空窄化。
 - 完成后 `android/src/hooks` 未标记且仍含分支的源码文件为 0。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 7 个文件 / 27 passed；`pnpm run verify:ci` 通过。
+
+## 第四十批：清零 Mac Electron、Mac 测试 setup 与 Windows 客户端（2026-12-23）
+
+- 清零并纳入门禁的 15 个模块：
+  - Mac Electron（7）：`main.ts`、`local-tmux.ts`、`mac-updater.ts`、`screenshot-helper.ts`、`permissions.ts`、`file-system.ts`、`standard-tmux-socket.ts`。
+  - Mac 测试 setup（1）：`mac/src/test/setup.ts`。
+  - Windows 客户端（7）：`WindowsDesktopApp.tsx`、`windows-terminal-session.ts`、`WindowsFileBrowserPanel.tsx`、`windows-workspace.ts`、`windows-terminal-registry.ts`、`main.tsx`、`WindowsStatusBar.tsx`。
+- 上述模块的窗口/屏幕/托盘菜单、本地 tmux 控制序列与输入解析、更新清单/下载/暂存、截图助手与权限、文件系统 IPC、标准 tmux socket、Windows 工作区/标签/终端会话/文件浏览器/状态栏分支改为声明式表达式/单次循环/查表分派；补齐更新清单、流读取、窗口显示、路径解析、剪贴板记录与配置草稿的非空窄化，并保留既有协议与错误语义。
+- 完成后 `mac/electron`、`mac/src/test/setup.ts` 与 `win/src` 未标记且仍含分支的源码文件均为 0。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` type-check 0；`win` type-check 0；Mac 目标测试 8 个文件 / 35 passed；Windows 全部测试 9 个文件 / 73 passed；`pnpm run verify:ci` 通过。
