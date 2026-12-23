@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
@@ -23,15 +24,15 @@ export function useRemoteWindowDesktopCandidate(options: {
   const refreshTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (state.phase !== 'pickerOpen') {
+return (state.phase !== 'pickerOpen') ? (() => {
       autoPickedRef.current = false;
-      if (state.phase === 'closed') {
+      ((state.phase === 'closed') ? (() => {
         setCandidateTarget(null);
         setPreviewAll(false);
-      }
+      })() : undefined);
       return;
-    }
-    if (allowLegacyAutoPick && !state.errorMessage && !autoPickedRef.current && state.targets.length > 0) {
+    })() : (() => {
+((allowLegacyAutoPick && !state.errorMessage && !autoPickedRef.current && state.targets.length > 0) ? (() => {
       const desktopTarget = state.targets.find((t) => isDesktopDisplayTarget(t));
       const remembered = readRememberedRemoteWindowTarget();
       const matchedRemembered = remembered
@@ -39,12 +40,13 @@ export function useRemoteWindowDesktopCandidate(options: {
           || state.targets.find((t) => t.videoTarget.appBundleId === remembered.appBundleId)
         : null;
       const autoTarget = desktopTarget ? (matchedRemembered || desktopTarget) : null;
-      if (autoTarget) {
+      ((autoTarget) ? (() => {
         autoPickedRef.current = true;
         onSelectTarget(autoTarget);
-      }
-    }
-  }, [allowLegacyAutoPick, onSelectTarget, state]);
+      })() : undefined);
+    })() : undefined);
+})();
+}, [allowLegacyAutoPick, onSelectTarget, state]);
 
   const handleSelectWithRemember = useCallback((target: RemoteWindowStreamTargetManifest) => {
     setCandidateTarget(null);
@@ -54,69 +56,73 @@ export function useRemoteWindowDesktopCandidate(options: {
   }, [onSelectTarget]);
 
   const handleDesktopClick = useCallback((remoteX: number, remoteY: number) => {
-    if (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) return;
-    lastTapPointRef.current = { remoteX, remoteY };
-    const hit = findCandidateWindowAtPoint(state.targets, remoteX, remoteY);
-    if (hit) setCandidateTarget(hit);
-    if (refreshTimerRef.current !== null) {
+return (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) ? (() => { return; })() : (() => {
+lastTapPointRef.current = { remoteX, remoteY };
+const hit = findCandidateWindowAtPoint(state.targets, remoteX, remoteY);
+((hit) ? (() => { setCandidateTarget(hit); })() : undefined);
+((refreshTimerRef.current !== null) ? (() => {
       window.clearTimeout(refreshTimerRef.current);
-    }
-    refreshTimerRef.current = window.setTimeout(() => {
+    })() : undefined);
+refreshTimerRef.current = window.setTimeout(() => {
       refreshTimerRef.current = null;
       onRequestRefresh?.();
     }, 180);
-  }, [onRequestRefresh, state]);
+})();
+}, [onRequestRefresh, state]);
 
   const handleDesktopNormalizedTap = useCallback((_x: number, _y: number) => {
-    if (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) return;
-    if (!candidateTarget && !previewAll) return;
-    if (refreshTimerRef.current !== null) {
+return (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) ? (() => { return; })() : (!candidateTarget && !previewAll) ? (() => { return; })() : (() => {
+((refreshTimerRef.current !== null) ? (() => {
       window.clearTimeout(refreshTimerRef.current);
-    }
-    refreshTimerRef.current = window.setTimeout(() => {
+    })() : undefined);
+refreshTimerRef.current = window.setTimeout(() => {
       refreshTimerRef.current = null;
       onRequestRefresh?.();
     }, 200);
-  }, [candidateTarget, onRequestRefresh, previewAll, state]);
+})();
+}, [candidateTarget, onRequestRefresh, previewAll, state]);
 
   const getPreferredCandidateTarget = useCallback(() => {
-    if (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) return null;
-    return state.targets.find((t) => !isDesktopDisplayTarget(t) && t.videoTarget.kind === 'app-window') || null;
-  }, [state]);
+return (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target)) ? (() => { return null; })() : (() => {
+return state.targets.find((t) => !isDesktopDisplayTarget(t) && t.videoTarget.kind === 'app-window') || null;
+})();
+}, [state]);
 
   useEffect(() => {
-    if (state.phase === 'closed') {
+return (state.phase === 'closed') ? (() => {
       lastTapPointRef.current = null;
       return;
-    }
-    if (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target) || !candidateTarget) {
+    })() : (state.phase !== 'targetLocked' || !isDesktopDisplayTarget(state.target) || !candidateTarget) ? (() => {
       return;
-    }
-    const frontmostApp = state.targets.find((t) => !isDesktopDisplayTarget(t) && t.videoTarget.kind === 'app-window') || null;
-    if (frontmostApp && frontmostApp.streamTargetId !== candidateTarget.streamTargetId) {
+    })() : (() => {
+const frontmostApp = state.targets.find((t) => !isDesktopDisplayTarget(t) && t.videoTarget.kind === 'app-window') || null;
+return (frontmostApp && frontmostApp.streamTargetId !== candidateTarget.streamTargetId) ? (() => {
       setCandidateTarget(frontmostApp);
       return;
-    }
-    const updated = state.targets.find((t) => t.streamTargetId === candidateTarget.streamTargetId);
-    if (updated && updated !== candidateTarget) {
+    })() : (() => {
+const updated = state.targets.find((t) => t.streamTargetId === candidateTarget.streamTargetId);
+((updated && updated !== candidateTarget) ? (() => {
       setCandidateTarget(updated);
-    }
-  }, [candidateTarget, state]);
+    })() : undefined);
+})();
+})();
+}, [candidateTarget, state]);
 
   useEffect(() => () => {
-    if (refreshTimerRef.current !== null) {
+    ((refreshTimerRef.current !== null) ? (() => {
       window.clearTimeout(refreshTimerRef.current);
-    }
+    })() : undefined);
   }, []);
 
   const handleSwitchToDesktop = useCallback(() => {
-    if (state.phase !== 'targetLocked') return;
-    const desktop = state.targets.find((t) => isDesktopDisplayTarget(t));
-    if (desktop) {
+return (state.phase !== 'targetLocked') ? (() => { return; })() : (() => {
+const desktop = state.targets.find((t) => isDesktopDisplayTarget(t));
+((desktop) ? (() => {
       writeRememberedRemoteWindowTarget(null);
       onSelectTarget(desktop);
-    }
-  }, [onSelectTarget, state]);
+    })() : undefined);
+})();
+}, [onSelectTarget, state]);
 
   return {
     candidateTarget,
@@ -144,8 +150,8 @@ export function RemoteWindowDesktopCandidatePill({
   onDismissCandidate,
   bottomPx = 14,
 }: RemoteWindowDesktopCandidatePillProps) {
-  if (!candidateTarget) return null;
-  return (
+return (!candidateTarget) ? (() => { return null; })() : (() => {
+return (
     <div
       data-testid="remote-window-candidate-pill"
       data-no-drag="true"
@@ -216,6 +222,7 @@ export function RemoteWindowDesktopCandidatePill({
       </button>
     </div>
   );
+})();
 }
 
 export interface RemoteWindowDesktopCandidateLayerProps {

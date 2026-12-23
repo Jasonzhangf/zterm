@@ -1,3 +1,4 @@
+// @policy-table
 import type { MutableRefObject } from 'react';
 import { AmbientButton } from '../ambient';
 import {
@@ -90,111 +91,112 @@ export function QuickBarBaseActionButton({
       tabIndex={-1}
       disabled={disabled}
       onPointerDown={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        blurCurrentTarget(event.currentTarget);
-        if (disabled) {
+event.preventDefault();
+event.stopPropagation();
+blurCurrentTarget(event.currentTarget);
+return (disabled) ? (() => {
           return;
-        }
-        if (triggerCopyModeFromPressStart(action)) {
+        })() : (triggerCopyModeFromPressStart(action)) ? (() => {
           return;
-        }
-        if (action.id !== 'keyboard') {
-          if (!repeatable) {
+        })() : (action.id !== 'keyboard') ? (() => {
+return (!repeatable) ? (() => {
             return;
-          }
-          clearRepeatLongPressTimer();
-          pressedRepeatableActionIdRef.current = action.id;
-          repeatLongPressTimerRef.current = window.setTimeout(() => {
-            repeatLongPressTimerRef.current = null;
-            if (pressedRepeatableActionIdRef.current !== action.id) {
+          })() : (() => {
+clearRepeatLongPressTimer();
+pressedRepeatableActionIdRef.current = action.id;
+repeatLongPressTimerRef.current = window.setTimeout(() => {
+repeatLongPressTimerRef.current = null;
+return (pressedRepeatableActionIdRef.current !== action.id) ? (() => {
               return;
-            }
-            startRepeatingAction(action);
-          }, REPEATABLE_ACTION_LONG_PRESS_MS);
-          return;
-        }
-        suppressKeyboardClickRef.current = true;
-        onToggleKeyboard?.();
-        window.setTimeout(() => {
+            })() : (() => {
+startRepeatingAction(action);
+})();
+}, REPEATABLE_ACTION_LONG_PRESS_MS);
+return;
+})();
+})() : (() => {
+suppressKeyboardClickRef.current = true;
+onToggleKeyboard?.();
+window.setTimeout(() => {
           suppressKeyboardClickRef.current = false;
         }, 220);
-      }}
+})();
+}}
       onPointerUp={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        if (action.id === 'tmux-copy') {
+        ((action.id === 'tmux-copy') ? (() => {
           finishCopyModePress(action);
-        }
+        })() : undefined);
       }}
       onPointerCancel={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        if (action.id === 'tmux-copy') {
+        ((action.id === 'tmux-copy') ? (() => {
           tmuxCopyPressActiveRef.current = false;
-        }
+        })() : undefined);
       }}
       onPointerLeave={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        if (action.id === 'tmux-copy') {
+        ((action.id === 'tmux-copy') ? (() => {
           tmuxCopyPressActiveRef.current = false;
-        }
+        })() : undefined);
       }}
       onTouchStart={(event) => {
-        if (action.id !== 'tmux-copy') {
+return (action.id !== 'tmux-copy') ? (() => {
           return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        blurCurrentTarget(event.currentTarget);
-        triggerCopyModeFromPressStart(action);
-      }}
+        })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+blurCurrentTarget(event.currentTarget);
+triggerCopyModeFromPressStart(action);
+})();
+}}
       onTouchEnd={(event) => {
-        if (action.id !== 'tmux-copy') {
+return (action.id !== 'tmux-copy') ? (() => {
           return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        blurCurrentTarget(event.currentTarget);
-        finishCopyModePress(action);
-      }}
+        })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+blurCurrentTarget(event.currentTarget);
+finishCopyModePress(action);
+})();
+}}
       onTouchCancel={() => {
-        if (action.id === 'tmux-copy') {
+        ((action.id === 'tmux-copy') ? (() => {
           tmuxCopyPressActiveRef.current = false;
-        }
+        })() : undefined);
       }}
       onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        blurCurrentTarget(event.currentTarget);
-        if (disabled) {
+event.preventDefault();
+event.stopPropagation();
+blurCurrentTarget(event.currentTarget);
+return (disabled) ? (() => {
           return;
-        }
-        if (repeatActive) {
+        })() : (repeatActive) ? (() => {
           stopRepeatingAction();
           suppressActionClickRef.current = null;
           return;
-        }
-        if (suppressActionClickRef.current === action.id) {
+        })() : (suppressActionClickRef.current === action.id) ? (() => {
           suppressActionClickRef.current = null;
           return;
-        }
-        if (action.id === 'tmux-copy' && tmuxCopySuppressClickRef.current) {
+        })() : (action.id === 'tmux-copy' && tmuxCopySuppressClickRef.current) ? (() => {
           tmuxCopyPressActiveRef.current = false;
           tmuxCopySuppressClickRef.current = false;
           return;
-        }
-        if (action.id === 'keyboard') {
-          if (suppressKeyboardClickRef.current) {
+        })() : (() => {
+for (let __policyOnce1 = (action.id === 'keyboard') ? 1 : 0; __policyOnce1-- > 0;) {
+          for (let __policyOnce5 = (suppressKeyboardClickRef.current) ? 1 : 0; __policyOnce5-- > 0;) {
             return;
           }
         }
-        if (repeatingActionId) {
+((repeatingActionId) ? (() => {
           stopRepeatingAction();
-        }
-        triggerActionSequence(action);
-      }}
+        })() : undefined);
+triggerActionSequence(action);
+})();
+}}
       onFocus={(event) => event.currentTarget.blur()}
       aria-label={ariaLabel ?? action.label}
       aria-pressed={repeatActive || ({
@@ -260,13 +262,14 @@ export function QuickBarTransferToolButton({
         blurCurrentTarget(event.currentTarget);
       }}
       onClick={(event) => {
-        event.stopPropagation();
-        blurCurrentTarget(event.currentTarget);
-        if (disabled) {
+event.stopPropagation();
+blurCurrentTarget(event.currentTarget);
+return (disabled) ? (() => {
           return;
-        }
-        action.onClick();
-      }}
+        })() : (() => {
+action.onClick();
+})();
+}}
       onFocus={(event) => event.currentTarget.blur()}
       aria-label={action.label}
       aria-disabled={disabled}

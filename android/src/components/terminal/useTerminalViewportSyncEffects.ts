@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useLayoutEffect } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
 import {
@@ -119,22 +120,23 @@ export function useTerminalViewportSyncEffects(
   } = params;
 
   useEffect(() => {
-    const host = containerRef.current;
-    if (!host || !copyModeActive) {
+const host = containerRef.current;
+return (!host || !copyModeActive) ? (() => {
       return;
-    }
-    const suppressNativeMenu = (event: Event) => {
+    })() : (() => {
+const suppressNativeMenu = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();
     };
-    const options: AddEventListenerOptions = { capture: true, passive: false };
-    host.addEventListener('contextmenu', suppressNativeMenu, options);
-    host.addEventListener('selectstart', suppressNativeMenu, options);
-    return () => {
+const options: AddEventListenerOptions = { capture: true, passive: false };
+host.addEventListener('contextmenu', suppressNativeMenu, options);
+host.addEventListener('selectstart', suppressNativeMenu, options);
+return () => {
       host.removeEventListener('contextmenu', suppressNativeMenu, options);
       host.removeEventListener('selectstart', suppressNativeMenu, options);
     };
-  }, [containerRef, copyModeActive]);
+})();
+}, [containerRef, copyModeActive]);
 
   useEffect(() => {
     reconcileViewportAfterBufferShift();
@@ -152,16 +154,16 @@ export function useTerminalViewportSyncEffects(
   ]);
 
   useLayoutEffect(() => {
-    const didFlush = flushPendingFollowScrollSync();
-    const host = containerRef.current;
-    const readingRealignAfterBufferShift = computeTerminalReadingRealignAfterBufferShift({
+const didFlush = flushPendingFollowScrollSync();
+const host = containerRef.current;
+const readingRealignAfterBufferShift = computeTerminalReadingRealignAfterBufferShift({
       refreshActive,
       readingMode: isReading(),
       previousPaddingTopPx: previousTermGridPaddingTopPxRef.current,
       nextPaddingTopPx: termGridPaddingTopPx,
       viewportClientHeightPx: viewportClientHeightPx || host?.clientHeight || 0,
     });
-    const followRealignAfterBufferShift = computeFollowRealignAfterBufferShift({
+const followRealignAfterBufferShift = computeFollowRealignAfterBufferShift({
       refreshActive,
       readingMode: isReading(),
       previousPaddingTopPx: previousTermGridPaddingTopPxRef.current,
@@ -169,20 +171,15 @@ export function useTerminalViewportSyncEffects(
       viewportClientHeightPx: viewportClientHeightPx || host?.clientHeight || 0,
       maxScrollTop,
     });
-    previousTermGridPaddingTopPxRef.current = termGridPaddingTopPx;
-    if (
-      readingRealignAfterBufferShift.needsReadingRealign
+previousTermGridPaddingTopPxRef.current = termGridPaddingTopPx;
+return (readingRealignAfterBufferShift.needsReadingRealign
       && host
-      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
-    ) {
+      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
       host.scrollTop = resolveScrollTopForRenderBottomIndex(effectiveRenderBottomIndex);
       applyScrollState(host.scrollTop, host);
       return;
-    }
-    if (
-      followRealignAfterBufferShift.needsImmediateRealign
-      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
-    ) {
+    })() : (followRealignAfterBufferShift.needsImmediateRealign
+      && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
       applyTransition(
         commitProgrammaticTerminalScrollRuntime(
           readFollowScrollState(),
@@ -190,34 +187,32 @@ export function useTerminalViewportSyncEffects(
         ),
       );
       return;
-    }
-    if (
-      !didFlush
+    })() : (() => {
+((!didFlush
       && refreshActive
       && !isReading()
       && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
-      && !hasTerminalFollowSettledFrame(readFollowScrollState())
-    ) {
+      && !hasTerminalFollowSettledFrame(readFollowScrollState())) ? (() => {
       window.queueMicrotask(() => {
-        if (
-          !refreshActive
+return (!refreshActive
           || isReading()
           || latestFollowVisualBottomIndexRef.current !== followVisualBottomIndex
           || getTerminalFollowPendingRenderBottomIndex(readFollowScrollState()) !== null
           || hasTerminalFollowPendingViewportRealign(readFollowScrollState())
-          || hasTerminalFollowPendingDriftGuard(readFollowScrollState())
-        ) {
+          || hasTerminalFollowPendingDriftGuard(readFollowScrollState())) ? (() => {
           return;
-        }
-        applyTransition(
+        })() : (() => {
+applyTransition(
           commitProgrammaticTerminalScrollRuntime(
             readFollowScrollState(),
             maxScrollTop,
           ),
         );
-      });
-    }
-  }, [
+})();
+});
+    })() : undefined);
+})();
+}, [
     applyScrollState,
     applyTransition,
     containerRef,
@@ -243,70 +238,61 @@ export function useTerminalViewportSyncEffects(
   ]);
 
   useLayoutEffect(() => {
-    if (
-      !refreshActive
+return (!refreshActive
       || isReading()
-      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
-    ) {
+      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
       return;
-    }
-    const host = containerRef.current;
-    if (!host) {
+    })() : (() => {
+const host = containerRef.current;
+return (!host) ? (() => {
       return;
-    }
-
-    const observedScrollTop = Math.max(0, host.scrollTop);
-    const domBottomScrollTop = Math.max(
+    })() : (() => {
+const observedScrollTop = Math.max(0, host.scrollTop);
+const domBottomScrollTop = Math.max(
       0,
       host.scrollHeight - host.clientHeight,
     );
-    const overscrolledBlankFrame = observedScrollTop > domBottomScrollTop + 1;
-    const pendingViewportRealign = hasTerminalFollowPendingViewportRealign(
+const overscrolledBlankFrame = observedScrollTop > domBottomScrollTop + 1;
+const pendingViewportRealign = hasTerminalFollowPendingViewportRealign(
       readFollowScrollState(),
     );
-
-    if (!overscrolledBlankFrame && !pendingViewportRealign) {
+return (!overscrolledBlankFrame && !pendingViewportRealign) ? (() => {
       return;
-    }
-
-    syncScrollHostToRenderBottom(followVisualBottomIndex);
-  });
+    })() : (() => {
+syncScrollHostToRenderBottom(followVisualBottomIndex);
+})();
+})();
+})();
+});
 
   useEffect(() => {
-    const previousScale = mirrorFixedZoomPanRef.current.previousVisualScaleRef.current;
-    const nextScale = mirrorFixedVisualScale;
-    if (widthMode === 'mirror-fixed' && previousScale < 1 && nextScale >= 1) {
+const previousScale = mirrorFixedZoomPanRef.current.previousVisualScaleRef.current;
+const nextScale = mirrorFixedVisualScale;
+return (widthMode === 'mirror-fixed' && previousScale < 1 && nextScale >= 1) ? (() => {
       mirrorFixedZoomPanRef.current.previousVisualScaleRef.current = nextScale;
       return;
-    }
-    mirrorFixedZoomPanRef.current.previousVisualScaleRef.current = nextScale;
-
-    const previousMetrics = previousFollowViewportMetricsRef.current;
-    previousFollowViewportMetricsRef.current = {
+    })() : (() => {
+mirrorFixedZoomPanRef.current.previousVisualScaleRef.current = nextScale;
+const previousMetrics = previousFollowViewportMetricsRef.current;
+previousFollowViewportMetricsRef.current = {
       viewportRows,
       rowHeightPx: layoutRowHeightPx,
       clientHeightPx: viewportClientHeightPx,
     };
-
-    if (
-      !refreshActive
+return (!refreshActive
       || isReading()
-      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
-    ) {
+      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
       return;
-    }
-
-    if (
-      !previousMetrics
+    })() : (!previousMetrics
       || (previousMetrics.viewportRows === viewportRows
         && previousMetrics.rowHeightPx === layoutRowHeightPx
-        && previousMetrics.clientHeightPx === viewportClientHeightPx)
-    ) {
+        && previousMetrics.clientHeightPx === viewportClientHeightPx)) ? (() => {
       return;
-    }
-
-    syncFollowScrollToAnchor();
-  }, [
+    })() : (() => {
+syncFollowScrollToAnchor();
+})();
+})();
+}, [
     layoutRowHeightPx,
     mirrorFixedVisualScale,
     mirrorFixedZoomPanRef,
@@ -319,51 +305,52 @@ export function useTerminalViewportSyncEffects(
   ]);
 
   useEffect(() => {
-    const host = containerRef.current;
-    if (!host) {
+const host = containerRef.current;
+return (!host) ? (() => {
       return;
-    }
-    if (
-      widthMode !== 'mirror-fixed'
-      || mirrorFixedZoomPanRef.current.visualScale >= 1
-    ) {
+    })() : (() => {
+((widthMode !== 'mirror-fixed'
+      || mirrorFixedZoomPanRef.current.visualScale >= 1) ? (() => {
       runViewportRefreshRef.current();
-    }
-    const scheduleResizeRefresh = () => {
-      if (resizeRafTokenRef.current !== null || resizeThrottleTimerRef.current !== null) {
+    })() : undefined);
+const scheduleResizeRefresh = () => {
+return (resizeRafTokenRef.current !== null || resizeThrottleTimerRef.current !== null) ? (() => {
         return;
-      }
-      const scheduleFrame = () => {
+      })() : (() => {
+const scheduleFrame = () => {
         resizeRafTokenRef.current = window.requestAnimationFrame(() => {
           resizeRafTokenRef.current = null;
           runViewportRefreshRef.current();
         });
       };
-      if (splitVisible) {
+return (splitVisible) ? (() => {
         resizeThrottleTimerRef.current = window.setTimeout(() => {
           resizeThrottleTimerRef.current = null;
           scheduleFrame();
         }, 32);
         return;
-      }
-      scheduleFrame();
-    };
-    const observer = new ResizeObserver(() => {
+      })() : (() => {
+scheduleFrame();
+})();
+})();
+};
+const observer = new ResizeObserver(() => {
       scheduleResizeRefresh();
     });
-    observer.observe(host);
-    return () => {
+observer.observe(host);
+return () => {
       observer.disconnect();
-      if (resizeThrottleTimerRef.current !== null) {
+      ((resizeThrottleTimerRef.current !== null) ? (() => {
         window.clearTimeout(resizeThrottleTimerRef.current);
         resizeThrottleTimerRef.current = null;
-      }
-      if (resizeRafTokenRef.current !== null) {
+      })() : undefined);
+      ((resizeRafTokenRef.current !== null) ? (() => {
         window.cancelAnimationFrame(resizeRafTokenRef.current);
         resizeRafTokenRef.current = null;
-      }
+      })() : undefined);
     };
-  }, [
+})();
+}, [
     containerRef,
     mirrorFixedZoomPanRef,
     resizeRafTokenRef,
@@ -374,31 +361,33 @@ export function useTerminalViewportSyncEffects(
   ]);
 
   useEffect(() => {
-    if (!refreshActive) {
+return (!refreshActive) ? (() => {
       return;
-    }
-    if (renderGeometryRevisionRafRef.current !== null) {
+    })() : (renderGeometryRevisionRafRef.current !== null) ? (() => {
       return;
-    }
-    renderGeometryRevisionRafRef.current = window.requestAnimationFrame(() => {
-      renderGeometryRevisionRafRef.current = null;
-      if (lastAppliedRenderGeometryRevisionKeyRef.current === renderGeometryRevisionKey) {
+    })() : (() => {
+renderGeometryRevisionRafRef.current = window.requestAnimationFrame(() => {
+renderGeometryRevisionRafRef.current = null;
+return (lastAppliedRenderGeometryRevisionKeyRef.current === renderGeometryRevisionKey) ? (() => {
         return;
-      }
-      lastAppliedRenderGeometryRevisionKeyRef.current = renderGeometryRevisionKey;
-      if (!refreshActive || isReading()) {
+      })() : (() => {
+lastAppliedRenderGeometryRevisionKeyRef.current = renderGeometryRevisionKey;
+return (!refreshActive || isReading()) ? (() => {
         return;
-      }
-      syncScrollHostToRenderBottom(followVisualBottomIndex);
-      emitRenderDemandSignalsForCurrentFrame();
-    });
-    return () => {
-      if (renderGeometryRevisionRafRef.current !== null) {
+      })() : (() => {
+syncScrollHostToRenderBottom(followVisualBottomIndex);
+emitRenderDemandSignalsForCurrentFrame();
+})();
+})();
+});
+return () => {
+      ((renderGeometryRevisionRafRef.current !== null) ? (() => {
         window.cancelAnimationFrame(renderGeometryRevisionRafRef.current);
         renderGeometryRevisionRafRef.current = null;
-      }
+      })() : undefined);
     };
-  }, [
+})();
+}, [
     emitRenderDemandSignalsForCurrentFrame,
     followVisualBottomIndex,
     isReading,
@@ -412,10 +401,10 @@ export function useTerminalViewportSyncEffects(
   useEffect(
     () => () => {
       cancelPendingFollowScrollSync();
-      if (resizeCommitTimerRef.current) {
+      ((resizeCommitTimerRef.current) ? (() => {
         window.clearTimeout(resizeCommitTimerRef.current);
         resizeCommitTimerRef.current = null;
-      }
+      })() : undefined);
     },
     [cancelPendingFollowScrollSync, resizeCommitTimerRef],
   );

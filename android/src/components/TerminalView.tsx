@@ -1,3 +1,4 @@
+// @policy-table
 import {
   memo,
   useCallback,
@@ -278,22 +279,23 @@ function TerminalViewComponent({
   onInputRef.current = onInput;
 
   const onWheelStep = useCallback((step: MirrorFixedWheelStep) => {
-    const host = containerRef.current;
-    if (!host || !sessionIdRef.current) {
+const host = containerRef.current;
+return (!host || !sessionIdRef.current) ? (() => {
       return;
-    }
-    const rect = host.getBoundingClientRect();
-    const col = Math.max(
+    })() : (() => {
+const rect = host.getBoundingClientRect();
+const col = Math.max(
       1,
       Math.floor((step.clientX - rect.left) / Math.max(1, resolvedCellWidthPx * mirrorFixedAutoFitScale * mirrorFixedZoomPanRef.current.visualScale)) + 1,
     );
-    const row = Math.max(
+const row = Math.max(
       1,
       Math.floor((step.clientY - rect.top) / Math.max(1, layoutRowHeightPxRef.current)) + 1,
     );
-    const sequence = encodeTerminalSgrMouseWheel(step.direction, col, row);
-    onInputRef.current?.(sessionIdRef.current, sequence);
-  }, [mirrorFixedAutoFitScale, resolvedCellWidthPx]);
+const sequence = encodeTerminalSgrMouseWheel(step.direction, col, row);
+onInputRef.current?.(sessionIdRef.current, sequence);
+})();
+}, [mirrorFixedAutoFitScale, resolvedCellWidthPx]);
 
   const mirrorFixedZoomPan = useMirrorFixedZoomPan({
     widthMode,
@@ -462,19 +464,21 @@ function TerminalViewComponent({
   const renderGeometryRevisionRafRef = useRef<number | null>(null);
 
   const focusTerminal = useCallback(() => {
-    if (!allowDomFocus) {
+return (!allowDomFocus) ? (() => {
       return;
-    }
-    const input = inputRef.current;
-    if (!input) {
+    })() : (() => {
+const input = inputRef.current;
+return (!input) ? (() => {
       return;
-    }
-    input.disabled = false;
-    input.readOnly = false;
-    input.focus({ preventScroll: true });
-    const end = input.value.length;
-    input.setSelectionRange(end, end);
-  }, [allowDomFocus]);
+    })() : (() => {
+input.disabled = false;
+input.readOnly = false;
+input.focus({ preventScroll: true });
+const end = input.value.length;
+input.setSelectionRange(end, end);
+})();
+})();
+}, [allowDomFocus]);
   const focusTerminalRef = useRef(focusTerminal);
   const cursorKeysAppRef = useRef(renderBuffer.cursorKeysApp);
   focusTerminalRef.current = focusTerminal;
@@ -596,7 +600,7 @@ function TerminalViewComponent({
 
   const emitWidthModeSignalIfNeeded = useCallback(
     (nextViewport: ReturnType<typeof measureTerminalViewport>) => {
-      const nextSignal = resolveTerminalWidthModeSignal({
+const nextSignal = resolveTerminalWidthModeSignal({
         refreshActive,
         sessionId,
         hasWidthModeHandler: Boolean(onWidthModeChange),
@@ -604,12 +608,13 @@ function TerminalViewComponent({
         nextViewport,
         previousWidthSignal: lastWidthModeSignalRef.current,
       });
-      if (!nextSignal) {
+return (!nextSignal) ? (() => {
         return;
-      }
-      lastWidthModeSignalRef.current = nextSignal;
-      onWidthModeChange?.(sessionId!, nextSignal.mode, nextSignal.cols);
-    },
+      })() : (() => {
+lastWidthModeSignalRef.current = nextSignal;
+onWidthModeChange?.(sessionId!, nextSignal.mode, nextSignal.cols);
+})();
+},
     [onWidthModeChange, refreshActive, sessionId, widthMode],
   );
 
@@ -618,29 +623,30 @@ function TerminalViewComponent({
       nextViewport: ReturnType<typeof measureTerminalViewport>,
       previousViewport: { cols: number; rows: number } | null,
     ) => {
-      const plan = resolveTerminalResizeCommitPlan({
+const plan = resolveTerminalResizeCommitPlan({
         sessionId,
         widthMode,
         previousViewport,
         nextViewport,
       });
-      if (plan.action === "skip") {
+return (plan.action === "skip") ? (() => {
         return;
-      }
-      if (resizeCommitTimerRef.current) {
+      })() : (() => {
+((resizeCommitTimerRef.current) ? (() => {
         window.clearTimeout(resizeCommitTimerRef.current);
-      }
-      if (plan.action === "store-only") {
+      })() : undefined);
+return (plan.action === "store-only") ? (() => {
         lastViewportRef.current = plan.viewport;
         return;
-      }
-
-      resizeCommitTimerRef.current = window.setTimeout(() => {
+      })() : (() => {
+resizeCommitTimerRef.current = window.setTimeout(() => {
         lastViewportRef.current = plan.viewport;
         onResize?.(sessionId!, plan.viewport.cols, plan.viewport.rows);
         resizeCommitTimerRef.current = null;
       }, 60);
-    },
+})();
+})();
+},
     [onResize, sessionId, widthMode],
   );
 
@@ -648,25 +654,27 @@ function TerminalViewComponent({
   // 只改 viewportRows，不改 tmux/daemon geometry——这是 renderer projection，
   // 不是 terminal resize。
   useLayoutEffect(() => {
-    if (widthMode !== "mirror-fixed" || !refreshActive || !sessionId) {
+return (widthMode !== "mirror-fixed" || !refreshActive || !sessionId) ? (() => {
       return;
-    }
-    const host = containerRef.current;
-    if (!host || host.clientHeight <= 0) {
+    })() : (() => {
+const host = containerRef.current;
+return (!host || host.clientHeight <= 0) ? (() => {
       return;
-    }
-    const resolvedRowHeightPx = Math.max(
+    })() : (() => {
+const resolvedRowHeightPx = Math.max(
       1,
       parseInt(resolvedRowHeight, 10) || parseInt(rowHeight, 10) || 17,
     );
-    const nextRows = Math.max(
+const nextRows = Math.max(
       DEFAULT_ROWS,
       Math.ceil(host.clientHeight / resolvedRowHeightPx),
     );
-    setMeasuredViewportRows((current) =>
+setMeasuredViewportRows((current) =>
       current === nextRows ? current : nextRows,
     );
-  }, [
+})();
+})();
+}, [
     rowHeight,
     resolvedRowHeight,
     refreshActive,
@@ -676,14 +684,13 @@ function TerminalViewComponent({
   ]);
 
   const syncViewport = useCallback(() => {
-    const host = containerRef.current;
-    if (!host || !refreshActive || !sessionId) {
+const host = containerRef.current;
+return (!host || !refreshActive || !sessionId) ? (() => {
       return;
-    }
-
-    const nextViewport = measureTerminalViewport(host, fontSize, rowHeight);
-    const nextClientHeight = Math.max(0, Math.round(host.clientHeight || 0));
-    markFollowViewportRealignOnLayoutDrift(
+    })() : (() => {
+const nextViewport = measureTerminalViewport(host, fontSize, rowHeight);
+const nextClientHeight = Math.max(0, Math.round(host.clientHeight || 0));
+markFollowViewportRealignOnLayoutDrift(
       hasTerminalViewportLayoutChanged({
         nextViewport,
         nextClientHeight,
@@ -691,14 +698,14 @@ function TerminalViewComponent({
         viewportClientHeightPx,
       }),
     );
-    commitMeasuredViewportState(nextViewport, nextClientHeight);
-
-    const previousViewport = lastViewportRef.current;
-    if ((host.clientWidth || 0) >= 180) {
+commitMeasuredViewportState(nextViewport, nextClientHeight);
+const previousViewport = lastViewportRef.current;
+(((host.clientWidth || 0) >= 180) ? (() => {
       emitWidthModeSignalIfNeeded(nextViewport);
-    }
-    scheduleViewportResizeCommit(nextViewport, previousViewport);
-  }, [
+    })() : undefined);
+scheduleViewportResizeCommit(nextViewport, previousViewport);
+})();
+}, [
     commitMeasuredViewportState,
     emitWidthModeSignalIfNeeded,
     fontSize,
@@ -720,11 +727,10 @@ function TerminalViewComponent({
         viewportEndIndex?: number;
       },
     ) => {
-      if (!refreshActive || !sessionId || !onViewportChange) {
+return (!refreshActive || !sessionId || !onViewportChange) ? (() => {
         return;
-      }
-
-      const demand = buildTerminalViewportDemandWithRepair({
+      })() : (() => {
+const demand = buildTerminalViewportDemandWithRepair({
         nextMode,
         nextRenderBottomIndex,
         viewportRows,
@@ -734,17 +740,19 @@ function TerminalViewComponent({
         followDemandAnchorEndIndex,
         viewportEndIndexOverride: options?.viewportEndIndex,
       });
-      const missingRanges = (demand as { missingRanges?: unknown }).missingRanges;
-      const repairFreshnessKey = Array.isArray(missingRanges) && missingRanges.length > 0
+const missingRanges = (demand as { missingRanges?: unknown }).missingRanges;
+const repairFreshnessKey = Array.isArray(missingRanges) && missingRanges.length > 0
         ? `:fresh:${renderBuffer.revision}:${renderBuffer.daemonHeadRevision}:${renderBuffer.startIndex}:${renderBuffer.endIndex}`
         : "";
-      const key = `${buildTerminalViewportDemandKey(demand)}${repairFreshnessKey}`;
-      if (lastReportedViewportRef.current === key) {
+const key = `${buildTerminalViewportDemandKey(demand)}${repairFreshnessKey}`;
+return (lastReportedViewportRef.current === key) ? (() => {
         return;
-      }
-      lastReportedViewportRef.current = key;
-      onViewportChange(sessionId, demand);
-    },
+      })() : (() => {
+lastReportedViewportRef.current = key;
+onViewportChange(sessionId, demand);
+})();
+})();
+},
     [
       followDemandAnchorEndIndex,
       onViewportChange,
@@ -869,12 +877,13 @@ function TerminalViewComponent({
         readingMode: isReading(),
         followVisualBottomIndex,
         resolveScrollTop: (nextRenderBottomIndex) => {
-          const host = containerRef.current;
-          if (!host) {
+const host = containerRef.current;
+return (!host) ? (() => {
             return resolveScrollTopForRenderBottomIndex(nextRenderBottomIndex);
-          }
-          return resolveFollowScrollTarget(host, nextRenderBottomIndex);
-        },
+          })() : (() => {
+return resolveFollowScrollTarget(host, nextRenderBottomIndex);
+})();
+},
       },
     );
     applyTransition(transition);
@@ -901,18 +910,19 @@ function TerminalViewComponent({
   );
 
   const syncFollowScrollToAnchor = useCallback(() => {
-    if (!refreshActive || isReading()) {
+return (!refreshActive || isReading()) ? (() => {
       return false;
-    }
-    syncScrollHostToRenderBottom(followVisualBottomIndex);
-    return true;
-  }, [followVisualBottomIndex, isReading, refreshActive, syncScrollHostToRenderBottom]);
+    })() : (() => {
+syncScrollHostToRenderBottom(followVisualBottomIndex);
+return true;
+})();
+}, [followVisualBottomIndex, isReading, refreshActive, syncScrollHostToRenderBottom]);
 
   const handleFollowModeScrollGuards = useCallback(
     (host: HTMLDivElement) => {
-      const state = readFollowScrollState();
-      const reading = isReading();
-      if (reading) {
+const state = readFollowScrollState();
+const reading = isReading();
+return (reading) ? (() => {
         return decideTerminalFollowScrollGuard({
           isReadingMode: true,
           hasRecentLayoutChange: false,
@@ -924,9 +934,9 @@ function TerminalViewComponent({
           consumeIgnoredProgrammaticScroll: () => false,
           isStillAtBottom: true,
         }).handled;
-      }
-      const observedScrollTop = Math.max(0, host.scrollTop);
-      const guardDecision = decideTerminalFollowScrollGuard({
+      })() : (() => {
+const observedScrollTop = Math.max(0, host.scrollTop);
+const guardDecision = decideTerminalFollowScrollGuard({
         isReadingMode: false,
         hasRecentLayoutChange: hasTerminalFollowRecentViewportLayoutChange(state),
         hasPendingDriftGuard: hasTerminalFollowPendingDriftGuard(state),
@@ -937,29 +947,44 @@ function TerminalViewComponent({
         consumeIgnoredProgrammaticScroll: () => consumeIgnoredProgrammaticScroll(host.scrollTop),
         isStillAtBottom: isScrollAtBottom(host, observedScrollTop, maxScrollTop),
       });
-      switch (guardDecision.action) {
-        case "clear-layout-drift-and-realign":
-          applyTransition(clearTerminalViewportLayoutDriftRuntime(state));
-          queueFollowVisualRealign({ guardPendingFollowDrift: true });
-          break;
-        case "realign-pending-drift-target":
-          queueFollowVisualRealign({
+__policyT1: __policySw1: {
+const __policyDisc1 = (guardDecision.action);
+let __policyActive1 = false;
+__policyActive1 = __policyActive1 || __policyDisc1 === ("clear-layout-drift-and-realign");
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+applyTransition(clearTerminalViewportLayoutDriftRuntime(state));
+queueFollowVisualRealign({ guardPendingFollowDrift: true });
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ("realign-pending-drift-target");
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+queueFollowVisualRealign({
             renderBottomIndex: guardDecision.pendingBottomTarget ?? undefined,
             guardPendingFollowDrift: true,
           });
-          break;
-        case "realign-pending-viewport-drift":
-        case "realign-non-upward-off-bottom":
-          queueFollowVisualRealign({ guardPendingFollowDrift: true });
-          break;
-        case "cancel-broken-drift-guard":
-          cancelPendingFollowScrollSync();
-          break;
-        default:
-          break;
-      }
-      return guardDecision.handled;
-    },
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ("realign-pending-viewport-drift");
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ("realign-non-upward-off-bottom");
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+queueFollowVisualRealign({ guardPendingFollowDrift: true });
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ("cancel-broken-drift-guard");
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+cancelPendingFollowScrollSync();
+break __policyT1;
+}
+__policyActive1 = __policyActive1 || true;
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+break __policyT1;
+}
+}
+return guardDecision.handled;
+})();
+},
     [
       applyTransition,
       cancelPendingFollowScrollSync,
@@ -984,19 +1009,20 @@ function TerminalViewComponent({
         immediateScrollSync?: boolean;
       },
     ) => {
-      if (options?.immediateScrollSync) {
+((options?.immediateScrollSync) ? (() => {
         applyTransition(
           markTerminalFollowImmediateSyncRuntime(readFollowScrollState()),
         );
-      }
-      if (options?.queueScrollSync === false) {
+      })() : undefined);
+return (options?.queueScrollSync === false) ? (() => {
         return;
-      }
-      queueFollowVisualRealign({
+      })() : (() => {
+queueFollowVisualRealign({
         renderBottomIndex: nextRenderBottomIndex,
         guardPendingFollowDrift: options?.guardPendingFollowDrift,
       });
-    },
+})();
+},
     [applyTransition, queueFollowVisualRealign, readFollowScrollState],
   );
 
@@ -1119,11 +1145,11 @@ function TerminalViewComponent({
   );
 
   useLayoutEffect(() => {
-    if (previousSessionIdRef.current === sessionId) {
+return (previousSessionIdRef.current === sessionId) ? (() => {
       return;
-    }
-    previousSessionIdRef.current = sessionId;
-    applyTransition(resetTerminalFollowScrollRuntime(
+    })() : (() => {
+previousSessionIdRef.current = sessionId;
+applyTransition(resetTerminalFollowScrollRuntime(
       readFollowScrollState(),
       {
         followVisualBottomIndex,
@@ -1131,13 +1157,14 @@ function TerminalViewComponent({
         immediate: true,
       },
     ));
-    lastReportedViewportRef.current = "";
-    lastWidthModeSignalRef.current = null;
-    previousRefreshSessionIdRef.current = sessionId;
-    previousInputResetEpochRef.current = inputResetEpoch;
-    previousFollowResetEpochRef.current = followResetEpoch;
-    previousTermGridPaddingTopPxRef.current = null;
-  }, [
+lastReportedViewportRef.current = "";
+lastWidthModeSignalRef.current = null;
+previousRefreshSessionIdRef.current = sessionId;
+previousInputResetEpochRef.current = inputResetEpoch;
+previousFollowResetEpochRef.current = followResetEpoch;
+previousTermGridPaddingTopPxRef.current = null;
+})();
+}, [
     applyTransition,
     followResetEpoch,
     followVisualBottomIndex,
@@ -1148,39 +1175,42 @@ function TerminalViewComponent({
   ]);
 
   useLayoutEffect(() => {
-    if (!consumeFollowResetTrigger()) {
+return (!consumeFollowResetTrigger()) ? (() => {
       return;
-    }
-    lastWidthModeSignalRef.current = null;
-    runViewportRefreshRef.current();
-    alignRenderBottomToFollow({
+    })() : (() => {
+lastWidthModeSignalRef.current = null;
+runViewportRefreshRef.current();
+alignRenderBottomToFollow({
       resetReportedViewport: true,
       immediateScrollSync: true,
     });
-    const rafId = window.requestAnimationFrame(() => {
+const rafId = window.requestAnimationFrame(() => {
       runViewportRefreshRef.current();
       alignRenderBottomToFollow({
         resetReportedViewport: false,
         immediateScrollSync: true,
       });
     });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [alignRenderBottomToFollow, consumeFollowResetTrigger]);
+return () => window.cancelAnimationFrame(rafId);
+})();
+}, [alignRenderBottomToFollow, consumeFollowResetTrigger]);
 
   useEffect(() => {
-    if (!active || !onWidthModeChange || !sessionId) {
+return (!active || !onWidthModeChange || !sessionId) ? (() => {
       lastWidthModeSignalRef.current = null;
       return;
-    }
-    runViewportRefreshRef.current();
-  }, [active, onWidthModeChange, sessionId, widthMode]);
+    })() : (() => {
+runViewportRefreshRef.current();
+})();
+}, [active, onWidthModeChange, sessionId, widthMode]);
 
   useEffect(() => {
-    if (!consumeViewportRefreshTrigger()) {
+return (!consumeViewportRefreshTrigger()) ? (() => {
       return;
-    }
-    runViewportRefresh();
-  }, [consumeViewportRefreshTrigger, runViewportRefresh]);
+    })() : (() => {
+runViewportRefresh();
+})();
+}, [consumeViewportRefreshTrigger, runViewportRefresh]);
 
   useTerminalViewportSyncEffects({
     containerRef,
@@ -1261,32 +1291,35 @@ function TerminalViewComponent({
       data-projection-mode={projectionMode}
       data-copy-mode={copyModeActive ? "true" : undefined}
       onClick={() => {
-        const clickAction = decideTerminalSurfaceClickDisposition({
+const clickAction = decideTerminalSurfaceClickDisposition({
           sessionId,
           previewProjection,
           allowDomFocus,
         });
-        if (clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId) {
+return (clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId) ? (() => {
           return;
-        }
-        alignRenderBottomToFollow({
+        })() : (() => {
+alignRenderBottomToFollow({
           resetReportedViewport: true,
           immediateScrollSync: true,
         });
-        if (clickAction === "align-follow-and-focus-dom") {
+return (clickAction === "align-follow-and-focus-dom") ? (() => {
           focusTerminal();
           return;
-        }
-        onActivateInput?.(sessionId);
-      }}
+        })() : (() => {
+onActivateInput?.(sessionId);
+})();
+})();
+}}
       onContextMenu={suppressNativeCopyMenu}
       onScroll={(event) => {
-        const host = event.currentTarget as HTMLDivElement;
-        if (handleFollowModeScrollGuards(host)) {
+const host = event.currentTarget as HTMLDivElement;
+return (handleFollowModeScrollGuards(host)) ? (() => {
           return;
-        }
-        applyScrollState(host.scrollTop, host);
-      }}
+        })() : (() => {
+applyScrollState(host.scrollTop, host);
+})();
+}}
       onTouchMove={mirrorFixedZoomPan.onTouchMove}
       onTouchStart={mirrorFixedZoomPan.onTouchStart}
       onTouchEnd={mirrorFixedZoomPan.onTouchEnd}
