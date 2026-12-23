@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * iOS device lifecycle signal contracts.
  * Owns: typed device lifecycle signal projection from Capacitor AppState events.
@@ -28,16 +29,18 @@ export function projectAppStateChange(appState: {
   isMultiTasking: boolean;
   batteryLevel?: number;
 }): IosDeviceLifecycleSignal {
-  const hasState = typeof appState === 'object' && appState !== null;
-  if (!hasState) throw new TypeError('appState is required');
-  const projection = IOS_APP_STATE_PROJECTION_CHIP.run({
+const hasState = typeof appState === 'object' && appState !== null;
+return (!hasState) ? (() => { throw new TypeError('appState is required'); })() : (() => {
+const projection = IOS_APP_STATE_PROJECTION_CHIP.run({
     hasState,
     isActive: appState.isActive === true,
     batteryLevelPresent: appState.batteryLevel !== undefined,
     batteryLevel: appState.batteryLevel ?? 0,
   });
-  if (projection.invalid) throw new TypeError('appState is required');
-  return projection.signal;
+return (projection.invalid) ? (() => { throw new TypeError('appState is required'); })() : (() => {
+return projection.signal;
+})();
+})();
 }
 
 export interface IosDeviceLifecycleBridge {

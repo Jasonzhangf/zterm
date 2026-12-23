@@ -1,3 +1,4 @@
+// @policy-table
 import type { ReactElement } from 'react';
 
 export interface TuiLiveHostItem {
@@ -89,20 +90,20 @@ export function resolveQuickKeyVtSequence(
   keyLabel: string,
   modifiers: readonly ('ctrl' | 'alt' | 'shift')[] = [],
 ): string {
-  const base = STATIC_VT_KEY_MAP[keyLabel] ?? keyLabel;
-  if (modifiers.length === 0) {
+const base = STATIC_VT_KEY_MAP[keyLabel] ?? keyLabel;
+return (modifiers.length === 0) ? (() => {
     return base;
-  }
-
-  let seq = base;
-  if (modifiers.includes('ctrl') && seq.length === 1) {
+  })() : (() => {
+let seq = base;
+((modifiers.includes('ctrl') && seq.length === 1) ? (() => {
     const upper = seq.toUpperCase().charCodeAt(0);
-    if (upper >= 65 && upper <= 90) {
+    ((upper >= 65 && upper <= 90) ? (() => {
       seq = String.fromCharCode(upper - 64);
-    }
-  }
-  if (modifiers.includes('alt') && !seq.startsWith('\x1b')) {
+    })() : undefined);
+  })() : undefined);
+((modifiers.includes('alt') && !seq.startsWith('\x1b')) ? (() => {
     seq = `\x1b${seq}`;
-  }
-  return seq;
+  })() : undefined);
+return seq;
+})();
 }

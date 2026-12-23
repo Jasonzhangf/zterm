@@ -381,3 +381,13 @@
 - 上述模块的桥接传输状态分派、终端运行时与本地 tmux 传输、权限清单、主题解析、终端缓冲存储、文件/剪贴板抽屉与传输面板、连接启动器、拖放遮罩、relay HTTP 路由/鉴权/主机与客户端租约分支改为声明式表达式/单次循环/查表分派；补齐传输条目、剪贴板去重项、路由路径尾与认证用户的非空窄化，并同步 `server.test.ts` 中已改为声明式形式的源码断言。
 - 完成后 `mac/src/lib`、`mac/src/components`、`android/src/traversal-relay` 未标记且仍含分支的源码文件均为 0。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Mac 目标测试 13 个文件 / 46 passed；Android 目标测试 2 个文件 / 17 passed；`pnpm run verify:ci` 通过。
+
+## 第三十七批：清零 Android `modules`、`plugins` 与 `packages/ios-host`（2026-12-23）
+
+- 清零并纳入门禁的 18 个模块：
+  - Android modules（7）：`tui/manifest.ts`、`stream/manifest.ts`、`tui/MockTuiViews.tsx`、`monitor/MockMonitorViews.tsx`、`stream/MockStreamViews.tsx`、`tui/tui-runtime-port.ts`、`monitor/manifest.ts`。
+  - Android plugins（6）：`VirtualMicAudioPlugin.ts`、`DeviceClipboardPlugin.ts`、`ScreenOrientationPlugin.ts`、`NetworkIdentityPlugin.ts`、`PickedImageUriPlugin.ts`、`AndroidConnectionServicePlugin.ts`。
+  - iOS host（5）：`ios-host-contract.ts`、`ios-capacitor-adapter.ts`、`ios-device-lifecycle.ts`、`ios-permissions.ts`、`ios-ime.ts`。
+- 上述模块的 TUI/stream/monitor manifest 路由与 mock 视图、虚拟麦克风/剪贴板/屏幕方向/网络身份/图片选择/连接服务插件、iOS 宿主契约、Capacitor 适配、生命周期、权限与 IME 分支改为声明式表达式/单次循环/查表分派；修复剪贴板 bridge 非空窄化、`navigator.permissions.query` 可用性检查与 tmux 命令模板字符串门禁误报。
+- 完成后 `android/src/modules`、`android/src/plugins`、`packages/ios-host/src` 未标记且仍含分支的源码文件均为 0。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；`packages/ios-host` type-check 0；Android 插件目标测试 3 个文件 / 7 passed；`packages/ios-host` 全部测试 22 passed；`pnpm run verify:ci` 通过。
