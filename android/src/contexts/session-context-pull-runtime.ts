@@ -1,3 +1,4 @@
+// @policy-table
 import type { TerminalBufferPayload } from '../lib/types';
 import type { SessionHeartbeatStore } from '../lib/session-heartbeat-store';
 import type { SessionReconnectStore } from '../lib/session-reconnect-store';
@@ -49,13 +50,12 @@ export function recordSessionTx(options: {
   };
   recordOptions?: RecordSessionTxOptions;
 }) {
-  options.refs.sessionDebugMetricsStoreRef.current.recordTxBytes(options.sessionId, options.data);
-  if (!options.recordOptions?.pullPurpose) {
+options.refs.sessionDebugMetricsStoreRef.current.recordTxBytes(options.sessionId, options.data);
+return (!options.recordOptions?.pullPurpose) ? (() => {
     return;
-  }
-
-  options.refs.sessionDebugMetricsStoreRef.current.recordRefreshRequest(options.sessionId);
-  const nextPullStates = {
+  })() : (() => {
+options.refs.sessionDebugMetricsStoreRef.current.recordRefreshRequest(options.sessionId);
+const nextPullStates = {
     ...(options.refs.sessionPullStateRef.current.get(options.sessionId) || {}),
     [options.recordOptions.pullPurpose]: {
       purpose: options.recordOptions.pullPurpose,
@@ -71,7 +71,8 @@ export function recordSessionTx(options: {
         : '',
     },
   } satisfies SessionPullStates;
-  options.refs.sessionPullStateRef.current.set(options.sessionId, nextPullStates);
+options.refs.sessionPullStateRef.current.set(options.sessionId, nextPullStates);
+})();
 }
 
 export function recordSessionRx(options: {
@@ -86,10 +87,10 @@ export function recordSessionRx(options: {
   const now = Date.now();
   options.refs.sessionDebugMetricsStoreRef.current.recordRxBytes(options.sessionId, options.data);
   options.refs.heartbeatStore.recordServerActivity(options.sessionId, now);
-  if (isTerminalRenderActivityFrame(options.data)) {
+  ((isTerminalRenderActivityFrame(options.data)) ? (() => {
     options.refs.heartbeatStore.recordTerminalActivity(options.sessionId, now);
     options.refs.reconnectStore.clearStaleTransportProbe(options.sessionId);
-  }
+  })() : undefined);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -97,28 +98,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isTerminalRenderActivityMessage(message: unknown): boolean {
-  if (!isRecord(message) || typeof message.type !== 'string') {
+return (!isRecord(message) || typeof message.type !== 'string') ? (() => {
     return false;
-  }
-  if (message.type === 'buffer-head' || message.type === 'buffer-sync') {
+  })() : (message.type === 'buffer-head' || message.type === 'buffer-sync') ? (() => {
     return true;
-  }
-  if (message.type === 'mux-channel-message') {
+  })() : (message.type === 'mux-channel-message') ? (() => {
     const payload = isRecord(message.payload) ? message.payload : null;
     return isTerminalRenderActivityMessage(payload?.message);
-  }
-  return false;
+  })() : (() => {
+return false;
+})();
 }
 
 export function isTerminalRenderActivityFrame(data: string | ArrayBuffer): boolean {
-  if (typeof data !== 'string') {
+return (typeof data !== 'string') ? (() => {
     return false;
-  }
-  try {
+  })() : (() => {
+try {
     return isTerminalRenderActivityMessage(JSON.parse(data) as unknown);
   } catch {
     return false;
   }
+})();
 }
 
 export function markPendingInputTailRefresh(options: {
@@ -137,19 +138,21 @@ export function clearSessionPullState(options: {
   sessionPullStateRef: MutableRefObject<Map<string, SessionPullStates>>;
   purpose?: SessionPullPurpose;
 }) {
-  if (!options.purpose) {
+return (!options.purpose) ? (() => {
     options.sessionPullStateRef.current.delete(options.sessionId);
     return;
-  }
-  const nextPullStates = clearSessionPullStateEntry(
+  })() : (() => {
+const nextPullStates = clearSessionPullStateEntry(
     options.sessionPullStateRef.current.get(options.sessionId) || null,
     options.purpose,
   );
-  if (!nextPullStates) {
+return (!nextPullStates) ? (() => {
     options.sessionPullStateRef.current.delete(options.sessionId);
     return;
-  }
-  options.sessionPullStateRef.current.set(options.sessionId, nextPullStates);
+  })() : (() => {
+options.sessionPullStateRef.current.set(options.sessionId, nextPullStates);
+})();
+})();
 }
 
 export function settleSessionPullState(options: {
@@ -157,15 +160,16 @@ export function settleSessionPullState(options: {
   payload: TerminalBufferPayload;
   sessionPullStateRef: MutableRefObject<Map<string, SessionPullStates>>;
 }) {
-  const nextPullStates = settleSessionPullStatesWithBufferSync(
+const nextPullStates = settleSessionPullStatesWithBufferSync(
     options.sessionPullStateRef.current.get(options.sessionId) || null,
     options.payload,
   );
-  if (!nextPullStates) {
+return (!nextPullStates) ? (() => {
     options.sessionPullStateRef.current.delete(options.sessionId);
     return;
-  }
-  options.sessionPullStateRef.current.set(options.sessionId, nextPullStates);
+  })() : (() => {
+options.sessionPullStateRef.current.set(options.sessionId, nextPullStates);
+})();
 }
 
 export function resetSessionTransportPullBookkeeping(options: {
@@ -177,25 +181,23 @@ export function resetSessionTransportPullBookkeeping(options: {
   bufferFrameAssemblyRef: MutableRefObject<Map<string, BufferFrameAssemblyResourceState>>;
   runtimeDebug: RuntimeDebugFn;
 }) {
-  const pullStates = options.sessionPullStateRef.current.get(options.sessionId) || null;
-  const hadPendingInputTailRefresh = options.tailRefreshStore.hasPendingInputTailRefresh(options.sessionId);
-  const hadTailRefreshDebounce = options.tailRefreshStore.hasSyncRequest(options.sessionId, 'tail-refresh');
-  const hadReadingRepairDebounce = options.tailRefreshStore.hasSyncRequest(options.sessionId, 'reading-repair');
-  const frameResource = options.bufferFrameAssemblyRef.current.get(options.sessionId) || null;
-  const hadPendingBufferFrame = frameResource?.pending !== null && frameResource?.pending !== undefined;
-  const hadPendingBodyFirstFrame = Boolean(frameResource?.pendingBodyFirstFrame);
-  const hasLivePullBookkeeping = Boolean(pullStates && hasActiveSessionPullState(pullStates));
-  if (
-    !hasLivePullBookkeeping
+const pullStates = options.sessionPullStateRef.current.get(options.sessionId) || null;
+const hadPendingInputTailRefresh = options.tailRefreshStore.hasPendingInputTailRefresh(options.sessionId);
+const hadTailRefreshDebounce = options.tailRefreshStore.hasSyncRequest(options.sessionId, 'tail-refresh');
+const hadReadingRepairDebounce = options.tailRefreshStore.hasSyncRequest(options.sessionId, 'reading-repair');
+const frameResource = options.bufferFrameAssemblyRef.current.get(options.sessionId) || null;
+const hadPendingBufferFrame = frameResource?.pending !== null && frameResource?.pending !== undefined;
+const hadPendingBodyFirstFrame = Boolean(frameResource?.pendingBodyFirstFrame);
+const hasLivePullBookkeeping = Boolean(pullStates && hasActiveSessionPullState(pullStates));
+return (!hasLivePullBookkeeping
     && !hadPendingInputTailRefresh
     && !hadTailRefreshDebounce
     && !hadReadingRepairDebounce
     && !hadPendingBufferFrame
-    && !hadPendingBodyFirstFrame
-  ) {
+    && !hadPendingBodyFirstFrame) ? (() => {
     return;
-  }
-  options.runtimeDebug('session.buffer.pull.reset', {
+  })() : (() => {
+options.runtimeDebug('session.buffer.pull.reset', {
     sessionId: options.sessionId,
     activeSessionId: options.activeSessionId,
     reason: options.reason,
@@ -206,19 +208,20 @@ export function resetSessionTransportPullBookkeeping(options: {
     hadPendingBufferFrame,
     hadPendingBodyFirstFrame,
   });
-  if (hasLivePullBookkeeping) {
+((hasLivePullBookkeeping) ? (() => {
     clearSessionPullState({
       sessionId: options.sessionId,
       sessionPullStateRef: options.sessionPullStateRef,
     });
-  }
-  options.tailRefreshStore.clearPendingInputTailRefresh(options.sessionId);
-  const retainedFrameResource = clearPendingBufferSyncFrameAssembly(frameResource);
-  if (retainedFrameResource) {
+  })() : undefined);
+options.tailRefreshStore.clearPendingInputTailRefresh(options.sessionId);
+const retainedFrameResource = clearPendingBufferSyncFrameAssembly(frameResource);
+((retainedFrameResource) ? (() => {
     options.bufferFrameAssemblyRef.current.set(options.sessionId, retainedFrameResource);
-  }
-  options.tailRefreshStore.clearSyncRequest(options.sessionId, 'tail-refresh');
-  options.tailRefreshStore.clearSyncRequest(options.sessionId, 'reading-repair');
+  })() : undefined);
+options.tailRefreshStore.clearSyncRequest(options.sessionId, 'tail-refresh');
+options.tailRefreshStore.clearSyncRequest(options.sessionId, 'reading-repair');
+})();
 }
 
 export function isSessionTransportActivityStale(options: {
@@ -226,9 +229,10 @@ export function isSessionTransportActivityStale(options: {
   heartbeatStore: SessionHeartbeatStore;
   staleActivityMs: number;
 }) {
-  const lastServerActivityAt = options.heartbeatStore.readLastServerActivityAt(options.sessionId);
-  if (lastServerActivityAt <= 0) {
+const lastServerActivityAt = options.heartbeatStore.readLastServerActivityAt(options.sessionId);
+return (lastServerActivityAt <= 0) ? (() => {
     return false;
-  }
-  return Date.now() - lastServerActivityAt > options.staleActivityMs;
+  })() : (() => {
+return Date.now() - lastServerActivityAt > options.staleActivityMs;
+})();
 }

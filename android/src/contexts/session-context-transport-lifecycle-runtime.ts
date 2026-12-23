@@ -1,3 +1,4 @@
+// @policy-table
 import type { Host, ServerMessage, TerminalWidthMode } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import { buildSessionConnectPayload, buildSessionResizePayload } from './session-context-transport-wire-runtime';
@@ -107,12 +108,12 @@ export function sendTerminalResizeRuntime(options: {
   rows?: number | null;
   widthMode?: TerminalWidthMode;
 }) {
-  const normalizedWidthMode = options.widthMode === 'adaptive-phone' ? 'adaptive-phone' : 'mirror-fixed';
-  const adaptiveCols = Number.isFinite(options.cols) ? Math.max(1, Math.floor(options.cols || 0)) : undefined;
-  if (normalizedWidthMode === 'adaptive-phone' && !adaptiveCols) {
+const normalizedWidthMode = options.widthMode === 'adaptive-phone' ? 'adaptive-phone' : 'mirror-fixed';
+const adaptiveCols = Number.isFinite(options.cols) ? Math.max(1, Math.floor(options.cols || 0)) : undefined;
+return (normalizedWidthMode === 'adaptive-phone' && !adaptiveCols) ? (() => {
     return false;
-  }
-  const geometry: { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } = normalizedWidthMode === 'adaptive-phone'
+  })() : (() => {
+const geometry: { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } = normalizedWidthMode === 'adaptive-phone'
     ? {
         cols: adaptiveCols,
         widthMode: normalizedWidthMode,
@@ -120,11 +121,11 @@ export function sendTerminalResizeRuntime(options: {
     : {
         widthMode: normalizedWidthMode,
       };
-  options.writeRequestedTerminalGeometry(options.sessionId, geometry);
-  if (!options.ws || options.ws.readyState !== WebSocket.OPEN) {
+options.writeRequestedTerminalGeometry(options.sessionId, geometry);
+return (!options.ws || options.ws.readyState !== WebSocket.OPEN) ? (() => {
     return false;
-  }
-  options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
+  })() : (() => {
+options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
     type: 'resize',
     payload: buildSessionResizePayload({
       cols: options.cols,
@@ -132,7 +133,9 @@ export function sendTerminalResizeRuntime(options: {
       widthMode: options.widthMode,
     }),
   }));
-  return true;
+return true;
+})();
+})();
 }
 
 export function openSocketConnectHandshakeOrchestrationRuntime(options: Parameters<typeof openSocketConnectHandshakeBaseRuntime>[0]) {

@@ -1,3 +1,4 @@
+// @policy-table
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 
 export type SessionTargetNetworkProbeResult =
@@ -72,80 +73,72 @@ export function createSessionTargetNetworkProbeRuntime(options: {
   probeTimeoutMs: number;
   now: () => number;
 }) {
-  if (!Number.isSafeInteger(options.probeTimeoutMs) || options.probeTimeoutMs <= 0) {
+return (!Number.isSafeInteger(options.probeTimeoutMs) || options.probeTimeoutMs <= 0) ? (() => {
     throw new Error('target network probe timeout must be a positive safe integer');
-  }
-  if (typeof options.now !== 'function') {
+  })() : (typeof options.now !== 'function') ? (() => {
     throw new Error('target network probe clock is required');
-  }
-  const pendingByTarget = new Map<string, PendingSessionTargetNetworkProbe>();
-  const now = options.now;
-  const probeTimeoutMs = options.probeTimeoutMs;
-
-  const clearPending = (targetKey: string, expectedSocket?: BridgeTransportSocket) => {
-    const pending = pendingByTarget.get(targetKey);
-    if (!pending || (expectedSocket && pending.socket !== expectedSocket)) {
+  })() : (() => {
+const pendingByTarget = new Map<string, PendingSessionTargetNetworkProbe>();
+const now = options.now;
+const probeTimeoutMs = options.probeTimeoutMs;
+const clearPending = (targetKey: string, expectedSocket?: BridgeTransportSocket) => {
+const pending = pendingByTarget.get(targetKey);
+return (!pending || (expectedSocket && pending.socket !== expectedSocket)) ? (() => {
       return false;
-    }
-    clearTimeout(pending.timeout);
-    pendingByTarget.delete(targetKey);
-    return true;
-  };
-
-  const probe = (request: {
+    })() : (() => {
+clearTimeout(pending.timeout);
+pendingByTarget.delete(targetKey);
+return true;
+})();
+};
+const probe = (request: {
     foreground?: boolean;
     targetKey: string;
     socket: BridgeTransportSocket;
     sendProbe: (socket: BridgeTransportSocket, sentAt: number) => void;
     onFailure: (failure: SessionTargetNetworkProbeFailure) => void;
   }): SessionTargetNetworkProbeResult => {
-    const targetKey = request.targetKey.trim();
-    if (request.socket.readyState === WebSocket.CONNECTING) {
-      return 'still-connecting';
-    }
-    if (request.socket.readyState === WebSocket.CLOSING || request.socket.readyState === WebSocket.CLOSED) {
+const targetKey = request.targetKey.trim();
+return (request.socket.readyState === WebSocket.CONNECTING) ? (() => {
+      return 'still-connecting' as SessionTargetNetworkProbeResult;
+    })() : (request.socket.readyState === WebSocket.CLOSING || request.socket.readyState === WebSocket.CLOSED) ? (() => {
       request.onFailure({
         type: 'TargetNetworkProbeError03TerminalSocketState',
         targetKey,
         socket: request.socket,
         readyState: request.socket.readyState,
       });
-      return 'terminal-socket';
-    }
-    if (request.socket.readyState !== WebSocket.OPEN) {
+      return 'terminal-socket' as SessionTargetNetworkProbeResult;
+    })() : (request.socket.readyState !== WebSocket.OPEN) ? (() => {
       throw new Error(`unsupported target transport readyState: ${request.socket.readyState}`);
-    }
-
-    const current = pendingByTarget.get(targetKey);
-    // A background sample has an advisory timeout. A resume check needs
-    // its own full response budget and the recovery callback, once per socket.
-    if (current?.socket === request.socket && (!request.foreground || current.foreground)) {
-      return 'deduped';
-    }
-    if (current) {
+    })() : (() => {
+const current = pendingByTarget.get(targetKey);
+return (current?.socket === request.socket && (!request.foreground || current.foreground)) ? (() => {
+      return 'deduped' as SessionTargetNetworkProbeResult;
+    })() : (() => {
+((current) ? (() => {
       clearPending(targetKey, current.socket);
-    }
-
-    const pending: PendingSessionTargetNetworkProbe = {
+    })() : undefined);
+const pending: PendingSessionTargetNetworkProbe = {
       foreground: request.foreground === true,
       socket: request.socket,
       onFailure: request.onFailure,
       timeout: setTimeout(() => {
-        const active = pendingByTarget.get(targetKey);
-        if (active !== pending) {
+const active = pendingByTarget.get(targetKey);
+return (active !== pending) ? (() => {
           return;
-        }
-        pendingByTarget.delete(targetKey);
-        active.onFailure({
+        })() : (() => {
+pendingByTarget.delete(targetKey);
+active.onFailure({
           type: 'TargetNetworkProbeError01GenerationTimeout',
           targetKey,
           socket: active.socket,
         });
-      }, probeTimeoutMs),
+})();
+}, probeTimeoutMs),
     };
-    pendingByTarget.set(targetKey, pending);
-
-    try {
+pendingByTarget.set(targetKey, pending);
+try {
       request.sendProbe(request.socket, now());
     } catch {
       clearPending(targetKey, request.socket);
@@ -156,18 +149,20 @@ export function createSessionTargetNetworkProbeRuntime(options: {
       });
       return 'send-failed';
     }
-    return 'started';
-  };
-
-  return {
+return 'started';
+})();
+})();
+};
+return {
     probe,
     hasPendingForegroundProbe: (targetKey: string, socket?: BridgeTransportSocket | null) => {
-      const pending = pendingByTarget.get(targetKey.trim());
-      if (!pending || !pending.foreground) {
+const pending = pendingByTarget.get(targetKey.trim());
+return (!pending || !pending.foreground) ? (() => {
         return false;
-      }
-      return !socket || pending.socket === socket;
-    },
+      })() : (() => {
+return !socket || pending.socket === socket;
+})();
+},
     recordTargetActivity: (targetKey: string, socket: BridgeTransportSocket) => (
       clearPending(targetKey.trim(), socket)
     ),
@@ -178,6 +173,7 @@ export function createSessionTargetNetworkProbeRuntime(options: {
       pendingByTarget.clear();
     },
   };
+})();
 }
 
 export type SessionTargetNetworkProbeRuntime = ReturnType<typeof createSessionTargetNetworkProbeRuntime>;
