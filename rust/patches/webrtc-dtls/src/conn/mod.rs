@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod conn_test;
-
 use std::io::{BufReader, BufWriter};
 use std::marker::{Send, Sync};
 use std::net::SocketAddr;

@@ -3186,7 +3186,6 @@
         "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "android/scripts/app-messaging-e2e.ts",
         "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
         "docs/dagpipe/README.md"
       ],

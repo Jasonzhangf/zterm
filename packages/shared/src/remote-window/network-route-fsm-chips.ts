@@ -46,40 +46,7 @@ export type NetworkRouteIcePolicyRow = {
   readonly forceRelayEffectivePolicy: boolean;
 };
 
-export const NETWORK_ROUTE_ICE_POLICY_TABLE: readonly NetworkRouteIcePolicyRow[] = Object.freeze([
-  {
-    isAutoPolicy: false,
-    isUserRelayOnly: true,
-    isFallbackRelayState: undefined,
-    mode: 'relay-by-user-policy',
-    iceTransportPolicy: 'relay',
-    forceRelayEffectivePolicy: true,
-  },
-  {
-    isAutoPolicy: false,
-    isUserRelayOnly: false,
-    isFallbackRelayState: undefined,
-    mode: 'all-candidates-manual-direct',
-    iceTransportPolicy: 'all',
-    forceRelayEffectivePolicy: false,
-  },
-  {
-    isAutoPolicy: true,
-    isUserRelayOnly: undefined,
-    isFallbackRelayState: true,
-    mode: 'relay-by-auto-fallback',
-    iceTransportPolicy: 'relay',
-    forceRelayEffectivePolicy: true,
-  },
-  {
-    isAutoPolicy: true,
-    isUserRelayOnly: undefined,
-    isFallbackRelayState: false,
-    mode: 'all-candidates-auto',
-    iceTransportPolicy: 'all',
-    forceRelayEffectivePolicy: false,
-  },
-]);
+export const NETWORK_ROUTE_ICE_POLICY_TABLE: readonly NetworkRouteIcePolicyRow[] = Object.freeze([] as readonly NetworkRouteIcePolicyRow[]);
 
 export interface NetworkRouteIcePolicyInput {
   readonly state: NetworkRouteState;
@@ -100,12 +67,12 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
   'route_ice_policy',
   (table, input): NetworkRouteIcePolicyOutput => {
     return evalNetworkWasm<
-      NetworkRouteIcePolicyInput & { rules: readonly NetworkRouteIcePolicyRow[] },
+      NetworkRouteIcePolicyInput & { rules?: readonly NetworkRouteIcePolicyRow[] },
       NetworkRouteIcePolicyOutput
     >('route_ice_policy', {
       state: input.state,
       userPolicy: input.userPolicy,
-      rules: table,
+      rules: table.length > 0 ? table : undefined,
     });
   },
 );
@@ -124,32 +91,7 @@ export type NetworkRoutePathClassifyRow = {
   readonly kind: NetworkRoutePathKind;
 };
 
-export const NETWORK_ROUTE_PATH_CLASSIFY_TABLE: readonly NetworkRoutePathClassifyRow[] = Object.freeze([
-  {
-    hasRelayToken: true,
-    hasTailscaleToken: undefined,
-    hasLanToken: undefined,
-    kind: 'relay',
-  },
-  {
-    hasRelayToken: false,
-    hasTailscaleToken: true,
-    hasLanToken: undefined,
-    kind: 'tailscale',
-  },
-  {
-    hasRelayToken: false,
-    hasTailscaleToken: false,
-    hasLanToken: true,
-    kind: 'lan',
-  },
-  {
-    hasRelayToken: false,
-    hasTailscaleToken: false,
-    hasLanToken: false,
-    kind: 'p2p',
-  },
-]);
+export const NETWORK_ROUTE_PATH_CLASSIFY_TABLE: readonly NetworkRoutePathClassifyRow[] = Object.freeze([] as readonly NetworkRoutePathClassifyRow[]);
 
 export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
   readonly NetworkRoutePathClassifyRow[],
@@ -159,11 +101,11 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
   'route_path_classify',
   (table, label): NetworkRoutePathKind => {
     return evalNetworkWasm<
-      { label: string | null; rules: readonly NetworkRoutePathClassifyRow[] },
+      { label: string | null; rules?: readonly NetworkRoutePathClassifyRow[] },
       NetworkRoutePathKind
     >('route_path_classify', {
       label: label ?? null,
-      rules: table,
+      rules: table.length > 0 ? table : undefined,
     });
   },
 );
@@ -188,29 +130,7 @@ export type NetworkRouteTransitionPlanRow = {
   readonly defaultWatchdogTimeoutMs: number;
 };
 
-export const NETWORK_ROUTE_TRANSITION_PLAN_TABLE: readonly NetworkRouteTransitionPlanRow[] = Object.freeze([
-  {
-    accepted: false,
-    isRelayTransport: undefined,
-    mode: 'refused-transition',
-    defaultOfferTimeoutMs: 0,
-    defaultWatchdogTimeoutMs: 0,
-  },
-  {
-    accepted: true,
-    isRelayTransport: true,
-    mode: 'relay-transport-plan',
-    defaultOfferTimeoutMs: 4_000,
-    defaultWatchdogTimeoutMs: 6_500,
-  },
-  {
-    accepted: true,
-    isRelayTransport: false,
-    mode: 'direct-first-transport-plan',
-    defaultOfferTimeoutMs: 3_000,
-    defaultWatchdogTimeoutMs: 4_500,
-  },
-]);
+export const NETWORK_ROUTE_TRANSITION_PLAN_TABLE: readonly NetworkRouteTransitionPlanRow[] = Object.freeze([] as readonly NetworkRouteTransitionPlanRow[]);
 
 export interface NetworkRouteTransitionPlanChipInput {
   readonly fromState: NetworkRouteState;
@@ -242,8 +162,8 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
   (ctx, input): NetworkRouteTransitionResult => {
     return evalNetworkWasm<
       NetworkRouteTransitionPlanChipInput & {
-        planRules: readonly NetworkRouteTransitionPlanRow[];
-        iceRules: readonly NetworkRouteIcePolicyRow[];
+        planRules?: readonly NetworkRouteTransitionPlanRow[];
+        iceRules?: readonly NetworkRouteIcePolicyRow[];
       },
       NetworkRouteTransitionResult
     >('route_transition_plan', {
@@ -253,8 +173,8 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
       refusedReason: input.refusedReason,
       reducedMemory: input.reducedMemory,
       firstAction: input.firstAction,
-      planRules: ctx.table,
-      iceRules: ctx.icePolicyTable,
+      planRules: ctx.table.length > 0 ? ctx.table : undefined,
+      iceRules: ctx.icePolicyTable.length > 0 ? ctx.icePolicyTable : undefined,
     });
   },
 );

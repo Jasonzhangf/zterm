@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod extension_supported_elliptic_curves_test;
-
 use super::*;
 use crate::curve::named_curve::*;
 

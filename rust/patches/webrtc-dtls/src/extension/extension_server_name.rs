@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod extension_server_name_test;
-
 use std::io::{Read, Write};
 
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};

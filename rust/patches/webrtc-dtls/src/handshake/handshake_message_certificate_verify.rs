@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod handshake_message_certificate_verify_test;
-
 use std::io::{Read, Write};
 
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};

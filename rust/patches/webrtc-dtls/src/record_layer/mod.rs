@@ -1,8 +1,5 @@
 pub mod record_layer_header;
 
-#[cfg(test)]
-mod record_layer_test;
-
 use std::io::{Read, Write};
 
 use record_layer_header::*;

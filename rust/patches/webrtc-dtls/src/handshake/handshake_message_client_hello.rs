@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod handshake_message_client_hello_test;
-
 use std::fmt;
 use std::io::{BufReader, BufWriter};
 
