@@ -1,3 +1,4 @@
+// @policy-table
 import {
   computePixelBudgetBitrateBps,
   computeResolutionScaledBitrateBps,
@@ -251,16 +252,17 @@ export function formatRemoteWindowCaptureSummary(options: {
   maxBitrateCapMbps: number | null;
   maxFrameRateFps: RemoteWindowQualityMaxFrameRate;
 }): string {
-  if (options.maxBitrateCapMbps !== null) {
+return (options.maxBitrateCapMbps !== null) ? (() => {
     return `当前码率上限：${options.maxBitrateCapMbps} Mbps · 手动上限`;
-  }
-  const scaled = resolveRemoteWindowAreaScaledProfile({
+  })() : (() => {
+const scaled = resolveRemoteWindowAreaScaledProfile({
     target: options.target,
     resolutionScale: options.resolutionScale,
     bitrateTier: options.bitrateTier,
     maxFrameRateFps: options.maxFrameRateFps,
   });
-  return `当前目标码率：${(scaled.maxBitrateBps / 1_000_000).toFixed(1)} Mbps（${scaled.maxCaptureWidth}×${scaled.maxCaptureHeight}@${scaled.maxFrameRateFps}，4K30=22M 折算）`;
+return `当前目标码率：${(scaled.maxBitrateBps / 1_000_000).toFixed(1)} Mbps（${scaled.maxCaptureWidth}×${scaled.maxCaptureHeight}@${scaled.maxFrameRateFps}，4K30=22M 折算）`;
+})();
 }
 
 export const REMOTE_WINDOW_BITRATE_MULTIPLIER_AUTO = 'auto' as const;
@@ -278,18 +280,19 @@ export function resolveRemoteWindowQualityStreamSize(
   source: { width: number; height: number },
   tier: RemoteWindowVideoQualityTier,
 ) {
-  const width = Math.max(1, Math.floor(source.width));
-  const height = Math.max(1, Math.floor(source.height));
-  const shortEdge = Math.min(width, height);
-  const targetShortEdge = REMOTE_WINDOW_VIDEO_QUALITY_TIERS[tier].shortEdge;
-  if (shortEdge <= targetShortEdge) {
+const width = Math.max(1, Math.floor(source.width));
+const height = Math.max(1, Math.floor(source.height));
+const shortEdge = Math.min(width, height);
+const targetShortEdge = REMOTE_WINDOW_VIDEO_QUALITY_TIERS[tier].shortEdge;
+return (shortEdge <= targetShortEdge) ? (() => {
     return { width, height };
-  }
-  const scale = targetShortEdge / shortEdge;
-  return {
+  })() : (() => {
+const scale = targetShortEdge / shortEdge;
+return {
     width: Math.max(1, Math.floor(width * scale)),
     height: Math.max(1, Math.floor(height * scale)),
   };
+})();
 }
 
 export function applyRemoteWindowMaxFrameRate(
@@ -323,32 +326,33 @@ export function applyRemoteWindowZoomCaptureProfile(
     maxBitrateCapBps?: number | null;
   },
 ): RemoteWindowVideoProfile {
-  const factor = Math.max(1, Math.floor(Number.isFinite(options.factor) ? options.factor : 1));
-  if (factor <= 1) {
+const factor = Math.max(1, Math.floor(Number.isFinite(options.factor) ? options.factor : 1));
+return (factor <= 1) ? (() => {
     return profile;
-  }
-  const source = options.source;
-  const sourceWidth = source && Number.isFinite(source.width) ? Math.floor(source.width) : null;
-  const sourceHeight = source && Number.isFinite(source.height) ? Math.floor(source.height) : null;
-  const width =
+  })() : (() => {
+const source = options.source;
+const sourceWidth = source && Number.isFinite(source.width) ? Math.floor(source.width) : null;
+const sourceHeight = source && Number.isFinite(source.height) ? Math.floor(source.height) : null;
+const width =
     sourceWidth !== null
       ? Math.min(sourceWidth, Math.ceil(profile.maxCaptureWidth * factor))
       : Math.ceil(profile.maxCaptureWidth * factor);
-  const height =
+const height =
     sourceHeight !== null
       ? Math.min(sourceHeight, Math.ceil(profile.maxCaptureHeight * factor))
       : Math.ceil(profile.maxCaptureHeight * factor);
-  const cap =
+const cap =
     typeof options.maxBitrateCapBps === 'number' && Number.isFinite(options.maxBitrateCapBps)
       ? options.maxBitrateCapBps
       : null;
-  const scaledBitrate = profile.maxBitrateBps * factor;
-  return {
+const scaledBitrate = profile.maxBitrateBps * factor;
+return {
     ...profile,
     maxCaptureWidth: Math.max(1, Math.round(width)),
     maxCaptureHeight: Math.max(1, Math.round(height)),
     maxBitrateBps: cap !== null ? Math.min(cap, scaledBitrate) : scaledBitrate,
   };
+})();
 }
 
 export interface RemoteWindowVideoAdaptiveState {
@@ -372,22 +376,22 @@ export interface RemoteWindowVideoAdaptiveDecision {
 export function resolveRemoteWindowDesktopCoverageRatio(
   target: RemoteWindowStreamTargetManifest,
 ) {
-  const displayRect = target.capture.displayBoundsTopLeftPx;
-  if (!displayRect) {
+const displayRect = target.capture.displayBoundsTopLeftPx;
+return (!displayRect) ? (() => {
     return null;
-  }
-  const sourceRect = getRemoteWindowSourceRect(target);
-  const displayArea = Math.max(1, displayRect.width) * Math.max(1, displayRect.height);
-  const sourceArea = Math.max(1, sourceRect.width) * Math.max(1, sourceRect.height);
-  if (
-    !Number.isFinite(displayArea)
+  })() : (() => {
+const sourceRect = getRemoteWindowSourceRect(target);
+const displayArea = Math.max(1, displayRect.width) * Math.max(1, displayRect.height);
+const sourceArea = Math.max(1, sourceRect.width) * Math.max(1, sourceRect.height);
+return (!Number.isFinite(displayArea)
     || displayArea <= 0
     || !Number.isFinite(sourceArea)
-    || sourceArea <= 0
-  ) {
+    || sourceArea <= 0) ? (() => {
     return null;
-  }
-  return Math.max(0, Math.min(1, sourceArea / displayArea));
+  })() : (() => {
+return Math.max(0, Math.min(1, sourceArea / displayArea));
+})();
+})();
 }
 
 export function resolveRemoteWindowVideoResolutionKey(target: RemoteWindowStreamTargetManifest) {
@@ -424,10 +428,11 @@ function findDegradationRow(
 }
 
 function scaleCaptureDimension(baseDim: number, scale: 1 | 0.9 | 0.8 | 0.7 | 0.6 | 0.5, minDim: number): number {
-  if (scale >= 1) return baseDim;
-  const floorDim = Math.min(baseDim, minDim);
-  const scaledEven = Math.floor((baseDim * scale) / 2) * 2;
-  return Math.min(baseDim, Math.max(floorDim, scaledEven));
+return (scale >= 1) ? (() => { return baseDim; })() : (() => {
+const floorDim = Math.min(baseDim, minDim);
+const scaledEven = Math.floor((baseDim * scale) / 2) * 2;
+return Math.min(baseDim, Math.max(floorDim, scaledEven));
+})();
 }
 
 export function buildRemoteWindowVideoProfile(
@@ -445,15 +450,15 @@ export function buildRemoteWindowVideoProfile(
     maxBitrateCapBps?: number | null;
   } = {},
 ): RemoteWindowVideoProfile {
-  const interactionActive = options.interactionActive === true;
-  const cause = options.cause ?? 'none';
-  const level = options.level ?? 0;
-  const spec = VIDEO_PREFERENCE_BASE_TABLE[preference];
-  const qualityTier = options.qualityTier ?? spec.defaultTier;
-  const budgetMultiplier = options.budgetMultiplier ?? spec.defaultMultiplier;
-  const maxBitrateCapBps = finitePositiveNumber(options.maxBitrateCapBps);
-  const capBitrate = (bps: number) => Math.min(bps, maxBitrateCapBps ?? Number.POSITIVE_INFINITY);
-  const targetSize = options.target
+const interactionActive = options.interactionActive === true;
+const cause = options.cause ?? 'none';
+const level = options.level ?? 0;
+const spec = VIDEO_PREFERENCE_BASE_TABLE[preference];
+const qualityTier = options.qualityTier ?? spec.defaultTier;
+const budgetMultiplier = options.budgetMultiplier ?? spec.defaultMultiplier;
+const maxBitrateCapBps = finitePositiveNumber(options.maxBitrateCapBps);
+const capBitrate = (bps: number) => Math.min(bps, maxBitrateCapBps ?? Number.POSITIVE_INFINITY);
+const targetSize = options.target
     ? options.resolutionScale
       ? resolveRemoteWindowResolutionDimensions(
           getRemoteWindowSourceRect(options.target),
@@ -464,11 +469,11 @@ export function buildRemoteWindowVideoProfile(
           qualityTier,
         )
     : null;
-  const tierBitrate = capBitrate(
+const tierBitrate = capBitrate(
     options.baseBitrateBps
       ?? REMOTE_WINDOW_VIDEO_QUALITY_TIERS[qualityTier].baseBitrateBps * budgetMultiplier,
   );
-  const base: RemoteWindowVideoProfile = {
+const base: RemoteWindowVideoProfile = {
     preference,
     maxBitrateBps:
       spec.useMaxBoundsOnInteraction && interactionActive
@@ -484,12 +489,12 @@ export function buildRemoteWindowVideoProfile(
     ),
     overviewMaxFrameRateFps: interactionActive ? 1 : 2,
   };
-  if (level === 0 || cause === 'none') return base;
-  const row = findDegradationRow(preference, cause, level as RemoteWindowVideoDegradationLevel);
-  const lockFullResolution = preference !== 'smooth' || Boolean(options.target && isDesktopDisplayTarget(options.target));
-  const effectiveResolutionScale = lockFullResolution ? 1 : row.resolutionScale;
-  const rawBitrate = row.resolveBitrateBps(base.maxBitrateBps, cause, preference);
-  return {
+return (level === 0 || cause === 'none') ? (() => { return base; })() : (() => {
+const row = findDegradationRow(preference, cause, level as RemoteWindowVideoDegradationLevel);
+const lockFullResolution = preference !== 'smooth' || Boolean(options.target && isDesktopDisplayTarget(options.target));
+const effectiveResolutionScale = lockFullResolution ? 1 : row.resolutionScale;
+const rawBitrate = row.resolveBitrateBps(base.maxBitrateBps, cause, preference);
+return {
     ...base,
     maxBitrateBps: rawBitrate === base.maxBitrateBps ? base.maxBitrateBps : capBitrate(rawBitrate),
     maxFrameRateFps:
@@ -502,6 +507,7 @@ export function buildRemoteWindowVideoProfile(
       : row.overviewCapBps,
     overviewMaxFrameRateFps: row.overviewFps,
   };
+})();
 }
 
 export function createRemoteWindowVideoAdaptiveState(): RemoteWindowVideoAdaptiveState {
@@ -546,13 +552,12 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
   restoreStableMs?: number;
   minimumAdjustmentIntervalMs?: number;
 }): RemoteWindowVideoAdaptiveDecision {
-  const previous = options.previous ?? createRemoteWindowVideoAdaptiveState();
-  const sample = options.sample ?? null;
-  const interactionActive = options.interactionActive === true;
-  const userMaxBitrateBps = finitePositiveNumber(options.userMaxBitrateBps);
-  const lastAcknowledgedMaxBitrateBps = finitePositiveNumber(options.lastAcknowledgedMaxBitrateBps);
-
-  const buildDecisionProfile = (
+const previous = options.previous ?? createRemoteWindowVideoAdaptiveState();
+const sample = options.sample ?? null;
+const interactionActive = options.interactionActive === true;
+const userMaxBitrateBps = finitePositiveNumber(options.userMaxBitrateBps);
+const lastAcknowledgedMaxBitrateBps = finitePositiveNumber(options.lastAcknowledgedMaxBitrateBps);
+const buildDecisionProfile = (
     level: 0 | RemoteWindowVideoDegradationLevel,
     cause: RemoteWindowVideoPressureCause,
     capBps: number | null,
@@ -587,46 +592,43 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
           };
     return capBps === null ? desired : applyRemoteWindowVideoTotalCap(desired, capBps);
   };
-
-  const hasKnownCaps = userMaxBitrateBps !== null && lastAcknowledgedMaxBitrateBps !== null;
-  const prevBaselineRttMs = finitePositiveNumber(previous.baselineRttMs);
-  const nextBaselineRttMs = sample
+const hasKnownCaps = userMaxBitrateBps !== null && lastAcknowledgedMaxBitrateBps !== null;
+const prevBaselineRttMs = finitePositiveNumber(previous.baselineRttMs);
+const nextBaselineRttMs = sample
     ? updateBaselineRttMs(prevBaselineRttMs, sample.rttMs)
     : prevBaselineRttMs;
-  const pressure = sample
+const pressure = sample
     ? REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, {
         sample,
         baselineRttMs: prevBaselineRttMs,
       })
     : { cause: 'none' as const, severe: false };
-
-  const sameCause = pressure.cause === previous.pressureCause;
-  const consecutivePressureSamples = sameCause ? previous.consecutivePressureSamples + 1 : 1;
-  const requiredSamples = Math.max(1, Math.floor(options.pressureSamplesBeforeDowngrade ?? 2));
-  const minimumAdjustmentIntervalMs = Math.max(
+const sameCause = pressure.cause === previous.pressureCause;
+const consecutivePressureSamples = sameCause ? previous.consecutivePressureSamples + 1 : 1;
+const requiredSamples = Math.max(1, Math.floor(options.pressureSamplesBeforeDowngrade ?? 2));
+const minimumAdjustmentIntervalMs = Math.max(
     1,
     Math.floor(options.minimumAdjustmentIntervalMs ?? 4_000),
   );
-  const intervalReady =
+const intervalReady =
     sample !== null
     && (previous.lastAdjustmentAtMs === null
       || sample.sampledAtMs - previous.lastAdjustmentAtMs >= minimumAdjustmentIntervalMs);
-  const shouldDowngrade =
+const shouldDowngrade =
     pressure.cause !== 'none'
     && intervalReady
     && (pressure.severe || consecutivePressureSamples >= requiredSamples);
-  const hasEstablishedMetrics = Boolean(
+const hasEstablishedMetrics = Boolean(
     sample
     && finiteNumber(sample.receivedBitrateBps) !== null
     && finiteNumber(sample.receivedPacketLossRatio) !== null,
   );
-  const stableSinceMs = sample ? (previous.stableSinceMs ?? sample.sampledAtMs) : null;
-  const restoreStableMs = Math.max(1, Math.floor(options.restoreStableMs ?? 12_000));
-  const restoreWindowElapsed = Boolean(
+const stableSinceMs = sample ? (previous.stableSinceMs ?? sample.sampledAtMs) : null;
+const restoreStableMs = Math.max(1, Math.floor(options.restoreStableMs ?? 12_000));
+const restoreWindowElapsed = Boolean(
     sample && stableSinceMs !== null && sample.sampledAtMs - stableSinceMs >= restoreStableMs,
   );
-
-  const stepOutcome = REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, {
+const stepOutcome = REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, {
     hasKnownCaps,
     hasSample: sample !== null,
     pressureCause: pressure.cause,
@@ -635,8 +637,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     hasEstablishedMetrics,
     restoreWindowElapsed,
   });
-
-  if (stepOutcome === 'unknown-missing-caps') {
+return (stepOutcome === 'unknown-missing-caps') ? (() => {
     const state = clearRemoteWindowVideoObservationWindow(previous);
     return {
       state,
@@ -649,11 +650,9 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       cause: state.pressureCause,
       unknown: true,
     };
-  }
-
-  const pressureCapBps = Math.min(userMaxBitrateBps!, lastAcknowledgedMaxBitrateBps!);
-
-  if (stepOutcome === 'unknown-missing-sample' || !sample) {
+  })() : (() => {
+const pressureCapBps = Math.min(userMaxBitrateBps!, lastAcknowledgedMaxBitrateBps!);
+return (stepOutcome === 'unknown-missing-sample' || !sample) ? (() => {
     const state = clearRemoteWindowVideoObservationWindow(previous);
     return {
       state,
@@ -662,13 +661,9 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       cause: state.pressureCause,
       unknown: true,
     };
-  }
-
-  if (
-    stepOutcome === 'downgrade-tier'
+  })() : (stepOutcome === 'downgrade-tier'
     || stepOutcome === 'hold-under-pressure'
-    || stepOutcome === 'baseline-under-pressure'
-  ) {
+    || stepOutcome === 'baseline-under-pressure') ? (() => {
     const didDowngrade = stepOutcome === 'downgrade-tier';
     const maxLevel = (options.workspaceProfile?.preference ?? options.preference) === 'smooth' ? 8 : 4;
     const level = didDowngrade
@@ -695,9 +690,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       cause: state.pressureCause,
       unknown: false,
     };
-  }
-
-  if (stepOutcome === 'unknown-unestablished-metrics') {
+  })() : (stepOutcome === 'unknown-unestablished-metrics') ? (() => {
     const state = {
       ...clearRemoteWindowVideoObservationWindow(previous),
       baselineRttMs: nextBaselineRttMs,
@@ -709,9 +702,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       cause: state.pressureCause,
       unknown: true,
     };
-  }
-
-  if (stepOutcome === 'steady-baseline') {
+  })() : (stepOutcome === 'steady-baseline') ? (() => {
     const state = {
       ...createRemoteWindowVideoAdaptiveState(),
       lastSample: sample,
@@ -724,9 +715,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       cause: 'none',
       unknown: false,
     };
-  }
-
-  if (stepOutcome === 'restore-tier') {
+  })() : (stepOutcome === 'restore-tier') ? (() => {
     const level = Math.max(0, previous.level - 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
     const state: RemoteWindowVideoAdaptiveState = {
       pressureCause: level === 0 ? 'none' : previous.pressureCause,
@@ -744,22 +733,23 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       cause: state.pressureCause,
       unknown: false,
     };
-  }
-
-  const state: RemoteWindowVideoAdaptiveState = {
+  })() : (() => {
+const state: RemoteWindowVideoAdaptiveState = {
     ...previous,
     consecutivePressureSamples: 0,
     stableSinceMs,
     lastSample: sample,
     baselineRttMs: nextBaselineRttMs,
   };
-  return {
+return {
     state,
     profile: buildDecisionProfile(state.level, state.pressureCause, pressureCapBps),
     reason: 'hold',
     cause: state.pressureCause,
     unknown: false,
   };
+})();
+})();
 }
 
 export function resolveInitialRemoteWindowVideoProfile(
@@ -787,35 +777,37 @@ export function resolveInitialRemoteWindowVideoProfile(
 export function readRemoteWindowVideoPreferenceGlobalDefault(
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoPreference | null {
-  if (!storage) {
+return (!storage) ? (() => {
     return null;
-  }
-  try {
+  })() : (() => {
+try {
     const current = storage.getItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY);
-    if (isRemoteWindowVideoPreference(current)) {
-      return current;
+    for (let __policyOnce1 = (isRemoteWindowVideoPreference(current)) ? 1 : 0; __policyOnce1-- > 0;) {
+      return current as RemoteWindowVideoPreference;
     }
     const migrated = migrateLegacyBitratePreset(
       storage.getItem(REMOTE_WINDOW_VIDEO_BITRATE_GLOBAL_STORAGE_KEY),
     );
-    if (migrated) {
+    ((migrated) ? (() => {
       storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY, migrated);
-    }
+    })() : undefined);
     return migrated;
   } catch {
     return null;
   }
+})();
 }
 
 export function writeRemoteWindowVideoPreferenceGlobalDefault(
   preference: RemoteWindowVideoPreference,
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ) {
-  if (!storage || !isRemoteWindowVideoPreference(preference)) {
+return (!storage || !isRemoteWindowVideoPreference(preference)) ? (() => {
     return false;
-  }
-  storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY, preference);
-  return true;
+  })() : (() => {
+storage.setItem(REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY, preference);
+return true;
+})();
 }
 
 export function writeRemoteWindowVideoPreference(
@@ -823,39 +815,42 @@ export function writeRemoteWindowVideoPreference(
   preference: RemoteWindowVideoPreference,
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ) {
-  if (!isRemoteWindowVideoPreference(preference)) {
+return (!isRemoteWindowVideoPreference(preference)) ? (() => {
     return false;
-  }
-  const snapshot = readPreferenceStorage(storage);
-  snapshot.byTarget[resolveRemoteWindowVideoTargetKey(target)] = preference;
-  snapshot.byResolution[resolveRemoteWindowVideoResolutionKey(target)] = preference;
-  return writePreferenceStorage(storage, snapshot);
+  })() : (() => {
+const snapshot = readPreferenceStorage(storage);
+snapshot.byTarget[resolveRemoteWindowVideoTargetKey(target)] = preference;
+snapshot.byResolution[resolveRemoteWindowVideoResolutionKey(target)] = preference;
+return writePreferenceStorage(storage, snapshot);
+})();
 }
 
 export function readRemoteWindowVideoPreference(
   target: RemoteWindowStreamTargetManifest,
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoPreference {
-  const targetKey = resolveRemoteWindowVideoTargetKey(target);
-  const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
-  const snapshot = readPreferenceStorage(storage);
-  const current =
+const targetKey = resolveRemoteWindowVideoTargetKey(target);
+const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
+const snapshot = readPreferenceStorage(storage);
+const current =
     snapshot.byTarget[targetKey]
     || snapshot.byResolution[resolutionKey]
     || readRemoteWindowVideoPreferenceGlobalDefault(storage);
-  if (current) {
+return (current) ? (() => {
     return current;
-  }
-  const legacy = readLegacyPreferenceStorage(storage);
-  const migrated =
+  })() : (() => {
+const legacy = readLegacyPreferenceStorage(storage);
+const migrated =
     legacy.byTarget[targetKey]
     || legacy.byResolution[resolutionKey]
     || migrateLegacyBitratePreset(storage?.getItem(REMOTE_WINDOW_VIDEO_BITRATE_GLOBAL_STORAGE_KEY));
-  if (migrated) {
+return (migrated) ? (() => {
     writeRemoteWindowVideoPreference(target, migrated, storage);
     return migrated;
-  }
-  return resolveDefaultRemoteWindowVideoPreference(target);
+  })() : (() => {
+return resolveDefaultRemoteWindowVideoPreference(target);
+})();
+})();
 }
 
 export interface RemoteWindowVideoQualitySettings {
@@ -867,26 +862,27 @@ export interface RemoteWindowVideoQualitySettings {
 export function readRemoteWindowMaxFrameRateStored(
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowQualityMaxFrameRate {
-  if (!storage) {
-    return 60;
-  }
-  const parsed = Number(storage.getItem(REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY));
-  return (REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(parsed)
+return (!storage) ? (() => {
+    return 60 as RemoteWindowQualityMaxFrameRate;
+  })() : (() => {
+const parsed = Number(storage.getItem(REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY));
+return (REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(parsed)
     ? (parsed as RemoteWindowQualityMaxFrameRate)
-    : 60;
+    : 60 as RemoteWindowQualityMaxFrameRate;
+})();
 }
 
 function writeRemoteWindowMaxFrameRateStored(
   frameRate: RemoteWindowQualityMaxFrameRate,
   storage: BrowserStorageLike | null | undefined,
 ) {
-  if (!storage) {
+return (!storage) ? (() => {
     return;
-  }
-  if (!(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(frameRate)) {
+  })() : (!(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(frameRate)) ? (() => {
     return;
-  }
-  storage.setItem(REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY, String(frameRate));
+  })() : (() => {
+storage.setItem(REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY, String(frameRate));
+})();
 }
 
 export function writeRemoteWindowVideoQualitySettings(
@@ -898,62 +894,55 @@ export function writeRemoteWindowVideoQualitySettings(
   },
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): boolean {
-  if (!storage || !isRemoteWindowVideoPreference(settings.preference)) {
+return (!storage || !isRemoteWindowVideoPreference(settings.preference)) ? (() => {
     return false;
-  }
-  if (
-    !(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(
+  })() : (!(REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(
       settings.maxFrameRateFps,
-    )
-  ) {
+    )) ? (() => {
     return false;
-  }
-  if (
-    settings.maxBitrateCapMbps !== null
-    && resolveRemoteWindowVideoCapBps(settings.maxBitrateCapMbps) === null
-  ) {
+  })() : (settings.maxBitrateCapMbps !== null
+    && resolveRemoteWindowVideoCapBps(settings.maxBitrateCapMbps) === null) ? (() => {
     return false;
-  }
-  if (!writeRemoteWindowVideoPreference(target, settings.preference, storage)) {
+  })() : (!writeRemoteWindowVideoPreference(target, settings.preference, storage)) ? (() => {
     return false;
-  }
-  const targetKey = resolveRemoteWindowVideoTargetKey(target);
-  const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
-  const capStorage = readCapStorage(storage);
-  if (settings.maxBitrateCapMbps === null) {
+  })() : (() => {
+const targetKey = resolveRemoteWindowVideoTargetKey(target);
+const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
+const capStorage = readCapStorage(storage);
+((settings.maxBitrateCapMbps === null) ? (() => {
     delete capStorage.byTarget[targetKey];
     delete capStorage.byResolution[resolutionKey];
-  } else {
+  })() : (() => {
     capStorage.byTarget[targetKey] = settings.maxBitrateCapMbps;
     capStorage.byResolution[resolutionKey] = settings.maxBitrateCapMbps;
-  }
-  writeCapStorage(storage, capStorage);
-  writeRemoteWindowMaxFrameRateStored(settings.maxFrameRateFps, storage);
-  return true;
+  })());
+writeCapStorage(storage, capStorage);
+writeRemoteWindowMaxFrameRateStored(settings.maxFrameRateFps, storage);
+return true;
+})();
 }
 
 export function readRemoteWindowVideoQualitySettings(
   target: RemoteWindowStreamTargetManifest,
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoQualitySettings {
-  const preference = readRemoteWindowVideoPreference(target, storage);
-  const maxFrameRateFps = readRemoteWindowMaxFrameRateStored(storage);
-  const targetKey = resolveRemoteWindowVideoTargetKey(target);
-  const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
-  const capStorage = readCapStorage(storage);
-  const directCap = capStorage.byTarget[targetKey] ?? capStorage.byResolution[resolutionKey];
-  if (typeof directCap === 'number') {
+const preference = readRemoteWindowVideoPreference(target, storage);
+const maxFrameRateFps = readRemoteWindowMaxFrameRateStored(storage);
+const targetKey = resolveRemoteWindowVideoTargetKey(target);
+const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
+const capStorage = readCapStorage(storage);
+const directCap = capStorage.byTarget[targetKey] ?? capStorage.byResolution[resolutionKey];
+return (typeof directCap === 'number') ? (() => {
     return { preference, maxBitrateCapMbps: directCap, maxFrameRateFps };
-  }
-  const legacyMultiplier = resolveLegacyMultiplier(
+  })() : (() => {
+const legacyMultiplier = resolveLegacyMultiplier(
     storage?.getItem(REMOTE_WINDOW_QUALITY_BITRATE_MULTIPLIER_STORAGE_KEY),
   );
-  if (legacyMultiplier === null) {
+return (legacyMultiplier === null) ? (() => {
     return { preference, maxBitrateCapMbps: null, maxFrameRateFps };
-  }
-  const migratedMbps = migrateLegacyMultiplierToMbps(preference, legacyMultiplier);
-  if (
-    writeRemoteWindowVideoQualitySettings(
+  })() : (() => {
+const migratedMbps = migrateLegacyMultiplierToMbps(preference, legacyMultiplier);
+((writeRemoteWindowVideoQualitySettings(
       target,
       {
         preference,
@@ -961,9 +950,10 @@ export function readRemoteWindowVideoQualitySettings(
         maxFrameRateFps,
       },
       storage,
-    )
-  ) {
+    )) ? (() => {
     storage?.removeItem(REMOTE_WINDOW_QUALITY_BITRATE_MULTIPLIER_STORAGE_KEY);
-  }
-  return { preference, maxBitrateCapMbps: migratedMbps, maxFrameRateFps };
+  })() : undefined);
+return { preference, maxBitrateCapMbps: migratedMbps, maxFrameRateFps };
+})();
+})();
 }

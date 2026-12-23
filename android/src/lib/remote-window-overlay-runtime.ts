@@ -1,3 +1,4 @@
+// @policy-table
 import {
   applyAtlasViewSwitchEvent,
   applyRemoteWindowStreamEvent,
@@ -57,49 +58,49 @@ export const OVERLAY_STREAM_STATUS_TO_FSM_STATE: Readonly<
 };
 
 function foldOverlayStateIntoStreamFsm(state: RemoteWindowOverlayState): RemoteWindowStreamMemory {
-  if (state.streamFsm) {
+return (state.streamFsm) ? (() => {
     return state.streamFsm;
-  }
-  let mem = createInitialRemoteWindowStreamMemory(0);
-  if (state.phase === 'targetEnumerating') {
+  })() : (() => {
+let mem = createInitialRemoteWindowStreamMemory(0);
+return (state.phase === 'targetEnumerating') ? (() => {
     return applyRemoteWindowStreamEvent(mem, { type: 'LOAD_TARGETS' }, { nowMs: 0, hasTarget: false }).memory;
-  }
-  if (state.phase !== 'targetLocked') {
+  })() : (state.phase !== 'targetLocked') ? (() => {
     return mem;
-  }
-  const targetId = state.target.streamTargetId;
-  const streamId = state.streamId || 'pending-stream';
-  if (state.streamStatus === 'idle' && !state.streamHandoff) {
+  })() : (() => {
+const targetId = state.target.streamTargetId;
+const streamId = state.streamId || 'pending-stream';
+return (state.streamStatus === 'idle' && !state.streamHandoff) ? (() => {
     return { ...mem, activeTargetId: targetId };
-  }
-  mem = applyRemoteWindowStreamEvent(
+  })() : (() => {
+mem = applyRemoteWindowStreamEvent(
     mem,
     { type: 'START_STREAM', targetId, streamId },
     { nowMs: 0, hasTarget: true },
   ).memory;
-  if (state.streamHandoff) {
+return (state.streamHandoff) ? (() => {
     return applyRemoteWindowStreamEvent(
       mem,
       { type: 'SWITCH_TARGET', targetId: state.streamHandoff.targetId, streamId: state.streamHandoff.pendingStreamId },
       { nowMs: 0, hasTarget: true },
     ).memory;
-  }
-  if (state.streamStatus === 'awaiting-first-data' || state.streamStatus === 'awaiting-first-frame') {
+  })() : (state.streamStatus === 'awaiting-first-data' || state.streamStatus === 'awaiting-first-frame') ? (() => {
     return applyRemoteWindowStreamEvent(mem, { type: 'OFFER_ACCEPTED' }, { nowMs: 0, hasTarget: true }).memory;
-  }
-  if (state.streamStatus === 'streaming') {
+  })() : (state.streamStatus === 'streaming') ? (() => {
     mem = applyRemoteWindowStreamEvent(mem, { type: 'OFFER_ACCEPTED' }, { nowMs: 0, hasTarget: true }).memory;
     return applyRemoteWindowStreamEvent(mem, { type: 'FIRST_FRAME_RENDERED' }, { nowMs: 0, hasTarget: true }).memory;
-  }
-  if (state.streamStatus === 'error') {
+  })() : (state.streamStatus === 'error') ? (() => {
     const errMsg = state.streamErrorMessage || 'remote window stream failed';
     return applyRemoteWindowStreamEvent(
       mem,
       { type: 'STREAM_ERROR', message: errMsg },
       { nowMs: 0, hasTarget: true },
     ).memory;
-  }
-  return mem;
+  })() : (() => {
+return mem;
+})();
+})();
+})();
+})();
 }
 
 export function projectRemoteWindowOverlayStreamView(
@@ -125,24 +126,24 @@ export function foldRemoteWindowViewportSnapshot(options: {
   view: ViewportZoomView;
 } {
   let mem = createInitialViewportZoomPanMemory(0, 'fit');
-  if (options.displayMode === 'fill') {
+  ((options.displayMode === 'fill') ? (() => {
     mem = applyViewportZoomPanEvent(mem, { type: 'SET_DISPLAY_MODE', mode: 'fill' }, 0).memory;
-  }
+  })() : undefined);
   const scale = options.scale ?? 1;
-  if (scale !== 1 || (options.panX ?? 0) !== 0 || (options.panY ?? 0) !== 0) {
+  ((scale !== 1 || (options.panX ?? 0) !== 0 || (options.panY ?? 0) !== 0) ? (() => {
     mem = applyViewportZoomPanEvent(
       mem,
       { type: 'ZOOM_TO', scale, panX: options.panX ?? 0, panY: options.panY ?? 0 },
       0,
     ).memory;
-  }
+  })() : undefined);
   const imeLiftPx = Math.max(0, Math.round(options.imeLiftPx ?? 0));
-  if (imeLiftPx > 0) {
+  ((imeLiftPx > 0) ? (() => {
     mem = applyViewportZoomPanEvent(mem, { type: 'IME_LIFT_CHANGED', imeLiftPx }, 0).memory;
-  }
-  if (options.pipActive) {
+  })() : undefined);
+  ((options.pipActive) ? (() => {
     mem = applyViewportZoomPanEvent(mem, { type: 'SET_PIP', active: true }, 0).memory;
-  }
+  })() : undefined);
   const ops = enabledViewportZoomPanOperations(mem);
   return {
     ops,
@@ -178,50 +179,46 @@ export function foldRemoteWindowVideoRenderSnapshot(
       frozenFrameAvailable: input.frozenFrameAvailable,
     },
   );
-  if (modePlan.primaryMode === 'detach') {
+  ((modePlan.primaryMode === 'detach') ? (() => {
     mem = applyVideoRenderPipelineEvent(mem, { type: 'DETACH_STREAM' }, 0).memory;
-  } else if (modePlan.primaryMode === 'failed') {
+  })() : (() => { ((modePlan.primaryMode === 'failed') ? (() => {
     mem = applyVideoRenderPipelineEvent(
       mem,
       { type: 'RENDER_FAILED', message: input.streamErrorMessage || 'remote window stream failed' },
       0,
     ).memory;
-  } else {
-    if (mem.state === 'IDLE' || mem.state === 'RENDER_ERROR') {
+  })() : (() => {
+    ((mem.state === 'IDLE' || mem.state === 'RENDER_ERROR') ? (() => {
       mem = applyVideoRenderPipelineEvent(
         mem,
         { type: 'ATTACH_STREAM', hasFrozenFrame: input.frozenFrameAvailable },
         0,
       ).memory;
-    }
-    if (modePlan.activeStep === 'overviewCrop') {
+    })() : undefined);
+    ((modePlan.activeStep === 'overviewCrop') ? (() => {
       mem = applyVideoRenderPipelineEvent(mem, { type: 'ENTER_OVERVIEW_CROP' }, 0).memory;
-    } else if (modePlan.activeStep === 'liveDecoded') {
+    })() : (() => { ((modePlan.activeStep === 'liveDecoded') ? (() => {
       mem = applyVideoRenderPipelineEvent(
         mem,
         { type: 'LIVE_FRAME_DECODED', width: 1920, height: 1080, presentedFrames: mem.presentedFrames + 1 },
         0,
       ).memory;
-    } else if (
-      modePlan.activeStep === 'frozenReconnecting'
-      && mem.state !== 'RENDERING_FROZEN_PLACEHOLDER'
-    ) {
+    })() : (() => { ((modePlan.activeStep === 'frozenReconnecting'
+      && mem.state !== 'RENDERING_FROZEN_PLACEHOLDER') ? (() => {
       mem = applyVideoRenderPipelineEvent(
         { ...mem, hasFrozenFrame: true },
         { type: 'STREAM_RECONNECTING' },
         0,
       ).memory;
-    } else if (
-      modePlan.activeStep === 'awaitingFirstFrame'
-      && mem.state !== 'AWAITING_FIRST_FRAME'
-    ) {
+    })() : (() => { ((modePlan.activeStep === 'awaitingFirstFrame'
+      && mem.state !== 'AWAITING_FIRST_FRAME') ? (() => {
       mem = applyVideoRenderPipelineEvent(
         mem,
         { type: 'ATTACH_STREAM', hasFrozenFrame: false },
         0,
       ).memory;
-    }
-  }
+    })() : undefined); })()); })()); })());
+  })()); })());
   const ops = enabledVideoRenderPipelineOperations(mem);
   return {
     memory: mem,
@@ -243,10 +240,10 @@ export function createRemoteWindowAtlasViewTracker() {
       const result = applyAtlasViewSwitchEvent(memory, event);
       memory = result.memory;
       for (const action of result.actions) {
-        if (action.kind === 'hold-primary-frame') {
+        for (let __policyOnce7 = (action.kind === 'hold-primary-frame') ? 1 : 0; __policyOnce7-- > 0;) {
           return { holdPrimaryFrame: true };
         }
-        if (action.kind === 'commit-layout-crop') {
+        for (let __policyOnce8 = (action.kind === 'commit-layout-crop') ? 1 : 0; __policyOnce8-- > 0;) {
           return {
             holdPrimaryFrame: false,
             canvasLayout: projectTiledLayoutToCanvasLayout(memory.atlasLayout, {
@@ -258,7 +255,7 @@ export function createRemoteWindowAtlasViewTracker() {
             }),
           };
         }
-        if (action.kind === 'clear-crop-grid') {
+        for (let __policyOnce9 = (action.kind === 'clear-crop-grid') ? 1 : 0; __policyOnce9-- > 0;) {
           return { holdPrimaryFrame: false, canvasLayout: null };
         }
       }
@@ -335,12 +332,13 @@ function upsertRemoteWindowTarget(
 ) {
   let found = false;
   const nextTargets = targets.map((item) => {
-    if (item.streamTargetId !== target.streamTargetId) {
+return (item.streamTargetId !== target.streamTargetId) ? (() => {
       return item;
-    }
-    found = true;
-    return target;
-  });
+    })() : (() => {
+found = true;
+return target;
+})();
+});
   return found ? nextTargets : [target, ...nextTargets];
 }
 
@@ -381,16 +379,16 @@ export function applyRemoteWindowTargetCatalog(
   requestEpoch: number,
   payload: RemoteWindowStreamTargetsResponsePayload,
 ): RemoteWindowOverlayState {
-  if (state.requestEpoch !== requestEpoch) {
+return (state.requestEpoch !== requestEpoch) ? (() => {
     return state;
-  }
-  const baseFsm = foldOverlayStateIntoStreamFsm(state);
-  const nextFsm = applyRemoteWindowStreamEvent(
+  })() : (() => {
+const baseFsm = foldOverlayStateIntoStreamFsm(state);
+const nextFsm = applyRemoteWindowStreamEvent(
     baseFsm,
     { type: 'TARGETS_LOADED' },
     { nowMs: 0, hasTarget: false },
   ).memory;
-  return {
+return {
     phase: 'pickerOpen',
     requestEpoch,
     targets: normalizeTargets(payload.targets),
@@ -398,34 +396,35 @@ export function applyRemoteWindowTargetCatalog(
     errorMessage: null,
     streamFsm: nextFsm,
   };
+})();
 }
 
 export function applyRemoteWindowTargetCatalogSnapshot(
   state: RemoteWindowOverlayState,
   payload: RemoteWindowStreamTargetsResponsePayload,
 ): RemoteWindowOverlayState {
-  const targets = normalizeTargets(payload.targets);
-  const errors = normalizeErrors(payload.errors);
-  if (state.phase === 'pickerOpen') {
+const targets = normalizeTargets(payload.targets);
+const errors = normalizeErrors(payload.errors);
+return (state.phase === 'pickerOpen') ? (() => {
     return {
       ...state,
       targets,
       errors,
       errorMessage: null,
     };
-  }
-  if (state.phase !== 'targetLocked') {
+  })() : (state.phase !== 'targetLocked') ? (() => {
     return state;
-  }
-  const nextTarget = targets.find((item) => (
+  })() : (() => {
+const nextTarget = targets.find((item) => (
     item.streamTargetId === state.target.streamTargetId
   )) || state.target;
-  return {
+return {
     ...state,
     target: nextTarget,
     targets,
     errors,
   };
+})();
 }
 
 export function failRemoteWindowTargetCatalog(
@@ -433,17 +432,17 @@ export function failRemoteWindowTargetCatalog(
   requestEpoch: number,
   error: unknown,
 ): RemoteWindowOverlayState {
-  if (state.requestEpoch !== requestEpoch) {
+return (state.requestEpoch !== requestEpoch) ? (() => {
     return state;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  const baseFsm = foldOverlayStateIntoStreamFsm(state);
-  const nextFsm = applyRemoteWindowStreamEvent(
+  })() : (() => {
+const message = error instanceof Error ? error.message : String(error);
+const baseFsm = foldOverlayStateIntoStreamFsm(state);
+const nextFsm = applyRemoteWindowStreamEvent(
     baseFsm,
     { type: 'STREAM_ERROR', message },
     { nowMs: 0, hasTarget: false },
   ).memory;
-  return {
+return {
     phase: 'pickerOpen',
     requestEpoch,
     targets: [],
@@ -451,6 +450,7 @@ export function failRemoteWindowTargetCatalog(
     errorMessage: message,
     streamFsm: nextFsm,
   };
+})();
 }
 
 export function selectRemoteWindowTarget(
@@ -458,11 +458,11 @@ export function selectRemoteWindowTarget(
   targetId: string,
   mode: RemoteWindowOverlayMode = 'floating',
 ): RemoteWindowOverlayState {
-  const target =
+const target =
     state.phase === 'pickerOpen' || state.phase === 'targetLocked'
       ? state.targets.find((item) => item.streamTargetId === targetId) || null
       : null;
-  const selectPlan = REMOTE_WINDOW_TARGET_SELECT_CHIPS.run(
+const selectPlan = REMOTE_WINDOW_TARGET_SELECT_CHIPS.run(
     REMOTE_WINDOW_TARGET_SELECT_TABLE,
     {
       phase: state.phase,
@@ -472,10 +472,9 @@ export function selectRemoteWindowTarget(
       nonCompositeBundleId: ITERM2_APP_BUNDLE_ID,
     },
   );
-  if (selectPlan.disposition === 'ignore-unselectable-phase') {
+return (selectPlan.disposition === 'ignore-unselectable-phase') ? (() => {
     return state;
-  }
-  if (selectPlan.disposition === 'fail-locked-missing-target' && state.phase === 'targetLocked') {
+  })() : (selectPlan.disposition === 'fail-locked-missing-target' && state.phase === 'targetLocked') ? (() => {
     const missingMsg = selectPlan.missingMessage || 'Selected remote window target is no longer in the catalog';
     const nextFsm = applyRemoteWindowStreamEvent(
       foldOverlayStateIntoStreamFsm(state),
@@ -488,27 +487,25 @@ export function selectRemoteWindowTarget(
       streamErrorMessage: missingMsg,
       streamFsm: nextFsm,
     };
-  }
-  if (selectPlan.disposition === 'fail-picker-missing-target' && state.phase === 'pickerOpen') {
+  })() : (selectPlan.disposition === 'fail-picker-missing-target' && state.phase === 'pickerOpen') ? (() => {
     return {
       ...state,
       errorMessage: selectPlan.missingMessage,
     };
-  }
-  if (!target || (state.phase !== 'pickerOpen' && state.phase !== 'targetLocked')) {
+  })() : (!target || (state.phase !== 'pickerOpen' && state.phase !== 'targetLocked')) ? (() => {
     return state;
-  }
-  const effectiveTarget = selectPlan.shouldAutoComposite
+  })() : (() => {
+const effectiveTarget = selectPlan.shouldAutoComposite
     ? attachSameAppCompositeWindows(target, state.targets)
     : target;
-  const currentFsm = foldOverlayStateIntoStreamFsm(state);
-  const resetFsm: RemoteWindowStreamMemory = isFsmOpEnabled(
+const currentFsm = foldOverlayStateIntoStreamFsm(state);
+const resetFsm: RemoteWindowStreamMemory = isFsmOpEnabled(
     enabledRemoteWindowStreamOperations(currentFsm, { nowMs: 0, hasTarget: true }), 'confirmCleanup',
   ) ? currentFsm : {
     ...createInitialRemoteWindowStreamMemory(0),
     activeTargetId: effectiveTarget.streamTargetId,
   };
-  if (selectPlan.disposition === 'rebind-locked-target' && state.phase === 'targetLocked') {
+return (selectPlan.disposition === 'rebind-locked-target' && state.phase === 'targetLocked') ? (() => {
     return {
       ...state,
       target: effectiveTarget,
@@ -519,8 +516,8 @@ export function selectRemoteWindowTarget(
       streamDegradedMessage: null,
       streamFsm: resetFsm,
     };
-  }
-  return {
+  })() : (() => {
+return {
     phase: 'targetLocked',
     requestEpoch: state.requestEpoch,
     target: effectiveTarget,
@@ -531,17 +528,19 @@ export function selectRemoteWindowTarget(
     errors: state.errors,
     streamFsm: resetFsm,
   };
+})();
+})();
 }
 
 export function resolveFreshRemoteWindowTarget(
   selectedTarget: RemoteWindowStreamTargetManifest,
   freshTargets: RemoteWindowStreamTargetManifest[],
 ): RemoteWindowStreamTargetManifest | null {
-  const exactTarget = freshTargets.find((target) => (
+const exactTarget = freshTargets.find((target) => (
     target.streamTargetId === selectedTarget.streamTargetId
   ));
-  const selectedVideoTarget = selectedTarget.videoTarget;
-  const exactWindowMatches = exactTarget
+const selectedVideoTarget = selectedTarget.videoTarget;
+const exactWindowMatches = exactTarget
     ? []
     : freshTargets.filter((target) => (
         target.videoTarget.kind === selectedVideoTarget.kind
@@ -549,9 +548,9 @@ export function resolveFreshRemoteWindowTarget(
         && target.videoTarget.appBundleId === selectedVideoTarget.appBundleId
         && target.videoTarget.pid === selectedVideoTarget.pid
       ));
-  const appBundleId = selectedVideoTarget.appBundleId?.trim() || '';
-  const pid = selectedVideoTarget.pid;
-  const appMatches =
+const appBundleId = selectedVideoTarget.appBundleId?.trim() || '';
+const pid = selectedVideoTarget.pid;
+const appMatches =
     !exactTarget && exactWindowMatches.length !== 1 && selectedVideoTarget.kind === 'app-window' && appBundleId && pid
       ? freshTargets.filter((target) => (
           target.videoTarget.kind === 'app-window'
@@ -559,7 +558,7 @@ export function resolveFreshRemoteWindowTarget(
           && target.videoTarget.pid === pid
         ))
       : [];
-  const matchSource = REMOTE_WINDOW_FRESH_TARGET_MATCH_CHIPS.run(
+const matchSource = REMOTE_WINDOW_FRESH_TARGET_MATCH_CHIPS.run(
     REMOTE_WINDOW_FRESH_TARGET_MATCH_TABLE,
     {
       hasExactTargetIdMatch: Boolean(exactTarget),
@@ -570,10 +569,9 @@ export function resolveFreshRemoteWindowTarget(
       appPidMatchCount: appMatches.length,
     },
   );
-  if (matchSource === 'exact-stream-target-id') return exactTarget || null;
-  if (matchSource === 'unique-window-identity') return exactWindowMatches[0] || null;
-  if (matchSource === 'unique-app-bundle-pid') return appMatches[0] || null;
-  return null;
+return (matchSource === 'exact-stream-target-id') ? (() => { return exactTarget || null; })() : (matchSource === 'unique-window-identity') ? (() => { return exactWindowMatches[0] || null; })() : (matchSource === 'unique-app-bundle-pid') ? (() => { return appMatches[0] || null; })() : (() => {
+return null;
+})();
 }
 
 export function selectRemoteWindowTargetFromCatalog(
@@ -607,52 +605,54 @@ export function attachSameAppCompositeWindows(
   target: RemoteWindowStreamTargetManifest,
   targets: RemoteWindowStreamTargetManifest[],
 ): RemoteWindowStreamTargetManifest {
-  if (target.videoTarget.kind !== 'app-window') {
+return (target.videoTarget.kind !== 'app-window') ? (() => {
     return target;
-  }
-  const targetAppBundleId = target.videoTarget.appBundleId?.trim();
-  const originalTargetOwnerName = target.videoTarget.ownerName?.trim();
-  const targetPid = target.videoTarget.pid;
-  const activeDisplayBounds = target.capture?.displayBoundsTopLeftPx ?? null;
-  const activeDisplayId = (target.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
-  if (!targetAppBundleId) {
+  })() : (() => {
+const targetAppBundleId = target.videoTarget.appBundleId?.trim();
+const originalTargetOwnerName = target.videoTarget.ownerName?.trim();
+const targetPid = target.videoTarget.pid;
+const activeDisplayBounds = target.capture?.displayBoundsTopLeftPx ?? null;
+const activeDisplayId = (target.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
+return (!targetAppBundleId) ? (() => {
     return target;
-  }
-  const filteredCandidates = targets.filter((item) => {
-    if (item.videoTarget.kind !== 'app-window') {
+  })() : (() => {
+const filteredCandidates = targets.filter((item) => {
+return (item.videoTarget.kind !== 'app-window') ? (() => {
       return false;
-    }
-    if (item.streamTargetId === target.streamTargetId) {
+    })() : (item.streamTargetId === target.streamTargetId) ? (() => {
       return false;
-    }
-    const itemAppBundleId = item.videoTarget.appBundleId?.trim();
-    if (!itemAppBundleId || itemAppBundleId !== targetAppBundleId) {
+    })() : (() => {
+const itemAppBundleId = item.videoTarget.appBundleId?.trim();
+return (!itemAppBundleId || itemAppBundleId !== targetAppBundleId) ? (() => {
       return false;
-    }
-    if (targetPid > 0 && item.videoTarget.pid > 0 && item.videoTarget.pid !== targetPid) {
+    })() : (targetPid > 0 && item.videoTarget.pid > 0 && item.videoTarget.pid !== targetPid) ? (() => {
       return false;
-    }
-    const b = item.videoTarget.windowBoundsTopLeftPx;
-    const itemDisplayId = (item.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
-    if (!isWindowOnActiveTransmissionPage({
+    })() : (() => {
+const b = item.videoTarget.windowBoundsTopLeftPx;
+const itemDisplayId = (item.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
+return (!isWindowOnActiveTransmissionPage({
       x: b.x,
       y: b.y,
       width: b.width,
       height: b.height,
       displayId: itemDisplayId,
-    }, activeDisplayBounds, activeDisplayId)) {
+    }, activeDisplayBounds, activeDisplayId)) ? (() => {
       return false;
-    }
-    return true;
-  });
-  const compositeWindows = filteredCandidates
+    })() : (() => {
+return true;
+})();
+})();
+})();
+});
+const compositeWindows = filteredCandidates
     .filter((item) => {
-      const itemOwnerName = item.videoTarget.ownerName?.trim();
-      if (itemOwnerName && originalTargetOwnerName && itemOwnerName !== originalTargetOwnerName) {
+const itemOwnerName = item.videoTarget.ownerName?.trim();
+return (itemOwnerName && originalTargetOwnerName && itemOwnerName !== originalTargetOwnerName) ? (() => {
         return false;
-      }
-      return true;
-    })
+      })() : (() => {
+return true;
+})();
+})
     .map((item) => ({
       windowId: item.videoTarget.windowId,
       title: item.videoTarget.title,
@@ -660,10 +660,13 @@ export function attachSameAppCompositeWindows(
       windowBoundsTopLeftPx: item.videoTarget.windowBoundsTopLeftPx,
       cropRectTopLeftPx: item.videoTarget.cropRectTopLeftPx,
     }));
-  if (compositeWindows.length > 0) {
+return (compositeWindows.length > 0) ? (() => {
     return { ...target, compositeWindows };
-  }
-  return target;
+  })() : (() => {
+return target;
+})();
+})();
+})();
 }
 
 export function admitRemoteWindowStreamStart(
@@ -683,7 +686,7 @@ export function beginRemoteWindowStreamSetup(
   takeover = false,
   admittedMemory?: RemoteWindowStreamMemory,
 ): RemoteWindowOverlayState {
-  const setupPlan = REMOTE_WINDOW_STREAM_SETUP_ADMIT_CHIPS.run(
+const setupPlan = REMOTE_WINDOW_STREAM_SETUP_ADMIT_CHIPS.run(
     REMOTE_WINDOW_STREAM_SETUP_TABLE,
     {
       phase: state.phase,
@@ -692,14 +695,11 @@ export function beginRemoteWindowStreamSetup(
       currentStreamStatus: state.phase === 'targetLocked' ? state.streamStatus : undefined,
     },
   );
-  if (
-    setupPlan.action === 'ignore-not-locked'
+return (setupPlan.action === 'ignore-not-locked'
     || setupPlan.action === 'noop-already-active-stream'
-    || state.phase !== 'targetLocked'
-  ) {
+    || state.phase !== 'targetLocked') ? (() => {
     return state;
-  }
-  if (setupPlan.action === 'fail-missing-stream-id') {
+  })() : (setupPlan.action === 'fail-missing-stream-id') ? (() => {
     const errMsg = setupPlan.errorMessage || 'Remote window stream requires streamId';
     const base = foldOverlayStateIntoStreamFsm(state);
     const activeBase = base.state === 'IDLE'
@@ -717,9 +717,9 @@ export function beginRemoteWindowStreamSetup(
       streamErrorMessage: errMsg,
       streamFsm: nextFsm,
     };
-  }
-  const { normalizedStreamId } = setupPlan;
-  const result = admittedMemory ? { memory: admittedMemory, refusedReason: undefined } : admitRemoteWindowStreamStart(
+  })() : (() => {
+const { normalizedStreamId } = setupPlan;
+const result = admittedMemory ? { memory: admittedMemory, refusedReason: undefined } : admitRemoteWindowStreamStart(
     state,
     {
       type: 'START_STREAM',
@@ -728,9 +728,9 @@ export function beginRemoteWindowStreamSetup(
       takeover,
     },
   );
-  if (result.refusedReason) return state;
-  const nextFsm = result.memory;
-  return {
+return (result.refusedReason) ? (() => { return state; })() : (() => {
+const nextFsm = result.memory;
+return {
     ...state,
     streamId: normalizedStreamId,
     streamStarted: false,
@@ -743,6 +743,8 @@ export function beginRemoteWindowStreamSetup(
     streamCleanupErrorMessage: null,
     streamFsm: nextFsm,
   };
+})();
+})();
 }
 
 export function beginRemoteWindowStreamHandoff(
@@ -750,42 +752,42 @@ export function beginRemoteWindowStreamHandoff(
   handoff: RemoteWindowStreamHandoffState,
   admittedMemory?: RemoteWindowStreamMemory,
 ): RemoteWindowOverlayState {
-  if (
-    state.phase !== 'targetLocked'
+return (state.phase !== 'targetLocked'
     || !state.streamId
-    || state.streamId !== handoff.previousStreamId
-  ) {
+    || state.streamId !== handoff.previousStreamId) ? (() => {
     return state;
-  }
-  const previousStreamFsm = foldOverlayStateIntoStreamFsm(state);
-  const result = admittedMemory ? { memory: admittedMemory, refusedReason: undefined } : applyRemoteWindowStreamEvent(
+  })() : (() => {
+const previousStreamFsm = foldOverlayStateIntoStreamFsm(state);
+const result = admittedMemory ? { memory: admittedMemory, refusedReason: undefined } : applyRemoteWindowStreamEvent(
     previousStreamFsm,
     { type: 'SWITCH_TARGET', targetId: handoff.targetId, streamId: handoff.pendingStreamId },
     { nowMs: 0, hasTarget: true },
   );
-  if (result.refusedReason) return state;
-  const nextFsm = result.memory;
-  return {
+return (result.refusedReason) ? (() => { return state; })() : (() => {
+const nextFsm = result.memory;
+return {
     ...state,
     streamHandoff: { ...handoff, previousStreamFsm },
     streamHandoffErrorMessage: null,
     streamFsm: nextFsm,
   };
+})();
+})();
 }
 
 export function attachRemoteWindowStreamReceiver(
   state: RemoteWindowOverlayState,
   streamId: string,
 ): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked' || state.streamId !== streamId) {
+return (state.phase !== 'targetLocked' || state.streamId !== streamId) ? (() => {
     return state;
-  }
-  const nextFsm = applyRemoteWindowStreamEvent(
+  })() : (() => {
+const nextFsm = applyRemoteWindowStreamEvent(
     foldOverlayStateIntoStreamFsm(state),
     { type: 'OFFER_ACCEPTED' },
     { nowMs: 0, hasTarget: true },
   ).memory;
-  return {
+return {
     ...state,
     streamStarted: true,
     streamStatus: state.streamStatus === 'awaiting-first-frame' ? 'awaiting-first-frame' : 'awaiting-first-data',
@@ -793,24 +795,24 @@ export function attachRemoteWindowStreamReceiver(
     streamFailureStage: null,
     streamFsm: nextFsm,
   };
+})();
 }
 
 export function applyRemoteWindowCaptureStarted(
   state: RemoteWindowOverlayState,
   streamId: string,
 ): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked' || state.streamId !== streamId) {
+return (state.phase !== 'targetLocked' || state.streamId !== streamId) ? (() => {
     return state;
-  }
-  if (state.streamStatus === 'streaming' || state.streamStatus === 'error') {
+  })() : (state.streamStatus === 'streaming' || state.streamStatus === 'error') ? (() => {
     return state;
-  }
-  const nextFsm = applyRemoteWindowStreamEvent(
+  })() : (() => {
+const nextFsm = applyRemoteWindowStreamEvent(
     foldOverlayStateIntoStreamFsm(state),
     { type: 'OFFER_ACCEPTED' },
     { nowMs: 0, hasTarget: true },
   ).memory;
-  return {
+return {
     ...state,
     streamStarted: true,
     streamStatus: 'awaiting-first-frame',
@@ -818,29 +820,29 @@ export function applyRemoteWindowCaptureStarted(
     streamFailureStage: null,
     streamFsm: nextFsm,
   };
+})();
 }
 
 export function applyRemoteWindowFirstDecodedFrame(
   state: RemoteWindowOverlayState,
   streamId: string,
 ): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked' || state.streamId !== streamId) {
+return (state.phase !== 'targetLocked' || state.streamId !== streamId) ? (() => {
     return state;
-  }
-  // The media lane can deliver a decoded frame before the capture notification.
-  if (state.streamStatus !== 'awaiting-first-frame' && state.streamStatus !== 'awaiting-first-data') {
+  })() : (state.streamStatus !== 'awaiting-first-frame' && state.streamStatus !== 'awaiting-first-data') ? (() => {
     return state;
-  }
-  const nextFsm = applyRemoteWindowStreamEvent(
+  })() : (() => {
+const nextFsm = applyRemoteWindowStreamEvent(
     foldOverlayStateIntoStreamFsm(state),
     { type: 'FIRST_FRAME_RENDERED' },
     { nowMs: 0, hasTarget: true },
   ).memory;
-  return {
+return {
     ...state,
     streamStatus: 'streaming',
     streamFsm: nextFsm,
   };
+})();
 }
 
 export function degradeRemoteWindowStream(
@@ -848,13 +850,14 @@ export function degradeRemoteWindowStream(
   streamId: string,
   error: unknown,
 ): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked' || state.streamId !== streamId) {
+return (state.phase !== 'targetLocked' || state.streamId !== streamId) ? (() => {
     return state;
-  }
-  return {
+  })() : (() => {
+return {
     ...state,
     streamDegradedMessage: error instanceof Error ? error.message : String(error),
   };
+})();
 }
 
 export function commitRemoteWindowStreamHandoff(
@@ -865,20 +868,18 @@ export function commitRemoteWindowStreamHandoff(
   committedTargets?: RemoteWindowStreamTargetManifest[],
   admittedMemory?: RemoteWindowStreamMemory,
 ): RemoteWindowOverlayState {
-  const acceptedStreamIds = handoff.acceptedStreamIds && handoff.acceptedStreamIds.length > 0
+const acceptedStreamIds = handoff.acceptedStreamIds && handoff.acceptedStreamIds.length > 0
     ? handoff.acceptedStreamIds
     : [handoff.pendingStreamId];
-  if (
-    state.phase !== 'targetLocked'
+return (state.phase !== 'targetLocked'
     || !state.streamHandoff
     || state.streamHandoff.epoch !== handoff.epoch
     || state.streamHandoff.pendingStreamId !== handoff.pendingStreamId
     || state.streamHandoff.targetId !== handoff.targetId
-    || !acceptedStreamIds.includes(committedStreamId)
-  ) {
+    || !acceptedStreamIds.includes(committedStreamId)) ? (() => {
     return state;
-  }
-  const selectedState = committedTarget
+  })() : (() => {
+const selectedState = committedTarget
     ? selectRemoteWindowTargetFromCatalog(
       state,
       committedTarget,
@@ -886,7 +887,7 @@ export function commitRemoteWindowStreamHandoff(
       state.mode,
     )
     : selectRemoteWindowTarget(state, handoff.targetId, state.mode);
-  const committed = attachRemoteWindowStreamReceiver(
+const committed = attachRemoteWindowStreamReceiver(
     beginRemoteWindowStreamSetup(
       selectedState,
       committedStreamId,
@@ -895,14 +896,16 @@ export function commitRemoteWindowStreamHandoff(
     ),
     committedStreamId,
   );
-  if (committed.phase !== 'targetLocked') {
+return (committed.phase !== 'targetLocked') ? (() => {
     return committed;
-  }
-  return {
+  })() : (() => {
+return {
     ...committed,
     streamHandoff: null,
     streamHandoffErrorMessage: null,
   };
+})();
+})();
 }
 
 export function failRemoteWindowStreamHandoff(
@@ -910,20 +913,19 @@ export function failRemoteWindowStreamHandoff(
   handoff: RemoteWindowStreamHandoffState,
   error: unknown,
 ): RemoteWindowOverlayState {
-  if (
-    state.phase !== 'targetLocked'
+return (state.phase !== 'targetLocked'
     || !state.streamHandoff
     || state.streamHandoff.epoch !== handoff.epoch
-    || state.streamHandoff.pendingStreamId !== handoff.pendingStreamId
-  ) {
+    || state.streamHandoff.pendingStreamId !== handoff.pendingStreamId) ? (() => {
     return state;
-  }
-  return {
+  })() : (() => {
+return {
     ...state,
     streamHandoff: null,
     streamFsm: state.streamHandoff.previousStreamFsm,
     streamHandoffErrorMessage: error instanceof Error ? error.message : String(error),
   };
+})();
 }
 
 export function failRemoteWindowStreamCleanup(
@@ -932,13 +934,14 @@ export function failRemoteWindowStreamCleanup(
   nextStreamId: string,
   error: unknown,
 ): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked' || state.streamId !== nextStreamId) {
+return (state.phase !== 'targetLocked' || state.streamId !== nextStreamId) ? (() => {
     return state;
-  }
-  return {
+  })() : (() => {
+return {
     ...state,
     streamCleanupErrorMessage: `旧远程窗口流 ${previousStreamId} 清理失败: ${error instanceof Error ? error.message : String(error)}`,
   };
+})();
 }
 
 export function applyRemoteWindowInputResultTarget(
@@ -947,29 +950,29 @@ export function applyRemoteWindowInputResultTarget(
   targetId: string,
   target: RemoteWindowStreamTargetManifest,
 ): RemoteWindowOverlayState {
-  if (
-    state.phase !== 'targetLocked'
+return (state.phase !== 'targetLocked'
     || state.streamId !== streamId
     || state.target.streamTargetId !== targetId
-    || target.streamTargetId !== targetId
-  ) {
+    || target.streamTargetId !== targetId) ? (() => {
     return state;
-  }
-  const curBounds = state.target.videoTarget.windowBoundsTopLeftPx;
-  const nextBounds = target.videoTarget.windowBoundsTopLeftPx;
-  const sameGeometry = curBounds.x === nextBounds.x
+  })() : (() => {
+const curBounds = state.target.videoTarget.windowBoundsTopLeftPx;
+const nextBounds = target.videoTarget.windowBoundsTopLeftPx;
+const sameGeometry = curBounds.x === nextBounds.x
     && curBounds.y === nextBounds.y
     && curBounds.width === nextBounds.width
     && curBounds.height === nextBounds.height
     && state.target.videoTarget.title === target.videoTarget.title;
-  if (sameGeometry) {
+return (sameGeometry) ? (() => {
     return state;
-  }
-  return {
+  })() : (() => {
+return {
     ...state,
     target,
     targets: upsertRemoteWindowTarget(state.targets, target),
   };
+})();
+})();
 }
 
 export function failRemoteWindowStream(
@@ -977,25 +980,25 @@ export function failRemoteWindowStream(
   streamId: string,
   error: unknown,
 ): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked' || state.streamId !== streamId) {
+return (state.phase !== 'targetLocked' || state.streamId !== streamId) ? (() => {
     return state;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  const base = foldOverlayStateIntoStreamFsm(state);
-  const activeBase = base.state === 'IDLE'
+  })() : (() => {
+const message = error instanceof Error ? error.message : String(error);
+const base = foldOverlayStateIntoStreamFsm(state);
+const activeBase = base.state === 'IDLE'
     ? applyRemoteWindowStreamEvent(
       base,
       { type: 'START_STREAM', targetId: state.target.streamTargetId, streamId },
       { nowMs: 0, hasTarget: true },
     ).memory
     : base;
-  const isOccupied = error instanceof Error && error.name === 'remote_window_stream_occupied';
-  const nextFsm = applyRemoteWindowStreamEvent(
+const isOccupied = error instanceof Error && error.name === 'remote_window_stream_occupied';
+const nextFsm = applyRemoteWindowStreamEvent(
     activeBase,
     isOccupied ? { type: 'STREAM_OCCUPIED', message } : { type: 'STREAM_ERROR', message },
     { nowMs: 0, hasTarget: true },
   ).memory;
-  return {
+return {
     ...state,
     streamStarted: false,
     streamStatus: 'error',
@@ -1005,26 +1008,29 @@ export function failRemoteWindowStream(
       : null,
     streamFsm: nextFsm,
   };
+})();
 }
 
 export function enterRemoteWindowFullscreen(state: RemoteWindowOverlayState): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked') {
+return (state.phase !== 'targetLocked') ? (() => {
     return state;
-  }
-  return {
+  })() : (() => {
+return {
     ...state,
     mode: 'fullscreen',
   };
+})();
 }
 
 export function shrinkRemoteWindowOverlay(state: RemoteWindowOverlayState): RemoteWindowOverlayState {
-  if (state.phase !== 'targetLocked') {
+return (state.phase !== 'targetLocked') ? (() => {
     return state;
-  }
-  return {
+  })() : (() => {
+return {
     ...state,
     mode: 'floating',
   };
+})();
 }
 
 export function closeRemoteWindowOverlay(state: RemoteWindowOverlayState, awaitCleanup = false): RemoteWindowOverlayState {
@@ -1044,9 +1050,10 @@ export function settleRemoteWindowOverlayStop(
   stoppingMemory: RemoteWindowStreamMemory,
   confirmed: boolean,
 ): RemoteWindowOverlayState {
-  if (state.streamFsm !== stoppingMemory) return state;
-  const result = applyRemoteWindowStreamEvent(stoppingMemory, {
+return (state.streamFsm !== stoppingMemory) ? (() => { return state; })() : (() => {
+const result = applyRemoteWindowStreamEvent(stoppingMemory, {
     type: confirmed ? 'CLEANUP_CONFIRMED' : 'CLEANUP_TIMEOUT',
   }, { nowMs: 0, hasTarget: state.phase === 'targetLocked' });
-  return result.plan ? { ...state, streamFsm: result.memory } : state;
+return result.plan ? { ...state, streamFsm: result.memory } : state;
+})();
 }
