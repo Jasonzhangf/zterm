@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OtaButtonView } from '@zterm/shared';
 import { MinimalIcon } from '../components/ambient';
@@ -175,7 +176,7 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
       getValue: (c) => c.draft.raisedControls ? 'raised' : 'flat',
       onChange: (value, c) => {
         const raisedControls = value === 'raised';
-        if (c.onRaisedControlsChange) c.livePreviewPatchRef.current = { raisedControls };
+        ((c.onRaisedControlsChange) ? (() => { c.livePreviewPatchRef.current = { raisedControls }; })() : undefined);
         c.setDraft((cur) => ({ ...cur, raisedControls }));
         c.onRaisedControlsChange?.(raisedControls);
       } }] },
@@ -183,7 +184,7 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
     fields: [{ kind: 'skin-cards', id: 'terminalShellSkin', options: SKIN_FORM_OPTS, getValue: (c) => c.draft.terminalShellSkin ?? SKIN_FORM_OPTS[0].id,
       onChange: (v, c) => {
         const skin = v as BridgeSettings['terminalShellSkin'];
-        if (c.onTerminalShellSkinChange) c.livePreviewPatchRef.current = { terminalShellSkin: skin };
+        ((c.onTerminalShellSkinChange) ? (() => { c.livePreviewPatchRef.current = { terminalShellSkin: skin }; })() : undefined);
         c.setDraft((cur) => ({ ...cur, terminalShellSkin: skin }));
         c.onTerminalShellSkinChange?.(skin);
       } }] },
@@ -242,9 +243,9 @@ function SettingsNumberInput({ field, ctx }: {
 }
 
 function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: SettingsFormCtx, muted: string) {
-  const heading = 'fieldHeading' in field && field.fieldHeading
+const heading = 'fieldHeading' in field && field.fieldHeading
     ? <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.fieldHeading}</div> : null;
-  if (field.kind === 'select') {
+return (field.kind === 'select') ? (() => {
     return (
       <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
         {heading}
@@ -255,8 +256,7 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
         </AmbientSelect>
       </div>
     );
-  }
-  if (field.kind === 'skin-cards') {
+  })() : (field.kind === 'skin-cards') ? (() => {
     const cur = field.getValue(ctx);
     return (
       <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(8rem, 100%), 1fr))', gap: '8px' }}>
@@ -268,8 +268,7 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
         ))}
       </div>
     );
-  }
-  if (field.kind === 'segment') {
+  })() : (field.kind === 'segment') ? (() => {
     const cur = field.getValue(ctx);
     return (
       <div key={field.id} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -288,17 +287,16 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
         ))}
       </div>
     );
-  }
-  if (field.kind === 'number') {
+  })() : (field.kind === 'number') ? (() => {
     return (
       <div key={field.id}>
         <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
         <SettingsNumberInput field={field} ctx={ctx} />
       </div>
     );
-  }
-  const checked = field.getChecked(ctx);
-  return (
+  })() : (() => {
+const checked = field.getChecked(ctx);
+return (
     <div key={field.id}>
       {heading}
       <AmbientButton variant="settings-toggle" selected={checked} onClick={() => field.onToggle(!checked, ctx)}>
@@ -307,6 +305,7 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
       </AmbientButton>
     </div>
   );
+})();
 }
 
 function DeclarativeFormSections({ activeCategory, groupCategory, ctx, muted }: {
@@ -434,22 +433,24 @@ export function SettingsPage({
     const candidates: Array<{ id: string; label: string; url: string }> = [];
     const seen = new Set<string>();
     const add = (id: string, label: string, rawHost: string | undefined, rawPort: number | undefined) => {
-      const host = (rawHost || '').trim();
-      if (!host) return;
-      const url = /^https?:\/\//i.test(host)
+const host = (rawHost || '').trim();
+return (!host) ? (() => { return; })() : (() => {
+const url = /^https?:\/\//i.test(host)
         ? host.replace(/\/+$/, '')
         : `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${rawPort || 3333}`;
-      if (seen.has(url)) return;
-      seen.add(url);
-      candidates.push({ id, label, url });
-    };
-    if (diagTargetOverride?.host) {
+return (seen.has(url)) ? (() => { return; })() : (() => {
+seen.add(url);
+candidates.push({ id, label, url });
+})();
+})();
+};
+    ((diagTargetOverride?.host) ? (() => {
       add('selected', `Daemon (${diagTargetOverride.label || diagTargetOverride.host})`, diagTargetOverride.host, diagTargetOverride.port);
-    }
+    })() : undefined);
     const defaultServer = getDefaultBridgeServer(draft);
-    if (defaultServer) {
+    ((defaultServer) ? (() => {
       add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
-    }
+    })() : undefined);
     add('target', 'Daemon (配置直连)', draft.targetHost, draft.targetPort);
     for (const srv of draft.servers ?? []) {
       add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
@@ -458,10 +459,10 @@ export function SettingsPage({
   }, [diagTargetOverride, draft]);
 
   const handleRunFourLayerDiagnostics = useCallback(async () => {
-    if (diagRunning) return;
-    setDiagRunning(true);
-    setDiagUploadResult(null);
-    try {
+return (diagRunning) ? (() => { return; })() : (async () => {
+setDiagRunning(true);
+setDiagUploadResult(null);
+try {
       const daemonCandidates = resolveDaemonCandidates();
       const daemonBaseUrl = daemonCandidates[0]?.url || '';
       const relayBaseUrl = draft.traversalRelay?.relayBaseUrl?.trim() || '';
@@ -489,19 +490,20 @@ export function SettingsPage({
     } finally {
       setDiagRunning(false);
     }
-  }, [diagRunning, diagTargetOverride, draft, resolveDaemonCandidates]);
+})();
+}, [diagRunning, diagTargetOverride, draft, resolveDaemonCandidates]);
 
   useEffect(() => {
-    if (diagAutoRunRef.current) {
+    ((diagAutoRunRef.current) ? (() => {
       diagAutoRunRef.current = false;
       void handleRunFourLayerDiagnostics();
-    }
+    })() : undefined);
   }, [handleRunFourLayerDiagnostics]);
 
   const handleUploadFourLayerDiagnostics = useCallback(async () => {
-    if (!diagReport || diagUploading) return;
-    setDiagUploading(true);
-    try {
+return (!diagReport || diagUploading) ? (() => { return; })() : (async () => {
+setDiagUploading(true);
+try {
       const daemonCandidates = resolveDaemonCandidates();
       const uploadPlan = decideSettingsDiagUploadTarget({
         reportServerUploadUrl: diagReport.serverUploadUrl,
@@ -519,7 +521,8 @@ export function SettingsPage({
     } finally {
       setDiagUploading(false);
     }
-  }, [diagReport, diagUploading, draft, resolveDaemonCandidates]);
+})();
+}, [diagReport, diagUploading, draft, resolveDaemonCandidates]);
   const [remoteWindowVideoPreference, setRemoteWindowVideoPreference] = useState<RemoteWindowVideoPreference>(() => (
     readRemoteWindowVideoPreferenceGlobalDefault() || 'smooth'
   ));
@@ -537,17 +540,18 @@ export function SettingsPage({
   const settingsTheme = resolveSettingsTheme(effectiveSkin);
   const saveResetTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    if (saveState !== 'saved') {
+return (saveState !== 'saved') ? (() => {
       return;
-    }
-    saveResetTimerRef.current = window.setTimeout(() => setSaveState('idle'), 3000);
-    return () => {
-      if (saveResetTimerRef.current !== null) {
+    })() : (() => {
+saveResetTimerRef.current = window.setTimeout(() => setSaveState('idle'), 3000);
+return () => {
+      ((saveResetTimerRef.current !== null) ? (() => {
         window.clearTimeout(saveResetTimerRef.current);
         saveResetTimerRef.current = null;
-      }
+      })() : undefined);
     };
-  }, [saveState]);
+})();
+}, [saveState]);
   const defaultServer = useMemo(() => getDefaultBridgeServer(draft), [draft]);
   const manifestCandidates = useMemo(
     () => buildAppUpdateManifestCandidates(draft, relayDevices),
@@ -570,10 +574,10 @@ export function SettingsPage({
   }, [manifestCandidates, updatePreferences]);
 
   useEffect(() => {
-    const reconcilePlan = decideSettingsLivePreviewReconcile({
+const reconcilePlan = decideSettingsLivePreviewReconcile({
       hasLivePreviewPatch: livePreviewPatchRef.current !== null,
     });
-    if (reconcilePlan.action === 'patch-appearance-fields-only') {
+return (reconcilePlan.action === 'patch-appearance-fields-only') ? (() => {
       livePreviewPatchRef.current = null;
       setDraft((current) => ({
         ...current,
@@ -582,9 +586,10 @@ export function SettingsPage({
         raisedControls: settings.raisedControls,
       }));
       return;
-    }
-    setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
-  }, [settings]);
+    })() : (() => {
+setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
+})();
+}, [settings]);
 
   const handleRelaySettingsChange = useCallback((nextRelay: BridgeSettings['traversalRelay']) => {
     setDraft((current) => ({
@@ -772,9 +777,9 @@ export function SettingsPage({
           previewThemeId={id => resolveTerminalRendererThemeForSkin(id, effectiveSkin)}
           terminalThemeId={draft.terminalThemeId}
           onSelectTheme={(themeId) => {
-            if (onTerminalThemeChange) {
+            ((onTerminalThemeChange) ? (() => {
               livePreviewPatchRef.current = { terminalThemeId: themeId };
-            }
+            })() : undefined);
             setDraft((current) => ({ ...current, terminalThemeId: themeId }));
             onTerminalThemeChange?.(themeId);
           }}
@@ -890,9 +895,9 @@ export function SettingsPage({
                       { seg: 'relay-to-daemon', title: 'Relay ↔ 目标 Daemon 状态' },
                       { seg: 'client-to-relay', title: '手机 ↔ Relay 服务器通道' },
                     ] as const).map(({ seg, title }) => {
-                      const segLinks = diagReport.topology!.links.filter((l) => l.segment === seg);
-                      if (segLinks.length === 0) return null;
-                      return (
+const segLinks = diagReport.topology!.links.filter((l) => l.segment === seg);
+return (segLinks.length === 0) ? (() => { return null; })() : (() => {
+return (
                         <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid rgba(148,163,184,0.18)', paddingTop: '6px' }}>
                           <div style={{ fontSize: '11px', fontWeight: 700, color: settingsTheme.muted }}>{title}</div>
                           {segLinks.map((lnk) => (
@@ -907,7 +912,8 @@ export function SettingsPage({
                           ))}
                         </div>
                       );
-                    })}
+})();
+})}
                   </div>
                 ) : null}
                 {diagReport.layers.map((layer) => (

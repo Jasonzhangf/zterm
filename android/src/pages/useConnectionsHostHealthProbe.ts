@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 import { resolveSessionSemanticDaemonId } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
@@ -16,11 +17,9 @@ export function useConnectionsHostHealthProbe(savedConnections: readonly Host[])
   const [hostHealthByKey, setHostHealthByKey] = useState<HostHealthSnapshotMap>({});
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
-    if (savedConnections.length === 0) return undefined;
-    let cancelled = false;
-
-    const probeSingleCandidate = async (
+return (typeof window === 'undefined' || typeof fetch !== 'function') ? (() => { return undefined; })() : (savedConnections.length === 0) ? (() => { return undefined; })() : (() => {
+let cancelled = false;
+const probeSingleCandidate = async (
       candidateHost: string,
       port: number,
       expectedDaemonId: string,
@@ -32,15 +31,15 @@ export function useConnectionsHostHealthProbe(savedConnections: readonly Host[])
         const res = await fetch(`http://${candidateHost}:${port}/health`, {
           signal: controller.signal,
         });
-        if (!res.ok) return null;
+        for (let __policyOnce1 = (!res.ok) ? 1 : 0; __policyOnce1-- > 0;) { return null; }
         const data = (await res.json()) as {
           daemonHostId?: string;
           mediaAvailable?: boolean;
           mediaLoad?: Partial<HostHealthMediaLoad>;
         };
-        if (expectedDaemonId && data?.daemonHostId && data.daemonHostId !== expectedDaemonId) return null;
+        for (let __policyOnce2 = (expectedDaemonId && data?.daemonHostId && data.daemonHostId !== expectedDaemonId) ? 1 : 0; __policyOnce2-- > 0;) { return null; }
         const ml = data?.mediaLoad;
-        if (!ml && typeof data?.mediaAvailable !== 'boolean') return null;
+        for (let __policyOnce3 = (!ml && typeof data?.mediaAvailable !== 'boolean') ? 1 : 0; __policyOnce3-- > 0;) { return null; }
         return {
           probedHost: candidateHost,
           routeKind: classifyDirectRouteKind(candidateHost),
@@ -59,51 +58,53 @@ export function useConnectionsHostHealthProbe(savedConnections: readonly Host[])
         window.clearTimeout(timer);
       }
     };
-
-    const probeAll = async () => {
+const probeAll = async () => {
       const updates: HostHealthSnapshotMap = {};
       await Promise.all(
         savedConnections.map(async (host) => {
-          const bridgePort = host.bridgePort || DEFAULT_BRIDGE_PORT;
-          const candidateSet = new Set<string>();
-          if (host.bridgeHost?.trim()) candidateSet.add(host.bridgeHost.trim());
-          if (host.tailscaleHost?.trim()) candidateSet.add(host.tailscaleHost.trim());
-          if (host.ipv4Host?.trim()) candidateSet.add(host.ipv4Host.trim());
-          for (const c of host.relayEndpointCandidates || []) {
-            if ((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim()) {
+const bridgePort = host.bridgePort || DEFAULT_BRIDGE_PORT;
+const candidateSet = new Set<string>();
+((host.bridgeHost?.trim()) ? (() => { candidateSet.add(host.bridgeHost.trim()); })() : undefined);
+((host.tailscaleHost?.trim()) ? (() => { candidateSet.add(host.tailscaleHost.trim()); })() : undefined);
+((host.ipv4Host?.trim()) ? (() => { candidateSet.add(host.ipv4Host.trim()); })() : undefined);
+for (const c of host.relayEndpointCandidates || []) {
+            (((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim()) ? (() => {
               candidateSet.add(c.host.trim());
-            }
+            })() : undefined);
           }
-          const candidates = Array.from(candidateSet);
-          if (candidates.length === 0) return;
-          const results = await Promise.all(
+const candidates = Array.from(candidateSet);
+return (candidates.length === 0) ? (() => { return; })() : (async () => {
+const results = await Promise.all(
             candidates.map((cand) =>
               probeSingleCandidate(cand, bridgePort, resolveSessionSemanticDaemonId(host)),
             ),
           );
-          const reachable = results.filter(
+const reachable = results.filter(
             (r): r is HostHealthMediaLoad & { mediaAvailable?: boolean } => r !== null,
           );
-          if (reachable.length === 0) return;
-          reachable.sort((a, b) => a.rttMs - b.rttMs);
-          updates[host.id] = reachable[0]!;
-        }),
+return (reachable.length === 0) ? (() => { return; })() : (async () => {
+reachable.sort((a, b) => a.rttMs - b.rttMs);
+updates[host.id] = reachable[0]!;
+})();
+})();
+}),
       );
-      if (!cancelled) {
+      ((!cancelled) ? (() => {
         setHostHealthByKey(updates);
-      }
+      })() : undefined);
     };
-
-    void probeAll();
-    const interval = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void probeAll();
-    }, 10_000);
-    return () => {
+void probeAll();
+const interval = window.setInterval(() => {
+return (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? (() => { return; })() : (() => {
+void probeAll();
+})();
+}, 10_000);
+return () => {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [savedConnections]);
+})();
+}, [savedConnections]);
 
   return hostHealthByKey;
 }

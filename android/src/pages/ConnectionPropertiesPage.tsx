@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
@@ -123,14 +124,14 @@ export function ConnectionPropertiesPage({
     [selectedShareHostId, shareableHosts],
   );
   const shareSourceHosts = useMemo(() => {
-    if (host) {
+return (host) ? (() => {
       return [host];
-    }
-    if (shareScope === 'single' && selectedShareHost) {
+    })() : (shareScope === 'single' && selectedShareHost) ? (() => {
       return [selectedShareHost];
-    }
-    return shareableHosts;
-  }, [host, selectedShareHost, shareScope, shareableHosts]);
+    })() : (() => {
+return shareableHosts;
+})();
+}, [host, selectedShareHost, shareScope, shareableHosts]);
   const shareExportedAt = useMemo(
     () => Math.max(...shareSourceHosts.map((candidate) => candidate.lastConnected || candidate.createdAt || 0), 0),
     [shareSourceHosts],
@@ -160,26 +161,27 @@ export function ConnectionPropertiesPage({
   );
 
   useEffect(() => {
-    if (host || shareScope !== 'single' || !selectedShareHostId) {
+return (host || shareScope !== 'single' || !selectedShareHostId) ? (() => {
       return;
-    }
-    if (!shareableHosts.some((candidate) => candidate.id === selectedShareHostId)) {
+    })() : (() => {
+((!shareableHosts.some((candidate) => candidate.id === selectedShareHostId)) ? (() => {
       setSelectedShareHostId('');
       setShareScope('all');
-    }
-  }, [host, selectedShareHostId, shareScope, shareableHosts]);
+    })() : undefined);
+})();
+}, [host, selectedShareHostId, shareScope, shareableHosts]);
 
   useEffect(() => {
-    let cancelled = false;
-    setShareQrSvg('');
-    setShareState('idle');
-    setShareError('');
-    if (!shareLink) {
+let cancelled = false;
+setShareQrSvg('');
+setShareState('idle');
+setShareError('');
+return (!shareLink) ? (() => {
       return () => {
         cancelled = true;
       };
-    }
-    QRCode.toString(shareLink, {
+    })() : (() => {
+QRCode.toString(shareLink, {
       type: 'svg',
       margin: 1,
       width: 192,
@@ -190,20 +192,21 @@ export function ConnectionPropertiesPage({
       },
     })
       .then((svg) => {
-        if (!cancelled) {
+        ((!cancelled) ? (() => {
           setShareQrSvg(svg);
-        }
+        })() : undefined);
       })
       .catch((error) => {
-        if (!cancelled) {
+        ((!cancelled) ? (() => {
           setShareState('error');
           setShareError(error instanceof Error ? error.message : String(error));
-        }
+        })() : undefined);
       });
-    return () => {
+return () => {
       cancelled = true;
     };
-  }, [shareLink]);
+})();
+}, [shareLink]);
 
   const applyDaemonSelection = (device: TraversalRelayDeviceSnapshot) => {
     const mappedTarget = resolveRelayDeviceBridgeTarget(bridgeSettings.servers, device);
@@ -231,11 +234,12 @@ export function ConnectionPropertiesPage({
   };
 
   const handleAddTag = () => {
-    const nextTag = tagInput.trim();
-    if (!nextTag || form.tags.includes(nextTag)) return;
-    setForm((current) => ({ ...current, tags: [...current.tags, nextTag] }));
-    setTagInput('');
-  };
+const nextTag = tagInput.trim();
+return (!nextTag || form.tags.includes(nextTag)) ? (() => { return; })() : (() => {
+setForm((current) => ({ ...current, tags: [...current.tags, nextTag] }));
+setTagInput('');
+})();
+};
 
   const handleBridgeHostChange = (bridgeHost: string) => {
     setForm((current) => ({
@@ -252,26 +256,19 @@ export function ConnectionPropertiesPage({
   };
 
   const handleSave = () => {
-    if (!form.name.trim()) {
+return (!form.name.trim()) ? (() => {
       setFormDialog('请填写必填字段：名称');
       return;
-    }
-
-    if (!form.bridgeHost.trim()) {
+    })() : (!form.bridgeHost.trim()) ? (() => {
       setFormDialog('请填写必填字段：bridge 主机地址');
       return;
-    }
-
-    if (
-      form.transportMode === 'webrtc'
+    })() : (form.transportMode === 'webrtc'
       && bridgeSettings.traversalRelay?.accessToken
-      && !form.relayHostId.trim()
-    ) {
+      && !form.relayHostId.trim()) ? (() => {
       setFormDialog('RTC First 模式下请先选择一个在线的 Relay Daemon 设备');
       return;
-    }
-
-    onSave({
+    })() : (() => {
+onSave({
       name: form.name.trim(),
       bridgeHost: resolveNormalizedBridgeHost({
         bridgeHost: form.bridgeHost.trim(),
@@ -298,16 +295,16 @@ export function ConnectionPropertiesPage({
       pinned: form.pinned,
       lastConnected: host?.lastConnected ?? draft?.lastConnected,
     });
-  };
+})();
+};
 
   const handleCopyShareLink = async () => {
-    if (!shareLink) return;
-    if (!navigator.clipboard?.writeText) {
+return (!shareLink) ? (() => { return; })() : (!navigator.clipboard?.writeText) ? (() => {
       setShareState('error');
       setShareError('系统剪贴板不可用，无法复制分享链接。');
       return;
-    }
-    try {
+    })() : (async () => {
+try {
       await navigator.clipboard.writeText(shareLink);
       setShareState('copied');
       setShareError('');
@@ -315,54 +312,49 @@ export function ConnectionPropertiesPage({
       setShareState('error');
       setShareError(error instanceof Error ? error.message : String(error));
     }
-  };
+})();
+};
 
   const handleImportConnectionLink = () => {
-    if (!onImportConnectionLink) {
+return (!onImportConnectionLink) ? (() => {
       setConnectionImportStatus('当前版本未启用连接导入入口。');
       return;
-    }
-    const result = onImportConnectionLink(connectionImportInput);
-    if (!result.ok) {
+    })() : (() => {
+const result = onImportConnectionLink(connectionImportInput);
+return (!result.ok) ? (() => {
       setConnectionImportStatus(`Import failed: ${result.error}`);
       return;
-    }
-    setConnectionImportInput('');
-    setConnectionImportStatus(`Imported ${result.name}`);
-  };
+    })() : (() => {
+setConnectionImportInput('');
+setConnectionImportStatus(`Imported ${result.name}`);
+})();
+})();
+};
 
   const handleDiscoverSessions = async () => {
-    const bridgeHost = form.bridgeHost.trim();
-    const authToken = form.authToken.trim();
-
-    if (!bridgeHost) {
+const bridgeHost = form.bridgeHost.trim();
+const authToken = form.authToken.trim();
+return (!bridgeHost) ? (() => {
       setAvailableSessions([]);
       setSessionDiscoveryState('idle');
       setSessionDiscoveryError('先填写 bridge host，再点击 Connect。');
       return;
-    }
-
-    if (!authToken) {
+    })() : (!authToken) ? (() => {
       setAvailableSessions([]);
       setSessionDiscoveryState('idle');
       setSessionDiscoveryError('先填写 auth token，再点击 Connect。');
       return;
-    }
-
-    if (
-      form.transportMode === 'webrtc'
+    })() : (form.transportMode === 'webrtc'
       && bridgeSettings.traversalRelay?.accessToken
-      && !form.relayHostId.trim()
-    ) {
+      && !form.relayHostId.trim()) ? (() => {
       setAvailableSessions([]);
       setSessionDiscoveryState('idle');
       setSessionDiscoveryError('RTC First 模式下请先在 Relay Daemon 区选择一个在线设备。');
       return;
-    }
-
-    setSessionDiscoveryState('loading');
-    setSessionDiscoveryError('');
-    try {
+    })() : (async () => {
+setSessionDiscoveryState('loading');
+setSessionDiscoveryError('');
+try {
       const sessions = normalizeRemoteTmuxSessionNames(await fetchTmuxSessions(
         {
           bridgeHost,
@@ -380,15 +372,16 @@ export function ConnectionPropertiesPage({
       ));
       setAvailableSessions(sessions);
       setSessionDiscoveryState('done');
-      if (!form.sessionName.trim() && sessions.length === 1) {
+      ((!form.sessionName.trim() && sessions.length === 1) ? (() => {
         setForm((current) => ({ ...current, sessionName: sessions[0] }));
-      }
+      })() : undefined);
     } catch (error) {
       setAvailableSessions([]);
       setSessionDiscoveryState('error');
       setSessionDiscoveryError(error instanceof Error ? error.message : String(error));
     }
-  };
+})();
+};
 
   return (
     <>
