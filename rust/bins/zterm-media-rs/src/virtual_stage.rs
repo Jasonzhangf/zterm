@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 const TOP_MENU_MARGIN: f64 = if cfg!(target_os = "windows") { 0.0 } else { 38.0 };
-const BOTTOM_MARGIN: f64 = 4.0;
 const TILE_GAP: f64 = 8.0;
 const MIN_WINDOW_SIZE: f64 = 120.;
 
@@ -19,9 +18,6 @@ pub(crate) fn visible_windows() -> Result<Vec<(i32, u32)>, &'static str> {
     zterm_input::list_visible_app_windows(MIN_WINDOW_SIZE)
         .inspect_err(|reason| tracing::error!(reason, "cannot sample desktop windows"))
 }
-
-/// Canonical APP window aspect ratio: 10:12 (width / height).
-pub(crate) const UNIFIED_CELL_ASPECT: f64 = 10.0 / 12.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -299,48 +295,6 @@ pub(crate) struct MultiStageResult {
     pub is_whole_frame_fallback: bool,
 }
 
-impl MultiStageResult {
-    pub(crate) fn to_active_slots(&self) -> Vec<crate::encoder_pool::ActiveStagedSlot> {
-        self.slots
-            .iter()
-            .map(|s| crate::encoder_pool::ActiveStagedSlot {
-                anchor: s.anchor,
-                pid: s.pid,
-                window_id: s.window_id,
-                target_id: s.target_id.clone(),
-                x: s.slot.x,
-                y: s.slot.y,
-                w: s.slot.w,
-                h: s.slot.h,
-            })
-            .collect()
-    }
-    pub(crate) fn to_tiled_layout(&self) -> Option<zterm_protocol::RemoteWindowTiledLayout> {
-        (!self.is_whole_frame_fallback).then(|| zterm_protocol::RemoteWindowTiledLayout {
-            cols: self.cols,
-            rows: self.rows,
-            slots: self
-                .slots
-                .iter()
-                .map(|s| zterm_protocol::RemoteWindowTiledSlot {
-                    target_id: s.target_id.clone(),
-                    pid: s.pid,
-                    window_id: s.window_id,
-                    nx: s.nx,
-                    ny: s.ny,
-                    nw: s.nw,
-                    nh: s.nh,
-                })
-                .collect(),
-            mask_rects: self
-                .mask_rects
-                .iter()
-                .map(|&(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect { nx, ny, nw, nh })
-                .collect(),
-        })
-    }
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct GlobalAppWindowEntry {
     pub pid: i32,
@@ -421,164 +375,6 @@ pub(crate) fn compute_slot_rect(
         row,
         col,
     })
-}
-
-/// Declarative near-square grid packing selector (Table 2: `MULTI_WINDOW_SQUARE_PACK_TABLE`):
-/// Minimizes total bounding-box area and deviation from a 1:1 square so both
-/// same-APP multi-window and multi-APP unified atlas rectangles stay as compact as possible.
-pub(crate) fn resolve_near_square_grid(
-    window_count: usize,
-    cell_w: f64,
-    cell_h: f64,
-) -> (usize, usize) {
-    use crate::media_chips::{
-        near_square_grid_chips, NearSquareGridHotInput, DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY,
-    };
-    near_square_grid_chips()
-        .run(
-            &DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY,
-            NearSquareGridHotInput {
-                window_count,
-                cell_w,
-                cell_h,
-            },
-        )
-        .expect("near_square_grid_chips")
-}
-
-/// Pure zero-overlap row-major packer: given the target stage layout and each staged
-/// window's actual OS-enforced `(w, h)` after resize, packs windows left-to-right,
-/// top-to-bottom with `TILE_GAP` spacing so no two windows ever overlap even when an
-/// app enforces a minimum size larger than `layout.slot_w / slot_h`.
-/// Returns `(placed_rects, overflow_keys)` where any window that cannot fit within
-/// usable display bounds without overlapping or clipping is moved to `overflow_keys`.
-#[cfg(not(target_os = "windows"))]
-fn stage_pack_cold_policy() -> crate::stage_pack_chips::StagePackColdPolicy {
-    crate::stage_pack_chips::DEFAULT_STAGE_PACK_COLD_POLICY
-}
-
-#[cfg(target_os = "windows")]
-fn stage_pack_cold_policy() -> crate::stage_pack_chips::StagePackColdPolicy {
-    crate::stage_pack_chips::StagePackColdPolicy {
-        rules: crate::stage_pack_chips::WINDOWS_STAGE_PACK_RULES,
-    }
-}
-
-fn to_stage_pack_layout(layout: DesktopStageLayout) -> crate::stage_pack_chips::StagePackLayoutInput {
-    crate::stage_pack_chips::StagePackLayoutInput {
-        main_x: layout.main_x,
-        main_y: layout.main_y,
-        main_w: layout.main_w,
-        main_h: layout.main_h,
-        slot_w: layout.slot_w,
-        slot_h: layout.slot_h,
-        cols_per_row: layout.cols_per_row,
-        rows: layout.rows,
-    }
-}
-
-/// Thin shell over `media.stage.pack_row_major`: forwards the stage layout and
-/// OS-enforced window sizes to the pure Rust chip circuit and projects the result.
-pub(crate) fn pack_non_overlapping_row_major(
-    layout: DesktopStageLayout,
-    windows: &[(i32, u32, f64, f64)],
-) -> (Vec<(i32, u32, StageSlotRect)>, Vec<(i32, u32)>) {
-    use crate::stage_pack_chips::{
-        stage_row_major_pack_chips, RowMajorPackRequest, StagePackWindowInput,
-    };
-    let request = RowMajorPackRequest {
-        layout: to_stage_pack_layout(layout),
-        windows: windows
-            .iter()
-            .map(|&(pid, window_id, actual_w, actual_h)| StagePackWindowInput {
-                pid,
-                window_id,
-                actual_w,
-                actual_h,
-            })
-            .collect(),
-    };
-    let outcome = stage_row_major_pack_chips()
-        .run(&stage_pack_cold_policy(), request)
-        .expect("stage_row_major_pack_chips");
-    (
-        outcome
-            .placed
-            .into_iter()
-            .map(|placed| {
-                (
-                    placed.pid,
-                    placed.window_id,
-                    StageSlotRect {
-                        x: placed.rect.x,
-                        y: placed.rect.y,
-                        w: placed.rect.w,
-                        h: placed.rect.h,
-                        row: placed.rect.row,
-                        col: placed.rect.col,
-                    },
-                )
-            })
-            .collect(),
-        outcome
-            .overflow
-            .into_iter()
-            .map(|key| (key.pid, key.window_id))
-            .collect(),
-    )
-}
-
-/// Thin shell over `media.stage.pack_fixed_slots`: forwards fixed historical
-/// slot indices and actual sizes to the pure Rust chip circuit and projects results.
-pub(crate) fn pack_fixed_slots_non_overlapping(
-    layout: DesktopStageLayout,
-    windows: &[(i32, u32, usize, f64, f64)],
-) -> (Vec<(i32, u32, usize, StageSlotRect)>, Vec<(i32, u32)>) {
-    use crate::stage_pack_chips::{
-        stage_fixed_slot_pack_chips, FixedSlotPackRequest, FixedSlotPackWindowInput,
-    };
-    let request = FixedSlotPackRequest {
-        layout: to_stage_pack_layout(layout),
-        windows: windows
-            .iter()
-            .map(|&(pid, window_id, slot_index, actual_w, actual_h)| FixedSlotPackWindowInput {
-                pid,
-                window_id,
-                slot_index,
-                actual_w,
-                actual_h,
-            })
-            .collect(),
-    };
-    let outcome = stage_fixed_slot_pack_chips()
-        .run(&stage_pack_cold_policy(), request)
-        .expect("stage_fixed_slot_pack_chips");
-    (
-        outcome
-            .placed
-            .into_iter()
-            .map(|placed| {
-                (
-                    placed.pid,
-                    placed.window_id,
-                    placed.slot_index,
-                    StageSlotRect {
-                        x: placed.rect.x,
-                        y: placed.rect.y,
-                        w: placed.rect.w,
-                        h: placed.rect.h,
-                        row: placed.rect.row,
-                        col: placed.rect.col,
-                    },
-                )
-            })
-            .collect(),
-        outcome
-            .overflow
-            .into_iter()
-            .map(|key| (key.pid, key.window_id))
-            .collect(),
-    )
 }
 
 use pipeline_runtime::operators::flag_lut::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
@@ -962,10 +758,6 @@ impl DesktopStageManager {
             return false;
         }
         std::env::var("ZTERM_DESKTOP_STAGE").ok().as_deref() != Some("0")
-    }
-
-    pub(crate) fn current_layout(&self) -> Option<DesktopStageLayout> {
-        self.layout
     }
 
     pub(crate) fn font_tier_config(&self) -> &StageFontTierConfig {
@@ -2739,39 +2531,6 @@ mod tests {
     }
 
     #[test]
-    fn packs_non_overlapping_row_major_even_when_app_enforces_larger_min_size() {
-        let layout = compute_stage_layout(0.0, 0.0, 1700.0, 2100.0, 800.0, 960.0);
-        // App 1 enforces 860x980 min size (> 800x960); App 2 is 800x960; App 3 is 800x960
-        let (placed, overflow) = pack_non_overlapping_row_major(
-            layout,
-            &[
-                (1, 101, 860.0, 980.0),
-                (2, 102, 800.0, 960.0),
-                (3, 103, 800.0, 960.0),
-            ],
-        );
-        assert!(overflow.is_empty());
-        assert_eq!(placed.len(), 3);
-        // App 2 must start strictly after App 1's actual width + TILE_GAP (860 + 8 = 868), zero overlap!
-        assert_eq!(placed[0].2.x, 0.0);
-        assert_eq!(placed[1].2.x, 868.0);
-        assert!(placed[1].2.x >= placed[0].2.x + placed[0].2.w + TILE_GAP - 0.1);
-        // App 3 wraps to row 1 strictly below row 0's max height (38 + 980 + 8 = 1026), zero overlap!
-        assert_eq!(placed[2].2.row, 1);
-        assert_eq!(placed[2].2.y, TOP_MENU_MARGIN + 980.0 + TILE_GAP);
-    }
-
-    #[test]
-    fn near_square_grid_table_packs_multi_window_compactly() {
-        assert_eq!(resolve_near_square_grid(1, 900.0, 1080.0), (1, 1));
-        assert_eq!(resolve_near_square_grid(2, 900.0, 1080.0), (2, 1));
-        assert_eq!(resolve_near_square_grid(3, 900.0, 1080.0), (2, 2));
-        assert_eq!(resolve_near_square_grid(4, 900.0, 1080.0), (2, 2));
-        assert_eq!(resolve_near_square_grid(5, 900.0, 1080.0), (3, 2));
-        assert_eq!(resolve_near_square_grid(6, 900.0, 1080.0), (3, 2));
-    }
-
-    #[test]
     fn historical_position_table_keeps_fixed_slots_without_shuffling() {
         let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, 900.0, 1000.0);
         let mut mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
@@ -2789,16 +2548,6 @@ mod tests {
         assert_eq!(placed.len(), 2);
         assert_eq!((placed[0].0, placed[0].1, placed[0].2.col), (20, 200, 1));
         assert_eq!((placed[1].0, placed[1].1, placed[1].2.col), (30, 300, 2));
-
-        let (fixed_packed, overflow) = pack_fixed_slots_non_overlapping(
-            layout,
-            &[(20, 200, 1, 900.0, 1000.0), (30, 300, 2, 900.0, 1000.0)],
-        );
-        assert!(overflow.is_empty());
-        assert_eq!(fixed_packed[0].2, 1);
-        assert_eq!(fixed_packed[0].3.col, 1);
-        assert_eq!(fixed_packed[1].2, 2);
-        assert_eq!(fixed_packed[1].3.col, 2);
 
         // When App B leaves and returns while slot 0 is still empty, it returns to its historical slot 1!
         mgr.app_registry.remove(&(20, 200));

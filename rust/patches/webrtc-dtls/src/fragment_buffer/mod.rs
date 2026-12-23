@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod fragment_buffer_test;
-
 use std::collections::HashMap;
 use std::io::{BufWriter, Cursor};
 

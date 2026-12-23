@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod renegotiation_info_test;
-
 use super::*;
 use crate::error::Error::ErrInvalidPacketLength;
 

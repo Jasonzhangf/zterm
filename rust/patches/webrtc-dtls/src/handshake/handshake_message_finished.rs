@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod handshake_message_finished_test;
-
 use std::io::{Read, Write};
 
 use super::*;

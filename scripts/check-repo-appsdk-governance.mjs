@@ -63,7 +63,6 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "packages/daemon-lite/src/skeleton/public_v1_http_policy.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",
   "rust/bins/zterm-media-rs/src/media_chips.rs",
-  "rust/bins/zterm-media-rs/src/stage_pack_chips.rs",
   "rust/bins/zterm-media-rs/src/workspace_atlas_chips.rs",
   "rust/bins/zterm-media-rs/src/encoder_fsm.rs",
   "rust/bins/zterm-media-rs/src/stage_fsm.rs",

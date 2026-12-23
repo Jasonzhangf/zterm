@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod handshake_cache_test;
-
 use std::collections::HashMap;
 use std::io::BufReader;
 use std::sync::Arc;

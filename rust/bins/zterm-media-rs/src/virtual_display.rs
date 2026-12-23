@@ -571,25 +571,6 @@ impl SharedVirtualDisplayManager {
         self.active.lock().ok()?.as_ref()?.upgrade()
     }
 
-    pub(crate) fn try_reuse_or_register_with<F>(
-        &self,
-        factory: F,
-    ) -> Result<(std::sync::Arc<VirtualDisplayLease>, bool), &'static str>
-    where
-        F: FnOnce() -> Result<VirtualDisplayLease, &'static str>,
-    {
-        if let Some(existing) = self.current() {
-            return Ok((existing, true));
-        }
-        let lease = std::sync::Arc::new(factory()?);
-        if let Ok(mut guard) = self.active.lock() {
-            if let Some(existing) = guard.as_ref().and_then(std::sync::Weak::upgrade) {
-                return Ok((existing, true));
-            }
-            *guard = Some(std::sync::Arc::downgrade(&lease));
-        }
-        Ok((lease, false))
-    }
 
     pub(crate) async fn acquire_or_create(
         &self,

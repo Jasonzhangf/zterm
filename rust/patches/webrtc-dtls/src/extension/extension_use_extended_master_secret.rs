@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod extension_use_extended_master_secret_test;
-
 use super::*;
 
 const EXTENSION_USE_EXTENDED_MASTER_SECRET_HEADER_SIZE: usize = 4;

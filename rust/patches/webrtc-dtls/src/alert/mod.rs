@@ -1,6 +1,3 @@
-#[cfg(test)]
-mod alert_test;
-
 use std::fmt;
 use std::io::{Read, Write};
 

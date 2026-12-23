@@ -608,10 +608,6 @@ unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
 
 const FOCUSED_EDITOR_FALLBACK_PADDING: (f64, f64) = (24.0, 64.0);
 
-fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64)) -> bool {
-    point_in_padded_rect(px, py, rect, 0.0, 0.0)
-}
-
 fn point_in_padded_rect(
     px: f64,
     py: f64,
