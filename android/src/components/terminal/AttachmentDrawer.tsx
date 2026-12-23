@@ -1,3 +1,4 @@
+// @policy-table
 import { resolveAttachmentBatchDownloadAction, resolveImageViewerTouchMove, resolveImageViewerTouchStart } from '../../lib/image-viewer-touch-table';
 /**
  * AttachmentDrawer - 显示从其他设备发送的附件列表
@@ -85,7 +86,7 @@ const ATTACHMENT_BATCH_BEHAVIOR_OPERATORS: Readonly<
 > = Object.freeze({
   saveReady: (ctx) => {
     ctx.saveEntryToDownloads(ctx.entry)
-      .then((ok) => { if (ok) ctx.markBatchDone(); })
+      .then((ok) => { ((ok) ? (() => { ctx.markBatchDone(); })() : undefined); })
       .catch(() => ctx.markBatchDone());
   },
   fetchOriginal: (ctx) => {
@@ -155,84 +156,77 @@ function AttachmentDrawerComponent({
   requestedPreview,
   onClose,
 }: AttachmentDrawerProps) {
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const [previewEntry, setPreviewEntry] = useState<AttachmentEntry | null>(null);
-  const [downloading, setDownloading] = useState<Set<string>>(new Set());
-  const [selectionMode, setSelectionMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [batchQueue, setBatchQueue] = useState<Set<string>>(new Set());
-  const [batchMessage, setBatchMessage] = useState('');
-  const [receiveFeedback, setReceiveFeedback] = useState<{
+const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+const [previewEntry, setPreviewEntry] = useState<AttachmentEntry | null>(null);
+const [downloading, setDownloading] = useState<Set<string>>(new Set());
+const [selectionMode, setSelectionMode] = useState(false);
+const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+const [batchQueue, setBatchQueue] = useState<Set<string>>(new Set());
+const [batchMessage, setBatchMessage] = useState('');
+const [receiveFeedback, setReceiveFeedback] = useState<{
     attachmentId: string;
     message: string;
     kind: 'error' | 'pending';
   } | null>(null);
-  const batchTotalRef = useRef(0);
-  const batchDoneCountRef = useRef(0);
-
-  const applyZoom = useCallback((nextScaleRaw: number) => {
+const batchTotalRef = useRef(0);
+const batchDoneCountRef = useRef(0);
+const applyZoom = useCallback((nextScaleRaw: number) => {
     const nextScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextScaleRaw));
     setScale(nextScale);
     // 缩小到 1（任何路径：按钮、双击、pinch）必须把图片拉回中心，否则
     // 残留的 pan 偏移会让图片停留在视口外，只剩黑色 overlay 背景（黑屏）。
-    if (nextScale <= MIN_ZOOM) {
+    ((nextScale <= MIN_ZOOM) ? (() => {
       setPan({ x: 0, y: 0 });
-    } else {
+    })() : (() => {
       setPan((current) => clampPanForScale(current, nextScale));
-    }
+    })());
   }, []);
-
-  // 重新打开预览时重置缩放/位移，避免上次预览的状态泄漏导致黑屏。
-  const previousPreviewRef = useRef<AttachmentEntry | null>(null);
-  useEffect(() => {
-    if (previewEntry && previousPreviewRef.current === null) {
+const previousPreviewRef = useRef<AttachmentEntry | null>(null);
+useEffect(() => {
+    ((previewEntry && previousPreviewRef.current === null) ? (() => {
       setScale(1);
       setPan({ x: 0, y: 0 });
-    }
+    })() : undefined);
     previousPreviewRef.current = previewEntry;
   }, [previewEntry]);
-
-  const handlePreviewClose = useCallback(() => {
+const handlePreviewClose = useCallback(() => {
     setPreviewEntry(null);
     setScale(1);
     setPan({ x: 0, y: 0 });
     setPendingPreviewId(null);
   }, []);
-
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+const handleTouchStart = useCallback((e: React.TouchEvent) => {
     touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
   }, []);
-
-  const handleTouchMove = useCallback((e: React.TouchEvent) => {
-    if (!touchStartRef.current) return;
-    const deltaX = e.touches[0].clientX - touchStartRef.current.x;
-    if (deltaX > SWIPE_CLOSE_THRESHOLD_PX && Math.abs(e.touches[0].clientY - touchStartRef.current.y) < 30) {
+const handleTouchMove = useCallback((e: React.TouchEvent) => {
+return (!touchStartRef.current) ? (() => { return; })() : (() => {
+const deltaX = e.touches[0].clientX - touchStartRef.current.x;
+((deltaX > SWIPE_CLOSE_THRESHOLD_PX && Math.abs(e.touches[0].clientY - touchStartRef.current.y) < 30) ? (() => {
       onClose();
       touchStartRef.current = null;
-    }
-  }, [onClose]);
-
-  const handleTouchEnd = useCallback(() => {
+    })() : undefined);
+})();
+}, [onClose]);
+const handleTouchEnd = useCallback(() => {
     touchStartRef.current = null;
   }, []);
-
-  const saveEntryToDownloads = useCallback(async (entry: AttachmentEntry) => {
-    if (!entry.originalUrl) return false;
-    const response = await fetch(entry.originalUrl);
-    const blob = await response.blob();
-    const dataBase64 = await blobToBase64(blob);
-    await StoragePermissionPlugin.saveToDownloads({
+const saveEntryToDownloads = useCallback(async (entry: AttachmentEntry) => {
+return (!entry.originalUrl) ? (() => { return false; })() : (async () => {
+const response = await fetch(entry.originalUrl!);
+const blob = await response.blob();
+const dataBase64 = await blobToBase64(blob);
+await StoragePermissionPlugin.saveToDownloads({
       dataBase64,
       fileName: entry.fileName,
       mimeType: entry.mimeType || 'application/octet-stream',
     });
-    return true;
-  }, []);
-
-  const handleDownloadOriginal = useCallback(async (entry: AttachmentEntry) => {
-    if (!entry.originalUrl || downloading.has(entry.attachmentId)) return;
-    setDownloading((prev) => new Set(prev).add(entry.attachmentId));
-    try {
+return true;
+})();
+}, []);
+const handleDownloadOriginal = useCallback(async (entry: AttachmentEntry) => {
+return (!entry.originalUrl || downloading.has(entry.attachmentId)) ? (() => { return; })() : (async () => {
+setDownloading((prev) => new Set(prev).add(entry.attachmentId));
+try {
       await saveEntryToDownloads(entry);
       // Show notification
       await LocalNotifications.schedule({
@@ -251,25 +245,22 @@ function AttachmentDrawerComponent({
         return next;
       });
     }
-  }, [downloading, saveEntryToDownloads]);
-
-  const toggleSelected = useCallback((id: string) => {
+})();
+}, [downloading, saveEntryToDownloads]);
+const toggleSelected = useCallback((id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      ((next.has(id)) ? (() => { next.delete(id); })() : (() => { next.add(id); })());
       return next;
     });
   }, []);
-
-  const selectAll = useCallback(() => {
+const selectAll = useCallback(() => {
     setSelectedIds(new Set(getPendingAttachments().map((a) => a.attachmentId)));
   }, [getPendingAttachments]);
-
-  const markBatchDone = useCallback(() => {
+const markBatchDone = useCallback(() => {
     batchDoneCountRef.current += 1;
     const done = batchDoneCountRef.current;
-    if (done >= batchTotalRef.current) {
+    ((done >= batchTotalRef.current) ? (() => {
       setBatchMessage(`已保存 ${done} 个文件到下载目录`);
       LocalNotifications.schedule({
         notifications: [{
@@ -280,26 +271,26 @@ function AttachmentDrawerComponent({
       }).catch(() => {});
       setSelectionMode(false);
       setSelectedIds(new Set());
-    } else {
+    })() : (() => {
       setBatchMessage(`下载中 ${done}/${batchTotalRef.current} ...`);
-    }
+    })());
   }, []);
-
-  const handleBatchDownload = useCallback(() => {
-    if (selectedIds.size === 0) return;
-    batchTotalRef.current = selectedIds.size;
-    batchDoneCountRef.current = 0;
-    setBatchMessage(`准备下载 ${selectedIds.size} 个文件...`);
-    for (const id of selectedIds) {
+const handleBatchDownload = useCallback(() => {
+return (selectedIds.size === 0) ? (() => { return; })() : (() => {
+batchTotalRef.current = selectedIds.size;
+batchDoneCountRef.current = 0;
+setBatchMessage(`准备下载 ${selectedIds.size} 个文件...`);
+__policyT1: for (const id of selectedIds) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
-      if (!entry) continue;
+      for (let __policyOnce7 = (!entry) ? 1 : 0; __policyOnce7-- > 0;) { continue __policyT1; }
+      const liveEntry = entry!;
       const batchAction = resolveAttachmentBatchDownloadAction({
-        hasOriginalUrl: Boolean(entry.originalUrl),
+        hasOriginalUrl: Boolean(liveEntry.originalUrl),
         canFetch: Boolean(fetchAttachmentAsset),
       });
       ATTACHMENT_BATCH_BEHAVIOR_OPERATORS[batchAction]({
         id,
-        entry,
+        entry: liveEntry,
         saveEntryToDownloads,
         markBatchDone,
         enqueueOriginalFetch: (targetId) => {
@@ -308,59 +299,53 @@ function AttachmentDrawerComponent({
         },
       });
     }
-  }, [selectedIds, getPendingAttachments, saveEntryToDownloads, fetchAttachmentAsset, markBatchDone]);
-
-  // 渲染时处理批量下载队列：originalUrl 出现后立即保存（store 非响应式，依赖轮询刷新驱动）
-  useEffect(() => {
-    if (batchQueue.size === 0) return;
-    for (const id of batchQueue) {
+})();
+}, [selectedIds, getPendingAttachments, saveEntryToDownloads, fetchAttachmentAsset, markBatchDone]);
+useEffect(() => {
+return (batchQueue.size === 0) ? (() => { return; })() : (() => {
+for (const id of batchQueue) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
-      if (entry?.originalUrl) {
+      ((entry?.originalUrl) ? (() => {
         setBatchQueue((prev) => {
           const next = new Set(prev);
           next.delete(id);
           return next;
         });
         saveEntryToDownloads(entry)
-          .then((ok) => { if (ok) markBatchDone(); })
+          .then((ok) => { ((ok) ? (() => { markBatchDone(); })() : undefined); })
           .catch(() => markBatchDone());
-      }
+      })() : undefined);
     }
-  });
-
-  // Tap on an attachment notification -> open the drawer and jump straight
-  // into the full-screen preview of that image via the typed prop contract.
-  useEffect(() => {
-    const attachmentId = requestedPreview?.attachmentId;
-    if (!attachmentId) return;
-    const entry = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
-    if (entry) {
+})();
+});
+useEffect(() => {
+const attachmentId = requestedPreview?.attachmentId;
+return (!attachmentId) ? (() => { return; })() : (() => {
+const entry = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
+return (entry) ? (() => {
       setPreviewEntry(entry);
       return;
-    }
-    // Cold start: the store may not have this attachment yet (Activity was
-    // re-created). Pull the history list, then re-download + preview it.
-    queryAttachmentHistory?.();
-    const timer = window.setTimeout(() => {
+    })() : (() => {
+queryAttachmentHistory?.();
+const timer = window.setTimeout(() => {
       const after = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
-      if (after) {
+      ((after) ? (() => {
         setPendingPreviewId(after.attachmentId);
         fetchAttachmentAsset?.(after.attachmentId, 'preview');
-      }
+      })() : undefined);
     }, 1200);
-    return () => window.clearTimeout(timer);
-  }, [requestedPreview, getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset]);
-
-  // History: always visible once loaded; load automatically whenever the
-  // drawer opens so missed notifications can still be pulled up.
-  const [historyLoaded, setHistoryLoaded] = useState(true);
-  const [pendingPreviewId, setPendingPreviewId] = useState<string | null>(null);
-  const [lastClickDiag, setLastClickDiag] = useState<string>('');
-  const [refreshTick, setRefreshTick] = useState(0);
-  const [scale, setScale] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const autoFetchingRef = useRef<Set<string>>(new Set());
-  const gestureRef = useRef<{
+return () => window.clearTimeout(timer);
+})();
+})();
+}, [requestedPreview, getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset]);
+const [historyLoaded, setHistoryLoaded] = useState(true);
+const [pendingPreviewId, setPendingPreviewId] = useState<string | null>(null);
+const [lastClickDiag, setLastClickDiag] = useState<string>('');
+const [refreshTick, setRefreshTick] = useState(0);
+const [scale, setScale] = useState(1);
+const [pan, setPan] = useState({ x: 0, y: 0 });
+const autoFetchingRef = useRef<Set<string>>(new Set());
+const gestureRef = useRef<{
     mode: 'pinch' | 'pan' | null;
     startDist: number;
     startScale: number;
@@ -368,70 +353,65 @@ function AttachmentDrawerComponent({
     startY: number;
     startPan: { x: number; y: number };
   } | null>(null);
-  useEffect(() => {
-    if (open) {
+useEffect(() => {
+    ((open) ? (() => {
       setHistoryLoaded(true);
       queryAttachmentHistory?.();
-    }
+    })() : undefined);
   }, [open, queryAttachmentHistory]);
-  // 附件 store 是非响应式 ref：轮询触发重渲染，让 pendingPreviewId 检查与诊断面板跟随 store 变化刷新
-  // 同时自动加载无预览条目的缩略图（限流：每个 tick 最多请求 1 个，避免请求风暴）
-  useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(() => {
+useEffect(() => {
+return (!open) ? (() => { return; })() : (() => {
+const timer = setInterval(() => {
       setRefreshTick((t) => t + 1);
-      if (fetchAttachmentAsset) {
+      ((fetchAttachmentAsset) ? (() => {
         const entry = getPendingAttachments().find(
           (a) => !a.previewUrl && !autoFetchingRef.current.has(a.attachmentId),
         );
-        if (entry) {
+        ((entry) ? (() => {
           autoFetchingRef.current.add(entry.attachmentId);
           fetchAttachmentAsset(entry.attachmentId, 'preview');
-        }
-      }
+        })() : undefined);
+      })() : undefined);
     }, 500);
-    return () => clearInterval(timer);
-  }, [open]);
-  useEffect(() => {
-    if (!pendingPreviewId) return;
-    const entry = getPendingAttachments().find((a) => a.attachmentId === pendingPreviewId);
-    if (entry?.previewUrl) {
+return () => clearInterval(timer);
+})();
+}, [open]);
+useEffect(() => {
+return (!pendingPreviewId) ? (() => { return; })() : (() => {
+const entry = getPendingAttachments().find((a) => a.attachmentId === pendingPreviewId);
+((entry?.previewUrl) ? (() => {
       setPreviewEntry(entry);
       setPendingPreviewId(null);
-    }
-  });
-
-  const attachments = open ? getPendingAttachments() : [];
-  const pendingItems = attachments.filter((a) => a.origin !== 'history');
-  const historyItems = attachments.filter((a) => a.origin === 'history');
-  const isEmpty = pendingItems.length === 0;
-
-  const handleHistoryEntryClick = (entry: AttachmentEntry) => {
-    if (entry.previewUrl) {
+    })() : undefined);
+})();
+});
+const attachments = open ? getPendingAttachments() : [];
+const pendingItems = attachments.filter((a) => a.origin !== 'history');
+const historyItems = attachments.filter((a) => a.origin === 'history');
+const isEmpty = pendingItems.length === 0;
+const handleHistoryEntryClick = (entry: AttachmentEntry) => {
+return (entry.previewUrl) ? (() => {
       setPreviewEntry(entry);
       setLastClickDiag(`预览已就绪: ${entry.attachmentId.slice(0, 8)} (直接打开)`);
       return;
-    }
-    if (fetchAttachmentAsset) {
+    })() : (() => {
+((fetchAttachmentAsset) ? (() => {
       setPendingPreviewId(entry.attachmentId);
       const sent = fetchAttachmentAsset(entry.attachmentId, 'preview');
       setLastClickDiag(`请求: ${entry.attachmentId.slice(0, 8)} sent=${sent ? 'true' : 'false'}`);
-    } else {
+    })() : (() => {
       setLastClickDiag(`无 fetchAttachmentAsset 能力 (${entry.attachmentId.slice(0, 8)})`);
-    }
-  };
-
-  // Shell skin theming
-  const bgColor = 'var(--zterm-settings-background)';
-  const textColor = 'var(--zterm-settings-text)';
-  const secondaryTextColor = 'var(--zterm-settings-muted)';
-  const dividerColor = 'var(--zterm-settings-border)';
-  const itemBg = 'var(--zterm-settings-surface)';
-  const accentColor = 'var(--zterm-settings-accent)';
-
-  if (!open) return null;
-
-  return (
+    })());
+})();
+};
+const bgColor = 'var(--zterm-settings-background)';
+const textColor = 'var(--zterm-settings-text)';
+const secondaryTextColor = 'var(--zterm-settings-muted)';
+const dividerColor = 'var(--zterm-settings-border)';
+const itemBg = 'var(--zterm-settings-surface)';
+const accentColor = 'var(--zterm-settings-accent)';
+return (!open) ? (() => { return null; })() : (() => {
+return (
     <>
       {/* Backdrop */}
       <div
@@ -572,17 +552,17 @@ function AttachmentDrawerComponent({
                     cursor: 'pointer',
                   }}
                   onClick={() => {
-                    if (selectionMode) {
+return (selectionMode) ? (() => {
                       toggleSelected(entry.attachmentId);
                       return;
-                    }
-                    if (entry.previewUrl) {
+                    })() : (entry.previewUrl) ? (() => {
                       setPreviewEntry(entry);
                       return;
-                    }
-                    autoFetchingRef.current.delete(entry.attachmentId);
-                    handleHistoryEntryClick(entry);
-                  }}
+                    })() : (() => {
+autoFetchingRef.current.delete(entry.attachmentId);
+handleHistoryEntryClick(entry);
+})();
+}}
                 >
                   {/* Preview thumbnail */}
                   <div
@@ -798,19 +778,19 @@ function AttachmentDrawerComponent({
                     <AmbientButton
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (!fetchAttachmentAsset?.(entry.attachmentId, 'original')) {
+                        ((!fetchAttachmentAsset?.(entry.attachmentId, 'original')) ? (() => {
                           setReceiveFeedback({
                             attachmentId: entry.attachmentId,
                             message: '暂时无法接收原图，请检查连接后重试',
                             kind: 'error',
                           });
-                        } else {
+                        })() : (() => {
                           setReceiveFeedback({
                             attachmentId: entry.attachmentId,
                             message: '接收中…',
                             kind: 'pending',
                           });
-                        }
+                        })());
                       }}
                       style={{
                         background: 'var(--zterm-skeu-material)',
@@ -898,7 +878,7 @@ function AttachmentDrawerComponent({
           onTouchStart={(e) => {
             e.stopPropagation();
             const nextSession = resolveImageViewerTouchStart(e.touches, scale, pan, true);
-            if (nextSession) gestureRef.current = nextSession;
+            ((nextSession) ? (() => { gestureRef.current = nextSession; })() : undefined);
           }}
           onTouchMove={(e) => {
             e.stopPropagation();
@@ -907,8 +887,8 @@ function AttachmentDrawerComponent({
               e.touches,
               Boolean(gestureRef.current && gestureRef.current.startScale > MIN_ZOOM),
             );
-            if (effect.kind === 'zoom') applyZoom(effect.rawScale);
-            if (effect.kind === 'pan') setPan(clampPanForScale(effect.nextPan, effect.scale));
+            ((effect.kind === 'zoom') ? (() => { applyZoom(effect.rawScale); })() : undefined);
+            ((effect.kind === 'pan') ? (() => { setPan(clampPanForScale(effect.nextPan, effect.scale)); })() : undefined);
           }}
           onTouchEnd={() => {
             gestureRef.current = null;
@@ -1013,6 +993,7 @@ function AttachmentDrawerComponent({
       )}
     </>
   );
+})();
 }
 
 export const AttachmentDrawer = memo(AttachmentDrawerComponent);

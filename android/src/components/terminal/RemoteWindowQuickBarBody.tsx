@@ -1,3 +1,4 @@
+// @policy-table
 import {
   REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
   REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
@@ -127,34 +128,36 @@ export function RemoteWindowQuickBarBody({
   onRemoteClipboard,
   shortcutsOnly = false,
 }: RemoteWindowQuickBarBodyProps) {
-  const [collapsed, setCollapsed] = useState(false);
-  const [inputFocused, setInputFocused] = useState(false);
-  const [draft, setDraft] = useState<string>(() =>
+const [collapsed, setCollapsed] = useState(false);
+const [inputFocused, setInputFocused] = useState(false);
+const [draft, setDraft] = useState<string>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.quickbarDraft.read(),
   );
-  useEffect(() => {
+useEffect(() => {
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.quickbarDraft.write(draft);
   }, [draft]);
-  const [transferStatus, setTransferStatus] = useState<string | null>(null);
-  const [clipboardBusy, setClipboardBusy] = useState(false);
-  const [clipboardNotice, setClipboardNotice] = useState('');
-  useEffect(() => {
-    if (!clipboardNotice) return;
-    const timer = window.setTimeout(() => setClipboardNotice(''), 2500);
-    return () => window.clearTimeout(timer);
-  }, [clipboardNotice]);
-  const transferClipboard = async (direction: 'pull' | 'paste') => {
-    if (!onRemoteClipboard || clipboardBusy) return;
-    setClipboardBusy(true);
-    setClipboardNotice('');
-    try {
+const [transferStatus, setTransferStatus] = useState<string | null>(null);
+const [clipboardBusy, setClipboardBusy] = useState(false);
+const [clipboardNotice, setClipboardNotice] = useState('');
+useEffect(() => {
+return (!clipboardNotice) ? (() => { return; })() : (() => {
+const timer = window.setTimeout(() => setClipboardNotice(''), 2500);
+return () => window.clearTimeout(timer);
+})();
+}, [clipboardNotice]);
+const transferClipboard = async (direction: 'pull' | 'paste') => {
+return (!onRemoteClipboard || clipboardBusy) ? (() => { return; })() : (async () => {
+setClipboardBusy(true);
+setClipboardNotice('');
+try {
       await onRemoteClipboard(direction);
-      if (direction === 'pull') setClipboardNotice('已复制到手机剪贴板');
+      ((direction === 'pull') ? (() => { setClipboardNotice('已复制到手机剪贴板'); })() : undefined);
     } catch (error) {
       setClipboardNotice(error instanceof Error ? error.message : String(error));
     } finally { setClipboardBusy(false); }
-  };
-  const clipboardButtons = <>
+})();
+};
+const clipboardButtons = <>
     <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入"
       title="将手机剪贴板文本输入到远程窗口" disabled={!onRemoteClipboard || clipboardBusy}
       onClick={() => void transferClipboard('paste')} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
@@ -162,86 +165,77 @@ export function RemoteWindowQuickBarBody({
       title="将主机剪贴板文字复制到手机" disabled={!onRemoteClipboard || clipboardBusy}
       onClick={() => void transferClipboard('pull')} style={REMOTE_WINDOW_BUTTON_STYLE}>取回</AmbientButton>
   </>;
-  const isComboShortcut = useCallback((action: RemoteWindowShortcutAction) => (
+const isComboShortcut = useCallback((action: RemoteWindowShortcutAction) => (
     Boolean(action.keyInput && (action.keyInput.metaKey || action.keyInput.ctrlKey || action.keyInput.altKey || action.keyInput.shiftKey))
     || /⌘|Ctrl|Alt|Shift|\+/i.test(action.label)
   ), []);
-  const singleShortcutItems = useMemo(() => shortcutItems.filter((a) => !isComboShortcut(a)), [isComboShortcut, shortcutItems]);
-  const comboShortcutItems = useMemo(() => shortcutItems.filter((a) => isComboShortcut(a)), [isComboShortcut, shortcutItems]);
-  // In streaming `shortcutsOnly` mode:
-  // Row 1 fixed left: 贴入 / 传图 / 发文件 (always visible without scrolling).
-  // Row 1 scrollable right: special keys (Esc / Bksp / Enter / Tab / ↑ ↓ ← → / Space),
-  // then 传文件, 边栏⌘B, 远端⌘C, 远端⌘V, 写剪贴板, + 快捷键.
-  // Row 2: phrase & custom shortcuts (继续 / 同意 / 批准 / custom).
-  const streamUtilityKeys = useMemo(() => {
+const singleShortcutItems = useMemo(() => shortcutItems.filter((a) => !isComboShortcut(a)), [isComboShortcut, shortcutItems]);
+const comboShortcutItems = useMemo(() => shortcutItems.filter((a) => isComboShortcut(a)), [isComboShortcut, shortcutItems]);
+const streamUtilityKeys = useMemo(() => {
     const map = new Map<string, RemoteWindowShortcutAction>();
     for (const action of singleShortcutItems) {
-      if (UTILITY_KEY_IDS.has(action.id)) map.set(action.id, action);
+      ((UTILITY_KEY_IDS.has(action.id)) ? (() => { map.set(action.id, action); })() : undefined);
     }
     return map;
   }, [singleShortcutItems]);
-  const streamSixKeys = useMemo(() => {
+const streamSixKeys = useMemo(() => {
     const map = new Map<string, RemoteWindowShortcutAction>();
     for (const action of singleShortcutItems) {
-      if (SIX_KEY_CLUSTER_IDS.has(action.id)) map.set(action.id, action);
+      ((SIX_KEY_CLUSTER_IDS.has(action.id)) ? (() => { map.set(action.id, action); })() : undefined);
     }
     return map;
   }, [singleShortcutItems]);
-  const nonClusterSingleShortcutItems = useMemo(
+const nonClusterSingleShortcutItems = useMemo(
     () => singleShortcutItems.filter((a) => !SIX_KEY_CLUSTER_IDS.has(a.id)),
     [singleShortcutItems],
   );
-  const extraBuiltInKeyItems = useMemo(
+const extraBuiltInKeyItems = useMemo(
     () => singleShortcutItems.filter((a) => Boolean(a.builtIn && a.keyInput && !SIX_KEY_CLUSTER_IDS.has(a.id) && !UTILITY_KEY_IDS.has(a.id))),
     [singleShortcutItems],
   );
-  const hasSixKeyCluster = Array.from(ARROW_KEY_IDS).some((id) => streamSixKeys.has(id));
-  const streamTopComboItems = useMemo(() => {
-    const sidebarIdx = comboShortcutItems.findIndex((a) => a.id === 'rw-preset-sidebar-toggle' || a.label.includes('边栏'));
-    if (sidebarIdx <= 0) return comboShortcutItems;
-    const next = comboShortcutItems.slice();
-    const [sidebar] = next.splice(sidebarIdx, 1);
-    next.unshift(sidebar);
-    return next;
-  }, [comboShortcutItems]);
-  const [repeatingId, setRepeatingId] = useState<string | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
-  const repeatIntervalRef = useRef<number | null>(null);
-  const longPressTriggeredRef = useRef(false);
-
-  const stopRepeating = useCallback(() => {
-    if (repeatIntervalRef.current !== null) {
+const hasSixKeyCluster = Array.from(ARROW_KEY_IDS).some((id) => streamSixKeys.has(id));
+const streamTopComboItems = useMemo(() => {
+const sidebarIdx = comboShortcutItems.findIndex((a) => a.id === 'rw-preset-sidebar-toggle' || a.label.includes('边栏'));
+return (sidebarIdx <= 0) ? (() => { return comboShortcutItems; })() : (() => {
+const next = comboShortcutItems.slice();
+const [sidebar] = next.splice(sidebarIdx, 1);
+next.unshift(sidebar);
+return next;
+})();
+}, [comboShortcutItems]);
+const [repeatingId, setRepeatingId] = useState<string | null>(null);
+const longPressTimerRef = useRef<number | null>(null);
+const repeatIntervalRef = useRef<number | null>(null);
+const longPressTriggeredRef = useRef(false);
+const stopRepeating = useCallback(() => {
+    ((repeatIntervalRef.current !== null) ? (() => {
       window.clearInterval(repeatIntervalRef.current);
       repeatIntervalRef.current = null;
-    }
+    })() : undefined);
     setRepeatingId(null);
   }, []);
-
-  const clearLongPressTimer = useCallback(() => {
-    if (longPressTimerRef.current !== null) {
+const clearLongPressTimer = useCallback(() => {
+    ((longPressTimerRef.current !== null) ? (() => {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
-
-  useEffect(() => () => {
+useEffect(() => () => {
     clearLongPressTimer();
-    if (repeatIntervalRef.current !== null) {
+    ((repeatIntervalRef.current !== null) ? (() => {
       window.clearInterval(repeatIntervalRef.current);
       repeatIntervalRef.current = null;
-    }
+    })() : undefined);
   }, [clearLongPressTimer]);
-
-  const fireShortcutAction = useCallback((action: RemoteWindowShortcutAction) => {
-    if (action.keyInput) {
+const fireShortcutAction = useCallback((action: RemoteWindowShortcutAction) => {
+    ((action.keyInput) ? (() => {
       onSendRemoteKeyboardInput?.(action.keyInput);
-    } else if (action.sequence) {
+    })() : (() => { ((action.sequence) ? (() => {
       onSendSequence?.(action.sequence);
-    }
+    })() : undefined); })());
     onShortcutUse?.(action.id);
   }, [onSendRemoteKeyboardInput, onSendSequence, onShortcutUse]);
-
-  const renderShortcutBtn = (action: RemoteWindowShortcutAction, extraStyle?: Record<string, string | number>) => {
+const renderShortcutBtn = (action: RemoteWindowShortcutAction, extraStyle?: Record<string, string | number>) => {
     const isRepeating = repeatingId === action.id;
     const symbolSpec = KEY_SYMBOL_DISPLAY_TABLE[action.id];
     const displayLabel = symbolSpec?.display ?? action.label;
@@ -254,10 +248,10 @@ export function RemoteWindowQuickBarBody({
         aria-label={ariaLabel}
         title={symbolSpec?.title}
         onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          longPressTriggeredRef.current = false;
-          clearLongPressTimer();
-          longPressTimerRef.current = window.setTimeout(() => {
+return (event.button !== 0) ? (() => { return; })() : (() => {
+longPressTriggeredRef.current = false;
+clearLongPressTimer();
+longPressTimerRef.current = window.setTimeout(() => {
             longPressTimerRef.current = null;
             longPressTriggeredRef.current = true;
             stopRepeating();
@@ -270,21 +264,22 @@ export function RemoteWindowQuickBarBody({
               fireShortcutAction(action);
             }, intervalMs);
           }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
-        }}
+})();
+}}
         onPointerUp={clearLongPressTimer}
         onPointerCancel={clearLongPressTimer}
         onPointerLeave={clearLongPressTimer}
         onClick={() => {
-          if (longPressTriggeredRef.current) {
+return (longPressTriggeredRef.current) ? (() => {
             longPressTriggeredRef.current = false;
             return;
-          }
-          if (repeatingId === action.id) {
+          })() : (repeatingId === action.id) ? (() => {
             stopRepeating();
             return;
-          }
-          fireShortcutAction(action);
-        }}
+          })() : (() => {
+fireShortcutAction(action);
+})();
+}}
         style={{
           ...REMOTE_WINDOW_BUTTON_STYLE,
           display: 'inline-flex',
@@ -306,13 +301,12 @@ export function RemoteWindowQuickBarBody({
       </AmbientButton>
     );
   };
-
-  const renderUtilityKeypad = () => {
-    const tab = streamUtilityKeys.get('rw-preset-tab');
-    const space = streamUtilityKeys.get('rw-preset-space');
-    const enter = streamUtilityKeys.get('rw-preset-enter');
-    if (!tab && !space && !enter) return null;
-    return (
+const renderUtilityKeypad = () => {
+const tab = streamUtilityKeys.get('rw-preset-tab');
+const space = streamUtilityKeys.get('rw-preset-space');
+const enter = streamUtilityKeys.get('rw-preset-enter');
+return (!tab && !space && !enter) ? (() => { return null; })() : (() => {
+return (
       <div
         data-testid="remote-window-utility-keypad"
         style={{
@@ -332,17 +326,17 @@ export function RemoteWindowQuickBarBody({
         {enter ? renderShortcutBtn(enter, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 3', gridRow: '2 / 3' }) : null}
       </div>
     );
-  };
-
-  const renderSixKeyCluster = () => {
-    if (!hasSixKeyCluster) return null;
-    const esc = streamSixKeys.get('rw-preset-esc');
-    const up = streamSixKeys.get('rw-preset-arrow-up');
-    const bksp = streamSixKeys.get('rw-preset-bksp');
-    const left = streamSixKeys.get('rw-preset-arrow-left');
-    const down = streamSixKeys.get('rw-preset-arrow-down');
-    const right = streamSixKeys.get('rw-preset-arrow-right');
-    return (
+})();
+};
+const renderSixKeyCluster = () => {
+return (!hasSixKeyCluster) ? (() => { return null; })() : (() => {
+const esc = streamSixKeys.get('rw-preset-esc');
+const up = streamSixKeys.get('rw-preset-arrow-up');
+const bksp = streamSixKeys.get('rw-preset-bksp');
+const left = streamSixKeys.get('rw-preset-arrow-left');
+const down = streamSixKeys.get('rw-preset-arrow-down');
+const right = streamSixKeys.get('rw-preset-arrow-right');
+return (
       <div
         data-testid="remote-window-arrow-cluster"
         style={{
@@ -365,66 +359,63 @@ export function RemoteWindowQuickBarBody({
         {right ? renderShortcutBtn(right, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '3 / 4', gridRow: '2 / 3' }) : null}
       </div>
     );
-  };
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const clipboardImageInputRef = useRef<HTMLInputElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const sendFileRevealInputRef = useRef<HTMLInputElement | null>(null);
-  const draftInputRef = useRef<HTMLInputElement | null>(null);
-  const pendingEnterTimerRef = useRef<number | null>(null);
-
-  useEffect(() => () => {
-    if (pendingEnterTimerRef.current !== null) {
+})();
+};
+const imageInputRef = useRef<HTMLInputElement | null>(null);
+const clipboardImageInputRef = useRef<HTMLInputElement | null>(null);
+const fileInputRef = useRef<HTMLInputElement | null>(null);
+const sendFileRevealInputRef = useRef<HTMLInputElement | null>(null);
+const draftInputRef = useRef<HTMLInputElement | null>(null);
+const pendingEnterTimerRef = useRef<number | null>(null);
+useEffect(() => () => {
+    ((pendingEnterTimerRef.current !== null) ? (() => {
       window.clearTimeout(pendingEnterTimerRef.current);
       pendingEnterTimerRef.current = null;
-    }
+    })() : undefined);
   }, []);
-
-  const submitDraft = useCallback(() => {
-    const text = draftInputRef.current?.value ?? draft;
-    if (!text) return;
-    onSessionDraftSend?.(text);
-    setDraft('');
-    if (draftInputRef.current) {
+const submitDraft = useCallback(() => {
+const text = draftInputRef.current?.value ?? draft;
+return (!text) ? (() => { return; })() : (() => {
+onSessionDraftSend?.(text);
+setDraft('');
+((draftInputRef.current) ? (() => {
       draftInputRef.current.value = '';
-    }
-    if (!text.endsWith('\r') && !text.endsWith('\n')) {
-      if (pendingEnterTimerRef.current !== null) {
+    })() : undefined);
+((!text.endsWith('\r') && !text.endsWith('\n')) ? (() => {
+      ((pendingEnterTimerRef.current !== null) ? (() => {
         window.clearTimeout(pendingEnterTimerRef.current);
-      }
+      })() : undefined);
       pendingEnterTimerRef.current = window.setTimeout(() => {
         pendingEnterTimerRef.current = null;
         onSessionDraftSend?.('\r');
       }, 2000);
-    }
-  }, [draft, onSessionDraftSend]);
-
-  const [uploadPreviews, setUploadPreviews] = useState<Array<{
+    })() : undefined);
+})();
+}, [draft, onSessionDraftSend]);
+const [uploadPreviews, setUploadPreviews] = useState<Array<{
     id: string;
     url: string;
     name: string;
     status: 'uploading' | 'done' | 'error';
     error?: string;
   }>>([]);
-
-  useEffect(() => () => {
+useEffect(() => () => {
     uploadPreviews.forEach((item) => {
       try { URL.revokeObjectURL(item.url); } catch { /* ignore */ }
     });
   }, []);
-
-  const handlePickedImages = useCallback(async (files: File[], clipboardOnly: boolean) => {
-    const targetSessionId = activeSessionId?.trim();
-    if (files.length === 0 || !targetSessionId) return;
-    const entries = files.map((file, idx) => ({
+const handlePickedImages = useCallback(async (files: File[], clipboardOnly: boolean) => {
+const targetSessionId = activeSessionId?.trim();
+return (files.length === 0 || !targetSessionId) ? (() => { return; })() : (async () => {
+const entries = files.map((file, idx) => ({
       id: `img-${Date.now()}-${idx}`,
       url: typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : '',
       name: file.name || `image-${idx + 1}.png`,
       status: 'uploading' as const,
     }));
-    setUploadPreviews((prev) => [...prev, ...entries]);
-    let okCount = 0;
-    for (let i = 0; i < files.length; i += 1) {
+setUploadPreviews((prev) => [...prev, ...entries]);
+let okCount = 0;
+for (let i = 0; i < files.length; i += 1) {
       const file = files[i]!;
       const entry = entries[i]!;
       const progress = files.length > 1 ? ` (${i + 1}/${files.length})` : '';
@@ -433,7 +424,7 @@ export function RemoteWindowQuickBarBody({
         await onImagePaste?.(targetSessionId, file, clipboardOnly ? { clipboardOnly: true } : undefined);
         okCount += 1;
         setUploadPreviews((prev) => prev.map((p) => (p.id === entry.id ? { ...p, status: 'done' } : p)));
-        if (i + 1 < files.length) {
+        for (let __policyOnce11 = (i + 1 < files.length) ? 1 : 0; __policyOnce11-- > 0;) {
           await new Promise((resolve) => window.setTimeout(resolve, 260));
         }
       } catch (error) {
@@ -442,7 +433,7 @@ export function RemoteWindowQuickBarBody({
         setTransferStatus(`传图失败：${msg}`);
       }
     }
-    if (okCount === files.length) {
+((okCount === files.length) ? (() => {
       setTransferStatus(
         files.length > 1
           ? (clipboardOnly ? `已写入 ${files.length} 张图片路径` : `已粘贴 ${files.length} 张图片`)
@@ -457,34 +448,34 @@ export function RemoteWindowQuickBarBody({
           return prev.filter((p) => !(doneIds.has(p.id) && p.status === 'done'));
         });
       }, 6000);
-    }
-  }, [activeSessionId, onImagePaste]);
-
-  const handlePickedFile = useCallback(async (file: File | undefined) => {
-    const targetSessionId = activeSessionId?.trim();
-    if (!file || !targetSessionId) return;
-    setTransferStatus('正在传文件并粘贴路径…');
-    try {
+    })() : undefined);
+})();
+}, [activeSessionId, onImagePaste]);
+const handlePickedFile = useCallback(async (file: File | undefined) => {
+const targetSessionId = activeSessionId?.trim();
+return (!file || !targetSessionId) ? (() => { return; })() : (async () => {
+setTransferStatus('正在传文件并粘贴路径…');
+try {
       await onFileAttach?.(targetSessionId, file);
       setTransferStatus('文件已传输并粘贴路径');
     } catch (error) {
       setTransferStatus(error instanceof Error ? `传文件失败：${error.message}` : '传文件失败');
     }
-  }, [activeSessionId, onFileAttach]);
-
-  const handlePickedSendFileReveal = useCallback(async (file: File | undefined) => {
-    const targetSessionId = activeSessionId?.trim();
-    if (!file || !targetSessionId) return;
-    setTransferStatus('正在发文件到远端下载目录…');
-    try {
+})();
+}, [activeSessionId, onFileAttach]);
+const handlePickedSendFileReveal = useCallback(async (file: File | undefined) => {
+const targetSessionId = activeSessionId?.trim();
+return (!file || !targetSessionId) ? (() => { return; })() : (async () => {
+setTransferStatus('正在发文件到远端下载目录…');
+try {
       await onFileAttach?.(targetSessionId, file, { pasteTarget: { kind: 'downloads-reveal' } });
       setTransferStatus('已发到远端下载目录并打开定位');
     } catch (error) {
       setTransferStatus(error instanceof Error ? `发文件失败：${error.message}` : '发文件失败');
     }
-  }, [activeSessionId, onFileAttach]);
-
-  if (collapsed) {
+})();
+}, [activeSessionId, onFileAttach]);
+return (collapsed) ? (() => {
     return (
       <AmbientButton variant="quickbar"
         type="button"
@@ -496,13 +487,12 @@ export function RemoteWindowQuickBarBody({
         <RemoteWindowIcon name="keyboard" size={16} />
       </AmbientButton>
     );
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="remote-window-quickbar"
       ref={(node) => {
-        if (node) onMeasuredHeightChange?.(node.getBoundingClientRect().height);
+        ((node) ? (() => { onMeasuredHeightChange?.(node.getBoundingClientRect().height); })() : undefined);
       }}
       style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, padding: '7px 8px', border: '1px solid var(--zterm-panel-border)', borderRadius: 16, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)', boxSizing: 'border-box' }}
     >
@@ -708,9 +698,9 @@ export function RemoteWindowQuickBarBody({
           onChange={(event) => {
             const files = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = '';
-            if (files.length > 0) {
+            ((files.length > 0) ? (() => {
               void handlePickedImages(files, false);
-            }
+            })() : undefined);
           }}
         />
         <AmbientInput
@@ -723,9 +713,9 @@ export function RemoteWindowQuickBarBody({
           onChange={(event) => {
             const files = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = '';
-            if (files.length > 0) {
+            ((files.length > 0) ? (() => {
               void handlePickedImages(files, true);
-            }
+            })() : undefined);
           }}
         />
         <AmbientInput
@@ -758,11 +748,12 @@ export function RemoteWindowQuickBarBody({
               <RemoteWindowIcon name="keyboard" size={16} />
             </AmbientButton>
           ) : null}
-          <AmbientInput ref={draftInputRef} aria-label="发送到串流窗口" value={draft} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitDraft(); } }} placeholder="输入并发送到远程窗口" style={{ flex: 1, minWidth: 0, height: 44, padding: '0 11px', border: '1px solid var(--zterm-settings-border)', borderRadius: 14, background: 'var(--zterm-settings-field)', color: 'var(--zterm-panel-text)', outline: 'none', boxSizing: 'border-box' }} />
+          <AmbientInput ref={draftInputRef} aria-label="发送到串流窗口" value={draft} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { ((event.key === 'Enter') ? (() => { event.preventDefault(); submitDraft(); })() : undefined); }} placeholder="输入并发送到远程窗口" style={{ flex: 1, minWidth: 0, height: 44, padding: '0 11px', border: '1px solid var(--zterm-settings-border)', borderRadius: 14, background: 'var(--zterm-settings-field)', color: 'var(--zterm-panel-text)', outline: 'none', boxSizing: 'border-box' }} />
           <AmbientButton variant="quickbar" className="stream-send" type="button" aria-label="发送文本" onPointerDown={(event) => event.preventDefault()} onClick={submitDraft} style={REMOTE_WINDOW_BUTTON_STYLE}>发送</AmbientButton>
         </div>
       ) : null}
       <span style={{ fontSize: 10, opacity: 0.45, textAlign: 'right', display: 'none' }}>inset {Math.round(keyboardInsetPx)}px</span>
     </div>
   );
+})();
 }

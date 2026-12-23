@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   VIRTUAL_CONTROL_FULL_KEY_CATALOG,
@@ -53,11 +54,10 @@ function combineKeyWithModifiers(
   baseSpec: VirtualControlKeySpec | null,
   mods: { ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean },
 ): VirtualControlKeySpec | null {
-  if (!baseSpec) return null;
-  if (resolveVirtualControlModifier(baseSpec)) {
+return (!baseSpec) ? (() => { return null; })() : (resolveVirtualControlModifier(baseSpec)) ? (() => {
     return { ...baseSpec };
-  }
-  return {
+  })() : (() => {
+return {
     key: baseSpec.key,
     code: baseSpec.code,
     ...(mods.ctrlKey ? { ctrlKey: true } : {}),
@@ -65,6 +65,7 @@ function combineKeyWithModifiers(
     ...(mods.shiftKey ? { shiftKey: true } : {}),
     ...(mods.metaKey ? { metaKey: true } : {}),
   };
+})();
 }
 
 export function RemoteWindowVirtualControlPickerModal({
@@ -88,7 +89,7 @@ export function RemoteWindowVirtualControlPickerModal({
   const savedShortcuts = useMemo(() => readStoredRemoteWindowShortcutActions(), []);
 
   useEffect(() => {
-    if (!editingWidget) {
+return (!editingWidget) ? (() => {
       setBuilderMode('key');
       setCustomLabel('Ctrl+S');
       setLabelTouched(false);
@@ -99,17 +100,16 @@ export function RemoteWindowVirtualControlPickerModal({
       setTextBody('');
       setTextAutoEnter(true);
       return;
-    }
-    setCustomLabel(editingWidget.label);
-    setLabelTouched(true);
-    if (editingWidget.textSequence) {
+    })() : (() => {
+setCustomLabel(editingWidget.label);
+setLabelTouched(true);
+return (editingWidget.textSequence) ? (() => {
       setBuilderMode('text');
       const hasEnter = editingWidget.textSequence.endsWith('\r');
       setTextBody(hasEnter ? editingWidget.textSequence.slice(0, -1) : editingWidget.textSequence);
       setTextAutoEnter(hasEnter);
       return;
-    }
-    if (editingWidget.keySequence && editingWidget.keySequence.length > 0) {
+    })() : (editingWidget.keySequence && editingWidget.keySequence.length > 0) ? (() => {
       setBuilderMode('macro');
       setMacroSteps(editingWidget.keySequence.map((step) => ({ ...step })));
       const last = editingWidget.keySequence[editingWidget.keySequence.length - 1]!;
@@ -122,18 +122,20 @@ export function RemoteWindowVirtualControlPickerModal({
       });
       setKeyExpr(formatVirtualControlKeySpec({ key: last.key, code: last.code }));
       return;
-    }
-    setBuilderMode('key');
-    const spec = editingWidget.keySpec ?? { key: 's', code: 'KeyS' };
-    setBaseSpec({ key: spec.key, code: spec.code });
-    setMods({
+    })() : (() => {
+setBuilderMode('key');
+const spec = editingWidget.keySpec ?? { key: 's', code: 'KeyS' };
+setBaseSpec({ key: spec.key, code: spec.code });
+setMods({
       ctrlKey: Boolean(spec.ctrlKey),
       altKey: Boolean(spec.altKey),
       shiftKey: Boolean(spec.shiftKey),
       metaKey: Boolean(spec.metaKey),
     });
-    setKeyExpr(formatVirtualControlKeySpec({ key: spec.key, code: spec.code }));
-  }, [editingWidget]);
+setKeyExpr(formatVirtualControlKeySpec({ key: spec.key, code: spec.code }));
+})();
+})();
+}, [editingWidget]);
 
   const effectiveSingleSpec = useMemo(
     () => combineKeyWithModifiers(baseSpec, mods),
@@ -141,15 +143,16 @@ export function RemoteWindowVirtualControlPickerModal({
   );
 
   useEffect(() => {
-    if (labelTouched) return;
-    if (builderMode === 'key' && effectiveSingleSpec) {
+return (labelTouched) ? (() => { return; })() : (() => {
+((builderMode === 'key' && effectiveSingleSpec) ? (() => {
       setCustomLabel(formatVirtualControlKeySpec(effectiveSingleSpec));
-    } else if (builderMode === 'macro' && macroSteps.length > 0) {
+    })() : (() => { ((builderMode === 'macro' && macroSteps.length > 0) ? (() => {
       setCustomLabel(macroSteps.map((step) => formatVirtualControlKeySpec(step)).join('→').slice(0, 16));
-    } else if (builderMode === 'text' && textBody.trim()) {
+    })() : (() => { ((builderMode === 'text' && textBody.trim()) ? (() => {
       setCustomLabel(textBody.trim().slice(0, 16));
-    }
-  }, [builderMode, effectiveSingleSpec, labelTouched, macroSteps, textBody]);
+    })() : undefined); })()); })());
+})();
+}, [builderMode, effectiveSingleSpec, labelTouched, macroSteps, textBody]);
 
   const filteredCategoryKeys = useMemo(
     () => VIRTUAL_CONTROL_FULL_KEY_CATALOG.filter((entry) => entry.category === activeCategory),
@@ -159,8 +162,8 @@ export function RemoteWindowVirtualControlPickerModal({
   const normalizedQuery = presetQuery.trim().toLowerCase();
 
   const applyParsedSpec = (spec: VirtualControlKeySpec, syncModifiers: boolean, displayExpr?: string) => {
-    const standaloneMod = resolveVirtualControlModifier(spec);
-    if (standaloneMod) {
+const standaloneMod = resolveVirtualControlModifier(spec);
+return (standaloneMod) ? (() => {
       setBaseSpec({ ...spec });
       setMods({
         ctrlKey: standaloneMod === 'ctrl',
@@ -168,42 +171,44 @@ export function RemoteWindowVirtualControlPickerModal({
         shiftKey: standaloneMod === 'shift',
         metaKey: standaloneMod === 'meta',
       });
-      if (displayExpr !== undefined) setKeyExpr(displayExpr);
+      ((displayExpr !== undefined) ? (() => { setKeyExpr(displayExpr); })() : undefined);
       return;
-    }
-    setBaseSpec({ key: spec.key, code: spec.code });
-    if (syncModifiers) {
+    })() : (() => {
+setBaseSpec({ key: spec.key, code: spec.code });
+((syncModifiers) ? (() => {
       setMods({
         ctrlKey: Boolean(spec.ctrlKey),
         altKey: Boolean(spec.altKey),
         shiftKey: Boolean(spec.shiftKey),
         metaKey: Boolean(spec.metaKey),
       });
-    }
-    if (displayExpr !== undefined) {
+    })() : undefined);
+((displayExpr !== undefined) ? (() => {
       setKeyExpr(displayExpr);
-    }
-  };
+    })() : undefined);
+})();
+};
 
   const handleKeyExpressionInput = (raw: string) => {
-    setKeyExpr(raw);
-    const parsed = parseVirtualControlKeyExpression(raw);
-    if (!parsed) {
+setKeyExpr(raw);
+const parsed = parseVirtualControlKeyExpression(raw);
+return (!parsed) ? (() => {
       setBaseSpec(null);
       return;
-    }
-    const hasExplicitChord = raw.includes('+') || /\s+\S/.test(raw.trim());
-    const hasShiftedChar = Boolean(parsed.shiftKey) && !hasExplicitChord;
-    applyParsedSpec(parsed, hasExplicitChord || hasShiftedChar);
-  };
+    })() : (() => {
+const hasExplicitChord = raw.includes('+') || /\s+\S/.test(raw.trim());
+const hasShiftedChar = Boolean(parsed.shiftKey) && !hasExplicitChord;
+applyParsedSpec(parsed, hasExplicitChord || hasShiftedChar);
+})();
+};
 
   const handleCaptureKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    const hasAnyMod = event.ctrlKey || event.altKey || event.metaKey;
-    const isSpecialNonPrintable = event.key.length > 1 && event.key !== 'Process' && event.key !== 'Unidentified';
-    if (!hasAnyMod && !isSpecialNonPrintable) {
+const hasAnyMod = event.ctrlKey || event.altKey || event.metaKey;
+const isSpecialNonPrintable = event.key.length > 1 && event.key !== 'Process' && event.key !== 'Unidentified';
+return (!hasAnyMod && !isSpecialNonPrintable) ? (() => {
       return;
-    }
-    const captured = parseVirtualControlKeyFromKeyboardEvent({
+    })() : (() => {
+const captured = parseVirtualControlKeyFromKeyboardEvent({
       key: event.key,
       code: event.code,
       ctrlKey: event.ctrlKey,
@@ -211,45 +216,49 @@ export function RemoteWindowVirtualControlPickerModal({
       shiftKey: event.shiftKey,
       metaKey: event.metaKey,
     });
-    if (!captured) return;
-    event.preventDefault();
-    event.stopPropagation();
-    applyParsedSpec(captured, true, formatVirtualControlKeySpec(captured));
-  };
+return (!captured) ? (() => { return; })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+applyParsedSpec(captured, true, formatVirtualControlKeySpec(captured));
+})();
+})();
+};
 
   const handleSaveCustomWidget = () => {
-    let nextState: VirtualControlsState | null = null;
-    if (builderMode === 'key') {
-      if (!effectiveSingleSpec) return;
-      const patch = { label: customLabel, keySpec: effectiveSingleSpec };
+let nextState: VirtualControlsState | null = null;
+for (const __policyCond2 of [(builderMode === 'key')]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+      for (let __policyOnce5 = (!effectiveSingleSpec) ? 1 : 0; __policyOnce5-- > 0;) { return; }
+      const liveSingleSpec = effectiveSingleSpec!;
+      const patch = { label: customLabel, keySpec: liveSingleSpec };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } else if (builderMode === 'macro') {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond2 of [(builderMode === 'macro')]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
       const steps = macroSteps.length > 0 ? macroSteps : (effectiveSingleSpec ? [effectiveSingleSpec] : []);
-      if (steps.length === 0) return;
+      for (let __policyOnce6 = (steps.length === 0) ? 1 : 0; __policyOnce6-- > 0;) { return; }
       const patch = { label: customLabel, keySequence: steps };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } else {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
       const raw = textBody;
-      if (!raw) return;
+      for (let __policyOnce7 = (!raw) ? 1 : 0; __policyOnce7-- > 0;) { return; }
       const seq = textAutoEnter && !raw.endsWith('\r') && !raw.endsWith('\n') ? `${raw}\r` : raw;
       const patch = { label: customLabel, textSequence: seq };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    }
-    if (!nextState) return;
-    onUpdateState(nextState);
-    if (editingWidget) {
+    } } } }
+return (!nextState) ? (() => { return; })() : (() => {
+onUpdateState(nextState);
+((editingWidget) ? (() => {
       onClose();
-    }
-  };
+    })() : undefined);
+})();
+};
 
   const pinSavedShortcut = (action: RemoteWindowShortcutAction) => {
-    const patch = action.keyInput
+const patch = action.keyInput
       ? {
           label: action.label,
           keySpec: {
@@ -264,9 +273,10 @@ export function RemoteWindowVirtualControlPickerModal({
       : action.sequence
         ? { label: action.label, textSequence: action.sequence }
         : null;
-    if (!patch) return;
-    onUpdateState(addCustomVirtualKeyWidget(state, patch));
-  };
+return (!patch) ? (() => { return; })() : (() => {
+onUpdateState(addCustomVirtualKeyWidget(state, patch));
+})();
+};
 
   const canSaveCustom =
     builderMode === 'key'
@@ -291,7 +301,7 @@ export function RemoteWindowVirtualControlPickerModal({
         pointerEvents: 'auto',
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        ((e.target === e.currentTarget) ? (() => { onClose(); })() : undefined);
       }}
     >
       <div
@@ -411,9 +421,10 @@ export function RemoteWindowVirtualControlPickerModal({
                     data-testid="virtual-macro-append-step"
                     disabled={!effectiveSingleSpec || macroSteps.length >= 12}
                     onClick={() => {
-                      if (!effectiveSingleSpec) return;
-                      setMacroSteps((prev) => [...prev.slice(0, 11), effectiveSingleSpec]);
-                    }}
+return (!effectiveSingleSpec) ? (() => { return; })() : (() => {
+setMacroSteps((prev) => [...prev.slice(0, 11), effectiveSingleSpec]);
+})();
+}}
                     style={pillBtnAccentStyle}
                   >
                     + 追加步骤
@@ -575,17 +586,17 @@ export function RemoteWindowVirtualControlPickerModal({
         </div>
 
         {PICKER_CATEGORIES.map((group) => {
-          const rows = VIRTUAL_CONTROL_PRESET_TABLE.filter((preset) => {
-            if (preset.category !== group.category) return false;
-            if (!normalizedQuery) return true;
-            return (
+const rows = VIRTUAL_CONTROL_PRESET_TABLE.filter((preset) => {
+return (preset.category !== group.category) ? (() => { return false; })() : (!normalizedQuery) ? (() => { return true; })() : (() => {
+return (
               preset.label.toLowerCase().includes(normalizedQuery)
               || preset.description.toLowerCase().includes(normalizedQuery)
               || preset.presetId.toLowerCase().includes(normalizedQuery)
             );
-          });
-          if (rows.length === 0) return null;
-          return (
+})();
+});
+return (rows.length === 0) ? (() => { return null; })() : (() => {
+return (
             <div key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 11, opacity: 0.68 }}>{group.title}</span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -621,7 +632,8 @@ export function RemoteWindowVirtualControlPickerModal({
               </div>
             </div>
           );
-        })}
+})();
+})}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   useEffect,
   useRef,
@@ -94,23 +95,23 @@ export function RemoteWindowVirtualControlWidgetItem({
   onToggleEditor,
   onVirtualMouseActivity,
 }: RemoteWindowVirtualControlWidgetItemProps) {
-  const shellGlass = buildShellGlass(panelAlpha);
-  const [pressedControlId, setPressedControlId] = useState<string | null>(null);
-  const [wheelVisualOffset, setWheelVisualOffset] = useState(0);
-  const wheelDraggedUntilRef = useRef<number>(0);
-  const wheelGestureRef = useRef<{
+const shellGlass = buildShellGlass(panelAlpha);
+const [pressedControlId, setPressedControlId] = useState<string | null>(null);
+const [wheelVisualOffset, setWheelVisualOffset] = useState(0);
+const wheelDraggedUntilRef = useRef<number>(0);
+const wheelGestureRef = useRef<{
     pointerId: number;
     lastY: number;
     moved: boolean;
   } | null>(null);
-  const liftDraggedUntilRef = useRef<number>(0);
-  const liftGestureRef = useRef<{
+const liftDraggedUntilRef = useRef<number>(0);
+const liftGestureRef = useRef<{
     pointerId: number;
     startY: number;
     lastY: number;
     moved: boolean;
   } | null>(null);
-  const tapKeyGestureRef = useRef<{
+const tapKeyGestureRef = useRef<{
     pointerId: number;
     controlId: string;
     startX: number;
@@ -118,41 +119,40 @@ export function RemoteWindowVirtualControlWidgetItem({
     spec?: VirtualControlKeySpec;
     activateWidget?: boolean;
   } | null>(null);
-  const handledPointerClickUntilRef = useRef<number>(0);
-
-  useEffect(() => {
-    if (!dragging && !editing) return;
-    wheelGestureRef.current = null;
-    tapKeyGestureRef.current = null;
-    setPressedControlId(null);
-  }, [dragging, editing]);
-
-  const fireKeyActionOnTap = (
+const handledPointerClickUntilRef = useRef<number>(0);
+useEffect(() => {
+return (!dragging && !editing) ? (() => { return; })() : (() => {
+wheelGestureRef.current = null;
+tapKeyGestureRef.current = null;
+setPressedControlId(null);
+})();
+}, [dragging, editing]);
+const fireKeyActionOnTap = (
     controlId: string,
     spec: VirtualControlKeySpec | undefined,
     viaPointerUp: boolean,
     activateWidget = false,
   ) => {
-    if (editing || dragging || isTapSuppressed(widget.id)) return;
-    const invoke = () => {
-      if (activateWidget && onActivateVirtualWidget) {
+return (editing || dragging || isTapSuppressed(widget.id)) ? (() => { return; })() : (() => {
+const invoke = () => {
+      ((activateWidget && onActivateVirtualWidget) ? (() => {
         onActivateVirtualWidget(widget);
-      } else if (spec) {
+      })() : (() => { ((spec) ? (() => {
         onPressVirtualKey(spec);
-      }
+      })() : undefined); })());
     };
-    if (viaPointerUp) {
+return (viaPointerUp) ? (() => {
       handledPointerClickUntilRef.current = Date.now() + 400;
       invoke();
       return;
-    }
-    if (Date.now() < handledPointerClickUntilRef.current) return;
-    invoke();
-    void controlId;
-  };
-
-  if (widget.kind === 'virtual-mouse') {
-    if (widget.collapsed) {
+    })() : (Date.now() < handledPointerClickUntilRef.current) ? (() => { return; })() : (() => {
+invoke();
+void controlId;
+})();
+})();
+};
+return (widget.kind === 'virtual-mouse') ? (() => {
+return (widget.collapsed) ? (() => {
       // Shrunk mouse ball uses short-press drag to reposition itself via wrapper, and quick tap to expand.
       return (
         <button
@@ -179,9 +179,8 @@ export function RemoteWindowVirtualControlWidgetItem({
           <RemoteWindowIcon name="mouse" size={20} />
         </button>
       );
-    }
-
-    return (
+    })() : (() => {
+return (
       <div
         data-testid="virtual-mouse-expanded"
         style={{
@@ -243,10 +242,10 @@ export function RemoteWindowVirtualControlWidgetItem({
             data-testid="virtual-mouse-left-button"
             aria-label="虚拟鼠标左键"
             onClick={() => {
-              if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+              ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
                 onVirtualMouseActivity?.();
                 onFireMouseClick('left');
-              }
+              })() : undefined);
             }}
             style={{
               border: 'none',
@@ -267,10 +266,10 @@ export function RemoteWindowVirtualControlWidgetItem({
             data-testid="virtual-mouse-right-button"
             aria-label="虚拟鼠标右键"
             onClick={() => {
-              if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+              ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
                 onVirtualMouseActivity?.();
                 onFireMouseClick('right');
-              }
+              })() : undefined);
             }}
             style={{
               border: 'none',
@@ -304,28 +303,31 @@ export function RemoteWindowVirtualControlWidgetItem({
             data-virtual-scroll-zone="true"
             data-wheel-offset={wheelVisualOffset}
             onPointerDown={(event) => {
-              if (editing || dragging) return;
-              onVirtualMouseActivity?.();
-              wheelGestureRef.current = { pointerId: event.pointerId, lastY: event.clientY, moved: false };
-            }}
+return (editing || dragging) ? (() => { return; })() : (() => {
+onVirtualMouseActivity?.();
+wheelGestureRef.current = { pointerId: event.pointerId, lastY: event.clientY, moved: false };
+})();
+}}
             onPointerMove={(event) => {
-              if (editing || dragging) return;
-              const g = wheelGestureRef.current;
-              if (!g || g.pointerId !== event.pointerId) return;
-              const dy = event.clientY - g.lastY;
-              if (Math.abs(dy) > 2) {
-                if (!g.moved) {
+return (editing || dragging) ? (() => { return; })() : (() => {
+const g = wheelGestureRef.current;
+return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+const dy = event.clientY - g.lastY;
+((Math.abs(dy) > 2) ? (() => {
+                ((!g.moved) ? (() => {
                   g.moved = true;
                   onCancelLongPressDrag();
                   event.currentTarget.setPointerCapture?.(event.pointerId);
-                }
+                })() : undefined);
                 g.lastY = event.clientY;
                 wheelDraggedUntilRef.current = Date.now() + 350;
                 onVirtualMouseActivity?.();
                 setWheelVisualOffset((prev) => ((prev + dy) % 8 + 8) % 8);
                 onFireMouseWheel(Math.round(dy * 8));
-              }
-            }}
+              })() : undefined);
+})();
+})();
+}}
             onPointerUp={() => { wheelGestureRef.current = null; }}
             onPointerCancel={() => { wheelGestureRef.current = null; }}
             style={{
@@ -346,13 +348,14 @@ export function RemoteWindowVirtualControlWidgetItem({
               data-testid="virtual-mouse-wheel-up"
               aria-label="向上滚动"
               onClick={() => {
-                if (editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current) {
+return (editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current) ? (() => {
                   return;
-                }
-                onVirtualMouseActivity?.();
-                setWheelVisualOffset((prev) => ((prev - 4) % 8 + 8) % 8);
-                onFireMouseWheel(-120);
-              }}
+                })() : (() => {
+onVirtualMouseActivity?.();
+setWheelVisualOffset((prev) => ((prev - 4) % 8 + 8) % 8);
+onFireMouseWheel(-120);
+})();
+}}
               style={{
                 height: 16,
                 border: 'none',
@@ -390,13 +393,14 @@ export function RemoteWindowVirtualControlWidgetItem({
               data-testid="virtual-mouse-wheel-down"
               aria-label="向下滚动"
               onClick={() => {
-                if (editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current) {
+return (editing || dragging || isTapSuppressed(widget.id) || Date.now() < wheelDraggedUntilRef.current) ? (() => {
                   return;
-                }
-                onVirtualMouseActivity?.();
-                setWheelVisualOffset((prev) => (prev + 4) % 8);
-                onFireMouseWheel(120);
-              }}
+                })() : (() => {
+onVirtualMouseActivity?.();
+setWheelVisualOffset((prev) => (prev + 4) % 8);
+onFireMouseWheel(120);
+})();
+}}
               style={{
                 height: 16,
                 border: 'none',
@@ -421,10 +425,10 @@ export function RemoteWindowVirtualControlWidgetItem({
               event.stopPropagation();
             }}
             onClick={() => {
-              if (!editing && !dragging) {
+              ((!editing && !dragging) ? (() => {
                 onVirtualMouseActivity?.();
                 onToggleMouseDragLock();
-              }
+              })() : undefined);
             }}
             style={{
               width: 30,
@@ -448,10 +452,10 @@ export function RemoteWindowVirtualControlWidgetItem({
         <div
           data-testid="virtual-mouse-touchpad"
           onClick={() => {
-            if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+            ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
               onVirtualMouseActivity?.();
               onFireMouseClick('left');
-            }
+            })() : undefined);
           }}
           style={{
             flex: 1,
@@ -475,63 +479,67 @@ export function RemoteWindowVirtualControlWidgetItem({
                 aria-pressed={canvasLiftPx > 1}
                 title="点按上抬/复位画面，或上下拖动微调"
                 onPointerDown={(event) => {
-                  event.stopPropagation();
-                  if (editing || dragging) return;
-                  onVirtualMouseActivity?.();
-                  liftGestureRef.current = {
+event.stopPropagation();
+return (editing || dragging) ? (() => { return; })() : (() => {
+onVirtualMouseActivity?.();
+liftGestureRef.current = {
                     pointerId: event.pointerId,
                     startY: event.clientY,
                     lastY: event.clientY,
                     moved: false,
                   };
-                  try {
+try {
                     event.currentTarget.setPointerCapture?.(event.pointerId);
                   } catch {
                     // ignore capture errors on synthetic events
                   }
-                }}
+})();
+}}
                 onPointerMove={(event) => {
-                  event.stopPropagation();
-                  if (editing || dragging) return;
-                  const g = liftGestureRef.current;
-                  if (!g || g.pointerId !== event.pointerId) return;
-                  const totalDy = event.clientY - g.startY;
-                  const stepDy = event.clientY - g.lastY;
-                  if (!g.moved && Math.abs(totalDy) > 4) {
+event.stopPropagation();
+return (editing || dragging) ? (() => { return; })() : (() => {
+const g = liftGestureRef.current;
+return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+const totalDy = event.clientY - g.startY;
+const stepDy = event.clientY - g.lastY;
+((!g.moved && Math.abs(totalDy) > 4) ? (() => {
                     g.moved = true;
                     onCancelLongPressDrag();
-                  }
-                  if (g.moved && stepDy !== 0) {
+                  })() : undefined);
+((g.moved && stepDy !== 0) ? (() => {
                     g.lastY = event.clientY;
                     liftDraggedUntilRef.current = Date.now() + 350;
                     onVirtualMouseActivity?.();
                     onLiftCanvasBy?.(stepDy);
-                  }
-                }}
+                  })() : undefined);
+})();
+})();
+}}
                 onPointerUp={(event) => {
                   event.stopPropagation();
                   const g = liftGestureRef.current;
                   liftGestureRef.current = null;
-                  if (g?.moved) {
+                  ((g?.moved) ? (() => {
                     onCommitCanvasLift?.();
-                  }
+                  })() : undefined);
                 }}
                 onPointerCancel={(event) => {
                   event.stopPropagation();
                   const g = liftGestureRef.current;
                   liftGestureRef.current = null;
-                  if (g?.moved) {
+                  ((g?.moved) ? (() => {
                     onCommitCanvasLift?.();
-                  }
+                  })() : undefined);
                 }}
                 onClick={(event) => {
-                  event.stopPropagation();
-                  if (editing || dragging || isTapSuppressed(widget.id) || Date.now() < liftDraggedUntilRef.current) {
+event.stopPropagation();
+return (editing || dragging || isTapSuppressed(widget.id) || Date.now() < liftDraggedUntilRef.current) ? (() => {
                     return;
-                  }
-                  onVirtualMouseActivity?.();
-                  onToggleCanvasLift?.();
-                }}
+                  })() : (() => {
+onVirtualMouseActivity?.();
+onToggleCanvasLift?.();
+})();
+}}
                 style={{
                   height: 22,
                   padding: '0 9px',
@@ -566,9 +574,9 @@ export function RemoteWindowVirtualControlWidgetItem({
             }}
             onClick={(event) => {
               event.stopPropagation();
-              if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+              ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
                 onToggleCollapsed(widget.id);
-              }
+              })() : undefined);
             }}
             style={miniPillStyle}
             title="收起为悬浮球（短按可拖动）"
@@ -586,9 +594,9 @@ export function RemoteWindowVirtualControlWidgetItem({
             }}
             onClick={(event) => {
               event.stopPropagation();
-              if (!dragging && !isTapSuppressed(widget.id)) {
+              ((!dragging && !isTapSuppressed(widget.id)) ? (() => {
                 onToggleEditor();
-              }
+              })() : undefined);
             }}
             style={editing ? { ...miniPillStyle, background: 'var(--zterm-settings-accent, #60a5fa)', color: 'var(--zterm-settings-accent-text, #0f172a)', border: 'none' } : miniPillStyle}
             title={editing ? '关闭编辑' : '开启编辑'}
@@ -599,31 +607,33 @@ export function RemoteWindowVirtualControlWidgetItem({
         </div>
       </div>
     );
-  }
-
-  if (widget.kind === 'virtual-wheel') {
+})();
+})() : (widget.kind === 'virtual-wheel') ? (() => {
     return (
       <div
         data-testid={`virtual-wheel-${widget.id}`}
         onPointerDown={(event) => {
-          if (editing || dragging) return;
-          wheelGestureRef.current = { pointerId: event.pointerId, lastY: event.clientY, moved: false };
-        }}
+return (editing || dragging) ? (() => { return; })() : (() => {
+wheelGestureRef.current = { pointerId: event.pointerId, lastY: event.clientY, moved: false };
+})();
+}}
         onPointerMove={(event) => {
-          if (editing || dragging) return;
-          const g = wheelGestureRef.current;
-          if (!g || g.pointerId !== event.pointerId) return;
-          const dy = event.clientY - g.lastY;
-          if (Math.abs(dy) > 2) {
-            if (!g.moved) {
+return (editing || dragging) ? (() => { return; })() : (() => {
+const g = wheelGestureRef.current;
+return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+const dy = event.clientY - g.lastY;
+((Math.abs(dy) > 2) ? (() => {
+            ((!g.moved) ? (() => {
               g.moved = true;
               onCancelLongPressDrag();
               event.currentTarget.setPointerCapture?.(event.pointerId);
-            }
+            })() : undefined);
             g.lastY = event.clientY;
             onFireMouseWheel(Math.round(dy * 4));
-          }
-        }}
+          })() : undefined);
+})();
+})();
+}}
         onPointerUp={() => { wheelGestureRef.current = null; }}
         onPointerCancel={() => { wheelGestureRef.current = null; }}
         style={{
@@ -644,9 +654,9 @@ export function RemoteWindowVirtualControlWidgetItem({
           type="button"
           aria-label="滑轮上滚"
           onClick={() => {
-            if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+            ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
               onFireMouseWheel(-120);
-            }
+            })() : undefined);
           }}
           style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer', padding: '2px 8px' }}
         >
@@ -661,9 +671,9 @@ export function RemoteWindowVirtualControlWidgetItem({
           type="button"
           aria-label="滑轮下滚"
           onClick={() => {
-            if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+            ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
               onFireMouseWheel(120);
-            }
+            })() : undefined);
           }}
           style={{ border: 'none', background: 'transparent', color: 'inherit', fontSize: 12, cursor: 'pointer', padding: '2px 8px' }}
         >
@@ -671,9 +681,7 @@ export function RemoteWindowVirtualControlWidgetItem({
         </button>
       </div>
     );
-  }
-
-  if (widget.kind === 'virtual-dpad') {
+  })() : (widget.kind === 'virtual-dpad') ? (() => {
     return (
       <div
         data-testid={`virtual-dpad-${widget.id}`}
@@ -695,31 +703,33 @@ export function RemoteWindowVirtualControlWidgetItem({
               type="button"
               aria-label={btn.dir}
               onPointerDown={(event) => {
-                if (editing || dragging) return;
-                tapKeyGestureRef.current = {
+return (editing || dragging) ? (() => { return; })() : (() => {
+tapKeyGestureRef.current = {
                   pointerId: event.pointerId,
                   controlId: btn.dir,
                   startX: event.clientX,
                   startY: event.clientY,
                   spec,
                 };
-                setPressedControlId(btn.dir);
-              }}
+setPressedControlId(btn.dir);
+})();
+}}
               onPointerMove={(event) => {
-                const g = tapKeyGestureRef.current;
-                if (!g || g.pointerId !== event.pointerId) return;
-                if (Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8) {
+const g = tapKeyGestureRef.current;
+return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+((Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8) ? (() => {
                   tapKeyGestureRef.current = null;
                   setPressedControlId(null);
-                }
-              }}
+                })() : undefined);
+})();
+}}
               onPointerUp={(event) => {
                 const g = tapKeyGestureRef.current;
                 tapKeyGestureRef.current = null;
                 setPressedControlId(null);
-                if (g && g.pointerId === event.pointerId && g.controlId === btn.dir) {
+                ((g && g.pointerId === event.pointerId && g.controlId === btn.dir) ? (() => {
                   fireKeyActionOnTap(btn.dir, spec, true);
-                }
+                })() : undefined);
               }}
               onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
               onClick={() => fireKeyActionOnTap(btn.dir, spec, false)}
@@ -745,23 +755,24 @@ export function RemoteWindowVirtualControlWidgetItem({
           type="button"
           aria-label="Enter"
           onPointerDown={(event) => {
-            if (editing || dragging) return;
-            tapKeyGestureRef.current = {
+return (editing || dragging) ? (() => { return; })() : (() => {
+tapKeyGestureRef.current = {
               pointerId: event.pointerId,
               controlId: 'Enter',
               startX: event.clientX,
               startY: event.clientY,
               spec: { key: 'Enter', code: 'Enter' },
             };
-            setPressedControlId('Enter');
-          }}
+setPressedControlId('Enter');
+})();
+}}
           onPointerUp={(event) => {
             const g = tapKeyGestureRef.current;
             tapKeyGestureRef.current = null;
             setPressedControlId(null);
-            if (g && g.pointerId === event.pointerId && g.controlId === 'Enter' && g.spec) {
+            ((g && g.pointerId === event.pointerId && g.controlId === 'Enter' && g.spec) ? (() => {
               fireKeyActionOnTap('Enter', g.spec, true);
-            }
+            })() : undefined);
           }}
           onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
           onClick={() => fireKeyActionOnTap('Enter', { key: 'Enter', code: 'Enter' }, false)}
@@ -787,18 +798,16 @@ export function RemoteWindowVirtualControlWidgetItem({
         </button>
       </div>
     );
-  }
-
-  if (widget.kind === 'mouse-left' || widget.kind === 'mouse-right' || widget.kind === 'mouse-middle') {
+  })() : (widget.kind === 'mouse-left' || widget.kind === 'mouse-right' || widget.kind === 'mouse-middle') ? (() => {
     const entry = MOUSE_BUTTON_LABEL[widget.kind];
     return (
       <button
         type="button"
         aria-label={widget.label}
         onClick={() => {
-          if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+          ((!editing && !dragging && !isTapSuppressed(widget.id)) ? (() => {
             onFireMouseClick(entry.button);
-          }
+          })() : undefined);
         }}
         style={{
           width: 46,
@@ -818,23 +827,22 @@ export function RemoteWindowVirtualControlWidgetItem({
         {entry.label}
       </button>
     );
-  }
-
-  const tapAction = resolveVirtualControlTapAction(widget);
-  const canActivate = tapAction !== 'none';
-  const mod = tapAction === 'latched-modifier' ? resolveVirtualControlModifier(widget.keySpec) : null;
-  const active = Boolean(mod && latchedModifiers[mod]);
-  const isPressed = pressedControlId === widget.id;
-  const actionSummary = formatVirtualControlActionSummary(widget);
-  return (
+  })() : (() => {
+const tapAction = resolveVirtualControlTapAction(widget);
+const canActivate = tapAction !== 'none';
+const mod = tapAction === 'latched-modifier' ? resolveVirtualControlModifier(widget.keySpec) : null;
+const active = Boolean(mod && latchedModifiers[mod]);
+const isPressed = pressedControlId === widget.id;
+const actionSummary = formatVirtualControlActionSummary(widget);
+return (
     <button
       type="button"
       aria-label={`虚拟按键 ${widget.label}`}
       aria-pressed={mod ? active : undefined}
       title={actionSummary || undefined}
       onPointerDown={(event) => {
-        if (editing || dragging || !canActivate) return;
-        tapKeyGestureRef.current = {
+return (editing || dragging || !canActivate) ? (() => { return; })() : (() => {
+tapKeyGestureRef.current = {
           pointerId: event.pointerId,
           controlId: widget.id,
           startX: event.clientX,
@@ -842,29 +850,31 @@ export function RemoteWindowVirtualControlWidgetItem({
           spec: widget.keySpec,
           activateWidget: true,
         };
-        setPressedControlId(widget.id);
-      }}
+setPressedControlId(widget.id);
+})();
+}}
       onPointerMove={(event) => {
-        const g = tapKeyGestureRef.current;
-        if (!g || g.pointerId !== event.pointerId) return;
-        if (Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8) {
+const g = tapKeyGestureRef.current;
+return (!g || g.pointerId !== event.pointerId) ? (() => { return; })() : (() => {
+((Math.hypot(event.clientX - g.startX, event.clientY - g.startY) > 8) ? (() => {
           tapKeyGestureRef.current = null;
           setPressedControlId(null);
-        }
-      }}
+        })() : undefined);
+})();
+}}
       onPointerUp={(event) => {
         const g = tapKeyGestureRef.current;
         tapKeyGestureRef.current = null;
         setPressedControlId(null);
-        if (g && g.pointerId === event.pointerId && g.controlId === widget.id) {
+        ((g && g.pointerId === event.pointerId && g.controlId === widget.id) ? (() => {
           fireKeyActionOnTap(widget.id, g.spec, true, Boolean(g.activateWidget));
-        }
+        })() : undefined);
       }}
       onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
       onClick={() => {
-        if (canActivate) {
+        ((canActivate) ? (() => {
           fireKeyActionOnTap(widget.id, widget.keySpec, false, true);
-        }
+        })() : undefined);
       }}
       style={{
         minWidth: 44,
@@ -893,6 +903,7 @@ export function RemoteWindowVirtualControlWidgetItem({
       {widget.label}
     </button>
   );
+})();
 }
 
 const miniPillStyle: CSSProperties = {

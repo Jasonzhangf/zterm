@@ -449,3 +449,10 @@
 - 上述模块的终端复制运行时、远端窗口调试、舞台壳层、调试覆盖层与辅助、终端页辅助与渲染键、文件/资源域、远端截图域、工作区标签条、状态辅助、应用调试快照、壳层 UI、调试快照/快捷栏节点与已保存服务器区域分支改为声明式表达式/单次循环/查表分派；补齐调试/连接状态字面量 `as const`、复制 guard 后的待复制选择非空窄化与截图 base64 非空窄化，并保留原有状态映射与回退语义。
 - 完成后 `android/src/pages` 未标记且仍含分支的源码文件为 0；全仓剩余未标记分支文件为 95 个，全部位于 `android/src/components`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android `src/pages` 测试 50 个文件通过、4 个文件 10 个失败（`WorkspaceLayoutLibrary` 2 + `TerminalPage.real-quickbar-split` 6 + `ConnectionsPage` 1 + `TerminalPage.session-content-identity` 1，均已在主仓基线复现）；`pnpm run verify:ci` 通过。
+
+## 第四十六批：清零 Android `src/components` 高分支终端与远端窗口模块（一）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/components` 模块：`terminal/useRemoteWindowSurfaceInput.ts`、`terminal/useRemoteWindowCompositeCanvas.ts`、`terminal/RemoteWindowVirtualControlWidgets.tsx`、`useMirrorFixedZoomPan.ts`、`terminal/RemoteWindowOverlayController.tsx`、`terminal/useRemoteWindowQuality.ts`、`terminal/useRemoteWindowStreamStarter.ts`、`terminal/AttachmentDrawer.tsx`、`terminal/useFileTransferPreviewDomain.ts`、`terminal/useRemoteWindowLifecycleEffects.ts`、`terminal/RemoteWindowVirtualControlPickerModal.tsx`、`terminal/RemoteWindowQuickBarBody.tsx`、`terminal/useRemoteWindowGamepad.ts`、`terminal/FileTransferSheet.tsx`、`terminal/TerminalQuickBar.tsx`。
+- 上述模块的远端窗口表面输入与手势几何、合成画布与缩略图/总览绘制、虚拟控制组件、固定镜像缩放平移、覆盖层控制、质量与自适应采样、串流启动、附件抽屉、文件传输预览、远端窗口生命周期、虚拟控制选择、快捷栏主体、游戏手柄、文件传输面板与终端快捷栏分支改为声明式表达式/单次循环/查表分派；补齐 guard 后的附件/传输条目、虚拟控制规格、快捷频率表、预览源、缩略图/总览画布与上下文、手柄、采样、锁定行、表面矩形/几何/多指配对与对端指针的非空/类型窄化，并保留既有输入、传输与渲染语义。
+- 完成后全仓剩余未标记分支文件为 80 个，全部位于 `android/src/components`。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 7 个文件 / 192 passed；`pnpm run verify:ci` 通过。

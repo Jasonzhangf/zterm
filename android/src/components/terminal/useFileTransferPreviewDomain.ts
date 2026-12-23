@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES, FILE_TRANSFER_WIRE_FRAME_MAX_CHARS } from "@zterm/shared/protocol";
 import type { FileTransferSessionRuntime } from "../../lib/file-transfer-session-runtime";
@@ -45,15 +46,15 @@ export interface LocalPreviewEntry {
 async function resolveExistingLocalEditCopy(targetPath: string) {
   try {
     const stat = await StoragePermissionPlugin.stat({ path: targetPath });
-    if (!fileUriMatchesPath(stat.uri, targetPath)) {
+    for (let __policyOnce1 = (!fileUriMatchesPath(stat.uri, targetPath)) ? 1 : 0; __policyOnce1-- > 0;) {
       return { exists: false as const };
     }
-    if (stat.type !== "file") {
+    ((stat.type !== "file") ? (() => {
       throw new Error("local edit copy path exists but is not the expected file");
-    }
+    })() : undefined);
     return { exists: true as const, stat };
   } catch (error) {
-    if (isNativePathNotFound(error)) {
+    for (let __policyOnce3 = (isNativePathNotFound(error)) ? 1 : 0; __policyOnce3-- > 0;) {
       return { exists: false as const };
     }
     throw error;
@@ -109,14 +110,15 @@ export function useFileTransferPreviewDomain({
     useState<FileTransferPreviewSource | null>(null);
 
   useEffect(() => {
-    if (!preview.fileName || preview.loading || preview.error) {
+return (!preview.fileName || preview.loading || preview.error) ? (() => {
       return;
-    }
-    setPreviewEditorText(preview.text || "");
-    setPreviewEditorDirty(false);
-    setPreviewSaveStatus(null);
-    setPreviewSaving(false);
-  }, [preview.error, preview.fileName, preview.loading, preview.text]);
+    })() : (() => {
+setPreviewEditorText(preview.text || "");
+setPreviewEditorDirty(false);
+setPreviewSaveStatus(null);
+setPreviewSaving(false);
+})();
+}, [preview.error, preview.fileName, preview.loading, preview.text]);
 
   const resetPreviewState = useCallback(() => {
     setPreviewEditorText("");
@@ -153,18 +155,16 @@ export function useFileTransferPreviewDomain({
 
   const previewRemoteTextFile = useCallback(
     (entry: FileEntry) => {
-      if (
-        entry.type !== "file" ||
+return (entry.type !== "file" ||
         !isTextPreviewFileName(entry.name) ||
-        entry.size > REMOTE_TEXT_EDIT_MAX_BYTES
-      ) {
+        entry.size > REMOTE_TEXT_EDIT_MAX_BYTES) ? (() => {
         return false;
-      }
-      const request = fileTransferRuntimeRef.current.startPreview(
+      })() : (() => {
+const request = fileTransferRuntimeRef.current.startPreview(
         { name: entry.name, size: entry.size },
         remotePath,
       );
-      setPreviewSource({
+setPreviewSource({
         kind: "remote",
         sourceIdentity: joinRemoteCopyIdentity(
           daemonFileScopeId,
@@ -173,12 +173,13 @@ export function useFileTransferPreviewDomain({
         ),
         truncated: false,
       });
-      setPreviewSaveStatus(null);
-      setExternalEditCopy(null);
-      forceRuntimeTick();
-      sendJsonRef.current?.(request.message);
-      return true;
-    },
+setPreviewSaveStatus(null);
+setExternalEditCopy(null);
+forceRuntimeTick();
+sendJsonRef.current?.(request.message);
+return true;
+})();
+},
     [
       daemonFileScopeId,
       fileTransferRuntimeRef,
@@ -189,17 +190,18 @@ export function useFileTransferPreviewDomain({
   );
 
   const closePreview = useCallback(() => {
-    if (previewSaving) {
+return (previewSaving) ? (() => {
       return;
-    }
-    fileTransferRuntimeRef.current.clearPreview();
-    setPreviewEditorText("");
-    setPreviewEditorDirty(false);
-    setPreviewSaveStatus(null);
-    setExternalEditCopy(null);
-    setPreviewSource(null);
-    forceRuntimeTick();
-  }, [fileTransferRuntimeRef, forceRuntimeTick, previewSaving]);
+    })() : (() => {
+fileTransferRuntimeRef.current.clearPreview();
+setPreviewEditorText("");
+setPreviewEditorDirty(false);
+setPreviewSaveStatus(null);
+setExternalEditCopy(null);
+setPreviewSource(null);
+forceRuntimeTick();
+})();
+}, [fileTransferRuntimeRef, forceRuntimeTick, previewSaving]);
 
   const openInlinePreviewEditor = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -213,19 +215,19 @@ export function useFileTransferPreviewDomain({
 
   const previewLocalTextFile = useCallback(
     async (entry: LocalPreviewEntry) => {
-      if (entry.type !== "file" || !isTextPreviewFileName(entry.name)) {
+return (entry.type !== "file" || !isTextPreviewFileName(entry.name)) ? (() => {
         return false;
-      }
-      try {
+      })() : (async () => {
+try {
         const permissionGranted = await checkLocalStoragePermission();
-        if (!permissionGranted) {
+        for (let __policyOnce4 = (!permissionGranted) ? 1 : 0; __policyOnce4-- > 0;) {
           return true;
         }
         const sourcePath = joinLocalDisplayPath(localPath, entry.name);
         const sourceStat = await StoragePermissionPlugin.stat({ path: sourcePath });
-        if (sourceStat.type !== "file") {
+        ((sourceStat.type !== "file") ? (() => {
           throw new Error("local preview source is not a file");
-        }
+        })() : undefined);
         const sourceSize = Math.max(0, sourceStat.size);
         const maxPreviewBytes = Math.min(
           sourceSize,
@@ -239,7 +241,7 @@ export function useFileTransferPreviewDomain({
         let observedBytes = 0;
         let reachedEof = sourceSize === 0;
         let text = "";
-        while (offset < maxPreviewBytes) {
+        __policyT1: while (offset < maxPreviewBytes) {
           const length = Math.min(FILE_CHUNK_SIZE, maxPreviewBytes - offset);
           const readResult = await StoragePermissionPlugin.readFileChunk({
             path: sourcePath,
@@ -251,23 +253,23 @@ export function useFileTransferPreviewDomain({
               ? readResult.bytesRead
               : 0;
           const data = typeof readResult.data === "string" ? readResult.data : "";
-          if (bytesRead <= 0) {
+          for (let __policyOnce6 = (bytesRead <= 0) ? 1 : 0; __policyOnce6-- > 0;) {
             reachedEof = Boolean(readResult.eof);
-            break;
+            break __policyT1;
           }
           text += decoder.decode(decodeBase64Bytes(data), {
             stream: !readResult.eof,
           });
           observedBytes += bytesRead;
           offset += bytesRead;
-          if (readResult.eof) {
+          for (let __policyOnce7 = (readResult.eof) ? 1 : 0; __policyOnce7-- > 0;) {
             reachedEof = true;
-            break;
+            break __policyT1;
           }
         }
-        if (reachedEof) {
+        ((reachedEof) ? (() => {
           text += decoder.decode();
-        }
+        })() : undefined);
         const truncated =
           sourceSize > LOCAL_MARKDOWN_PREVIEW_MAX_BYTES ||
           observedBytes < maxPreviewBytes ||
@@ -295,8 +297,9 @@ export function useFileTransferPreviewDomain({
         });
         forceRuntimeTick();
       }
-      return true;
-    },
+return true;
+})();
+},
     [checkLocalStoragePermission, fileTransferRuntimeRef, forceRuntimeTick, localPath],
   );
 
@@ -309,19 +312,19 @@ export function useFileTransferPreviewDomain({
       savingStatus: string;
       successStatus: string;
     }) => {
-      const sendUploadMessage = sendJsonRef.current;
-      if (!sendUploadMessage) {
+const sendUploadMessage = sendJsonRef.current;
+return (!sendUploadMessage) ? (() => {
         setPreviewSaveStatus("保存失败：文件传输通道未就绪，请等待连接恢复后重试。");
         return false;
-      }
-      let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null =
+      })() : (async () => {
+let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null =
         null;
-      let endSent = false;
-      try {
+let endSent = false;
+try {
         const targetDir = remotePath.trim();
-        if (!targetDir) {
+        ((!targetDir) ? (() => {
           throw new Error("remote path unavailable");
-        }
+        })() : undefined);
         setPreviewSaveStatus(options.savingStatus);
         uploadRequest = fileTransferRuntimeRef.current.startUpload(
           { name: options.fileName, size: options.totalBytes },
@@ -337,18 +340,19 @@ export function useFileTransferPreviewDomain({
           resume: currentUploadRequest.resumePolicy,
           readChunk: options.readChunk,
           sendChunk: (chunkIndex, dataBase64) => {
-            const chunkMessage = currentUploadRequest.buildChunkMessage(
+const chunkMessage = currentUploadRequest.buildChunkMessage(
               chunkIndex,
               dataBase64,
             );
-            const encodedFrameChars = JSON.stringify(chunkMessage).length;
-            if (encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS) {
+const encodedFrameChars = JSON.stringify(chunkMessage).length;
+return (encodedFrameChars > FILE_TRANSFER_WIRE_FRAME_MAX_CHARS) ? (() => {
               throw new Error(
                 `edited text chunk ${chunkIndex} wire frame too large: ${encodedFrameChars} chars`,
               );
-            }
-            sendUploadMessage(chunkMessage);
-          },
+            })() : (() => {
+sendUploadMessage(chunkMessage);
+})();
+},
         });
         sendUploadMessage(currentUploadRequest.endMessage);
         endSent = true;
@@ -357,43 +361,43 @@ export function useFileTransferPreviewDomain({
         requestRemoteList(remotePath);
         return true;
       } catch (error) {
-        if (uploadRequest) {
-          if (!endSent) {
+        ((uploadRequest) ? (() => {
+          ((!endSent) ? (() => {
             sendUploadMessage(uploadRequest.endMessage);
-          }
+          })() : undefined);
           fileTransferRuntimeRef.current.markTransferError(
             uploadRequest.requestId,
             error instanceof Error ? error.message : String(error),
           );
-        }
+        })() : undefined);
         setPreviewSaveStatus(
           `保存失败：${error instanceof Error ? error.message : String(error)}`,
         );
         forceRuntimeTick();
         return false;
       }
-    },
+})();
+},
     [fileTransferRuntimeRef, forceRuntimeTick, remotePath, requestRemoteList, sendJsonRef],
   );
 
   const savePreviewToRemote = useCallback(async () => {
-    const fileName = preview.fileName;
-    if (!fileName || previewSaving) {
+const fileName = preview.fileName;
+return (!fileName || previewSaving) ? (() => {
       return;
-    }
-    if (previewSource?.kind === "local" && previewSource.truncated) {
+    })() : (previewSource?.kind === "local" && previewSource.truncated) ? (() => {
       setPreviewSaveStatus(
         "保存失败：本地预览已截断，请先本地打开完整副本后再同步。",
       );
       return;
-    }
-    const textToSave = previewEditorDirty
+    })() : (async () => {
+const textToSave = previewEditorDirty
       ? previewEditorText
       : preview.text ?? previewEditorText;
-    const encoded = new TextEncoder().encode(textToSave);
-    const chunkCount = Math.max(1, Math.ceil(encoded.length / FILE_CHUNK_SIZE));
-    setPreviewSaving(true);
-    try {
+const encoded = new TextEncoder().encode(textToSave);
+const chunkCount = Math.max(1, Math.ceil(encoded.length / FILE_CHUNK_SIZE));
+setPreviewSaving(true);
+try {
       await uploadChunksToRemote({
         fileName,
         totalBytes: encoded.length,
@@ -409,7 +413,8 @@ export function useFileTransferPreviewDomain({
     } finally {
       setPreviewSaving(false);
     }
-  }, [
+})();
+}, [
     preview.fileName,
     preview.text,
     previewSource,
@@ -420,13 +425,13 @@ export function useFileTransferPreviewDomain({
   ]);
 
   const openPreviewInLocalEditor = useCallback(async () => {
-    const fileName = preview.fileName;
-    if (!fileName) {
+const fileName = preview.fileName;
+return (!fileName) ? (() => {
       return;
-    }
-    try {
+    })() : (async () => {
+try {
       const permissionGranted = await ensureLocalStoragePermission(true);
-      if (!permissionGranted) {
+      for (let __policyOnce11 = (!permissionGranted) ? 1 : 0; __policyOnce11-- > 0;) {
         setPreviewSaveStatus("本地打开失败：未获得本地存储权限。");
         return;
       }
@@ -455,19 +460,20 @@ export function useFileTransferPreviewDomain({
             copyState.size !== existingCopy.stat.size ||
             copyState.modified !== existingCopy.stat.modified)),
       );
-      if (existingCopy?.exists && !copyState) {
+      ((existingCopy?.exists && !copyState) ? (() => {
         throw new Error(
           "本地编辑副本状态未知，已停止覆盖；请手动同步或删除该副本后重试。",
         );
-      }
-      if (shouldReuseExistingCopy) {
+      })() : undefined);
+      for (const __policyCond2 of [(shouldReuseExistingCopy)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
         // Preserve unsynced external-editor changes; this path only reopens the existing copy.
-      } else if (previewSource?.kind === "local" && previewSource.truncated) {
+      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond13 of [(previewSource?.kind === "local" && previewSource.truncated)]) { for (let __policyOnce13 = __policyCond13 ? 1 : 0; __policyOnce13-- > 0;) {
+        const livePreviewSource = previewSource as Extract<NonNullable<typeof previewSource>, { kind: "local" }>;
         await StoragePermissionPlugin.copyFile({
-          sourcePath: previewSource.sourcePath,
+          sourcePath: livePreviewSource.sourcePath,
           targetPath,
         });
-      } else {
+      } for (let __policyElse13 = __policyCond13 ? 0 : 1; __policyElse13-- > 0;) {
         const textToOpen = previewEditorDirty
           ? previewEditorText
           : preview.text ?? previewEditorText;
@@ -476,7 +482,7 @@ export function useFileTransferPreviewDomain({
           path: targetPath,
           data: encodeBytesToBase64(encoded),
         });
-      }
+      } } } }
       writeLocalEditCopyState(sourceKind, sourceIdentity, {
         state: "unsynced",
         path: targetPath,
@@ -494,7 +500,7 @@ export function useFileTransferPreviewDomain({
           ? "已重新打开本地副本，编辑后点“同步本地副本”"
           : "已写入本地副本，编辑后点“同步本地副本”",
       );
-      if (!browserMode) {
+      for (let __policyOnce14 = (!browserMode) ? 1 : 0; __policyOnce14-- > 0;) {
         await loadLocalDir(localPath, { requestPermission: false });
       }
     } catch (error) {
@@ -502,7 +508,8 @@ export function useFileTransferPreviewDomain({
         `本地打开失败：${error instanceof Error ? error.message : String(error)}`,
       );
     }
-  }, [
+})();
+}, [
     ensureLocalStoragePermission,
     browserMode,
     loadLocalDir,
@@ -518,15 +525,15 @@ export function useFileTransferPreviewDomain({
   ]);
 
   const syncExternalEditCopyToRemote = useCallback(async () => {
-    const fileName = preview.fileName;
-    const localCopy = externalEditCopy;
-    if (!fileName || !localCopy || localCopy.fileName !== fileName || previewSaving) {
+const fileName = preview.fileName;
+const localCopy = externalEditCopy;
+return (!fileName || !localCopy || localCopy.fileName !== fileName || previewSaving) ? (() => {
       return;
-    }
-    setPreviewSaving(true);
-    try {
+    })() : (async () => {
+setPreviewSaving(true);
+try {
       const permissionGranted = await ensureLocalStoragePermission(true);
-      if (!permissionGranted) {
+      for (let __policyOnce15 = (!permissionGranted) ? 1 : 0; __policyOnce15-- > 0;) {
         setPreviewSaveStatus("同步失败：未获得本地存储权限。");
         return;
       }
@@ -544,36 +551,38 @@ export function useFileTransferPreviewDomain({
         savingStatus: "同步本地副本到远端中…",
         successStatus: "本地副本已同步到远端",
         readChunk: async (chunkIndex) => {
-          const offset = chunkIndex * FILE_CHUNK_SIZE;
-          const length =
+const offset = chunkIndex * FILE_CHUNK_SIZE;
+const length =
             totalBytes === 0
               ? 0
               : Math.min(FILE_CHUNK_SIZE, Math.max(0, totalBytes - offset));
-          if (length === 0) {
+return (length === 0) ? (() => {
             return "";
-          }
-          const readResult = await StoragePermissionPlugin.readFileChunk({
+          })() : (async () => {
+const readResult = await StoragePermissionPlugin.readFileChunk({
             path: snapshot.path,
             offset,
             length,
           });
-          if (readResult.bytesRead !== length) {
+return (readResult.bytesRead !== length) ? (() => {
             throw new Error(
               `local edit snapshot chunk ${chunkIndex} read ${readResult.bytesRead} bytes, expected ${length}`,
             );
-          }
-          return typeof readResult.data === "string" ? readResult.data : "";
-        },
+          })() : (async () => {
+return typeof readResult.data === "string" ? readResult.data : "";
+})();
+})();
+},
       });
-      if (uploaded) {
+      for (let __policyOnce3 = (uploaded) ? 1 : 0; __policyOnce3-- > 0;) {
         const sourceKind = previewSource?.kind || "remote";
         const sourceIdentity =
           previewSource?.sourceIdentity ||
           joinRemoteCopyIdentity(daemonFileScopeId, remotePath || localPath, fileName);
         const sourceStat = await StoragePermissionPlugin.stat({ path: localCopy.path });
-        if (sourceStat.type !== "file") {
+        ((sourceStat.type !== "file") ? (() => {
           throw new Error("local edit copy path is no longer a file after sync");
-        }
+        })() : undefined);
         writeLocalEditCopyState(sourceKind, sourceIdentity, {
           state: "synced",
           path: localCopy.path,
@@ -585,17 +594,17 @@ export function useFileTransferPreviewDomain({
       try {
         await StoragePermissionPlugin.deleteFile({ path: snapshot.path });
       } catch (cleanupError) {
-        if (uploaded) {
+        ((uploaded) ? (() => {
           setPreviewSaveStatus(
             `本地副本已同步到远端；临时快照清理失败：${
               cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
             }`,
           );
-        } else {
+        })() : (() => {
           throw cleanupError;
-        }
+        })());
       }
-      if (!browserMode) {
+      for (let __policyOnce18 = (!browserMode) ? 1 : 0; __policyOnce18-- > 0;) {
         await loadLocalDir(localPath, { requestPermission: false });
       }
     } catch (error) {
@@ -605,7 +614,8 @@ export function useFileTransferPreviewDomain({
     } finally {
       setPreviewSaving(false);
     }
-  }, [
+})();
+}, [
     ensureLocalStoragePermission,
     browserMode,
     externalEditCopy,

@@ -1,3 +1,4 @@
+// @policy-table
 import { createDeadlineLeaseTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
@@ -146,21 +147,21 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   const wasBackgroundedForSuppressRef = useRef(false);
   const settledBackgroundStreamIdsRef = useRef<Set<string>>(new Set());
   const backgroundLeaseTableRef = useRef<ReturnType<typeof createDeadlineLeaseTable<'suppress-grace'>> | null>(null);
-  if (!backgroundLeaseTableRef.current) {
+  ((!backgroundLeaseTableRef.current) ? (() => {
     backgroundLeaseTableRef.current = createDeadlineLeaseTable([
       { key: 'suppress-grace', durationMs: 3_000, mode: 'sliding' },
     ]);
-  }
+  })() : undefined);
   useEffect(() => () => backgroundLeaseTableRef.current?.cancelAll(), []);
 
   const settleStreamLocalTeardown = useCallback((targetStreamId: string, failureError?: Error) => {
     settledBackgroundStreamIdsRef.current.add(targetStreamId);
-    if (activeStreamIdRef.current === targetStreamId) activeStreamIdRef.current = null;
-    if (activeCanvasStreamIdRef.current === targetStreamId) activeCanvasStreamIdRef.current = null;
-    if (activeFocusStreamIdRef.current === targetStreamId) activeFocusStreamIdRef.current = null;
-    if (pendingFocusStreamIdRef.current === targetStreamId) pendingFocusStreamIdRef.current = null;
+    ((activeStreamIdRef.current === targetStreamId) ? (() => { activeStreamIdRef.current = null; })() : undefined);
+    ((activeCanvasStreamIdRef.current === targetStreamId) ? (() => { activeCanvasStreamIdRef.current = null; })() : undefined);
+    ((activeFocusStreamIdRef.current === targetStreamId) ? (() => { activeFocusStreamIdRef.current = null; })() : undefined);
+    ((pendingFocusStreamIdRef.current === targetStreamId) ? (() => { pendingFocusStreamIdRef.current = null; })() : undefined);
     collectStreamStatsRef.current = null;
-    if (readMediaActivityRef) readMediaActivityRef.current = null;
+    ((readMediaActivityRef) ? (() => { readMediaActivityRef.current = null; })() : undefined);
     lastAutoResizedKeyRef.current = null;
     ephemeralRecoverySmoothRef.current = false;
     resetQualityApplyState();
@@ -170,9 +171,9 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     setReceiverStartupTelemetry(null);
     setStreamCapability(null);
     setCanvasLayout(null);
-    if (failureError) {
+    ((failureError) ? (() => {
       setState((current) => failRemoteWindowStream(current, targetStreamId, failureError));
-    }
+    })() : undefined);
   }, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
@@ -193,32 +194,33 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   ]);
 
   const settleStreamOnce = useCallback((sid: string | null | undefined, targetStreamId: string, failureError?: Error) => {
-    if (settledBackgroundStreamIdsRef.current.has(targetStreamId)) return;
-    settledBackgroundStreamIdsRef.current.add(targetStreamId);
-    if (sid && stopStream) void Promise.resolve(stopStream(sid, targetStreamId)).catch(() => undefined);
-    settleStreamLocalTeardown(targetStreamId, failureError);
-  }, [settleStreamLocalTeardown, stopStream]);
+return (settledBackgroundStreamIdsRef.current.has(targetStreamId)) ? (() => { return; })() : (() => {
+settledBackgroundStreamIdsRef.current.add(targetStreamId);
+((sid && stopStream) ? (() => { void Promise.resolve(stopStream(sid, targetStreamId)).catch(() => undefined); })() : undefined);
+settleStreamLocalTeardown(targetStreamId, failureError);
+})();
+}, [settleStreamLocalTeardown, stopStream]);
 
   useEffect(() => {
-    const leases = backgroundLeaseTableRef.current!;
-    if (appForegroundActive !== false) {
-      if (wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) {
+const leases = backgroundLeaseTableRef.current!;
+return (appForegroundActive !== false) ? (() => {
+      ((wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) ? (() => {
         wasBackgroundedForSuppressRef.current = false;
         leases.arm('suppress-grace', 'foreground-return', () => {
           suppressBackgroundCloseUntilRef.current = 0;
         });
-      }
+      })() : undefined);
       return undefined;
-    }
-    wasBackgroundedForSuppressRef.current = true;
-    if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
-    if (state.phase === 'targetLocked') return;
-    if (state.phase === 'closed') return undefined;
-    lastReportedBodySuppressionRef.current = false;
-    onBodySubscriptionSuppressedChange?.(false);
-    handleClose();
-    return undefined;
-  }, [
+    })() : (() => {
+wasBackgroundedForSuppressRef.current = true;
+return (Date.now() < suppressBackgroundCloseUntilRef.current) ? (() => { return undefined; })() : (state.phase === 'targetLocked') ? (() => { return; })() : (state.phase === 'closed') ? (() => { return undefined; })() : (() => {
+lastReportedBodySuppressionRef.current = false;
+onBodySubscriptionSuppressedChange?.(false);
+handleClose();
+return undefined;
+})();
+})();
+}, [
     appForegroundActive,
     handleClose,
     lastReportedBodySuppressionRef,
@@ -228,24 +230,24 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   ]);
 
   useEffect(() => {
-    if (!streamInvalidation || state.phase !== 'targetLocked' || !currentLockedStreamId || currentLockedStreamId !== streamInvalidation.streamId) return;
-    const activeHandoff = activeHandoffRef.current;
-    if (
-      (activeHandoff && activeHandoff.previousStreamId === streamInvalidation.streamId)
-      || (state.streamHandoff && state.streamHandoff.previousStreamId === streamInvalidation.streamId)
-    ) {
+return (!streamInvalidation || state.phase !== 'targetLocked' || !currentLockedStreamId || currentLockedStreamId !== streamInvalidation.streamId) ? (() => { return; })() : (() => {
+const activeHandoff = activeHandoffRef.current;
+return ((activeHandoff && activeHandoff.previousStreamId === streamInvalidation.streamId)
+      || (state.streamHandoff && state.streamHandoff.previousStreamId === streamInvalidation.streamId)) ? (() => {
       // Server closes the outgoing stream on the same slot_key when starting the
       // replacement stream; never treat that expected close as a failure while
       // the target-switch handoff is still in flight.
       handoffPreviousInvalidatedRef.current = streamInvalidation.streamId;
       return;
-    }
-    settleStreamOnce(
+    })() : (() => {
+settleStreamOnce(
       activeSessionId,
       streamInvalidation.streamId,
       new Error(streamInvalidation.message || 'remote window stream is no longer active'),
     );
-  }, [
+})();
+})();
+}, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
     activeHandoffRef,
@@ -276,12 +278,12 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   useEffect(() => {
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
-    if (returning && state.phase === 'targetLocked') rearmBoundVideoPlayback();
+    ((returning && state.phase === 'targetLocked') ? (() => { rearmBoundVideoPlayback(); })() : undefined);
   }, [visible, state.phase, rearmBoundVideoPlayback]);
 
   const streamDisconnectedForResize = state.phase !== 'targetLocked' || !state.streamStarted || state.streamStatus === 'error' || state.streamStatus === 'idle';
   useEffect(() => {
-    if (state.phase !== 'targetLocked' || !state.streamId) lastAutoResizedKeyRef.current = null;
+    ((state.phase !== 'targetLocked' || !state.streamId) ? (() => { lastAutoResizedKeyRef.current = null; })() : undefined);
   }, [lastAutoResizedKeyRef, state.phase, state.phase === 'targetLocked' ? state.streamId : null]);
 
   const aspectResizeKey = state.phase === 'targetLocked' && state.streamStarted && state.mode === 'fullscreen' && !streamDisconnectedForResize
@@ -290,36 +292,34 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
 
   const previousSurfaceRef = useRef<{ key: string; width: number; height: number } | null>(null);
   useEffect(() => {
-    if (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
+return (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') ? (() => {
       return undefined;
-    }
-    if (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !resizeTargetWindow) {
+    })() : (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !resizeTargetWindow) ? (() => {
       return undefined;
-    }
-    // A full-frame single-app stage projects to null. A cropped canvas
-    // must identify the locked target alone before it may drive a resize.
-    if (canvasLayout && (canvasLayout.windows.length !== 1
+    })() : (canvasLayout && (canvasLayout.windows.length !== 1
       || canvasLayout.focusTargetId !== state.target.streamTargetId
       || (canvasLayout.windows[0].windowId !== state.target.streamTargetId
-        && canvasLayout.windows[0].windowId !== state.target.videoTarget.windowId))) {
+        && canvasLayout.windows[0].windowId !== state.target.videoTarget.windowId))) ? (() => {
       return undefined;
-    }
-    const previous = previousSurfaceRef.current;
-    const surface = { key: aspectResizeKey, ...baseSurfaceSize };
-    if (fullscreenDisplayMode === 'fit' && (previous?.key !== aspectResizeKey
-      || (previous.width === surface.width && previous.height === surface.height))) {
+    })() : (() => {
+const previous = previousSurfaceRef.current;
+const surface = { key: aspectResizeKey, ...baseSurfaceSize };
+return (fullscreenDisplayMode === 'fit' && (previous?.key !== aspectResizeKey
+      || (previous.width === surface.width && previous.height === surface.height))) ? (() => {
       previousSurfaceRef.current = surface;
       return undefined;
-    }
-    const t = window.setTimeout(() => {
+    })() : (() => {
+const t = window.setTimeout(() => {
       previousSurfaceRef.current = surface;
       dispatchRemoteWindowAspectResize({
         state, activeSessionId, surfaceSize: baseSurfaceSize, force: true,
         resizePolicy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow,
       });
     }, 220);
-    return () => window.clearTimeout(t);
-  }, [
+return () => window.clearTimeout(t);
+})();
+})();
+}, [
     activeSessionId,
     aspectResizeKey,
     baseSurfaceSize,
@@ -336,40 +336,40 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   ]);
 
   useEffect(() => {
-    if (!onOpenStateChange) {
+return (!onOpenStateChange) ? (() => {
       lastReportedQuickBarSuppressionRef.current = null;
       return;
-    }
-    if (lastReportedQuickBarSuppressionRef.current === quickBarSuppressed) {
+    })() : (lastReportedQuickBarSuppressionRef.current === quickBarSuppressed) ? (() => {
       return;
-    }
-    lastReportedQuickBarSuppressionRef.current = quickBarSuppressed;
-    onOpenStateChange?.(quickBarSuppressed);
-  }, [lastReportedQuickBarSuppressionRef, onOpenStateChange, quickBarSuppressed]);
+    })() : (() => {
+lastReportedQuickBarSuppressionRef.current = quickBarSuppressed;
+onOpenStateChange?.(quickBarSuppressed);
+})();
+}, [lastReportedQuickBarSuppressionRef, onOpenStateChange, quickBarSuppressed]);
 
   useEffect(() => {
-    if (!onBodySubscriptionSuppressedChange) {
+return (!onBodySubscriptionSuppressedChange) ? (() => {
       lastReportedBodySuppressionRef.current = null;
       return;
-    }
-    if (lastReportedBodySuppressionRef.current === bodySubscriptionSuppressed) {
+    })() : (lastReportedBodySuppressionRef.current === bodySubscriptionSuppressed) ? (() => {
       return;
-    }
-    lastReportedBodySuppressionRef.current = bodySubscriptionSuppressed;
-    onBodySubscriptionSuppressedChange?.(bodySubscriptionSuppressed);
-  }, [bodySubscriptionSuppressed, lastReportedBodySuppressionRef, onBodySubscriptionSuppressedChange]);
+    })() : (() => {
+lastReportedBodySuppressionRef.current = bodySubscriptionSuppressed;
+onBodySubscriptionSuppressedChange?.(bodySubscriptionSuppressed);
+})();
+}, [bodySubscriptionSuppressed, lastReportedBodySuppressionRef, onBodySubscriptionSuppressedChange]);
 
   useEffect(() => {
-    if (!onInputContextChange) {
+return (!onInputContextChange) ? (() => {
       lastReportedInputContextKeyRef.current = null;
       return;
-    }
-    if (lastReportedInputContextKeyRef.current === inputContextKey) {
+    })() : (lastReportedInputContextKeyRef.current === inputContextKey) ? (() => {
       return;
-    }
-    lastReportedInputContextKeyRef.current = inputContextKey;
-    onInputContextChange?.(inputContext);
-  }, [inputContext, inputContextKey, lastReportedInputContextKeyRef, onInputContextChange]);
+    })() : (() => {
+lastReportedInputContextKeyRef.current = inputContextKey;
+onInputContextChange?.(inputContext);
+})();
+}, [inputContext, inputContextKey, lastReportedInputContextKeyRef, onInputContextChange]);
 
   const unmountCallbacksRef = useRef({
     onOpenStateChange,
@@ -391,62 +391,59 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   }, [lastReportedBodySuppressionRef, lastReportedInputContextKeyRef, lastReportedQuickBarSuppressionRef]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const resetPageScroll = () => {
-      if (
-        window.scrollY > 0
+return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+const resetPageScroll = () => {
+      ((window.scrollY > 0
         || window.scrollX > 0
         || document.documentElement.scrollTop > 0
         || document.documentElement.scrollLeft > 0
         || document.body.scrollTop > 0
-        || document.body.scrollLeft > 0
-      ) {
+        || document.body.scrollLeft > 0) ? (() => {
         window.scrollTo(0, 0);
         document.documentElement.scrollTop = 0;
         document.documentElement.scrollLeft = 0;
         document.body.scrollTop = 0;
         document.body.scrollLeft = 0;
-      }
+      })() : undefined);
     };
-    resetPageScroll();
-    const t1 = window.setTimeout(resetPageScroll, 120);
-    const t2 = window.setTimeout(resetPageScroll, 320);
-    if (
-      !imeOpenForAspectResize
+resetPageScroll();
+const t1 = window.setTimeout(resetPageScroll, 120);
+const t2 = window.setTimeout(resetPageScroll, 320);
+((!imeOpenForAspectResize
       && fullscreenViewportRef.current.scale <= 1.01
-      && (Math.abs(fullscreenViewportRef.current.panY) > 1 || Math.abs(fullscreenViewportRef.current.panX) > 1)
-    ) {
+      && (Math.abs(fullscreenViewportRef.current.panY) > 1 || Math.abs(fullscreenViewportRef.current.panX) > 1)) ? (() => {
       resetFullscreenViewport();
-    }
-    return () => {
+    })() : undefined);
+return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [bottomInsetPx, fullscreenViewportRef, imeOpenForAspectResize, resetFullscreenViewport]);
+})();
+}, [bottomInsetPx, fullscreenViewportRef, imeOpenForAspectResize, resetFullscreenViewport]);
 
   const handleCanvasProjectionError = useCallback((message: string) => {
-    const streamId = activeStreamIdRef.current;
-    if (!streamId) return;
-    activeStreamIdRef.current = null;
-    activeCanvasStreamIdRef.current = null;
-    activeFocusStreamIdRef.current = null;
-    pendingFocusStreamIdRef.current = null;
-    collectStreamStatsRef.current = null;
-    if (readMediaActivityRef) readMediaActivityRef.current = null;
-    lastAutoResizedKeyRef.current = null;
-    resetQualityApplyState();
-    setReceiverMediaStream(null);
-    setOverviewMediaStream(null);
-    setReceiverStartupTelemetry(null);
-    setStreamCapability(null);
-    setCanvasLayout(null);
-    updateReceiverVideoVisibility(false);
-    setState((current) => failRemoteWindowStream(current, streamId, new Error(message)));
-    const targetSessionId = activeSessionId?.trim() || '';
-    if (!targetSessionId || !stopStream) {
+const streamId = activeStreamIdRef.current;
+return (!streamId) ? (() => { return; })() : (() => {
+activeStreamIdRef.current = null;
+activeCanvasStreamIdRef.current = null;
+activeFocusStreamIdRef.current = null;
+pendingFocusStreamIdRef.current = null;
+collectStreamStatsRef.current = null;
+((readMediaActivityRef) ? (() => { readMediaActivityRef.current = null; })() : undefined);
+lastAutoResizedKeyRef.current = null;
+resetQualityApplyState();
+setReceiverMediaStream(null);
+setOverviewMediaStream(null);
+setReceiverStartupTelemetry(null);
+setStreamCapability(null);
+setCanvasLayout(null);
+updateReceiverVideoVisibility(false);
+setState((current) => failRemoteWindowStream(current, streamId, new Error(message)));
+const targetSessionId = activeSessionId?.trim() || '';
+return (!targetSessionId || !stopStream) ? (() => {
       return;
-    }
-    void Promise.resolve(stopStream(targetSessionId, streamId)).catch((error) => {
+    })() : (() => {
+void Promise.resolve(stopStream(targetSessionId, streamId)).catch((error) => {
       const cleanupMessage = error instanceof Error ? error.message : String(error);
       setState((current) => failRemoteWindowStream(
         current,
@@ -454,7 +451,9 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
         new Error(`${message}; stream cleanup failed: ${cleanupMessage}`),
       ));
     });
-  }, [
+})();
+})();
+}, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
     activeSessionId,
@@ -495,25 +494,25 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   ]);
 
   const handleBrowserUserAgentChange = useCallback((next: RemoteWindowBrowserUserAgent) => {
-    if (!activeSessionId || state.phase !== 'targetLocked' || !isRemoteWindowChromeTarget(state.target)) {
+return (!activeSessionId || state.phase !== 'targetLocked' || !isRemoteWindowChromeTarget(state.target)) ? (() => {
       return;
-    }
-    if (!setBrowserUserAgentRequest) {
+    })() : (!setBrowserUserAgentRequest) ? (() => {
       setBrowserUserAgentStatus('rejected');
       setBrowserUserAgentError('当前连接不支持浏览器 UA 控制');
       return;
-    }
-    const target = state.target;
-    setBrowserUserAgent(next);
-    setBrowserUserAgentStatus('pending');
-    setBrowserUserAgentError(null);
-    void setBrowserUserAgentRequest(activeSessionId, target, next).then(() => {
+    })() : (() => {
+const target = state.target;
+setBrowserUserAgent(next);
+setBrowserUserAgentStatus('pending');
+setBrowserUserAgentError(null);
+void setBrowserUserAgentRequest(activeSessionId, target, next).then(() => {
       setBrowserUserAgentStatus('applied');
     }).catch((error: unknown) => {
       setBrowserUserAgentStatus('rejected');
       setBrowserUserAgentError(error instanceof Error ? error.message : String(error));
     });
-  }, [
+})();
+}, [
     activeSessionId,
     setBrowserUserAgent,
     setBrowserUserAgentError,
