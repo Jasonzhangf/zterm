@@ -259,4 +259,63 @@ describe('FloatingLiveStreamMirror', () => {
 
     unregister();
   });
+
+  it('skips unready 300x150 preview canvases, seeds aspect via getSourceAspect, and matches portrait solo video 1:1', () => {
+    const blankPreviewCanvas = document.createElement('canvas');
+    blankPreviewCanvas.width = 300;
+    blankPreviewCanvas.height = 150;
+    blankPreviewCanvas.dataset.previewCanvas = 'true';
+
+    let drawable: HTMLCanvasElement | HTMLVideoElement | null = blankPreviewCanvas;
+    let sourceAspect: number | null = 0.75;
+    const unregister = registerFloatingLiveSurface('ws-1::pane-portrait-solo', {
+      getDrawable: () => drawable,
+      getSourceAspect: () => sourceAspect,
+      getSessionContext: () => ({ sessionId: 'sess-s', streamId: 'stream-s', targetId: 'win-s' }),
+    });
+
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+      clearRect: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+
+    const onMeasuredAspect = vi.fn();
+    render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-portrait-solo"
+        mode="window"
+        title="Windows Portrait"
+        onActiveWorkspace
+        onMeasuredAspect={onMeasuredAspect}
+      />,
+    );
+
+    expect(onMeasuredAspect).toHaveBeenCalledWith(0.75);
+    expect(onMeasuredAspect).not.toHaveBeenCalledWith(2);
+    act(() => {
+      const cb = rafQueue.shift();
+      cb?.(16);
+    });
+    expect(drawImage).not.toHaveBeenCalled();
+
+    const portraitVideo = document.createElement('video');
+    Object.defineProperties(portraitVideo, {
+      readyState: { value: 4, configurable: true },
+      videoWidth: { value: 600, configurable: true },
+      videoHeight: { value: 800, configurable: true },
+    });
+    drawable = portraitVideo;
+    sourceAspect = null;
+    act(() => {
+      const cb = rafQueue.shift();
+      cb?.(32);
+    });
+    const mirrorCanvas = screen.getByTestId('floating-live-mirror-canvas') as HTMLCanvasElement;
+    expect(mirrorCanvas.width).toBe(600);
+    expect(mirrorCanvas.height).toBe(800);
+    expect(drawImage).toHaveBeenCalledWith(portraitVideo, 0, 0, 600, 800, 0, 0, 600, 800);
+
+    unregister();
+  });
 });

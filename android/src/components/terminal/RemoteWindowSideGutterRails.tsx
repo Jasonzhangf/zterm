@@ -80,9 +80,21 @@ const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
 ((canvas.height !== targetH) ? (() => { canvas.height = targetH; })() : undefined);
 const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
 return (!ctx) ? (() => { return; })() : (() => {
-ctx.drawImage(video, 0, 0, targetW, targetH);
+const fitScale = Math.min(targetW / Math.max(1, video.videoWidth), targetH / Math.max(1, video.videoHeight));
+const drawW = Math.max(1, Math.round(video.videoWidth * fitScale));
+const drawH = Math.max(1, Math.round(video.videoHeight * fitScale));
+const drawX = Math.floor((targetW - drawW) / 2);
+const drawY = Math.floor((targetH - drawH) / 2);
+((typeof ctx.fillRect === 'function') ? (() => {
+  ctx.fillStyle = '#0b0f17';
+  ctx.fillRect(0, 0, targetW, targetH);
+})() : undefined);
+ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, drawX, drawY, drawW, drawH);
+const contentRect = `${drawX},${drawY},${drawW},${drawH}`;
+((canvas.dataset.paneContentRect !== contentRect) ? (() => { canvas.dataset.paneContentRect = contentRect; })() : undefined);
 const aspect = String(video.videoWidth / Math.max(1, video.videoHeight));
 ((canvas.dataset.paneSourceAspect !== aspect) ? (() => { canvas.dataset.paneSourceAspect = aspect; })() : undefined);
+((!canvas.hasAttribute('data-preview-ready')) ? (() => { canvas.setAttribute('data-preview-ready', ''); })() : undefined);
 lastDrawAt = now;
 })();
 })();

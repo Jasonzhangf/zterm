@@ -68,7 +68,7 @@ export const REMOTE_WINDOW_RECONNECT_COPY_TABLE: readonly RemoteWindowReconnectC
   { recovering: false, hasFrozenScene: true, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
   { recovering: false, hasFrozenScene: true, silentRetryActive: true, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
   { recovering: false, hasFrozenScene: true, silentRetryActive: true, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
-  { recovering: true, hasFrozenScene: false, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: true, showManualActions: true },
+  { recovering: true, hasFrozenScene: false, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
   { recovering: true, hasFrozenScene: false, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: true, showManualActions: true },
   { recovering: true, hasFrozenScene: false, silentRetryActive: true, graceElapsed: false, holdFrozenBackground: false, showReconnectCopy: false, showManualActions: false },
   { recovering: true, hasFrozenScene: false, silentRetryActive: true, graceElapsed: true, holdFrozenBackground: false, showReconnectCopy: true, showManualActions: false },
@@ -77,6 +77,48 @@ export const REMOTE_WINDOW_RECONNECT_COPY_TABLE: readonly RemoteWindowReconnectC
   { recovering: true, hasFrozenScene: true, silentRetryActive: false, graceElapsed: false, holdFrozenBackground: true, showReconnectCopy: false, showManualActions: false },
   { recovering: true, hasFrozenScene: true, silentRetryActive: false, graceElapsed: true, holdFrozenBackground: true, showReconnectCopy: true, showManualActions: true },
 ]);
+
+export interface RemoteWindowReconnectUserCopyRow {
+  readonly streamStatus: string;
+  readonly hasFrozenScene: boolean;
+  readonly label: string;
+}
+
+// @table:ui module=remote_window_recovery_state object=RemoteWindowOverlay
+export const REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE: readonly RemoteWindowReconnectUserCopyRow[] = Object.freeze([
+  { streamStatus: 'starting', hasFrozenScene: true, label: '正在重连…' },
+  { streamStatus: 'awaiting-first-data', hasFrozenScene: true, label: '正在重连…' },
+  { streamStatus: 'awaiting-first-frame', hasFrozenScene: true, label: '正在重连…' },
+  { streamStatus: 'streaming', hasFrozenScene: true, label: '正在重连…' },
+  { streamStatus: 'error', hasFrozenScene: true, label: '连接已断开' },
+  { streamStatus: 'starting', hasFrozenScene: false, label: '正在连接…' },
+  { streamStatus: 'awaiting-first-data', hasFrozenScene: false, label: '正在连接…' },
+  { streamStatus: 'awaiting-first-frame', hasFrozenScene: false, label: '正在连接…' },
+  { streamStatus: 'streaming', hasFrozenScene: false, label: '正在连接…' },
+  { streamStatus: 'error', hasFrozenScene: false, label: '连接已断开' },
+]);
+
+const REMOTE_WINDOW_KNOWN_COPY_STATUS_SET = new Set<string>([
+  'starting',
+  'awaiting-first-data',
+  'awaiting-first-frame',
+  'streaming',
+  'error',
+]);
+
+export function formatRemoteWindowReconnectUserCopy(
+  streamStatus: string,
+  hasFrozenScene: boolean,
+  table: readonly RemoteWindowReconnectUserCopyRow[] = REMOTE_WINDOW_RECONNECT_USER_COPY_TABLE,
+): string {
+  const normalizedStatus = REMOTE_WINDOW_KNOWN_COPY_STATUS_SET.has(streamStatus)
+    ? streamStatus
+    : 'starting';
+  return decideWorkspaceExact(table, {
+    streamStatus: normalizedStatus,
+    hasFrozenScene: Boolean(hasFrozenScene),
+  }).label;
+}
 
 export function decideRemoteWindowReconnectCopy(
   facts: RemoteWindowReconnectCopyFacts,

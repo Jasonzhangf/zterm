@@ -109,6 +109,7 @@ import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
 import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
 import { setQuadLayout } from './lib/workspace-split-tree';
+import { getFloatingLiveSurface } from './lib/floating-live-surface-registry';
 import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import {
   WorkspaceFloatingWindowOverlay,
@@ -1532,7 +1533,7 @@ setExitedWorkspace(false);
       workspaceId: item.workspaceId,
       paneId: item.paneId,
       title: item.title,
-      sourceAspect: item.sourceAspect,
+      sourceAspect: getFloatingLiveSurface(item.key)?.getSourceAspect?.() ?? item.sourceAspect,
     })),
     [allFloatingCandidates],
   );

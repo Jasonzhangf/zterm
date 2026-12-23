@@ -298,7 +298,11 @@ try {
             cropW: cropWindow.width * scaleX,
             cropH: cropWindow.height * scaleY,
           });
-          publishSourceAspect(canvas, sourceW, sourceH);
+          publishSourceAspect(
+            canvas,
+            cropWindow.width > 0 && cropWindow.height > 0 ? cropWindow.width : sourceW,
+            cropWindow.width > 0 && cropWindow.height > 0 ? cropWindow.height : sourceH,
+          );
           delete canvas.dataset.paneContentRect;
           const focusKey = `${cropWindow.windowId}:${cropWindow.offsetX}:${cropWindow.offsetY}`;
           const focusChanged = focusKey !== lastThumbnailFocusKey;
@@ -314,11 +318,11 @@ let thumbCtx = thumbnailContexts.get(thumbnail) ?? null;
             })() : undefined);
 return (!thumbCtx) ? (() => { return false; })() : (workspaceAtlasPreviews) ? (() => {
 let cachedSize = sizeCache.get(thumbnail);
-((!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) ? (() => {
-                ((thumbnail.clientWidth > 0 && thumbnail.clientHeight > 0) ? (() => {
-                  cachedSize = { width: thumbnail.clientWidth, height: thumbnail.clientHeight };
-                  sizeCache.set(thumbnail, cachedSize);
-                })() : undefined);
+((thumbnail.clientWidth > 0
+  && thumbnail.clientHeight > 0
+  && (!cachedSize || cachedSize.width !== thumbnail.clientWidth || cachedSize.height !== thumbnail.clientHeight)) ? (() => {
+                cachedSize = { width: thumbnail.clientWidth, height: thumbnail.clientHeight };
+                sizeCache.set(thumbnail, cachedSize);
               })() : undefined);
 const plan = computeThumbnailCanvasDrawRect({
                 videoWidth: video.videoWidth,
@@ -352,7 +356,11 @@ thumbCtx.drawImage(
                 plan.dw,
                 plan.dh,
               );
-publishSourceAspect(thumbnail, plan.sw, plan.sh);
+publishSourceAspect(
+  thumbnail,
+  windowSlot.width > 0 && windowSlot.height > 0 ? windowSlot.width : plan.sw,
+  windowSlot.width > 0 && windowSlot.height > 0 ? windowSlot.height : plan.sh,
+);
 const contentRect = `${plan.dx},${plan.dy},${plan.dw},${plan.dh}`;
 ((thumbnail.dataset.paneContentRect !== contentRect)
   ? (() => { thumbnail.dataset.paneContentRect = contentRect; })()

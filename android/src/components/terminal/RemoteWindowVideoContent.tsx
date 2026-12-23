@@ -4,11 +4,11 @@ import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
 import { foldRemoteWindowVideoRenderSnapshot } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowUnlockRequestPayload } from '../../lib/types';
-import { formatRemoteWindowStageLabel, formatTargetSubtitle } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
 import {
   REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS,
   decideRemoteWindowReconnectCopy,
+  formatRemoteWindowReconnectUserCopy,
 } from './remote-window-recovery-state';
 import {
   RemoteWindowHostUnlockCard,
@@ -47,6 +47,7 @@ export interface RemoteWindowVideoContentProps {
   videoElementRef: RefObject<HTMLVideoElement | null>;
   overviewVideoElementRef: RefObject<HTMLVideoElement | null>;
   focusDisplayCanvasRef?: RefObject<HTMLCanvasElement | null>;
+  frozenDisplayCanvasRef?: RefObject<HTMLCanvasElement | null>;
   onVideoLifecycle: (event: 'loadedmetadata' | 'loadeddata' | 'canplay') => void;
 }
 
@@ -74,6 +75,7 @@ export function RemoteWindowVideoContent({
   videoElementRef,
   overviewVideoElementRef,
   focusDisplayCanvasRef,
+  frozenDisplayCanvasRef,
   onVideoLifecycle,
 }: RemoteWindowVideoContentProps) {
 const canvasHasFrame = hasDecodedFrame ?? videoHasPlayed;
@@ -81,7 +83,7 @@ const hasFrozenScene = Boolean(frozenFrameAvailable);
 const recovering = streamStatus !== 'streaming' || !canvasHasFrame || !streamStarted || !receiverAttached;
 const [graceElapsed, setGraceElapsed] = useState(false);
 useEffect(() => {
-  return (!recovering || (!hasFrozenScene && !silentRetryActive))
+  return (!recovering)
     ? (() => {
         setGraceElapsed(false);
         return undefined;
@@ -91,7 +93,7 @@ useEffect(() => {
         const timer = window.setTimeout(() => setGraceElapsed(true), REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS);
         return () => window.clearTimeout(timer);
       })();
-}, [hasFrozenScene, recovering, silentRetryActive, target.streamTargetId]);
+}, [recovering, target.streamTargetId]);
 const reconnectCopy = decideRemoteWindowReconnectCopy({
   recovering,
   hasFrozenScene,
@@ -135,9 +137,9 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
     return (
       <>
         {wallpaper}
-        {renderVisibility.showStageStatus && !hasFrozenScene && !(silentRetryActive && !graceElapsed) ? (
+        {renderVisibility.showStageStatus && !hasFrozenScene && graceElapsed ? (
           <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-            <span>{formatRemoteWindowStageLabel(streamStatus)}</span>
+            <span>{formatRemoteWindowReconnectUserCopy(streamStatus, false)}</span>
           </div>
         ) : null}
         {showDelayedReconnectPill ? (
@@ -159,7 +161,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
               pointerEvents: 'none',
             }}
           >
-            {reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}
+            {reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, true)}
           </div>
         ) : null}
         {renderVisibility.showOverviewCrop ? (
@@ -179,6 +181,46 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
               transition: 'none',
             }}
           />
+        ) : frozenDisplayCanvasRef ? (
+          <>
+            {compositeSource && focusDisplayCanvasRef ? (
+              <canvas
+                ref={focusDisplayCanvasRef}
+                data-testid="remote-window-focus-display-canvas"
+                style={{
+                  ...styles.videoElement,
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  objectPosition: '50% 50%',
+                  zIndex: 2,
+                  opacity: renderVisibility.showLiveVideo ? 1 : 0,
+                  transition: 'none',
+                }}
+              />
+            ) : null}
+            {hasFrozenScene && !renderVisibility.showLiveVideo ? (
+              <canvas
+                ref={frozenDisplayCanvasRef}
+                data-testid="remote-window-frozen-frame-canvas"
+                style={{
+                  ...styles.videoElement,
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  objectPosition: '50% 50%',
+                  zIndex: 3,
+                  opacity: 1,
+                  transition: 'none',
+                  pointerEvents: 'none',
+                }}
+              />
+            ) : null}
+          </>
         ) : (compositeSource || (hasFrozenScene && !renderVisibility.showLiveVideo)) && focusDisplayCanvasRef ? (
           <canvas
             ref={focusDisplayCanvasRef}
@@ -216,7 +258,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
               border: '1px solid var(--zterm-panel-border)',
             }}
           >
-            <span>{streamErrorMessage || reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</span>
+            <span>{streamErrorMessage || reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, hasFrozenScene)}</span>
             {hostUnlockPrompt && onSubmitHostUnlock ? (
               <RemoteWindowHostUnlockCard
                 prompt={hostUnlockPrompt}
@@ -281,17 +323,18 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
     return (
       <div style={styles.videoFrame}>
         {wallpaper}
-        <div data-testid="remote-window-stage-status" style={styles.videoStatus}>
-          {formatRemoteWindowStageLabel(streamStatus)}
-        </div>
-        <div style={styles.videoMeta}>{formatTargetSubtitle(target)}</div>
+        {graceElapsed ? (
+          <div data-testid="remote-window-stage-status" style={styles.videoStatus}>
+            {formatRemoteWindowReconnectUserCopy(streamStatus, false)}
+          </div>
+        ) : null}
       </div>
     );
   })() : (streamStatus === 'error') ? (() => {
     return (
       <div data-testid="remote-window-stream-error" {...localRecoveryEvents} style={{ ...styles.videoFrame, ...styles.videoError, pointerEvents: 'auto' }}>
         {wallpaper}
-        <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</div>
+        <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowReconnectUserCopy(streamStatus, false)}</div>
         <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>
         {hostUnlockPrompt && onSubmitHostUnlock ? (
           <RemoteWindowHostUnlockCard
@@ -318,10 +361,11 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
 return (
     <div style={styles.videoFrame}>
       {wallpaper}
-      <div data-testid="remote-window-stage-status" style={styles.videoStatus}>
-        {formatRemoteWindowStageLabel(streamStatus)}
-      </div>
-      <div style={styles.videoMeta}>{formatTargetSubtitle(target)}</div>
+      {graceElapsed ? (
+        <div data-testid="remote-window-stage-status" style={styles.videoStatus}>
+          {formatRemoteWindowReconnectUserCopy(streamStatus, false)}
+        </div>
+      ) : null}
     </div>
   );
 })();
