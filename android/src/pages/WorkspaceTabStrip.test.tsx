@@ -80,3 +80,21 @@ it('closes individual tabs directly without triggering tab selection', () => {
   fireEvent.click(screen.getByText('Antigravity'));
   expect(select).toHaveBeenCalledWith('ws-2');
 });
+
+it('exposes quick minimize-to-orb button on tab strip and invokes onMinimizeToOrb', () => {
+  const onMinimizeToOrb = vi.fn();
+  render(
+    <WorkspaceTabStrip
+      tabs={[{ id: 'ws-1', title: 'Mac Studio', active: true }]}
+      onSelect={vi.fn()}
+      onAdd={vi.fn()}
+      floatingOrbActive={false}
+      onMinimizeToOrb={onMinimizeToOrb}
+    />,
+  );
+  const btn = screen.getByTestId('workspace-minimize-to-orb');
+  expect(btn.textContent).toContain('缩球');
+  expect(btn.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(btn);
+  expect(onMinimizeToOrb).toHaveBeenCalledTimes(1);
+});

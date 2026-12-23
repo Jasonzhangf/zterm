@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceFloatingWindowOverlay } from './WorkspaceFloatingWindowOverlay';
+
+afterEach(cleanup);
 
 function Harness() {
   const [floatingPaneId, setFloatingPaneId] = useState('pane-landscape');
@@ -75,5 +77,28 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     const restored = screen.getByTestId('workspace-floating-window') as HTMLElement;
     expect(Number.parseInt(restored.style.width, 10)).toBe(resizedW);
     expect(Number.parseInt(restored.style.height, 10)).toBe(resizedH);
+  });
+
+  it('calls onRestoreFromOrb directly with paneId and displays compact title label', () => {
+    const onRestoreFromOrb = vi.fn();
+    render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ paneId: 'pane-remote', title: 'MacBook Air', sourceAspect: 16 / 10 }]}
+        floatingPaneId="pane-remote"
+        minimizedToOrb
+        viewportWidth={400}
+        viewportHeight={840}
+        onSelectFloatingPane={vi.fn()}
+        onToggleMinimizedToOrb={vi.fn()}
+        onRestoreFromOrb={onRestoreFromOrb}
+        onPromoteToMain={vi.fn()}
+        onCloseFloating={vi.fn()}
+      />,
+    );
+    const orb = screen.getByTestId('workspace-floating-orb');
+    expect(screen.getByTestId('workspace-floating-orb-label').textContent).toBe('MacBook Air');
+    fireEvent.pointerDown(orb, { pointerId: 3, clientX: 300, clientY: 120 });
+    fireEvent.pointerUp(orb, { pointerId: 3, clientX: 300, clientY: 120 });
+    expect(onRestoreFromOrb).toHaveBeenCalledWith('pane-remote');
   });
 });

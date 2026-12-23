@@ -18,6 +18,8 @@ export function WorkspaceTabStrip({
   onToggleNetworkHud,
   floatingWindowActive = false,
   onToggleFloatingWindow,
+  floatingOrbActive = false,
+  onMinimizeToOrb,
 }: {
   tabs: WorkspaceTabItem[];
   onSelect: (id: string) => void;
@@ -31,6 +33,8 @@ export function WorkspaceTabStrip({
   onToggleNetworkHud?: () => void;
   floatingWindowActive?: boolean;
   onToggleFloatingWindow?: () => void;
+  floatingOrbActive?: boolean;
+  onMinimizeToOrb?: () => void;
 }) {
   const [open, setOpen] = useState<'split' | 'menu' | null>(null);
   const active = useRef<HTMLButtonElement>(null);
@@ -91,6 +95,31 @@ return () => {
       {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>
         <MinimalIcon name="split-horizontal" size={16} /><span className="workspace-split-label">分屏</span>
       </button>}
+      {onMinimizeToOrb && (
+        <button
+          type="button"
+          data-testid="workspace-minimize-to-orb"
+          aria-label="缩成悬浮球"
+          aria-pressed={Boolean(floatingOrbActive)}
+          title="将当前窗口一键缩成悬浮球，点击快速切回原位"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 3,
+            padding: '0 8px',
+            fontSize: 12,
+            ...(floatingOrbActive ? {
+              background: 'var(--zterm-settings-accent)',
+              color: 'var(--zterm-settings-accent-text)',
+              borderColor: 'transparent',
+            } : {}),
+          }}
+          onClick={onMinimizeToOrb}
+        >
+          <span>缩球</span>
+        </button>
+      )}
       {onToggleFloatingWindow && (
         <button
           type="button"

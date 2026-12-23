@@ -2147,7 +2147,7 @@ return (
       data-highlighted={highlightFlashing ? 'true' : 'false'}
       style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3, boxShadow: 'inset 0 0 0 3px rgba(99, 102, 241, 0.45)' } : undefined}
     >
-      {windowDisplayState.floating && windowDisplayState.floatingOrb ? (
+      {windowDisplayState.floatingOrb ? (
         <div
           className="mac-floating-orb"
           data-testid="mac-floating-orb"
@@ -2158,7 +2158,7 @@ return (
             className="mac-floating-orb__btn"
             data-testid="mac-floating-orb-restore"
             aria-label="恢复悬浮窗"
-            title={`点击恢复 ${activeTab?.title || 'ZTerm'} 悬浮窗（保持上次尺寸）`}
+            title={`点击展开回到 ${activeTab?.title || 'ZTerm'} 原位`}
             onClick={() => handleToggleFloatingOrb(false)}
           >
             <img
@@ -2519,6 +2519,15 @@ try {
             onClick={() => handleToggleWindowFloating()}
           >
             <span className="mac-action-label">{windowDisplayState.floating ? '解浮' : '浮窗'}</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-orb-button"
+            title="一键缩成悬浮球，点击立即展开回到原位"
+            onClick={() => handleToggleFloatingOrb(true)}
+          >
+            <span className="mac-action-label">缩球</span>
           </button>
           <button
             className="mac-secondary-button"

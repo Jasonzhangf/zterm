@@ -153,6 +153,8 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly reportStreamSurface: SharedRemoteWindowSlotProps['onPipSurfaceChange'];
   readonly floatingWindowActive?: boolean;
   readonly onToggleFloatingWindow?: () => void;
+  readonly floatingOrbActive?: boolean;
+  readonly onMinimizeToOrb?: () => void;
 }
 
 export function useTerminalWorkspaceStageProjection({
@@ -208,6 +210,8 @@ export function useTerminalWorkspaceStageProjection({
   reportStreamSurface,
   floatingWindowActive = false,
   onToggleFloatingWindow,
+  floatingOrbActive = false,
+  onMinimizeToOrb,
 }: UseTerminalWorkspaceStageProjectionOptions) {
   const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [paneAspects, setPaneAspects] = useState<Record<string, number>>({});
@@ -330,6 +334,8 @@ export function useTerminalWorkspaceStageProjection({
         onToggleNetworkHud={() => writeSharedNetworkHudOpen(!networkHudOpen)}
         floatingWindowActive={floatingWindowActive}
         onToggleFloatingWindow={onToggleFloatingWindow}
+        floatingOrbActive={floatingOrbActive}
+        onMinimizeToOrb={onMinimizeToOrb}
         actions={
           <>
             <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>

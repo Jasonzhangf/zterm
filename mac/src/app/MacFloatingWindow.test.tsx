@@ -103,6 +103,63 @@ describe('MacTerminalPane floating header', () => {
     fireEvent.click(screen.getByTestId('mac-floating-unfloat-button'));
     expect(onExitFloating).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes quick orb button on normal (non-floating) pane headers and triggers onMinimizeFloatingToOrb', () => {
+    const onMinimizeOrb = vi.fn();
+    const tab: MacWorkbenchTab = {
+      id: 'tab-normal',
+      kind: 'remote-stream',
+      title: '桌面',
+      hostId: 'h1',
+      remoteStreamTargetId: 'app-window:0:display:4',
+    };
+
+    render(
+      <MacTerminalPane
+        pane={{
+          id: 'pane-1',
+          tabs: [tab],
+          activeTabId: 'tab-normal',
+        }}
+        paneIndex={1}
+        isActivePane
+        hosts={[{ id: 'h1', name: 'Mac Studio', bridgeHost: '100.66.1.82' } as never]}
+        platform="desktop"
+        profile={{ id: 'p1', name: 'Default' } as never}
+        runtimeRegistry={{
+          ensureRuntime: () => ({}),
+          getRuntime: () => null,
+          getRuntimeState: () => EMPTY_MAC_RUNTIME_STATE,
+          subscribeRuntime: () => () => {},
+          getActiveRuntimeKey: () => null,
+          subscribeActiveRuntimeKey: () => () => {},
+          setActiveRuntimeKey: () => {},
+          reconnectRuntime: () => false,
+          disconnectRuntime: () => false,
+          sendInput: () => false,
+          updateViewport: () => false,
+          resizeTerminal: () => false,
+          disposeRuntime: () => {},
+          releaseRuntime: () => {},
+          dispose: () => {},
+        } as never}
+        bridgeSettings={{} as never}
+        onSelectTab={vi.fn()}
+        onCloseTab={vi.fn()}
+        onActivatePane={vi.fn()}
+        onContextMenuTab={vi.fn()}
+        onRenameTab={vi.fn()}
+        onEmptyPaneClick={vi.fn()}
+        onSelectPaneContent={vi.fn()}
+        onSplitPane={vi.fn()}
+        onMinimizeFloatingToOrb={onMinimizeOrb}
+      />,
+    );
+
+    const orbBtn = screen.getByTestId('mac-pane-orb-pane-1');
+    fireEvent.click(orbBtn);
+    expect(onMinimizeOrb).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('detachFloatedTabFromWorkbench', () => {

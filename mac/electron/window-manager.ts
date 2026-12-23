@@ -499,6 +499,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   const collapsedWindowIds = new Set<string>();
   const fullScreenWindowIds = new Set<string>();
   const pinnedWindowIds = new Set<string>();
+  const orbWindowStates = new Map<string, { savedBounds: Rectangle; wasFullScreen: boolean }>();
   const geometryPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const floatingWindowStates = new Map<string, {
     aspectRatio: number;
@@ -541,7 +542,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
         collapsed: collapsedWindowIds.has(winId),
         fullScreen: isWindowFullScreen(winId, win),
         alwaysOnTop: pinnedWindowIds.has(winId),
-        floatingOrb: Boolean(floatingState?.floatingOrb),
+        floatingOrb: orbWindowStates.has(winId) || Boolean(floatingState?.floatingOrb),
         focused: lastFocusedWindowId === winId,
         lastFocusedAt: rec?.lastFocusedAt ?? 0,
         panes: summary?.panes ?? [],
@@ -597,7 +598,7 @@ return fullScreenWindowIds.has(windowId);
       fullScreen: isWindowFullScreen(windowId, win),
       floating: Boolean(floatingState),
       alwaysOnTop: pinnedWindowIds.has(windowId),
-      floatingOrb: floatingState ? floatingState.floatingOrb : false,
+      floatingOrb: orbWindowStates.has(windowId) || Boolean(floatingState?.floatingOrb),
       aspectRatio: floatingState ? floatingState.aspectRatio : null,
       ...(floatingState ? { chromeHeight: floatingState.chromeHeight } : {}),
       ...(typeof displayMeta.physicalWidth === 'number' ? { physicalWidth: displayMeta.physicalWidth } : {}),
@@ -659,9 +660,10 @@ const currentlyCollapsed = collapsedWindowIds.has(windowId);
 const currentlyFullScreen = isWindowFullScreen(windowId, win);
 const currentlyFloating = floatingWindowStates.has(windowId);
 const existingFloatingState = floatingWindowStates.get(windowId);
+const currentlyOrb = orbWindowStates.has(windowId) || Boolean(existingFloatingState?.floatingOrb);
 const canonicalAction =
       action === 'toggle-collapse'
-        ? ((currentlyCollapsed || Boolean(existingFloatingState?.floatingOrb)) ? 'expand' : 'collapse')
+        ? ((currentlyCollapsed || currentlyOrb) ? 'expand' : 'collapse')
         : action === 'toggle-fullscreen'
           ? (currentlyFullScreen ? 'exit-fullscreen' : 'enter-fullscreen')
           : action === 'toggle-floating'
@@ -669,7 +671,7 @@ const canonicalAction =
             : action;
 return (canonicalAction === 'collapse' && currentlyFloating)
   ? setFloatingOrb(windowId, { orb: true, displayContext })
-  : (canonicalAction === 'expand' && currentlyFloating && existingFloatingState?.floatingOrb)
+  : (canonicalAction === 'expand' && currentlyOrb)
     ? setFloatingOrb(windowId, { orb: false, displayContext })
     : (() => {
 const plan = decideWorkspaceExact(MAIN_WINDOW_ACTION_TRANSITIONS, {
@@ -1070,6 +1072,7 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       collapsedWindowIds.delete(windowId);
       fullScreenWindowIds.delete(windowId);
       pinnedWindowIds.delete(windowId);
+      orbWindowStates.delete(windowId);
       floatingWindowStates.delete(windowId);
       floatingPayloads.delete(windowId);
       windowSummaries.delete(windowId);
@@ -1213,7 +1216,7 @@ return state;
       ((existing) ? (() => {
         floatingWindowStates.set(windowId, { ...existing, alwaysOnTop: nextPinned });
       })() : undefined);
-      ((!existing?.floatingOrb) ? (() => { applyWindowAlwaysOnTop(win, nextPinned); })() : undefined);
+      ((!existing?.floatingOrb && !orbWindowStates.has(windowId)) ? (() => { applyWindowAlwaysOnTop(win, nextPinned); })() : undefined);
       const state = emitWindowDisplayState(windowId, win, opts.displayContext);
       broadcastWindowInstances();
       return state;
@@ -1229,15 +1232,30 @@ return state;
   ): MacWindowDisplayState | null {
     const win = windows.get(windowId);
     const existing = floatingWindowStates.get(windowId);
-    return (!win || win.isDestroyed() || !existing) ? null : (opts.orb) ? (() => {
-      return (existing.floatingOrb) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
-        const savedBounds = { ...win.getBounds() };
+    return (!win || win.isDestroyed()) ? null : (opts.orb) ? (() => {
+      return (orbWindowStates.has(windowId) || Boolean(existing?.floatingOrb)) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
+        const wasCollapsed = collapsedWindowIds.has(windowId);
+        ((wasCollapsed) ? (() => {
+          destroyRestorePill(windowId);
+          collapsedWindowIds.delete(windowId);
+        })() : undefined);
+        const wasFullScreen = isWindowFullScreen(windowId, win);
+        ((wasFullScreen) ? (() => {
+          fullScreenWindowIds.delete(windowId);
+          win.setFullScreen?.(false);
+        })() : undefined);
+        const savedBounds = wasCollapsed
+          ? { ...(records.get(windowId)?.bounds ?? win.getBounds()) }
+          : { ...win.getBounds() };
         const orbBounds = computeFloatingOrbBounds(savedBounds, opts.displayContext.workArea);
-        floatingWindowStates.set(windowId, {
-          ...existing,
-          floatingOrb: true,
-          orbSavedBounds: savedBounds,
-        });
+        orbWindowStates.set(windowId, { savedBounds, wasFullScreen });
+        ((existing) ? (() => {
+          floatingWindowStates.set(windowId, {
+            ...existing,
+            floatingOrb: true,
+            orbSavedBounds: savedBounds,
+          });
+        })() : undefined);
         win.setAspectRatio?.(0);
         win.setMinimumSize?.(56, 56);
         win.setResizable?.(false);
@@ -1249,20 +1267,29 @@ return state;
         return state;
       })();
     })() : (() => {
-      return (!existing.floatingOrb) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
-        const minSize = { minWidth: 320, minHeight: 220 };
-        const restoredBounds = existing.orbSavedBounds
-          ? { ...existing.orbSavedBounds }
-          : computeFloatingWindowBounds({
+      const orbState = orbWindowStates.get(windowId);
+      return (!orbState && !existing?.floatingOrb) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
+        const minSize = existing ? { minWidth: 320, minHeight: 220 } : { minWidth: 640, minHeight: 420 };
+        const fallbackBounds = existing
+          ? computeFloatingWindowBounds({
               workArea: opts.displayContext.workArea,
               aspectRatio: existing.aspectRatio,
               chromeHeight: existing.chromeHeight,
-            });
-        floatingWindowStates.set(windowId, {
-          ...existing,
-          floatingOrb: false,
-          orbSavedBounds: undefined,
-        });
+            })
+          : { ...opts.displayContext.workArea };
+        const restoredBounds = orbState?.savedBounds
+          ? { ...orbState.savedBounds }
+          : existing?.orbSavedBounds
+            ? { ...existing.orbSavedBounds }
+            : fallbackBounds;
+        orbWindowStates.delete(windowId);
+        ((existing) ? (() => {
+          floatingWindowStates.set(windowId, {
+            ...existing,
+            floatingOrb: false,
+            orbSavedBounds: undefined,
+          });
+        })() : undefined);
         win.setResizable?.(true);
         win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
         applyWindowAlwaysOnTop(win, pinnedWindowIds.has(windowId));
@@ -1270,10 +1297,13 @@ return state;
         win.setBounds?.(restoredBounds);
         win.show();
         win.focus();
+        ((orbState?.wasFullScreen) ? (() => {
+          fullScreenWindowIds.add(windowId);
+          win.setFullScreen?.(true);
+        })() : undefined);
         updateRecord(windowId, {
           bounds: restoredBounds,
-          aspectRatio: existing.aspectRatio,
-          chromeHeight: existing.chromeHeight,
+          ...(existing ? { aspectRatio: existing.aspectRatio, chromeHeight: existing.chromeHeight } : {}),
         });
         const state = emitWindowDisplayState(windowId, win, opts.displayContext);
         broadcastWindowInstances();
@@ -1431,7 +1461,7 @@ const win = windows.get(windowId);
 return (!win || win.isDestroyed()) ? (() => {
       return false;
     })() : (() => {
-((floatingWindowStates.get(windowId)?.floatingOrb) ? (() => {
+((orbWindowStates.has(windowId) || floatingWindowStates.get(windowId)?.floatingOrb) ? (() => {
       const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId)) ?? {
         displayId: null,
         displayLabel: '当前屏幕',

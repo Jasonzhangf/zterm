@@ -620,4 +620,53 @@ describe('MacWindowManager', () => {
     expect(unpinned?.alwaysOnTop).toBe(false);
     expect(manager.listWindowInstances().find((w) => w.windowId === windowId)?.alwaysOnTop).toBe(false);
   });
+
+  it('collapses any normal independent window into a 56x56 orb and restores exact bounds, min size, pin state, and focus', () => {
+    const manager = createMacWindowManager({
+      createBrowserWindow: (opts) => new FakeWindow(opts),
+      preloadPath: '/tmp/preload.js',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      now: () => 5000,
+    });
+    const displayCtx = {
+      displayId: 1,
+      displayLabel: '内建显示器',
+      workArea: { x: 0, y: 25, width: 1440, height: 875 },
+    };
+    const { windowId, window } = manager.createWindow();
+    const win = window as FakeWindow;
+    const savedBounds = { x: 180, y: 110, width: 1080, height: 720 };
+    win.setBounds(savedBounds);
+
+    const orbState = manager.setFloatingOrb(windowId, {
+      orb: true,
+      displayContext: displayCtx,
+    });
+    expect(orbState?.floating).toBe(false);
+    expect(orbState?.floatingOrb).toBe(true);
+    expect(win.alwaysOnTop).toBe(true);
+    expect(win.resizable).toBe(false);
+    expect(win.getBounds().width).toBe(56);
+    expect(win.getBounds().height).toBe(56);
+    expect(manager.listWindowInstances().find((w) => w.windowId === windowId)?.floatingOrb).toBe(true);
+
+    const restored = manager.setFloatingOrb(windowId, {
+      orb: false,
+      displayContext: displayCtx,
+    });
+    expect(restored?.floatingOrb).toBe(false);
+    expect(win.resizable).toBe(true);
+    expect(win.minimumSize).toEqual([640, 420]);
+    expect(win.alwaysOnTop).toBe(false);
+    expect(win.getBounds()).toEqual(savedBounds);
+    expect(win.focus).toHaveBeenCalled();
+
+    // highlightWindow also restores a normal window from orb.
+    manager.setFloatingOrb(windowId, { orb: true, displayContext: displayCtx });
+    expect(manager.getWindowDisplayState(windowId, displayCtx).floatingOrb).toBe(true);
+    expect(manager.highlightWindow(windowId)).toBe(true);
+    expect(manager.getWindowDisplayState(windowId, displayCtx).floatingOrb).toBe(false);
+    expect(win.getBounds()).toEqual(savedBounds);
+  });
 });

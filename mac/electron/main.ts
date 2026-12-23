@@ -1089,7 +1089,7 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
             orb: Boolean(payload?.orb),
             displayContext: ctx,
           });
-          return state ? { ok: true, state } : { ok: false, error: 'Window is not floating' };
+          return state ? { ok: true, state } : { ok: false, error: 'Window unavailable' };
         })();
       })();
     },
