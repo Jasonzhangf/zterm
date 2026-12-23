@@ -21,7 +21,6 @@ mod linux_browser_policy;
 mod media_chips;
 mod ontology;
 mod stage_fsm;
-mod stage_pack_chips;
 mod stream_privacy_policy;
 mod stream_start;
 mod stream_start_policy;
