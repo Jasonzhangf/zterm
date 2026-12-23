@@ -527,6 +527,9 @@ dispatchRemoteInputOp({
   private pendingFocusId: string | null = null;
   private offerWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private connectingWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private controlReconnectProbeTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingHeartbeatProbeStreamId: string | null = null;
+  private offerReceivedForStreamId: string | null = null;
   private userStopped = false;
   private connectionHistory: MacConnectionHistoryEntry[] = [];
   private lastLoggedPathKey: string | null = null;
@@ -688,6 +691,32 @@ this.setSnapshot({
   private clearWatchdogTimers() {
     ((this.offerWatchdogTimer !== null) ? (() => { clearTimeout(this.offerWatchdogTimer); this.offerWatchdogTimer = null; })() : undefined);
     ((this.connectingWatchdogTimer !== null) ? (() => { clearTimeout(this.connectingWatchdogTimer); this.connectingWatchdogTimer = null; })() : undefined);
+    ((this.controlReconnectProbeTimer !== null) ? (() => { clearTimeout(this.controlReconnectProbeTimer); this.controlReconnectProbeTimer = null; })() : undefined);
+    this.pendingHeartbeatProbeStreamId = null;
+  }
+  private probeStreamLivenessAfterControlReconnect(streamId: string) {
+    ((this.controlReconnectProbeTimer !== null) ? (() => { clearTimeout(this.controlReconnectProbeTimer); this.controlReconnectProbeTimer = null; })() : undefined);
+    this.pendingHeartbeatProbeStreamId = streamId;
+    this.transport.sendRawJson({
+      type: 'remote-window-stream-heartbeat',
+      payload: { streamId, ts: Date.now() },
+    });
+    this.controlReconnectProbeTimer = setTimeout(() => {
+      this.controlReconnectProbeTimer = null;
+      const stale = this.pendingHeartbeatProbeStreamId === streamId
+        && !this.userStopped
+        && this.snapshot.streamId === streamId
+        && Boolean(this.snapshot.activeTarget);
+      return (!stale || !this.snapshot.activeTarget) ? undefined : (() => {
+        this.pendingHeartbeatProbeStreamId = null;
+        this.recordHistory('mode', '远端服务已重启或串流失效，自动无感重建连接');
+        this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
+          takeover: true,
+          retry: true,
+          preserveAutoRouteOverride: true,
+        });
+      })();
+    }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.heartbeatProbeTimeoutMs);
   }
   private clearRecoveryTimers() {
     this.clearWatchdogTimers();
@@ -1048,6 +1077,7 @@ const recoveryPlan = MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(
           hasPeerConnection: Boolean(this.pc),
           peerConnectionState: this.pc?.connectionState ?? null,
           peerIceConnectionState: this.pc?.iceConnectionState ?? null,
+          reconnecting: Boolean(this.snapshot.reconnecting),
           routeState: this.routeMemory.state,
         },
       );
@@ -1067,7 +1097,9 @@ const recoveryPlan = MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(
       })() : (() => { ((recoveryPlan.action === 'surface-transport-error') ? (() => {
         const err = this.transport.getState?.().connection?.error || '主机连接失败';
         this.setSnapshot({ phase: 'error', error: err });
-      })() : undefined); })()); })());
+      })() : (() => { ((nextStatus === 'connected' && !this.userStopped && phase === 'streaming' && activeTarget && this.snapshot.streamId) ? (() => {
+        this.probeStreamLivenessAfterControlReconnect(this.snapshot.streamId);
+      })() : undefined); })()); })()); })());
 })();
 });
 })();
@@ -1325,6 +1357,7 @@ const payload: RemoteWindowStreamStartRequestV2Payload = {
       iceTransportPolicy,
       videoProfile,
     };
+this.offerReceivedForStreamId = null;
 const ok = this.transport.sendRawJson({
       type: 'remote-window-stream-start-v2-request',
       payload,
@@ -1342,14 +1375,14 @@ const watchdogTimeoutMs = iceTransportPolicy === 'relay'
       : DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.streamWatchdogDirectMs;
 this.offerWatchdogTimer = setTimeout(() => {
       this.offerWatchdogTimer = null;
-      ((this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting' && !this.pc) ? (() => {
+      ((this.snapshot.streamId === streamId && (this.snapshot.phase === 'connecting' || this.snapshot.reconnecting) && this.offerReceivedForStreamId !== streamId) ? (() => {
         this.recordHistory('disconnected', `未收到远端信令 offer（${Math.round(offerTimeoutMs / 1000)}s），重建控制面并保持直连优先`);
         this.scheduleSilentRecovery('远端信令无响应', { cause: 'offer-timeout', forceTransportReconnect: true });
       })() : undefined);
     }, offerTimeoutMs);
 this.connectingWatchdogTimer = setTimeout(() => {
       this.connectingWatchdogTimer = null;
-      ((this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting') ? (() => {
+      ((this.snapshot.streamId === streamId && (this.snapshot.phase === 'connecting' || this.snapshot.reconnecting)) ? (() => {
         this.recordHistory('disconnected', `视频流建立超时（${Math.round(watchdogTimeoutMs / 1000)}s），主动切换下一路径`);
         this.scheduleSilentRecovery('视频流建立超时');
       })() : undefined);
@@ -2251,6 +2284,7 @@ return (!streamId || streamId !== this.snapshot.streamId || !offer
           return;
         })() : (async () => {
 this.startRequestId = null;
+this.offerReceivedForStreamId = streamId;
 ((this.offerWatchdogTimer !== null) ? (() => {
           clearTimeout(this.offerWatchdogTimer);
           this.offerWatchdogTimer = null;
@@ -2471,6 +2505,21 @@ return (!matchesStream) ? (() => { return; })() : (() => {
 })();
 })();
 },
+    },
+    {
+      on: 'remote-window-stream-heartbeat-ack',
+      handle: (typed) => {
+        const ackStreamId = String(typed.payload?.streamId || '');
+        const matches = this.pendingHeartbeatProbeStreamId !== null
+          && (!ackStreamId || ackStreamId === this.pendingHeartbeatProbeStreamId);
+        ((matches) ? (() => {
+          ((this.controlReconnectProbeTimer !== null) ? (() => {
+            clearTimeout(this.controlReconnectProbeTimer);
+            this.controlReconnectProbeTimer = null;
+          })() : undefined);
+          this.pendingHeartbeatProbeStreamId = null;
+        })() : undefined);
+      },
     },
     {
       on: 'remote-window-stream-status',
@@ -2928,11 +2977,13 @@ return (decision.action === 'await-control-reconnect') ? (() => {
       ((plan) ? (() => { this.recordHistory('mode', plan.reason); })() : undefined);
       ((decision.triggerTransportReconnect) ? (() => { this.transport.reconnect?.(); })() : undefined);
       const requireConnected = decision.action === 'reconnect-transport-and-retry';
+      const staleStreamId = this.snapshot.streamId;
       this.retryTimer = setTimeout(() => {
 this.retryTimer = null;
 return (this.userStopped || !this.snapshot.activeTarget) ? (() => { return; })() : (() => {
 for (let __policyOnce13 = (requireConnected) ? 1 : 0; __policyOnce13-- > 0;) {
-          for (let __policyOnce97 = (this.snapshot.streamId) ? 1 : 0; __policyOnce97-- > 0;) { return; }
+          const replacedByFreshStream = Boolean(this.snapshot.streamId && this.snapshot.streamId !== staleStreamId && !this.snapshot.reconnecting);
+          for (let __policyOnce97 = (replacedByFreshStream) ? 1 : 0; __policyOnce97-- > 0;) { return; }
           const latestConn = this.transport.getState?.().connection.status;
           for (let __policyOnce98 = (latestConn && latestConn !== 'connected') ? 1 : 0; __policyOnce98-- > 0;) { return; }
         }

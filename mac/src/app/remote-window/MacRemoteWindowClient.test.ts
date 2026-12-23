@@ -1921,4 +1921,138 @@ describe('MacRemoteWindowClient', () => {
       (globalThis as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection = prevPc;
     }
   });
+
+  it('recovers from preserveFrozenFrame offer timeout instead of staying stuck in streaming+reconnecting', async () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const reconnect = vi.fn();
+    let connStatus: 'connected' | 'disconnected' = 'connected';
+    const listeners = new Set<() => void>();
+    const transport = {
+      sendRawJson: (msg: { type: string; payload?: Record<string, unknown> }) => {
+        sent.push(msg);
+        return true;
+      },
+      reconnect,
+      getState: () => ({ connection: { status: connStatus } }),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      getConnectedHostIp: () => '192.168.0.3',
+    };
+    const target = {
+      streamTargetId: 'app-window:0:display:4',
+      videoTarget: { kind: 'display', displayId: 4, pid: 0, windowId: '0', title: 'Display 4', windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 720 } },
+      inputTarget: { kind: 'display', targetId: 'app-window:0:display:4' },
+      capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px' },
+    } as unknown as RemoteWindowStreamTargetManifest;
+
+    const client = new MacRemoteWindowClient(transport, {
+      hostKey: 'freeze-recovery-offer-timeout',
+      clientInstanceId: 'mac-freeze-1',
+    });
+    try {
+      // Seed an active frozen stream snapshot (`phase: 'streaming'`, held `mediaStream`).
+      (client as unknown as { snapshot: Record<string, unknown> }).snapshot = {
+        ...(client as unknown as { snapshot: Record<string, unknown> }).snapshot,
+        phase: 'streaming',
+        activeTarget: target,
+        streamId: 'old-stream-1',
+        mediaStream: { id: 'fake-media-stream' } as unknown as MediaStream,
+      };
+      (client as unknown as { pc: unknown }).pc = { connectionState: 'connected', iceConnectionState: 'connected', close() {} };
+
+      client.startStream(target, { width: 1280, height: 720 }, { takeover: true, retry: true });
+      const firstReq = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(firstReq).toHaveLength(1);
+      expect(client.getSnapshot().phase).toBe('streaming');
+      expect(client.getSnapshot().reconnecting).toBe(true);
+
+      // Advance past offerTimeoutDirectMs (4000ms) with no offer received.
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(reconnect).toHaveBeenCalledTimes(1);
+
+      // Advance past retryTimer delay (800ms+) — must NOT abort on the stale streamId!
+      await vi.advanceTimersByTimeAsync(1200);
+      const allStartReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(allStartReqs.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('probes stream liveness with heartbeat on control reconnect and restarts only when ack times out', async () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let connStatus: 'connected' | 'disconnected' = 'connected';
+    let onServerMsg: ((msg: { type: string; payload?: Record<string, unknown> }) => void) | null = null;
+    const listeners = new Set<() => void>();
+    const setConnStatus = (next: 'connected' | 'disconnected') => {
+      connStatus = next;
+      listeners.forEach((fn) => fn());
+    };
+    const transport = {
+      sendRawJson: (msg: { type: string; payload?: Record<string, unknown> }) => {
+        sent.push(msg);
+        return true;
+      },
+      reconnect: vi.fn(),
+      getState: () => ({ connection: { status: connStatus } }),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      onServerMessage: (handler: (msg: { type: string; payload?: Record<string, unknown> }) => void) => {
+        onServerMsg = handler;
+        return () => { onServerMsg = null; };
+      },
+      getConnectedHostIp: () => '192.168.0.3',
+    };
+    const target = {
+      streamTargetId: 'app-window:0:display:4',
+      videoTarget: { kind: 'display', displayId: 4, pid: 0, windowId: '0', title: 'Display 4', windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 720 } },
+      inputTarget: { kind: 'display', targetId: 'app-window:0:display:4' },
+      capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px' },
+    } as unknown as RemoteWindowStreamTargetManifest;
+
+    const client = new MacRemoteWindowClient(transport, {
+      hostKey: 'freeze-recovery-hb-probe',
+      clientInstanceId: 'mac-freeze-2',
+    });
+    try {
+      (client as unknown as { ensureTransportRecoveryListener: () => void }).ensureTransportRecoveryListener();
+      (client as unknown as { snapshot: Record<string, unknown> }).snapshot = {
+        ...(client as unknown as { snapshot: Record<string, unknown> }).snapshot,
+        phase: 'streaming',
+        reconnecting: false,
+        activeTarget: target,
+        streamId: 'live-stream-1',
+        mediaStream: { id: 'fake-media-stream' } as unknown as MediaStream,
+      };
+      (client as unknown as { pc: unknown }).pc = { connectionState: 'connected', iceConnectionState: 'connected', close() {} };
+
+      // Case A: Control drops & reconnects, server ACKs heartbeat -> no stream restart!
+      setConnStatus('disconnected');
+      setConnStatus('connected');
+      const hb1 = sent.filter((m) => m.type === 'remote-window-stream-heartbeat');
+      expect(hb1).toHaveLength(1);
+      expect(hb1[0]?.payload?.streamId).toBe('live-stream-1');
+
+      onServerMsg?.({ type: 'remote-window-stream-heartbeat-ack', payload: { streamId: 'live-stream-1', ts: Date.now() } });
+      await vi.advanceTimersByTimeAsync(3500);
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(0);
+
+      // Case B: Control drops & reconnects after daemon restart, NO heartbeat ACK -> restarts stream after 3s!
+      setConnStatus('disconnected');
+      setConnStatus('connected');
+      expect(sent.filter((m) => m.type === 'remote-window-stream-heartbeat')).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(1);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
 });
