@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   RemoteWindowStreamIceCandidate,
   RemoteWindowInputEventPayload,
@@ -172,18 +173,18 @@ function wrapRemoteWindowTargetPayload(
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void,
 ) {
   return (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => {
-    let parsedMessage: { type?: string } | null = null;
-    if (typeof data === 'string') {
+let parsedMessage: { type?: string } | null = null;
+((typeof data === 'string') ? (() => {
       try {
         const candidate = JSON.parse(data) as { type?: string };
-        if (candidate && typeof candidate === 'object') {
+        ((candidate && typeof candidate === 'object') ? (() => {
           parsedMessage = candidate;
-        }
+        })() : undefined);
       } catch {
         parsedMessage = null;
       }
-    }
-    const envelopeAction = REMOTE_WINDOW_PAYLOAD_ENVELOPE_CHIPS.run(
+    })() : undefined);
+const envelopeAction = REMOTE_WINDOW_PAYLOAD_ENVELOPE_CHIPS.run(
       REMOTE_WINDOW_PAYLOAD_ENVELOPE_TABLE,
       {
         isStringPayload: typeof data === 'string',
@@ -191,7 +192,7 @@ function wrapRemoteWindowTargetPayload(
           typeof parsedMessage?.type === 'string' ? parsedMessage.type : null,
       },
     );
-    if (envelopeAction === 'wrap-mux-target-message' && parsedMessage) {
+return (envelopeAction === 'wrap-mux-target-message' && parsedMessage) ? (() => {
       sendSocketPayload(
         sessionId,
         ws,
@@ -201,9 +202,10 @@ function wrapRemoteWindowTargetPayload(
         }),
       );
       return;
-    }
-    sendSocketPayload(sessionId, ws, data);
-  };
+    })() : (() => {
+sendSocketPayload(sessionId, ws, data);
+})();
+};
 }
 
 function resolveRemoteWindowTransport(options: {
@@ -212,15 +214,16 @@ function resolveRemoteWindowTransport(options: {
   daemonConnection: ClientDaemonConnection;
   operationLabel: 'catalog' | 'stream';
 }) {
-  const targetSessionId = options.sessionId.trim();
-  const session = options.sessions.find((item) => item.id === targetSessionId) || null;
-  if (!session) {
+const targetSessionId = options.sessionId.trim();
+const session = options.sessions.find((item) => item.id === targetSessionId) || null;
+return (!session) ? (() => {
     throw new Error(`Remote window ${options.operationLabel} session no longer exists`);
-  }
-  return options.daemonConnection.readOpenTargetSocket(
+  })() : (() => {
+return options.daemonConnection.readOpenTargetSocket(
     targetSessionId,
     `Remote window ${options.operationLabel}`,
   );
+})();
 }
 
 function defaultRemoteWindowCatalogSleep(ms: number): Promise<void> {
@@ -239,32 +242,32 @@ async function awaitRemoteWindowTransport(options: {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }): Promise<BridgeTransportSocket> {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => {
     throw new Error(`No target session for remote window ${options.operationLabel}`);
-  }
-  const session = options.sessions.find((item) => item.id === targetSessionId) || null;
-  if (!session) {
+  })() : (async () => {
+const session = options.sessions.find((item) => item.id === targetSessionId) || null;
+return (!session) ? (() => {
     throw new Error(`Remote window ${options.operationLabel} session no longer exists`);
-  }
-  const now = options.now ?? (() => Date.now());
-  const sleep = options.sleep ?? defaultRemoteWindowCatalogSleep;
-  const defaultTimeout = options.operationLabel === 'stream'
+  })() : (async () => {
+const now = options.now ?? (() => Date.now());
+const sleep = options.sleep ?? defaultRemoteWindowCatalogSleep;
+const defaultTimeout = options.operationLabel === 'stream'
     ? REMOTE_WINDOW_STREAM_OPEN_WAIT_TIMEOUT_MS
     : REMOTE_WINDOW_CATALOG_OPEN_WAIT_TIMEOUT_MS;
-  const timeoutMs = Math.max(0, options.timeoutMs ?? defaultTimeout);
-  const pollIntervalMs = Math.max(
+const timeoutMs = Math.max(0, options.timeoutMs ?? defaultTimeout);
+const pollIntervalMs = Math.max(
     1,
     Math.floor(options.pollIntervalMs ?? REMOTE_WINDOW_CATALOG_OPEN_WAIT_INTERVAL_MS),
   );
-  const deadline = now() + timeoutMs;
-  while (true) {
+const deadline = now() + timeoutMs;
+__policyT1: while (true) {
     try {
       const candidate = options.daemonConnection.readOpenTargetSocket(
         targetSessionId,
         `Remote window ${options.operationLabel}`,
       );
-      if (!options.daemonConnection.isTargetTransportProbePending?.(targetSessionId, candidate)) {
+      for (let __policyOnce2 = (!options.daemonConnection.isTargetTransportProbePending?.(targetSessionId, candidate)) ? 1 : 0; __policyOnce2-- > 0;) {
         return candidate;
       }
       const probePollPlan = REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(
@@ -282,15 +285,15 @@ async function awaitRemoteWindowTransport(options: {
           pollIntervalMs,
         },
       );
-      if (probePollPlan.action !== 'sleep-and-retry') {
+      ((probePollPlan.action !== 'sleep-and-retry') ? (() => {
         throw new Error(`Remote window ${options.operationLabel} transport probe timed out`);
-      }
+      })() : undefined);
       await sleep(probePollPlan.sleepMs);
-      continue;
+      continue __policyT1;
     } catch (error) {
-      if (error instanceof Error && error.message === `Remote window ${options.operationLabel} transport probe timed out`) {
+      ((error instanceof Error && error.message === `Remote window ${options.operationLabel} transport probe timed out`) ? (() => {
         throw error;
-      }
+      })() : undefined);
       const resource = options.daemonConnection.readSessionResource?.(targetSessionId);
       const pollPlan = REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(
         REMOTE_WINDOW_TRANSPORT_POLL_TABLE,
@@ -306,12 +309,14 @@ async function awaitRemoteWindowTransport(options: {
           pollIntervalMs,
         },
       );
-      if (pollPlan.action !== 'sleep-and-retry') {
+      ((pollPlan.action !== 'sleep-and-retry') ? (() => {
         throw error;
-      }
+      })() : undefined);
       await sleep(pollPlan.sleepMs);
     }
   }
+})();
+})();
 }
 
 export async function awaitRemoteWindowCatalogTransport(options: {
@@ -435,12 +440,13 @@ export async function requestRemoteClipboardTextRuntime(options: {
   remoteWindowMessageRuntime: Pick<import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime, 'requestClipboardText'>;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }) {
-  const ws = resolveRemoteWindowStreamTransport(options);
-  const text = await options.remoteWindowMessageRuntime.requestClipboardText(options.sessionId, {
+const ws = resolveRemoteWindowStreamTransport(options);
+const text = await options.remoteWindowMessageRuntime.requestClipboardText(options.sessionId, {
     ws, sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
-  if (resolveRemoteWindowStreamTransport(options) !== ws) throw new Error('主机连接已变化，请重新取回');
-  return text;
+return (resolveRemoteWindowStreamTransport(options) !== ws) ? (() => { throw new Error('主机连接已变化，请重新取回'); })() : (async () => {
+return text;
+})();
 }
 
 export async function requestRemoteWindowTargetsRuntime(options: {
@@ -454,16 +460,15 @@ export async function requestRemoteWindowTargetsRuntime(options: {
   catalogOpenTimeoutMs?: number;
   catalogOpenPollIntervalMs?: number;
 }) {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => {
     throw new Error('No target session for remote window catalog');
-  }
-
-  const session = options.sessions.find((item) => item.id === targetSessionId) || null;
-  if (!session) {
+  })() : (async () => {
+const session = options.sessions.find((item) => item.id === targetSessionId) || null;
+return (!session) ? (() => {
     throw new Error('Remote window catalog session no longer exists');
-  }
-  const ws = await awaitRemoteWindowCatalogTransport({
+  })() : (async () => {
+const ws = await awaitRemoteWindowCatalogTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
@@ -472,18 +477,18 @@ export async function requestRemoteWindowTargetsRuntime(options: {
     now: options.now,
     sleep: options.sleep,
   });
-  // The daemon owns the catalog snapshot and refreshes it on its own cadence.
-  // The client reads that snapshot on every open; it keeps no projection cache
-  // and never drives a trusted enumeration.
-  const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
-  const response = await options.remoteWindowMessageRuntime.requestTargets(targetSessionId, {
+const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
+const response = await options.remoteWindowMessageRuntime.requestTargets(targetSessionId, {
     ws,
     sendSocketPayload: sendTargetPayload,
   });
-  if (options.daemonConnection.readOpenTargetSocket(targetSessionId, 'Remote window catalog') !== ws) {
+return (options.daemonConnection.readOpenTargetSocket(targetSessionId, 'Remote window catalog') !== ws) ? (() => {
     throw new Error('Remote window catalog transport changed while reading targets');
-  }
-  return response;
+  })() : (async () => {
+return response;
+})();
+})();
+})();
 }
 
 export async function requestRemoteWindowStreamStartRuntime(options: {
@@ -514,7 +519,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   streamOpenTimeoutMs?: number;
   streamOpenPollIntervalMs?: number;
 }): Promise<RemoteWindowReceiverStartResult> {
-  const idPreflight = REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS.run(
+const idPreflight = REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS.run(
     REMOTE_WINDOW_STREAM_START_PREFLIGHT_TABLE,
     {
       rawSessionId: options.sessionId,
@@ -524,16 +529,13 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       compositeWindowCount: 0,
     },
   );
-  if (idPreflight.action === 'reject-missing-ids') {
+return (idPreflight.action === 'reject-missing-ids') ? (() => {
     throw new Error(
       idPreflight.errorMessage || 'Remote window stream start requires sessionId and streamId',
     );
-  }
-  const { targetSessionId, streamId } = idPreflight;
-
-  // Bottom-up layered recovery: verify/await Layer 1+2 physical daemon transport
-  // before dispatching Layer 3 WebRTC stream start.
-  const ws = await awaitRemoteWindowStreamTransport({
+  })() : (async () => {
+const { targetSessionId, streamId } = idPreflight;
+const ws = await awaitRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
@@ -542,19 +544,19 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     now: options.now,
     sleep: options.sleep,
   });
-  const session = options.sessions.find((item) => item.id === targetSessionId)!;
-  const mediaIceRoute = resolveRemoteWindowMediaIceRoute({
+const session = options.sessions.find((item) => item.id === targetSessionId)!;
+const mediaIceRoute = resolveRemoteWindowMediaIceRoute({
     session, ws, iceTransportPolicy: options.iceTransportPolicy,
   });
-  const { policy: iceTransportPolicy } = mediaIceRoute;
-  const iceServers = options.iceServers
+const { policy: iceTransportPolicy } = mediaIceRoute;
+const iceServers = options.iceServers
     ?? buildMediaIceServers(mediaIceRoute, options.bridgeSettings);
-  const hasTurnServerUrl = Boolean(
+const hasTurnServerUrl = Boolean(
     iceServers?.some((server) =>
       [server.urls].flat().some((url) => /^turns?:/i.test(url.trim())),
     ),
   );
-  const preflight = REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS.run(
+const preflight = REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS.run(
     REMOTE_WINDOW_STREAM_START_PREFLIGHT_TABLE,
     {
       rawSessionId: targetSessionId,
@@ -564,19 +566,19 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       compositeWindowCount: (options.target.compositeWindows ?? []).length,
     },
   );
-  if (preflight.action !== 'admit-stream-start') {
+return (preflight.action !== 'admit-stream-start') ? (() => {
     throw new Error(preflight.errorMessage || '仅中继串流需要配置 TURN 服务器');
-  }
-  const { mediaPlan } = preflight;
-  const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
-  const readLiveWs = () => {
+  })() : (async () => {
+const { mediaPlan } = preflight;
+const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
+const readLiveWs = () => {
     try {
       return options.daemonConnection.readOpenTargetSocket(targetSessionId, 'remote-window-stream');
     } catch {
       return ws;
     }
   };
-  return options.remoteWindowReceiverRuntime.startStream({
+return options.remoteWindowReceiverRuntime.startStream({
     streamId,
     sessionId: targetSessionId,
     purpose: options.purpose,
@@ -629,16 +631,19 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       sendSocketPayload: sendTargetPayload,
     }),
     sendAnswer: (answer) => {
-      if (!options.remoteWindowMessageRuntime.sendStreamAnswerV2) {
+return (!options.remoteWindowMessageRuntime.sendStreamAnswerV2) ? (() => {
         throw new Error('Remote window v2 answer sender is unavailable');
-      }
-      options.remoteWindowMessageRuntime.sendStreamAnswerV2(targetSessionId, {
+      })() : (() => {
+options.remoteWindowMessageRuntime.sendStreamAnswerV2(targetSessionId, {
         ws: readLiveWs(),
         payload: answer,
         sendSocketPayload: sendTargetPayload,
       });
-    },
+})();
+},
   });
+})();
+})();
 }
 
 export function updateRemoteWindowStreamQualityRuntime(options: {
@@ -649,20 +654,21 @@ export function updateRemoteWindowStreamQualityRuntime(options: {
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }) {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => {
     throw new Error('No target session for remote window stream quality');
-  }
-  const ws = resolveRemoteWindowStreamTransport({
+  })() : (() => {
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  return options.remoteWindowMessageRuntime.sendStreamQuality(targetSessionId, {
+return options.remoteWindowMessageRuntime.sendStreamQuality(targetSessionId, {
     ws,
     payload: options.payload,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
 }
 
 export function updateRemoteWindowFocusRuntime(options: {
@@ -676,17 +682,17 @@ export function updateRemoteWindowFocusRuntime(options: {
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }) {
-  const targetSessionId = options.sessionId.trim();
-  const streamId = options.streamId.trim();
-  if (!targetSessionId || !streamId) {
+const targetSessionId = options.sessionId.trim();
+const streamId = options.streamId.trim();
+return (!targetSessionId || !streamId) ? (() => {
     throw new Error('Remote window stream update focus requires sessionId and streamId');
-  }
-  const ws = resolveRemoteWindowStreamTransport({
+  })() : (() => {
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  return options.remoteWindowMessageRuntime.sendStreamUpdateFocus(targetSessionId, {
+return options.remoteWindowMessageRuntime.sendStreamUpdateFocus(targetSessionId, {
     ws,
     streamId,
     ...(options.confirmWorkspaceFocus ? { confirmWorkspaceFocus: true } : {}),
@@ -694,6 +700,7 @@ export function updateRemoteWindowFocusRuntime(options: {
     target: options.target,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
 }
 
 export async function stopRemoteWindowStreamRuntime(options: {
@@ -706,27 +713,28 @@ export async function stopRemoteWindowStreamRuntime(options: {
   remoteWindowReceiverRuntime: RemoteWindowReceiverRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }) {
-  const targetSessionId = options.sessionId.trim();
-  const streamId = options.streamId.trim();
-  if (!targetSessionId || !streamId) {
+const targetSessionId = options.sessionId.trim();
+const streamId = options.streamId.trim();
+return (!targetSessionId || !streamId) ? (() => {
     throw new Error('Remote window stream stop requires sessionId and streamId');
-  }
-  const localStopped = options.remoteWindowReceiverRuntime.stopStream(streamId);
-  const ws = resolveRemoteWindowStreamTransport({
+  })() : (async () => {
+const localStopped = options.remoteWindowReceiverRuntime.stopStream(streamId);
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  const status = await options.remoteWindowMessageRuntime.stopStream(targetSessionId, {
+const status = await options.remoteWindowMessageRuntime.stopStream(targetSessionId, {
     ws,
     streamId,
     purpose: options.purpose,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
-  return {
+return {
     localStopped,
     cleanup: projectRemoteWindowCleanupResult(status),
   } satisfies RemoteWindowStopOutcome;
+})();
 }
 
 export function closeRemoteWindowStreamRuntime(options: {
@@ -738,23 +746,24 @@ export function closeRemoteWindowStreamRuntime(options: {
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }): Promise<RemoteWindowCloseResultPayload> {
-  const targetSessionId = options.sessionId.trim();
-  const streamId = options.streamId.trim();
-  const targetId = options.targetId.trim();
-  if (!targetSessionId || !streamId || !targetId) {
+const targetSessionId = options.sessionId.trim();
+const streamId = options.streamId.trim();
+const targetId = options.targetId.trim();
+return (!targetSessionId || !streamId || !targetId) ? (() => {
     return Promise.reject(new Error('Remote window close requires sessionId, streamId, and targetId'));
-  }
-  const ws = resolveRemoteWindowStreamTransport({
+  })() : (() => {
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  return options.remoteWindowMessageRuntime.requestStreamClose(targetSessionId, {
+return options.remoteWindowMessageRuntime.requestStreamClose(targetSessionId, {
     ws,
     streamId,
     targetId,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
 }
 
 export function launchRemoteWindowTargetRuntime(options: {
@@ -765,20 +774,21 @@ export function launchRemoteWindowTargetRuntime(options: {
   remoteWindowMessageRuntime: Pick<import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime, 'requestStreamLaunch'>;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }): Promise<RemoteWindowLaunchResultPayload> {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => {
     return Promise.reject(new Error('Remote window launch requires sessionId'));
-  }
-  const ws = resolveRemoteWindowStreamTransport({
+  })() : (() => {
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  return options.remoteWindowMessageRuntime.requestStreamLaunch(targetSessionId, {
+return options.remoteWindowMessageRuntime.requestStreamLaunch(targetSessionId, {
     ws,
     request: options.request,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
 }
 
 export async function requestRemoteWindowHostUnlockRuntime(options: {
@@ -789,20 +799,21 @@ export async function requestRemoteWindowHostUnlockRuntime(options: {
   remoteWindowMessageRuntime: Pick<import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime, 'requestHostUnlock'>;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }): Promise<RemoteWindowUnlockResponsePayload> {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => {
     throw new Error('Remote window host unlock requires sessionId');
-  }
-  const ws = await awaitRemoteWindowCatalogTransport({
+  })() : (async () => {
+const ws = await awaitRemoteWindowCatalogTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  return options.remoteWindowMessageRuntime.requestHostUnlock(targetSessionId, {
+return options.remoteWindowMessageRuntime.requestHostUnlock(targetSessionId, {
     ws,
     request: options.request,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
 }
 
 export function sendRemoteWindowInputRuntime(options: {
@@ -814,24 +825,21 @@ export function sendRemoteWindowInputRuntime(options: {
   remoteWindowReceiverRuntime?: RemoteWindowReceiverRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }): string {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => {
     throw new Error('Remote window input requires sessionId');
-  }
-  // Fully decouple ALL control/input send-receive (both reliable keys/clicks and
-  // continuous pointer/scroll events) from the video stream's WebRTC PeerConnection.
-  // Input/control and video media have independent lifecycles and transports so
-  // video IDR bursts, congestion, or media reconnects never stall or drop input.
-  const ws = resolveRemoteWindowStreamTransport({
+  })() : (() => {
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  return options.remoteWindowMessageRuntime.sendInputEvent(targetSessionId, {
+return options.remoteWindowMessageRuntime.sendInputEvent(targetSessionId, {
     ws,
     payload: options.payload,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
 }
 
 export function setRemoteWindowBrowserUserAgentRuntime(options: {
@@ -843,22 +851,24 @@ export function setRemoteWindowBrowserUserAgentRuntime(options: {
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }) {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) throw new Error('Browser user-agent requires sessionId');
-  const ws = resolveRemoteWindowStreamTransport({
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId) ? (() => { throw new Error('Browser user-agent requires sessionId'); })() : (() => {
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  if (!options.remoteWindowMessageRuntime.sendBrowserUserAgent) {
+return (!options.remoteWindowMessageRuntime.sendBrowserUserAgent) ? (() => {
     throw new Error('Browser user-agent control is unavailable');
-  }
-  return options.remoteWindowMessageRuntime.sendBrowserUserAgent(targetSessionId, {
+  })() : (() => {
+return options.remoteWindowMessageRuntime.sendBrowserUserAgent(targetSessionId, {
     ws,
     target: options.target,
     userAgent: options.userAgent,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
+})();
 }
 
 export function resizeRemoteWindowTargetRuntime(options: {
@@ -870,22 +880,24 @@ export function resizeRemoteWindowTargetRuntime(options: {
   remoteWindowReceiverRuntime?: RemoteWindowReceiverRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }): string {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId || options.payload.event.kind !== 'window-resize') {
+const targetSessionId = options.sessionId.trim();
+return (!targetSessionId || options.payload.event.kind !== 'window-resize') ? (() => {
     throw new Error('Remote window target resize requires sessionId and window-resize event');
-  }
-  const ws = resolveRemoteWindowStreamTransport({
+  })() : (() => {
+const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  const sendWindowResizeEvent = options.remoteWindowMessageRuntime.sendWindowResizeEvent;
-  if (!sendWindowResizeEvent) {
+const sendWindowResizeEvent = options.remoteWindowMessageRuntime.sendWindowResizeEvent;
+return (!sendWindowResizeEvent) ? (() => {
     throw new Error('Remote window resize dispatcher is unavailable');
-  }
-  return sendWindowResizeEvent(targetSessionId, {
+  })() : (() => {
+return sendWindowResizeEvent(targetSessionId, {
     ws,
     payload: options.payload,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
+})();
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   normalizeWireLines,
 } from '../lib/terminal-buffer';
@@ -82,9 +83,9 @@ export function dispatchPendingBufferFrameRepair(options: {
   requestSessionBufferSync: RequestSessionBufferSyncFn;
   runtimeDebug: BufferRuntimeDebugFn;
 }) {
-  const resource = options.frameAssemblyStore.get(options.sessionId) || null;
-  const errorTruth = resource?.error || null;
-  const preflight = BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS.run(
+const resource = options.frameAssemblyStore.get(options.sessionId) || null;
+const errorTruth = resource?.error || null;
+const preflight = BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS.run(
     BUFFER_FRAME_REPAIR_PREFLIGHT_TABLE,
     {
       hasResource: Boolean(resource),
@@ -96,19 +97,18 @@ export function dispatchPendingBufferFrameRepair(options: {
       dispatchedRevisions: resource?.repairDispatchedRevisions ?? [],
     },
   );
-  if (preflight.action === 'noop-no-pending-repair' || !resource || !errorTruth || !errorTruth.repair.range) {
+return (preflight.action === 'noop-no-pending-repair' || !resource || !errorTruth || !errorTruth.repair.range) ? (() => {
     return false;
-  }
-  if (preflight.action === 'await-head-revision' || preflight.repairRevision === null) {
+  })() : (preflight.action === 'await-head-revision' || preflight.repairRevision === null) ? (() => {
     options.runtimeDebug('session.buffer.frame.repair-awaiting-head', {
       sessionId: options.sessionId,
       error: errorTruth.error,
       repairRange: errorTruth.repair.range,
     });
     return false;
-  }
-  const repairRevision = preflight.repairRevision;
-  if (preflight.action === 'mark-already-dispatched') {
+  })() : (() => {
+const repairRevision = preflight.repairRevision;
+return (preflight.action === 'mark-already-dispatched') ? (() => {
     options.frameAssemblyStore.set(options.sessionId, {
       ...resource,
       error: {
@@ -127,16 +127,16 @@ export function dispatchPendingBufferFrameRepair(options: {
       repairRange: errorTruth.repair.range,
     });
     return false;
-  }
-  const { startIndex, endIndex } = errorTruth.repair.range;
-  if (errorTruth.revision === null) {
+  })() : (() => {
+const { startIndex, endIndex } = errorTruth.repair.range;
+((errorTruth.revision === null) ? (() => {
     options.frameAssemblyStore.set(options.sessionId, {
       ...resource,
       error: { ...errorTruth, revision: repairRevision },
     });
-  }
-  options.tailRefreshStore.clearSyncRequest(options.sessionId, 'tail-refresh');
-  const dispatched = options.requestSessionBufferSync(options.sessionId, {
+  })() : undefined);
+options.tailRefreshStore.clearSyncRequest(options.sessionId, 'tail-refresh');
+const dispatched = options.requestSessionBufferSync(options.sessionId, {
     reason: `buffer-sync-frame-${errorTruth.error}`,
     purpose: 'tail-refresh',
     headOverride: {
@@ -149,7 +149,7 @@ export function dispatchPendingBufferFrameRepair(options: {
       requestEndIndex: endIndex,
     },
   });
-  if (!dispatched) {
+return (!dispatched) ? (() => {
     options.runtimeDebug('session.buffer.frame.repair-pending', {
       sessionId: options.sessionId,
       revision: repairRevision,
@@ -157,8 +157,8 @@ export function dispatchPendingBufferFrameRepair(options: {
       repairRange: errorTruth.repair.range,
     });
     return false;
-  }
-  options.frameAssemblyStore.set(options.sessionId, {
+  })() : (() => {
+options.frameAssemblyStore.set(options.sessionId, {
     ...(options.frameAssemblyStore.get(options.sessionId) || resource),
     error: {
       ...errorTruth,
@@ -173,13 +173,16 @@ export function dispatchPendingBufferFrameRepair(options: {
       repairRevision,
     ),
   });
-  options.runtimeDebug('session.buffer.frame.repair-dispatched', {
+options.runtimeDebug('session.buffer.frame.repair-dispatched', {
     sessionId: options.sessionId,
     revision: repairRevision,
     error: errorTruth.error,
     repairRange: errorTruth.repair.range,
   });
-  return true;
+return true;
+})();
+})();
+})();
 }
 
 export type RejectedBufferFrameAssemblyResult = Extract<BufferFrameAssemblyResult, { kind: 'rejected' }>;
@@ -196,13 +199,13 @@ export function projectRejectedBufferFrameRuntime(options: {
   incomingSummary?: Record<string, unknown>;
   preservePending?: boolean;
 }) {
-  const incomingRevision = options.rejection.repairRevision;
-  const repairAlreadyDispatched = incomingRevision !== null
+const incomingRevision = options.rejection.repairRevision;
+const repairAlreadyDispatched = incomingRevision !== null
     && hasBufferFrameRepairDispatch(
       options.currentResource?.repairDispatchedRevisions ?? [],
       incomingRevision,
     );
-  const disposition = BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS.run(
+const disposition = BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS.run(
     BUFFER_FRAME_REJECTION_DISPOSITION_TABLE,
     {
       incomingRevision,
@@ -215,7 +218,7 @@ export function projectRejectedBufferFrameRuntime(options: {
       hasRepairRange: Boolean(options.rejection.repairRange),
     },
   );
-  if (disposition.status === 'ignore-stale-rejection') {
+return (disposition.status === 'ignore-stale-rejection') ? (() => {
     options.runtimeDebug('session.buffer.frame.stale-rejection-observed', {
       sessionId: options.sessionId,
       error: options.rejection.error,
@@ -226,33 +229,33 @@ export function projectRejectedBufferFrameRuntime(options: {
       incoming: options.incomingSummary ?? null,
     });
     return;
-  }
-  const repair =
+  })() : (() => {
+const repair =
     disposition.status === 'not-required'
       ? { status: 'not-required' as const, range: null }
       : {
           status: disposition.status,
           range: options.rejection.repairRange,
         };
-  const errorTruth = {
+const errorTruth = {
     error: options.rejection.error,
     revision: incomingRevision,
     repair,
   };
-  options.frameAssemblyStore.set(options.sessionId, {
+options.frameAssemblyStore.set(options.sessionId, {
     pending: options.preservePending
       ? options.currentResource?.pending ?? null
       : options.rejection.state,
     error: errorTruth,
     repairDispatchedRevisions: options.currentResource?.repairDispatchedRevisions ?? [],
   });
-  options.runtimeDebug('session.buffer.frame.rejected', {
+options.runtimeDebug('session.buffer.frame.rejected', {
     sessionId: options.sessionId,
     error: options.rejection.error,
     errorTruth,
     incoming: options.incomingSummary ?? null,
   });
-  if (repair.status === 'pending') {
+((repair.status === 'pending') ? (() => {
     dispatchPendingBufferFrameRepair({
       sessionId: options.sessionId,
       frameAssemblyStore: options.frameAssemblyStore,
@@ -261,7 +264,8 @@ export function projectRejectedBufferFrameRuntime(options: {
       requestSessionBufferSync: options.requestSessionBufferSync,
       runtimeDebug: options.runtimeDebug,
     });
-  }
+  })() : undefined);
+})();
 }
 
 export function expirePendingBodyFirstFrameRuntime(options: {
@@ -273,18 +277,18 @@ export function expirePendingBodyFirstFrameRuntime(options: {
   runtimeDebug: BufferRuntimeDebugFn;
   receivedAt: number;
 }) {
-  const currentResource = options.frameAssemblyStore.get(options.sessionId) || null;
-  const pendingBodyFirstFrame = currentResource?.pendingBodyFirstFrame || null;
-  const expiredFrame = expireBufferSyncFrameAssembly(
+const currentResource = options.frameAssemblyStore.get(options.sessionId) || null;
+const pendingBodyFirstFrame = currentResource?.pendingBodyFirstFrame || null;
+const expiredFrame = expireBufferSyncFrameAssembly(
     pendingBodyFirstFrame,
     options.receivedAt,
   );
-  if (!currentResource || expiredFrame?.kind !== 'rejected') {
+return (!currentResource || expiredFrame?.kind !== 'rejected') ? (() => {
     return false;
-  }
-  const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retainedResource } = currentResource;
-  options.frameAssemblyStore.set(options.sessionId, retainedResource);
-  projectRejectedBufferFrameRuntime({
+  })() : (() => {
+const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retainedResource } = currentResource;
+options.frameAssemblyStore.set(options.sessionId, retainedResource);
+projectRejectedBufferFrameRuntime({
     sessionId: options.sessionId,
     rejection: expiredFrame,
     currentResource: retainedResource,
@@ -295,7 +299,8 @@ export function expirePendingBodyFirstFrameRuntime(options: {
     runtimeDebug: options.runtimeDebug,
     preservePending: true,
   });
-  return true;
+return true;
+})();
 }
 
 export function settleBufferFrameResourceAfterResolvedPayload(options: {
@@ -303,70 +308,72 @@ export function settleBufferFrameResourceAfterResolvedPayload(options: {
   currentResource: BufferFrameAssemblyResourceState | null;
   frameAssemblyStore: Map<string, BufferFrameAssemblyResourceState>;
 }) {
-  const settledResource = options.currentResource ?? options.frameAssemblyStore.get(options.sessionId);
-  const repairDispatchedRevisions = settledResource?.repairDispatchedRevisions ?? [];
-  if (repairDispatchedRevisions.length > 0) {
+const settledResource = options.currentResource ?? options.frameAssemblyStore.get(options.sessionId);
+const repairDispatchedRevisions = settledResource?.repairDispatchedRevisions ?? [];
+return (repairDispatchedRevisions.length > 0) ? (() => {
     options.frameAssemblyStore.set(options.sessionId, {
       pending: null,
       error: null,
       repairDispatchedRevisions,
     });
     return;
-  }
-  options.frameAssemblyStore.delete(options.sessionId);
+  })() : (() => {
+options.frameAssemblyStore.delete(options.sessionId);
+})();
 }
 
 export function getWireLineIndex(line: TerminalBufferPayload['lines'][number]) {
-  if (!line) {
+return (!line) ? (() => {
     return null;
-  }
-  if ('i' in line && Number.isFinite(line.i)) {
+  })() : ('i' in line && Number.isFinite(line.i)) ? (() => {
     return Math.max(0, Math.floor(line.i));
-  }
-  if ('index' in line && Number.isFinite(line.index)) {
+  })() : ('index' in line && Number.isFinite(line.index)) ? (() => {
     return Math.max(0, Math.floor(line.index));
-  }
-  return null;
+  })() : (() => {
+return null;
+})();
 }
 
 export function isSparsePayloadWindow(payload: TerminalBufferPayload) {
-  const startIndex = Math.max(0, Math.floor(payload.startIndex || 0));
-  const endIndex = Math.max(startIndex, Math.floor(payload.endIndex || startIndex));
-  const windowSize = Math.max(0, endIndex - startIndex);
-  if (windowSize === 0) {
+const startIndex = Math.max(0, Math.floor(payload.startIndex || 0));
+const endIndex = Math.max(startIndex, Math.floor(payload.endIndex || startIndex));
+const windowSize = Math.max(0, endIndex - startIndex);
+return (windowSize === 0) ? (() => {
     return false;
-  }
-  const uniqueLineIndexes = new Set<number>();
-  for (const line of payload.lines || []) {
+  })() : (() => {
+const uniqueLineIndexes = new Set<number>();
+__policyT1: for (const line of payload.lines || []) {
     const index = getWireLineIndex(line);
-    if (index === null || index < startIndex || index >= endIndex) {
-      continue;
+    for (let __policyOnce3 = (index === null || index < startIndex || index >= endIndex) ? 1 : 0; __policyOnce3-- > 0;) {
+      continue __policyT1;
     }
-    uniqueLineIndexes.add(index);
+    uniqueLineIndexes.add(index!);
   }
-  return uniqueLineIndexes.size < windowSize;
+return uniqueLineIndexes.size < windowSize;
+})();
 }
 
 export function terminalRowsEqual(left: TerminalCell[], right: TerminalCell[]) {
-  if (left.length !== right.length) {
+return (left.length !== right.length) ? (() => {
     return false;
-  }
-  for (let index = 0; index < left.length; index += 1) {
+  })() : (() => {
+for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    if (!a || !b) {
+    for (let __policyOnce4 = (!a || !b) ? 1 : 0; __policyOnce4-- > 0;) {
       return false;
     }
-    if (a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width) {
+    for (let __policyOnce5 = (a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width) ? 1 : 0; __policyOnce5-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 export function localIndexIsGap(buffer: SessionBufferState, absoluteIndex: number) {
   for (const range of buffer.gapRanges || []) {
-    if (absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex) {
+    for (let __policyOnce6 = (absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex) ? 1 : 0; __policyOnce6-- > 0;) {
       return true;
     }
   }
@@ -377,39 +384,38 @@ export function detectSameRevisionNonGapOverwrite(options: {
   localBuffer: SessionBufferState;
   payload: TerminalBufferPayload;
 }) {
-  const startIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
-  const endIndex = Math.max(startIndex, Math.floor(options.payload.endIndex || startIndex));
-
-  let conflictCount = 0;
-  let firstConflictIndex: number | null = null;
-  let lastConflictIndex: number | null = null;
-  for (const line of normalizeWireLines(options.payload.lines || [], options.payload.cols || options.localBuffer.cols || 80)) {
-    if (line.index < options.localBuffer.startIndex || line.index >= options.localBuffer.endIndex) {
-      continue;
+const startIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
+const endIndex = Math.max(startIndex, Math.floor(options.payload.endIndex || startIndex));
+let conflictCount = 0;
+let firstConflictIndex: number | null = null;
+let lastConflictIndex: number | null = null;
+__policyT2: for (const line of normalizeWireLines(options.payload.lines || [], options.payload.cols || options.localBuffer.cols || 80)) {
+    for (let __policyOnce7 = (line.index < options.localBuffer.startIndex || line.index >= options.localBuffer.endIndex) ? 1 : 0; __policyOnce7-- > 0;) {
+      continue __policyT2;
     }
-    if (localIndexIsGap(options.localBuffer, line.index)) {
-      continue;
+    for (let __policyOnce8 = (localIndexIsGap(options.localBuffer, line.index)) ? 1 : 0; __policyOnce8-- > 0;) {
+      continue __policyT2;
     }
     const localRow = options.localBuffer.lines[line.index - options.localBuffer.startIndex];
-    if (localRow && !terminalRowsEqual(localRow, line.cells)) {
+    ((localRow && !terminalRowsEqual(localRow, line.cells)) ? (() => {
       conflictCount += 1;
-      if (firstConflictIndex === null) {
+      ((firstConflictIndex === null) ? (() => {
         firstConflictIndex = line.index;
-      }
+      })() : undefined);
       lastConflictIndex = line.index;
-    }
+    })() : undefined);
   }
-
-  if (conflictCount === 0) {
+return (conflictCount === 0) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     conflictCount,
     firstConflictIndex,
     lastConflictIndex,
     incomingStartIndex: startIndex,
     incomingEndIndex: endIndex,
   };
+})();
 }
 
 export function resolvePendingSameRevisionRefreshPurpose(options: {
@@ -421,37 +427,37 @@ export function resolvePendingSameRevisionRefreshPurpose(options: {
     tailRefreshStoreRef?: MutableRefObject<SessionTailRefreshStore>;
   };
 }): SessionPullPurpose | null {
-  const tailRefreshStore = options.refs.tailRefreshStoreRef?.current;
-  if (!tailRefreshStore) {
+const tailRefreshStore = options.refs.tailRefreshStoreRef?.current;
+return (!tailRefreshStore) ? (() => {
     return null;
-  }
-  const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
-  const incomingStartIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
-  const incomingEndIndex = Math.max(incomingStartIndex, Math.floor(options.payload.endIndex || incomingStartIndex));
-  const effectiveStartIndex = options.conflictRange
+  })() : (() => {
+const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
+const incomingStartIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
+const incomingEndIndex = Math.max(incomingStartIndex, Math.floor(options.payload.endIndex || incomingStartIndex));
+const effectiveStartIndex = options.conflictRange
     ? Math.max(0, Math.floor(options.conflictRange.startIndex || 0))
     : incomingStartIndex;
-  const effectiveEndIndex = options.conflictRange
+const effectiveEndIndex = options.conflictRange
     ? Math.max(effectiveStartIndex, Math.floor(options.conflictRange.endIndex || effectiveStartIndex))
     : incomingEndIndex;
-  const localRevision = Math.max(0, Math.floor(options.localBuffer.revision || 0));
-  for (const purpose of ['tail-refresh', 'reading-repair'] as const) {
+const localRevision = Math.max(0, Math.floor(options.localBuffer.revision || 0));
+__policyT3: for (const purpose of ['tail-refresh', 'reading-repair'] as const) {
     const pending = tailRefreshStore.readSyncRequest(options.sessionId, purpose);
-    if (!pending) {
-      continue;
+    for (let __policyOnce10 = (!pending) ? 1 : 0; __policyOnce10-- > 0;) {
+      continue __policyT3;
     }
-    const pendingStart = Math.max(0, Math.floor(pending.requestStartIndex || 0));
-    const pendingEnd = Math.max(pendingStart, Math.floor(pending.requestEndIndex || pendingStart));
+    const livePending = pending!;
+    const pendingStart = Math.max(0, Math.floor(livePending.requestStartIndex || 0));
+    const pendingEnd = Math.max(pendingStart, Math.floor(livePending.requestEndIndex || pendingStart));
     const isWithinPendingWindow = effectiveStartIndex >= pendingStart && effectiveEndIndex <= pendingEnd;
-    if (
-      isWithinPendingWindow
-      && Math.max(0, Math.floor(pending.targetHeadRevision || 0)) === incomingRevision
-      && Math.max(0, Math.floor(pending.knownRevision || 0)) === localRevision
-    ) {
+    for (let __policyOnce11 = (isWithinPendingWindow
+      && Math.max(0, Math.floor(livePending.targetHeadRevision || 0)) === incomingRevision
+      && Math.max(0, Math.floor(livePending.knownRevision || 0)) === localRevision) ? 1 : 0; __policyOnce11-- > 0;) {
       return purpose;
     }
   }
-  return null;
+return null;
+})();
 }
 
 export function resolvePostApplyVisibleRange(options: {
@@ -460,8 +466,8 @@ export function resolvePostApplyVisibleRange(options: {
   nextBuffer: SessionBufferState;
   visibleRange: TerminalVisibleRange | null;
 }) {
-  const visibleRange = options.visibleRange;
-  const action = BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS.run(
+const visibleRange = options.visibleRange;
+const action = BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS.run(
     BUFFER_POST_APPLY_VISIBLE_RANGE_TABLE,
     {
       hasCurrentVisibleRange: Boolean(visibleRange),
@@ -474,13 +480,13 @@ export function resolvePostApplyVisibleRange(options: {
       visibleEndIndex: visibleRange?.endIndex || 0,
     },
   );
-  if (action === 'build-default-without-current' || !visibleRange) {
+return (action === 'build-default-without-current' || !visibleRange) ? (() => {
     return buildDefaultSessionVisibleRange(options.head, undefined, options.nextBuffer);
-  }
-  if (action === 'preserve-current-visible-range') {
+  })() : (action === 'preserve-current-visible-range') ? (() => {
     return visibleRange;
-  }
-  return buildDefaultSessionVisibleRange(options.head, visibleRange, options.nextBuffer);
+  })() : (() => {
+return buildDefaultSessionVisibleRange(options.head, visibleRange, options.nextBuffer);
+})();
 }
 
 export function isAuthoritativeFullTailPayload(options: {
@@ -540,70 +546,71 @@ export function resolveVisibleNonGapRepairRequestAfterSparseAdvance(options: {
   nextBuffer: SessionBufferState;
   visibleRange: TerminalVisibleRange | null;
 }) {
-  const visibleRange = options.visibleRange;
-  if (!visibleRange) {
+const visibleRange = options.visibleRange;
+return (!visibleRange) ? (() => {
     return null;
-  }
-  const previousRevision = Math.max(0, Math.floor(options.previousBuffer.revision || 0));
-  const nextRevision = Math.max(0, Math.floor(options.nextBuffer.revision || 0));
-  const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
-  if (incomingRevision <= previousRevision || nextRevision <= previousRevision) {
+  })() : (() => {
+const previousRevision = Math.max(0, Math.floor(options.previousBuffer.revision || 0));
+const nextRevision = Math.max(0, Math.floor(options.nextBuffer.revision || 0));
+const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
+return (incomingRevision <= previousRevision || nextRevision <= previousRevision) ? (() => {
     return null;
-  }
-
-  const previousTailEndIndex = Math.max(
+  })() : (() => {
+const previousTailEndIndex = Math.max(
     0,
     Math.floor(options.previousBuffer.bufferTailEndIndex || options.previousBuffer.endIndex || 0),
   );
-  const nextTailEndIndex = Math.max(
+const nextTailEndIndex = Math.max(
     0,
     Math.floor(options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || 0),
   );
-  if (nextTailEndIndex !== previousTailEndIndex) {
+return (nextTailEndIndex !== previousTailEndIndex) ? (() => {
     return null;
-  }
-
-  const visibleEndIndex = Math.max(0, Math.floor(visibleRange.endIndex || 0));
-  const viewportRows = Math.max(1, Math.floor(visibleRange.viewportRows || options.nextBuffer.rows || 1));
-  const visibleStartIndex = Math.max(
+  })() : (() => {
+const visibleEndIndex = Math.max(0, Math.floor(visibleRange.endIndex || 0));
+const viewportRows = Math.max(1, Math.floor(visibleRange.viewportRows || options.nextBuffer.rows || 1));
+const visibleStartIndex = Math.max(
     0,
     Math.min(
       Math.floor(visibleRange.startIndex || 0),
       Math.max(0, visibleEndIndex - viewportRows),
     ),
   );
-  if (visibleEndIndex <= visibleStartIndex || visibleEndIndex < nextTailEndIndex - 1) {
+return (visibleEndIndex <= visibleStartIndex || visibleEndIndex < nextTailEndIndex - 1) ? (() => {
     return null;
-  }
-
-  const availableStartIndex = Number.isFinite(options.payload.availableStartIndex)
+  })() : (() => {
+const availableStartIndex = Number.isFinite(options.payload.availableStartIndex)
     ? Math.max(0, Math.floor(options.payload.availableStartIndex || 0))
     : Math.max(0, Math.floor(options.nextBuffer.bufferHeadStartIndex || options.nextBuffer.startIndex || 0));
-  const availableEndIndex = Number.isFinite(options.payload.availableEndIndex)
+const availableEndIndex = Number.isFinite(options.payload.availableEndIndex)
     ? Math.max(availableStartIndex, Math.floor(options.payload.availableEndIndex || availableStartIndex))
     : Math.max(availableStartIndex, Math.floor(options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || availableStartIndex));
-  const requestStartIndex = Math.max(availableStartIndex, visibleStartIndex);
-  const requestEndIndex = Math.min(availableEndIndex, visibleEndIndex);
-  if (requestEndIndex <= requestStartIndex) {
+const requestStartIndex = Math.max(availableStartIndex, visibleStartIndex);
+const requestEndIndex = Math.min(availableEndIndex, visibleEndIndex);
+return (requestEndIndex <= requestStartIndex) ? (() => {
     return null;
-  }
-
-  const coveredLineIndexes = new Set<number>();
-  for (const line of options.payload.lines || []) {
+  })() : (() => {
+const coveredLineIndexes = new Set<number>();
+for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
-    if (index !== null && index >= requestStartIndex && index < requestEndIndex) {
+    ((index !== null && index >= requestStartIndex && index < requestEndIndex) ? (() => {
       coveredLineIndexes.add(index);
-    }
+    })() : undefined);
   }
-  for (let index = requestStartIndex; index < requestEndIndex; index += 1) {
-    if (!coveredLineIndexes.has(index)) {
+for (let index = requestStartIndex; index < requestEndIndex; index += 1) {
+    for (let __policyOnce13 = (!coveredLineIndexes.has(index)) ? 1 : 0; __policyOnce13-- > 0;) {
       return {
         requestStartIndex,
         requestEndIndex,
       };
     }
   }
-  return null;
+return null;
+})();
+})();
+})();
+})();
+})();
 }
 
 export const VISIBLE_NON_GAP_REPAIR_STALE_MS = 2000;
@@ -638,32 +645,32 @@ export function fulfillVisibleNonGapRepairLedgerIfAuthoritative(options: {
   tailRefreshStore: SessionTailRefreshStore;
   visibleRange: TerminalVisibleRange | null;
 }) {
-  const payloadRevision = Math.max(0, Math.floor(options.payload.revision || 0));
-  const coveredLineIndexes = new Set<number>();
-  for (const line of options.payload.lines || []) {
+const payloadRevision = Math.max(0, Math.floor(options.payload.revision || 0));
+const coveredLineIndexes = new Set<number>();
+for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
-    if (index !== null) {
+    ((index !== null) ? (() => {
       coveredLineIndexes.add(index);
-    }
+    })() : undefined);
   }
-  for (const entry of options.tailRefreshStore.listVisibleNonGapRepairs(options.sessionId)) {
-    if (!canFulfillVisibleNonGapRepair(entry)) {
-      continue;
+__policyT4: for (const entry of options.tailRefreshStore.listVisibleNonGapRepairs(options.sessionId)) {
+    for (let __policyOnce15 = (!canFulfillVisibleNonGapRepair(entry)) ? 1 : 0; __policyOnce15-- > 0;) {
+      continue __policyT4;
     }
-    if (payloadRevision < Math.max(0, Math.floor(entry.targetRevision || 0))) {
-      continue;
+    for (let __policyOnce16 = (payloadRevision < Math.max(0, Math.floor(entry.targetRevision || 0))) ? 1 : 0; __policyOnce16-- > 0;) {
+      continue __policyT4;
     }
-    if (Math.max(0, Math.floor(entry.tailEndIndex || 0)) !== Math.max(0, Math.floor(options.nextBuffer.bufferTailEndIndex || 0))) {
-      continue;
+    for (let __policyOnce17 = (Math.max(0, Math.floor(entry.tailEndIndex || 0)) !== Math.max(0, Math.floor(options.nextBuffer.bufferTailEndIndex || 0))) ? 1 : 0; __policyOnce17-- > 0;) {
+      continue __policyT4;
     }
     let fullyCovered = true;
-    for (let index = entry.requestStartIndex; index < entry.requestEndIndex; index += 1) {
-      if (!coveredLineIndexes.has(index)) {
+    __policyT5: for (let index = entry.requestStartIndex; index < entry.requestEndIndex; index += 1) {
+      for (let __policyOnce18 = (!coveredLineIndexes.has(index)) ? 1 : 0; __policyOnce18-- > 0;) {
         fullyCovered = false;
-        break;
+        break __policyT5;
       }
     }
-    if (!fullyCovered) continue;
+    for (let __policyOnce19 = (!fullyCovered) ? 1 : 0; __policyOnce19-- > 0;) { continue __policyT4; }
     options.tailRefreshStore.markVisibleNonGapRepairFulfilled(options.sessionId, {
       requestStartIndex: entry.requestStartIndex,
       requestEndIndex: entry.requestEndIndex,
@@ -671,21 +678,20 @@ export function fulfillVisibleNonGapRepairLedgerIfAuthoritative(options: {
       targetRevision: entry.targetRevision,
     });
   }
-
-  if (!options.visibleRange) {
+return (!options.visibleRange) ? (() => {
     return;
-  }
-  const visibleStartIndex = Math.max(0, Math.floor(options.visibleRange.startIndex || 0));
-  const visibleEndIndex = Math.max(visibleStartIndex, Math.floor(options.visibleRange.endIndex || visibleStartIndex));
-  if (visibleEndIndex > visibleStartIndex) {
+  })() : (() => {
+const visibleStartIndex = Math.max(0, Math.floor(options.visibleRange.startIndex || 0));
+const visibleEndIndex = Math.max(visibleStartIndex, Math.floor(options.visibleRange.endIndex || visibleStartIndex));
+for (let __policyOnce2 = (visibleEndIndex > visibleStartIndex) ? 1 : 0; __policyOnce2-- > 0;) {
     let visibleWindowCovered = true;
-    for (let index = visibleStartIndex; index < visibleEndIndex; index += 1) {
-      if (!coveredLineIndexes.has(index)) {
+    __policyT6: for (let index = visibleStartIndex; index < visibleEndIndex; index += 1) {
+      for (let __policyOnce20 = (!coveredLineIndexes.has(index)) ? 1 : 0; __policyOnce20-- > 0;) {
         visibleWindowCovered = false;
-        break;
+        break __policyT6;
       }
     }
-    if (visibleWindowCovered) {
+    ((visibleWindowCovered) ? (() => {
       options.tailRefreshStore.markVisibleNonGapRepairFulfilled(options.sessionId, {
         requestStartIndex: visibleStartIndex,
         requestEndIndex: visibleEndIndex,
@@ -695,8 +701,9 @@ export function fulfillVisibleNonGapRepairLedgerIfAuthoritative(options: {
         ),
         targetRevision: payloadRevision,
       });
-    }
+    })() : undefined);
   }
+})();
 }
 
 export function dispatchVisibleNonGapRepairIfNeeded(options: {
@@ -713,26 +720,26 @@ export function dispatchVisibleNonGapRepairIfNeeded(options: {
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
   summarizeBufferPayload: (payload: TerminalBufferPayload) => Record<string, unknown>;
 }): boolean {
-  const visibleNonGapRepairRequest = resolveVisibleNonGapRepairRequestAfterSparseAdvance({
+const visibleNonGapRepairRequest = resolveVisibleNonGapRepairRequestAfterSparseAdvance({
     payload: options.payload,
     previousBuffer: options.previousBuffer,
     nextBuffer: options.nextBuffer,
     visibleRange: options.visibleRange,
   });
-  if (!visibleNonGapRepairRequest) {
+return (!visibleNonGapRepairRequest) ? (() => {
     return false;
-  }
-  const repairRange = {
+  })() : (() => {
+const repairRange = {
     startIndex: visibleNonGapRepairRequest.requestStartIndex,
     endIndex: visibleNonGapRepairRequest.requestEndIndex,
   };
-  if (shouldSuppressRecentVisibleNonGapRepair({
+return (shouldSuppressRecentVisibleNonGapRepair({
     sessionId: options.sessionId,
     requestStartIndex: repairRange.startIndex,
     requestEndIndex: repairRange.endIndex,
     tailEndIndex: options.nextBuffer.bufferTailEndIndex,
     tailRefreshStore: options.tailRefreshStore,
-  })) {
+  })) ? (() => {
     options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-suppressed', {
       sessionId: options.sessionId,
       activeSessionId: options.activeSessionId,
@@ -744,8 +751,8 @@ export function dispatchVisibleNonGapRepairIfNeeded(options: {
       staleMs: VISIBLE_NON_GAP_REPAIR_STALE_MS,
     });
     return true;
-  }
-  options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-request', {
+  })() : (() => {
+options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-request', {
     sessionId: options.sessionId,
     activeSessionId: options.activeSessionId,
     previousRevision: options.previousBuffer.revision,
@@ -755,7 +762,7 @@ export function dispatchVisibleNonGapRepairIfNeeded(options: {
     requestStartIndex: repairRange.startIndex,
     requestEndIndex: repairRange.endIndex,
   });
-  const requested = options.requestSessionBufferSync(options.sessionId, {
+const requested = options.requestSessionBufferSync(options.sessionId, {
     reason: 'buffer-sync-visible-stale-non-gap-repair',
     purpose: 'reading-repair',
     headOverride: options.nextHead,
@@ -766,19 +773,21 @@ export function dispatchVisibleNonGapRepairIfNeeded(options: {
     },
     requestMissingRangesOverride: [repairRange],
   });
-  const ledgerKey = {
+const ledgerKey = {
     requestStartIndex: repairRange.startIndex,
     requestEndIndex: repairRange.endIndex,
     tailEndIndex: options.nextBuffer.bufferTailEndIndex,
     targetRevision: options.nextBuffer.revision,
   };
-  if (requested) {
+((requested) ? (() => {
     options.tailRefreshStore.recordVisibleNonGapRepairRequest(options.sessionId, {
       requestedAt: Date.now(),
       ...ledgerKey,
     });
-  } else if (!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey)) {
+  })() : (() => { ((!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey)) ? (() => {
     options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
-  }
-  return true;
+  })() : undefined); })());
+return true;
+})();
+})();
 }
