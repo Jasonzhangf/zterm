@@ -2,7 +2,7 @@
 
 ## 当前实现与目标设计
 
-最新已确认目标见 `decisions/2026-09-05-runtime-memory-truth.md`；它分别列出 Cordis、Android Service、route、buffer 和 TOML 的当前实现与待迁移目标。本文既有 local PluginHost/UI slot 描述属于当前实现，不证明整体 UI/业务解耦或目标迁移完成。记忆从 `../memory/index.md` 进入，并核实 source_refs；不能只读旧 `MEMORY.md`。
+最新已确认目标见 `decisions/2026-09-05-runtime-memory-truth.md`；它分别列出 Cordis、Android Service、route、buffer 和 TOML 的当前实现与待迁移目标。旧 local `PluginHost` / UI slot 与 legacy `App` 壳已物理删除；modular `ModularShellHost` 是当前唯一生产入口，本文不再把旧 plugin-host 描述为当前实现，也不证明整体 UI/业务解耦或目标迁移完成。记忆从 `../memory/index.md` 进入，并核实 source_refs；不能只读旧 `MEMORY.md`。
 
 ## 真源层级
 
@@ -47,11 +47,11 @@
   - foreground / background / tab switch 不得成为客户端 fresh recreate transport 的理由
 - Schedule/Automation：per-session 定时任务定义、下次触发时间计算、启停与结果状态
 - File Transfer：`client.file_browser` 只拥有文件浏览投影、请求和有界流控；`client.runtime` 的 native storage plugin 只拥有本地文件字节；`daemon.file_transfer` 只拥有远端文件状态和累计 ACK。文件同步必须走现有 target mux/physical transport，不得新建 session 或 WebSocket。
-- File Transfer UI：`client.file_browser` 同时拥有 `resource.file_browser_ui_contract`，`terminal.file-browser` UI slot 由 `FileBrowserUiPlugin` 经 plugin host 提供。App 注入现有 send/subscription 能力，由 file-browser session-port factory 固定 session 和 file scope；TerminalPage 只按 UI session intent 读取 typed port 并投影 open/mode，不持有 raw sender、active-session fallback 或 file scope 构造。FileTransferSheet 的 native I/O 仍是后续拆分项；本切片不宣称整体业务解耦完成。
-- Settings Update UI：`client.settings_update` 同时拥有 `resource.settings_update_ui_contract`，`settings.update` UI slot 由 `SettingsUpdateUiPlugin` 经 plugin host 提供；App/SettingsPage 只读取 typed slot render callback，SettingsPage 不再直接 import/render `AppUpdateSection`。settings/config/update 的 hook 与 runtime 仍由既有 owner 传入 callback props。
-- Remote Window UI：`client.remote_window_ui` 拥有 `resource.remote_window_ui_contract`，`terminal.remote-window` UI slot 由 `RemoteWindowUiPlugin` 经 plugin host 提供；App/TerminalPage 只读取 typed slot render callback，TerminalPage 不再直接 import/render `RemoteWindowOverlay`。remote-window 的 catalog/stream/quality/touch/session callback 仍由 TerminalPage 的既有 owner 传入 callback props。
-- Quickbar UI：`client.quickbar_ui` 拥有 `resource.quickbar_ui_contract`，`terminal.quickbar` UI slot 由 `QuickBarUiPlugin` 经 plugin host 提供；App/TerminalPage 只读取 typed slot render callback，TerminalPage 不再直接 import/render `TerminalQuickBar`。quickbar 的 action/IME 输入仍由 TerminalPage 的既有 owner 经 `platform_input_channel` 传入 callback props，TerminalQuickBar 组件仍由 `client.input_runtime` 拥有其输入契约表面。
-- Terminal Shell UI：`client.terminal_shell_ui` 拥有 `resource.terminal_shell_ui_contract`，`terminal.shell` UI slot 由 `TerminalShellUiPlugin` 经 plugin host 提供；App/TerminalPage 只读取 typed slot render callback，TerminalPage 不再直接 import/render `TerminalConnectionStatusStrip`、`TerminalPageCopyMenu`、`TerminalPageStageShell`、`terminal-page-shell-ui`、`TerminalQuickBarShell` 或 `TerminalNetworkBanner`。status/stage/copy/quickbar-shell 的 shell projection props 仍由 TerminalPage 的既有 owner 传入 callback props，terminal shell 组件仍由 `client.terminal_shell` 拥有其实现表面。
+- File Transfer UI：`client.file_browser` 拥有 `resource.file_browser_ui_contract`；modular shell 通过 `LiveTuiRuntimeAdapter` 的 typed runtime port 与 `FileTransferSheet` 投影文件浏览/传输 UI，不在 view 持有 raw sender、active-session fallback 或 file scope 构造。legacy plugin host / `FileBrowserUiPlugin` 已随旧壳退役。FileTransferSheet 的 native I/O 仍是后续拆分项。
+- Settings Update UI：`client.settings_update` 拥有 `resource.settings_update_ui_contract`；modular shell 由 `ShellConfigSheet` 直接投影 settings/config/update，settings/config/update hook 与 runtime 仍由既有 owner 持有。legacy plugin host / `SettingsUpdateUiPlugin` 已随旧壳退役。
+- Remote Window UI：`client.remote_window_ui` 拥有 `resource.remote_window_ui_contract`；modular shell 由 `LiveStreamRuntimeAdapter` 消费 stream runtime port，`MockStreamViews` 只投影 stream stage/controls。legacy `RemoteWindowOverlay` 与 plugin-host slot 已随旧壳退役。
+- Quickbar UI：`client.quickbar_ui` 拥有 `resource.quickbar_ui_contract`；modular shell 由 `LiveTuiRuntimeAdapter` 绑定快捷动作/输入能力，`MockTuiViews` 的 corner panel 负责 UI 投影。legacy `TerminalQuickBar` 与 plugin-host slot 已随旧壳退役。
+- Terminal Shell UI：`client.terminal_shell_ui` 拥有 `resource.terminal_shell_ui_contract`；modular shell 由 `UnifiedFourCornerShell` / `FourCornerShell` 按声明式四角配置直接渲染，不再经 plugin-host slot。legacy `TerminalConnectionStatusStrip`、`TerminalPageCopyMenu`、`TerminalPageStageShell`、`terminal-page-shell-ui`、`TerminalQuickBarShell`、`TerminalNetworkBanner` 已随旧壳删除。
 - 上述 UI 插件名称是 `module_id`，其资源唯一 owner 由 `docs/module-registry.json#owned_resources` 机器锁定：`resource.client_file_browser -> client.file_browser`、`resource.client_native_file_store -> client.runtime`、`resource.file_transfer -> daemon.file_transfer`、`resource.remote_window_ui_contract -> client.remote_window_ui`、`resource.quickbar_ui_contract -> client.quickbar_ui`、`resource.terminal_shell_ui_contract -> client.terminal_shell_ui`。跨端产品能力沿用 `feature_id=daemon.file_transfer`，但该 feature id 不是资源的 daemon-side module owner；不得据此把客户端文件字节或 UI 投影下放到 daemon。
 - File Transfer 不变量：
   - `contracts/file-transfer-throughput.json` 是上传窗口和 native 批量上限的唯一机器真源；TypeScript 直接导入，Android Gradle 绑定为 `BuildConfig`，禁止 TS/Java 各自维护数字常量
@@ -90,11 +90,11 @@
 - Server daemon 启动入口：`scripts/zterm-daemon.sh`
 - Screenshot Helper：运行在 macOS GUI session 的独立截图执行主体；只接受 daemon 本机 IPC 请求，不承载 tmux/session 真相
 - Remote Window Stream：daemon/native side owns app/window catalog, iTerm2 pane coordinate truth, ScreenCaptureKit capture, WebRTC sender lifecycle, and remote input injection policy. Android floating/fullscreen overlay only projects picker/stream UI and emits explicit intents.
-- Client Plugin Host：`client.plugin_host` 是唯一生产插件生命周期 owner，只通过 declared capabilities 向插件注入能力；`shared.plugin_contract` 只持有 manifest/capability registry 契约。App 是唯一生产组合消费点；UI/page/hook/plugin 层不得直接 import host 或共享 plugin contract，插件也不得访问 raw socket/store/backend/UI truth。Phase 6 边界与目标态见 `docs/design/2026-08-14-zterm-runtime-architecture-v2.md`。
-- Cordis 目标态：生产编排最终由 Cordis 持有固定 `transport / session / buffer / renderer` service/node，UI 与业务能力作为 plugin；当前生产仍是 `ClientCompositionRoot + PluginHost`，`CordisAdapter` 只在 Playground，完成物理迁移和 gate 前不得声称 Cordis 已接管生产。
-- Client UI Plugin Slots：`terminal.debug-console`、`terminal.session-drawer`、`terminal.file-browser`、`settings.update`、`terminal.remote-window` 都通过 typed UI slot registry 提供；App 在 `PluginHost.startAll` 完成后读取 slot callback，TerminalPage/SettingsPage 只按 typed contract 消费 plugin-provided render，不直接 import 对应 sheet/overlay/drawer/update/remote-window 组件。
-- Client Composition Root：`client.composition_root` 只拥有 declared runtime ports 的 bind/resolve/validate；App 通过它组合 `plugin-host` 等已声明端口，重复、未绑定、缺失端口在使用前显式失败。它不得拥有 transport/session/buffer/renderer/plugin 实现或业务 truth。
-- Client Control Center：`client.control_center` 是客户端控制命令的唯一 routing/policy 边界，负责 capability/authorization、deadline、idempotency、correlation、唯一 command owner 与有界 audit；`shared.control_contract` 只持有 branded command/result/correlation/deadline/audit 契约。App 的 plugin-host dispose 必须经 control center 路由到 `PluginHostControlNode`，不得由 App 直接调用 `disposeAll`。control center 不持有 transport/session/buffer/renderer/plugin 业务 truth，也不接受 terminal/file/media body。
+- Client Plugin Host（legacy 已退役）：v1 legacy shell 删除后，`src/lib/plugin-host/`、`src/lib/composition-root/`、`src/lib/control-center/` 不再有生产调用；Android 生产入口为 `src/ModularShellHost.tsx`，通过 `useLiveTuiRuntimePort` / `useLiveStreamRuntimePort` 组合模块化壳。`shared.plugin_contract` / `shared.control_contract` / `shared.debug_contract` 仍保留为共享契约面，后续如重启插件化须新建 modular port 与治理边。
+- Cordis 目标态：生产编排最终由 Cordis 持有固定 `transport / session / buffer / renderer` service/node，UI 与业务能力作为 plugin；当前 Android 生产为 `ModularShellHost + LiveTui/LiveStream runtime port`，`CordisAdapter` 只在 Playground，完成物理迁移和 gate 前不得声称 Cordis 已接管生产。
+- Client UI Plugin Slots（legacy 已退役）：旧 plugin-host slot registry 随旧壳删除；modular shell 的 debug console / session drawer / file browser / settings update / remote window 由 `MockTuiViews`、`MockStreamViews`、`ShellConfigSheet`、`UnifiedFourCornerShell` 直接按 typed props 投影，不得恢复全局 slot 注册旁路。
+- Client Composition Root（legacy 已退役）：`ClientCompositionRoot` 旧实现已删除；`ModularShellHost` 直接组合 `useLiveTuiRuntimePort` / `useLiveStreamRuntimePort`，端口缺失/能力不足由对应 hook 显式失败；不得恢复隐式全局端口容器。
+- Client Control Center（legacy 已退役）：旧 `ClientControlCenter` 与 `PluginHostControlNode` 已随 plugin host 删除；`shared.control_contract` 保留为共享品牌化命令契约。modular shell 不持有 transport/session/buffer/renderer 业务 truth，也不接受 terminal/file/media body。
 - Daemon Control：`daemon.control_gateway` 持有认证后的 typed control ingress 与 daemon command owner 注册；`daemon.control_center` 负责 capability/deadline/idempotency/correlation/唯一 routing 与有界 audit。schedule/tmux control 必须经 gateway -> control center -> 唯一 owner，`terminal-message-runtime.ts` 不得保留第二套 schedule/tmux 控制实现。控制层不持有 mirror/transport/file/media body，也不得把控制元数据写入业务 payload。
 - Daemon Buffer Publisher：`daemon.buffer_publisher` 是 mirror 到 physical transport subscriber 的唯一正文发布边界，拥有 per-subscriber pending-latest、range merge/collapse、backpressure hysteresis、head broadcast cache、oversized contiguous same-revision frame split、trace stages 与显式 flush status；`daemon.mirror_writer` 负责 snapshot commit writes，`daemon.mirror_store` 负责 revision 与 runtime scheduling，发布只消费当前 mirror truth，不拥有 subscriber 发布状态。
 - Catalog socket-alias repair（当前窄修复）：公开列表按 `{backend, serverPid, sessionId, createdAt}` 合并同一原生 session 的重复访问入口，保留首次枚举的完整 target 与 stable ID。不同 server 中真正同名的 session 不合并。原始 target 枚举仍保留所有 alias，供已有槽位按各自 exact stable ID 解析。此修复只改变 catalog 投影，不关闭 server、不迁移 session、不重写槽位。下列 configured-only socket、local mutation 与 partial routeFailures 条款属于尚未部署的 Socket Increment A 设计，不是此窄修复的运行态声明。
@@ -224,7 +224,7 @@ operation -> event -> projection
   - 显式 reopen 可以清 tombstone
   - legacy storage key 必须被 migration owner 移除，不得重新写入
 - `SessionContext` 不得持久化 current tabs
-- `ConnectionsPage` 不得写 `OPEN_TABS`
+- `ShellConfigSheet` / modular connection projection 不得写 `OPEN_TABS`
 
 ### 2. session history（历史 server/session 选择）
 
@@ -245,7 +245,7 @@ operation -> event -> projection
 ### 3. Home relay projection（主页 relay 投影）
 
 - 唯一 projection owner：
-  - `src/pages/ConnectionsPage.tsx`
+  - `src/lib/shell-skeleton/ShellConfigSheet.tsx`
   - `src/hooks/useTraversalRelayAccount.ts`
 
 输入只允许来自：
@@ -300,7 +300,7 @@ operation -> event -> projection
   - **禁止**自动打开 daemon session / transport
 - `createSession(connect:true)` 只能由 `useSessionOpenActions.ts` 中的**显式用户动作**触发，或显式 `Resume/Open` 动作触发
 - 除上述 owner 外，其余 App / page / projection / history 模块不得直接调用 `createSession`
-- `ConnectionsPage` 只发用户操作 intent，不得直接 reopen session
+- `ShellConfigSheet` / modular connection projection 只发用户操作 intent，不得直接 reopen session
 - `useOpenTabRuntime` 负责 current tabs truth，但不得直接批量 cold restore runtime session
 - `SessionContext` 内部的 `createSession` 仅是 runtime primitive，不得自行推导“该不该 reopen 某个 tab”
 - 若某个 persisted tab 绑定的 session 已关闭、已不存在、或当前没有 live runtime session 承接：
@@ -548,14 +548,13 @@ daemon server
 
 - 当前 client sparse buffer 默认/最大仍是 1000 行；目标默认 3000 行且可配置，最大值尚未由设计确定
 - 当前 daemon 对完整 mirror window 计算 diff，初始 `forceRevision` 可发布完整窗口；目标 ordinary live diff 只比较最后一屏，首连 head/tail 后最多 catch 三屏
-- 当前生产编排是 `ClientCompositionRoot + PluginHost`；Cordis 固定 service/node 仍是目标迁移
+- 当前生产编排是 `ModularShellHost` 直接组合 modular runtime adapter；legacy `ClientCompositionRoot + PluginHost` 已退役。Cordis 固定 service/node 仍是目标迁移
 - 当前 Android Service 只拥有 WebSocket/mux 物理生命周期，UDP/WebRTC 仍在 TypeScript；目标由 Service 持有全部物理连接逻辑和状态。本端发送队列投影（`transportFlow`）、拥塞与真正断连分类、文件下载 pacing 与 publisher 逐块 admission 的真源见 `docs/decisions/2026-10-30-android-rtc-send-flow-truth.md`
 - 当前仍读取 JSON 配置并存在固定 Relay 默认地址；目标是迁移到 `~/.zterm/config.toml` 后删除硬编码和 JSON runtime fallback
-- 当前是“主机列表页 + 顶部按钮”，目标是“Connections 连接中心”
-- 当前缺少独立的 Connection Properties 结构页
+- legacy `ConnectionsPage` / `ConnectionPropertiesPage` / `SettingsPage` 已随旧壳退役，当前由 `ShellConfigSheet` 承载配置；目标“Connections 连接中心”与独立 Connection Properties 结构页仍需在 modular shell 中补齐
 - 当前终端页的悬浮菜单语义必须是“文本 snippet 注入”，不能再把它和方向键 / Esc 这类快捷键组合混用
 - 当前新增主机入口位于状态栏危险区域，目标是安全区内可点
-- 当前页面结构偏网页，目标是移动端终端应用结构
+- legacy 页面结构偏网页的问题已随旧壳退役；modular shell 仍需按移动端终端应用结构继续收敛
 
 ## Workspace 约定
 

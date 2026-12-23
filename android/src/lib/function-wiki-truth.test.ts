@@ -267,8 +267,8 @@ describe('function wiki truth gate', () => {
       'src/hooks/useOpenTabLifecycleEffects.ts#useOpenTabLifecycleEffects (signal-only)',
     );
     expect(openTabBindingNode?.label).toBe('src/hooks/useOpenTabRuntime.ts#useOpenTabRuntime');
-    expect(appBindingNode?.label).toBe('src/App.tsx#AppContent');
-    expect(appSnapshotErrorNode?.label).toContain('src/App.tsx#AppContent');
+    expect(appBindingNode?.label).toBe('src/ModularShellHost.tsx#ModularShellHost');
+    expect(appSnapshotErrorNode?.label).toContain('src/ModularShellHost.tsx#ModularShellHost');
     expect(lifecycleSnapshotErrorNode?.label).toBe(
       'src/hooks/useOpenTabLifecycleEffects.ts#refreshNetworkIdentityForForeground',
     );
@@ -317,7 +317,7 @@ describe('function wiki truth gate', () => {
       'export function useOpenTabLifecycleEffects',
     );
     expect(read('src/hooks/useOpenTabRuntime.ts')).toContain('export function useOpenTabRuntime');
-    expect(read('src/App.tsx')).toContain('export function AppContent');
+    expect(read('src/ModularShellHost.tsx')).toContain('export function ModularShellHost');
     expect(read('src/contexts/session-context-transport-orchestration-runtime.ts')).toContain(
       'export function notifyTargetNetworkSignalRuntime',
     );

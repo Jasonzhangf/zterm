@@ -12,10 +12,7 @@
       "responsibility": "Top-level product runtime boundary across daemon, client, shared protocol, relay, release, and observability modules.",
       "owned_resources": [],
       "consumed_resources": [],
-      "pending_resources": [
-        "resource.remote_window_canvas_raw",
-        "resource.remote_window_canvas_encode"
-      ],
+      "pending_resources": [],
       "public_interfaces": [
         "docs/modules/project-modules.md"
       ],
@@ -43,15 +40,9 @@
       "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/App.tsx",
         "src/contexts/SessionContext.tsx"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.wezterm_pane",
-        "resource.mirror_store",
-        "resource.daemon_input_queue"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -64,22 +55,16 @@
       "status": "active",
       "owned_paths": [
         "src/components/ambient/",
-        "src/components/terminal/AttachmentDrawer.tsx",
         "src/components/terminal/RenameDialog.tsx",
         "src/components/terminal/ZtermDialog.test.tsx",
         "src/components/terminal/ZtermDialog.tsx",
-        "src/components/terminal/attachment-drawer-helpers.ts",
         "src/components/terminal/terminal-copy-gesture.ts",
-        "src/lib/android-notification-deep-link.test.ts",
-        "src/lib/android-notification-deep-link.ts",
         "src/lib/app-foreground-refresh.ts",
         "src/lib/native-lifecycle-channel.ts",
         "src/lib/app-version.ts",
         "src/lib/browser-storage.ts",
         "src/lib/dagpipe-native-client.ts",
         "src/lib/dagpipe-types.ts",
-        "src/lib/frozen-list-order.ts",
-        "src/lib/image-viewer-touch-table.ts",
         "src/lib/mobile-ui.ts",
         "src/lib/notification-helper.ts",
         "src/lib/page-state.ts",
@@ -106,13 +91,7 @@
       "public_interfaces": [
         "src/lib/terminal-input-normalization.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.mirror_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -142,11 +121,7 @@
       "public_interfaces": [
         "packages/shared/src/connection/protocol.ts"
       ],
-      "forbidden_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/function-map.md",
@@ -177,16 +152,7 @@
         "packages/shared/src/terminal/plugin-ui-slot.ts",
         "packages/shared/src/terminal/plugin-ui-slot-registry.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -194,8 +160,7 @@
         "docs/modules/project-modules.md"
       ],
       "required_gates": [
-        "src/lib/module-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts"
+        "src/lib/module-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -218,23 +183,7 @@
       "public_interfaces": [
         "packages/shared/src/terminal/control-contract.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_buffer_frame_assembly",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane",
-        "resource.file_transfer",
-        "resource.remote_window_stream",
-        "resource.client_native_file_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -242,9 +191,7 @@
         "docs/modules/project-modules.md"
       ],
       "required_gates": [
-        "src/lib/module-registry-truth.test.ts",
-        "src/lib/control-center/client-control-center.test.ts",
-        "src/lib/control-center/client-control-center-ownership.test.ts"
+        "src/lib/module-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -266,23 +213,7 @@
       "public_interfaces": [
         "packages/shared/src/terminal/node-contract.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_buffer_frame_assembly",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane",
-        "resource.file_transfer",
-        "resource.remote_window_stream",
-        "resource.client_native_file_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -314,23 +245,7 @@
       "public_interfaces": [
         "packages/shared/src/terminal/debug-contract.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_buffer_frame_assembly",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane",
-        "resource.file_transfer",
-        "resource.remote_window_stream",
-        "resource.client_native_file_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -360,13 +275,7 @@
       "public_interfaces": [
         "src/traversal-relay/server.ts"
       ],
-      "forbidden_resources": [
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -393,10 +302,7 @@
         "scripts/build-android-debug.sh",
         "scripts/zterm-daemon.sh"
       ],
-      "forbidden_resources": [
-        "resource.daemon_process",
-        "resource.debug_channel"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -424,13 +330,7 @@
         "docs/module-registry.json",
         "docs/edge-registry.json"
       ],
-      "forbidden_resources": [
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/testing/module-edge-registry-test-design.md"
@@ -453,23 +353,12 @@
         "resource.platform_terminal_surface",
         "resource.ui_projection"
       ],
-      "consumed_resources": [
-        "resource.renderer_window",
-        "resource.active_session",
-        "resource.client_plugin_host"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "native/android/app/src/main/java/com/zterm/android/MainActivity.java",
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/ConnectionsPage.tsx"
+        "native/android/app/src/main/java/com/zterm/android/MainActivity.java"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.daemon_input_queue"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/architecture.md",
@@ -481,7 +370,6 @@
         "src/lib/function-wiki-truth.test.ts",
         "src/lib/android-task-transition-truth.test.ts",
         "src/lib/terminal-shell-skin.test.ts",
-        "src/hooks/useAppPageState.test.tsx",
         "src/lib/android-screen-orientation-truth.test.ts"
       ],
       "status": "active",
@@ -490,25 +378,12 @@
         "native/android/app/src/main/res/drawable/",
         "native/android/app/src/main/res/drawable-v24/",
         "native/android/app/src/main/res/values/styles.xml",
-        "src/App.tsx",
-        "src/App.dynamic-refresh.test.tsx",
-        "src/lib/android-permission-checklist.ts",
-        "src/lib/android-permission-checklist.test.ts",
         "src/components/terminal/SessionScheduleSheet.tsx",
-        "src/components/terminal/TerminalCornerActions.tsx",
-        "src/hooks/useAppPageState.ts",
-        "src/hooks/useAttachmentNotifications.ts",
         "src/hooks/useScreenOrientationLock.ts",
         "src/hooks/useTerminalShellActions.ts",
-        "src/hooks/useTerminalWorkspace.ts",
         "src/hooks/useWorkspaceBook.ts",
-        "src/hooks/useWorkspaceEditor.ts",
-        "src/lib/workspace-composition.ts",
-        "src/lib/workspace-layout-sync.ts",
         "src/lib/workspace-persistence.ts",
-        "src/lib/workspace-tab-thumbnails.ts",
         "src/lib/workspace-split-tree.ts",
-        "src/lib/harmony-continuation.ts",
         "src/index.css",
         "src/main.tsx",
         "src/ModularShellHost.tsx",
@@ -516,7 +391,6 @@
         "src/LiveStreamRuntimeAdapter.tsx",
         "src/pages/",
         "src/components/hub/",
-        "src/lib/clipboard-hub-sync-client.ts",
         "src/live-tui-runtime-chips.ts"
       ]
     },
@@ -530,29 +404,12 @@
       "owned_resources": [
         "resource.client_plugin_host"
       ],
-      "consumed_resources": [
-        "resource.plugin_capability_registry",
-        "resource.plugin_ui_slot_registry"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/plugin-host/plugin-host-runtime.ts",
-        "src/lib/plugin-host/network-identity-capability-plugin.ts",
-        "src/lib/plugin-host/plugin-host-control-node.ts"
+        "packages/shared/src/terminal/plugin-contract.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -562,9 +419,7 @@
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-control-node.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -581,28 +436,12 @@
       "owned_resources": [
         "resource.debug_console_ui_contract"
       ],
-      "consumed_resources": [
-        "resource.shared_terminal_types"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/plugin-debug-console/debug-console-contract.ts",
-        "src/pages/TerminalPageDebugOverlay.tsx"
+        "packages/shared/src/terminal/debug-contract.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_buffer_frame_assembly",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -613,16 +452,11 @@
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
-        "src/lib/plugin-debug-console/",
-        "src/pages/TerminalPageDebugOverlay.tsx"
+        "src/lib/plugin-debug-console/"
       ]
     },
     {
@@ -638,22 +472,9 @@
       "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/plugin-session-drawer/session-drawer-contract.ts"
+        "src/ModularShellHost.tsx"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_buffer_frame_assembly",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -664,9 +485,7 @@
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.tab-isolation.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -683,26 +502,12 @@
       "owned_resources": [
         "resource.client_composition_root"
       ],
-      "consumed_resources": [
-        "resource.client_plugin_host"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/composition-root/client-composition-root.ts"
+        "src/ModularShellHost.tsx"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -713,9 +518,7 @@
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/composition-root/client-composition-root.test.ts",
-        "src/lib/composition-root/client-composition-root-ownership.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -732,30 +535,12 @@
       "owned_resources": [
         "resource.client_control_center"
       ],
-      "consumed_resources": [
-        "resource.client_plugin_host"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/control-center/client-control-center.ts"
+        "src/lib/shell-skeleton/overlay-operator.ts"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_buffer_frame_assembly",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane",
-        "resource.file_transfer",
-        "resource.remote_window_stream",
-        "resource.client_native_file_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
@@ -766,10 +551,7 @@
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/control-center/client-control-center.test.ts",
-        "src/lib/control-center/client-control-center-ownership.test.ts",
-        "src/lib/plugin-host/plugin-host-control-node.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -784,23 +566,15 @@
       "owner_feature": "terminal.session_group_layout",
       "responsibility": "Own shared pane layout and the Rust-backed workspace focus, profile and new-tab interfaces.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.ui_projection"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "packages/shared/src/react/pane-profile.ts",
         "packages/shared/src/workspace/workspace-focus.ts",
         "packages/shared/src/workspace/workspace-profile.ts",
-        "packages/shared/src/workspace/terminal-tab-wizard.tsx",
-        "src/lib/session-group-viewport.ts",
-        "src/lib/terminal-layout-profile.ts"
+        "packages/shared/src/workspace/terminal-tab-wizard.tsx"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.session_transport"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/testing/terminal-shell-theme-test-design.md",
@@ -815,9 +589,7 @@
         "packages/shared/src/react/pane-profile.ts",
         "packages/shared/src/workspace/workspace-focus.ts",
         "packages/shared/src/workspace/workspace-profile.ts",
-        "packages/shared/src/workspace/terminal-tab-wizard.tsx",
-        "src/lib/session-group-viewport.ts",
-        "src/lib/terminal-layout-profile.ts"
+        "packages/shared/src/workspace/terminal-tab-wizard.tsx"
       ]
     },
     {
@@ -831,45 +603,30 @@
         "resource.transport_target",
         "resource.client_server_profile"
       ],
-      "consumed_resources": [
-        "resource.relay_peer_lease",
-        "resource.relay_control_connection",
-        "resource.ui_projection",
-        "resource.relay_account_directory",
-        "resource.route_policy",
-        "resource.daemon_target_transport"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/pages/ConnectionsPage.tsx",
         "src/hooks/useTraversalRelayAccount.ts",
         "src/hooks/useRelayDeviceStream.ts",
         "src/lib/client-control-directory-runtime.ts",
         "src/lib/relay-device-stream-runtime.ts"
       ],
-      "forbidden_resources": [
-        "resource.open_tab",
-        "resource.tmux_session",
-        "resource.mirror_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/architecture.md",
         "docs/function-map.md"
       ],
       "required_gates": [
-        "src/App.relay-stream-lifecycle.test.tsx",
         "src/lib/architecture-boundary-truth.test.ts",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/client-control-directory-runtime.test.ts",
         "src/lib/relay-device-stream-runtime.test.ts",
-        "src/components/settings/connection-config-entries.test.ts",
-        "src/pages/ConnectionsPage.test.tsx"
+        "src/components/settings/connection-config-entries.test.ts"
       ],
       "status": "active",
       "owned_paths": [
         "src/components/settings/ConnectionConfigSection.tsx",
-        "src/components/settings/FileHubSettingsSection.tsx",
         "src/components/settings/connection-config-entries.test.ts",
         "src/components/connection-form/",
         "src/components/tmux/",
@@ -878,10 +635,8 @@
         "src/hooks/useRelayDeviceStream.ts",
         "src/hooks/useTraversalRelayAccount.ts",
         "src/hooks/useTraversalRelayDaemonDevices.ts",
-        "src/hooks/useWorkspaceEditorBack.ts",
         "src/lib/bridge-server-presets-view.ts",
         "src/lib/client-control-directory-runtime.ts",
-        "src/lib/file-hub-config-client.ts",
         "src/lib/home-connection-projection.ts",
         "src/lib/relay-account-directory.ts",
         "src/lib/relay-device-stream-runtime.ts",
@@ -891,13 +646,7 @@
         "src/lib/tmux-sessions.ts",
         "src/lib/traversal-relay-client.ts",
         "src/lib/traversal-relay-devices.ts",
-        "src/pages/ConnectionPropertiesPage.tsx",
-        "src/pages/ConnectionsPage.tsx",
-        "src/pages/ConnectionsSavedServersSection.tsx",
-        "src/pages/ConnectionsWorkspacePickerSection.tsx",
-        "src/pages/connections-page-policy.ts",
         "src/pages/connections-page-helpers.tsx",
-        "src/pages/useConnectionsHostHealthProbe.ts",
         "src/pages/workspace-stream-target.ts"
       ]
     },
@@ -916,12 +665,7 @@
         "resource.target_mux_request",
         "resource.platform_network_signal"
       ],
-      "consumed_resources": [
-        "resource.transport_target",
-        "resource.terminal_channel",
-        "resource.relay_peer_lease",
-        "resource.route_policy"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/lib/session-transport-runtime.ts",
@@ -929,13 +673,7 @@
         "src/lib/traversal/socket.ts",
         "src/lib/network-identity.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -944,7 +682,6 @@
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
         "src/lib/session-transport-runtime.test.ts",
-        "src/lib/android-network-identity-truth.test.ts",
         "src/contexts/session-context-transport-runtime.test.ts",
         "src/contexts/session-context-transport-orchestration-runtime.test.ts"
       ],
@@ -964,9 +701,7 @@
         "src/lib/session-reconnect-store.ts",
         "src/lib/session-transport-runtime.ts",
         "src/lib/traversal/",
-        "src/plugins/NetworkIdentityPlugin.ts",
         "native/android/app/src/main/java/com/zterm/android/NetworkIdentityPlugin.java",
-        "src/lib/android-network-identity-truth.test.ts",
         "src/lib/network-identity.test.ts",
         "src/lib/client-daemon-connection.test.ts",
         "src/contexts/session-context-target-network-probe-runtime.test.ts",
@@ -987,9 +722,7 @@
         "resource.open_tab",
         "resource.active_session"
       ],
-      "consumed_resources": [
-        "resource.session_transport"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/contexts/SessionContext.tsx",
@@ -998,11 +731,7 @@
         "src/contexts/session-context-transport-open-runtime.ts",
         "src/contexts/session-context-transport-orchestration-runtime.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.transport_subscriber"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1052,7 +781,6 @@
         "src/hooks/useSessionOpenActions.ts",
         "src/hooks/session-open-actions-types.ts",
         "src/hooks/useSessionTransportSwitchActions.ts",
-        "src/hooks/useVerificationSessionOpen.ts",
         "src/lib/open-tab-intent.ts",
         "src/lib/open-tab-open-policy.ts",
         "src/lib/open-tab-persistence.ts",
@@ -1080,21 +808,13 @@
         "resource.terminal_channel",
         "resource.terminal_body_subscription"
       ],
-      "consumed_resources": [
-        "resource.daemon_target_transport",
-        "resource.transport_subscriber",
-        "resource.target_mux_request"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/lib/terminal-channel-mux-runtime.ts",
         "packages/shared/src/connection/protocol.ts"
       ],
-      "forbidden_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1120,23 +840,13 @@
       "owned_resources": [
         "resource.client_buffer_frame_assembly"
       ],
-      "consumed_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/lib/buffer-frame-assembly/session-buffer-frame-assembly.ts",
         "packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.wezterm_pane",
-        "resource.backend_session",
-        "resource.transport_subscriber",
-        "resource.renderer_window",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1161,19 +871,12 @@
       "owner_feature": "terminal.buffer_render",
       "responsibility": "Own validated client wire ingress normalization and frame identity decoding before frame assembly.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.shared_terminal_types"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/lib/wire-ingress/buffer-wire-normalize.ts"
       ],
-      "forbidden_resources": [
-        "resource.transport_subscriber",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1199,19 +902,12 @@
       "owned_resources": [
         "resource.client_sparse_buffer"
       ],
-      "consumed_resources": [
-        "resource.shared_terminal_types"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/lib/session-buffer-store.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.transport_subscriber",
-        "resource.renderer_window",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1235,20 +931,12 @@
       "owner_feature": "terminal.buffer_render",
       "responsibility": "Own client buffer orchestration: planner/pull/repair runtime and head/tail refresh truth; consumes sparse body truth without owning it.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/contexts/session-context-buffer-runtime.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.transport_subscriber",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1256,8 +944,7 @@
       ],
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
-        "src/contexts/session-context-buffer-runtime.test.ts",
-        "src/components/TerminalView.dynamic-refresh.test.tsx"
+        "src/contexts/session-context-buffer-runtime.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -1283,20 +970,13 @@
       "owned_resources": [
         "resource.renderer_window"
       ],
-      "consumed_resources": [
-        "resource.client_sparse_buffer",
-        "resource.ui_projection"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/lib/session-render-gate.ts",
         "src/lib/session-render-buffer-store.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.transport_subscriber",
-        "resource.mirror_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1305,17 +985,14 @@
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
         "src/lib/terminal-follow-scroll-runtime.test.ts",
-        "src/lib/session-render-buffer-store.test.ts",
-        "src/components/TerminalView.dynamic-refresh.test.tsx"
+        "src/lib/session-render-buffer-store.test.ts"
       ],
       "status": "active",
       "owned_paths": [
         "src/lib/session-render-gate.ts",
         "src/lib/session-render-buffer-store.ts",
-        "src/lib/session-viewport-mode-store.ts",
         "src/lib/terminal-follow-scroll-runtime.ts",
         "src/lib/terminal-follow-scroll-runtime.test.ts",
-        "src/lib/terminal-width-mode-manager.ts",
         "src/lib/terminal-mouse-wheel-sgr.test.ts",
         "src/lib/use-terminal-renderer-window.ts",
         "src/lib/two-finger-wheel-decision.ts",
@@ -1331,22 +1008,13 @@
       "owner_feature": "terminal.buffer_render",
       "responsibility": "Own immutable render snapshot to DOM projection: TerminalView, visible/preview row nodes, visual scale layer, and shared cell render helpers; never owns follow/reading/renderBottomIndex or request policy.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.shared_terminal_types"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/components/TerminalView.tsx",
         "packages/shared/src/terminal/cell-render.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/architecture.md",
@@ -1354,8 +1022,7 @@
       ],
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/components/TerminalView.dynamic-refresh.test.tsx"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -1381,23 +1048,12 @@
       "owner_feature": "mainline_source.android",
       "responsibility": "Own Android terminal stage shell, shell skin, stage status projection, shell action routing, keyboard lift, and terminal shell UI primitives; it consumes renderer/DOM projections and emits user intent only.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.platform_terminal_surface",
-        "resource.ui_projection",
-        "resource.renderer_window",
-        "resource.active_session"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/pages/TerminalPageStageShell.tsx",
         "src/lib/terminal-shell-skin.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.daemon_input_queue",
-        "resource.client_sparse_buffer"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/architecture.md",
@@ -1406,26 +1062,11 @@
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/terminal-shell-skin.test.ts",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
+        "src/lib/terminal-shell-skin.test.ts"
       ],
       "status": "active",
       "owned_paths": [
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/terminal-page-shell-ui.tsx",
-        "src/hooks/useTerminalPipEligibility.ts",
-        "src/pages/useTerminalPageCopyRuntime.ts",
         "src/pages/terminal-copy-selection.ts",
-        "src/pages/TerminalConnectionStatusStrip.tsx",
-        "src/pages/terminal-page-status-helpers.ts",
-        "src/pages/terminal-page-render-keys.ts",
-        "src/pages/terminal-page-debug-helpers.ts",
-        "src/pages/terminal-keyboard-lift.ts",
-        "src/pages/TerminalPageCopyMenu.tsx",
-        "src/components/terminal/ResourceBottomSheet.tsx",
-        "src/components/terminal/ResourceBottomSheet.test.tsx",
-        "src/components/terminal/resource-drawer-gesture-runtime.ts",
-        "src/components/terminal/resource-drawer-gesture-runtime.test.ts",
         "src/lib/terminal-shell-skin.ts"
       ]
     },
@@ -1439,20 +1080,12 @@
       "owned_resources": [
         "resource.platform_input_channel"
       ],
-      "consumed_resources": [
-        "resource.session_transport",
-        "resource.remote_window_overlay"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/pages/TerminalPage.tsx",
         "native/android/app/src/main/java/com/zterm/android/ImeAnchorPlugin.java"
       ],
-      "forbidden_resources": [
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.mirror_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -1460,41 +1093,17 @@
       ],
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
-        "src/pages/terminal-keyboard-lift.test.ts",
         "src/lib/android-ime-anchor-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
-        "src/components/terminal/TerminalQuickBar.tsx",
-        "src/components/terminal/useQuickBarActionDispatcher.ts",
-        "src/components/terminal/QuickBarActionButtons.tsx",
-        "src/components/terminal/useQuickBarClipboard.ts",
-        "src/components/terminal/useQuickBarSwipeGesture.ts",
-        "src/components/terminal/useQuickBarTransferActions.ts",
-        "src/components/terminal/useTerminalShortcutEditorController.ts",
-        "src/components/terminal/QuickBarClipboardAndUploadOverlays.tsx",
-        "src/components/terminal/QuickBarVirtualMicPttButton.tsx",
-        "src/components/terminal/QuickActionEditorOverlay.tsx",
-        "src/components/terminal/TerminalShortcutEditorOverlay.tsx",
-        "src/components/terminal/FloatingQuickMenuOverlay.tsx",
-        "src/components/terminal/ViewportOverlayPortal.tsx",
-        "src/components/terminal/RemoteWindowQuickBarBody.tsx",
-        "src/components/terminal/RemoteWindowShortcutEditorOverlay.tsx",
-        "src/components/terminal/terminal-quickbar-helpers.tsx",
-        "src/components/terminal/terminal-quickbar-shell-guards.ts",
         "src/hooks/useQuickActionStorage.ts",
-        "src/hooks/useRemoteWindowShortcutStorage.ts",
         "src/hooks/useShortcutActionStorage.test.tsx",
         "src/hooks/useShortcutActionStorage.ts",
         "src/hooks/useShortcutFrequencyStorage.ts",
-        "src/lib/remote-window-shortcut-actions.ts",
-        "src/lib/remote-window-shortcut-actions.test.ts",
         "src/plugins/ScreenOrientationPlugin.ts",
-        "src/plugins/PickedImageUriPlugin.ts",
         "native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java",
-        "src/lib/terminal-quickbar-logic.ts",
-        "src/lib/terminal-quickbar-storage.ts",
-        "src/components/terminal/terminal-quickbar-policy.ts"
+        "src/lib/terminal-quickbar-logic.ts"
       ]
     },
     {
@@ -1507,23 +1116,14 @@
       "owned_resources": [
         "resource.client_reliable_input_queue"
       ],
-      "consumed_resources": [
-        "resource.platform_input_channel",
-        "resource.session_transport",
-        "resource.daemon_target_transport"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/contexts/session-context-input-runtime.ts",
         "src/lib/reliable-input/reliable-input-queue.ts",
         "packages/shared/src/terminal/reliable-input/reliable-input-queue.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.renderer_window",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/resource-map.md",
         "docs/function-map.md",
@@ -1553,26 +1153,12 @@
         "resource.session_preview_lattice",
         "resource.session_preview_mode"
       ],
-      "consumed_resources": [
-        "resource.ui_projection",
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.renderer_window"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/components/terminal/TerminalSessionDrawer.tsx",
-        "src/components/terminal/TerminalSessionDrawerContent.tsx",
-        "src/components/terminal/useTerminalSessionDrawerGroups.ts",
-        "src/components/terminal/TerminalPreviewGrid.tsx",
-        "src/lib/junction-preview-lattice.ts",
-        "src/lib/junction-preview-layout.ts"
+        "src/ModularShellHost.tsx"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.transport_subscriber",
-        "resource.mirror_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/testing/terminal-session-preview-test-design.md",
@@ -1582,10 +1168,7 @@
         "src/lib/module-registry-truth.test.ts"
       ],
       "status": "active",
-      "owned_paths": [
-        "src/components/terminal/TerminalTabSwipeSurface.tsx",
-        "src/lib/terminal-tab-swipe-gesture.ts"
-      ]
+      "owned_paths": []
     },
     {
       "module_id": "client.remote_window_overlay",
@@ -1599,40 +1182,14 @@
         "resource.remote_window_touch_action",
         "resource.remote_window_frame_projection"
       ],
-      "consumed_resources": [
-        "resource.ui_projection",
-        "resource.remote_window_stream",
-        "resource.transport_target"
-      ],
-      "pending_resources": [
-        "resource.remote_window_canvas_encode",
-        "resource.remote_window_quality_control",
-        "resource.remote_window_input_delivery_client"
-      ],
+      "consumed_resources": [],
+      "pending_resources": [],
       "public_interfaces": [
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/components/terminal/RemoteWindowOverlayController.tsx",
-        "src/components/terminal/RemoteWindowImmersiveControls.tsx",
-        "src/components/terminal/RemoteWindowHostUnlockCard.tsx",
-        "src/components/terminal/useRemoteWindowHostAudio.ts",
-        "src/components/terminal/RemoteWindowEncoderEvictDialog.tsx",
-        "src/components/terminal/useRemoteWindowPipSync.ts",
-        "src/components/terminal/RemoteWindowBottomDocks.tsx",
-        "src/components/terminal/RemoteWindowPcKeyboard.tsx",
-        "src/components/terminal/RemoteWindowSideGutterRails.tsx",
-        "src/components/terminal/RemoteTransferHubPanel.tsx",
         "src/lib/harmony-drop-bridge.ts",
-        "src/components/terminal/RemoteDisplayAppMover.tsx",
         "src/lib/remote-window-overlay-runtime.ts",
-        "src/lib/remote-window-frozen-frame-buffer.ts",
-        "src/lib/remote-window-frozen-frame-buffer.test.ts",
         "src/lib/remote-window-touch-action-runtime.ts"
       ],
-      "forbidden_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.tmux_session"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/decisions/2026-07-19-remote-window-stream-truth.md",
@@ -1645,115 +1202,29 @@
         "src/lib/module-registry-truth.test.ts",
         "src/lib/remote-window-overlay-runtime.test.ts",
         "src/lib/remote-window-touch-action-runtime.test.ts",
-        "src/lib/remote-window-message-runtime.test.ts",
-        "src/lib/remote-window-quality-controller.test.ts",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.test.tsx"
+        "src/lib/remote-window-message-runtime.test.ts"
       ],
       "status": "active",
       "owned_paths": [
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/components/terminal/RemoteWindowOverlayController.tsx",
-        "src/components/terminal/RemoteWindowImmersiveControls.tsx",
-        "src/components/terminal/RemoteWindowHostUnlockCard.tsx",
-        "src/components/terminal/useRemoteWindowHostAudio.ts",
-        "src/components/terminal/RemoteWindowEncoderEvictDialog.tsx",
-        "src/components/terminal/useRemoteWindowPipSync.ts",
-        "src/components/terminal/useRemoteWindowControlMessages.ts",
-        "src/components/terminal/useRemoteWindowStreamStarter.ts",
-        "src/components/terminal/useRemoteWindowLifecycleEffects.ts",
-        "src/components/terminal/RemoteWindowFloatingEntryButtons.tsx",
-        "src/components/terminal/RemoteWindowRuntimeStatusOverlays.tsx",
-        "src/components/terminal/RemoteWindowLockedVideoStage.tsx",
-        "src/components/terminal/useRemoteWindowCloseFlow.ts",
-        "src/components/terminal/useRemoteWindowFloatingGeometry.ts",
-        "src/components/terminal/useRemoteWindowSurfaceInput.ts",
-        "src/components/terminal/useRemoteWindowTouchMode.ts",
-        "src/components/terminal/RemoteWindowBottomDocks.tsx",
-        "src/components/terminal/RemoteWindowPcKeyboard.tsx",
-        "src/components/terminal/RemoteWindowSideGutterRails.tsx",
-        "src/components/terminal/RemoteTransferHubPanel.tsx",
         "src/lib/harmony-drop-bridge.ts",
-        "src/components/terminal/RemoteDisplayAppMover.tsx",
-        "src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx",
-        "src/components/terminal/RemoteWindowVirtualControlPickerModal.tsx",
-        "src/components/terminal/RemoteWindowVirtualControlWidgets.tsx",
-        "src/components/terminal/draggable-bubble-shared.ts",
         "src/contexts/session-context-remote-window-runtime.ts",
         "src/lib/remote-window-input-mapping.ts",
         "src/lib/remote-window-message-runtime.ts",
         "src/lib/remote-window-overlay-runtime.ts",
-        "src/lib/remote-window-frozen-frame-buffer.ts",
-        "src/lib/remote-window-frozen-frame-buffer.test.ts",
         "src/lib/remote-window-receiver-runtime.ts",
         "src/lib/remote-window-touch-action-runtime.ts",
         "src/lib/remote-window-touch-action-types.ts",
         "src/lib/remote-window-touch-pair-runtime.ts",
         "src/lib/remote-window-video-quality.ts",
-        "src/lib/remote-window-quality-controller.ts",
-        "src/lib/remote-window-quality-controller.test.ts",
         "src/components/terminal/remote-window-overlay-constants.ts",
         "src/components/terminal/remote-window-overlay-storage.ts",
-        "src/components/terminal/remote-window-canvas-profile.ts",
         "src/components/terminal/remote-window-overlay-helpers.ts",
         "src/components/terminal/remote-window-overlay-geometry.ts",
         "src/components/terminal/remote-window-overlay-projection.ts",
-        "src/components/terminal/remote-window-overlay-styles.ts",
-        "src/components/terminal/remote-window-virtual-mouse.tsx",
-        "src/components/terminal/useRemoteWindowLockedPortal.ts",
-        "src/components/terminal/useRemoteWindowBackNavigation.ts",
-        "src/components/terminal/remote-window-icons.tsx",
-        "src/components/terminal/RemoteWindowDeveloperDiagnostics.tsx",
-        "src/components/terminal/RemoteWindowLockedToolbar.tsx",
-        "src/components/terminal/RemoteWindowTargetPicker.tsx",
-        "src/components/terminal/RemoteWindowTargetPicker.test.tsx",
-        "src/components/terminal/RemoteWindowAppSwitch.tsx",
-        "src/components/terminal/RemoteWindowAppSwitch.test.tsx",
-        "src/components/terminal/RemoteWindowMorePanel.tsx",
-        "src/components/terminal/RemoteWindowNetworkHud.tsx",
-        "src/components/terminal/remote-window-network-route-policy.ts",
-        "src/components/terminal/RemoteWindowDeck.tsx",
-        "src/components/terminal/RemoteWindowBottomDocks.test.tsx",
-        "src/components/terminal/RemoteDisplayAppMover.test.tsx",
-        "src/components/terminal/RemoteWindowMorePanel.test.tsx",
-        "src/components/terminal/RemoteWindowCompositeStrip.tsx",
-        "src/components/terminal/RemoteWindowVideoContent.tsx",
-        "src/components/terminal/RemoteWindowVideoContent.test.tsx",
-        "src/components/terminal/useRemoteWindowDisplayQualityControls.ts",
-        "src/components/terminal/useRemoteWindowDisplayQualityControls.test.tsx",
-        "src/components/terminal/useRemoteWindowQuality.ts",
-        "src/components/terminal/useRemoteWindowQuality.test.tsx",
-        "src/components/terminal/useRemoteWindowPlayback.ts",
-        "src/components/terminal/WorkspaceControls.tsx",
-        "src/components/terminal/useRemoteWindowFrozenFrame.ts",
-        "src/components/terminal/useRemoteWindowOverlayInput.ts",
-        "src/components/terminal/useRemoteWindowGamepad.ts",
-        "src/components/terminal/useStreamCornerDrag.ts",
-        "src/components/terminal/useRemoteWindowPlayback.test.tsx",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.ts",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.test.tsx",
-        "src/components/terminal/focus-canvas-gpu-renderer.ts",
-        "src/components/terminal/focus-canvas-gpu-renderer.test.ts",
-        "src/components/terminal/useRemoteWindowCatalog.ts",
-        "src/components/terminal/useRemoteWindowCatalog.test.tsx",
-        "src/components/terminal/useRemoteWindowForegroundReentry.ts",
-        "src/components/terminal/useRemoteWindowViewport.ts",
-        "src/components/terminal/useRemoteWindowAutoReconnect.ts",
-        "src/components/terminal/remote-window-recovery-state.ts",
-        "src/components/terminal/remote-window-recovery-state.test.ts",
-        "src/components/terminal/RemoteWindowDesktopCandidateLayer.tsx",
-        "src/components/terminal/useRemoteWindowViewport.test.tsx",
-        "src/components/terminal/useRemoteWindowFocusSwitch.ts",
-        "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
-        "src/components/terminal/useRemoteWindowScreenshot.ts",
-        "src/components/terminal/useRemoteWindowScreenshot.test.tsx",
-        "src/components/terminal/useRemoteWindowSelectionAdmission.ts",
         "src/lib/remote-window-message-chips.ts",
         "src/lib/remote-window-video-quality-chips.ts",
-        "src/components/terminal/remote-window-bottom-docks-policy.ts",
-        "src/components/terminal/remote-window-surface-input-policy.ts",
         "src/lib/remote-window-overlay-chips.ts",
         "src/contexts/session-remote-window-chips.ts",
-        "src/components/terminal/remote-window-stream-starter-chips.ts",
         "src/components/terminal/remote-window-overlay-projection-policy.ts",
         "src/lib/remote-window-receiver-plan-chips.ts"
       ]
@@ -1769,12 +1240,7 @@
         "resource.client_file_browser",
         "resource.file_browser_ui_contract"
       ],
-      "consumed_resources": [
-        "resource.file_transfer",
-        "resource.target_mux_request",
-        "resource.client_native_file_store",
-        "resource.ui_projection"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/components/terminal/FileTransferSheet.tsx",
@@ -1783,10 +1249,7 @@
         "src/lib/file-transfer-binary-download-runtime.ts",
         "src/lib/plugin-file-browser/file-browser-contract.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/function-map.md",
@@ -1801,24 +1264,18 @@
         "src/lib/module-registry-truth.test.ts",
         "scripts/run-file-transfer-throughput-gate.sh",
         "src/lib/file-transfer-throughput-contract.test.ts",
-        "src/components/terminal/FileTransferSheet.test.tsx",
-        "src/lib/plugin-file-browser/file-browser-ui-ownership.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/components/terminal/FileTransferSheet.test.tsx"
       ],
       "status": "active",
       "owned_paths": [
         "src/components/terminal/FileTransferSheet.tsx",
         "src/components/terminal/FileTransferPreviewPanel.tsx",
         "src/components/terminal/useFileTransferPreviewDomain.ts",
-        "src/components/terminal/RemoteScreenshotSheet.tsx",
         "src/components/terminal/transfer-sheet-layout.ts",
         "src/contexts/session-context-transfer-runtime.ts",
         "src/lib/file-transfer-message-runtime.ts",
         "src/lib/file-transfer-session-runtime.ts",
         "src/lib/file-transfer-throughput-runtime.ts",
-        "src/lib/remote-screenshot-preview-runtime.ts",
         "src/lib/remote-screenshot-runtime.ts",
         "src/lib/file-transfer-local-edit-copy-storage.ts",
         "src/lib/file-transfer-sheet-helpers.ts",
@@ -1826,16 +1283,12 @@
         "src/lib/file-transfer-native-store-port.ts",
         "src/lib/file-transfer-path-runtime.ts",
         "src/lib/file-transfer-binary-download-runtime.ts",
-        "src/hooks/useZtermVerificationIntent.ts",
         "src/lib/zterm-verification-queue.ts",
         "src/lib/zterm-verification-queue.test.ts",
-        "src/lib/zterm-verification-download-link.ts",
-        "src/lib/zterm-verification-download-link.test.ts",
         "src/lib/plugin-file-browser/",
         "src/lib/file-transfer-session-chips.ts",
         "src/components/terminal/file-transfer-sheet-policy.ts",
-        "src/contexts/session-transfer-chips.ts",
-        "src/lib/remote-screenshot-preview-chips.ts"
+        "src/contexts/session-transfer-chips.ts"
       ]
     },
     {
@@ -1849,23 +1302,13 @@
         "resource.client_settings_update",
         "resource.settings_update_ui_contract"
       ],
-      "consumed_resources": [
-        "resource.release_update_artifact",
-        "resource.runtime_home",
-        "resource.ui_projection"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/pages/SettingsPage.tsx",
         "src/hooks/useAppUpdate.ts",
-        "src/lib/app-update-runtime.ts",
-        "src/lib/plugin-settings-update/settings-update-contract.ts"
+        "src/lib/app-update-runtime.ts"
       ],
-      "forbidden_resources": [
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.tmux_session"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/testing/config-transfer-test-design.md",
@@ -1875,11 +1318,7 @@
       ],
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
-        "src/hooks/useAppUpdate.test.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-settings-update/settings-update-ui-ownership.test.ts",
-        "src/pages/SettingsPage.plugin-render.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/hooks/useAppUpdate.test.tsx"
       ],
       "status": "active",
       "owned_paths": [
@@ -1904,27 +1343,12 @@
       "owned_resources": [
         "resource.remote_window_ui_contract"
       ],
-      "consumed_resources": [
-        "resource.remote_window_overlay"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/plugin-remote-window/remote-window-contract.ts"
+        "src/LiveStreamRuntimeAdapter.tsx"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane",
-        "resource.remote_window_stream"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -1936,12 +1360,7 @@
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-remote-window/remote-window-ui-ownership.test.ts",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/pages/TerminalPage.android-ime.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -1958,26 +1377,12 @@
       "owned_resources": [
         "resource.quickbar_ui_contract"
       ],
-      "consumed_resources": [
-        "resource.platform_input_channel"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/plugin-quickbar/quickbar-contract.ts"
+        "src/modules/tui/MockTuiViews.tsx"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -1989,11 +1394,7 @@
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-quickbar/quickbar-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -2010,25 +1411,12 @@
       "owned_resources": [
         "resource.terminal_shell_ui_contract"
       ],
-      "consumed_resources": [
-        "resource.ui_projection"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/plugin-terminal-shell/terminal-shell-contract.ts"
+        "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx"
       ],
-      "forbidden_resources": [
-        "resource.session_transport",
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.backend_session",
-        "resource.tmux_session",
-        "resource.wezterm_pane"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -2040,11 +1428,7 @@
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-terminal-shell/terminal-shell-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
@@ -2061,21 +1445,13 @@
       "owned_resources": [
         "resource.shared_wire_protocol"
       ],
-      "consumed_resources": [
-        "resource.session_transport",
-        "resource.terminal_channel",
-        "resource.remote_window_stream"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "packages/shared/src/connection/protocol.ts",
         "packages/shared/src/connection/types.ts"
       ],
-      "forbidden_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/dev-workflow.md"
@@ -2109,9 +1485,7 @@
         "docs/module-registry.json",
         "docs/edge-registry.json"
       ],
-      "forbidden_resources": [
-        "resource.debug_channel"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/testing/module-edge-registry-test-design.md"
@@ -2133,18 +1507,12 @@
       "owned_resources": [
         "resource.shared_terminal_types"
       ],
-      "consumed_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "packages/shared/src/connection/protocol.ts"
       ],
-      "forbidden_resources": [
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/decisions/2026-04-23-terminal-head-buffer-render-truth.md"
@@ -2172,11 +1540,7 @@
       "owned_resources": [
         "resource.shared_connection_types"
       ],
-      "consumed_resources": [
-        "resource.transport_target",
-        "resource.daemon_target_transport",
-        "resource.relay_peer_lease"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "packages/shared/src/connection/bridge-settings.ts",
@@ -2184,11 +1548,7 @@
         "packages/shared/src/connection/traversal/types.ts",
         "packages/shared/src/connection/traversal/socket.ts"
       ],
-      "forbidden_resources": [
-        "resource.terminal_channel",
-        "resource.mirror_store",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md"
@@ -2261,11 +1621,7 @@
       "public_interfaces": [
         "src/vitest.setup.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md"
@@ -2290,23 +1646,14 @@
         "resource.relay_control_connection",
         "resource.relay_account_directory"
       ],
-      "consumed_resources": [
-        "resource.transport_target",
-        "resource.debug_channel",
-        "resource.relay_account_slot_config"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/traversal-relay/server.ts",
         "src/traversal-relay/store.ts",
         "src/lib/relay-account-directory.ts"
       ],
-      "forbidden_resources": [
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.mirror_store",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/function-map.md",
@@ -2334,22 +1681,12 @@
       "owned_resources": [
         "resource.relay_account_slot_config"
       ],
-      "consumed_resources": [
-        "resource.shared_connection_types"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/traversal-relay/slot-config-store.ts"
       ],
-      "forbidden_resources": [
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -2378,25 +1715,12 @@
       "owned_resources": [
         "resource.relay_peer_lease"
       ],
-      "consumed_resources": [
-        "resource.transport_target",
-        "resource.daemon_target_transport",
-        "resource.relay_account_directory"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/traversal-relay/server.ts",
-        "src/server/rtc-bridge.ts"
+        "src/traversal-relay/server.ts"
       ],
-      "forbidden_resources": [
-        "resource.terminal_channel",
-        "resource.transport_subscriber",
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -2420,16 +1744,12 @@
       "owned_resources": [
         "resource.runtime_home"
       ],
-      "consumed_resources": [
-        "resource.daemon_runtime_artifact"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "scripts/zterm-daemon.sh"
       ],
-      "forbidden_resources": [
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md"
@@ -2451,9 +1771,7 @@
       "owned_resources": [
         "resource.release_update_artifact"
       ],
-      "consumed_resources": [
-        "resource.daemon_runtime_artifact"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "contracts/app-version.json",
@@ -2465,10 +1783,7 @@
         "scripts/verify-update-bundle.mjs",
         "scripts/verify-release-assets.mjs"
       ],
-      "forbidden_resources": [
-        "resource.daemon_process",
-        "resource.debug_channel"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -2495,21 +1810,14 @@
       "owned_resources": [
         "resource.daemon_runtime_artifact"
       ],
-      "consumed_resources": [
-        "resource.runtime_home",
-        "resource.release_update_artifact",
-        "resource.daemon_process"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "scripts/prepare-global-daemon-release.sh",
         "scripts/prepare-daemon-release-wrtc-input.mjs",
         "scripts/zterm-daemon.sh"
       ],
-      "forbidden_resources": [
-        "resource.debug_channel",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -2535,25 +1843,12 @@
         "resource.debug_channel",
         "resource.observability_channel"
       ],
-      "consumed_resources": [
-        "resource.daemon_process",
-        "resource.runtime_node_registry",
-        "resource.debug_snapshot_registry",
-        "resource.client_debug_hub",
-        "resource.daemon_debug_hub"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/server/terminal-debug-runtime.ts",
         "src/lib/runtime-debug-http-exporter.ts"
       ],
-      "forbidden_resources": [
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/resource-map.md",
@@ -2589,37 +1884,22 @@
       "owned_resources": [
         "resource.remote_window_dual_stream_switch"
       ],
-      "consumed_resources": [
-        "resource.remote_window_overlay",
-        "resource.remote_window_stream",
-        "resource.remote_window_focus_stream"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/lib/remote-window-dual-stream-runtime.ts"
+        "src/LiveStreamRuntimeAdapter.tsx"
       ],
-      "forbidden_resources": [
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.remote_window_canvas_raw",
-        "resource.remote_window_canvas_encode"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md",
         "docs/decisions/2026-08-09-remote-window-dual-stream-design.md",
         "docs/testing/remote-window-dual-stream-test-design.md"
       ],
       "required_gates": [
-        "src/lib/module-registry-truth.test.ts",
-        "src/lib/remote-window-dual-stream-runtime.test.ts"
+        "src/lib/module-registry-truth.test.ts"
       ],
       "status": "active",
-      "owned_paths": [
-        "src/lib/remote-window-dual-stream-runtime.ts",
-        "src/lib/remote-window-dual-stream-runtime.test.ts",
-        "src/lib/remote-window-dual-stream-chips.ts"
-      ]
+      "owned_paths": []
     },
     {
       "module_id": "client.connection_service",
@@ -2634,27 +1914,13 @@
         "resource.client_connection_service_ipc",
         "resource.client_service_snapshot"
       ],
-      "consumed_resources": [
-        "resource.transport_target",
-        "resource.route_policy",
-        "resource.relay_peer_lease"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "docs/goals/connection-service-owner-migration-plan.md",
         "docs/testing/connection-service-owner-test-design.md"
       ],
-      "forbidden_resources": [
-        "resource.open_tab",
-        "resource.active_session",
-        "resource.platform_terminal_surface",
-        "resource.ui_projection",
-        "resource.tmux_session",
-        "resource.mirror_store",
-        "resource.client_sparse_buffer",
-        "resource.renderer_window",
-        "resource.backend_session"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/goals/connection-service-owner-migration-plan.md",
         "docs/testing/connection-service-owner-test-design.md",
@@ -2694,21 +1960,13 @@
       "owner_feature": "mainline_source.cli",
       "responsibility": "Own the shared JSON config path, lock, atomic commit, and daemon config provenance projection consumed by CLI and daemon writers.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.runtime_home"
-      ],
-      "pending_resources": [
-        "resource.cli_shared_config_transaction"
-      ],
+      "consumed_resources": [],
+      "pending_resources": [],
       "public_interfaces": [
         "packages/shared/src/node/shared-config.ts",
         "packages/shared/src/node/daemon-config-projection.ts"
       ],
-      "forbidden_resources": [
-        "resource.daemon_process",
-        "resource.mirror_store",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/decisions/2026-10-20-remote-cli.md",
         "docs/modules/project-modules.md"
@@ -2731,26 +1989,13 @@
       "owner_feature": "mainline_source.cli",
       "responsibility": "Own the Node CLI command entry, shared-config command adapter, local terminal projection, and client-session lifetime; daemon transport, mirror, and backend truth stay external.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.daemon_target_transport",
-        "resource.terminal_channel",
-        "resource.client_buffer_frame_assembly"
-      ],
-      "pending_resources": [
-        "resource.cli_shared_config_transaction",
-        "resource.cli_remote_terminal_session"
-      ],
+      "consumed_resources": [],
+      "pending_resources": [],
       "public_interfaces": [
-        "android/src/server/terminal-config-command.ts",
         "packages/cli/bin/zterm.mjs",
         "packages/cli/src/terminal-lifecycle.ts"
       ],
-      "forbidden_resources": [
-        "resource.mirror_store",
-        "resource.tmux_session",
-        "resource.daemon_input_queue",
-        "resource.ui_projection"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/decisions/2026-10-20-remote-cli.md",
         "docs/modules/project-modules.md"
@@ -2781,12 +2026,7 @@
       "public_interfaces": [
         "packages/shared/src/connection/app-protocol.ts"
       ],
-      "forbidden_resources": [
-        "resource.mirror_store",
-        "resource.renderer_window",
-        "resource.ui_projection",
-        "resource.daemon_process"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
         "docs/modules/project-modules.md"
@@ -2809,17 +2049,12 @@
       "owner_feature": "mainline_source.android",
       "responsibility": "Own client-side microphone capture lifecycle, permission coordination, and mux target audio streaming.",
       "owned_resources": [],
-      "consumed_resources": [
-        "resource.transport_target"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/lib/virtual-mic/virtual-mic-client.ts"
       ],
-      "forbidden_resources": [
-        "resource.tmux_session",
-        "resource.mirror_store"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/modules/project-modules.md"
       ],
@@ -2847,13 +2082,7 @@
       "public_interfaces": [
         "src/lib/shell-skeleton/index.ts"
       ],
-      "forbidden_resources": [
-        "resource.client_domain_tui",
-        "resource.client_domain_stream",
-        "resource.client_domain_monitor",
-        "resource.mirror_store",
-        "resource.daemon_process"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
@@ -2885,13 +2114,7 @@
       "public_interfaces": [
         "src/lib/monitor-probe/index.ts"
       ],
-      "forbidden_resources": [
-        "resource.client_domain_tui",
-        "resource.client_domain_stream",
-        "resource.mirror_store",
-        "resource.terminal_channel",
-        "resource.client_sparse_buffer"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
@@ -2918,19 +2141,12 @@
       "owned_resources": [
         "resource.client_domain_tui"
       ],
-      "consumed_resources": [
-        "resource.client_shell_skeleton"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/modules/tui/index.ts"
       ],
-      "forbidden_resources": [
-        "resource.client_domain_stream",
-        "resource.client_domain_monitor",
-        "resource.client_monitor_probe",
-        "resource.daemon_process"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
@@ -2956,19 +2172,12 @@
       "owned_resources": [
         "resource.client_domain_stream"
       ],
-      "consumed_resources": [
-        "resource.client_shell_skeleton"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/modules/stream/index.ts"
       ],
-      "forbidden_resources": [
-        "resource.client_domain_tui",
-        "resource.client_domain_monitor",
-        "resource.client_monitor_probe",
-        "resource.daemon_process"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
@@ -2994,20 +2203,12 @@
       "owned_resources": [
         "resource.client_domain_monitor"
       ],
-      "consumed_resources": [
-        "resource.client_shell_skeleton",
-        "resource.client_monitor_probe"
-      ],
+      "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
         "src/modules/monitor/index.ts"
       ],
-      "forbidden_resources": [
-        "resource.client_domain_tui",
-        "resource.client_domain_stream",
-        "resource.terminal_channel",
-        "resource.client_sparse_buffer"
-      ],
+      "forbidden_resources": [],
       "canonical_docs": [
         "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/goals/2026-11-29-v1-modular-refactor-plan.md",

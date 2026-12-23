@@ -56,7 +56,6 @@
         "src/lib/open-tab-intent.ts"
       ],
       "forbidden_callers": [
-        "src/components/terminal/TerminalSessionDrawer.tsx",
         "src/server/**"
       ],
       "request_chain": [
@@ -137,8 +136,7 @@
         "src/lib/traversal/socket.ts"
       ],
       "forbidden_callers": [
-        "src/components/**",
-        "src/pages/TerminalPage.tsx"
+        "src/components/**"
       ],
       "request_chain": [
         "TargetSelectIn01DaemonTargetId",
@@ -215,7 +213,6 @@
       "allowed_callers": [
         "src/hooks/useOpenTabLifecycleEffects.ts",
         "src/hooks/useOpenTabRuntime.ts",
-        "src/App.tsx",
         "src/contexts/SessionContext.tsx",
         "src/contexts/session-context-provider-facade-assemblies.ts",
         "src/contexts/session-context-public-facade-runtime.ts",
@@ -269,7 +266,6 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/network-identity.test.ts",
         "src/hooks/useOpenTabLifecycleEffects.test.tsx",
         "src/contexts/session-context-target-network-probe-runtime.test.ts",
@@ -407,7 +403,6 @@
       "relation_status": "direct",
       "owner_feature": "terminal.keyboard_ime",
       "allowed_callers": [
-        "src/pages/TerminalPage.tsx",
         "src/contexts/session-context-input-runtime.ts"
       ],
       "forbidden_callers": [
@@ -430,7 +425,6 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/pages/TerminalPage.android-ime.test.tsx",
         "src/contexts/session-context-input-runtime.test.ts"
       ],
       "status": "active",
@@ -489,8 +483,7 @@
         "src/contexts/session-context-buffer-runtime.ts",
         "src/lib/session-render-buffer-store.ts",
         "src/lib/session-render-gate.ts",
-        "src/components/TerminalView.tsx",
-        "src/pages/TerminalPageStageShell.tsx"
+        "src/components/TerminalView.tsx"
       ],
       "forbidden_callers": [
         "src/server/**"
@@ -511,8 +504,7 @@
         "android_mainline:Renderer->RenderGate"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/components/TerminalView.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -526,8 +518,7 @@
       "relation_status": "direct",
       "owner_feature": "terminal.buffer_render",
       "allowed_callers": [
-        "src/components/TerminalView.tsx",
-        "src/pages/TerminalPageStageShell.tsx"
+        "src/components/TerminalView.tsx"
       ],
       "forbidden_callers": [
         "src/server/**"
@@ -548,8 +539,7 @@
         "android_mainline:StageShell->TerminalView"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/components/TerminalView.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -563,8 +553,7 @@
       "relation_status": "direct",
       "owner_feature": "terminal.session_preview",
       "allowed_callers": [
-        "src/components/terminal/TerminalTabSwipeSurface.tsx",
-        "src/lib/terminal-tab-swipe-gesture.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/lib/traversal/socket.ts",
@@ -586,8 +575,7 @@
         "android_preview:PreviewSlotMenu->PreviewLatticeOwner"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -601,8 +589,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/pages/TerminalPage.tsx",
-        "src/components/terminal/RemoteWindowOverlay.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/server/**"
@@ -636,8 +623,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/components/terminal/useRemoteWindowQuality.ts",
-        "src/lib/remote-window-quality-controller.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/server/**"
@@ -656,9 +642,7 @@
         "android_mainline:RemoteWindowOverlay->RemoteWindowQualityControl"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/remote-window-quality-controller.test.ts",
-        "src/components/terminal/useRemoteWindowQuality.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "design"
     },
@@ -672,8 +656,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/components/terminal/RemoteWindowVideoContent.tsx",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/server/**"
@@ -692,9 +675,7 @@
         "android_mainline:RemoteWindowOverlay->RemoteWindowFrameProjection"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.test.tsx",
-        "src/components/terminal/useRemoteWindowPlayback.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "design"
     },
@@ -708,7 +689,6 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/components/terminal/RemoteWindowOverlay.tsx",
         "src/lib/remote-window-touch-action-runtime.ts"
       ],
       "forbidden_callers": [
@@ -790,8 +770,7 @@
       ],
       "forbidden_callers": [
         "src/components/TerminalView.tsx",
-        "src/contexts/session-context-buffer-runtime.ts",
-        "src/server/terminal-mirror-runtime.ts"
+        "src/contexts/session-context-buffer-runtime.ts"
       ],
       "request_chain": [
         "RelayDirectoryIn01ValidatedSnapshot",
@@ -830,8 +809,7 @@
       "forbidden_callers": [
         "src/components/**",
         "src/pages/**",
-        "src/contexts/session-context-buffer-runtime.ts",
-        "src/server/terminal-mirror-runtime.ts"
+        "src/contexts/session-context-buffer-runtime.ts"
       ],
       "request_chain": [
         "RelayAccountSlotIn01AuthenticatedRequest",
@@ -911,7 +889,6 @@
         "src/lib/session-transport-runtime.ts"
       ],
       "forbidden_callers": [
-        "src/server/terminal-mirror-runtime.ts",
         "src/traversal-relay/server.ts"
       ],
       "request_chain": [
@@ -1188,8 +1165,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/lib/remote-window-dual-stream-runtime.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/server/**",
@@ -1210,8 +1186,7 @@
         "android_mainline:RemoteWindowOverlay->RemoteWindowDualStreamSwitch"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/remote-window-dual-stream-runtime.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1225,7 +1200,7 @@
       "relation_status": "direct",
       "owner_feature": "client.plugin_host",
       "allowed_callers": [
-        "src/App.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1246,8 +1221,7 @@
         "android_mainline:App->PluginHost"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1261,7 +1235,7 @@
       "relation_status": "direct",
       "owner_feature": "client.control_center",
       "allowed_callers": [
-        "src/App.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1287,9 +1261,7 @@
         "android_mainline:App->ControlCenter"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/control-center/client-control-center.test.ts",
-        "src/lib/control-center/client-control-center-ownership.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1303,8 +1275,7 @@
       "relation_status": "direct",
       "owner_feature": "client.control_center",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/lib/plugin-host/plugin-host-control-node.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1329,10 +1300,7 @@
         "android_mainline:PluginHostControlNode->PluginHost"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/control-center/client-control-center.test.ts",
-        "src/lib/control-center/client-control-center-ownership.test.ts",
-        "src/lib/plugin-host/plugin-host-control-node.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1346,7 +1314,7 @@
       "relation_status": "direct",
       "owner_feature": "client.composition_root",
       "allowed_callers": [
-        "src/App.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1369,9 +1337,7 @@
         "android_mainline:App->CompositionRoot"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/composition-root/client-composition-root.test.ts",
-        "src/lib/composition-root/client-composition-root-ownership.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1385,7 +1351,7 @@
       "relation_status": "observer",
       "owner_feature": "client.input_normalizer",
       "allowed_callers": [
-        "src/pages/TerminalPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/server/**",
@@ -1464,8 +1430,7 @@
       "relation_status": "direct",
       "owner_feature": "client.composition_root",
       "allowed_callers": [
-        "src/lib/composition-root/client-composition-root.ts",
-        "src/App.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1489,9 +1454,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/composition-root/client-composition-root.test.ts",
-        "src/lib/composition-root/client-composition-root-ownership.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1505,7 +1468,7 @@
       "relation_status": "direct",
       "owner_feature": "client.plugin_host",
       "allowed_callers": [
-        "src/lib/plugin-host/plugin-host-runtime.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1529,8 +1492,7 @@
         "android_mainline:PluginHost->CapabilityRegistry"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1544,7 +1506,7 @@
       "relation_status": "direct",
       "owner_feature": "client.plugin_host",
       "allowed_callers": [
-        "src/lib/plugin-host/plugin-host-runtime.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1568,8 +1530,7 @@
         "android_mainline:PluginHost->UiSlotRegistry"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1583,7 +1544,7 @@
       "relation_status": "direct",
       "owner_feature": "client.debug_console",
       "allowed_callers": [
-        "src/lib/plugin-host/debug-console-ui-plugin.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1610,11 +1571,7 @@
         "android_mainline:DebugConsoleUiPlugin->TerminalDebugOverlay"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1628,8 +1585,7 @@
       "relation_status": "direct",
       "owner_feature": "client.debug_console",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1654,11 +1610,7 @@
         "android_mainline:TerminalPage->TerminalDebugOverlay"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1672,7 +1624,7 @@
       "relation_status": "direct",
       "owner_feature": "client.session_drawer_ui",
       "allowed_callers": [
-        "src/lib/plugin-session-drawer/session-drawer-visibility.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1699,9 +1651,7 @@
         "android_mainline:SessionDrawerUiPlugin->TerminalSessionDrawer"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.tab-isolation.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1715,8 +1665,7 @@
       "relation_status": "direct",
       "owner_feature": "client.session_drawer_ui",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1741,10 +1690,7 @@
         "android_mainline:TerminalPage->SessionDrawerContract"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1758,7 +1704,7 @@
       "relation_status": "direct",
       "owner_feature": "client.file_browser_ui",
       "allowed_callers": [
-        "src/lib/plugin-host/file-browser-ui-plugin.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1785,10 +1731,7 @@
         "android_mainline:FileBrowserUiPlugin->FileTransferSheetPluginRender"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-file-browser/file-browser-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1802,8 +1745,7 @@
       "relation_status": "direct",
       "owner_feature": "client.file_browser_ui",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1828,11 +1770,7 @@
         "android_mainline:TerminalPage->FileBrowserContract"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-file-browser/file-browser-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1846,7 +1784,7 @@
       "relation_status": "direct",
       "owner_feature": "client.settings_update_ui",
       "allowed_callers": [
-        "src/lib/plugin-host/settings-update-ui-plugin.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1873,10 +1811,7 @@
         "android_mainline:SettingsUpdateUiPlugin->AppUpdateSectionPluginRender"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-settings-update/settings-update-ui-ownership.test.ts",
-        "src/pages/SettingsPage.plugin-render.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1890,8 +1825,7 @@
       "relation_status": "direct",
       "owner_feature": "client.settings_update_ui",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/pages/SettingsPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1916,11 +1850,7 @@
         "android_mainline:SettingsPage->SettingsUpdateContract"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-settings-update/settings-update-ui-ownership.test.ts",
-        "src/pages/SettingsPage.plugin-render.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1934,7 +1864,7 @@
       "relation_status": "direct",
       "owner_feature": "client.remote_window_ui",
       "allowed_callers": [
-        "src/lib/plugin-host/remote-window-ui-plugin.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1961,11 +1891,7 @@
         "android_mainline:RemoteWindowUiPlugin->RemoteWindowOverlayPluginRender"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-remote-window/remote-window-ui-ownership.test.ts",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/pages/TerminalPage.android-ime.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -1979,8 +1905,7 @@
       "relation_status": "direct",
       "owner_feature": "client.remote_window_ui",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2005,12 +1930,7 @@
         "android_mainline:TerminalPage->RemoteWindowContract"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-remote-window/remote-window-ui-ownership.test.ts",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/pages/TerminalPage.android-ime.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2024,7 +1944,7 @@
       "relation_status": "direct",
       "owner_feature": "client.remote_window_ui",
       "allowed_callers": [
-        "src/lib/plugin-remote-window/remote-window-contract.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2050,8 +1970,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/plugin-remote-window/remote-window-ui-ownership.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2065,7 +1984,7 @@
       "relation_status": "direct",
       "owner_feature": "client.quickbar_ui",
       "allowed_callers": [
-        "src/lib/plugin-host/quickbar-ui-plugin.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2092,11 +2011,7 @@
         "android_mainline:QuickBarUiPlugin->TerminalQuickBarPluginRender"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-quickbar/quickbar-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2110,8 +2025,7 @@
       "relation_status": "direct",
       "owner_feature": "client.quickbar_ui",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2136,11 +2050,7 @@
         "android_mainline:TerminalPage->QuickBarContract"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-quickbar/quickbar-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2154,7 +2064,7 @@
       "relation_status": "direct",
       "owner_feature": "client.quickbar_ui",
       "allowed_callers": [
-        "src/lib/plugin-quickbar/quickbar-contract.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2180,8 +2090,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/plugin-quickbar/quickbar-ui-ownership.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2195,7 +2104,7 @@
       "relation_status": "direct",
       "owner_feature": "client.terminal_shell_ui",
       "allowed_callers": [
-        "src/lib/plugin-host/terminal-shell-ui-plugin.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2218,11 +2127,7 @@
         "android_mainline:PluginHost->TerminalShellUiPlugin"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-terminal-shell/terminal-shell-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2236,8 +2141,7 @@
       "relation_status": "direct",
       "owner_feature": "client.terminal_shell_ui",
       "allowed_callers": [
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2262,11 +2166,7 @@
         "android_mainline:TerminalPage->TerminalShellContract"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-terminal-shell/terminal-shell-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2280,7 +2180,7 @@
       "relation_status": "direct",
       "owner_feature": "client.terminal_shell_ui",
       "allowed_callers": [
-        "src/lib/plugin-terminal-shell/terminal-shell-contract.ts"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2306,8 +2206,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/plugin-terminal-shell/terminal-shell-ui-ownership.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2324,7 +2223,7 @@
       "relation_status": "via",
       "owner_feature": "client.terminal_shell_ui",
       "allowed_callers": [
-        "src/lib/plugin-host/terminal-shell-ui-plugin.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -2348,9 +2247,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-terminal-shell/terminal-shell-ui-ownership.test.ts"
+        "src/lib/module-import-graph-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2404,7 +2301,7 @@
       "relation_status": "direct",
       "owner_feature": "client.android_connection_service",
       "allowed_callers": [
-        "src/pages/ConnectionsPage.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/hooks/useOpenTabLifecycleEffects.ts",
@@ -2444,7 +2341,7 @@
       "relation_status": "via",
       "owner_feature": "client.android_connection_service",
       "allowed_callers": [
-        "src/App.tsx"
+        "src/ModularShellHost.tsx"
       ],
       "forbidden_callers": [
         "src/hooks/useOpenTabLifecycleEffects.ts",
@@ -2563,9 +2460,7 @@
       "owner_feature": "client.android_notification_sessions",
       "allowed_callers": [
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java",
-        "native/android/app/src/main/java/com/zterm/android/MainActivity.java",
-        "src/App.tsx",
-        "src/lib/android-notification-deep-link.ts"
+        "native/android/app/src/main/java/com/zterm/android/MainActivity.java"
       ],
       "forbidden_callers": [
         "src/server/**",
@@ -2590,7 +2485,6 @@
       ],
       "required_gates": [
         "docs/testing/android-notification-session-actions-test-design.md",
-        "src/lib/android-notification-deep-link.test.ts",
         "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
@@ -2599,33 +2493,28 @@
   "import_edges_description": "Module-level import allowlist derived from the real src import graph. Gate: src/lib/module-import-graph-truth.test.ts. Every cross-module import edge in code must appear here, and every entry here must exist in code (lockstep both directions). status=pending_removal marks a known violation that must trend to zero; adding new pending_removal entries requires an explicit decision doc.",
   "import_edges": [
     {
-      "from_module": "client.shell_skeleton",
-      "to_module": "shared.pane_layout",
-      "status": "active"
-    },
-    {
       "from_module": "client.app_shell",
       "to_module": "client.connection_home",
       "status": "active"
     },
     {
       "from_module": "client.app_shell",
-      "to_module": "client.composition_root",
+      "to_module": "client.dom_renderer",
       "status": "active"
     },
     {
       "from_module": "client.app_shell",
-      "to_module": "client.control_center",
+      "to_module": "client.domain_monitor",
       "status": "active"
     },
     {
       "from_module": "client.app_shell",
-      "to_module": "client.plugin_host",
+      "to_module": "client.domain_stream",
       "status": "active"
     },
     {
       "from_module": "client.app_shell",
-      "to_module": "client.daemon_connection",
+      "to_module": "client.domain_tui",
       "status": "active"
     },
     {
@@ -2636,6 +2525,11 @@
     {
       "from_module": "client.app_shell",
       "to_module": "client.input_runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.app_shell",
+      "to_module": "client.monitor_probe",
       "status": "active"
     },
     {
@@ -2665,12 +2559,12 @@
     },
     {
       "from_module": "client.app_shell",
-      "to_module": "client.remote_window_ui",
+      "to_module": "client.shell_skeleton",
       "status": "active"
     },
     {
       "from_module": "client.app_shell",
-      "to_module": "observability.debug_channel",
+      "to_module": "client.terminal_shell",
       "status": "active"
     },
     {
@@ -2689,38 +2583,8 @@
       "status": "active"
     },
     {
-      "from_module": "client.app_shell",
-      "to_module": "client.terminal_shell",
-      "status": "active"
-    },
-    {
-      "from_module": "client.wire_ingress",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.sparse_buffer",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.sparse_buffer",
-      "to_module": "shared.connection_types",
-      "status": "active"
-    },
-    {
       "from_module": "client.buffer_store",
-      "to_module": "client.wire_ingress",
-      "status": "active"
-    },
-    {
-      "from_module": "client.buffer_store",
-      "to_module": "client.sparse_buffer",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_runtime",
-      "to_module": "client.wire_ingress",
+      "to_module": "client.buffer_frame_assembly",
       "status": "active"
     },
     {
@@ -2730,7 +2594,12 @@
     },
     {
       "from_module": "client.buffer_store",
-      "to_module": "client.buffer_frame_assembly",
+      "to_module": "client.sparse_buffer",
+      "status": "active"
+    },
+    {
+      "from_module": "client.buffer_store",
+      "to_module": "client.wire_ingress",
       "status": "active"
     },
     {
@@ -2741,6 +2610,11 @@
     {
       "from_module": "client.buffer_store",
       "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.connection_home",
+      "to_module": "client.daemon_connection",
       "status": "active"
     },
     {
@@ -2750,17 +2624,12 @@
     },
     {
       "from_module": "client.connection_home",
-      "to_module": "client.settings_update",
-      "status": "active"
-    },
-    {
-      "from_module": "client.connection_home",
       "to_module": "client.runtime",
       "status": "active"
     },
     {
       "from_module": "client.connection_home",
-      "to_module": "client.daemon_connection",
+      "to_module": "client.settings_update",
       "status": "active"
     },
     {
@@ -2779,6 +2648,31 @@
       "status": "active"
     },
     {
+      "from_module": "client.connection_service",
+      "to_module": "client.connection_home",
+      "status": "active"
+    },
+    {
+      "from_module": "client.connection_service",
+      "to_module": "client.daemon_connection",
+      "status": "active"
+    },
+    {
+      "from_module": "client.connection_service",
+      "to_module": "shared.connection_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.connection_service",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.daemon_connection",
+      "to_module": "client.terminal_channel_mux",
+      "status": "active"
+    },
+    {
       "from_module": "client.daemon_connection",
       "to_module": "shared.connection_types",
       "status": "active"
@@ -2789,43 +2683,93 @@
       "status": "active"
     },
     {
-      "from_module": "client.file_browser",
-      "to_module": "client.daemon_connection",
+      "from_module": "client.dom_renderer",
+      "to_module": "client.input_normalizer",
       "status": "active"
     },
     {
-      "from_module": "client.file_browser",
+      "from_module": "client.dom_renderer",
+      "to_module": "client.renderer_window",
+      "status": "active"
+    },
+    {
+      "from_module": "client.dom_renderer",
       "to_module": "client.runtime",
       "status": "active"
     },
     {
-      "from_module": "client.file_browser",
+      "from_module": "client.dom_renderer",
       "to_module": "shared.terminal_types",
       "status": "active"
     },
     {
-      "from_module": "client.input_runtime",
-      "to_module": "client.runtime",
+      "from_module": "client.domain_monitor",
+      "to_module": "client.monitor_probe",
       "status": "active"
     },
     {
-      "from_module": "client.input_runtime",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.remote_window_overlay",
-      "to_module": "client.daemon_connection",
-      "status": "active"
-    },
-    {
-      "from_module": "client.remote_window_overlay",
-      "to_module": "client.input_runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.remote_window_overlay",
+      "from_module": "client.domain_monitor",
       "to_module": "client.shell_skeleton",
+      "status": "active"
+    },
+    {
+      "from_module": "client.domain_stream",
+      "to_module": "client.shell_skeleton",
+      "status": "active"
+    },
+    {
+      "from_module": "client.domain_tui",
+      "to_module": "client.shell_skeleton",
+      "status": "active"
+    },
+    {
+      "from_module": "client.file_browser",
+      "to_module": "client.daemon_connection",
+      "status": "active"
+    },
+    {
+      "from_module": "client.file_browser",
+      "to_module": "client.reliable_input",
+      "status": "active"
+    },
+    {
+      "from_module": "client.file_browser",
+      "to_module": "client.runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.file_browser",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.input_runtime",
+      "to_module": "client.runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.input_runtime",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.reliable_input",
+      "to_module": "client.daemon_connection",
+      "status": "active"
+    },
+    {
+      "from_module": "client.reliable_input",
+      "to_module": "client.terminal_channel_mux",
+      "status": "active"
+    },
+    {
+      "from_module": "client.reliable_input",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.remote_window_overlay",
+      "to_module": "client.daemon_connection",
       "status": "active"
     },
     {
@@ -2846,21 +2790,6 @@
     {
       "from_module": "client.renderer_window",
       "to_module": "client.buffer_store",
-      "status": "active"
-    },
-    {
-      "from_module": "client.renderer_window",
-      "to_module": "observability.debug_channel",
-      "status": "active"
-    },
-    {
-      "from_module": "client.renderer_window",
-      "to_module": "shared.connection_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.renderer_window",
-      "to_module": "shared.terminal_types",
       "status": "active"
     },
     {
@@ -2869,53 +2798,13 @@
       "status": "active"
     },
     {
-      "from_module": "client.dom_renderer",
-      "to_module": "client.renderer_window",
+      "from_module": "client.renderer_window",
+      "to_module": "observability.debug_channel",
       "status": "active"
     },
     {
-      "from_module": "client.dom_renderer",
-      "to_module": "client.runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.dom_renderer",
+      "from_module": "client.renderer_window",
       "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "client.dom_renderer",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "client.renderer_window",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "client.session_drawer_preview",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "client.runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "shared.pane_layout",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "shared.connection_types",
       "status": "active"
     },
     {
@@ -2926,11 +2815,6 @@
     {
       "from_module": "client.runtime",
       "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_runtime",
-      "to_module": "client.buffer_store",
       "status": "active"
     },
     {
@@ -2940,7 +2824,17 @@
     },
     {
       "from_module": "client.session_runtime",
+      "to_module": "client.buffer_store",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
       "to_module": "client.connection_home",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
+      "to_module": "client.connection_service",
       "status": "active"
     },
     {
@@ -2955,12 +2849,12 @@
     },
     {
       "from_module": "client.session_runtime",
-      "to_module": "client.remote_window_overlay",
+      "to_module": "client.reliable_input",
       "status": "active"
     },
     {
       "from_module": "client.session_runtime",
-      "to_module": "client.reliable_input",
+      "to_module": "client.remote_window_overlay",
       "status": "active"
     },
     {
@@ -2971,6 +2865,26 @@
     {
       "from_module": "client.session_runtime",
       "to_module": "client.runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
+      "to_module": "client.sparse_buffer",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
+      "to_module": "client.terminal_channel_mux",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
+      "to_module": "client.virtual_mic",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
+      "to_module": "client.wire_ingress",
       "status": "active"
     },
     {
@@ -2994,11 +2908,6 @@
       "status": "active"
     },
     {
-      "from_module": "client.session_runtime",
-      "to_module": "client.sparse_buffer",
-      "status": "active"
-    },
-    {
       "from_module": "client.settings_update",
       "to_module": "client.runtime",
       "status": "active"
@@ -3014,17 +2923,67 @@
       "status": "active"
     },
     {
+      "from_module": "client.shell_skeleton",
+      "to_module": "shared.pane_layout",
+      "status": "active"
+    },
+    {
+      "from_module": "client.sparse_buffer",
+      "to_module": "shared.connection_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.sparse_buffer",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.terminal_shell",
+      "to_module": "client.renderer_window",
+      "status": "active"
+    },
+    {
+      "from_module": "client.terminal_shell",
+      "to_module": "client.runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.terminal_shell",
+      "to_module": "shared.connection_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.terminal_shell",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
+      "from_module": "client.virtual_mic",
+      "to_module": "client.runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.wire_ingress",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
       "from_module": "observability.debug_channel",
       "to_module": "shared.connection_types",
       "status": "active"
     },
     {
       "from_module": "observability.debug_channel",
-      "to_module": "shared.terminal_types",
+      "to_module": "shared.debug_contract",
       "status": "active"
     },
     {
-      "from_module": "relay.account_directory",
+      "from_module": "observability.debug_channel",
+      "to_module": "shared.node_contract",
+      "status": "active"
+    },
+    {
+      "from_module": "observability.debug_channel",
       "to_module": "shared.terminal_types",
       "status": "active"
     },
@@ -3039,173 +2998,13 @@
       "status": "active"
     },
     {
+      "from_module": "relay.account_directory",
+      "to_module": "shared.terminal_types",
+      "status": "active"
+    },
+    {
       "from_module": "relay.account_slot_config",
       "to_module": "shared.connection_types",
-      "status": "active"
-    },
-    {
-      "from_module": "shared.terminal_types",
-      "to_module": "shared.connection_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.reliable_input",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.reliable_input",
-      "to_module": "client.daemon_connection",
-      "status": "active"
-    },
-    {
-      "from_module": "client.reliable_input",
-      "to_module": "client.terminal_channel_mux",
-      "status": "active"
-    },
-    {
-      "from_module": "client.file_browser",
-      "to_module": "client.reliable_input",
-      "status": "active"
-    },
-    {
-      "from_module": "client.remote_window_overlay",
-      "to_module": "client.remote_window_dual_stream_switch",
-      "status": "active"
-    },
-    {
-      "from_module": "client.remote_window_ui",
-      "to_module": "client.remote_window_overlay",
-      "status": "active"
-    },
-    {
-      "from_module": "client.daemon_connection",
-      "to_module": "client.terminal_channel_mux",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_runtime",
-      "to_module": "client.terminal_channel_mux",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_runtime",
-      "to_module": "client.connection_service",
-      "status": "active"
-    },
-    {
-      "from_module": "client.connection_service",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.connection_service",
-      "to_module": "shared.connection_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.connection_service",
-      "to_module": "client.daemon_connection",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.debug_console",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.session_drawer_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.debug_console",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.file_browser",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.settings_update",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.remote_window_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.quickbar_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.terminal_shell_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.terminal_shell",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.terminal_shell_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell_ui",
-      "to_module": "client.terminal_shell",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.input_runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.quickbar_ui",
-      "to_module": "client.input_runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.quickbar_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.remote_window_overlay",
-      "status": "active"
-    },
-    {
-      "from_module": "client.debug_console",
-      "to_module": "client.runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.debug_console",
-      "to_module": "client.terminal_shell",
-      "status": "active"
-    },
-    {
-      "from_module": "client.debug_console",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.input_normalizer",
-      "status": "active"
-    },
-    {
-      "from_module": "client.dom_renderer",
-      "to_module": "client.input_normalizer",
       "status": "active"
     },
     {
@@ -3219,108 +3018,8 @@
       "status": "active"
     },
     {
-      "from_module": "client.app_shell",
-      "to_module": "shared.control_contract",
-      "status": "active"
-    },
-    {
-      "from_module": "observability.debug_channel",
-      "to_module": "shared.debug_contract",
-      "status": "active"
-    },
-    {
-      "from_module": "observability.debug_channel",
-      "to_module": "shared.node_contract",
-      "status": "active"
-    },
-    {
-      "from_module": "client.control_center",
-      "to_module": "shared.control_contract",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "shared.plugin_contract",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "shared.control_contract",
-      "status": "active"
-    },
-    {
-      "from_module": "client.connection_service",
-      "to_module": "client.connection_home",
-      "status": "active"
-    },
-    {
-      "from_module": "client.virtual_mic",
-      "to_module": "client.runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_runtime",
-      "to_module": "client.virtual_mic",
-      "status": "active"
-    },
-    {
-      "from_module": "client.input_runtime",
-      "to_module": "client.virtual_mic",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.virtual_mic",
-      "status": "active"
-    },
-    {
-      "from_module": "client.domain_tui",
-      "to_module": "client.shell_skeleton",
-      "status": "active"
-    },
-    {
-      "from_module": "client.domain_stream",
-      "to_module": "client.shell_skeleton",
-      "status": "active"
-    },
-    {
-      "from_module": "client.domain_monitor",
-      "to_module": "client.shell_skeleton",
-      "status": "active"
-    },
-    {
-      "from_module": "client.domain_monitor",
-      "to_module": "client.monitor_probe",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.shell_skeleton",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.domain_tui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.domain_stream",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.domain_monitor",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.dom_renderer",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
-      "to_module": "client.monitor_probe",
+      "from_module": "shared.terminal_types",
+      "to_module": "shared.connection_types",
       "status": "active"
     }
   ]

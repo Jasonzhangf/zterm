@@ -13,8 +13,8 @@ vi.mock('react-dom/client', () => ({
   default: { createRoot: () => ({ render: harness.renderTree }) },
 }));
 
-vi.mock('./App', () => ({
-  default: function CrashingApp(): never {
+vi.mock('./ModularShellHost', () => ({
+  ModularShellHost: function CrashingModularShellHost(): never {
     throw new Error('Terminal mux channel is not open for session page-switch-1');
   },
 }));
@@ -43,11 +43,11 @@ afterEach(() => {
 });
 
 describe('RootErrorBoundary diagnostics', () => {
-  it('renders the real error name, message and stack in root-error-detail', () => {
+  it('renders the real error name, message and stack in root-error-detail', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       render(boundaryTree);
-      const detail = screen.getByTestId('root-error-detail');
+      const detail = await screen.findByTestId('root-error-detail');
       expect(detail.textContent).toContain(
         'Error: Terminal mux channel is not open for session page-switch-1',
       );
@@ -61,7 +61,7 @@ describe('RootErrorBoundary diagnostics', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       render(boundaryTree);
-      fireEvent.click(screen.getByRole('button', { name: /复制错误详情|已复制/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /复制错误详情|已复制/ }));
       await waitFor(() => expect(harness.writeTextToClipboard).toHaveBeenCalledTimes(1));
       const copied = String(harness.writeTextToClipboard.mock.calls[0][0]);
       expect(copied).toContain('Terminal mux channel is not open for session page-switch-1');

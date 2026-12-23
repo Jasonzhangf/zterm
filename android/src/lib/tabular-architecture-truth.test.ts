@@ -120,7 +120,7 @@ describe('tabular architecture truth gate (structural invariants & live table_to
 
   it('forbids view-layer createInitial*Memory() snapshot fabrication, raw ipcMain.handle, and global DOM CustomEvent buses', () => {
     const viewFiles = [
-      join(REPO_ROOT, 'android/src/components/terminal/RemoteWindowLockedToolbar.tsx'),
+      join(REPO_ROOT, 'android/src/lib/shell-skeleton/UnifiedFourCornerShell.tsx'),
       join(REPO_ROOT, 'android/src/components/terminal/FileTransferSheet.tsx'),
       join(REPO_ROOT, 'mac/src/components/FileTransferSheet.tsx'),
       join(REPO_ROOT, 'mac/src/app/remote-window/MacRemoteWindowStage.tsx'),

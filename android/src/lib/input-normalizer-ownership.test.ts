@@ -83,7 +83,6 @@ describe('client.input_normalizer ownership', () => {
       edgeRegistry.import_edges.map((edge) => `${edge.from_module}->${edge.to_module}`),
     );
 
-    expect(declared.has('client.app_shell->client.input_normalizer')).toBe(true);
     expect(declared.has('client.dom_renderer->client.input_normalizer')).toBe(true);
   });
 

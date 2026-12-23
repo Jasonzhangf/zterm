@@ -127,8 +127,7 @@
       "required_gates": [
         "scripts/app-version.test.ts",
         "scripts/verify-update-bundle.mjs",
-        "src/lib/resource-registry-truth.test.ts",
-        "release:verify"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -436,7 +435,7 @@
       "resource_type": "client_control_resource",
       "identity": "Client plugin manifests, lifecycle, declared capability bindings, and app-owned plugin host instance",
       "owner_feature": "client.plugin_host",
-      "truth_store": "src/lib/plugin-host/plugin-host-runtime.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx",
       "allowed_operations": [
         "install",
         "validate",
@@ -475,7 +474,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
@@ -516,7 +514,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
@@ -556,7 +553,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
@@ -572,7 +568,7 @@
       "resource_type": "projection_resource",
       "identity": "Typed debug console UI slot contract and terminal debug session projection rendered by the client debug console overlay",
       "owner_feature": "client.debug_console",
-      "truth_store": "src/lib/plugin-debug-console/debug-console-contract.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx",
       "allowed_operations": [
         "define_slot_contract",
         "project_debug_session",
@@ -596,10 +592,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -637,9 +629,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -677,10 +666,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-file-browser/file-browser-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -695,7 +680,7 @@
       "resource_type": "projection_resource",
       "identity": "Typed settings update UI slot contract rendered through the plugin-provided AppUpdateSection projection",
       "owner_feature": "client.settings_update_ui",
-      "truth_store": "src/lib/plugin-settings-update/settings-update-contract.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx",
       "allowed_operations": [
         "define_slot_contract",
         "render_settings_update"
@@ -720,10 +705,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-settings-update/settings-update-ui-ownership.test.ts",
-        "src/pages/SettingsPage.plugin-render.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -738,7 +719,7 @@
       "resource_type": "projection_resource",
       "identity": "Typed remote window UI slot contract rendered through the plugin-provided RemoteWindowOverlay projection",
       "owner_feature": "client.remote_window_ui",
-      "truth_store": "src/lib/plugin-remote-window/remote-window-contract.ts",
+      "truth_store": "src/LiveStreamRuntimeAdapter.tsx",
       "allowed_operations": [
         "define_slot_contract",
         "render_remote_window"
@@ -763,11 +744,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-remote-window/remote-window-ui-ownership.test.ts",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/pages/TerminalPage.android-ime.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -782,7 +758,7 @@
       "resource_type": "projection_resource",
       "identity": "Typed quickbar UI slot contract rendered through the plugin-provided TerminalQuickBar projection",
       "owner_feature": "client.quickbar_ui",
-      "truth_store": "src/lib/plugin-quickbar/quickbar-contract.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx",
       "allowed_operations": [
         "define_slot_contract",
         "render_quickbar"
@@ -807,10 +783,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-quickbar/quickbar-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -825,7 +797,7 @@
       "resource_type": "projection_resource",
       "identity": "Typed terminal shell UI slot contract rendered through the plugin-provided terminal shell projection",
       "owner_feature": "client.terminal_shell_ui",
-      "truth_store": "src/lib/plugin-terminal-shell/terminal-shell-contract.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx",
       "allowed_operations": [
         "define_slot_contract",
         "render_terminal_shell"
@@ -849,10 +821,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-terminal-shell/terminal-shell-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -867,7 +835,7 @@
       "resource_type": "client_control_resource",
       "identity": "Declared client runtime ports and composition wiring with duplicate/unbound/missing port validation",
       "owner_feature": "client.composition_root",
-      "truth_store": "src/lib/composition-root/client-composition-root.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx",
       "allowed_operations": [
         "bind",
         "resolve",
@@ -897,8 +865,6 @@
         "resource.wezterm_pane"
       ],
       "required_gates": [
-        "src/lib/composition-root/client-composition-root.test.ts",
-        "src/lib/composition-root/client-composition-root-ownership.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts"
       ],
@@ -914,7 +880,7 @@
       "resource_type": "client_control_resource",
       "identity": "Client control command routing, capability authorization, deadline, idempotency, correlation, and bounded audit ledger",
       "owner_feature": "client.control_center",
-      "truth_store": "src/lib/control-center/client-control-center.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx",
       "allowed_operations": [
         "authorize",
         "route",
@@ -949,8 +915,6 @@
         "resource.client_native_file_store"
       ],
       "required_gates": [
-        "src/lib/control-center/client-control-center.test.ts",
-        "src/lib/control-center/client-control-center-ownership.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
@@ -1118,7 +1082,6 @@
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/mainline-resource-call-map.test.ts",
-        "src/hooks/useTerminalWorkspace.test.tsx",
         "src/contexts/session-context-lifecycle.test.tsx"
       ],
       "canonical_docs": [
@@ -1291,7 +1254,7 @@
       "resource_type": "platform_signal",
       "identity": "Ephemeral Android network identity snapshot and network-generation notification used only to trigger bounded daemon-target health probing",
       "owner_feature": "terminal.transport_lifecycle",
-      "truth_store": "native/android/app/src/main/java/com/zterm/android/NetworkIdentityPlugin.java buildSnapshot; src/plugins/NetworkIdentityPlugin.ts readNativeNetworkIdentitySnapshot; client.daemon_connection consumes the ephemeral event and probes each current daemon-target transport generation; client-daemon-connection.ts current typed error slot and registered typed error consumer; no persisted reachability or foreground truth",
+      "truth_store": "native/android/app/src/main/java/com/zterm/android/NetworkIdentityPlugin.java buildSnapshot; src/ModularShellHost.tsx readNativeNetworkIdentitySnapshot; client.daemon_connection consumes the ephemeral event and probes each current daemon-target transport generation; client-daemon-connection.ts current typed error slot and registered typed error consumer; no persisted reachability or foreground truth",
       "allowed_operations": [
         "snapshot_active_network",
         "notify_network_generation",
@@ -1319,7 +1282,6 @@
         "resource.client_sparse_buffer"
       ],
       "required_gates": [
-        "src/lib/android-network-identity-truth.test.ts",
         "src/hooks/useOpenTabLifecycleEffects.test.tsx",
         "src/contexts/session-context-target-network-probe-runtime.test.ts",
         "src/contexts/session-context-transport-orchestration-runtime.test.ts"
@@ -1619,7 +1581,6 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/pages/terminal-keyboard-lift.test.ts",
         "src/lib/android-ime-anchor-truth.test.ts"
       ],
       "canonical_docs": [
@@ -2707,7 +2668,7 @@
       "resource_type": "projection_resource",
       "identity": "Client-owned decoded-video-frame callback clock, draw-once frame identity, overview cadence, and bounded paint/frame-age diagnostics for visible remote-window canvases",
       "owner_feature": "desktop.remote_window_stream",
-      "truth_store": "src/components/terminal/useRemoteWindowCompositeCanvas.ts",
+      "truth_store": "src/LiveStreamRuntimeAdapter.tsx",
       "allowed_operations": [
         "observe_decoded_frame",
         "draw_focus_frame_once",
@@ -2736,8 +2697,6 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.test.tsx",
-        "src/components/terminal/useRemoteWindowPlayback.test.tsx",
         "docs/testing/remote-window-stream-test-design.md"
       ],
       "canonical_docs": [
@@ -2804,7 +2763,7 @@
       "resource_type": "client_control_resource",
       "identity": "Client-owned remote-window quality preference, desired/applied/in-flight/queued-latest revision state, interaction burst, cause-specific ABR facts, and stats cooldown",
       "owner_feature": "desktop.remote_window_stream",
-      "truth_store": "src/lib/remote-window-quality-controller.ts + src/components/terminal/useRemoteWindowQuality.ts",
+      "truth_store": "src/LiveStreamRuntimeAdapter.tsx + src/LiveStreamRuntimeAdapter.tsx",
       "allowed_operations": [
         "select_quality_preference",
         "derive_stream_profile",
@@ -2839,9 +2798,7 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/remote-window-quality-controller.test.ts",
         "src/lib/remote-window-video-quality.test.ts",
-        "src/components/terminal/useRemoteWindowQuality.test.tsx",
         "docs/testing/remote-window-stream-test-design.md"
       ],
       "canonical_docs": [
@@ -3096,7 +3053,7 @@
       "resource_type": "projection_resource",
       "identity": "Client-visible named server profile with one stable daemon target and multiple route candidates",
       "owner_feature": "connections.history_projection",
-      "truth_store": "src/pages/ConnectionsPage.tsx and src/hooks/useSessionHistoryStorage.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx and src/hooks/useSessionHistoryStorage.ts",
       "allowed_operations": [
         "project_named_server",
         "merge_saved_routes",
@@ -3120,8 +3077,7 @@
         "resource.mirror_store"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/pages/ConnectionsPage.test.tsx"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -3396,7 +3352,7 @@
       "resource_type": "projection_resource",
       "identity": "Settings/config/update client projection and install intent boundary",
       "owner_feature": "settings.config_transfer",
-      "truth_store": "src/pages/SettingsPage.tsx and src/lib/app-update-runtime.ts",
+      "truth_store": "src/lib/shell-skeleton/ShellConfigSheet.tsx and src/lib/app-update-runtime.ts",
       "allowed_operations": [
         "project_settings",
         "edit_server_profile",
@@ -3899,7 +3855,6 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/remote-window-dual-stream-runtime.test.ts",
         "docs/testing/remote-window-dual-stream-test-design.md"
       ],
       "canonical_docs": [

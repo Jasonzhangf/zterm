@@ -47,8 +47,6 @@ export const GOVERNED_TABLE_FILES = [
   "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",
   "android/native/dagpipe/src/ontology.rs",
-  "android/src/lib/control-center/client-control-center.ts",
-  "android/src/components/terminal/useRemoteWindowPlayback.ts",
   "scripts/run-gate.mjs",
 ];
 

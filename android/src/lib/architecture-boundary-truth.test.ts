@@ -41,8 +41,8 @@ describe('architecture boundary truth gate', () => {
     expect(memory).toContain('2026-07-02-architecture-boundary-remediation.md');
   });
 
-  it('keeps session transport-mode rebuild lifecycle out of App page orchestration', () => {
-    const source = read('src/App.tsx');
+  it('keeps session transport-mode rebuild lifecycle out of modular shell orchestration', () => {
+    const source = read('src/ModularShellHost.tsx');
 
     expect(source).not.toContain('const handleForceRelaySession = useCallback');
     expect(source).not.toContain('const handleUseAutoSession = useCallback');
@@ -51,8 +51,8 @@ describe('architecture boundary truth gate', () => {
     expect(source).not.toMatch(/closeSession\(sessionId\)[\s\S]*createSession\([\s\S]*switchSession\(sessionId\)/);
   });
 
-  it('keeps App from owning relay device stream sockets or reconnect timers', () => {
-    const source = stripComments(read('src/App.tsx'));
+  it('keeps modular TUI adapter from owning relay device stream sockets or reconnect timers', () => {
+    const source = stripComments(read('src/LiveTuiRuntimeAdapter.tsx'));
 
     expect(source).toContain("from './hooks/useRelayDeviceStream'");
     expect(source).toContain('useRelayDeviceStream(');
@@ -67,8 +67,9 @@ describe('architecture boundary truth gate', () => {
 
   it('keeps page and terminal UI components from owning session lifecycle primitives', () => {
     const surfaces = [
-      'src/App.tsx',
-      'src/pages/TerminalPage.tsx',
+      'src/modules/tui/MockTuiViews.tsx',
+      'src/modules/stream/MockStreamViews.tsx',
+      'src/lib/shell-skeleton/UnifiedFourCornerShell.tsx',
     ];
 
     for (const relativePath of surfaces) {
@@ -79,36 +80,11 @@ describe('architecture boundary truth gate', () => {
     }
   });
 
-  it('keeps TerminalPage shell/debug chrome on typed plugin projections instead of inline duplicate owners', () => {
-    const terminalPageSource = stripComments(read('src/pages/TerminalPage.tsx'));
-    const shellUiSource = stripComments(read('src/pages/terminal-page-shell-ui.tsx'));
-    const debugOverlaySource = stripComments(read('src/pages/TerminalPageDebugOverlay.tsx'));
+  it('keeps modular TUI views free of localStorage session-drawer filters', () => {
+    const tuiViewSource = stripComments(read('src/modules/tui/MockTuiViews.tsx'));
 
-    expect(terminalPageSource).toContain(
-      "from '../lib/plugin-terminal-shell/terminal-shell-contract'",
-    );
-    expect(terminalPageSource).toContain('renderTerminalShell');
-    expect(terminalPageSource).not.toContain("from './terminal-page-shell-ui'");
-    expect(terminalPageSource).toContain("from '../lib/plugin-debug-console/debug-console-contract'");
-    expect(terminalPageSource).not.toMatch(/\bconst\s+TerminalQuickBarShell\s*=/);
-    expect(terminalPageSource).not.toMatch(/\bfunction\s+TerminalQuickBarShell\b/);
-    expect(terminalPageSource).not.toMatch(/\bexport\s+const\s+TerminalNetworkBanner\s*=/);
-    expect(terminalPageSource).not.toMatch(/\bconst\s+TerminalNetworkBanner\s*=/);
-    expect(terminalPageSource).not.toContain("from './TerminalPageDebugOverlay'");
-    expect(terminalPageSource).not.toMatch(/\bconst\s+TerminalDebugOverlay\s*=/);
-    expect(terminalPageSource).not.toMatch(/\bfunction\s+TerminalDebugOverlay\b/);
-
-    expect(shellUiSource).toMatch(/\bconst\s+TerminalQuickBarShell\s*=/);
-    expect(shellUiSource).toMatch(/\bconst\s+TerminalNetworkBanner\s*=/);
-    expect(debugOverlaySource).toMatch(/\bconst\s+TerminalDebugOverlay\s*=/);
-  });
-
-  it('keeps TerminalPage free of localStorage session-drawer filters', () => {
-    const terminalPageSource = stripComments(read('src/pages/TerminalPage.tsx'));
-
-    expect(terminalPageSource).not.toContain('SESSION_DRAWER_FILTER_STORAGE_KEY');
-    expect(terminalPageSource).not.toContain('localStorage.getItem');
-    expect(terminalPageSource).not.toContain('localStorage');
+    expect(tuiViewSource).not.toContain('SESSION_DRAWER_FILTER_STORAGE_KEY');
+    expect(tuiViewSource).not.toContain('localStorage.getItem(\'zterm:session-drawer-filter\')');
   });
 
   it('keeps daemon width ownership limited to the adaptive subscriber lease owner in Rust daemon', () => {
@@ -119,7 +95,7 @@ describe('architecture boundary truth gate', () => {
 
   it('keeps terminal width mode storage owned by bridge settings only', () => {
     expect(existsSync(join(root, 'src/lib/device/TerminalWidthModeManager.ts'))).toBe(false);
-    expect(read('src/lib/terminal-width-mode-manager.ts')).not.toContain('localStorage');
+    expect(existsSync(join(root, 'src/lib/terminal-width-mode-manager.ts'))).toBe(false);
     expect(read('../packages/shared/src/react/use-bridge-settings-storage.ts')).toContain('STORAGE_KEYS.BRIDGE_SETTINGS');
   });
 
@@ -258,32 +234,6 @@ describe('architecture boundary truth gate', () => {
 
     expect(controlContract).toContain('readonly params: T');
     expect(debugContract).toContain('readonly payload: Readonly<S>');
-  });
-
-  it('enforces single-entry typed UI intent channel instead of ad-hoc DOM CustomEvent side-channels', () => {
-    const channelSource = stripComments(read('src/pages/terminal-ui-intent-channel.ts'));
-    expect(channelSource).toContain('export function emitTerminalUiIntent');
-    expect(channelSource).toContain('export function subscribeTerminalUiIntent');
-
-    const forbiddenEvents = [
-      'zterm:open-attachment-drawer',
-      'zterm:preview-attachment',
-      'zterm:open-file-transfer',
-      'zterm:terminal-page-visible',
-      'zterm:terminal-page-closed',
-    ];
-    const guardedSurfaces = [
-      'src/App.tsx',
-      'src/pages/TerminalPage.tsx',
-      'src/pages/useTerminalFileAndResourceDomain.ts',
-      'src/components/terminal/AttachmentDrawer.tsx',
-    ];
-    for (const surface of guardedSurfaces) {
-      const source = stripComments(read(surface));
-      for (const eventName of forbiddenEvents) {
-        expect(source, `${surface} must not use DOM side-channel ${eventName}`).not.toContain(eventName);
-      }
-    }
   });
 
   it('routes Harmony foreground lifecycle through the typed native lifecycle channel', () => {

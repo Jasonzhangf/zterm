@@ -12,7 +12,7 @@ describe('open-tab / history / connections truth gates', () => {
     const openTabRuntimeSource = readSource('hooks/useOpenTabRuntime.ts');
     const sessionContextSource = readSource('contexts/SessionContext.tsx');
     const sessionHistorySource = readSource('hooks/useSessionHistoryStorage.ts');
-    const connectionsProjectionSource = readSource('pages/ConnectionsPage.tsx');
+    const connectionsProjectionSource = readSource('lib/shell-skeleton/ShellConfigSheet.tsx');
 
     expect(openTabPersistenceSource).toContain('STORAGE_KEYS.OPEN_TABS');
     expect(openTabPersistenceSource).toContain('STORAGE_KEYS.ACTIVE_SESSION');
@@ -30,7 +30,7 @@ describe('open-tab / history / connections truth gates', () => {
     const sessionHistorySource = readSource('hooks/useSessionHistoryStorage.ts');
     const openTabPersistenceSource = readSource('lib/open-tab-persistence.ts');
     const openTabRuntimeSource = readSource('hooks/useOpenTabRuntime.ts');
-    const connectionsProjectionSource = readSource('pages/ConnectionsPage.tsx');
+    const connectionsProjectionSource = readSource('lib/shell-skeleton/ShellConfigSheet.tsx');
 
     expect(sessionHistorySource).toContain('STORAGE_KEYS.SESSION_GROUPS');
     expect(sessionHistorySource).toContain('SESSION_HISTORY_STORAGE_TABLE.rawGroups.read()');
@@ -42,10 +42,10 @@ describe('open-tab / history / connections truth gates', () => {
   });
 
   it('keeps connections projection read-only and free of storage/runtime mutation', () => {
-    const connectionsProjectionSource = readSource('pages/ConnectionsPage.tsx');
+    const connectionsProjectionSource = readSource('lib/shell-skeleton/ShellConfigSheet.tsx');
     const relaySettingsSectionSource = readSource('components/settings/ConnectionConfigSection.tsx');
 
-    expect(connectionsProjectionSource).toContain('export function ConnectionsPage');
+    expect(connectionsProjectionSource).toContain('export function ShellConfigSheet');
     expect(connectionsProjectionSource).not.toContain('getDefaultTraversalRelayBaseUrl');
     expect(relaySettingsSectionSource).toContain('getDefaultTraversalRelayBaseUrl');
     expect(connectionsProjectionSource).not.toContain('connections-server-groups');
@@ -59,21 +59,19 @@ describe('open-tab / history / connections truth gates', () => {
   });
 
   it('keeps app-layer createSession reopen ownership limited to restore/runtime-sync and explicit user open actions', () => {
-    const appSource = readSource('App.tsx');
     const restoreRuntimeSource = readSource('hooks/useOpenTabRestoreRuntimeSync.ts');
     const sessionOpenActionsSource = readSource('hooks/useSessionOpenActions.ts');
     const openTabSessionActionsSource = readSource('hooks/useOpenTabSessionActions.ts');
     const openTabRuntimeSource = readSource('hooks/useOpenTabRuntime.ts');
     const openTabOpenPolicySource = readSource('lib/open-tab-open-policy.ts');
     const sessionHistorySource = readSource('hooks/useSessionHistoryStorage.ts');
-    const connectionsPageSource = readSource('pages/ConnectionsPage.tsx');
+    const connectionsPageSource = readSource('lib/shell-skeleton/ShellConfigSheet.tsx');
 
     expect(restoreRuntimeSource).toContain('createSession(');
     expect(restoreRuntimeSource).toContain("buildOpenTabSessionCreateOptions('cold-restore'");
     expect(sessionOpenActionsSource).toContain('createSession(');
     expect(openTabOpenPolicySource).toContain('buildOpenTabSessionCreateOptions(');
     expect(openTabRuntimeSource).toContain('createSession,');
-    expect(appSource).toContain('hosts: homeSavedConnections,');
     expect(openTabSessionActionsSource).not.toContain('createSession(');
     expect(openTabOpenPolicySource).toContain("'cold-restore': {");
     expect(openTabOpenPolicySource).toContain('connectOnCreate: false');

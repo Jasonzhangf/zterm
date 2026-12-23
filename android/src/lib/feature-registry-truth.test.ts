@@ -48,19 +48,19 @@ const requiredFeatureIds = [
 ] as const;
 
 const requiredCoveragePaths = [
-  'src/pages/useTerminalPageCopyRuntime.ts',
-  'src/components/terminal/TerminalQuickBar.tsx',
-  'src/pages/terminal-keyboard-lift.ts',
+  'src/LiveTuiRuntimeAdapter.tsx',
+  'src/modules/tui/MockTuiViews.tsx',
+  'src/lib/shell-skeleton/UnifiedFourCornerShell.tsx',
   '../packages/daemon-lite/src/main.rs',
   'src/lib/remote-screenshot-runtime.ts',
   'src/hooks/useOpenTabRuntime.ts',
   'src/contexts/session-context-transport-runtime.ts',
   'src/contexts/session-context-buffer-runtime.ts',
-  'src/hooks/useTerminalWorkspace.ts',
-  'src/lib/terminal-layout-profile.ts',
-  'src/pages/TerminalPage.tsx',
-  'src/pages/useTerminalPageQuickBarNode.ts',
-  'src/pages/ConnectionsPage.tsx',
+  'src/lib/shell-skeleton/workspace-operator.ts',
+  'src/lib/shell-skeleton/ShellConfigSheet.tsx',
+  'src/LiveStreamRuntimeAdapter.tsx',
+  'src/modules/stream/MockStreamViews.tsx',
+  'src/ModularShellHost.tsx',
   'src/lib/file-transfer-message-runtime.ts',
 ] as const;
 

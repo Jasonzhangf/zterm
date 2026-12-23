@@ -7,12 +7,9 @@
       "title": "Terminal copy mode and selection lifecycle",
       "domain": "terminal-ui",
       "owners": [
-        "src/pages/useTerminalPageCopyRuntime.ts",
         "native/android/app/src/main/java/com/zterm/android/MainActivity.java"
       ],
       "allowed_paths": [
-        "src/pages/useTerminalPageCopyRuntime.ts",
-        "src/pages/TerminalPage.tsx",
         "src/components/TerminalView.tsx",
         "src/components/terminal/VisibleRow.tsx",
         "native/android/app/src/main/java/com/zterm/android/MainActivity.java"
@@ -21,7 +18,6 @@
         "packages/shared/src/connection/"
       ],
       "required_gates": [
-        "src/pages/useTerminalPageCopyRuntime.test.tsx",
         "src/components/terminal/system-copy-state-machine.test.tsx",
         "src/components/terminal/system-copy-longpress-regression.test.tsx",
         "src/components/TerminalView.selection-guard.test.tsx",
@@ -37,36 +33,18 @@
       "title": "Terminal floating quickbar and split controls",
       "domain": "terminal-ui",
       "owners": [
-        "src/components/terminal/TerminalQuickBar.tsx",
         "src/hooks/useShortcutActionStorage.ts",
         "src/lib/terminal-shortcut-actions.ts",
-        "src/lib/plugin-quickbar/quickbar-contract.ts",
-        "src/lib/plugin-host/quickbar-ui-plugin.tsx",
-        "src/plugins/PickedImageUriPlugin.ts",
         "native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java",
         "packages/shared/src/shortcuts/terminal-shortcut-composer.ts"
       ],
       "allowed_paths": [
-        "src/components/terminal/TerminalQuickBar.tsx",
-        "src/components/terminal/TerminalQuickBar.test.tsx",
-        "src/components/terminal/terminal-quickbar-helpers.tsx",
-        "src/plugins/PickedImageUriPlugin.ts",
         "native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java",
         "native/android/app/src/main/java/com/zterm/android/MainActivity.java",
         "src/lib/plugin-quickbar/",
-        "src/lib/plugin-host/quickbar-ui-plugin.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
         "src/hooks/useShortcutActionStorage.ts",
         "src/hooks/useShortcutActionStorage.test.tsx",
         "src/lib/terminal-shortcut-actions.ts",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/terminal-page-status-helpers.ts",
-        "src/pages/terminal-page-status-helpers.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.tsx",
-        "src/App.dynamic-refresh.test.tsx",
-        "src/hooks/useTerminalWorkspace.ts",
-        "src/lib/terminal-layout-profile.ts",
         "packages/shared/src/shortcuts/terminal-shortcut-composer.ts",
         "packages/shared/src/shortcuts/terminal-shortcut-composer.test.ts"
       ],
@@ -74,17 +52,9 @@
         "packages/shared/src/connection/"
       ],
       "required_gates": [
-        "src/components/terminal/TerminalQuickBar.test.tsx",
         "src/contexts/session-context-transfer-runtime.test.ts",
-        "src/pages/terminal-page-status-helpers.test.ts",
-        "src/lib/plugin-quickbar/quickbar-ui-ownership.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/hooks/useShortcutActionStorage.test.tsx",
-        "../packages/shared/src/shortcuts/terminal-shortcut-composer.test.ts",
-        "src/pages/TerminalPage.real-quickbar-split.test.tsx",
-        "src/hooks/useTerminalWorkspace.test.tsx"
+        "../packages/shared/src/shortcuts/terminal-shortcut-composer.test.ts"
       ],
       "truth_sources": [
         "docs/ui-slices.md",
@@ -97,24 +67,11 @@
       "title": "Terminal keyboard, IME lift, and viewport-safe shell lifecycle",
       "domain": "terminal-ui",
       "owners": [
-        "src/pages/terminal-keyboard-lift.ts",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/components/terminal/TerminalQuickBar.tsx",
         "src/lib/android-ime-anchor-truth.test.ts",
         "native/android/app/src/main/java/com/zterm/android/ImeAnchorPlugin.java",
         "native/android/app/src/main/java/com/zterm/android/ImeAnchorInputLogic.java"
       ],
       "allowed_paths": [
-        "src/pages/terminal-keyboard-lift.ts",
-        "src/pages/terminal-keyboard-lift.test.ts",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/TerminalPage.android-ime.test.tsx",
-        "src/pages/TerminalPage.lifecycle-cleanup.test.tsx",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/components/terminal/TerminalQuickBar.tsx",
-        "src/components/terminal/TerminalQuickBar.test.tsx",
         "src/plugins/ImeAnchorPlugin.ts",
         "src/plugins/ScreenOrientationPlugin.ts",
         "src/lib/android-ime-anchor-truth.test.ts",
@@ -128,11 +85,6 @@
         "packages/shared/src/connection/"
       ],
       "required_gates": [
-        "src/pages/terminal-keyboard-lift.test.ts",
-        "src/pages/TerminalPage.android-ime.test.tsx",
-        "src/pages/TerminalPage.lifecycle-cleanup.test.tsx",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/components/terminal/TerminalQuickBar.test.tsx",
         "src/lib/android-ime-anchor-truth.test.ts",
         "native/android/app/src/test/java/com/zterm/android/ImeAnchorInputLogicTest.java",
         "native/android/app/src/test/java/com/zterm/android/ImeAnchorHardwareKeyMappingTest.java"
@@ -151,15 +103,13 @@
         "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/pages/TerminalPage.tsx",
         "packages/shared/src/schedule/"
       ],
       "forbidden_paths": [
-        "src/components/TerminalView.tsx",
-        "src/components/terminal/TerminalQuickBar.tsx"
+        "src/components/TerminalView.tsx"
       ],
       "required_gates": [
-        "src/pages/TerminalPage.schedule-target.test.tsx"
+        "src/lib/feature-registry-truth.test.ts"
       ],
       "truth_sources": [
         "docs/architecture.md",
@@ -171,23 +121,17 @@
       "title": "Remote screenshot capture, transfer, preview, and save",
       "domain": "daemon-file-transfer",
       "owners": [
-        "src/lib/remote-screenshot-runtime.ts",
-        "src/components/terminal/RemoteWindowOverlay.tsx"
+        "src/lib/remote-screenshot-runtime.ts"
       ],
       "allowed_paths": [
         "src/lib/remote-screenshot-runtime.ts",
-        "src/lib/file-transfer-message-runtime.ts",
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/lib/file-transfer-message-runtime.ts"
       ],
       "forbidden_paths": [
         "src/components/TerminalView.tsx"
       ],
       "required_gates": [
-        "src/lib/remote-screenshot-runtime.test.ts",
-        "src/pages/TerminalPage.remote-screenshot.test.tsx",
-        "src/components/terminal/RemoteWindowOverlay.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx"
+        "src/lib/remote-screenshot-runtime.test.ts"
       ],
       "truth_sources": [
         "docs/architecture.md",
@@ -203,23 +147,6 @@
       "owners": [
         "docs/decisions/2026-08-30-remote-window-quality-gesture-control-amendment.md",
         "docs/decisions/2026-07-19-remote-window-stream-truth.md",
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/components/terminal/RemoteWindowOverlayController.tsx",
-        "src/components/terminal/RemoteWindowDeveloperDiagnostics.tsx",
-        "src/components/terminal/RemoteWindowLockedToolbar.tsx",
-        "src/components/terminal/RemoteWindowTargetPicker.tsx",
-        "src/components/terminal/RemoteWindowAppSwitch.tsx",
-        "src/components/terminal/RemoteWindowMorePanel.tsx",
-        "src/components/terminal/RemoteWindowNetworkHud.tsx",
-        "src/components/terminal/RemoteWindowCompositeStrip.tsx",
-        "src/components/terminal/RemoteWindowVideoContent.tsx",
-        "src/components/terminal/useRemoteWindowQuality.ts",
-        "src/components/terminal/useRemoteWindowDisplayQualityControls.ts",
-        "src/components/terminal/useRemoteWindowPlayback.ts",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.ts",
-        "src/components/terminal/useRemoteWindowCatalog.ts",
-        "src/components/terminal/useRemoteWindowViewport.ts",
-        "src/components/terminal/useRemoteWindowFocusSwitch.ts",
         "src/lib/remote-window-overlay-runtime.ts",
         "src/lib/remote-window-message-runtime.ts",
         "src/lib/remote-window-receiver-runtime.ts",
@@ -249,9 +176,6 @@
         "src/LiveStreamRuntimeAdapter.tsx",
         "src/modules/stream/manifest.ts",
         "src/modules/stream/MockStreamViews.tsx",
-        "src/App.tsx",
-        "src/App.dynamic-refresh.test.tsx",
-        "src/App.relay-stream-lifecycle.test.tsx",
         "src/lib/types.ts",
         "src/lib/remote-window-message-runtime.ts",
         "src/lib/remote-window-message-runtime.test.ts",
@@ -263,11 +187,7 @@
         "src/lib/remote-window-receiver-runtime.test.ts",
         "src/lib/remote-window-video-quality.ts",
         "src/lib/remote-window-video-quality.test.ts",
-        "src/lib/remote-window-quality-controller.ts",
-        "src/lib/remote-window-quality-controller.test.ts",
         "src/lib/remote-window-boundary-truth.test.ts",
-        "src/lib/remote-window-dual-stream-runtime.ts",
-        "src/lib/remote-window-dual-stream-runtime.test.ts",
         "src/contexts/session-context-provider-runtime.ts",
         "src/contexts/SessionContext.tsx",
         "src/contexts/session-context-core.ts",
@@ -285,40 +205,6 @@
         "src/contexts/session-context-remote-window-runtime.test.ts",
         "src/contexts/session-context-socket-message-runtime.ts",
         "src/contexts/session-context-socket-message-runtime.test.ts",
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/components/terminal/RemoteWindowOverlayController.tsx",
-        "src/components/terminal/RemoteWindowOverlay.test.tsx",
-        "src/components/terminal/RemoteWindowDeveloperDiagnostics.tsx",
-        "src/components/terminal/RemoteWindowLockedToolbar.tsx",
-        "src/components/terminal/RemoteWindowTargetPicker.tsx",
-        "src/components/terminal/RemoteWindowTargetPicker.test.tsx",
-        "src/components/terminal/RemoteWindowAppSwitch.tsx",
-        "src/components/terminal/RemoteWindowAppSwitch.test.tsx",
-        "src/components/terminal/RemoteWindowMorePanel.tsx",
-        "src/components/terminal/RemoteWindowNetworkHud.tsx",
-        "src/components/terminal/RemoteWindowMorePanel.test.tsx",
-        "src/components/terminal/RemoteWindowCompositeStrip.tsx",
-        "src/components/terminal/RemoteWindowVideoContent.tsx",
-        "src/components/terminal/RemoteWindowVideoContent.test.tsx",
-        "src/components/terminal/useRemoteWindowQuality.ts",
-        "src/components/terminal/useRemoteWindowQuality.test.tsx",
-        "src/components/terminal/useRemoteWindowDisplayQualityControls.ts",
-        "src/components/terminal/useRemoteWindowDisplayQualityControls.test.tsx",
-        "src/components/terminal/useRemoteWindowPlayback.ts",
-        "src/components/terminal/useRemoteWindowPlayback.test.tsx",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.ts",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.test.tsx",
-        "src/components/terminal/useRemoteWindowCatalog.ts",
-        "src/components/terminal/useRemoteWindowCatalog.test.tsx",
-        "src/components/terminal/useRemoteWindowViewport.ts",
-        "src/components/terminal/useRemoteWindowViewport.test.tsx",
-        "src/components/terminal/useRemoteWindowFocusSwitch.ts",
-        "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
-        "src/components/terminal/remote-window-icons.tsx",
-        "src/components/terminal/RemoteWindowPcKeyboard.tsx",
-        "src/components/terminal/remote-window-overlay-styles.ts",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "scripts/remote-window-webrtc-loopback-gate.mjs"
       ],
       "forbidden_paths": [
@@ -338,25 +224,10 @@
         "src/lib/remote-window-touch-action-runtime.test.ts",
         "src/lib/remote-window-receiver-runtime.test.ts",
         "src/lib/remote-window-video-quality.test.ts",
-        "src/lib/remote-window-quality-controller.test.ts",
         "src/lib/remote-window-boundary-truth.test.ts",
-        "src/components/terminal/RemoteWindowOverlay.test.tsx",
-        "src/components/terminal/RemoteWindowTargetPicker.test.tsx",
-        "src/components/terminal/RemoteWindowAppSwitch.test.tsx",
-        "src/components/terminal/RemoteWindowMorePanel.test.tsx",
-        "src/components/terminal/RemoteWindowVideoContent.test.tsx",
-        "src/components/terminal/useRemoteWindowQuality.test.tsx",
-        "src/components/terminal/useRemoteWindowDisplayQualityControls.test.tsx",
-        "src/components/terminal/useRemoteWindowPlayback.test.tsx",
-        "src/components/terminal/useRemoteWindowCompositeCanvas.test.tsx",
-        "src/components/terminal/useRemoteWindowCatalog.test.tsx",
-        "src/components/terminal/useRemoteWindowViewport.test.tsx",
-        "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "src/contexts/session-context-transfer-runtime.test.ts",
         "src/contexts/session-context-remote-window-runtime.test.ts",
         "src/contexts/session-context-socket-message-runtime.test.ts",
-        "src/lib/remote-window-dual-stream-runtime.test.ts",
         "scripts/remote-window-webrtc-loopback-gate.mjs",
         "docs/testing/remote-window-stream-test-design.md",
         "docs/testing/remote-window-canvas-pipeline-test-design.md",
@@ -449,8 +320,6 @@
         "src/lib/client-control-plane-transport.test.ts",
         "src/lib/session-transport-runtime.ts",
         "src/lib/terminal-channel-mux-runtime.ts",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPage.network-banner.test.tsx",
         "src/lib/android-power-policy.test.ts",
         "native/android/app/src/main/AndroidManifest.xml",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java",
@@ -478,7 +347,6 @@
         "src/contexts/session-context-transport-runtime.test.ts",
         "src/contexts/session-context-tmux-management-runtime.test.ts",
         "src/lib/tmux-sessions.test.ts",
-        "src/pages/TerminalPage.network-banner.test.tsx",
         "src/lib/android-power-policy.test.ts",
         "packages/shared/src/connection/protocol.test.ts"
       ],
@@ -506,8 +374,7 @@
         "src/lib/reliable-input/reliable-input-ownership.test.ts"
       ],
       "forbidden_paths": [
-        "src/components/TerminalView.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/components/TerminalView.tsx"
       ],
       "required_gates": [
         "src/contexts/session-context-input-runtime.test.ts",
@@ -555,27 +422,20 @@
         "src/components/terminal/VisibleRow.tsx",
         "src/components/useMirrorFixedZoomPan.ts",
         "src/lib/terminal-buffer-replay.evidence.test.ts",
-        "src/components/TerminalView.dynamic-refresh.test.tsx",
         "src/components/TerminalView.bottom-stale.test.tsx",
         "src/components/TerminalView.theme.test.tsx",
         "src/components/terminal/VisibleRow.selection.test.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
         "docs/testing/terminal-refresh-buffer-truth-test-design.md",
         "packages/shared/src/terminal/buffer-frame-assembly/session-buffer-frame-assembly-state.ts",
         "src/lib/terminal-buffer.test.ts"
       ],
-      "forbidden_paths": [
-        "src/pages/TerminalPage.tsx",
-        "src/components/terminal/TerminalQuickBar.tsx"
-      ],
+      "forbidden_paths": [],
       "required_gates": [
         "src/lib/wire-ingress/buffer-wire-normalize.test.ts",
         "src/lib/buffer-frame-assembly/session-buffer-frame-assembly.test.ts",
         "src/lib/session-render-gate.test.ts",
         "src/lib/session-render-gate.tui-content.test.ts",
         "src/lib/session-render-buffer-store.test.ts",
-        "src/components/TerminalView.dynamic-refresh.test.tsx",
         "src/components/TerminalView.bottom-stale.test.tsx",
         "src/components/TerminalView.theme.test.tsx",
         "packages/shared/src/terminal/cell-render.test.ts",
@@ -593,19 +453,11 @@
       "title": "Workspace pane ownership, split layout, and pane-stage truth",
       "domain": "terminal-workspace",
       "owners": [
-        "src/hooks/useTerminalWorkspace.ts"
+        "src/lib/shell-skeleton/workspace-operator.ts"
       ],
       "allowed_paths": [
-        "src/hooks/useTerminalWorkspace.ts",
-        "src/hooks/useTerminalWorkspace.test.tsx",
         "src/lib/workspace-persistence.ts",
         "src/lib/workspace-persistence.test.ts",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.multi-pane-decouple.test.tsx",
-        "src/pages/TerminalPage.real-quickbar-split.test.tsx",
         "packages/shared/src/workspace/workspace-model.ts",
         "packages/shared/src/workspace/workspace-model.test.ts",
         "packages/shared/src/workspace/workspace-model.actions.test.ts",
@@ -616,12 +468,7 @@
       ],
       "forbidden_paths": [],
       "required_gates": [
-        "src/hooks/useTerminalWorkspace.test.tsx",
         "src/lib/workspace-persistence.test.ts",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.multi-pane-decouple.test.tsx",
-        "src/pages/TerminalPage.real-quickbar-split.test.tsx",
         "packages/shared/src/workspace/workspace-model.test.ts",
         "packages/shared/src/workspace/workspace-model.actions.test.ts",
         "packages/shared/src/react/pane-profile.test.ts",
@@ -640,27 +487,12 @@
       "title": "App-layer session group layout, stage slots, and render policy",
       "domain": "terminal-ui",
       "owners": [
-        "packages/shared/src/react/pane-profile.ts",
-        "src/lib/terminal-layout-profile.ts",
-        "src/lib/session-group-viewport.ts",
-        "src/pages/TerminalPageStageShell.tsx"
+        "packages/shared/src/react/pane-profile.ts"
       ],
       "allowed_paths": [
         "packages/shared/src/react/pane-profile.ts",
         "packages/shared/src/react/pane-profile.test.ts",
-        "src/lib/terminal-layout-profile.ts",
-        "src/lib/terminal-layout-profile.test.ts",
-        "src/lib/session-group-viewport.ts",
         "src/lib/bridge-settings.test.ts",
-        "src/lib/terminal-width-mode-manager.test.ts",
-        "src/App.tsx",
-        "src/pages/SettingsPage.tsx",
-        "src/pages/SettingsPage.theme.test.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/hooks/useTerminalWorkspace.ts",
-        "src/hooks/useTerminalWorkspace.test.tsx",
         "packages/shared/src/connection/bridge-settings.ts",
         "docs/features/terminal-session-group-layout.md",
         "docs/testing/terminal-session-group-layout-test-design.md"
@@ -671,11 +503,7 @@
         "packages/shared/src/connection/"
       ],
       "required_gates": [
-        "src/lib/terminal-layout-profile.test.ts",
         "src/lib/bridge-settings.test.ts",
-        "src/pages/SettingsPage.theme.test.tsx",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/hooks/useTerminalWorkspace.test.tsx",
         "src/lib/feature-registry-truth.test.ts"
       ],
       "truth_sources": [
@@ -691,19 +519,16 @@
       "title": "Terminal page interaction routing, pane attach, and active session isolation",
       "domain": "terminal-ui",
       "owners": [
-        "src/pages/TerminalPage.tsx"
+        "src/LiveTuiRuntimeAdapter.tsx"
       ],
       "allowed_paths": [
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/pages/TerminalPage.multi-pane-decouple.test.tsx"
+        "src/LiveTuiRuntimeAdapter.tsx"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/"
       ],
       "required_gates": [
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/pages/TerminalPage.multi-pane-decouple.test.tsx"
+        "src/lib/feature-registry-truth.test.ts"
       ],
       "truth_sources": [
         "docs/architecture.md",
@@ -715,43 +540,19 @@
       "title": "Terminal page shell actions, viewport mode routing, and tab manager scope",
       "domain": "terminal-ui",
       "owners": [
-        "src/pages/useTerminalPageQuickBarNode.ts",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/terminal-page-shell-ui.tsx",
-        "src/pages/terminal-page-status-helpers.ts",
-        "src/pages/TerminalConnectionStatusStrip.tsx",
-        "src/pages/terminal-page-debug-helpers.ts",
-        "src/pages/terminal-page-render-keys.ts",
-        "src/pages/terminal-keyboard-lift.ts",
-        "src/pages/TerminalPageCopyMenu.tsx",
-        "src/pages/useTerminalPageCopyRuntime.ts",
         "src/pages/terminal-copy-selection.ts",
         "src/lib/terminal-shell-skin.ts"
       ],
       "allowed_paths": [
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/terminal-page-shell-ui.tsx",
-        "src/pages/terminal-page-status-helpers.ts",
-        "src/pages/terminal-page-status-helpers.test.ts",
-        "src/pages/TerminalConnectionStatusStrip.tsx",
-        "src/pages/terminal-page-debug-helpers.ts",
-        "src/pages/terminal-page-render-keys.ts",
-        "src/pages/terminal-keyboard-lift.ts",
-        "src/pages/TerminalPageCopyMenu.tsx",
-        "src/pages/useTerminalPageCopyRuntime.ts",
         "src/pages/terminal-copy-selection.ts",
         "src/lib/terminal-shell-skin.ts",
-        "src/lib/terminal-shell-skin.test.ts",
-        "src/lib/session-viewport-mode-store.ts",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
-        "src/pages/useTerminalPageQuickBarNode.ts"
+        "src/lib/terminal-shell-skin.test.ts"
       ],
       "forbidden_paths": [
         "src/components/TerminalView.tsx"
       ],
       "required_gates": [
-        "src/pages/terminal-page-status-helpers.test.ts"
+        "src/lib/feature-registry-truth.test.ts"
       ],
       "truth_sources": [
         "docs/architecture.md",
@@ -769,11 +570,7 @@
       "allowed_paths": [
         "src/hooks/useSessionHistoryStorage.ts",
         "packages/shared/src/react/use-host-storage.ts",
-        "src/App.tsx",
         "src/lib/types.ts",
-        "src/pages/ConnectionsPage.tsx",
-        "src/pages/ConnectionsPage.test.tsx",
-        "src/pages/ConnectionPropertiesPage.tsx",
         "src/hooks/useSessionOpenActions.ts",
         "src/hooks/useSessionHistoryStorage.test.ts"
       ],
@@ -782,9 +579,7 @@
       ],
       "required_gates": [
         "src/lib/open-tab-history-truth.test.ts",
-        "src/hooks/useSessionHistoryStorage.test.ts",
-        "src/pages/ConnectionsPage.test.tsx",
-        "src/pages/ConnectionPropertiesPage.test.tsx"
+        "src/hooks/useSessionHistoryStorage.test.ts"
       ],
       "truth_sources": [
         "docs/architecture.md",
@@ -806,14 +601,9 @@
         "package.json",
         "pnpm-lock.yaml",
         "native/android/app/src/main/AndroidManifest.xml",
-        "src/App.tsx",
         "src/components/tmux/TmuxSessionPickerSheet.tsx",
         "src/components/tmux/TmuxSessionPickerSheet.test.tsx",
         "src/lib/connection-config-share-android-truth.test.ts",
-        "src/pages/ConnectionPropertiesPage.tsx",
-        "src/pages/ConnectionPropertiesPage.test.tsx",
-        "src/pages/ConnectionsPage.tsx",
-        "src/pages/ConnectionsPage.test.tsx",
         "docs/testing/connection-config-share-test-design.md"
       ],
       "forbidden_paths": [
@@ -849,11 +639,6 @@
         "src/lib/app-update-runtime.test.ts",
         "src/lib/app-update-relay-manifest.ts",
         "src/lib/app-update-relay-manifest.test.ts",
-        "src/App.tsx",
-        "src/pages/SettingsPage.tsx",
-        "src/pages/SettingsPage.theme.test.tsx",
-        "src/components/settings/AppUpdateSection.tsx",
-        "src/components/settings/AppUpdateSection.test.tsx",
         "packages/shared/src/interaction/projection.ts",
         "docs/testing/config-transfer-test-design.md"
       ],
@@ -867,8 +652,6 @@
         "src/lib/app-update.test.ts",
         "src/lib/app-update-relay-manifest.test.ts",
         "src/lib/app-update-runtime.test.ts",
-        "src/pages/SettingsPage.theme.test.tsx",
-        "src/components/settings/AppUpdateSection.test.tsx",
         "docs/testing/config-transfer-test-design.md"
       ],
       "truth_sources": [
@@ -911,7 +694,6 @@
       ],
       "forbidden_paths": [
         "src/components/TerminalView.tsx",
-        "src/pages/TerminalPage.tsx",
         "src/contexts/session-context-buffer-runtime.ts"
       ],
       "required_gates": [
@@ -982,8 +764,6 @@
       "title": "Optional relay assurance and connection home projection",
       "domain": "relay-ui",
       "owners": [
-        "src/pages/ConnectionsPage.tsx",
-        "src/pages/SettingsPage.tsx",
         "src/components/settings/ConnectionConfigSection.tsx",
         "src/hooks/useTraversalRelayAccount.ts",
         "src/components/tmux/TmuxSessionPickerSheet.tsx"
@@ -1004,15 +784,7 @@
         "src/components/tmux/TmuxSessionPickerSheet.tsx",
         "src/components/tmux/TmuxSessionPickerSheet.test.tsx",
         "src/components/connection-form/RelayDevicePicker.tsx",
-        "src/App.tsx",
-        "src/App.relay-stream-lifecycle.test.tsx",
-        "src/pages/ConnectionsPage.tsx",
-        "src/pages/ConnectionsPage.test.tsx",
-        "src/pages/SettingsPage.tsx",
-        "src/pages/SettingsPage.relay-account.test.tsx",
         "src/components/settings/ConnectionConfigSection.tsx",
-        "src/pages/ConnectionPropertiesPage.tsx",
-        "src/pages/ConnectionPropertiesPage.test.tsx",
         "src/lib/relay-account-directory.ts"
       ],
       "forbidden_paths": [
@@ -1020,7 +792,6 @@
         "src/components/TerminalView.tsx"
       ],
       "required_gates": [
-        "src/App.relay-stream-lifecycle.test.tsx",
         "src/lib/home-connection-projection.test.ts",
         "src/lib/traversal-relay-devices.test.ts",
         "src/lib/traversal-relay-client.test.ts",
@@ -1028,10 +799,7 @@
         "src/hooks/useSessionOpenActions.test.tsx",
         "src/lib/session-picker.test.ts",
         "src/components/tmux/TmuxSessionPickerSheet.test.tsx",
-        "src/pages/ConnectionsPage.test.tsx",
-        "src/pages/SettingsPage.relay-account.test.tsx",
-        "src/components/settings/connection-config-entries.test.ts",
-        "src/pages/ConnectionPropertiesPage.test.tsx"
+        "src/components/settings/connection-config-entries.test.ts"
       ],
       "truth_sources": [
         "docs/goals/relay-account-directory-and-route-plan.md",
@@ -1059,8 +827,6 @@
         "src/lib/file-transfer-throughput-contract.test.ts",
         "src/lib/zterm-verification-queue.ts",
         "src/lib/zterm-verification-queue.test.ts",
-        "src/lib/zterm-verification-download-link.ts",
-        "src/lib/zterm-verification-download-link.test.ts",
         "src/lib/file-transfer-throughput-runtime.ts",
         "src/plugins/StoragePermissionPlugin.ts",
         "src/components/terminal/FileTransferSheet.tsx",
@@ -1351,7 +1117,6 @@
         "native/android/app/src/main/res/drawable-v24/",
         "native/android/app/src/main/res/values/styles.xml",
         "src/lib/terminal-shell-skin.ts",
-        "src/hooks/useAppPageState.ts",
         "src/components/terminal/RenameDialog.tsx",
         "src/components/terminal/ZtermDialog.tsx"
       ],
@@ -1365,21 +1130,7 @@
         "src/index.css",
         "src/lib/terminal-shell-skin.ts",
         "src/lib/terminal-shell-skin.test.ts",
-        "src/hooks/useAppPageState.ts",
-        "src/hooks/useAppPageState.test.tsx",
-        "src/App.tsx",
-        "src/pages/SettingsPage.tsx",
-        "src/pages/SettingsPage.theme.test.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/TerminalPageCopyMenu.tsx",
-        "src/pages/terminal-page-shell-ui.tsx",
-        "src/pages/TerminalConnectionStatusStrip.tsx",
-        "src/pages/terminal-page-status-helpers.ts",
-        "src/pages/terminal-page-debug-helpers.ts",
-        "src/pages/terminal-page-render-keys.ts",
         "src/pages/terminal-copy-selection.ts",
-        "src/pages/terminal-keyboard-lift.ts",
         "src/components/TerminalView.tsx",
         "src/components/terminal/VisibleRow.tsx",
         "src/components/useMirrorFixedZoomPan.ts",
@@ -1391,8 +1142,6 @@
         "src/components/terminal/RenameDialog.test.tsx",
         "src/components/terminal/ZtermDialog.tsx",
         "src/components/terminal/ZtermDialog.test.tsx",
-        "src/components/terminal/TerminalQuickBar.tsx",
-        "src/components/terminal/TerminalQuickBar.test.tsx",
         "src/components/terminal/transfer-sheet-layout.ts",
         "packages/shared/src/connection/bridge-settings.ts",
         "packages/shared/src/react/pane-profile.ts",
@@ -1405,7 +1154,6 @@
         "src/lib/function-wiki-truth.test.ts",
         "src/lib/android-task-transition-truth.test.ts",
         "src/lib/terminal-shell-skin.test.ts",
-        "src/hooks/useAppPageState.test.tsx",
         "src/components/terminal/RenameDialog.test.tsx",
         "src/components/terminal/ZtermDialog.test.tsx"
       ],
@@ -1476,27 +1224,20 @@
       "title": "Session drawer (left reveal, daemon device/cwd/session tree, opened-first ordering)",
       "domain": "terminal-ui",
       "owners": [
-        "src/lib/plugin-session-drawer/session-drawer-visibility.ts"
+        "src/modules/tui/MockTuiViews.tsx"
       ],
       "allowed_paths": [
         "docs/feature-gates.md",
         "docs/function-map.md",
         "docs/testing/terminal-session-drawer-gesture-test-design.md",
-        "src/App.tsx",
         "src/lib/plugin-session-drawer/",
         "src/lib/traversal-relay-devices.ts",
         "src/lib/traversal-relay-devices.test.ts",
         "src/lib/server-identity.ts",
         "src/lib/server-identity.test.ts",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/SettingsPage.tsx",
-        "src/pages/SettingsPage.session-drawer-filter.test.tsx",
         "src/lib/bridge-settings.test.ts",
         "packages/shared/src/connection/bridge-settings.ts",
         "src/lib/architecture-boundary-truth.test.ts",
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/App.dynamic-refresh.test.tsx",
         "docs/module-registry.json",
         "docs/resource-registry.json",
         "docs/edge-registry.json",
@@ -1511,13 +1252,8 @@
       ],
       "forbidden_paths": [],
       "required_gates": [
-        "src/lib/plugin-session-drawer/session-drawer-visibility.test.ts",
         "src/lib/traversal-relay-devices.test.ts",
         "src/lib/server-identity.test.ts",
-        "src/pages/SettingsPage.session-drawer-filter.test.tsx",
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/architecture-boundary-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
@@ -1586,17 +1322,12 @@
       "title": "Junction-framed terminal preview lattice",
       "domain": "terminal-ui",
       "owners": [
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/modules/tui/MockTuiViews.tsx"
       ],
       "allowed_paths": [
         "src/components/TerminalView.tsx",
-        "src/components/TerminalView.dynamic-refresh.test.tsx",
         "src/hooks/useSessionOpenActions.ts",
         "src/hooks/useSessionOpenActions.test.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
         "src/lib/types.ts",
         "docs/testing/terminal-session-preview-test-design.md",
         "docs/goals/multiscreen-junction-preview-plan.md"
@@ -1771,27 +1502,17 @@
       "title": "Client capability-scoped plugin host",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-host/plugin-host-runtime.ts",
-        "src/lib/plugin-host/network-identity-capability-plugin.ts",
-        "src/lib/plugin-host/debug-console-ui-plugin.tsx",
         "packages/shared/src/terminal/plugin-contract.ts",
         "packages/shared/src/terminal/plugin-capability-registry.ts",
         "packages/shared/src/terminal/plugin-ui-slot.ts",
         "packages/shared/src/terminal/plugin-ui-slot-registry.ts"
       ],
       "allowed_paths": [
-        "src/App.tsx",
         "src/lib/plugin-host/",
         "packages/shared/src/terminal/plugin-contract.ts",
         "packages/shared/src/terminal/plugin-capability-registry.ts",
         "packages/shared/src/terminal/plugin-ui-slot.ts",
         "packages/shared/src/terminal/plugin-ui-slot-registry.ts",
-        "src/lib/plugin-debug-console/debug-console-contract.ts",
-        "src/pages/TerminalPageDebugOverlay.tsx",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "package.json",
         ".github/workflows/ci.yml",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -1814,11 +1535,6 @@
         "src/contexts/SessionContext.tsx"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/feature-registry-truth.test.ts"
       ],
@@ -1841,7 +1557,6 @@
         "src/lib/terminal-input-normalization.ts",
         "src/lib/terminal-input-normalization.test.ts",
         "src/lib/input-normalizer-ownership.test.ts",
-        "src/pages/TerminalPage.tsx",
         "src/components/TerminalView.tsx",
         "package.json",
         ".github/workflows/ci.yml",
@@ -1886,21 +1601,11 @@
       "title": "Client debug console UI plugin",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-debug-console/debug-console-contract.ts",
-        "src/lib/plugin-host/debug-console-ui-plugin.tsx",
-        "src/pages/TerminalPageDebugOverlay.tsx",
         "packages/shared/src/terminal/plugin-ui-slot.ts",
         "packages/shared/src/terminal/plugin-ui-slot-registry.ts"
       ],
       "allowed_paths": [
         "src/lib/plugin-debug-console/",
-        "src/lib/plugin-host/debug-console-ui-plugin.tsx",
-        "src/pages/TerminalPageDebugOverlay.tsx",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
         "src/lib/architecture-boundary-truth.test.ts",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
@@ -1932,10 +1637,6 @@
         "src/lib/session-buffer-store.ts"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPageDebugOverlay.test.tsx",
-        "src/pages/TerminalPage.render-scope.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -1954,16 +1655,10 @@
       "title": "Client typed session drawer UI plugin slot",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-session-drawer/session-drawer-visibility.ts"
+        "src/modules/tui/MockTuiViews.tsx"
       ],
       "allowed_paths": [
         "src/lib/plugin-session-drawer/",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
@@ -1991,10 +1686,6 @@
         "src/contexts/SessionContext.tsx"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-session-drawer/session-drawer-visibility.test.ts",
-        "src/pages/TerminalPage.tab-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -2018,26 +1709,12 @@
       "allowed_paths": [
         "src/components/ambient/",
         "src/main.tsx",
-        "src/pages/ConnectionsPage.tsx",
-        "src/pages/ConnectionsPage.test.tsx",
-        "src/pages/ConnectionPropertiesPage.tsx",
-        "src/pages/ConnectionPropertiesPage.test.tsx",
-        "src/pages/SettingsPage.tsx",
-        "src/pages/SettingsPage.theme.test.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/terminal-page-shell-ui.tsx",
-        "src/components/terminal/TerminalQuickBar.tsx",
-        "src/components/terminal/TerminalQuickBar.test.tsx",
         "src/components/tmux/TmuxSessionPickerSheet.tsx",
         "src/components/tmux/TmuxSessionPickerSheet.test.tsx",
         "src/components/terminal/SessionScheduleSheet.tsx",
         "src/components/terminal/SessionScheduleSheet.test.tsx",
         "src/components/terminal/FileTransferSheet.tsx",
         "src/components/terminal/FileTransferSheet.test.tsx",
-        "src/components/terminal/AttachmentDrawer.tsx",
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/components/terminal/RemoteWindowOverlay.test.tsx",
         "src/index.css",
         "src/lib/mobile-ui.ts",
         "src/lib/terminal-shell-skin.ts",
@@ -2062,10 +1739,6 @@
       "required_gates": [
         "src/components/ambient/ambient-controls-truth.test.ts",
         "src/components/ambient/input-modality-runtime.test.ts",
-        "src/pages/ConnectionsPage.test.tsx",
-        "src/pages/ConnectionPropertiesPage.test.tsx",
-        "src/pages/SettingsPage.theme.test.tsx",
-        "src/components/terminal/TerminalQuickBar.test.tsx",
         "src/components/tmux/TmuxSessionPickerSheet.test.tsx",
         "src/components/terminal/SessionScheduleSheet.test.tsx",
         "src/components/terminal/FileTransferSheet.test.tsx",
@@ -2087,17 +1760,10 @@
       "title": "Remote files and web resource bottom sheet",
       "domain": "client-runtime",
       "owners": [
-        "src/components/terminal/ResourceBottomSheet.tsx",
-        "src/pages/TerminalPage.tsx"
+        "src/modules/tui/MockTuiViews.tsx"
       ],
       "allowed_paths": [
-        "src/components/terminal/ResourceBottomSheet.tsx",
-        "src/components/terminal/ResourceBottomSheet.test.tsx",
-        "src/components/terminal/resource-drawer-gesture-runtime.ts",
-        "src/components/terminal/resource-drawer-gesture-runtime.test.ts",
         "docs/decisions/2026-09-13-resource-drawer-gesture-scope.md",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
         "src/components/terminal/FileTransferSheet.tsx",
         "src/lib/plugin-file-browser/file-browser-contract.ts",
         "docs/design/remote-files-web-bottom-sheet.md",
@@ -2108,9 +1774,6 @@
         "packages/shared/src/connection/"
       ],
       "required_gates": [
-        "src/components/terminal/ResourceBottomSheet.test.tsx",
-        "src/components/terminal/resource-drawer-gesture-runtime.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
         "src/components/terminal/FileTransferSheet.test.tsx",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
@@ -2127,18 +1790,10 @@
       "title": "Client typed file browser UI plugin slot",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-file-browser/file-browser-contract.ts",
-        "src/lib/plugin-host/file-browser-ui-plugin.tsx"
+        "src/lib/plugin-file-browser/file-browser-contract.ts"
       ],
       "allowed_paths": [
         "src/lib/plugin-file-browser/",
-        "src/lib/plugin-host/file-browser-ui-plugin.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/components/terminal/FileTransferSheet.tsx",
         "src/components/terminal/FileTransferSheet.test.tsx",
         "src/lib/module-registry-truth.test.ts",
@@ -2169,10 +1824,6 @@
       ],
       "required_gates": [
         "src/lib/plugin-file-browser/file-browser-session-port.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-file-browser/file-browser-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -2191,20 +1842,10 @@
       "title": "Client typed settings update UI plugin slot",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-settings-update/settings-update-contract.ts",
-        "src/lib/plugin-host/settings-update-ui-plugin.tsx"
+        "src/lib/shell-skeleton/ShellConfigSheet.tsx"
       ],
       "allowed_paths": [
         "src/lib/plugin-settings-update/",
-        "src/lib/plugin-host/settings-update-ui-plugin.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/SettingsPage.plugin-render.test.tsx",
-        "src/App.tsx",
-        "src/pages/SettingsPage.tsx",
-        "src/App.dynamic-refresh.test.tsx",
-        "src/components/settings/AppUpdateSection.tsx",
-        "src/components/settings/AppUpdateSection.test.tsx",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
@@ -2232,10 +1873,6 @@
         "src/contexts/SessionContext.tsx"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-settings-update/settings-update-ui-ownership.test.ts",
-        "src/pages/SettingsPage.plugin-render.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -2254,21 +1891,10 @@
       "title": "Client typed remote window UI plugin slot",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-remote-window/remote-window-contract.ts",
-        "src/lib/plugin-host/remote-window-ui-plugin.tsx"
+        "src/modules/stream/MockStreamViews.tsx"
       ],
       "allowed_paths": [
         "src/lib/plugin-remote-window/",
-        "src/lib/plugin-host/remote-window-ui-plugin.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/pages/TerminalPage.android-ime.test.tsx",
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/App.dynamic-refresh.test.tsx",
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/components/terminal/RemoteWindowOverlay.test.tsx",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
@@ -2296,11 +1922,6 @@
         "src/contexts/SessionContext.tsx"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-remote-window/remote-window-ui-ownership.test.ts",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/pages/TerminalPage.android-ime.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -2319,22 +1940,10 @@
       "title": "Client typed quickbar UI plugin slot",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-quickbar/quickbar-contract.ts",
-        "src/lib/plugin-host/quickbar-ui-plugin.tsx"
+        "src/modules/tui/MockTuiViews.tsx"
       ],
       "allowed_paths": [
         "src/lib/plugin-quickbar/",
-        "src/lib/plugin-host/quickbar-ui-plugin.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/pages/terminal-page-status-helpers.ts",
-        "src/pages/terminal-page-status-helpers.test.ts",
-        "src/App.dynamic-refresh.test.tsx",
-        "src/components/terminal/TerminalQuickBar.tsx",
-        "src/components/terminal/TerminalQuickBar.test.tsx",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
@@ -2362,11 +1971,6 @@
         "src/contexts/SessionContext.tsx"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-quickbar/quickbar-ui-ownership.test.ts",
-        "src/pages/terminal-page-status-helpers.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -2385,22 +1989,10 @@
       "title": "Client typed terminal shell UI plugin slot",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/plugin-terminal-shell/terminal-shell-contract.ts",
-        "src/lib/plugin-host/terminal-shell-ui-plugin.tsx"
+        "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx"
       ],
       "allowed_paths": [
         "src/lib/plugin-terminal-shell/",
-        "src/lib/plugin-host/terminal-shell-ui-plugin.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-host/plugin-host-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/App.dynamic-refresh.test.tsx",
-        "src/pages/TerminalPageStageShell.tsx",
-        "src/pages/terminal-page-shell-ui.tsx",
-        "src/pages/TerminalConnectionStatusStrip.tsx",
-        "src/pages/TerminalPageCopyMenu.tsx",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
@@ -2428,10 +2020,6 @@
         "src/contexts/SessionContext.tsx"
       ],
       "required_gates": [
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/lib/plugin-terminal-shell/terminal-shell-ui-ownership.test.ts",
-        "src/pages/TerminalPage.render-isolation.test.tsx",
-        "src/App.dynamic-refresh.test.tsx",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -2450,10 +2038,9 @@
       "title": "Client declared runtime composition root",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/composition-root/client-composition-root.ts"
+        "src/ModularShellHost.tsx"
       ],
       "allowed_paths": [
-        "src/App.tsx",
         "src/lib/composition-root/",
         "package.json",
         ".github/workflows/ci.yml",
@@ -2478,8 +2065,6 @@
         "src/pages/"
       ],
       "required_gates": [
-        "src/lib/composition-root/client-composition-root.test.ts",
-        "src/lib/composition-root/client-composition-root-ownership.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/feature-registry-truth.test.ts"
       ],
@@ -2496,15 +2081,10 @@
       "title": "Client control center and shared control contract",
       "domain": "client-runtime",
       "owners": [
-        "src/lib/control-center/client-control-center.ts",
-        "src/lib/plugin-host/plugin-host-control-node.ts",
         "packages/shared/src/terminal/control-contract.ts"
       ],
       "allowed_paths": [
-        "src/App.tsx",
         "src/lib/control-center/",
-        "src/lib/plugin-host/plugin-host-control-node.ts",
-        "src/lib/plugin-host/plugin-host-control-node.test.ts",
         "packages/shared/src/terminal/control-contract.ts",
         "packages/shared/package.json",
         "package.json",
@@ -2525,14 +2105,9 @@
         "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
-        "src/contexts/SessionContext.tsx",
-        "src/lib/plugin-host/plugin-host-runtime.ts"
+        "src/contexts/SessionContext.tsx"
       ],
       "required_gates": [
-        "src/lib/control-center/client-control-center.test.ts",
-        "src/lib/control-center/client-control-center-ownership.test.ts",
-        "src/lib/plugin-host/plugin-host-control-node.test.ts",
-        "src/lib/plugin-host/plugin-host-runtime.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/feature-registry-truth.test.ts"
       ],
@@ -2983,9 +2558,7 @@
       ],
       "forbidden_paths": [
         "src/",
-        "native/",
-        "active/lib/",
-        "protected/"
+        "native/"
       ],
       "required_gates": [
         "../scripts/setup/enable-local-protection.sh",
@@ -3003,15 +2576,12 @@
       "title": "Native Android network identity snapshot and capability binding",
       "domain": "android-platform",
       "owners": [
-        "src/plugins/NetworkIdentityPlugin.ts",
         "native/android/app/src/main/java/com/zterm/android/NetworkIdentityPlugin.java",
         "src/lib/network-identity.ts",
         "src/lib/client-daemon-connection.ts"
       ],
       "allowed_paths": [
-        "src/plugins/NetworkIdentityPlugin.ts",
         "src/lib/network-identity.ts",
-        "src/lib/android-network-identity-truth.test.ts",
         "native/android/app/src/main/java/com/zterm/android/NetworkIdentityPlugin.java",
         "android/docs/feature-gates.md",
         "android/docs/feature-registry.json",
@@ -3026,7 +2596,6 @@
         ".github/workflows/ci.yml",
         "android/generated/modules/zterm-runtime-v2/lib/zterm-runtime-v2.web.tgz",
         "android/generated/modules/zterm-runtime-v2/module.compiled.json",
-        "src/App.tsx",
         "src/contexts/session-context-target-network-probe-runtime.ts",
         "src/contexts/session-context-target-network-probe-runtime.test.ts",
         "src/contexts/SessionContext.tsx",
@@ -3040,14 +2609,12 @@
         "src/lib/client-daemon-connection.ts",
         "src/lib/client-daemon-connection.test.ts",
         "src/lib/network-identity.test.ts",
-        "src/hooks/useOpenTabLifecycleEffects.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/hooks/useOpenTabLifecycleEffects.test.tsx"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/"
       ],
       "required_gates": [
-        "src/lib/android-network-identity-truth.test.ts",
         "src/lib/feature-registry-truth.test.ts",
         "src/lib/function-wiki-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -3055,8 +2622,7 @@
         "src/contexts/session-context-transport-orchestration-runtime.test.ts",
         "src/lib/client-daemon-connection.test.ts",
         "src/lib/network-identity.test.ts",
-        "src/hooks/useOpenTabLifecycleEffects.test.tsx",
-        "src/App.dynamic-refresh.test.tsx"
+        "src/hooks/useOpenTabLifecycleEffects.test.tsx"
       ],
       "truth_sources": [
         "docs/function-map.md",
@@ -3136,12 +2702,9 @@
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionCommand.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionServicePlugin.java",
-        "src/App.tsx",
         "src/contexts/session-context-provider-core-assemblies.ts",
         "src/lib/android-connection-service-commands.ts",
         "src/lib/android-connection-service-commands.test.ts",
-        "src/lib/android-notification-deep-link.ts",
-        "src/lib/android-notification-deep-link.test.ts",
         "src/lib/session-activity-notify.ts",
         "src/lib/session-activity-notify.test.ts",
         "src/plugins/AndroidConnectionServicePlugin.ts",
@@ -3164,7 +2727,6 @@
       "required_gates": [
         "docs/testing/android-notification-session-actions-test-design.md",
         "src/lib/android-connection-service-commands.test.ts",
-        "src/lib/android-notification-deep-link.test.ts",
         "src/plugins/AndroidConnectionServicePlugin.test.ts",
         "src/lib/session-activity-notify.test.ts",
         "src/lib/feature-registry-truth.test.ts",

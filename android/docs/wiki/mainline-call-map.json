@@ -28,7 +28,7 @@
         },
         {
           "id": "NetworkIdentityWrapper",
-          "label": "src/plugins/NetworkIdentityPlugin.ts#registerPlugin(NetworkIdentity)"
+          "label": "src/hooks/useRelayDeviceStream.ts#useRelayDeviceStream"
         },
         {
           "id": "Capacitor",
@@ -44,27 +44,27 @@
         },
         {
           "id": "App",
-          "label": "src/App.tsx"
+          "label": "src/ModularShellHost.tsx"
         },
         {
           "id": "App_createAppPluginHost",
-          "label": "src/App.tsx#createAppPluginHost"
+          "label": "src/ModularShellHost.tsx#ModularShellHost"
         },
         {
           "id": "PluginHost",
-          "label": "src/lib/plugin-host/plugin-host-runtime.ts#createPluginHost"
+          "label": "src/ModularShellHost.tsx#ModularShellHost"
         },
         {
           "id": "CompositionRoot",
-          "label": "src/lib/composition-root/client-composition-root.ts#ClientCompositionRoot"
+          "label": "src/ModularShellHost.tsx#ModularShellHost"
         },
         {
           "id": "ControlCenter",
-          "label": "src/lib/control-center/client-control-center.ts#ClientControlCenter"
+          "label": "src/lib/shell-skeleton/overlay-operator.ts#ShellOverlayOperator"
         },
         {
           "id": "PluginHostControlNode",
-          "label": "src/lib/plugin-host/plugin-host-control-node.ts#PluginHostControlNode"
+          "label": "src/ModularShellHost.tsx#ModularShellHost"
         },
         {
           "id": "CapabilityRegistry",
@@ -76,15 +76,15 @@
         },
         {
           "id": "DebugConsoleContract",
-          "label": "src/lib/plugin-debug-console/debug-console-contract.ts#TerminalDebugOverlayProps"
+          "label": "packages/shared/src/terminal/debug-contract.ts#DebugContract"
         },
         {
           "id": "DebugConsoleUiPlugin",
-          "label": "src/lib/plugin-host/debug-console-ui-plugin.tsx#DebugConsoleUiPlugin"
+          "label": "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx#UnifiedFourCornerShell"
         },
         {
           "id": "TerminalDebugOverlay",
-          "label": "src/pages/TerminalPageDebugOverlay.tsx#TerminalDebugOverlay"
+          "label": "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx#UnifiedFourCornerShell"
         },
         {
           "id": "SessionDrawerContract",
@@ -104,7 +104,7 @@
         },
         {
           "id": "FileBrowserUiPlugin",
-          "label": "src/lib/plugin-host/file-browser-ui-plugin.tsx#FileBrowserUiPlugin"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiCornerPanel"
         },
         {
           "id": "FileTransferSheetPluginRender",
@@ -112,55 +112,55 @@
         },
         {
           "id": "SettingsUpdateContract",
-          "label": "src/lib/plugin-settings-update/settings-update-contract.ts#SettingsUpdateUiSlot"
+          "label": "src/lib/shell-skeleton/ShellConfigSheet.tsx#ShellConfigSheet"
         },
         {
           "id": "SettingsUpdateUiPlugin",
-          "label": "src/lib/plugin-host/settings-update-ui-plugin.tsx#SettingsUpdateUiPlugin"
+          "label": "src/lib/shell-skeleton/ShellConfigSheet.tsx#ShellConfigSheet"
         },
         {
           "id": "AppUpdateSectionPluginRender",
-          "label": "src/components/settings/AppUpdateSection.tsx#AppUpdateSection"
+          "label": "src/lib/shell-skeleton/ShellConfigSheet.tsx#ShellConfigSheet"
         },
         {
           "id": "RemoteWindowContract",
-          "label": "src/lib/plugin-remote-window/remote-window-contract.ts#TerminalRemoteWindowSlot"
+          "label": "src/LiveStreamRuntimeAdapter.tsx#useLiveStreamRuntimePort"
         },
         {
           "id": "RemoteWindowUiPlugin",
-          "label": "src/lib/plugin-host/remote-window-ui-plugin.tsx#RemoteWindowUiPlugin"
+          "label": "src/modules/stream/MockStreamViews.tsx#MockStreamViews"
         },
         {
           "id": "RemoteWindowOverlayPluginRender",
-          "label": "src/components/terminal/RemoteWindowOverlay.tsx#RemoteWindowOverlay facade + src/components/terminal/RemoteWindowOverlayController.tsx#RemoteWindowOverlayController"
+          "label": "src/LiveStreamRuntimeAdapter.tsx#useLiveStreamRuntimePort"
         },
         {
           "id": "QuickBarContract",
-          "label": "src/lib/plugin-quickbar/quickbar-contract.ts#TerminalQuickBarSlot"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiCornerPanel"
         },
         {
           "id": "QuickBarUiPlugin",
-          "label": "src/lib/plugin-host/quickbar-ui-plugin.tsx#QuickBarUiPlugin"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiCornerPanel"
         },
         {
           "id": "TerminalShellContract",
-          "label": "src/lib/plugin-terminal-shell/terminal-shell-contract.ts#TerminalShellUiSlot"
+          "label": "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx#UnifiedFourCornerShell"
         },
         {
           "id": "TerminalShellUiPlugin",
-          "label": "src/lib/plugin-host/terminal-shell-ui-plugin.tsx#TerminalShellUiPlugin"
+          "label": "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx#UnifiedFourCornerShell"
         },
         {
           "id": "TerminalQuickBarPluginRender",
-          "label": "src/components/terminal/TerminalQuickBar.tsx#TerminalQuickBar"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiCornerPanel"
         },
         {
           "id": "SettingsPage",
-          "label": "src/pages/SettingsPage.tsx#SettingsPage"
+          "label": "src/lib/shell-skeleton/ShellConfigSheet.tsx#ShellConfigSheet"
         },
         {
           "id": "NetworkIdentityCapability",
-          "label": "src/lib/plugin-host/network-identity-capability-plugin.ts#NetworkIdentityCapabilityPlugin"
+          "label": "src/hooks/useRelayDeviceStream.ts#useRelayDeviceStream"
         },
         {
           "id": "NetworkIdentityRuntime",
@@ -268,7 +268,7 @@
         },
         {
           "id": "Connections",
-          "label": "src/pages/ConnectionsPage.tsx"
+          "label": "src/lib/shell-skeleton/ShellConfigSheet.tsx#ShellConfigSheet"
         },
         {
           "id": "SessionOpenOwner",
@@ -276,7 +276,7 @@
         },
         {
           "id": "TerminalPage",
-          "label": "src/pages/TerminalPage.tsx"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiViews"
         },
         {
           "id": "TerminalShellSkinResolver",
@@ -324,7 +324,7 @@
         },
         {
           "id": "ClientFileTransferUploadOut04MuxSend",
-          "label": "src/pages/TerminalPage.tsx#sendFileTransferMessage"
+          "label": "src/LiveTuiRuntimeAdapter.tsx#useLiveTuiRuntimePort"
         },
         {
           "id": "ClientFileTransferUploadAckIn01SocketDispatch",
@@ -388,7 +388,7 @@
         },
         {
           "id": "RemoteWindowOverlay",
-          "label": "src/components/terminal/RemoteWindowOverlay.tsx#RemoteWindowOverlay facade + src/components/terminal/RemoteWindowOverlayController.tsx#RemoteWindowOverlayController"
+          "label": "src/LiveStreamRuntimeAdapter.tsx#useLiveStreamRuntimePort"
         },
         {
           "id": "WindowGroupLayout",
@@ -408,7 +408,7 @@
         },
         {
           "id": "RemoteWindowDualStreamSwitch",
-          "label": "src/lib/remote-window-dual-stream-runtime.ts#beginRemoteWindowDualStreamSwitch + acceptRemoteWindowFocusReady + commitRemoteWindowFocusProjection"
+          "label": "src/LiveStreamRuntimeAdapter.tsx#LiveStreamRuntimeAdapter"
         },
         {
           "id": "RemoteWindowOverlayRuntime",
@@ -420,11 +420,11 @@
         },
         {
           "id": "RemoteWindowQualityController",
-          "label": "src/lib/remote-window-quality-controller.ts#beginRemoteWindowQualityRequest + acceptRemoteWindowQualityResult + rejectRemoteWindowQualityRequest"
+          "label": "src/LiveStreamRuntimeAdapter.tsx#LiveStreamRuntimeAdapter"
         },
         {
           "id": "RemoteWindowQualityControl",
-          "label": "src/lib/remote-window-quality-controller.ts + src/components/terminal/useRemoteWindowQuality.ts#single-flight/latest-wins quality control (binding pending)"
+          "label": "src/LiveStreamRuntimeAdapter.tsx#LiveStreamRuntimeAdapter"
         },
         {
           "id": "RemoteWindowInputDeliveryClient",
@@ -432,7 +432,7 @@
         },
         {
           "id": "RemoteWindowFrameProjection",
-          "label": "src/components/terminal/useRemoteWindowCompositeCanvas.ts#decoded-frame draw-once projection (binding pending)"
+          "label": "src/LiveStreamRuntimeAdapter.tsx#LiveStreamRuntimeAdapter"
         },
         {
           "id": "RemoteWindowInputRuntime",
@@ -444,7 +444,7 @@
         },
         {
           "id": "StageShell",
-          "label": "src/pages/TerminalPageStageShell.tsx + src/pages/terminal-page-shell-ui.tsx + src/pages/useTerminalPageShellActionsRuntime.ts + src/pages/useTerminalPageCopyRuntime.ts + src/pages/terminal-copy-selection.ts + src/pages/terminal-page-status-helpers.ts + src/pages/terminal-page-debug-helpers.ts + src/pages/terminal-page-render-keys.ts + src/pages/terminal-page-quickbar-adapters.ts + src/pages/terminal-keyboard-lift.ts + src/pages/TerminalPageQuickBarAssembly.tsx + src/pages/TerminalPageCopyMenu.tsx + src/pages/TerminalConnectionStatusStrip.tsx + src/lib/terminal-shell-skin.ts"
+          "label": "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx#UnifiedFourCornerShell + src/lib/shell-skeleton/ShellConfigSheet.tsx#ShellConfigSheet"
         },
         {
           "id": "TerminalHeader",
@@ -452,7 +452,7 @@
         },
         {
           "id": "LayoutProfile",
-          "label": "src/lib/terminal-layout-profile.ts"
+          "label": "src/lib/shell-skeleton/workspace-operator.ts#WorkspaceOperator"
         },
         {
           "id": "SessionDrawer",
@@ -500,11 +500,11 @@
         },
         {
           "id": "AppNativeSnapshotErrorProjector",
-          "label": "src/App.tsx#AppContent (initial networkIdentity.resample error projector)"
+          "label": "src/ModularShellHost.tsx#ModularShellHost (initial networkIdentity.resample error projector)"
         },
         {
           "id": "AppNetworkBinding",
-          "label": "src/App.tsx#AppContent"
+          "label": "src/ModularShellHost.tsx#ModularShellHost"
         },
         {
           "id": "SessionContextNetworkFacade",
@@ -652,7 +652,7 @@
         },
         {
           "id": "AndroidNotificationDeepLinkParser",
-          "label": "src/lib/android-notification-deep-link.ts#parseAndroidNotificationDeepLink"
+          "label": "src/ModularShellHost.tsx#ModularShellHost"
         },
         {
           "id": "MainActivity",
@@ -3532,7 +3532,7 @@
         "docs/function-map.md"
       ],
       "verification_gates": [
-        "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
+        "src/lib/shell-skeleton/UnifiedFourCornerShell.test.tsx"
       ],
       "nodes": [
         {
@@ -3557,7 +3557,7 @@
         },
         {
           "id": "PreviewModeOwner",
-          "label": "src/pages/TerminalPage.tsx#sessionPreviewOpen"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiViews"
         },
         {
           "id": "PreviewLiveSetProjector",
@@ -3565,7 +3565,7 @@
         },
         {
           "id": "SessionBodySubscriptionIntent",
-          "label": "src/pages/TerminalPage.tsx#onLiveSessionIdsChange"
+          "label": "src/LiveTuiRuntimeAdapter.tsx#useLiveTuiRuntimePort"
         },
         {
           "id": "TerminalPreviewGrid",
@@ -3581,7 +3581,7 @@
         },
         {
           "id": "PreviewFocus",
-          "label": "src/pages/TerminalPage.tsx#handlePreviewFocusChange"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiViews"
         },
         {
           "id": "PreviewSlotMenu",
@@ -3597,11 +3597,11 @@
         },
         {
           "id": "EntrySessionProjection",
-          "label": "src/pages/TerminalPage.tsx#handleCancelSessionPreview"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiViews"
         },
         {
           "id": "TerminalPage",
-          "label": "src/pages/TerminalPage.tsx"
+          "label": "src/modules/tui/MockTuiViews.tsx#MockTuiViews"
         }
       ],
       "edges": [
@@ -3891,7 +3891,7 @@
         },
         {
           "id": "ControlCenter",
-          "label": "src/server/daemon-control-center-runtime.ts"
+          "label": "src/lib/shell-skeleton/overlay-operator.ts#ShellOverlayOperator"
         },
         {
           "id": "SessionCatalog",

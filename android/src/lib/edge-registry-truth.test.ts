@@ -213,7 +213,6 @@ describe('edge registry truth gate', () => {
     expect(edge?.allowed_callers).toEqual([
       'src/hooks/useOpenTabLifecycleEffects.ts',
       'src/hooks/useOpenTabRuntime.ts',
-      'src/App.tsx',
       'src/contexts/SessionContext.tsx',
       'src/contexts/session-context-provider-facade-assemblies.ts',
       'src/contexts/session-context-public-facade-runtime.ts',
@@ -254,13 +253,11 @@ describe('edge registry truth gate', () => {
       'android_mainline:TargetNetworkSignalOrchestration->TargetNetworkProbeError04NativeSnapshot',
       'android_mainline:TargetNetworkProbeError04NativeSnapshot->DaemonConnectionErrorChain',
     ]);
-    expect(read('src/App.tsx')).toContain('projectNetworkIdentitySnapshotError(error)');
     expect(read('src/hooks/useOpenTabLifecycleEffects.ts')).toContain(
       'projectNetworkIdentitySnapshotError(error)',
     );
     expect(read('src/hooks/useOpenTabLifecycleEffects.ts')).toContain('notifyTargetNetworkSignal');
     expect(read('src/hooks/useOpenTabRuntime.ts')).toContain('notifyTargetNetworkSignal,');
-    expect(read('src/App.tsx')).toContain('notifyTargetNetworkSignal,');
     expect(read('src/contexts/session-context-public-facade-runtime.ts')).toContain(
       'notifyTargetNetworkSignal: options.notifyTargetNetworkSignal',
     );
@@ -279,7 +276,6 @@ describe('edge registry truth gate', () => {
     expect(read('src/contexts/session-context-target-network-probe-runtime.ts')).not.toContain(
       "source: 'native-snapshot-error'",
     );
-    expect(read('src/App.tsx')).toContain('reportTargetNetworkProbeError({');
     expect(read('src/hooks/useOpenTabLifecycleEffects.ts')).toContain(
       'reportTargetNetworkProbeError({',
     );

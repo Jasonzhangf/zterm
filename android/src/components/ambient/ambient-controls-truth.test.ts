@@ -28,70 +28,11 @@ describe('ambient control ownership truth', () => {
     expect(barrel).toContain('AmbientTextarea');
   });
 
-  it('keeps migrated page buttons consuming AmbientButton instead of local variant styles', () => {
-    const connectionsPage = read('src/pages/ConnectionsPage.tsx');
-    const connectionsSavedSection = read('src/pages/ConnectionsSavedServersSection.tsx');
-    const connectionsWorkspaceSection = read('src/pages/ConnectionsWorkspacePickerSection.tsx');
-    const connectionsPageSurfaces = [
-      connectionsPage,
-      connectionsSavedSection,
-      connectionsWorkspaceSection,
-    ].join('\n');
-    const connectionPropertiesPage = read('src/pages/ConnectionPropertiesPage.tsx');
-    expect(connectionsPage).toContain("import { AmbientButton } from '../components/ambient';");
-    expect(connectionsPage).not.toMatch(/<button\b/);
-    expect(connectionsSavedSection).not.toMatch(/<button\b/);
-    expect(connectionsWorkspaceSection).not.toMatch(/<button\b/);
-    expect(connectionsPageSurfaces).toContain('variant="settings"');
-    expect(connectionsPageSurfaces).toContain('variant="accent"');
-    expect(connectionsPageSurfaces).toContain('variant="accent-wide"');
-    expect(connectionsPageSurfaces).toContain('variant="active-session"');
-    expect(connectionsPageSurfaces).toContain('variant="saved-open"');
-    expect(connectionPropertiesPage).toContain("from '../components/ambient'");
-    expect(connectionPropertiesPage).toContain('AmbientButton');
-    expect(connectionPropertiesPage).toContain('AmbientTextarea');
-    expect(connectionPropertiesPage).not.toMatch(/<button\b/);
-    expect(connectionPropertiesPage).toContain('variant="back"');
-    expect(connectionPropertiesPage).toContain('variant="save"');
-    expect(connectionPropertiesPage).toContain('variant="compact-accent"');
-    expect(connectionPropertiesPage).toContain('variant="option"');
-    expect(connectionPropertiesPage).toContain('variant="option-strong"');
-    expect(connectionPropertiesPage).toContain('variant="discover"');
-    expect(connectionPropertiesPage).toContain('variant="outline"');
-  });
-
-  it('keeps SettingsPage consuming shared controls instead of local control styles', () => {
-    const settingsPage = read('src/pages/SettingsPage.tsx');
-    expect(settingsPage).toContain(
-      "import {\n  AmbientButton,\n  AmbientInput,\n  AmbientSelect,\n} from '../components/ambient';",
-    );
-    expect(settingsPage).not.toMatch(/<(?:button|input|select|textarea)\b/);
-    expect(settingsPage).toContain('variant="settings-back"');
-    expect(settingsPage).toContain('variant="settings-save"');
-    expect(settingsPage).toContain('variant="settings-segment"');
-    expect(settingsPage).toContain('variant="settings-toggle"');
-    expect(settingsPage).toContain('variant="settings-skin-option"');
-    expect(settingsPage).toContain('<AmbientInput');
-    expect(settingsPage).toContain('<AmbientSelect');
-    // The drawer filter is edited inside the drawer now, so Settings keeps no
-    // manual multiline text inputs.
-    expect(settingsPage).not.toContain('AmbientTextarea');
-  });
-
   it('keeps remaining live terminal surfaces consuming shared controls', () => {
     const files = [
-      'src/components/terminal/TerminalQuickBar.tsx',
       'src/components/tmux/TmuxSessionPickerSheet.tsx',
       'src/components/terminal/SessionScheduleSheet.tsx',
       'src/components/terminal/FileTransferSheet.tsx',
-      'src/components/terminal/AttachmentDrawer.tsx',
-      'src/components/terminal/ResourceBottomSheet.tsx',
-      'src/components/terminal/RemoteScreenshotSheet.tsx',
-      'src/components/terminal/RemoteWindowMorePanel.tsx',
-      'src/components/terminal/RemoteWindowOverlayController.tsx',
-      'src/components/terminal/RemoteWindowTargetPicker.tsx',
-      'src/components/terminal/RemoteWindowLockedToolbar.tsx',
-      'src/components/terminal/RemoteWindowAppSwitch.tsx',
     ];
     for (const file of files) {
       const source = read(file);
@@ -293,17 +234,6 @@ describe('ambient control ownership truth', () => {
     expect(read('src/lib/mobile-ui.ts')).toContain("surface: '#20252d'");
   });
 
-  it('keeps quickbar and the floating panel on ambient tokens without local color literals', () => {
-    const quickBar = read('src/components/terminal/TerminalQuickBar.tsx');
-    expect(quickBar).toContain('className="zterm-neo-quickbar"');
-    expect(read('src/components/terminal/FloatingQuickMenuOverlay.tsx')).toContain(
-      'className="ambient ambient-control amb-surface zterm-quick-input-panel"',
-    );
-    expect(quickBar).toContain('var(--zterm-panel-bg)');
-    expect(quickBar).not.toContain('mobileTheme');
-    expect(quickBar).not.toMatch(/\brgba\s*\(/);
-  });
-
   it('owns the black ambient material and panel tiers in ambient.css', () => {
     const ambientCss = read('src/ambient.css');
     const indexCss = read('src/index.css');
@@ -371,20 +301,15 @@ describe('ambient control ownership truth', () => {
 
   it('does not use theme accents as solid primary-control fills', () => {
     const files = [
-      'src/App.tsx',
-      'src/components/settings/AppUpdateSection.tsx',
+      'src/ModularShellHost.tsx',
+      'src/lib/shell-skeleton/ShellConfigSheet.tsx',
+      'src/lib/shell-skeleton/UnifiedFourCornerShell.tsx',
       'src/components/settings/ConnectionConfigSection.tsx',
-      'src/components/terminal/AttachmentDrawer.tsx',
       'src/components/terminal/FileTransferSheet.tsx',
-      'src/components/terminal/RemoteScreenshotSheet.tsx',
       'src/components/terminal/RenameDialog.tsx',
-      'src/components/terminal/ResourceBottomSheet.tsx',
       'src/components/terminal/SessionScheduleSheet.tsx',
-      'src/components/terminal/TerminalQuickBar.tsx',
       'src/components/terminal/ZtermDialog.tsx',
-      'src/components/terminal/remote-window-overlay-styles.ts',
       'src/components/tmux/TmuxSessionPickerSheet.tsx',
-      'src/pages/ConnectionsPage.tsx',
     ];
     const forbidden = [
       /background(?:Color)?:\s*['"]var\(--zterm-(?:settings|panel)-accent\)['"]/,
