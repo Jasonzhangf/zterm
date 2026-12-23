@@ -1107,54 +1107,196 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     }
 }
 
-/// Clicks the remembered editable input box for `(pid, window_id)` before pasting,
-/// falling back to the currently focused AX editable element's center if none was cached yet.
-pub fn focus_remembered_input_box(pid: i32, window_id: u32) -> bool {
+unsafe fn find_primary_editable_input_in_window(pid: i32, window_id: u32) -> Option<(f64, f64)> {
+    const MAX_NODES: usize = 180;
+    const MAX_DEPTH: usize = 14;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(120);
+    let win_bounds = get_window_bounds(window_id)?;
+    let (wx, wy, ww, wh) = win_bounds;
+    let app = AXUIElementCreateApplication(pid);
+    if app.is_null() {
+        return None;
+    }
+    let _ = AXUIElementSetMessagingTimeout(app, 0.06);
+    ensure_ax_manual_accessibility(app, pid);
+
+    let attr_windows = cf_str(b"AXWindows\0");
+    let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+    let attr_main_win = cf_str(b"AXMainWindow\0");
+    let attr_children = cf_str(b"AXChildren\0");
+
+    let mut root_win: *mut c_void = std::ptr::null_mut();
+    if window_id > 0 && !attr_windows.is_null() {
+        let mut windows_ref: *const c_void = std::ptr::null();
+        if AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_ref) == 0 && !windows_ref.is_null() {
+            let count = CFArrayGetCount(windows_ref);
+            for i in 0..count {
+                let cand = CFArrayGetValueAtIndex(windows_ref, i) as *mut c_void;
+                if ax_element_window_id(cand) == Some(window_id) {
+                    CFRetain(cand as *const c_void);
+                    root_win = cand;
+                    break;
+                }
+            }
+            CFRelease(windows_ref);
+        }
+    }
+    if root_win.is_null() && !attr_focused_win.is_null() {
+        let mut win_val: *const c_void = std::ptr::null();
+        if AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win_val) == 0 && !win_val.is_null() {
+            root_win = win_val as *mut c_void;
+        }
+    }
+    if root_win.is_null() && !attr_main_win.is_null() {
+        let mut win_val: *const c_void = std::ptr::null();
+        if AXUIElementCopyAttributeValue(app, attr_main_win, &mut win_val) == 0 && !win_val.is_null() {
+            root_win = win_val as *mut c_void;
+        }
+    }
+
+    let mut best: Option<(i64, (f64, f64))> = None;
+    if !root_win.is_null() && !attr_children.is_null() {
+        let mut queue: std::collections::VecDeque<(*mut c_void, usize)> = std::collections::VecDeque::new();
+        queue.push_back((root_win, 0));
+        let mut visited = 0usize;
+        while let Some((el, depth)) = queue.pop_front() {
+            visited += 1;
+            let keep_going = visited <= MAX_NODES && std::time::Instant::now() < deadline;
+            if keep_going {
+                if let Some(role) = ax_copy_string_attr(el, b"AXRole\0") {
+                    if ax_is_editable_input(el, &role) {
+                        if let Some(rect) = ax_element_rect(el) {
+                            let (rx, ry, rw, rh) = rect;
+                            let cx = rx + rw * 0.5;
+                            let cy = ry + rh * 0.5;
+                            let inside = rw >= 40.0
+                                && rh >= 16.0
+                                && cx >= wx
+                                && cx <= wx + ww
+                                && cy >= wy
+                                && cy <= wy + wh;
+                            if inside {
+                                let score = crate::score_editable_candidate_in_window(rect, win_bounds, &role);
+                                if best.is_none_or(|(prev_score, _)| score > prev_score) {
+                                    best = Some((score, (cx, cy)));
+                                }
+                            }
+                        }
+                    }
+                }
+                if depth < MAX_DEPTH {
+                    let mut children_val: *const c_void = std::ptr::null();
+                    if AXUIElementCopyAttributeValue(el, attr_children, &mut children_val) == 0 && !children_val.is_null() {
+                        let count = CFArrayGetCount(children_val);
+                        for i in 0..count {
+                            let child = CFArrayGetValueAtIndex(children_val, i) as *mut c_void;
+                            if !child.is_null() {
+                                CFRetain(child as *const c_void);
+                                queue.push_back((child, depth + 1));
+                            }
+                        }
+                        CFRelease(children_val);
+                    }
+                }
+            }
+            CFRelease(el as *const c_void);
+        }
+    }
+
+    for value in [attr_children, attr_main_win, attr_focused_win, attr_windows, app as *const c_void] {
+        if !value.is_null() {
+            CFRelease(value);
+        }
+    }
+
+    best.map(|(_, (cx, cy))| {
+        if window_id > 0 {
+            store_remembered_input_from_screen_pt(pid, window_id, cx, cy);
+        }
+        (cx, cy)
+    })
+}
+
+/// Ensures an editable input box in `(pid, window_id)` is focused using the
+/// declarative `INPUT_BOX_FOCUS_STRATEGY_RULES` table before paste or quick-text injection.
+pub fn ensure_editable_input_box_focused(pid: i32, window_id: u32, allow_ax_discovery: bool) -> bool {
     if pid <= 0 {
         return false;
     }
-    let _ = focus_specific_window(pid, window_id);
-    let mut target_pt = crate::resolve_remembered_input_point(pid, window_id, get_window_bounds(window_id));
-    if target_pt.is_none() {
-        unsafe {
-            let app = AXUIElementCreateApplication(pid);
-            if !app.is_null() {
-                let _ = AXUIElementSetMessagingTimeout(app, 0.08);
-                let attr_focused = cf_str(b"AXFocusedUIElement\0");
-                let mut focused_el: *const c_void = std::ptr::null();
-                if !attr_focused.is_null()
-                    && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
-                    && !focused_el.is_null()
-                {
+    if !is_window_already_focused(pid, window_id) {
+        let _ = focus_specific_window(pid, window_id);
+    }
+    let already_focused_editable = unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            false
+        } else {
+            let _ = AXUIElementSetMessagingTimeout(app, 0.05);
+            let attr_focused = cf_str(b"AXFocusedUIElement\0");
+            let mut focused_el: *const c_void = std::ptr::null();
+            let editable = !attr_focused.is_null()
+                && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
+                && !focused_el.is_null()
+                && {
                     let el = focused_el as *mut c_void;
-                    let editable = ax_copy_string_attr(el, b"AXRole\0")
+                    let is_ed = ax_copy_string_attr(el, b"AXRole\0")
                         .is_some_and(|role| ax_is_editable_input(el, &role));
-                    if editable {
+                    if is_ed && window_id > 0 {
                         if let Some((x, y, w, h)) = ax_element_rect(el) {
-                            let (cx, cy) = (x + w * 0.5, y + h * 0.5);
-                            if window_id > 0 {
-                                store_remembered_input_from_screen_pt(pid, window_id, cx, cy);
-                            }
-                            target_pt = Some((cx, cy));
+                            store_remembered_input_from_screen_pt(pid, window_id, x + w * 0.5, y + h * 0.5);
                         }
                     }
                     CFRelease(focused_el);
-                }
-                if !attr_focused.is_null() {
-                    CFRelease(attr_focused);
-                }
-                CFRelease(app as *const c_void);
+                    is_ed
+                };
+            if !attr_focused.is_null() {
+                CFRelease(attr_focused);
             }
+            CFRelease(app as *const c_void);
+            editable
         }
-    }
-    if let Some((cx, cy)) = target_pt {
-        unsafe {
-            post_click_at(cx, cy);
+    };
+    let bounds = get_window_bounds(window_id);
+    let verified_pt = crate::resolve_verified_remembered_input_point(pid, window_id, bounds);
+    let discovered_pt = if !already_focused_editable && verified_pt.is_none() && allow_ax_discovery {
+        unsafe { find_primary_editable_input_in_window(pid, window_id) }
+    } else {
+        None
+    };
+    let last_click_pt = crate::resolve_last_window_click_point(pid, window_id, bounds);
+    let action = crate::decide_input_box_focus_action(
+        already_focused_editable,
+        verified_pt.is_some(),
+        discovered_pt.is_some(),
+        last_click_pt.is_some(),
+    );
+    match action {
+        crate::InputBoxFocusAction::KeepFocusedEditable => true,
+        crate::InputBoxFocusAction::ClickRememberedEditable => {
+            let Some((cx, cy)) = verified_pt else { return false; };
+            unsafe { post_click_at(cx, cy); }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            true
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        return true;
+        crate::InputBoxFocusAction::ClickDiscoveredEditable => {
+            let Some((cx, cy)) = discovered_pt else { return false; };
+            unsafe { post_click_at(cx, cy); }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            true
+        }
+        crate::InputBoxFocusAction::ClickLastWindowPoint => {
+            let Some((cx, cy)) = last_click_pt else { return false; };
+            unsafe { post_click_at(cx, cy); }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            true
+        }
+        crate::InputBoxFocusAction::NoInputPointFound => false,
     }
-    false
+}
+
+/// Clicks the remembered or discovered editable input box for `(pid, window_id)` before pasting.
+pub fn focus_remembered_input_box(pid: i32, window_id: u32) -> bool {
+    ensure_editable_input_box_focused(pid, window_id, true)
 }
 
 fn already_focused(pid: i32, window_id: u32, front: Option<i32>, read_window: impl FnOnce() -> Option<u32>) -> bool {

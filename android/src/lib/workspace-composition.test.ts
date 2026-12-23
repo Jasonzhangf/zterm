@@ -12,16 +12,16 @@ const c = { ...pane('c'), tabs: [], activeTabId: '' };
 const d = pane('d', 'two');
 const layout: AndroidWorkspaceState = { activePaneId: 'd', quadLayout: 'left', panes: [a, b, c, d] };
 
-it('groups active remote windows by host without renumbering gaps or counting background tabs', () => {
+it('groups active remote windows by host with stable canonical slots regardless of visual order or background tabs', () => {
   const hidden = { ...b, tabs: [...b.tabs, ...a.tabs] };
   expect(workspaceComposition({ ...layout, panes: [a, hidden, c, d] }).groups).toEqual([
     { id: 'a', primary: 'd', members: [
-      { paneId: 'a', slot: 1, targetRef: 'one', kind: 'stream' }, { paneId: 'd', slot: 4, targetRef: 'two', kind: 'stream' },
+      { paneId: 'a', slot: 1, targetRef: 'one', kind: 'stream' }, { paneId: 'd', slot: 2, targetRef: 'two', kind: 'stream' },
     ] },
   ]);
 });
 
-it('groups an exact host browser with applications, retaining gaps, remote hosts and non-quad boundaries', () => {
+it('groups an exact host browser with applications with stable canonical slots, remote hosts and non-quad boundaries', () => {
   const panes = [a, pane('b', 'one', 'other'), pane('c', 'three', 'mac', 'host-browser'), d];
   expect(workspaceComposition({ ...layout, panes }).groups.map(g => [g.id, g.primary])).toEqual([
     ['a', 'd'], ['b', 'b'],
@@ -30,8 +30,8 @@ it('groups an exact host browser with applications, retaining gaps, remote hosts
   expect(browser.signature).toBe(workspaceComposition({ ...layout, panes }).signature);
   expect(browser.groups[0]).toEqual({ id: 'a', primary: 'c', members: [
     { paneId: 'a', slot: 1, targetRef: 'one', kind: 'stream' },
-    { paneId: 'c', slot: 3, targetRef: 'three', kind: 'host-browser' },
-    { paneId: 'd', slot: 4, targetRef: 'two', kind: 'stream' },
+    { paneId: 'c', slot: 2, targetRef: 'three', kind: 'host-browser' },
+    { paneId: 'd', slot: 3, targetRef: 'two', kind: 'stream' },
   ] });
   expect(workspaceComposition({ ...layout, panes: [a, pane('c', 'one', 'mac', 'host-browser')] }).error).toMatch(/1.*2/);
   expect(workspaceComposition({ ...layout, panes, quadLayout: undefined }).groups.map(g => g.id)).toEqual(['a', 'b']);
@@ -43,17 +43,24 @@ it('rejects a repeated host target with both slots and no executable group', () 
   expect(result.error).toMatch(/1.*4/);
 });
 
-it('keeps display-only changes out of the remote signature', () => {
-  const { signature } = workspaceComposition(layout);
+it('keeps display-only and visual reorder changes out of the remote signature', () => {
+  const { signature, groupSignatures } = workspaceComposition(layout);
   const renamed = { ...a, tabs: [{ id: 'a', sessionId: 'new', content: { kind: 'stream' as const,
     connectionRef: 'mac', targetRef: 'one', title: 'renamed' } }] };
   const moved = workspaceComposition({ ...layout, activePaneId: 'b', quadLayout: 'bottom', panes: [renamed, b, c, d] });
   expect(moved.signature).toBe(signature);
   expect(moved.groups[0]?.primary).toBe('a');
+  const reordered = workspaceComposition({ ...layout, panes: [d, b, c, a] });
+  expect(reordered.groups[0]?.id).toBe('a');
+  expect(reordered.signature).toBe(signature);
+  expect(reordered.groupSignatures).toEqual(groupSignatures);
+  const reorderedGaps = workspaceComposition({ ...layout, panes: [a, b, d, c] });
+  expect(reorderedGaps.signature).toBe(signature);
+  expect(reorderedGaps.groupSignatures).toEqual(groupSignatures);
   const solo = { ...layout, panes: [a, b, c], activePaneId: 'a' };
   expect(workspaceComposition(solo).signature).toBe(workspaceComposition({ ...solo, quadLayout: undefined }).signature);
   expect(workspaceComposition({ ...layout, quadLayout: undefined }).signature).toBe(signature);
-  for (const panes of [[a, b, d, c], [a, b, c], [a, b, c, pane('e', 'two')], [a, b, c, pane('d', 'new')],
+  for (const panes of [[a, b, c], [a, b, c, pane('e', 'two')], [a, b, c, pane('d', 'new')],
     [a, b, c, pane('d', 'two', 'other')], [a, b, c, pane('d', 'two', 'mac', 'host-browser')]]) {
     expect(workspaceComposition({ ...layout, panes }).signature).not.toBe(signature);
   }

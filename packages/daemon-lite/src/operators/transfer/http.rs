@@ -259,7 +259,8 @@ impl TransferManager {
                     paste_target.as_ref(),
                     q.session_name.as_deref(),
                     &pty,
-                ) {
+                    &media,
+                ).await {
                     return apply_cors(
                         (
                             StatusCode::BAD_REQUEST,

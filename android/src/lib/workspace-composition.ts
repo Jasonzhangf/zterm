@@ -123,9 +123,11 @@ export function workspaceComposition(
     const activeMembers = entry.byHost && entry.members.length > HOST_MAX_ATLAS_SLOTS
       ? selectActivePhoneWindowPool(entry.members, layout.activePaneId, HOST_MAX_ATLAS_SLOTS)
       : entry.members;
-    const needsSlotNormalization = entry.byHost && activeMembers.some((member) => member.slot > HOST_MAX_ATLAS_SLOTS);
-    const normalizedMembers = needsSlotNormalization
-      ? activeMembers.map((member, idx) => ({ ...member, slot: idx + 1 }))
+    const canonicalMembers = entry.byHost
+      ? [...activeMembers].sort((left, right) => left.paneId.localeCompare(right.paneId))
+      : activeMembers;
+    const normalizedMembers = entry.byHost
+      ? canonicalMembers.map((member, idx) => ({ ...member, slot: idx + 1 }))
       : activeMembers;
     const primaryMember = normalizedMembers.find((member) => member.paneId === layout.activePaneId)
       ?? normalizedMembers[0];
@@ -184,7 +186,9 @@ export function workspaceComposition(
       })),
     };
   });
-  const signature = JSON.stringify(identity);
+  const signature = JSON.stringify(
+    [...identity].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+  );
   return error ? { groups: [], groupSignatures: {}, error, signature } : { groups, groupSignatures, signature };
 }
 

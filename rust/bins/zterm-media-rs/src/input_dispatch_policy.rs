@@ -148,3 +148,151 @@ pub(crate) fn decide_desktop_click_focus(
     .map(|row| row.action)
     .unwrap_or(DesktopClickFocusAction::KeepCurrent)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyInputBoxFocusAction {
+    WindowFocusOnly,
+    EnsureInputBoxFast,
+    EnsureInputBoxWithAxDiscovery,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct KeyInputBoxFocusRule {
+    pub(crate) is_hardware_vm: bool,
+    pub(crate) is_paste_shortcut: Option<bool>,
+    pub(crate) is_multi_char_text: Option<bool>,
+    pub(crate) is_single_char_text: Option<bool>,
+    pub(crate) action: KeyInputBoxFocusAction,
+}
+
+// @table:decisions object=RemoteInput module=remote_window_input
+pub(crate) const KEY_INPUT_BOX_FOCUS_RULES: &[KeyInputBoxFocusRule] = &[
+    KeyInputBoxFocusRule {
+        is_hardware_vm: true,
+        is_paste_shortcut: None,
+        is_multi_char_text: None,
+        is_single_char_text: None,
+        action: KeyInputBoxFocusAction::WindowFocusOnly,
+    },
+    KeyInputBoxFocusRule {
+        is_hardware_vm: false,
+        is_paste_shortcut: Some(true),
+        is_multi_char_text: None,
+        is_single_char_text: None,
+        action: KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,
+    },
+    KeyInputBoxFocusRule {
+        is_hardware_vm: false,
+        is_paste_shortcut: Some(false),
+        is_multi_char_text: Some(true),
+        is_single_char_text: None,
+        action: KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery,
+    },
+    KeyInputBoxFocusRule {
+        is_hardware_vm: false,
+        is_paste_shortcut: Some(false),
+        is_multi_char_text: Some(false),
+        is_single_char_text: Some(true),
+        action: KeyInputBoxFocusAction::EnsureInputBoxFast,
+    },
+    KeyInputBoxFocusRule {
+        is_hardware_vm: false,
+        is_paste_shortcut: Some(false),
+        is_multi_char_text: Some(false),
+        is_single_char_text: Some(false),
+        action: KeyInputBoxFocusAction::WindowFocusOnly,
+    },
+];
+
+pub(crate) fn decide_key_input_box_focus_with_rules(
+    rules: &[KeyInputBoxFocusRule],
+    is_hardware_vm: bool,
+    is_paste_shortcut: bool,
+    is_multi_char_text: bool,
+    is_single_char_text: bool,
+) -> KeyInputBoxFocusAction {
+    appsdk_table_engine::decide(
+        rules,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.is_hardware_vm == is_hardware_vm
+                && row.is_paste_shortcut.is_none_or(|v| v == is_paste_shortcut)
+                && row.is_multi_char_text.is_none_or(|v| v == is_multi_char_text)
+                && row.is_single_char_text.is_none_or(|v| v == is_single_char_text)
+        },
+        |row| Ok(row.action),
+    )
+    .expect("complete disjoint RemoteInput key input box focus rules")[0]
+}
+
+pub(crate) fn decide_key_input_box_focus(
+    is_hardware_vm: bool,
+    is_paste_shortcut: bool,
+    is_multi_char_text: bool,
+    is_single_char_text: bool,
+) -> KeyInputBoxFocusAction {
+    decide_key_input_box_focus_with_rules(
+        KEY_INPUT_BOX_FOCUS_RULES,
+        is_hardware_vm,
+        is_paste_shortcut,
+        is_multi_char_text,
+        is_single_char_text,
+    )
+}
+
+#[cfg(test)]
+mod key_input_box_focus_tests {
+    use super::*;
+
+    #[test]
+    fn key_input_box_focus_table_routes_paste_and_quick_text_to_ax_discovery() {
+        assert_eq!(
+            decide_key_input_box_focus(true, true, true, false),
+            KeyInputBoxFocusAction::WindowFocusOnly
+        );
+        assert_eq!(
+            decide_key_input_box_focus(false, true, false, false),
+            KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery
+        );
+        assert_eq!(
+            decide_key_input_box_focus(false, false, true, false),
+            KeyInputBoxFocusAction::EnsureInputBoxWithAxDiscovery
+        );
+        assert_eq!(
+            decide_key_input_box_focus(false, false, false, true),
+            KeyInputBoxFocusAction::EnsureInputBoxFast
+        );
+        assert_eq!(
+            decide_key_input_box_focus(false, false, false, false),
+            KeyInputBoxFocusAction::WindowFocusOnly
+        );
+    }
+
+    #[test]
+    fn key_input_box_focus_changes_behavior_when_table_is_swapped() {
+        let custom_rules = &[
+            KeyInputBoxFocusRule {
+                is_hardware_vm: true,
+                is_paste_shortcut: None,
+                is_multi_char_text: None,
+                is_single_char_text: None,
+                action: KeyInputBoxFocusAction::EnsureInputBoxFast,
+            },
+            KeyInputBoxFocusRule {
+                is_hardware_vm: false,
+                is_paste_shortcut: None,
+                is_multi_char_text: None,
+                is_single_char_text: None,
+                action: KeyInputBoxFocusAction::WindowFocusOnly,
+            },
+        ];
+        assert_eq!(
+            decide_key_input_box_focus_with_rules(custom_rules, true, false, false, false),
+            KeyInputBoxFocusAction::EnsureInputBoxFast
+        );
+        assert_eq!(
+            decide_key_input_box_focus_with_rules(custom_rules, false, true, true, false),
+            KeyInputBoxFocusAction::WindowFocusOnly
+        );
+    }
+}

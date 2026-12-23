@@ -182,6 +182,10 @@ pub fn remember_clicked_input_box(_pid: i32, _window_id: u32, _screen_x: f64, _s
     false
 }
 
+pub fn ensure_editable_input_box_focused(_pid: i32, _window_id: u32, _allow_ax_discovery: bool) -> bool {
+    false
+}
+
 pub fn focus_remembered_input_box(_pid: i32, _window_id: u32) -> bool {
     false
 }

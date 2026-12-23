@@ -17,7 +17,10 @@ pub use windows_gamepad::is_virtual_gamepad_available;
 static REMEMBERED_INPUT_BOX: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
 static LAST_CLICKED_WINDOW_POINT: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
 
-pub use crate::input_policy::{decide_remembered_input_point_choice, RememberedInputPointChoice};
+pub use crate::input_policy::{
+    decide_input_box_focus_action, decide_remembered_input_point_choice,
+    score_editable_candidate_in_window, InputBoxFocusAction, RememberedInputPointChoice,
+};
 
 /// EventSourceUserData tag stamped onto every synthetic CGEvent posted by ZTerm
 /// so the local CGEventTap human-activity monitor never confuses Agent input
@@ -109,6 +112,40 @@ pub(crate) fn store_last_window_click_point(
     }
 }
 
+pub(crate) fn resolve_verified_remembered_input_point(
+    pid: i32,
+    window_id: u32,
+    bounds: Option<(f64, f64, f64, f64)>,
+) -> Option<(f64, f64)> {
+    let valid_pid = pid > 0 && window_id != 0;
+    let (wx, wy, ww, wh) = valid_pid
+        .then_some(bounds)
+        .flatten()
+        .filter(|&(_, _, ww, wh)| ww > 10.0 && wh > 10.0)?;
+    let (nx, ny) = remembered_input_map()
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&(pid, window_id)).copied())?;
+    Some((wx + nx * ww, wy + ny * wh))
+}
+
+pub(crate) fn resolve_last_window_click_point(
+    pid: i32,
+    window_id: u32,
+    bounds: Option<(f64, f64, f64, f64)>,
+) -> Option<(f64, f64)> {
+    let valid_pid = pid > 0 && window_id != 0;
+    let (wx, wy, ww, wh) = valid_pid
+        .then_some(bounds)
+        .flatten()
+        .filter(|&(_, _, ww, wh)| ww > 10.0 && wh > 10.0)?;
+    let (nx, ny) = last_clicked_window_map()
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&(pid, window_id)).copied())?;
+    Some((wx + nx * ww, wy + ny * wh))
+}
+
 pub(crate) fn resolve_remembered_input_point(
     pid: i32,
     window_id: u32,
@@ -185,14 +222,15 @@ mod remembered_input_tests {
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused,
-    ensure_window_capturable, focus_app_window, focus_remembered_input_box, focus_specific_window,
-    frontmost_app_pid, frontmost_focused_window, get_window_bounds, get_window_owner_name,
-    inject_direct_cu_input, is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm,
-    is_window_alive, is_window_already_focused, list_visible_app_windows, main_display_bounds,
-    perform_ax_action, process_path_for_pid, remember_clicked_input_box, resize_app_window,
-    set_window_bounds, set_window_bounds_for_window, set_window_minimized, snapshot_ui_tree,
-    window_at_point, InputCommand, InputExecutor,
+    close_app_window, dom_code_to_macos_keycode, ensure_editable_input_box_focused,
+    ensure_text_input_focused, ensure_window_capturable, focus_app_window,
+    focus_remembered_input_box, focus_specific_window, frontmost_app_pid,
+    frontmost_focused_window, get_window_bounds, get_window_owner_name, inject_direct_cu_input,
+    is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_alive,
+    is_window_already_focused, list_visible_app_windows, main_display_bounds, perform_ax_action,
+    process_path_for_pid, remember_clicked_input_box, resize_app_window, set_window_bounds,
+    set_window_bounds_for_window, set_window_minimized, snapshot_ui_tree, window_at_point,
+    InputCommand, InputExecutor,
 };
 
 #[cfg(not(target_os = "macos"))]
@@ -253,20 +291,21 @@ pub fn is_window_already_focused(_pid: i32, _window_id: u32) -> bool {
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    ensure_text_input_focused, ensure_window_capturable, focus_app_window,
-    focus_remembered_input_box, focus_specific_window, get_window_bounds, is_window_alive,
-    main_display_bounds, remember_clicked_input_box, resize_app_window, set_active_x11_display,
-    set_window_bounds, set_window_bounds_for_window, set_window_minimized, InputCommand,
-    InputExecutor,
+    ensure_editable_input_box_focused, ensure_text_input_focused, ensure_window_capturable,
+    focus_app_window, focus_remembered_input_box, focus_specific_window, get_window_bounds,
+    is_window_alive, main_display_bounds, remember_clicked_input_box, resize_app_window,
+    set_active_x11_display, set_window_bounds, set_window_bounds_for_window, set_window_minimized,
+    InputCommand, InputExecutor,
 };
 
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{
-    close_app_window, ensure_text_input_focused, ensure_window_capturable, focus_app_window,
-    focus_remembered_input_box, focus_specific_window, frontmost_focused_window, get_window_bounds,
-    is_window_alive, is_window_already_focused, is_window_minimized, list_visible_app_windows,
-    main_display_bounds, remember_clicked_input_box, resize_app_window, set_window_bounds,
-    set_window_bounds_for_window, set_window_minimized, InputCommand, InputExecutor,
+    close_app_window, ensure_editable_input_box_focused, ensure_text_input_focused,
+    ensure_window_capturable, focus_app_window, focus_remembered_input_box, focus_specific_window,
+    frontmost_focused_window, get_window_bounds, is_window_alive, is_window_already_focused,
+    is_window_minimized, list_visible_app_windows, main_display_bounds, remember_clicked_input_box,
+    resize_app_window, set_window_bounds, set_window_bounds_for_window, set_window_minimized,
+    InputCommand, InputExecutor,
 };
