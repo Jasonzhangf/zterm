@@ -2701,8 +2701,7 @@
         "resource.cli_shared_config_transaction"
       ],
       "public_interfaces": [
-        "packages/shared/src/node/shared-config.ts",
-        "packages/shared/src/node/daemon-config-projection.ts"
+        "packages/shared/src/node/shared-config.ts"
       ],
       "forbidden_resources": [
         "resource.daemon_process",
@@ -2715,8 +2714,7 @@
       ],
       "required_gates": [
         "src/lib/module-registry-truth.test.ts",
-        "packages/shared/src/node/shared-config.test.ts",
-        "packages/shared/src/node/daemon-config-projection.test.ts"
+        "packages/shared/src/node/shared-config.test.ts"
       ],
       "status": "active",
       "owned_paths": [
