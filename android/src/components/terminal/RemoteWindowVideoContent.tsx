@@ -1,11 +1,15 @@
 // @policy-table
-import { useRef, type CSSProperties, type RefObject, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject, type SyntheticEvent } from 'react';
 import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
 import { foldRemoteWindowVideoRenderSnapshot } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowUnlockRequestPayload } from '../../lib/types';
 import { formatRemoteWindowStageLabel, formatTargetSubtitle } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
+import {
+  REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS,
+  decideRemoteWindowReconnectCopy,
+} from './remote-window-recovery-state';
 import {
   RemoteWindowHostUnlockCard,
   type RemoteWindowHostUnlockState,
@@ -73,6 +77,27 @@ export function RemoteWindowVideoContent({
   onVideoLifecycle,
 }: RemoteWindowVideoContentProps) {
 const canvasHasFrame = hasDecodedFrame ?? videoHasPlayed;
+const hasFrozenScene = Boolean(frozenFrameAvailable);
+const recovering = streamStatus !== 'streaming' || !canvasHasFrame || !streamStarted || !receiverAttached;
+const [graceElapsed, setGraceElapsed] = useState(false);
+useEffect(() => {
+  return (!recovering || (!hasFrozenScene && !silentRetryActive))
+    ? (() => {
+        setGraceElapsed(false);
+        return undefined;
+      })()
+    : (() => {
+        setGraceElapsed(false);
+        const timer = window.setTimeout(() => setGraceElapsed(true), REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS);
+        return () => window.clearTimeout(timer);
+      })();
+}, [hasFrozenScene, recovering, silentRetryActive, target.streamTargetId]);
+const reconnectCopy = decideRemoteWindowReconnectCopy({
+  recovering,
+  hasFrozenScene,
+  silentRetryActive,
+  graceElapsed,
+});
 const renderPipelineRef = useRef<VideoRenderPipelineMemory | null>(null);
 const renderSnapshot = foldRemoteWindowVideoRenderSnapshot(renderPipelineRef.current, {
     streamStarted,
@@ -85,26 +110,56 @@ const renderSnapshot = foldRemoteWindowVideoRenderSnapshot(renderPipelineRef.cur
   });
 renderPipelineRef.current = renderSnapshot.memory;
 const renderVisibility = renderSnapshot.visibility;
+const showImmediateErrorCard = streamStatus === 'error'
+  && (!silentRetryActive || Boolean(hostUnlockPrompt) || Boolean(onTakeoverStream));
+const showFrozenErrorOverlay = showImmediateErrorCard
+  && (reconnectCopy.showManualActions || Boolean(hostUnlockPrompt) || Boolean(onTakeoverStream));
+const showDelayedReconnectPill = hasFrozenScene
+  && recovering
+  && reconnectCopy.showReconnectCopy
+  && !showFrozenErrorOverlay;
 const wallpaper = (
     <div
       data-testid="remote-window-video-wallpaper"
       aria-hidden="true"
       style={{
         ...styles.videoWallpaper,
-        opacity: videoHasPlayed || frozenFrameAvailable ? 0 : 1,
+        opacity: videoHasPlayed || hasFrozenScene ? 0 : 1,
         transition: 'opacity 120ms ease-out',
       }}
     >
       <img data-testid="remote-window-video-wallpaper-logo" src={ztermRemoteWindowLogoUrl} alt="" style={styles.videoWallpaperLogo} />
     </div>
   );
-return ((streamStarted && receiverAttached) || frozenFrameAvailable) ? (() => {
+return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnectCopy.holdFrozenBackground) ? (() => {
     return (
       <>
         {wallpaper}
-        {renderVisibility.showStageStatus ? (
+        {renderVisibility.showStageStatus && !hasFrozenScene && !(silentRetryActive && !graceElapsed) ? (
           <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
             <span>{formatRemoteWindowStageLabel(streamStatus)}</span>
+          </div>
+        ) : null}
+        {showDelayedReconnectPill ? (
+          <div
+            data-testid="remote-window-reconnect-delayed-status"
+            style={{
+              position: 'absolute',
+              top: 14,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 4,
+              padding: '5px 12px',
+              borderRadius: 999,
+              background: 'rgba(15, 23, 42, 0.78)',
+              color: '#e2e8f0',
+              border: '1px solid rgba(148, 163, 184, 0.35)',
+              fontSize: 12,
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+            }}
+          >
+            {reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}
           </div>
         ) : null}
         {renderVisibility.showOverviewCrop ? (
@@ -124,7 +179,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable) ? (() => {
               transition: 'none',
             }}
           />
-        ) : (compositeSource || (frozenFrameAvailable && !renderVisibility.showLiveVideo)) && focusDisplayCanvasRef ? (
+        ) : (compositeSource || (hasFrozenScene && !renderVisibility.showLiveVideo)) && focusDisplayCanvasRef ? (
           <canvas
             ref={focusDisplayCanvasRef}
             data-testid="remote-window-focus-display-canvas"
@@ -143,7 +198,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable) ? (() => {
             }}
           />
         ) : null}
-        {streamStatus === 'error' && !silentRetryActive ? (
+        {(hasFrozenScene ? showFrozenErrorOverlay : (streamStatus === 'error' && !silentRetryActive)) ? (
           <div
             data-testid="remote-window-stream-error"
             {...localRecoveryEvents}
@@ -162,6 +217,13 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable) ? (() => {
             }}
           >
             <span>{streamErrorMessage || reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</span>
+            {hostUnlockPrompt && onSubmitHostUnlock ? (
+              <RemoteWindowHostUnlockCard
+                prompt={hostUnlockPrompt}
+                onSubmit={onSubmitHostUnlock}
+                onClearSaved={onClearSavedHostUnlock}
+              />
+            ) : null}
             {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream}>接管一次</button> : null}
             {onRetryStream ? (
               <button

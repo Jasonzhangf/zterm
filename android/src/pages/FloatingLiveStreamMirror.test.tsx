@@ -216,4 +216,47 @@ describe('FloatingLiveStreamMirror', () => {
 
     unregister();
   });
+
+  it('crops letterboxed atlas thumbnails using paneContentRect and reports exact sourceAspect', () => {
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 640;
+    sourceCanvas.height = 640;
+    sourceCanvas.dataset.paneContentRect = '160,0,320,640';
+    sourceCanvas.dataset.paneSourceAspect = '0.5';
+
+    const unregister = registerFloatingLiveSurface('ws-1::pane-atlas-portrait', {
+      getDrawable: () => sourceCanvas,
+      getSessionContext: () => ({ sessionId: 'sess-p', streamId: 'stream-p', targetId: 'win-p' }),
+    });
+
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+      clearRect: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+
+    const onMeasuredAspect = vi.fn();
+    render(
+      <FloatingLiveStreamMirror
+        paneKey="ws-1::pane-atlas-portrait"
+        mode="window"
+        title="Portrait App"
+        onActiveWorkspace
+        onMeasuredAspect={onMeasuredAspect}
+      />,
+    );
+
+    const mirrorCanvas = screen.getByTestId('floating-live-mirror-canvas') as HTMLCanvasElement;
+    act(() => {
+      const cb = rafQueue.shift();
+      cb?.(16);
+    });
+
+    expect(mirrorCanvas.width).toBe(320);
+    expect(mirrorCanvas.height).toBe(640);
+    expect(onMeasuredAspect).toHaveBeenCalledWith(0.5);
+    expect(drawImage).toHaveBeenCalledWith(sourceCanvas, 160, 0, 320, 640, 0, 0, 320, 640);
+
+    unregister();
+  });
 });

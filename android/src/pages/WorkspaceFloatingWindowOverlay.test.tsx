@@ -263,5 +263,21 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     );
     expect(Math.abs(readRatio().ratio - 0.5)).toBeLessThanOrEqual(0.03);
     expect(screen.getByTestId('ratio-stream')).toBe(liveNode);
+
+    rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-16x9', workspaceId: 'ws-1', paneId: 'pane-16x9', title: 'Tall App', sourceAspect: 0.35 }]}
+        activeKey="ws-1::pane-16x9"
+        mode="window"
+        viewportWidth={900}
+        viewportHeight={900}
+        measuredAspect={0.35}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div data-testid="ratio-stream">LIVE</div>}
+      />,
+    );
+    expect(Math.abs(readRatio().ratio - 0.35)).toBeLessThanOrEqual(0.03);
+    expect(screen.getByTestId('ratio-stream')).toBe(liveNode);
   });
 });

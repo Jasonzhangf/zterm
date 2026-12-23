@@ -1,6 +1,7 @@
 // @policy-table
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import { REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS } from './remote-window-recovery-state';
 
 export interface RemoteWindowNetworkPriorityPromptState {
   streamId: string;
@@ -37,6 +38,15 @@ export function useRemoteWindowRuntimeStatus(options: {
   const [networkPriorityPrompt, setNetworkPriorityPrompt] =
     useState<RemoteWindowNetworkPriorityPromptState | null>(null);
   const [backgroundReconnectMessage, setBackgroundReconnectMessage] = useState<string | null>(null);
+  const reconnectBadgeTimerRef = useRef<number | null>(null);
+  const clearReconnectBadgeTimer = useCallback(() => {
+    ((reconnectBadgeTimerRef.current !== null)
+      ? (() => {
+          window.clearTimeout(reconnectBadgeTimerRef.current);
+          reconnectBadgeTimerRef.current = null;
+        })()
+      : undefined);
+  }, []);
   const [activeNetworkPriority, setActiveNetworkPriority] = useState<'lan' | 'wan'>('wan');
   const activeNetworkPriorityUpdatedAtRef = useRef<number>(0);
   const currentLockedStreamId = state.phase === 'targetLocked' ? state.streamId : null;
@@ -82,17 +92,26 @@ return () => {
 
   useEffect(() => {
     ((hasDecodedFrame && currentLockedStreamStatus === 'streaming') ? (() => {
+      clearReconnectBadgeTimer();
       setBackgroundReconnectMessage(null);
     })() : undefined);
-  }, [currentLockedStreamStatus, hasDecodedFrame]);
+  }, [clearReconnectBadgeTimer, currentLockedStreamStatus, hasDecodedFrame]);
+
+  useEffect(() => () => {
+    clearReconnectBadgeTimer();
+  }, [clearReconnectBadgeTimer]);
 
   const handleBackgroundReconnect = useCallback((deadStreamId: string, message: string) => {
-    setBackgroundReconnectMessage(message || '网络重连中…');
+    clearReconnectBadgeTimer();
+    reconnectBadgeTimerRef.current = window.setTimeout(() => {
+      reconnectBadgeTimerRef.current = null;
+      setBackgroundReconnectMessage(message || '网络重连中…');
+    }, REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS);
     const current = stateRef.current;
     ((current.phase === 'targetLocked' && current.streamId === deadStreamId && current.streamHandoff === null) ? (() => {
       startSelectedTargetRef.current?.(current.target, current.targets, streamRequestEpochRef.current, 'takeover');
     })() : undefined);
-  }, [startSelectedTargetRef, streamRequestEpochRef]);
+  }, [clearReconnectBadgeTimer, startSelectedTargetRef, streamRequestEpochRef]);
 
   const handleChooseNetworkPriority = useCallback((primaryNetwork: 'lan' | 'wan') => {
 const prompt = networkPriorityPrompt;

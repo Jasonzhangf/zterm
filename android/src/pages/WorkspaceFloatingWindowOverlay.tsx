@@ -99,7 +99,7 @@ const FLOATING_MIN_CONTENT_HEIGHT_PX = 96;
 
 function clampAspect(raw: number | null | undefined): number {
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
-    ? Math.min(2.4, Math.max(0.4, raw))
+    ? Math.min(3.0, Math.max(0.3, raw))
     : 16 / 10;
 }
 
