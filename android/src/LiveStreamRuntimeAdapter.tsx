@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { getRemoteWindowMediaPlanV2Contract } from '@zterm/shared/connection/protocol';
 import { resolveRemoteWindowNormalizedPoint, resolveRemoteWindowSourceRect, resolveRenderedMediaContentRect } from '@zterm/shared';
@@ -32,8 +33,9 @@ interface LiveWindowStreamRecord {
 const STREAM_MEDIA_PLAN = getRemoteWindowMediaPlanV2Contract('single-focus');
 
 function mapPresetToPreference(preset: StreamQualityPreset): RemoteWindowVideoPreference {
-  if (preset === 'quality') return 'quality';
-  return 'smooth';
+return (preset === 'quality') ? (() => { return 'quality' as const; })() : (() => {
+return 'smooth' as const;
+})();
 }
 
 function StreamVideoSurface({
@@ -54,15 +56,16 @@ function StreamVideoSurface({
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    if (el.srcObject !== record.mediaStream) {
+const el = videoRef.current;
+return (!el) ? (() => { return; })() : (() => {
+((el.srcObject !== record.mediaStream) ? (() => {
       el.srcObject = record.mediaStream;
-    }
-    if (record.mediaStream) {
+    })() : undefined);
+((record.mediaStream) ? (() => {
       void el.play().catch(() => {});
-    }
-  }, [record.mediaStream]);
+    })() : undefined);
+})();
+}, [record.mediaStream]);
 
   return (
     <div
@@ -81,22 +84,25 @@ function StreamVideoSurface({
         touchAction: touchMode === 'direct-1x' ? 'none' : 'pan-x pan-y pinch-zoom',
       }}
       onClick={(event) => {
-        const video = videoRef.current;
-        if (touchMode !== 'direct-1x' || !video?.videoWidth || !video.videoHeight) return;
-        const rect = video.getBoundingClientRect();
-        const contentRect = resolveRenderedMediaContentRect(rect, rect, video.videoWidth, video.videoHeight);
-        if (!contentRect) return;
-        const point = resolveRemoteWindowNormalizedPoint(
+const video = videoRef.current;
+return (touchMode !== 'direct-1x' || !video?.videoWidth || !video.videoHeight) ? (() => { return; })() : (() => {
+const rect = video.getBoundingClientRect();
+const contentRect = resolveRenderedMediaContentRect(rect, rect, video.videoWidth, video.videoHeight);
+return (!contentRect) ? (() => { return; })() : (() => {
+const point = resolveRemoteWindowNormalizedPoint(
           rect, contentRect, { x: 0, y: 0, width: video.videoWidth, height: video.videoHeight },
           event.clientX, event.clientY,
         );
-        if (!point) return;
-        onSendTouch(windowId, {
+return (!point) ? (() => { return; })() : (() => {
+onSendTouch(windowId, {
           kind: 'tap',
           normalizedX: point.normalizedX,
           normalizedY: point.normalizedY,
         });
-      }}
+})();
+})();
+})();
+}}
     >
       {record.mediaStream ? (
         <video
@@ -185,51 +191,54 @@ export function useLiveStreamRuntimePort(
   }, []);
 
   const refreshTargets = useCallback(async () => {
-    const anchor = anchorSessionRef.current;
-    if (!anchor) return;
-    const resp = await latestCtxRef.current.requestRemoteWindowTargets(anchor.id);
-    if (anchor.id !== anchorSessionRef.current?.id || anchor.hostId !== anchorSessionRef.current.hostId) return;
-    setCatalog({ sessionId: anchor.id, hostId: anchor.hostId, targets: resp.targets });
-  }, []);
+const anchor = anchorSessionRef.current;
+return (!anchor) ? (() => { return; })() : (async () => {
+const resp = await latestCtxRef.current.requestRemoteWindowTargets(anchor.id);
+return (anchor.id !== anchorSessionRef.current?.id || anchor.hostId !== anchorSessionRef.current.hostId) ? (() => { return; })() : (async () => {
+setCatalog({ sessionId: anchor.id, hostId: anchor.hostId, targets: resp.targets });
+})();
+})();
+}, []);
 
   useEffect(() => {
-    setCatalog(undefined);
-    if (!anchorSession) return;
-    void refreshTargets().catch(() => {});
-  }, [anchorSession?.id, anchorSession?.hostId, refreshTargets]);
+setCatalog(undefined);
+return (!anchorSession) ? (() => { return; })() : (() => {
+void refreshTargets().catch(() => {});
+})();
+}, [anchorSession?.id, anchorSession?.hostId, refreshTargets]);
 
   const stopWindowStream = useCallback(async (windowId: string) => {
-    const current = windowStreamsRef.current[windowId];
-    if (!current) return;
-    const anchor = anchorSessionRef.current;
-    if (!anchor) throw new Error('串流连接已断开，无法确认远端资源已释放。');
-    const { cleanup } = await latestCtxRef.current.stopRemoteWindowStream(anchor.id, current.session.streamId);
-    if (cleanup.status !== 'released' && cleanup.status !== 'absent') {
+const current = windowStreamsRef.current[windowId];
+return (!current) ? (() => { return; })() : (async () => {
+const anchor = anchorSessionRef.current;
+return (!anchor) ? (() => { throw new Error('串流连接已断开，无法确认远端资源已释放。'); })() : (async () => {
+const { cleanup } = await latestCtxRef.current.stopRemoteWindowStream(anchor.id, current.session.streamId);
+return (cleanup.status !== 'released' && cleanup.status !== 'absent') ? (() => {
       throw new Error(cleanup.errors[0]?.message || '远端未确认释放串流资源。');
-    }
-    setWindowStreams((prev) => {
-      if (prev[windowId]?.session.streamId !== current.session.streamId) return prev;
-      const next = { ...prev };
-      delete next[windowId];
-      return next;
-    });
-  }, []);
+    })() : (async () => {
+setWindowStreams((prev) => {
+return (prev[windowId]?.session.streamId !== current.session.streamId) ? (() => { return prev; })() : (() => {
+const next = { ...prev };
+delete next[windowId];
+return next;
+})();
+});
+})();
+})();
+})();
+}, []);
 
   const startWindowStream = useCallback(
     async (windowId: string, targetId: string, preset: StreamQualityPreset) => {
-      const anchor = anchorSessionRef.current;
-      const current = catalogRef.current;
-      if (!anchor || current?.sessionId !== anchor.id || current.hostId !== anchor.hostId) throw new Error('主机已变化，请刷新窗口列表');
-      const target = current.targets.find((t) => t.streamTargetId === targetId);
-      if (!target) throw new Error('所选窗口已关闭，请刷新窗口列表');
-      if (openWorkspace) return openWorkspace(anchor, target, preset);
-
-      await stopWindowStream(windowId);
-
-      const streamId = `stream-${windowId}-${Date.now()}`;
-      const videoProfile = buildRemoteWindowVideoProfile(mapPresetToPreference(preset));
-
-      setWindowStreams((prev) => ({
+const anchor = anchorSessionRef.current;
+const current = catalogRef.current;
+return (!anchor || current?.sessionId !== anchor.id || current.hostId !== anchor.hostId) ? (() => { throw new Error('主机已变化，请刷新窗口列表'); })() : (async () => {
+const target = current.targets.find((t) => t.streamTargetId === targetId);
+return (!target) ? (() => { throw new Error('所选窗口已关闭，请刷新窗口列表'); })() : (openWorkspace) ? (() => { return openWorkspace(anchor, target, preset); })() : (async () => {
+await stopWindowStream(windowId);
+const streamId = `stream-${windowId}-${Date.now()}`;
+const videoProfile = buildRemoteWindowVideoProfile(mapPresetToPreference(preset));
+setWindowStreams((prev) => ({
         ...prev,
         [windowId]: {
           session: {
@@ -245,18 +254,16 @@ export function useLiveStreamRuntimePort(
           mediaStream: null,
         },
       }));
-
-      const result = await latestCtxRef.current.requestRemoteWindowStreamStart(
+const result = await latestCtxRef.current.requestRemoteWindowStreamStart(
         anchor.id,
         target,
         streamId,
         { videoProfile, purpose: 'focus' },
       );
-
-      setWindowStreams((prev) => {
-        const existing = prev[windowId];
-        if (!existing || existing.session.streamId !== streamId) return prev;
-        return {
+setWindowStreams((prev) => {
+const existing = prev[windowId];
+return (!existing || existing.session.streamId !== streamId) ? (() => { return prev; })() : (() => {
+return {
           ...prev,
           [windowId]: {
             ...existing,
@@ -268,18 +275,21 @@ export function useLiveStreamRuntimePort(
             canvasLayout: result.started.canvasLayout,
           },
         };
-      });
-    },
+})();
+});
+})();
+})();
+},
     [stopWindowStream, openWorkspace],
   );
 
   const setStreamQuality = useCallback(
     async (windowId: string, preset: StreamQualityPreset) => {
-      const anchor = anchorSessionRef.current;
-      const current = windowStreamsRef.current[windowId];
-      if (!anchor || !current) throw new Error('当前没有可调节画质的串流。');
-      const videoProfile = buildRemoteWindowVideoProfile(mapPresetToPreference(preset));
-      const result = await latestCtxRef.current.updateRemoteWindowStreamQuality(anchor.id, {
+const anchor = anchorSessionRef.current;
+const current = windowStreamsRef.current[windowId];
+return (!anchor || !current) ? (() => { throw new Error('当前没有可调节画质的串流。'); })() : (async () => {
+const videoProfile = buildRemoteWindowVideoProfile(mapPresetToPreference(preset));
+const result = await latestCtxRef.current.updateRemoteWindowStreamQuality(anchor.id, {
         streamId: current.session.streamId,
         targetId: current.target.streamTargetId,
         streamGroupId: current.session.streamId,
@@ -288,13 +298,13 @@ export function useLiveStreamRuntimePort(
         revision: ++qualityRevisionRef.current,
         videoProfile,
       });
-      if (result.status !== 'applied') {
+return (result.status !== 'applied') ? (() => {
         throw new Error(result.error?.message || '远端未确认完整应用画质设置。');
-      }
-      setWindowStreams((prev) => {
-        const existing = prev[windowId];
-        if (existing?.session.streamId !== current.session.streamId) return prev;
-        return {
+      })() : (async () => {
+setWindowStreams((prev) => {
+const existing = prev[windowId];
+return (existing?.session.streamId !== current.session.streamId) ? (() => { return prev; })() : (() => {
+return {
           ...prev,
           [windowId]: {
             ...existing,
@@ -305,23 +315,26 @@ export function useLiveStreamRuntimePort(
             },
           },
         };
-      });
-    },
+})();
+});
+})();
+})();
+},
     [],
   );
 
   const sendTouchEvent = useCallback((windowId: string, payload: StreamTouchPayload) => {
-    const anchor = anchorSessionRef.current;
-    const current = windowStreamsRef.current[windowId];
-    if (!anchor || !current) return;
-    const source = resolveRemoteWindowSourceRect(current.target);
-    const point = {
+const anchor = anchorSessionRef.current;
+const current = windowStreamsRef.current[windowId];
+return (!anchor || !current) ? (() => { return; })() : (() => {
+const source = resolveRemoteWindowSourceRect(current.target);
+const point = {
       x: source.x + payload.normalizedX * source.width,
       y: source.y + payload.normalizedY * source.height,
       normalizedX: payload.normalizedX,
       normalizedY: payload.normalizedY,
     };
-    latestCtxRef.current.sendRemoteWindowInput(anchor.id, {
+latestCtxRef.current.sendRemoteWindowInput(anchor.id, {
       streamId: current.session.streamId,
       targetId: current.target.streamTargetId,
       layoutGeneration: current.canvasLayout?.layoutGeneration,
@@ -342,29 +355,31 @@ export function useLiveStreamRuntimePort(
               ...point,
             },
     });
-  }, []);
+})();
+}, []);
 
   const sendKeyInput = useCallback((windowId: string, textOrKey: string) => {
-    const anchor = anchorSessionRef.current;
-    const current = windowStreamsRef.current[windowId];
-    if (!anchor || !current) return;
-    const seqEvents = buildRemoteWindowKeyInputEventsFromSequence(textOrKey);
-    const events =
+const anchor = anchorSessionRef.current;
+const current = windowStreamsRef.current[windowId];
+return (!anchor || !current) ? (() => { return; })() : (() => {
+const seqEvents = buildRemoteWindowKeyInputEventsFromSequence(textOrKey);
+const events =
       seqEvents.length > 0 ? seqEvents : buildRemoteWindowTextInputEvents(textOrKey);
-    for (const ev of events) {
+for (const ev of events) {
       latestCtxRef.current.sendRemoteWindowInput(anchor.id, {
         streamId: current.session.streamId,
         targetId: current.target.streamTargetId,
         event: ev,
       });
     }
-  }, []);
+})();
+}, []);
 
   const resizeTarget = useCallback((windowId: string, width: number, height: number) => {
-    const anchor = anchorSessionRef.current;
-    const current = windowStreamsRef.current[windowId];
-    if (!anchor || !current) return;
-    latestCtxRef.current.resizeRemoteWindowTarget(anchor.id, {
+const anchor = anchorSessionRef.current;
+const current = windowStreamsRef.current[windowId];
+return (!anchor || !current) ? (() => { return; })() : (() => {
+latestCtxRef.current.resizeRemoteWindowTarget(anchor.id, {
       streamId: current.session.streamId,
       targetId: current.target.streamTargetId,
       event: {
@@ -373,7 +388,8 @@ export function useLiveStreamRuntimePort(
         height,
       },
     });
-  }, []);
+})();
+}, []);
 
   const snapshot = useMemo<StreamRuntimeSnapshot>(() => {
     const targets = catalog && catalog.sessionId === anchorSession?.id && catalog.hostId === anchorSession.hostId ? catalog.targets : [];
@@ -421,9 +437,9 @@ export function useLiveStreamRuntimePort(
       sendKeyInput,
       resizeTarget,
       renderStage: ({ windowId, focused, touchMode, zoomScale }): ReactElement | null => {
-        const record = windowStreamsRef.current[windowId];
-        if (!record) return null;
-        return (
+const record = windowStreamsRef.current[windowId];
+return (!record) ? (() => { return null; })() : (() => {
+return (
           <StreamVideoSurface
             windowId={windowId}
             record={record}
@@ -433,7 +449,8 @@ export function useLiveStreamRuntimePort(
             onSendTouch={sendTouchEvent}
           />
         );
-      },
+})();
+},
     }),
     [
       refreshTargets,

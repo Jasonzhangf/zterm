@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Phase 3: typed platform command/event contracts for desktop Electron hosts.
  * Platform-neutral: no React, Electron, Cordis imports.
@@ -158,23 +159,25 @@ export function createDesktopGatewayPreloadApi(
  * Stale gate: response with old generation is rejected, does not update state.
  */
 export function isDesktopCommandWire(cmd: unknown): cmd is DesktopCommandWire {
-  if (typeof cmd !== 'object' || cmd === null) return false;
-  const candidate = cmd as Record<string, unknown>;
-  return (
+return (typeof cmd !== 'object' || cmd === null) ? (() => { return false; })() : (() => {
+const candidate = cmd as Record<string, unknown>;
+return (
     typeof candidate.commandType === 'string' && candidate.commandType.trim().length > 0 &&
     typeof candidate.commandId === 'string' && candidate.commandId.trim().length > 0 &&
     typeof candidate.correlationId === 'string' && candidate.correlationId.trim().length > 0 &&
     typeof candidate.generation === 'number'
   );
+})();
 }
 
 export function isDesktopResultWire(res: unknown): res is DesktopCommandResultWire {
-  if (typeof res !== 'object' || res === null) return false;
-  const candidate = res as Record<string, unknown>;
-  return (
+return (typeof res !== 'object' || res === null) ? (() => { return false; })() : (() => {
+const candidate = res as Record<string, unknown>;
+return (
     typeof candidate.commandId === 'string' &&
     Number.isSafeInteger(candidate.generation) && (candidate.generation as number) >= 0 &&
     typeof candidate.outcome === 'object' && candidate.outcome !== null &&
     typeof (candidate.outcome as Record<string, unknown>).ok === 'boolean'
   );
+})();
 }

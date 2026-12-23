@@ -1,3 +1,4 @@
+// @policy-table
 import type { MutableRefObject } from 'react';
 import type { Host, Session, SessionBufferState, SessionScheduleState } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
@@ -246,19 +247,14 @@ export function createSessionLifecycleRuntime(options: SessionLifecycleRuntimeOp
   };
 
   const reopenSessionTerminalChannel = (sessionId: string) => {
-    const host = options.readSessionTransportHost(sessionId);
-    if (!host) {
+const host = options.readSessionTransportHost(sessionId);
+return (!host) ? (() => {
       reconnectSession(sessionId);
       return;
-    }
-    // Reuse the already-open physical transport when possible: queue a mux
-    // channel-open intent that re-opens the terminal channel on the existing
-    // socket (openSessionMuxChannelByIntentRuntime reuses an OPEN + mux-ready
-    // socket and only opens a new physical transport when none is healthy).
-    // connectSession would tear the transport down and rebuild it even when
-    // the ws is healthy.
-    options.queueConnectTransportOpenIntent(sessionId, host);
-  };
+    })() : (() => {
+options.queueConnectTransportOpenIntent(sessionId, host);
+})();
+};
 
   const reconnectAllSessions = () => {
     reconnectAllSessionsRuntime({

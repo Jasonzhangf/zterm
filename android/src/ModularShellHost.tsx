@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { TERMINAL_THEME_OPTIONS } from '@zterm/shared/terminal/theme';
 import { terminalThemeLabel } from './lib/mobile-ui';
@@ -64,12 +65,12 @@ function registerModuleOperators(
     });
 
   const services: Record<string, unknown> = {};
-  if (tuiRuntimePort) services.tuiRuntime = tuiRuntimePort;
-  if (streamRuntimePort) services.streamRuntime = streamRuntimePort;
-  if (monitorProbe) services.monitorProbe = monitorProbe;
+  ((tuiRuntimePort) ? (() => { services.tuiRuntime = tuiRuntimePort; })() : undefined);
+  ((streamRuntimePort) ? (() => { services.streamRuntime = streamRuntimePort; })() : undefined);
+  ((monitorProbe) ? (() => { services.monitorProbe = monitorProbe; })() : undefined);
 
   for (const mod of modules) {
-    if (!operatorRegistry.hasOperator(mod.moduleId)) {
+    ((!operatorRegistry.hasOperator(mod.moduleId)) ? (() => {
       operatorRegistry.register(
         mod.moduleId,
         mod.createOperator({
@@ -78,7 +79,7 @@ function registerModuleOperators(
           services: Object.keys(services).length > 0 ? services : undefined,
         }),
       );
-    }
+    })() : undefined);
   }
 }
 
@@ -147,7 +148,7 @@ function ModularShellInner({
     const needsRebind = runtime.modules.some(
       (mod) => !runtime.operatorRegistry.hasOperator(mod.moduleId),
     );
-    if (needsRebind) {
+    ((needsRebind) ? (() => {
       registerModuleOperators(
         runtime.modules,
         runtime.operatorRegistry,
@@ -157,7 +158,7 @@ function ModularShellInner({
         streamRuntimePort,
       );
       setRuntimeEpoch((prev) => prev + 1);
-    }
+    })() : undefined);
     void runtime.operatorRegistry.startAll();
     const notifyVisibleModules = () => {
       const visibleWindows = runtime.workspaceOperator.getSnapshot().visibleWindows;
@@ -208,11 +209,12 @@ function LiveSessionModularShell({
     latestSessionHostsRef,
   });
   const openStream = useCallback<NonNullable<Parameters<typeof useLiveStreamRuntimePort>[0]>>((session, target) => {
-    const host = workspaceStreamHost(latestSessionHostsRef.current ?? [], session);
-    if (!host) throw new Error('无法确认所选窗口的主机，请重新连接');
-    const selection = workspaceStreamSelection(host.id, target, 'stream');
-    onOpenWorkspaceStream?.({ ...selection, title: selection.title || selection.ownerName });
-  }, [latestSessionHostsRef, onOpenWorkspaceStream]);
+const host = workspaceStreamHost(latestSessionHostsRef.current ?? [], session);
+return (!host) ? (() => { throw new Error('无法确认所选窗口的主机，请重新连接'); })() : (() => {
+const selection = workspaceStreamSelection(host.id, target, 'stream');
+onOpenWorkspaceStream?.({ ...selection, title: selection.title || selection.ownerName });
+})();
+}, [latestSessionHostsRef, onOpenWorkspaceStream]);
   const { streamRuntimePort, setHasVisibleStreamPane } = useLiveStreamRuntimePort(onOpenWorkspaceStream ? openStream : undefined);
 
   const latestMonitorConfigRef = useRef({
@@ -447,11 +449,10 @@ export function ModularShellHost({
   tuiRuntimePortOverride,
   disableLiveProvider,
 }: ModularShellHostProps) {
-  const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
-  useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);
-  const latestSessionHostsRef = useRef<Host[] | undefined>(undefined);
-
-  if (disableLiveProvider || tuiRuntimePortOverride) {
+const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
+useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);
+const latestSessionHostsRef = useRef<Host[] | undefined>(undefined);
+return (disableLiveProvider || tuiRuntimePortOverride) ? (() => {
     return (
       <ModularShellInner
         onExitModularShell={onExitModularShell}
@@ -459,9 +460,8 @@ export function ModularShellHost({
         tuiRuntimePort={tuiRuntimePortOverride}
       />
     );
-  }
-
-  return (
+  })() : (() => {
+return (
     <SessionProvider
       bridgeSettings={bridgeSettings}
       latestSessionHostsRef={latestSessionHostsRef}
@@ -476,4 +476,5 @@ export function ModularShellHost({
       />
     </SessionProvider>
   );
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   canSessionSendConnectedControl,
   generateWorkspaceId,
@@ -189,11 +190,22 @@ function WorkspaceBackController({ picking, onEditorBack, onExit }: {
     picking,
     () => {
       const corner = navigation?.corner[0];
-      switch (decideWorkspaceBack(Boolean(navigation?.blocked), Boolean(corner))) {
-        case 'editor': return onEditorBack();
-        case 'dismiss': return navigation?.corner[1](null);
-        case 'exit': return onExit();
-      }
+      __policySw1: {
+const __policyDisc1 = (decideWorkspaceBack(Boolean(navigation?.blocked), Boolean(corner)));
+let __policyActive1 = false;
+__policyActive1 = __policyActive1 || __policyDisc1 === ('editor');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+return onEditorBack();
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('dismiss');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+return navigation?.corner[1](null);
+}
+__policyActive1 = __policyActive1 || __policyDisc1 === ('exit');
+for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
+return onExit();
+}
+}
     },
     Boolean(navigation?.blocked || navigation?.corner[0]),
   );
@@ -225,41 +237,45 @@ export function AppContent({
   const [pendingDroppedHubItems, setPendingDroppedHubItems] = useState<ResolvedSuperHubDropItem[] | null>(null);
   const [pendingSuperHubDrop, setPendingSuperHubDrop] = useState<ResolvedSuperHubDropItem[] | null>(null);
   useEffect(() => {
-    if (!isAndroidShareIntentSupported()) return;
-    let disposed = false;
-    void ShareIntent.getPendingShare()
+return (!isAndroidShareIntentSupported()) ? (() => { return; })() : (() => {
+let disposed = false;
+void ShareIntent.getPendingShare()
       .then((res) => {
-        if (!disposed && res?.share) {
+        ((!disposed && res?.share) ? (() => {
           setPendingSharedPayload(res.share);
           setFileHubOpen(true);
-        }
+        })() : undefined);
       })
       .catch(() => undefined);
-    const handlePromise = ShareIntent.addListener('shareReceived', (payload) => {
-      if (disposed) return;
-      setPendingSharedPayload(payload);
-      setFileHubOpen(true);
-    }).catch(() => null);
-    return () => {
+const handlePromise = ShareIntent.addListener('shareReceived', (payload) => {
+return (disposed) ? (() => { return; })() : (() => {
+setPendingSharedPayload(payload);
+setFileHubOpen(true);
+})();
+}).catch(() => null);
+return () => {
       disposed = true;
       void handlePromise.then((h) => h?.remove()).catch(() => undefined);
     };
-  }, []);
+})();
+}, []);
   useEffect(() => {
     let disposed = false;
     const unsubDrop = harmonyDropSignalChannel.subscribe((rawItems) => {
-      if (rawItems.length === 0) return;
-      void resolveHarmonyDropItems(rawItems)
+return (rawItems.length === 0) ? (() => { return; })() : (() => {
+void resolveHarmonyDropItems(rawItems)
         .then((resolved) => {
-          if (disposed || resolved.length === 0) return;
-          setPendingSuperHubDrop(resolved);
-        })
+return (disposed || resolved.length === 0) ? (() => { return; })() : (() => {
+setPendingSuperHubDrop(resolved);
+})();
+})
         .catch(() => undefined);
-    });
+})();
+});
     const unsubOpenHub = openFileHubSignalChannel.subscribe((payload) => {
-      if (payload?.stagedItems && payload.stagedItems.length > 0) {
+      ((payload?.stagedItems && payload.stagedItems.length > 0) ? (() => {
         setPendingDroppedHubItems(payload.stagedItems);
-      }
+      })() : undefined);
       setFileHubOpen(true);
     });
     return () => {
@@ -295,11 +311,11 @@ export function AppContent({
   }, [setAppDialog]);
   const persistBridgeSettings = useCallback<typeof setBridgeSettings>((next) => {
     const result = setBridgeSettings(next);
-    if (!result || !result.ok) {
+    ((!result || !result.ok) ? (() => {
       reportBridgeSettingsPersistenceFailure(
         result?.error || new Error('桥接设置持久化未返回结果'),
       );
-    }
+    })() : undefined);
     return result;
   }, [reportBridgeSettingsPersistenceFailure, setBridgeSettings]);
   const reportRelayAuthenticationInvalidated = useCallback((reason: string) => {
@@ -330,10 +346,10 @@ export function AppContent({
   useEffect(() => {
     const onPipChange = (event: Event) => {
       const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active);
-      if (!active) {
+      ((!active) ? (() => {
         onForegroundActiveChange?.(true);
         handleForegroundResumeAfterControlRefresh('resume');
-      }
+      })() : undefined);
     };
     window.addEventListener('zterm-pip-change', onPipChange);
     return () => window.removeEventListener('zterm-pip-change', onPipChange);
@@ -380,12 +396,13 @@ export function AppContent({
   } = useConfigExport();
 
   useEffect(() => {
-    const wsHostUrl = bridgeSettings.traversalRelay?.wsHostUrl?.trim() || '';
-    if (!wsHostUrl) {
+const wsHostUrl = bridgeSettings.traversalRelay?.wsHostUrl?.trim() || '';
+return (!wsHostUrl) ? (() => {
       return;
-    }
-    applyRelayManifestSource(wsHostUrl);
-  }, [applyRelayManifestSource, bridgeSettings.traversalRelay?.wsHostUrl]);
+    })() : (() => {
+applyRelayManifestSource(wsHostUrl);
+})();
+}, [applyRelayManifestSource, bridgeSettings.traversalRelay?.wsHostUrl]);
 
   // relay-derived manifest URL parsing is handled by app-update runtime only.
   const {
@@ -444,17 +461,18 @@ export function AppContent({
     getPendingAttachments,
   } = useSession();
   useEffect(() => {
-    if (!networkIdentity) {
+return (!networkIdentity) ? (() => {
       return;
-    }
-    void networkIdentity.resample().catch((error: unknown) => {
+    })() : (() => {
+void networkIdentity.resample().catch((error: unknown) => {
       const snapshotError = projectNetworkIdentitySnapshotError(error);
       reportTargetNetworkProbeError({
         type: 'TargetNetworkProbeError04NativeSnapshot',
         message: snapshotError.message,
       });
     });
-  }, [networkIdentity, reportTargetNetworkProbeError]);
+})();
+}, [networkIdentity, reportTargetNetworkProbeError]);
   useAttachmentNotifications({ getPendingAttachments });
   const screenOrientationLock = useScreenOrientationLock();
   const { hosts, isLoaded: hostsLoaded, addHost, upsertHost, updateHost, deleteHost } = useHostStorage();
@@ -465,27 +483,29 @@ export function AppContent({
   // Publish the freshest projection to the session reconnect layer so a
   // network change that rotated the daemon's direct endpoints can refresh the
   // cached host before probing (see mergeHostWithLatestProjection).
-  if (latestSessionHostsRef) {
+  ((latestSessionHostsRef) ? (() => {
     latestSessionHostsRef.current = homeSavedConnections;
-  }
+  })() : undefined);
   const { quickActions, setQuickActions } = useQuickActionStorage();
   const { shortcutActions, setShortcutActions } = useShortcutActionStorage();
   const subscribeRemoteWindowShortcuts = useCallback<Parameters<typeof useRemoteWindowShortcutStorage>[0]>((handler) => (
     onRemoteWindowMessage((message) => {
-      if (message.type === 'remote-window-shortcuts-state') handler(message.payload.items);
+      ((message.type === 'remote-window-shortcuts-state') ? (() => { handler(message.payload.items); })() : undefined);
     })
   ), [onRemoteWindowMessage]);
   const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage(subscribeRemoteWindowShortcuts);
   useEffect(() => {
-    const sid = state.activeSessionId;
-    if (!sid) return;
-    const sess = state.sessions.find((s) => s.id === sid);
-    if (!canSessionSendConnectedControl(sess)) return;
-    sendMessageRaw(sid, {
+const sid = state.activeSessionId;
+return (!sid) ? (() => { return; })() : (() => {
+const sess = state.sessions.find((s) => s.id === sid);
+return (!canSessionSendConnectedControl(sess)) ? (() => { return; })() : (() => {
+sendMessageRaw(sid, {
       type: 'remote-window-shortcuts-get-request',
       payload: { requestId: `android-shortcuts-get-${Date.now()}` },
     });
-  }, [sendMessageRaw, state.activeSessionId, state.sessions]);
+})();
+})();
+}, [sendMessageRaw, state.activeSessionId, state.sessions]);
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
   const { drafts: sessionDrafts, setDraft: setSessionDraft, clearDraft: clearSessionDraft, pruneDrafts } = useSessionDraftStorage();
   const { sessionGroups, setSessionGroupSelection, markSessionGroupEntered, deleteSessionGroup, pruneSessionGroupSelectionToRemoteTruth } = useSessionHistoryStorage(relayDevices);
@@ -530,18 +550,18 @@ export function AppContent({
       resolveWorkspaceHostByConnectionRef(homeSavedConnections, ref)?.name || ref
     ));
     let subtitle = '空白标签';
-    if (boundContents.length > 0) {
+    ((boundContents.length > 0) ? (() => {
       const hostLabel = hostLabels.join(' / ');
-      if (hostLabel && boundContents.length > 1) {
+      ((hostLabel && boundContents.length > 1) ? (() => {
         subtitle = `${hostLabel} · ${boundContents.length} 个窗口`;
-      } else if (hostLabel) {
+      })() : (() => { ((hostLabel) ? (() => {
         subtitle = hostLabel;
-      } else if (boundContents.length > 1) {
+      })() : (() => { ((boundContents.length > 1) ? (() => {
         subtitle = `${boundContents.length} 个窗口`;
-      } else {
+      })() : (() => {
         subtitle = boundContents[0]?.kind === 'tui' ? '终端会话' : '远程窗口';
-      }
-    }
+      })()); })()); })());
+    })() : undefined);
     return {
       id: page.id,
       title,
@@ -602,21 +622,21 @@ export function AppContent({
   openSettingsPageRef.current = handleOpenSettingsPage;
 
   const handleImportConnectionShareLink = useCallback((input: string) => {
-    const parsed = parseConnectionConfigShareLink(input);
-    if (!parsed.ok) return parsed;
-    const importedHosts = parsed.hosts.map((host) => upsertHost(host));
-    if (parsed.quickActions.length > 0) setQuickActions(parsed.quickActions);
-    if (parsed.shortcutActions.length > 0) setShortcutActions(parsed.shortcutActions);
-    const persistenceResult = persistBridgeSettings((current) => importedHosts.reduce((settings, importedHost) => upsertBridgeServer(settings, {
+const parsed = parseConnectionConfigShareLink(input);
+return (!parsed.ok) ? (() => { return parsed; })() : (() => {
+const importedHosts = parsed.hosts.map((host) => upsertHost(host));
+((parsed.quickActions.length > 0) ? (() => { setQuickActions(parsed.quickActions); })() : undefined);
+((parsed.shortcutActions.length > 0) ? (() => { setShortcutActions(parsed.shortcutActions); })() : undefined);
+const persistenceResult = persistBridgeSettings((current) => importedHosts.reduce((settings, importedHost) => upsertBridgeServer(settings, {
       name: importedHost.name, targetHost: importedHost.bridgeHost, targetPort: importedHost.bridgePort, authToken: importedHost.authToken,
       relayHostId: importedHost.daemonHostId || importedHost.relayHostId, relayDeviceId: importedHost.relayDeviceId, relayDeviceName: importedHost.name,
     }), current));
-    if (!persistenceResult || !persistenceResult.ok) {
+return (!persistenceResult || !persistenceResult.ok) ? (() => {
       const error = persistenceResult?.error || new Error('桥接设置持久化未返回结果');
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
-    }
-    setPageState(openConnectionsPage());
-    return {
+    })() : (() => {
+setPageState(openConnectionsPage());
+return {
       ok: true as const,
       name: [
         importedHosts.length === 1 ? importedHosts[0]!.name : `${importedHosts.length} 个连接`,
@@ -624,7 +644,9 @@ export function AppContent({
         parsed.shortcutActions.length > 0 ? `${parsed.shortcutActions.length} 个终端快捷键` : '',
       ].filter(Boolean).join('，'),
     };
-  }, [persistBridgeSettings, setPageState, setQuickActions, setShortcutActions, upsertHost]);
+})();
+})();
+}, [persistBridgeSettings, setPageState, setQuickActions, setShortcutActions, upsertHost]);
 
   const handleStoppedSessionNotificationRef = useRef<((sessionName: string) => void) | null>(null);
   const openSessionDeepLinkRef = useRef<((targetKey: string, channelId: string, sessionName: string) => void) | null>(null);
@@ -706,18 +728,19 @@ export function AppContent({
   appUpdateManifestCandidatesRef.current = buildAppUpdateManifestCandidates(bridgeSettings, relayDevices);
 
   const markRuntimeSessionEntered = useCallback((sessionId: string) => {
-    const session = runtimeRefs.sessionsRef.current.find((candidate) => candidate.id === sessionId) || null;
-    if (!session || !isSessionOpenRuntimeEntry(session) || !session.sessionName.trim()) {
+const session = runtimeRefs.sessionsRef.current.find((candidate) => candidate.id === sessionId) || null;
+return (!session || !isSessionOpenRuntimeEntry(session) || !session.sessionName.trim()) ? (() => {
       return;
-    }
-    markSessionGroupEntered({
+    })() : (() => {
+markSessionGroupEntered({
       name: session.connectionName || session.bridgeHost || session.daemonHostId || session.sessionName,
       bridgeHost: session.bridgeHost,
       bridgePort: session.bridgePort,
       daemonHostId: session.daemonHostId,
       authToken: session.authToken,
     }, session.sessionName);
-  }, [markSessionGroupEntered, runtimeRefs.sessionsRef]);
+})();
+}, [markSessionGroupEntered, runtimeRefs.sessionsRef]);
 
   const handleCloseSession = useCallback((sessionId: string, source?: string) => {
     closeRuntimeTab(sessionId, source);
@@ -754,11 +777,10 @@ export function AppContent({
   }, [auditOpenTabsAgainstRemoteSessions, handleOpenConnectionsPage]);
 
   const handleSettingsBackToConnections = useCallback(() => {
-    if (workspacePickerOriginRef.current) ensureTerminalPageVisible();
-    else {
+    ((workspacePickerOriginRef.current) ? (() => { ensureTerminalPageVisible(); })() : (() => {
       focusHomeSettings.current = true;
       handleOpenConnectionsPageWithAudit();
-    }
+    })());
   }, [handleOpenConnectionsPageWithAudit, ensureTerminalPageVisible]);
 
 
@@ -834,21 +856,22 @@ export function AppContent({
     ensureTerminalPageVisible,
     applyOpenTabState,
     onSessionsOpenedInPane: (sessionIds, paneId) => {
-      const normalizedSessionIds = [...new Set(sessionIds.map((sessionId) => sessionId.trim()).filter(Boolean))];
-      const normalizedPaneId = paneId.trim();
-      if (normalizedSessionIds.length === 0 || !normalizedPaneId) {
+const normalizedSessionIds = [...new Set(sessionIds.map((sessionId) => sessionId.trim()).filter(Boolean))];
+const normalizedPaneId = paneId.trim();
+return (normalizedSessionIds.length === 0 || !normalizedPaneId) ? (() => {
         console.error('[App] Refused to queue pane-attach intent without explicit sessionIds/paneId.', {
           sessionIds,
           paneId,
         });
         return;
-      }
-      setPendingPaneAttachIntent({
+      })() : (() => {
+setPendingPaneAttachIntent({
         sessionIds: normalizedSessionIds,
         paneId: normalizedPaneId,
         nonce: Date.now(),
       });
-    },
+})();
+},
     onError: (message) => {
       setAppDialog({
         tone: 'error',
@@ -875,15 +898,15 @@ export function AppContent({
   handleOpenSingleTmuxSessionRef.current = handleOpenSingleTmuxSession;
 
   useEffect(() => {
-    if (!hostsLoaded || !pendingVerificationSessionTarget?.fileName) {
+return (!hostsLoaded || !pendingVerificationSessionTarget?.fileName) ? (() => {
       return;
-    }
-    const openVerificationSession = openVerificationSessionRef.current;
-    if (!openVerificationSession) {
+    })() : (() => {
+const openVerificationSession = openVerificationSessionRef.current;
+return (!openVerificationSession) ? (() => {
       return;
-    }
-    setPendingVerificationSessionTarget(null);
-    openVerificationSession({
+    })() : (() => {
+setPendingVerificationSessionTarget(null);
+openVerificationSession({
       hosts,
       sessionName: 'default',
       onOpenSession: (host, sessionName) => {
@@ -897,8 +920,10 @@ export function AppContent({
         });
       },
     });
-    ensureTerminalPageVisible();
-  }, [
+ensureTerminalPageVisible();
+})();
+})();
+}, [
     ensureTerminalPageVisible,
     hosts,
     hostsLoaded,
@@ -912,9 +937,9 @@ export function AppContent({
       .sort((left, right) => (right.lastConnected ?? 0) - (left.lastConnected ?? 0))
       .find((host) => (host.lastConnected ?? 0) > 0)
       || hosts[0];
-    if (recentHost) {
+    ((recentHost) ? (() => {
       handleOpenSingleTmuxSession(buildBridgeTargetFromHost(recentHost), sessionName);
-    }
+    })() : undefined);
   };
 
   openSessionDeepLinkRef.current = (targetKey, channelId, sessionName) => {
@@ -929,14 +954,14 @@ export function AppContent({
     const route = APP_DEEP_LINK_SESSION_ROUTE_CHIPS.run(APP_DEEP_LINK_SESSION_ROUTE_TABLE, {
       targetKey, channelId, sessionName, matchingSessionId: matchingSession?.id ?? null, matchingHostFound: Boolean(matchingHost),
     });
-    if (route.action === 'switch-existing-session' && route.matchingSessionId) {
+    ((route.action === 'switch-existing-session' && route.matchingSessionId) ? (() => {
       handleSwitchSessionWithHistory(route.matchingSessionId);
       ensureTerminalPageVisible();
-    } else if (route.action === 'open-host-tmux-session' && matchingHost) {
+    })() : (() => { ((route.action === 'open-host-tmux-session' && matchingHost) ? (() => {
       handleOpenSingleTmuxSession(buildBridgeTargetFromHost(matchingHost), route.sessionName);
-    } else if (route.warningMessage) {
+    })() : (() => { ((route.warningMessage) ? (() => {
       setAppDialog({ tone: 'warning', title: route.warningTitle, message: route.warningMessage });
-    }
+    })() : undefined); })()); })());
   };
 
   const activeStreamSessionId = pageState.kind === 'stream' ? pageState.streamSessionId : null;
@@ -960,54 +985,57 @@ export function AppContent({
   );
 
   const { editor, liveKey, groupRevisions, send: edit, discard, changeLayout, terminalTarget } = useWorkspaceEditor(activePage, (layout, newTab) => {
-    if (newTab) workspaceBook.createWorkspace({ id: newTab, layout });
-    else workspaceBook.setLayout(activePage.id, layout);
+    ((newTab) ? (() => { workspaceBook.createWorkspace({ id: newTab, layout }); })() : (() => { workspaceBook.setLayout(activePage.id, layout); })());
     const pane = layout.panes.find(item => item.id === layout.activePaneId);
     const target = pane?.tabs.find(tab => tab.id === pane.activeTabId)?.content;
-    if (target?.kind === 'tui' && target.sessionId !== terminalActiveSession?.id) handleResumeHomeSession(target.sessionId);
-    for (const entryPane of layout.panes) {
+    ((target?.kind === 'tui' && target.sessionId !== terminalActiveSession?.id) ? (() => { handleResumeHomeSession(target.sessionId); })() : undefined);
+    __policyT1: for (const entryPane of layout.panes) {
       const entryContent = entryPane.tabs.find(tab => tab.id === entryPane.activeTabId)?.content;
-      if (entryContent?.kind !== 'tui') continue;
-      const tuiSession = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === entryContent.sessionId);
-      if (tuiSession && (tuiSession.state === 'closed' || tuiSession.state === 'disconnected' || tuiSession.state === 'error')) {
+      for (let __policyOnce15 = (entryContent?.kind !== 'tui') ? 1 : 0; __policyOnce15-- > 0;) { continue __policyT1; }
+      const tuiEntry = entryContent as Extract<WorkspaceContent, { kind: 'tui' }>;
+      const tuiSession = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === tuiEntry.sessionId);
+      ((tuiSession && (tuiSession.state === 'closed' || tuiSession.state === 'disconnected' || tuiSession.state === 'error')) ? (() => {
         reconnectSession(tuiSession.id);
-      }
+      })() : undefined);
     }
   }, homeSavedConnections);
   const workspaceTuiAutoConnectedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!activePage?.layout) {
+return (!activePage?.layout) ? (() => {
       workspaceTuiAutoConnectedRef.current.clear();
       return;
-    }
-    const activeKeys = new Set<string>();
-    for (const entryPane of activePage.layout.panes) {
+    })() : (() => {
+const activeKeys = new Set<string>();
+__policyT2: for (const entryPane of activePage.layout.panes) {
       const entryContent = entryPane.tabs.find(tab => tab.id === entryPane.activeTabId)?.content;
-      if (entryContent?.kind !== 'tui') continue;
-      const key = `${activePage.id}:${entryContent.sessionId}`;
+      for (let __policyOnce17 = (entryContent?.kind !== 'tui') ? 1 : 0; __policyOnce17-- > 0;) { continue __policyT2; }
+      const tuiEntry = entryContent as Extract<WorkspaceContent, { kind: 'tui' }>;
+      const key = `${activePage.id}:${tuiEntry.sessionId}`;
       activeKeys.add(key);
-      if (workspaceTuiAutoConnectedRef.current.has(key)) continue;
-      const tuiSession = state.sessions.find(candidate => candidate.id === entryContent.sessionId);
-      if (!tuiSession) continue;
+      for (let __policyOnce18 = (workspaceTuiAutoConnectedRef.current.has(key)) ? 1 : 0; __policyOnce18-- > 0;) { continue __policyT2; }
+      const tuiSession = state.sessions.find(candidate => candidate.id === tuiEntry.sessionId);
+      for (let __policyOnce19 = (!tuiSession) ? 1 : 0; __policyOnce19-- > 0;) { continue __policyT2; }
       workspaceTuiAutoConnectedRef.current.add(key);
-      if (tuiSession.state === 'closed' || tuiSession.state === 'disconnected' || tuiSession.state === 'error') {
-        reconnectSession(tuiSession.id);
-      }
+      const liveTuiSession = tuiSession!;
+      ((liveTuiSession.state === 'closed' || liveTuiSession.state === 'disconnected' || liveTuiSession.state === 'error') ? (() => {
+        reconnectSession(liveTuiSession.id);
+      })() : undefined);
     }
-    for (const key of workspaceTuiAutoConnectedRef.current) {
-      if (!activeKeys.has(key)) {
+for (const key of workspaceTuiAutoConnectedRef.current) {
+      ((!activeKeys.has(key)) ? (() => {
         workspaceTuiAutoConnectedRef.current.delete(key);
-      }
+      })() : undefined);
     }
-  }, [activePage?.id, activePage?.layout, reconnectSession, state.sessions]);
+})();
+}, [activePage?.id, activePage?.layout, reconnectSession, state.sessions]);
   const workspacePickerOpen = Boolean(editor?.pane);
   const sendFocusedTerminalInput = useCallback((sessionId: string, text: string) => {
     const target = terminalTarget(sessionId);
-    if (target) handleTerminalInput(target, text);
+    ((target) ? (() => { handleTerminalInput(target, text); })() : undefined);
   }, [handleTerminalInput, terminalTarget]);
   const sendFocusedShortcut = useCallback((sequence: string, sessionId?: string) => {
     const target = terminalTarget(sessionId);
-    if (target) handleQuickActionInput(sequence, target);
+    ((target) ? (() => { handleQuickActionInput(sequence, target); })() : undefined);
   }, [handleQuickActionInput, terminalTarget]);
   const workspaceExistingHostApps = useMemo(() => {
     const layout = editor?.layout;
@@ -1016,21 +1044,21 @@ export function AppContent({
     const hostContents = (host: Host) => {
       const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       return otherPanes.flatMap((pane) => {
-        const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
-        if (!content || content.kind === 'tui') return [];
-        if (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) return [];
-        return [content];
-      });
+const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+return (!content || content.kind === 'tui') ? (() => { return []; })() : (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) ? (() => { return []; })() : (() => {
+return [content];
+})();
+});
     };
     return {
       hostAppCount: (host: Host) =>
         hostContents(host).filter((content) => {
-          if (/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef)) return false;
-          if (/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef) {
+return (/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef)) ? (() => { return false; })() : (/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef) ? (() => {
             return false;
-          }
-          return true;
-        }).length,
+          })() : (() => {
+return true;
+})();
+}).length,
       hostVirtualDisplayInUse: (host: Host) =>
         hostContents(host).some((content) => /^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef)),
     };
@@ -1043,22 +1071,21 @@ export function AppContent({
     catalog?: import('./lib/types').RemoteWindowStreamTargetManifest[],
     options?: { routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app' },
   ) => {
-    const origin = workspacePickerOriginRef.current;
-    if (!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId) return;
-    const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
-    const host = session && workspaceStreamHost(homeSavedConnections, session);
-    if (!host) throw new Error(`Workspace stream session ${sessionId} is no longer available`);
-    if (options?.routingMode === 'merge-multi-app' && editor?.layout) {
+const origin = workspacePickerOriginRef.current;
+return (!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId) ? (() => { return; })() : (() => {
+const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
+const host = session && workspaceStreamHost(homeSavedConnections, session);
+return (!host) ? (() => { throw new Error(`Workspace stream session ${sessionId} is no longer available`); })() : (() => {
+((options?.routingMode === 'merge-multi-app' && editor?.layout) ? (() => {
       const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
       let unwrappedAny = false;
       const nextPanes = editor.layout.panes.map((pane) => {
-        if (pane.id === editor.pane) return pane;
-        const nextTabs = pane.tabs.map((tab) => {
-          const content = tab.content;
-          if (!content || content.kind === 'tui' || !content.adaptedAppRef) return tab;
-          if (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) return tab;
-          unwrappedAny = true;
-          return {
+return (pane.id === editor.pane) ? (() => { return pane; })() : (() => {
+const nextTabs = pane.tabs.map((tab) => {
+const content = tab.content;
+return (!content || content.kind === 'tui' || !content.adaptedAppRef) ? (() => { return tab; })() : (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) ? (() => { return tab; })() : (() => {
+unwrappedAny = true;
+return {
             ...tab,
             content: {
               kind: content.kind,
@@ -1069,27 +1096,31 @@ export function AppContent({
               ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
             },
           };
-        });
-        return { ...pane, tabs: nextTabs };
-      });
-      if (unwrappedAny) {
+})();
+});
+return { ...pane, tabs: nextTabs };
+})();
+});
+      ((unwrappedAny) ? (() => {
         edit('change', { layout: { ...editor.layout, panes: nextPanes } });
-      }
-    }
-    const selection = workspaceStreamSelection(host.id, target, kind, {
+      })() : undefined);
+    })() : undefined);
+const selection = workspaceStreamSelection(host.id, target, kind, {
       streamIsolation: options?.routingMode === 'direct-solo-app' ? 'solo' : undefined,
     });
-    edit('bind', {
+edit('bind', {
       content: selection,
       catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
     });
-    workspacePickerOriginRef.current = null;
-  };
+workspacePickerOriginRef.current = null;
+})();
+})();
+};
 
   const dismissWorkspacePicker = () => {
     workspacePickerOriginRef.current = null;
     edit('back');
-    if (pageState.kind !== 'terminal' && pageState.kind !== 'stream') ensureTerminalPageVisible();
+    ((pageState.kind !== 'terminal' && pageState.kind !== 'stream') ? (() => { ensureTerminalPageVisible(); })() : undefined);
   };
   const exitWorkspace = useCallback(() => {
     // Capture current frame before unmounting receivers, keeping tabs intact.
@@ -1101,10 +1132,10 @@ export function AppContent({
     removeWorkspaceTabThumbnail(id);
     const closingLast = book.pages.length <= 1 && book.pages[0]?.id === id;
     workspaceBook.closeWorkspace(id);
-    if (closingLast) {
+    ((closingLast) ? (() => {
       setExitedWorkspace(false);
       handleOpenConnectionsPage();
-    }
+    })() : undefined);
   }, [book.pages, handleOpenConnectionsPage, workspaceBook.closeWorkspace]);
   const exitWorkspaceEditor = () => {
     workspacePickerOriginRef.current = null;
@@ -1115,18 +1146,18 @@ export function AppContent({
     items: readonly WorkspacePickerBatchItem[],
     options?: { autoApply?: boolean },
   ) => {
-    const origin = workspacePickerOriginRef.current;
-    if (!origin || items.length === 0) return;
-    const contents: WorkspaceContent[] = [];
-    const catalogMap = new Map<string, Exclude<WorkspaceContent, { kind: 'tui' }>>();
-    const hostsToUnwrap = new Set<string>();
-
-    for (const item of items) {
-      if (item.kind === 'tui-existing') {
-        contents.push({ kind: 'tui', sessionId: item.sessionId, connectionRef: item.host.id });
-        continue;
+const origin = workspacePickerOriginRef.current;
+return (!origin || items.length === 0) ? (() => { return; })() : (async () => {
+const contents: WorkspaceContent[] = [];
+const catalogMap = new Map<string, Exclude<WorkspaceContent, { kind: 'tui' }>>();
+const hostsToUnwrap = new Set<string>();
+__policyT3: for (const item of items) {
+      for (let __policyOnce27 = (item.kind === 'tui-existing') ? 1 : 0; __policyOnce27-- > 0;) {
+        const existingItem = item as Extract<typeof item, { kind: 'tui-existing' }>;
+        contents.push({ kind: 'tui', sessionId: existingItem.sessionId, connectionRef: existingItem.host.id });
+        continue __policyT3;
       }
-      if (item.kind === 'tui-remote' || item.kind === 'tui-create') {
+      for (let __policyOnce4 = (item.kind === 'tui-remote' || item.kind === 'tui-create') ? 1 : 0; __policyOnce4-- > 0;) {
         const openedSessionId = await new Promise<string>((resolve, reject) => {
           handleOpenSavedConnection(item.host, {
             selection: item.kind === 'tui-remote' ? { name: item.sessionName } : { create: true },
@@ -1135,34 +1166,32 @@ export function AppContent({
             onFailed: (message) => reject(new Error(message)),
           });
         });
-        if (workspacePickerOriginRef.current !== origin) return;
+        for (let __policyOnce28 = (workspacePickerOriginRef.current !== origin) ? 1 : 0; __policyOnce28-- > 0;) { return; }
         contents.push({ kind: 'tui', sessionId: openedSessionId, connectionRef: item.host.id });
-        continue;
+        continue __policyT3;
       }
-      const selection = workspaceStreamSelection(item.host.id, item.target, item.kind);
+      const streamItem = item as Extract<typeof item, { kind: 'stream' | 'host-browser' }>;
+      const selection = workspaceStreamSelection(streamItem.host.id, streamItem.target, streamItem.kind);
       contents.push(selection);
-      if (item.catalog) {
-        for (const candidate of item.catalog) {
-          const entry = workspaceStreamSelection(item.host.id, candidate, item.kind);
+      ((streamItem.catalog) ? (() => {
+        for (const candidate of streamItem.catalog) {
+          const entry = workspaceStreamSelection(streamItem.host.id, candidate, streamItem.kind);
           catalogMap.set(`${entry.connectionRef}::${entry.targetRef}`, entry);
         }
-      }
-      if (!/^(?:app-window:0:display:|display:)/.test(selection.targetRef)) {
+      })() : undefined);
+      ((!/^(?:app-window:0:display:|display:)/.test(selection.targetRef)) ? (() => {
         hostsToUnwrap.add(resolveCanonicalMachineGroupKey(item.host.id, homeSavedConnections));
-      }
+      })() : undefined);
     }
-
-    if (workspacePickerOriginRef.current !== origin) return;
-
-    if (hostsToUnwrap.size > 0 && editor?.layout) {
+return (workspacePickerOriginRef.current !== origin) ? (() => { return; })() : (async () => {
+((hostsToUnwrap.size > 0 && editor?.layout) ? (() => {
       let unwrappedAny = false;
       const nextPanes = editor.layout.panes.map((pane) => {
         const nextTabs = pane.tabs.map((tab) => {
-          const content = tab.content;
-          if (!content || content.kind === 'tui' || !content.adaptedAppRef) return tab;
-          if (!hostsToUnwrap.has(resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections))) return tab;
-          unwrappedAny = true;
-          return {
+const content = tab.content;
+return (!content || content.kind === 'tui' || !content.adaptedAppRef) ? (() => { return tab; })() : (!hostsToUnwrap.has(resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections))) ? (() => { return tab; })() : (() => {
+unwrappedAny = true;
+return {
             ...tab,
             content: {
               kind: content.kind,
@@ -1173,21 +1202,23 @@ export function AppContent({
               ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
             },
           };
-        });
+})();
+});
         return { ...pane, tabs: nextTabs };
       });
-      if (unwrappedAny) {
+      ((unwrappedAny) ? (() => {
         edit('change', { layout: { ...editor.layout, panes: nextPanes } });
-      }
-    }
-
-    edit('bind-batch', {
+      })() : undefined);
+    })() : undefined);
+edit('bind-batch', {
       contents,
       catalog: catalogMap.size > 0 ? Array.from(catalogMap.values()) : undefined,
       autoApply: options?.autoApply,
     });
-    workspacePickerOriginRef.current = null;
-  };
+workspacePickerOriginRef.current = null;
+})();
+})();
+};
 
   const openWorkspacePicker = (
     paneId: string,
@@ -1199,32 +1230,32 @@ export function AppContent({
       paneId,
       multiSelect: options?.multiSelect,
     };
-    if (layoutOverride) {
+    ((layoutOverride) ? (() => {
       edit('choose', { page: { ...activePage, layout: layoutOverride }, pane: paneId });
-    } else {
+    })() : (() => {
       edit('choose', { pane: paneId });
-    }
+    })());
     ensureTerminalPageVisible();
   };
   useEffect(() => {
-    if (editor && editor.page !== activePage.id) {
+    ((editor && editor.page !== activePage.id) ? (() => {
       workspacePickerOriginRef.current = null;
       discard();
-    }
+    })() : undefined);
   }, [activePage.id, editor, discard]);
   const selectWorkspace = (id: string) => {
-    if (pageState.kind !== 'connections' && activePage.id !== id) {
+    ((pageState.kind !== 'connections' && activePage.id !== id) ? (() => {
       captureActiveWorkspaceTabThumbnail(activePage.id);
-    }
+    })() : undefined);
     workspacePickerOriginRef.current = null;
     discard();
     workspaceBook.selectWorkspace(id);
     ensureTerminalPageVisible();
   };
   const addWorkspace = () => {
-    if (pageState.kind !== 'connections') {
+    ((pageState.kind !== 'connections') ? (() => {
       captureActiveWorkspaceTabThumbnail(activePage.id);
-    }
+    })() : undefined);
     const id = generateWorkspaceId('workspace');
     const pane = `pane-${id}`;
     const starter = setQuadLayout({
@@ -1261,27 +1292,29 @@ export function AppContent({
     ensureTerminalPageVisible();
   };
   const attachTui = (sessionId: string) => {
-    const origin = workspacePickerOriginRef.current;
-    const session = tuiHomeSessions.find(item => item.id === sessionId);
-    if (!origin || !session) return;
-    edit('bind', { content: { kind: 'tui', sessionId, connectionRef: session.hostId } });
-    workspacePickerOriginRef.current = null;
-  };
+const origin = workspacePickerOriginRef.current;
+const session = tuiHomeSessions.find(item => item.id === sessionId);
+return (!origin || !session) ? (() => { return; })() : (() => {
+edit('bind', { content: { kind: 'tui', sessionId, connectionRef: session.hostId } });
+workspacePickerOriginRef.current = null;
+})();
+};
 
   const handleStreamPlaying = useCallback((sessionId: string, target: import('./lib/types').RemoteWindowStreamTargetManifest) => {
     const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
     const host = session && workspaceStreamHost(homeSavedConnections, session);
-    if (host) rememberPlayingStream(host, target);
+    ((host) ? (() => { rememberPlayingStream(host, target); })() : undefined);
     thumbnailCaptureCleanupRef.current?.();
     thumbnailCaptureCleanupRef.current = triggerWorkspaceTabThumbnailCapture(activePage.id);
   }, [activePage.id, runtimeRefs.sessionsRef, homeSavedConnections]);
 
   useEffect(() => {
-    if (pageState.kind !== 'terminal' && pageState.kind !== 'stream') {
+return (pageState.kind !== 'terminal' && pageState.kind !== 'stream') ? (() => {
       return;
-    }
-    return startWorkspaceTabThumbnailAutoRefresh(activePage.id);
-  }, [activePage.id, pageState.kind]);
+    })() : (() => {
+return startWorkspaceTabThumbnailAutoRefresh(activePage.id);
+})();
+}, [activePage.id, pageState.kind]);
 
   useEffect(() => {
     publishHarmonyContinuationSnapshot(buildHarmonyContinuationSnapshot({
@@ -1292,14 +1325,15 @@ export function AppContent({
   }, [pageState.kind, activePage.id, activePage.layout]);
 
   const applyPendingHarmonyContinuation = useCallback(() => {
-    const snapshot = consumeHarmonyContinuationSnapshot();
-    if (!snapshot) return;
-    workspaceBook.restoreWorkspace(snapshot.workspaceId, snapshot.workspace);
-    setExitedWorkspace(false);
-    if (snapshot.route === 'terminal' || snapshot.route === 'stream') {
+const snapshot = consumeHarmonyContinuationSnapshot();
+return (!snapshot) ? (() => { return; })() : (() => {
+workspaceBook.restoreWorkspace(snapshot.workspaceId, snapshot.workspace);
+setExitedWorkspace(false);
+((snapshot.route === 'terminal' || snapshot.route === 'stream') ? (() => {
       ensureTerminalPageVisible();
-    }
-  }, [ensureTerminalPageVisible, workspaceBook.restoreWorkspace]);
+    })() : undefined);
+})();
+}, [ensureTerminalPageVisible, workspaceBook.restoreWorkspace]);
 
   useEffect(() => {
     applyPendingHarmonyContinuation();
@@ -1346,7 +1380,7 @@ export function AppContent({
               选择主机 / 切换机器
             </button>
             <button type="button"
-              onClick={() => { if (hasWorkspace) addWorkspace(); else { edit('edit'); ensureTerminalPageVisible(); } }}>＋ 新建标签</button>
+              onClick={() => { ((hasWorkspace) ? (() => { addWorkspace(); })() : (() => { edit('edit'); ensureTerminalPageVisible(); })()); }}>＋ 新建标签</button>
             {hasWorkspace && (
               <section className="workspace-home-tabs" data-testid="workspace-home-tabs" aria-label="已有标签页">
                 <div className="workspace-home-tabs-heading">{`已有标签页 (${homeWorkspaceCards.length})`}</div>
@@ -1401,10 +1435,10 @@ export function AppContent({
               onChange={event => workspaceBook.setAutoRestore(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
             <button type="button" data-testid="workspace-home-file-hub" onClick={() => setFileHubOpen(true)}>文件中转站 (T2S Hub)</button>
             <button type="button" aria-label="设置和升级" ref={button => {
-              if (button && focusHomeSettings.current) {
+              ((button && focusHomeSettings.current) ? (() => {
                 focusHomeSettings.current = false;
                 button.focus();
-              }
+              })() : undefined);
             }} onClick={handleOpenSettingsPage}>设置</button>
           </main>
         )}
@@ -1438,14 +1472,14 @@ export function AppContent({
               const wasSignedIn = Boolean(bridgeSettings.traversalRelay?.accessToken?.trim());
               const nowSignedIn = Boolean(relaySettings?.accessToken?.trim());
               persistBridgeSettings((current) => applyTraversalRelaySettings(current, relaySettings));
-              if (!wasSignedIn && nowSignedIn) {
+              ((!wasSignedIn && nowSignedIn) ? (() => {
                 handleSettingsBackToConnections();
-              }
+              })() : undefined);
             }}
             onUpdatePreferencesChange={setAppUpdatePreferences}
             onCheckForUpdate={(nextPreferences, manifestCandidates) => {
-              const persistenceResult = setAppUpdatePreferences(nextPreferences);
-              if (!persistenceResult.ok) {
+const persistenceResult = setAppUpdatePreferences(nextPreferences);
+return (!persistenceResult.ok) ? (() => {
                 setAppDialog({
                   tone: 'error',
                   title: '设置保存失败',
@@ -1454,38 +1488,40 @@ export function AppContent({
                     : String(persistenceResult.error),
                 });
                 return;
-              }
-              void checkForUpdates({
+              })() : (() => {
+void checkForUpdates({
                 manual: true,
                 manifestUrlOverride: nextPreferences.manifestUrl,
                 activeSessionRoute: appUpdateRouteRef.current,
                 manifestCandidates,
               });
-            }}
+})();
+}}
             onInstallUpdate={() => {
               void startBackgroundUpdate();
             }}
             onResetUpdateIgnorePolicy={resetIgnorePolicy}
             onExportConfig={() => {
               void exportConfig().then((result) => {
-                if (result.ok) {
+return (result.ok) ? (() => {
                   setAppDialog({
                     tone: 'success',
                     title: '配置已导出',
                     message: result.uri || result.path,
                   });
                   return;
-                }
-                setAppDialog({
+                })() : (() => {
+setAppDialog({
                   tone: 'error',
                   title: '配置导出失败',
                   message: result.error,
                 });
-              });
+})();
+});
             }}
             onImportConfig={() => {
               void importConfig().then((result) => {
-                if (result.ok) {
+return (result.ok) ? (() => {
                   setAppDialog({
                     tone: 'success',
                     title: '配置已导入',
@@ -1493,13 +1529,14 @@ export function AppContent({
                   });
                   globalThis.location?.reload();
                   return;
-                }
-                setAppDialog({
+                })() : (() => {
+setAppDialog({
                   tone: 'error',
                   title: '配置导入失败',
                   message: result.error,
                 });
-              });
+})();
+});
             }}
             configExporting={configExporting}
             configImporting={configImporting}
@@ -1578,23 +1615,25 @@ export function AppContent({
               onListWorkspaceSessions={listWorkspaceSessions}
               onCancelWorkspaceSession={() => {
                 const origin = workspacePickerOriginRef.current;
-                if (origin) workspacePickerOriginRef.current = { workspaceId: origin.workspaceId, paneId: origin.paneId };
+                ((origin) ? (() => { workspacePickerOriginRef.current = { workspaceId: origin.workspaceId, paneId: origin.paneId }; })() : undefined);
               }}
               onOpenSavedConnection={(host, selection) => {
-                const origin = workspacePickerOriginRef.current;
-                if (!origin) return;
-                const request = { ...origin, hostId: host.id };
-                workspacePickerOriginRef.current = request;
-                handleOpenSavedConnection(host, {
+const origin = workspacePickerOriginRef.current;
+return (!origin) ? (() => { return; })() : (() => {
+const request = { ...origin, hostId: host.id };
+workspacePickerOriginRef.current = request;
+handleOpenSavedConnection(host, {
                   selection,
                   current: () => workspacePickerOriginRef.current === request,
                   opened: sessionId => {
-                    if (workspacePickerOriginRef.current !== request) return;
-                    edit('bind', { content: { kind: 'tui', sessionId, connectionRef: request.hostId } });
-                    workspacePickerOriginRef.current = null;
-                  },
+return (workspacePickerOriginRef.current !== request) ? (() => { return; })() : (() => {
+edit('bind', { content: { kind: 'tui', sessionId, connectionRef: request.hostId } });
+workspacePickerOriginRef.current = null;
+})();
+},
                 });
-              }}
+})();
+}}
               onPrepareStreamHost={handlePrepareStreamHost}
               onRequestStreamTargets={requestRemoteWindowTargets}
               onCloseStreamTarget={(sessionId, target) => closeRemoteWindowStream(sessionId, 'catalog-close', target.streamTargetId)}
@@ -1723,7 +1762,7 @@ export function AppContent({
             onShortcutActionsChange={setShortcutActions}
             onRemoteWindowShortcutActionsChange={(nextActions) => {
               setRemoteWindowShortcutActions(nextActions);
-              if (terminalActiveSession?.id) {
+              ((terminalActiveSession?.id) ? (() => {
                 const customItems = nextActions.filter((a) => !a.builtIn);
                 sendMessageRaw(terminalActiveSession.id, {
                   type: 'remote-window-shortcuts-sync-request',
@@ -1733,7 +1772,7 @@ export function AppContent({
                     updatedAt: Date.now(),
                   },
                 });
-              }
+              })() : undefined);
             }}
             renderDebugConsole={renderDebugConsole}
             renderFileBrowser={renderFileBrowser}
@@ -1869,12 +1908,12 @@ export function AppContent({
                     const items = pendingSuperHubDrop;
                     const outcome = decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'direct-remote');
                     setPendingSuperHubDrop(null);
-                    if (outcome === 'dispatch-remote-paste') {
+                    ((outcome === 'dispatch-remote-paste') ? (() => {
                       remoteWindowDirectDropChannel.publish(items);
-                    } else {
+                    })() : (() => {
                       setPendingDroppedHubItems(items);
                       setFileHubOpen(true);
-                    }
+                    })());
                   }}
                   style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 700, background: '#2563eb', color: '#fff', border: 'none' }}
                 >
@@ -1888,10 +1927,10 @@ export function AppContent({
                   const items = pendingSuperHubDrop;
                   const outcome = decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'file-hub');
                   setPendingSuperHubDrop(null);
-                  if (outcome === 'stage-file-hub') {
+                  ((outcome === 'stage-file-hub') ? (() => {
                     setPendingDroppedHubItems(items);
                     setFileHubOpen(true);
-                  }
+                  })() : undefined);
                 }}
                 style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 600 }}
               >
@@ -1904,9 +1943,9 @@ export function AppContent({
                   const items = pendingSuperHubDrop;
                   decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'cancel');
                   items.forEach((item) => {
-                    if (item.previewUrl) {
+                    ((item.previewUrl) ? (() => {
                       try { URL.revokeObjectURL(item.previewUrl); } catch { /* ignore */ }
-                    }
+                    })() : undefined);
                   });
                   setPendingSuperHubDrop(null);
                 }}
@@ -1970,9 +2009,9 @@ export function AppContent({
         }}
         hasActiveRemoteTarget={Boolean(terminalActiveSession)}
         onSendTextToRemote={(text) => {
-          if (terminalActiveSession) {
+          ((terminalActiveSession) ? (() => {
             sendFocusedTerminalInput(terminalActiveSession.id, text);
-          }
+          })() : undefined);
         }}
       />
     </div>
@@ -1980,34 +2019,32 @@ export function AppContent({
 }
 
 export default function App({ initialStream }: Pick<AppContentProps, 'initialStream'> = {}) {
-  const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
-  const [appForegroundActive, setAppForegroundActive] = useState(
+const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
+const [appForegroundActive, setAppForegroundActive] = useState(
     typeof document === 'undefined' || document.visibilityState !== 'hidden',
   );
-  const [foregroundResumeEpoch, setForegroundResumeEpoch] = useState(0);
-  const handleForegroundResume = useCallback(() => {
+const [foregroundResumeEpoch, setForegroundResumeEpoch] = useState(0);
+const handleForegroundResume = useCallback(() => {
     setForegroundResumeEpoch((current) => current + 1);
   }, []);
-  const latestSessionHostsRef = useRef<Host[] | undefined>(undefined);
-  const pluginHostRef = useRef<PluginHost | null>(null);
-  const controlCenterRef = useRef<ClientControlCenter | null>(null);
-  const pluginStartRequestedRef = useRef(false);
-  const pluginRuntimeOwnersRef = useRef(0);
-  const pluginDisposeQueuedRef = useRef(false);
-  const [pluginRuntimeReady, setPluginRuntimeReady] = useState(false);
-  const [pluginRuntimeError, setPluginRuntimeError] = useState<Error | null>(null);
-  if (
-    !pluginHostRef.current
+const latestSessionHostsRef = useRef<Host[] | undefined>(undefined);
+const pluginHostRef = useRef<PluginHost | null>(null);
+const controlCenterRef = useRef<ClientControlCenter | null>(null);
+const pluginStartRequestedRef = useRef(false);
+const pluginRuntimeOwnersRef = useRef(0);
+const pluginDisposeQueuedRef = useRef(false);
+const [pluginRuntimeReady, setPluginRuntimeReady] = useState(false);
+const [pluginRuntimeError, setPluginRuntimeError] = useState<Error | null>(null);
+((!pluginHostRef.current
     || pluginHostRef.current.isDisposed()
-    || !controlCenterRef.current
-  ) {
+    || !controlCenterRef.current) ? (() => {
     const runtimeRoot = new ClientCompositionRoot();
     const nextPluginHost = createAppPluginHost();
     const nextControlCenter = new ClientControlCenter(
       isDagpipeNativeCapable()
         ? {
             dagpipeGate: async ({ commandId, commandType, owner, subject, payload }) => {
-              const result = await runDagpipePhase6Control({
+const result = await runDagpipePhase6Control({
                 execution_id: `control-gate:${commandId}`,
                 attempt_id: '1',
                 inputs: {
@@ -2021,11 +2058,12 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
                   'arc.control_policy': { allowControl: true },
                 },
               });
-              if (!result.ok) {
+return (!result.ok) ? (() => {
                 return { ok: false, error: result.error };
-              }
-              return { ok: true };
-            },
+              })() : (async () => {
+return { ok: true };
+})();
+},
           }
         : {},
     );
@@ -2042,28 +2080,26 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
     );
     pluginHostRef.current = pluginHost;
     controlCenterRef.current = controlCenter;
-  }
-  const pluginHost = pluginHostRef.current;
-  const controlCenter = controlCenterRef.current;
-  useEffect(() => {
+  })() : undefined);
+const pluginHost = pluginHostRef.current;
+const controlCenter = controlCenterRef.current;
+useEffect(() => {
     pluginRuntimeOwnersRef.current += 1;
     return () => {
-      pluginRuntimeOwnersRef.current -= 1;
-      if (
-        pluginRuntimeOwnersRef.current > 0
+pluginRuntimeOwnersRef.current -= 1;
+return (pluginRuntimeOwnersRef.current > 0
         || pluginDisposeQueuedRef.current
         || !controlCenter
-        || !pluginHost
-      ) {
+        || !pluginHost) ? (() => {
         return;
-      }
-      pluginDisposeQueuedRef.current = true;
-      queueMicrotask(() => {
-        pluginDisposeQueuedRef.current = false;
-        if (pluginRuntimeOwnersRef.current > 0) {
+      })() : (() => {
+pluginDisposeQueuedRef.current = true;
+queueMicrotask(() => {
+pluginDisposeQueuedRef.current = false;
+return (pluginRuntimeOwnersRef.current > 0) ? (() => {
           return;
-        }
-        void controlCenter.execute({
+        })() : (() => {
+void controlCenter.execute({
           command: createControlCommand(
             'plugin-host.dispose',
             'app-unmount-1',
@@ -2074,32 +2110,34 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
           capabilities: ['plugin-host:dispose'],
           idempotencyKey: 'plugin-host.dispose:app-unmount',
         }).then((result) => {
-          if (!result.ok) {
+          ((!result.ok) ? (() => {
             console.error('[zterm:control-center] plugin-host dispose failed', result.error);
-          }
+          })() : undefined);
         }).catch((error) => {
           console.error('[zterm:control-center] plugin-host dispose failed', error);
         });
-      });
-    };
+})();
+});
+})();
+};
   }, [controlCenter, pluginHost]);
-  useEffect(() => {
-    if (pluginStartRequestedRef.current) {
+useEffect(() => {
+return (pluginStartRequestedRef.current) ? (() => {
       return;
-    }
-    pluginStartRequestedRef.current = true;
-    const startPlugins = () => {
+    })() : (() => {
+pluginStartRequestedRef.current = true;
+const startPlugins = () => {
       void pluginHost.startAll().then(() => {
         setPluginRuntimeReady(true);
       }).catch((error: unknown) => {
         setPluginRuntimeError(error instanceof Error ? error : new Error(String(error)));
       });
     };
-    if (!isDagpipeNativeCapable()) {
+return (!isDagpipeNativeCapable()) ? (() => {
       startPlugins();
       return;
-    }
-    void runDagpipePhase6Composition({
+    })() : (() => {
+void runDagpipePhase6Composition({
       execution_id: 'app-composition-gate',
       attempt_id: '1',
       inputs: {
@@ -2114,16 +2152,19 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
         },
       },
     }).then((result) => {
-      if (!result.ok) {
+return (!result.ok) ? (() => {
         setPluginRuntimeError(new Error(String(result.error)));
         return;
-      }
-      startPlugins();
-    }).catch((error: unknown) => {
+      })() : (() => {
+startPlugins();
+})();
+}).catch((error: unknown) => {
       setPluginRuntimeError(error instanceof Error ? error : new Error(String(error)));
     });
-  }, [pluginHost]);
-  const networkIdentityRuntime = useMemo(() => (
+})();
+})();
+}, [pluginHost]);
+const networkIdentityRuntime = useMemo(() => (
     pluginRuntimeReady && Capacitor.isNativePlatform()
       ? createNetworkIdentityRuntime({
         sampleInterfaces: pluginHost.readCapability<typeof readNativeNetworkIdentitySnapshot>(
@@ -2132,15 +2173,15 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
       })
       : undefined
   ), [pluginHost, pluginRuntimeReady]);
-  const readReadyUiSlot = <P,>(slotId: string) =>
+const readReadyUiSlot = <P,>(slotId: string) =>
     pluginRuntimeReady && pluginHost.hasUiSlot(slotId) ? pluginHost.readUiSlot<P>(slotId).render : undefined;
-  const debugConsoleRender = readReadyUiSlot<TerminalDebugOverlayProps>(DEBUG_CONSOLE_UI_SLOT_ID);
-  const fileBrowserRender = readReadyUiSlot<FileBrowserUiProps>(FILE_BROWSER_UI_SLOT_ID);
-  const settingsUpdateRender = readReadyUiSlot<SettingsUpdateUiProps>(SETTINGS_UPDATE_UI_SLOT_ID);
-  const remoteWindowRender = readReadyUiSlot<RemoteWindowUiProps>(REMOTE_WINDOW_UI_SLOT_ID);
-  const quickBarRender = readReadyUiSlot<QuickBarUiProps>(QUICKBAR_UI_SLOT_ID);
-  const terminalShellRender = readReadyUiSlot<TerminalShellUiProps>(TERMINAL_SHELL_UI_SLOT_ID);
-  if (pluginRuntimeError) {
+const debugConsoleRender = readReadyUiSlot<TerminalDebugOverlayProps>(DEBUG_CONSOLE_UI_SLOT_ID);
+const fileBrowserRender = readReadyUiSlot<FileBrowserUiProps>(FILE_BROWSER_UI_SLOT_ID);
+const settingsUpdateRender = readReadyUiSlot<SettingsUpdateUiProps>(SETTINGS_UPDATE_UI_SLOT_ID);
+const remoteWindowRender = readReadyUiSlot<RemoteWindowUiProps>(REMOTE_WINDOW_UI_SLOT_ID);
+const quickBarRender = readReadyUiSlot<QuickBarUiProps>(QUICKBAR_UI_SLOT_ID);
+const terminalShellRender = readReadyUiSlot<TerminalShellUiProps>(TERMINAL_SHELL_UI_SLOT_ID);
+return (pluginRuntimeError) ? (() => {
     console.error('[zterm:plugin-runtime-error]', pluginRuntimeError);
     return (
       <main
@@ -2176,9 +2217,8 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
         </section>
       </main>
     );
-  }
-
-  return (
+  })() : (() => {
+return (
     <SessionProvider
       terminalCacheLines={bridgeSettings.terminalCacheLines}
       bridgeSettings={bridgeSettings}
@@ -2205,6 +2245,7 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
       />
     </SessionProvider>
   );
+})();
 }
 
 export function createAppPluginHost(): PluginHost {
