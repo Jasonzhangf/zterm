@@ -1,15 +1,13 @@
-// @policy-table
-import { createStorageSchemaTable } from '@zterm/shared';
-import React, { Suspense, lazy, useCallback, useState } from 'react';
+import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import type { WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
 import { installHarmonyDropBridge } from './lib/harmony-drop-bridge';
 import { writeTextToClipboard } from './pages/terminal-copy-selection';
 import './index.css';
 
-const LazyModularShellHost = lazy(() => import('./ModularShellHost').then((m) => ({ default: m.ModularShellHost })));
+const LazyModularShellHost = lazy(() =>
+  import('./ModularShellHost').then((m) => ({ default: m.ModularShellHost })),
+);
 
 installInputModalityRuntime();
 installHarmonyDropBridge();
@@ -41,9 +39,9 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 function formatErrorDetail(error: Error, componentStack: string | null, capturedAt: string): string {
   const head = error?.stack || `${error?.name || 'Error'}: ${error?.message || String(error)}`;
   const parts = [`[zterm:react-error] ${capturedAt}`, head];
-  ((componentStack) ? (() => {
+  if (componentStack) {
     parts.push('--- componentStack ---', componentStack);
-  })() : undefined);
+  }
   return parts.join('\n');
 }
 
@@ -57,24 +55,27 @@ class RootErrorBoundary extends React.Component<
     capturedAt: '',
     copied: false,
   };
+
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
+
   componentDidCatch(error: Error, info: { componentStack?: string | null }) {
     // eslint-disable-next-line no-console
     console.error('[zterm:react-error]', error?.message, error?.stack, info?.componentStack);
     this.setState({ error, info: info?.componentStack ?? null, capturedAt: new Date().toISOString() });
   }
+
   handleCopy = async () => {
-return (!this.state.error) ? (() => { return; })() : (async () => {
-const detail = formatErrorDetail(this.state.error!, this.state.info, this.state.capturedAt);
-const copied = await copyTextToClipboard(detail);
-this.setState({ copied });
-})();
-};
+    if (!this.state.error) return;
+    const detail = formatErrorDetail(this.state.error, this.state.info, this.state.capturedAt);
+    const copied = await copyTextToClipboard(detail);
+    this.setState({ copied });
+  };
+
   render() {
-const { error, info, capturedAt, copied } = this.state;
-return (error) ? (() => {
+    const { error, info, capturedAt, copied } = this.state;
+    if (error) {
       const summary = `${error.name || 'Error'}: ${error.message || String(error)}`;
       const detail = formatErrorDetail(error, info, capturedAt);
       return React.createElement(
@@ -130,7 +131,14 @@ return (error) ? (() => {
             {
               type: 'button',
               onClick: this.handleCopy,
-              style: { minHeight: '44px', border: '1px solid #38d47d', borderRadius: '8px', background: 'transparent', color: '#38d47d', fontWeight: 700 },
+              style: {
+                minHeight: '44px',
+                border: '1px solid #38d47d',
+                borderRadius: '8px',
+                background: 'transparent',
+                color: '#38d47d',
+                fontWeight: 700,
+              },
             },
             copied ? '已复制' : '复制错误详情',
           ),
@@ -139,19 +147,25 @@ return (error) ? (() => {
             {
               type: 'button',
               onClick: () => window.location.reload(),
-              style: { minHeight: '44px', border: 0, borderRadius: '8px', background: '#38d47d', color: '#07110b', fontWeight: 700 },
+              style: {
+                minHeight: '44px',
+                border: 0,
+                borderRadius: '8px',
+                background: '#38d47d',
+                color: '#07110b',
+                fontWeight: 700,
+              },
             },
             '重新加载',
           ),
         ),
       );
-    })() : (() => {
-return this.props.children;
-})();
-}
+    }
+    return this.props.children;
+  }
 }
 
-for (let __policyOnce1 = (typeof window !== 'undefined') ? 1 : 0; __policyOnce1-- > 0;) {
+if (typeof window !== 'undefined') {
   window.addEventListener('error', (event) => {
     // eslint-disable-next-line no-console
     console.log('[zterm:window-error]', event.message, event.filename, event.lineno, event.colno, event.error?.stack);
@@ -162,26 +176,32 @@ for (let __policyOnce1 = (typeof window !== 'undefined') ? 1 : 0; __policyOnce1-
   });
 
   // Bridge console.* to Android Logcat via JavaScriptInterface
-  (function() {
-    var _methods: (keyof Console)[] = ['log', 'warn', 'error', 'info', 'debug'];
-    var consoleSlots = console as unknown as Record<string, (...args: unknown[]) => void>;
-    _methods.forEach(function(method) {
-      var orig = consoleSlots[method].bind(console);
-      consoleSlots[method] = function() {
-        var args = Array.prototype.slice.call(arguments);
-        var tag = args.shift() || method;
-        var msg = args.map(function(a) {
-return (a === null) ? (() => { return 'null'; })() : (a === undefined) ? (() => { return 'undefined'; })() : (() => {
-for (let __policyOnce2 = (typeof a === 'object') ? 1 : 0; __policyOnce2-- > 0;) {
-            try { return JSON.stringify(a); } catch(e) { return String(a); }
-          }
-return String(a);
-})();
-}).join(' ');
-        var ztermLog = (window as Window & { ZTermLog?: { log: (tag: string, msg: string) => void } }).ZTermLog;
-        ((ztermLog && ztermLog.log) ? (() => {
+  (function () {
+    const methods: (keyof Console)[] = ['log', 'warn', 'error', 'info', 'debug'];
+    const consoleSlots = console as unknown as Record<string, (...args: unknown[]) => void>;
+    methods.forEach(function (method) {
+      const orig = consoleSlots[method].bind(console);
+      consoleSlots[method] = function () {
+        const args = Array.prototype.slice.call(arguments);
+        const tag = args.shift() || method;
+        const msg = args
+          .map(function (a) {
+            if (a === null) return 'null';
+            if (a === undefined) return 'undefined';
+            if (typeof a === 'object') {
+              try {
+                return JSON.stringify(a);
+              } catch (e) {
+                return String(a);
+              }
+            }
+            return String(a);
+          })
+          .join(' ');
+        const ztermLog = (window as Window & { ZTermLog?: { log: (tag: string, msg: string) => void } }).ZTermLog;
+        if (ztermLog && ztermLog.log) {
           ztermLog.log(tag, msg);
-        })() : undefined);
+        }
         orig.apply(console, Array.prototype.slice.call(arguments));
       };
     });
@@ -191,64 +211,12 @@ return String(a);
   console.log('[zterm:boot]', 'main.tsx loaded', 'window.innerWidth=', window.innerWidth);
 }
 
-const SHELL_MODE_STORAGE_KEY = 'zterm.v1.shell_mode';
-type ShellModeKind = 'legacy' | 'modular';
-
-const SHELL_MODE_STORAGE_TABLE = createStorageSchemaTable({
-  shellMode: {
-    kind: 'enum',
-    key: SHELL_MODE_STORAGE_KEY,
-    fallback: 'legacy' as ShellModeKind,
-    allowed: ['legacy', 'modular'] as const,
-  },
-});
-
-function resolveInitialShellMode(): ShellModeKind {
-  for (let __policyOnce2 = (typeof window !== 'undefined') ? 1 : 0; __policyOnce2-- > 0;) {
-    try {
-      const queryMode = new URLSearchParams(window.location.search).get('shell');
-      for (let __policyOnce4 = (queryMode === 'legacy' || queryMode === 'modular') ? 1 : 0; __policyOnce4-- > 0;) { return queryMode as ShellModeKind; }
-    } catch {
-      // ignore url errors
-    }
-  }
-  return SHELL_MODE_STORAGE_TABLE.shellMode.read();
-}
-
-function ShellModeBootstrap() {
-const [shellMode, setShellMode] = useState<ShellModeKind>(resolveInitialShellMode);
-const [stream, setStream] = useState<WorkspaceStreamSelection>();
-const switchShellMode = useCallback((next: ShellModeKind) => {
-    setShellMode(next);
-    SHELL_MODE_STORAGE_TABLE.shellMode.write(next);
-  }, []);
-return (shellMode === 'modular' && !stream) ? (() => {
-    return (
-      <Suspense fallback={null}>
-        <LazyModularShellHost onOpenWorkspaceStream={setStream} onExitModularShell={() => switchShellMode('legacy')} />
-      </Suspense>
-    );
-  })() : (() => {
-return (
-    <>
-      <App initialStream={stream} />
-      <button
-        type="button"
-        className="zshell-legacy-enter-pill"
-        data-testid="enter-modular-shell-btn"
-        onClick={() => stream ? setStream(undefined) : switchShellMode('modular')}
-      >
-        返回新版壳
-      </button>
-    </>
-  );
-})();
-}
-
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <RootErrorBoundary>
-      <ShellModeBootstrap />
+      <Suspense fallback={null}>
+        <LazyModularShellHost />
+      </Suspense>
     </RootErrorBoundary>
-  </React.StrictMode>
+  </React.StrictMode>,
 );
