@@ -18,7 +18,6 @@ export * from './connection/remote-window-shared-group-probe';
 export * from './connection/protocol';
 export * from './connection/relay-directory';
 export * from './connection/mux-framing';
-export * from './connection/bridge-connection';
 export * from './domain/session-domain';
 export * from './domain/session-route-projection';
 export * from './domain/persistence-settings-projection';
