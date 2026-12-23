@@ -264,24 +264,6 @@ impl VideoQosMemory {
     }
 }
 
-pub fn enabled_qos_operations(memory: VideoQosMemory, now_ms: u64) -> [EnabledVideoQosOp; 3] {
-    PERMISSIONS.each_ref().map(|permission| {
-        let reason = authorize(
-            &PERMISSIONS,
-            |row| cmp::eq(row.op, permission.op),
-            |row| (row.allowed)(&memory, now_ms),
-            permission.denied,
-            |_| Ok(()),
-        )
-        .err();
-        EnabledVideoQosOp {
-            op: permission.op,
-            enabled: cmp::is_none(&reason),
-            reason,
-        }
-    })
-}
-
 pub fn evaluate_sample(
     rows: &[VideoQosTransitionSpecRow],
     memory: VideoQosMemory,
@@ -306,24 +288,4 @@ pub fn evaluate_sample(
         action: row.op,
         reason: row.emit,
     })
-}
-
-pub fn apply_qos_sample(memory: VideoQosMemory, sample: VideoQosSample) -> VideoQosPlan {
-    let evaluation = evaluate_sample(VIDEO_QOS_TRANSITION_SPEC, memory, sample);
-    let ok = evaluation.is_ok();
-    let rejected_reason = evaluation.as_ref().err().cloned().unwrap_or_default();
-    let plan = evaluation.ok();
-    mux::mux2_owned(
-        ok,
-        plan.unwrap_or(VideoQosPlan {
-            next_memory: memory,
-            action: None,
-            reason: rejected_reason.clone(),
-        }),
-        VideoQosPlan {
-            next_memory: memory,
-            action: None,
-            reason: rejected_reason,
-        },
-    )
 }
