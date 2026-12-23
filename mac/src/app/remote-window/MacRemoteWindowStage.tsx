@@ -322,6 +322,7 @@ interface MacRemoteWindowStageProps {
   open: boolean;
   active?: boolean;
   embedded?: boolean;
+  isFloatingWindow?: boolean;
   persistKey?: string;
   preferSharedGroupRestore?: boolean;
   streamSourceKind?: MacRemoteStreamSourceKind;
@@ -419,7 +420,7 @@ return true;
 });
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
 const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
     ?? (preferBrowserTarget
       ? 'browser'
@@ -2427,6 +2428,135 @@ try {
     }
 })();
 }, []);
+const renderQuickBar = (docked: boolean) => (
+        <MacFloatingQuickBar
+          docked={docked}
+          micActive={micSnapshot.active}
+          micPending={micSnapshot.pending}
+          keysEnabled={snapshot.phase === 'streaming' && !inputLockedByMode}
+          clipboardHistory={clipboardHistory}
+          fileTransferOpen={fileTransferOpen}
+          onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
+          onPasteLocalClipboard={() => {
+            const macClip = (window as unknown as { ztermMac?: { clipboard?: { readText?: () => Promise<string> } } }).ztermMac?.clipboard;
+            const read = macClip?.readText ? macClip.readText() : navigator.clipboard?.readText?.();
+            void Promise.resolve(read).then((txt) => {
+              ((txt) ? (() => { sendImeText(txt); })() : undefined);
+            }).catch(() => {});
+          }}
+          onUploadImage={(file) => {
+return (!transport) ? (() => {
+              flashClipboardFeedback('远端控制通道未连接，无法粘贴图片');
+              return;
+            })() : (() => {
+const reader = new FileReader();
+reader.onload = () => {
+const result = typeof reader.result === 'string' ? reader.result : '';
+const base64 = result.includes(',') ? result.split(',')[1] : result;
+return (!base64) ? (() => { return; })() : (() => {
+lastSyncedClipboardSigRef.current = buildClipboardImageSignature(base64);
+suppressRemotePullUntilRef.current = Date.now() + 4000;
+const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
+const sent = transport.sendRawJson({
+                type: 'remote-clipboard-paste',
+                payload: {
+                  ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
+                  ...(targetId ? { targetId } : {}),
+                  imagePngBase64: base64,
+                },
+              });
+((!sent) ? (() => {
+                flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
+              })() : undefined);
+})();
+};
+reader.readAsDataURL(file);
+})();
+}}
+          onSendFileReveal={(file) => {
+return (!transport) ? (() => { return; })() : (() => {
+const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
+const rawPort = hostEndpoint?.bridgePort;
+const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
+              ? `http://${bracketedHost}:${rawPort}`
+              : undefined;
+const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
+void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
+              .then((name) => flashClipboardFeedback(`已发送 ${name} 到远端下载目录并定位`, 3000))
+              .catch(() => {});
+})();
+}}
+          onSendKey={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
+          onSendText={(sequence) => {
+            const hasEnter = sequence.endsWith('\r') || sequence.endsWith('\n');
+            const body = sequence.replace(/[\r\n]+$/, '');
+            ((body) ? (() => {
+              sendImeText(body);
+            })() : undefined);
+            ((hasEnter) ? (() => {
+              window.setTimeout(() => clientRef.current?.sendKeyTap('Enter', { code: 'Enter' }), 40);
+            })() : undefined);
+          }}
+          syncedShortcuts={syncedShortcuts}
+          onSyncShortcuts={(items) => {
+            setSyncedShortcuts(items);
+            transport?.sendRawJson({
+              type: 'remote-window-shortcuts-sync-request',
+              payload: {
+                requestId: `mac-shortcuts-sync-${Date.now()}`,
+                items,
+                updatedAt: Date.now(),
+              },
+            });
+          }}
+          onSyncNow={() => void syncLocalClipboardOnce(true)}
+          onCopyToLocal={(item) => {
+            const macClip = (window as unknown as {
+              ztermMac?: {
+                clipboard?: {
+                  writeText?: (t: string) => Promise<void>;
+                  writeImagePngBase64?: (b: string) => Promise<void>;
+                };
+              };
+            }).ztermMac?.clipboard;
+            lastSyncedClipboardSigRef.current = item.signature;
+            writeMacClipboardItemToLocal(
+              item,
+              macClip,
+              navigator.clipboard?.writeText ? (t) => navigator.clipboard.writeText(t) : undefined,
+            );
+            flashClipboardFeedback('已写入本机剪贴板', 2000);
+          }}
+          onPasteToRemote={(item) => {
+return (!transport) ? (() => {
+              flashClipboardFeedback('远端控制通道未连接，无法粘贴');
+              return;
+            })() : (() => {
+const remotePayload = buildMacRemoteClipboardSetPayload(item);
+return (!remotePayload) ? (() => {
+              flashClipboardFeedback('剪贴板条目为空，未发送粘贴');
+              return;
+            })() : (() => {
+lastSyncedClipboardSigRef.current = item.signature;
+suppressRemotePullUntilRef.current = Date.now() + 4000;
+const sent = transport.sendRawJson({
+              type: 'remote-clipboard-paste',
+              payload: {
+                ...remotePayload,
+                streamId: snapshot.streamId || undefined,
+                targetId: snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId || undefined,
+                pasteShortcut: 'cmd+v',
+              },
+            });
+((!sent) ? (() => {
+              flashClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
+            })() : undefined);
+})();
+})();
+}}
+        />
+);
 return (
     <div
       ref={stageRootRef}
@@ -3288,6 +3418,7 @@ clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
           padding: '4px 8px', fontSize: 12, overflowWrap: 'anywhere' }}>{fullscreenError || snapshot.error}</div>
       )}
       <div className="mac-remote-stage-body" data-layout-contract="four-corners-by-container-width" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+      <div className="mac-remote-stage-column" style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
       <div
         ref={surfaceRef}
         className="mac-remote-stage-surface"
@@ -3297,6 +3428,7 @@ clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
           position: 'relative',
           zIndex: 1,
           flex: 1,
+          minHeight: 0,
           overflow: 'hidden',
           outline: 'none',
           background: 'var(--shell-panelBg)',
@@ -4373,132 +4505,7 @@ clientRef.current?.submitRemoteUnlock({
           );
 })();
 })()}
-        <MacFloatingQuickBar
-          micActive={micSnapshot.active}
-          micPending={micSnapshot.pending}
-          keysEnabled={snapshot.phase === 'streaming' && !inputLockedByMode}
-          clipboardHistory={clipboardHistory}
-          fileTransferOpen={fileTransferOpen}
-          onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
-          onPasteLocalClipboard={() => {
-            const macClip = (window as unknown as { ztermMac?: { clipboard?: { readText?: () => Promise<string> } } }).ztermMac?.clipboard;
-            const read = macClip?.readText ? macClip.readText() : navigator.clipboard?.readText?.();
-            void Promise.resolve(read).then((txt) => {
-              ((txt) ? (() => { sendImeText(txt); })() : undefined);
-            }).catch(() => {});
-          }}
-          onUploadImage={(file) => {
-return (!transport) ? (() => {
-              flashClipboardFeedback('远端控制通道未连接，无法粘贴图片');
-              return;
-            })() : (() => {
-const reader = new FileReader();
-reader.onload = () => {
-const result = typeof reader.result === 'string' ? reader.result : '';
-const base64 = result.includes(',') ? result.split(',')[1] : result;
-return (!base64) ? (() => { return; })() : (() => {
-lastSyncedClipboardSigRef.current = buildClipboardImageSignature(base64);
-suppressRemotePullUntilRef.current = Date.now() + 4000;
-const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
-const sent = transport.sendRawJson({
-                type: 'remote-clipboard-paste',
-                payload: {
-                  ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
-                  ...(targetId ? { targetId } : {}),
-                  imagePngBase64: base64,
-                },
-              });
-((!sent) ? (() => {
-                flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
-              })() : undefined);
-})();
-};
-reader.readAsDataURL(file);
-})();
-}}
-          onSendFileReveal={(file) => {
-return (!transport) ? (() => { return; })() : (() => {
-const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
-const rawPort = hostEndpoint?.bridgePort;
-const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
-const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
-              ? `http://${bracketedHost}:${rawPort}`
-              : undefined;
-const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
-void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
-              .then((name) => flashClipboardFeedback(`已发送 ${name} 到远端下载目录并定位`, 3000))
-              .catch(() => {});
-})();
-}}
-          onSendKey={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
-          onSendText={(sequence) => {
-            const hasEnter = sequence.endsWith('\r') || sequence.endsWith('\n');
-            const body = sequence.replace(/[\r\n]+$/, '');
-            ((body) ? (() => {
-              sendImeText(body);
-            })() : undefined);
-            ((hasEnter) ? (() => {
-              window.setTimeout(() => clientRef.current?.sendKeyTap('Enter', { code: 'Enter' }), 40);
-            })() : undefined);
-          }}
-          syncedShortcuts={syncedShortcuts}
-          onSyncShortcuts={(items) => {
-            setSyncedShortcuts(items);
-            transport?.sendRawJson({
-              type: 'remote-window-shortcuts-sync-request',
-              payload: {
-                requestId: `mac-shortcuts-sync-${Date.now()}`,
-                items,
-                updatedAt: Date.now(),
-              },
-            });
-          }}
-          onSyncNow={() => void syncLocalClipboardOnce(true)}
-          onCopyToLocal={(item) => {
-            const macClip = (window as unknown as {
-              ztermMac?: {
-                clipboard?: {
-                  writeText?: (t: string) => Promise<void>;
-                  writeImagePngBase64?: (b: string) => Promise<void>;
-                };
-              };
-            }).ztermMac?.clipboard;
-            lastSyncedClipboardSigRef.current = item.signature;
-            writeMacClipboardItemToLocal(
-              item,
-              macClip,
-              navigator.clipboard?.writeText ? (t) => navigator.clipboard.writeText(t) : undefined,
-            );
-            flashClipboardFeedback('已写入本机剪贴板', 2000);
-          }}
-          onPasteToRemote={(item) => {
-return (!transport) ? (() => {
-              flashClipboardFeedback('远端控制通道未连接，无法粘贴');
-              return;
-            })() : (() => {
-const remotePayload = buildMacRemoteClipboardSetPayload(item);
-return (!remotePayload) ? (() => {
-              flashClipboardFeedback('剪贴板条目为空，未发送粘贴');
-              return;
-            })() : (() => {
-lastSyncedClipboardSigRef.current = item.signature;
-suppressRemotePullUntilRef.current = Date.now() + 4000;
-const sent = transport.sendRawJson({
-              type: 'remote-clipboard-paste',
-              payload: {
-                ...remotePayload,
-                streamId: snapshot.streamId || undefined,
-                targetId: snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId || undefined,
-                pasteShortcut: 'cmd+v',
-              },
-            });
-((!sent) ? (() => {
-              flashClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
-            })() : undefined);
-})();
-})();
-}}
-        />
+        {!isFloatingWindow ? renderQuickBar(false) : null}
         {/* Top-Right Corner: Stream Config (串流配置) driven by Host streamControl schema */}
         {(() => {
           const matchedActiveGroup = snapshot.activeTarget
@@ -4881,9 +4888,12 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
           );
         })()}
 
+        </div>
         {/* Zero-Sidebar 4-Corner Micro-Capsules: Top-Left (源切), Bottom-Left (链路), Bottom-Right (输入与中转站) */}
         <MacRemoteRightUtilityRail
           cornerLayout
+          dockBottomBar={isFloatingWindow}
+          bottomDockCenter={isFloatingWindow ? renderQuickBar(true) : undefined}
           hideTargetButton={embedded}
           onOpenTransferHub={onOpenTransferHub}
           activeSourceLabel={

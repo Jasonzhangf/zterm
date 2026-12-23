@@ -2004,6 +2004,7 @@ startPointerPaneDrag(e);
               key={runtimeKey ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab) : activeTab.id}
               open
               embedded
+              isFloatingWindow={isFloatingWindow}
               active={isActivePane && !switchingHost}
               persistKey={runtimeKey ? resolveMacTabRemoteStreamScope(runtimeKey, activeTab) : undefined}
               streamSourceKind={resolveMacRemoteStreamSourceKind(activeTab)}

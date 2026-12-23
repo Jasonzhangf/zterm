@@ -50,6 +50,8 @@ export interface MacRailAnchorRect {
 
 export interface MacRemoteRightUtilityRailProps {
   cornerLayout?: boolean;
+  dockBottomBar?: boolean;
+  bottomDockCenter?: ReactNode;
   hideTargetButton?: boolean;
   activeSourceLabel?: string;
   topLeftExtra?: ReactNode;
@@ -498,6 +500,8 @@ return (
 
 export function MacRemoteRightUtilityRail({
   cornerLayout = false,
+  dockBottomBar = false,
+  bottomDockCenter,
   hideTargetButton = false,
   activeSourceLabel,
   topLeftExtra,
@@ -711,60 +715,14 @@ const popovers = (
     />
   );
 return (cornerLayout) ? (() => {
-    return (
-      <aside
-        className="mac-remote-right-rail"
-        data-mac-stage-popover-root="true"
-        data-testid="mac-remote-right-utility-rail"
-        onPointerDown={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-        onWheelCapture={(e) => e.stopPropagation()}
-        style={{
-          position: 'static',
-          width: 0,
-          height: 0,
-          padding: 0,
-          border: 0,
-          overflow: 'visible',
-          background: 'var(--shell-panelSurface)',
-          color: 'var(--shell-panelText)',
-          userSelect: 'none',
-        }}
-      >
-        <div
-          className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
-          data-testid="mac-stream-corner-top-left"
-          data-expand-direction="down"
-          role="group"
-          aria-label="源切"
-        >
-          {onToggleAppsMenu && !hideTargetButton ? (
-            <button
-              type="button"
-              className="mac-secondary-button mac-remote-stage-corner-entry"
-              data-testid="mac-rail-apps-mode"
-              aria-label="目标"
-              aria-expanded={appsMenuOpen}
-              onClick={(e) => dispatchRailAction('apps', e)}
-              title="快速切换远端服务器、显示器或应用窗口"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: 210, ...activeHighlight(sourceProjection.active) }}
-            >
-              <MinimalIcon name="display" size={13} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {sourceProjection.text}
-              </span>
-              <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
-            </button>
-          ) : null}
-          {topLeftExtra}
-        </div>
-
+    const bottomLeftCorner = (
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
           data-testid="mac-stream-corner-bottom-left"
           data-expand-direction="up"
           role="group"
           aria-label="链路"
+          style={dockBottomBar ? { position: 'static', maxWidth: 'none' } : undefined}
         >
           <div className="mac-corner-micro-capsule">
             <button
@@ -800,13 +758,15 @@ return (cornerLayout) ? (() => {
             </button>
           </div>
         </div>
-
+    );
+    const bottomRightCorner = (
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--bottom-right"
           data-testid="mac-stream-corner-bottom-right"
           data-expand-direction="up"
           role="group"
           aria-label="输入与中转站"
+          style={dockBottomBar ? { position: 'static', maxWidth: 'none' } : undefined}
         >
           <div className="mac-corner-micro-capsule">
             {onToggleKeyboardMode ? (
@@ -846,6 +806,95 @@ return (cornerLayout) ? (() => {
             {bottomRightExtra}
           </div>
         </div>
+    );
+    return (
+      <aside
+        className="mac-remote-right-rail"
+        data-mac-stage-popover-root="true"
+        data-testid="mac-remote-right-utility-rail"
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onWheelCapture={(e) => e.stopPropagation()}
+        style={dockBottomBar ? {
+          position: 'static',
+          width: '100%',
+          height: 'auto',
+          flexShrink: 0,
+          padding: 0,
+          border: 0,
+          overflow: 'visible',
+          background: 'var(--shell-panelSurface)',
+          color: 'var(--shell-panelText)',
+          userSelect: 'none',
+        } : {
+          position: 'static',
+          width: 0,
+          height: 0,
+          padding: 0,
+          border: 0,
+          overflow: 'visible',
+          background: 'var(--shell-panelSurface)',
+          color: 'var(--shell-panelText)',
+          userSelect: 'none',
+        }}
+      >
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
+          data-testid="mac-stream-corner-top-left"
+          data-expand-direction="down"
+          role="group"
+          aria-label="源切"
+        >
+          {onToggleAppsMenu && !hideTargetButton ? (
+            <button
+              type="button"
+              className="mac-secondary-button mac-remote-stage-corner-entry"
+              data-testid="mac-rail-apps-mode"
+              aria-label="目标"
+              aria-expanded={appsMenuOpen}
+              onClick={(e) => dispatchRailAction('apps', e)}
+              title="快速切换远端服务器、显示器或应用窗口"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: 210, ...activeHighlight(sourceProjection.active) }}
+            >
+              <MinimalIcon name="display" size={13} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {sourceProjection.text}
+              </span>
+              <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
+            </button>
+          ) : null}
+          {topLeftExtra}
+        </div>
+
+        {dockBottomBar ? (
+          <div
+            className="mac-floating-stage-dock"
+            data-testid="mac-floating-stage-dock"
+            style={{
+              position: 'relative',
+              zIndex: 30,
+              width: '100%',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+              padding: '4px 8px',
+              background: 'var(--shell-panelSurface)',
+              borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
+              boxSizing: 'border-box',
+            }}
+          >
+            {bottomLeftCorner}
+            {bottomDockCenter}
+            {bottomRightCorner}
+          </div>
+        ) : (
+          <>
+            {bottomLeftCorner}
+            {bottomRightCorner}
+          </>
+        )}
 
         {popovers}
       </aside>

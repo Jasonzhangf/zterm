@@ -43,6 +43,7 @@ export interface MacQuickBarShortcut {
 }
 
 interface MacFloatingQuickBarProps {
+  docked?: boolean;
   micActive?: boolean;
   micPending?: boolean;
   keysEnabled?: boolean;
@@ -207,6 +208,7 @@ const btnStyle = {
 };
 
 export function MacFloatingQuickBar({
+  docked = false,
   micActive = false,
   micPending = false,
   keysEnabled = true,
@@ -546,7 +548,7 @@ return (decision.action === 'stop-repeat') ? (() => {
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
-            bottom: 92,
+            bottom: docked ? 'calc(100% + 6px)' : 92,
             left: '50%',
             transform: 'translateX(-50%)',
             width: 360,
@@ -639,7 +641,7 @@ return (decision.action === 'stop-repeat') ? (() => {
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
-            bottom: 92,
+            bottom: docked ? 'calc(100% + 6px)' : 92,
             left: '50%',
             transform: 'translateX(-50%)',
             width: 460,
@@ -733,7 +735,25 @@ return (decision.action === 'stop-repeat') ? (() => {
         onWheelCapture={(e) => e.stopPropagation()}
         onKeyDownCapture={(e) => e.stopPropagation()}
         onKeyUpCapture={(e) => e.stopPropagation()}
-        style={{
+        style={docked ? {
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 5,
+          padding: collapsed ? '2px 8px' : '5px 6px',
+          background: 'var(--shell-panelSurface)',
+          color: 'var(--shell-panelText)',
+          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+          borderRadius: collapsed ? 999 : 10,
+          zIndex: 30,
+          boxShadow: 'none',
+          width: collapsed ? 'auto' : '100%',
+          maxWidth: '100%',
+          flex: collapsed ? '0 0 auto' : '1 0 100%',
+          order: collapsed ? 0 : 3,
+          boxSizing: 'border-box',
+          userSelect: 'none',
+        } : {
           position: 'absolute',
           bottom: 10,
           left: '50%',
@@ -759,17 +779,17 @@ return (decision.action === 'stop-repeat') ? (() => {
             data-testid="mac-quickbar-toggle"
             aria-label="展开快捷键"
             aria-expanded="false"
-            onPointerDown={handleDragPointerDown}
-            onPointerMove={handleDragPointerMove}
-            onPointerUp={handleDragPointerUp}
+            onPointerDown={docked ? undefined : handleDragPointerDown}
+            onPointerMove={docked ? undefined : handleDragPointerMove}
+            onPointerUp={docked ? undefined : handleDragPointerUp}
             onClick={() => {
-              ((!suppressClickRef.current) ? (() => { setCollapsedState(false); })() : undefined);
+              ((docked || !suppressClickRef.current) ? (() => { setCollapsedState(false); })() : undefined);
             }}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              cursor: 'grab',
+              cursor: docked ? 'pointer' : 'grab',
               fontSize: 11,
               fontWeight: 600,
               background: 'transparent',
@@ -778,9 +798,9 @@ return (decision.action === 'stop-repeat') ? (() => {
               padding: '2px 4px',
               whiteSpace: 'nowrap',
             }}
-            title="拖拽移动位置，点击展开快捷键"
+            title={docked ? '点击展开快捷键' : '拖拽移动位置，点击展开快捷键'}
           >
-            <span data-testid="mac-quickbar-drag-handle" style={{ opacity: 0.65 }}>⠿</span>
+            {!docked ? <span data-testid="mac-quickbar-drag-handle" style={{ opacity: 0.65 }}>⠿</span> : null}
             <MinimalIcon name="keyboard" size={13} />
             <span>快捷键</span>
           </button>
@@ -798,16 +818,18 @@ return (decision.action === 'stop-repeat') ? (() => {
                   borderRight: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
                 }}
               >
-                <span
-                  data-testid="mac-quickbar-drag-handle"
-                  onPointerDown={handleDragPointerDown}
-                  onPointerMove={handleDragPointerMove}
-                  onPointerUp={handleDragPointerUp}
-                  title="拖拽移动快捷栏"
-                  style={{ cursor: 'grab', padding: '2px 4px', opacity: 0.7, fontSize: 12 }}
-                >
-                  ⠿
-                </span>
+                {!docked ? (
+                  <span
+                    data-testid="mac-quickbar-drag-handle"
+                    onPointerDown={handleDragPointerDown}
+                    onPointerMove={handleDragPointerMove}
+                    onPointerUp={handleDragPointerUp}
+                    title="拖拽移动快捷栏"
+                    style={{ cursor: 'grab', padding: '2px 4px', opacity: 0.7, fontSize: 12 }}
+                  >
+                    ⠿
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   className="mac-secondary-button"
