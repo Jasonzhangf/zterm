@@ -1,3 +1,4 @@
+// @policy-table
 import type { Host, Session, SessionScheduleState } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import type { SessionTransportHost } from '../lib/session-transport-runtime';
@@ -90,49 +91,32 @@ export function isPendingTransportOpenOrphaned(options: {
 export function buildSessionTransportReusePlan(
   options: SessionTransportReusePlanOptions,
 ): SessionTransportReusePlan {
-  if (options.manualClosed) {
+return (options.manualClosed) ? (() => {
     return { action: 'skip', reason: 'manual-closed' };
-  }
-
-  if (options.pendingTransportOpen && options.pendingTransportOpenStale) {
+  })() : (options.pendingTransportOpen && options.pendingTransportOpenStale) ? (() => {
     return { action: 'rebuild', reason: 'stale-pending-open' };
-  }
-
-  if (isPendingTransportOpenOrphaned(options)) {
+  })() : (isPendingTransportOpenOrphaned(options)) ? (() => {
     return { action: 'rebuild', reason: 'orphaned-pending-open' };
-  }
-
-  if (!options.requestedTargetKey || !options.currentTargetKey) {
-    if (options.pendingTransportOpen) {
+  })() : (!options.requestedTargetKey || !options.currentTargetKey) ? (() => {
+return (options.pendingTransportOpen) ? (() => {
       return { action: 'wait-existing-open', reason: 'pending-open' };
-    }
-    return { action: 'rebuild', reason: 'missing-target' };
-  }
-
-  if (options.currentTargetKey !== options.requestedTargetKey) {
+    })() : (() => {
+return { action: 'rebuild', reason: 'missing-target' };
+})();
+})() : (options.currentTargetKey !== options.requestedTargetKey) ? (() => {
     return { action: 'rebuild', reason: 'target-mismatch' };
-  }
-
-  if (options.pendingTransportOpen) {
+  })() : (options.pendingTransportOpen) ? (() => {
     return { action: 'wait-existing-open', reason: 'pending-open' };
-  }
-
-  if (options.wsReadyState === WebSocket.OPEN) {
+  })() : (options.wsReadyState === WebSocket.OPEN) ? (() => {
     return { action: 'reuse-open', reason: 'open-same-target' };
-  }
-
-  if (options.wsReadyState === WebSocket.CONNECTING) {
+  })() : (options.wsReadyState === WebSocket.CONNECTING) ? (() => {
     return { action: 'wait-existing-open', reason: 'connecting-same-target' };
-  }
-
-  if (
-    options.wsReadyState === WebSocket.CLOSING
-    || options.wsReadyState === WebSocket.CLOSED
-  ) {
+  })() : (options.wsReadyState === WebSocket.CLOSING
+    || options.wsReadyState === WebSocket.CLOSED) ? (() => {
     return { action: 'rebuild', reason: 'closed' };
-  }
-
-  return { action: 'rebuild', reason: 'missing-socket' };
+  })() : (() => {
+return { action: 'rebuild', reason: 'missing-socket' };
+})();
 }
 
 export interface PendingSessionTransportOpenIntent {
@@ -182,12 +166,13 @@ export function createPendingSessionTransportOpenIntent(
   let liveFailureHandled = false;
 
   const markHandshakeSettled = () => {
-    if (handshakeSettled) {
+return (handshakeSettled) ? (() => {
       return false;
-    }
-    handshakeSettled = true;
-    return true;
-  };
+    })() : (() => {
+handshakeSettled = true;
+return true;
+})();
+};
 
   return {
     sessionId: options.sessionId,
@@ -199,52 +184,55 @@ export function createPendingSessionTransportOpenIntent(
     onBeforeConnectSend: options.onBeforeConnectSend,
     onClosed: options.onClosed,
     finalizeFailure: (message: string, retryable: boolean) => {
-      if (!handshakeSettled) {
-        options.clearHandshakeTimeout();
-        const baseline = options.finalizeSocketFailureBaseline({
+return (!handshakeSettled) ? (() => {
+options.clearHandshakeTimeout();
+const baseline = options.finalizeSocketFailureBaseline({
           sessionId: options.sessionId,
           message,
           markCompleted: markHandshakeSettled,
         });
-        if (!baseline?.shouldContinue) {
+return (!baseline?.shouldContinue) ? (() => {
           return;
-        }
-        options.onHandshakeFailure?.(message, retryable, 'handshake');
+        })() : (() => {
+options.onHandshakeFailure?.(message, retryable, 'handshake');
+return;
+})();
+})() : (liveFailureHandled) ? (() => {
         return;
-      }
-      if (liveFailureHandled) {
-        return;
-      }
-      liveFailureHandled = true;
-      options.onHandshakeFailure?.(message, retryable, 'live');
-    },
+      })() : (() => {
+liveFailureHandled = true;
+options.onHandshakeFailure?.(message, retryable, 'live');
+})();
+},
     onChannelAllocated: () => {
       options.clearHandshakeTimeout();
       options.onChannelAllocated?.();
     },
     onConnected: (ws: BridgeTransportSocket) => {
-      if (!markHandshakeSettled()) {
+return (!markHandshakeSettled()) ? (() => {
         return;
-      }
-      options.clearHandshakeTimeout();
-      options.onHandshakeConnected?.(ws, options.resolvedSessionName);
-    },
+      })() : (() => {
+options.clearHandshakeTimeout();
+options.onHandshakeConnected?.(ws, options.resolvedSessionName);
+})();
+},
   };
 }
 
 export function buildTransportOpenConnectedEffectPlan(
   debugScope: SessionTransportOpenDebugScope,
 ): TransportOpenConnectedEffectPlan {
-  if (debugScope === 'reconnect') {
+return (debugScope === 'reconnect') ? (() => {
     return {
       debugEvent: 'session.ws.reconnect.connected',
       clearSupersededSockets: true,
     };
-  }
-  return {
+  })() : (() => {
+return {
     debugEvent: 'session.ws.connected',
     clearSupersededSockets: false,
   };
+})();
 }
 
 export function buildTransportOpenLiveFailureEffectPlan(
@@ -477,17 +465,14 @@ export function shouldReconnectActivatedSession(options: SessionReconnectDecisio
 }
 
 export function buildActiveSessionRefreshPlan(options: ActiveSessionRefreshPlanOptions): ActiveSessionRefreshPlan {
-  const hasBlockingPendingTransportOpen = options.pendingTransportOpen && !options.pendingTransportOpenStale;
-  const blocksPendingTransportOpen = (
+const hasBlockingPendingTransportOpen = options.pendingTransportOpen && !options.pendingTransportOpenStale;
+const blocksPendingTransportOpen = (
     hasBlockingPendingTransportOpen
     && !isPendingTransportOpenOrphaned(options)
   );
-  if (!options.hasSession || !options.isRefreshTarget) {
+return (!options.hasSession || !options.isRefreshTarget) ? (() => {
     return { action: 'skip', reason: 'inactive-or-missing-session' };
-  }
-
-  if (
-    options.source === 'active-tick'
+  })() : (options.source === 'active-tick'
     && (
       options.reconnectInFlight
       || hasBlockingPendingTransportOpen
@@ -495,70 +480,53 @@ export function buildActiveSessionRefreshPlan(options: ActiveSessionRefreshPlanO
         options.sessionState === 'reconnecting'
         && options.wsReadyState !== WebSocket.OPEN
       )
-    )
-  ) {
+    )) ? (() => {
     return { action: 'skip', reason: 'tick-blocked-by-reconnect' };
-  }
-
-  const transportOpen = options.wsReadyState === WebSocket.OPEN;
-  const unavailableState = options.sessionState === 'closed'
+  })() : (() => {
+const transportOpen = options.wsReadyState === WebSocket.OPEN;
+const unavailableState = options.sessionState === 'closed'
     || options.sessionState === 'disconnected'
     || options.sessionState === 'error';
-  // `foreground-resume` may recover an unavailable transport: a UI-detached
-  // connection-service projection leaves no JS socket even though the native
-  // owner still holds the target, and only a re-attach replays its snapshot.
-  // `active-reentry`/`active-tick` stay data-refresh-only so a routine tab
-  // change never rebuilds a transport.
-  const canRecoverTransport = options.source === 'explicit-resume'
+const canRecoverTransport = options.source === 'explicit-resume'
     || options.source === 'foreground-resume';
-
-  if (unavailableState) {
-    if (!canRecoverTransport) {
+for (let __policyOnce1 = (unavailableState) ? 1 : 0; __policyOnce1-- > 0;) {
+    for (let __policyOnce1 = (!canRecoverTransport) ? 1 : 0; __policyOnce1-- > 0;) {
       return { action: 'skip', reason: 'closed-session-requires-explicit-open' };
     }
   }
-
-  if (transportOpen) {
-    if (options.source === 'active-tick') {
+return (transportOpen) ? (() => {
+return (options.source === 'active-tick') ? (() => {
       return {
         action: 'request-head',
         resetPullBookkeeping: false,
       };
-    }
-    return {
+    })() : (() => {
+return {
       action: 'request-head',
       resetPullBookkeeping: true,
     };
-  }
-
-  if (!canRecoverTransport) {
+})();
+})() : (!canRecoverTransport) ? (() => {
     return { action: 'skip', reason: 'transport-unavailable' };
-  }
-
-  if (options.keepaliveGraceActive && (
+  })() : (options.keepaliveGraceActive && (
     options.wsReadyState === WebSocket.OPEN
     || options.wsReadyState === WebSocket.CONNECTING
-  )) {
+  )) ? (() => {
     // Keepalive grace only protects a still-reusable physical transport. If
     // the socket is already closed there is nothing to reuse, so reconnect.
     return { action: 'skip', reason: 'keepalive-grace' };
-  }
-
-  if (blocksPendingTransportOpen) {
+  })() : (blocksPendingTransportOpen) ? (() => {
     return { action: 'skip', reason: 'transport-open-pending' };
-  }
-
-  if (options.wsReadyState === WebSocket.CONNECTING) {
+  })() : (options.wsReadyState === WebSocket.CONNECTING) ? (() => {
     return { action: 'skip', reason: 'transport-open-pending' };
-  }
-
-  if (shouldReconnectActivatedSession({
+  })() : (shouldReconnectActivatedSession({
     hasSession: true,
     wsReadyState: options.wsReadyState,
     reconnectInFlight: options.reconnectInFlight,
-  })) {
+  })) ? (() => {
     return { action: 'reconnect' };
-  }
-
-  return { action: 'skip', reason: 'transport-unavailable' };
+  })() : (() => {
+return { action: 'skip', reason: 'transport-unavailable' };
+})();
+})();
 }

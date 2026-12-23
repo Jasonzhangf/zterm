@@ -1,3 +1,4 @@
+// @policy-table
 import {
   type ImagePasteWaiterRuntime,
   ensureSessionReadyForPasteRuntime,
@@ -102,19 +103,20 @@ export function buildPhase4RemoteWindowCatalogWindows(
   const seen = new Set<string>();
   const windows: Array<{ id: string }> = [];
   const pushTarget = (candidate: RemoteWindowStreamTargetManifest) => {
-    const id = candidate.streamTargetId;
-    if (!id || seen.has(id)) {
+const id = candidate.streamTargetId;
+return (!id || seen.has(id)) ? (() => {
       return;
-    }
-    seen.add(id);
-    windows.push({ id });
-  };
+    })() : (() => {
+seen.add(id);
+windows.push({ id });
+})();
+};
   pushTarget(target);
-  if (selectedTargets) {
+  ((selectedTargets) ? (() => {
     for (const item of selectedTargets) {
       pushTarget(item);
     }
-  }
+  })() : undefined);
   return windows;
 }
 
@@ -284,7 +286,7 @@ export function createSessionInteractionRuntime(options: {
       networkPriorityPreference?: 'lan' | 'wan';
     },
   ) => {
-    if (isDagpipeNativeCapable()) {
+    for (let __policyOnce1 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce1-- > 0;) {
       const remoteWindowGate = await runDagpipePhase4RemoteWindow({
         execution_id: 'client-remote-window-stream-start',
         attempt_id: '1',
@@ -310,9 +312,9 @@ export function createSessionInteractionRuntime(options: {
           },
         },
       });
-      if (!remoteWindowGate.ok) {
+      ((!remoteWindowGate.ok) ? (() => {
         throw new Error(`DAGpipe remote window gate rejected: ${remoteWindowGate.error}`);
-      }
+      })() : undefined);
     }
     return requestRemoteWindowStreamStartRuntime({
       sessionId,

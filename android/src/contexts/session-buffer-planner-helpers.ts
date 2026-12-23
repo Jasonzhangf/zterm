@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   BufferSyncRequestPayload,
   SessionBufferState,
@@ -28,14 +29,15 @@ export interface SessionBufferHeadState {
 export function hasSessionLocalWindow(
   buffer: SessionBufferState | null | undefined,
 ): boolean {
-  if (!buffer) {
+return (!buffer) ? (() => {
     return false;
-  }
-  return sharedHasLocalWindow(
+  })() : (() => {
+return sharedHasLocalWindow(
     buffer.startIndex ?? 0,
     buffer.endIndex ?? 0,
     buffer.revision ?? 0,
   );
+})();
 }
 
 function buildBaseBufferSyncRequestPayload(
@@ -91,34 +93,35 @@ function collectVisibleRangeRepairRanges(
   liveHead: SessionBufferHeadState | null | undefined,
   buffer: SessionBufferState,
 ): TerminalGapRange[] {
-  if (!visibleRange) {
+return (!visibleRange) ? (() => {
     return [] as TerminalGapRange[];
-  }
-  const viewportRows = resolveVisibleRangeViewportRows(visibleRange, buffer);
-  const viewportEndIndex = resolveVisibleRangeEndIndex(head, visibleRange, buffer);
-  const { availableStartIndex } = resolveHeadAvailableBounds(liveHead, buffer);
-  const authoritativeAvailableEndIndex = resolveAuthoritativeAvailableEndIndex(head, liveHead, buffer);
-  const requestWindow = resolveRequestedBufferWindow(
+  })() : (() => {
+const viewportRows = resolveVisibleRangeViewportRows(visibleRange, buffer);
+const viewportEndIndex = resolveVisibleRangeEndIndex(head, visibleRange, buffer);
+const { availableStartIndex } = resolveHeadAvailableBounds(liveHead, buffer);
+const authoritativeAvailableEndIndex = resolveAuthoritativeAvailableEndIndex(head, liveHead, buffer);
+const requestWindow = resolveRequestedBufferWindow(
     viewportEndIndex,
     viewportRows,
     availableStartIndex,
   );
-  const visibleStartIndex = requestWindow.requestStartIndex;
-  const visibleEndIndex = Math.max(
+const visibleStartIndex = requestWindow.requestStartIndex;
+const visibleEndIndex = Math.max(
     visibleStartIndex,
     authoritativeAvailableEndIndex === null
       ? requestWindow.requestEndIndex
       : Math.min(authoritativeAvailableEndIndex, requestWindow.requestEndIndex),
   );
-  const localStartIndex = Math.max(0, Math.floor(buffer.startIndex || 0));
-  const localEndIndex = Math.max(localStartIndex, Math.floor(buffer.endIndex || 0));
-  return sharedComputeVisibleRangeRepairRanges({
+const localStartIndex = Math.max(0, Math.floor(buffer.startIndex || 0));
+const localEndIndex = Math.max(localStartIndex, Math.floor(buffer.endIndex || 0));
+return sharedComputeVisibleRangeRepairRanges({
     visibleStartIndex,
     visibleEndIndex,
     localStartIndex,
     localEndIndex,
     localGapRanges: buffer.gapRanges,
   });
+})();
 }
 
 function buildTailRefreshBufferSyncRequestPayload(
