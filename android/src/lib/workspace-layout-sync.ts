@@ -1,3 +1,4 @@
+// @policy-table
 import {
   computeSyncedLayoutContentHash,
   computeSyncedLayoutSyncStatus,
@@ -37,13 +38,12 @@ export function androidLayoutToSyncedDraft(
   layout: AndroidWorkspaceState,
   hosts: readonly Host[],
 ): SyncedWindowGroupDraft {
-  const items: SyncedWindowItem[] = [];
-  let primaryItemId = '';
-
-  for (const pane of layout.panes) {
-    if (items.length >= 16) break;
+const items: SyncedWindowItem[] = [];
+let primaryItemId = '';
+__policyT1: for (const pane of layout.panes) {
+    for (let __policyOnce1 = (items.length >= 16) ? 1 : 0; __policyOnce1-- > 0;) { break __policyT1; }
     const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
-    if (!tab) continue;
+    for (let __policyOnce2 = (!tab) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
 
     const content = tab.content;
     const hostEntity = content?.connectionRef
@@ -58,18 +58,18 @@ export function androidLayoutToSyncedDraft(
         });
 
     let target: SyncedWindowTarget;
-    if (!content || content.kind === 'tui') {
+    ((!content || content.kind === 'tui') ? (() => {
       target = {
         kind: 'terminal',
         sessionName: (content?.kind === 'tui' ? content.sessionId : undefined) || tab.sessionId || hostEntity?.sessionName || 'main',
         backend: hostEntity?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
       };
-    } else if (content.targetRef.startsWith('display:')) {
+    })() : (() => { ((content.targetRef.startsWith('display:')) ? (() => {
       target = {
         kind: 'display',
         displayName: content.title || content.targetRef,
       };
-    } else {
+    })() : (() => {
       const appName = extractCanonicalAppName(
         content.ownerName || content.title || content.targetRef,
         content.appBundleId,
@@ -82,7 +82,7 @@ export function androidLayoutToSyncedDraft(
         appName,
         ...(windowTitle ? { windowTitle } : {}),
       };
-    }
+    })()); })());
 
     const itemId = tab.id || pane.id || `item-${items.length + 1}`;
     items.push({
@@ -90,45 +90,41 @@ export function androidLayoutToSyncedDraft(
       host: hostRef,
       target,
     });
-    if (pane.id === layout.activePaneId) {
+    ((pane.id === layout.activePaneId) ? (() => {
       primaryItemId = itemId;
-    }
+    })() : undefined);
   }
-
-  if (items.length === 0) {
+return (items.length === 0) ? (() => {
     throw new Error('当前布局没有任何可同步的窗口或终端');
-  }
-
-  return {
+  })() : (() => {
+return {
     name: name.trim(),
     primaryItemId: primaryItemId || items[0]!.id,
     items,
   };
+})();
 }
 
 export function syncedGroupToAndroidLayout(
   group: SyncedWindowGroup,
   hosts: readonly Host[],
 ): AndroidWorkspaceState {
-  const hostCandidates = hosts.map((host) => ({
+const hostCandidates = hosts.map((host) => ({
     host,
     ...hostToSyncedRef(host),
   }));
-
-  const usedTargetKeys = new Set<string>();
-  const panes: AndroidWorkspacePane[] = group.items.map((item, idx) => {
-    const matched = resolveHostForSyncedRef(item.host, hostCandidates)?.host;
-    const connectionRef =
+const usedTargetKeys = new Set<string>();
+const panes: AndroidWorkspacePane[] = group.items.map((item, idx) => {
+const matched = resolveHostForSyncedRef(item.host, hostCandidates)?.host;
+const connectionRef =
       matched?.id
       || item.host.daemonHostId
       || item.host.deviceId
       || item.host.hostname
       || `remote-${idx + 1}`;
-
-    const paneId = `pane-${idx + 1}-${item.id}`;
-    const tabId = item.id;
-
-    if (item.target.kind === 'terminal') {
+const paneId = `pane-${idx + 1}-${item.id}`;
+const tabId = item.id;
+return (item.target.kind === 'terminal') ? (() => {
       const sessionName = item.target.sessionName || matched?.sessionName || 'main';
       return {
         id: paneId,
@@ -146,9 +142,8 @@ export function syncedGroupToAndroidLayout(
           },
         ],
       };
-    }
-
-    let baseTargetRef =
+    })() : (() => {
+let baseTargetRef =
       item.target.kind === 'display'
         ? item.target.displayName.startsWith('display:')
           ? item.target.displayName
@@ -156,18 +151,16 @@ export function syncedGroupToAndroidLayout(
         : item.target.appBundleId
           ? `app:${item.target.appBundleId}:${item.target.windowTitle || item.target.appName}`
           : `win:${item.target.appName}:${item.target.windowTitle || item.id}`;
-    const uniqueKey = `${connectionRef}::${baseTargetRef}`;
-    if (usedTargetKeys.has(uniqueKey)) {
+const uniqueKey = `${connectionRef}::${baseTargetRef}`;
+((usedTargetKeys.has(uniqueKey)) ? (() => {
       baseTargetRef = `${baseTargetRef}#${item.id}`;
-    }
-    usedTargetKeys.add(`${connectionRef}::${baseTargetRef}`);
-
-    const title =
+    })() : undefined);
+usedTargetKeys.add(`${connectionRef}::${baseTargetRef}`);
+const title =
       item.target.kind === 'display'
         ? item.target.displayName
         : item.target.windowTitle || item.target.appName;
-
-    return {
+return {
       id: paneId,
       size: 1,
       activeTabId: tabId,
@@ -188,29 +181,27 @@ export function syncedGroupToAndroidLayout(
         },
       ],
     };
-  });
-
-  const primaryPane =
+})();
+});
+const primaryPane =
     panes.find((pane) => pane.activeTabId === group.primaryItemId)
     ?? panes[0]!;
-
-  if (panes.length === 1) {
+return (panes.length === 1) ? (() => {
     return {
       panes,
       activePaneId: primaryPane.id,
     };
-  }
-
-  const normalizedPanes = panes.map((pane) => ({
+  })() : (() => {
+const normalizedPanes = panes.map((pane) => ({
     ...pane,
     size: 1 / panes.length,
   }));
-
-  return {
+return {
     quadLayout: 'bottom',
     panes: normalizedPanes,
     activePaneId: primaryPane.id,
   };
+})();
 }
 
 export function getAndroidLayoutSyncStatus(

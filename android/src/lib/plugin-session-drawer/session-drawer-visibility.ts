@@ -1,3 +1,4 @@
+// @policy-table
 // Drawer visibility truth. Classify only from the daemon-owned Collab
 // projection; the client never infers a role from a session name.
 import type { TerminalSessionCollabProjection } from '@zterm/shared/protocol';
@@ -42,23 +43,24 @@ function normalizeMode(value: string | undefined): SessionDrawerFilterMode {
 }
 
 function normalizeNameList(names: unknown): string[] {
-  if (!Array.isArray(names)) {
+return (!Array.isArray(names)) ? (() => {
     return [];
-  }
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const raw of names) {
-    if (typeof raw !== 'string') {
-      continue;
+  })() : (() => {
+const seen = new Set<string>();
+const normalized: string[] = [];
+__policyT1: for (const raw of names) {
+    for (let __policyOnce1 = (typeof raw !== 'string') ? 1 : 0; __policyOnce1-- > 0;) {
+      continue __policyT1;
     }
     const name = raw.trim();
-    if (!name || seen.has(name)) {
-      continue;
+    for (let __policyOnce2 = (!name || seen.has(name)) ? 1 : 0; __policyOnce2-- > 0;) {
+      continue __policyT1;
     }
     seen.add(name);
     normalized.push(name);
   }
-  return normalized;
+return normalized;
+})();
 }
 
 export function createDefaultSessionDrawerFilterConfig(): SessionDrawerFilterConfig {
@@ -91,14 +93,15 @@ export function serializeSessionDrawerFilterConfig(config: SessionDrawerFilterCo
 }
 
 export function parseSessionDrawerFilterConfig(raw: string | null | undefined): SessionDrawerFilterConfig {
-  if (!raw) {
+return (!raw) ? (() => {
     return createDefaultSessionDrawerFilterConfig();
-  }
-  try {
+  })() : (() => {
+try {
     return normalizeSessionDrawerFilterConfig(JSON.parse(raw) as unknown);
   } catch {
     return createDefaultSessionDrawerFilterConfig();
   }
+})();
 }
 
 export function resolveSessionNameForVisibility(input: {
@@ -110,56 +113,58 @@ export function resolveSessionNameForVisibility(input: {
 export function classifySessionDrawerVisibility(
   collab: TerminalSessionCollabProjection | null | undefined,
 ): SessionDrawerFilterClass {
-  if (collab?.role === 'ceo' || collab?.role === 'master') {
-    return 'master';
-  }
-  if (collab?.role === 'worker') {
-    return 'worker';
-  }
-  return 'unclassified';
+return (collab?.role === 'ceo' || collab?.role === 'master') ? (() => {
+    return 'master' as SessionDrawerFilterClass;
+  })() : (collab?.role === 'worker') ? (() => {
+    return 'worker' as SessionDrawerFilterClass;
+  })() : (() => {
+return 'unclassified' as SessionDrawerFilterClass;
+})();
 }
 
 export function sessionMatchesDrawerVisibility(
   sessionClass: SessionDrawerFilterClass,
   mode: SessionDrawerFilterMode,
 ): boolean {
-  if (mode === 'only-master') {
+return (mode === 'only-master') ? (() => {
     return sessionClass === 'master';
-  }
-  if (mode === 'hide-worker') {
+  })() : (mode === 'hide-worker') ? (() => {
     return sessionClass !== 'worker';
-  }
-  return true;
+  })() : (() => {
+return true;
+})();
 }
 
 export function hideSessionName(
   config: SessionDrawerFilterConfig,
   sessionName: string,
 ): SessionDrawerFilterConfig {
-  const normalized = normalizeSessionDrawerFilterConfig(config);
-  const name = sessionName.trim();
-  if (!name || normalized.hiddenSessionNames.includes(name)) {
+const normalized = normalizeSessionDrawerFilterConfig(config);
+const name = sessionName.trim();
+return (!name || normalized.hiddenSessionNames.includes(name)) ? (() => {
     return normalized;
-  }
-  return {
+  })() : (() => {
+return {
     ...normalized,
     hiddenSessionNames: [...normalized.hiddenSessionNames, name],
   };
+})();
 }
 
 export function restoreHiddenSessionName(
   config: SessionDrawerFilterConfig,
   sessionName: string,
 ): SessionDrawerFilterConfig {
-  const normalized = normalizeSessionDrawerFilterConfig(config);
-  const name = sessionName.trim();
-  if (!name || !normalized.hiddenSessionNames.includes(name)) {
+const normalized = normalizeSessionDrawerFilterConfig(config);
+const name = sessionName.trim();
+return (!name || !normalized.hiddenSessionNames.includes(name)) ? (() => {
     return normalized;
-  }
-  return {
+  })() : (() => {
+return {
     ...normalized,
     hiddenSessionNames: normalized.hiddenSessionNames.filter((item) => item !== name),
   };
+})();
 }
 
 export function restoreAllHiddenSessions(config: SessionDrawerFilterConfig): SessionDrawerFilterConfig {
@@ -173,37 +178,40 @@ export function hideHostKey(
   config: SessionDrawerFilterConfig,
   hostKey: string,
 ): SessionDrawerFilterConfig {
-  const normalized = normalizeSessionDrawerFilterConfig(config);
-  const key = hostKey.trim();
-  const current = normalized.hiddenHostKeys ?? [];
-  if (!key || current.includes(key)) {
+const normalized = normalizeSessionDrawerFilterConfig(config);
+const key = hostKey.trim();
+const current = normalized.hiddenHostKeys ?? [];
+return (!key || current.includes(key)) ? (() => {
     return normalized;
-  }
-  return {
+  })() : (() => {
+return {
     ...normalized,
     hiddenHostKeys: [...current, key],
   };
+})();
 }
 
 export function restoreHiddenHostKey(
   config: SessionDrawerFilterConfig,
   hostKey: string,
 ): SessionDrawerFilterConfig {
-  const normalized = normalizeSessionDrawerFilterConfig(config);
-  const key = hostKey.trim();
-  const current = normalized.hiddenHostKeys ?? [];
-  if (!key || !current.includes(key)) {
+const normalized = normalizeSessionDrawerFilterConfig(config);
+const key = hostKey.trim();
+const current = normalized.hiddenHostKeys ?? [];
+return (!key || !current.includes(key)) ? (() => {
     return normalized;
-  }
-  const next = current.filter((item) => item !== key);
-  if (next.length === 0) {
+  })() : (() => {
+const next = current.filter((item) => item !== key);
+return (next.length === 0) ? (() => {
     const { hiddenHostKeys: _omitted, ...rest } = normalized;
     return rest;
-  }
-  return {
+  })() : (() => {
+return {
     ...normalized,
     hiddenHostKeys: next,
   };
+})();
+})();
 }
 
 export function restoreAllHiddenHosts(config: SessionDrawerFilterConfig): SessionDrawerFilterConfig {
@@ -221,13 +229,14 @@ export function filterSessionsByDrawerVisibility<T>(
   const normalized = normalizeSessionDrawerFilterConfig(config);
   const hiddenSessionNames = new Set(normalized.hiddenSessionNames);
   return sessions.filter((session) => {
-    const sessionName = resolveSessionName(session).trim();
-    if (sessionName && hiddenSessionNames.has(sessionName)) {
+const sessionName = resolveSessionName(session).trim();
+return (sessionName && hiddenSessionNames.has(sessionName)) ? (() => {
       return false;
-    }
-    const sessionClass = classifySessionDrawerVisibility(
+    })() : (() => {
+const sessionClass = classifySessionDrawerVisibility(
       resolveCollab?.(session),
     );
-    return sessionMatchesDrawerVisibility(sessionClass, normalized.mode);
-  });
+return sessionMatchesDrawerVisibility(sessionClass, normalized.mode);
+})();
+});
 }

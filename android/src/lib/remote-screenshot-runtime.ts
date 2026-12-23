@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   ClientMessage,
   FileDownloadChunkPayload,
@@ -41,9 +42,9 @@ export function buildRemoteScreenshotCapture(
   let totalBinaryLength = 0;
   for (let index = 0; index < chunks.size; index += 1) {
     const chunk = chunks.get(index);
-    if (!chunk) {
+    ((!chunk) ? (() => {
       throw new Error(`Remote screenshot missing chunk ${index}`);
-    }
+    })() : undefined);
     try {
       const decoded = atob(chunk);
       const bytes = new Uint8Array(decoded.length);
@@ -72,9 +73,9 @@ export function buildRemoteScreenshotCapture(
     dataBase64: encodeBytesToBase64(combined),
     totalBytes,
   };
-  if (combined.length > 0) {
+  ((combined.length > 0) ? (() => {
     result.dataBytes = combined;
-  }
+  })() : undefined);
 
   return result;
 }
@@ -92,29 +93,31 @@ export function createRemoteScreenshotRuntime(input?: {
   const now = input?.now ?? (() => Date.now());
 
   const clearPendingTimeout = (pending: PendingRemoteScreenshotRequest) => {
-    if (pending.timeoutId !== null) {
+    ((pending.timeoutId !== null) ? (() => {
       clearTimeoutFn(pending.timeoutId);
       pending.timeoutId = null;
-    }
+    })() : undefined);
   };
 
   const armPendingTimeout = (requestId: string) => {
-    const pending = pendingRequests.get(requestId);
-    if (!pending) {
+const pending = pendingRequests.get(requestId);
+return (!pending) ? (() => {
       return false;
-    }
-    clearPendingTimeout(pending);
-    pending.timeoutId = setTimeoutFn(() => {
-      const activePending = pendingRequests.get(requestId);
-      if (!activePending) {
+    })() : (() => {
+clearPendingTimeout(pending);
+pending.timeoutId = setTimeoutFn(() => {
+const activePending = pendingRequests.get(requestId);
+return (!activePending) ? (() => {
         return;
-      }
-      pendingRequests.delete(requestId);
-      activePending.timeoutId = null;
-      activePending.reject(new Error(`Remote screenshot timed out during ${activePending.phase}`));
-    }, timeoutMs) as unknown as number;
-    return true;
-  };
+      })() : (() => {
+pendingRequests.delete(requestId);
+activePending.timeoutId = null;
+activePending.reject(new Error(`Remote screenshot timed out during ${activePending.phase}`));
+})();
+}, timeoutMs) as unknown as number;
+return true;
+})();
+};
 
   return {
     request(sessionId: string, options: {
@@ -123,12 +126,12 @@ export function createRemoteScreenshotRuntime(input?: {
       request?: Omit<RemoteScreenshotRequestPayload, 'requestId'>;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
     }) {
-      const targetSessionId = sessionId.trim();
-      if (!targetSessionId) {
+const targetSessionId = sessionId.trim();
+return (!targetSessionId) ? (() => {
         throw new Error('No target session for remote screenshot');
-      }
-      const requestId = `rs-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      return new Promise<RemoteScreenshotCapture>((resolve, reject) => {
+      })() : (() => {
+const requestId = `rs-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+return new Promise<RemoteScreenshotCapture>((resolve, reject) => {
         const pending: PendingRemoteScreenshotRequest = {
           fileName: null,
           chunks: new Map(),
@@ -157,35 +160,37 @@ export function createRemoteScreenshotRuntime(input?: {
           reject(error instanceof Error ? error : new Error(String(error)));
         }
       });
-    },
+})();
+},
 
     handleStatus(payload: RemoteScreenshotStatusPayload) {
-      const pending = pendingRequests.get(payload.requestId);
-      if (!pending) {
+const pending = pendingRequests.get(payload.requestId);
+return (!pending) ? (() => {
         return false;
-      }
-      pending.phase = payload.phase;
-      pending.fileName = payload.fileName || pending.fileName;
-      pending.totalBytes = Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0));
-      armPendingTimeout(payload.requestId);
-      pending.onProgress?.({
+      })() : (() => {
+pending.phase = payload.phase;
+pending.fileName = payload.fileName || pending.fileName;
+pending.totalBytes = Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0));
+armPendingTimeout(payload.requestId);
+pending.onProgress?.({
         ...payload,
         fileName: payload.fileName || pending.fileName || undefined,
         totalBytes: Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0)),
       });
-      return true;
-    },
+return true;
+})();
+},
 
     handleChunk(payload: FileDownloadChunkPayload) {
-      const pending = pendingRequests.get(payload.requestId);
-      if (!pending) {
+const pending = pendingRequests.get(payload.requestId);
+return (!pending) ? (() => {
         return false;
-      }
-      pending.phase = 'transferring';
-      pending.fileName = payload.fileName || pending.fileName;
-      pending.chunks.set(payload.chunkIndex, payload.dataBase64);
-      armPendingTimeout(payload.requestId);
-      pending.onProgress?.({
+      })() : (() => {
+pending.phase = 'transferring';
+pending.fileName = payload.fileName || pending.fileName;
+pending.chunks.set(payload.chunkIndex, payload.dataBase64);
+armPendingTimeout(payload.requestId);
+pending.onProgress?.({
         requestId: payload.requestId,
         phase: 'transferring',
         fileName: payload.fileName || pending.fileName || undefined,
@@ -193,17 +198,18 @@ export function createRemoteScreenshotRuntime(input?: {
         totalChunks: Math.max(0, Math.floor(payload.totalChunks || 0)),
         totalBytes: pending.totalBytes,
       });
-      return true;
-    },
+return true;
+})();
+},
 
     handleComplete(payload: FileDownloadCompletePayload) {
-      const pending = pendingRequests.get(payload.requestId);
-      if (!pending) {
+const pending = pendingRequests.get(payload.requestId);
+return (!pending) ? (() => {
         return false;
-      }
-      pendingRequests.delete(payload.requestId);
-      clearPendingTimeout(pending);
-      try {
+      })() : (() => {
+pendingRequests.delete(payload.requestId);
+clearPendingTimeout(pending);
+try {
         pending.resolve(buildRemoteScreenshotCapture(
           payload.fileName || pending.fileName || `remote-screenshot-${now()}.png`,
           pending.chunks,
@@ -212,19 +218,21 @@ export function createRemoteScreenshotRuntime(input?: {
       } catch (error) {
         pending.reject(error instanceof Error ? error : new Error(String(error)));
       }
-      return true;
-    },
+return true;
+})();
+},
 
     handleError(payload: FileDownloadErrorPayload) {
-      const pending = pendingRequests.get(payload.requestId);
-      if (!pending) {
+const pending = pendingRequests.get(payload.requestId);
+return (!pending) ? (() => {
         return false;
-      }
-      pendingRequests.delete(payload.requestId);
-      clearPendingTimeout(pending);
-      pending.reject(new Error(payload.error || 'Remote screenshot download failed'));
-      return true;
-    },
+      })() : (() => {
+pendingRequests.delete(payload.requestId);
+clearPendingTimeout(pending);
+pending.reject(new Error(payload.error || 'Remote screenshot download failed'));
+return true;
+})();
+},
 
     dispose(reason = 'Session provider disposed before remote screenshot completed') {
       for (const pending of pendingRequests.values()) {

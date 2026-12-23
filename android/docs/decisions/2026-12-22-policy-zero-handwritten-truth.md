@@ -333,3 +333,9 @@
 - 清零并纳入门禁的 15 个 `android/src/lib` 模块：`relay-account-directory.ts`、`app-update.ts`、`monitor-probe/live-monitor-probe.ts`、`reliable-input/reliable-input-queue.ts`、`terminal-channel-mux-runtime.ts`、`runtime-debug.ts`、`session-render-gate.ts`、`file-transfer-binary-download-runtime.ts`、`workspace-tab-thumbnails.ts`、`plugin-file-browser/file-browser-session-port.ts`、`runtime-debug-sequence.ts`、`harmony-continuation.ts`、`plugin-host/plugin-host-runtime.ts`、`server-identity.ts`、`android-connection-service-factory.ts`。
 - 上述模块的目录合并、更新清单推断、探针重试/超时、可靠输入队列、终端通道 mux、调试采样/序列异常、渲染门控、二进制断点续传、缩略图持久化与插件宿主分支改为声明式表达式/单次循环/查表分派；保留重试上限、流清理、队列闸门与持久化回退语义。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 15 个文件 / 116 passed；`pnpm run verify:ci` 通过。
+
+## 第三十批：清零 Android `src/lib` 剩余 runtime 与辅助模块（二）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/lib` 模块：`session-picker.ts`、`workspace-layout-sync.ts`、`android-connection-service-commands.ts`、`session-attachment-fetch-runtime.ts`、`virtual-mic/virtual-mic-client.ts`、`wire-ingress/buffer-wire-normalize.ts`、`app-update-relay-manifest.ts`、`client-daemon-connection.ts`、`plugin-session-drawer/session-drawer-visibility.ts`、`clipboard-hub-sync-client.ts`、`mobile-ui.ts`、`shell-skeleton/operator-contract.ts`、`file-transfer-sheet-helpers.ts`、`remote-screenshot-runtime.ts`、`connection-service/mux-frame-codec.ts`。
+- 上述模块的会话选择、布局同步、连接服务命令、附件预览/原件拉取、虚拟麦克风采集与发送、wire 归一化、更新清单候选推导、客户端 daemon 连接、抽屉可见性分类、剪贴板栈读取、移动端 UI、算子契约启动、传输面板辅助、远程截图与 mux 帧编解码分支改为声明式表达式/单次循环/查表分派；保留传输优先级、附件请求顺序、更新源去重、连接关闭与截图生命周期语义。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 11 个文件 / 81 passed；`pnpm run verify:ci` 通过。

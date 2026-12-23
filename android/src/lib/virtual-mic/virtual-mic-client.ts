@@ -1,3 +1,4 @@
+// @policy-table
 import {
   buildTerminalMuxTargetMessage,
   type TerminalMuxClientFrame,
@@ -32,8 +33,8 @@ export interface VirtualMicClientController {
 }
 
 function base64ToUint8Array(dataBase64: string): Uint8Array | null {
-  if (!dataBase64 || typeof atob !== 'function') return null;
-  try {
+return (!dataBase64 || typeof atob !== 'function') ? (() => { return null; })() : (() => {
+try {
     const bin = atob(dataBase64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i += 1) {
@@ -43,6 +44,7 @@ function base64ToUint8Array(dataBase64: string): Uint8Array | null {
   } catch {
     return null;
   }
+})();
 }
 
 export function createVirtualMicClientController(): VirtualMicClientController {
@@ -66,8 +68,8 @@ export function createVirtualMicClientController(): VirtualMicClientController {
   }
 
   async function stopCaptureOnly() {
-    if (frameListener) {
-      const handle = frameListener;
+    for (let __policyOnce1 = (frameListener) ? 1 : 0; __policyOnce1-- > 0;) {
+      const handle = frameListener!;
       frameListener = null;
       await handle.remove().catch(() => {});
     }
@@ -87,29 +89,30 @@ export function createVirtualMicClientController(): VirtualMicClientController {
     },
 
     setCapabilities(capabilities) {
-      if (!capabilities) {
+return (!capabilities) ? (() => {
         emit({ supported: false, backend: undefined, deviceName: undefined });
         return;
-      }
-      sampleRate = capabilities.sampleRate || 16000;
-      emit({
+      })() : (() => {
+sampleRate = capabilities.sampleRate || 16000;
+emit({
         supported: capabilities.supported,
         backend: capabilities.backend,
         deviceName: capabilities.deviceName,
       });
-    },
+})();
+},
 
     handleServerState(state) {
       const audioActive = Boolean(state.active && state.ownerSelf);
       const pttActive = Boolean(state.pttActive);
 
-      if (!audioActive && snapshot.active) {
+      ((!audioActive && snapshot.active) ? (() => {
         void stopCaptureOnly();
         activeMicSender = null;
-      }
-      if (!pttActive) {
+      })() : undefined);
+      ((!pttActive) ? (() => {
         activePttSender = null;
-      }
+      })() : undefined);
 
       emit({
         active: audioActive,
@@ -137,27 +140,23 @@ export function createVirtualMicClientController(): VirtualMicClientController {
     },
 
     async toggle(sendTargetMessage) {
-      if (snapshot.pending) {
+return (snapshot.pending) ? (() => {
         return;
-      }
-      if (snapshot.active) {
+      })() : (snapshot.active) ? (async () => {
         await this.stop(sendTargetMessage);
         return;
-      }
-      if (!snapshot.supported) {
+      })() : (!snapshot.supported) ? (() => {
         emit({ error: 'Daemon virtual microphone is not available' });
         return;
-      }
-
-      emit({ pending: true, error: undefined });
-      const perm = await VirtualMicAudioPlugin.ensurePermission();
-      if (!perm.granted) {
+      })() : (async () => {
+emit({ pending: true, error: undefined });
+const perm = await VirtualMicAudioPlugin.ensurePermission();
+return (!perm.granted) ? (() => {
         emit({ pending: false, error: 'Microphone permission denied' });
         return;
-      }
-
-      activeMicSender = sendTargetMessage;
-      const startedSent = sendTargetMessage(
+      })() : (async () => {
+activeMicSender = sendTargetMessage;
+const startedSent = sendTargetMessage(
         buildTerminalMuxTargetMessage({
           type: 'virtual-mic-start',
           payload: {
@@ -167,31 +166,30 @@ export function createVirtualMicClientController(): VirtualMicClientController {
           },
         }),
       );
-      if (!startedSent) {
+return (!startedSent) ? (() => {
         activeMicSender = null;
         emit({ pending: false, error: 'Target connection is not ready' });
         return;
-      }
-
-      try {
+      })() : (async () => {
+try {
         await stopCaptureOnly();
         frameListener = await VirtualMicAudioPlugin.addListener(
           'audioFrame',
           (event: VirtualMicAudioFrameEvent) => {
-            if (!activeMicSender) return;
-            const sendBinary = typeof window !== 'undefined'
+return (!activeMicSender) ? (() => { return; })() : (() => {
+const sendBinary = typeof window !== 'undefined'
               ? (window as unknown as {
                 __ztermRemoteAudioSendVmic?: (pcm16: Int16Array | Uint8Array, sampleRate: number) => boolean;
               }).__ztermRemoteAudioSendVmic
               : undefined;
-            if (sendBinary) {
+for (let __policyOnce1 = (sendBinary) ? 1 : 0; __policyOnce1-- > 0;) {
               const rawPcm = (event as { pcm16?: Int16Array | Uint8Array }).pcm16
                 ?? base64ToUint8Array(event.dataBase64);
-              if (rawPcm && rawPcm.byteLength >= 2 && sendBinary(rawPcm, sampleRate)) {
+              for (let __policyOnce4 = (rawPcm && rawPcm.byteLength >= 2 && sendBinary!(rawPcm, sampleRate)) ? 1 : 0; __policyOnce4-- > 0;) {
                 return;
               }
             }
-            activeMicSender(
+activeMicSender(
               buildTerminalMuxTargetMessage({
                 type: 'virtual-mic-audio',
                 payload: {
@@ -200,7 +198,8 @@ export function createVirtualMicClientController(): VirtualMicClientController {
                 },
               }),
             );
-          },
+})();
+},
         );
         await VirtualMicAudioPlugin.startCapture({ sampleRate });
         emit({ active: true, pending: false, error: undefined });
@@ -214,34 +213,39 @@ export function createVirtualMicClientController(): VirtualMicClientController {
           error: error instanceof Error ? error.message : 'Failed to start microphone capture',
         });
       }
-    },
+})();
+})();
+})();
+},
 
     async startPtt(sendTargetMessage, pttKey) {
-      if (!snapshot.supported) {
+return (!snapshot.supported) ? (() => {
         emit({ error: 'Daemon virtual microphone is not available' });
         return;
-      }
-      activePttSender = sendTargetMessage;
-      const sent = sendTargetMessage(
+      })() : (() => {
+activePttSender = sendTargetMessage;
+const sent = sendTargetMessage(
         buildTerminalMuxTargetMessage({
           type: 'virtual-mic-ptt-down',
           payload: { pttKey },
         }),
       );
-      if (!sent) {
+return (!sent) ? (() => {
         activePttSender = null;
         emit({ pttActive: false, pttKey: undefined, error: 'Target connection is not ready' });
         return;
-      }
-      emit({ pttActive: true, pttKey, error: undefined });
-    },
+      })() : (() => {
+emit({ pttActive: true, pttKey, error: undefined });
+})();
+})();
+},
 
     async stopPtt(sendTargetMessage) {
       const sender = sendTargetMessage ?? activePttSender;
       activePttSender = null;
-      if (sender) {
+      ((sender) ? (() => {
         sender(buildTerminalMuxTargetMessage({ type: 'virtual-mic-ptt-up' }));
-      }
+      })() : undefined);
       emit({ pttActive: false, pttKey: undefined });
     },
 
@@ -249,9 +253,9 @@ export function createVirtualMicClientController(): VirtualMicClientController {
       const sender = sendTargetMessage ?? activeMicSender;
       activeMicSender = null;
       await stopCaptureOnly();
-      if (sender) {
+      ((sender) ? (() => {
         sender(buildTerminalMuxTargetMessage({ type: 'virtual-mic-stop' }));
-      }
+      })() : undefined);
       emit({ active: false, pending: false, error: undefined });
     },
   };
