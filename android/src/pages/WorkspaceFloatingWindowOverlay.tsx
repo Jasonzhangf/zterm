@@ -86,6 +86,7 @@ export interface WorkspaceFloatingWindowOverlayProps {
   readonly mode: Exclude<BusinessFloatingMode, 'closed'>;
   readonly viewportWidth: number;
   readonly viewportHeight: number;
+  readonly measuredAspect?: number | null;
   readonly onSelectSource: (key: string) => void;
   readonly onDispatchEvent: (event: Exclude<BusinessFloatingEvent, 'detach' | 'detach-orb' | 'switch-source'>) => void;
   readonly streamContent?: ReactNode;
@@ -94,11 +95,43 @@ export interface WorkspaceFloatingWindowOverlayProps {
 const FLOATING_HEADER_HEIGHT_PX = 36;
 const FLOATING_ORB_SIZE_PX = 52;
 const FLOATING_MIN_WIDTH_PX = 168;
+const FLOATING_MIN_CONTENT_HEIGHT_PX = 96;
 
-function clampAspect(raw: number | undefined): number {
+function clampAspect(raw: number | null | undefined): number {
   return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
     ? Math.min(2.4, Math.max(0.4, raw))
     : 16 / 10;
+}
+
+export function computeAspectLockedFloatingBox({
+  desiredWidth,
+  aspect,
+  viewportWidth,
+  viewportHeight,
+}: {
+  desiredWidth: number;
+  aspect: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}) {
+  const safeVw = Math.max(320, viewportWidth);
+  const safeVh = Math.max(320, viewportHeight);
+  const safeAspect = clampAspect(aspect);
+  const maxFloatWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.86));
+  const maxContentH = Math.max(120, Math.round(safeVh * 0.72) - FLOATING_HEADER_HEIGHT_PX);
+  const minW = Math.min(maxFloatWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.ceil(FLOATING_MIN_CONTENT_HEIGHT_PX * safeAspect)));
+  const maxW = Math.max(minW, Math.min(maxFloatWidth, Math.floor(maxContentH * safeAspect)));
+  const width = Math.min(maxW, Math.max(minW, Math.round(desiredWidth)));
+  const contentHeight = Math.max(1, Math.round(width / safeAspect));
+  const totalHeight = FLOATING_HEADER_HEIGHT_PX + contentHeight;
+  return {
+    aspect: safeAspect,
+    minW,
+    maxW,
+    width,
+    contentHeight,
+    totalHeight,
+  };
 }
 
 function clampRectIntoViewport(
@@ -123,6 +156,7 @@ export function WorkspaceFloatingWindowOverlay({
   mode,
   viewportWidth,
   viewportHeight,
+  measuredAspect,
   onSelectSource,
   onDispatchEvent,
   streamContent,
@@ -130,10 +164,10 @@ export function WorkspaceFloatingWindowOverlay({
   const activeEntry = entries.find((entry) => entry.key === activeKey) ?? entries[0] ?? null;
   const safeVw = Math.max(320, viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
   const safeVh = Math.max(320, viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
-  const maxFloatWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.78));
-  const defaultWidth = Math.min(maxFloatWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.48)));
+  const maxDefaultWidth = Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.86));
+  const defaultWidth = Math.min(maxDefaultWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(safeVw * 0.48)));
 
-  const aspect = clampAspect(activeEntry?.sourceAspect);
+  const aspect = clampAspect(measuredAspect ?? activeEntry?.sourceAspect);
   const [boxWidth, setBoxWidth] = useState<number>(defaultWidth);
   const [boxPos, setBoxPos] = useState<{ x: number; y: number }>(() => ({
     x: Math.max(8, safeVw - defaultWidth - 12),
@@ -144,10 +178,14 @@ export function WorkspaceFloatingWindowOverlay({
     y: 84,
   }));
 
-  const clampedWidth = Math.min(maxFloatWidth, Math.max(FLOATING_MIN_WIDTH_PX, Math.round(boxWidth)));
-  const maxContentH = Math.max(120, Math.round(safeVh * 0.65) - FLOATING_HEADER_HEIGHT_PX);
-  const contentHeight = Math.min(maxContentH, Math.max(96, Math.round(clampedWidth / aspect)));
-  const totalHeight = FLOATING_HEADER_HEIGHT_PX + contentHeight;
+  const boxMetrics = computeAspectLockedFloatingBox({
+    desiredWidth: boxWidth,
+    aspect,
+    viewportWidth: safeVw,
+    viewportHeight: safeVh,
+  });
+  const clampedWidth = boxMetrics.width;
+  const totalHeight = boxMetrics.totalHeight;
   const clampedBoxPos = clampRectIntoViewport(boxPos.x, boxPos.y, clampedWidth, totalHeight, safeVw, safeVh);
   const clampedOrbPos = clampRectIntoViewport(orbPos.x, orbPos.y, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, safeVh);
 
@@ -189,8 +227,9 @@ export function WorkspaceFloatingWindowOverlay({
       const dy = event.clientY - drag.startY;
       const moved = drag.moved || Math.hypot(dx, dy) > 6;
       dragStateRef.current = { ...drag, moved };
+      const deltaW = Math.abs(dx) >= Math.abs(dy * boxMetrics.aspect) ? dx : dy * boxMetrics.aspect;
       drag.kind === 'resize-box'
-        ? setBoxWidth(Math.min(maxFloatWidth, Math.max(FLOATING_MIN_WIDTH_PX, drag.originWidth + dx)))
+        ? setBoxWidth(Math.min(boxMetrics.maxW, Math.max(boxMetrics.minW, drag.originWidth + deltaW)))
         : drag.kind === 'move-orb'
           ? setOrbPos(clampRectIntoViewport(drag.originX + dx, drag.originY + dy, FLOATING_ORB_SIZE_PX, FLOATING_ORB_SIZE_PX, safeVw, safeVh))
           : setBoxPos(clampRectIntoViewport(drag.originX + dx, drag.originY + dy, clampedWidth, totalHeight, safeVw, safeVh));
@@ -502,11 +541,11 @@ export function WorkspaceFloatingWindowOverlay({
                 position: 'absolute',
                 right: 0,
                 bottom: 0,
-                width: 22,
-                height: 22,
+                width: 34,
+                height: 34,
                 cursor: 'nwse-resize',
                 touchAction: 'none',
-                background: 'linear-gradient(135deg, transparent 50%, rgba(56, 189, 248, 0.72) 50%)',
+                background: 'linear-gradient(135deg, transparent 58%, rgba(56, 189, 248, 0.85) 58%, rgba(56, 189, 248, 0.85) 68%, transparent 68%, transparent 78%, rgba(56, 189, 248, 0.9) 78%)',
               }}
             />
           ) : null}

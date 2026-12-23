@@ -33,7 +33,7 @@ it('edits occupied slots without empty placeholders, switching active focus, or 
   const promoted = handlers.onChange.mock.calls[0]![0];
   expect(promoted).toEqual({ ...draft, activePaneId: 'four' });
   rerender(<WorkspaceLayoutEditor {...handlers} layout={promoted} />);
-  fireEvent.click(button('上三下大'));
+  fireEvent.click(button('上缩下主'));
   expect(handlers.onChange).toHaveBeenLastCalledWith({ ...promoted, quadLayout: 'bottom' });
   fireEvent.click(button('单屏'));
   expect(handlers.onChange).toHaveBeenLastCalledWith({ ...promoted, quadLayout: undefined });
@@ -54,8 +54,8 @@ it('shows only a single slot card in single-screen mode and retains single-slot 
   expect(screen.getByRole('article', { name: '第 4 格' })).toBeTruthy();
   expect(screen.queryByRole('article', { name: '第 1 格' })).toBeNull();
   expect(screen.queryByRole('button', { name: /设为主位/ })).toBeNull();
-  expect(screen.getByRole('status').textContent).toMatch(/已选择 2 项.*左大右三.*上三下大/);
-  fireEvent.click(button('上三下大'));
+  expect(screen.getByRole('status').textContent).toMatch(/已选择 2 项.*左主右缩.*上缩下主/);
+  fireEvent.click(button('上缩下主'));
   expect(handlers.onChange).toHaveBeenCalledWith({ ...single, quadLayout: 'bottom' });
   expect(handlers.onApply).not.toHaveBeenCalled();
   fireEvent.click(button('仅应用第 4 格'));

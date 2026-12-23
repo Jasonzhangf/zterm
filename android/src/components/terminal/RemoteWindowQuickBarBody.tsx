@@ -43,13 +43,14 @@ export interface RemoteWindowQuickBarBodyProps {
 const KEY_SYMBOL_DISPLAY_TABLE: Readonly<Record<string, {
   readonly display?: string;
   readonly iconName?: RemoteWindowIconName;
+  readonly shortLabel?: string;
   readonly ariaLabel: string;
   readonly title: string;
 }>> = Object.freeze({
-  'rw-preset-esc': { iconName: 'kbd-esc', ariaLabel: 'Esc', title: 'Esc' },
+  'rw-preset-esc': { iconName: 'kbd-esc', shortLabel: 'Esc', ariaLabel: 'Esc', title: 'Esc' },
   'rw-preset-bksp': { iconName: 'kbd-backspace', ariaLabel: 'Bksp', title: 'Backspace' },
   'rw-preset-enter': { iconName: 'kbd-enter', ariaLabel: 'Enter', title: 'Enter' },
-  'rw-preset-tab': { iconName: 'kbd-tab', ariaLabel: 'Tab', title: 'Tab' },
+  'rw-preset-tab': { iconName: 'kbd-tab', shortLabel: 'Tab', ariaLabel: 'Tab', title: 'Tab' },
   'rw-preset-space': { iconName: 'kbd-space', ariaLabel: 'Space', title: 'Space' },
   'rw-preset-arrow-up': { iconName: 'kbd-arrow-up', ariaLabel: '↑', title: '上' },
   'rw-preset-arrow-down': { iconName: 'kbd-arrow-down', ariaLabel: '↓', title: '下' },
@@ -297,7 +298,12 @@ fireShortcutAction(action);
         }}
       >
         {isRepeating ? <RemoteWindowIcon name="kbd-repeat" size={13} /> : null}
-        {symbolSpec?.iconName ? <RemoteWindowIcon name={symbolSpec.iconName} size={16} /> : displayLabel}
+        {symbolSpec?.iconName ? (
+          <>
+            <RemoteWindowIcon name={symbolSpec.iconName} size={symbolSpec.shortLabel ? 15 : 16} />
+            {symbolSpec.shortLabel ? <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{symbolSpec.shortLabel}</span> : null}
+          </>
+        ) : displayLabel}
       </AmbientButton>
     );
   };

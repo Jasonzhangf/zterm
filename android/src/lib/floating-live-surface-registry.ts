@@ -2,6 +2,7 @@ export interface FloatingLiveSurfaceSessionContext {
   readonly sessionId: string;
   readonly streamId: string;
   readonly targetId: string;
+  readonly pasteShortcut?: 'cmd+v' | 'ctrl+v';
 }
 
 export interface FloatingLiveSurfaceProvider {

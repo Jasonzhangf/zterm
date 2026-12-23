@@ -22,9 +22,9 @@ import { resolveWorkspaceHostByConnectionRef } from './workspace-persistence';
 
 function hostToSyncedRef(host: Host): SyncedHostRef {
   return toSyncedHostRef({
-    daemonHostId: host.daemonHostId,
+    daemonHostId: host.daemonHostId || host.relayHostId,
     deviceId: host.relayDeviceId,
-    hostname: host.bridgeHost,
+    hostname: host.bridgeHost || host.tailscaleHost || host.ipv4Host || host.ipv6Host || host.id,
     displayName: host.name,
   });
 }
@@ -64,10 +64,10 @@ __policyT1: for (const pane of layout.panes) {
         sessionName: (content?.kind === 'tui' ? content.sessionId : undefined) || tab.sessionId || hostEntity?.sessionName || 'main',
         backend: hostEntity?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
       };
-    })() : (() => { ((content.targetRef.startsWith('display:')) ? (() => {
+    })() : (() => { ((/^(?:app-window:0:display:|display:)/.test(content.targetRef)) ? (() => {
       target = {
         kind: 'display',
-        displayName: content.title || content.targetRef,
+        displayName: content.targetRef,
       };
     })() : (() => {
       const appName = extractCanonicalAppName(
@@ -115,7 +115,11 @@ const hostCandidates = hosts.map((host) => ({
   }));
 const usedTargetKeys = new Set<string>();
 const panes: AndroidWorkspacePane[] = group.items.map((item, idx) => {
-const matched = resolveHostForSyncedRef(item.host, hostCandidates)?.host;
+const matched = resolveHostForSyncedRef(item.host, hostCandidates)?.host
+  ?? resolveWorkspaceHostByConnectionRef(
+    hosts,
+    item.host.daemonHostId || item.host.deviceId || item.host.hostname,
+  );
 const connectionRef =
       matched?.id
       || item.host.daemonHostId
@@ -145,9 +149,9 @@ return (item.target.kind === 'terminal') ? (() => {
     })() : (() => {
 let baseTargetRef =
       item.target.kind === 'display'
-        ? item.target.displayName.startsWith('display:')
+        ? (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
           ? item.target.displayName
-          : `display:${item.target.displayName}`
+          : `display:${item.target.displayName}`)
         : item.target.appBundleId
           ? `app:${item.target.appBundleId}:${item.target.windowTitle || item.target.appName}`
           : `win:${item.target.appName}:${item.target.windowTitle || item.id}`;
@@ -158,7 +162,11 @@ const uniqueKey = `${connectionRef}::${baseTargetRef}`;
 usedTargetKeys.add(`${connectionRef}::${baseTargetRef}`);
 const title =
       item.target.kind === 'display'
-        ? item.target.displayName
+        ? (baseTargetRef.includes('display:virtual:')
+          ? '触控扩展屏'
+          : (/^(?:app-window:0:display:|display:)/.test(item.target.displayName)
+            ? '全屏桌面'
+            : item.target.displayName))
         : item.target.windowTitle || item.target.appName;
 return {
       id: paneId,

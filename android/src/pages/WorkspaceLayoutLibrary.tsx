@@ -389,6 +389,11 @@ run(() => {
                     <div className="workspace-library-preset-head">
                       <button type="button" className="workspace-library-preset-apply" title={key} disabled={disabled}
                         onClick={() => run(() => load(key))}>{key}</button>
+                      {localLayout && (
+                        <small className="workspace-library-pane-count">
+                          {`${localLayout.panes.length}窗`}
+                        </small>
+                      )}
                       {syncMeta && (
                         <small className="workspace-library-sync-badge">
                           {SYNC_STATUS_BADGES[syncMeta.status]}
@@ -396,6 +401,14 @@ run(() => {
                       )}
                     </div>
                     <div className="workspace-library-preset-actions">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        aria-label={`更新本地布局 ${key}`}
+                        onClick={() => run(() => save(key))}
+                      >
+                        更新
+                      </button>
                       {relaySignedIn && (
                         <button
                           type="button"

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BUSINESS_FLOATING_WINDOW_TRANSITIONS,
   WorkspaceFloatingWindowOverlay,
+  computeAspectLockedFloatingBox,
   reduceBusinessFloatingWindowMode,
   type BusinessFloatingEvent,
   type BusinessFloatingMode,
@@ -190,5 +191,77 @@ describe('WorkspaceFloatingWindowOverlay', () => {
     fireEvent.pointerDown(orb, { pointerId: 3, clientX: 300, clientY: 120 });
     fireEvent.pointerUp(orb, { pointerId: 3, clientX: 300, clientY: 120 });
     expect(onDispatchEvent).toHaveBeenCalledWith('tap-orb');
+  });
+
+  it('locks floating window aspect ratio strictly across horizontal, vertical, diagonal, and clamped resizes', () => {
+    const aspect = 16 / 9;
+    const minBox = computeAspectLockedFloatingBox({ desiredWidth: 10, aspect, viewportWidth: 400, viewportHeight: 800 });
+    const maxBox = computeAspectLockedFloatingBox({ desiredWidth: 1000, aspect, viewportWidth: 400, viewportHeight: 800 });
+    expect(Math.abs(minBox.width / minBox.contentHeight - aspect)).toBeLessThanOrEqual(0.03);
+    expect(Math.abs(maxBox.width / maxBox.contentHeight - aspect)).toBeLessThanOrEqual(0.03);
+    expect(maxBox.width).toBeGreaterThan(minBox.width);
+
+    const { rerender } = render(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-16x9', workspaceId: 'ws-1', paneId: 'pane-16x9', title: 'Browser', sourceAspect: aspect }]}
+        activeKey="ws-1::pane-16x9"
+        mode="window"
+        viewportWidth={900}
+        viewportHeight={900}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div data-testid="ratio-stream">LIVE</div>}
+      />,
+    );
+    const liveNode = screen.getByTestId('ratio-stream');
+    const win = screen.getByTestId('workspace-floating-window') as HTMLElement;
+    const handle = screen.getByTestId('workspace-floating-resize-handle');
+    const readRatio = () => {
+      const w = Number.parseInt(win.style.width, 10);
+      const h = Number.parseInt(win.style.height, 10) - 36;
+      return { w, h, ratio: w / h };
+    };
+
+    const start = readRatio();
+    expect(Math.abs(start.ratio - aspect)).toBeLessThanOrEqual(0.03);
+
+    // Horizontal drag
+    fireEvent.pointerDown(handle, { pointerId: 11, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(handle, { pointerId: 11, clientX: 520, clientY: 300 });
+    fireEvent.pointerUp(handle, { pointerId: 11, clientX: 520, clientY: 300 });
+    const afterH = readRatio();
+    expect(afterH.w).toBeGreaterThan(start.w);
+    expect(Math.abs(afterH.ratio - aspect)).toBeLessThanOrEqual(0.03);
+
+    // Pure vertical drag scales width proportionally without distorting ratio
+    fireEvent.pointerDown(handle, { pointerId: 12, clientX: 520, clientY: 300 });
+    fireEvent.pointerMove(handle, { pointerId: 12, clientX: 520, clientY: 180 });
+    fireEvent.pointerUp(handle, { pointerId: 12, clientX: 520, clientY: 180 });
+    const afterV = readRatio();
+    expect(afterV.w).toBeLessThan(afterH.w);
+    expect(Math.abs(afterV.ratio - aspect)).toBeLessThanOrEqual(0.03);
+
+    // Over-dragging past bounds still preserves exact ratio
+    fireEvent.pointerDown(handle, { pointerId: 13, clientX: 520, clientY: 180 });
+    fireEvent.pointerMove(handle, { pointerId: 13, clientX: 1600, clientY: 1600 });
+    fireEvent.pointerUp(handle, { pointerId: 13, clientX: 1600, clientY: 1600 });
+    expect(Math.abs(readRatio().ratio - aspect)).toBeLessThanOrEqual(0.03);
+
+    // Updating measuredAspect updates locked ratio while keeping same live surface node
+    rerender(
+      <WorkspaceFloatingWindowOverlay
+        entries={[{ key: 'ws-1::pane-16x9', workspaceId: 'ws-1', paneId: 'pane-16x9', title: 'Browser', sourceAspect: aspect }]}
+        activeKey="ws-1::pane-16x9"
+        mode="window"
+        viewportWidth={900}
+        viewportHeight={900}
+        measuredAspect={0.5}
+        onSelectSource={vi.fn()}
+        onDispatchEvent={vi.fn()}
+        streamContent={<div data-testid="ratio-stream">LIVE</div>}
+      />,
+    );
+    expect(Math.abs(readRatio().ratio - 0.5)).toBeLessThanOrEqual(0.03);
+    expect(screen.getByTestId('ratio-stream')).toBe(liveNode);
   });
 });
