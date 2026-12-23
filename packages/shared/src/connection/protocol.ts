@@ -133,6 +133,16 @@ export type BridgeClientMessage =
   | { type: 'remote-audio-start'; payload?: Record<string, unknown> }
   | { type: 'remote-audio-stop'; payload?: Record<string, unknown> }
   | { type: 'remote-window-host-privacy-set'; payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean } }
+  | { type: 'remote-cu-status-request'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-config-set'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-claim-request'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-heartbeat'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-handoff-request'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-release-request'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-abort-request'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-screenshot-request'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-tree-request'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-act-request'; payload?: Record<string, unknown> }
   | { type: 'remote-window-browser-user-agent-request'; payload: RemoteWindowBrowserUserAgentRequestPayload }
   | { type: 'remote-window-stream-start-request'; payload: RemoteWindowStreamStartRequestPayload }
   | { type: 'remote-window-stream-start-v2-request'; payload: RemoteWindowStreamStartRequestV2Payload }
@@ -221,6 +231,17 @@ export type BridgeServerControlMessage =
   | { type: 'file-create-directory-error'; payload: { requestId: string; error: string } }
   | { type: 'remote-screenshot-status'; payload: RemoteScreenshotStatusPayload }
   | { type: 'remote-window-targets-response'; payload: RemoteWindowStreamTargetsResponsePayload }
+  | { type: 'remote-cu-status-response'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-config-result'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-claim-result'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-heartbeat-ack'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-handoff-result'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-release-result'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-abort-result'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-screenshot-response'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-tree-response'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-act-response'; payload?: Record<string, unknown> }
+  | { type: 'remote-cu-event'; payload?: Record<string, unknown> }
   | { type: 'remote-window-shortcuts-state'; payload: { requestId: string; items: SyncedRemoteWindowShortcutItem[]; updatedAt: number } }
   | { type: 'remote-window-move-app-to-display-result'; payload: { requestId: string; ok: boolean; fullscreen?: boolean; error?: string } }
   | { type: 'remote-window-browser-user-agent-result'; payload: RemoteWindowBrowserUserAgentResultPayload }
@@ -324,6 +345,16 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
   'remote-audio-start',
   'remote-audio-stop',
   'remote-window-host-privacy-set',
+  'remote-cu-status-request',
+  'remote-cu-config-set',
+  'remote-cu-claim-request',
+  'remote-cu-heartbeat',
+  'remote-cu-handoff-request',
+  'remote-cu-release-request',
+  'remote-cu-abort-request',
+  'remote-cu-screenshot-request',
+  'remote-cu-tree-request',
+  'remote-cu-act-request',
   'virtual-mic-start',
   'virtual-mic-stop',
   'virtual-mic-audio',
@@ -391,6 +422,17 @@ export type TerminalMuxTargetServerMessageType =
   | 'remote-window-shortcuts-state'
   | 'remote-window-move-app-to-display-result'
   | 'remote-window-targets-response'
+  | 'remote-cu-status-response'
+  | 'remote-cu-config-result'
+  | 'remote-cu-claim-result'
+  | 'remote-cu-heartbeat-ack'
+  | 'remote-cu-handoff-result'
+  | 'remote-cu-release-result'
+  | 'remote-cu-abort-result'
+  | 'remote-cu-screenshot-response'
+  | 'remote-cu-tree-response'
+  | 'remote-cu-act-response'
+  | 'remote-cu-event'
   | 'remote-window-browser-user-agent-result'
   | 'remote-window-stream-started'
   | 'remote-window-stream-offer-v2'
@@ -722,7 +764,9 @@ export function buildTerminalMuxTargetMessage(
   message: TerminalMuxTargetClientMessage,
   requestId?: string,
 ): TerminalMuxClientFrame {
-return (classifyTerminalMuxClientMessage(message) !== 'target' && !isTargetTransferMessage(message)) ? (() => {
+return (classifyTerminalMuxClientMessage(message) !== 'target'
+  && !isTargetTransferMessage(message)
+  && message.type !== 'remote-window-targets-request') ? (() => {
     throw new Error(`terminal mux target message cannot carry ${message.type}`);
   })() : (() => {
 const normalizedRequestId = asNonEmptyString(requestId);
