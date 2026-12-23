@@ -1,8 +1,8 @@
+import { buildTerminalMuxReady } from '../../../../packages/shared/src/connection/testing/mux-frames';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { expect, it, vi } from 'vitest';
 import { monitorStandbyMux } from '@zterm/shared/connection/traversal/standby-mux';
-import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 import { createBrowserTraversalPlatform } from './browser-platform';
 import { createClientDaemonTraversalSocket } from '../client-daemon-connection';
 

@@ -652,7 +652,9 @@ export function isTerminalMuxChannelClientMessage(value: unknown): value is Term
     && isTerminalMuxChannelClientMessageType(value.type);
 }
 
-export const TERMINAL_MUX_BULK_MESSAGE_TYPES = [
+export type TerminalTransportLane = 'control' | 'bulk';
+
+const TERMINAL_MUX_BULK_MESSAGE_SET = new Set<string>([
   'buffer-sync',
   'file-download-chunk',
   'file-download-complete',
@@ -664,12 +666,7 @@ export const TERMINAL_MUX_BULK_MESSAGE_TYPES = [
   'attach-file-start',
   'paste-image-start',
   'terminal-snapshot-result',
-] as const;
-
-export type TerminalMuxBulkMessageType = typeof TERMINAL_MUX_BULK_MESSAGE_TYPES[number];
-export type TerminalTransportLane = 'control' | 'bulk';
-
-const TERMINAL_MUX_BULK_MESSAGE_SET = new Set<string>(TERMINAL_MUX_BULK_MESSAGE_TYPES);
+]);
 
 /**
  * Single lane classifier for the physical DataChannel split. High-volume
@@ -679,12 +676,6 @@ const TERMINAL_MUX_BULK_MESSAGE_SET = new Set<string>(TERMINAL_MUX_BULK_MESSAGE_
  */
 export function isTerminalMuxBulkMessageType(type: string): type is TerminalMuxBulkMessageType {
   return TERMINAL_MUX_BULK_MESSAGE_SET.has(type);
-}
-
-export function classifyTerminalMuxMessageLane(
-  message: Pick<BridgeClientMessage | BridgeServerMessage, 'type'>,
-): TerminalTransportLane {
-  return isTerminalMuxBulkMessageType(message.type) ? 'bulk' : 'control';
 }
 
 export function classifyTerminalMuxClientFrameLane(
@@ -698,33 +689,6 @@ return (frame.type === 'mux-channel-binary') ? (() => {
   })() : (() => {
 return 'control' as TerminalTransportLane;
 })();
-}
-
-export function classifyTerminalMuxServerFrameLane(
-  frame: Pick<TerminalMuxServerFrame, 'type'> & { payload?: unknown },
-): TerminalTransportLane {
-return (frame.type === 'mux-channel-message' || frame.type === 'mux-target-message') ? (() => {
-    const inner = (frame.payload as { message?: { type?: string } } | undefined)?.message;
-    return inner && isTerminalMuxBulkMessageType(inner.type ?? '') ? 'bulk' : 'control';
-  })() : (() => {
-return 'control' as TerminalTransportLane;
-})();
-}
-
-export function buildTerminalMuxCapabilities(
-  options: Partial<Omit<TerminalMuxCapabilities, 'version' | 'channelEnvelope' | 'targetMessages' | 'boundedBodyScheduler'>> = {},
-): TerminalMuxCapabilities {
-  return {
-    version: TERMINAL_MUX_PROTOCOL_VERSION,
-    channelEnvelope: true,
-    targetMessages: true,
-    boundedBodyScheduler: true,
-    bulkChannel: {
-      version: 1,
-      label: TERMINAL_MUX_BULK_CHANNEL_LABEL,
-    },
-    ...options,
-  };
 }
 
 export function buildTerminalMuxHello(clientInstanceId: string, deviceId?: string): TerminalMuxClientFrame {
@@ -742,21 +706,6 @@ return {
     },
   };
 })();
-}
-
-export function buildTerminalMuxReady(options: {
-  daemonHostId?: string;
-  capabilities?: TerminalMuxCapabilities;
-} = {}): TerminalMuxServerFrame {
-  const daemonHostId = asNonEmptyString(options.daemonHostId);
-  return {
-    type: 'mux-ready',
-    payload: {
-      version: TERMINAL_MUX_PROTOCOL_VERSION,
-      ...(daemonHostId ? { daemonHostId } : {}),
-      capabilities: options.capabilities || buildTerminalMuxCapabilities(),
-    },
-  };
 }
 
 export function buildTerminalMuxTargetMessage(
@@ -862,63 +811,6 @@ return {
 })();
 }
 
-export function buildTerminalMuxServerChannelMessage(
-  channelId: string,
-  message: BridgeServerMessage,
-): TerminalMuxServerFrame {
-const normalizedChannelId = asNonEmptyString(channelId);
-return (!normalizedChannelId) ? (() => {
-    throw new Error('terminal mux channelId is required');
-  })() : (message.type === 'terminal-snapshot-result') ? (() => {
-    throw new Error('terminal mux channel message cannot carry terminal-snapshot-result');
-  })() : (() => {
-return {
-    type: 'mux-channel-message',
-    payload: {
-      channelId: normalizedChannelId,
-      message,
-    },
-  };
-})();
-}
-
-export function buildTerminalMuxServerTargetMessage(
-  message: TerminalMuxTargetServerMessage,
-  requestId?: string,
-): TerminalMuxServerFrame {
-  const normalizedRequestId = asNonEmptyString(requestId);
-  return {
-    type: 'mux-target-message',
-    payload: {
-      ...(normalizedRequestId ? { requestId: normalizedRequestId } : {}),
-      message,
-    },
-  };
-}
-
-export function buildTerminalMuxError(
-  code: TerminalMuxErrorCode,
-  message: string,
-  channelId?: string,
-): TerminalMuxServerFrame {
-  const normalizedChannelId = asNonEmptyString(channelId);
-  return {
-    type: 'mux-error',
-    payload: {
-      code,
-      message,
-      ...(normalizedChannelId ? { channelId: normalizedChannelId } : {}),
-    },
-  };
-}
-
-export function buildTerminalMuxUnwrappedSessionMessageError(messageType: string): TerminalMuxServerFrame {
-  return buildTerminalMuxError(
-    'mux_unwrapped_session_message',
-    `session-bound message ${messageType} must be sent inside mux-channel-message`,
-  );
-}
-
 type TerminalMuxClientFrameValidatorTable = {
   readonly [K in TerminalMuxClientFrame['type']]: (payload: Record<string, unknown>) => boolean;
 };
@@ -1011,43 +903,5 @@ return (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.pa
     return false;
   })() : (() => {
 return TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxServerFrame['type']](value.payload);
-})();
-}
-
-export function validateTerminalMuxChannelEnvelope(
-  frame: Pick<TerminalMuxClientFrame | TerminalMuxServerFrame, 'type' | 'payload'>,
-  options: {
-    hasChannel: (channelId: string) => boolean;
-    expectedChannelId?: string;
-  },
-): { ok: true; channelId: string } | { ok: false; error: TerminalMuxServerFrame } {
-return (!isRecord(frame.payload) || !('channelId' in frame.payload)) ? (() => {
-    return {
-      ok: false,
-      error: buildTerminalMuxError('mux_protocol_invalid', 'mux frame is missing channelId'),
-    };
-  })() : (() => {
-const channelId = asNonEmptyString(frame.payload.channelId);
-return (!channelId) ? (() => {
-    return {
-      ok: false,
-      error: buildTerminalMuxError('mux_protocol_invalid', 'mux frame has empty channelId'),
-    };
-  })() : (() => {
-const expectedChannelId = asNonEmptyString(options.expectedChannelId);
-return (expectedChannelId && expectedChannelId !== channelId) ? (() => {
-    return {
-      ok: false,
-      error: buildTerminalMuxError('mux_channel_mismatch', `mux channel ${channelId} does not match expected channel ${expectedChannelId}`, channelId),
-    };
-  })() : (!options.hasChannel(channelId)) ? (() => {
-    return {
-      ok: false,
-      error: buildTerminalMuxError('mux_unknown_channel', `mux channel ${channelId} is not open`, channelId),
-    };
-  })() : (() => {
-return { ok: true, channelId };
-})();
-})();
 })();
 }
