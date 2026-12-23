@@ -2,6 +2,11 @@
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 import {
+  isVirtualDisplayTargetId,
+  resolvePreferredDisplayTarget,
+  VIRTUAL_DISPLAY_BUNDLE_ID,
+} from '../../operators/mac-virtual-display-policy';
+import {
   buildKeyTapEvents,
   dispatchBrowserUserAgentOp,
   dispatchRemoteInputOp,
@@ -1179,6 +1184,13 @@ return (startMode === 'local-atlas-crop-switch') ? (() => {
       return;
     })() : (() => {
 writeRememberedStreamTarget(this.hostStorageKey, target);
+this.preferredTargetId = target.streamTargetId;
+((target.videoTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID || isVirtualDisplayTargetId(target.streamTargetId)) ? (() => {
+      this.preferredApp = {
+        appBundleId: VIRTUAL_DISPLAY_BUNDLE_ID,
+        targetRef: target.streamTargetId,
+      };
+    })() : undefined);
 ((!options?.preserveAutoRouteOverride) ? (() => {
       this.routeMemory = createInitialNetworkRouteMemory(
         this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
@@ -2062,13 +2074,18 @@ const preferredSelected: RemoteWindowStreamTargetManifest[] = [];
             })() : undefined);
           }
         })() : undefined); })());
+const preferredIsVirtualDisplay = isVirtualDisplayTargetId(this.preferredTargetId)
+          || this.preferredApp?.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID;
 const preferredIsDisplay = Boolean(
-          this.preferredTargetId
-          && (
-            this.preferredTargetId.startsWith('display:')
-            || this.preferredTargetId.startsWith('screen:')
-            || this.preferredTargetId.startsWith('monitor:')
-            || this.preferredTargetId.includes(':display:')
+          preferredIsVirtualDisplay
+          || (
+            this.preferredTargetId
+            && (
+              this.preferredTargetId.startsWith('display:')
+              || this.preferredTargetId.startsWith('screen:')
+              || this.preferredTargetId.startsWith('monitor:')
+              || this.preferredTargetId.includes(':display:')
+            )
           ),
         );
 const effectiveCatalogSourceKind = preferredIsDisplay ? 'fullscreen' : this.streamSourceKind;
@@ -2108,10 +2125,23 @@ const preferredAppMatch = !streamId && targets.length > 0 && chosenGroupTargets.
               targets,
             })
           : null;
+const rememberedTarget = sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
+          ? null
+          : readRememberedStreamTarget(this.hostStorageKey);
+const rememberedIsVirtualDisplay = Boolean(
+          !this.preferredTargetId
+          && rememberedTarget
+          && (
+            isVirtualDisplayTargetId(rememberedTarget.streamTargetId)
+            || rememberedTarget.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID
+          ),
+        );
 const displayMatch = !streamId && sourceBehavior.preferDisplayTarget
-          ? (targets.find((t) => isDesktopDisplayTarget(t) && this.preferredTargetId && t.streamTargetId === this.preferredTargetId)
-            ?? targets.find((t) => isDesktopDisplayTarget(t))
-            ?? null)
+          ? resolvePreferredDisplayTarget({
+              targets,
+              preferredTargetId: this.preferredTargetId,
+              preferredAppBundleId: this.preferredApp?.appBundleId ?? null,
+            })
           : null;
 const browserMatch = !streamId && sourceBehavior.preferBrowserTarget
           ? (targets.find((t) => isRemoteWindowBrowserTarget(t) && this.preferredTargetId && t.streamTargetId === this.preferredTargetId)
@@ -2135,19 +2165,23 @@ const nextTarget = !streamId && targets.length > 0
                     ? (activeTarget && targets.some((t) => t.streamTargetId === activeTarget.streamTargetId)
                         ? targets.find((t) => t.streamTargetId === activeTarget.streamTargetId) ?? null
                         : (preferredAppMatch ?? exactPreferredTarget ?? null))
-                    : resolveStreamTargetSelectionDecision({
-                        targets,
-                        activeTargetId: activeTarget?.streamTargetId
-                          ?? preferredAppMatch?.streamTargetId
-                          ?? this.preferredTargetId
-                          ?? null,
-                        remembered: sourceBehavior.preferDisplayTarget || sourceBehavior.preferBrowserTarget
-                          ? null
-                          : readRememberedStreamTarget(this.hostStorageKey),
-                        explicitlyStopped,
-                        allowDefaultFallback: this.autoStartDefaultTarget,
-                        pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
-                      }))
+                    : rememberedIsVirtualDisplay && rememberedTarget
+                      ? resolvePreferredDisplayTarget({
+                          targets,
+                          preferredTargetId: rememberedTarget.streamTargetId ?? null,
+                          preferredAppBundleId: rememberedTarget.appBundleId ?? null,
+                        })
+                      : resolveStreamTargetSelectionDecision({
+                          targets,
+                          activeTargetId: activeTarget?.streamTargetId
+                            ?? preferredAppMatch?.streamTargetId
+                            ?? this.preferredTargetId
+                            ?? null,
+                          remembered: rememberedTarget,
+                          explicitlyStopped,
+                          allowDefaultFallback: this.autoStartDefaultTarget,
+                          pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
+                        }))
           : null;
 const disposition = MAC_RW_TARGETS_CATALOG_CHIPS.run(MAC_RW_TARGETS_CATALOG_TABLE, {
           targetCount: targets.length,

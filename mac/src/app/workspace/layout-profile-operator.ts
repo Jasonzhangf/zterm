@@ -59,12 +59,13 @@ export interface MacRestorableItem {
 }
 
 export const MAC_LAYOUT_PROFILES_STORAGE_KEY = 'zterm:mac-layout-profiles:v1';
-export const MAC_APP_PREFERENCES_STORAGE_KEY = 'zterm:mac-app-preferences:v1';
+export const LEGACY_MAC_APP_PREFERENCES_STORAGE_KEY = 'zterm:mac-app-preferences:v1';
+export const MAC_APP_PREFERENCES_STORAGE_KEY = 'zterm:mac-app-preferences:v2';
 
 export const DEFAULT_MAC_APP_PREFERENCES: MacAppPreferences = {
-  startupRestoreMode: 'prompt',
+  startupRestoreMode: 'auto',
   autoRestoreTui: true,
-  autoRestoreStream: false,
+  autoRestoreStream: true,
   itemAutoRestore: {},
   lastConfirmedLayoutSignature: null,
   defaultProfileId: null,
@@ -82,9 +83,9 @@ const parsed = JSON.parse(raw) as Partial<MacAppPreferences>;
 const mode = parsed.startupRestoreMode;
 const themeMode = parsed.themeMode;
 return {
-        startupRestoreMode: mode === 'auto' || mode === 'manual' || mode === 'prompt' ? mode : 'prompt',
+        startupRestoreMode: mode === 'auto' || mode === 'manual' || mode === 'prompt' ? mode : 'auto',
         autoRestoreTui: typeof parsed.autoRestoreTui === 'boolean' ? parsed.autoRestoreTui : true,
-        autoRestoreStream: typeof parsed.autoRestoreStream === 'boolean' ? parsed.autoRestoreStream : false,
+        autoRestoreStream: typeof parsed.autoRestoreStream === 'boolean' ? parsed.autoRestoreStream : true,
         itemAutoRestore: parsed.itemAutoRestore && typeof parsed.itemAutoRestore === 'object' ? { ...parsed.itemAutoRestore } : {},
         lastConfirmedLayoutSignature: typeof parsed.lastConfirmedLayoutSignature === 'string' ? parsed.lastConfirmedLayoutSignature : null,
         defaultProfileId: typeof parsed.defaultProfileId === 'string' ? parsed.defaultProfileId : null,
@@ -113,8 +114,40 @@ return parsed.filter(
   },
 });
 
+function migrateLegacyMacAppPreferences(raw: string): MacAppPreferences {
+  try {
+    const parsedV1 = JSON.parse(raw) as Partial<MacAppPreferences>;
+    const themeMode = parsedV1.themeMode;
+    return {
+      startupRestoreMode: parsedV1.startupRestoreMode === 'manual' ? 'manual' : 'auto',
+      autoRestoreTui: typeof parsedV1.autoRestoreTui === 'boolean' ? parsedV1.autoRestoreTui : true,
+      autoRestoreStream: true,
+      itemAutoRestore: parsedV1.itemAutoRestore && typeof parsedV1.itemAutoRestore === 'object'
+        ? { ...parsedV1.itemAutoRestore }
+        : {},
+      lastConfirmedLayoutSignature: typeof parsedV1.lastConfirmedLayoutSignature === 'string'
+        ? parsedV1.lastConfirmedLayoutSignature
+        : null,
+      defaultProfileId: typeof parsedV1.defaultProfileId === 'string' ? parsedV1.defaultProfileId : null,
+      themeMode: themeMode === 'light' || themeMode === 'black' || themeMode === 'system' ? themeMode : 'system',
+    };
+  } catch {
+    return DEFAULT_MAC_APP_PREFERENCES;
+  }
+}
+
 export function loadMacAppPreferences(storage?: Storage | null): MacAppPreferences {
-  const loaded = MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.appPreferences.read(storage);
+  const targetStorage = storage === undefined
+    ? (typeof window !== 'undefined' ? window.localStorage : null)
+    : storage;
+  const rawV2 = targetStorage?.getItem(MAC_APP_PREFERENCES_STORAGE_KEY) ?? null;
+  const rawV1 = rawV2 === null ? (targetStorage?.getItem(LEGACY_MAC_APP_PREFERENCES_STORAGE_KEY) ?? null) : null;
+  const loaded = rawV2 === null && rawV1 !== null
+    ? migrateLegacyMacAppPreferences(rawV1)
+    : MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.appPreferences.read(storage);
+  ((rawV2 === null && rawV1 !== null && targetStorage) ? (() => {
+    saveMacAppPreferences(loaded, targetStorage);
+  })() : undefined);
   return { ...loaded, itemAutoRestore: { ...loaded.itemAutoRestore } };
 }
 

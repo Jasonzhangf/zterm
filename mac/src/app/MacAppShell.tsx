@@ -391,7 +391,11 @@ function hasAnyNonEmptyWorkbenchTab(appTabs: NonNullable<MacWorkbenchState['appT
     appTab.workspace.panes.some((pane) => pane.tabs.some((tab) => tab.kind !== 'empty')),
   );
 }
-function saveMacAppTabsLayout(windowId: string, workbench: MacWorkbenchState): void {
+function saveMacAppTabsLayout(
+  windowId: string,
+  workbench: MacWorkbenchState,
+  options?: { updateLastSession?: boolean },
+): void {
   const payload = ensureAppTabs(workbench);
   const serialized = JSON.stringify(payload);
   const windowKey = `${MAC_APP_TABS_LAYOUT_PREFIX}${windowId}`;
@@ -399,7 +403,8 @@ function saveMacAppTabsLayout(windowId: string, workbench: MacWorkbenchState): v
     lastSavedAppTabsJsonByKey.set(windowKey, serialized);
     createMacAppTabsLayoutCell(windowId).write(payload);
   })() : undefined);
-  const canUpdateLastSession = !hasOtherLiveMacWindows(windowId) || hasAnyNonEmptyWorkbenchTab(payload.appTabs);
+  const canUpdateLastSession = options?.updateLastSession !== false
+    && (!hasOtherLiveMacWindows(windowId) || hasAnyNonEmptyWorkbenchTab(payload.appTabs));
   ((canUpdateLastSession && lastSavedAppTabsJsonByKey.get(MAC_APP_TABS_LAST_SESSION_KEY) !== serialized) ? (() => {
     lastSavedAppTabsJsonByKey.set(MAC_APP_TABS_LAST_SESSION_KEY, serialized);
     createMacAppTabsLayoutCell('last-session').write(payload);
@@ -676,8 +681,21 @@ const initialStartupRef = useRef<{
         startupRestoreItems: [],
       };
     })() : (() => { ((props.initialFloating) ? (() => {
+      const savedFloatingTabs = loadMacAppTabsLayout(windowId);
+      const activeSaved = savedFloatingTabs?.appTabs?.length
+        ? (savedFloatingTabs.appTabs.find((t) => t.id === savedFloatingTabs.activeAppTabId) ?? savedFloatingTabs.appTabs[0]!)
+        : null;
+      const resolvedFloatingWorkbench: MacWorkbenchState = activeSaved && savedFloatingTabs?.appTabs?.length
+        ? {
+            ...base,
+            workspace: activeSaved.workspace,
+            paneTreeRoot: activeSaved.paneTreeRoot,
+            appTabs: savedFloatingTabs.appTabs,
+            activeAppTabId: activeSaved.id,
+          }
+        : base;
       initialStartupRef.current = {
-        workbench: base,
+        workbench: resolvedFloatingWorkbench,
         pausedTabIds: new Set(),
         startupRestoreItems: [],
       };
@@ -1037,11 +1055,16 @@ return () => { active = false; };
 })();
 }, [props.initialFloating, windowId]);
 useEffect(() => {
-return (props.__initialWorkbench || props.initialFloating) ? (() => {
+return (props.__initialWorkbench) ? (() => {
       return;
     })() : (() => {
 const store = workspaceStoreRef.current;
 return (!store) ? (() => {
+      return;
+    })() : (() => {
+const isFloating = Boolean(props.initialFloating);
+const hasNonEmpty = hasAnyNonEmptyWorkbenchTab(ensureAppTabs(workbench).appTabs);
+return (isFloating && !hasNonEmpty) ? (() => {
       return;
     })() : (() => {
 const previousRecord = store.load(windowId);
@@ -1050,10 +1073,11 @@ store.save(createWorkspaceRecordFromWorkbenchState(workbench, {
       hosts,
       previousRecord,
     }));
-saveMacAppTabsLayout(windowId, workbench);
+saveMacAppTabsLayout(windowId, workbench, isFloating ? { updateLastSession: false } : undefined);
 })();
 })();
-}, [hosts, props.__initialWorkbench, windowId, workbench]);
+})();
+}, [hosts, props.__initialWorkbench, props.initialFloating, windowId, workbench]);
 useEffect(() => () => runtimeRegistry.dispose(), [runtimeRegistry]);
 useEffect(() => {
     const syncActiveTargets = () => {

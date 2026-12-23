@@ -71,6 +71,7 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacHostStreamCapabilityPolicy', idField: 'isLiteOrRouter', authorityStore: 'app/operators/mac-host-visibility-policy.ts', derivedViews: 'MacServerDirectory,MacServerDirectoryRail,MacNewTabHome,MacTerminalPane', owner: 'mac_host_visibility_policy', stateful: false },
   { object: 'MacHostListingVisibilityPolicy', idField: 'isOnline', authorityStore: 'app/operators/mac-host-visibility-policy.ts', derivedViews: 'MacServerDirectoryRail,MacNewTabHome,MacTerminalPane', owner: 'mac_host_visibility_policy', stateful: false },
   { object: 'MacStageContextMenuPolicy', idField: 'action', authorityStore: 'app/remote-window/mac-stage-context-menu-policy.ts', derivedViews: 'useMacRemoteWindowInputHandlers,MacRemoteWindowStage,MacPaneWorkbench', owner: 'mac_stage_context_menu_policy', stateful: false },
+  { object: 'MacDisplayTargetMatchDisposition', idField: 'disposition', authorityStore: 'operators/mac-virtual-display-policy.ts', derivedViews: 'MacRemoteWindowClient,MacRemoteWindowStage', owner: 'mac_virtual_display_policy', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -84,6 +85,7 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacRemoteWindowStage', relation: 'plans_stream_start_mode_via', to: 'MacRemoteWindowStreamStartModePolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'arbitrates_silent_recovery_via', to: 'MacRemoteWindowSilentRecoveryPolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'resolves_targets_catalog_via', to: 'MacRemoteWindowTargetsCatalogPolicy', cardinality: '0..1', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'matches_display_target_via', to: 'MacDisplayTargetMatchDisposition', cardinality: '0..1', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'computes_viewport_geometry_via', to: 'MacRemoteStageViewportGeometryPolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'routes_intercepted_key_via', to: 'MacRemoteStageInterceptedKeyPolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'clamps_menu_anchor_via', to: 'MacRemoteStageMenuAnchorPolicy', cardinality: '0..4', direction: 'downward' },

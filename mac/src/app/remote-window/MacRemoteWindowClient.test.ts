@@ -1750,4 +1750,61 @@ describe('MacRemoteWindowClient', () => {
       groupClient.dispose();
     }
   });
+
+  it('restores sized virtual display from template without falling back to physical main display', async () => {
+    const mainDisplay = makeTarget('app-window:0:display:1', 'desktop');
+    mainDisplay.videoTarget.windowId = 'display:1';
+    mainDisplay.videoTarget.title = 'Main Display';
+    const virtualTemplate = makeTarget('app-window:0:display:virtual:600x800', 'desktop');
+    virtualTemplate.videoTarget.windowId = 'display:virtual:600x800';
+    virtualTemplate.videoTarget.appBundleId = 'com.zterm.virtual-display';
+    virtualTemplate.videoTarget.title = '触控扩展屏';
+    virtualTemplate.videoTarget.windowBoundsTopLeftPx = { x: 0, y: 0, width: 600, height: 800 };
+
+    const sent: Array<Record<string, any>> = [];
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const vClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      true,
+      'virtual-restore-host',
+      'app-window:0:display:virtual:800x1066',
+      undefined,
+      { appBundleId: 'com.zterm.virtual-display', targetRef: 'app-window:0:display:virtual:800x1066' },
+      undefined,
+      'fullscreen',
+      ['codec:h264'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [mainDisplay, virtualTemplate] },
+      } as unknown as BridgeServerMessage);
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg?.payload?.target?.streamTargetId).toBe('app-window:0:display:virtual:800x1066');
+      expect(startMsg?.payload?.target?.videoTarget?.windowBoundsTopLeftPx).toMatchObject({ width: 800, height: 1066 });
+
+      // Calling startStream with a new virtual size updates preferredTargetId for subsequent catalog refreshes
+      const resizedVirtual: RemoteWindowStreamTargetManifest = {
+        ...virtualTemplate,
+        streamTargetId: 'app-window:0:display:virtual:1080x1440',
+        videoTarget: {
+          ...virtualTemplate.videoTarget,
+          windowId: 'display:virtual:1080x1440',
+          windowBoundsTopLeftPx: { x: 0, y: 0, width: 1080, height: 1440 },
+        },
+      };
+      vClient.startStream(resizedVirtual, { width: 1080, height: 1440 }, { fullscreenApp: false });
+      vClient.stopStream(false, false);
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [mainDisplay, virtualTemplate] },
+      } as unknown as BridgeServerMessage);
+      expect(vClient.getSnapshot().activeTarget?.streamTargetId).toBe('app-window:0:display:virtual:1080x1440');
+    } finally {
+      vClient.dispose();
+    }
+  });
 });
