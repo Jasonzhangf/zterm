@@ -1,6 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacTerminalPane } from './MacTerminalPane';
+import { MacFloatingQuickBar } from './remote-window/MacFloatingQuickBar';
+import { MacRemoteRightUtilityRail } from './remote-window/MacRemoteRightUtilityRail';
+import { MacRemoteWindowStage } from './remote-window/MacRemoteWindowStage';
 import { EMPTY_MAC_RUNTIME_STATE } from './runtime/MacRuntimeRegistry';
 import {
   appendEmptyAppTab,
@@ -13,6 +16,10 @@ import {
 } from './workbench';
 
 describe('MacTerminalPane floating header', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it('keeps source switcher accessible and exposes pin-on-top, orb minimize, aspect ratio, and unfloat controls', () => {
     const onTogglePin = vi.fn();
     const onMinimizeOrb = vi.fn();
@@ -173,5 +180,94 @@ describe('detachFloatedTabFromWorkbench', () => {
     const next = detachFloatedTabFromWorkbench(state, paneId, 't-float');
     expect(next.workspace.panes).toHaveLength(1);
     expect(next.workspace.panes[0]!.tabs.map((t) => t.id)).toEqual(['t-keep']);
+  });
+});
+
+describe('Mac floating window non-occluding docked shortcut bar', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders MacFloatingQuickBar in normal flow when docked and expands to full width', () => {
+    window.localStorage.setItem('zterm:mac-rw-quickbar-collapsed:v1', 'true');
+    const view = render(
+      <MacFloatingQuickBar
+        docked
+        clipboardHistory={[]}
+        onSendKey={vi.fn()}
+        onCopyToLocal={vi.fn()}
+        onPasteToRemote={vi.fn()}
+        onSyncNow={vi.fn()}
+      />,
+    );
+    const bar = view.getByTestId('mac-floating-quickbar');
+    expect(bar.style.position).toBe('relative');
+    expect(bar.style.bottom).toBe('');
+    expect(bar.querySelector('[data-testid="mac-quickbar-drag-handle"]')).toBeNull();
+
+    fireEvent.click(view.getByTestId('mac-quickbar-toggle'));
+    expect(bar.getAttribute('data-collapsed')).toBe('false');
+    expect(bar.style.width).toBe('100%');
+    expect(bar.style.position).toBe('relative');
+
+    fireEvent.click(view.getByTestId('mac-quickbar-collapse'));
+    expect(bar.getAttribute('data-collapsed')).toBe('true');
+  });
+
+  it('places bottom-left, center quickbar, and bottom-right inside mac-floating-stage-dock with static positioning', () => {
+    const view = render(
+      <MacRemoteRightUtilityRail
+        cornerLayout
+        dockBottomBar
+        bottomDockCenter={<div data-testid="dock-center-sentinel">shortcuts</div>}
+        micActive={false}
+        netStatsOpen={false}
+        netStatsRttMs={12}
+        qualityPreset="balanced"
+        maxBitrateBps={null}
+        maxFrameRateFps={30}
+        routePolicy="auto"
+        railAnchorRect={null}
+        onRailAnchorRectChange={vi.fn()}
+        onOpenFileTransfer={vi.fn()}
+        onToggleMic={vi.fn()}
+        onToggleNetStats={vi.fn()}
+        onToggleControlCenter={vi.fn()}
+        onDismissOuterMenus={vi.fn()}
+        onUpdateVideoOptions={vi.fn()}
+        onSelectRoutePolicy={vi.fn()}
+      />,
+    );
+    const dock = view.getByTestId('mac-floating-stage-dock');
+    const bottomLeft = view.getByTestId('mac-stream-corner-bottom-left');
+    const bottomRight = view.getByTestId('mac-stream-corner-bottom-right');
+    const topLeft = view.getByTestId('mac-stream-corner-top-left');
+    expect(dock.contains(bottomLeft)).toBe(true);
+    expect(dock.contains(bottomRight)).toBe(true);
+    expect(dock.contains(view.getByTestId('dock-center-sentinel'))).toBe(true);
+    expect(dock.contains(topLeft)).toBe(false);
+    expect(bottomLeft.style.position).toBe('static');
+    expect(bottomRight.style.position).toBe('static');
+  });
+
+  it('mounts floating stage dock and quickbar outside mac-remote-window-surface when isFloatingWindow is true', () => {
+    const view = render(
+      <MacRemoteWindowStage
+        open
+        embedded
+        isFloatingWindow
+        transport={{
+          sendRawJson: () => true,
+          onServerMessage: () => () => {},
+        } as never}
+        onClose={vi.fn()}
+      />,
+    );
+    const surface = view.getByTestId('mac-remote-window-surface');
+    const dock = view.getByTestId('mac-floating-stage-dock');
+    const quickbar = view.getByTestId('mac-floating-quickbar');
+    expect(dock.contains(quickbar)).toBe(true);
+    expect(surface.contains(dock)).toBe(false);
+    expect(surface.contains(quickbar)).toBe(false);
   });
 });
