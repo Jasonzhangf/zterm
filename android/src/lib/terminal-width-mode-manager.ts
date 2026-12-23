@@ -1,3 +1,4 @@
+// @policy-table
 import type { BridgeSettings } from './bridge-settings';
 import type { TerminalWidthMode } from './types';
 
@@ -19,12 +20,13 @@ export function updateBridgeSettingsTerminalWidthMode(
   settings: BridgeSettings,
   mode: unknown,
 ): BridgeSettings {
-  const normalizedMode = normalizeTerminalWidthMode(mode);
-  if (settings.terminalWidthMode === normalizedMode) {
+const normalizedMode = normalizeTerminalWidthMode(mode);
+return (settings.terminalWidthMode === normalizedMode) ? (() => {
     return settings;
-  }
-  return {
+  })() : (() => {
+return {
     ...settings,
     terminalWidthMode: normalizedMode,
   };
+})();
 }

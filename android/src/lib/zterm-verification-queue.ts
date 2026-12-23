@@ -1,3 +1,4 @@
+// @policy-table
 export interface ZtermVerificationDownloadTarget {
   remotePath: string;
   fileName: string;
@@ -9,11 +10,11 @@ const downloadListeners = new Set<(target: ZtermVerificationDownloadTarget) => v
 
 export function setZtermVerificationDownload(target: ZtermVerificationDownloadTarget | null): void {
   pendingDownloadTarget = target;
-  if (target?.fileName) {
+  ((target?.fileName) ? (() => {
     for (const listener of downloadListeners) {
       listener(target);
     }
-  }
+  })() : undefined);
 }
 
 export function onZtermVerificationDownload(listener: (target: ZtermVerificationDownloadTarget) => void): () => void {

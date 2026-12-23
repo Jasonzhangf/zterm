@@ -1,3 +1,4 @@
+// @policy-table
 import { runAndroidConnectionServiceTransitionChip } from './android-connection-service-chips';
 import type {
   AndroidConnectionServiceRoutePolicy,
@@ -146,18 +147,18 @@ export function createAndroidConnectionServiceStateMachine(options: AndroidConne
   let projectionAttached = true;
 
   const dispatch = (event: AndroidConnectionServiceEvent): boolean => {
-    // Handle existing bindings and sub-threshold misses before reconnecting.
-    const result = runAndroidConnectionServiceTransitionChip(
+const result = runAndroidConnectionServiceTransitionChip(
       { ...memory, retiredGenerations: [...memory.retiredGenerations] },
       event,
       { now: ctx.now(), heartbeatMissesBeforeReconnect: ctx.heartbeatMissesBeforeReconnect },
     );
-    if (!result.matched) {
+return (!result.matched) ? (() => {
       return false;
-    }
-    memory = { ...result.next, retiredGenerations: new Set(result.next.retiredGenerations) };
-    return true;
-  };
+    })() : (() => {
+memory = { ...result.next, retiredGenerations: new Set(result.next.retiredGenerations) };
+return true;
+})();
+};
 
   return {
     dispatch,

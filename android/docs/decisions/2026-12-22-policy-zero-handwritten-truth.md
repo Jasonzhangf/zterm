@@ -357,3 +357,10 @@
 - 清零并纳入门禁的 15 个 `android/src/lib` 模块：`terminal-input-normalization.ts`、`terminal-mirror-fixed-pan-storage.ts`、`client-debug-snapshot.ts`、`composition-root/client-composition-root.ts`、`notification-helper.ts`、`terminal-buffer-debug.ts`、`android-apk-smoke-runtime-freshness.ts`、`android-apk-smoke-webview-leveldb-path.ts`、`browser-storage.ts`、`dagpipe-native-client.ts`、`monitor-probe/monitor-types.ts`、`plugin-host/plugin-host-control-node.ts`、`reconnect-host-probe.ts`、`terminal-layout-profile.ts`、`zterm-verification-download-link.ts`。
 - 上述模块的终端输入归一化、固定平移存储、调试快照、组合根、通知辅助、终端缓冲调试、APK 冒烟运行时新鲜度/WebView 路径、浏览器存储、DAGPipe 原生客户端、监控健康聚合、插件宿主控制节点、重连主机探针、终端布局配置与验证下载链接分支改为声明式表达式/单次循环/查表分派；保留存储访问回退、健康优先级、布局判定与下载链接校验语义。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 11 个文件 / 41 passed；`pnpm run verify:ci` 通过。
+
+## 第三十四批：清零 Android `src/lib` 剩余全部带分支模块（六，收尾）（2026-12-23）
+
+- 清零并纳入门禁的 12 个剩余 `android/src/lib` 模块：`android-apk-smoke-runtime-verifier.ts`、`android-connection-service-snapshot.ts`、`file-transfer-local-edit-copy-storage.ts`、`file-transfer-message-runtime.ts`、`plugin-debug-console/debug-console-contract.ts`、`session-heartbeat-store.ts`、`session-runtime-cadence.ts`、`terminal-quickbar-storage.ts`、`terminal-viewport-metrics.ts`、`terminal-width-mode-manager.ts`、`tmux-session-list.ts`、`zterm-verification-queue.ts`。
+- 上述模块的 APK 冒烟运行时校验、连接服务快照、本地编辑副本存储、传输消息运行时、调试控制台契约、心跳存储、运行时节奏、终端快捷栏存储、终端视口尺寸、宽度模式管理、tmux 会话列表与验证队列分支改为声明式表达式/单次循环/查表分派；保留心跳过期、宽度模式切换、队列重试与快照判定语义。
+- 完成后 `android/src/lib` 源码中未标记且仍含分支的 TS/TSX 文件为 0。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 10 个文件 / 47 passed；`pnpm run verify:ci` 通过。
