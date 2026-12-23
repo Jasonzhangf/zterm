@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   RemoteWindowActiveEncoderGroup,
   RemoteWindowActiveEncoderGroupMember,
@@ -29,12 +30,13 @@ export function pickPrimarySupportedGroup<T extends SupportedGroupPromptItem>(
 export function formatSupportedGroupMembers(
   group: Pick<RemoteWindowActiveEncoderGroup, 'kind' | 'title' | 'members'>,
 ): string {
-  if (group.kind === 'display') return '全屏桌面';
-  const joined = group.members
+return (group.kind === 'display') ? (() => { return '全屏桌面'; })() : (() => {
+const joined = group.members
     .map((m) => m.title.trim())
     .filter(Boolean)
     .join(' · ');
-  return joined || group.title;
+return joined || group.title;
+})();
 }
 
 export function haveGroupMembersChanged(

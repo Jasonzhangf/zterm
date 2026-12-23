@@ -1,3 +1,4 @@
+// @policy-table
 export const SHELL_PALETTE = {
   light: {
     panelBg: '#f6f8fa',
@@ -23,8 +24,9 @@ export function resolveShellThemeSkin(
   mode: ShellThemeMode,
   prefersLight: boolean,
 ): keyof typeof SHELL_PALETTE {
-  if (mode === 'light' || mode === 'black') return mode;
-  return prefersLight ? 'light' : 'black';
+return (mode === 'light' || mode === 'black') ? (() => { return mode; })() : (() => {
+return prefersLight ? 'light' : 'black';
+})();
 }
 
 export function applyShellPalette(

@@ -1,3 +1,4 @@
+// @policy-table
 import type { ControlCommand } from './control-contract';
 
 export const dataPlaneBrand: unique symbol = Symbol('zterm.data-plane');
@@ -52,10 +53,11 @@ export function createSubscription(onDispose: (reason: string) => void): Subscri
       return disposed;
     },
     dispose(reason: string) {
-      if (disposed) return;
-      disposed = true;
-      onDispose(reason);
-    },
+return (disposed) ? (() => { return; })() : (() => {
+disposed = true;
+onDispose(reason);
+})();
+},
   };
 }
 

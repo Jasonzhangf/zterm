@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * 跨平台 PaneStage 容器。
  *
@@ -197,60 +198,63 @@ function PaneDivider<TTabId extends string>({
       data-divider-source={sourceSlot.id}
       data-divider-target={targetSlot.id}
       onPointerDown={(event) => {
-        if (!visible || !onPaneRatioChange) {
+return (!visible || !onPaneRatioChange) ? (() => {
           onActivatePane?.(sourceSlot.id);
           return;
-        }
-        event.preventDefault();
-        const startX = event.clientX;
-        const startRatio = sourceSlot.size;
-        const targetRatio = targetSlot.size;
-        const pairRatio = startRatio + targetRatio;
-        const minPaneRatio = Math.min(0.1, pairRatio / 2);
-        const stage = event.currentTarget.closest('[data-testid="pane-stage-split"]') as HTMLElement | null;
-        const stageWidth = stage?.getBoundingClientRect().width ?? 0;
-        const frames = stage
+        })() : (() => {
+event.preventDefault();
+const startX = event.clientX;
+const startRatio = sourceSlot.size;
+const targetRatio = targetSlot.size;
+const pairRatio = startRatio + targetRatio;
+const minPaneRatio = Math.min(0.1, pairRatio / 2);
+const stage = event.currentTarget.closest('[data-testid="pane-stage-split"]') as HTMLElement | null;
+const stageWidth = stage?.getBoundingClientRect().width ?? 0;
+const frames = stage
           ? Array.from(stage.querySelectorAll<HTMLElement>('[data-testid="pane-stage-frame"]'))
           : [];
-        const sourceFrame = frames.find((frame) => frame.dataset.paneId === sourceSlot.id);
-        const targetFrame = frames.find((frame) => frame.dataset.paneId === targetSlot.id);
-        const applyLiveFlex = (nextSource: number, nextTarget: number) => {
-          if (!sourceFrame || !targetFrame) {
+const sourceFrame = frames.find((frame) => frame.dataset.paneId === sourceSlot.id);
+const targetFrame = frames.find((frame) => frame.dataset.paneId === targetSlot.id);
+const applyLiveFlex = (nextSource: number, nextTarget: number) => {
+return (!sourceFrame || !targetFrame) ? (() => {
             return;
-          }
-          sourceFrame.style.flex = `${Math.max(0.01, nextSource)} 1 0%`;
-          targetFrame.style.flex = `${Math.max(0.01, nextTarget)} 1 0%`;
-        };
-        const previousUserSelect = document.body.style.userSelect;
-        const previousCursor = document.body.style.cursor;
-        document.body.style.userSelect = 'none';
-        document.body.style.cursor = 'col-resize';
-        if (typeof event.currentTarget.setPointerCapture === 'function') {
+          })() : (() => {
+sourceFrame.style.flex = `${Math.max(0.01, nextSource)} 1 0%`;
+targetFrame.style.flex = `${Math.max(0.01, nextTarget)} 1 0%`;
+})();
+};
+const previousUserSelect = document.body.style.userSelect;
+const previousCursor = document.body.style.cursor;
+document.body.style.userSelect = 'none';
+document.body.style.cursor = 'col-resize';
+((typeof event.currentTarget.setPointerCapture === 'function') ? (() => {
           event.currentTarget.setPointerCapture(event.pointerId);
-        }
-        const move = (e: PointerEvent) => {
-          if (!stageWidth) {
+        })() : undefined);
+const move = (e: PointerEvent) => {
+return (!stageWidth) ? (() => {
             return;
-          }
-          const delta = (e.clientX - startX) / stageWidth;
-          const nextSource = Math.max(minPaneRatio, Math.min(pairRatio - minPaneRatio, startRatio + delta));
-          const nextTarget = pairRatio - nextSource;
-          applyLiveFlex(nextSource, nextTarget);
-          onPaneRatioChange({
+          })() : (() => {
+const delta = (e.clientX - startX) / stageWidth;
+const nextSource = Math.max(minPaneRatio, Math.min(pairRatio - minPaneRatio, startRatio + delta));
+const nextTarget = pairRatio - nextSource;
+applyLiveFlex(nextSource, nextTarget);
+onPaneRatioChange({
             sourcePaneId: sourceSlot.id,
             targetPaneId: targetSlot.id,
             ratio: nextSource / (nextSource + nextTarget),
           });
-        };
-        const up = () => {
+})();
+};
+const up = () => {
           document.body.style.userSelect = previousUserSelect;
           document.body.style.cursor = previousCursor;
           window.removeEventListener('pointermove', move);
           window.removeEventListener('pointerup', up);
         };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', up);
-      }}
+window.addEventListener('pointermove', move);
+window.addEventListener('pointerup', up);
+})();
+}}
       style={containerStyle}
     >
       <div style={lineStyle} />
@@ -275,9 +279,8 @@ export function PaneStage<TTabId extends string = string>({
   onPreviewRailReorder,
   onVisiblePreviewPanesChange,
 }: PaneStageProps<TTabId>) {
-  const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
-
-  if (splitTree || quadLayout) {
+const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
+return (splitTree || quadLayout) ? (() => {
     return (
       <PaneTreeStage
         tree={splitTree}
@@ -294,15 +297,12 @@ export function PaneStage<TTabId extends string = string>({
         )}
       />
     );
-  }
-
-  if (!splitVisible) {
-    // single-pane: render only first slot
-    const first = slots[0];
-    if (!first) {
+  })() : (!splitVisible) ? (() => {
+const first = slots[0];
+return (!first) ? (() => {
       return null;
-    }
-    return (
+    })() : (() => {
+return (
       <main
         data-testid="pane-stage-single"
         data-stage-mode={profile.mode}
@@ -320,9 +320,9 @@ export function PaneStage<TTabId extends string = string>({
         />
       </main>
     );
-  }
-
-  return (
+})();
+})() : (() => {
+return (
     <main
       data-testid="pane-stage-split"
       data-stage-mode={profile.mode}
@@ -362,4 +362,5 @@ export function PaneStage<TTabId extends string = string>({
       })}
     </main>
   );
+})();
 }

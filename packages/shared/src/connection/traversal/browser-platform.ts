@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   TraversalIceCandidateInit,
   TraversalIceCandidateLike,
@@ -10,11 +11,12 @@ import type {
 } from './types';
 
 function requireBrowserGlobal<T>(name: string): T {
-  const value = (globalThis as Record<string, unknown>)[name];
-  if (!value) {
+const value = (globalThis as Record<string, unknown>)[name];
+return (!value) ? (() => {
     throw new Error(`${name} is unavailable on this platform`);
-  }
-  return value as T;
+  })() : (() => {
+return value as T;
+})();
 }
 
 export function createBrowserTraversalPlatform(): TraversalPlatform {

@@ -364,3 +364,10 @@
 - 上述模块的 APK 冒烟运行时校验、连接服务快照、本地编辑副本存储、传输消息运行时、调试控制台契约、心跳存储、运行时节奏、终端快捷栏存储、终端视口尺寸、宽度模式管理、tmux 会话列表与验证队列分支改为声明式表达式/单次循环/查表分派；保留心跳过期、宽度模式切换、队列重试与快照判定语义。
 - 完成后 `android/src/lib` 源码中未标记且仍含分支的 TS/TSX 文件为 0。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 10 个文件 / 47 passed；`pnpm run verify:ci` 通过。
+
+## 第三十五批：清零 Shared 剩余全部带分支 TS/TSX 模块（收尾）（2026-12-23）
+
+- 清零并纳入门禁的 21 个剩余 `packages/shared/src` 模块：`terminal/mac-terminal-view.tsx`、`react/pane-tabs.tsx`、`react/pane-stage.tsx`、`workspace/terminal-tab-wizard.tsx`、`connection/traversal/route-selector.ts`、`react/use-host-storage.ts`、`terminal/buffer-frame-assembly/session-buffer-frame-assembly-state.ts`、`connection/bridge-endpoint.ts`、`connection/traversal/recovery-coordinator.ts`、`connection/types.ts`、`layout/profile.ts`、`remote-window/stream-capability.ts`、`terminal/color.ts`、`connection/relay-directory.ts`、`connection/traversal/browser-platform.ts`、`react/shell-palette.ts`、`remote-window/network-route-fsm.ts`、`terminal/buffer-frame-assembly/session-buffer-frame-assembly.ts`、`terminal/node-contract.ts`、`ui/PermissionChecklistModal.tsx`、`workspace/group-sync.ts`。
+- 上述模块的终端视图、pane tab/stage、标签向导、路线选择、宿主存储、帧组装状态、桥接端点、恢复协调、连接类型/目录、布局配置、流能力、颜色解析、浏览器平台检测、壳层调色板、网络路由 FSM、节点契约、权限清单弹窗与分组同步分支改为声明式表达式/单次循环/查表分派；保留 pane 拖拽分隔条、预览轨滚动、路线排序、恢复回退与帧组装语义。
+- 完成后 `packages/shared/src` 源码中未标记且仍含分支的 TS/TSX 文件为 0。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`packages/shared` 12 个目标测试文件 11 个通过（84 passed），`src/react/pane-stage.test.tsx` 的 8 个失败在改动前备份文件上同样复现，属既有基线失败；`packages/cli` type-check 0；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；`pnpm run verify:ci` 通过。
