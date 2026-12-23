@@ -1768,6 +1768,23 @@ onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.client
             >
               <MinimalIcon name={resolveMacPaneHeaderActionSpec('split-down').icon} size={16} />
             </button>
+            {onMinimizeFloatingToOrb ? (
+              <button
+                type="button"
+                className="mac-pane-icon-btn"
+                data-testid={`mac-pane-orb-${pane.id}`}
+                aria-label="缩成悬浮球"
+                data-tooltip="一键缩成悬浮球，点击展开回到原位"
+                title="一键缩成悬浮球，点击展开回到原位"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMinimizeFloatingToOrb();
+                }}
+              >
+                <span aria-hidden="true" style={{ fontSize: 12, lineHeight: 1 }}>●</span>
+              </button>
+            ) : null}
             {onFloatPane && activeTab && activeTab.kind !== 'empty' ? (
               <button
                 type="button"

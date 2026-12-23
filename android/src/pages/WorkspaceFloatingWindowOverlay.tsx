@@ -17,6 +17,7 @@ export interface WorkspaceFloatingWindowOverlayProps {
   readonly viewportHeight: number;
   readonly onSelectFloatingPane: (paneId: string) => void;
   readonly onToggleMinimizedToOrb: (orb: boolean) => void;
+  readonly onRestoreFromOrb?: (paneId: string) => void;
   readonly onPromoteToMain: (paneId: string) => void;
   readonly onCloseFloating: () => void;
 }
@@ -55,6 +56,7 @@ export function WorkspaceFloatingWindowOverlay({
   viewportHeight,
   onSelectFloatingPane,
   onToggleMinimizedToOrb,
+  onRestoreFromOrb,
   onPromoteToMain,
   onCloseFloating,
 }: WorkspaceFloatingWindowOverlayProps) {
@@ -142,44 +144,79 @@ export function WorkspaceFloatingWindowOverlay({
       type="button"
       data-testid="workspace-floating-orb"
       aria-label="恢复悬浮窗"
-      title={`点击恢复 ${activeEntry.title} 悬浮窗`}
+      title={`点击展开回到 ${activeEntry.title}`}
       onPointerDown={(e) => beginDrag('move-orb', e)}
       onPointerMove={handlePointerMove}
-      onPointerUp={(e) => endDrag(e, () => onToggleMinimizedToOrb(false))}
+      onPointerUp={(e) => endDrag(e, () => (
+        onRestoreFromOrb
+          ? onRestoreFromOrb(activeEntry.paneId)
+          : onToggleMinimizedToOrb(false)
+      ))}
       onPointerCancel={() => { dragStateRef.current = null; }}
       style={{
         position: 'fixed',
         left: clampedOrbPos.x,
         top: clampedOrbPos.y,
-        width: FLOATING_ORB_SIZE_PX,
-        height: FLOATING_ORB_SIZE_PX,
-        borderRadius: 999,
         zIndex: 75,
-        border: '1.5px solid rgba(255, 255, 255, 0.28)',
-        background: 'rgba(15, 23, 42, 0.85)',
-        boxShadow: '0 10px 24px rgba(0, 0, 0, 0.48)',
+        border: 'none',
+        background: 'transparent',
         display: 'flex',
+        flexDirection: 'column',
         alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
+        gap: 3,
         padding: 0,
         touchAction: 'none',
         cursor: 'pointer',
       }}
     >
-      <img
-        src={ztermAppLogoUrl}
-        alt="ZTerm"
-        draggable={false}
+      <span
         style={{
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
+          width: FLOATING_ORB_SIZE_PX,
+          height: FLOATING_ORB_SIZE_PX,
           borderRadius: 999,
-          display: 'block',
+          border: '1.5px solid rgba(255, 255, 255, 0.28)',
+          background: 'rgba(15, 23, 42, 0.85)',
+          boxShadow: '0 10px 24px rgba(0, 0, 0, 0.48)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+        }}
+      >
+        <img
+          src={ztermAppLogoUrl}
+          alt="ZTerm"
+          draggable={false}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            borderRadius: 999,
+            display: 'block',
+            pointerEvents: 'none',
+          }}
+        />
+      </span>
+      <span
+        data-testid="workspace-floating-orb-label"
+        style={{
+          maxWidth: 88,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          fontSize: 10,
+          lineHeight: '14px',
+          padding: '1px 6px',
+          borderRadius: 999,
+          background: 'rgba(15, 23, 42, 0.88)',
+          color: '#f8fafc',
+          border: '1px solid rgba(255, 255, 255, 0.18)',
+          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.35)',
           pointerEvents: 'none',
         }}
-      />
+      >
+        {activeEntry.title}
+      </span>
     </button>
   ) : (
     <section
