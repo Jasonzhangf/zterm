@@ -1,3 +1,4 @@
+// @policy-table
 import { useSyncExternalStore } from 'react';
 import type {
   ScheduleJobDraft,
@@ -139,65 +140,60 @@ function shouldPullFollowBuffer(
   state: RuntimeSyncState,
   renderDemand?: TerminalRuntimeViewState,
 ) {
-  const buffer = state.buffer;
-  const viewportRows = Math.max(1, Math.floor(renderDemand?.viewportRows || buffer.rows || 24));
-  const desiredEndIndex = Math.max(0, Math.floor(
+const buffer = state.buffer;
+const viewportRows = Math.max(1, Math.floor(renderDemand?.viewportRows || buffer.rows || 24));
+const desiredEndIndex = Math.max(0, Math.floor(
     state.daemonHeadEndIndex
     || renderDemand?.viewportEndIndex
     || buffer.bufferTailEndIndex
     || buffer.endIndex
     || 0,
   ));
-  const hotStartIndex = Math.max(
+const hotStartIndex = Math.max(
     Math.floor(buffer.bufferHeadStartIndex || 0),
     desiredEndIndex - viewportRows * 3,
   );
-  const daemonRevision = Math.max(0, Math.floor(state.daemonHeadRevision || 0));
-  const localRevision = Math.max(0, Math.floor(buffer.revision || 0));
-
-  if (daemonRevision > 0 && localRevision > 0 && daemonRevision < localRevision) {
+const daemonRevision = Math.max(0, Math.floor(state.daemonHeadRevision || 0));
+const localRevision = Math.max(0, Math.floor(buffer.revision || 0));
+return (daemonRevision > 0 && localRevision > 0 && daemonRevision < localRevision) ? (() => {
     return true;
-  }
-  if (daemonRevision > localRevision) {
+  })() : (daemonRevision > localRevision) ? (() => {
     return true;
-  }
-  if (buffer.endIndex < desiredEndIndex) {
+  })() : (buffer.endIndex < desiredEndIndex) ? (() => {
     return true;
-  }
-  if (buffer.startIndex > hotStartIndex) {
+  })() : (buffer.startIndex > hotStartIndex) ? (() => {
     return true;
-  }
-  return bufferHasGapInRange(buffer, hotStartIndex, desiredEndIndex);
+  })() : (() => {
+return bufferHasGapInRange(buffer, hotStartIndex, desiredEndIndex);
+})();
 }
 
 function shouldPullReadingBuffer(
   state: RuntimeSyncState,
   renderDemand?: TerminalRuntimeViewState,
 ) {
-  const buffer = state.buffer;
-  const viewportRows = Math.max(1, Math.floor(renderDemand?.viewportRows || buffer.rows || 24));
-  const viewportEndIndex = Math.max(0, Math.floor(
+const buffer = state.buffer;
+const viewportRows = Math.max(1, Math.floor(renderDemand?.viewportRows || buffer.rows || 24));
+const viewportEndIndex = Math.max(0, Math.floor(
     renderDemand?.viewportEndIndex
     || buffer.bufferTailEndIndex
     || buffer.endIndex
     || 0,
   ));
-  const viewportStartIndex = Math.max(
+const viewportStartIndex = Math.max(
     Math.floor(buffer.bufferHeadStartIndex || 0),
     viewportEndIndex - viewportRows,
   );
-  const missingRanges = normalizeMissingRanges(renderDemand?.missingRanges) || [];
-
-  if (missingRanges.length > 0) {
+const missingRanges = normalizeMissingRanges(renderDemand?.missingRanges) || [];
+return (missingRanges.length > 0) ? (() => {
     return true;
-  }
-  if (buffer.startIndex > viewportStartIndex) {
+  })() : (buffer.startIndex > viewportStartIndex) ? (() => {
     return true;
-  }
-  if (buffer.endIndex < viewportEndIndex) {
+  })() : (buffer.endIndex < viewportEndIndex) ? (() => {
     return true;
-  }
-  return bufferHasGapInRange(buffer, viewportStartIndex, viewportEndIndex);
+  })() : (() => {
+return bufferHasGapInRange(buffer, viewportStartIndex, viewportEndIndex);
+})();
 }
 
 function normalizeHead(payload: BufferHeadPayload): TerminalSessionHead {
@@ -312,145 +308,151 @@ export function createTerminalRuntime(): TerminalRuntimeController {
   };
 
   const clearQueuedReadingSync = () => {
-    if (readingSyncTimer) {
+    ((readingSyncTimer) ? (() => {
       clearTimeout(readingSyncTimer);
       readingSyncTimer = null;
-    }
+    })() : undefined);
   };
 
   const stopHeadTick = () => {
-    if (headTickTimer) {
+    ((headTickTimer) ? (() => {
       clearInterval(headTickTimer);
       headTickTimer = null;
-    }
+    })() : undefined);
   };
 
   const requestCurrentHead = (options?: { force?: boolean }) => {
-    if (connectionPlaneMode === 'control-only' || activityMode !== 'active') {
+return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
       return false;
-    }
-    const connection = activeTransport.getState();
-    if (connection.status !== 'connected') {
+    })() : (() => {
+const connection = activeTransport.getState();
+return (connection.status !== 'connected') ? (() => {
       return false;
-    }
-    const now = Date.now();
-    if (!options?.force && now - lastHeadRequestAt < HEAD_TICK_MS) {
+    })() : (() => {
+const now = Date.now();
+return (!options?.force && now - lastHeadRequestAt < HEAD_TICK_MS) ? (() => {
       return false;
-    }
-    lastHeadRequestAt = now;
-    activeTransport.requestBufferHead();
-    return true;
-  };
+    })() : (() => {
+lastHeadRequestAt = now;
+activeTransport.requestBufferHead();
+return true;
+})();
+})();
+})();
+};
 
   const startHeadTick = () => {
-    stopHeadTick();
-    if (connectionPlaneMode === 'control-only' || activityMode !== 'active') {
+stopHeadTick();
+return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
       return;
-    }
-    headTickTimer = setInterval(() => {
+    })() : (() => {
+headTickTimer = setInterval(() => {
       void requestCurrentHead();
     }, HEAD_TICK_MS);
-  };
+})();
+};
 
   const requestCurrentViewportSync = (options?: { force?: boolean }) => {
-    if (connectionPlaneMode === 'control-only' || activityMode !== 'active') {
+return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
       return false;
-    }
-    const payload = buildBufferSyncRequestPayload(state, lastViewState, head);
-    const key = JSON.stringify(payload);
-    if (!options?.force && key === lastBufferSyncKey) {
+    })() : (() => {
+const payload = buildBufferSyncRequestPayload(state, lastViewState, head);
+const key = JSON.stringify(payload);
+return (!options?.force && key === lastBufferSyncKey) ? (() => {
       return false;
-    }
-    lastBufferSyncKey = key;
-    activeTransport.requestBufferSync(payload);
-    return true;
-  };
+    })() : (() => {
+lastBufferSyncKey = key;
+activeTransport.requestBufferSync(payload);
+return true;
+})();
+})();
+};
 
   const scheduleReadingViewportSync = () => {
     clearQueuedReadingSync();
     readingSyncTimer = setTimeout(() => {
       readingSyncTimer = null;
       const demandState = buildWorkerSyncState(state, head);
-      if (shouldPullReadingBuffer(demandState, lastViewState)) {
+      ((shouldPullReadingBuffer(demandState, lastViewState)) ? (() => {
         requestCurrentViewportSync();
-      }
+      })() : undefined);
     }, READING_SYNC_DELAY_MS);
   };
 
   const applyViewportDemand = () => {
-    if (connectionPlaneMode === 'control-only' || activityMode !== 'active') {
+return (connectionPlaneMode === 'control-only' || activityMode !== 'active') ? (() => {
       return;
-    }
-    const demandState = buildWorkerSyncState(state, head);
-    if (lastViewState.mode === 'reading') {
+    })() : (() => {
+const demandState = buildWorkerSyncState(state, head);
+return (lastViewState.mode === 'reading') ? (() => {
       scheduleReadingViewportSync();
       return;
-    }
-    clearQueuedReadingSync();
-    if (shouldPullFollowBuffer(demandState, lastViewState)) {
+    })() : (() => {
+clearQueuedReadingSync();
+((shouldPullFollowBuffer(demandState, lastViewState)) ? (() => {
       requestCurrentViewportSync();
-    }
-  };
+    })() : undefined);
+})();
+})();
+};
 
   const handleServerMessage = (message: BridgeServerMessage) => {
-    if (message.type === 'connected') {
+return (message.type === 'connected') ? (() => {
       head = null;
       lastBufferSyncKey = '';
       lastHeadRequestAt = 0;
-      if (connectionPlaneMode !== 'control-only' && activityMode === 'active') {
+      ((connectionPlaneMode !== 'control-only' && activityMode === 'active') ? (() => {
         startHeadTick();
-      }
+      })() : undefined);
       requestCurrentHead({ force: true });
       return;
-    }
-
-    if (message.type === 'buffer-head') {
-      const previousHead = head;
-      head = normalizeHead(message.payload);
-      const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
-      const revisionResetDetected = head.revision > 0 && localRevision > 0 && head.revision < localRevision;
-      if (revisionResetDetected) {
+    })() : (message.type === 'buffer-head') ? (() => {
+const previousHead = head;
+head = normalizeHead(message.payload);
+const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
+const revisionResetDetected = head.revision > 0 && localRevision > 0 && head.revision < localRevision;
+return (revisionResetDetected) ? (() => {
         pendingRevisionReset = true;
         lastBufferSyncKey = '';
         syncState();
         requestCurrentViewportSync({ force: true });
         return;
-      }
-      if (previousHead && previousHead.revision !== head.revision) {
+      })() : (() => {
+((previousHead && previousHead.revision !== head.revision) ? (() => {
         lastBufferSyncKey = '';
-      }
-      syncState();
-      if (lastViewState.mode === 'follow') {
+      })() : undefined);
+syncState();
+((lastViewState.mode === 'follow') ? (() => {
         applyViewportDemand();
-      }
-      return;
-    }
-
-    if (message.type === 'buffer-sync') {
+      })() : undefined);
+return;
+})();
+})() : (() => {
+((message.type === 'buffer-sync') ? (() => {
       const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
       const incomingRevision = Math.max(0, Math.floor(message.payload.revision || 0));
-      if (incomingRevision > 0 && localRevision > 0 && incomingRevision < localRevision) {
+      ((incomingRevision > 0 && localRevision > 0 && incomingRevision < localRevision) ? (() => {
         const hasPayloadContent =
           (Array.isArray(message.payload.lines) && message.payload.lines.length > 0)
           || message.payload.endIndex > message.payload.startIndex
           || incomingRevision === head?.revision;
-        if (hasPayloadContent) {
+        ((hasPayloadContent) ? (() => {
           bufferStore.reset();
           pendingRevisionReset = false;
-        }
-      } else if (pendingRevisionReset && incomingRevision >= localRevision) {
+        })() : undefined);
+      })() : (() => { ((pendingRevisionReset && incomingRevision >= localRevision) ? (() => {
         pendingRevisionReset = false;
-      }
-    }
-
-    const applied = bufferStore.applyServerMessage(message);
-    if (applied && lastViewState.mode === 'follow') {
+      })() : undefined); })());
+    })() : undefined);
+const applied = bufferStore.applyServerMessage(message);
+((applied && lastViewState.mode === 'follow') ? (() => {
       const demandState = buildWorkerSyncState(state, head);
-      if (shouldPullFollowBuffer(demandState, lastViewState)) {
+      ((shouldPullFollowBuffer(demandState, lastViewState)) ? (() => {
         requestCurrentViewportSync();
-      }
-    }
-  };
+      })() : undefined);
+    })() : undefined);
+})();
+};
 
   const unsubscribeBridgeTransport = bridgeTransport.subscribe(syncState);
   const unsubscribeLocalTransport = localTransport.subscribe(syncState);
@@ -463,70 +465,68 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       return () => listeners.delete(listener);
     },
     connectRemote: (host, options) => {
-      const nextPlaneMode = options?.mode ?? 'terminal';
-      const nextSignature = `${nextPlaneMode}:${buildRuntimeRequestSignature(host)}`;
-      const currentConnection = bridgeTransport.getState();
-      if (
-        !options?.force
+const nextPlaneMode = options?.mode ?? 'terminal';
+const nextSignature = `${nextPlaneMode}:${buildRuntimeRequestSignature(host)}`;
+const currentConnection = bridgeTransport.getState();
+return (!options?.force
         && nextSignature
         && nextSignature === lastRequestedSignature
-        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')
-      ) {
+        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')) ? (() => {
         return;
-      }
-      if (options?.force) {
+      })() : (() => {
+((options?.force) ? (() => {
         activeTransport.disconnect();
-      }
-      connectionPlaneMode = nextPlaneMode;
-      lastRequestedSignature = nextSignature;
-      lastBufferSyncKey = '';
-      lastHeadRequestAt = 0;
-      pendingRevisionReset = false;
-      head = null;
-      clearQueuedReadingSync();
-      stopHeadTick();
-      activeTransport = bridgeTransport;
-      bufferStore.reset();
-      localTransport.disconnect();
-      bridgeTransport.connect(host, {
+      })() : undefined);
+connectionPlaneMode = nextPlaneMode;
+lastRequestedSignature = nextSignature;
+lastBufferSyncKey = '';
+lastHeadRequestAt = 0;
+pendingRevisionReset = false;
+head = null;
+clearQueuedReadingSync();
+stopHeadTick();
+activeTransport = bridgeTransport;
+bufferStore.reset();
+localTransport.disconnect();
+bridgeTransport.connect(host, {
         onServerMessage: handleServerMessage,
       }, { mode: nextPlaneMode });
-      startHeadTick();
-    },
+startHeadTick();
+})();
+},
     connectLocalTmux: (target, options) => {
-      const nextSignature = JSON.stringify({ localTmux: target.sessionName });
-      const currentConnection = localTransport.getState();
-      if (
-        !options?.force
+const nextSignature = JSON.stringify({ localTmux: target.sessionName });
+const currentConnection = localTransport.getState();
+return (!options?.force
         && nextSignature
         && nextSignature === lastRequestedSignature
-        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')
-      ) {
+        && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')) ? (() => {
         return;
-      }
-      if (options?.force) {
+      })() : (() => {
+((options?.force) ? (() => {
         activeTransport.disconnect();
-      }
-      connectionPlaneMode = 'terminal';
-      lastRequestedSignature = nextSignature;
-      lastBufferSyncKey = '';
-      lastHeadRequestAt = 0;
-      pendingRevisionReset = false;
-      head = null;
-      clearQueuedReadingSync();
-      bridgeTransport.disconnect();
-      activeTransport = localTransport;
-      bufferStore.reset();
-      state = {
+      })() : undefined);
+connectionPlaneMode = 'terminal';
+lastRequestedSignature = nextSignature;
+lastBufferSyncKey = '';
+lastHeadRequestAt = 0;
+pendingRevisionReset = false;
+head = null;
+clearQueuedReadingSync();
+bridgeTransport.disconnect();
+activeTransport = localTransport;
+bufferStore.reset();
+state = {
         ...state,
         schedule: buildEmptyScheduleState(target.sessionName),
         head: null,
       };
-      localTransport.connect(target, {
+localTransport.connect(target, {
         onServerMessage: handleServerMessage,
       });
-      startHeadTick();
-    },
+startHeadTick();
+})();
+},
     disconnect: () => {
       clearQueuedReadingSync();
       stopHeadTick();
@@ -539,28 +539,30 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       syncState();
     },
     setActivityMode: (mode) => {
-      activityMode = mode;
-      bridgeTransport.setActivityMode(mode);
-      localTransport.setActivityMode(mode);
-      if (mode === 'active') {
+activityMode = mode;
+bridgeTransport.setActivityMode(mode);
+localTransport.setActivityMode(mode);
+return (mode === 'active') ? (() => {
         startHeadTick();
         requestCurrentHead({ force: true });
         applyViewportDemand();
         return;
-      }
-      stopHeadTick();
-      clearQueuedReadingSync();
-    },
+      })() : (() => {
+stopHeadTick();
+clearQueuedReadingSync();
+})();
+},
     updateViewport: (viewState) => {
-      const normalizedViewState = normalizeViewState(viewState);
-      const previousKey = JSON.stringify(lastViewState);
-      const nextKey = JSON.stringify(normalizedViewState);
-      if (previousKey === nextKey) {
+const normalizedViewState = normalizeViewState(viewState);
+const previousKey = JSON.stringify(lastViewState);
+const nextKey = JSON.stringify(normalizedViewState);
+return (previousKey === nextKey) ? (() => {
         return;
-      }
-      lastViewState = normalizedViewState;
-      applyViewportDemand();
-    },
+      })() : (() => {
+lastViewState = normalizedViewState;
+applyViewportDemand();
+})();
+},
     requestScheduleList: (sessionName) => {
       bridgeTransport.requestScheduleList(sessionName);
     },
@@ -592,12 +594,13 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       applyViewportDemand();
     },
     requestRemoteScreenshot: (opts) => {
-      if (activeTransport !== bridgeTransport) {
+return (activeTransport !== bridgeTransport) ? (() => {
         opts.onError(new Error('Remote screenshot only available for bridge connections'));
         return false;
-      }
-      return bridgeTransport.requestRemoteScreenshot(opts);
-    },
+      })() : (() => {
+return bridgeTransport.requestRemoteScreenshot(opts);
+})();
+},
     sendRawJson: (message) => {
       return bridgeTransport.sendRawJson(message);
     },

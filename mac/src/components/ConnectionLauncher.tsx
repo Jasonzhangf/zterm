@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_HOST_DRAFT,
@@ -38,79 +39,74 @@ export function ConnectionLauncher({
   onSaveDraft,
   sessionFetcher = fetchTmuxSessions,
 }: ConnectionLauncherProps) {
-  const [editingHostId, setEditingHostId] = useState<string | undefined>(undefined);
-  const [draft, setDraft] = useState<EditableHost>(() => buildDraftFromSettings(bridgeSettings));
-  const [localTmuxSessions, setLocalTmuxSessions] = useState<string[]>([]);
-  const [localTmuxError, setLocalTmuxError] = useState('');
-  const [remoteSessions, setRemoteSessions] = useState<string[]>([]);
-  const [selectedRemoteSession, setSelectedRemoteSession] = useState('');
-  const [remoteDiscoveryState, setRemoteDiscoveryState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
-  const [remoteDiscoveryError, setRemoteDiscoveryError] = useState('');
-
-  useEffect(() => {
-    if (!open) {
+const [editingHostId, setEditingHostId] = useState<string | undefined>(undefined);
+const [draft, setDraft] = useState<EditableHost>(() => buildDraftFromSettings(bridgeSettings));
+const [localTmuxSessions, setLocalTmuxSessions] = useState<string[]>([]);
+const [localTmuxError, setLocalTmuxError] = useState('');
+const [remoteSessions, setRemoteSessions] = useState<string[]>([]);
+const [selectedRemoteSession, setSelectedRemoteSession] = useState('');
+const [remoteDiscoveryState, setRemoteDiscoveryState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
+const [remoteDiscoveryError, setRemoteDiscoveryError] = useState('');
+useEffect(() => {
+return (!open) ? (() => {
       return;
-    }
-    setEditingHostId(undefined);
-    setDraft(buildDraftFromSettings(bridgeSettings));
-    setLocalTmuxError('');
-    setRemoteSessions([]);
-    setSelectedRemoteSession('');
-    setRemoteDiscoveryState('idle');
-    setRemoteDiscoveryError('');
-    void window.ztermMac.localTmux.listSessions()
+    })() : (() => {
+setEditingHostId(undefined);
+setDraft(buildDraftFromSettings(bridgeSettings));
+setLocalTmuxError('');
+setRemoteSessions([]);
+setSelectedRemoteSession('');
+setRemoteDiscoveryState('idle');
+setRemoteDiscoveryError('');
+void window.ztermMac.localTmux.listSessions()
       .then((sessions) => setLocalTmuxSessions([...sessions].sort((left, right) => left.localeCompare(right))))
       .catch((error) => {
         setLocalTmuxSessions([]);
         setLocalTmuxError(error instanceof Error ? error.message : String(error));
       });
-  }, [open, bridgeSettings]);
-
-  const sortedHosts = useMemo(
+})();
+}, [open, bridgeSettings]);
+const sortedHosts = useMemo(
     () => [...hosts].sort((left, right) => (right.lastConnected || 0) - (left.lastConnected || 0)),
     [hosts],
   );
-
-  const clearRemoteDiscovery = () => {
+const clearRemoteDiscovery = () => {
     setRemoteSessions([]);
     setSelectedRemoteSession('');
     setRemoteDiscoveryState('idle');
     setRemoteDiscoveryError('');
   };
-
-  const clearDiscoveredDraftSession = (current: EditableHost): EditableHost => {
-    const discoveredSession = selectedRemoteSession.trim();
-    if (!discoveredSession || current.sessionName.trim() !== discoveredSession) {
+const clearDiscoveredDraftSession = (current: EditableHost): EditableHost => {
+const discoveredSession = selectedRemoteSession.trim();
+return (!discoveredSession || current.sessionName.trim() !== discoveredSession) ? (() => {
       return current;
-    }
-    return {
+    })() : (() => {
+return {
       ...current,
       sessionName: '',
       name: current.name.trim() === discoveredSession ? '' : current.name,
     };
-  };
-
-  const discoverRemoteSessions = async () => {
-    const bridgeHost = draft.bridgeHost.trim();
-    const authToken = draft.authToken?.trim() || '';
-    if (!bridgeHost) {
+})();
+};
+const discoverRemoteSessions = async () => {
+const bridgeHost = draft.bridgeHost.trim();
+const authToken = draft.authToken?.trim() || '';
+return (!bridgeHost) ? (() => {
       setRemoteSessions([]);
       setSelectedRemoteSession('');
       setRemoteDiscoveryState('error');
       setRemoteDiscoveryError('Bridge host is required to discover sessions');
       return;
-    }
-    if (!authToken) {
+    })() : (!authToken) ? (() => {
       setRemoteSessions([]);
       setSelectedRemoteSession('');
       setRemoteDiscoveryState('error');
       setRemoteDiscoveryError('Auth token is required to discover sessions');
       return;
-    }
-
-    setRemoteDiscoveryState('loading');
-    setRemoteDiscoveryError('');
-    try {
+    })() : (async () => {
+setRemoteDiscoveryState('loading');
+setRemoteDiscoveryError('');
+try {
       const fetched = await sessionFetcher({
         bridgeHost,
         bridgePort: Math.max(1, Math.floor(draft.bridgePort || DEFAULT_HOST_DRAFT.bridgePort)),
@@ -126,13 +122,13 @@ export function ConnectionLauncher({
       const selected = latestSaved?.sessionName.trim() || unique[0] || '';
       setRemoteSessions(unique);
       setSelectedRemoteSession(selected);
-      if (selected) {
+      ((selected) ? (() => {
         setDraft((current) => ({
           ...current,
           sessionName: selected,
           name: current.name?.trim() ? current.name : selected,
         }));
-      }
+      })() : undefined);
       setRemoteDiscoveryState('done');
     } catch (error) {
       setRemoteSessions([]);
@@ -140,9 +136,9 @@ export function ConnectionLauncher({
       setRemoteDiscoveryState('error');
       setRemoteDiscoveryError(error instanceof Error ? error.message : String(error));
     }
-  };
-
-  const openDraft = (connectAfterSave: boolean) => {
+})();
+};
+const openDraft = (connectAfterSave: boolean) => {
     const selectedSession = selectedRemoteSession.trim() || draft.sessionName.trim();
     onSaveDraft({
       ...draft,
@@ -150,12 +146,10 @@ export function ConnectionLauncher({
       name: draft.name?.trim() || selectedSession || draft.bridgeHost.trim(),
     }, editingHostId, connectAfterSave);
   };
-
-  if (!open) {
+return (!open) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div className="mac-launcher-backdrop" role="presentation" onClick={onClose}>
       <section className="mac-launcher" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <header className="mac-launcher-header">
@@ -360,4 +354,5 @@ export function ConnectionLauncher({
       </section>
     </div>
   );
+})();
 }

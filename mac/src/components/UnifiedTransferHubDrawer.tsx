@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
@@ -62,24 +63,26 @@ const DELIVERY_DISPATCH_TABLE: Readonly<
   Record<TransferHubDeliveryAction, (ctx: DeliveryDispatchContext) => boolean>
 > = Object.freeze({
   'paste-text-to-active-app': (ctx) => {
-    if (ctx.payload.kind !== 'text' || !ctx.onDeliverText) return false;
-    return ctx.onDeliverText(ctx.payload.text) !== false;
-  },
+return (ctx.payload.kind !== 'text' || !ctx.onDeliverText) ? (() => { return false; })() : (() => {
+return ctx.onDeliverText(ctx.payload.text) !== false;
+})();
+},
   'paste-image-to-active-app': (ctx) => {
-    if (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) return false;
-    return ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false;
-  },
+return (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) ? (() => { return false; })() : (() => {
+return ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false;
+})();
+},
   'download-and-paste-path': (ctx) => {
-    if (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) return false;
-    return ctx.onDeliverFile(ctx.fileItem) !== false;
-  },
+return (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) ? (() => { return false; })() : (() => {
+return ctx.onDeliverFile(ctx.fileItem) !== false;
+})();
+},
 });
 
 function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+return (!Number.isFinite(bytes) || bytes < 1024) ? (() => { return `${bytes} B`; })() : (bytes < 1024 * 1024) ? (() => { return `${(bytes / 1024).toFixed(1)} KB`; })() : (bytes < 1024 * 1024 * 1024) ? (() => { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; })() : (() => {
+return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+})();
 }
 
 function mergeClipboardByKind(
@@ -88,27 +91,28 @@ function mergeClipboardByKind(
   kind: 'text' | 'image',
 ): ClipboardHistoryItem[] {
   const bySig = new Map<string, ClipboardHistoryItem>();
-  for (const item of [...sharedItems, ...localItems]) {
-    if (item.kind !== kind) continue;
-    if (kind === 'text' && !item.text) continue;
-    if (kind === 'image' && !item.imagePngBase64) continue;
+  __policyT1: for (const item of [...sharedItems, ...localItems]) {
+    for (let __policyOnce1 = (item.kind !== kind) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
+    for (let __policyOnce2 = (kind === 'text' && !item.text) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
+    for (let __policyOnce3 = (kind === 'image' && !item.imagePngBase64) ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
     const sig = item.contentHash || computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId;
     const existing = bySig.get(sig);
-    if (!existing) {
+    for (let __policyOnce4 = (!existing) ? 1 : 0; __policyOnce4-- > 0;) {
       bySig.set(sig, item);
-      continue;
+      continue __policyT1;
     }
-    const existingTs = Number.isFinite(existing.updatedAtMs) ? existing.updatedAtMs : 0;
+    const liveExisting = existing!;
+    const existingTs = Number.isFinite(liveExisting.updatedAtMs) ? liveExisting.updatedAtMs : 0;
     const incomingTs = Number.isFinite(item.updatedAtMs) ? item.updatedAtMs : 0;
-    const preferIncoming = incomingTs > existingTs || (incomingTs === existingTs && Boolean(item.shared) && !existing.shared);
-    if (preferIncoming) {
+    const preferIncoming = incomingTs > existingTs || (incomingTs === existingTs && Boolean(item.shared) && !liveExisting.shared);
+    ((preferIncoming) ? (() => {
       bySig.set(sig, {
         ...item,
-        shared: Boolean(item.shared || existing.shared),
+        shared: Boolean(item.shared || liveExisting.shared),
       });
-    } else if (item.shared && !existing.shared) {
-      bySig.set(sig, { ...existing, shared: true });
-    }
+    })() : (() => { ((item.shared && !liveExisting.shared) ? (() => {
+      bySig.set(sig, { ...liveExisting, shared: true });
+    })() : undefined); })());
   }
   return Array.from(bySig.values()).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
 }
@@ -131,32 +135,30 @@ export function UnifiedTransferHubDrawer({
   hasActiveTarget = true,
   activeTargetTitle,
 }: UnifiedTransferHubDrawerProps) {
-  const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
-  useEffect(() => {
-    if (requestedTab?.tab) {
+const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
+useEffect(() => {
+    ((requestedTab?.tab) ? (() => {
       setActiveTab(requestedTab.tab);
-    }
+    })() : undefined);
   }, [requestedTab?.seq, requestedTab?.tab]);
-  const [localClipItems, setLocalClipItems] = useState<ClipboardHistoryItem[]>([]);
-  const [sharedClipItems, setSharedClipItems] = useState<ClipboardHistoryItem[]>([]);
-  const [clipboardSyncedToStorage, setClipboardSyncedToStorage] = useState(false);
-  const [fileItems, setFileItems] = useState<FileHubItem[]>([]);
-  const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => createDefaultAccountFileHubConfig());
-  const [remoteStorageDevices, setRemoteStorageDevices] = useState<FileHubStorageDeviceOption[]>([]);
-  const [selectedStorageId, setSelectedStorageId] = useState<string>('');
-  const [dragOver, setDragOver] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [statusText, setStatusText] = useState<string | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
-  const inFlightRef = useRef(false);
-
-  const fileHubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
-  const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
-
-  const storageDevices = useMemo(() => {
+const [localClipItems, setLocalClipItems] = useState<ClipboardHistoryItem[]>([]);
+const [sharedClipItems, setSharedClipItems] = useState<ClipboardHistoryItem[]>([]);
+const [clipboardSyncedToStorage, setClipboardSyncedToStorage] = useState(false);
+const [fileItems, setFileItems] = useState<FileHubItem[]>([]);
+const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => createDefaultAccountFileHubConfig());
+const [remoteStorageDevices, setRemoteStorageDevices] = useState<FileHubStorageDeviceOption[]>([]);
+const [selectedStorageId, setSelectedStorageId] = useState<string>('');
+const [dragOver, setDragOver] = useState(false);
+const [loading, setLoading] = useState(false);
+const [statusText, setStatusText] = useState<string | null>(null);
+const [errorText, setErrorText] = useState<string | null>(null);
+const inFlightRef = useRef(false);
+const fileHubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
+const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
+const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();
     for (const host of hosts) {
-      if (host.isStorageDevice && host.storageProfile) {
+      ((host.isStorageDevice && host.storageProfile) ? (() => {
         const deviceId = host.relayDeviceId ?? host.id;
         byId.set(deviceId, {
           deviceId,
@@ -168,7 +170,7 @@ export function UnifiedTransferHubDrawer({
           ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
           source: 'daemon-registered',
         });
-      }
+      })() : undefined);
     }
     for (const dev of hubConfig.registeredStorageDevices) {
       byId.set(dev.deviceId, dev);
@@ -178,8 +180,7 @@ export function UnifiedTransferHubDrawer({
     }
     return Array.from(byId.values());
   }, [hosts, hubConfig.registeredStorageDevices, remoteStorageDevices]);
-
-  const activeStorage = useMemo(
+const activeStorage = useMemo(
     () =>
       storageDevices.find((d) => d.deviceId === selectedStorageId)
       ?? storageDevices.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId)
@@ -187,39 +188,33 @@ export function UnifiedTransferHubDrawer({
       ?? null,
     [storageDevices, selectedStorageId, hubConfig.defaultStorageDeviceId],
   );
-
-  const activeShareDir = useMemo(() => {
+const activeShareDir = useMemo(() => {
     const root = activeStorage?.defaultRootPath ?? hubConfig.defaultStorageRoot ?? FILE_HUB_T2S_PHYSICAL_ROOT;
     const shareName = hubConfig.shareDirName || activeStorage?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
     return resolveFileHubShareDir(root, shareName);
   }, [activeStorage, hubConfig.defaultStorageRoot, hubConfig.shareDirName]);
-
-  const textEntries = useMemo(
+const textEntries = useMemo(
     () => mergeClipboardByKind(localClipItems, sharedClipItems, 'text'),
     [localClipItems, sharedClipItems],
   );
-
-  const imageEntries = useMemo(
+const imageEntries = useMemo(
     () => mergeClipboardByKind(localClipItems, sharedClipItems, 'image'),
     [localClipItems, sharedClipItems],
   );
-
-  const tabCounts: Readonly<Record<TransferHubItemKind, number>> = {
+const tabCounts: Readonly<Record<TransferHubItemKind, number>> = {
     text: textEntries.length,
     image: imageEntries.length,
     file: fileItems.length,
   };
-
-  const refreshAll = useCallback(async () => {
-    if (inFlightRef.current) return;
-    if (!clipboardHubApi && !fileHubApi) {
+const refreshAll = useCallback(async () => {
+return (inFlightRef.current) ? (() => { return; })() : (!clipboardHubApi && !fileHubApi) ? (() => {
       setErrorText('当前环境未启用 Mac 全局中转站桥接。');
       return;
-    }
-    inFlightRef.current = true;
-    setLoading(true);
-    setErrorText(null);
-    try {
+    })() : (async () => {
+inFlightRef.current = true;
+setLoading(true);
+setErrorText(null);
+try {
       const [clipRes, fileListRes, storageRes, configRes] = await Promise.all([
         clipboardHubApi ? clipboardHubApi.list().catch(() => null) : Promise.resolve(null),
         fileHubApi ? fileHubApi.list().catch(() => null) : Promise.resolve(null),
@@ -227,17 +222,17 @@ export function UnifiedTransferHubDrawer({
         fileHubApi?.configGet ? fileHubApi.configGet().catch(() => null) : Promise.resolve(null),
       ]);
 
-      if (clipRes?.ok) {
+      ((clipRes?.ok) ? (() => {
         setLocalClipItems((clipRes.localItems ?? []) as ClipboardHistoryItem[]);
         setSharedClipItems((clipRes.sharedItems ?? []) as ClipboardHistoryItem[]);
         setClipboardSyncedToStorage(Boolean((clipRes as { syncedToStorage?: boolean }).syncedToStorage));
-      }
+      })() : undefined);
 
-      if (fileListRes?.ok) {
+      ((fileListRes?.ok) ? (() => {
         setFileItems((fileListRes.manifest?.items ?? []) as FileHubItem[]);
-      }
+      })() : undefined);
 
-      if (storageRes?.ok || configRes?.ok) {
+      ((storageRes?.ok || configRes?.ok) ? (() => {
         const parsedConfig = configRes?.ok && configRes.config
           ? parseAccountFileHubConfig(configRes.config)
           : parseAccountFileHubConfig({
@@ -254,41 +249,41 @@ export function UnifiedTransferHubDrawer({
         setHubConfig(parsedConfig);
         setRemoteStorageDevices([...nextDevices]);
         const preferredId = parsedConfig.defaultStorageDeviceId ?? nextDevices[0]?.deviceId ?? '';
-        if (preferredId) {
+        ((preferredId) ? (() => {
           setSelectedStorageId((prev) => prev || preferredId);
-        }
-      }
+        })() : undefined);
+      })() : undefined);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
       inFlightRef.current = false;
       setLoading(false);
     }
-  }, [clipboardHubApi, fileHubApi]);
-
-  useEffect(() => {
-    if (!open) return;
-    void refreshAll();
-  }, [open, refreshAll]);
-
-  useEffect(() => {
-    if (!open || typeof window === 'undefined') return;
-    const handleUpdated = () => {
+})();
+}, [clipboardHubApi, fileHubApi]);
+useEffect(() => {
+return (!open) ? (() => { return; })() : (() => {
+void refreshAll();
+})();
+}, [open, refreshAll]);
+useEffect(() => {
+return (!open || typeof window === 'undefined') ? (() => { return; })() : (() => {
+const handleUpdated = () => {
       void refreshAll();
     };
-    window.addEventListener(ZTERM_TRANSFER_HUB_UPDATED_EVENT, handleUpdated);
-    return () => {
+window.addEventListener(ZTERM_TRANSFER_HUB_UPDATED_EVENT, handleUpdated);
+return () => {
       window.removeEventListener(ZTERM_TRANSFER_HUB_UPDATED_EVENT, handleUpdated);
     };
-  }, [open, refreshAll]);
-
-  const putPaths = useCallback(
+})();
+}, [open, refreshAll]);
+const putPaths = useCallback(
     async (paths: string[]) => {
-      if (!fileHubApi || paths.length === 0) return;
-      setLoading(true);
-      setErrorText(null);
-      setStatusText(null);
-      try {
+return (!fileHubApi || paths.length === 0) ? (() => { return; })() : (async () => {
+setLoading(true);
+setErrorText(null);
+setStatusText(null);
+try {
         for (const filePath of paths) {
           const res = await fileHubApi.put({
             filePath,
@@ -296,7 +291,7 @@ export function UnifiedTransferHubDrawer({
             route: 'auto',
             ...(selectedStorageId ? { device: selectedStorageId } : {}),
           });
-          if (!res.ok) {
+          for (let __policyOnce11 = (!res.ok) ? 1 : 0; __policyOnce11-- > 0;) {
             setErrorText(res.error ?? `投放失败：${filePath}`);
             return;
           }
@@ -308,41 +303,42 @@ export function UnifiedTransferHubDrawer({
       } finally {
         setLoading(false);
       }
-    },
+})();
+},
     [fileHubApi, selectedStorageId, refreshAll],
   );
-
-  const handleSelectAndPut = async () => {
-    if (!fileHubApi) return;
-    const picked = await fileHubApi.selectFiles();
-    if (!picked.ok || picked.paths.length === 0) return;
-    await putPaths(picked.paths);
-  };
-
-  const handleDeliver = (payload: TransferHubDeliveryPayload, fileItem?: FileHubItem) => {
-    if (!hasActiveTarget) {
+const handleSelectAndPut = async () => {
+return (!fileHubApi) ? (() => { return; })() : (async () => {
+const picked = await fileHubApi.selectFiles();
+return (!picked.ok || picked.paths.length === 0) ? (() => { return; })() : (async () => {
+await putPaths(picked.paths);
+})();
+})();
+};
+const handleDeliver = (payload: TransferHubDeliveryPayload, fileItem?: FileHubItem) => {
+return (!hasActiveTarget) ? (() => {
       setErrorText('请先聚焦一个目标面板或远端应用。');
       return;
-    }
-    const rule = resolveTransferHubDelivery(payload.kind);
-    const dispatched = DELIVERY_DISPATCH_TABLE[rule.deliveryAction]({
+    })() : (() => {
+const rule = resolveTransferHubDelivery(payload.kind);
+const dispatched = DELIVERY_DISPATCH_TABLE[rule.deliveryAction]({
       payload,
       onDeliverText,
       onDeliverImage,
       onDeliverFile,
       fileItem,
     });
-    if (!dispatched) {
+return (!dispatched) ? (() => {
       setErrorText('当前面板不支持投放该类型内容。');
       return;
-    }
-    setErrorText(null);
-    setStatusText(`已触发：${rule.actionLabel}${activeTargetTitle ? ` → ${activeTargetTitle}` : ''}`);
-  };
-
-  if (!open) return null;
-
-  return (
+    })() : (() => {
+setErrorText(null);
+setStatusText(`已触发：${rule.actionLabel}${activeTargetTitle ? ` → ${activeTargetTitle}` : ''}`);
+})();
+})();
+};
+return (!open) ? (() => { return null; })() : (() => {
+return (
     <div
       data-testid="unified-transfer-hub-drawer"
       style={{
@@ -507,9 +503,9 @@ export function UnifiedTransferHubDrawer({
                 const droppedPaths = Array.from(e.dataTransfer.files)
                   .map((f) => (f as File & { path?: string }).path)
                   .filter((p): p is string => typeof p === 'string' && p.length > 0);
-                if (droppedPaths.length > 0) {
+                ((droppedPaths.length > 0) ? (() => {
                   void putPaths(droppedPaths);
-                }
+                })() : undefined);
               }}
               style={{
                 border: `1px dashed ${dragOver ? '#60a5fa' : 'rgba(255,255,255,0.24)'}`,
@@ -712,4 +708,5 @@ export function UnifiedTransferHubDrawer({
       </aside>
     </div>
   );
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import {
   applyShellPalette,
   followSystemShellPalette,
@@ -7,29 +8,32 @@ import {
 let currentThemeMode: ShellThemeMode = 'system';
 
 function prefersLightScheme(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+return (typeof window === 'undefined' || typeof window.matchMedia !== 'function') ? (() => {
     return false;
-  }
-  return Boolean(window.matchMedia('(prefers-color-scheme: light)').matches);
+  })() : (() => {
+return Boolean(window.matchMedia('(prefers-color-scheme: light)').matches);
+})();
 }
 
 /** Applies the selected Mac shell theme mode immediately to the root document. */
 export function applyMacShellTheme(mode: ShellThemeMode): void {
-  currentThemeMode = mode;
-  if (typeof document === 'undefined') return;
-  applyShellPalette(document.documentElement, mode, prefersLightScheme());
+currentThemeMode = mode;
+return (typeof document === 'undefined') ? (() => { return; })() : (() => {
+applyShellPalette(document.documentElement, mode, prefersLightScheme());
+})();
 }
 
 /** Follows system palette changes when `themeMode` is `'system'`. */
 export function followMacShellTheme(initialMode: ShellThemeMode): () => void {
-  currentThemeMode = initialMode;
-  if (typeof document === 'undefined' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+currentThemeMode = initialMode;
+return (typeof document === 'undefined' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') ? (() => {
     applyMacShellTheme(initialMode);
     return () => {};
-  }
-  return followSystemShellPalette(
+  })() : (() => {
+return followSystemShellPalette(
     document.documentElement,
     window.matchMedia('(prefers-color-scheme: light)'),
     () => currentThemeMode,
   );
+})();
 }

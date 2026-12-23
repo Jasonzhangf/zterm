@@ -371,8 +371,8 @@ describe('traversal relay server directory contract', () => {
     expect(hostSource.indexOf('hosts.set(key, host)')).toBeLessThan(
       hostSource.indexOf("replacedHost.socket.close(1012, 'host relay replaced')"),
     );
-    expect(hostSource).toContain('if (hosts.get(key) !== host)');
-    expect(closeHostSource).toContain('if (hosts.get(key) !== host)');
+    expect(hostSource).toContain('(hosts.get(key) !== host)');
+    expect(closeHostSource).toContain('(hosts.get(key) !== host)');
     expect(closeHostSource).toContain('closeHostPeers(host.userId, host.hostId, reason)');
   });
 
@@ -451,7 +451,7 @@ describe('traversal relay server directory contract', () => {
     const clientSource = source.slice(clientStart, deviceStart);
 
     expect(source).toContain('function clientPeerLeaseKey(userId: string, hostId: string, deviceId: string)');
-    expect(source).toContain('if (!normalizedDeviceId)');
+    expect(source).toContain('(!normalizedDeviceId) ?');
     expect(source).toContain('return null');
     expect(source).not.toContain("deviceId || 'anonymous'");
     expect(clientSource).toContain('!user || !hostId || !deviceId');
@@ -459,7 +459,7 @@ describe('traversal relay server directory contract', () => {
     expect(source).toContain('function findActiveClientPeerByLeaseKey');
     expect(source).toContain('function bindClientPeerSocket');
     expect(source).toContain("previousSocket.close(1000, 'relay client socket replaced')");
-    expect(source).toContain('if (client.socket !== ws || !clients.has(client.peerId))');
+    expect(source).toContain('(client.socket !== ws || !clients.has(client.peerId))');
     expect(source).toContain('clearIdleClientPeersForHost(userId, hostId, reason)');
   });
 

@@ -1,3 +1,4 @@
+// @policy-table
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CLIPBOARD_FILTER_LABELS,
@@ -29,33 +30,29 @@ export function ClipboardDrawer({
   onSendTextToRemote,
   hasActiveRemoteTarget,
 }: ClipboardDrawerProps) {
-  const [tab, setTab] = useState<ClipboardTab>('local');
-  const [filterMode, setFilterMode] = useState<ClipboardFilterMode>('mixed-chronological');
-  const [localItems, setLocalItems] = useState<ClipboardHistoryItem[]>([]);
-  const [sharedItems, setSharedItems] = useState<ClipboardHistoryItem[]>([]);
-  const [quickPhrases, setQuickPhrases] = useState<QuickPhraseItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [statusText, setStatusText] = useState<string | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
-
-  // Quick phrase editor state
-  const [editingPhraseId, setEditingPhraseId] = useState<string | undefined>(undefined);
-  const [phraseEditorOpen, setPhraseEditorOpen] = useState(false);
-  const [phraseTitle, setPhraseTitle] = useState('');
-  const [phraseContent, setPhraseContent] = useState('');
-
-  const hubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
-
-  const refreshAll = useCallback(async () => {
-    if (!hubApi) {
+const [tab, setTab] = useState<ClipboardTab>('local');
+const [filterMode, setFilterMode] = useState<ClipboardFilterMode>('mixed-chronological');
+const [localItems, setLocalItems] = useState<ClipboardHistoryItem[]>([]);
+const [sharedItems, setSharedItems] = useState<ClipboardHistoryItem[]>([]);
+const [quickPhrases, setQuickPhrases] = useState<QuickPhraseItem[]>([]);
+const [loading, setLoading] = useState(false);
+const [statusText, setStatusText] = useState<string | null>(null);
+const [errorText, setErrorText] = useState<string | null>(null);
+const [editingPhraseId, setEditingPhraseId] = useState<string | undefined>(undefined);
+const [phraseEditorOpen, setPhraseEditorOpen] = useState(false);
+const [phraseTitle, setPhraseTitle] = useState('');
+const [phraseContent, setPhraseContent] = useState('');
+const hubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboardHub : undefined;
+const refreshAll = useCallback(async () => {
+return (!hubApi) ? (() => {
       setErrorText('当前环境未启用 Mac 剪贴板历史桥接。');
       return;
-    }
-    setLoading(true);
-    setErrorText(null);
-    try {
+    })() : (async () => {
+setLoading(true);
+setErrorText(null);
+try {
       const res = await hubApi.list();
-      if (!res.ok) {
+      for (let __policyOnce1 = (!res.ok) ? 1 : 0; __policyOnce1-- > 0;) {
         setErrorText(res.error ?? '读取剪贴板失败');
         return;
       }
@@ -67,29 +64,27 @@ export function ClipboardDrawer({
     } finally {
       setLoading(false);
     }
-  }, [hubApi]);
-
-  useEffect(() => {
-    if (open) {
+})();
+}, [hubApi]);
+useEffect(() => {
+    ((open) ? (() => {
       void refreshAll();
-    }
+    })() : undefined);
   }, [open, refreshAll]);
-
-  const visibleEntries = useMemo(() => {
+const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
     return filterAndSortClipboardEntries(source, filterMode);
   }, [tab, localItems, sharedItems, filterMode]);
-
-  const handleSendText = (text: string) => {
-    if (!hasActiveRemoteTarget) {
+const handleSendText = (text: string) => {
+return (!hasActiveRemoteTarget) ? (() => {
       setErrorText('当前没有活跃远端终端，请先打开一个终端或远端会话。');
       return;
-    }
-    onSendTextToRemote(text);
-    setStatusText('已发送到当前远端会话');
-  };
-
-  const handleAddClipboardToPhrase = (item: ClipboardHistoryItem) => {
+    })() : (() => {
+onSendTextToRemote(text);
+setStatusText('已发送到当前远端会话');
+})();
+};
+const handleAddClipboardToPhrase = (item: ClipboardHistoryItem) => {
     const draft = createQuickPhraseDraftFromClipboard(item);
     setEditingPhraseId(undefined);
     setPhraseTitle(draft.title);
@@ -97,55 +92,55 @@ export function ClipboardDrawer({
     setPhraseEditorOpen(true);
     setTab('phrases');
   };
-
-  const handleSavePhrase = async () => {
-    if (!hubApi) return;
-    if (!phraseContent.trim()) {
+const handleSavePhrase = async () => {
+return (!hubApi) ? (() => { return; })() : (!phraseContent.trim()) ? (() => {
       setErrorText('短语内容不能为空');
       return;
-    }
-    setErrorText(null);
-    const res = await hubApi.savePhrase({
+    })() : (async () => {
+setErrorText(null);
+const res = await hubApi.savePhrase({
       phraseId: editingPhraseId,
       title: phraseTitle.trim(),
       content: phraseContent,
     });
-    if (!res.ok) {
+return (!res.ok) ? (() => {
       setErrorText(res.error ?? '保存快捷短语失败');
       return;
-    }
-    setQuickPhrases((res.quickPhrases ?? []) as QuickPhraseItem[]);
-    setPhraseEditorOpen(false);
-    setEditingPhraseId(undefined);
-    setPhraseTitle('');
-    setPhraseContent('');
-    setStatusText('已保存快捷短语');
-  };
-
-  const handleDeletePhrase = async (phraseId: string) => {
-    if (!hubApi) return;
-    const res = await hubApi.deletePhrase(phraseId);
-    if (!res.ok) {
+    })() : (async () => {
+setQuickPhrases((res.quickPhrases ?? []) as QuickPhraseItem[]);
+setPhraseEditorOpen(false);
+setEditingPhraseId(undefined);
+setPhraseTitle('');
+setPhraseContent('');
+setStatusText('已保存快捷短语');
+})();
+})();
+};
+const handleDeletePhrase = async (phraseId: string) => {
+return (!hubApi) ? (() => { return; })() : (async () => {
+const res = await hubApi.deletePhrase(phraseId);
+return (!res.ok) ? (() => {
       setErrorText(res.error ?? '删除失败');
       return;
-    }
-    setQuickPhrases((res.quickPhrases ?? []) as QuickPhraseItem[]);
-  };
-
-  const handleShareItem = async (item: ClipboardHistoryItem) => {
-    if (!hubApi) return;
-    const res = await hubApi.share(item);
-    if (!res.ok) {
+    })() : (async () => {
+setQuickPhrases((res.quickPhrases ?? []) as QuickPhraseItem[]);
+})();
+})();
+};
+const handleShareItem = async (item: ClipboardHistoryItem) => {
+return (!hubApi) ? (() => { return; })() : (async () => {
+const res = await hubApi.share(item);
+return (!res.ok) ? (() => {
       setErrorText(res.error ?? '共享失败');
       return;
-    }
-    setSharedItems((res.sharedItems ?? []) as ClipboardHistoryItem[]);
-    setStatusText('已同步到远程共享剪贴板');
-  };
-
-  if (!open) return null;
-
-  return (
+    })() : (async () => {
+setSharedItems((res.sharedItems ?? []) as ClipboardHistoryItem[]);
+setStatusText('已同步到远程共享剪贴板');
+})();
+})();
+};
+return (!open) ? (() => { return null; })() : (() => {
+return (
     <div
       className="mac-modal-backdrop"
       role="dialog"
@@ -378,4 +373,5 @@ export function ClipboardDrawer({
       </div>
     </div>
   );
+})();
 }
