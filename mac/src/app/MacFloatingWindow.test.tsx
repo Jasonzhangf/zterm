@@ -2,7 +2,15 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MacTerminalPane } from './MacTerminalPane';
 import { EMPTY_MAC_RUNTIME_STATE } from './runtime/MacRuntimeRegistry';
-import type { MacWorkbenchTab } from './workbench';
+import {
+  appendEmptyAppTab,
+  createInitialWorkbenchState,
+  detachFloatedTabFromWorkbench,
+  ensureAppTabs,
+  setPaneContentTab,
+  splitActivePaneRight,
+  type MacWorkbenchTab,
+} from './workbench';
 
 describe('MacTerminalPane floating header', () => {
   it('keeps source switcher accessible and exposes pin-on-top, orb minimize, aspect ratio, and unfloat controls', () => {
@@ -78,6 +86,7 @@ describe('MacTerminalPane floating header', () => {
     // Pin-on-top, orb minimize, and unfloat buttons work cleanly.
     const pinBtn = screen.getByTestId('mac-floating-pin-button');
     expect(pinBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(pinBtn.textContent).toBe('已钉最前');
     fireEvent.click(pinBtn);
     expect(onTogglePin).toHaveBeenCalledTimes(1);
 
@@ -86,5 +95,83 @@ describe('MacTerminalPane floating header', () => {
 
     fireEvent.click(screen.getByTestId('mac-floating-unfloat-button'));
     expect(onExitFloating).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('detachFloatedTabFromWorkbench', () => {
+  const makeStreamTab = (id: string, title: string): MacWorkbenchTab => ({
+    id,
+    kind: 'remote-stream',
+    title,
+    persistedHostId: 'h1',
+    remoteStreamTargetId: `target-${id}`,
+  });
+
+  it('removes floated appTab and activates neighbor when multiple appTabs exist', () => {
+    let state = createInitialWorkbenchState();
+    const seeded = ensureAppTabs(state);
+    state = { ...state, appTabs: seeded.appTabs, activeAppTabId: seeded.activeAppTabId };
+    const firstAppTabId = seeded.activeAppTabId;
+    const firstPaneId = state.workspace.panes[0]!.id;
+    state = setPaneContentTab(state, firstPaneId, makeStreamTab('t-1', '流 A'));
+
+    state = appendEmptyAppTab(state);
+    const secondAppTabId = state.activeAppTabId!;
+    const secondPaneId = state.workspace.panes[0]!.id;
+    state = setPaneContentTab(state, secondPaneId, makeStreamTab('t-2', '流 B'));
+
+    const next = detachFloatedTabFromWorkbench(state, secondPaneId, 't-2');
+    expect(next.appTabs).toHaveLength(1);
+    expect(next.activeAppTabId).toBe(firstAppTabId);
+    expect(next.activeAppTabId).not.toBe(secondAppTabId);
+    expect(next.workspace.panes[0]!.tabs.some((t) => t.id === 't-2')).toBe(false);
+    expect(next.workspace.panes[0]!.tabs[0]!.id).toBe('t-1');
+  });
+
+  it('resets sole appTab to a fresh empty tab when floating the only tab', () => {
+    let state = createInitialWorkbenchState();
+    const paneId = state.workspace.panes[0]!.id;
+    state = setPaneContentTab(state, paneId, makeStreamTab('t-only', '唯一流'));
+
+    const next = detachFloatedTabFromWorkbench(state, paneId, 't-only');
+    expect(next.appTabs).toHaveLength(1);
+    expect(next.workspace.panes).toHaveLength(1);
+    expect(next.workspace.panes[0]!.tabs).toHaveLength(1);
+    expect(next.workspace.panes[0]!.tabs[0]!.kind).toBe('empty');
+    expect(next.workspace.panes[0]!.tabs.some((t) => t.id === 't-only')).toBe(false);
+  });
+
+  it('removes only the floated pane when multiple panes exist in the same appTab', () => {
+    let state = createInitialWorkbenchState();
+    const leftPaneId = state.workspace.panes[0]!.id;
+    state = setPaneContentTab(state, leftPaneId, makeStreamTab('t-left', '左'));
+    state = splitActivePaneRight(state);
+    const rightPaneId = state.workspace.activePaneId;
+    state = setPaneContentTab(state, rightPaneId, makeStreamTab('t-right', '右'));
+
+    const next = detachFloatedTabFromWorkbench(state, rightPaneId, 't-right');
+    expect(next.workspace.panes).toHaveLength(1);
+    expect(next.workspace.panes[0]!.id).toBe(leftPaneId);
+    expect(next.workspace.panes[0]!.tabs[0]!.id).toBe('t-left');
+  });
+
+  it('removes only the floated tab inside a multi-tab pane', () => {
+    let state = createInitialWorkbenchState();
+    const paneId = state.workspace.panes[0]!.id;
+    const siblingTab = makeStreamTab('t-keep', '保留');
+    const floatedTab = makeStreamTab('t-float', '浮窗');
+    state = {
+      ...state,
+      workspace: {
+        ...state.workspace,
+        panes: state.workspace.panes.map((p) => (
+          p.id === paneId ? { ...p, tabs: [siblingTab, floatedTab], activeTabId: floatedTab.id } : p
+        )),
+      },
+    };
+
+    const next = detachFloatedTabFromWorkbench(state, paneId, 't-float');
+    expect(next.workspace.panes).toHaveLength(1);
+    expect(next.workspace.panes[0]!.tabs.map((t) => t.id)).toEqual(['t-keep']);
   });
 });

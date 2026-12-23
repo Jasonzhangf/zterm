@@ -485,6 +485,32 @@ const updated = updateWorkspacePane(state.workspace, pane.id, (currentPane) => (
 return withWorkspaceProjection(state, updated);
 })();
 }
+export function detachFloatedTabFromWorkbench(
+  state: MacWorkbenchState,
+  paneId: string,
+  tabId: string,
+): MacWorkbenchState {
+  const pane = state.workspace.panes.find((candidate) =>
+    candidate.id === paneId && candidate.tabs.some((tab) => tab.id === tabId),
+  );
+  const action = MAC_WORKBENCH_TAB_CLOSE_CHIPS.run(MAC_WORKBENCH_TAB_CLOSE_TABLE, {
+    paneFound: Boolean(pane),
+    paneTabCount: pane?.tabs.length ?? 0,
+    workspacePaneCount: state.workspace.panes.length,
+    hasPaneTreeRoot: Boolean(state.paneTreeRoot),
+    closingActiveTab: pane?.activeTabId === tabId,
+  });
+  return (action === 'noop-missing-tab' || !pane) ? (() => {
+    return state;
+  })() : (action === 'reset-last-pane-with-empty-tab') ? (() => {
+    const { appTabs, activeAppTabId } = ensureAppTabs(state);
+    return closeAppTab({ ...state, appTabs, activeAppTabId }, activeAppTabId);
+  })() : (action === 'remove-pane-from-flat-workspace' || action === 'remove-pane-and-collapse-split-tree') ? (() => {
+    return closeWorkspacePane(state, pane.id);
+  })() : (() => {
+    return closeTab(state, tabId);
+  })();
+}
 export function openConnectionInWorkbench(
   state: MacWorkbenchState,
   target: EditableHost,
