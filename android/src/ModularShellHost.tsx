@@ -1,9 +1,14 @@
 // @policy-table
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement, type ReactNode } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { TERMINAL_THEME_OPTIONS } from '@zterm/shared/terminal/theme';
 import { terminalThemeLabel } from './lib/mobile-ui';
 import { ConnectionConfigSection } from './components/settings/ConnectionConfigSection';
-import { SessionProvider } from './contexts/SessionContext';
+import { sessionSemanticOwnersMatch } from '@zterm/shared';
+import { SessionProvider, subscribeSessionStatusSignal, useSession } from './contexts/SessionContext';
+import { createFileHubTransportPort, FileHubDrawer } from './pages/FileHubDrawer';
+import { ClipboardHubDrawer } from './pages/ClipboardHubDrawer';
+import { readLocalFileHubConfig } from './lib/file-hub-config-client';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useAppThemeCssVars } from './pages/useAppThemeCssVars';
@@ -31,6 +36,7 @@ import {
   type ShellControlEventMap,
 } from './lib/shell-skeleton';
 import { ModularWorkspaceShell } from './ModularWorkspaceShell';
+import type { TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
 import {
   createLiveMonitorProbeAdapter,
   type MonitorProbePort,
@@ -38,12 +44,18 @@ import {
 import { createMonitorShellModuleConfig } from './modules/monitor';
 import { createStreamShellModuleConfig, type StreamRuntimePort } from './modules/stream';
 import { createTuiShellModuleConfig, type TuiRuntimePort } from './modules/tui';
+import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
 
 export interface ModularShellHostProps {
   readonly onOpenWorkspaceStream?: (selection: WorkspaceStreamSelection) => void;
   readonly onExitModularShell?: () => void;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly tuiRuntimePortOverride?: TuiRuntimePort;
+  readonly streamRuntimePortOverride?: StreamRuntimePort;
+  readonly onOpenFileHub?: () => void;
+  readonly onOpenClipboardHub?: () => void;
+  readonly openConfigRequest?: number;
+  readonly newTerminalTabOverride?: TerminalTabWizardEntry;
   readonly disableLiveProvider?: boolean;
 }
 
@@ -94,6 +106,10 @@ interface ModularShellInnerProps {
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
   readonly workspaceProfile?: LiveTuiRuntimeAdapterResult['workspaceProfile'];
   readonly newTerminalTab?: LiveTuiRuntimeAdapterResult['newTerminalTab'];
+  readonly onOpenFileHub?: () => void;
+  readonly onOpenClipboardHub?: () => void;
+  readonly openConfigRequest?: number;
+  readonly newTerminalTabOverride?: TerminalTabWizardEntry;
 }
 
 function ModularShellInner({
@@ -107,6 +123,10 @@ function ModularShellInner({
   liveTerminalConfig,
   workspaceProfile,
   newTerminalTab,
+  onOpenFileHub,
+  onOpenClipboardHub,
+  openConfigRequest,
+  newTerminalTabOverride,
 }: ModularShellInnerProps) {
   const [, setRuntimeEpoch] = useState(0);
 
@@ -186,7 +206,10 @@ function ModularShellInner({
       renderConnectionSection={renderConnectionSection}
       liveTerminalConfig={liveTerminalConfig}
       workspaceProfile={workspaceProfile}
-      newTerminalTab={newTerminalTab}
+      newTerminalTab={newTerminalTabOverride ?? newTerminalTab}
+      onOpenFileHub={onOpenFileHub}
+      onOpenClipboardHub={onOpenClipboardHub}
+      openConfigRequest={openConfigRequest}
       tuiRuntimePort={tuiRuntimePort}
       streamRuntimePort={streamRuntimePort}
     />
@@ -205,11 +228,25 @@ function LiveSessionModularShell({
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
   readonly latestSessionHostsRef: MutableRefObject<Host[] | undefined>;
 }) {
-  const { tuiRuntimePort, relayDevices, renderAccessoryOverlays, workspaceProfile, newTerminalTab } = useLiveTuiRuntimePort({
+  const sessionCtx = useSession();
+  const { tuiRuntimePort, relayDevices, renderAccessoryOverlays, workspaceProfile, newTerminalTab, hosts, prepareHostSession } = useLiveTuiRuntimePort({
     bridgeSettings,
     setBridgeSettings,
     latestSessionHostsRef,
   });
+  const [fileHubOpen, setFileHubOpen] = useState(false);
+  const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
+  const [openConfigRequest, setOpenConfigRequest] = useState(0);
+  const fileHubTransport = useMemo(() => createFileHubTransportPort({
+    findConnectedSessionId: (host) => sessionCtx.state.sessions.find(
+      (candidate) => candidate.state === 'connected' && sessionSemanticOwnersMatch(host, candidate),
+    )?.id ?? null,
+    prepareHost: prepareHostSession,
+    getSessionState: (sessionId) => sessionCtx.getSession(sessionId),
+    subscribeSessionStatus: subscribeSessionStatusSignal,
+    sendMessage: (sessionId, msg) => sessionCtx.sendMessageRaw(sessionId, msg),
+    subscribeFileTransferMessages: sessionCtx.onFileTransferMessage,
+  }), [prepareHostSession, sessionCtx]);
   const openStream = useCallback<NonNullable<Parameters<typeof useLiveStreamRuntimePort>[0]>>((session, target) => {
 const host = workspaceStreamHost(latestSessionHostsRef.current ?? [], session);
 return (!host) ? (() => { throw new Error('无法确认所选窗口的主机，请重新连接'); })() : (() => {
@@ -438,9 +475,94 @@ onOpenWorkspaceStream?.({ ...selection, title: selection.title || selection.owne
         liveTerminalConfig={liveTerminalConfig}
         workspaceProfile={workspaceProfile}
         newTerminalTab={newTerminalTab}
+        onOpenFileHub={() => setFileHubOpen(true)}
+        onOpenClipboardHub={() => setClipboardHubOpen(true)}
+        openConfigRequest={openConfigRequest}
       />
       {renderAccessoryOverlays()}
+      <FileHubDrawer
+        open={fileHubOpen}
+        hosts={hosts}
+        transport={fileHubTransport}
+        onOpenClipboard={() => {
+          setFileHubOpen(false);
+          setClipboardHubOpen(true);
+        }}
+        onOpenSettings={() => setOpenConfigRequest((n) => n + 1)}
+        onClose={() => setFileHubOpen(false)}
+      />
+      <ClipboardHubDrawer
+        open={clipboardHubOpen}
+        onClose={() => setClipboardHubOpen(false)}
+        defaultTab="shared"
+        hubHost={(() => {
+          const cfg = readLocalFileHubConfig();
+          return hosts.find(
+            (host) => host.daemonHostId === cfg.defaultStorageDeviceId || host.id === cfg.defaultStorageDeviceId,
+          ) ?? hosts[0] ?? null;
+        })()}
+        hubHosts={hosts}
+        onOpenFiles={() => {
+          setClipboardHubOpen(false);
+          setFileHubOpen(true);
+        }}
+        hasActiveRemoteTarget={Boolean(tuiRuntimePort.getSnapshot().activeSessionId)}
+        onSendTextToRemote={(text) => {
+          const activeSessionId = tuiRuntimePort.getSnapshot().activeSessionId;
+          activeSessionId ? tuiRuntimePort.sendInput(activeSessionId, text) : undefined;
+        }}
+      />
     </>
+  );
+}
+
+function LiveBackgroundHandoff({ appForegroundActive }: { readonly appForegroundActive: boolean }) {
+  const sessionCtx = useSession();
+  useBackgroundLiveSessionHandoff({
+    appForegroundActive,
+    liveSessionIds: sessionCtx.state.liveSessionIds,
+    setActiveBodySubscriptionSuppressed: sessionCtx.setActiveBodySubscriptionSuppressed,
+    setLiveSessionIds: sessionCtx.setLiveSessionIds,
+  });
+  return null;
+}
+
+function ModularSessionProvider({
+  bridgeSettings,
+  latestSessionHostsRef,
+  children,
+}: {
+  readonly bridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['settings'];
+  readonly latestSessionHostsRef: MutableRefObject<Host[] | undefined>;
+  readonly children: ReactNode;
+}) {
+  const [appForegroundActive, setAppForegroundActive] = useState(true);
+  useEffect(() => {
+    let disposed = false;
+    let listener: { remove: () => Promise<void> | void } | null = null;
+    void Promise.resolve(
+      CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        setAppForegroundActive(isActive);
+      }),
+    )
+      .then((handle) => {
+        (disposed ? void handle?.remove() : (() => { listener = handle; })());
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      (listener ? void listener.remove() : undefined);
+    };
+  }, []);
+  return (
+    <SessionProvider
+      bridgeSettings={bridgeSettings}
+      appForegroundActive={appForegroundActive}
+      latestSessionHostsRef={latestSessionHostsRef}
+    >
+      <LiveBackgroundHandoff appForegroundActive={appForegroundActive} />
+      {children}
+    </SessionProvider>
   );
 }
 
@@ -449,6 +571,10 @@ export function ModularShellHost({
   onExitModularShell,
   viewportOverride,
   tuiRuntimePortOverride,
+  streamRuntimePortOverride,
+  onOpenFileHub,
+  onOpenClipboardHub,
+  newTerminalTabOverride,
   disableLiveProvider,
 }: ModularShellHostProps) {
 const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
@@ -460,11 +586,15 @@ return (disableLiveProvider || tuiRuntimePortOverride) ? (() => {
         onExitModularShell={onExitModularShell}
         viewportOverride={viewportOverride}
         tuiRuntimePort={tuiRuntimePortOverride}
+        streamRuntimePort={streamRuntimePortOverride}
+        onOpenFileHub={onOpenFileHub}
+        onOpenClipboardHub={onOpenClipboardHub}
+        newTerminalTabOverride={newTerminalTabOverride}
       />
     );
   })() : (() => {
 return (
-    <SessionProvider
+    <ModularSessionProvider
       bridgeSettings={bridgeSettings}
       latestSessionHostsRef={latestSessionHostsRef}
     >
@@ -476,7 +606,7 @@ return (
         setBridgeSettings={setBridgeSettings}
         latestSessionHostsRef={latestSessionHostsRef}
       />
-    </SessionProvider>
+    </ModularSessionProvider>
   );
 })();
 }

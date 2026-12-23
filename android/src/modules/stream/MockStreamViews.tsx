@@ -105,6 +105,19 @@ return (
 })();
 }
 
+const REMOTE_KEY_BUTTONS: readonly { id: string; label: string; sequence: string }[] = Object.freeze([
+  { id: 'escape', label: 'Esc', sequence: '\x1b' },
+  { id: 'tab', label: 'Tab', sequence: '\t' },
+  { id: 'shift-tab', label: '⇧Tab', sequence: '\x1b[Z' },
+  { id: 'enter', label: '↵', sequence: '\r' },
+  { id: 'backspace', label: '⌫', sequence: '\x7f' },
+  { id: 'arrow-up', label: '↑', sequence: '\x1b[A' },
+  { id: 'arrow-down', label: '↓', sequence: '\x1b[B' },
+  { id: 'arrow-left', label: '←', sequence: '\x1b[D' },
+  { id: 'arrow-right', label: '→', sequence: '\x1b[C' },
+  { id: 'paste', label: '⌘V', sequence: '\x16' },
+]);
+
 export function MockStreamCornerPanel({
   slot,
   projection,
@@ -247,6 +260,58 @@ return (slot === 'tr') ? (() => {
             ))}
           </div>
         </div>
+
+        <div>
+          <div className="zshell-section-label">远程快捷键</div>
+          <div className="zshell-chip-grid">
+            {REMOTE_KEY_BUTTONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="zshell-btn"
+                data-testid={`stream-key-${item.id}`}
+                onClick={() => dispatchIntent({ type: 'send-remote-key', sequence: item.sequence })}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="zshell-chip-grid" style={{ marginTop: '6px' }}>
+            <button
+              type="button"
+              className="zshell-btn"
+              data-testid="stream-right-click-btn"
+              onClick={() => dispatchIntent({
+                type: 'send-remote-touch',
+                payload: { kind: 'right-click', normalizedX: 0.5, normalizedY: 0.5 },
+              })}
+            >
+              右键
+            </button>
+            <button
+              type="button"
+              className="zshell-btn"
+              data-testid="stream-scroll-up-btn"
+              onClick={() => dispatchIntent({
+                type: 'send-remote-touch',
+                payload: { kind: 'scroll', normalizedX: 0.5, normalizedY: 0.5, deltaX: 0, deltaY: -120 },
+              })}
+            >
+              向上滚动
+            </button>
+            <button
+              type="button"
+              className="zshell-btn"
+              data-testid="stream-scroll-down-btn"
+              onClick={() => dispatchIntent({
+                type: 'send-remote-touch',
+                payload: { kind: 'scroll', normalizedX: 0.5, normalizedY: 0.5, deltaX: 0, deltaY: 120 },
+              })}
+            >
+              向下滚动
+            </button>
+          </div>
+        </div>
       </>
     );
   })() : (() => {
@@ -270,6 +335,7 @@ return (
       <input
         type="text"
         className="zshell-input"
+        data-testid="stream-remote-text-input"
         placeholder="输入要透传至远端窗口的文本..."
         value={textDraft}
         onChange={(event) => setTextDraft(event.target.value)}
@@ -298,6 +364,7 @@ return (
         <button
           type="button"
           className="zshell-btn"
+          data-testid="stream-remote-send-btn"
           data-active="true"
           onClick={handleSendText}
         >

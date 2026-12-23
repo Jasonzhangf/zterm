@@ -145,6 +145,9 @@ export function ModularWorkspaceShell({
   liveTerminalConfig,
   workspaceProfile,
   newTerminalTab,
+  onOpenFileHub,
+  onOpenClipboardHub,
+  openConfigRequest,
   tuiRuntimePort,
   streamRuntimePort,
 }: ModularWorkspaceShellProps) {
@@ -258,6 +261,38 @@ export function ModularWorkspaceShell({
   const activePaneContent = resolvePaneContent(activePane);
   const activePaneModuleId = resolvePaneModuleId(activePaneContent);
   const layoutMode = resolveWorkspaceLayoutMode(activePage.layout);
+  const pendingNewTabRef = useRef(false);
+  const trackedNewTerminalTab = useMemo(
+    () => newTerminalTab
+      ? {
+          ...newTerminalTab,
+          openHost: (hostId: string) => {
+            const opened = newTerminalTab.openHost(hostId);
+            pendingNewTabRef.current = opened || pendingNewTabRef.current;
+            return opened;
+          },
+        }
+      : undefined,
+    [newTerminalTab],
+  );
+  useEffect(() => {
+    const newSessionId = tuiSnapshot.activeSessionId;
+    const shouldBind = pendingNewTabRef.current
+      && Boolean(newSessionId)
+      && Boolean(activePane?.id)
+      && workspaceMode === 'workspace';
+    shouldBind
+      ? (() => {
+          const session = tuiSnapshot.sessions.find((item) => item.sessionId === newSessionId);
+          workspaceBook.attachContent(activePage.id, activePane!.id, newSessionId!, {
+            kind: 'tui',
+            sessionId: newSessionId!,
+            connectionRef: session?.hostId ?? activeTuiHostId ?? 'local',
+          });
+          pendingNewTabRef.current = false;
+        })()
+      : undefined;
+  }, [activePage.id, activePane?.id, activeTuiHostId, tuiSnapshot.activeSessionId, tuiSnapshot.sessions, workspaceBook, workspaceMode]);
 
   const standardFocusedWindow = workspaceSnapshot.windows.find(
     (win) => win.windowId === workspaceSnapshot.focusedWindowId,
@@ -694,9 +729,12 @@ export function ModularWorkspaceShell({
         viewportOverride={viewportOverride}
         onExitModularShell={onExitModularShell}
         renderConnectionSection={renderConnectionSection}
+        openConfigRequest={openConfigRequest}
         liveTerminalConfig={liveTerminalConfig}
         workspaceProfile={workspaceProfile}
-        newTerminalTab={newTerminalTab}
+        newTerminalTab={trackedNewTerminalTab}
+        onOpenFileHub={onOpenFileHub}
+        onOpenClipboardHub={onOpenClipboardHub}
         topChrome={topChrome}
         stageOverride={stageOverride}
       />

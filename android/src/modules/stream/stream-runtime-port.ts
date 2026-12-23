@@ -29,7 +29,7 @@ export interface StreamRuntimeSnapshot {
 }
 
 export interface StreamTouchPayload {
-  readonly kind: 'tap' | 'scroll' | 'move';
+  readonly kind: 'tap' | 'right-click' | 'scroll' | 'move';
   readonly normalizedX: number;
   readonly normalizedY: number;
   readonly deltaX?: number;

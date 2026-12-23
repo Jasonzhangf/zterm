@@ -2,6 +2,7 @@
 import {
   canSessionSendConnectedControl,
   isSessionOpenRuntimeEntry,
+  parseConnectionConfigShareLink,
   projectTuiRuntimeConnectionState,
 } from '@zterm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
@@ -26,10 +27,13 @@ import { useSessionDraftStorage } from './hooks/useSessionDraftStorage';
 import { useSessionHistoryStorage } from './hooks/useSessionHistoryStorage';
 import { useSessionOpenActions } from './hooks/useSessionOpenActions';
 import { useShortcutActionStorage } from './hooks/useShortcutActionStorage';
+import { TerminalShortcutEditorOverlay } from './components/terminal/TerminalShortcutEditorOverlay';
+import { QuickActionEditorOverlay } from './components/terminal/QuickActionEditorOverlay';
 import { useShortcutFrequencyStorage } from './hooks/useShortcutFrequencyStorage';
 import { useTerminalShellActions } from './hooks/useTerminalShellActions';
 import {
   TERMINAL_FONT_SIZE_OPTIONS,
+  upsertBridgeServer,
   type BridgeSettings,
 } from './lib/bridge-settings';
 import { getBrowserStorage } from './lib/browser-storage';
@@ -46,6 +50,11 @@ import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-b
 import type { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import type { Host, Session, TraversalRelayDeviceSnapshot } from './lib/types';
 import { ImeAnchor } from './plugins/ImeAnchorPlugin';
+import { useAppUrlAndNotificationListeners } from './pages/useAppUrlAndNotificationListeners';
+import { buildBridgeTargetFromHost } from './lib/session-picker';
+import { buildTransportTargetKey } from './lib/session-transport-runtime';
+import { useVerificationSessionOpen, buildVerificationSessionTarget } from './hooks/useVerificationSessionOpen';
+import type { ZtermVerificationDownloadTarget } from './lib/zterm-verification-queue';
 import type {
   TuiLiveHostItem,
   TuiRuntimePort,
@@ -61,6 +70,9 @@ import {
   LIVE_TUI_PROFILE_SAVE_TAB_TABLE,
   LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS,
   LIVE_TUI_TOOL_ACTION_ROUTE_TABLE,
+  APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
+  APP_DEEP_LINK_SESSION_ROUTE_TABLE,
+  type LiveTuiToolExecutionRoute,
 } from './live-tui-runtime-chips';
 
 export interface LiveTuiRuntimeAdapterOptions {
@@ -79,6 +91,8 @@ export interface LiveTuiRuntimeAdapterResult {
     restore(): WorkspaceGridLayout | undefined;
   };
   readonly newTerminalTab: TerminalTabWizardEntry;
+  readonly hosts: Host[];
+  readonly prepareHostSession: (host: Host) => string;
 }
 
 function resolveFontSizePx(sizeKey: BridgeSettings['terminalFontSize']): number {
@@ -97,8 +111,8 @@ export function useLiveTuiRuntimePort({
     bridgeSettings,
     setBridgeSettings,
   });
-  const { quickActions } = useQuickActionStorage();
-  const { shortcutActions } = useShortcutActionStorage();
+  const { quickActions, setQuickActions } = useQuickActionStorage();
+  const { shortcutActions, setShortcutActions } = useShortcutActionStorage();
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
   const {
     drafts: sessionDrafts,
@@ -125,6 +139,13 @@ export function useLiveTuiRuntimePort({
     height?: number;
   } | null>(null);
   const [toolError, setToolError] = useState<string | null>(null);
+  const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
+  const [quickActionEditorOpen, setQuickActionEditorOpen] = useState(false);
+  const [appDialog, setAppDialog] = useState<{ tone: 'error' | 'warning' | 'success' | 'info'; title: string; message: string } | null>(null);
+  const [pendingVerificationSessionTarget, setPendingVerificationSessionTarget] = useState<ZtermVerificationDownloadTarget | null>(null);
+  const openSessionDeepLinkRef = useRef<((targetKey: string, channelId: string, sessionName: string) => void) | null>(null);
+  const handleStoppedSessionNotificationRef = useRef<((sessionName: string) => void) | null>(null);
+  const { openVerificationSession } = useVerificationSessionOpen();
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pendingImageSessionIdRef = useRef<string | null>(null);
@@ -280,6 +301,7 @@ markSessionGroupEntered(
     pickerTarget,
     pickerInitialSessions,
     handleOpenSavedConnection,
+    handlePrepareStreamHost,
     handleOpenQuickTabPicker,
     handleOpenSingleTmuxSession,
     handleOpenMultipleTmuxSessions,
@@ -400,6 +422,7 @@ sessionCtx.setLiveSessionIds(activeId ? [activeId] : []);
 
   const actionsRef = useRef({
     handleOpenSavedConnection,
+    handlePrepareStreamHost,
     handleOpenQuickTabPicker,
     handleSwitchSessionWithHistory,
     handleCloseSession,
@@ -411,6 +434,7 @@ sessionCtx.setLiveSessionIds(activeId ? [activeId] : []);
   });
   actionsRef.current = {
     handleOpenSavedConnection,
+    handlePrepareStreamHost,
     handleOpenQuickTabPicker,
     handleSwitchSessionWithHistory,
     handleCloseSession,
@@ -470,12 +494,16 @@ sessionCtx.setLiveSessionIds(activeId ? [activeId] : []);
       activeSessionId: activeSession?.id ?? null,
       activeHostName: activeSession?.connectionName || activeSession?.bridgeHost || null,
       connectionState,
+      quickActions: Object.freeze(quickActions.map((item) => Object.freeze({ id: item.id, label: item.label, sequence: item.sequence, order: item.order }))),
+      shortcutActions: Object.freeze(shortcutActions.map((item) => Object.freeze({ id: item.id, label: item.label, sequence: item.sequence, order: item.order, row: item.row }))),
     });
   }, [
     mergedHostItems,
     sessionCtx.state.sessions,
     sessionCtx.state.activeSessionId,
     terminalActiveSession,
+    quickActions,
+    shortcutActions,
   ]);
 
   const snapshotRef = useRef<TuiRuntimeSnapshot>(snapshot);
@@ -487,42 +515,157 @@ sessionCtx.setLiveSessionIds(activeId ? [activeId] : []);
     }
   }, [snapshot]);
 
+  const handleImportConnectionShareLink = useCallback((input: string) => {
+    const parsed = parseConnectionConfigShareLink(input);
+    return parsed.ok
+      ? (() => {
+          const importedHosts = parsed.hosts.map((host) => upsertHost(host));
+          (parsed.quickActions.length > 0 ? setQuickActions(parsed.quickActions) : undefined);
+          (parsed.shortcutActions.length > 0 ? setShortcutActions(parsed.shortcutActions) : undefined);
+          return setBridgeSettings((current) => importedHosts.reduce(
+            (settings, importedHost) => upsertBridgeServer(settings, {
+              name: importedHost.name,
+              targetHost: importedHost.bridgeHost,
+              targetPort: importedHost.bridgePort,
+              authToken: importedHost.authToken,
+              relayHostId: importedHost.daemonHostId || importedHost.relayHostId,
+              relayDeviceId: importedHost.relayDeviceId,
+              relayDeviceName: importedHost.name,
+            }),
+            current,
+          )).ok
+            ? {
+                ok: true as const,
+                name: [
+                  importedHosts.length === 1 ? importedHosts[0]!.name : `${importedHosts.length} 个连接`,
+                  parsed.quickActions.length > 0 ? `${parsed.quickActions.length} 个文本快捷指令` : '',
+                  parsed.shortcutActions.length > 0 ? `${parsed.shortcutActions.length} 个终端快捷键` : '',
+                ].filter(Boolean).join('，'),
+              }
+            : { ok: false as const, error: '桥接设置持久化失败' };
+        })()
+      : parsed;
+  }, [setBridgeSettings, upsertHost]);
+
+  useAppUrlAndNotificationListeners({
+    handleImportConnectionShareLink,
+    openSessionDeepLinkRef,
+    handleStoppedSessionNotificationRef,
+    setPendingVerificationSessionTarget,
+    setAppDialog,
+  });
+
+  useEffect(() => {
+    (hostsLoaded && pendingVerificationSessionTarget?.fileName)
+      ? openVerificationSession({
+          hosts,
+          sessionName: 'default',
+          onOpenSession: (host, sessionName) => {
+            handleOpenSingleTmuxSession(buildVerificationSessionTarget(host), sessionName);
+          },
+          onError: (message) => {
+            setAppDialog({ tone: 'error', title: '验证下载失败', message });
+          },
+        })
+      : undefined;
+    (pendingVerificationSessionTarget ? setPendingVerificationSessionTarget(null) : undefined);
+  }, [hostsLoaded, hosts, pendingVerificationSessionTarget, openVerificationSession, handleOpenSingleTmuxSession]);
+
+  handleStoppedSessionNotificationRef.current = (sessionName) => {
+    const recentHost = [...hosts]
+      .sort((left, right) => (right.lastConnected ?? 0) - (left.lastConnected ?? 0))
+      .find((host) => (host.lastConnected ?? 0) > 0)
+      || hosts[0];
+    (recentHost ? handleOpenSingleTmuxSession(buildBridgeTargetFromHost(recentHost), sessionName) : undefined);
+  };
+
+  openSessionDeepLinkRef.current = (targetKey, channelId, sessionName) => {
+    const trimmedTarget = targetKey.trim();
+    const trimmedSession = sessionName.trim();
+    const matchingSession = trimmedTarget && trimmedSession
+      ? [...sessionCtx.state.sessions]
+          .sort((left, right) => (
+            (right.id === sessionCtx.state.activeSessionId ? 1 : 0)
+            - (left.id === sessionCtx.state.activeSessionId ? 1 : 0)
+          ))
+          .find((candidate) => (
+            isSessionOpenRuntimeEntry(candidate)
+            && candidate.sessionName === trimmedSession
+            && buildTransportTargetKey(candidate) === trimmedTarget
+          ))
+      : undefined;
+    const matchingHost = trimmedTarget
+      ? hosts.find((host) => buildTransportTargetKey(host) === trimmedTarget)
+      : undefined;
+    const route = APP_DEEP_LINK_SESSION_ROUTE_CHIPS.run(APP_DEEP_LINK_SESSION_ROUTE_TABLE, {
+      targetKey,
+      channelId,
+      sessionName,
+      matchingSessionId: matchingSession?.id ?? null,
+      matchingHostFound: Boolean(matchingHost),
+    });
+    (route.action === 'switch-existing-session' && route.matchingSessionId
+      ? actionsRef.current.handleSwitchSessionWithHistory(route.matchingSessionId)
+      : undefined);
+    (route.action === 'open-host-tmux-session' && matchingHost
+      ? handleOpenSingleTmuxSession(buildBridgeTargetFromHost(matchingHost), route.sessionName)
+      : undefined);
+    (route.warningMessage
+      ? setAppDialog({ tone: 'warning', title: route.warningTitle, message: route.warningMessage })
+      : undefined);
+  };
+
   const executeTool = useCallback((sessionId: string, toolId: TuiToolActionId) => {
     const ctx = latestCtxRef.current;
     const plan = LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS.run(
       LIVE_TUI_TOOL_ACTION_ROUTE_TABLE,
       { toolId },
     );
-    ((plan.route === 'open-file-transfer') ? (() => {
-      setFileTransferSessionId(sessionId);
-    })() : (() => { ((plan.route === 'trigger-image-picker') ? (() => {
-      pendingImageSessionIdRef.current = sessionId;
-      imageInputRef.current?.click();
-    })() : (() => { ((plan.route === 'resume-transport') ? (() => {
-      ctx.resumeActiveSessionTransport(sessionId);
-    })() : (() => { ((plan.route === 'request-remote-screenshot') ? (() => {
-      void ctx
-        .requestRemoteScreenshot(sessionId)
-        .then((result) => {
-return (!result.dataBase64) ? (() => {
-            setToolError('远端截图为空');
-            return;
-          })() : (() => {
-setScreenshotPreview({
-            sessionId,
-            dataUrl: `data:${result.mimeType || 'image/png'};base64,${result.dataBase64}`,
+    const handlers: Record<LiveTuiToolExecutionRoute, () => void> = {
+      'open-file-transfer': () => {
+        setFileTransferSessionId(sessionId);
+      },
+      'trigger-image-picker': () => {
+        pendingImageSessionIdRef.current = sessionId;
+        imageInputRef.current?.click();
+      },
+      'resume-transport': () => {
+        ctx.resumeActiveSessionTransport(sessionId);
+      },
+      'request-remote-screenshot': () => {
+        void ctx
+          .requestRemoteScreenshot(sessionId)
+          .then((result) => {
+            setScreenshotPreview(
+              result.dataBase64
+                ? {
+                    sessionId,
+                    dataUrl: `data:${result.mimeType || 'image/png'};base64,${result.dataBase64}`,
+                  }
+                : null,
+            );
+            setToolError(result.dataBase64 ? null : '远端截图为空');
+          })
+          .catch((error: unknown) => {
+            setToolError(error instanceof Error ? error.message : String(error));
           });
-})();
-})
-        .catch((error: unknown) => {
-          setToolError(error instanceof Error ? error.message : String(error));
-        });
-    })() : (() => { ((plan.route === 'open-schedule-sheet') ? (() => {
-      ctx.requestScheduleList(sessionId);
-      setScheduleSessionId(sessionId);
-    })() : (() => { ((plan.route === 'send-ansi-sequence' && plan.ansiSequence) ? (() => {
-      ctx.sendInput(sessionId, plan.ansiSequence);
-    })() : undefined); })()); })()); })()); })()); })());
+      },
+      'open-schedule-sheet': () => {
+        ctx.requestScheduleList(sessionId);
+        setScheduleSessionId(sessionId);
+      },
+      'send-ansi-sequence': () => {
+        ctx.sendInput(sessionId, plan.ansiSequence ?? '');
+      },
+      'open-shortcut-editor': () => {
+        setShortcutEditorOpen(true);
+      },
+      'open-quick-action-editor': () => {
+        setQuickActionEditorOpen(true);
+      },
+      noop: () => {},
+    };
+    handlers[plan.route]();
   }, []);
 
   const tuiRuntimePort = useMemo<TuiRuntimePort>(
@@ -925,6 +1068,7 @@ void sessionCtx.sendImagePaste(targetSessionId, file).catch((error: unknown) => 
           onOpenMultipleTmuxSessions={handleOpenMultipleTmuxSessions}
           onSelectCleanSession={handleSelectCleanSession}
           onKillTmuxSession={(target, sessionName) => handleCloseGroupSession(target, sessionName)}
+          onImportConnectionLink={handleImportConnectionShareLink}
           shareableHosts={projectedHosts}
           quickActions={quickActions}
           shortcutActions={shortcutActions}
@@ -1010,6 +1154,56 @@ void sessionCtx.sendImagePaste(targetSessionId, file).catch((error: unknown) => 
           </div>
         ) : null}
 
+        <TerminalShortcutEditorOverlay
+          open={shortcutEditorOpen}
+          shortcutActions={shortcutActions}
+          overlayBottomInsetStyle="0px"
+          overlaySheetHeightStyle="78vh"
+          onShortcutActionsChange={setShortcutActions}
+          onClose={() => setShortcutEditorOpen(false)}
+        />
+
+        <QuickActionEditorOverlay
+          open={quickActionEditorOpen}
+          quickActions={quickActions}
+          initialRequest={null}
+          overlayBottomInsetStyle="0px"
+          overlaySheetHeightStyle="78vh"
+          onQuickActionsChange={setQuickActions}
+          onClose={() => setQuickActionEditorOpen(false)}
+        />
+
+        {appDialog ? (
+          <div
+            data-testid="live-app-dialog"
+            style={{
+              position: 'fixed',
+              top: '84px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 650,
+              maxWidth: '320px',
+              padding: '10px 12px',
+              borderRadius: '14px',
+              background: 'var(--zshell-panel, rgba(24, 28, 36, 0.96))',
+              color: 'var(--zshell-text, #f5f7fb)',
+              border: '1px solid var(--zshell-border, rgba(255,255,255,0.16))',
+              display: 'flex',
+              gap: '8px',
+              alignItems: 'center',
+              fontSize: '12px',
+            }}
+          >
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 700 }}>{appDialog.title}</div>
+              <div>{appDialog.message}</div>
+            </div>
+            <button type="button" className="zshell-btn" onClick={() => setAppDialog(null)}>
+              关闭
+            </button>
+          </div>
+        ) : null}
+
         {toolError ? (
           <div
             data-testid="live-tui-tool-error"
@@ -1070,6 +1264,7 @@ void sessionCtx.sendImagePaste(targetSessionId, file).catch((error: unknown) => 
       screenshotPreview,
       sessionCtx,
       shortcutActions,
+      shortcutEditorOpen,
       terminalActiveSession?.id,
       toolError,
     ],
@@ -1081,6 +1276,8 @@ void sessionCtx.sendImagePaste(targetSessionId, file).catch((error: unknown) => 
     refreshControlDirectory,
     renderAccessoryOverlays,
     workspaceProfile: { save: saveProfile, restore: restoreProfile },
+    hosts: projectedHosts,
+    prepareHostSession: handlePrepareStreamHost,
     newTerminalTab: {
       hosts: newTabHosts,
       openHost: (hostId) => {

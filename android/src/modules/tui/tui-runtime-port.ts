@@ -24,6 +24,9 @@ export interface TuiLiveSessionItem {
   readonly status: 'connecting' | 'connected' | 'disconnected' | 'error';
 }
 
+export interface TuiQuickActionItem { readonly id: string; readonly label: string; readonly sequence: string; readonly order?: number; }
+export interface TuiShortcutActionItem { readonly id: string; readonly label: string; readonly sequence: string; readonly order?: number; readonly row?: string; }
+
 export interface TuiRuntimeSnapshot {
   readonly mode: 'live' | 'mock';
   readonly hosts: readonly TuiLiveHostItem[];
@@ -31,6 +34,8 @@ export interface TuiRuntimeSnapshot {
   readonly activeSessionId: string | null;
   readonly activeHostName: string | null;
   readonly connectionState: 'disconnected' | 'connecting' | 'connected';
+  readonly quickActions?: readonly TuiQuickActionItem[];
+  readonly shortcutActions?: readonly TuiShortcutActionItem[];
 }
 
 export type TuiToolActionId =
@@ -41,7 +46,8 @@ export type TuiToolActionId =
   | 'buffer-sync'
   | 'remote-screenshot'
   | 'schedule'
-  | 'shortcut-editor';
+  | 'shortcut-editor'
+  | 'quick-action-editor';
 
 export interface TuiStageRenderInput {
   readonly windowId?: string;
@@ -84,6 +90,7 @@ const STATIC_VT_KEY_MAP: Readonly<Record<string, string>> = Object.freeze({
   '→': '\x1b[C',
   '←': '\x1b[D',
   'Ctrl+C': '\x03',
+  'Paste': '\x16',
 });
 
 export function resolveQuickKeyVtSequence(

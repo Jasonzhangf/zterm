@@ -11,6 +11,7 @@ import { MockStreamCornerPanel, MockStreamStage } from './MockStreamViews';
 import type {
   StreamQualityPreset,
   StreamRuntimePort,
+  StreamTouchPayload,
   StreamTouchRoutingMode,
 } from './stream-runtime-port';
 
@@ -49,7 +50,9 @@ export type StreamModuleIntent =
   | { readonly type: 'set-remote-keyboard'; readonly active: boolean }
   | { readonly type: 'set-zoom-scale'; readonly scale: 1 | 1.25 | 1.5 }
   | { readonly type: 'simulate-touch'; readonly xPct: number; readonly yPct: number }
-  | { readonly type: 'send-remote-text'; readonly text: string };
+  | { readonly type: 'send-remote-text'; readonly text: string }
+  | { readonly type: 'send-remote-key'; readonly sequence: string }
+  | { readonly type: 'send-remote-touch'; readonly payload: StreamTouchPayload };
 
 export interface StreamShellProjection {
   readonly windowId: string;
@@ -194,6 +197,25 @@ updateWindow((prev) => ({
       ...prev,
       remoteKeyboardActive: true,
       lastInputSummary: `keystroke "${intent.text}"`,
+    }));
+  },
+  'send-remote-key': ({ windowId, liveReady, runtimePort, updateWindow }, intent) => {
+    ((liveReady && runtimePort) ? (() => {
+      runtimePort.sendKeyInput(windowId, intent.sequence);
+    })() : undefined);
+    updateWindow((prev) => ({
+      ...prev,
+      remoteKeyboardActive: true,
+      lastInputSummary: `key 0x${intent.sequence.charCodeAt(0).toString(16)}`,
+    }));
+  },
+  'send-remote-touch': ({ windowId, liveReady, runtimePort, updateWindow }, intent) => {
+    ((liveReady && runtimePort) ? (() => {
+      runtimePort.sendTouchEvent(windowId, intent.payload);
+    })() : undefined);
+    updateWindow((prev) => ({
+      ...prev,
+      lastInputSummary: `touch ${intent.payload.kind}`,
     }));
   },
 });

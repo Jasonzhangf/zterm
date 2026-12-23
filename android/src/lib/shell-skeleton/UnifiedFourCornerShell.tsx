@@ -30,12 +30,15 @@ export interface UnifiedFourCornerShellProps {
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly onExitModularShell?: () => void;
   readonly renderConnectionSection?: () => ReactElement;
+  readonly openConfigRequest?: number;
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
   readonly workspaceProfile?: {
     save(layout: ShellGridLayoutId): void;
     restore(): ShellGridLayoutId | undefined;
   };
   readonly newTerminalTab?: TerminalTabWizardEntry;
+  readonly onOpenFileHub?: () => void;
+  readonly onOpenClipboardHub?: () => void;
   readonly topChrome?: ReactNode;
   readonly stageOverride?: ShellStageOverride;
 }
@@ -147,9 +150,12 @@ export function UnifiedFourCornerShell({
   viewportOverride,
   onExitModularShell,
   renderConnectionSection,
+  openConfigRequest,
   liveTerminalConfig,
   workspaceProfile,
   newTerminalTab,
+  onOpenFileHub,
+  onOpenClipboardHub,
   topChrome,
   stageOverride,
 }: UnifiedFourCornerShellProps) {
@@ -158,6 +164,9 @@ export function UnifiedFourCornerShell({
   );
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
   const [configOpen, setConfigOpen] = useState(false);
+  useEffect(() => {
+    setConfigOpen((prev) => prev || Boolean(openConfigRequest && openConfigRequest > 0));
+  }, [openConfigRequest]);
   const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
   const [newTabOpen, setNewTabOpen] = useState(false);
 
@@ -537,6 +546,38 @@ return (
                 ) : null}
 
                 <div className="zshell-divider" />
+                {onOpenFileHub ? (
+                  <div>
+                    <div className="zshell-section-label">跨设备协同</div>
+                    <div className="zshell-chip-grid">
+                      <button
+                        type="button"
+                        className="zshell-btn"
+                        data-testid="workspace-open-file-hub"
+                        onClick={() => {
+                          onOpenFileHub();
+                          overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                        }}
+                      >
+                        文件中转站
+                      </button>
+                      {onOpenClipboardHub ? (
+                        <button
+                          type="button"
+                          className="zshell-btn"
+                          data-testid="workspace-open-clipboard-hub"
+                          onClick={() => {
+                            onOpenClipboardHub();
+                            overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                          }}
+                        >
+                          剪贴板
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+
                 <button
                   type="button"
                   className="zshell-btn zshell-btn-block"

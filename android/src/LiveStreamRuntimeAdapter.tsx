@@ -339,21 +339,30 @@ latestCtxRef.current.sendRemoteWindowInput(anchor.id, {
       targetId: current.target.streamTargetId,
       layoutGeneration: current.canvasLayout?.layoutGeneration,
       event:
-        payload.kind === 'tap'
+        payload.kind === 'tap' || payload.kind === 'right-click'
           ? {
               kind: 'click',
               pointerId: 1,
-              button: 'left',
+              button: payload.kind === 'right-click' ? 'right' : 'left',
               ...point,
             }
-          : {
-              kind: 'pointer',
-              phase: 'move',
-              pointerId: 1,
-              button: 'none',
-              buttons: 0,
-              ...point,
-            },
+          : payload.kind === 'scroll'
+            ? {
+                kind: 'scroll',
+                unit: 'pixel',
+                deltaX: payload.deltaX ?? 0,
+                deltaY: payload.deltaY ?? 0,
+                moveCursor: false,
+                ...point,
+              }
+            : {
+                kind: 'pointer',
+                phase: 'move',
+                pointerId: 1,
+                button: 'none',
+                buttons: 0,
+                ...point,
+              },
     });
 })();
 }, []);

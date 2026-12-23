@@ -13,6 +13,8 @@ import {
   resolveQuickKeyVtSequence,
   type TuiLiveHostItem,
   type TuiLiveSessionItem,
+  type TuiQuickActionItem,
+  type TuiShortcutActionItem,
   type TuiQuickConnectInput,
   type TuiRuntimePort,
   type TuiToolActionId,
@@ -60,6 +62,7 @@ export type TuiModuleIntent =
   | { readonly type: 'set-connection-state'; readonly state: TuiWindowState['connectionState'] }
   | { readonly type: 'set-draft'; readonly draft: string }
   | { readonly type: 'send-command'; readonly command: string }
+  | { readonly type: 'send-literal'; readonly text: string }
   | { readonly type: 'send-quick-key'; readonly key: string }
   | { readonly type: 'trigger-tool'; readonly tool: string; readonly label: string }
   | { readonly type: 'toggle-copy-mode' }
@@ -86,6 +89,8 @@ export interface TuiShellProjection {
   readonly liveSessions: readonly TuiLiveSessionItem[];
   readonly activeLiveSessionId: string | null;
   readonly draft: string;
+  readonly quickActions: readonly TuiQuickActionItem[];
+  readonly shortcutActions: readonly TuiShortcutActionItem[];
   readonly canOpenSessionPicker: boolean;
   readonly renderLiveStage?: TuiRuntimePort['renderStage'];
 }
@@ -238,6 +243,17 @@ updateWindow((prev) => ({
     }));
 })();
 },
+  'send-literal': ({ runtimePort, liveSessionId, updateWindow }, intent) => {
+return (runtimePort && liveSessionId) ? (() => {
+      runtimePort.sendInput(liveSessionId, intent.text);
+      return;
+    })() : (() => {
+updateWindow((prev) => ({
+        ...prev,
+        lines: [...prev.lines.slice(-40), `$ ${intent.text}`],
+      }));
+})();
+},
   'send-quick-key': ({ current, runtimePort, liveSessionId, updateWindow }, intent) => {
 const vtSeq = resolveQuickKeyVtSequence(intent.key, current.activeModifierMask);
 return (runtimePort && liveSessionId) ? (() => {
@@ -379,6 +395,8 @@ export class TuiContractOperator extends BaseModuleOperator<
         liveSessions: state.liveSessions,
         activeLiveSessionId: state.activeLiveSessionId,
         draft: state.draft,
+        quickActions: resolvedPort?.getSnapshot().quickActions ?? [],
+        shortcutActions: resolvedPort?.getSnapshot().shortcutActions ?? [],
         canOpenSessionPicker: Boolean(resolvedPort?.openSessionPicker),
         renderLiveStage: resolvedPort?.renderStage,
       }),
