@@ -142,7 +142,7 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
       AbrAutoRouteSwitchOutput
     >('abr_auto_route_switch', {
       ...input,
-      table: ctx.table.length > 0 ? ctx.table : undefined,
+      table: ctx.table && ctx.table.length > 0 ? ctx.table : undefined,
       thresholds: ctx.thresholds,
     });
   },
@@ -235,7 +235,7 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
       AbrLossAttributionOutput
     >('abr_loss_attribution', {
       ...input,
-      table: ctx.table.length > 0 ? ctx.table : undefined,
+      table: ctx.table && ctx.table.length > 0 ? ctx.table : undefined,
       thresholds: ctx.thresholds,
     });
   },
@@ -315,7 +315,7 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
       AbrStepPhaseAction
     >('abr_step_phase_action', {
       ...input,
-      table: ctx.table.length > 0 ? ctx.table : undefined,
+      table: ctx.table && ctx.table.length > 0 ? ctx.table : undefined,
       thresholds: ctx.thresholds,
     });
   },
