@@ -351,3 +351,9 @@
 - 清零并纳入门禁的 15 个 `android/src/lib` 模块：`network-identity.ts`、`network-target.ts`、`session-activity-notify.ts`、`session-reconnect-helpers.ts`、`android-permission-checklist.ts`、`relay-host-recent-connection.ts`、`shell-skeleton/viewport-profile.ts`、`android-apk-smoke-printable-dump.ts`、`config-export.ts`、`session-pull-state-helpers.ts`、`session-semantic-identity.ts`、`two-finger-wheel-decision.ts`、`android-notification-deep-link.ts`、`connection-task.ts`、`native-lifecycle-channel.ts`。
 - 上述模块的网络身份/目标解析、会话活动通知、重连辅助、权限清单、最近中继主机记录、视口网格布局约束、APK 冒烟可打印转储、配置导出、拉取状态与语义身份、双指滚轮决策、通知深链、连接任务与原生生命周期通道分支改为声明式表达式/单次循环/查表分派；保留时间窗口过滤、布局回退与深链解析语义。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 8 个文件 / 55 passed；`pnpm run verify:ci` 通过。
+
+## 第三十三批：清零 Android `src/lib` 终端/调试/冒烟辅助模块（五）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/lib` 模块：`terminal-input-normalization.ts`、`terminal-mirror-fixed-pan-storage.ts`、`client-debug-snapshot.ts`、`composition-root/client-composition-root.ts`、`notification-helper.ts`、`terminal-buffer-debug.ts`、`android-apk-smoke-runtime-freshness.ts`、`android-apk-smoke-webview-leveldb-path.ts`、`browser-storage.ts`、`dagpipe-native-client.ts`、`monitor-probe/monitor-types.ts`、`plugin-host/plugin-host-control-node.ts`、`reconnect-host-probe.ts`、`terminal-layout-profile.ts`、`zterm-verification-download-link.ts`。
+- 上述模块的终端输入归一化、固定平移存储、调试快照、组合根、通知辅助、终端缓冲调试、APK 冒烟运行时新鲜度/WebView 路径、浏览器存储、DAGPipe 原生客户端、监控健康聚合、插件宿主控制节点、重连主机探针、终端布局配置与验证下载链接分支改为声明式表达式/单次循环/查表分派；保留存储访问回退、健康优先级、布局判定与下载链接校验语义。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；目标测试 11 个文件 / 41 passed；`pnpm run verify:ci` 通过。

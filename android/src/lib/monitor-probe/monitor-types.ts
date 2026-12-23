@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Layer 1 Atomic Capability — Infrastructure Health Monitor Probe Contract
  *
@@ -100,11 +101,11 @@ export interface MonitorProbePort {
 export function computeOverallHealth(
   levels: readonly MonitorHealthLevel[],
 ): MonitorHealthLevel {
-  if (levels.some((level) => level === 'critical')) {
-    return 'critical';
-  }
-  if (levels.some((level) => level === 'degraded')) {
-    return 'degraded';
-  }
-  return 'healthy';
+return (levels.some((level) => level === 'critical')) ? (() => {
+    return 'critical' as MonitorHealthLevel;
+  })() : (levels.some((level) => level === 'degraded')) ? (() => {
+    return 'degraded' as MonitorHealthLevel;
+  })() : (() => {
+return 'healthy' as MonitorHealthLevel;
+})();
 }

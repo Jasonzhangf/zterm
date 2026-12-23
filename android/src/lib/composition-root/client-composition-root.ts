@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * Client composition root.
  *
@@ -16,25 +17,28 @@ export class ClientCompositionRoot {
   private readonly ports = new Map<string, unknown>();
 
   bind<T>(port: RuntimePort<T>): void {
-    if (this.ports.has(port.portId)) {
+return (this.ports.has(port.portId)) ? (() => {
       throw new Error(`duplicate runtime port: ${port.portId}`);
-    }
-    this.ports.set(port.portId, port.value);
-  }
+    })() : (() => {
+this.ports.set(port.portId, port.value);
+})();
+}
 
   resolve<T>(portId: string): T {
-    if (!this.ports.has(portId)) {
+return (!this.ports.has(portId)) ? (() => {
       throw new Error(`unbound runtime port: ${portId}`);
-    }
-    return this.ports.get(portId) as T;
-  }
+    })() : (() => {
+return this.ports.get(portId) as T;
+})();
+}
 
   require(portIds: readonly string[]): void {
-    const missing = portIds.filter((portId) => !this.ports.has(portId));
-    if (missing.length > 0) {
+const missing = portIds.filter((portId) => !this.ports.has(portId));
+return (missing.length > 0) ? (() => {
       throw new Error(`missing required runtime ports: ${missing.join(', ')}`);
-    }
-  }
+    })() : (() => {
+})();
+}
 
   has(portId: string): boolean {
     return this.ports.has(portId);

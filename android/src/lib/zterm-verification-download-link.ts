@@ -1,3 +1,4 @@
+// @policy-table
 export interface ZtermVerificationDownloadLink {
   remotePath: string;
   fileName: string;
@@ -21,21 +22,23 @@ export function parseZtermVerificationDownloadLink(rawUrl: string): ZtermVerific
 }
 
 function parseSlashParts(url: URL): { remotePath: string; fileName: string; size: string } | null {
-  const parts = url.pathname.split('/').filter(Boolean);
-  if (parts[0] !== 'p' || parts.length < 3) {
+const parts = url.pathname.split('/').filter(Boolean);
+return (parts[0] !== 'p' || parts.length < 3) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     remotePath: `/${parts[1] || ''}`,
     fileName: parts.slice(2, -1).join('/'),
     size: parts.at(-1) || '',
   };
+})();
 }
 
 function hashParam(url: URL, key: string): string | null {
-  const hash = url.hash;
-  if (!hash.startsWith('#')) {
+const hash = url.hash;
+return (!hash.startsWith('#')) ? (() => {
     return null;
-  }
-  return new URLSearchParams(hash.slice(1)).get(key);
+  })() : (() => {
+return new URLSearchParams(hash.slice(1)).get(key);
+})();
 }

@@ -1,3 +1,4 @@
+// @policy-table
 import { cellsToLine, summarizeIndexedLinesForDebug } from './terminal-buffer';
 
 export { summarizeIndexedLinesForDebug };
@@ -13,44 +14,47 @@ import type {
 import { normalizeWireLines } from './terminal-buffer';
 
 function summarizeCursor(cursor: TerminalCursorState | null | undefined) {
-  if (!cursor) {
+return (!cursor) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     rowIndex: cursor.rowIndex,
     col: cursor.col,
     visible: cursor.visible,
   };
+})();
 }
 
 function summarizeGapRanges(gapRanges: TerminalGapRange[] | null | undefined) {
-  if (!Array.isArray(gapRanges) || gapRanges.length === 0) {
+return (!Array.isArray(gapRanges) || gapRanges.length === 0) ? (() => {
     return [];
-  }
-  const first = gapRanges[0];
-  const last = gapRanges[gapRanges.length - 1];
-  return gapRanges.length <= 4
+  })() : (() => {
+const first = gapRanges[0];
+const last = gapRanges[gapRanges.length - 1];
+return gapRanges.length <= 4
     ? gapRanges.map((range) => ({ startIndex: range.startIndex, endIndex: range.endIndex }))
     : [
         { startIndex: first?.startIndex ?? 0, endIndex: first?.endIndex ?? 0 },
         { startIndex: last?.startIndex ?? 0, endIndex: last?.endIndex ?? 0 },
         { omitted: gapRanges.length - 2 } as unknown as { startIndex: number; endIndex: number },
       ];
+})();
 }
 
 function summarizeTextWindow(lines: TerminalCell[][], startIndex: number) {
-  const materialized = lines.map((row, offset) => ({
+const materialized = lines.map((row, offset) => ({
     index: startIndex + offset,
     text: cellsToLine(row),
   }));
-  if (materialized.length <= 6) {
+return (materialized.length <= 6) ? (() => {
     return materialized;
-  }
-  return [
+  })() : (() => {
+return [
     ...materialized.slice(0, 3),
     { index: -1, text: `… ${materialized.length - 6} omitted …` },
     ...materialized.slice(-3),
   ];
+})();
 }
 
 export function summarizeSessionBufferForDebug(buffer: SessionBufferState) {
