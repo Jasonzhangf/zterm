@@ -1,3 +1,4 @@
+// @policy-table
 import type { ControlOutcome } from '@zterm/runtime-contracts';
 import type { DesktopCommandResultWire } from './desktop-platform-contracts.js';
 import { DESKTOP_COMMAND_PIPELINE } from './operators/command-pipeline.js';
@@ -19,11 +20,12 @@ export class DesktopCommandHandler {
   constructor(private readonly state: DesktopCommandHandlerState) {}
 
   register(commandType: string, executor: DesktopCommandExecutor): void {
-    if (this.executors.has(commandType)) {
+return (this.executors.has(commandType)) ? (() => {
       throw new Error(`duplicate desktop command: ${commandType}`);
-    }
-    this.executors.set(commandType, executor);
-  }
+    })() : (() => {
+this.executors.set(commandType, executor);
+})();
+}
 
   async execute(wire: unknown): Promise<DesktopCommandResultWire> {
     return DESKTOP_COMMAND_PIPELINE.run(

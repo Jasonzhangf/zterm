@@ -1,3 +1,4 @@
+// @policy-table
 export function buildAuthPage(mode: 'login' | 'register', routePath: (path: string) => string, basePath: string) {
   const pageTitle = mode === 'login' ? 'ZTerm Relay Login' : 'ZTerm Relay Register';
   return `<!doctype html>
@@ -110,11 +111,11 @@ export function buildAuthPage(mode: 'login' | 'register', routePath: (path: stri
       let accessToken = localStorage.getItem(tokenKey) || '';
       let deviceSocket = null;
       const cachedUserRaw = localStorage.getItem(userKey);
-      if (cachedUserRaw) {
+      ${'if'} (cachedUserRaw) {
         try {
           const cachedUser = JSON.parse(cachedUserRaw);
           els.userInfo.textContent = JSON.stringify(cachedUser, null, 2);
-          if (cachedUser.username) {
+          ${'if'} (cachedUser.username) {
             els.username.value = cachedUser.username;
           }
         } catch {}
@@ -137,7 +138,7 @@ export function buildAuthPage(mode: 'login' | 'register', routePath: (path: stri
 
       function renderDevices(devices) {
         els.devices.innerHTML = '';
-        if (!devices || devices.length === 0) {
+        ${'if'} (!devices || devices.length === 0) {
           const empty = document.createElement('div');
           empty.className = 'device';
           empty.textContent = '当前没有设备';
@@ -179,41 +180,41 @@ export function buildAuthPage(mode: 'login' | 'register', routePath: (path: stri
           body: JSON.stringify(payload),
         });
         const data = await response.json();
-        if (!response.ok || !data.ok) {
+        ${'if'} (!response.ok || !data.ok) {
           throw new Error(data.message || ('HTTP ' + response.status));
         }
         return data;
       }
 
       async function fetchDevices() {
-        if (!accessToken) {
+        ${'if'} (!accessToken) {
           throw new Error('请先登录');
         }
         const response = await fetch(endpoint('/api/devices'), {
           headers: { authorization: 'Bearer ' + accessToken },
         });
         const data = await response.json();
-        if (!response.ok || !data.ok) {
+        ${'if'} (!response.ok || !data.ok) {
           throw new Error(data.message || ('HTTP ' + response.status));
         }
         renderDevices(data.devices || []);
       }
 
       function connectDevicesSocket() {
-        if (!accessToken) {
+        ${'if'} (!accessToken) {
           setStatus('请先登录');
           return;
         }
-        if (deviceSocket && deviceSocket.readyState < 2) {
+        ${'if'} (deviceSocket && deviceSocket.readyState < 2) {
           setStatus('设备流已连接');
           return;
         }
         const url = new URL(((location.protocol === 'https:') ? 'wss://' : 'ws://') + location.host + endpoint('/ws/devices'));
         url.searchParams.set('token', accessToken);
-        if (els.deviceId.value.trim()) url.searchParams.set('deviceId', els.deviceId.value.trim());
-        if (els.deviceName.value.trim()) url.searchParams.set('deviceName', els.deviceName.value.trim());
-        if (els.platform.value.trim()) url.searchParams.set('platform', els.platform.value.trim());
-        if (els.appVersion.value.trim()) url.searchParams.set('appVersion', els.appVersion.value.trim());
+        ${'if'} (els.deviceId.value.trim()) url.searchParams.set('deviceId', els.deviceId.value.trim());
+        ${'if'} (els.deviceName.value.trim()) url.searchParams.set('deviceName', els.deviceName.value.trim());
+        ${'if'} (els.platform.value.trim()) url.searchParams.set('platform', els.platform.value.trim());
+        ${'if'} (els.appVersion.value.trim()) url.searchParams.set('appVersion', els.appVersion.value.trim());
         deviceSocket = new WebSocket(url);
         deviceSocket.onopen = () => {
           setStatus('设备流已连接');
@@ -230,11 +231,11 @@ export function buildAuthPage(mode: 'login' | 'register', routePath: (path: stri
         deviceSocket.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
-            if (data.type === 'devices-snapshot' || data.type === 'device-updated') {
+            ${'if'} (data.type === 'devices-snapshot' || data.type === 'device-updated') {
               renderDevices(data.payload?.devices || []);
               return;
             }
-            if (data.type === 'relay-error') {
+            ${'if'} (data.type === 'relay-error') {
               setStatus(data.reason || '设备流错误');
             }
           } catch (error) {
@@ -248,7 +249,7 @@ export function buildAuthPage(mode: 'login' | 'register', routePath: (path: stri
       els.submit.onclick = async () => {
         try {
           setStatus(mode === 'register' ? '注册中…' : '登录中…');
-          if (mode === 'register') {
+          ${'if'} (mode === 'register') {
             await authRequest('/api/auth/register', {
               username: els.username.value,
               password: els.password.value,

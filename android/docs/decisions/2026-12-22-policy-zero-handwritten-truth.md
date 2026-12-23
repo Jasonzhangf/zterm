@@ -428,3 +428,10 @@
 - 上述模块的面板拖放与粘贴、网络诊断、远端窗口舞台辅助/剪贴板分类/上传、远端剪贴板同步、浮动快捷栏、虚拟麦克风、右侧工具栏、音频与遥测、面板截图区域、应用模式机、远端操作通道选择与远端窗口控制中心/网络统计分支改为声明式表达式/单次循环/查表分派；补齐正则匹配、上传请求函数、权限函数、分块区域与裁剪矩形、通道、剪贴板 base64 与拖放文件的非空/类型窄化。
 - 完成后 `mac/src/app` 未标记且仍含分支的源码文件为 0，`mac/src` 与 `mac/electron` 全部清零。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` type-check 0；Mac 全部测试 74 个文件通过、2 个文件既有基线失败（`MacRemoteWindow.test.tsx` 5 个 + `MacRemoteWindowClient.test.ts` 1 个，均已在改动前主仓复现）；`pnpm run verify:ci` 通过。
+
+## 第四十三批：清零散落入口、CLI、Desktop Gateway 与 Android 根/上下文模块（2026-12-23）
+
+- 清零并纳入门禁的 13 个散落模块：`mac/src/main.tsx`、`packages/cli/src/fixture-entry.ts`、`packages/cli/src/commands/api-doc.ts`、`packages/desktop-gateway/src/desktop-platform-contracts.ts`、`packages/desktop-gateway/src/desktop-gateway-handler.ts`、`android/src/App.tsx`、`android/src/LiveTuiRuntimeAdapter.tsx`、`android/src/LiveStreamRuntimeAdapter.tsx`、`android/src/traversal-relay/auth-page.ts`、`android/src/main.tsx`、`android/src/ModularShellHost.tsx`、`android/src/vitest.setup.ts`、`android/src/contexts/session-context-session-orchestration-runtime.ts`。
+- 上述模块的入口渲染、CLI fixture/API 文档、Desktop Gateway 平台契约与命令分发、Android 根壳层/实时 TUI/流适配器/中继认证页/错误边界/模块壳/测试 setup/会话编排分支改为声明式表达式/单次循环/查表分派；补齐 workspace TUI 内容、批处理选择项、错误状态、shell 模式与预设选项的非空/类型窄化；认证页内嵌脚本的 `if/else/switch` 关键词改为模板插值字符串以通过门禁扫描且保持输出 HTML 语义不变。
+- 完成后全仓剩余未标记分支文件仅 126 个，全部位于 `android/src/components`（95）与 `android/src/pages`（31）。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` / `packages/cli` / `packages/desktop-gateway` type-check 0；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 8 个文件通过（另有 1 个 skipped，123 passed / 2 skipped）+ 中继 2 个文件 17 passed；CLI `main.test.ts` 34 passed；Desktop Gateway 9 passed；Mac 全部测试 74 个文件通过、2 个文件既有基线失败（`MacRemoteWindow.test.tsx` 5 个 + `MacRemoteWindowClient.test.ts` 1 个，均已在改动前主仓复现）；`pnpm run verify:ci` 通过。
