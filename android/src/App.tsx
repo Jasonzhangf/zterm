@@ -100,7 +100,6 @@ import { readLocalFileHubConfig } from './lib/file-hub-config-client';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
-import { requestAndSaveRemoteWindowScreenshot } from './pages/useTerminalRemoteScreenshotDomain';
 import { useWorkspaceBook, type WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { resolveWorkspaceHostByConnectionRef, workspaceStreamHost, workspaceStreamSelection } from './lib/workspace-persistence';
 import { replaceHostGroupInWorkspaceLayout, resolveCanonicalMachineGroupKey } from './lib/workspace-composition';
@@ -109,8 +108,8 @@ import { dispatchWorkspaceEditorBack, useWorkspaceEditorBack } from './hooks/use
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
 import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
 import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
-import { setQuadLayout, reconcileWorkspaceSplitTree } from './lib/workspace-split-tree';
-import { WorkspaceStreamPane } from './pages/WorkspaceStreamPane';
+import { setQuadLayout } from './lib/workspace-split-tree';
+import { FloatingLiveStreamMirror } from './pages/FloatingLiveStreamMirror';
 import {
   WorkspaceFloatingWindowOverlay,
   reduceBusinessFloatingWindowMode,
@@ -1493,52 +1492,6 @@ setExitedWorkspace(false);
     })();
   }, [allFloatingCandidates, switchBackgroundAwayFromDetachedPane]);
 
-  const effectiveActiveWorkspaceLayout = useMemo<AndroidWorkspaceState>(() => {
-    const detachedId = activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id
-      ? activeFloatingCandidate.paneId
-      : null;
-    return (!detachedId) ? activePage.layout : (() => {
-      const remaining = activePage.layout.panes.filter((pane) => pane.id !== detachedId);
-      return remaining.length === 0
-        ? {
-            panes: [{ id: '__floating_detached_placeholder__', size: 1, tabs: [], activeTabId: '' }],
-            activePaneId: '__floating_detached_placeholder__',
-          }
-        : reconcileWorkspaceSplitTree({
-            ...activePage.layout,
-            panes: remaining,
-            activePaneId: remaining.some((pane) => pane.id === activePage.layout.activePaneId)
-              ? activePage.layout.activePaneId
-              : remaining[0]!.id,
-          });
-    })();
-  }, [activeFloatingCandidate, activePage.id, activePage.layout]);
-
-  const handleActiveWorkspaceLayoutChange = useCallback((nextLayout: AndroidWorkspaceState) => {
-    const detachedId = activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id
-      ? activeFloatingCandidate.paneId
-      : null;
-    const detachedIndex = detachedId ? activePage.layout.panes.findIndex((pane) => pane.id === detachedId) : -1;
-    const detachedPane = detachedIndex >= 0 ? activePage.layout.panes[detachedIndex] : null;
-    return (!detachedPane || nextLayout.panes.some((pane) => pane.id === detachedPane.id))
-      ? changeLayout(nextLayout)
-      : (() => {
-          const cleaned = nextLayout.panes.filter((pane) => pane.id !== '__floating_detached_placeholder__');
-          const insertAt = Math.min(cleaned.length, Math.max(0, detachedIndex));
-          const mergedPanes = [...cleaned.slice(0, insertAt), detachedPane, ...cleaned.slice(insertAt)];
-          const resolvedActivePaneId = nextLayout.activePaneId === '__floating_detached_placeholder__'
-            ? detachedPane.id
-            : nextLayout.activePaneId;
-          changeLayout(reconcileWorkspaceSplitTree({
-            ...nextLayout,
-            panes: mergedPanes,
-            activePaneId: mergedPanes.some((pane) => pane.id === resolvedActivePaneId)
-              ? resolvedActivePaneId
-              : mergedPanes[0]!.id,
-          }));
-        })();
-  }, [activeFloatingCandidate, activePage.id, activePage.layout.panes, changeLayout]);
-
   const handleSendRemoteWindowStageControl = useCallback((
     sessionId: string,
     type:
@@ -1570,51 +1523,18 @@ setExitedWorkspace(false);
     [allFloatingCandidates],
   );
 
-  const floatingControlsActive = (floatingEntity.mode === 'window' || floatingEntity.mode === 'expanded')
-    && Boolean(activeFloatingCandidate)
-    && pageState.kind !== 'settings'
-    && !shellOverlayBlocked;
-
   const floatingStreamContent = useMemo(() => {
     return (!activeFloatingCandidate || floatingEntity.mode === 'closed')
       ? null
       : (activeFloatingCandidate.content && activeFloatingCandidate.content.kind !== 'tui')
         ? (
-          <WorkspaceStreamPane
-            key={`floating::${activeFloatingCandidate.key}::${activeFloatingCandidate.content.targetRef}`}
-            slot={`floating/${activeFloatingCandidate.workspaceId}/${activeFloatingCandidate.paneId}`}
-            content={{ ...activeFloatingCandidate.content, streamIsolation: 'solo' }}
-            workspaceControls={streamControlSessions}
-            workspaceHosts={homeSavedConnections}
-            onPrepareStreamHost={handlePrepareStreamHost}
-            renderRemoteWindow={renderRemoteWindow}
-            onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
-            select={() => {}}
-            overlay={{
-              activeSessionId: activeFloatingCandidate.session?.id ?? activeStreamSession?.id ?? terminalActiveSession?.id ?? null,
-              appForegroundActive,
-              requestTargets: requestRemoteWindowTargets,
-              startStream: requestRemoteWindowStreamStart,
-              updateStreamQuality: updateRemoteWindowStreamQuality,
-              setBrowserUserAgentRequest: setRemoteWindowBrowserUserAgent,
-              updateFocus: updateRemoteWindowFocus,
-              stopStream: stopRemoteWindowStream,
-              closeRemoteWindowStream,
-              unlockRemoteHost: unlockRemoteWindowHost,
-              requestScreenshot: (sessionId, target, options) =>
-                requestAndSaveRemoteWindowScreenshot(requestRemoteScreenshot, sessionId, target, options),
-              sendInput: sendRemoteWindowInput,
-              resizeTargetWindow: resizeRemoteWindowTarget,
-              sendStageControl: handleSendRemoteWindowStageControl,
-              onRemoteWindowMessage,
-              onImagePaste: sendImagePaste,
-              onFileAttach: sendFileAttach,
-              workspaceFocused: floatingEntity.mode !== 'orb',
-              workspacePreviewVisible: true,
-              workspaceSplit: false,
-              workspaceQuad: false,
-              onExplicitClose: () => dispatchFloatingEvent('close'),
-            }}
+          <FloatingLiveStreamMirror
+            paneKey={activeFloatingCandidate.key}
+            mode={floatingEntity.mode}
+            title={activeFloatingCandidate.title}
+            onActiveWorkspace={activeFloatingCandidate.workspaceId === activePage.id}
+            onJumpToWorkspace={() => selectWorkspace(activeFloatingCandidate.workspaceId)}
+            sendInput={sendRemoteWindowInput}
           />
         )
         : (
@@ -1627,30 +1547,10 @@ setExitedWorkspace(false);
         );
   }, [
     activeFloatingCandidate,
-    activeStreamSession?.id,
-    appForegroundActive,
-    closeRemoteWindowStream,
-    dispatchFloatingEvent,
+    activePage.id,
     floatingEntity.mode,
-    handlePrepareStreamHost,
-    handleSendRemoteWindowStageControl,
-    homeSavedConnections,
-    onRemoteWindowMessage,
-    renderRemoteWindow,
-    requestRemoteScreenshot,
-    requestRemoteWindowStreamStart,
-    requestRemoteWindowTargets,
-    resizeRemoteWindowTarget,
-    sendFileAttach,
-    sendImagePaste,
+    selectWorkspace,
     sendRemoteWindowInput,
-    setRemoteWindowBrowserUserAgent,
-    stopRemoteWindowStream,
-    streamControlSessions,
-    terminalActiveSession?.id,
-    unlockRemoteWindowHost,
-    updateRemoteWindowFocus,
-    updateRemoteWindowStreamQuality,
   ]);
 
   return (
@@ -1869,7 +1769,7 @@ setAppDialog({
         )}
 
         {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
-          <WorkspaceControlsProvider blocked={Boolean(editor || floatingControlsActive || shellOverlayBlocked)} onLayout={() => edit('edit')}>
+          <WorkspaceControlsProvider blocked={Boolean(editor || shellOverlayBlocked)} onLayout={() => edit('edit')}>
           <WorkspaceBackController onExit={exitWorkspace}
             picking={workspacePickerOpen && pageState.kind !== 'connection-properties'}
             onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
@@ -1971,13 +1871,14 @@ workspacePickerOriginRef.current = null;
             onWorkspaceExit={editor ? undefined : exitWorkspace}
             onWorkspaceStreamPlaying={candidate ? undefined : workspaceBook.confirmTarget}
             workspaceId={candidate ? editor?.newTab ?? activePage.id : activePage.id}
-            workspaceLayout={candidate?.layout ?? effectiveActiveWorkspaceLayout}
+            workspaceLayout={candidate?.layout ?? activePage.layout}
             workspaceTabs={workspaceTabs}
-            onWorkspaceLayoutChange={handleActiveWorkspaceLayoutChange}
+            onWorkspaceLayoutChange={changeLayout}
             onWorkspaceSelect={selectWorkspace}
             onWorkspaceAdd={addWorkspace}
             onAddWorkspaceContent={openWorkspacePicker}
             floatingWindowActive={floatingEntity.mode !== 'closed'}
+            floatingPaneId={activeFloatingCandidate && activeFloatingCandidate.workspaceId === activePage.id ? activeFloatingCandidate.paneId : null}
             onToggleFloatingWindow={handleToggleTopBarFloating}
             onDetachPaneToFloating={(paneId) => detachPaneToFloating(activePage.id, paneId)}
             pipBlocked={Boolean(editor || pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
@@ -2104,26 +2005,16 @@ workspacePickerOriginRef.current = null;
         )}
         {floatingEntity.mode !== 'closed' && activeFloatingCandidate && pageState.kind !== 'settings' ? (
           <div style={shellOverlayBlocked ? { display: 'none' } : undefined}>
-            <WorkspaceControlsProvider blocked={!floatingControlsActive} onLayout={() => {}}>
-              <WorkspaceFloatingWindowOverlay
-                entries={floatingOverlayEntries}
-                activeKey={activeFloatingCandidate.key}
-                mode={floatingEntity.mode}
-                viewportWidth={floatingViewport.width}
-                viewportHeight={floatingViewport.height}
-                onSelectSource={handleSwitchFloatingSource}
-                onDispatchEvent={dispatchFloatingEvent}
-                streamContent={floatingStreamContent}
-              />
-              {floatingControlsActive ? (
-                <div
-                  data-testid="workspace-floating-controls-layer"
-                  style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 88 }}
-                >
-                  <WorkspaceControls hideToolbar />
-                </div>
-              ) : null}
-            </WorkspaceControlsProvider>
+            <WorkspaceFloatingWindowOverlay
+              entries={floatingOverlayEntries}
+              activeKey={activeFloatingCandidate.key}
+              mode={floatingEntity.mode}
+              viewportWidth={floatingViewport.width}
+              viewportHeight={floatingViewport.height}
+              onSelectSource={handleSwitchFloatingSource}
+              onDispatchEvent={dispatchFloatingEvent}
+              streamContent={floatingStreamContent}
+            />
           </div>
         ) : null}
       </div>

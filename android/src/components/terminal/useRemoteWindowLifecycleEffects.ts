@@ -78,6 +78,7 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   setBrowserUserAgent: Dispatch<SetStateAction<RemoteWindowBrowserUserAgent>>;
   setBrowserUserAgentStatus: Dispatch<SetStateAction<'idle' | 'pending' | 'applied' | 'rejected'>>;
   setBrowserUserAgentError: Dispatch<SetStateAction<string | null>>;
+  captureFrozenFrameNow?: () => boolean;
 }
 
 export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
@@ -142,6 +143,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     setBrowserUserAgent,
     setBrowserUserAgentStatus,
     setBrowserUserAgentError,
+    captureFrozenFrameNow,
   } = params;
 
   const wasBackgroundedForSuppressRef = useRef(false);
@@ -155,6 +157,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   useEffect(() => () => backgroundLeaseTableRef.current?.cancelAll(), []);
 
   const settleStreamLocalTeardown = useCallback((targetStreamId: string, failureError?: Error) => {
+    const frozenCaptured = captureFrozenFrameNow?.() ?? false;
     settledBackgroundStreamIdsRef.current.add(targetStreamId);
     ((activeStreamIdRef.current === targetStreamId) ? (() => { activeStreamIdRef.current = null; })() : undefined);
     ((activeCanvasStreamIdRef.current === targetStreamId) ? (() => { activeCanvasStreamIdRef.current = null; })() : undefined);
@@ -166,7 +169,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     ephemeralRecoverySmoothRef.current = false;
     resetQualityApplyState();
     clearSurfacePointerState();
-    setReceiverMediaStream(null);
+    ((frozenCaptured) ? (() => { setReceiverMediaStream(null); })() : undefined);
     setOverviewMediaStream(null);
     setReceiverStartupTelemetry(null);
     setStreamCapability(null);

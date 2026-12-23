@@ -1753,7 +1753,9 @@
         "src/contexts/session-remote-window-chips.ts",
         "src/components/terminal/remote-window-stream-starter-chips.ts",
         "src/components/terminal/remote-window-overlay-projection-policy.ts",
-        "src/lib/remote-window-receiver-plan-chips.ts"
+        "src/lib/remote-window-receiver-plan-chips.ts",
+        "src/components/terminal/four-corner-menu-policy.ts",
+        "src/lib/floating-live-surface-registry.ts"
       ]
     },
     {

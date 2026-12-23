@@ -36,6 +36,11 @@ import { WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { toggleSlotMergeIsolation } from './WorkspaceLayoutEditor';
 import { useWorkspaceStreamSettingsBridge } from '../components/terminal/WorkspaceControls';
 import { decideTerminalPaneClose } from './terminal-page-policy';
+import { resolveFourCornerLayerSpec } from '../components/terminal/four-corner-menu-policy';
+import {
+  registerFloatingLiveSurface,
+  type FloatingLiveSurfaceSessionContext,
+} from '../lib/floating-live-surface-registry';
 
 export interface VisibleWorkspacePaneEntry {
   readonly pane: AndroidWorkspacePane;
@@ -153,6 +158,7 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly handleRemoteWindowBodySubscriptionSuppressedChange: (suppressed: boolean) => void;
   readonly reportStreamSurface: SharedRemoteWindowSlotProps['onPipSurfaceChange'];
   readonly floatingWindowActive?: boolean;
+  readonly floatingPaneId?: string | null;
   readonly onToggleFloatingWindow?: () => void;
   readonly onDetachPaneToFloating?: (paneId: string) => void;
 }
@@ -210,9 +216,19 @@ export function useTerminalWorkspaceStageProjection({
   handleRemoteWindowBodySubscriptionSuppressedChange,
   reportStreamSurface,
   floatingWindowActive = false,
+  floatingPaneId = null,
   onToggleFloatingWindow,
   onDetachPaneToFloating,
 }: UseTerminalWorkspaceStageProjectionOptions) {
+  const floatingPaneUnsubscribersRef = useRef<Map<string, () => void>>(new Map());
+  const floatingPaneSessionCtxRef = useRef<Map<string, FloatingLiveSurfaceSessionContext>>(new Map());
+  useEffect(() => {
+    const unsubs = floatingPaneUnsubscribersRef.current;
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+      unsubs.clear();
+    };
+  }, []);
   const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
   const [paneAspects, setPaneAspects] = useState<Record<string, number>>({});
   const soloRailCanvasMap = useMemo(() => new Map<string, HTMLCanvasElement>(), [workspaceId]);
@@ -271,21 +287,20 @@ export function useTerminalWorkspaceStageProjection({
     borderColor: 'color-mix(in srgb, #ef4444 45%, var(--zterm-panel-border))',
     background: 'color-mix(in srgb, #ef4444 10%, var(--zterm-panel-surface))',
   } as const;
+  const secondaryWorkspaceLayerSpec = resolveFourCornerLayerSpec('workspaceSecondaryActions');
   const workspaceSettingsItems = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>工作区</span>
+        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>常用入口</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {splitVisible && (
-            <button type="button" style={menuDangerBtnStyle} onClick={() => closePane(workspace.activePaneId)}>
-              关闭当前面板
+          {onOpenMonitor ? (
+            <button type="button" data-testid="workspace-menu-open-monitor" style={menuActionBtnStyle} onClick={onOpenMonitor}>
+              系统监控
             </button>
-          )}
-          {workspaceId && onWorkspaceClose && (
-            <button type="button" style={menuDangerBtnStyle} onClick={() => onWorkspaceClose(workspaceId)}>
-              关闭当前标签
-            </button>
-          )}
+          ) : null}
+          <button type="button" style={menuActionBtnStyle} onClick={onOpenSettings}>
+            设置和升级
+          </button>
           {onWorkspaceExit && (
             <button type="button" style={menuActionBtnStyle} onClick={onWorkspaceExit}>
               返回首页
@@ -293,9 +308,20 @@ export function useTerminalWorkspaceStageProjection({
           )}
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>应用设置</span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <details
+        data-testid={secondaryWorkspaceLayerSpec.testId}
+        open={secondaryWorkspaceLayerSpec.defaultOpen || undefined}
+        style={{
+          padding: '8px 10px',
+          borderRadius: 8,
+          border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)',
+          background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
+        }}
+      >
+        <summary style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', cursor: 'pointer', listStylePosition: 'inside' }}>
+          {secondaryWorkspaceLayerSpec.summaryLabel}
+        </summary>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 8 }}>
           <button
             type="button"
             aria-pressed={Boolean(workspaceAutoRestore)}
@@ -313,16 +339,18 @@ export function useTerminalWorkspaceStageProjection({
           >
             {`启动时恢复上次布局：${workspaceAutoRestore ? '已开启' : '已关闭'}`}
           </button>
-          {onOpenMonitor ? (
-            <button type="button" data-testid="workspace-menu-open-monitor" style={menuActionBtnStyle} onClick={onOpenMonitor}>
-              系统监控
+          {splitVisible && (
+            <button type="button" style={menuDangerBtnStyle} onClick={() => closePane(workspace.activePaneId)}>
+              关闭当前面板
             </button>
-          ) : null}
-          <button type="button" style={menuActionBtnStyle} onClick={onOpenSettings}>
-            设置和升级
-          </button>
+          )}
+          {workspaceId && onWorkspaceClose && (
+            <button type="button" style={menuDangerBtnStyle} onClick={() => onWorkspaceClose(workspaceId)}>
+              关闭当前标签
+            </button>
+          )}
         </div>
-      </div>
+      </details>
     </div>
   );
 
@@ -563,6 +591,37 @@ return {
               data-active={focused || undefined}
               data-testid={focused ? 'workspace-stream-pane' : undefined}
               data-preview={(quad && !focused) || undefined}
+              ref={workspaceId && stream ? (node) => {
+                const paneKey = `${workspaceId}::${pane.id}`;
+                const unsubs = floatingPaneUnsubscribersRef.current;
+                const existing = unsubs.get(paneKey);
+                ((existing) ? (() => { existing(); unsubs.delete(paneKey); })() : undefined);
+                ((node) ? (() => {
+                  const unsub = registerFloatingLiveSurface(paneKey, {
+                    getDrawable: () => {
+                      const previewCanvas = preview && stream ? (previews?.get(stream.targetRef) ?? null) : null;
+                      const focusCanvas = node.querySelector('[data-testid="remote-window-focus-display-canvas"]');
+                      const validFocusCanvas = focusCanvas instanceof HTMLCanvasElement
+                        && focusCanvas.width > 0
+                        && focusCanvas.height > 0
+                        && focusCanvas.style.opacity !== '0'
+                        ? focusCanvas
+                        : null;
+                      const videoEl = node.querySelector('[data-testid="remote-window-video"]');
+                      const validVideo = videoEl instanceof HTMLVideoElement
+                        && videoEl.readyState >= 2
+                        && videoEl.videoWidth > 0
+                        && videoEl.videoHeight > 0
+                        ? videoEl
+                        : null;
+                      const railFallback = soloRailCanvasMap.get(stream.targetRef) ?? null;
+                      return previewCanvas ?? validFocusCanvas ?? validVideo ?? railFallback;
+                    },
+                    getSessionContext: () => floatingPaneSessionCtxRef.current.get(paneKey) ?? null,
+                  });
+                  unsubs.set(paneKey, unsub);
+                })() : undefined);
+              } : undefined}
               onPointerDown={(event) => {
                 (((quad && !focused) || (event.target instanceof Element && event.target.closest('button'))) ? (() => {
                   event.stopPropagation();
@@ -738,7 +797,7 @@ return {
 })();
 })(),
                     workspaceFocused: focused,
-                    workspacePreviewVisible: focused || !quad || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
+                    workspacePreviewVisible: focused || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),
                     workspacePaneZoomed: Boolean(zoomedPaneId && zoomedPaneId === pane.id),
@@ -787,7 +846,19 @@ return { ...prev, [stream.targetRef]: nextAspect };
                       onStreamPlaying?.(sessionId, target);
                     },
                     onExplicitClose: onWorkspaceExit,
-                    onInputContextChange: focused ? handleRemoteWindowInputContextChange : undefined,
+                    onInputContextChange: (context) => {
+                      const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
+                      ((paneKey && context)
+                        ? (() => {
+                            floatingPaneSessionCtxRef.current.set(paneKey, {
+                              sessionId: context.sessionId,
+                              streamId: context.streamId,
+                              targetId: context.targetId,
+                            });
+                          })()
+                        : undefined);
+                      ((focused) ? (() => { handleRemoteWindowInputContextChange(context); })() : undefined);
+                    },
                     onPipSurfaceChange: focused ? reportStreamSurface : undefined,
                     onOpenStateChange: focused ? handleRemoteWindowOverlayOpenStateChange : undefined,
                     onBodySubscriptionSuppressedChange: focused

@@ -9,6 +9,7 @@ import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import { AmbientButton } from '../ambient';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
+import { decideFourCornerToolSurface } from './four-corner-menu-policy';
 
 function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
 return (typeof window === 'undefined') ? (() => { return isAndroid ? 16 : 0; })() : (() => {
@@ -291,9 +292,14 @@ return () => {
   const iconCorners = inWorkspaceHeader || (toolsInSheet && Boolean(workspaceTabs));
   const iconStyle = iconCorners ? { minWidth: 36, width: 36, padding: 0, justifyContent: 'center',
     ...(inWorkspaceHeader ? { minHeight: 36, height: 36 } : {}) } : {};
+  const surfacePolicy = decideFourCornerToolSurface({
+    workspace: Boolean(inWorkspaceHeader),
+    hasTopNetworkHud: Boolean(inWorkspaceHeader),
+    hasTopFloatingToggle: Boolean(inWorkspaceHeader),
+  });
   const tools = (
     <>
-      {mode === 'fullscreen' && onToggleNetworkHud ? (
+      {surfacePolicy.showQuickToolsNetworkToggle && mode === 'fullscreen' && onToggleNetworkHud ? (
         <AmbientButton variant="quickbar"
           type="button"
           data-no-drag="true"
@@ -308,9 +314,11 @@ return () => {
         </AmbientButton>
       ) : null}
       {mode === 'fullscreen' ? (
-        <AmbientButton variant="quickbar" type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
-          浮窗
-        </AmbientButton>
+        surfacePolicy.showQuickToolsFloatingToggle ? (
+          <AmbientButton variant="quickbar" type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
+            浮窗
+          </AmbientButton>
+        ) : null
       ) : (
         <AmbientButton variant="quickbar" type="button" data-testid="remote-window-floating-toggle" aria-label="关闭浮窗" onClick={onFullscreen} style={{ ...styles.headerModeButtonActive, gap: 4 }} title="放大回到全屏">
           <RemoteWindowIcon name="fullscreen" size={14} /> <span>放大</span>

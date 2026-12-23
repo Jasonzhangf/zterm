@@ -229,7 +229,7 @@ it('keeps the retry budget across an asynchronous starting to error cycle', () =
   act(() => vi.advanceTimersByTime(80));
   rerender({ streamStatus: 'starting' });
   rerender({ streamStatus: 'error' });
-  act(() => vi.advanceTimersByTime(249));
+  act(() => vi.advanceTimersByTime(199));
   expect(retry).toHaveBeenCalledTimes(1);
   act(() => vi.advanceTimersByTime(1));
   expect(retry).toHaveBeenCalledTimes(2);
