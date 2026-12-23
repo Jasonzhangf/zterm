@@ -55,6 +55,19 @@
   --zshell-danger-soft: rgba(220, 38, 38, 0.14);
 }
 
+.zshell-top-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  z-index: 80;
+}
+
+.zshell-root[data-has-top-chrome="true"] .zshell-stage-grid {
+  top: 44px;
+}
+
 .zshell-stage-grid {
   position: absolute;
   inset: 0;

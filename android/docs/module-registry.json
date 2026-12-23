@@ -517,7 +517,11 @@
         "src/pages/",
         "src/components/hub/",
         "src/lib/clipboard-hub-sync-client.ts",
-        "src/live-tui-runtime-chips.ts"
+        "src/live-tui-runtime-chips.ts",
+        "src/ModularWorkspaceShell.tsx",
+        "src/lib/modular-workspace-policy.ts",
+        "src/ModularWorkspaceShell.test.tsx",
+        "src/lib/modular-workspace-policy.test.ts"
       ]
     },
     {

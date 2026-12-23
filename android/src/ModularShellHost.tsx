@@ -25,12 +25,12 @@ import {
   resolveShellViewportProfile,
   ShellOverlayOperator,
   TypedEventBus,
-  UnifiedFourCornerShell,
   WorkspaceOperator,
   type AnyShellModuleConfig,
   type LiveTerminalConfigBinding,
   type ShellControlEventMap,
 } from './lib/shell-skeleton';
+import { ModularWorkspaceShell } from './ModularWorkspaceShell';
 import {
   createLiveMonitorProbeAdapter,
   type MonitorProbePort,
@@ -175,7 +175,7 @@ function ModularShellInner({
   }, [runtime, viewportOverride, tuiRuntimePort, streamRuntimePort, onVisibleModulesChange]);
 
   return (
-    <UnifiedFourCornerShell
+    <ModularWorkspaceShell
       modules={runtime.modules}
       eventBus={runtime.eventBus}
       operatorRegistry={runtime.operatorRegistry}
@@ -187,6 +187,8 @@ function ModularShellInner({
       liveTerminalConfig={liveTerminalConfig}
       workspaceProfile={workspaceProfile}
       newTerminalTab={newTerminalTab}
+      tuiRuntimePort={tuiRuntimePort}
+      streamRuntimePort={streamRuntimePort}
     />
   );
 }

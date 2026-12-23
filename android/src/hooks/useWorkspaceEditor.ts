@@ -98,10 +98,11 @@ export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
 
 // @table:decisions object=WorkspaceCommit module=workspace_editor
 const COMMIT = [
-  { error: true, groups: null, changed: null, op: 'reject' },
-  { error: false, groups: 0, changed: null, op: 'commit' },
-  { error: false, groups: 'some', changed: false, op: 'commit' },
-  { error: false, groups: 'some', changed: true, op: 'prepare' },
+  { error: true, direct: null, groups: null, changed: null, op: 'reject' },
+  { error: false, direct: true, groups: null, changed: null, op: 'commit' },
+  { error: false, direct: false, groups: 0, changed: null, op: 'commit' },
+  { error: false, direct: false, groups: 'some', changed: false, op: 'commit' },
+  { error: false, direct: false, groups: 'some', changed: true, op: 'prepare' },
 ] as const;
 const DISPLAY = [
   { mode: 'left', enoughPanes: true, op: 'grid' },
@@ -182,6 +183,7 @@ export function useWorkspaceEditor(
   page: WorkspaceBookPage,
   commit: (layout: AndroidWorkspaceState, newTab?: string) => void,
   hosts?: readonly Host[],
+  options?: { readonly directCommit?: boolean },
 ) {
   const [editor, setEditor] = useState<Editor>();
   const [liveKey, setLiveKey] = useState('initial');
@@ -447,6 +449,7 @@ for (let __policyRun1001 = __policyActive1001 ? 1 : 0; __policyRun1001-- > 0;) {
         const old = workspaceComposition(page.layout, hosts);
         const plan = decideWorkspaceExact(COMMIT, {
           error: Boolean(next.error),
+          direct: Boolean(options?.directCommit),
           groups: next.groups.length > 0 ? 'some' : 0,
           changed: Boolean(prev!.newTab) || old.signature !== next.signature,
         });

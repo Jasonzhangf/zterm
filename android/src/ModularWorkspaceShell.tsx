@@ -1,0 +1,707 @@
+// @policy-table
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { generateWorkspaceId } from '@zterm/shared';
+import { useWorkspaceBook } from './hooks/useWorkspaceBook';
+import { useWorkspaceEditor } from './hooks/useWorkspaceEditor';
+import { UnifiedFourCornerShell, ShellPaneStage, resolveShellViewportProfile } from './lib/shell-skeleton';
+import type {
+  AnyShellModuleConfig,
+  ModuleOperator,
+  ShellGridLayoutId,
+  ShellStageOverride,
+  ShellViewportProfile,
+  UnifiedFourCornerShellProps,
+} from './lib/shell-skeleton';
+import type { AndroidWorkspacePane, AndroidWorkspaceState, WorkspaceContent } from './lib/types';
+import type { TuiRuntimePort, TuiRuntimeSnapshot, TuiLiveSessionItem } from './modules/tui';
+import type { StreamRuntimePort, StreamRuntimeSnapshot, StreamTargetItem } from './modules/stream';
+import { WorkspaceTabStrip } from './pages/WorkspaceTabStrip';
+import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
+import { WorkspaceFloatingWindowOverlay, type WorkspaceFloatingWindowEntry } from './pages/WorkspaceFloatingWindowOverlay';
+import { reconcileWorkspaceSplitTree } from './lib/workspace-split-tree';
+import {
+  closeWorkspaceFloatingIfTarget,
+  isMonitorWorkspaceContent,
+  resolveActiveWorkspacePane,
+  resolveFloatingRestoreAction,
+  resolveModularWorkspaceMode,
+  resolveModuleSwitchAction,
+  resolveNeighborWorkspaceId,
+  resolvePaneContent,
+  resolvePaneModuleId,
+  resolveWorkspaceGridPreset,
+  resolveWorkspaceLayoutMode,
+  resolveWorkspacePaneCellStyle,
+  resolveWorkspacePaneTitle,
+  resolveWorkspaceVisiblePanes,
+  selectFloatingTarget,
+  transitionModularFloating,
+  type ModularFloatingEvent,
+  type ModularFloatingState,
+  type ModularFloatingTarget,
+} from './lib/modular-workspace-policy';
+import './pages/modular-workspace.css';
+
+const EMPTY_TUI_SNAPSHOT: TuiRuntimeSnapshot = {
+  mode: 'mock',
+  hosts: [],
+  sessions: [],
+  activeSessionId: null,
+  activeHostName: null,
+  connectionState: 'disconnected',
+};
+
+const EMPTY_STREAM_SNAPSHOT: StreamRuntimeSnapshot = {
+  mode: 'mock',
+  connectionReady: false,
+  availableTargets: [],
+  activeStreamByWindow: {},
+};
+
+export interface ModularWorkspaceShellProps extends Omit<UnifiedFourCornerShellProps, 'topChrome' | 'stageOverride'> {
+  readonly tuiRuntimePort?: TuiRuntimePort;
+  readonly streamRuntimePort?: StreamRuntimePort;
+}
+
+interface WorkspacePaneStageProps {
+  readonly pane: AndroidWorkspacePane;
+  readonly content: WorkspaceContent | null;
+  readonly config: AnyShellModuleConfig;
+  readonly operator: ModuleOperator<unknown, unknown, unknown>;
+  readonly focused: boolean;
+  readonly showFocusChip: boolean;
+  readonly viewportProfile: ShellViewportProfile;
+  readonly onFocus: (paneId: string) => void;
+}
+
+function WorkspacePaneStage({
+  pane,
+  content,
+  config,
+  operator,
+  focused,
+  showFocusChip,
+  viewportProfile,
+  onFocus,
+}: WorkspacePaneStageProps) {
+  const tuiSessionId = content?.kind === 'tui' ? content.sessionId : null;
+  const monitor = isMonitorWorkspaceContent(content);
+  const streamTargetRef = content && content.kind !== 'tui' && !monitor ? content.targetRef : null;
+  const streamTargetTitle = content && content.kind !== 'tui' && !monitor
+    ? content.title ?? content.targetRef
+    : '';
+
+  useEffect(() => {
+    tuiSessionId
+      ? void operator.handleIntent(pane.id, { type: 'bind-live-session', sessionId: tuiSessionId })
+      : undefined;
+  }, [operator, pane.id, tuiSessionId]);
+
+  useEffect(() => {
+    streamTargetRef
+      ? void operator.handleIntent(pane.id, {
+          type: 'attach-target',
+          targetWindowId: streamTargetRef,
+          targetTitle: streamTargetTitle,
+        })
+      : undefined;
+    return () => {
+      streamTargetRef
+        ? void operator.handleIntent(pane.id, { type: 'detach-target' })
+        : undefined;
+    };
+  }, [operator, pane.id, streamTargetRef, streamTargetTitle]);
+
+  return (
+    <ShellPaneStage
+      config={config}
+      operator={operator}
+      windowId={pane.id}
+      focused={focused}
+      showFocusChip={showFocusChip}
+      viewportProfile={viewportProfile}
+      onFocus={onFocus}
+    />
+  );
+}
+
+export function ModularWorkspaceShell({
+  modules,
+  eventBus,
+  operatorRegistry,
+  workspaceOperator,
+  overlayOperator,
+  viewportOverride,
+  onExitModularShell,
+  renderConnectionSection,
+  liveTerminalConfig,
+  workspaceProfile,
+  newTerminalTab,
+  tuiRuntimePort,
+  streamRuntimePort,
+}: ModularWorkspaceShellProps) {
+  const [tuiSnapshot, setTuiSnapshot] = useState<TuiRuntimeSnapshot>(
+    () => tuiRuntimePort?.getSnapshot() ?? EMPTY_TUI_SNAPSHOT,
+  );
+  useEffect(() => {
+    tuiRuntimePort ? setTuiSnapshot(tuiRuntimePort.getSnapshot()) : setTuiSnapshot(EMPTY_TUI_SNAPSHOT);
+    return tuiRuntimePort?.subscribe(() => setTuiSnapshot(tuiRuntimePort.getSnapshot()));
+  }, [tuiRuntimePort]);
+
+  const [streamSnapshot, setStreamSnapshot] = useState<StreamRuntimeSnapshot>(
+    () => streamRuntimePort?.getSnapshot() ?? EMPTY_STREAM_SNAPSHOT,
+  );
+  useEffect(() => {
+    streamRuntimePort ? setStreamSnapshot(streamRuntimePort.getSnapshot()) : setStreamSnapshot(EMPTY_STREAM_SNAPSHOT);
+    return streamRuntimePort?.subscribe(() => setStreamSnapshot(streamRuntimePort.getSnapshot()));
+  }, [streamRuntimePort]);
+
+  const workspaceSnapshot = useSyncExternalStore(workspaceOperator.subscribe, workspaceOperator.getSnapshot);
+
+  const viewportProfile = useMemo(
+    () => resolveShellViewportProfile({
+      widthPx: viewportOverride?.widthPx ?? (typeof window !== 'undefined' ? window.innerWidth : 390),
+      heightPx: viewportOverride?.heightPx ?? (typeof window !== 'undefined' ? window.innerHeight : 844),
+    }),
+    [viewportOverride],
+  );
+
+  const moduleMap = useMemo(
+    () => new Map(modules.map((mod) => [mod.moduleId, mod])),
+    [modules],
+  );
+
+  const sessionIds = useMemo(
+    () => tuiSnapshot.sessions.map((session) => session.sessionId),
+    [tuiSnapshot.sessions],
+  );
+  const workspaceBook = useWorkspaceBook(sessionIds, tuiSnapshot.activeSessionId);
+  const book = workspaceBook.book;
+  const activePage = workspaceBook.activePage;
+  const workspaceMode = resolveModularWorkspaceMode(book, activePage);
+
+  const sessionTitleById = useMemo(
+    () => new Map(tuiSnapshot.sessions.map((session) => [session.sessionId, session.title])),
+    [tuiSnapshot.sessions],
+  );
+
+  const editorCommit = useCallback((layout: AndroidWorkspaceState, newTab?: string) => {
+    newTab
+      ? workspaceBook.createWorkspace({ id: newTab, layout })
+      : workspaceBook.setLayout(activePage.id, layout);
+  }, [workspaceBook, activePage.id]);
+  const { editor, send: edit, discard } = useWorkspaceEditor(activePage, editorCommit, undefined, { directCommit: true });
+
+  const [pickerMulti, setPickerMulti] = useState(false);
+  const [pickerSelection, setPickerSelection] = useState<ReadonlyArray<{ readonly key: string; readonly content: WorkspaceContent }>>([]);
+  const latestDiscard = useRef(discard);
+  latestDiscard.current = discard;
+
+  useEffect(() => {
+    (editor && editor.page !== activePage.id && !editor.newTab)
+      ? (() => {
+          setPickerMulti(false);
+          setPickerSelection([]);
+          latestDiscard.current();
+        })()
+      : undefined;
+  }, [activePage.id, editor?.page, editor?.newTab]);
+
+  useEffect(() => {
+    setPickerSelection([]);
+  }, [editor?.pane]);
+
+  const [floatingState, setFloatingState] = useState<ModularFloatingState>({
+    target: null,
+    minimizedToOrb: false,
+  });
+  const floatingRef = useRef(floatingState);
+  floatingRef.current = floatingState;
+
+  const applyFloatingResult = useCallback((result: ReturnType<typeof transitionModularFloating>) => {
+    floatingRef.current = result.state;
+    setFloatingState(result.state);
+    result.selectWorkspaceId
+      ? workspaceBook.selectWorkspace(result.selectWorkspaceId)
+      : undefined;
+    result.restoreTarget
+      ? (() => {
+          const action = resolveFloatingRestoreAction(workspaceBook.book, result.restoreTarget);
+          action.selectWorkspaceId
+            ? workspaceBook.selectWorkspace(action.selectWorkspaceId)
+            : undefined;
+          action.layoutUpdate
+            ? workspaceBook.setLayout(action.layoutUpdate.workspaceId, action.layoutUpdate.layout)
+            : undefined;
+        })()
+      : undefined;
+  }, [workspaceBook]);
+
+  const applyFloatingEvent = useCallback((event: ModularFloatingEvent) => {
+    applyFloatingResult(transitionModularFloating(floatingRef.current, event));
+  }, [applyFloatingResult]);
+
+  const activeTuiSession = tuiSnapshot.sessions.find((session) => session.sessionId === tuiSnapshot.activeSessionId)
+    ?? tuiSnapshot.sessions[0];
+  const activeTuiHostId = activeTuiSession?.hostId ?? tuiSnapshot.hosts[0]?.hostId ?? null;
+  const streamConnectionRef = activeTuiHostId ?? 'modular';
+
+  const activePane = resolveActiveWorkspacePane(activePage.layout);
+  const activePaneContent = resolvePaneContent(activePane);
+  const activePaneModuleId = resolvePaneModuleId(activePaneContent);
+  const layoutMode = resolveWorkspaceLayoutMode(activePage.layout);
+
+  const standardFocusedWindow = workspaceSnapshot.windows.find(
+    (win) => win.windowId === workspaceSnapshot.focusedWindowId,
+  ) ?? workspaceSnapshot.windows[0];
+  const standardFocusedModule = moduleMap.get(standardFocusedWindow?.moduleId ?? 'tui');
+
+  const workspaceFloatingTarget: ModularFloatingTarget = {
+    workspaceId: activePage.id,
+    paneId: activePane?.id ?? '',
+    title: resolveWorkspacePaneTitle(activePaneContent, sessionTitleById, '工作区窗口'),
+  };
+  const standardFloatingTarget: ModularFloatingTarget = {
+    workspaceId: activePage.id,
+    paneId: workspaceSnapshot.focusedWindowId,
+    title: standardFocusedModule?.displayName ?? '工作区窗口',
+  };
+  const currentFloatingTarget = selectFloatingTarget(
+    workspaceMode,
+    workspaceFloatingTarget,
+    standardFloatingTarget,
+  );
+
+  const streamCatalog = useMemo<ReadonlyArray<Exclude<WorkspaceContent, { kind: 'tui' }>>>(
+    () => streamSnapshot.availableTargets.map((target) => ({
+      kind: 'stream',
+      connectionRef: streamConnectionRef,
+      targetRef: target.targetWindowId,
+      title: target.title,
+      ...(target.appName ? { appBundleId: target.appName } : {}),
+    })),
+    [streamSnapshot.availableTargets, streamConnectionRef],
+  );
+
+  const handleSelectWorkspace = useCallback((id: string) => {
+    setPickerMulti(false);
+    setPickerSelection([]);
+    editor ? discard() : undefined;
+    workspaceBook.selectWorkspace(id);
+  }, [discard, editor, workspaceBook]);
+
+  const handleCloseWorkspace = useCallback((id: string) => {
+    const closeResult = closeWorkspaceFloatingIfTarget(floatingRef.current, id);
+    closeResult.state !== floatingRef.current ? applyFloatingResult(closeResult) : undefined;
+    workspaceBook.closeWorkspace(id);
+  }, [applyFloatingResult, workspaceBook]);
+
+  const handleAddWorkspace = useCallback(() => {
+    const id = generateWorkspaceId('workspace');
+    const paneId = `pane-${id}`;
+    const starter: AndroidWorkspaceState = {
+      activePaneId: paneId,
+      panes: [{ id: paneId, size: 1, tabs: [], activeTabId: '' }],
+    };
+    setPickerMulti(false);
+    edit('edit', { page: { id, title: '', layout: starter } });
+  }, [edit]);
+
+  const handleToggleFloatingWindow = useCallback(() => {
+    applyFloatingEvent({ type: 'toggle-floating', target: currentFloatingTarget });
+  }, [applyFloatingEvent, currentFloatingTarget]);
+
+  const handleMinimizeToOrb = useCallback(() => {
+    applyFloatingEvent({
+      type: 'minimize-to-orb',
+      target: currentFloatingTarget,
+      neighborWorkspaceId: resolveNeighborWorkspaceId(book, activePage.id),
+    });
+  }, [activePage.id, applyFloatingEvent, book, currentFloatingTarget]);
+
+  const handleOpenEditor = useCallback(() => {
+    edit('edit');
+  }, [edit]);
+
+  const handleEditorBack = useCallback(() => {
+    setPickerMulti(false);
+    setPickerSelection([]);
+    edit('back');
+  }, [edit]);
+
+  const handleChoosePane = useCallback((paneId: string, options?: { multiSelect?: boolean }) => {
+    setPickerMulti(Boolean(options?.multiSelect));
+    setPickerSelection([]);
+    edit('choose', { pane: paneId });
+  }, [edit]);
+
+  const handleFocusPane = useCallback((paneId: string) => {
+    activePage.layout.activePaneId === paneId
+      ? undefined
+      : workspaceBook.setLayout(activePage.id, { ...activePage.layout, activePaneId: paneId });
+  }, [activePage.id, activePage.layout, workspaceBook]);
+
+  const handleSwitchModule = useCallback((moduleId: 'tui' | 'stream' | 'monitor') => {
+    const action = resolveModuleSwitchAction(moduleId, {
+      tuiSessionId: activeTuiSession?.sessionId ?? null,
+      tuiHostId: activeTuiHostId,
+      streamTarget: streamSnapshot.availableTargets[0] ?? null,
+      streamConnectionRef,
+    });
+    action.action === 'picker' || !action.content
+      ? handleChoosePane(activePane?.id ?? '', {})
+      : (() => {
+          const paneId = activePane?.id;
+          paneId
+            ? workspaceBook.attachContent(
+                activePage.id,
+                paneId,
+                action.content!.kind === 'tui' ? action.content!.sessionId : action.content!.kind === 'stream' || action.content!.kind === 'host-browser' ? action.content!.targetRef : 'modular',
+                action.content!,
+              )
+            : undefined;
+        })();
+  }, [activePane?.id, activePage.id, activeTuiHostId, activeTuiSession?.sessionId, handleChoosePane, streamConnectionRef, streamSnapshot.availableTargets, workspaceBook]);
+
+  const handleSelectLayout = useCallback((layoutId: ShellGridLayoutId) => {
+    const preset = resolveWorkspaceGridPreset(activePage.layout, layoutId, reconcileWorkspaceSplitTree);
+    workspaceBook.setLayout(activePage.id, preset);
+  }, [activePage.id, activePage.layout, workspaceBook]);
+
+  const tuiPickContent = useCallback((session: TuiLiveSessionItem): WorkspaceContent => ({
+    kind: 'tui',
+    sessionId: session.sessionId,
+    connectionRef: session.hostId,
+  }), []);
+
+  const streamPickContent = useCallback((target: StreamTargetItem): WorkspaceContent => ({
+    kind: 'stream',
+    connectionRef: streamConnectionRef,
+    targetRef: target.targetWindowId,
+    title: target.title,
+    ...(target.appName ? { appBundleId: target.appName } : {}),
+  }), [streamConnectionRef]);
+
+  const togglePickerContent = useCallback((key: string, content: WorkspaceContent) => {
+    setPickerSelection((prev) => prev.some((item) => item.key === key)
+      ? prev.filter((item) => item.key !== key)
+      : [...prev, { key, content }]);
+  }, []);
+
+  const pickSingleContent = useCallback((content: WorkspaceContent) => {
+    setPickerMulti(false);
+    setPickerSelection([]);
+    edit('bind', { content, catalog: streamCatalog });
+  }, [edit, streamCatalog]);
+
+  const confirmPickerBatch = useCallback(() => {
+    pickerSelection.length > 0
+      ? (() => {
+          edit('bind-batch', {
+            contents: pickerSelection.map((item) => item.content),
+            catalog: streamCatalog,
+            autoApply: false,
+          });
+          setPickerSelection([]);
+          setPickerMulti(false);
+        })()
+      : undefined;
+  }, [edit, pickerSelection, streamCatalog]);
+
+  const renderStageForPane = useCallback((
+    pane: AndroidWorkspacePane,
+    focused: boolean,
+    showFocusChip: boolean,
+  ): ReactNode => {
+    const content = resolvePaneContent(pane);
+    const moduleId = resolvePaneModuleId(content);
+    const config = moduleMap.get(moduleId);
+    const operator = config && operatorRegistry.hasOperator(moduleId)
+      ? operatorRegistry.getOperator(moduleId)
+      : undefined;
+    return config && operator ? (
+      <WorkspacePaneStage
+        key={pane.id}
+        pane={pane}
+        content={content}
+        config={config}
+        operator={operator}
+        focused={focused}
+        showFocusChip={showFocusChip}
+        viewportProfile={viewportProfile}
+        onFocus={handleFocusPane}
+      />
+    ) : null;
+  }, [handleFocusPane, moduleMap, operatorRegistry, viewportProfile]);
+
+  const visiblePanes = workspaceMode === 'workspace'
+    ? resolveWorkspaceVisiblePanes(
+        activePage.layout,
+        floatingState.target && !floatingState.minimizedToOrb && floatingState.target.workspaceId === activePage.id
+          ? floatingState.target.paneId
+          : null,
+      )
+    : [];
+  const mainPaneId = visiblePanes.find((pane) => pane.id === activePage.layout.activePaneId)?.id ?? visiblePanes[0]?.id;
+
+  const workspaceGrid = (
+    <div
+      className="modular-workspace-grid"
+      data-testid="modular-workspace-grid"
+      data-layout={layoutMode}
+    >
+      {visiblePanes.map((pane, visibleIndex) => {
+        const content = resolvePaneContent(pane);
+        const cellStyle = resolveWorkspacePaneCellStyle(layoutMode, pane.id, mainPaneId, visibleIndex, visiblePanes.length);
+        return (
+          <div
+            key={pane.id}
+            className="modular-workspace-cell"
+            data-testid={`modular-workspace-cell-${pane.id}`}
+            data-main={pane.id === mainPaneId ? 'true' : 'false'}
+            style={cellStyle}
+          >
+            {content ? renderStageForPane(pane, pane.id === mainPaneId, visiblePanes.length > 1) : (
+              <div className="modular-workspace-empty">
+                <button
+                  type="button"
+                  data-testid={`modular-workspace-empty-add-${pane.id}`}
+                  onClick={() => handleChoosePane(pane.id)}
+                >
+                  ＋ 添加内容
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const stageOverride: ShellStageOverride | undefined = workspaceMode === 'workspace' ? {
+    focusedWindowId: mainPaneId ?? activePage.layout.activePaneId,
+    focusedModuleId: activePaneModuleId,
+    layout: 'workspace',
+    content: workspaceGrid,
+    onFocusWindow: handleFocusPane,
+    onSwitchModule: handleSwitchModule,
+    onSelectLayout: handleSelectLayout,
+  } : undefined;
+
+  const tabs = useMemo(
+    () => book.pages.map((page) => ({
+      id: page.id,
+      title: page.title || '工作区',
+      active: page.id === activePage.id,
+    })),
+    [book.pages, activePage.id],
+  );
+
+  const picker = editor?.pane ? (
+    <div className="modular-workspace-picker" data-testid="modular-workspace-picker">
+      <div className="mw-picker-section">终端会话</div>
+      {tuiSnapshot.sessions.length === 0 ? (
+        <div className="mw-picker-empty">暂无终端会话</div>
+      ) : tuiSnapshot.sessions.map((session) => {
+        const key = `tui:${session.sessionId}`;
+        const selected = pickerSelection.some((item) => item.key === key);
+        return (
+          <button
+            key={key}
+            type="button"
+            className="mw-picker-item"
+            data-testid={`mw-picker-tui-${session.sessionId}`}
+            aria-pressed={pickerMulti ? selected : undefined}
+            onClick={() => {
+              pickerMulti
+                ? togglePickerContent(key, tuiPickContent(session))
+                : pickSingleContent(tuiPickContent(session));
+            }}
+          >
+            <span>{session.title || session.sessionId}</span>
+            <span className="mw-picker-meta">{session.hostName}</span>
+          </button>
+        );
+      })}
+      <div className="mw-picker-section">远程窗口</div>
+      {streamSnapshot.availableTargets.length === 0 ? (
+        <div className="mw-picker-empty">暂无可用远程窗口</div>
+      ) : streamSnapshot.availableTargets.map((target) => {
+        const key = `stream:${target.targetWindowId}`;
+        const selected = pickerSelection.some((item) => item.key === key);
+        return (
+          <button
+            key={key}
+            type="button"
+            className="mw-picker-item"
+            data-testid={`mw-picker-stream-${target.targetWindowId}`}
+            aria-pressed={pickerMulti ? selected : undefined}
+            onClick={() => {
+              pickerMulti
+                ? togglePickerContent(key, streamPickContent(target))
+                : pickSingleContent(streamPickContent(target));
+            }}
+          >
+            <span>{target.title || target.targetWindowId}</span>
+            <span className="mw-picker-meta">{target.appName ?? target.resolution}</span>
+          </button>
+        );
+      })}
+      {pickerMulti ? (
+        <div className="mw-picker-footer">
+          <button
+            type="button"
+            data-testid="mw-picker-confirm"
+            disabled={pickerSelection.length === 0}
+            onClick={confirmPickerBatch}
+          >
+            添加所选（{pickerSelection.length}）
+          </button>
+        </div>
+      ) : null}
+    </div>
+  ) : undefined;
+
+  const topChrome = (
+    <div className="modular-workspace-topbar" data-testid="modular-workspace-topbar">
+      <WorkspaceTabStrip
+        tabs={tabs}
+        onSelect={handleSelectWorkspace}
+        onAdd={handleAddWorkspace}
+        onClose={handleCloseWorkspace}
+        floatingWindowActive={Boolean(floatingState.target)}
+        onToggleFloatingWindow={handleToggleFloatingWindow}
+        floatingOrbActive={Boolean(floatingState.target && floatingState.minimizedToOrb)}
+        onMinimizeToOrb={handleMinimizeToOrb}
+        actions={(
+          <>
+            <button type="button" data-testid="modular-workspace-edit-layout" onClick={handleOpenEditor}>
+              分区布局
+            </button>
+            <button
+              type="button"
+              data-testid="modular-workspace-auto-restore"
+              aria-pressed={book.autoRestore}
+              onClick={() => workspaceBook.setAutoRestore(!book.autoRestore)}
+            >
+              启动时恢复上次布局：{book.autoRestore ? '已开启' : '已关闭'}
+            </button>
+          </>
+        )}
+      />
+    </div>
+  );
+
+  const floatingEntries: WorkspaceFloatingWindowEntry[] = workspaceMode === 'workspace'
+    ? book.pages.flatMap((page) => page.layout.panes.flatMap((pane) => {
+        const content = resolvePaneContent(pane);
+        return content ? [{
+          paneId: pane.id,
+          title: resolveWorkspacePaneTitle(content, sessionTitleById, pane.id),
+          renderPreview: () => renderStageForPane(pane, false, false),
+        }] : [];
+      }))
+    : workspaceSnapshot.windows.map((win) => {
+        const config = moduleMap.get(win.moduleId);
+        return {
+          paneId: win.windowId,
+          title: config?.displayName ?? win.windowId,
+          renderPreview: () => (
+            <div className="modular-workspace-floating-placeholder">
+              {config?.displayName ?? win.windowId}
+            </div>
+          ),
+        };
+      });
+
+  const floatingOverlay = floatingState.target ? (
+    <WorkspaceFloatingWindowOverlay
+      entries={floatingEntries}
+      floatingPaneId={floatingState.target.paneId}
+      minimizedToOrb={floatingState.minimizedToOrb}
+      viewportWidth={viewportProfile.widthPx}
+      viewportHeight={viewportProfile.heightPx}
+      onSelectFloatingPane={(paneId) => {
+        const found = book.pages.flatMap((page) => page.layout.panes
+          .filter((pane) => pane.id === paneId)
+          .map((pane) => ({ page, pane })))[0];
+        found
+          ? (() => {
+              applyFloatingEvent({ type: 'show-floating', target: {
+                workspaceId: found.page.id,
+                paneId,
+                title: resolveWorkspacePaneTitle(resolvePaneContent(found.pane), sessionTitleById, paneId),
+              } });
+              workspaceBook.selectWorkspace(found.page.id);
+              workspaceBook.setLayout(found.page.id, { ...found.page.layout, activePaneId: paneId });
+            })()
+          : undefined;
+      }}
+      onToggleMinimizedToOrb={(orb) => {
+        orb
+          ? applyFloatingEvent({
+              type: 'minimize-to-orb',
+              target: floatingState.target ?? currentFloatingTarget,
+              neighborWorkspaceId: resolveNeighborWorkspaceId(book, activePage.id),
+            })
+          : applyFloatingEvent({
+              type: 'show-floating',
+              target: floatingState.target ?? currentFloatingTarget,
+            });
+      }}
+      onRestoreFromOrb={() => applyFloatingEvent({ type: 'restore' })}
+      onPromoteToMain={() => applyFloatingEvent({ type: 'restore' })}
+      onCloseFloating={() => applyFloatingEvent({ type: 'close' })}
+    />
+  ) : null;
+
+  const layoutEditor = editor ? (
+    <WorkspaceLayoutEditor
+      layout={editor.layout}
+      editingPaneId={editor.pane}
+      editingMultiSelect={pickerMulti}
+      onChange={(layout) => edit('change', { layout })}
+      onChoose={handleChoosePane}
+      onCancel={handleEditorBack}
+      onBack={handleEditorBack}
+      onApply={() => edit('apply')}
+      onLoad={(layout) => edit('load', { layout })}
+      phase={editor.attempt?.phase}
+      notice={editor.notice}
+      error={editor.error}
+      conflict={editor.conflict}
+      hostName={(id) => id}
+      picker={picker}
+    />
+  ) : null;
+
+  return (
+    <>
+      <UnifiedFourCornerShell
+        modules={modules}
+        eventBus={eventBus}
+        operatorRegistry={operatorRegistry}
+        workspaceOperator={workspaceOperator}
+        overlayOperator={overlayOperator}
+        viewportOverride={viewportOverride}
+        onExitModularShell={onExitModularShell}
+        renderConnectionSection={renderConnectionSection}
+        liveTerminalConfig={liveTerminalConfig}
+        workspaceProfile={workspaceProfile}
+        newTerminalTab={newTerminalTab}
+        topChrome={topChrome}
+        stageOverride={stageOverride}
+      />
+      {floatingOverlay}
+      {layoutEditor}
+    </>
+  );
+}
