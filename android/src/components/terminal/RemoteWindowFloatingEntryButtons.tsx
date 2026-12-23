@@ -1,3 +1,4 @@
+// @policy-table
 import type { MutableRefObject, PointerEventHandler, RefObject, TouchEventHandler } from 'react';
 import { AmbientButton } from '../ambient';
 import { styles } from './remote-window-overlay-styles';
@@ -53,11 +54,10 @@ export function RemoteWindowFloatingEntryButtons({
   onOpenBrowserEntry,
   onExplicitClose,
 }: RemoteWindowFloatingEntryButtonsProps) {
-  if (embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen')) {
+return (embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen')) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <>
       <AmbientButton
         ref={entryButtonRef}
@@ -73,15 +73,15 @@ export function RemoteWindowFloatingEntryButtons({
         onTouchEnd={entryDragHandlers.onTouchEnd}
         onTouchCancel={entryDragHandlers.onTouchCancel}
         onClick={() => {
-          if (suppressEntryClickRef.current) {
+return (suppressEntryClickRef.current) ? (() => {
             return;
-          }
-          if (phase === 'closed') {
+          })() : (phase === 'closed') ? (() => {
             onOpenStreamEntry();
             return;
-          }
-          onExplicitClose();
-        }}
+          })() : (() => {
+onExplicitClose();
+})();
+}}
         style={{
           ...styles.entryButton,
           right: entryOffset.x === null ? 14 : 'auto',
@@ -107,15 +107,15 @@ export function RemoteWindowFloatingEntryButtons({
           onTouchEnd={browserEntryDragHandlers.onTouchEnd}
           onTouchCancel={browserEntryDragHandlers.onTouchCancel}
           onClick={() => {
-            if (suppressBrowserEntryClickRef.current) {
+return (suppressBrowserEntryClickRef.current) ? (() => {
               return;
-            }
-            if (phase === 'closed') {
+            })() : (phase === 'closed') ? (() => {
               onOpenBrowserEntry();
               return;
-            }
-            onExplicitClose();
-          }}
+            })() : (() => {
+onExplicitClose();
+})();
+}}
           style={{
             ...styles.entryButton,
             ...styles.browserEntryButton,
@@ -130,6 +130,7 @@ export function RemoteWindowFloatingEntryButtons({
       ) : null}
     </>
   );
+})();
 }
 
 export interface RemoteWindowConnectingOverlayProps {

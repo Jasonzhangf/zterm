@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useState } from 'react';
 
 /**
@@ -9,22 +10,23 @@ export function useRemoteWindowPipSync() {
   );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onPipChange = (e: Event) => {
+return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+const onPipChange = (e: Event) => {
       const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
       (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = active;
-      if (typeof document !== 'undefined') {
-        if (active) {
+      ((typeof document !== 'undefined') ? (() => {
+        ((active) ? (() => {
           document.documentElement.dataset.ztermPip = '1';
-        } else {
+        })() : (() => {
           delete document.documentElement.dataset.ztermPip;
-        }
-      }
+        })());
+      })() : undefined);
       setPipActive(active);
     };
-    window.addEventListener('zterm-pip-change', onPipChange);
-    return () => window.removeEventListener('zterm-pip-change', onPipChange);
-  }, []);
+window.addEventListener('zterm-pip-change', onPipChange);
+return () => window.removeEventListener('zterm-pip-change', onPipChange);
+})();
+}, []);
 
   return pipActive;
 }

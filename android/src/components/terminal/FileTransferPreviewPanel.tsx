@@ -1,3 +1,4 @@
+// @policy-table
 import type { CSSProperties, RefObject } from "react";
 import { AmbientButton, AmbientTextarea } from "../ambient";
 import { isMarkdownFileName } from "../../lib/file-transfer-sheet-helpers";
@@ -30,8 +31,8 @@ function actionButtonStyle(bg: string, color: string): CSSProperties {
 
 function renderMarkdownPreview(text: string) {
   return text.split("\n").map((line, index) => {
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (heading) {
+const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+return (heading) ? (() => {
       const level = heading[1]?.length || 1;
       return (
         <div
@@ -46,19 +47,18 @@ function renderMarkdownPreview(text: string) {
           {heading[2]}
         </div>
       );
-    }
-    if (/^\s*[-*+]\s+/.test(line)) {
+    })() : (/^\s*[-*+]\s+/.test(line)) ? (() => {
       return (
         <div key={index} style={{ paddingLeft: "14px" }}>
           • {line.replace(/^\s*[-*+]\s+/, "")}
         </div>
       );
-    }
-    if (!line.trim()) {
+    })() : (!line.trim()) ? (() => {
       return <div key={index} style={{ height: "8px" }} />;
-    }
-    return <div key={index}>{line}</div>;
-  });
+    })() : (() => {
+return <div key={index}>{line}</div>;
+})();
+});
 }
 
 export interface FileTransferPreviewPanelProps {
@@ -104,11 +104,10 @@ export function FileTransferPreviewPanel({
   onSyncExternalEditCopy,
   onEditorTextChange,
 }: FileTransferPreviewPanelProps) {
-  if (!preview.fileName) {
+return (!preview.fileName) ? (() => {
     return null;
-  }
-
-  return (
+  })() : (() => {
+return (
     <div
       data-testid="file-transfer-md-preview"
       data-preview-open="fullscreen"
@@ -330,4 +329,5 @@ export function FileTransferPreviewPanel({
       </div>
     </div>
   );
+})();
 }

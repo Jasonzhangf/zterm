@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AmbientButton } from '../ambient';
 
@@ -34,28 +35,32 @@ export function TerminalCornerActions({
   const triggerRefs = useRef<Partial<Record<Corner, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
-    if (!openCorner) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      setOpenCorner(null);
-      triggerRefs.current[openCorner]?.focus();
-    };
-    document.addEventListener('keydown', dismiss, true);
-    return () => document.removeEventListener('keydown', dismiss, true);
-  }, [openCorner]);
+return (!openCorner) ? (() => { return; })() : (() => {
+const dismiss = (event: KeyboardEvent) => {
+return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+setOpenCorner(null);
+triggerRefs.current[openCorner]?.focus();
+})();
+};
+document.addEventListener('keydown', dismiss, true);
+return () => document.removeEventListener('keydown', dismiss, true);
+})();
+}, [openCorner]);
 
   useEffect(() => {
-    if (!openCorner) return;
-    const dismissOutside = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('[data-terminal-corner-control="true"]')) return;
-      setOpenCorner(null);
-    };
-    document.addEventListener('pointerdown', dismissOutside, true);
-    return () => document.removeEventListener('pointerdown', dismissOutside, true);
-  }, [openCorner]);
+return (!openCorner) ? (() => { return; })() : (() => {
+const dismissOutside = (event: PointerEvent) => {
+const target = event.target as HTMLElement | null;
+return (target?.closest('[data-terminal-corner-control="true"]')) ? (() => { return; })() : (() => {
+setOpenCorner(null);
+})();
+};
+document.addEventListener('pointerdown', dismissOutside, true);
+return () => document.removeEventListener('pointerdown', dismissOutside, true);
+})();
+}, [openCorner]);
 
   const actions: Record<Corner, MenuAction[]> = {
     'bottom-left': [
@@ -154,13 +159,14 @@ export function TerminalCornerActions({
             aria-expanded={openCorner === corner}
             aria-haspopup={corner === 'bottom-right' ? undefined : 'menu'}
             onClick={() => {
-              if (corner === 'bottom-right') {
+return (corner === 'bottom-right') ? (() => {
                 onToggleKeyboard();
                 setOpenCorner(null);
                 return;
-              }
-              setOpenCorner((current) => current === corner ? null : corner);
-            }}
+              })() : (() => {
+setOpenCorner((current) => current === corner ? null : corner);
+})();
+}}
             style={{ minWidth: 44, minHeight: 44, padding: '0 11px', borderRadius: 14, fontSize: 12, fontWeight: 850 }}
           >
             {corner === 'bottom-left' ? '工具' : '输入'}

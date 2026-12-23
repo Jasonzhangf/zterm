@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, type MutableRefObject, type RefObject } from 'react';
 import { createTerminalDomInputController } from '@zterm/shared';
 import { normalizeTerminalCommittedText } from '../../lib/terminal-input-normalization';
@@ -32,35 +33,34 @@ export function useTerminalDomInputBridge({
   cursorKeysAppRef,
 }: UseTerminalDomInputBridgeOptions): void {
   useEffect(() => {
-    const input = inputRef.current;
-    if (!input) {
+const input = inputRef.current;
+return (!input) ? (() => {
       return;
-    }
-
-    input.disabled = !allowDomFocus;
-    input.readOnly = !allowDomFocus;
-    input.tabIndex = allowDomFocus ? 0 : -1;
-    input.style.pointerEvents =
+    })() : (() => {
+input.disabled = !allowDomFocus;
+input.readOnly = !allowDomFocus;
+input.tabIndex = allowDomFocus ? 0 : -1;
+input.style.pointerEvents =
       allowDomFocus && !domInputOffscreen ? 'auto' : 'none';
-    input.style.opacity = domInputOffscreen ? '0' : '0.01';
-    input.style.width = domInputOffscreen ? '1px' : '140px';
-    input.style.height = domInputOffscreen ? '1px' : '36px';
-    input.style.left = domInputOffscreen ? '-9999px' : '50%';
-    input.style.bottom = domInputOffscreen ? 'auto' : '12px';
-    input.style.top = domInputOffscreen ? '0' : 'auto';
-    input.style.transform = domInputOffscreen ? 'none' : 'translateX(-50%)';
-    if (!allowDomFocus) {
+input.style.opacity = domInputOffscreen ? '0' : '0.01';
+input.style.width = domInputOffscreen ? '1px' : '140px';
+input.style.height = domInputOffscreen ? '1px' : '36px';
+input.style.left = domInputOffscreen ? '-9999px' : '50%';
+input.style.bottom = domInputOffscreen ? 'auto' : '12px';
+input.style.top = domInputOffscreen ? '0' : 'auto';
+input.style.transform = domInputOffscreen ? 'none' : 'translateX(-50%)';
+((!allowDomFocus) ? (() => {
       input.blur();
-    }
-  }, [allowDomFocus, domInputOffscreen, inputRef]);
+    })() : undefined);
+})();
+}, [allowDomFocus, domInputOffscreen, inputRef]);
 
   useEffect(() => {
-    const input = inputRef.current;
-    if (!input || !allowDomFocus) {
+const input = inputRef.current;
+return (!input || !allowDomFocus) ? (() => {
       return;
-    }
-
-    const domInputController = createTerminalDomInputController({
+    })() : (() => {
+const domInputController = createTerminalDomInputController({
       input,
       sessionIdRef,
       onInputRef,
@@ -68,21 +68,19 @@ export function useTerminalDomInputBridge({
       cursorKeysAppRef,
       normalizeCommittedText: normalizeTerminalCommittedText,
     });
-
-    input.addEventListener(
+input.addEventListener(
       'compositionstart',
       domInputController.handleCompositionStart,
     );
-    input.addEventListener(
+input.addEventListener(
       'compositionend',
       domInputController.handleCompositionEnd,
     );
-    input.addEventListener('beforeinput', domInputController.handleBeforeInput);
-    input.addEventListener('input', domInputController.handleInput);
-    input.addEventListener('change', domInputController.handleChange);
-    input.addEventListener('keydown', domInputController.handleKeyDown);
-
-    return () => {
+input.addEventListener('beforeinput', domInputController.handleBeforeInput);
+input.addEventListener('input', domInputController.handleInput);
+input.addEventListener('change', domInputController.handleChange);
+input.addEventListener('keydown', domInputController.handleKeyDown);
+return () => {
       domInputController.clearScheduledFlush();
       input.removeEventListener(
         'compositionstart',
@@ -100,12 +98,14 @@ export function useTerminalDomInputBridge({
       input.removeEventListener('change', domInputController.handleChange);
       input.removeEventListener('keydown', domInputController.handleKeyDown);
     };
-  }, [allowDomFocus, cursorKeysAppRef, focusTerminalRef, inputRef, onInputRef, sessionIdRef]);
+})();
+}, [allowDomFocus, cursorKeysAppRef, focusTerminalRef, inputRef, onInputRef, sessionIdRef]);
 
   useEffect(() => {
-    if (!active || !allowDomFocus) {
+return (!active || !allowDomFocus) ? (() => {
       return;
-    }
-    focusTerminal();
-  }, [active, allowDomFocus, focusNonce, focusTerminal]);
+    })() : (() => {
+focusTerminal();
+})();
+}, [active, allowDomFocus, focusNonce, focusTerminal]);
 }

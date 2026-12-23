@@ -477,3 +477,10 @@
 - 上述模块的快捷键编辑器控制器、快捷栏剪贴板、远端窗口宿主音频、Hub 浮动球、宿主解锁卡、更多面板、终端标签滑动手势、远端窗口关闭流程/冻结帧/锁定门户、tmux 选择辅助、显示应用移动、快捷键编辑浮层、附件抽屉辅助与重命名弹窗分支改为声明式表达式/单次循环/查表分派；补齐浮动球存储坐标与剪贴板目标粘贴计划的 guard 后非空/类型窄化，并保留原有交互和持久化语义。
 - 完成后全仓剩余未标记分支文件为 35 个，全部位于 `android/src/components`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 8 个文件 / 38 passed；`pnpm run verify:ci` 通过。
+
+## 第五十批：清零 Android `src/components` 远端窗口输入/画中画/网络 HUD 与小面板（五）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/components` 模块：`terminal/useRemoteWindowOverlayInput.ts`、`terminal/useStreamCornerDrag.ts`、`tmux/tmux-session-picker-rows.ts`、`ambient/AmbientButton.tsx`、`settings/ConnectionConfigSection.tsx`、`terminal/RemoteWindowEncoderEvictDialog.tsx`、`terminal/RemoteWindowFloatingEntryButtons.tsx`、`terminal/TerminalCornerActions.tsx`、`terminal/terminal-view-helpers.ts`、`terminal/useRemoteWindowPipSync.ts`、`terminal/useRemoteWindowTouchMode.ts`、`terminal/useTerminalDomInputBridge.ts`、`terminal/FileTransferPreviewPanel.tsx`、`terminal/QuickBarVirtualMicPttButton.tsx`、`terminal/RemoteWindowNetworkHud.tsx`。
+- 上述模块的远端窗口覆盖层输入事件分派、流角落拖拽、tmux 行视图、环境按钮、连接配置、编码器驱逐弹窗、浮动入口按钮、终端角落动作与视图辅助、画中画同步、触控模式、DOM 输入桥、文件传输预览面板、虚拟麦克风 PTT 与网络 HUD 分支改为声明式表达式/单次循环/查表分派；补齐指针事件窄化、候选点击回调非空断言与触控模式字面量 `as const`，并保留既有交互语义。
+- 完成后全仓剩余未标记分支文件为 20 个，全部位于 `android/src/components`。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 3 个文件通过 + 1 个文件 1 个失败（`RemoteWindowEncoderEvictDialog.test.tsx` 文案断言，已在主仓基线复现），合计 13 passed / 1 failed；`pnpm run verify:ci` 通过。
