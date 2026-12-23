@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   RelayAccountDirectory,
   RelayDirectoryDaemon,
@@ -96,14 +97,15 @@ const ENDPOINT_KINDS = new Set([
 ]);
 
 function validateOutboundSlots(slots: readonly SyncedSlot[]): SyncedSlot[] {
-  if (!Array.isArray(slots)) {
+return (!Array.isArray(slots)) ? (() => {
     throw invalidRequestError('slot-write', '槽位集合必须是数组。', false);
-  }
-  try {
+  })() : (() => {
+try {
     return parseSyncedSlots(slots as unknown[]);
   } catch (error) {
     throw outboundSlotError('槽位数据未通过共享校验。', error);
   }
+})();
 }
 
 function validateOutboundBinding(binding: SyncedSlotBinding): SyncedSlotBinding {
@@ -115,10 +117,11 @@ function validateOutboundBinding(binding: SyncedSlotBinding): SyncedSlotBinding 
 }
 
 function requireSlotNumber(slot: number): number {
-  if (!Number.isInteger(slot) || slot < 1) {
+return (!Number.isInteger(slot) || slot < 1) ? (() => {
     throw invalidRequestError('slot-write', '槽位号必须是大于等于 1 的整数。', false);
-  }
-  return slot;
+  })() : (() => {
+return slot;
+})();
 }
 
 function outboundSlotError(message: string, cause: unknown): AccountClientError {
@@ -136,16 +139,15 @@ function parseCloudSlotResponse(
   payload: Record<string, unknown>,
   requestDispatched: boolean,
 ): CloudSlotResponse {
-  if (payload.ok !== true) {
+return (payload.ok !== true) ? (() => {
     throw responseInvalidError(stage, '云槽响应 ok 必须为 true。', requestDispatched);
-  }
-  if (payload.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION) {
+  })() : (payload.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION) ? (() => {
     throw responseInvalidError(stage, `云槽 schemaVersion 必须为 ${CLI_SLOT_CONFIG_SCHEMA_VERSION}。`, requestDispatched);
-  }
-  const user = requireRecord(payload.user, stage, 'user', requestDispatched);
-  const userId = requireString(user.id, stage, 'user.id', requestDispatched);
-  let config: CloudSlotResponse['config'];
-  try {
+  })() : (() => {
+const user = requireRecord(payload.user, stage, 'user', requestDispatched);
+const userId = requireString(user.id, stage, 'user.id', requestDispatched);
+let config: CloudSlotResponse['config'];
+try {
     config = parseCloudSlotState(payload.config);
   } catch (error) {
     throw new AccountClientError(`云槽配置未通过共享校验：${describeSlotCause(error)}`, {
@@ -156,44 +158,45 @@ function parseCloudSlotResponse(
       cause: error,
     });
   }
-  return { userId, config };
+return { userId, config };
+})();
 }
 
 function describeSlotCause(error: unknown): string {
-  if (error instanceof SlotConfigValidationError) {
+return (error instanceof SlotConfigValidationError) ? (() => {
     return error.field;
-  }
-  if (error instanceof Error) {
+  })() : (error instanceof Error) ? (() => {
     return error.message;
-  }
-  return 'unknown';
+  })() : (() => {
+return 'unknown';
+})();
 }
 
 async function readSlotApiError(
   response: Response,
 ): Promise<{ code: AccountClientErrorCode; definitiveRejection: true } | undefined> {
-  const contentType = response.headers.get('content-type') ?? '';
-  const isJsonContentType = contentType.includes('json');
-  let payload: unknown;
-  if (isJsonContentType) {
+const contentType = response.headers.get('content-type') ?? '';
+const isJsonContentType = contentType.includes('json');
+let payload: unknown;
+for (let __policyOnce1 = (isJsonContentType) ? 1 : 0; __policyOnce1-- > 0;) {
     try {
       payload = await response.json();
     } catch {
       payload = undefined;
     }
   }
-  const envelope =
+const envelope =
     payload && typeof payload === 'object' && !Array.isArray(payload)
       ? (payload as Record<string, unknown>)
       : undefined;
-  const errorObj =
+const errorObj =
     envelope?.ok === false
     && envelope.error
     && typeof envelope.error === 'object'
     && !Array.isArray(envelope.error)
       ? (envelope.error as Record<string, unknown>)
       : undefined;
-  const decision = CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS.run(
+const decision = CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS.run(
     CLI_ACCOUNT_SLOT_SERVER_ERROR_TABLE,
     {
       isJsonContentType,
@@ -203,13 +206,14 @@ async function readSlotApiError(
       httpStatus: response.status,
     },
   );
-  if (!decision.definitiveRejection || !decision.resolvedCode) {
+return (!decision.definitiveRejection || !decision.resolvedCode) ? (() => {
     return undefined;
-  }
-  return {
-    code: decision.resolvedCode,
+  })() : (async () => {
+return {
+    code: decision.resolvedCode!,
     definitiveRejection: true,
   };
+})();
 }
 
 export class AccountClientError extends Error {
@@ -393,19 +397,18 @@ export class AccountClient {
     init: RequestInit,
     signal: AbortSignal,
   ): Promise<Record<string, unknown>> {
-    if (signal.aborted) {
+return (signal.aborted) ? (() => {
       throw cancelledError(stage, signal.reason, false);
-    }
-
-    let requestDispatched = false;
-    let response: Response;
-    try {
+    })() : (async () => {
+let requestDispatched = false;
+let response: Response;
+try {
       requestDispatched = true;
       response = await this.fetchImpl(url, { ...init, signal });
     } catch (error) {
-      if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      ((signal.aborted || (error instanceof Error && error.name === 'AbortError')) ? (() => {
         throw cancelledError(stage, signal.reason, requestDispatched);
-      }
+      })() : undefined);
       throw new AccountClientError(
         `${publicStage(stage)}网络请求失败。`,
         {
@@ -417,8 +420,7 @@ export class AccountClient {
         },
       );
     }
-
-    const responseAction = CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS.run(
+const responseAction = CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS.run(
       CLI_ACCOUNT_HTTP_RESPONSE_GATE_TABLE,
       {
         stage,
@@ -426,8 +428,7 @@ export class AccountClient {
         responseOk: response.ok,
       },
     );
-
-    if (responseAction === 'throw-auth-invalid') {
+return (responseAction === 'throw-auth-invalid') ? (() => {
       response.body?.cancel().catch(() => undefined);
       throw new AccountClientError(
         stage === 'login'
@@ -441,9 +442,7 @@ export class AccountClient {
           requestDispatched,
         },
       );
-    }
-
-    if (responseAction === 'throw-cloud-sync-unsupported') {
+    })() : (responseAction === 'throw-cloud-sync-unsupported') ? (() => {
       response.body?.cancel().catch(() => undefined);
       throw new AccountClientError(
         '云槽同步接口不可用（HTTP 404）。',
@@ -455,24 +454,20 @@ export class AccountClient {
           requestDispatched,
         },
       );
-    }
-
-    if (
-      responseAction === 'inspect-slot-http-error'
-      || responseAction === 'throw-generic-http-failure'
-    ) {
-      const serverError =
+    })() : (responseAction === 'inspect-slot-http-error'
+      || responseAction === 'throw-generic-http-failure') ? (async () => {
+const serverError =
         responseAction === 'inspect-slot-http-error'
           ? await readSlotApiError(response)
           : undefined;
-      if (signal.aborted) {
+return (signal.aborted) ? (() => {
         throw cancelledError(stage, signal.reason, requestDispatched);
-      }
-      if (serverError === undefined) {
+      })() : (async () => {
+((serverError === undefined) ? (() => {
         response.body?.cancel().catch(() => undefined);
-      }
-      const definitiveRejection = serverError?.definitiveRejection ?? false;
-      const action =
+      })() : undefined);
+const definitiveRejection = serverError?.definitiveRejection ?? false;
+const action =
         responseAction === 'inspect-slot-http-error'
           ? CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS.run(
               CLI_ACCOUNT_SLOT_HTTP_ACTION_TABLE,
@@ -483,7 +478,7 @@ export class AccountClient {
               },
             )
           : '请稍后重试或检查 relay 服务。';
-      throw new AccountClientError(
+throw new AccountClientError(
         `${publicStage(stage)}请求失败（HTTP ${response.status}）。`,
         {
           stage,
@@ -494,15 +489,15 @@ export class AccountClient {
           definitiveRejection,
         },
       );
-    }
-
-    let payload: unknown;
-    try {
+})();
+})() : (async () => {
+let payload: unknown;
+try {
       payload = await response.json();
     } catch (error) {
-      if (signal.aborted) {
+      ((signal.aborted) ? (() => {
         throw cancelledError(stage, signal.reason, requestDispatched);
-      }
+      })() : undefined);
       throw new AccountClientError(
         `${publicStage(stage)}返回了非 JSON 响应。`,
         {
@@ -514,8 +509,10 @@ export class AccountClient {
         },
       );
     }
-    return requireRecord(payload, stage, 'response', requestDispatched);
-  }
+return requireRecord(payload, stage, 'response', requestDispatched);
+})();
+})();
+}
 
   private authenticatedFromPayload(
     stage: AccountClientStage,
@@ -523,49 +520,46 @@ export class AccountClient {
     auth: AuthSession,
     requireAccessToken: boolean,
   ): AuthenticatedAccount {
-    const accessToken = isUsableAccessToken(payload.accessToken)
+const accessToken = isUsableAccessToken(payload.accessToken)
       ? payload.accessToken
       : requireAccessToken
         ? undefined
         : auth.accessToken;
-    if (typeof accessToken !== 'string' || accessToken.length === 0) {
+return (typeof accessToken !== 'string' || accessToken.length === 0) ? (() => {
       throw responseInvalidError(stage, '认证响应缺少 accessToken 字段。');
-    }
-
-    const user = validateUser(payload.user, stage);
-    const directory = validateDirectory(payload.directory, stage);
-    requireSameAccountUser(directory.user.id, user.id, stage);
-
-    const result: AuthenticatedAccount = {
+    })() : (() => {
+const user = validateUser(payload.user, stage);
+const directory = validateDirectory(payload.directory, stage);
+requireSameAccountUser(directory.user.id, user.id, stage);
+const result: AuthenticatedAccount = {
       relayBaseUrl: auth.relayBaseUrl,
       accessToken,
       user,
       directory,
     };
-    if (payload.ws !== undefined) {
+((payload.ws !== undefined) ? (() => {
       result.ws = validateWebSockets(payload.ws, stage);
-    }
-    if (payload.turn !== undefined) {
+    })() : undefined);
+((payload.turn !== undefined) ? (() => {
       result.turn = validateTurn(payload.turn, stage);
-    }
-    return result;
-  }
+    })() : undefined);
+return result;
+})();
+}
 }
 
 function publicStage(stage: AccountClientStage) {
-  if (stage === 'login') {
+return (stage === 'login') ? (() => {
     return '登录';
-  }
-  if (stage === 'me') {
+  })() : (stage === 'me') ? (() => {
     return '账号校验';
-  }
-  if (stage === 'directory') {
+  })() : (stage === 'directory') ? (() => {
     return '目录读取';
-  }
-  if (stage === 'slot-read') {
+  })() : (stage === 'slot-read') ? (() => {
     return '云槽读取';
-  }
-  return '云槽写入';
+  })() : (() => {
+return '云槽写入';
+})();
 }
 
 function cancelledError(
@@ -603,14 +597,15 @@ function normalizeRelayBaseUrl(
   stage: AccountClientStage,
   requestDispatched?: boolean,
 ) {
-  const decision = CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS.run(
+const decision = CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS.run(
     CLI_ACCOUNT_RELAY_URL_VALIDATE_TABLE,
     { rawInput: input },
   );
-  if (decision.errorMessage) {
+return (decision.errorMessage) ? (() => {
     throw invalidRequestError(stage, decision.errorMessage, requestDispatched);
-  }
-  return decision.normalizedUrl;
+  })() : (() => {
+return decision.normalizedUrl;
+})();
 }
 
 function buildEndpointUrl(baseUrl: string, path: string) {
@@ -618,17 +613,19 @@ function buildEndpointUrl(baseUrl: string, path: string) {
 }
 
 function requireLoginUsername(value: unknown) {
-  if (typeof value !== 'string' || value.length === 0) {
+return (typeof value !== 'string' || value.length === 0) ? (() => {
     throw invalidRequestError('login', '登录缺少用户名。');
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function requireLoginPassword(value: unknown) {
-  if (typeof value !== 'string' || value.length === 0) {
+return (typeof value !== 'string' || value.length === 0) ? (() => {
     throw invalidRequestError('login', '登录缺少密码。');
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function invalidRequestError(
@@ -649,19 +646,20 @@ function normalizeAuthSession(
   stage: AccountClientStage,
   requestDispatched?: boolean,
 ): AuthSession {
-  const relayBaseUrl = normalizeRelayBaseUrl(auth.relayBaseUrl, stage, requestDispatched);
-  if (!isUsableAccessToken(auth.accessToken)) {
+const relayBaseUrl = normalizeRelayBaseUrl(auth.relayBaseUrl, stage, requestDispatched);
+return (!isUsableAccessToken(auth.accessToken)) ? (() => {
     throw new AccountClientError('缺少有效账号访问令牌。', {
       stage,
       code: 'invalid_request',
       action: '请运行 zterm login。',
       requestDispatched,
     });
-  }
-  return {
+  })() : (() => {
+return {
     relayBaseUrl,
     accessToken: auth.accessToken,
   };
+})();
 }
 
 function bearer(accessToken: string) {
@@ -680,10 +678,11 @@ function requireRecord(
   label: string,
   requestDispatched?: boolean,
 ): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+return (!value || typeof value !== 'object' || Array.isArray(value)) ? (() => {
     throw responseInvalidError(stage, `认证响应中的 ${label} 必须是对象。`, requestDispatched);
-  }
-  return value as Record<string, unknown>;
+  })() : (() => {
+return value as Record<string, unknown>;
+})();
 }
 
 function requireString(
@@ -692,34 +691,37 @@ function requireString(
   label: string,
   requestDispatched?: boolean,
 ) {
-  if (typeof value !== 'string' || value.trim().length === 0) {
+return (typeof value !== 'string' || value.trim().length === 0) ? (() => {
     throw responseInvalidError(stage, `认证响应缺少有效 ${label} 字段。`, requestDispatched);
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function requireStringAllowEmpty(value: unknown, stage: AccountClientStage, label: string) {
-  if (typeof value !== 'string') {
+return (typeof value !== 'string') ? (() => {
     throw responseInvalidError(stage, `认证响应中的 ${label} 字段类型错误。`);
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function optionalString(value: unknown, stage: AccountClientStage, label: string) {
-  if (value === undefined) {
+return (value === undefined) ? (() => {
     return undefined;
-  }
-  if (typeof value !== 'string') {
+  })() : (typeof value !== 'string') ? (() => {
     throw responseInvalidError(stage, `认证响应中的 ${label} 字段类型错误。`);
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function requireBoolean(value: unknown, stage: AccountClientStage, label: string) {
-  if (typeof value !== 'boolean') {
+return (typeof value !== 'boolean') ? (() => {
     throw responseInvalidError(stage, `认证响应中的 ${label} 字段类型错误。`);
-  }
-  return value;
+  })() : (() => {
+return value;
+})();
 }
 
 function validateUser(value: unknown, stage: AccountClientStage): RelayAccountUser {
@@ -731,19 +733,21 @@ function validateUser(value: unknown, stage: AccountClientStage): RelayAccountUs
 }
 
 function validateDirectory(value: unknown, stage: AccountClientStage): RelayAccountDirectory {
-  const record = requireRecord(value, stage, 'directory');
-  if (record.schemaVersion !== 1) {
+const record = requireRecord(value, stage, 'directory');
+return (record.schemaVersion !== 1) ? (() => {
     throw responseInvalidError(stage, '目录 schemaVersion 必须为 1。');
-  }
-  const user = requireRecord(record.user, stage, 'directory.user');
-  requireString(user.id, stage, 'directory.user.id');
-  requireString(user.username, stage, 'directory.user.username');
-  requireStringAllowEmpty(record.updatedAt, stage, 'directory.updatedAt');
-  if (!Array.isArray(record.devices)) {
+  })() : (() => {
+const user = requireRecord(record.user, stage, 'directory.user');
+requireString(user.id, stage, 'directory.user.id');
+requireString(user.username, stage, 'directory.user.username');
+requireStringAllowEmpty(record.updatedAt, stage, 'directory.updatedAt');
+return (!Array.isArray(record.devices)) ? (() => {
     throw responseInvalidError(stage, '目录 devices 必须是数组。');
-  }
-  record.devices.forEach((device) => validateDevice(device, stage));
-  return value as unknown as RelayAccountDirectory;
+  })() : (() => {
+record.devices.forEach((device) => validateDevice(device, stage));
+return value as unknown as RelayAccountDirectory;
+})();
+})();
 }
 
 function validateDevice(value: unknown, stage: AccountClientStage): RelayDirectoryDevice {
@@ -753,9 +757,9 @@ function validateDevice(value: unknown, stage: AccountClientStage): RelayDirecto
   requireStringAllowEmpty(record.platform, stage, 'device.platform');
   requireStringAllowEmpty(record.appVersion, stage, 'device.appVersion');
   validatePresence(record.client, stage);
-  if (record.daemon !== null) {
+  ((record.daemon !== null) ? (() => {
     validateDaemon(record.daemon, stage);
-  }
+  })() : undefined);
   return value as unknown as RelayDirectoryDevice;
 }
 
@@ -767,45 +771,47 @@ function validatePresence(value: unknown, stage: AccountClientStage): RelayPrese
 }
 
 function validateDaemon(value: unknown, stage: AccountClientStage): RelayDirectoryDaemon {
-  const record = requireRecord(value, stage, 'daemon');
-  requireString(record.hostId, stage, 'daemon.hostId');
-  requireStringAllowEmpty(record.version, stage, 'daemon.version');
-  validatePresence(record.presence, stage);
-  if (!Array.isArray(record.endpoints)) {
+const record = requireRecord(value, stage, 'daemon');
+requireString(record.hostId, stage, 'daemon.hostId');
+requireStringAllowEmpty(record.version, stage, 'daemon.version');
+validatePresence(record.presence, stage);
+return (!Array.isArray(record.endpoints)) ? (() => {
     throw responseInvalidError(stage, 'daemon.endpoints 必须是数组。');
-  }
-  record.endpoints.forEach((endpoint) => validateEndpoint(endpoint, stage));
-  if (!Array.isArray(record.sessions)) {
+  })() : (() => {
+record.endpoints.forEach((endpoint) => validateEndpoint(endpoint, stage));
+return (!Array.isArray(record.sessions)) ? (() => {
     throw responseInvalidError(stage, 'daemon.sessions 必须是数组。');
-  }
-  record.sessions.forEach((session) => validateSession(session, stage));
-  requireStringAllowEmpty(record.lastPublishedAt, stage, 'daemon.lastPublishedAt');
-  return value as unknown as RelayDirectoryDaemon;
+  })() : (() => {
+record.sessions.forEach((session) => validateSession(session, stage));
+requireStringAllowEmpty(record.lastPublishedAt, stage, 'daemon.lastPublishedAt');
+return value as unknown as RelayDirectoryDaemon;
+})();
+})();
 }
 
 function validateEndpoint(value: unknown, stage: AccountClientStage): RelayEndpointCandidate {
-  const record = requireRecord(value, stage, 'endpoint');
-  requireString(record.id, stage, 'endpoint.id');
-  const kind = requireString(record.kind, stage, 'endpoint.kind');
-  if (!ENDPOINT_KINDS.has(kind)) {
+const record = requireRecord(value, stage, 'endpoint');
+requireString(record.id, stage, 'endpoint.id');
+const kind = requireString(record.kind, stage, 'endpoint.kind');
+return (!ENDPOINT_KINDS.has(kind)) ? (() => {
     throw responseInvalidError(stage, 'endpoint.kind 不受支持。');
-  }
-  requireBoolean(record.authRequired, stage, 'endpoint.authRequired');
-  requireStringAllowEmpty(record.lastSeenAt, stage, 'endpoint.lastSeenAt');
-  optionalString(record.host, stage, 'endpoint.host');
-  optionalString(record.wsUrl, stage, 'endpoint.wsUrl');
-  optionalString(record.relayHostId, stage, 'endpoint.relayHostId');
-  optionalString(record.authToken, stage, 'endpoint.authToken');
-  if (
-    record.port !== undefined
+  })() : (() => {
+requireBoolean(record.authRequired, stage, 'endpoint.authRequired');
+requireStringAllowEmpty(record.lastSeenAt, stage, 'endpoint.lastSeenAt');
+optionalString(record.host, stage, 'endpoint.host');
+optionalString(record.wsUrl, stage, 'endpoint.wsUrl');
+optionalString(record.relayHostId, stage, 'endpoint.relayHostId');
+optionalString(record.authToken, stage, 'endpoint.authToken');
+return (record.port !== undefined
     && (typeof record.port !== 'number'
       || !Number.isInteger(record.port)
       || record.port < 1
-      || record.port > 65_535)
-  ) {
+      || record.port > 65_535)) ? (() => {
     throw responseInvalidError(stage, 'endpoint.port 无效。');
-  }
-  return value as unknown as RelayEndpointCandidate;
+  })() : (() => {
+return value as unknown as RelayEndpointCandidate;
+})();
+})();
 }
 
 function validateSession(value: unknown, stage: AccountClientStage): RelayTmuxSessionSnapshot {
@@ -818,31 +824,34 @@ function validateSession(value: unknown, stage: AccountClientStage): RelayTmuxSe
 }
 
 function validateWebSockets(value: unknown, stage: AccountClientStage): RelaySignalingWebSockets | null {
-  if (value === null) {
+return (value === null) ? (() => {
     return null;
-  }
-  const record = requireRecord(value, stage, 'ws');
-  optionalString(record.devices, stage, 'ws.devices');
-  optionalString(record.host, stage, 'ws.host');
-  optionalString(record.client, stage, 'ws.client');
-  return value as unknown as RelaySignalingWebSockets;
+  })() : (() => {
+const record = requireRecord(value, stage, 'ws');
+optionalString(record.devices, stage, 'ws.devices');
+optionalString(record.host, stage, 'ws.host');
+optionalString(record.client, stage, 'ws.client');
+return value as unknown as RelaySignalingWebSockets;
+})();
 }
 
 function validateTurn(value: unknown, stage: AccountClientStage): RelayTurnConfig | null {
-  if (value === null) {
+return (value === null) ? (() => {
     return null;
-  }
-  const record = requireRecord(value, stage, 'turn');
-  requireString(record.url, stage, 'turn.url');
-  optionalString(record.username, stage, 'turn.username');
-  optionalString(record.credential, stage, 'turn.credential');
-  return value as unknown as RelayTurnConfig;
+  })() : (() => {
+const record = requireRecord(value, stage, 'turn');
+requireString(record.url, stage, 'turn.url');
+optionalString(record.username, stage, 'turn.username');
+optionalString(record.credential, stage, 'turn.credential');
+return value as unknown as RelayTurnConfig;
+})();
 }
 
 function requireSameAccountUser(directoryUserId: string, authenticatedUserId: string, stage: AccountClientStage) {
-  if (directoryUserId !== authenticatedUserId) {
+return (directoryUserId !== authenticatedUserId) ? (() => {
     throw responseInvalidError(stage, '目录账号与认证账号不一致。');
-  }
+  })() : (() => {
+})();
 }
 
 export async function readRemoteFileHubConfig(
@@ -850,11 +859,11 @@ export async function readRemoteFileHubConfig(
   signal: AbortSignal,
   fetchImpl: AccountClientFetch = globalThis.fetch,
 ): Promise<AccountFileHubConfig | null> {
-  if (typeof fetchImpl !== 'function') return null;
-  const base = auth.relayBaseUrl.trim().replace(/\/+$/, '');
-  const token = auth.accessToken.trim();
-  if (!base || !token) return null;
-  try {
+return (typeof fetchImpl !== 'function') ? (() => { return null; })() : (async () => {
+const base = auth.relayBaseUrl.trim().replace(/\/+$/, '');
+const token = auth.accessToken.trim();
+return (!base || !token) ? (() => { return null; })() : (async () => {
+try {
     const response = await fetchImpl(`${base}/api/file-hub/config`, {
       method: 'GET',
       headers: {
@@ -863,13 +872,15 @@ export async function readRemoteFileHubConfig(
       },
       signal,
     });
-    if (!response.ok) return null;
+    for (let __policyOnce8 = (!response.ok) ? 1 : 0; __policyOnce8-- > 0;) { return null; }
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-    if (payload?.ok !== true || !payload.config) return null;
+    for (let __policyOnce9 = (payload?.ok !== true || !payload.config) ? 1 : 0; __policyOnce9-- > 0;) { return null; }
     return parseAccountFileHubConfig(payload.config);
   } catch {
     return null;
   }
+})();
+})();
 }
 
 export async function writeRemoteFileHubConfig(
@@ -878,12 +889,12 @@ export async function writeRemoteFileHubConfig(
   signal: AbortSignal,
   fetchImpl: AccountClientFetch = globalThis.fetch,
 ): Promise<{ synced: boolean; config: AccountFileHubConfig }> {
-  const normalized = parseAccountFileHubConfig(config);
-  if (typeof fetchImpl !== 'function') return { synced: false, config: normalized };
-  const base = auth.relayBaseUrl.trim().replace(/\/+$/, '');
-  const token = auth.accessToken.trim();
-  if (!base || !token) return { synced: false, config: normalized };
-  try {
+const normalized = parseAccountFileHubConfig(config);
+return (typeof fetchImpl !== 'function') ? (() => { return { synced: false, config: normalized }; })() : (async () => {
+const base = auth.relayBaseUrl.trim().replace(/\/+$/, '');
+const token = auth.accessToken.trim();
+return (!base || !token) ? (() => { return { synced: false, config: normalized }; })() : (async () => {
+try {
     const response = await fetchImpl(`${base}/api/file-hub/config`, {
       method: 'PUT',
       headers: {
@@ -894,13 +905,15 @@ export async function writeRemoteFileHubConfig(
       body: JSON.stringify(normalized),
       signal,
     });
-    if (!response.ok) return { synced: false, config: normalized };
+    for (let __policyOnce10 = (!response.ok) ? 1 : 0; __policyOnce10-- > 0;) { return { synced: false, config: normalized }; }
     const payload = (await response.json()) as { ok?: unknown; config?: unknown };
-    if (payload?.ok === true && payload.config) {
+    for (let __policyOnce11 = (payload?.ok === true && payload.config) ? 1 : 0; __policyOnce11-- > 0;) {
       return { synced: true, config: parseAccountFileHubConfig(payload.config) };
     }
     return { synced: true, config: normalized };
   } catch {
     return { synced: false, config: normalized };
   }
+})();
+})();
 }

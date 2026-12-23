@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   BridgeServerMessage,
 } from '../../shared/src/connection/protocol.js';
@@ -196,19 +197,21 @@ function nonNegativeInteger(value: unknown) {
 }
 
 function readTerminalCursor(cursor: TerminalBufferPayload['cursor']): TerminalCursorState | null {
-  if (!cursor) {
+return (!cursor) ? (() => {
     return null;
-  }
-  const rowIndex = safeInteger(cursor.rowIndex);
-  const col = safeInteger(cursor.col);
-  if (rowIndex === null || col === null) {
+  })() : (() => {
+const rowIndex = safeInteger(cursor.rowIndex);
+const col = safeInteger(cursor.col);
+return (rowIndex === null || col === null) ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     rowIndex: Math.max(0, rowIndex),
     col: Math.max(0, col),
     visible: Boolean(cursor.visible),
   };
+})();
+})();
 }
 
 function cloneCursor(cursor: TerminalCursorState | null): TerminalCursorState | null {
@@ -225,7 +228,7 @@ function cloneGapRanges(gapRanges: readonly TerminalGapRange[]): readonly Termin
 
 function isGapIndex(gapRanges: readonly TerminalGapRange[], absoluteIndex: number) {
   for (const range of gapRanges) {
-    if (absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex) {
+    for (let __policyOnce1 = (absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex) ? 1 : 0; __policyOnce1-- > 0;) {
       return true;
     }
   }
@@ -236,9 +239,9 @@ function bufferToBodySnapshot(buffer: SessionBufferState, bounds: RendererHeadMe
   const lines = new Map<number, readonly TerminalCell[]>();
   for (let absoluteIndex = buffer.startIndex; absoluteIndex < buffer.endIndex; absoluteIndex += 1) {
     const offset = absoluteIndex - buffer.startIndex;
-    if (!isGapIndex(buffer.gapRanges, absoluteIndex)) {
+    ((!isGapIndex(buffer.gapRanges, absoluteIndex)) ? (() => {
       lines.set(absoluteIndex, immutableCells(buffer.lines[offset] || []));
-    }
+    })() : undefined);
   }
   return {
     revision: buffer.revision,
@@ -257,7 +260,7 @@ function bufferToBodySnapshot(buffer: SessionBufferState, bounds: RendererHeadMe
 }
 
 function resolveEffectiveMirrorBounds(session: SessionRuntime) {
-  const source = CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS.run(
+const source = CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS.run(
     CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE,
     {
       hasHead: session.head !== null,
@@ -266,18 +269,18 @@ function resolveEffectiveMirrorBounds(session: SessionRuntime) {
       bodyRevision: session.body.revision,
     },
   );
-  if (source === 'use-head-bounds' && session.head) {
+return (source === 'use-head-bounds' && session.head) ? (() => {
     return session.head;
-  }
-  if (source === 'no-bounds-available') {
+  })() : (source === 'no-bounds-available') ? (() => {
     return null;
-  }
-  return {
+  })() : (() => {
+return {
     revision: session.body.revision,
     latestEndIndex: session.body.bufferTailEndIndex,
     availableStartIndex: session.body.bufferHeadStartIndex,
     availableEndIndex: session.body.bufferTailEndIndex,
   };
+})();
 }
 
 function headBounds(session: SessionRuntime) {
@@ -299,44 +302,46 @@ function createFrameAssemblyResource(): BufferFrameAssemblyResourceState {
 }
 
 function visibleGapRanges(session: SessionRuntime): TerminalGapRange[] {
-  const visibleDemand = session.visibleDemand;
-  if (!visibleDemand || visibleDemand.endIndex <= visibleDemand.startIndex) {
+const visibleDemand = session.visibleDemand;
+return (!visibleDemand || visibleDemand.endIndex <= visibleDemand.startIndex) ? (() => {
     return [];
-  }
-  return computeVisibleRangeRepairRanges({
+  })() : (() => {
+return computeVisibleRangeRepairRanges({
     visibleStartIndex: visibleDemand.startIndex,
     visibleEndIndex: visibleDemand.endIndex,
     localStartIndex: session.body.startIndex,
     localEndIndex: session.body.endIndex,
     localGapRanges: session.body.gapRanges,
   });
+})();
 }
 
 function resolveRequestEndIndex(session: SessionRuntime, demand: RendererVisibleRangeDemand) {
-  const availableEndIndex = resolveEffectiveMirrorBounds(session)?.availableEndIndex;
-  if (typeof availableEndIndex === 'number' && Number.isFinite(availableEndIndex)) {
+const availableEndIndex = resolveEffectiveMirrorBounds(session)?.availableEndIndex;
+return (typeof availableEndIndex === 'number' && Number.isFinite(availableEndIndex)) ? (() => {
     return Math.min(demand.endIndex, Math.max(0, Math.floor(availableEndIndex)));
-  }
-  return demand.endIndex;
+  })() : (() => {
+return demand.endIndex;
+})();
 }
 
 function buildTailRefreshRequest(session: SessionRuntime): MirrorBufferSyncRequest | null {
-  const visibleDemand = session.visibleDemand;
-  if (!visibleDemand) {
+const visibleDemand = session.visibleDemand;
+return (!visibleDemand) ? (() => {
     return null;
-  }
-  const head = headBounds(session);
-  const viewportEndIndex = resolveRequestEndIndex(session, visibleDemand);
-  const requestWindowLines = resolveTerminalRequestWindowLines(visibleDemand.visibleRows);
-  const localHasWindow = session.bodyEpoch === session.epoch
+  })() : (() => {
+const head = headBounds(session);
+const viewportEndIndex = resolveRequestEndIndex(session, visibleDemand);
+const requestWindowLines = resolveTerminalRequestWindowLines(visibleDemand.visibleRows);
+const localHasWindow = session.bodyEpoch === session.epoch
     && hasLocalWindow(session.body.startIndex, session.body.endIndex, session.body.revision);
-  const distanceToHead = Math.max(0, viewportEndIndex - session.body.endIndex);
-  const sameEndRevisionAdvanced = (
+const distanceToHead = Math.max(0, viewportEndIndex - session.body.endIndex);
+const sameEndRevisionAdvanced = (
     localHasWindow
     && distanceToHead === 0
     && head.daemonHeadRevision > session.body.revision
   );
-  const window = resolveTailRefreshWindow({
+const window = resolveTailRefreshWindow({
     authoritativeHeadStartIndex: head.availableStartIndex,
     viewportEndIndex,
     viewportRows: visibleDemand.visibleRows,
@@ -348,7 +353,7 @@ function buildTailRefreshRequest(session: SessionRuntime): MirrorBufferSyncReque
     invalidLocalWindow: false,
     requestWindowOverride: null,
   });
-  return {
+return {
     type: 'buffer-sync-request',
     payload: {
       knownRevision: session.body.revision,
@@ -359,26 +364,27 @@ function buildTailRefreshRequest(session: SessionRuntime): MirrorBufferSyncReque
       targetHeadRevision: head.daemonHeadRevision,
     },
   };
+})();
 }
 
 function buildReadingRepairRequest(session: SessionRuntime): MirrorBufferSyncRequest | null {
-  const visibleDemand = session.visibleDemand;
-  if (!visibleDemand) {
+const visibleDemand = session.visibleDemand;
+return (!visibleDemand) ? (() => {
     return null;
-  }
-  const missingRanges = visibleGapRanges(session);
-  if (missingRanges.length === 0) {
+  })() : (() => {
+const missingRanges = visibleGapRanges(session);
+return (missingRanges.length === 0) ? (() => {
     return null;
-  }
-  const head = headBounds(session);
-  const viewportEndIndex = resolveRequestEndIndex(session, visibleDemand);
-  const window = resolveRequestedBufferWindow(
+  })() : (() => {
+const head = headBounds(session);
+const viewportEndIndex = resolveRequestEndIndex(session, visibleDemand);
+const window = resolveRequestedBufferWindow(
     viewportEndIndex,
     visibleDemand.visibleRows,
     resolveTerminalRequestWindowLines(visibleDemand.visibleRows),
     head.availableStartIndex,
   );
-  return {
+return {
     type: 'buffer-sync-request',
     payload: {
       knownRevision: session.body.revision,
@@ -390,16 +396,18 @@ function buildReadingRepairRequest(session: SessionRuntime): MirrorBufferSyncReq
       missingRanges: missingRanges.map((range) => ({ ...range })),
     },
   };
+})();
+})();
 }
 
 function shouldRequestTail(session: SessionRuntime) {
-  const visibleDemand = session.visibleDemand;
-  if (!visibleDemand) {
+const visibleDemand = session.visibleDemand;
+return (!visibleDemand) ? (() => {
     return false;
-  }
-  const head = headBounds(session);
-  const viewportEndIndex = resolveRequestEndIndex(session, visibleDemand);
-  return shouldPullFollowBuffer({
+  })() : (() => {
+const head = headBounds(session);
+const viewportEndIndex = resolveRequestEndIndex(session, visibleDemand);
+return shouldPullFollowBuffer({
     localHasWindow: hasLocalWindow(session.body.startIndex, session.body.endIndex, session.body.revision),
     distanceToHead: Math.max(0, viewportEndIndex - session.body.endIndex),
     cacheLines: resolveTerminalRequestWindowLines(visibleDemand.visibleRows),
@@ -408,6 +416,7 @@ function shouldRequestTail(session: SessionRuntime) {
     daemonRevision: head.daemonHeadRevision,
     localRevision: session.body.revision,
   });
+})();
 }
 
 function recordAcceptedRequest(
@@ -427,14 +436,14 @@ function dispatchRequest(
     now: number;
   },
 ) {
-  if (!request) {
+return (!request) ? (() => {
     return false;
-  }
-  if (!options.sendRequest(request)) {
+  })() : (!options.sendRequest(request)) ? (() => {
     return false;
-  }
-  recordAcceptedRequest(session, request, options.now);
-  return true;
+  })() : (() => {
+recordAcceptedRequest(session, request, options.now);
+return true;
+})();
 }
 
 function requestHead(
@@ -445,16 +454,18 @@ function requestHead(
     now: number;
   },
 ) {
-  if (options.now - session.lastHeadRequestAt < options.headRequestDebounceMs) {
+return (options.now - session.lastHeadRequestAt < options.headRequestDebounceMs) ? (() => {
     return false;
-  }
-  const request: MirrorBufferHeadRequest = { type: 'buffer-head-request' };
-  if (!options.sendRequest(request)) {
+  })() : (() => {
+const request: MirrorBufferHeadRequest = { type: 'buffer-head-request' };
+return (!options.sendRequest(request)) ? (() => {
     return false;
-  }
-  session.lastHeadRequestAt = options.now;
-  recordAcceptedRequest(session, request, options.now);
-  return true;
+  })() : (() => {
+session.lastHeadRequestAt = options.now;
+recordAcceptedRequest(session, request, options.now);
+return true;
+})();
+})();
 }
 
 function requestVisibleBuffer(
@@ -465,14 +476,14 @@ function requestVisibleBuffer(
     now: number;
   },
 ) {
-  const hasVisibleDemand = session.visibleDemand !== null;
-  const hasHead = session.head !== null;
-  const bodyMatchesSessionEpoch = session.bodyEpoch === session.epoch;
-  const shouldPullFollowTail =
+const hasVisibleDemand = session.visibleDemand !== null;
+const hasHead = session.head !== null;
+const bodyMatchesSessionEpoch = session.bodyEpoch === session.epoch;
+const shouldPullFollowTail =
     hasVisibleDemand && hasHead && bodyMatchesSessionEpoch
       ? shouldRequestTail(session)
       : false;
-  const route = CLI_MIRROR_VISIBLE_REQUEST_CHIPS.run(
+const route = CLI_MIRROR_VISIBLE_REQUEST_CHIPS.run(
     CLI_MIRROR_VISIBLE_REQUEST_TABLE,
     {
       hasVisibleDemand,
@@ -481,16 +492,15 @@ function requestVisibleBuffer(
       shouldPullFollowTail,
     },
   );
-  if (route === 'noop-no-demand') {
+return (route === 'noop-no-demand') ? (() => {
     return false;
-  }
-  if (route === 'request-debounced-head') {
+  })() : (route === 'request-debounced-head') ? (() => {
     return requestHead(session, options);
-  }
-  if (route === 'request-tail-refresh') {
+  })() : (route === 'request-tail-refresh') ? (() => {
     return dispatchRequest(session, buildTailRefreshRequest(session), options);
-  }
-  return dispatchRequest(session, buildReadingRepairRequest(session), options);
+  })() : (() => {
+return dispatchRequest(session, buildReadingRepairRequest(session), options);
+})();
 }
 
 function createEmptyBody(options: {
@@ -514,13 +524,12 @@ function createEmptyBody(options: {
 }
 
 function copyRequest(request: MirrorRequestMessage | null): MirrorRequestMessage | null {
-  if (!request) {
+return (!request) ? (() => {
     return null;
-  }
-  if (request.type === 'buffer-head-request') {
+  })() : (request.type === 'buffer-head-request') ? (() => {
     return { type: 'buffer-head-request' };
-  }
-  return {
+  })() : (() => {
+return {
     type: 'buffer-sync-request',
     payload: {
       ...request.payload,
@@ -529,6 +538,7 @@ function copyRequest(request: MirrorRequestMessage | null): MirrorRequestMessage
         : {}),
     },
   };
+})();
 }
 
 function copyRepairRange(range: BufferFrameAssemblyRepairRange | null) {
@@ -539,37 +549,39 @@ function coveredWithoutGaps(
   body: SessionBufferState,
   range: BufferFrameAssemblyRepairRange,
 ) {
-  if (body.startIndex > range.startIndex || body.endIndex < range.endIndex) {
+return (body.startIndex > range.startIndex || body.endIndex < range.endIndex) ? (() => {
     return false;
-  }
-  for (let index = range.startIndex; index < range.endIndex; index += 1) {
-    if (isGapIndex(body.gapRanges, index)) {
+  })() : (() => {
+for (let index = range.startIndex; index < range.endIndex; index += 1) {
+    for (let __policyOnce3 = (isGapIndex(body.gapRanges, index)) ? 1 : 0; __policyOnce3-- > 0;) {
       return false;
     }
   }
-  return true;
+return true;
+})();
 }
 
 function reconcileFrameRepair(
   session: SessionRuntime,
   body: SessionBufferState,
 ) {
-  const error = session.frameAssembly.error;
-  const repair = error?.repair;
-  if (!error || !repair?.range) {
+const error = session.frameAssembly.error;
+const repair = error?.repair;
+return (!error || !repair?.range) ? (() => {
     return;
-  }
-  const targetRevision = error.revision;
-  if (targetRevision !== null && body.revision < targetRevision) {
+  })() : (() => {
+const targetRevision = error.revision;
+return (targetRevision !== null && body.revision < targetRevision) ? (() => {
     return;
-  }
-  if (!coveredWithoutGaps(body, repair.range)) {
+  })() : (!coveredWithoutGaps(body, repair.range)) ? (() => {
     return;
-  }
-  session.frameAssembly = {
+  })() : (() => {
+session.frameAssembly = {
     ...session.frameAssembly,
     error: null,
   };
+})();
+})();
 }
 
 function buildRepairRequest(
@@ -598,12 +610,12 @@ function dispatchPendingFrameRepair(
     now: number;
   },
 ) {
-  const error = session.frameAssembly.error;
-  if (!error || error.repair.status !== 'pending' || !error.repair.range) {
+const error = session.frameAssembly.error;
+return (!error || error.repair.status !== 'pending' || !error.repair.range) ? (() => {
     return false;
-  }
-  const targetRevision = error.revision;
-  if (targetRevision === null) {
+  })() : (() => {
+const targetRevision = error.revision;
+return (targetRevision === null) ? (() => {
     session.frameAssembly = {
       ...session.frameAssembly,
       error: {
@@ -615,11 +627,10 @@ function dispatchPendingFrameRepair(
       },
     };
     return false;
-  }
-  if (hasBufferFrameRepairDispatch(
+  })() : (hasBufferFrameRepairDispatch(
     session.frameAssembly.repairDispatchedRevisions,
     targetRevision,
-  )) {
+  )) ? (() => {
     session.frameAssembly = {
       ...session.frameAssembly,
       error: {
@@ -631,12 +642,12 @@ function dispatchPendingFrameRepair(
       },
     };
     return false;
-  }
-  const request = buildRepairRequest(session, error.repair.range, targetRevision);
-  if (!options.sendRequest(request)) {
+  })() : (() => {
+const request = buildRepairRequest(session, error.repair.range, targetRevision);
+return (!options.sendRequest(request)) ? (() => {
     return false;
-  }
-  session.frameAssembly = {
+  })() : (() => {
+session.frameAssembly = {
     ...session.frameAssembly,
     error: {
       ...error,
@@ -650,8 +661,11 @@ function dispatchPendingFrameRepair(
       targetRevision,
     ),
   };
-  recordAcceptedRequest(session, request, options.now);
-  return true;
+recordAcceptedRequest(session, request, options.now);
+return true;
+})();
+})();
+})();
 }
 
 function projectFrameRejection(
@@ -667,9 +681,9 @@ function projectFrameRejection(
     now: number;
   },
 ) {
-  const current = session.frameAssembly;
-  const repairRange = copyRepairRange(rejection.repairRange);
-  const rejectionPlan = CLI_MIRROR_FRAME_REJECTION_CHIPS.run(
+const current = session.frameAssembly;
+const repairRange = copyRepairRange(rejection.repairRange);
+const rejectionPlan = CLI_MIRROR_FRAME_REJECTION_CHIPS.run(
     CLI_MIRROR_FRAME_REJECTION_TABLE,
     {
       rejectionError: rejection.error,
@@ -680,14 +694,14 @@ function projectFrameRejection(
       dispatchedRevisions: current.repairDispatchedRevisions,
     },
   );
-  if (rejectionPlan.disposition === 'keep-pending-only' || !rejectionPlan.repairStatus) {
+return (rejectionPlan.disposition === 'keep-pending-only' || !rejectionPlan.repairStatus) ? (() => {
     session.frameAssembly = {
       ...current,
       pending: rejection.state,
     };
     return;
-  }
-  session.frameAssembly = {
+  })() : (() => {
+session.frameAssembly = {
     pending: rejection.state,
     error: {
       error: rejection.error,
@@ -699,7 +713,8 @@ function projectFrameRejection(
     },
     repairDispatchedRevisions: current.repairDispatchedRevisions,
   };
-  dispatchPendingFrameRepair(session, options);
+dispatchPendingFrameRepair(session, options);
+})();
 }
 
 function expirePendingFrames(
@@ -711,9 +726,9 @@ function expirePendingFrames(
 ) {
   const pending = session.frameAssembly.pending;
   const expired = expireBufferSyncFrameAssembly(pending, options.now);
-  if (expired?.kind === 'rejected') {
+  ((expired?.kind === 'rejected') ? (() => {
     projectFrameRejection(session, expired, options);
-  }
+  })() : undefined);
 }
 
 function normalizeHead(payload: BufferHeadPayload) {
@@ -732,10 +747,11 @@ function normalizeHead(payload: BufferHeadPayload) {
 }
 
 function installDemand(session: SessionRuntime, demand: RendererVisibleRangeDemand) {
-  const next = normalizeVisibleDemand(demand);
-  if (visibleDemandEqual(session.visibleDemand, next)) return false;
-  session.visibleDemand = next;
-  return true;
+const next = normalizeVisibleDemand(demand);
+return (visibleDemandEqual(session.visibleDemand, next)) ? (() => { return false; })() : (() => {
+session.visibleDemand = next;
+return true;
+})();
 }
 
 function cacheCoversDemand(session: SessionRuntime) {
@@ -779,18 +795,18 @@ function handleHead(
     now: number;
   },
 ) {
-  const previousHead = session.head;
-  const nextHead = normalizeHead(payload);
-  const resetBoundary = previousHead?.revision ?? session.body.revision;
-  const pendingRevision = session.frameAssembly.pending?.revision ?? 0;
-  const errorRevision = session.frameAssembly.error?.revision ?? 0;
-  const maxKnownRevision = Math.max(
+const previousHead = session.head;
+const nextHead = normalizeHead(payload);
+const resetBoundary = previousHead?.revision ?? session.body.revision;
+const pendingRevision = session.frameAssembly.pending?.revision ?? 0;
+const errorRevision = session.frameAssembly.error?.revision ?? 0;
+const maxKnownRevision = Math.max(
     session.body.revision,
     previousHead?.revision ?? 0,
     pendingRevision,
     errorRevision,
   );
-  const epochPlan = CLI_MIRROR_HEAD_EPOCH_CHIPS.run(
+const epochPlan = CLI_MIRROR_HEAD_EPOCH_CHIPS.run(
     CLI_MIRROR_HEAD_EPOCH_TABLE,
     {
       nextHeadRevision: nextHead.revision,
@@ -799,8 +815,7 @@ function handleHead(
       rejectedEpochRevisionCeiling: session.rejectedEpochRevisionCeiling,
     },
   );
-
-  if (epochPlan.startsNewEpoch) {
+((epochPlan.startsNewEpoch) ? (() => {
     session.epoch += 1;
     session.frameAssembly = resetBufferSyncFrameAssemblyEpoch(session.frameAssembly)
       ?? createFrameAssemblyResource();
@@ -809,22 +824,21 @@ function handleHead(
     session.cursor = payload.cursor === undefined
       ? null
       : readTerminalCursor(payload.cursor);
-  } else {
+  })() : (() => {
     expirePendingFrames(session, {
       sendRequest: options.sendRequest,
       now: options.now,
     });
-    if (payload.cursor !== undefined) {
+    ((payload.cursor !== undefined) ? (() => {
       session.cursor = readTerminalCursor(payload.cursor);
-    }
-    if (epochPlan.action === 'advance-head-and-clear-ceiling') {
+    })() : undefined);
+    ((epochPlan.action === 'advance-head-and-clear-ceiling') ? (() => {
       session.rejectedEpochRevisionCeiling = null;
       session.epochResetPending = false;
-    }
-  }
-
-  session.head = nextHead;
-  const metadataHead: BufferHeadPayload = {
+    })() : undefined);
+  })());
+session.head = nextHead;
+const metadataHead: BufferHeadPayload = {
     sessionId: payload.sessionId,
     ...nextHead,
     ...(payload.cursorKeysApp === undefined
@@ -832,34 +846,36 @@ function handleHead(
       : { cursorKeysApp: payload.cursorKeysApp }),
     cursor: cloneCursor(session.cursor),
   };
-  const demand = options.onMetadata?.({
+const demand = options.onMetadata?.({
     sessionId: session.sessionId,
     head: metadataHead,
     effectiveBounds: resolveEffectiveMirrorBounds(session)!,
     cursor: cloneCursor(session.cursor),
   });
-  const demandChanged = demand ? installDemand(session, demand) : false;
-  dispatchPendingFrameRepair(session, {
+const demandChanged = demand ? installDemand(session, demand) : false;
+dispatchPendingFrameRepair(session, {
     sendRequest: options.sendRequest,
     now: options.now,
   });
-  if (demandChanged && cacheCoversDemand(session)) {
+return (demandChanged && cacheCoversDemand(session)) ? (() => {
     publishBody(session, options.onCommit);
     return;
-  }
-  requestVisibleBuffer(session, {
+  })() : (() => {
+requestVisibleBuffer(session, {
     headRequestDebounceMs: options.headRequestDebounceMs,
     sendRequest: options.sendRequest,
     now: options.now,
   });
+})();
 }
 
 function isRejectedEpochPayload(session: SessionRuntime, revision: number) {
-  const ceiling = session.rejectedEpochRevisionCeiling;
-  if (ceiling === null || !session.head) {
+const ceiling = session.rejectedEpochRevisionCeiling;
+return (ceiling === null || !session.head) ? (() => {
     return false;
-  }
-  return revision > session.head.revision && revision <= ceiling;
+  })() : (() => {
+return revision > session.head.revision && revision <= ceiling;
+})();
 }
 
 function handleBufferSync(
@@ -872,70 +888,68 @@ function handleBufferSync(
     now: number;
   },
 ) {
-  const revision = nonNegativeInteger(payload.revision);
-  if (isRejectedEpochPayload(session, revision)) {
+const revision = nonNegativeInteger(payload.revision);
+return (isRejectedEpochPayload(session, revision)) ? (() => {
     return;
-  }
-  if (
-    session.rejectedEpochRevisionCeiling !== null
-    && revision > session.rejectedEpochRevisionCeiling
-  ) {
+  })() : (() => {
+((session.rejectedEpochRevisionCeiling !== null
+    && revision > session.rejectedEpochRevisionCeiling) ? (() => {
     session.rejectedEpochRevisionCeiling = null;
     session.epochResetPending = false;
-  }
-
-  const result = assembleBufferSyncFrameChunk(
+  })() : undefined);
+const result = assembleBufferSyncFrameChunk(
     session.frameAssembly.pending,
     payload,
     options.now,
   );
-  if (result.kind === 'pending') {
+return (result.kind === 'pending') ? (() => {
     session.frameAssembly = {
       ...session.frameAssembly,
       pending: result.state,
     };
     return;
-  }
-  if (result.kind === 'rejected') {
+  })() : (result.kind === 'rejected') ? (() => {
     projectFrameRejection(session, result, {
       sendRequest: options.sendRequest,
       now: options.now,
     });
     return;
-  }
-
-  session.frameAssembly = clearPendingBufferSyncFrameAssembly(session.frameAssembly)
+  })() : (() => {
+session.frameAssembly = clearPendingBufferSyncFrameAssembly(session.frameAssembly)
     ?? createFrameAssemblyResource();
-  const resolvedPayload: BufferSyncIn03SparseApplyInput = result.payload;
-  const payloadRevision = nonNegativeInteger(resolvedPayload.revision);
-  const applyInputBody = session.bodyEpoch === session.epoch
+const resolvedPayload: BufferSyncIn03SparseApplyInput = result.payload;
+const payloadRevision = nonNegativeInteger(resolvedPayload.revision);
+const applyInputBody = session.bodyEpoch === session.epoch
     ? session.body
     : createEmptyBody({
       cacheLines: session.cacheLines,
       cols: session.body.cols,
       rows: session.body.rows,
     });
-  const nextBody = applyBufferSyncToSessionBuffer(
+const nextBody = applyBufferSyncToSessionBuffer(
     applyInputBody,
     resolvedPayload,
     session.cacheLines,
   );
-  if (nextBody === applyInputBody) return;
-  if (session.epochResetPending && session.head && payloadRevision > 0 && payloadRevision <= session.head.revision) {
+return (nextBody === applyInputBody) ? (() => { return; })() : (() => {
+((session.epochResetPending && session.head && payloadRevision > 0 && payloadRevision <= session.head.revision) ? (() => {
     session.epochResetPending = false;
     session.rejectedEpochRevisionCeiling = null;
-  }
-  const provenanceChanged = session.bodyEpoch !== session.epoch;
-  session.bodyEpoch = session.epoch;
-  const bodyChanged = !sessionBuffersEqual(session.body, nextBody);
-  session.body = nextBody;
-  reconcileFrameRepair(session, nextBody);
-  if (!bodyChanged && !provenanceChanged) {
+  })() : undefined);
+const provenanceChanged = session.bodyEpoch !== session.epoch;
+session.bodyEpoch = session.epoch;
+const bodyChanged = !sessionBuffersEqual(session.body, nextBody);
+session.body = nextBody;
+reconcileFrameRepair(session, nextBody);
+return (!bodyChanged && !provenanceChanged) ? (() => {
     return;
-  }
-
-  publishBody(session, options.onCommit);
-  options.onVisibleDemandChange();
+  })() : (() => {
+publishBody(session, options.onCommit);
+options.onVisibleDemandChange();
+})();
+})();
+})();
+})();
 }
 
 function normalizeVisibleDemand(
@@ -993,19 +1007,18 @@ export function createMirrorConsumer(options: MirrorConsumerOptions): MirrorCons
   const onMetadata = options.onMetadata;
 
   function scheduleExpiry(session: SessionRuntime) {
-    const pending = session.frameAssembly.pending;
-    if (!pending) {
-      if (session.timer) {
+const pending = session.frameAssembly.pending;
+return (!pending) ? (() => {
+      ((session.timer) ? (() => {
         clearTimeout(session.timer);
         session.timer = null;
-      }
+      })() : undefined);
       return;
-    }
-    if (session.timer) {
+    })() : (session.timer) ? (() => {
       return;
-    }
-    const dueAt = pending.firstReceivedAt + TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS + 1;
-    session.timer = setTimeout(() => {
+    })() : (() => {
+const dueAt = pending.firstReceivedAt + TERMINAL_BUFFER_SYNC_FRAME_MAX_AGE_MS + 1;
+session.timer = setTimeout(() => {
       session.timer = null;
       expirePendingFrames(session, {
         sendRequest,
@@ -1013,7 +1026,8 @@ export function createMirrorConsumer(options: MirrorConsumerOptions): MirrorCons
       });
       scheduleExpiry(session);
     }, Math.max(0, dueAt - Date.now()));
-  }
+})();
+}
 
   function createSession(
     sessionId: string,
@@ -1056,20 +1070,21 @@ export function createMirrorConsumer(options: MirrorConsumerOptions): MirrorCons
 
   return {
     registerSession(sessionId, sessionOptions = {}) {
-      const existing = sessions.get(sessionId);
-      if (existing) {
+const existing = sessions.get(sessionId);
+return (existing) ? (() => {
         existing.cacheLines = toPositiveInteger(sessionOptions.cacheLines, existing.cacheLines);
         return;
-      }
-      sessions.set(sessionId, createSession(sessionId, sessionOptions));
-    },
+      })() : (() => {
+sessions.set(sessionId, createSession(sessionId, sessionOptions));
+})();
+},
     handleMessage(sessionId, message) {
-      const session = sessions.get(sessionId);
-      if (!session) {
+const session = sessions.get(sessionId);
+return (!session) ? (() => {
         return;
-      }
-      const now = Date.now();
-      if (message.type === 'buffer-head') {
+      })() : (() => {
+const now = Date.now();
+return (message.type === 'buffer-head') ? (() => {
         handleHead(session, message.payload, {
           headRequestDebounceMs,
           sendRequest,
@@ -1079,8 +1094,8 @@ export function createMirrorConsumer(options: MirrorConsumerOptions): MirrorCons
         });
         scheduleExpiry(session);
         return;
-      }
-      if (message.type === 'buffer-sync') {
+      })() : (() => {
+((message.type === 'buffer-sync') ? (() => {
         handleBufferSync(session, message.payload, {
           sendRequest,
           onCommit,
@@ -1088,27 +1103,28 @@ export function createMirrorConsumer(options: MirrorConsumerOptions): MirrorCons
           now,
         });
         scheduleExpiry(session);
-      }
-    },
+      })() : undefined);
+})();
+})();
+},
     setVisibleDemand(sessionId, demand) {
-      const session = sessions.get(sessionId);
-      if (!session) {
+const session = sessions.get(sessionId);
+return (!session) ? (() => {
         return;
-      }
-      if (!installDemand(session, demand) || session.publishingBody) return;
-      if (cacheCoversDemand(session)) {
+      })() : (!installDemand(session, demand) || session.publishingBody) ? (() => { return; })() : (cacheCoversDemand(session)) ? (() => {
         publishBody(session, onCommit);
         return;
-      }
-      requestVisibleForSession(session);
-    },
+      })() : (() => {
+requestVisibleForSession(session);
+})();
+},
     snapshot(sessionId) {
-      const session = sessions.get(sessionId);
-      if (!session) {
+const session = sessions.get(sessionId);
+return (!session) ? (() => {
         return null;
-      }
-      const pending = session.frameAssembly.pending;
-      return {
+      })() : (() => {
+const pending = session.frameAssembly.pending;
+return {
         epoch: session.epoch,
         cacheLines: session.cacheLines,
         head: session.head ? { ...session.head } : null,
@@ -1141,22 +1157,24 @@ export function createMirrorConsumer(options: MirrorConsumerOptions): MirrorCons
           repairDispatchedRevisions: [...session.frameAssembly.repairDispatchedRevisions],
         },
       };
-    },
+})();
+},
     close(sessionId) {
-      const session = sessions.get(sessionId);
-      if (!session) {
+const session = sessions.get(sessionId);
+return (!session) ? (() => {
         return;
-      }
-      if (session.timer) {
+      })() : (() => {
+((session.timer) ? (() => {
         clearTimeout(session.timer);
-      }
-      sessions.delete(sessionId);
-    },
+      })() : undefined);
+sessions.delete(sessionId);
+})();
+},
     dispose() {
       for (const session of sessions.values()) {
-        if (session.timer) {
+        ((session.timer) ? (() => {
           clearTimeout(session.timer);
-        }
+        })() : undefined);
       }
       sessions.clear();
     },

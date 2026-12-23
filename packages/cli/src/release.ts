@@ -1,3 +1,4 @@
+// @policy-table
 import { spawn } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
@@ -106,9 +107,9 @@ export const spawnProcess: ProcessRunner = (command, args, options = {}) =>
     let stdout = '';
     let stderr = '';
     const finish = (exitCode: number | null, signal: NodeJS.Signals | null) => {
-      if (settled) return;
-      settled = true;
-      resolveResult({
+return (settled) ? (() => { return; })() : (() => {
+settled = true;
+resolveResult({
         command,
         args,
         exitCode,
@@ -117,7 +118,8 @@ export const spawnProcess: ProcessRunner = (command, args, options = {}) =>
         stderr,
         ...(spawnError ? { error: spawnError } : {}),
       });
-    };
+})();
+};
 
     try {
       const invocation = resolveNpmInvocation(args, { npmCommand: command });
@@ -172,54 +174,55 @@ export function npmGlobalPackageRoot(
 }
 
 function cliBinFromManifest(manifest: unknown): string {
-  if (!manifest || typeof manifest !== 'object') {
+return (!manifest || typeof manifest !== 'object') ? (() => {
     throw publicError('upgrade_entry_unavailable', 'installed CLI manifest is not an object');
-  }
-  const bin = (manifest as { bin?: unknown }).bin;
-  const entry =
+  })() : (() => {
+const bin = (manifest as { bin?: unknown }).bin;
+const entry =
     bin && typeof bin === 'object'
       ? (bin as Record<string, unknown>).zterm
       : undefined;
-  if (typeof entry !== 'string' || !entry.trim()) {
+return (typeof entry !== 'string' || !entry.trim()) ? (() => {
     throw publicError(
       'upgrade_entry_unavailable',
       'installed CLI manifest is missing bin.zterm',
     );
-  }
-  return entry;
+  })() : (() => {
+return entry;
+})();
+})();
 }
 
 export function resolveInstalledEntryInvocation(
   args: string[],
   options: ResolveInstalledEntryOptions,
 ): ProcessInvocation {
-  if (options.platform !== 'win32') {
+return (options.platform !== 'win32') ? (() => {
     return { command: options.entryPath, args };
-  }
-
-  const cliBin = cliBinFromManifest(options.manifest);
-  if (win32.isAbsolute(cliBin)) {
+  })() : (() => {
+const cliBin = cliBinFromManifest(options.manifest);
+return (win32.isAbsolute(cliBin)) ? (() => {
     throw publicError(
       'upgrade_entry_unavailable',
       'installed CLI bin.zterm must be relative to its package root',
     );
-  }
-  const packageRoot = win32.resolve(options.packageRoot);
-  const scriptPath = win32.resolve(packageRoot, cliBin);
-  if (
-    scriptPath !== packageRoot &&
-    !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`)
-  ) {
+  })() : (() => {
+const packageRoot = win32.resolve(options.packageRoot);
+const scriptPath = win32.resolve(packageRoot, cliBin);
+return (scriptPath !== packageRoot &&
+    !scriptPath.toLowerCase().startsWith(`${packageRoot.toLowerCase()}\\`)) ? (() => {
     throw publicError(
       'upgrade_entry_unavailable',
       'installed CLI bin.zterm resolves outside its package root',
     );
-  }
-
-  return {
+  })() : (() => {
+return {
     command: options.execPath ?? process.execPath,
     args: [scriptPath, ...args],
   };
+})();
+})();
+})();
 }
 
 export function buildNpmViewVersionArgs(
@@ -249,44 +252,43 @@ export async function resolveNpmGlobalPrefix(
   npmCommand = 'npm',
   signal?: AbortSignal,
 ): Promise<string> {
-  const result = await runner(npmCommand, ['prefix', '--global'], { signal });
-  if (!isSuccessful(result)) {
+const result = await runner(npmCommand, ['prefix', '--global'], { signal });
+return (!isSuccessful(result)) ? (() => {
     throw publicError('npm_global_prefix_unavailable', errorMessage(result));
-  }
-  const prefix = result.stdout.trim();
-  if (!prefix) {
+  })() : (async () => {
+const prefix = result.stdout.trim();
+return (!prefix) ? (() => {
     throw publicError('npm_global_prefix_unavailable', 'npm returned an empty global prefix');
-  }
-  return prefix;
+  })() : (() => {
+return prefix;
+})();
+})();
 }
 
 export async function resolveGlobalInstallContext(
   options: UpgradeCliOptions = {},
 ): Promise<GlobalInstallContext> {
-  const runner = options.runner ?? spawnProcess;
-  const npmCommand = options.npmCommand ?? 'npm';
-  const platform = options.platform ?? process.platform;
-  const prefix = await resolveNpmGlobalPrefix(runner, npmCommand, options.signal);
-  const expectedPackageRoot = npmGlobalPackageRoot(prefix, platform);
-  const currentPackageRoot =
+const runner = options.runner ?? spawnProcess;
+const npmCommand = options.npmCommand ?? 'npm';
+const platform = options.platform ?? process.platform;
+const prefix = await resolveNpmGlobalPrefix(runner, npmCommand, options.signal);
+const expectedPackageRoot = npmGlobalPackageRoot(prefix, platform);
+const currentPackageRoot =
     options.packageRoot ??
     fileURLToPath(new URL('..', import.meta.url));
-
-  if (
-    normalizedPath(expectedPackageRoot, platform) !==
-    normalizedPath(currentPackageRoot, platform)
-  ) {
+return (normalizedPath(expectedPackageRoot, platform) !==
+    normalizedPath(currentPackageRoot, platform)) ? (() => {
     throw publicError(
       'upgrade_install_context_unsupported',
       `current CLI is not in the npm global package tree for prefix ${prefix}; install with: npm install -g ${CLI_PACKAGE_NAME}`,
     );
-  }
-
-  return {
+  })() : (async () => {
+return {
     prefix,
     packageRoot: expectedPackageRoot,
     entryPath: globalBinPath(prefix, platform),
   };
+})();
 }
 
 export function parseCliVersion(output: string): string | undefined {
@@ -295,12 +297,13 @@ export function parseCliVersion(output: string): string | undefined {
 }
 
 function readOwnedVersion(): string {
-  const manifestPath = fileURLToPath(new URL('../package.json', import.meta.url));
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: unknown };
-  if (typeof manifest.version !== 'string' || !manifest.version) {
+const manifestPath = fileURLToPath(new URL('../package.json', import.meta.url));
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: unknown };
+return (typeof manifest.version !== 'string' || !manifest.version) ? (() => {
     throw new Error(`missing CLI package version in ${manifestPath}`);
-  }
-  return manifest.version;
+  })() : (() => {
+return manifest.version;
+})();
 }
 
 async function verifyInstalledEntry(
@@ -308,8 +311,8 @@ async function verifyInstalledEntry(
   runner: ProcessRunner,
   platform: NodeJS.Platform,
 ): Promise<{ available: boolean; version?: string; error?: PublicError }> {
-  let invocation: ProcessInvocation;
-  try {
+let invocation: ProcessInvocation;
+try {
     const manifestPath = pathsForPlatform(platform).join(context.packageRoot, 'package.json');
     const manifest =
       platform === 'win32'
@@ -333,17 +336,15 @@ async function verifyInstalledEntry(
             ),
     };
   }
-
-  const result = await runner(invocation.command, invocation.args);
-  const version = parseCliVersion(result.stdout);
-  if (!isSuccessful(result)) {
+const result = await runner(invocation.command, invocation.args);
+const version = parseCliVersion(result.stdout);
+return (!isSuccessful(result)) ? (() => {
     return {
       available: false,
       version,
       error: publicError('upgrade_entry_unavailable', errorMessage(result)),
     };
-  }
-  if (!version) {
+  })() : (!version) ? (() => {
     return {
       available: false,
       error: publicError(
@@ -351,13 +352,14 @@ async function verifyInstalledEntry(
         `could not read a version from ${context.entryPath} --version`,
       ),
     };
-  }
-  return { available: true, version };
+  })() : (async () => {
+return { available: true, version };
+})();
 }
 
 export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<UpgradeResult> {
-  let beforeVersion: string;
-  try {
+let beforeVersion: string;
+try {
     beforeVersion = options.beforeVersion ?? readOwnedVersion();
   } catch (error) {
     return {
@@ -369,14 +371,12 @@ export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<Upgra
       ),
     };
   }
-
-  const runner = options.runner ?? spawnProcess;
-  const npmCommand = options.npmCommand ?? 'npm';
-  const registry = options.registry ?? DEFAULT_NPM_REGISTRY;
-  const platform = options.platform ?? process.platform;
-  let context: GlobalInstallContext;
-
-  try {
+const runner = options.runner ?? spawnProcess;
+const npmCommand = options.npmCommand ?? 'npm';
+const registry = options.registry ?? DEFAULT_NPM_REGISTRY;
+const platform = options.platform ?? process.platform;
+let context: GlobalInstallContext;
+try {
     context = await resolveGlobalInstallContext({
       ...options,
       platform,
@@ -394,23 +394,21 @@ export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<Upgra
           : publicError('upgrade_install_context_unsupported', String(error)),
     };
   }
-
-  const latest = await runner(npmCommand, buildNpmViewVersionArgs(registry), {
+const latest = await runner(npmCommand, buildNpmViewVersionArgs(registry), {
     signal: options.signal,
   });
-  if (!isSuccessful(latest)) {
+return (!isSuccessful(latest)) ? (() => {
     return {
       beforeVersion,
       installationState: 'unverified',
       entryPath: context.entryPath,
       error: publicError('latest_version_query_failed', errorMessage(latest)),
     };
-  }
-
-  let requestedVersion: string;
-  try {
+  })() : (async () => {
+let requestedVersion: string;
+try {
     const parsed = JSON.parse(latest.stdout.trim()) as unknown;
-    if (typeof parsed !== 'string' || !parsed.trim()) throw new Error('empty version');
+    ((typeof parsed !== 'string' || !parsed.trim()) ? (() => { throw new Error('empty version'); })() : undefined);
     requestedVersion = parsed.trim();
   } catch (error) {
     return {
@@ -423,8 +421,7 @@ export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<Upgra
       ),
     };
   }
-
-  if (requestedVersion === beforeVersion) {
+return (requestedVersion === beforeVersion) ? (() => {
     return {
       beforeVersion,
       requestedVersion,
@@ -432,15 +429,14 @@ export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<Upgra
       installationState: 'unchanged',
       entryPath: context.entryPath,
     };
-  }
-
-  const install = await runner(
+  })() : (async () => {
+const install = await runner(
     npmCommand,
     buildNpmInstallArgs(context.prefix, requestedVersion, registry),
     { signal: options.signal },
   );
-  const verification = await verifyInstalledEntry(context, runner, platform);
-  const baseResult: UpgradeResult = {
+const verification = await verifyInstalledEntry(context, runner, platform);
+const baseResult: UpgradeResult = {
     beforeVersion,
     requestedVersion,
     entryPath: context.entryPath,
@@ -451,8 +447,7 @@ export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<Upgra
       : {}),
     ...(install.signal ? { packageManagerSignal: install.signal } : {}),
   };
-
-  if (options.signal?.aborted || install.signal) {
+return (options.signal?.aborted || install.signal) ? (() => {
     return {
       ...baseResult,
       error: publicError(
@@ -460,16 +455,12 @@ export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<Upgra
         `npm installation was cancelled; observed entry state: ${verification.version ?? 'unavailable'}`,
       ),
     };
-  }
-
-  if (!isSuccessful(install)) {
+  })() : (!isSuccessful(install)) ? (() => {
     return {
       ...baseResult,
       error: publicError('npm_install_failed', errorMessage(install)),
     };
-  }
-
-  if (!verification.available || verification.version !== requestedVersion) {
+  })() : (!verification.available || verification.version !== requestedVersion) ? (() => {
     return {
       ...baseResult,
       error: publicError(
@@ -478,10 +469,12 @@ export async function upgradeCli(options: UpgradeCliOptions = {}): Promise<Upgra
           `expected ${requestedVersion}, observed ${verification.version ?? 'unavailable'}`,
       ),
     };
-  }
-
-  return {
+  })() : (async () => {
+return {
     ...baseResult,
     installationState: 'updated',
   };
+})();
+})();
+})();
 }

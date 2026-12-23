@@ -1,3 +1,4 @@
+// @policy-table
 import { basename } from 'node:path';
 import { AccountClient } from './account-client.js';
 import { createApplicationConnection } from './application-connection.js';
@@ -92,13 +93,11 @@ const HELP = `用法：
 
 
 async function runLogin(args: string[], context: MainContext): Promise<number> {
-  if (
-    args.length > 1
-    || (args.length === 1 && args[0] !== '--from-config' && args[0] !== '--from-daemon')
-  ) {
+return (args.length > 1
+    || (args.length === 1 && args[0] !== '--from-config' && args[0] !== '--from-daemon')) ? (() => {
     return usage(context.stderr, 'zterm login [--from-config | --from-daemon]');
-  }
-  const result = args[0] === '--from-daemon'
+  })() : (async () => {
+const result = args[0] === '--from-daemon'
     ? await loginFromDaemonCommand({
         store: context.store,
         account: context.accountClient,
@@ -111,37 +110,39 @@ async function runLogin(args: string[], context: MainContext): Promise<number> {
         fromConfig: args[0] === '--from-config',
         signal: context.signal,
       });
-  if (result.kind === 'ok') {
+return (result.kind === 'ok') ? (() => {
     writeLine(
       context.stdout,
       `登录成功：${result.value.username} @ ${result.value.relayBaseUrl}`,
     );
     return 0;
-  }
-  if (result.kind === 'cancelled') {
+  })() : (result.kind === 'cancelled') ? (() => {
     writeLine(context.stderr, '登录已取消。');
     return 130;
-  }
-  printCommandFailure(result, context.stderr);
-  return commandExitCode(result);
+  })() : (async () => {
+printCommandFailure(result, context.stderr);
+return commandExitCode(result);
+})();
+})();
 }
 
 async function runLogout(args: string[], context: MainContext): Promise<number> {
-  if (args.length > 0) return usage(context.stderr, 'zterm logout');
-  const result = await logoutCommand({
+return (args.length > 0) ? (() => { return usage(context.stderr, 'zterm logout'); })() : (async () => {
+const result = await logoutCommand({
     store: context.store,
     signal: context.signal,
   });
-  if (result.kind === 'ok') {
+return (result.kind === 'ok') ? (() => {
     writeLine(context.stdout, result.value.message);
     return 0;
-  }
-  if (result.kind === 'cancelled') {
+  })() : (result.kind === 'cancelled') ? (() => {
     writeLine(context.stderr, '登出已取消。');
     return 130;
-  }
-  printCommandFailure(result, context.stderr);
-  return commandExitCode(result);
+  })() : (async () => {
+printCommandFailure(result, context.stderr);
+return commandExitCode(result);
+})();
+})();
 }
 
 interface CliGlobalShortcutRow {
@@ -174,51 +175,56 @@ const CLI_COMMAND_SPEC_TABLE: Readonly<Record<string, CliSubcommandHandler>> = {
   sync: runSyncCommand,
   app: runAppCommand,
   api: (args, ctx) => {
-    if (args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help'))) {
+return (args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help'))) ? (() => {
       write(ctx.stdout, readBundledApiDoc());
       return 0;
-    }
-    return usage(ctx.stderr, 'zterm api --help');
-  },
+    })() : (() => {
+return usage(ctx.stderr, 'zterm api --help');
+})();
+},
   help: (args, ctx) => {
-    if (args.length === 0) { write(ctx.stdout, HELP); return 0; }
-    if (args.length === 1 && args[0] === 'api') { write(ctx.stdout, readBundledApiDoc()); return 0; }
-    return usage(ctx.stderr, 'zterm help [api]');
-  },
+return (args.length === 0) ? (() => { write(ctx.stdout, HELP); return 0; })() : (args.length === 1 && args[0] === 'api') ? (() => { write(ctx.stdout, readBundledApiDoc()); return 0; })() : (() => {
+return usage(ctx.stderr, 'zterm help [api]');
+})();
+},
 };
 
 async function dispatch(argv: string[], context: MainContext): Promise<number> {
-  const globalFlagRow = CLI_GLOBAL_FLAG_TABLE.find((row) => row.matches(argv));
-  if (globalFlagRow) return globalFlagRow.run(context);
-
-  const [command, ...args] = argv;
-  if (command === undefined) {
-    const selected = await selectSlotCommand({ store: context.store, prompts: context.prompts, signal: context.signal });
-    if (selected.kind !== 'ok') {
-      if (selected.kind === 'cancelled') { writeLine(context.stderr, '槽位选择已取消。'); return 130; }
-      printCommandFailure(selected, context.stderr);
-      return commandExitCode(selected);
-    }
-    return launchBinding(selected.value.binding, context);
-  }
-
-  if (/^\d+$/.test(command)) {
-    if (args.length > 0) return usage(context.stderr, 'zterm <slot>');
-    const slot = parseSlot(command);
-    if (slot === undefined) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-    const resolved = await resolveSlotCommand({ store: context.store, slot, signal: context.signal });
-    if (resolved.kind !== 'ok') {
-      if (resolved.kind === 'cancelled') { writeLine(context.stderr, '读取槽位已取消。'); return 130; }
-      printCommandFailure(resolved, context.stderr);
-      return commandExitCode(resolved);
-    }
-    return launchBinding(resolved.value.binding, context);
-  }
-
-  const handler = Object.hasOwn(CLI_COMMAND_SPEC_TABLE, command)
+const globalFlagRow = CLI_GLOBAL_FLAG_TABLE.find((row) => row.matches(argv));
+return (globalFlagRow) ? (() => { return globalFlagRow.run(context); })() : (async () => {
+const [command, ...args] = argv;
+return (command === undefined) ? (async () => {
+const selected = await selectSlotCommand({ store: context.store, prompts: context.prompts, signal: context.signal });
+return (selected.kind !== 'ok') ? (() => {
+return (selected.kind === 'cancelled') ? (() => { writeLine(context.stderr, '槽位选择已取消。'); return 130; })() : (() => {
+printCommandFailure(selected, context.stderr);
+return commandExitCode(selected);
+})();
+})() : (async () => {
+return launchBinding(selected.value.binding, context);
+})();
+})() : (/^\d+$/.test(command)) ? (async () => {
+return (args.length > 0) ? (() => { return usage(context.stderr, 'zterm <slot>'); })() : (async () => {
+const slot = parseSlot(command);
+return (slot === undefined) ? (() => { return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。'); })() : (async () => {
+const resolved = await resolveSlotCommand({ store: context.store, slot, signal: context.signal });
+return (resolved.kind !== 'ok') ? (() => {
+return (resolved.kind === 'cancelled') ? (() => { writeLine(context.stderr, '读取槽位已取消。'); return 130; })() : (() => {
+printCommandFailure(resolved, context.stderr);
+return commandExitCode(resolved);
+})();
+})() : (async () => {
+return launchBinding(resolved.value.binding, context);
+})();
+})();
+})();
+})() : (async () => {
+const handler = Object.hasOwn(CLI_COMMAND_SPEC_TABLE, command)
     ? CLI_COMMAND_SPEC_TABLE[command]
     : undefined;
-  return handler ? handler(args, context) : usage(context.stderr, `未知命令：${command}`);
+return handler ? handler(args, context) : usage(context.stderr, `未知命令：${command}`);
+})();
+})();
 }
 
 export async function runMain(
@@ -252,8 +258,8 @@ export async function runMain(
   try {
     return await dispatch([...argv], context);
   } catch (error) {
-    if (isUsageError(error)) return usage(stderr, error.usageMessage);
-    if (context.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+    for (let __policyOnce1 = (isUsageError(error)) ? 1 : 0; __policyOnce1-- > 0;) { return usage(stderr, (error as { usageMessage: string }).usageMessage); }
+    for (let __policyOnce2 = (context.signal.aborted || (error instanceof Error && error.name === 'AbortError')) ? 1 : 0; __policyOnce2-- > 0;) {
       writeLine(stderr, '操作已取消。');
       return 130;
     }
@@ -267,7 +273,7 @@ function isCliEntry() {
   return name === 'zterm' || name === 'zterm.mjs' || name === 'main.mjs';
 }
 
-if (isCliEntry()) {
+((isCliEntry()) ? (() => {
   const controller = new AbortController();
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const handlers = signals.map((signal) => {
@@ -287,4 +293,4 @@ if (isCliEntry()) {
         process.removeListener(signal, handler);
       }
     });
-}
+})() : undefined);

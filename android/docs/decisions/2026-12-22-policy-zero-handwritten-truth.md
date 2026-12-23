@@ -294,3 +294,12 @@
   - 终端渲染/插件/可见范围：`terminal/renderer.ts`、`terminal/cell-render.ts`、`terminal/renderer/cursor.ts`、`terminal/renderer/row.ts`、`terminal/renderer/viewport.ts`、`terminal/visible-range.ts`、`terminal/plugin-capability-registry.ts`、`terminal/plugin-ui-slot-registry.ts`、`terminal/zterm-terminal-wasm.ts`。
   - React hooks：`react/use-bridge-settings-storage.ts`、`react/use-permission-checklist.ts`。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；shared 19 个相关测试文件 16 passed / 189 passed，3 个为既有基线失败（`remote-window-abr` 2 个 + `zterm-network-wasm` 锁定 SHA-256 1 个，已在 `main` 基线复现相同 3 个失败，属本地生成 wasm 产物与锁定基线不一致）；`packages/cli` type-check 0；`mac` type-check 0；`android` type-check 仅剩 2 条既有基线错误；`pnpm run verify:ci` 通过。
+
+## 第二十四批：清零 CLI 核心非 commands 模块（2026-12-22）
+
+- 清零并纳入门禁的 19 个 `packages/cli/src` 非 `commands` 模块：
+  - 连接与传输：`connection.ts`、`connection-route.ts`、`node-websocket.ts`、`remote-transfer.ts`、`external-rtc-evidence.ts`、`renderer-window.ts`、`mirror-consumer.ts`。
+  - 会话与执行：`exec-session.ts`、`app-connection.ts`、`application-connection.ts`、`terminal-lifecycle.ts`、`local-input.ts`、`main.ts`。
+  - 账号、目标与发布：`account-client.ts`、`app-target-resolution.ts`、`directory-cache.ts`、`daemon-management.ts`、`prompts.ts`、`release.ts`。
+- 以上模块的早返回、状态分派、窄化守卫与回退分支改为三元/条件 IIFE/单次循环；保留错误码映射、请求超时与连接关闭顺序，并补齐 `decision.resolvedCode!`、`livePending`、`liveSignal`、`liveExisting`、`liveAccount` 等窄化。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/cli` type-check 0；`packages/cli` 测试通过（vitest 43 个测试文件、tsx 22 passed、release 独立测试 2 passed）；`pnpm run verify:ci` 通过。

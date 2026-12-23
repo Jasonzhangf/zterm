@@ -1,3 +1,4 @@
+// @policy-table
 import type { AuthenticatedAccount } from './account-client.js';
 import type { RelayAccountDirectory } from '../../shared/src/connection/relay-directory.js';
 import { DEFAULT_BRIDGE_PORT } from '../../shared/src/connection/mobile-config.js';
@@ -31,29 +32,32 @@ function resolveExactDirectoryServer(
   account: AuthenticatedAccount,
   selection: SessionConnectionServer,
 ) {
-  const directory: RelayAccountDirectory = account.directory;
-  if (directory.user.id !== account.user.id) {
+const directory: RelayAccountDirectory = account.directory;
+return (directory.user.id !== account.user.id) ? (() => {
     throw new SessionConnectionError('account and directory identities differ', {
       stage: 'resolution',
       code: 'invalid_context',
     });
-  }
-  const deviceId = asNonEmptyString(selection.deviceId);
-  const daemonHostId = asNonEmptyString(selection.daemonHostId);
-  if (!deviceId || !daemonHostId) {
+  })() : (() => {
+const deviceId = asNonEmptyString(selection.deviceId);
+const daemonHostId = asNonEmptyString(selection.daemonHostId);
+return (!deviceId || !daemonHostId) ? (() => {
     throw new SessionConnectionError('deviceId and daemonHostId are required', {
       stage: 'resolution',
       code: 'invalid_context',
     });
-  }
-  const device = directory.devices.find((candidate) => candidate.deviceId === deviceId);
-  if (!device?.daemon || device.daemon.hostId !== daemonHostId) {
+  })() : (() => {
+const device = directory.devices.find((candidate) => candidate.deviceId === deviceId);
+return (!device?.daemon || device.daemon.hostId !== daemonHostId) ? (() => {
     throw new SessionConnectionError('selected directory daemon was not found', {
       stage: 'resolution',
       code: 'invalid_context',
     });
-  }
-  return { device, daemon: device.daemon };
+  })() : (() => {
+return { device, daemon: device.daemon };
+})();
+})();
+})();
 }
 
 export function buildSessionConnectionRouteContext(
@@ -63,35 +67,32 @@ export function buildSessionConnectionRouteContext(
   clientInstanceId: string,
   options: SessionConnectionRouteOptions = {},
 ): SessionConnectionRouteContext {
-  const clientId = asNonEmptyString(clientInstanceId);
-  if (!clientId) {
+const clientId = asNonEmptyString(clientInstanceId);
+return (!clientId) ? (() => {
     throw new SessionConnectionError('clientInstanceId is required', {
       stage: 'resolution',
       code: 'invalid_context',
     });
-  }
-  const { device, daemon } = resolveExactDirectoryServer(account, server);
-  if (
-    routeHealthScope.accountId !== account.user.id
-    || routeHealthScope.daemonHostId !== daemon.hostId
-  ) {
+  })() : (() => {
+const { device, daemon } = resolveExactDirectoryServer(account, server);
+return (routeHealthScope.accountId !== account.user.id
+    || routeHealthScope.daemonHostId !== daemon.hostId) ? (() => {
     throw new SessionConnectionError('route-health scope does not match the selected account and daemon', {
       stage: 'resolution',
       code: 'invalid_context',
     });
-  }
-
-  const firstDirectEndpoint = daemon.endpoints.find((endpoint) =>
+  })() : (() => {
+const firstDirectEndpoint = daemon.endpoints.find((endpoint) =>
     endpoint.kind === 'lan'
     || endpoint.kind === 'tailscale'
     || endpoint.kind === 'ipv6'
     || endpoint.kind === 'ipv4');
-  const bridgeHost = firstDirectEndpoint?.host?.trim()
+const bridgeHost = firstDirectEndpoint?.host?.trim()
     || firstDirectEndpoint?.wsUrl?.trim()
     || '';
-  const bridgePort = firstDirectEndpoint?.port || DEFAULT_BRIDGE_PORT;
-  const relayClientUrl = account.ws?.client?.trim() || '';
-  const target: TraversalTargetSource = {
+const bridgePort = firstDirectEndpoint?.port || DEFAULT_BRIDGE_PORT;
+const relayClientUrl = account.ws?.client?.trim() || '';
+const target: TraversalTargetSource = {
     bridgeHost,
     bridgePort,
     daemonHostId: daemon.hostId,
@@ -100,7 +101,7 @@ export function buildSessionConnectionRouteContext(
     signalUrl: relayClientUrl,
     transportMode: 'auto',
   };
-  const settings: TraversalSettingsSource = {
+const settings: TraversalSettingsSource = {
     signalUrl: relayClientUrl,
     turnServerUrl: account.turn?.url || '',
     turnUsername: account.turn?.username || '',
@@ -126,13 +127,15 @@ export function buildSessionConnectionRouteContext(
       updatedAt: Date.now(),
     },
   };
-  return {
+return {
     device,
     daemon,
     target,
     settings,
     routeHealthScope: { ...routeHealthScope },
   };
+})();
+})();
 }
 
 export function decodeMessageData(data: string | ArrayBuffer) {

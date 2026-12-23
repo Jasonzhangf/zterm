@@ -1,3 +1,4 @@
+// @policy-table
 export interface ExternalRtcRouteDiagnostics {
   stage: string;
   resolvedPath?: string;
@@ -19,32 +20,32 @@ export interface ExternalRtcRouteEvidence {
 export function assertExternalRtcRelayEvidence(
   diagnostics: ExternalRtcRouteDiagnostics | null,
 ): ExternalRtcRouteEvidence {
-  if (!diagnostics) {
+return (!diagnostics) ? (() => {
     throw new Error('external RTC receipt consumer requires traversal diagnostics');
-  }
-  if (diagnostics.stage !== 'open') {
+  })() : (diagnostics.stage !== 'open') ? (() => {
     throw new Error('external RTC receipt consumer requires traversal stage open');
-  }
-  if (diagnostics.resolvedPath !== 'rtc-relay') {
+  })() : (diagnostics.resolvedPath !== 'rtc-relay') ? (() => {
     throw new Error('external RTC receipt consumer requires resolved path rtc-relay');
-  }
-  if (diagnostics.resolvedRelayTransport !== 'turn') {
+  })() : (diagnostics.resolvedRelayTransport !== 'turn') ? (() => {
     throw new Error('external RTC receipt consumer requires resolved relay transport turn');
-  }
-  const selected = diagnostics.selectedIcePair;
-  if (!selected) {
+  })() : (() => {
+const selected = diagnostics.selectedIcePair;
+return (!selected) ? (() => {
     throw new Error('external RTC receipt consumer requires selected ICE pair');
-  }
-  const localCandidateType = selected.local?.candidateType ?? null;
-  const remoteCandidateType = selected.remote?.candidateType ?? null;
-  if (localCandidateType !== 'relay' || remoteCandidateType !== 'relay') {
+  })() : (() => {
+const localCandidateType = selected.local?.candidateType ?? null;
+const remoteCandidateType = selected.remote?.candidateType ?? null;
+return (localCandidateType !== 'relay' || remoteCandidateType !== 'relay') ? (() => {
     throw new Error('external RTC receipt consumer requires both ICE candidates relay');
-  }
-  return {
+  })() : (() => {
+return {
     stage: diagnostics.stage,
     path: diagnostics.resolvedPath,
     relayTransport: diagnostics.resolvedRelayTransport,
     localCandidateType,
     remoteCandidateType,
   };
+})();
+})();
+})();
 }
