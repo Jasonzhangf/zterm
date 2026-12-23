@@ -74,6 +74,21 @@ pub struct EndpointHostPrivateLanOutcome {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EndpointHostSplitPortRequest {
+    #[serde(default)]
+    pub raw: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndpointHostSplitPortOutcome {
+    pub valid: bool,
+    pub host: String,
+    pub port: Option<u16>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EndpointHostLoopbackRequest {
     #[serde(default)]
     pub host: Option<String>,
@@ -322,6 +337,70 @@ pub fn endpoint_host_loopback_chips(
 }
 
 // ---------------------------------------------------------------------------
+// Chip 4: split host and port
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SplitPortFacts {
+    raw: String,
+}
+
+fn chip_classify_split_port(
+    _cold: &EndpointHostColdPolicy,
+    input: EndpointHostSplitPortRequest,
+) -> Result<SplitPortFacts, String> {
+    Ok(SplitPortFacts {
+        raw: input.raw.unwrap_or_default(),
+    })
+}
+
+fn chip_decide_split_port(
+    _cold: &EndpointHostColdPolicy,
+    facts: SplitPortFacts,
+) -> Result<EndpointHostSplitPortOutcome, String> {
+    let (host, port, valid) = mux::mux_opt_lazy(
+        parse_gate::split_host_port(facts.raw.trim()),
+        |(host, port)| {
+            let normalized_host = host
+                .strip_prefix('[')
+                .and_then(|inner| inner.strip_suffix(']'))
+                .unwrap_or(host)
+                .to_string();
+            (normalized_host, port, true)
+        },
+        || (String::new(), None, false),
+    );
+    Ok(EndpointHostSplitPortOutcome { valid, host, port })
+}
+
+#[compile_chips(typed)]
+pub fn endpoint_host_split_port_chips(
+) -> impl CompositeChip<EndpointHostColdPolicy, EndpointHostSplitPortRequest, EndpointHostSplitPortOutcome>
+{
+    StaticChain::bind_chips(
+        "endpoint_host.split_port",
+        "endpoint_host_split_port_request",
+        "endpoint_host_split_port_outcome",
+        [
+            Chip::new(
+                "classify_split_port",
+                "endpoint_host_split_port_request",
+                "split_port_facts",
+                Effect::Pure,
+                chip_classify_split_port,
+            ),
+            Chip::new(
+                "decide_split_port",
+                "split_port_facts",
+                "endpoint_host_split_port_outcome",
+                Effect::Pure,
+                chip_decide_split_port,
+            ),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
 // Public convenience wrappers
 // ---------------------------------------------------------------------------
 
@@ -348,6 +427,15 @@ pub fn is_loopback_host(host: Option<&str>) -> Result<EndpointHostLoopbackOutcom
         &DEFAULT_ENDPOINT_HOST_COLD_POLICY,
         EndpointHostLoopbackRequest {
             host: host.map(str::to_string),
+        },
+    )
+}
+
+pub fn split_endpoint_host_port(raw: Option<&str>) -> Result<EndpointHostSplitPortOutcome, String> {
+    endpoint_host_split_port_chips().run(
+        &DEFAULT_ENDPOINT_HOST_COLD_POLICY,
+        EndpointHostSplitPortRequest {
+            raw: raw.map(str::to_string),
         },
     )
 }
@@ -386,5 +474,28 @@ mod tests {
         assert!(!is_tailscale_cgnat_ipv4("100.64.bad"));
         assert!(is_tailscale_cgnat_ipv4("100.64.1.2"));
         assert!(!is_tailscale_cgnat_ipv4("100.128.1.2"));
+    }
+
+    #[test]
+    fn splits_endpoint_hosts_and_validates_ports() {
+        let ipv4 = split_endpoint_host_port(Some("192.168.1.2:3333")).unwrap();
+        assert!(ipv4.valid);
+        assert_eq!(ipv4.host, "192.168.1.2");
+        assert_eq!(ipv4.port, Some(3333));
+        let ipv6 = split_endpoint_host_port(Some("[fd7a:115c:a1e0::42]:8765")).unwrap();
+        assert!(ipv6.valid);
+        assert_eq!(ipv6.host, "fd7a:115c:a1e0::42");
+        assert_eq!(ipv6.port, Some(8765));
+        let bare = split_endpoint_host_port(Some("macstudio.tailnet.ts.net")).unwrap();
+        assert!(bare.valid);
+        assert_eq!(bare.host, "macstudio.tailnet.ts.net");
+        assert_eq!(bare.port, None);
+        let bare_ipv6 = split_endpoint_host_port(Some("fd7a:115c:a1e0::42")).unwrap();
+        assert!(bare_ipv6.valid);
+        assert_eq!(bare_ipv6.host, "fd7a:115c:a1e0::42");
+        assert_eq!(bare_ipv6.port, None);
+        assert!(!split_endpoint_host_port(Some("host:99999")).unwrap().valid);
+        assert!(!split_endpoint_host_port(Some("host:bad")).unwrap().valid);
+        assert!(!split_endpoint_host_port(Some("   ")).unwrap().valid);
     }
 }

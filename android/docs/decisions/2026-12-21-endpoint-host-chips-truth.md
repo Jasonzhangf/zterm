@@ -6,7 +6,7 @@
 ## 结论
 
 `rust/crates/zterm-network/src/endpoint_host.rs` 是连接遍历 endpoint 主机解析与 LAN/loopback
-分类的唯一运行期策略真源，经零 host import 的 `network_wasm` 导出三条 2-chip 电路：
+分类的唯一运行期策略真源，经零 host import 的 `network_wasm` 导出四条 2-chip 电路：
 
 - `endpoint_host.parse`：trim、去 scheme、取 authority（去 userinfo/path/query）、bracketed IPv6
   去括号、单冒号端口剥离、失败时按首个冒号前片段回退并小写。
@@ -14,7 +14,8 @@
   `172.16/12`、`192.168/16`。
 - `endpoint_host.loopback`：`::1`/`[::1]`/全零 IPv6 原始命中，解析后 `localhost`、
   `.localhost` 后缀、`::1` 或 `127.x.x.x` 命中。
-- loopback token/suffix 使用 `@table:decisions` 冷表；三条电路均为 `// @chip:circuit-pure`、
+- `endpoint_host.split_port`：委托 AppSDK `parse_gate::split_host_port` 严格解析裸 host / `host:port` / `[IPv6]:port` 并校验端口范围，输出去括号 host 与可选 port。
+- loopback token/suffix 使用 `@table:decisions` 冷表；四条电路均为 `// @chip:circuit-pure`、
   生产代码零手写 `if` / `match`，使用 `pipeline_runtime::operators::{logic, lut}` 与编译期
   `StaticChain`。
 
@@ -24,7 +25,7 @@
   （`EndpointHostLoopbackToken` / `EndpointHostLoopbackSuffix` 登记在
   `rust/bins/zterm-media-rs/src/ontology.rs` 与 repo governance compile-time /
   zero-branch circuit 清单）。
-- WASM 薄壳：`rust/crates/zterm-network/examples/network_wasm.rs` 新增三条
+- WASM 薄壳：`rust/crates/zterm-network/examples/network_wasm.rs` 新增四条
   `endpoint_host_*` 分发。
 - TS 薄壳：`packages/shared/src/connection/traversal/endpoint-host.ts` 仅保留
   `parseEndpointHost` / `isPrivateLanIpv4Host` / `isLoopbackHost` 签名并调用

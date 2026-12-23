@@ -2,6 +2,7 @@
 import type { Host } from '../connection/types';
 import type { RelayEndpointCandidate } from '../connection/relay-directory';
 import type { BridgeTarget } from '../connection/tmux-sessions';
+import { splitEndpointHostPort } from '../connection/traversal/endpoint-host';
 import {
   DomainContractError,
   createRoutePlan,
@@ -214,17 +215,14 @@ const route = plan.candidates[0];
 return (!route) ? (() => {
     throw new DomainContractError('route_plan_empty', 'route plan requires at least one candidate');
   })() : (() => {
-const separatorIndex = route.endpoint.lastIndexOf(':');
-const bridgeHost = separatorIndex > 0 ? route.endpoint.slice(0, separatorIndex) : route.endpoint;
-const portLiteral = separatorIndex > 0 ? route.endpoint.slice(separatorIndex + 1) : '';
-const bridgePort = Number.parseInt(portLiteral, 10);
-return (!Number.isSafeInteger(bridgePort) || bridgePort <= 0) ? (() => {
+const split = splitEndpointHostPort(route.endpoint);
+return (!split.valid || split.port === null) ? (() => {
     throw new DomainContractError('target_bridge_port_invalid', 'route endpoint must contain a valid bridge port');
   })() : (() => {
 return {
-    bridgeHost,
-    bridgePort,
-  };
+    bridgeHost: split.host,
+    bridgePort: split.port,
+};
 })();
 })();
 }

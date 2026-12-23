@@ -1,5 +1,8 @@
 // @policy-table
 import {
+  isLoopbackEndpointHost,
+  isPrivateLanIpv4EndpointHost,
+  isTailscaleEndpointHost,
   type AppUpdateOtaState,
   type CompositeChip,
 } from '@zterm/shared';
@@ -169,20 +172,6 @@ export const APP_UPDATE_CANDIDATE_PRIORITY_TABLE: readonly AppUpdateCandidatePri
     },
   ]);
 
-function isTailscaleHostname(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase();
-  const parts = host.split('.').map((part) => Number.parseInt(part, 10));
-  return host.endsWith('.ts.net')
-    || host.includes('tailnet')
-    || (
-      parts.length === 4
-      && parts.every((part) => Number.isFinite(part) && part >= 0 && part <= 255)
-      && parts[0] === 100
-      && parts[1] >= 64
-      && parts[1] <= 127
-    );
-}
-
 export interface AppUpdateCandidatePriorityHotInput {
   readonly manifestUrl: string;
   readonly manifestSource: string;
@@ -217,13 +206,10 @@ export const APP_UPDATE_CANDIDATE_PRIORITY_CHIPS: CompositeChip<
   (_table, input) => {
     try {
       const hostname = new URL(input.manifestUrl).hostname.toLowerCase();
-      const isTailscaleNetwork = isTailscaleHostname(hostname);
+      const isTailscaleNetwork = isTailscaleEndpointHost(hostname);
       const isPrivateLanOrLoopback =
-        hostname === 'localhost'
-        || hostname === '127.0.0.1'
-        || hostname.startsWith('192.168.')
-        || hostname.startsWith('10.')
-        || hostname.startsWith('172.');
+        isLoopbackEndpointHost(hostname)
+        || isPrivateLanIpv4EndpointHost(hostname);
       return {
         urlValid: true,
         isTailscaleNetwork,

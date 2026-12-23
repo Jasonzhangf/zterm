@@ -7,6 +7,9 @@ import {
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_ROUTE_LABELS,
   FILE_HUB_SHARE_DIR_NAME,
+  isLoopbackHost,
+  isPrivateLanIpv4EndpointHost,
+  isTailscaleEndpointHost,
   buildFileHubShareRelPath,
   mergeFileHubManifestWithShareEntries,
   mergeFileHubStorageDeviceOptions,
@@ -217,21 +220,10 @@ function base64ToUint8(base64: string): Uint8Array {
 }
 
 function isDirectDownloadHost(host: string): boolean {
-const raw = host.trim().replace(/^\[|\]$/g, '');
-return (!raw) ? (() => { return false; })() : (raw === 'localhost') ? (() => { return true; })() : (() => {
-const parts = raw.split('.').map((part) => Number(part));
-return (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) ? (() => {
-    return false;
-  })() : (() => {
-return (
-    parts[0] === 127
-    || parts[0] === 10
-    || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127)
-    || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
-    || (parts[0] === 192 && parts[1] === 168)
-  );
-})();
-})();
+const raw = host.trim();
+return isLoopbackHost(raw)
+    || isPrivateLanIpv4EndpointHost(raw)
+    || isTailscaleEndpointHost(raw);
 }
 
 function resolveDirectHttpDownloadTarget(

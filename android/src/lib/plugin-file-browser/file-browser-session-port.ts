@@ -1,5 +1,11 @@
 // @policy-table
 import { useEffect, useRef } from 'react';
+import {
+  extractNormalizedEndpointHost,
+  isLoopbackEndpointHost,
+  isPrivateLanIpv4EndpointHost,
+  splitEndpointHostPort,
+} from '@zterm/shared';
 import type { Session } from '../types';
 import type {
   FileBrowserCommand,
@@ -14,50 +20,17 @@ import type { FileTransferMessage } from '../file-transfer-message-runtime';
 import { createFileTransferBinaryDownload } from '../file-transfer-binary-download-runtime';
 
 function parseBridgeHost(value: string): string {
-const raw = value.trim();
-const bracketMatch = raw.match(/^\[([^\]]+)\]:\d+$/);
-return (bracketMatch) ? (() => { return bracketMatch[1]!; })() : (raw.includes(']:')) ? (() => { return raw.split(']:').shift()!.replace(/^\[/u, ''); })() : (() => {
-return raw.split(':').shift()!;
-})();
+return extractNormalizedEndpointHost(value, true);
 }
 
 function parseResolvedEndpoint(value: string | undefined): { host: string; port: number } | undefined {
-return (typeof value !== 'string') ? (() => { return undefined; })() : (() => {
-const raw = value.trim();
-return (!raw) ? (() => { return undefined; })() : (() => {
-const bracketMatch = raw.match(/^\[([^\]]+)\]:(\d+)$/u);
-return (bracketMatch) ? (() => {
-    const port = Number(bracketMatch[2]);
-    return Number.isInteger(port) && port > 0
-      ? { host: bracketMatch[1]!, port }
-      : undefined;
-  })() : (() => {
-const separatorIndex = raw.lastIndexOf(':');
-return (separatorIndex <= 0 || raw.indexOf(':') !== separatorIndex) ? (() => { return undefined; })() : (() => {
-const host = raw.slice(0, separatorIndex).trim();
-const port = Number(raw.slice(separatorIndex + 1));
-return (!host || !Number.isInteger(port) || port <= 0 || port > 65535) ? (() => { return undefined; })() : (() => {
-return { host, port };
-})();
-})();
-})();
-})();
-})();
+const split = splitEndpointHostPort(value);
+return (!split.valid || split.port === null) ? undefined : { host: split.host, port: split.port };
 }
 
 function isPrivateLanBridgeHost(value: string): boolean {
 const host = parseBridgeHost(value);
-const parts = host.split('.').map((part) => Number(part));
-return (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) ? (() => {
-    return false;
-  })() : (() => {
-return (
-    parts[0] === 127
-    || parts[0] === 10
-    || parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31
-    || parts[0] === 192 && parts[1] === 168
-  );
-})();
+return isLoopbackEndpointHost(host) || isPrivateLanIpv4EndpointHost(host);
 }
 
 export function createFileBrowserSessionPort(input: {

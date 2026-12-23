@@ -1,5 +1,6 @@
 // @policy-table
 import {
+  isLoopbackEndpointHost,
   resolveHostStreamCapability,
   supportsRemoteWindowHost,
   type Host,
@@ -8,16 +9,13 @@ import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy
 
 export type MacHostRefreshStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
-
 export interface MacLocalHostIdentity {
   readonly daemonHostId?: string;
   readonly deviceId?: string;
 }
 
 export function isLoopbackBridgeHost(host?: string): boolean {
-  const normalized = (host ?? '').trim().toLowerCase();
-  return normalized.length > 0 && LOOPBACK_HOSTS.has(normalized);
+  return isLoopbackEndpointHost(host ?? null);
 }
 
 export function isSelfOrLoopbackHost(

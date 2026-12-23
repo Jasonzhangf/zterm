@@ -2417,6 +2417,16 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
         sealed_ref: "",
     },
     ChipRegistryRow {
+        chip_id: "endpoint_host.split_port",
+        tier: "L2",
+        cold_policy: "EndpointHostColdPolicy",
+        in_port: "endpoint_host_split_port_request",
+        out_port: "endpoint_host_split_port_outcome",
+        effect: "Pure",
+        owner: "rust/crates/zterm-network/src/endpoint_host.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
         chip_id: "recovery.prepare_preflight",
         tier: "L2",
         cold_policy: "RecoveryColdPolicy",

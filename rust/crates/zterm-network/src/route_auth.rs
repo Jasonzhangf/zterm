@@ -259,10 +259,13 @@ struct HostFlags {
 fn classify_host_flags(trimmed: &str, cold: &RouteAuthColdPolicy) -> HostFlags {
     let lower = extract_host_value(trimmed, true, cold);
     let raw = extract_host_value(trimmed, false, cold);
-    let is_tailscale = logic::or3(
-        is_tailscale_cgnat_ipv4(&lower),
-        lower.starts_with("fd7a:115c:a1e0:"),
-        lower.ends_with(".ts.net"),
+    let is_tailscale = logic::or(
+        logic::or3(
+            is_tailscale_cgnat_ipv4(&lower),
+            lower.starts_with("fd7a:115c:a1e0:"),
+            lower.ends_with(".ts.net"),
+        ),
+        lower.ends_with(".tailnet"),
     );
     let is_loopback = logic::and(
         !lower.is_empty(),
@@ -709,6 +712,7 @@ mod tests {
         assert!(!classify_route_auth_host(Some("100.63.255.1".into())).unwrap().is_tailscale);
         assert!(classify_route_auth_host(Some("fd7a:115c:a1e0::9".into())).unwrap().is_tailscale);
         assert!(classify_route_auth_host(Some("studio.tail123.ts.net".into())).unwrap().is_tailscale);
+        assert!(classify_route_auth_host(Some("macstudio.tailnet".into())).unwrap().is_tailscale);
         assert!(classify_route_auth_host(Some("192.168.0.3:8765".into())).unwrap().is_private_lan);
         assert!(classify_route_auth_host(Some("10.0.1.9".into())).unwrap().is_private_lan);
         assert!(classify_route_auth_host(Some("172.31.255.4".into())).unwrap().is_private_lan);

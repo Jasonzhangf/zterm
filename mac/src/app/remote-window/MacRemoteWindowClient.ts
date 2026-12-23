@@ -117,6 +117,8 @@ import {
   type ClientLinkTelemetryState,
   type RemoteWindowResolutionMode,
   workspaceWindowPixelSize,
+  isPrivateLanIpv4EndpointHost,
+  parseEndpointHost,
   type BridgeServerMessage,
   type RemoteWindowBrowserUserAgent,
   type RemoteWindowInputEventPayload,
@@ -151,19 +153,7 @@ interface MacNetworkPolicyProfileRule {
  * (100.64.0.0/10), loopback (127.0.0.0/8), and link-local/public addresses.
  */
 export function isPrivateLanHostIp(rawIp: string | null | undefined): boolean {
-return (!rawIp) ? (() => { return false; })() : (() => {
-const trimmed = rawIp.trim().replace(/^\[|\]$/g, '');
-const parts = trimmed.split('.');
-return (parts.length !== 4) ? (() => { return false; })() : (() => {
-const octets = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number(p) : -1));
-return (octets.some((o) => o < 0 || o > 255)) ? (() => { return false; })() : (() => {
-const [a, b] = octets;
-return (a === 10) ? (() => { return true; })() : (a === 172 && b >= 16 && b <= 31) ? (() => { return true; })() : (a === 192 && b === 168) ? (() => { return true; })() : (() => {
-return false;
-})();
-})();
-})();
-})();
+return isPrivateLanIpv4EndpointHost(rawIp ?? null);
 }
 
 // Local LAN hosts, explicit 4K (2160p), or sharp preset ALWAYS override background weak-net policy clamping.
@@ -792,7 +782,7 @@ return (!endpoint) ? (() => { return null; })() : (() => {
 try {
       return new URL(endpoint.includes('://') ? endpoint : `ws://${endpoint}`).hostname || null;
     } catch {
-      return endpoint.split(':')[0] || null;
+      return parseEndpointHost(endpoint) || null;
     }
 })();
 })();

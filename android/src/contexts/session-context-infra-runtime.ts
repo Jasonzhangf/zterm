@@ -1,5 +1,5 @@
 // @policy-table
-import { buildEmptyScheduleState } from '@zterm/shared';
+import { buildEmptyScheduleState, isLoopbackEndpointHost, isPrivateLanIpv4EndpointHost } from '@zterm/shared';
 import { resolveTerminalRequestWindowLines } from '../lib/mobile-config';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import { buildTraversalPlanCached, resolveTraversalConfigFromHost } from '../lib/traversal/config';
@@ -451,11 +451,8 @@ try {
   };
 const daemonHostId = options.host.daemonHostId?.trim() || options.host.relayHostId?.trim() || '';
 const bridgeHost = options.host.bridgeHost?.trim().toLowerCase() || '';
-const hasDirectLanOrLocalRoute = bridgeHost === 'localhost'
-    || bridgeHost === '127.0.0.1'
-    || bridgeHost.startsWith('10.')
-    || bridgeHost.startsWith('192.168.')
-    || /^172\.(1[6-9]|2\d|3[01])\./.test(bridgeHost);
+const hasDirectLanOrLocalRoute = isLoopbackEndpointHost(bridgeHost)
+    || isPrivateLanIpv4EndpointHost(bridgeHost);
 return (!daemonHostId
     || !options.bridgeSettings.traversalRelay?.accessToken?.trim()
     || !hasRelayRouteEvidence(options.host)

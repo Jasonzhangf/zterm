@@ -3,6 +3,7 @@ import {
   isLoopbackHost,
   isPrivateLanIpv4Host,
   parseEndpointHost,
+  splitEndpointHostPort,
 } from './endpoint-host';
 
 describe('endpoint-host WASM chips', () => {
@@ -22,6 +23,28 @@ describe('endpoint-host WASM chips', () => {
     expect(isPrivateLanIpv4Host('169.254.1.2')).toBe(true);
     expect(isPrivateLanIpv4Host('172.32.0.1')).toBe(false);
     expect(isPrivateLanIpv4Host('203.0.113.5')).toBe(false);
+  });
+
+  it('splits endpoint host and port strictly through the WASM operator', () => {
+    expect(splitEndpointHostPort('192.168.1.2:3333')).toEqual({ valid: true, host: '192.168.1.2', port: 3333 });
+    expect(splitEndpointHostPort('[fd7a:115c:a1e0::42]:8765')).toEqual({
+      valid: true,
+      host: 'fd7a:115c:a1e0::42',
+      port: 8765,
+    });
+    expect(splitEndpointHostPort('macstudio.tailnet.ts.net')).toEqual({
+      valid: true,
+      host: 'macstudio.tailnet.ts.net',
+      port: null,
+    });
+    expect(splitEndpointHostPort('fd7a:115c:a1e0::42')).toEqual({
+      valid: true,
+      host: 'fd7a:115c:a1e0::42',
+      port: null,
+    });
+    expect(splitEndpointHostPort('host:99999').valid).toBe(false);
+    expect(splitEndpointHostPort('host:bad').valid).toBe(false);
+    expect(splitEndpointHostPort('   ').valid).toBe(false);
   });
 
   it('classifies loopback hosts and localhost suffixes', () => {

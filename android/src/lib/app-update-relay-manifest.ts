@@ -1,4 +1,5 @@
 // @policy-table
+import { isTailscaleEndpointHost } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import {
   normalizeAppUpdatePreferences,
@@ -52,23 +53,9 @@ try {
 })();
 }
 
-function isTailscaleHost(hostname: string) {
-const host = hostname.trim().toLowerCase();
-return (host.endsWith('.ts.net') || host.includes('tailnet')) ? (() => {
-    return true;
-  })() : (() => {
-const parts = host.split('.').map((part) => Number.parseInt(part, 10));
-return parts.length === 4
-    && parts.every((part) => Number.isFinite(part) && part >= 0 && part <= 255)
-    && parts[0] === 100
-    && parts[1] >= 64
-    && parts[1] <= 127;
-})();
-}
-
 export function isTailscaleManifestCandidate(candidate: AppUpdateManifestCandidate) {
   try {
-    return isTailscaleHost(new URL(candidate.manifestUrl).hostname);
+    return isTailscaleEndpointHost(new URL(candidate.manifestUrl).hostname);
   } catch {
     return false;
   }
@@ -157,7 +144,7 @@ export function buildAppUpdateManifestCandidates(
         continue __policyT3;
       }
       const liveEndpoint = endpoint!;
-      for (let __policyOnce6 = (liveEndpoint.kind !== 'tailscale' && !isTailscaleHost(liveEndpoint.host!)) ? 1 : 0; __policyOnce6-- > 0;) {
+      for (let __policyOnce6 = (liveEndpoint.kind !== 'tailscale' && !isTailscaleEndpointHost(liveEndpoint.host!)) ? 1 : 0; __policyOnce6-- > 0;) {
         continue __policyT3;
       }
       addManifestCandidate(candidates, seenUrls, {
