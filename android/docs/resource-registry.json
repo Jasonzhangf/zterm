@@ -4390,8 +4390,6 @@
       "indirect_relations": [],
       "via_resources": [],
       "forbidden_direct_relations": [
-        "resource.client_domain_tui",
-        "resource.client_domain_stream",
         "resource.mirror_store",
         "resource.terminal_channel",
         "resource.client_sparse_buffer"
@@ -4404,72 +4402,6 @@
       "canonical_docs": [
         "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
-        "docs/modules/project-modules.md"
-      ]
-    },
-    {
-      "resource_id": "resource.client_domain_tui",
-      "status": "active",
-      "resource_type": "client_domain_module",
-      "identity": "tui ShellModuleConfig + TuiContractOperator",
-      "owner_feature": "client.domain_tui",
-      "truth_store": "src/modules/tui/",
-      "allowed_operations": [
-        "project_tui_stage",
-        "handle_tui_intent",
-        "declare_corner_slots"
-      ],
-      "direct_relations": [
-        "resource.client_shell_skeleton"
-      ],
-      "indirect_relations": [],
-      "via_resources": [],
-      "forbidden_direct_relations": [
-        "resource.client_domain_stream",
-        "resource.client_domain_monitor",
-        "resource.client_monitor_probe",
-        "resource.daemon_process"
-      ],
-      "required_gates": [
-        "src/lib/domain-zero-coupling-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/resource-registry-truth.test.ts"
-      ],
-      "canonical_docs": [
-        "docs/design/2026-11-29-v1-modular-refactor-design.md",
-        "docs/modules/project-modules.md"
-      ]
-    },
-    {
-      "resource_id": "resource.client_domain_stream",
-      "status": "active",
-      "resource_type": "client_domain_module",
-      "identity": "stream ShellModuleConfig + StreamContractOperator",
-      "owner_feature": "client.domain_stream",
-      "truth_store": "src/modules/stream/",
-      "allowed_operations": [
-        "project_stream_stage",
-        "handle_stream_intent",
-        "declare_corner_slots"
-      ],
-      "direct_relations": [
-        "resource.client_shell_skeleton"
-      ],
-      "indirect_relations": [],
-      "via_resources": [],
-      "forbidden_direct_relations": [
-        "resource.client_domain_tui",
-        "resource.client_domain_monitor",
-        "resource.client_monitor_probe",
-        "resource.daemon_process"
-      ],
-      "required_gates": [
-        "src/lib/domain-zero-coupling-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts",
-        "src/lib/resource-registry-truth.test.ts"
-      ],
-      "canonical_docs": [
-        "docs/design/2026-11-29-v1-modular-refactor-design.md",
         "docs/modules/project-modules.md"
       ]
     },
@@ -4492,8 +4424,6 @@
       "indirect_relations": [],
       "via_resources": [],
       "forbidden_direct_relations": [
-        "resource.client_domain_tui",
-        "resource.client_domain_stream",
         "resource.terminal_channel",
         "resource.client_sparse_buffer"
       ],
@@ -4897,36 +4827,6 @@
       "from": "resource.daemon_connection_gateway",
       "to": "resource.ui_projection",
       "reason": "Daemon gateway cannot own client UI projection truth."
-    },
-    {
-      "from": "resource.client_domain_tui",
-      "to": "resource.client_domain_stream",
-      "reason": "Top-level domain modules (tui, stream, monitor) must remain strictly zero-coupled."
-    },
-    {
-      "from": "resource.client_domain_tui",
-      "to": "resource.client_domain_monitor",
-      "reason": "Top-level domain modules (tui, stream, monitor) must remain strictly zero-coupled."
-    },
-    {
-      "from": "resource.client_domain_stream",
-      "to": "resource.client_domain_tui",
-      "reason": "Top-level domain modules (tui, stream, monitor) must remain strictly zero-coupled."
-    },
-    {
-      "from": "resource.client_domain_stream",
-      "to": "resource.client_domain_monitor",
-      "reason": "Top-level domain modules (tui, stream, monitor) must remain strictly zero-coupled."
-    },
-    {
-      "from": "resource.client_domain_monitor",
-      "to": "resource.client_domain_tui",
-      "reason": "Top-level domain modules (tui, stream, monitor) must remain strictly zero-coupled."
-    },
-    {
-      "from": "resource.client_domain_monitor",
-      "to": "resource.client_domain_stream",
-      "reason": "Top-level domain modules (tui, stream, monitor) must remain strictly zero-coupled."
     }
   ],
   "direct_relations": [
@@ -4997,14 +4897,6 @@
     {
       "from": "resource.android_connection_service",
       "to": "resource.relay_peer_lease"
-    },
-    {
-      "from": "resource.client_domain_tui",
-      "to": "resource.client_shell_skeleton"
-    },
-    {
-      "from": "resource.client_domain_stream",
-      "to": "resource.client_shell_skeleton"
     },
     {
       "from": "resource.client_domain_monitor",

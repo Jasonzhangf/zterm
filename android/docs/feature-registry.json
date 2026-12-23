@@ -246,9 +246,6 @@
         "docs/wiki/mainline-call-map.json",
         "docs/architecture.md",
         "packages/shared/src/connection/protocol.ts",
-        "src/LiveStreamRuntimeAdapter.tsx",
-        "src/modules/stream/manifest.ts",
-        "src/modules/stream/MockStreamViews.tsx",
         "src/App.tsx",
         "src/App.dynamic-refresh.test.tsx",
         "src/App.relay-stream-lifecycle.test.tsx",
@@ -3310,65 +3307,11 @@
         "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
       ],
       "forbidden_paths": [
-        "src/modules/tui/",
-        "src/modules/stream/",
         "src/modules/monitor/",
         "native/android/"
       ],
       "required_gates": [
         "src/lib/shell-skeleton/shell-skeleton.test.ts",
-        "src/lib/domain-zero-coupling-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts"
-      ],
-      "truth_sources": [
-        "docs/design/2026-11-29-v1-modular-refactor-design.md",
-        "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
-      ]
-    },
-    {
-      "feature_id": "client.domain_tui",
-      "owners": [
-        "src/modules/tui/manifest.ts",
-        "src/modules/tui/index.ts"
-      ],
-      "allowed_paths": [
-        "src/modules/tui/manifest.ts",
-        "src/modules/tui/index.ts",
-        "src/lib/domain-zero-coupling-truth.test.ts",
-        "docs/design/2026-11-29-v1-modular-refactor-design.md"
-      ],
-      "forbidden_paths": [
-        "src/modules/stream/",
-        "src/modules/monitor/",
-        "src/lib/monitor-probe/"
-      ],
-      "required_gates": [
-        "src/lib/domain-zero-coupling-truth.test.ts",
-        "src/lib/module-import-graph-truth.test.ts"
-      ],
-      "truth_sources": [
-        "docs/design/2026-11-29-v1-modular-refactor-design.md",
-        "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
-      ]
-    },
-    {
-      "feature_id": "client.domain_stream",
-      "owners": [
-        "src/modules/stream/manifest.ts",
-        "src/modules/stream/index.ts"
-      ],
-      "allowed_paths": [
-        "src/modules/stream/manifest.ts",
-        "src/modules/stream/index.ts",
-        "src/lib/domain-zero-coupling-truth.test.ts",
-        "docs/design/2026-11-29-v1-modular-refactor-design.md"
-      ],
-      "forbidden_paths": [
-        "src/modules/tui/",
-        "src/modules/monitor/",
-        "src/lib/monitor-probe/"
-      ],
-      "required_gates": [
         "src/lib/domain-zero-coupling-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts"
       ],
@@ -3396,10 +3339,7 @@
         "src/lib/domain-zero-coupling-truth.test.ts",
         "docs/design/2026-11-29-v1-modular-refactor-design.md"
       ],
-      "forbidden_paths": [
-        "src/modules/tui/",
-        "src/modules/stream/"
-      ],
+      "forbidden_paths": [],
       "required_gates": [
         "src/lib/monitor-probe/monitor-probe.test.ts",
         "src/lib/domain-zero-coupling-truth.test.ts",

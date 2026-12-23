@@ -1,7 +1,6 @@
 // @policy-table
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, ReactElement, ReactNode } from 'react';
-import { TerminalTabWizard, type TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
+import type { CSSProperties } from 'react';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import {
   ALL_CORNER_SLOTS,
@@ -17,7 +16,6 @@ import {
   type ShellGridLayoutId,
   type ShellViewportProfile,
 } from './viewport-profile';
-import { ShellConfigSheet, type LiveTerminalConfigBinding } from './ShellConfigSheet';
 import type { WorkspaceOperator } from './workspace-operator';
 import './unified-four-corner-shell.css';
 
@@ -28,29 +26,6 @@ export interface UnifiedFourCornerShellProps {
   readonly workspaceOperator: WorkspaceOperator;
   readonly overlayOperator: ShellOverlayOperator;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
-  readonly onExitModularShell?: () => void;
-  readonly renderConnectionSection?: () => ReactElement;
-  readonly openConfigRequest?: number;
-  readonly liveTerminalConfig?: LiveTerminalConfigBinding;
-  readonly workspaceProfile?: {
-    save(layout: ShellGridLayoutId): void;
-    restore(): ShellGridLayoutId | undefined;
-  };
-  readonly newTerminalTab?: TerminalTabWizardEntry;
-  readonly onOpenFileHub?: () => void;
-  readonly onOpenClipboardHub?: () => void;
-  readonly topChrome?: ReactNode;
-  readonly stageOverride?: ShellStageOverride;
-}
-
-export interface ShellStageOverride {
-  readonly focusedWindowId: string;
-  readonly focusedModuleId: DomainModuleId;
-  readonly layout: string;
-  readonly content: ReactNode;
-  readonly onFocusWindow?: (windowId: string) => void;
-  readonly onSwitchModule?: (moduleId: DomainModuleId) => void;
-  readonly onSelectLayout?: (layout: ShellGridLayoutId) => void;
 }
 
 export interface PaneStageRendererProps {
@@ -150,27 +125,11 @@ export function UnifiedFourCornerShell({
   workspaceOperator,
   overlayOperator,
   viewportOverride,
-  onExitModularShell,
-  renderConnectionSection,
-  openConfigRequest,
-  liveTerminalConfig,
-  workspaceProfile,
-  newTerminalTab,
-  onOpenFileHub,
-  onOpenClipboardHub,
-  topChrome,
-  stageOverride,
 }: UnifiedFourCornerShellProps) {
   const [viewportSize, setViewportSize] = useState<{ widthPx: number; heightPx: number }>(
     () => viewportOverride ?? readWindowViewport(),
   );
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
-  const [configOpen, setConfigOpen] = useState(false);
-  useEffect(() => {
-    setConfigOpen((prev) => prev || Boolean(openConfigRequest && openConfigRequest > 0));
-  }, [openConfigRequest]);
-  const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
-  const [newTabOpen, setNewTabOpen] = useState(false);
 
   useEffect(() => {
 return (viewportOverride) ? (() => {
@@ -192,10 +151,6 @@ return () => window.removeEventListener('resize', handleResize);
     overlayOperator.subscribe,
     overlayOperator.getSnapshot,
   );
-
-  useEffect(() => {
-    ((overlay.activeCorner !== 'tl') ? (() => { setNewTabOpen(false); })() : undefined);
-  }, [overlay.activeCorner]);
 
   const viewportProfile = useMemo(
     () =>
@@ -220,22 +175,15 @@ return () => window.removeEventListener('resize', handleResize);
   useEffect(() => {
 return (typeof window === 'undefined') ? (() => { return; })() : (() => {
 const onKeyDown = (event: KeyboardEvent) => {
-      for (let __policyOnce1 = (event.key === 'Escape') ? 1 : 0; __policyOnce1-- > 0;) {
-        for (let __policyOnce2 = (configOpen) ? 1 : 0; __policyOnce2-- > 0;) {
-          event.preventDefault();
-          setConfigOpen(false);
-          return;
-        }
-        ((overlayOperator.getSnapshot().activeCorner !== null) ? (() => {
-          event.preventDefault();
-          overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
-        })() : undefined);
+      for (let __policyOnce1 = (event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null) ? 1 : 0; __policyOnce1-- > 0;) {
+        event.preventDefault();
+        overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
       }
     };
 window.addEventListener('keydown', onKeyDown);
 return () => window.removeEventListener('keydown', onKeyDown);
 })();
-}, [configOpen, overlayOperator, workspaceOperator]);
+}, [overlayOperator, workspaceOperator]);
 
   const moduleMap = useMemo(() => {
     const map = new Map<DomainModuleId, AnyShellModuleConfig>();
@@ -248,10 +196,9 @@ return () => window.removeEventListener('keydown', onKeyDown);
     return map;
   }, [modules]);
 
-  const focusedWindow = stageOverride
-    ? { windowId: stageOverride.focusedWindowId, moduleId: stageOverride.focusedModuleId }
-    : workspace.visibleWindows.find((w) => w.windowId === workspace.focusedWindowId)
-      ?? workspace.visibleWindows[0];
+  const focusedWindow =
+    workspace.visibleWindows.find((w) => w.windowId === workspace.focusedWindowId)
+    ?? workspace.visibleWindows[0];
 
   const focusedConfig = moduleMap.get(focusedWindow.moduleId) ?? modules[0];
   const focusedOperator = operatorRegistry.hasOperator(focusedConfig.moduleId)
@@ -265,28 +212,28 @@ return () => window.removeEventListener('keydown', onKeyDown);
 
   const handleFocusWindow = useCallback(
     (windowId: string) => {
-      (stageOverride?.onFocusWindow ?? ((targetId: string) => workspaceOperator.focusWindow(targetId)))(windowId);
+      workspaceOperator.focusWindow(windowId);
     },
-    [workspaceOperator, stageOverride],
+    [workspaceOperator],
   );
 
   const handleSwitchModule = useCallback(
     (moduleId: DomainModuleId) => {
-      (stageOverride?.onSwitchModule ?? ((targetId: DomainModuleId) => workspaceOperator.switchFocusedModule(targetId)))(moduleId);
+      workspaceOperator.switchFocusedModule(moduleId);
       ((moduleId === 'monitor') ? (() => {
         setMonitorAlertCount(0);
       })() : undefined);
       overlayOperator.dismiss('module-switch', focusedWindow.windowId);
     },
-    [workspaceOperator, overlayOperator, focusedWindow.windowId, stageOverride],
+    [workspaceOperator, overlayOperator, focusedWindow.windowId],
   );
 
   const handleSelectLayout = useCallback(
     (layout: ShellGridLayoutId) => {
-      (stageOverride?.onSelectLayout ?? ((targetLayout: ShellGridLayoutId) => workspaceOperator.setGridLayout(targetLayout, viewportProfile)))(layout);
+      workspaceOperator.setGridLayout(layout, viewportProfile);
       overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
     },
-    [workspaceOperator, overlayOperator, viewportProfile, focusedWindow.windowId, stageOverride],
+    [workspaceOperator, overlayOperator, viewportProfile, focusedWindow.windowId],
   );
 
   const dispatchFocusedIntent = useCallback(
@@ -306,13 +253,12 @@ return () => window.removeEventListener('keydown', onKeyDown);
     [overlayOperator, focusedWindow.windowId],
   );
 
-  const topChromeOffsetPx = topChrome ? 44 : 0;
   const getCornerTriggerStyle = (slot: CornerSlotId): CSSProperties => {
     const isTop = slot === 'tl' || slot === 'tr';
     return {
       ...cornerPosition(
         slot,
-        (isTop ? viewportProfile.topTriggerOffsetPx : viewportProfile.bottomTriggerLiftPx) + (isTop ? topChromeOffsetPx : 0),
+        isTop ? viewportProfile.topTriggerOffsetPx : viewportProfile.bottomTriggerLiftPx,
         viewportProfile.corners[slot].anchorOffsetHorizontalPx,
       ),
       height: `${viewportProfile.triggerPillHeightPx}px`,
@@ -322,35 +268,15 @@ return () => window.removeEventListener('keydown', onKeyDown);
 
   const getOverlaySurfaceStyle = (slot: CornerSlotId): CSSProperties => {
     const geom = viewportProfile.corners[slot];
-    const isWideQuickBar = slot === 'bl' && focusedConfig.moduleId === 'tui';
-    const isTop = slot === 'tl' || slot === 'tr';
     return {
-      ...cornerPosition(slot, geom.anchorOffsetVerticalPx + (isTop ? topChromeOffsetPx : 0), geom.anchorOffsetHorizontalPx),
-      width: isWideQuickBar
-        ? 'min(760px, calc(100vw - 24px))'
-        : `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
+      ...cornerPosition(slot, geom.anchorOffsetVerticalPx, geom.anchorOffsetHorizontalPx),
+      width: `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
       maxHeight: `${geom.maxHeightDvh}dvh`,
     };
   };
 
   const activeSlot = overlay.activeCorner;
   const FocusedCornerPanel = focusedConfig.CornerPanelComponent;
-  const handleWorkspaceProfile = (action: 'save' | 'restore') => {
-return (!workspaceProfile) ? (() => { return; })() : (() => {
-try {
-      ((action === 'save') ? (() => {
-        workspaceProfile.save(workspace.requestedGridLayout);
-        setWorkspaceProfileStatus('工作台已保存。');
-      })() : (() => {
-        const layout = workspaceProfile.restore();
-        ((layout) ? (() => { workspaceOperator.setGridLayout(layout, viewportProfile); })() : undefined);
-        setWorkspaceProfileStatus('工作台已恢复。');
-      })());
-    } catch (error) {
-      setWorkspaceProfileStatus(error instanceof Error ? error.message : '工作台操作失败。');
-    }
-})();
-};
 
   return (
     <div
@@ -358,15 +284,13 @@ try {
       data-testid="unified-four-corner-shell"
       data-theme={workspace.themeMode}
       data-viewport-mode={viewportProfile.mode}
-      data-has-top-chrome={topChrome ? 'true' : 'false'}
     >
-      {topChrome ? <div className="zshell-top-chrome" data-testid="shell-top-chrome">{topChrome}</div> : null}
       <main
         className="zshell-stage-grid"
         data-testid="shell-center-stage"
-        data-layout={stageOverride ? stageOverride.layout : workspace.gridLayout}
+        data-layout={workspace.gridLayout}
       >
-        {stageOverride ? stageOverride.content : workspace.visibleWindows.map((win) => {
+        {workspace.visibleWindows.map((win) => {
 const modCfg = moduleMap.get(win.moduleId);
 const op =
             modCfg && operatorRegistry.hasOperator(modCfg.moduleId)
@@ -440,65 +364,47 @@ return (
             style={getOverlaySurfaceStyle(activeSlot)}
             onClick={(event) => event.stopPropagation()}
           >
-            {activeSlot === 'tl' && newTabOpen && newTerminalTab ? (
-              <TerminalTabWizard
-                {...newTerminalTab}
-                locale="zh"
-                buttonClassName="zshell-btn"
-                onClose={(outcome) => {
-                  setNewTabOpen(false);
-                  ((outcome === 'opened') ? (() => { overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId); })() : undefined);
-                }}
-              />
-            ) : activeSlot === 'tl' ? (
+            {activeSlot === 'tl' ? (
               <>
                 <div className="zshell-overlay-header">
                   <div>
-                    <div className="zshell-overlay-title">工作台与模块切换</div>
+                    <div className="zshell-overlay-title">监控视图控制</div>
                     <div className="zshell-overlay-sub">
                       {viewportProfile.mode} · 焦点窗口 {focusedWindow.windowId}
                     </div>
                   </div>
                 </div>
 
-                {newTerminalTab && focusedConfig.moduleId === 'tui' && (
-                  <button
-                    type="button"
-                    className="zshell-btn zshell-btn-block"
-                    onClick={() => setNewTabOpen(true)}
-                  >
-                    新建 Tab
-                  </button>
-                )}
-
-                <div>
-                  <div className="zshell-section-label">平级入口模块（零耦合）</div>
-                  <div className="zshell-chip-grid">
-                    {modules.map((mod) => (
-                      <button
-                        key={mod.moduleId}
-                        type="button"
-                        className="zshell-btn"
-                        data-testid={"switch-module-" + mod.moduleId}
-                        data-active={focusedConfig.moduleId === mod.moduleId ? 'true' : 'false'}
-                        onClick={() => handleSwitchModule(mod.moduleId)}
-                      >
-                        {mod.displayName}
-                      </button>
-                    ))}
+                {modules.length > 1 ? (
+                  <div>
+                    <div className="zshell-section-label">平级模块</div>
+                    <div className="zshell-chip-grid">
+                      {modules.map((mod) => (
+                        <button
+                          key={mod.moduleId}
+                          type="button"
+                          className="zshell-btn"
+                          data-testid={'switch-module-' + mod.moduleId}
+                          data-active={focusedConfig.moduleId === mod.moduleId ? 'true' : 'false'}
+                          onClick={() => handleSwitchModule(mod.moduleId)}
+                        >
+                          {mod.displayName}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : null}
 
                 {viewportProfile.allowedGridLayouts.length > 1 ? (
                   <div>
-                    <div className="zshell-section-label">平板多窗编排</div>
+                    <div className="zshell-section-label">分屏布局</div>
                     <div className="zshell-chip-grid">
                       {viewportProfile.allowedGridLayouts.map((layoutId) => (
                         <button
                           key={layoutId}
                           type="button"
                           className="zshell-btn"
-                          data-testid={"switch-layout-" + layoutId}
+                          data-testid={'switch-layout-' + layoutId}
                           data-active={workspace.gridLayout === layoutId ? 'true' : 'false'}
                           onClick={() => handleSelectLayout(layoutId)}
                         >
@@ -532,78 +438,6 @@ return (
                     </button>
                   </div>
                 </div>
-
-                {workspaceProfile && focusedConfig.moduleId === 'tui' ? (
-                  <div>
-                    <div className="zshell-chip-grid">
-                      <button type="button" className="zshell-btn" onClick={() => handleWorkspaceProfile('save')}>
-                        保存工作台
-                      </button>
-                      <button type="button" className="zshell-btn" onClick={() => handleWorkspaceProfile('restore')}>
-                        恢复工作台
-                      </button>
-                    </div>
-                    {workspaceProfileStatus && <p role="status">{workspaceProfileStatus}</p>}
-                  </div>
-                ) : null}
-
-                <div className="zshell-divider" />
-                {onOpenFileHub ? (
-                  <div>
-                    <div className="zshell-section-label">跨设备协同</div>
-                    <div className="zshell-chip-grid">
-                      <button
-                        type="button"
-                        className="zshell-btn"
-                        data-testid="workspace-open-file-hub"
-                        onClick={() => {
-                          onOpenFileHub();
-                          overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
-                        }}
-                      >
-                        文件中转站
-                      </button>
-                      {onOpenClipboardHub ? (
-                        <button
-                          type="button"
-                          className="zshell-btn"
-                          data-testid="workspace-open-clipboard-hub"
-                          onClick={() => {
-                            onOpenClipboardHub();
-                            overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
-                          }}
-                        >
-                          剪贴板
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : null}
-
-                <button
-                  type="button"
-                  className="zshell-btn zshell-btn-block"
-                  data-testid="open-config-sheet-btn"
-                  onClick={() => {
-                    overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
-                    setConfigOpen(true);
-                  }}
-                >
-                  <span>配置菜单</span>
-                  <span className="zshell-overlay-sub">连接 · 终端 · 串流 · 监控</span>
-                </button>
-
-                {onExitModularShell ? (
-                  <button
-                    type="button"
-                    className="zshell-btn zshell-btn-block"
-                    data-testid="exit-modular-shell-btn"
-                    onClick={onExitModularShell}
-                  >
-                    <span>返回旧版 v1 界面</span>
-                    <span className="zshell-overlay-sub">对比切换</span>
-                  </button>
-                ) : null}
               </>
             ) : (
               <FocusedCornerPanel
@@ -616,25 +450,6 @@ return (
               />
             )}
           </aside>
-        </>
-      ) : null}
-
-      {configOpen ? (
-        <>
-          <div
-            className="zshell-overlay-backdrop"
-            data-testid="shell-config-backdrop"
-            onClick={() => setConfigOpen(false)}
-          />
-          <ShellConfigSheet
-            viewportProfile={viewportProfile}
-            themeMode={workspace.themeMode}
-            onThemeChange={(mode) => workspaceOperator.setThemeMode(mode)}
-            onClose={() => setConfigOpen(false)}
-            onExitModularShell={onExitModularShell}
-            renderConnectionSection={renderConnectionSection}
-            liveTerminalConfig={liveTerminalConfig}
-          />
         </>
       ) : null}
     </div>
