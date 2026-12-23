@@ -97,6 +97,26 @@ pub(crate) fn parse_ipv4_octets(host: &str) -> Option<[u8; 4]> {
     parse_gate::parse_ipv4_octets(host)
 }
 
+pub(crate) fn is_rfc1918_octets(octets: [u8; 4]) -> bool {
+    let [a, b, _, _] = octets;
+    logic::or3(
+        a == 10,
+        logic::and(a == 172, logic::and(b >= 16, b <= 31)),
+        logic::and(a == 192, b == 168),
+    )
+}
+
+pub(crate) fn parse_rfc1918_ipv4(host: &str) -> Option<[u8; 4]> {
+    let octets = parse_ipv4_octets(host)?;
+    is_rfc1918_octets(octets).then_some(octets)
+}
+
+pub(crate) fn is_tailscale_cgnat_ipv4(host: &str) -> bool {
+    parse_ipv4_octets(host).map_or(false, |[a, b, _, _]| {
+        logic::and(a == 100, logic::and(b >= 64, b <= 127))
+    })
+}
+
 pub(crate) fn extract_url_host(value: &str) -> Option<String> {
     parse_gate::extract_url_host(value)
 }
@@ -115,15 +135,12 @@ pub(crate) fn parse_endpoint_host_value(endpoint: Option<&str>) -> String {
 pub(crate) fn is_private_lan_ipv4_value(host: Option<&str>) -> bool {
     let value = host.unwrap_or("").trim().to_lowercase();
     let octets = parse_ipv4_octets(&value);
-    octets.map_or(false, |[a, b, _, _]| {
+    octets.map_or(false, |value_octets| {
+        let [a, b, _, _] = value_octets;
         logic::or3(
-            logic::or(a == 10, a == 127),
+            is_rfc1918_octets(value_octets),
+            a == 127,
             logic::and(a == 169, b == 254),
-            logic::or3(
-                logic::and(a == 172, logic::and(b >= 16, b <= 31)),
-                logic::and(a == 192, b == 168),
-                false,
-            ),
         )
     })
 }
@@ -364,5 +381,10 @@ mod tests {
         assert!(is_loopback_host(Some("[::1]:8765")).unwrap().is_loopback);
         assert!(!is_loopback_host(Some("127.999.1.1")).unwrap().is_loopback);
         assert!(!is_loopback_host(Some("example.com")).unwrap().is_loopback);
+        assert!(!is_private_lan_ipv4_host(Some("192.168.bad")).unwrap().is_private_lan);
+        assert!(!is_private_lan_ipv4_host(Some("10.bad")).unwrap().is_private_lan);
+        assert!(!is_tailscale_cgnat_ipv4("100.64.bad"));
+        assert!(is_tailscale_cgnat_ipv4("100.64.1.2"));
+        assert!(!is_tailscale_cgnat_ipv4("100.128.1.2"));
     }
 }

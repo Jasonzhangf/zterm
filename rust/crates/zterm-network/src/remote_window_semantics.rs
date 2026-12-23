@@ -9,6 +9,10 @@
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
+use crate::endpoint_host::{
+    is_tailscale_cgnat_ipv4 as endpoint_is_tailscale_cgnat_ipv4, parse_ipv4_octets,
+    parse_rfc1918_ipv4,
+};
 use pipeline_runtime::operators::{arith, cmp, logic, lut};
 use pipeline_runtime::operators::mux;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
@@ -1132,35 +1136,26 @@ fn playout_delay(cold: &RemoteWindowSemanticsColdPolicy, request: &PlayoutDelayR
 }
 
 fn parse_ipv4(ip: &str) -> Option<[u8; 4]> {
-    pipeline_runtime::operators::parse_gate::parse_ipv4_octets(ip)
+    parse_ipv4_octets(ip)
 }
 
 fn is_private_lan_ipv4(ip: &str) -> bool {
-    let octets = parse_ipv4(ip);
-    let starts_private = logic::or(ip.starts_with("192.168."), ip.starts_with("10."));
-    let rfc1918_172 = ip.starts_with("172.")
-        && octets
-            .map(|value| (16..=31).contains(&value[1]))
-            .unwrap_or(false);
-    logic::or(starts_private, rfc1918_172)
+    parse_rfc1918_ipv4(ip).is_some()
 }
 
 fn is_tailscale_cgnat_ipv4(ip: &str) -> bool {
-    ip.starts_with("100.")
-        && parse_ipv4(ip)
-            .map(|octets| (64..=127).contains(&octets[1]))
-            .unwrap_or(false)
+    endpoint_is_tailscale_cgnat_ipv4(ip)
 }
 
 fn same_ipv4_prefix24(a: &str, b: &str) -> bool {
-    let pa: Vec<&str> = a.split('.').collect();
-    let pb: Vec<&str> = b.split('.').collect();
-    mux::mux2_lazy(logic::and(pa.len() == 4, pb.len() == 4), (), |_| {
-        logic::and(
-            logic::and(pa[0] == pb[0], pa[1] == pb[1]),
-            pa[2] == pb[2],
-        )
-    }, |_| false)
+    mux::mux_opt_lazy(parse_ipv4(a), |pa| {
+        mux::mux_opt_lazy(parse_ipv4(b), |pb| {
+            logic::and(
+                logic::and(pa[0] == pb[0], pa[1] == pb[1]),
+                pa[2] == pb[2],
+            )
+        }, || false)
+    }, || false)
 }
 
 fn ice_condition_matches(

@@ -12,6 +12,7 @@ use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_rfc1918_ipv4};
 use crate::policy_table;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -205,15 +206,7 @@ fn decide_shared_workspace(_: &MacColdPolicy, f: Value) -> Result<Value, String>
 }
 
 // --- remote window client ---
-fn second_octet_in(ip: &str, first: &str, lo: u32, hi: u32) -> bool {
-    let mut it = ip.split('.');
-    let a = it.next().unwrap_or("");
-    let b = it.next().and_then(|s| s.parse::<u32>().ok());
-    let has_third = it.next().is_some();
-    a == first && has_third && b.map_or(false, |n| (lo..=hi).contains(&n))
-}
-fn is_tailscale_ipv4(ip: &str) -> bool { second_octet_in(ip, "100", 64, 127) }
-fn is_private_172(ip: &str) -> bool { second_octet_in(ip, "172", 16, 31) }
+fn is_tailscale_ipv4(ip: &str) -> bool { is_tailscale_cgnat_ipv4(ip) }
 
 fn classify_ice_candidate(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, String> {
     let i = r.input;
@@ -257,7 +250,7 @@ fn classify_ice_path(_: &MacColdPolicy, r: MacValueRequest) -> Result<Value, Str
     let class = (!has_ip).then_some("public-ipv4")
         .or((ip.starts_with("fd7a:115c:a1e0:") || ip.starts_with("fd7a:")).then_some("tailscale-ipv6"))
         .or(is_tailscale_ipv4(&ip).then_some("tailscale-ipv4"))
-        .or((ip.starts_with("192.168.") || ip.starts_with("10.") || is_private_172(&ip)).then_some("private-lan"))
+        .or(parse_rfc1918_ipv4(&ip).is_some().then_some("private-lan"))
         .or(ip.contains(':').then_some("generic-ipv6"))
         .unwrap_or("public-ipv4");
     let fallback = ctype.filter(|s| nonempty(s));
@@ -1722,4 +1715,52 @@ pub fn mac_app_stream_mode_enabled_ops_chips() -> impl CompositeChip<MacColdPoli
         Chip::new("mac_app_stream_mode_ops.classify", "mac_app_stream_mode_ops_request", "mac_app_stream_mode_ops_classified", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| Ok(r)),
         Chip::new("mac_app_stream_mode_ops.decide", "mac_app_stream_mode_ops_classified", "mac_app_stream_mode_ops", Effect::Pure, |_: &MacColdPolicy, r: MacValueRequest| mac_app_mode_enabled_ops(&r)),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::endpoint_host::parse_rfc1918_ipv4;
+
+    #[test]
+    fn ice_ipv4_classifiers_reject_incomplete_addresses() {
+        assert!(is_tailscale_ipv4("100.64.1.2"));
+        assert!(!is_tailscale_ipv4("100.64.bad"));
+        assert!(!is_tailscale_ipv4("100.64.1"));
+        assert!(parse_rfc1918_ipv4("192.168.1.2").is_some());
+        assert!(parse_rfc1918_ipv4("172.16.0.1").is_some());
+        assert!(parse_rfc1918_ipv4("10.0.0.1").is_some());
+        assert!(parse_rfc1918_ipv4("192.168.bad").is_none());
+        assert!(parse_rfc1918_ipv4("172.16.bad").is_none());
+        assert!(parse_rfc1918_ipv4("10.bad").is_none());
+    }
+
+    #[test]
+    fn ice_path_label_classifies_only_complete_ipv4() {
+        let table = json!([
+            { "isRelayCandidate": false, "hasIpAddress": true, "ipClass": "tailscale-ipv4", "useFallbackCandidateType": false, "staticLabel": "tailscale" },
+            { "isRelayCandidate": false, "hasIpAddress": true, "ipClass": "private-lan", "useFallbackCandidateType": false, "staticLabel": "lan" },
+            { "isRelayCandidate": false, "hasIpAddress": true, "ipClass": "public-ipv4", "useFallbackCandidateType": false, "staticLabel": "public" }
+        ]);
+        let label = |remote_ip: &str| {
+            mac_mac_remote_window_ice_path_label_chips()
+                .run(
+                    &DEFAULT_MAC_COLD_POLICY,
+                    MacValueRequest {
+                        table: table.clone(),
+                        input: json!({
+                            "candidateType": "host",
+                            "remoteCandidateType": "host",
+                            "remoteIp": remote_ip,
+                            "localIp": ""
+                        }),
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(label("100.64.1.2"), json!("tailscale"));
+        assert_eq!(label("192.168.1.2"), json!("lan"));
+        assert_eq!(label("100.64.bad"), json!("public"));
+        assert_eq!(label("192.168.bad"), json!("public"));
+    }
 }

@@ -105,7 +105,7 @@ export const CLI_HUB_COMMAND_DISPATCH_CHIPS: WasmCliHubChip<
 export type CliHubTtlMode = 'default' | 'unlimited' | 'duration' | 'invalid';
 
 export interface CliHubTtlPolicyRow {
-  readonly tokenKind: 'empty' | 'unlimited' | 's' | 'm' | 'h' | 'd' | 'invalid';
+  readonly tokenKind: 'empty' | 'unlimited' | 'ms' | 's' | 'm' | 'h' | 'd' | 'invalid';
   readonly mode: CliHubTtlMode;
   readonly multiplierMs: number;
 }
@@ -114,6 +114,7 @@ export interface CliHubTtlPolicyRow {
 export const CLI_HUB_TTL_POLICY_TABLE: readonly CliHubTtlPolicyRow[] = Object.freeze([
   { tokenKind: 'empty', mode: 'default', multiplierMs: DEFAULT_FILE_HUB_TTL_MS },
   { tokenKind: 'unlimited', mode: 'unlimited', multiplierMs: 0 },
+  { tokenKind: 'ms', mode: 'duration', multiplierMs: 1 },
   { tokenKind: 's', mode: 'duration', multiplierMs: 1_000 },
   { tokenKind: 'm', mode: 'duration', multiplierMs: 60_000 },
   { tokenKind: 'h', mode: 'duration', multiplierMs: 3_600_000 },
@@ -123,6 +124,7 @@ export const CLI_HUB_TTL_POLICY_TABLE: readonly CliHubTtlPolicyRow[] = Object.fr
 
 export interface CliHubTtlParseInput {
   readonly raw?: string;
+  readonly defaultUnitMs?: number;
 }
 
 export interface CliHubTtlParseOutput {

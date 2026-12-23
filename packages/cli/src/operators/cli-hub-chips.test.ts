@@ -65,9 +65,21 @@ describe('cli-hub-chips decision tables and circuits', () => {
         ttlMs: undefined,
       });
     }
-    expect(CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, { raw: '15s' })).toEqual({
+    expect(CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, { raw: '600ms' })).toEqual({
+      mode: 'duration',
+      ttlMs: 600,
+    });
+    expect(CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, { raw: '15s', defaultUnitMs: 60_000 })).toEqual({
       mode: 'duration',
       ttlMs: 15_000,
+    });
+    expect(CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, { raw: '30', defaultUnitMs: 60_000 })).toEqual({
+      mode: 'duration',
+      ttlMs: 1_800_000,
+    });
+    expect(CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, { raw: '250', defaultUnitMs: 1 })).toEqual({
+      mode: 'duration',
+      ttlMs: 250,
     });
     expect(CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, { raw: '30m' })).toEqual({
       mode: 'duration',

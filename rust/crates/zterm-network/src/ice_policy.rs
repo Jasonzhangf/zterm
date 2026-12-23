@@ -4,6 +4,7 @@
 //! `active_network_policy().profile.ice`.
 
 use crate::config::{active_network_policy, IcePolicyConfig};
+use crate::endpoint_host::{is_tailscale_cgnat_ipv4, parse_ipv4_octets, parse_rfc1918_ipv4};
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::operators::{cmp, logic, mux};
@@ -11,19 +12,11 @@ use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, Static
 use std::collections::HashSet;
 
 pub fn is_tailscale_cgnat_ip(ip: &str) -> bool {
-    let Ok(addr) = ip.parse::<std::net::Ipv4Addr>() else {
-        return false;
-    };
-    let octets = addr.octets();
-    octets[0] == 100 && (64..=127).contains(&octets[1])
+    is_tailscale_cgnat_ipv4(ip)
 }
 
 pub fn parse_private_lan_ipv4(ip: &str) -> Option<[u8; 4]> {
-    let addr = ip.parse::<std::net::Ipv4Addr>().ok()?;
-    let o = addr.octets();
-    let is_lan =
-        o[0] == 10 || (o[0] == 172 && (16..=31).contains(&o[1])) || (o[0] == 192 && o[1] == 168);
-    is_lan.then_some(o)
+    parse_rfc1918_ipv4(ip)
 }
 
 pub fn extract_host_private_lan_prefix(candidate: &str) -> Option<[u8; 3]> {
@@ -47,7 +40,7 @@ pub fn extract_pair_endpoint_ip(side: &str) -> Option<&str> {
                 clean
                     .rsplit_once(':')
                     .map(|(ip_part, _port)| ip_part)
-                    .filter(|ip_part| ip_part.parse::<std::net::Ipv4Addr>().is_ok())
+                    .filter(|ip_part| parse_ipv4_octets(ip_part).is_some())
             })
         }), |_| None)
         .flatten()
@@ -65,7 +58,10 @@ pub fn is_lan_direct_pair_str(pair_text: &str) -> bool {
     else {
         return false;
     };
-    parse_private_lan_ipv4(lip).is_some() && parse_private_lan_ipv4(rip).is_some()
+    logic::and(
+        parse_private_lan_ipv4(lip).is_some(),
+        parse_private_lan_ipv4(rip).is_some(),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -533,4 +529,27 @@ pub fn is_ipv6_ice_candidate(candidate: &str) -> bool {
     let _proto = parts.next();
     let _priority = parts.next();
     parts.next().is_some_and(|ip| ip.contains(':'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_and_tailscale_ipv4_reject_malformed_inputs() {
+        assert_eq!(parse_private_lan_ipv4("192.168.1.2"), Some([192, 168, 1, 2]));
+        assert_eq!(parse_private_lan_ipv4("172.31.255.4"), Some([172, 31, 255, 4]));
+        assert_eq!(parse_private_lan_ipv4("10.0.1.9"), Some([10, 0, 1, 9]));
+        assert_eq!(parse_private_lan_ipv4("172.32.0.1"), None);
+        assert_eq!(parse_private_lan_ipv4("192.168.bad"), None);
+        assert!(is_tailscale_cgnat_ip("100.64.1.2"));
+        assert!(!is_tailscale_cgnat_ip("100.64.bad"));
+        assert!(!is_tailscale_cgnat_ip("100.128.1.2"));
+        assert!(is_lan_direct_pair_str(
+            "(local) udp host 192.168.99.120:62129 <-> (remote) udp host 192.168.99.214:53624"
+        ));
+        assert!(!is_lan_direct_pair_str(
+            "(local) udp host 192.168.99.120:62129 <-> (remote) udp host 192.168.bad:53624"
+        ));
+    }
 }
