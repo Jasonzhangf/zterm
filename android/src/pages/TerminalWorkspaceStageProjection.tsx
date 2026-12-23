@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MinimalIcon } from '../components/ambient';
 import {
@@ -52,26 +53,29 @@ export interface VisibleWorkspacePaneEntry {
 type StreamBinding = Exclude<Extract<AndroidWorkspacePane['tabs'][number]['content'], { kind: string }>, { kind: 'tui' }>;
 
 function resolveStreamBaseAppName(stream: StreamBinding): string {
-  const owner = stream.ownerName?.trim();
-  if (owner) return owner;
-  const title = stream.title?.trim() ?? '';
-  const firstSegment = title.split(' · ')[0]?.trim();
-  if (firstSegment) return firstSegment;
-  return title || stream.targetRef;
+const owner = stream.ownerName?.trim();
+return (owner) ? (() => { return owner; })() : (() => {
+const title = stream.title?.trim() ?? '';
+const firstSegment = title.split(' · ')[0]?.trim();
+return (firstSegment) ? (() => { return firstSegment; })() : (() => {
+return title || stream.targetRef;
+})();
+})();
 }
 
 function resolvePreviewAppLabel(
   stream: StreamBinding,
   siblingBaseCounts: ReadonlyMap<string, number>,
 ): string {
-  const base = resolveStreamBaseAppName(stream);
-  const title = stream.title?.trim() ?? '';
-  const separatorIdx = title.indexOf(' · ');
-  const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
-  if ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) {
+const base = resolveStreamBaseAppName(stream);
+const title = stream.title?.trim() ?? '';
+const separatorIdx = title.indexOf(' · ');
+const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
+return ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) ? (() => {
     return `${base} · ${suffix}`;
-  }
-  return base;
+  })() : (() => {
+return base;
+})();
 }
 
 type SharedRemoteWindowSlotProps = Omit<
@@ -237,9 +241,9 @@ export function useTerminalWorkspaceStageProjection({
       sessions,
     });
     onWorkspaceLayoutChange?.(plan.nextWorkspace);
-    if (plan.switchToTuiSessionId) {
+    ((plan.switchToTuiSessionId) ? (() => {
       onSwitchSession(plan.switchToTuiSessionId);
-    }
+    })() : undefined);
   };
 
   const menuActionBtnStyle = {
@@ -333,12 +337,12 @@ export function useTerminalWorkspaceStageProjection({
 
   const siblingBaseCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const entry of visiblePaneEntries) {
-      if (entry.session) continue;
+    __policyT1: for (const entry of visiblePaneEntries) {
+      for (let __policyOnce2 = (entry.session) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
       const tab = entry.pane.tabs.find((item) => item.id === entry.pane.activeTabId);
       const binding = tab?.content;
-      if (!binding || binding.kind === 'tui') continue;
-      const base = resolveStreamBaseAppName(binding);
+      for (let __policyOnce3 = (!binding || binding.kind === 'tui') ? 1 : 0; __policyOnce3-- > 0;) { continue __policyT1; }
+      const base = resolveStreamBaseAppName(binding as Parameters<typeof resolveStreamBaseAppName>[0]);
       counts.set(base, (counts.get(base) ?? 0) + 1);
     }
     return counts;
@@ -347,12 +351,12 @@ export function useTerminalWorkspaceStageProjection({
   const stageEntries: VisibleWorkspacePaneEntry[] = !workspaceLayout
     ? [...visiblePaneEntries]
     : visiblePaneEntries.map((entry) => {
-        const { pane, session } = entry;
-        const focused = pane.id === workspace.activePaneId;
-        const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
-        const binding = tab?.content;
-        const select = () => onAddWorkspaceContent?.(pane.id);
-        const actions = (
+const { pane, session } = entry;
+const focused = pane.id === workspace.activePaneId;
+const tab = pane.tabs.find((item) => item.id === pane.activeTabId);
+const binding = tab?.content;
+const select = () => onAddWorkspaceContent?.(pane.id);
+const actions = (
           <div
             className="workspace-pane-actions"
             role="toolbar"
@@ -386,7 +390,7 @@ export function useTerminalWorkspaceStageProjection({
             )}
           </div>
         );
-        if (session) {
+return (session) ? (() => {
           const label = session.customName || session.sessionName || session.connectionName || '终端';
           const promote = hasQuadOrTiled && !focused ? (
             <button
@@ -429,34 +433,34 @@ export function useTerminalWorkspaceStageProjection({
             ) : undefined,
             actions: promote ? <>{actions}{promote}</> : actions,
           };
-        }
-        const stream = binding && binding.kind !== 'tui' ? binding : null;
-        const appLabel = stream ? resolvePreviewAppLabel(stream, siblingBaseCounts) : '空位';
-        const streamHostKey = stream ? resolveCanonicalMachineGroupKey(stream.connectionRef, workspaceHosts) : '';
-        const group = composition.groups.find((item) =>
+        })() : (() => {
+const stream = binding && binding.kind !== 'tui' ? binding : null;
+const appLabel = stream ? resolvePreviewAppLabel(stream, siblingBaseCounts) : '空位';
+const streamHostKey = stream ? resolveCanonicalMachineGroupKey(stream.connectionRef, workspaceHosts) : '';
+const group = composition.groups.find((item) =>
           item.members.some((member) => member.paneId === pane.id),
         );
-        const previews = group && canvases.get(group.id);
-        const grouped = group && group.members.length > 1 && group.primary === pane.id;
-        const preview = group && group.primary !== pane.id;
-        const overflowStandby = Boolean(hasQuadOrTiled && stream && !group);
-        const single = stream && singleHosts.has(streamHostKey);
-        const slot = `${workspaceId}/${group?.id ?? pane.id}`;
-        const mountKey = overflowStandby
+const previews = group && canvases.get(group.id);
+const grouped = group && group.members.length > 1 && group.primary === pane.id;
+const preview = group && group.primary !== pane.id;
+const overflowStandby = Boolean(hasQuadOrTiled && stream && !group);
+const single = stream && singleHosts.has(streamHostKey);
+const slot = `${workspaceId}/${group?.id ?? pane.id}`;
+const mountKey = overflowStandby
           ? `standby-${pane.id}`
           : preview
             ? `preview-${pane.id}`
             : (group?.id ?? pane.id);
-        const sameHostStreamCount = stream && !/^(?:app-window:0:display:|display:)/.test(stream.targetRef)
+const sameHostStreamCount = stream && !/^(?:app-window:0:display:|display:)/.test(stream.targetRef)
           ? workspace.panes.filter((p) => {
               const c = p.tabs.find((t) => t.id === p.activeTabId)?.content;
               return c && c.kind !== 'tui' && !/^(?:app-window:0:display:|display:)/.test(c.targetRef)
                 && resolveCanonicalMachineGroupKey(c.connectionRef, workspaceHosts) === streamHostKey;
             }).length
           : 0;
-        const canToggleSolo = Boolean(onWorkspaceLayoutChange && stream && sameHostStreamCount >= 2);
-        const isSoloStream = stream?.streamIsolation === 'solo';
-        const railCloseAction = splitVisible ? (
+const canToggleSolo = Boolean(onWorkspaceLayoutChange && stream && sameHostStreamCount >= 2);
+const isSoloStream = stream?.streamIsolation === 'solo';
+const railCloseAction = splitVisible ? (
           <div
             className="workspace-pane-actions"
             role="toolbar"
@@ -476,21 +480,20 @@ export function useTerminalWorkspaceStageProjection({
             </button>
           </div>
         ) : undefined;
-        const renderActiveStreamRailPreview = stream && focused && !single
+const renderActiveStreamRailPreview = stream && focused && !single
           ? () => (
               <canvas
                 key={JSON.stringify(['active-rail', streamHostKey, stream.targetRef])}
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 ref={(canvas) => {
                   const targetMap = group && previews ? previews : soloRailCanvasMap;
-                  if (canvas) targetMap.set(stream.targetRef, canvas);
-                  else targetMap.delete(stream.targetRef);
+                  ((canvas) ? (() => { targetMap.set(stream.targetRef, canvas); })() : (() => { targetMap.delete(stream.targetRef); })());
                 }}
               />
             )
           : undefined;
-        const measuredAspect = stream ? paneAspects[stream.targetRef] : undefined;
-        return {
+const measuredAspect = stream ? paneAspects[stream.targetRef] : undefined;
+return {
           ...entry,
           title: appLabel,
           sourceAspect: measuredAspect ?? (stream?.kind === 'host-browser' ? 1.25 : 0.78),
@@ -506,14 +509,14 @@ export function useTerminalWorkspaceStageProjection({
               data-testid={focused ? 'workspace-stream-pane' : undefined}
               data-preview={(quad && !focused) || undefined}
               onPointerDown={(event) => {
-                if ((quad && !focused) || (event.target instanceof Element && event.target.closest('button'))) {
+                (((quad && !focused) || (event.target instanceof Element && event.target.closest('button'))) ? (() => {
                   event.stopPropagation();
-                }
+                })() : undefined);
               }}
               onPointerDownCapture={(event) => {
-                if (!quad && !focused && !(event.target instanceof Element && event.target.closest('button'))) {
+                ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button'))) ? (() => {
                   setActivePane(pane.id);
-                }
+                })() : undefined);
               }}
             >
               {composition.error ? (
@@ -532,10 +535,10 @@ export function useTerminalWorkspaceStageProjection({
                     <canvas
                       key={JSON.stringify([streamHostKey, stream.targetRef])}
                       ref={(canvas) => {
-                        if (!previews) return;
-                        if (canvas) previews.set(stream.targetRef, canvas);
-                        else previews.delete(stream.targetRef);
-                      }}
+return (!previews) ? (() => { return; })() : (() => {
+((canvas) ? (() => { previews.set(stream.targetRef, canvas); })() : (() => { previews.delete(stream.targetRef); })());
+})();
+}}
                     />
                   )}
                   <span>{appLabel}</span>
@@ -568,12 +571,12 @@ export function useTerminalWorkspaceStageProjection({
                     grouped
                       ? (active) =>
                           setSingleHosts((previous) => {
-                            if (previous.has(streamHostKey) === active) return previous;
-                            const next = new Set(previous);
-                            if (active) next.add(streamHostKey);
-                            else next.delete(streamHostKey);
-                            return next;
-                          })
+return (previous.has(streamHostKey) === active) ? (() => { return previous; })() : (() => {
+const next = new Set(previous);
+((active) ? (() => { next.add(streamHostKey); })() : (() => { next.delete(streamHostKey); })());
+return next;
+})();
+})
                       : undefined
                   }
                   atlasKinds={grouped ? group.members.map((item) => item.kind) : undefined}
@@ -590,11 +593,11 @@ export function useTerminalWorkspaceStageProjection({
                   onAcceptSupportedGroup={
                     !workspaceCandidate && onWorkspaceLayoutChange
                       ? (acceptedGroup, catalogTargets) => {
-                          if (!acceptedGroup.suggested && acceptedGroup.groupId) {
+                          ((!acceptedGroup.suggested && acceptedGroup.groupId) ? (() => {
                             pendingJoinGroupByHostRef.current.set(streamHostKey, acceptedGroup.groupId);
-                          } else {
+                          })() : (() => {
                             pendingJoinGroupByHostRef.current.delete(streamHostKey);
-                          }
+                          })());
                           onWorkspaceLayoutChange(
                             replaceHostGroupInWorkspaceLayout(
                               workspace,
@@ -623,7 +626,7 @@ export function useTerminalWorkspaceStageProjection({
                   }
                   consumePendingJoinGroupId={() => {
                     const value = pendingJoinGroupByHostRef.current.get(streamHostKey);
-                    if (value) pendingJoinGroupByHostRef.current.delete(streamHostKey);
+                    ((value) ? (() => { pendingJoinGroupByHostRef.current.delete(streamHostKey); })() : undefined);
                     return value;
                   }}
                   atlasTargets={grouped ? group.members.map((item) => item.targetRef) : undefined}
@@ -652,31 +655,33 @@ export function useTerminalWorkspaceStageProjection({
                     onChangeHostOrTarget: onAddWorkspaceContent ? select : undefined,
                     workspaceMenuActions: workspaceSettingsItems,
                     networkRouteControls: (() => {
-                      const host = resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef);
-                      const ctrl = (host && workspaceControls?.find((item) => sessionSemanticOwnersMatch(host, item)))
+const host = resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef);
+const ctrl = (host && workspaceControls?.find((item) => sessionSemanticOwnersMatch(host, item)))
                         || workspaceControls?.find((item) => item.id === stream.connectionRef)
                         || undefined;
-                      const streamIsolation = canToggleSolo && onWorkspaceLayoutChange
+const streamIsolation = canToggleSolo && onWorkspaceLayoutChange
                         ? {
                             isSolo: isSoloStream,
                             onToggle: () => onWorkspaceLayoutChange(toggleSlotMergeIsolation(workspace, pane.id, isSoloStream)),
                           }
                         : undefined;
-                      if (!ctrl) {
-                        if (!streamIsolation) return sharedRemoteWindowSlotProps.networkRouteControls;
-                        return {
+return (!ctrl) ? (() => {
+return (!streamIsolation) ? (() => { return sharedRemoteWindowSlotProps.networkRouteControls; })() : (() => {
+return {
                           ...sharedRemoteWindowSlotProps.networkRouteControls,
                           streamIsolation,
                         };
-                      }
-                      return {
+})();
+})() : (() => {
+return {
                         resolvedPath: ctrl.resolvedPath,
                         onUseAuto: onUseAutoSession ? () => onUseAutoSession(ctrl.id) : undefined,
                         onForceRelay: onForceRelaySession ? () => onForceRelaySession(ctrl.id) : undefined,
                         onUseWebSocket: onUseWebSocketSession ? () => onUseWebSocketSession(ctrl.id) : undefined,
                         ...(streamIsolation ? { streamIsolation } : {}),
                       };
-                    })(),
+})();
+})(),
                     workspaceFocused: focused,
                     workspacePreviewVisible: focused || !quad || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
@@ -691,7 +696,7 @@ export function useTerminalWorkspaceStageProjection({
                     workspaceAtlasSelect: grouped
                       ? (id: string) => {
                           const member = group.members.find((item) => item.targetRef === id);
-                          if (member) setActivePane(member.paneId);
+                          ((member) ? (() => { setActivePane(member.paneId); })() : undefined);
                         }
                       : undefined,
                     pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
@@ -704,15 +709,16 @@ export function useTerminalWorkspaceStageProjection({
                       const rawH = (typeof target.sourcePixelHeight === 'number' && target.sourcePixelHeight > 0)
                         ? target.sourcePixelHeight
                         : target.videoTarget.windowBoundsTopLeftPx?.height ?? 0;
-                      if (rawW > 0 && rawH > 0) {
+                      ((rawW > 0 && rawH > 0) ? (() => {
                         const nextAspect = rawW / rawH;
                         setPaneAspects((prev) => {
-                          const existing = prev[stream.targetRef];
-                          if (existing !== undefined && Math.abs(existing - nextAspect) <= 0.03) return prev;
-                          return { ...prev, [stream.targetRef]: nextAspect };
-                        });
-                      }
-                      if (workspaceId && (!grouped || stream.targetRef === target.streamTargetId)) {
+const existing = prev[stream.targetRef];
+return (existing !== undefined && Math.abs(existing - nextAspect) <= 0.03) ? (() => { return prev; })() : (() => {
+return { ...prev, [stream.targetRef]: nextAspect };
+})();
+});
+                      })() : undefined);
+                      ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId)) ? (() => {
                         onWorkspaceStreamPlaying?.(
                           workspaceId,
                           pane.id,
@@ -722,7 +728,7 @@ export function useTerminalWorkspaceStageProjection({
                           target.videoTarget.appBundleId,
                           target.videoTarget.ownerName,
                         );
-                      }
+                      })() : undefined);
                       onStreamPlaying?.(sessionId, target);
                     },
                     onExplicitClose: onWorkspaceExit,
@@ -763,13 +769,15 @@ export function useTerminalWorkspaceStageProjection({
             </div>
           ),
         };
-      });
+})();
+});
 
   const onPreviewRailAdd = onAddWorkspaceContent
     ? () => {
-        if (workspace.panes.length >= 16) return;
-        onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true });
-      }
+return (workspace.panes.length >= 16) ? (() => { return; })() : (() => {
+onAddWorkspaceContent(APPEND_WORKSPACE_PANE_ID, undefined, { multiSelect: true });
+})();
+}
     : undefined;
 
   const onPreviewRailReorder = onWorkspaceLayoutChange

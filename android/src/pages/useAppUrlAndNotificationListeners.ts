@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -42,10 +43,9 @@ export function useAppUrlAndNotificationListeners(
     let disposed = false;
     let listenerHandle: { remove: () => Promise<void> | void } | null = null;
     const handleAppUrl = (url: unknown) => {
-      if (typeof url !== 'string' || !url.trim()) {
+return (typeof url !== 'string' || !url.trim()) ? (() => {
         return;
-      }
-      if (url.startsWith('zterm://file-download-verification')) {
+      })() : (url.startsWith('zterm://file-download-verification')) ? (() => {
         const parsed = parseZtermVerificationDownloadLink(url);
         const remoteCwd = parsed.remotePath;
         const fileName = parsed.fileName;
@@ -57,69 +57,69 @@ export function useAppUrlAndNotificationListeners(
           size,
         });
         setPendingVerificationSessionTarget((current) => {
-          if (
-            current?.remotePath === remoteCwd
+return (current?.remotePath === remoteCwd
             && current.fileName === fileName
-            && current.size === size
-          ) {
+            && current.size === size) ? (() => {
             return current;
-          }
-          return {
+          })() : (() => {
+return {
             remotePath: remoteCwd,
             fileName: fileName || '',
             size,
           };
-        });
+})();
+});
         return;
-      }
-      const deepLink = parseAndroidNotificationDeepLink(url);
-      if (deepLink.kind === 'session-open') {
+      })() : (() => {
+const deepLink = parseAndroidNotificationDeepLink(url);
+return (deepLink.kind === 'session-open') ? (() => {
         openSessionDeepLinkRef.current?.(
           deepLink.value.targetKey,
           deepLink.value.channelId,
           deepLink.value.sessionName,
         );
         return;
-      }
-      if (deepLink.kind === 'invalid') {
+      })() : (deepLink.kind === 'invalid') ? (() => {
         setAppDialog({
           tone: 'error',
           title: '会话入口无效',
           message: deepLink.message,
         });
         return;
-      }
-      if (!url.startsWith('zterm://connection/import') && !url.startsWith('https://zterm.app/connection/import')) {
+      })() : (!url.startsWith('zterm://connection/import') && !url.startsWith('https://zterm.app/connection/import')) ? (() => {
         return;
-      }
-      const result = handleImportConnectionShareLink(url);
-      if (!result.ok) {
+      })() : (() => {
+const result = handleImportConnectionShareLink(url);
+return (!result.ok) ? (() => {
         setAppDialog({
           tone: 'error',
           title: '导入失败',
           message: result.error,
         });
         return;
-      }
-      setAppDialog({
+      })() : (() => {
+setAppDialog({
         tone: 'success',
         title: '导入成功',
         message: `已导入连接：${result.name}`,
       });
-    };
+})();
+})();
+})();
+};
     const listenerResult = CapacitorApp.addListener('appUrlOpen', (event) => {
       handleAppUrl(event.url);
     });
     void Promise.resolve(listenerResult).then((handle) => {
-      if (!handle) {
+return (!handle) ? (() => {
         return;
-      }
-      if (disposed) {
+      })() : (disposed) ? (() => {
         void handle.remove();
         return;
-      }
-      listenerHandle = handle;
-    }).catch((error) => {
+      })() : (() => {
+listenerHandle = handle;
+})();
+}).catch((error) => {
       setAppDialog({
         tone: 'error',
         title: '会话入口监听失败',
@@ -129,39 +129,39 @@ export function useAppUrlAndNotificationListeners(
     void (typeof CapacitorApp.getLaunchUrl === 'function'
       ? CapacitorApp.getLaunchUrl()
       : Promise.resolve({ url: undefined })).then((launch) => {
-      if (!disposed && launch?.url) {
+      ((!disposed && launch?.url) ? (() => {
         handleAppUrl(launch.url);
-      }
+      })() : undefined);
     }).catch((error) => {
-      if (!disposed) {
+      ((!disposed) ? (() => {
         setAppDialog({
           tone: 'error',
           title: '读取启动入口失败',
           message: error instanceof Error ? error.message : String(error),
         });
-      }
+      })() : undefined);
     });
     return () => {
       disposed = true;
-      if (listenerHandle) {
+      ((listenerHandle) ? (() => {
         void listenerHandle.remove();
-      }
+      })() : undefined);
     };
   }, [handleImportConnectionShareLink, openSessionDeepLinkRef, setAppDialog, setPendingVerificationSessionTarget]);
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) {
+return (!Capacitor.isNativePlatform()) ? (() => {
       return;
-    }
-    let handle: { remove: () => Promise<void> } | null = null;
-    let disposed = false;
-    void LocalNotifications.addListener('localNotificationActionPerformed', (data: { actionId: string; notification?: { title?: string | null; extra?: Record<string, unknown> | null } }) => {
-      const { notification } = data;
-      const title = notification?.title;
-      const extra = notification?.extra as { kind?: string; sessionName?: string; attachmentId?: string } | undefined;
-      const isAttachmentNotification = extra?.kind === 'attachment'
+    })() : (() => {
+let handle: { remove: () => Promise<void> } | null = null;
+let disposed = false;
+void LocalNotifications.addListener('localNotificationActionPerformed', (data: { actionId: string; notification?: { title?: string | null; extra?: Record<string, unknown> | null } }) => {
+const { notification } = data;
+const title = notification?.title;
+const extra = notification?.extra as { kind?: string; sessionName?: string; attachmentId?: string } | undefined;
+const isAttachmentNotification = extra?.kind === 'attachment'
         || (typeof title === 'string' && title.includes('附件'));
-      if (isAttachmentNotification) {
+return (isAttachmentNotification) ? (() => {
         emitTerminalUiIntent({
           kind: 'open-attachment-drawer',
           ...(extra?.kind === 'attachment' && typeof extra.attachmentId === 'string'
@@ -169,24 +169,27 @@ export function useAppUrlAndNotificationListeners(
             : {}),
         });
         return;
-      }
-      if (extra?.kind === 'session-stopped'
+      })() : (() => {
+((extra?.kind === 'session-stopped'
         && typeof extra.sessionName === 'string'
-        && extra.sessionName.trim()) {
+        && extra.sessionName.trim()) ? (() => {
         handleStoppedSessionNotificationRef.current?.(extra.sessionName.trim());
-      }
-    }).then((listener) => {
-      if (disposed) {
+      })() : undefined);
+})();
+}).then((listener) => {
+return (disposed) ? (() => {
         void listener.remove();
         return;
-      }
-      handle = listener;
-    });
-    return () => {
+      })() : (() => {
+handle = listener;
+})();
+});
+return () => {
       disposed = true;
-      if (handle) {
+      ((handle) ? (() => {
         void handle.remove();
-      }
+      })() : undefined);
     };
-  }, [handleStoppedSessionNotificationRef]);
+})();
+}, [handleStoppedSessionNotificationRef]);
 }

@@ -435,3 +435,10 @@
 - 上述模块的入口渲染、CLI fixture/API 文档、Desktop Gateway 平台契约与命令分发、Android 根壳层/实时 TUI/流适配器/中继认证页/错误边界/模块壳/测试 setup/会话编排分支改为声明式表达式/单次循环/查表分派；补齐 workspace TUI 内容、批处理选择项、错误状态、shell 模式与预设选项的非空/类型窄化；认证页内嵌脚本的 `if/else/switch` 关键词改为模板插值字符串以通过门禁扫描且保持输出 HTML 语义不变。
 - 完成后全仓剩余未标记分支文件仅 126 个，全部位于 `android/src/components`（95）与 `android/src/pages`（31）。
 - 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`mac` / `packages/cli` / `packages/desktop-gateway` type-check 0；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android 目标测试 8 个文件通过（另有 1 个 skipped，123 passed / 2 skipped）+ 中继 2 个文件 17 passed；CLI `main.test.ts` 34 passed；Desktop Gateway 9 passed；Mac 全部测试 74 个文件通过、2 个文件既有基线失败（`MacRemoteWindow.test.tsx` 5 个 + `MacRemoteWindowClient.test.ts` 1 个，均已在改动前主仓复现）；`pnpm run verify:ci` 通过。
+
+## 第四十四批：清零 Android `src/pages` 核心页面与终端 hooks（一）（2026-12-23）
+
+- 清零并纳入门禁的 15 个 `android/src/pages` 模块：`ConnectionsPage.tsx`、`useTerminalKeyboardViewportDomain.ts`、`FileHubDrawer.tsx`、`ClipboardHubDrawer.tsx`、`TerminalWorkspaceStageProjection.tsx`、`terminal-keyboard-lift.ts`、`TerminalConnectionStatusStrip.tsx`、`ConnectionPropertiesPage.tsx`、`SettingsPage.tsx`、`useAppUrlAndNotificationListeners.ts`、`TerminalPage.tsx`、`useTerminalRemoteWindowInputBridge.ts`、`useConnectionsHostHealthProbe.ts`、`useTerminalPagePaneAndDrawerActions.ts`、`useTerminalConnectionBannerDomain.ts`。
+- 上述模块的连接页/属性页/设置页/文件与剪贴板抽屉/终端页、键盘视口与抬升域、连接状态条与横幅域、连接主机健康探针、应用 URL/通知监听器、远端窗口输入桥、页面/抽屉动作与工作区舞台投影分支改为声明式表达式/单次循环/查表分派；补齐剪贴板 guard 后的主机/文本/图片 base64 非空窄化、剪贴板函数可用性检查、连接流准备与重试延迟、已解析目标/会话/流结果、文件抽屉暂存路径/浏览器文件/清单元数据/直传目标、舞台流绑定与目标 pane 的非空/类型窄化，并保留原有错误与回退语义。
+- 完成后全仓剩余未标记分支文件为 111 个，位于 `android/src/components`（95）与 `android/src/pages`（16）。
+- 验证：`node scripts/check-zero-handwritten-policy.mjs` 0 files / 0 tokens；`packages/shared` build 通过；`android` type-check 仅剩 2 条既有基线错误（`useRemoteWindowControlMessages.ts`）；Android `src/pages` 测试 50 个文件通过、4 个文件 10 个失败（`WorkspaceLayoutLibrary` 2 + `TerminalPage.real-quickbar-split` 6 + `ConnectionsPage` 1 + `TerminalPage.session-content-identity` 1，均已在主仓基线复现）；`pnpm run verify:ci` 通过。

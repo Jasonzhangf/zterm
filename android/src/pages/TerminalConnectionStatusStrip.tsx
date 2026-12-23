@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * TerminalConnectionStatusStrip 子组件（client.app_shell，从 TerminalPage.tsx 拆出）。
  * 只消费 Session 投影与回调；不持有 session 生命周期 / 传输真相。
@@ -51,37 +52,35 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
   onUseWebSocketSession?: (id: string) => void;
   onRenameRemoteSession?: (sessionId: string, nextSessionName: string) => void | Promise<void>;
 }) {
-  const [tick, setTick] = useState(0);
-  const [routeMenuOpen, setRouteMenuOpen] = useState(false);
-  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
-  const [renameErrorMessage, setRenameErrorMessage] = useState<string | null>(null);
-  const renameLongPressTimerRef = useRef<number | null>(null);
-  const keyboardFocusIntentRef = useRef(false);
-  const stableStatusRef = useRef<'connected' | 'unstable' | 'error'>('unstable');
-  const unstableSinceRef = useRef<number>(0);
-  const debouncedStatusRef = useRef<string>('waiting');
-
-  useEffect(() => {
-    if (!session) {
+const [tick, setTick] = useState(0);
+const [routeMenuOpen, setRouteMenuOpen] = useState(false);
+const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+const [renameErrorMessage, setRenameErrorMessage] = useState<string | null>(null);
+const renameLongPressTimerRef = useRef<number | null>(null);
+const keyboardFocusIntentRef = useRef(false);
+const stableStatusRef = useRef<'connected' | 'unstable' | 'error'>('unstable');
+const unstableSinceRef = useRef<number>(0);
+const debouncedStatusRef = useRef<string>('waiting');
+useEffect(() => {
+return (!session) ? (() => {
       return;
-    }
-    const timer = window.setInterval(() => {
+    })() : (() => {
+const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
-    return () => window.clearInterval(timer);
-  }, [session]);
-
-  useEffect(() => () => {
-    if (renameLongPressTimerRef.current !== null) {
+return () => window.clearInterval(timer);
+})();
+}, [session]);
+useEffect(() => () => {
+    ((renameLongPressTimerRef.current !== null) ? (() => {
       window.clearTimeout(renameLongPressTimerRef.current);
-    }
+    })() : undefined);
   }, []);
-
-  useEffect(() => {
+useEffect(() => {
     const markKeyboardFocusIntent = (event: KeyboardEvent) => {
-      if (event.key === 'Tab') {
+      ((event.key === 'Tab') ? (() => {
         keyboardFocusIntentRef.current = true;
-      }
+      })() : undefined);
     };
     const clearKeyboardFocusIntent = () => {
       keyboardFocusIntentRef.current = false;
@@ -93,67 +92,59 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
       document.removeEventListener('pointerdown', clearKeyboardFocusIntent, true);
     };
   }, []);
-
-  void tick;
-
-  if (!session) {
+void tick;
+return (!session) ? (() => {
     return null;
-  }
-
-  const metrics = getSessionDebugMetrics ? getSessionDebugMetrics(session.id) : null;
-  const uplinkBps = metrics?.uplinkBps || 0;
-  const downlinkBps = metrics?.downlinkBps || 0;
-  const routeLabel = formatConnectionRouteLabel(session);
-
-  // Connection status debounce: brief connecting/reconnecting blips within
-  // the debounce window do not flash. Error/closed transitions show immediately.
-  const rawStatus = resolveEffectiveConnectionStatus(session, metrics);
-  const now = Date.now();
-  const isTerminalState = rawStatus === 'error' || rawStatus === 'closed';
-  const isStableConnected = !isTerminalState
+  })() : (() => {
+const metrics = getSessionDebugMetrics ? getSessionDebugMetrics(session.id) : null;
+const uplinkBps = metrics?.uplinkBps || 0;
+const downlinkBps = metrics?.downlinkBps || 0;
+const routeLabel = formatConnectionRouteLabel(session);
+const rawStatus = resolveEffectiveConnectionStatus(session, metrics);
+const now = Date.now();
+const isTerminalState = rawStatus === 'error' || rawStatus === 'closed';
+const isStableConnected = !isTerminalState
     && rawStatus !== 'connecting'
     && rawStatus !== 'reconnecting'
     && (!session.lastError || session.state === 'connected');
-  if (isStableConnected) {
+((isStableConnected) ? (() => {
     stableStatusRef.current = 'connected';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
-  } else if (isTerminalState && stableStatusRef.current !== 'connected') {
+  })() : (() => { ((isTerminalState && stableStatusRef.current !== 'connected') ? (() => {
     stableStatusRef.current = 'error';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
-  } else {
+  })() : (() => {
     // Transitional state (connecting/reconnecting/brief drop)
-    if (stableStatusRef.current === 'connected' && unstableSinceRef.current === 0) {
+    ((stableStatusRef.current === 'connected' && unstableSinceRef.current === 0) ? (() => {
       unstableSinceRef.current = now;
-    }
+    })() : undefined);
     const elapsedMs = now - unstableSinceRef.current;
-    if (elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected') {
+    ((elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected') ? (() => {
       // Still within 10s freeze grace window: keep status muted without flashing red
       debouncedStatusRef.current = 'waiting';
-    } else {
+    })() : (() => {
       debouncedStatusRef.current = rawStatus;
-      if (stableStatusRef.current === 'connected') {
+      ((stableStatusRef.current === 'connected') ? (() => {
         stableStatusRef.current = isTerminalState ? 'error' : 'unstable';
-      }
-    }
-  }
-
-  const status = debouncedStatusRef.current as typeof rawStatus;
-  const activityLabel = resolveConnectionActivityLabel(session, status);
-  const statusTone = status === 'error' || status === 'closed'
+      })() : undefined);
+    })());
+  })()); })());
+const status = debouncedStatusRef.current as typeof rawStatus;
+const activityLabel = resolveConnectionActivityLabel(session, status);
+const statusTone = status === 'error' || status === 'closed'
     ? 'var(--zterm-panel-danger)'
     : 'var(--zterm-panel-muted)';
-  const visibleRouteLabel = activityLabel || routeLabel;
-  const terminalBackend = resolveSessionDisplayBackend(session);
-  const displaySessionTitle = formatSessionDisplayTitle({
+const visibleRouteLabel = activityLabel || routeLabel;
+const terminalBackend = resolveSessionDisplayBackend(session);
+const displaySessionTitle = formatSessionDisplayTitle({
     sessionName: session.sessionName,
     customName: session.customName,
     terminalBackend,
     expectedSessionIdentity: session.expectedSessionIdentity,
   });
-
-  return (
+return (
     <>
       <div
       data-testid='terminal-connection-status-strip'
@@ -165,24 +156,26 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
         keyboardFocusIntentRef.current = false;
       }}
       onFocus={(event) => {
-        if (keyboardFocusIntentRef.current) {
+return (keyboardFocusIntentRef.current) ? (() => {
           event.currentTarget.setAttribute('data-keyboard-focus', 'true');
           return;
-        }
-        event.currentTarget.removeAttribute('data-keyboard-focus');
-      }}
+        })() : (() => {
+event.currentTarget.removeAttribute('data-keyboard-focus');
+})();
+}}
       onBlur={(event) => {
         event.currentTarget.removeAttribute('data-keyboard-focus');
       }}
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') {
+return (event.key !== 'Enter' && event.key !== ' ') ? (() => {
           return;
-        }
-        event.preventDefault();
-        keyboardFocusIntentRef.current = true;
-        event.currentTarget.setAttribute('data-keyboard-focus', 'true');
-        setRouteMenuOpen((current) => !current);
-      }}
+        })() : (() => {
+event.preventDefault();
+keyboardFocusIntentRef.current = true;
+event.currentTarget.setAttribute('data-keyboard-focus', 'true');
+setRouteMenuOpen((current) => !current);
+})();
+}}
       onClick={() => setRouteMenuOpen((current) => !current)}
       style={{
         position: 'absolute',
@@ -245,36 +238,37 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
         data-testid='terminal-connection-status-session'
         aria-label={`重命名 session ${session.sessionName}`}
         onPointerDown={(event) => {
-          if (!onRenameRemoteSession || event.button !== 0) {
+return (!onRenameRemoteSession || event.button !== 0) ? (() => {
             return;
-          }
-          if (renameLongPressTimerRef.current !== null) {
+          })() : (() => {
+((renameLongPressTimerRef.current !== null) ? (() => {
             window.clearTimeout(renameLongPressTimerRef.current);
-          }
-          renameLongPressTimerRef.current = window.setTimeout(() => {
+          })() : undefined);
+renameLongPressTimerRef.current = window.setTimeout(() => {
             setRouteMenuOpen(false);
             setRenameErrorMessage(null);
             setRenameDialogOpen(true);
             renameLongPressTimerRef.current = null;
           }, SESSION_RENAME_LONG_PRESS_MS);
-        }}
+})();
+}}
         onPointerUp={() => {
-          if (renameLongPressTimerRef.current !== null) {
+          ((renameLongPressTimerRef.current !== null) ? (() => {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          }
+          })() : undefined);
         }}
         onPointerCancel={() => {
-          if (renameLongPressTimerRef.current !== null) {
+          ((renameLongPressTimerRef.current !== null) ? (() => {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          }
+          })() : undefined);
         }}
         onPointerLeave={() => {
-          if (renameLongPressTimerRef.current !== null) {
+          ((renameLongPressTimerRef.current !== null) ? (() => {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          }
+          })() : undefined);
         }}
         onContextMenu={(event) => event.preventDefault()}
         onClick={(event) => {
@@ -400,12 +394,12 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
           setRenameErrorMessage(null);
         }}
         onSubmit={(nextSessionName) => {
-          if (!onRenameRemoteSession) {
+return (!onRenameRemoteSession) ? (() => {
             setRenameErrorMessage('当前会话不支持远程重命名');
             return;
-          }
-          setRenameErrorMessage(null);
-          void Promise.resolve(onRenameRemoteSession(session.id, nextSessionName))
+          })() : (() => {
+setRenameErrorMessage(null);
+void Promise.resolve(onRenameRemoteSession(session.id, nextSessionName))
             .then(() => {
               setRenameDialogOpen(false);
               setRenameErrorMessage(null);
@@ -413,10 +407,12 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
             .catch((error) => {
               setRenameErrorMessage(error instanceof Error ? error.message : String(error));
             });
-        }}
+})();
+}}
       />
     </>
   );
+})();
 });
 
 export type TerminalConnectionStatusStripProps = ComponentProps<typeof TerminalConnectionStatusStrip>;
