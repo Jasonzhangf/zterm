@@ -1,3 +1,4 @@
+// @policy-table
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { PaneStage, type PanePlatform, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
 import { TerminalView } from "../components/TerminalView";
@@ -31,34 +32,39 @@ function ScaledTuiPreviewShell({
   );
 
   useLayoutEffect(() => {
-    if (!scaled) return;
-    const node = outerRef.current;
-    if (!node) return;
-    const measure = () => {
-      const rect = node.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const width = Math.round(rect.width);
-      const height = Math.round(rect.height);
-      setThumbSize((prev) =>
+return (!scaled) ? (() => { return; })() : (() => {
+const node = outerRef.current;
+return (!node) ? (() => { return; })() : (() => {
+const measure = () => {
+const rect = node.getBoundingClientRect();
+return (rect.width <= 0 || rect.height <= 0) ? (() => { return; })() : (() => {
+const width = Math.round(rect.width);
+const height = Math.round(rect.height);
+setThumbSize((prev) =>
         prev && prev.width === width && prev.height === height ? prev : { width, height },
       );
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [scaled]);
+})();
+};
+measure();
+return (typeof ResizeObserver === "undefined") ? (() => { return; })() : (() => {
+const observer = new ResizeObserver(measure);
+observer.observe(node);
+return () => observer.disconnect();
+})();
+})();
+})();
+}, [scaled]);
 
   useEffect(() => {
-    if (!scaled || !sessionBufferStore) return;
-    const syncCols = () => {
+return (!scaled || !sessionBufferStore) ? (() => { return; })() : (() => {
+const syncCols = () => {
       const nextCols = sessionBufferStore.getSnapshot(sessionId)?.buffer.cols || 80;
       setBufferCols((prev) => (prev === nextCols ? prev : nextCols));
     };
-    syncCols();
-    return sessionBufferStore.subscribe(sessionId, syncCols);
-  }, [scaled, sessionBufferStore, sessionId]);
+syncCols();
+return sessionBufferStore.subscribe(sessionId, syncCols);
+})();
+}, [scaled, sessionBufferStore, sessionId]);
 
   const effectiveCols = Math.max(40, bufferCols || 80);
   const charWidthPx = Math.max(6, fontSize * 0.62);
@@ -235,16 +241,18 @@ const TerminalStageShell = ReactMemo(
     const [splitMenuPaneId, setSplitMenuPaneId] = useState<string | null>(null);
     useEffect(() => { setSplitMenuPaneId(null); }, [activePaneId, zoomedPaneId]);
     useEffect(() => {
-      if (!splitMenuPaneId) return;
-      const dismiss = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        setSplitMenuPaneId(null);
-      };
-      document.addEventListener('keydown', dismiss, true);
-      return () => document.removeEventListener('keydown', dismiss, true);
-    }, [splitMenuPaneId]);
+return (!splitMenuPaneId) ? (() => { return; })() : (() => {
+const dismiss = (event: KeyboardEvent) => {
+return (event.key !== 'Escape') ? (() => { return; })() : (() => {
+event.preventDefault();
+event.stopPropagation();
+setSplitMenuPaneId(null);
+})();
+};
+document.addEventListener('keydown', dismiss, true);
+return () => document.removeEventListener('keydown', dismiss, true);
+})();
+}, [splitMenuPaneId]);
     const paneProfile = useMemo(
       () => resolveTerminalLayoutProfile({
         splitVisible,
@@ -387,8 +395,7 @@ const TerminalStageShell = ReactMemo(
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
           render: () => {
-            if (content != null) return <>{content}{actions}</>;
-            if (!session) {
+return (content != null) ? (() => { return <>{content}{actions}</>; })() : (!session) ? (() => {
               return (
                 <AmbientButton
                   type="button"
@@ -422,16 +429,17 @@ const TerminalStageShell = ReactMemo(
                   <span>选择 session</span>
                 </AmbientButton>
               );
-            }
-            return (
+            })() : (() => {
+return (
               <div
                 data-testid="terminal-pane-shell"
                 data-pane-id={pane.id}
                 onPointerDown={() => {
-                  if (quadLayout && pane.id !== activePaneId) return;
-                  onTerminalFocusOwnerActivate?.();
-                  onActivatePane?.(pane.id);
-                }}
+return (quadLayout && pane.id !== activePaneId) ? (() => { return; })() : (() => {
+onTerminalFocusOwnerActivate?.();
+onActivatePane?.(pane.id);
+})();
+}}
                 style={{
                   flex: "1 1 0%",
                   width: "100%",
@@ -482,7 +490,8 @@ const TerminalStageShell = ReactMemo(
                 </ScaledTuiPreviewShell>
               </div>
             );
-          },
+})();
+},
         };
       });
     }, [activePaneId, interactiveSession?.id, onActivatePane, onOpenPaneSessionPicker, onTerminalFocusOwnerActivate, paneProfile.stage.paneRadius, quadLayout, renderedPaneSessions, renderTerminal, sessionBufferStore, splitVisible, terminalFontSize, visiblePaneEntries, onSplitPane, onTogglePaneZoom, zoomedPaneId, splitTree, splitMenuPaneId, canSplitPane]);

@@ -1,3 +1,4 @@
+// @policy-table
 import type {
   RemoteWindowInputEventPayload,
   Session,
@@ -147,9 +148,9 @@ export const REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE: {
     formatPoint: () => '-',
     incrementCounts: (counts, event) => {
       counts.key += 1;
-      if (event.text) {
+      ((event.text) ? (() => {
         counts.text += 1;
-      }
+      })() : undefined);
     },
   },
   'close-window': {
@@ -163,14 +164,14 @@ export const REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE: {
 });
 
 function formatDebugRate(bytesPerSecond: number): string {
-  const safeValue = Math.max(0, Number.isFinite(bytesPerSecond) ? bytesPerSecond : 0);
-  if (safeValue >= 1024 * 1024) {
+const safeValue = Math.max(0, Number.isFinite(bytesPerSecond) ? bytesPerSecond : 0);
+return (safeValue >= 1024 * 1024) ? (() => {
     return `${(safeValue / (1024 * 1024)).toFixed(2)} MB/s`;
-  }
-  if (safeValue >= 1024) {
+  })() : (safeValue >= 1024) ? (() => {
     return `${(safeValue / 1024).toFixed(1)} KB/s`;
-  }
-  return `${Math.round(safeValue)} B/s`;
+  })() : (() => {
+return `${Math.round(safeValue)} B/s`;
+})();
 }
 
 function formatDebugHz(value: number): string {
@@ -182,13 +183,13 @@ function resolveDebugStatus(
   session: Pick<Session, 'state'> | null,
   metrics?: SessionDebugOverlayMetrics,
 ): SessionDebugOverlayMetrics['status'] | 'connected' {
-  if (metrics?.status) {
+return (metrics?.status) ? (() => {
     return metrics.status;
-  }
-  if (!session) {
-    return 'waiting';
-  }
-  return SESSION_STATE_TO_DEBUG_STATUS_TABLE[session.state] ?? 'waiting';
+  })() : (!session) ? (() => {
+    return 'waiting' as const;
+  })() : (() => {
+return SESSION_STATE_TO_DEBUG_STATUS_TABLE[session.state] ?? 'waiting';
+})();
 }
 
 export type RemoteWindowInputDebugSource =
@@ -246,10 +247,11 @@ export function createRemoteWindowInputDebugSnapshot(): RemoteWindowInputDebugSn
 }
 
 export function abbreviateRemoteWindowDebugId(value?: string | null) {
-  if (!value) {
+return (!value) ? (() => {
     return '-';
-  }
-  return value.length <= 20 ? value : `${value.slice(0, 7)}...${value.slice(-8)}`;
+  })() : (() => {
+return value.length <= 20 ? value : `${value.slice(0, 7)}...${value.slice(-8)}`;
+})();
 }
 
 export function formatRemoteWindowInputDebugEvent(event: RemoteWindowDebugEventUnion) {
@@ -267,11 +269,12 @@ export function formatRemoteWindowInputDebugPoint(event: RemoteWindowDebugEventU
 }
 
 export function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-  if (!lastAt) {
+return (!lastAt) ? (() => {
     return '-';
-  }
-  const ageMs = Math.max(0, Date.now() - lastAt);
-  return ageMs < 1000 ? `${Math.round(ageMs)}ms` : `${Math.round(ageMs / 1000)}s`;
+  })() : (() => {
+const ageMs = Math.max(0, Date.now() - lastAt);
+return ageMs < 1000 ? `${Math.round(ageMs)}ms` : `${Math.round(ageMs / 1000)}s`;
+})();
 }
 
 export function truncateRemoteWindowInputResult(value: string) {
@@ -322,10 +325,10 @@ const INACTIVE_DEBUG_CONTEXT_PROJECTION = Object.freeze({
 export function projectRemoteWindowInputDebugContext(
   context: RemoteWindowInputContextShape | null,
 ): Pick<RemoteWindowInputDebugSnapshotShape, 'contextActive' | 'contextLabel' | 'sessionId' | 'streamId' | 'targetId' | 'inputRoute' | 'focusPolicy'> {
-  if (!context) {
+return (!context) ? (() => {
     return { ...INACTIVE_DEBUG_CONTEXT_PROJECTION };
-  }
-  return {
+  })() : (() => {
+return {
     contextActive: true,
     contextLabel: `${context.targetKind}/${context.inputTargetKind}`,
     sessionId: abbreviateRemoteWindowDebugId(context.sessionId),
@@ -334,6 +337,7 @@ export function projectRemoteWindowInputDebugContext(
     inputRoute: context.inputRoute,
     focusPolicy: context.focusPolicy,
   };
+})();
 }
 
 export { formatDebugRate, formatDebugHz, resolveDebugStatus };

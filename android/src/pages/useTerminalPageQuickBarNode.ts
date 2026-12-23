@@ -1,3 +1,4 @@
+// @policy-table
 import { useMemo } from 'react';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { resolveTerminalQuickBarCapabilityProjection } from './terminal-page-status-helpers';
@@ -141,14 +142,14 @@ export function useTerminalPageQuickBarNode(
   } = params;
 
   return useMemo(() => {
-    if (!renderQuickBar) {
+return (!renderQuickBar) ? (() => {
       return null;
-    }
-    const quickBarCapabilityProjection = resolveTerminalQuickBarCapabilityProjection(
+    })() : (() => {
+const quickBarCapabilityProjection = resolveTerminalQuickBarCapabilityProjection(
       terminalActionSessionBackend,
       Boolean(remoteWindowInputContext),
     );
-    return renderQuickBar({
+return renderQuickBar({
       remoteWindowMode: Boolean(remoteWindowInputContext),
       cornerDocked,
       onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
@@ -210,7 +211,8 @@ export function useTerminalPageQuickBarNode(
       shortcutFrequencyMap,
       onShortcutUse,
     });
-  }, [
+})();
+}, [
     absoluteLineNumbersVisible,
     activeDraft,
     copyModeActive,

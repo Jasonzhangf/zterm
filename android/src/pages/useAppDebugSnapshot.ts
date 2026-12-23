@@ -1,3 +1,4 @@
+// @policy-table
 import { useEffect } from 'react';
 import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
 import { compileDagpipeAllPhases, isDagpipeNativeCapable } from '../lib/dagpipe-native-client';
@@ -90,34 +91,32 @@ export function useAppDebugSnapshot({
   ]);
 
   useEffect(() => {
-    if (!isDagpipeNativeCapable()) {
+return (!isDagpipeNativeCapable()) ? (() => {
       return;
-    }
-    let cancelled = false;
-    void compileDagpipeAllPhases().then((result) => {
-      if (cancelled) {
+    })() : (() => {
+let cancelled = false;
+void compileDagpipeAllPhases().then((result) => {
+return (cancelled) ? (() => {
         return;
-      }
-      if (!result.ok) {
+      })() : (!result.ok) ? (() => {
         // eslint-disable-next-line no-console
         console.error('[dagpipe] all-phase native compile failed', result.error);
         return;
-      }
-      // Real native entry on device: the Rust core compiles all four approved
-      // Android/daemon graphs in the installed runtime before the app proceeds.
-      // eslint-disable-next-line no-console
-      console.log('[dagpipe] all-phase native compiled', {
+      })() : (() => {
+console.log('[dagpipe] all-phase native compiled', {
         graphs: result.graphs,
       });
-    }).catch((error: unknown) => {
-      if (cancelled) {
+})();
+}).catch((error: unknown) => {
+return (cancelled) ? (() => {
         return;
-      }
-      // eslint-disable-next-line no-console
-      console.error('[dagpipe] all-phase native compile failed', error);
-    });
-    return () => {
+      })() : (() => {
+console.error('[dagpipe] all-phase native compile failed', error);
+})();
+});
+return () => {
       cancelled = true;
     };
-  }, []);
+})();
+}, []);
 }

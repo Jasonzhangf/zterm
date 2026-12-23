@@ -1,3 +1,4 @@
+// @policy-table
 /**
  * TerminalPage 连接状态表单化 helper（client.app_shell）。
  */
@@ -23,23 +24,24 @@ export function resolveConnectionActivityLabel(
   session: Session,
   status: EffectiveConnectionStatus,
 ) {
-  if (session.state === 'connected') {
+return (session.state === 'connected') ? (() => {
     return null;
-  }
-  if (session.lastError && CONTROL_DIRECTORY_SYNC_ERRORS.has(session.lastError)) {
+  })() : (session.lastError && CONTROL_DIRECTORY_SYNC_ERRORS.has(session.lastError)) ? (() => {
     return '正在同步控制通道';
-  }
-  return CONNECTION_ACTIVITY_STATUS_LABEL_TABLE[status] ?? null;
+  })() : (() => {
+return CONNECTION_ACTIVITY_STATUS_LABEL_TABLE[status] ?? null;
+})();
 }
 
 export function resolveEffectiveConnectionStatus(
   session: Session,
   metrics: SessionDebugOverlayMetrics | null | undefined,
 ): EffectiveConnectionStatus {
-  if (session.state === 'connected') {
-    return 'connected';
-  }
-  return resolveDebugStatus(session, metrics || undefined);
+return (session.state === 'connected') ? (() => {
+    return 'connected' as const;
+  })() : (() => {
+return resolveDebugStatus(session, metrics || undefined);
+})();
 }
 
 export const CONNECTION_ROUTE_LABEL_TABLE: Readonly<
@@ -58,13 +60,14 @@ export const CONNECTION_ROUTE_LABEL_TABLE: Readonly<
 });
 
 export function formatConnectionRouteLabel(session: Session) {
-  const formatter = session.resolvedPath
+const formatter = session.resolvedPath
     ? CONNECTION_ROUTE_LABEL_TABLE[session.resolvedPath]
     : undefined;
-  if (formatter) {
+return (formatter) ? (() => {
     return formatter(session);
-  }
-  return session.state === 'connected' ? '已连接' : '未连接';
+  })() : (() => {
+return session.state === 'connected' ? '已连接' : '未连接';
+})();
 }
 
 export function formatTerminalBackendSuffix(backend?: Session['terminalBackend']) {

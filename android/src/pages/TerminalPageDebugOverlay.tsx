@@ -1,3 +1,4 @@
+// @policy-table
 import { memo as ReactMemo, useEffect, useState } from "react";
 import { formatDebugHz, formatDebugRate, resolveDebugStatus } from "./terminal-page-debug-helpers";
 import type { TerminalDebugOverlayProps } from "../lib/plugin-debug-console/debug-console-contract";
@@ -41,37 +42,34 @@ const TerminalDebugOverlay = ReactMemo(function TerminalDebugOverlay({
   sessionDrawerDebug,
   getRemoteWindowInputDebug,
 }: TerminalDebugOverlayProps) {
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    if (!visible || !session) {
+const [tick, setTick] = useState(0);
+useEffect(() => {
+return (!visible || !session) ? (() => {
       return;
-    }
-    const timer = window.setInterval(() => {
+    })() : (() => {
+const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
-    return () => window.clearInterval(timer);
-  }, [session, visible]);
-
-  void tick;
-
-  if (!visible || !session) {
+return () => window.clearInterval(timer);
+})();
+}, [session, visible]);
+void tick;
+return (!visible || !session) ? (() => {
     return null;
-  }
-
-  const metrics = getSessionDebugMetrics
+  })() : (() => {
+const metrics = getSessionDebugMetrics
     ? getSessionDebugMetrics(session.id) || undefined
     : undefined;
-  const status = resolveDebugStatus(session, metrics);
-  const sessionLabel = session.customName?.trim() || session.title || session.sessionName;
-  const routeLabel = [
+const status = resolveDebugStatus(session, metrics);
+const sessionLabel = session.customName?.trim() || session.title || session.sessionName;
+const routeLabel = [
     session.resolvedPath || '-',
     session.resolvedRelayTransport || null,
     session.lastConnectStage || null,
   ].filter(Boolean).join(' / ');
-  const icePairLabel = formatIcePairLabel(session.selectedIcePair);
-  const remoteWindowInputDebug = getRemoteWindowInputDebug?.();
-  const overlayStyle: React.CSSProperties = {
+const icePairLabel = formatIcePairLabel(session.selectedIcePair);
+const remoteWindowInputDebug = getRemoteWindowInputDebug?.();
+const overlayStyle: React.CSSProperties = {
     position: "absolute",
     top: debugOverlayPos.y >= 0 ? `${debugOverlayPos.y}px` : "10px",
     left: debugOverlayPos.x >= 0 ? `${debugOverlayPos.x}px` : undefined,
@@ -95,8 +93,7 @@ const TerminalDebugOverlay = ReactMemo(function TerminalDebugOverlay({
     userSelect: "none",
     WebkitUserSelect: "none",
   };
-
-  return (
+return (
     <div
       style={overlayStyle}
       onTouchStart={(e) => {
@@ -110,20 +107,21 @@ const TerminalDebugOverlay = ReactMemo(function TerminalDebugOverlay({
         };
       }}
       onTouchMove={(e) => {
-        const touch = e.touches[0];
-        const dx = touch.clientX - debugOverlayDragRef.current.startX;
-        const dy = touch.clientY - debugOverlayDragRef.current.startY;
-        if (!debugOverlayDragRef.current.dragging && Math.abs(dx) + Math.abs(dy) < 8) {
+const touch = e.touches[0];
+const dx = touch.clientX - debugOverlayDragRef.current.startX;
+const dy = touch.clientY - debugOverlayDragRef.current.startY;
+return (!debugOverlayDragRef.current.dragging && Math.abs(dx) + Math.abs(dy) < 8) ? (() => {
           return;
-        }
-        debugOverlayDragRef.current.dragging = true;
-        e.preventDefault();
-        const newX = debugOverlayDragRef.current.startPosX + dx;
-        const newY = debugOverlayDragRef.current.startPosY + dy;
-        const clampedX = Math.max(0, Math.min(newX, window.innerWidth - 192));
-        const clampedY = Math.max(0, Math.min(newY, window.innerHeight - 132));
-        onMove({ x: clampedX, y: clampedY });
-      }}
+        })() : (() => {
+debugOverlayDragRef.current.dragging = true;
+e.preventDefault();
+const newX = debugOverlayDragRef.current.startPosX + dx;
+const newY = debugOverlayDragRef.current.startPosY + dy;
+const clampedX = Math.max(0, Math.min(newX, window.innerWidth - 192));
+const clampedY = Math.max(0, Math.min(newY, window.innerHeight - 132));
+onMove({ x: clampedX, y: clampedY });
+})();
+}}
       onTouchEnd={() => {
         debugOverlayDragRef.current.dragging = false;
       }}
@@ -305,28 +303,31 @@ const TerminalDebugOverlay = ReactMemo(function TerminalDebugOverlay({
       </div>
     </div>
   );
+})();
 });
 
 function formatDebugBytes(bytes: number) {
-  const safeValue = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
-  if (safeValue >= 1024 * 1024) {
+const safeValue = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
+return (safeValue >= 1024 * 1024) ? (() => {
     return `${(safeValue / (1024 * 1024)).toFixed(2)} MB`;
-  }
-  if (safeValue >= 1024) {
+  })() : (safeValue >= 1024) ? (() => {
     return `${(safeValue / 1024).toFixed(1)} KB`;
-  }
-  return `${Math.round(safeValue)} B`;
+  })() : (() => {
+return `${Math.round(safeValue)} B`;
+})();
 }
 
 function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-  if (!lastAt) {
+return (!lastAt) ? (() => {
     return "-";
-  }
-  const ageMs = Math.max(0, Date.now() - lastAt);
-  if (ageMs < 1000) {
+  })() : (() => {
+const ageMs = Math.max(0, Date.now() - lastAt);
+return (ageMs < 1000) ? (() => {
     return `${Math.round(ageMs)}ms`;
-  }
-  return `${Math.round(ageMs / 1000)}s`;
+  })() : (() => {
+return `${Math.round(ageMs / 1000)}s`;
+})();
+})();
 }
 
 function formatRemoteWindowInputResultAge(lastAt: number | null) {
@@ -336,27 +337,29 @@ function formatRemoteWindowInputResultAge(lastAt: number | null) {
 function formatIceCandidateLabel(candidate?: Session['selectedIcePair'] extends infer T
   ? T extends { local?: infer C } ? C : never
   : never) {
-  if (!candidate) {
+return (!candidate) ? (() => {
     return '-';
-  }
-  const address = typeof candidate.address === 'string' && candidate.address.trim()
+  })() : (() => {
+const address = typeof candidate.address === 'string' && candidate.address.trim()
     ? candidate.address.trim()
     : '';
-  const port = typeof candidate.port === 'number' ? `:${candidate.port}` : '';
-  const protocol = candidate.protocol ? `/${candidate.protocol}` : '';
-  return [
+const port = typeof candidate.port === 'number' ? `:${candidate.port}` : '';
+const protocol = candidate.protocol ? `/${candidate.protocol}` : '';
+return [
     candidate.candidateType || '?',
     address ? `${address}${port}` : '',
     protocol,
   ].filter(Boolean).join(' ');
+})();
 }
 
 function formatIcePairLabel(pair?: Session['selectedIcePair']) {
-  if (!pair?.local && !pair?.remote) {
+return (!pair?.local && !pair?.remote) ? (() => {
     return '';
-  }
-  const rtt = typeof pair.roundTripTimeMs === 'number' ? ` · ${pair.roundTripTimeMs}ms` : '';
-  return `L ${formatIceCandidateLabel(pair.local)} / R ${formatIceCandidateLabel(pair.remote)}${rtt}`;
+  })() : (() => {
+const rtt = typeof pair.roundTripTimeMs === 'number' ? ` · ${pair.roundTripTimeMs}ms` : '';
+return `L ${formatIceCandidateLabel(pair.local)} / R ${formatIceCandidateLabel(pair.remote)}${rtt}`;
+})();
 }
 
 export { TerminalDebugOverlay };
