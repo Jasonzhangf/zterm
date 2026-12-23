@@ -268,9 +268,8 @@ fn classify_transport_recovery(_: &MacColdPolicy, r: MacValueRequest) -> Result<
         .or((next.as_deref() == Some("error")).then_some("error")).unwrap_or("other");
     let peer_state = os(&i, "peerConnectionState");
     let ice_state = os(&i, "peerIceConnectionState");
-    let dead_states = ["failed", "closed", "disconnected"];
+    let dead_states = ["failed", "closed"];
     let peer_dead = !jb(&i, "hasPeerConnection")
-        || jb(&i, "reconnecting")
         || peer_state.as_deref().map_or(false, |s| dead_states.contains(&s))
         || ice_state.as_deref().map_or(false, |s| dead_states.contains(&s));
     let phase = js(&i, "phase");

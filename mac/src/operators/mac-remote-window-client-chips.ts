@@ -131,7 +131,6 @@ export interface MacRwTransportRecoveryHotInput {
   readonly hasPeerConnection: boolean;
   readonly peerConnectionState?: string | null;
   readonly peerIceConnectionState?: string | null;
-  readonly reconnecting?: boolean;
   readonly routeState: string;
 }
 
@@ -234,7 +233,6 @@ export interface MacRwSilentRecoveryColdPolicy {
   readonly offerTimeoutDirectMs: number;
   readonly streamWatchdogRelayMs: number;
   readonly streamWatchdogDirectMs: number;
-  readonly heartbeatProbeTimeoutMs: number;
 }
 
 export const DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY: MacRwSilentRecoveryColdPolicy = Object.freeze({
@@ -242,7 +240,6 @@ export const DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY: MacRwSilentRecoveryColdPolic
   minTransportReconnectDelayMs: 800, forceReconnectWatchdogMs: 10_000, initialConnectWatchdogMs: 6_000,
   stopCleanupTimeoutMs: 12_000, disconnectGraceMs: 5_000, offerTimeoutRelayMs: 5_000,
   offerTimeoutDirectMs: 4_000, streamWatchdogRelayMs: 8_000, streamWatchdogDirectMs: 6_000,
-  heartbeatProbeTimeoutMs: 3_000,
 });
 
 export interface MacRwSilentRecoveryHotInput {
