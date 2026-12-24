@@ -30,9 +30,10 @@
 
 1. **Windows 真入口 L5 证据缺失**：`win/evidence` 尚无实际运行产生的 `summary.json`；`verify:l5 --platform all` 会在 Windows 检查返回 `missing-evidence`。现有脚本只证明打包产物完整性，不证明 Windows packaged GUI + daemon + DOM 交互闭环，需在 Windows 主机或 Windows runner 上补真入口脚本与证据。
 2. **Android 证据来自 emulator，不是物理真机**：`emulator-5554` 的 L5 证据已覆盖真实 APK 安装/启动/WebView UI/宿主 daemon/tmux 双向闭环，但项目 L5 红线的物理设备覆盖仍需在真机上补跑同一脚本。
-3. **CI 基线仍有既有红色项**：Nightly 已在 GitHub Actions 手动触发验证通过（run `51585259324`，`Daemon empirical smoke` 与 `Client loopback and relay empirical gates` 均 success）；PR #869 的 Governance、Empirical、Shared、Rust、Android、Mac、Windows、linux/win CLI 检查通过，但 main 既有 `DAGpipe native and phase1 gates`（`cargo fmt --check` 9 个文件漂移）仍为红色，需后续单独治理。
-4. **`verify:local` 既有无关失败**：`test:repo-layout` 在本机工作区因已有多余目录 `v2`、`packages/stream-boundary` 失败（pre-existing，与本轮无关）。
-5. **证据目录未入库**：`android/evidence`、`mac/evidence` 按仓库约定保持 gitignored，门禁依赖本地/CI 重新产出的 fresh proof；CI 需由后续 job 或 artifact 恢复提供证据。
+3. **`verify:local` 既有无关失败**：`test:repo-layout` 在本机工作区因已有多余目录 `v2`、`packages/stream-boundary` 失败（pre-existing，与本轮无关；干净 worktree 中通过）。
+4. **证据目录未入库**：`android/evidence`、`mac/evidence` 按仓库约定保持 gitignored，门禁依赖本地/CI 重新产出的 fresh proof；CI 需由后续 job 或 artifact 恢复提供证据。
+
+> CI 状态：Nightly 已在 GitHub Actions 手动触发验证通过（run `51585259324`，`Daemon empirical smoke` 与 `Client loopback and relay empirical gates` 均 success）；`DAGpipe native and phase1 gates` 的既有 rustfmt 漂移已在 #872 修复并通过 `cargo fmt --check` / `clippy -D warnings` / `cargo test`。
 
 ## 复现命令
 
