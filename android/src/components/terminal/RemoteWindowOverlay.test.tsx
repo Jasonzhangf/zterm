@@ -1221,6 +1221,7 @@ describe('RemoteWindowOverlay', () => {
     try {
       const video = await screen.findByTestId('remote-window-video');
       Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 1600 }, videoHeight: { value: 1120 } });
+      await waitFor(() => expect(frame).toBeDefined());
       await act(async () => frame(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata));
       await waitFor(() => expect(updateFocus).toHaveBeenCalledTimes(1));
       const initialStreamId = updateFocus.mock.calls[0]![1];
@@ -2247,7 +2248,7 @@ describe('RemoteWindowOverlay', () => {
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     expect(overlay.getAttribute('data-mode')).toBe('floating');
-    expect(screen.getByText('等待视频流')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
     const wallpaper = screen.getByTestId('remote-window-video-wallpaper');
     expect(wallpaper.textContent).not.toContain('ZTERM');
     expect(screen.getByTestId('remote-window-video-wallpaper-logo')).toBeTruthy();
@@ -2307,10 +2308,9 @@ describe('RemoteWindowOverlay', () => {
       expect(video.srcObject).toBe(mediaStream);
       expect(video.style.pointerEvents).toBe('none');
     });
-    // Attached receiver without a frame is still not streaming: the UI must
-    // name the stage that only the daemon's events can close.
-    expect(screen.queryByText('等待视频流')).toBeNull();
-    expect(screen.getByTestId('remote-window-stage-status')).toBeTruthy();
+    // Attached receiver without a frame stays visually quiet during the
+    // reconnect-copy grace period; the stage status appears only after the delay.
+    expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
 
     fireEvent.click(getLayoutActionByRole('退出串流'));
     await waitFor(() => {
@@ -2434,7 +2434,7 @@ describe('RemoteWindowOverlay', () => {
       });
       const video = await screen.findByTestId('remote-window-video') as HTMLVideoElement;
       expect(video.srcObject).toBe(mediaStream);
-      expect(screen.getByTestId('remote-window-stage-status').textContent).toContain(captureNotified ? '正在接收' : '等待视频数据');
+      expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();
       Object.defineProperties(video, {
         readyState: { configurable: true, value: 4 },
         videoWidth: { configurable: true, value: 800 },
@@ -6617,6 +6617,7 @@ describe('RemoteWindowOverlay', () => {
     const key = (i: number) => fireEvent.keyDown(screen.getAllByTestId('remote-window-video-surface')[i], { key: 'a', code: 'KeyA' });
     const renderFrame = async (i: number) => {
       const video = screen.getAllByTestId('remote-window-video')[i] as HTMLVideoElement;
+      await waitFor(() => expect(frame.has(video)).toBe(true));
       Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 840 }, videoHeight: { value: 600 } });
       await act(async () => { frame.get(video)!(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata); });
     };
@@ -6692,22 +6693,24 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: '预览 B' }));
     expect(screen.getByTestId('remote-window-standalone-input')).toBe(input);
     rerender(view(0, true));
-    expect(input.closest('[hidden]')).toBeTruthy();
-    expect(input.readOnly).toBe(true);
-    expect(screen.getByTestId('remote-window-standalone-send').hasAttribute('disabled')).toBe(true);
+    expect(input.isConnected).toBe(false);
+    expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
+    expect(screen.queryByTestId('remote-window-standalone-send')).toBeNull();
+    expect(screen.queryByTestId('remote-window-locked-toolbar')).toBeNull();
     key(0);
     expect(sendInput).not.toHaveBeenCalled();
     rerender(view(1));
-    expect(screen.getByTestId('remote-window-standalone-input')).toBe(input);
-    expect(input.value).toBe('');
+    const inputForB = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    expect(inputForB).not.toBe(input);
+    expect(inputForB.value).toBe('');
     key(0);
     expect(sendInput).not.toHaveBeenCalled();
     key(1);
     expect(sendInput.mock.calls.at(-1)?.[1]?.targetId).toBe('b');
     rerender(view(0));
-    expect(screen.getByTestId('remote-window-locked-toolbar')).toBe(toolbar);
-    expect(screen.getByTestId('remote-window-standalone-input')).toBe(input);
-    expect(input.value).toBe('只发给 A');
+    expect(screen.getByTestId('remote-window-locked-toolbar')).toBeTruthy();
+    const restoredInput = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    expect(restoredInput.value).toBe('只发给 A');
     expect(startStream).toHaveBeenCalledTimes(2);
   });
 
@@ -7489,6 +7492,11 @@ describe('RemoteWindowOverlay', () => {
     const mediaStream = { id: 'retained', getVideoTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream;
     const startStream = vi.fn(async () => ({ streamId: 'stream-1', mediaStream }));
     const stopStream = vi.fn();
+    let frameCallback: VideoFrameRequestCallback | undefined;
+    vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation((callback) => {
+      frameCallback = callback;
+      return 1;
+    });
     const requestTargets = vi.fn(async () => ({
       requestId: 'retain', targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
     }));
@@ -7497,7 +7505,11 @@ describe('RemoteWindowOverlay', () => {
     const { rerender } = render(view(true));
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
-    await waitFor(() => expect((screen.getByTestId('remote-window-video') as HTMLVideoElement).srcObject).toBe(mediaStream));
+    const video = await screen.findByTestId('remote-window-video') as HTMLVideoElement;
+    await waitFor(() => expect(video.srcObject).toBe(mediaStream));
+    Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 800 }, videoHeight: { value: 600 } });
+    await waitFor(() => expect(frameCallback).toBeDefined());
+    await act(async () => { frameCallback?.(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata); });
     vi.useFakeTimers();
     try {
       rerender(view(false));

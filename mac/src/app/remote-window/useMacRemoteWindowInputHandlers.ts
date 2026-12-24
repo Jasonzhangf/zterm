@@ -46,6 +46,23 @@ function isCurrentInputOwner(owner: InputOwner): boolean {
 const BARE_MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 const IME_VERIFICATION_ECHO_MS = 1500;
 
+function emitMacInputDiag(entry: {
+  src: string;
+  phase?: string;
+  code?: string;
+  metaKey?: boolean;
+  inputType?: string;
+  textLen?: number;
+  isComposing?: boolean;
+  action?: string;
+  active?: boolean;
+}): void {
+  const logger = (typeof window !== 'undefined'
+    ? (window as unknown as { ztermMac?: { remoteWindow?: { logInputDiag?: (e: typeof entry) => void } } }).ztermMac?.remoteWindow?.logInputDiag
+    : undefined);
+  logger?.(entry);
+}
+
 export type MacRemoteKeyDownAction =
   | 'pass-to-ime'
   | 'refocus-ime-and-pass'
@@ -654,6 +671,7 @@ return (hasImageFile) ? (() => {
       return;
     })() : (() => {
 const text = e.clipboardData?.getData('text/plain');
+emitMacInputDiag({ src: 'ime-paste', textLen: text ? text.length : 0, active, isComposing: isComposingRef.current });
 ((text) ? (() => {
       e.preventDefault();
       clientRef.current?.sendInput({
@@ -678,6 +696,17 @@ const text = e.clipboardData?.getData('text/plain');
 })();
 }, [active, clientRef, disabled, isHardwareKeycode, recordImeVerificationEcho]);
 
+  const handleImeBeforeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
+    const nativeEvt = e.nativeEvent as InputEvent | undefined;
+    emitMacInputDiag({
+      src: 'ime-beforeinput',
+      inputType: nativeEvt?.inputType || '',
+      textLen: nativeEvt?.data ? nativeEvt.data.length : 0,
+      isComposing: Boolean(nativeEvt?.isComposing || isComposingRef.current),
+      active,
+    });
+  }, [active]);
+
   const handleImeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
 const nativeEvt = e.nativeEvent as InputEvent | undefined;
 const inputType = nativeEvt?.inputType || '';
@@ -685,6 +714,14 @@ const nativeIsComposing = Boolean(nativeEvt?.isComposing);
 const isDeleteInput = inputType.startsWith('delete');
 const shouldDefer = inputType === 'insertCompositionText'
   || (isComposingRef.current && nativeIsComposing && inputType !== 'insertFromComposition');
+emitMacInputDiag({
+  src: 'ime-input',
+  inputType,
+  textLen: e.currentTarget.value.length || (nativeEvt?.data ? nativeEvt.data.length : 0),
+  isComposing: Boolean(nativeIsComposing || isComposingRef.current),
+  action: shouldDefer ? 'defer' : isDeleteInput ? 'delete' : 'process',
+  active,
+});
 return (!active || disabled || shouldDefer) ? (() => { return; })() : (isDeleteInput) ? (() => {
   clearImeVerificationEcho();
   return;
@@ -713,7 +750,8 @@ recordImeVerificationEcho(text);
   const handleImeCompositionStart = useCallback((_e: ReactCompositionEvent<HTMLTextAreaElement>) => {
     clearImeVerificationEcho();
     isComposingRef.current = true;
-  }, [clearImeVerificationEcho]);
+    emitMacInputDiag({ src: 'ime-comp-start', isComposing: true, active });
+  }, [active, clearImeVerificationEcho]);
 
   const handleImeCompositionEnd = useCallback((e: ReactCompositionEvent<HTMLTextAreaElement>) => {
 isComposingRef.current = false;
@@ -722,6 +760,7 @@ const raw = e.data || e.currentTarget.value || '';
 const text = !e.data && prevEcho && raw.startsWith(prevEcho)
   ? raw.slice(prevEcho.length)
   : raw;
+emitMacInputDiag({ src: 'ime-comp-end', textLen: text.length, isComposing: false, active });
 return (!active || disabled) ? (() => {
   clearImeVerificationEcho();
   return;
@@ -755,6 +794,7 @@ recordImeVerificationEcho(text);
     },
     imeHandlers: {
       onPaste: handleImePaste,
+      onBeforeInput: handleImeBeforeInput,
       onInput: handleImeInput,
       onCompositionStart: handleImeCompositionStart,
       onCompositionEnd: handleImeCompositionEnd,

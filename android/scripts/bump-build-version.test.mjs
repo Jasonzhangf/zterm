@@ -36,13 +36,35 @@ function createFixture(buildNumber) {
   return fixture;
 }
 
-function runFixture(fixture, args = []) {
+function runFixture(fixture, args = [], env = null) {
+  const effectiveEnv = env ?? (() => {
+    const copy = { ...process.env };
+    delete copy.WTERM_UPDATES_DIR;
+    return copy;
+  })();
   return spawnSync(
     process.execPath,
     [join(fixture, 'scripts', 'bump-build-version.mjs'), ...args],
-    { cwd: fixture, encoding: 'utf8' },
+    { cwd: fixture, encoding: 'utf8', env: effectiveEnv },
   );
 }
+
+test('allocates past WTERM_UPDATES_DIR latest.json when local build metadata is behind', () => {
+  const fixture = createFixture(3720);
+  const updatesDir = mkdtempSync(join(tmpdir(), 'zterm-updates-floor-'));
+  fixtures.push(updatesDir);
+  writeFileSync(
+    join(updatesDir, 'latest.json'),
+    `${JSON.stringify({ buildNumber: 3758 }, null, 2)}\n`,
+  );
+  const result = runFixture(fixture, [], { ...process.env, WTERM_UPDATES_DIR: updatesDir });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(fixture, '.build-meta.json'), 'utf8')),
+    { buildNumber: 3759 },
+  );
+});
 
 test('allocates the next build number by default', () => {
   const fixture = createFixture(2788);

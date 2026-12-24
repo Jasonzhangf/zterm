@@ -4,6 +4,7 @@ import {
   createRpcTransactionTable,
   createStorageSchemaTable,
   evaluateFrameDispatchTable,
+  readAutoRemoteAudioEnabled,
   type FrameDispatchRow,
 } from '@zterm/shared';
 import type {
@@ -967,6 +968,7 @@ return rpcTable
               ...(joinGroupId ? { joinGroupId } : {}),
               ...(options.networkPathHint ? { networkPathHint: options.networkPathHint } : {}),
               ...(options.networkPriorityPreference ? { networkPriorityPreference: options.networkPriorityPreference } : {}),
+              audioEnabled: readAutoRemoteAudioEnabled(),
               videoProfile: options.videoProfile,
             } satisfies RemoteWindowStreamStartRequestV2Payload,
           });

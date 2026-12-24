@@ -23,7 +23,7 @@ import {
   readSharedVirtualControlsState,
   readSelectedStageFontTier,
   readStageFontTierConfig,
-  remoteAutoAudioSignalChannel,
+  subscribeAutoRemoteAudioEnabled,
   remoteGameModeSignalChannel,
   remotePinchToFullscreenSignalChannel,
   remoteVirtualControlsCommandChannel,
@@ -196,7 +196,7 @@ export function RemoteWindowMorePanel({
   onDisplayOrientationChange,
   resizePolicy = 'resize-remote',
   onResizePolicyChange,
-  audioEnabled = false,
+  audioEnabled: audioEnabledProp,
   onAudioEnabledChange,
   qualitySettings,
   onQualityApply,
@@ -306,9 +306,10 @@ export function RemoteWindowMorePanel({
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
+  const audioEnabled = audioEnabledProp ?? autoRemoteAudio;
   const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(true);
   const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
-  useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
+  useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
   const [keyboardMode, setKeyboardMode] = useState<RemoteWindowKeyboardMode>(() =>
     readRemoteWindowKeyboardMode(),
   );
@@ -435,7 +436,10 @@ onDismiss();
               ariaLabel="远程窗口串流声音"
               active={audioEnabled}
               onClick={() => {
-                onAudioEnabledChange?.(!audioEnabled);
+                const next = !audioEnabled;
+                onAudioEnabledChange?.(next);
+                setAutoRemoteAudio(next);
+                writeAutoRemoteAudioEnabled(next);
               }}
             />
           </div>
@@ -1051,7 +1055,10 @@ const parsed = Number(trimmed);
               ariaLabel="远程窗口串流声音"
               active={audioEnabled}
               onClick={() => {
-                onAudioEnabledChange?.(!audioEnabled);
+                const next = !audioEnabled;
+                onAudioEnabledChange?.(next);
+                setAutoRemoteAudio(next);
+                writeAutoRemoteAudioEnabled(next);
               }}
             />
           </div>
@@ -1179,6 +1186,7 @@ const parsed = Number(trimmed);
                     const next = !autoRemoteAudio;
                     setAutoRemoteAudio(next);
                     writeAutoRemoteAudioEnabled(next);
+                    onAudioEnabledChange?.(next);
                   }}
                 />
               </div>

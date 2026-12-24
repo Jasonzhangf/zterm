@@ -752,9 +752,9 @@ describe('ConnectionsPage workspace picker', () => {
     fireEvent.click(screen.getByRole('button', { name: /选择 / }));
     expect(screen.getByText(/偶数且范围为 320–4096/)).toBeTruthy();
     expect(connect).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '竖屏 900×1200' }));
-    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('900');
-    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('1200');
+    fireEvent.click(screen.getByRole('button', { name: '竖屏 1080×1440' }));
+    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('1080');
+    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('1440');
     fireEvent.change(screen.getByLabelText('宽度'), { target: { value: '1440' } });
     fireEvent.change(screen.getByLabelText('高度'), { target: { value: '2560' } });
     fireEvent.click(screen.getByRole('button', { name: /选择 / }));
@@ -764,9 +764,9 @@ describe('ConnectionsPage workspace picker', () => {
         windowBoundsTopLeftPx: expect.objectContaining({ width: 1440, height: 2560 }) }),
     }), 'stream');
 
-    fireEvent.click(screen.getByRole('button', { name: '4K 3840×2160' }));
-    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('3840');
-    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('2160');
+    fireEvent.click(screen.getByRole('button', { name: '竖屏 800×1000' }));
+    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('800');
+    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('1000');
   });
 
   it('lists live iTerm2 terminal windows alongside tmux sessions in TUI picker and binds as stream', async () => {

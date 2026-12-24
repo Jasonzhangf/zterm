@@ -1,12 +1,16 @@
 // @policy-table
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  readAutoRemoteAudioEnabled,
+  subscribeAutoRemoteAudioEnabled,
+  writeAutoRemoteAudioEnabled,
+} from '@zterm/shared';
+import {
   resolveRemoteWindowVideoCapBps,
   resolveRemoteWindowVideoTargetKey,
   type RemoteWindowVideoQualitySettings,
 } from '../../lib/remote-window-video-quality';
 import {
-  readRemoteWindowAudioEnabled,
   readRemoteWindowDisplayOrientation,
   readRemoteWindowResizePolicy,
   readRemoteWindowVideoQualitySettings,
@@ -54,8 +58,9 @@ export function useRemoteWindowDisplayQualityControls(
     () => readRemoteWindowResizePolicy(),
   );
   const [audioEnabled, setAudioEnabledState] = useState<boolean>(
-    () => readRemoteWindowAudioEnabled(),
+    () => readAutoRemoteAudioEnabled(),
   );
+  useEffect(() => subscribeAutoRemoteAudioEnabled(setAudioEnabledState), []);
   const [qualitySettings, setQualitySettings] = useState<RemoteWindowVideoQualitySettings>(
     () => target ? readRemoteWindowVideoQualitySettings(target) : DEFAULT_QUALITY_SETTINGS,
   );
@@ -90,6 +95,7 @@ setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowSt
 
   const setAudioEnabled = useCallback((enabled: boolean) => {
     setAudioEnabledState(enabled);
+    writeAutoRemoteAudioEnabled(enabled);
     writeRemoteWindowAudioEnabled(enabled);
   }, []);
 

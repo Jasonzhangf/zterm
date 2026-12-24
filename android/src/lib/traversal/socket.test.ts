@@ -894,6 +894,7 @@ describe('TraversalSocket reconnect', () => {
     await flushMicrotasks();
     MockRTCPeerConnection.instances[1].channel.triggerOpen();
     await flushMicrotasks();
+    await flushMicrotasks();
 
     expect(onopen).toHaveBeenCalledTimes(1);
     expect(socket.getDiagnostics()).toMatchObject({
@@ -1180,6 +1181,7 @@ describe('TraversalSocket reconnect', () => {
     MockWebSocket.instances[1].triggerOpen();
     await flushMicrotasks();
     MockRTCPeerConnection.instances[1].channel.triggerOpen();
+    await flushMicrotasks();
     await flushMicrotasks();
 
     expect(onopen).toHaveBeenCalledTimes(1);

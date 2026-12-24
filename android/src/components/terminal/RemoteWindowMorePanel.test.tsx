@@ -156,7 +156,7 @@ describe('RemoteWindowMorePanel live quality apply', () => {
     expect(screen.queryByTestId('remote-window-browser-user-agent-select')).toBeNull();
   });
 
-  it('filters categorized settings sections, defaults workspace mode to quick tab, and layers advanced controls in details', () => {
+  it('filters categorized settings sections, defaults workspace mode to quick tab, and layers advanced controls in details', async () => {
     const onUseAuto = vi.fn();
     const onForceRelay = vi.fn();
     const onUseWebSocket = vi.fn();
@@ -222,7 +222,13 @@ describe('RemoteWindowMorePanel live quality apply', () => {
     expect(screen.queryByTestId('remote-window-section-network')).toBeNull();
 
     fireEvent.click(screen.getByTestId('remote-window-settings-tab-display'));
-    expect(screen.getByTestId('remote-window-audio-enabled-toggle')).toBeTruthy();
+    const audioToggle = screen.getByTestId('remote-window-audio-enabled-toggle');
+    expect(audioToggle).toBeTruthy();
+    const { readAutoRemoteAudioEnabled, writeAutoRemoteAudioEnabled } = await import('@zterm/shared');
+    writeAutoRemoteAudioEnabled(true);
+    fireEvent.click(audioToggle);
+    expect(readAutoRemoteAudioEnabled()).toBe(false);
+    writeAutoRemoteAudioEnabled(true);
 
     fireEvent.click(screen.getByTestId('remote-window-settings-tab-system'));
     fireEvent.click(screen.getByText('关闭当前面板'));

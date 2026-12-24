@@ -443,6 +443,17 @@ contextBridge.exposeInMainWorld('ztermMac', {
   },
   remoteWindow: {
     setShortcutCapture: (active: boolean) => ipcRenderer.send('zterm:remote-window:capture-shortcuts', active),
+    logInputDiag: (entry: {
+      src: string;
+      phase?: string;
+      code?: string;
+      metaKey?: boolean;
+      inputType?: string;
+      textLen?: number;
+      isComposing?: boolean;
+      action?: string;
+      active?: boolean;
+    }) => ipcRenderer.send('zterm:remote-window:input-diag', entry),
     onInterceptedKey: (listener: (payload: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => {
       const handler = (_event: unknown, payload: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => {
         listener(payload);
