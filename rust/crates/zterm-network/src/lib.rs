@@ -28,7 +28,6 @@ pub mod network_transport_plane;
 pub mod relay_directory;
 pub mod file_browser;
 pub mod route_auth;
-pub mod recovery_policy;
 pub mod endpoint_host;
 pub mod route_health;
 pub mod route_selector;
@@ -38,7 +37,6 @@ pub mod connection_config_share;
 pub mod socket_backends;
 pub mod traversal_socket;
 pub mod network_diagnostics;
-pub mod recovery_gate;
 pub mod receiver_engine;
 pub mod traversal_config;
 pub mod remote_window_policy;
@@ -435,7 +433,6 @@ mod zero_branch_tests {
             ("relay_directory.rs", include_str!("relay_directory.rs")),
             ("file_browser.rs", include_str!("file_browser.rs")),
             ("route_auth.rs", include_str!("route_auth.rs")),
-            ("recovery_policy.rs", include_str!("recovery_policy.rs")),
             ("endpoint_host.rs", include_str!("endpoint_host.rs")),
             ("route_health.rs", include_str!("route_health.rs")),
             ("route_selector.rs", include_str!("route_selector.rs")),
@@ -445,7 +442,6 @@ mod zero_branch_tests {
             ("socket_backends.rs", include_str!("socket_backends.rs")),
             ("traversal_socket.rs", include_str!("traversal_socket.rs")),
             ("network_diagnostics.rs", include_str!("network_diagnostics.rs")),
-            ("recovery_gate.rs", include_str!("recovery_gate.rs")),
             ("receiver_engine.rs", include_str!("receiver_engine.rs")),
         ];
         for (name, raw) in files {
