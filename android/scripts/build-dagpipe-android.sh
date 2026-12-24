@@ -35,5 +35,6 @@ AR_aarch64_linux_android="${LLVM_AR}" \
 cargo build --offline --target aarch64-linux-android --no-default-features --features android-jni
 
 mkdir -p "${JNI_LIBS}"
-cp target/aarch64-linux-android/debug/libzterm_dagpipe.so "${JNI_LIBS}/libzterm_dagpipe.so"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+cp "${TARGET_DIR}/aarch64-linux-android/debug/libzterm_dagpipe.so" "${JNI_LIBS}/libzterm_dagpipe.so"
 echo "zterm-dagpipe android built: ${JNI_LIBS}/libzterm_dagpipe.so"

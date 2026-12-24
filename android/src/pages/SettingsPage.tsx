@@ -67,7 +67,7 @@ import {
   MIN_TERMINAL_CACHE_LINES,
   evaluateVisibleFormSections,
   readAutoRemoteAudioEnabled,
-  remoteAutoAudioSignalChannel,
+  subscribeAutoRemoteAudioEnabled,
   runFourLayerNetworkDiagnostics,
   uploadFourLayerDiagnosticsReport,
   writeAutoRemoteAudioEnabled,
@@ -529,7 +529,7 @@ try {
   const [remoteScrollFraction, setRemoteScrollFraction] = useState<number>(() => readRemoteWindowTouchScrollFraction());
   const [remoteScrollInverted, setRemoteScrollInverted] = useState<boolean>(() => readRemoteWindowTouchScrollInverted());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
-  useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
+  useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
   const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin' | 'raisedControls'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() =>

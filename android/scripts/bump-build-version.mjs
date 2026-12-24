@@ -5,6 +5,26 @@ import { fileURLToPath } from 'url';
 const BUILD_META_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '..', '.build-meta.json');
 const DEFAULT_BUILD_NUMBER = 1000;
 
+function readPublishedUpdatesBuildNumber() {
+  const updatesDir = process.env.WTERM_UPDATES_DIR;
+  if (!updatesDir) {
+    return 0;
+  }
+  const manifestPath = resolve(updatesDir, 'latest.json');
+  if (!existsSync(manifestPath)) {
+    return 0;
+  }
+  try {
+    const parsed = JSON.parse(readFileSync(manifestPath, 'utf-8'));
+    if (Number.isSafeInteger(parsed.buildNumber) && parsed.buildNumber >= DEFAULT_BUILD_NUMBER) {
+      return parsed.buildNumber;
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
 function readResumeBuildNumber(args) {
   if (args.length === 0) {
     return null;
@@ -69,8 +89,9 @@ try {
     console.log(`[build-version] resume ${resumeBuildNumber}`);
   } else {
     const current = readBuildMeta();
+    const baseBuildNumber = Math.max(current.buildNumber, readPublishedUpdatesBuildNumber());
     const next = {
-      buildNumber: current.buildNumber + 1,
+      buildNumber: baseBuildNumber + 1,
     };
 
     writeFileSync(BUILD_META_PATH, `${JSON.stringify(next, null, 2)}\n`);

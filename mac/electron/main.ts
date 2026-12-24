@@ -2,7 +2,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname, networkInterfaces } from 'node:os';
 import {
   computeClipboardContentHash,
@@ -108,6 +108,28 @@ process.on('unhandledRejection', (err) => {
   console.error('[MAIN UNHANDLED REJECTION]', err);
 });
 
+const MAC_INPUT_DIAG_LOG_PATH = path.join(homedir(), '.zterm', 'mac-input-diag.log');
+const MAC_INPUT_DIAG_MAX_BYTES = 64 * 1024;
+
+function writeMacInputDiag(entry: Record<string, unknown>): void {
+  try {
+    const dir = path.dirname(MAC_INPUT_DIAG_LOG_PATH);
+    ((!existsSync(dir)) ? (() => {
+      mkdirSync(dir, { recursive: true });
+    })() : undefined);
+    const shouldReset = existsSync(MAC_INPUT_DIAG_LOG_PATH)
+      && statSync(MAC_INPUT_DIAG_LOG_PATH).size > MAC_INPUT_DIAG_MAX_BYTES;
+    const line = `${JSON.stringify({ ts: new Date().toISOString(), ...entry })}\n`;
+    ((shouldReset) ? (() => {
+      writeFileSync(MAC_INPUT_DIAG_LOG_PATH, line, 'utf8');
+    })() : (() => {
+      appendFileSync(MAC_INPUT_DIAG_LOG_PATH, line, 'utf8');
+    })());
+  } catch {
+    // best-effort bounded diagnostic log
+  }
+}
+
 function getDevServerUrl() {
   const value = process.env.VITE_DEV_SERVER_URL;
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
@@ -198,6 +220,16 @@ return (capturedShortcutWebContents.has(contents.id)) ? (() => {
           altKey: false,
           shiftKey,
         };
+        ((spec.code === 'KeyV') ? (() => {
+          writeMacInputDiag({
+            src: 'menu-shortcut',
+            phase: 'down',
+            code: spec.code,
+            metaKey,
+            textLen: clipboardText ? clipboardText.length : 0,
+            winId: focused.webContents.id,
+          });
+        })() : undefined);
         contents.send('zterm:remote-window:intercepted-key', {
           phase: 'down',
           ...base,
@@ -492,6 +524,9 @@ child.stdout?.on('data', (chunk: string) => {
           altKey?: boolean;
           shiftKey?: boolean;
         };
+        ((msg.type === 'status') ? (() => {
+          writeMacInputDiag({ src: 'hotkey-tap', phase: 'status', action: msg.ok ? 'ok' : 'unavailable' });
+        })() : undefined);
         ((msg.type === 'status' && msg.ok === false) ? (() => {
           hotkeyTapUnavailable = true;
         })() : (() => { ((msg.type === 'key' && msg.phase && msg.code) ? (() => {
@@ -516,6 +551,16 @@ child.stdout?.on('data', (chunk: string) => {
             : targetAction === 'recent-blurred-captured-window'
               ? blurredWin
               : null;
+          ((msg.code === 'KeyV') ? (() => {
+            writeMacInputDiag({
+              src: 'hotkey-tap',
+              phase: msg.phase,
+              code: msg.code,
+              metaKey: Boolean(msg.metaKey),
+              action: targetAction,
+              winId: targetWin?.webContents.id ?? null,
+            });
+          })() : undefined);
           ((targetWin && !targetWin.isDestroyed()) ? (() => {
             const metaKey = Boolean(msg.metaKey);
             const ctrlKey = Boolean(msg.ctrlKey);
@@ -612,14 +657,24 @@ function restartHotkeyTapAfterWake(): void {
   }, 300);
 }
 
-app.on('browser-window-focus', () => {
+app.on('browser-window-focus', (_event, win) => {
   lastCapturedBlur = null;
+  writeMacInputDiag({
+    src: 'browser-window-focus',
+    winId: win && !win.isDestroyed() ? win.webContents.id : null,
+    captured: Boolean(win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id)),
+  });
   syncHotkeyTapState();
 });
 app.on('browser-window-blur', (_event, win) => {
   ((win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id)) ? (() => {
     lastCapturedBlur = { webContentsId: win.webContents.id, atMs: Date.now() };
   })() : undefined);
+  writeMacInputDiag({
+    src: 'browser-window-blur',
+    winId: win && !win.isDestroyed() ? win.webContents.id : null,
+    captured: Boolean(win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id)),
+  });
   interceptedDownCodes.clear();
   clearInterceptedAutoRelease();
   syncHotkeyTapState();
@@ -690,6 +745,17 @@ const clipboardText = readClipboardTextForCmdV({
       code: input.code,
       key: input.key,
     });
+((input.code === 'KeyV') ? (() => {
+  writeMacInputDiag({
+    src: 'before-input',
+    phase: input.type === 'keyDown' ? 'down' : 'up',
+    code: input.code,
+    metaKey: Boolean(input.meta),
+    isComposing: Boolean(input.isComposing),
+    textLen: clipboardText ? clipboardText.length : 0,
+    winId: contents.id,
+  });
+})() : undefined);
 contents.send('zterm:remote-window:intercepted-key', {
       phase: input.type === 'keyDown' ? 'down' : 'up',
       key: input.key,
@@ -2081,7 +2147,26 @@ app.whenReady().then(async () => {
       capturedShortcutWebContents.delete(event.sender.id);
       interceptedDownCodes.delete(event.sender.id);
     })());
+    writeMacInputDiag({ src: 'capture-shortcuts', active: Boolean(active), captured: capturedShortcutWebContents.has(event.sender.id), winId: event.sender.id });
     syncHotkeyTapState();
+  });
+
+  ipcMain.on('zterm:remote-window:input-diag', (event, entry: Record<string, unknown>) => {
+    ((entry && typeof entry === 'object') ? (() => {
+      writeMacInputDiag({
+        src: typeof entry.src === 'string' ? entry.src : 'renderer',
+        phase: typeof entry.phase === 'string' ? entry.phase : undefined,
+        code: typeof entry.code === 'string' ? entry.code : undefined,
+        metaKey: typeof entry.metaKey === 'boolean' ? entry.metaKey : undefined,
+        inputType: typeof entry.inputType === 'string' ? entry.inputType : undefined,
+        textLen: typeof entry.textLen === 'number' ? entry.textLen : undefined,
+        isComposing: typeof entry.isComposing === 'boolean' ? entry.isComposing : undefined,
+        action: typeof entry.action === 'string' ? entry.action : undefined,
+        active: typeof entry.active === 'boolean' ? entry.active : undefined,
+        captured: capturedShortcutWebContents.has(event.sender.id),
+        winId: event.sender.id,
+      });
+    })() : undefined);
   });
 
   registerDesktopGatewayCommandTable(
@@ -2106,6 +2191,7 @@ app.whenReady().then(async () => {
   powerMonitor.on('unlock-screen', () => restartHotkeyTapAfterWake());
 
   ((!screenshotHelperOnlyMode) ? (() => {
+    writeMacInputDiag({ src: 'app-ready', action: 'ax-enabled' });
     macWindowManager?.restoreWindows();
     screen.on('display-added', broadcastLocalDisplaysChanged);
     screen.on('display-removed', broadcastLocalDisplaysChanged);

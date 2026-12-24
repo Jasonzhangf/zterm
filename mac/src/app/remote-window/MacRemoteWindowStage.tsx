@@ -783,6 +783,7 @@ const {
 useEffect(() => {
 const rw = (window as unknown as { ztermMac?: { remoteWindow?: {
       setShortcutCapture?: (active: boolean) => void;
+      logInputDiag?: (entry: { src: string; phase?: string; code?: string; metaKey?: boolean; textLen?: number; action?: string; active?: boolean }) => void;
       onInterceptedKey?: (cb: (p: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => () => void;
     } } }).ztermMac?.remoteWindow;
 return (!open || !active || snapshot.phase !== 'streaming'
@@ -818,6 +819,7 @@ return (isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode) ? ((
           hardwareKeycode: true,
         }, 'reliable');
         recordImeVerificationEchoRef.current(p.clipboardText);
+        rw.logInputDiag?.({ src: 'intercepted-key', phase: p.phase, code: 'KeyV', metaKey: true, textLen: p.clipboardText.length, action: 'hw-paste', active });
         return;
       })() : (() => {
 const clipSig = p.clipboardText ? buildClipboardTextSignature(p.clipboardText) : '';
@@ -855,6 +857,15 @@ return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboard
             pasteShortcut: 'cmd+v',
           },
         });
+        rw.logInputDiag?.({
+          src: 'intercepted-key',
+          phase: p.phase,
+          code: 'KeyV',
+          metaKey: true,
+          textLen: p.clipboardText.length,
+          action: sent ? 'paste-remote' : 'paste-fallback-ime',
+          active,
+        });
         ((!sent) ? (() => {
           sendImeTextRef.current(p.clipboardText!);
         })() : undefined);
@@ -864,6 +875,17 @@ return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboard
         suppressedCmdVUp = false;
         return;
       })() : (() => {
+((isCmdV) ? (() => {
+  rw.logInputDiag?.({
+    src: 'intercepted-key',
+    phase: p.phase,
+    code: 'KeyV',
+    metaKey: true,
+    textLen: p.clipboardText ? p.clipboardText.length : 0,
+    action: `${keyAction}:sync=${autoSyncClipboard ? 1 : 0}`,
+    active,
+  });
+})() : undefined);
 clientRef.current?.sendInput({
         kind: 'key', phase: p.phase, key: p.key, code: p.code,
         metaKey: p.metaKey, ctrlKey: p.ctrlKey, altKey: p.altKey, shiftKey: p.shiftKey,

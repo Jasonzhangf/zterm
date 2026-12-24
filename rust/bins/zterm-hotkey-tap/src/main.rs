@@ -159,8 +159,12 @@ fn should_swallow_modifier_keydown(vk: i64, meta: bool, ctrl: bool, alt: bool, s
     if !meta && !ctrl {
         return false;
     }
-    // Preserve local macOS Cmd+Q (Quit), Cmd+Opt+Esc (Force Quit), and Ctrl+Space (input source switch).
+    // Preserve local macOS Cmd+Q (Quit), Cmd+Opt+Esc (Force Quit), Ctrl+Space (input source switch),
+    // and plain Cmd+V (paste) so Chatterfly's synthetic Cmd+V reaches Electron directly.
     if meta && !ctrl && !alt && !shift && vk == 12 {
+        return false;
+    }
+    if meta && !ctrl && !alt && !shift && vk == 9 {
         return false;
     }
     if meta && alt && vk == 53 {
@@ -323,16 +327,17 @@ mod tests {
 
     #[test]
     fn swallows_remote_shortcuts_before_appkit_beep_while_preserving_local_exit_and_ime() {
-        // Cmd+C, Cmd+V, Cmd+Space, Cmd+Tab, Ctrl+C, Ctrl+A are swallowed at CGEventTap.
+        // Cmd+C, Cmd+Space, Cmd+Tab, Cmd+Shift+V, Ctrl+C, Ctrl+A are swallowed at CGEventTap.
         assert!(should_swallow_modifier_keydown(8, true, false, false, false));
-        assert!(should_swallow_modifier_keydown(9, true, false, false, false));
         assert!(should_swallow_modifier_keydown(49, true, false, false, false));
         assert!(should_swallow_modifier_keydown(48, true, false, false, false));
+        assert!(should_swallow_modifier_keydown(9, true, false, false, true));
         assert!(should_swallow_modifier_keydown(8, false, true, false, false));
         assert!(should_swallow_modifier_keydown(0, false, true, false, false));
 
-        // Local Cmd+Q, Cmd+Opt+Esc, Ctrl+Space, plain keys, and Shift-only keys pass through.
+        // Local Cmd+Q, plain Cmd+V (for Chatterfly paste), Cmd+Opt+Esc, Ctrl+Space, plain keys, and Shift-only keys pass through.
         assert!(!should_swallow_modifier_keydown(12, true, false, false, false));
+        assert!(!should_swallow_modifier_keydown(9, true, false, false, false));
         assert!(!should_swallow_modifier_keydown(53, true, false, true, false));
         assert!(!should_swallow_modifier_keydown(49, false, true, false, false));
         assert!(!should_swallow_modifier_keydown(0, false, false, false, false));

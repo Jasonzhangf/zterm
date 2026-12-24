@@ -2,6 +2,7 @@
 
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readAutoRemoteAudioEnabled, writeAutoRemoteAudioEnabled } from '@zterm/shared';
 import { useRemoteWindowDisplayQualityControls } from './useRemoteWindowDisplayQualityControls';
 import {
   REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY,
@@ -94,5 +95,19 @@ describe('useRemoteWindowDisplayQualityControls', () => {
       maxBitrateCapMbps: null,
       maxFrameRateFps: 60,
     });
+  });
+
+  it('unifies audioEnabled with the shared autoRemoteAudio source of truth', () => {
+    const { result } = renderHook(() => useRemoteWindowDisplayQualityControls({ target }));
+    act(() => {
+      result.current.setAudioEnabled(false);
+    });
+    expect(result.current.audioEnabled).toBe(false);
+    expect(readAutoRemoteAudioEnabled()).toBe(false);
+
+    act(() => {
+      writeAutoRemoteAudioEnabled(true);
+    });
+    expect(result.current.audioEnabled).toBe(true);
   });
 });

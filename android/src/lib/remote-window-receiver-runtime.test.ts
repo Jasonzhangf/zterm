@@ -176,6 +176,8 @@ type InboundVideoStatsFixture = {
   trackId: string;
   mid: string;
   ssrc: number;
+  bytesReceived?: number;
+  framesDecoded?: number;
   packetsReceived?: number;
   packetsLost?: number;
 };
@@ -193,6 +195,8 @@ function inboundStatsReport(
         mid: fixture.mid,
         ssrc: fixture.ssrc,
         transportId: 'transport-1',
+        bytesReceived: fixture.bytesReceived,
+        framesDecoded: fixture.framesDecoded,
         packetsReceived: fixture.packetsReceived,
         packetsLost: fixture.packetsLost,
       },

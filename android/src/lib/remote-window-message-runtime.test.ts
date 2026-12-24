@@ -437,6 +437,8 @@ describe('remote window message runtime', () => {
       clearTimeoutFn: vi.fn() as any,
     });
 
+    const { writeAutoRemoteAudioEnabled } = await import('@zterm/shared');
+    writeAutoRemoteAudioEnabled(false);
     const request = runtime.requestStreamStart('session-1', {
       ws: makeSocket(),
       streamId: 'stream-1',
@@ -448,6 +450,7 @@ describe('remote window message runtime', () => {
       videoProfile: qualityVideoProfile,
       sendSocketPayload,
     });
+    writeAutoRemoteAudioEnabled(true);
 
     const sent = JSON.parse(sendSocketPayload.mock.calls[0][2] as string);
     expect(sent).toMatchObject({
@@ -459,6 +462,7 @@ describe('remote window message runtime', () => {
         mediaPlan: 'single-focus' as const,
         mediaPlanVersion: 2 as const,
         target: { streamTargetId: 'pane-1' },
+        audioEnabled: false,
         videoProfile: qualityVideoProfile,
       },
     });
