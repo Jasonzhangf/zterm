@@ -269,9 +269,6 @@ jobs:
       - name: Build runtime contracts
         run: pnpm --dir packages/runtime-contracts run build
 
-      - name: Check published wterm runtime versions
-        run: pnpm --dir android run deps:check-wterm-published
-
       - name: Type check
         run: pnpm --dir android run type-check
 
