@@ -464,6 +464,35 @@ return {
 })();
 }
 
+export interface MacFloatingLayoutSnapshot {
+  windowId: string;
+  layout: {
+    appTabs?: MacAppTab[];
+    activeAppTabId?: string;
+  } | null;
+}
+
+export function mergeMacFloatingLayoutsIntoWorkbench(
+  workbench: MacWorkbenchState,
+  floatingLayouts: readonly MacFloatingLayoutSnapshot[],
+): MacWorkbenchState {
+  const current = ensureAppTabs(workbench);
+  const seenIds = new Set(current.appTabs.map((tab) => tab.id));
+  const floatingTabs = floatingLayouts.flatMap(({ windowId, layout }) =>
+    (layout?.appTabs ?? []).map((tab, idx) => {
+      const baseId = tab.id || `${windowId}-float-${idx + 1}`;
+      const id = seenIds.has(baseId) ? `${baseId}-${windowId}` : baseId;
+      seenIds.add(id);
+      return { ...tab, id, floating: true };
+    }),
+  );
+  return {
+    ...workbench,
+    ...current,
+    appTabs: [...current.appTabs, ...floatingTabs],
+  };
+}
+
 export function extractRestorableItems(
   workbench: MacWorkbenchState,
   hosts: Host[],

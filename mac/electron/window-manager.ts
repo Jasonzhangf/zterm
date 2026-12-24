@@ -33,6 +33,7 @@ export interface MacFloatingWindowBootstrapPayload {
   aspectRatio: number;
   chromeHeight: number;
   sourceWindowId?: string;
+  layout?: unknown;
 }
 
 export interface MacWindowDisplayContext {
@@ -64,6 +65,7 @@ export interface MacWindowInstanceSummary {
   collapsed: boolean;
   fullScreen: boolean;
   alwaysOnTop?: boolean;
+  floating?: boolean;
   floatingOrb?: boolean;
   focused: boolean;
   lastFocusedAt: number;
@@ -208,6 +210,7 @@ export interface MacWindowManager {
     preferredContentWidth?: number;
     preferredContentHeight?: number;
     sourceWindowId?: string;
+    layout?: unknown;
     displayContext: MacWindowDisplayContext;
   }): { windowId: string; window: MacManagedWindow };
   getFloatingPayload(windowId: string): MacFloatingWindowBootstrapPayload | null;
@@ -542,6 +545,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
         collapsed: collapsedWindowIds.has(winId),
         fullScreen: isWindowFullScreen(winId, win),
         alwaysOnTop: pinnedWindowIds.has(winId),
+        floating: Boolean(floatingState),
         floatingOrb: orbWindowStates.has(winId) || Boolean(floatingState?.floatingOrb),
         focused: lastFocusedWindowId === winId,
         lastFocusedAt: rec?.lastFocusedAt ?? 0,
@@ -1110,6 +1114,7 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
     preferredContentWidth?: number;
     preferredContentHeight?: number;
     sourceWindowId?: string;
+    layout?: unknown;
     displayContext: MacWindowDisplayContext;
   }) {
     const newId = createWindowId();
@@ -1128,6 +1133,7 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       aspectRatio: ratio,
       chromeHeight,
       ...(request.sourceWindowId ? { sourceWindowId: request.sourceWindowId } : {}),
+      ...(request.layout ? { layout: request.layout } : {}),
     });
     return createWindowWithRecord({
       windowId: newId,

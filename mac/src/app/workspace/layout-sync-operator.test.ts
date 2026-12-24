@@ -12,6 +12,7 @@ import {
 } from '../workbench';
 import {
   applyMacLayoutProfileToWorkbench,
+  mergeMacFloatingLayoutsIntoWorkbench,
   renameMacLayoutProfile,
   updateMacLayoutProfilePresentation,
   upsertMacLayoutProfile,
@@ -205,6 +206,39 @@ describe('Mac layout sync & presentation operators', () => {
     expect(restored.appTabs[1]!.floating).toBeUndefined();
     expect(restored.appTabs[1]!.workspace.panes).toHaveLength(1);
     expect(restored.activeAppTabId).toBe(restored.appTabs[1]!.id);
+  });
+
+  it('merges saved floating window layouts into profile sync with floating role', () => {
+    let mainWorkbench = createInitialWorkbenchState();
+    mainWorkbench = openConnectionInWorkbench(mainWorkbench, STUDIO_HOST, { persistedHostId: STUDIO_HOST.id });
+    const mainTabs = ensureAppTabs(mainWorkbench);
+    mainWorkbench = { ...mainWorkbench, ...mainTabs };
+
+    const LAPTOP_HOST = {
+      ...STUDIO_HOST,
+      id: 'local-laptop-uuid',
+      daemonHostId: 'daemon-laptop-1',
+      relayDeviceId: 'dev-laptop-1',
+      name: 'Laptop',
+      bridgeHost: '100.77.0.20',
+    };
+    let floatWorkbench = createInitialWorkbenchState();
+    floatWorkbench = openRemoteStreamAsAppTab(floatWorkbench, LAPTOP_HOST, [LAPTOP_HOST], LAPTOP_HOST.id);
+    const floatTabs = ensureAppTabs(floatWorkbench);
+    const merged = mergeMacFloatingLayoutsIntoWorkbench(mainWorkbench, [{
+      windowId: 'floating-window-1',
+      layout: { appTabs: floatTabs.appTabs, activeAppTabId: floatTabs.activeAppTabId },
+    }]);
+    expect(merged.appTabs).toHaveLength(mainTabs.appTabs.length + floatTabs.appTabs.length);
+    expect(merged.appTabs!.slice(0, mainTabs.appTabs.length).every((tab) => tab.floating === undefined)).toBe(true);
+    expect(merged.appTabs!.slice(mainTabs.appTabs.length).every((tab) => tab.floating === true)).toBe(true);
+    expect(merged.activeAppTabId).toBe(mainTabs.activeAppTabId);
+
+    const { saved } = upsertMacLayoutProfile([], '含浮窗布局', merged);
+    const draft = macLayoutProfileToSyncedDraft(saved, [STUDIO_HOST, LAPTOP_HOST]);
+    expect(draft.windows!.length).toBeGreaterThanOrEqual(2);
+    expect(draft.windows!.slice(mainTabs.appTabs.length).every((win) => win.floating === true)).toBe(true);
+    expect(draft.items.some((item) => item.host.daemonHostId === 'daemon-laptop-1')).toBe(true);
   });
 
   it('renames local profiles while rejecting blank or duplicate names', () => {

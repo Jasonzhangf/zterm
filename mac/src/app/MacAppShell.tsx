@@ -133,6 +133,7 @@ import {
   shouldPromptStartupRestore,
   shouldUnpauseAllOnLocalProfileRestore,
   updateMacLayoutProfilePresentation,
+  mergeMacFloatingLayoutsIntoWorkbench,
   updateMacLayoutProfileSyncBinding,
   upsertMacLayoutProfile,
   type MacAppPreferences,
@@ -1016,10 +1017,24 @@ const detachedTab = res.payload.tab as MacWorkbenchTab;
           label: orient === 'portrait' ? '竖屏' : orient === 'landscape' ? '横屏' : '方屏',
         });
       })() : undefined);
+const restoredLayout = res.payload.layout ? restoreMacSessionTwoLayer(res.payload.layout) : null;
+const restoredActiveTab = restoredLayout?.appTabs?.length
+  ? (restoredLayout.appTabs.find((t) => t.id === restoredLayout.activeAppTabId) ?? restoredLayout.appTabs[0]!)
+  : null;
 setWorkbench((current) => {
+return restoredActiveTab ? (() => {
+  return {
+    ...current,
+    workspace: restoredActiveTab.workspace,
+    paneTreeRoot: restoredActiveTab.paneTreeRoot,
+    appTabs: restoredLayout!.appTabs,
+    activeAppTabId: restoredActiveTab.id,
+  };
+})() : (() => {
 const firstPane = current.workspace.panes[0];
 return (!firstPane) ? (() => { return current; })() : (() => {
 return setPaneContentTab(current, firstPane.id, detachedTab);
+})();
 })();
 });
 })();
@@ -1378,7 +1393,14 @@ const action = decideAppUpdateDeliveryAction({
     return () => window.clearInterval(timer);
   }, [runMacUpdateCheck]);
 const handleSaveLayoutProfile = (name: string) => {
-    const { profiles: nextProfiles } = upsertMacLayoutProfile(layoutProfiles, name, workbench);
+    const floatingLayouts = windowInstances
+      .filter((instance) => instance.windowId !== windowId && instance.floating === true)
+      .map((instance) => ({
+        windowId: instance.windowId,
+        layout: loadMacAppTabsLayout(instance.windowId),
+      }));
+    const profileWorkbench = mergeMacFloatingLayoutsIntoWorkbench(workbench, floatingLayouts);
+    const { profiles: nextProfiles } = upsertMacLayoutProfile(layoutProfiles, name, profileWorkbench);
     setLayoutProfiles(nextProfiles);
     saveMacLayoutProfiles(nextProfiles);
     saveMacAppTabsLayout(windowId, workbench);
@@ -1778,8 +1800,28 @@ return window.ztermMac.localTmux.listSessions();
 const handleRestoreLayoutProfile = (profileId: string) => {
 const target = layoutProfiles.find((p) => p.id === profileId);
 return (!target) ? (() => { return; })() : (() => {
-const nextWb = applyMacLayoutProfileToWorkbench(workbench, target);
+const floatingAppTabs = target.appTabs.filter((tab) => tab.floating === true);
+const dockedAppTabs = target.appTabs.filter((tab) => tab.floating !== true);
+const mainAppTabs = dockedAppTabs.length > 0 ? dockedAppTabs : target.appTabs;
+const activeMainTab = mainAppTabs.find((tab) => tab.id === target.activeAppTabId) ?? mainAppTabs[0];
+const profileForMain = {
+  ...target,
+  appTabs: mainAppTabs,
+  ...(activeMainTab ? { activeAppTabId: activeMainTab.id } : {}),
+};
+const nextWb = applyMacLayoutProfileToWorkbench(workbench, profileForMain);
 setWorkbench(nextWb);
+floatingAppTabs.forEach((appTab) => {
+  const detach = window.ztermMac?.windowManager?.detachPaneToFloatingWindow;
+  const firstTab = appTab.workspace.panes.flatMap((pane) => pane.tabs)[0];
+  detach ? void detach({
+    tab: firstTab ?? {},
+    title: appTab.title || 'ZTerm Float',
+    aspectRatio: 16 / 10,
+    chromeHeight: FLOATING_CHROME_HEIGHT,
+    layout: serializeMacSessionTwoLayer({ appTabs: [appTab], activeAppTabId: appTab.id }),
+  }) : undefined;
+});
 return (shouldUnpauseAllOnLocalProfileRestore(true)) ? (() => {
       setPausedTabIds(new Set());
       setStartupRestoreItems([]);

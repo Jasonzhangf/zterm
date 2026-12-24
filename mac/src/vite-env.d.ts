@@ -28,6 +28,7 @@ export interface MacWindowInstanceSummaryInfo {
   collapsed: boolean;
   fullScreen: boolean;
   alwaysOnTop?: boolean;
+  floating?: boolean;
   floatingOrb?: boolean;
   focused: boolean;
   lastFocusedAt: number;
@@ -95,6 +96,7 @@ declare global {
           chromeHeight?: number;
           preferredContentWidth?: number;
           preferredContentHeight?: number;
+          layout?: unknown;
         }) => Promise<{ ok: boolean; windowId?: string; error?: string }>;
         getFloatingPayload?: (
           windowId?: string,
@@ -106,6 +108,7 @@ declare global {
             aspectRatio: number;
             chromeHeight: number;
             sourceWindowId?: string;
+            layout?: unknown;
           } | null;
           error?: string;
         }>;
