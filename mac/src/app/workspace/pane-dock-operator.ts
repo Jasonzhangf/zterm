@@ -304,6 +304,7 @@ const streamTab: MacWorkbenchTab = {
       appTitle: options.appTitle,
     }),
     title: tabTitle,
+    ...(options.appTitle?.trim() ? { remoteStreamAppName: options.appTitle.trim() } : {}),
     remoteStreamMode: options.mode,
     remoteStreamSourceKind: sourceKind,
     remoteStreamIsolation: 'standalone',

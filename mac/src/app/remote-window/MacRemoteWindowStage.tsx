@@ -272,7 +272,9 @@ function toMacRemoteStreamAppDescriptor(
 }
 
 import {
+  resolveMacStageEffectiveSourceKind,
   resolveMacStreamSourceBehavior,
+  resolveMacTargetSourceKind,
   type MacRemoteStreamSourceKind,
 } from '../../operators/mac-source-policy';
 
@@ -286,17 +288,13 @@ function buildRemoteTargetChangeInfo(
   const selected = selectedTargets.length > 0 ? selectedTargets : [activeTarget];
   const isDisplay = isDesktopDisplayTarget(activeTarget);
   const isBrowser = !isDisplay && isRemoteWindowBrowserTarget(activeTarget) && selected.length <= 1;
-  const sourceKind: MacRemoteStreamSourceKind = isDisplay
-    ? 'fullscreen'
-    : (currentSourceKind === 'group' && isolation === 'merged')
-      ? 'group'
-      : isBrowser
-        ? 'browser'
-        : (selected.length >= 2 || isolation === 'merged')
-          ? 'group'
-          : isolation === 'standalone'
-            ? 'standalone'
-            : 'group';
+  const sourceKind = resolveMacTargetSourceKind({
+    isDisplay,
+    currentGroupMerged: currentSourceKind === 'group' && isolation === 'merged',
+    isBrowser,
+    multiOrMerged: selected.length >= 2 || isolation === 'merged',
+    isStandalone: isolation === 'standalone',
+  });
   const resolvedIsolation: 'merged' | 'standalone' = sourceKind === 'group' ? 'merged' : 'standalone';
   return {
     targetId: activeTarget.streamTargetId,
@@ -421,14 +419,13 @@ return true;
 }
 
 export function MacRemoteWindowStage({ open, active = true, embedded = false, isFloatingWindow = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onRejoinPanelCombinedGroup, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onOpenTransferHub, globalNetworkPriority, onGlobalNetworkPriorityChange, onRegisterDeliveryHandler, onNonRenderedContextMenu, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
-const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
-    ?? (preferBrowserTarget
-      ? 'browser'
-      : dedicatedStreamMode === 'desktop'
-        ? 'fullscreen'
-        : dedicatedStreamMode === 'fullscreen-app'
-          ? 'standalone'
-          : (preferSharedGroupRestore && !sourcePersistKey ? 'group' : 'standalone'));
+const effectiveSourceKind: MacRemoteStreamSourceKind = resolveMacStageEffectiveSourceKind({
+  explicitSourceKind: streamSourceKind,
+  preferBrowserTarget,
+  dedicatedStreamMode,
+  preferSharedGroupRestore,
+  hasSourcePersistKey: Boolean(sourcePersistKey),
+});
 const hostEndpointRef = useRef(hostEndpoint);
 hostEndpointRef.current = hostEndpoint;
 const onPanelTargetMenuStateChangeRef = useRef(onPanelTargetMenuStateChange);
