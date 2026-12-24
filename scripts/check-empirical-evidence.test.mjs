@@ -73,4 +73,45 @@ describe('check-empirical-evidence', () => {
     assert.equal(result.reason, 'fresh-evidence');
     assert.equal(result.proofPath, proof);
   });
+
+  it('windows requires GUI proofKind and ignores newer package-integrity summaries', () => {
+    const root = makeTempDir();
+    const guiProof = writeSummary(root, 'bundle-gui/summary.json', {
+      ok: true,
+      platform: 'win',
+      proofKind: 'windows-packaged-gui',
+    });
+    const packageProof = writeSummary(root, 'bundle-package/summary.json', {
+      ok: true,
+      platform: 'win',
+      proofKind: 'windows-package-integrity',
+    });
+    const guiTime = new Date('2026-12-24T01:00:00Z');
+    const packageTime = new Date('2026-12-24T02:00:00Z');
+    utimesSync(guiProof, guiTime, guiTime);
+    utimesSync(packageProof, packageTime, packageTime);
+    const result = evaluatePlatform({
+      platform: 'win',
+      evidenceRoot: root,
+      latestCommit: { timestampSec: Date.parse('2026-12-23T00:00:00Z') / 1000, sha: 'abc123', subject: 'fix' },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.proofPath, guiProof);
+  });
+
+  it('windows fails closed when only package-integrity evidence exists', () => {
+    const root = makeTempDir();
+    writeSummary(root, 'bundle-package/summary.json', {
+      ok: true,
+      platform: 'win',
+      proofKind: 'windows-package-integrity',
+    });
+    const result = evaluatePlatform({
+      platform: 'win',
+      evidenceRoot: root,
+      latestCommit: { timestampSec: Date.parse('2026-12-23T00:00:00Z') / 1000, sha: 'abc123', subject: 'fix' },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'missing-evidence');
+  });
 });

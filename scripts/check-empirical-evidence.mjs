@@ -25,7 +25,8 @@ export const PLATFORMS = Object.freeze({
   win: {
     evidenceRoot: 'win/evidence',
     sourcePaths: ['win/src', 'win/electron', 'packages/shared/src'],
-    label: 'Windows packaged app verification evidence',
+    label: 'Windows packaged app GUI evidence',
+    proofKind: 'windows-packaged-gui',
   },
 });
 
@@ -51,7 +52,7 @@ function walkSummaryFiles(dir) {
   return found;
 }
 
-export function findLatestProof(evidenceRoot) {
+export function findLatestProof(evidenceRoot, proofKind = null) {
   let latest = null;
   for (const file of walkSummaryFiles(evidenceRoot)) {
     let data;
@@ -62,6 +63,7 @@ export function findLatestProof(evidenceRoot) {
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
     if (data.ok !== true) continue;
+    if (proofKind && data.proofKind !== proofKind) continue;
     const mtimeMs = statSync(file).mtimeMs;
     if (!latest || mtimeMs > latest.mtimeMs) {
       latest = { path: file, mtimeMs };
@@ -91,14 +93,14 @@ export function evaluatePlatform({ repoRoot = REPO_ROOT, platform, evidenceRoot,
   const resolvedEvidenceRoot = evidenceRoot ?? join(repoRoot, config.evidenceRoot);
   const resolvedSourcePaths = sourcePaths ?? config.sourcePaths;
   const sourceCommit = latestCommit === undefined ? gitLatestSourceCommit(repoRoot, resolvedSourcePaths) : latestCommit;
-  const proof = findLatestProof(resolvedEvidenceRoot);
+  const proof = findLatestProof(resolvedEvidenceRoot, config.proofKind ?? null);
 
   if (!proof) {
     return {
       platform,
       ok: false,
       reason: 'missing-evidence',
-      message: `${config.label}: no ok:true summary.json under ${resolvedEvidenceRoot}`,
+      message: `${config.label}: no ok:true${config.proofKind ? ` proofKind=${config.proofKind}` : ''} summary.json under ${resolvedEvidenceRoot}`,
       evidenceRoot: resolvedEvidenceRoot,
       latestSourceCommit: sourceCommit,
     };
