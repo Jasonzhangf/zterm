@@ -103,6 +103,9 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build runtime contracts
+        run: pnpm --dir packages/runtime-contracts run build
+
       - name: Run CLI tests
         run: pnpm --dir packages/cli test
 
@@ -254,6 +257,9 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build runtime contracts
+        run: pnpm --dir packages/runtime-contracts run build
+
       - name: Download CLI platform artifact
         uses: actions/download-artifact@v4
         with:
@@ -354,6 +360,9 @@ jobs:
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build runtime contracts
+        run: pnpm --dir packages/runtime-contracts run build
 
       - name: Fetch published packages for CLI daemon install compatibility
         shell: bash
