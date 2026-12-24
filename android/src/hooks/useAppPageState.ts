@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { dispatchWorkspaceEditorBack } from './useWorkspaceEditorBack';
@@ -18,13 +18,13 @@ export { APP_PAGE_STATE_STORAGE_TABLE };
 
 function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageState {
 const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
-return (parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream')) ? (() => {
+if ((parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream'))) {
     return openConnectionsPage('stream');
-  })() : (() => {
+  } else {
 return parsed?.kind === 'terminal' && options?.allowTerminal
     ? openTerminalPage()
     : openConnectionsPage();
-})();
+}
 }
 
 export const BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE: Readonly<
@@ -78,10 +78,10 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
-  ((initialPersistedTerminalPageRef.current === null) ? (() => {
+  if ((initialPersistedTerminalPageRef.current === null)) {
     initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
       APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
-  })() : undefined);
+  }
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === runtimeActiveSessionId
       && session.sessionName !== '__zterm_stream_control__') || null,
@@ -119,11 +119,11 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
       CapacitorApp.addListener('backButton', () => {
 return (dispatchWorkspaceEditorBack()) ? (() => { return; })() : (() => {
 const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
-((action === 'back-to-home') ? (() => {
+if ((action === 'back-to-home')) {
           dispatchNavEvent({ type: 'BACK_TO_HOME' });
-        })() : (() => { ((action === 'exit-app') ? (() => {
+        } else { if ((action === 'exit-app')) {
           void CapacitorApp.exitApp();
-        })() : undefined); })());
+        } }
 })();
 }),
     ).then((registered) => {
@@ -136,9 +136,9 @@ listener = registered;
 });
     return () => {
       removed = true;
-      ((listener) ? (() => {
+      if ((listener)) {
         void listener.remove();
-      })() : undefined);
+      }
     };
   }, [dispatchNavEvent]);
 
@@ -176,11 +176,11 @@ ensureTerminalPageVisible();
   }, []);
 
   const editingHost = useMemo(() => {
-return (pageState.kind !== 'connection-properties' || !pageState.hostId) ? (() => {
+if ((pageState.kind !== 'connection-properties' || !pageState.hostId)) {
       return undefined;
-    })() : (() => {
+    } else {
 return hosts.find((host) => host.id === pageState.hostId);
-})();
+}
 }, [hosts, pageState]);
 
   const editingDraft = useMemo(
@@ -207,11 +207,11 @@ return hosts.find((host) => host.id === pageState.hostId);
 
   const handleSaveHost = useCallback(
     (hostData: Omit<Host, 'id' | 'createdAt'>) => {
-      ((editingHost) ? (() => {
+      if ((editingHost)) {
         updateHost(editingHost.id, hostData);
-      })() : (() => {
+      } else {
         addHost(hostData);
-      })());
+      }
       syncSavedHostToServerPreset?.(hostData);
       dispatchNavEvent({ type: 'BACK_TO_HOME' });
     },

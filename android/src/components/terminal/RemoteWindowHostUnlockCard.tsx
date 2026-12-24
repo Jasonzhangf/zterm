@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useState, type SyntheticEvent } from 'react';
 import type { RemoteWindowUnlockRequestPayload, RemoteWindowUnlockResponsePayload } from '../../lib/types';
 import { styles } from './remote-window-overlay-styles';
@@ -16,7 +16,7 @@ export interface RemoteWindowHostUnlockState {
 export function extractRemoteWindowUnlockPromptFromError(
   error: unknown,
 ): Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'> | null {
-return (!error || typeof error !== 'object') ? (() => { return null; })() : (() => {
+if ((!error || typeof error !== 'object')) { return null; } else {
 const err = error as {
     name?: unknown;
     message?: unknown;
@@ -25,9 +25,9 @@ const err = error as {
     autoUnlockEnabled?: unknown;
     username?: unknown;
   };
-return (err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') ? (() => {
+if ((err.name !== 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE')) {
     return null;
-  })() : (() => {
+  } else {
 return {
     supported: err.unlockSupported !== false,
     hasSavedCredential: Boolean(err.hasSavedCredential),
@@ -35,8 +35,8 @@ return {
     username: typeof err.username === 'string' ? err.username : '',
     message: typeof err.message === 'string' && err.message ? err.message : 'Windows 当前已锁屏或未登录交互桌面',
   };
-})();
-})();
+}
+}
 }
 
 export function useRemoteWindowHostUnlock({
@@ -68,9 +68,9 @@ return (!sessionId || !unlockRemoteHost) ? (() => { return; })() : (async () => 
 setHostUnlockPrompt((current) => (current ? { ...current, pending: true, feedback: null } : current));
 try {
       const resp = await unlockRemoteHost(sessionId, request);
-      for (let __policyOnce1 = (resp.ok && resp.unlocked) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((resp.ok && resp.unlocked)) {
         setHostUnlockPrompt(null);
-        ((phase === 'targetLocked') ? (() => { onRetryFailedStream(); })() : (() => { onReopenPicker(); })());
+        if ((phase === 'targetLocked')) { onRetryFailedStream(); } else { onReopenPicker(); }
         return;
       }
       setHostUnlockPrompt((current) => ({
@@ -125,9 +125,9 @@ export function RemoteWindowHostUnlockCard({
 }: RemoteWindowHostUnlockCardProps) {
 const [password, setPassword] = useState('');
 const [remember, setRemember] = useState(true);
-return (!prompt.supported) ? (() => {
+if ((!prompt.supported)) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <form
       data-testid="remote-window-unlock-card"
@@ -224,5 +224,5 @@ onSubmit({
       ) : null}
     </form>
   );
-})();
+}
 }

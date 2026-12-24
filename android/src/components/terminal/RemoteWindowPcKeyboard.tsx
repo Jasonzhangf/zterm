@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { RemoteWindowIcon } from './remote-window-icons';
 import {
@@ -104,24 +104,24 @@ export function RemoteWindowPcKeyboard({
   } | null>(null);
 
   useEffect(() => () => {
-    ((releaseTimerRef.current !== null) ? (() => {
+    if ((releaseTimerRef.current !== null)) {
       window.clearTimeout(releaseTimerRef.current);
       releaseTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
 
   const beginKeyPress = (id: string) => {
-    ((releaseTimerRef.current !== null) ? (() => {
+    if ((releaseTimerRef.current !== null)) {
       window.clearTimeout(releaseTimerRef.current);
       releaseTimerRef.current = null;
-    })() : undefined);
+    }
     setPressedKeyId(id);
   };
 
   const endKeyPress = (id: string, delayMs = 110) => {
-    ((releaseTimerRef.current !== null) ? (() => {
+    if ((releaseTimerRef.current !== null)) {
       window.clearTimeout(releaseTimerRef.current);
-    })() : undefined);
+    }
     releaseTimerRef.current = window.setTimeout(() => {
       releaseTimerRef.current = null;
       setPressedKeyId((cur) => (cur === id ? null : cur));
@@ -175,11 +175,11 @@ const swipe = swipeRef.current;
 return (!swipe || swipe.handled) ? (() => { return; })() : (() => {
 const dx = clientX - swipe.startX;
 const dy = clientY - swipe.startY;
-((Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) ? (() => {
+if ((Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15)) {
       swipe.handled = true;
       swipeConsumedAtRef.current = Date.now();
       onViewChange((cur) => stepPcKeyboardView(cur, dx < 0 ? 1 : -1));
-    })() : undefined);
+    }
 })();
 };
 
@@ -344,7 +344,7 @@ onFloatingPositionChange?.({ left: nextLeft, top: nextTop });
       data-pc-keyboard-floating={isFloating ? 'true' : undefined}
       onPointerDown={(e) => {
         e.stopPropagation();
-        ((!dragRef.current) ? (() => { beginSwipe(e.clientX, e.clientY); })() : undefined);
+        if ((!dragRef.current)) { beginSwipe(e.clientX, e.clientY); }
       }}
       onPointerMove={(e) => {
 return (dragRef.current) ? (() => {
@@ -364,14 +364,14 @@ moveSwipe(e.clientX, e.clientY);
       }}
       onTouchStart={(e) => {
         e.stopPropagation();
-        ((!dragRef.current && e.touches.length === 1) ? (() => { beginSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY); })() : undefined);
+        if ((!dragRef.current && e.touches.length === 1)) { beginSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY); }
       }}
       onTouchMove={(e) => {
 return (dragRef.current && e.touches.length === 1) ? (() => {
           moveDrag(e.touches[0]!.clientX, e.touches[0]!.clientY);
           return;
         })() : (() => {
-((e.touches.length === 1) ? (() => { moveSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY); })() : undefined);
+if ((e.touches.length === 1)) { moveSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY); }
 })();
 }}
       onTouchEnd={() => {

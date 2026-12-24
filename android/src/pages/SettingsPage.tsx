@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OtaButtonView } from '@zterm/shared';
 import { MinimalIcon } from '../components/ambient';
@@ -176,7 +176,7 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
       getValue: (c) => c.draft.raisedControls ? 'raised' : 'flat',
       onChange: (value, c) => {
         const raisedControls = value === 'raised';
-        ((c.onRaisedControlsChange) ? (() => { c.livePreviewPatchRef.current = { raisedControls }; })() : undefined);
+        if ((c.onRaisedControlsChange)) { c.livePreviewPatchRef.current = { raisedControls }; }
         c.setDraft((cur) => ({ ...cur, raisedControls }));
         c.onRaisedControlsChange?.(raisedControls);
       } }] },
@@ -184,7 +184,7 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
     fields: [{ kind: 'skin-cards', id: 'terminalShellSkin', options: SKIN_FORM_OPTS, getValue: (c) => c.draft.terminalShellSkin ?? SKIN_FORM_OPTS[0].id,
       onChange: (v, c) => {
         const skin = v as BridgeSettings['terminalShellSkin'];
-        ((c.onTerminalShellSkinChange) ? (() => { c.livePreviewPatchRef.current = { terminalShellSkin: skin }; })() : undefined);
+        if ((c.onTerminalShellSkinChange)) { c.livePreviewPatchRef.current = { terminalShellSkin: skin }; }
         c.setDraft((cur) => ({ ...cur, terminalShellSkin: skin }));
         c.onTerminalShellSkinChange?.(skin);
       } }] },
@@ -434,7 +434,7 @@ export function SettingsPage({
     const seen = new Set<string>();
     const add = (id: string, label: string, rawHost: string | undefined, rawPort: number | undefined) => {
 const host = (rawHost || '').trim();
-return (!host) ? (() => { return; })() : (() => {
+if ((!host)) { return; } else {
 const url = /^https?:\/\//i.test(host)
         ? host.replace(/\/+$/, '')
         : `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${rawPort || 3333}`;
@@ -442,15 +442,15 @@ return (seen.has(url)) ? (() => { return; })() : (() => {
 seen.add(url);
 candidates.push({ id, label, url });
 })();
-})();
+}
 };
-    ((diagTargetOverride?.host) ? (() => {
+    if ((diagTargetOverride?.host)) {
       add('selected', `Daemon (${diagTargetOverride.label || diagTargetOverride.host})`, diagTargetOverride.host, diagTargetOverride.port);
-    })() : undefined);
+    }
     const defaultServer = getDefaultBridgeServer(draft);
-    ((defaultServer) ? (() => {
+    if ((defaultServer)) {
       add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
-    })() : undefined);
+    }
     add('target', 'Daemon (配置直连)', draft.targetHost, draft.targetPort);
     for (const srv of draft.servers ?? []) {
       add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
@@ -494,10 +494,10 @@ try {
 }, [diagRunning, diagTargetOverride, draft, resolveDaemonCandidates]);
 
   useEffect(() => {
-    ((diagAutoRunRef.current) ? (() => {
+    if ((diagAutoRunRef.current)) {
       diagAutoRunRef.current = false;
       void handleRunFourLayerDiagnostics();
-    })() : undefined);
+    }
   }, [handleRunFourLayerDiagnostics]);
 
   const handleUploadFourLayerDiagnostics = useCallback(async () => {
@@ -540,17 +540,17 @@ try {
   const settingsTheme = resolveSettingsTheme(effectiveSkin);
   const saveResetTimerRef = useRef<number | null>(null);
   useEffect(() => {
-return (saveState !== 'saved') ? (() => {
+if ((saveState !== 'saved')) {
       return;
-    })() : (() => {
+    } else {
 saveResetTimerRef.current = window.setTimeout(() => setSaveState('idle'), 3000);
 return () => {
-      ((saveResetTimerRef.current !== null) ? (() => {
+      if ((saveResetTimerRef.current !== null)) {
         window.clearTimeout(saveResetTimerRef.current);
         saveResetTimerRef.current = null;
-      })() : undefined);
+      }
     };
-})();
+}
 }, [saveState]);
   const defaultServer = useMemo(() => getDefaultBridgeServer(draft), [draft]);
   const manifestCandidates = useMemo(
@@ -777,9 +777,9 @@ setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
           previewThemeId={id => resolveTerminalRendererThemeForSkin(id, effectiveSkin)}
           terminalThemeId={draft.terminalThemeId}
           onSelectTheme={(themeId) => {
-            ((onTerminalThemeChange) ? (() => {
+            if ((onTerminalThemeChange)) {
               livePreviewPatchRef.current = { terminalThemeId: themeId };
-            })() : undefined);
+            }
             setDraft((current) => ({ ...current, terminalThemeId: themeId }));
             onTerminalThemeChange?.(themeId);
           }}
@@ -896,7 +896,7 @@ setDraft({ ...settings, servers: sortBridgeServers(settings.servers) });
                       { seg: 'client-to-relay', title: '手机 ↔ Relay 服务器通道' },
                     ] as const).map(({ seg, title }) => {
 const segLinks = diagReport.topology!.links.filter((l) => l.segment === seg);
-return (segLinks.length === 0) ? (() => { return null; })() : (() => {
+if ((segLinks.length === 0)) { return null; } else {
 return (
                         <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid rgba(148,163,184,0.18)', paddingTop: '6px' }}>
                           <div style={{ fontSize: '11px', fontWeight: 700, color: settingsTheme.muted }}>{title}</div>
@@ -912,7 +912,7 @@ return (
                           ))}
                         </div>
                       );
-})();
+}
 })}
                   </div>
                 ) : null}

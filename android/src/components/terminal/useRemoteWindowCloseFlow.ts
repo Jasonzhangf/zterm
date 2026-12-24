@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   closeRemoteWindowOverlay,
@@ -30,9 +30,9 @@ void Promise.allSettled(Array.from(streamIds, async (streamId) => {
     return result?.cleanup?.status === 'released';
   })).then((outcomes) => {
     for (const outcome of outcomes) {
-      ((outcome.status === 'rejected') ? (() => {
+      if ((outcome.status === 'rejected')) {
         console.error('[RemoteWindowOverlay] remote stream stop failed:', outcome.reason);
-      })() : undefined);
+      }
     }
     setState((current) => settleRemoteWindowOverlayStop(
       current, stoppingMemory, outcomes.every((outcome) => outcome.status === 'fulfilled' && outcome.value),

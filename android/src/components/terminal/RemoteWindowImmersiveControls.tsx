@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect } from 'react';
 import { AmbientButton } from '../ambient';
 
@@ -14,7 +14,7 @@ function setNativeImmersiveBars(active: boolean) {
 export function useRemoteWindowImmersiveFullscreen(active: boolean, onExit: () => void) {
   useEffect(() => {
 setNativeImmersiveBars(active);
-return (!active) ? (() => { return undefined; })() : (() => {
+if ((!active)) { return undefined; } else {
 const handleKeyDown = (event: KeyboardEvent) => {
 return (event.key !== 'Escape') ? (() => { return; })() : (() => {
 event.preventDefault();
@@ -27,7 +27,7 @@ return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
       setNativeImmersiveBars(false);
     };
-})();
+}
 }, [active, onExit]);
 }
 

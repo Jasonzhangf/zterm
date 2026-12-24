@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useState, type MutableRefObject } from 'react';
 import type { EditableHost } from '@zterm/shared';
 import type { MacRemoteWindowClient, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
@@ -45,25 +45,25 @@ const netApi = (window as unknown as {
     }).ztermMac?.network;
 return (!netApi?.listInterfaces) ? (() => { return; })() : (() => {
 void netApi.listInterfaces().then((list) => {
-      ((Array.isArray(list)) ? (() => { setLocalInterfaces(list); })() : undefined);
+      if ((Array.isArray(list))) { setLocalInterfaces(list); }
     }).catch(() => {});
 })();
 }, [netStatsOpen]);
 
   useEffect(() => {
-return (!netStatsOpen) ? (() => {
+if ((!netStatsOpen)) {
       return undefined;
-    })() : (() => {
+    } else {
 const host = hostEndpoint?.bridgeHost.trim();
 const port = hostEndpoint?.bridgePort;
-return (!host || !port) ? (() => {
+if ((!host || !port)) {
       setHostLoad(null);
       return undefined;
-    })() : (() => {
+    } else {
 let cancelled = false;
 const pollLoad = () => {
       void fetchMacHostHealthMediaLoad(host, port, 1500).then((load) => {
-        ((!cancelled && load) ? (() => { setHostLoad(load); })() : undefined);
+        if ((!cancelled && load)) { setHostLoad(load); }
       });
     };
 pollLoad();
@@ -72,19 +72,19 @@ return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-})();
-})();
+}
+}
 }, [netStatsOpen, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort]);
 
   useEffect(() => {
-return (!streaming) ? (() => {
+if ((!streaming)) {
       setNetStats((prev) => (prev === null ? prev : null));
       return;
-    })() : (() => {
+    } else {
 let cancelled = false;
 const poll = () => {
       void clientRef.current?.getNetworkStats().then((s) => {
-        ((!cancelled && s) ? (() => { setNetStats(s); })() : undefined);
+        if ((!cancelled && s)) { setNetStats(s); }
       });
     };
 poll();
@@ -93,16 +93,16 @@ return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-})();
+}
 }, [clientRef, streaming, netStatsOpen]);
 
   useEffect(() => {
-return (!streaming) ? (() => { return; })() : (() => {
+if ((!streaming)) { return; } else {
 const canvas = document.createElement('canvas');
 canvas.width = 240;
 canvas.height = 135;
 const ctx = canvas.getContext('2d');
-return (!ctx) ? (() => { return undefined; })() : (() => {
+if ((!ctx)) { return undefined; } else {
 const captureThumb = () => {
 const video = videoRef.current;
 return (!video || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => { return; })() : (() => {
@@ -121,8 +121,8 @@ const first = window.setTimeout(captureThumb, 1500);
 return () => {
       window.clearTimeout(first);
     };
-})();
-})();
+}
+}
 }, [streaming, activeTargetId, persistKey, thumbHostKey, videoRef]);
 
   return {

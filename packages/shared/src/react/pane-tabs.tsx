@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * pane 内 tab 行的跨平台抽象。
  *
@@ -187,9 +187,9 @@ export function PaneTabs(props: PaneTabsProps) {
 
         <div
           onClick={(event) => {
-            ((event.target === event.currentTarget) ? (() => {
+            if ((event.target === event.currentTarget)) {
               onActivatePane(paneId);
-            })() : undefined);
+            }
           }}
           style={{
             flex: '1 1 0%',
@@ -294,10 +294,10 @@ function PanePlusButton({
   let timer: number | null = null;
   let longPressTriggered = false;
   const clear = () => {
-    ((timer !== null) ? (() => {
+    if ((timer !== null)) {
       window.clearTimeout(timer);
       timer = null;
-    })() : undefined);
+    }
   };
   const start = () => {
     clear();
@@ -409,7 +409,7 @@ function PaneTabButton({
         onFocus={(event) => event.currentTarget.blur()}
         onMouseDown={(event) => {
 return (event.button === 2) ? (() => { return; })() : (() => {
-((onLongPress) ? (() => {
+if ((onLongPress)) {
             const target = event.currentTarget;
             const timer = window.setTimeout(() => {
               const rect = target.getBoundingClientRect();
@@ -421,7 +421,7 @@ return (event.button === 2) ? (() => { return; })() : (() => {
             const clear = () => window.clearTimeout(timer);
             target.addEventListener('mouseup', clear, { once: true });
             target.addEventListener('mouseleave', clear, { once: true });
-          })() : undefined);
+          }
 })();
 }}
         onTouchStart={
@@ -429,7 +429,7 @@ return (event.button === 2) ? (() => { return; })() : (() => {
             ? (event) => {
 const target = event.currentTarget;
 const touch = event.touches[0];
-return (!touch) ? (() => { return; })() : (() => {
+if ((!touch)) { return; } else {
 touchStartX = touch.clientX;
 touchStartY = touch.clientY;
 touchMoved = false;
@@ -452,7 +452,7 @@ const clear = () => window.clearTimeout(timer);
 target.addEventListener('touchend', clear, { once: true });
 target.addEventListener('touchcancel', clear, { once: true });
 })();
-})();
+}
 }
             : undefined
         }

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -66,7 +66,7 @@ __policyT1: for (const entry of readAttachments()) {
         void ensureNotificationPermission()
           .then(async (granted) => {
 return (!granted || notifiedRef.current.has(snapshot.attachmentId)) ? (() => {
-              ((!granted) ? (() => { failedRef.current.add(snapshot.attachmentId); })() : undefined);
+              if ((!granted)) { failedRef.current.add(snapshot.attachmentId); }
               return;
             })() : (async () => {
 const isImage = snapshot.mimeType.toLowerCase().startsWith('image/');

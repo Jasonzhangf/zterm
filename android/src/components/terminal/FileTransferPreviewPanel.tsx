@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { CSSProperties, RefObject } from "react";
 import { AmbientButton, AmbientTextarea } from "../ambient";
 import { isMarkdownFileName } from "../../lib/file-transfer-sheet-helpers";
@@ -104,9 +104,9 @@ export function FileTransferPreviewPanel({
   onSyncExternalEditCopy,
   onEditorTextChange,
 }: FileTransferPreviewPanelProps) {
-return (!preview.fileName) ? (() => {
+if ((!preview.fileName)) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <div
       data-testid="file-transfer-md-preview"
@@ -329,5 +329,5 @@ return (
       </div>
     </div>
   );
-})();
+}
 }

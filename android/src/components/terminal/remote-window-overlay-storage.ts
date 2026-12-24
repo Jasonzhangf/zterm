@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Remote window overlay 本地持久化 owner（client.remote_window_overlay）。
  * 全部持久化项通过声明式 `OVERLAY_STORAGE_SCHEMA_TABLE` 统一管理。
@@ -51,13 +51,13 @@ export function resolveTouchScrollFractionPreset(value: unknown): RemoteWindowTo
 }
 
 function parseFloatingPosition(raw: string | null): FloatingEntryPosition {
-return (!raw) ? (() => { return { x: null, y: null }; })() : (() => {
+if ((!raw)) { return { x: null, y: null }; } else {
 const parsed = JSON.parse(raw) as Partial<{ x: number; y: number }>;
 return {
     x: typeof parsed.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : null,
     y: typeof parsed.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : null,
   };
-})();
+}
 }
 
 const OVERLAY_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
@@ -65,13 +65,13 @@ const OVERLAY_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
     kind: 'custom', key: 'zterm:remote-window:host-apps-v1', fallback: [] as RemoteWindowHostAppRecord[],
     parse: (raw) => {
 const records: unknown = JSON.parse(raw ?? '[]');
-return (!Array.isArray(records) || records.some((r) => !r || typeof r.hostId !== 'string'
+if ((!Array.isArray(records) || records.some((r) => !r || typeof r.hostId !== 'string'
         || typeof r.appBundleId !== 'string' || typeof r.active !== 'boolean'
-        || (r.streamTargetId !== undefined && typeof r.streamTargetId !== 'string'))) ? (() => {
+        || (r.streamTargetId !== undefined && typeof r.streamTargetId !== 'string')))) {
         throw new Error('Invalid remote window host App records');
-      })() : (() => {
+      } else {
 return records as RemoteWindowHostAppRecord[];
-})();
+}
 },
     serialize: (records) => JSON.stringify(records),
   },
@@ -119,12 +119,12 @@ export function writeRemoteWindowHostApp(record: RemoteWindowHostAppRecord): voi
 export function resolveRemoteWindowRestoreApp(
   targets: readonly RemoteWindowStreamTargetManifest[], remembered: RemoteWindowHostAppRecord | null,
 ): RemoteWindowStreamTargetManifest | null {
-return (!remembered?.appBundleId) ? (() => { return null; })() : (() => {
+if ((!remembered?.appBundleId)) { return null; } else {
 const appTargets = targets.filter((item) => item.videoTarget.appBundleId === remembered.appBundleId);
 return matchSavedStreamSessionTarget(appTargets, {
     streamTargetId: remembered.streamTargetId ?? '', appBundleId: remembered.appBundleId,
   });
-})();
+}
 }
 
 export const readStoredEntryPosition = () => OVERLAY_STORAGE_SCHEMA_TABLE.entryPosition.read();

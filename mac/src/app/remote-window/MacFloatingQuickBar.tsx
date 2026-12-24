@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS,
@@ -147,7 +147,7 @@ function handleSingleFileInputChange(
 ) {
   const file = event.currentTarget.files?.[0];
   event.currentTarget.value = '';
-  ((file) ? (() => { onFile(file); })() : undefined);
+  if ((file)) { onFile(file); }
 }
 
 export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
@@ -156,10 +156,10 @@ export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_QUICKBAR_CONFIG.customShortcutsKey,
     fallback: [] as MacQuickBarShortcut[],
     parse(raw) {
-return (!raw) ? (() => { return []; })() : (() => {
+if ((!raw)) { return []; } else {
 const parsed = JSON.parse(raw);
 return Array.isArray(parsed) ? parsed : [];
-})();
+}
 },
     serialize: (items) => JSON.stringify(items),
   },
@@ -168,13 +168,13 @@ return Array.isArray(parsed) ? parsed : [];
     key: MAC_QUICKBAR_CONFIG.positionKey,
     fallback: { x: 0, y: 0 },
     parse(raw) {
-return (!raw) ? (() => { return { x: 0, y: 0 }; })() : (() => {
+if ((!raw)) { return { x: 0, y: 0 }; } else {
 const parsed = JSON.parse(raw) as { x?: number; y?: number };
 return {
         x: typeof parsed?.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : 0,
         y: typeof parsed?.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : 0,
       };
-})();
+}
 },
     serialize: (offset) => JSON.stringify(offset),
   },
@@ -262,33 +262,33 @@ export function MacFloatingQuickBar({
   const longPressTriggeredRef = useRef(false);
 
   const stopRepeating = useCallback(() => {
-    ((repeatIntervalRef.current !== null) ? (() => {
+    if ((repeatIntervalRef.current !== null)) {
       window.clearInterval(repeatIntervalRef.current);
       repeatIntervalRef.current = null;
-    })() : undefined);
+    }
     setRepeatingId(null);
   }, []);
 
   const clearLongPressTimer = useCallback(() => {
-    ((longPressTimerRef.current !== null) ? (() => {
+    if ((longPressTimerRef.current !== null)) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
 
   useEffect(() => {
-    ((!keysEnabled) ? (() => {
+    if ((!keysEnabled)) {
       clearLongPressTimer();
       stopRepeating();
-    })() : undefined);
+    }
   }, [keysEnabled, clearLongPressTimer, stopRepeating]);
 
   useEffect(() => () => {
     clearLongPressTimer();
-    ((repeatIntervalRef.current !== null) ? (() => {
+    if ((repeatIntervalRef.current !== null)) {
       window.clearInterval(repeatIntervalRef.current);
       repeatIntervalRef.current = null;
-    })() : undefined);
+    }
   }, [clearLongPressTimer]);
 
   // Apply synced custom shortcuts from daemon (shared with Android).
@@ -384,7 +384,7 @@ try {
 
   const handleDragPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
 const drag = dragRef.current;
-return (!drag) ? (() => { return; })() : (() => {
+if ((!drag)) { return; } else {
 const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
       phase: 'move',
       pointerMatches: drag.pointerId === e.pointerId,
@@ -396,11 +396,11 @@ const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
     });
 return (plan.outcome === 'ignore') ? (() => { return; })() : (() => {
 drag.moved = plan.moved;
-((plan.outcome === 'update-offset' && plan.nextOffset) ? (() => {
+if ((plan.outcome === 'update-offset' && plan.nextOffset)) {
       setOffset(plan.nextOffset);
-    })() : undefined);
+    }
 })();
-})();
+}
 };
 
   const handleDragPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
@@ -420,12 +420,12 @@ const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
       originX: drag.originX,
       originY: drag.originY,
     });
-((plan.outcome === 'commit-offset-and-suppress-click' && plan.nextOffset) ? (() => {
+if ((plan.outcome === 'commit-offset-and-suppress-click' && plan.nextOffset)) {
       setOffset(plan.nextOffset);
       writeQuickBarOffset(plan.nextOffset);
       suppressClickRef.current = true;
       window.setTimeout(() => { suppressClickRef.current = false; }, 180);
-    })() : undefined);
+    }
 dragRef.current = null;
 })();
 };
@@ -505,16 +505,16 @@ const decision = MAC_QUICKBAR_BUTTON_ACTION_CHIPS.run(MAC_QUICKBAR_BUTTON_ACTION
             longPressTriggered: longPressTriggeredRef.current,
             isRepeating: repeatingId === sc.id,
           });
-((decision.clearsLongPressFlag) ? (() => {
+if ((decision.clearsLongPressFlag)) {
             longPressTriggeredRef.current = false;
-          })() : undefined);
+          }
 return (decision.action === 'stop-repeat') ? (() => {
             stopRepeating();
             return;
           })() : (() => {
-((decision.action === 'fire-shortcut') ? (() => {
+if ((decision.action === 'fire-shortcut')) {
             fireShortcut(sc);
-          })() : undefined);
+          }
 })();
 }}
       >
@@ -776,7 +776,7 @@ return (decision.action === 'stop-repeat') ? (() => {
             onPointerMove={handleDragPointerMove}
             onPointerUp={handleDragPointerUp}
             onClick={() => {
-              ((!suppressClickRef.current) ? (() => { setCollapsedState(false); })() : undefined);
+              if ((!suppressClickRef.current)) { setCollapsedState(false); }
             }}
             style={{
               display: 'inline-flex',

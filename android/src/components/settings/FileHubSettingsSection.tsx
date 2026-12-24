@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useState } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
@@ -48,7 +48,7 @@ export function FileHubSettingsSection({
 
   const directoryDevices = useMemo(() => {
 const accountDevices = readTraversalRelayAccountState()?.directory?.devices ?? [];
-return (accountDevices.length > 0) ? (() => { return accountDevices; })() : (() => {
+if ((accountDevices.length > 0)) { return accountDevices; } else {
 return relayDevices.map((d) => ({
       deviceId: d.deviceId,
       deviceName: d.deviceName,
@@ -69,16 +69,16 @@ return relayDevices.map((d) => ({
           }
         : null,
     }));
-})();
+}
 }, [relayDevices]);
 
   const storageDevices = useMemo(() => {
     const merged = mergeFileHubStorageDeviceOptions(directoryDevices, hubConfig);
     const byId = new Map<string, FileHubStorageDeviceOption>(merged.map((d) => [d.deviceId, d]));
     for (const host of savedConnections) {
-      ((host.isStorageDevice && host.storageProfile) ? (() => {
+      if ((host.isStorageDevice && host.storageProfile)) {
         const deviceId = host.relayDeviceId ?? host.id;
-        ((!byId.has(deviceId)) ? (() => {
+        if ((!byId.has(deviceId))) {
           byId.set(deviceId, {
             deviceId,
             daemonHostId: host.id,
@@ -89,8 +89,8 @@ return relayDevices.map((d) => ({
             ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
             source: 'daemon-registered',
           });
-        })() : undefined);
-      })() : undefined);
+        }
+      }
     }
     return [...byId.values()];
   }, [directoryDevices, hubConfig, savedConnections]);
@@ -105,9 +105,9 @@ return relayDevices.map((d) => ({
     void loadAccountFileHubConfig().then((loaded) => {
 return (cancelled) ? (() => { return; })() : (() => {
 setHubConfig(loaded);
-((loaded.defaultStorageDeviceId) ? (() => { setSelectedDeviceId(loaded.defaultStorageDeviceId); })() : undefined);
-((loaded.defaultStorageRoot) ? (() => { setRootDraft(loaded.defaultStorageRoot); })() : undefined);
-((loaded.shareDirName) ? (() => { setShareDirDraft(loaded.shareDirName); })() : undefined);
+if ((loaded.defaultStorageDeviceId)) { setSelectedDeviceId(loaded.defaultStorageDeviceId); }
+if ((loaded.defaultStorageRoot)) { setRootDraft(loaded.defaultStorageRoot); }
+if ((loaded.shareDirName)) { setShareDirDraft(loaded.shareDirName); }
 })();
 });
     return () => {
@@ -116,14 +116,14 @@ setHubConfig(loaded);
   }, []);
 
   useEffect(() => {
-    ((storageDevices.length === 1 && !selectedDeviceId) ? (() => {
+    if ((storageDevices.length === 1 && !selectedDeviceId)) {
       const only = storageDevices[0]!;
       setSelectedDeviceId(only.deviceId);
       setRootDraft(only.defaultRootPath);
       setShareDirDraft(only.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-    })() : (() => { ((!selectedDeviceId && hubConfig.defaultStorageDeviceId) ? (() => {
+    } else { if ((!selectedDeviceId && hubConfig.defaultStorageDeviceId)) {
       setSelectedDeviceId(hubConfig.defaultStorageDeviceId);
-    })() : undefined); })());
+    } }
   }, [storageDevices, selectedDeviceId, hubConfig.defaultStorageDeviceId]);
 
   const activeStorage = storageDevices.find((d) => d.deviceId === selectedDeviceId) ?? storageDevices[0] ?? null;
@@ -214,9 +214,9 @@ try {
             data-testid="settings-file-hub-register-toggle"
             onClick={() => {
               setRegisterOpen((prev) => !prev);
-              ((!registerHostId && registerableHosts[0]) ? (() => {
+              if ((!registerHostId && registerableHosts[0])) {
                 setRegisterHostId(registerableHosts[0].id);
-              })() : undefined);
+              }
             }}
           >
             {registerOpen ? '收起标注' : '+ 标注存储设备'}
@@ -270,10 +270,10 @@ try {
               const id = e.target.value;
               setSelectedDeviceId(id);
               const matched = storageDevices.find((d) => d.deviceId === id);
-              ((matched) ? (() => {
+              if ((matched)) {
                 setRootDraft(matched.defaultRootPath);
                 setShareDirDraft(matched.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-              })() : undefined);
+              }
             }}
             style={settingsInputStyle()}
           >

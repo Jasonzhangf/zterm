@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { Session } from "../lib/types";
 
 export interface TerminalTabChromeItem {
@@ -12,9 +12,9 @@ export interface TerminalTabChromeItem {
 }
 
 export function terminalPageRenderedSessionUiKey(session: Session | null | undefined) {
-return (!session) ? (() => {
+if ((!session)) {
     return "";
-  })() : (() => {
+  } else {
 return [
     session.id,
     session.hostId,
@@ -32,7 +32,7 @@ return [
     session.selectedIcePair?.remote?.address || "",
     String(session.selectedIcePair?.remote?.port || ""),
   ].join("::");
-})();
+}
 }
 
 export function terminalPageRenderedSessionsUiKey(sessions: Session[]) {
@@ -42,9 +42,9 @@ export function terminalPageRenderedSessionsUiKey(sessions: Session[]) {
 }
 
 export function terminalPageHeaderSessionUiKey(session: Session | null | undefined) {
-return (!session) ? (() => {
+if ((!session)) {
     return "";
-  })() : (() => {
+  } else {
 return [
     session.id,
     session.bridgeHost,
@@ -54,7 +54,7 @@ return [
     session.resolvedPath || "",
     session.resolvedRelayTransport || "",
   ].join("::");
-})();
+}
 }
 
 export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
@@ -66,22 +66,22 @@ export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
 export function terminalPageActiveRuntimeStatusKey(
   session: Session | null | undefined,
 ) {
-return (!session) ? (() => {
+if ((!session)) {
     return "";
-  })() : (() => {
+  } else {
 return [session.id, session.state, session.lastError || ""].join("::");
-})();
+}
 }
 
 export function resolveSessionInputEpoch(
   inputResetEpochBySession: Record<string, number> | undefined,
   sessionId: string | null | undefined,
 ) {
-return (!sessionId) ? (() => {
+if ((!sessionId)) {
     return -1;
-  })() : (() => {
+  } else {
 return inputResetEpochBySession?.[sessionId] || 0;
-})();
+}
 }
 
 export function resolveRenderedSessionsInputEpochKey(

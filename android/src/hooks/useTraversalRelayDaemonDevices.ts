@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useState } from 'react';
 import type { TraversalRelayDeviceSnapshot } from '../lib/types';
 import { readOnlineTraversalRelayDaemonDevices } from '../lib/traversal-relay-devices';

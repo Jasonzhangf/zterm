@@ -60,3 +60,10 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - Iteratively removed 57 zero-reference exported `interface`/`type`/`enum` declarations across TS production roots, deleting the now-empty `packages/shared/src/types.ts` module and its barrel export.
 - Diff: 31 files, +2 / -434 lines; `android`/`mac`/`cli` `tsc --noEmit` clean; policy gate unchanged (561 files / 9,324 tokens); unit suites pass (shared 744, Mac 484, CLI 400 + 1 skipped, Android 4180 + 6 skipped).
 - Cumulative W1 net now ~-4,061 lines vs baseline, still incremental dead-code only; the remaining 50% gap needs W2/W3 ownership consolidation.
+
+## Slice 5 — UI shell PEP restoration (mechanical ternary-IIFE unwrap)
+
+- Converted UI/presentation shell files (Android components/pages/hooks/shell-skeleton, shared React, Mac components/workspace/remote-window UI) from `@policy-table` to `@policy-pep` and unwrapped mechanical ternary-IIFE / one-shot-loop control flow back to normal `if` statements via AST codemod.
+- 203 files, 1,556 closure-IIFE rewrites; hidden-branch debt ratcheted from 561 files / 9,324 tokens to 520 files / 7,533 tokens. Diff is line-neutral (+3,425 / -3,467, net -42 lines) because the wrapper braces were mostly inline; value is removing per-render closure allocations and restoring readable PEP flow on UI hot paths.
+- `android`/`mac`/`cli` `tsc --noEmit` clean; unit suites pass (shared 744, Mac 484, Android 4180 + 6 skipped); policy gate and `verify:ci` pass. No behavioral change or feature work.
+- Remaining hidden IIFE sites in runtime/policy libraries are intentionally left on `@policy-table` for W2/W3 table ownership decisions rather than being reclassified as PEP.

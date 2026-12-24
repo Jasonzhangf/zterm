@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveHostLauncherActions,
@@ -91,27 +91,27 @@ export function MacNewTabHome({
 
   useEffect(() => {
 const el = rootRef.current;
-return (!el) ? (() => { return; })() : (() => {
+if ((!el)) { return; } else {
 const measure = () => {
       const rect = el.getBoundingClientRect();
-      ((rect.width > 0 && rect.height > 0) ? (() => {
+      if ((rect.width > 0 && rect.height > 0)) {
         setContainerSize((prev) =>
           Math.abs(prev.width - rect.width) < 4 && Math.abs(prev.height - rect.height) < 4
             ? prev
             : { width: Math.round(rect.width), height: Math.round(rect.height) },
         );
-      })() : undefined);
+      }
     };
 measure();
-return (typeof ResizeObserver === 'undefined') ? (() => {
+if ((typeof ResizeObserver === 'undefined')) {
       window.addEventListener('resize', measure);
       return () => window.removeEventListener('resize', measure);
-    })() : (() => {
+    } else {
 const observer = new ResizeObserver(measure);
 observer.observe(el);
 return () => observer.disconnect();
-})();
-})();
+}
+}
 }, []);
 
   const layout = resolveMacNewTabLayout(containerSize.width);
@@ -142,11 +142,11 @@ return () => observer.disconnect();
   const toggleBatchItem = (item: MacNewTabBatchItem) => {
     setActionError('');
     setBatchItems((prev) => {
-return (prev.some((existing) => existing.key === item.key)) ? (() => {
+if ((prev.some((existing) => existing.key === item.key))) {
         return prev.filter((existing) => existing.key !== item.key);
-      })() : (() => {
+      } else {
 return [...prev, item];
-})();
+}
 });
   };
 
@@ -162,7 +162,7 @@ return [...prev, item];
 setActionError('');
 return (mode === 'multi') ? (() => {
       const labelBase = host.name || host.bridgeHost;
-      ((actionKind === 'tui') ? (() => {
+      if ((actionKind === 'tui')) {
         const effSession = sessionName || host.sessionName || 'main';
         toggleBatchItem({
           key: `tui:${host.id}:${effSession}`,
@@ -171,39 +171,39 @@ return (mode === 'multi') ? (() => {
           host,
           sessionName: effSession,
         });
-      })() : (() => { ((actionKind === 'stream:fullscreen') ? (() => {
+      } else { if ((actionKind === 'stream:fullscreen')) {
         toggleBatchItem({
           key: `stream-full:${host.id}`,
           kind: 'stream:fullscreen',
           label: `${labelBase} · 独立全屏`,
           host,
         });
-      })() : (() => { ((actionKind === 'stream:standalone') ? (() => {
+      } else { if ((actionKind === 'stream:standalone')) {
         toggleBatchItem({
           key: `stream-app:${host.id}`,
           kind: 'stream:standalone',
           label: `${labelBase} · 独立应用`,
           host,
         });
-      })() : (() => { ((actionKind === 'browser') ? (() => {
+      } else { if ((actionKind === 'browser')) {
         toggleBatchItem({
           key: `browser:${host.id}`,
           kind: 'remote-browser',
           label: `${labelBase} · 浏览器`,
           host,
         });
-      })() : (() => {
+      } else {
         toggleBatchItem({
           key: `stream:${host.id}`,
           kind: 'remote-stream',
           label: `${labelBase} · 组合`,
           host,
         });
-      })()); })()); })()); })());
+      } } } }
       return;
     })() : (() => {
 try {
-      for (let __policyOnce3 = (actionKind === 'tui' && sessionName && onOpenHostSession) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((actionKind === 'tui' && sessionName && onOpenHostSession)) {
         onOpenHostSession!(host, sessionName!);
         return;
       }
@@ -283,11 +283,11 @@ try {
             type="button"
             data-testid={`mac-empty-pane-web-${paneId}`}
             onClick={() => {
-              ((mode === 'multi') ? (() => {
+              if ((mode === 'multi')) {
                 toggleBatchItem({ key: 'web:local', kind: 'web', label: 'Web 浏览器' });
-              })() : (() => {
+              } else {
                 onSelectWebQuick();
-              })());
+              }
             }}
           >
             浏览器 Web
@@ -297,15 +297,15 @@ try {
             type="button"
             data-testid={`mac-empty-pane-local-${paneId}`}
             onClick={() => {
-              ((mode === 'multi') ? (() => {
+              if ((mode === 'multi')) {
                 toggleBatchItem({
                   key: `local:${batchItems.filter((i) => i.kind === 'local-shell').length + 1}`,
                   kind: 'local-shell',
                   label: '本地终端',
                 });
-              })() : (() => {
+              } else {
                 onSelectLocalQuick();
-              })());
+              }
             }}
           >
             本地终端

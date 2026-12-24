@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useRef } from 'react';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
@@ -20,7 +20,7 @@ interface OverlayInput {
 export function useRemoteWindowOverlayInput({ sessionId, streamId, target, layoutGeneration, sendInput, onDebug }: OverlayInput) {
   const desktopCandidateTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const dispatchRemoteWindowInputEvents = useCallback((events: RemoteWindowInputEventPayload['event'][]) => {
-return (!sessionId || !streamId || !target) ? (() => { return false; })() : (() => {
+if ((!sessionId || !streamId || !target)) { return false; } else {
 for (let __policyOnce1 = (desktopCandidateTapRef.current && isDesktopDisplayTarget(target)) ? 1 : 0; __policyOnce1-- > 0;) {
       __policyT1: for (const event of events) {
         for (let __policyOnce1 = (event.kind !== 'pointer' || (event.phase !== 'down' && event.phase !== 'up')) ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
@@ -49,7 +49,7 @@ try {
       return false;
     }
 })();
-})();
+}
 }, [sessionId, streamId, target, layoutGeneration, sendInput, onDebug]);
   return { dispatchRemoteWindowInputEvents, desktopCandidateTapRef };
 }

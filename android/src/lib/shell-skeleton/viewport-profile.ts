@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { resolvePaneProfile, type PaneProfile } from '@zterm/shared';
 import type { CornerSlotId, OverlayKind } from './module-config';
 
@@ -63,19 +63,19 @@ export interface ShellViewportProfile {
 export const SHELL_TABLET_SHORT_SIDE_PX = 600;
 
 function sanitizeDimension(value: number, fallback: number): number {
-return (!Number.isFinite(value) || value <= 0) ? (() => {
+if ((!Number.isFinite(value) || value <= 0)) {
     return fallback;
-  })() : (() => {
+  } else {
 return Math.round(value);
-})();
+}
 }
 
 function sanitizeInset(value: number | undefined): number {
-return (typeof value !== 'number' || !Number.isFinite(value) || value < 0) ? (() => {
+if ((typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
     return 0;
-  })() : (() => {
+  } else {
 return Math.round(value);
-})();
+}
 }
 
 export const SHELL_VIEWPORT_MODE_SPEC_TABLE: Readonly<

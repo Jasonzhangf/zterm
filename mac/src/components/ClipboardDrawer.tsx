@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CLIPBOARD_FILTER_LABELS,
@@ -52,7 +52,7 @@ setLoading(true);
 setErrorText(null);
 try {
       const res = await hubApi.list();
-      for (let __policyOnce1 = (!res.ok) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((!res.ok)) {
         setErrorText(res.error ?? '读取剪贴板失败');
         return;
       }
@@ -67,9 +67,9 @@ try {
 })();
 }, [hubApi]);
 useEffect(() => {
-    ((open) ? (() => {
+    if ((open)) {
       void refreshAll();
-    })() : undefined);
+    }
   }, [open, refreshAll]);
 const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
@@ -139,7 +139,7 @@ setStatusText('已同步到远程共享剪贴板');
 })();
 })();
 };
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) { return null; } else {
 return (
     <div
       className="mac-modal-backdrop"
@@ -373,5 +373,5 @@ return (
       </div>
     </div>
   );
-})();
+}
 }

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { getFloatingLiveSurface } from '../lib/floating-live-surface-registry';
 import type { RemoteWindowInputEventPayload } from '../lib/types';
@@ -135,11 +135,9 @@ export function FloatingLiveStreamMirror({
   }, [paneKey]);
 
   useEffect(() => {
-    ((inputOpen && renderDecision.interactive)
-      ? (() => {
+    if ((inputOpen && renderDecision.interactive)) {
           inputRef.current?.focus();
-        })()
-      : undefined);
+        }
   }, [inputOpen, renderDecision.interactive]);
 
   useEffect(() => {
@@ -148,17 +146,13 @@ export function FloatingLiveStreamMirror({
       const source = readDrawableSource(provider?.getDrawable() ?? null);
       const nextAspect = source?.aspect ?? provider?.getSourceAspect?.() ?? null;
       setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
-      ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)
-        ? (() => {
+      if ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)) {
             const prevAspect = lastReportedAspectRef.current;
-            ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
-              ? (() => {
+            if ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)) {
                   lastReportedAspectRef.current = nextAspect;
                   onMeasuredAspectRef.current?.(nextAspect);
-                })()
-              : undefined);
-          })()
-        : undefined);
+                }
+          }
     };
     syncDrawableFlag();
     return (!renderDecision.runRafBlit)
@@ -176,28 +170,20 @@ export function FloatingLiveStreamMirror({
                   const source = readDrawableSource(drawable);
                   const nextAspect = source?.aspect ?? provider?.getSourceAspect?.() ?? null;
                   setHasDrawable((prev) => (prev === Boolean(source) ? prev : Boolean(source)));
-                  ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)
-                    ? (() => {
+                  if ((typeof nextAspect === 'number' && Number.isFinite(nextAspect) && nextAspect > 0 && onMeasuredAspectRef.current)) {
                         const prevAspect = lastReportedAspectRef.current;
-                        ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)
-                          ? (() => {
+                        if ((prevAspect === null || Math.abs(prevAspect - nextAspect) > 0.01)) {
                               lastReportedAspectRef.current = nextAspect;
                               onMeasuredAspectRef.current?.(nextAspect);
-                            })()
-                          : undefined);
-                      })()
-                    : undefined);
-                  ((canvas && drawable && source)
-                    ? (() => {
-                        ((canvas.width !== source.destW || canvas.height !== source.destH)
-                          ? (() => {
+                            }
+                      }
+                  if ((canvas && drawable && source)) {
+                        if ((canvas.width !== source.destW || canvas.height !== source.destH)) {
                               canvas.width = source.destW;
                               canvas.height = source.destH;
-                            })()
-                          : undefined);
+                            }
                         const ctx = canvas.getContext('2d');
-                        ((ctx)
-                          ? (() => {
+                        if ((ctx)) {
                               try {
                                 ctx.drawImage(
                                   drawable,
@@ -213,10 +199,8 @@ export function FloatingLiveStreamMirror({
                               } catch {
                                 // Hold previous painted frame on transient read error; never clear to black.
                               }
-                            })()
-                          : undefined);
-                      })()
-                    : undefined);
+                            }
+                      }
                   rafId = window.requestAnimationFrame(blitFrame);
                 })();
           };

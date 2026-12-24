@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TerminalShortcutAction } from "../../lib/types";
 import { buildTerminalShortcutSequence } from "../../../../packages/shared/src/shortcuts/terminal-shortcut-composer";
@@ -63,7 +63,7 @@ setShortcutEditorMode("list");
 }, [open, shortcutActions]);
 
   useEffect(() => {
-return (!open || !shortcutEditorScrollRef.current) ? (() => { return; })() : (() => {
+if ((!open || !shortcutEditorScrollRef.current)) { return; } else {
 const scrollElement = shortcutEditorScrollRef.current;
 const resetScroll = () => {
       scrollElement.scrollTop = 0;
@@ -73,7 +73,7 @@ const rafId = window.requestAnimationFrame(resetScroll);
 return () => {
       window.cancelAnimationFrame(rafId);
     };
-})();
+}
 }, [editingShortcutId, shortcutEditorMode, open]);
 
   const draftShortcutBuild = useMemo(
@@ -138,17 +138,17 @@ return (action && isBuiltInShortcutAction(action.id)) ? (() => {
 setDraftShortcutActions(sortShortcutActions(shortcutActions));
 setShortcutEditorTab("keyboard");
 setDraftShortcutTextInput("");
-((action) ? (() => {
+if ((action)) {
       setEditingShortcutId(action.id);
       setDraftShortcutLabel(action.label);
       setDraftShortcutRow(action.row);
       syncDraftShortcutTokens(resolvePresetShortcutTokens(action.label, action.sequence));
-    })() : (() => {
+    } else {
       setEditingShortcutId(null);
       setDraftShortcutLabel("");
       setDraftShortcutRow(row);
       syncDraftShortcutTokens([]);
-    })());
+    }
 setShortcutEditorMode("form");
 })();
 };
@@ -171,9 +171,9 @@ setShortcutEditorMode("form");
       setDraftShortcutSequence(built.sequence);
       return next;
     });
-    ((row) ? (() => {
+    if ((row)) {
       setDraftShortcutRow(row);
-    })() : undefined);
+    }
   };
 
   const removeShortcutToken = (index: number) => {
@@ -191,9 +191,9 @@ setShortcutEditorMode("form");
   };
 
   const saveShortcutForm = () => {
-return (editingShortcutId && isBuiltInShortcutAction(editingShortcutId)) ? (() => {
+if ((editingShortcutId && isBuiltInShortcutAction(editingShortcutId))) {
       return;
-    })() : (() => {
+    } else {
 const nextSequence = draftShortcutBuild.sequence;
 return (!nextSequence || draftShortcutEffectiveError) ? (() => {
       return;
@@ -220,7 +220,7 @@ const nextActions = editingShortcutId
 persistShortcutActions(nextActions);
 backToShortcutList();
 })();
-})();
+}
 };
 
   const appendShortcutTextInput = () => {

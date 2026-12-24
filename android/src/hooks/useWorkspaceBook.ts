@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { generateWorkspaceId } from '@zterm/shared';
@@ -21,7 +21,7 @@ function createInitialBook(sessionIds: string[], activeSessionId: string | null)
     const legacy = readPersistedWorkspace(sessionIds, activeSessionId);
     const hasTerminal = legacy.panes.some(pane => pane.tabs.some(tab => tab.sessionId));
     hasTerminal ? (page.layout = legacy) : undefined;
-    last?.hostId && last.streamTargetId ? (() => {
+    if (last?.hostId && last.streamTargetId) {
       const id = 'last-stream';
       const pane = { id: 'last-stream-pane', size: 1, activeTabId: id, tabs: [{
         id, sessionId: id, content: { kind: 'stream' as const, connectionRef: last.hostId, targetRef: last.streamTargetId,
@@ -30,7 +30,7 @@ function createInitialBook(sessionIds: string[], activeSessionId: string | null)
       const stream = { id: 'workspace-stream', title: last.title, layout: { panes: [pane], activePaneId: pane.id } };
       hasTerminal ? book.pages.push(stream) : (book.pages = [stream]);
       !hasTerminal || route?.kind !== 'terminal' ? (book.activeWorkspaceId = stream.id) : undefined;
-    })() : undefined;
+    }
     return book;
   })();
 }
@@ -99,7 +99,7 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
         rawContent && rawContent.kind !== 'tui' && rawContent.connectionRef === selected.connectionRef
           ? rawContent
           : null;
-      content ? (() => {
+      if (content) {
         const sameApp = sameApplication(content, selected);
         content.targetRef === selected.targetRef && sameApp !== false
           ? (exact ??= { page, pane, content })
@@ -107,24 +107,22 @@ function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelect
         sameApp && !appWindows.has(content.targetRef)
           ? appWindows.set(content.targetRef, { page, pane, content })
           : undefined;
-      })() : undefined;
+      }
     }
   }
   const facts = { exactWindow: !!exact, uniqueAppWindow: appWindows.size === 1, otherwise: true };
   const { action } = decideWorkspaceFact(REOPEN, facts);
-  return action !== 'append'
-    ? (() => {
+  if (action !== 'append') {
       const slot = action === 'focus' ? exact! : appWindows.values().next().value!;
       return updateStreamSlot(book, slot, selected, slot.pane.id);
-    })()
-    : (() => {
+    } else {
       const id = generateWorkspaceId('workspace');
       const pane = `pane-${id}`;
       const tab = generateWorkspaceId('stream');
       return appendWorkspace(book, id, { activePaneId: pane, panes: [
         { id: pane, size: 1, activeTabId: tab, tabs: [{ id: tab, sessionId: tab, content: selected }] },
       ] });
-    })();
+    }
 }
 
 function persistAndTrackBook(next: WorkspaceBook, bookRef: { current: WorkspaceBook }): WorkspaceBook {

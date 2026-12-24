@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_HOST_DRAFT,
@@ -78,15 +78,15 @@ const clearRemoteDiscovery = () => {
   };
 const clearDiscoveredDraftSession = (current: EditableHost): EditableHost => {
 const discoveredSession = selectedRemoteSession.trim();
-return (!discoveredSession || current.sessionName.trim() !== discoveredSession) ? (() => {
+if ((!discoveredSession || current.sessionName.trim() !== discoveredSession)) {
       return current;
-    })() : (() => {
+    } else {
 return {
       ...current,
       sessionName: '',
       name: current.name.trim() === discoveredSession ? '' : current.name,
     };
-})();
+}
 };
 const discoverRemoteSessions = async () => {
 const bridgeHost = draft.bridgeHost.trim();
@@ -122,13 +122,13 @@ try {
       const selected = latestSaved?.sessionName.trim() || unique[0] || '';
       setRemoteSessions(unique);
       setSelectedRemoteSession(selected);
-      ((selected) ? (() => {
+      if ((selected)) {
         setDraft((current) => ({
           ...current,
           sessionName: selected,
           name: current.name?.trim() ? current.name : selected,
         }));
-      })() : undefined);
+      }
       setRemoteDiscoveryState('done');
     } catch (error) {
       setRemoteSessions([]);
@@ -146,9 +146,9 @@ const openDraft = (connectAfterSave: boolean) => {
       name: draft.name?.trim() || selectedSession || draft.bridgeHost.trim(),
     }, editingHostId, connectAfterSave);
   };
-return (!open) ? (() => {
+if ((!open)) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <div className="mac-launcher-backdrop" role="presentation" onClick={onClose}>
       <section className="mac-launcher" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
@@ -354,5 +354,5 @@ return (
       </section>
     </div>
   );
-})();
+}
 }

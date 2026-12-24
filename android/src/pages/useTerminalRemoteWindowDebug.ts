@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type {
   RemoteWindowInputContext,
@@ -85,13 +85,13 @@ export function useTerminalRemoteWindowDebug({
   const recordRemoteWindowInputResultDebug = useCallback((msg: RemoteWindowControlMessage) => {
 return (msg.type === 'remote-window-input-ack') ? (() => {
       const error = msg.control.error;
-      ((error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId) ? (() => {
+      if ((error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId)) {
         setRemoteWindowStreamInvalidation({
           streamId: msg.payload.streamId,
           message: error.message,
           nonce: Date.now(),
         });
-      })() : undefined);
+      }
       return;
     })() : (msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId) ? (() => {
       setRemoteWindowStreamInvalidation({
@@ -101,13 +101,13 @@ return (msg.type === 'remote-window-input-ack') ? (() => {
       });
       return;
     })() : (() => {
-((msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId) ? (() => {
+if ((msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId)) {
       setRemoteWindowStreamInvalidation({
         streamId: msg.payload.streamId,
         message: msg.payload.message || 'remote window stream is not active',
         nonce: Date.now(),
       });
-    })() : undefined);
+    }
 })();
 }, []);
 
@@ -170,34 +170,34 @@ setRemoteWindowInputNotice({
   const getRemoteWindowInputDebug = useCallback(() => remoteWindowInputDebugRef.current, []);
 
   useEffect(() => {
-return (!onRemoteWindowMessage) ? (() => {
+if ((!onRemoteWindowMessage)) {
       return undefined;
-    })() : (() => {
+    } else {
 return onRemoteWindowMessage((msg) => {
       recordRemoteWindowInputResultDebug(msg);
     });
-})();
+}
 }, [onRemoteWindowMessage, recordRemoteWindowInputResultDebug]);
 
   useEffect(() => {
-return (!onRemoteWindowInputOutcome) ? (() => {
+if ((!onRemoteWindowInputOutcome)) {
       return undefined;
-    })() : (() => {
+    } else {
 return onRemoteWindowInputOutcome((outcome) => {
       recordRemoteWindowInputOutcome(outcome);
     });
-})();
+}
 }, [onRemoteWindowInputOutcome, recordRemoteWindowInputOutcome]);
 
   useEffect(() => {
-return (!remoteWindowInputNotice) ? (() => {
+if ((!remoteWindowInputNotice)) {
       return undefined;
-    })() : (() => {
+    } else {
 const timer = window.setTimeout(() => {
       setRemoteWindowInputNotice((current) => (current?.nonce === remoteWindowInputNotice.nonce ? null : current));
     }, 3600);
 return () => window.clearTimeout(timer);
-})();
+}
 }, [remoteWindowInputNotice]);
 
   return {

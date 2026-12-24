@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useLayoutEffect, useRef } from 'react';
 
 export const useRemoteWindowLockedPortal = (embedded: boolean, active: boolean, fullscreen: boolean, onRelocated?: () => void) => {
@@ -7,28 +7,28 @@ export const useRemoteWindowLockedPortal = (embedded: boolean, active: boolean, 
   const lastParentRef = useRef<HTMLElement | null>(null);
   const onRelocatedRef = useRef(onRelocated);
   onRelocatedRef.current = onRelocated;
-  ((embedded && typeof document !== 'undefined' && !hostRef.current) ? (() => {
+  if ((embedded && typeof document !== 'undefined' && !hostRef.current)) {
     const host = document.createElement('div');
     host.dataset.testid = 'remote-window-locked-portal-host';
     host.style.width = '100%';
     host.style.height = '100%';
     host.style.minHeight = '0';
     hostRef.current = host;
-  })() : undefined);
+  }
   useLayoutEffect(() => {
-return (!embedded || typeof document === 'undefined') ? (() => { return; })() : (() => {
+if ((!embedded || typeof document === 'undefined')) { return; } else {
 const host = hostRef.current;
 const parent = fullscreen ? document.body : anchorRef.current;
-return (!host || !parent) ? (() => { return; })() : (() => {
+if ((!host || !parent)) { return; } else {
 const relocated = lastParentRef.current !== null && lastParentRef.current !== parent;
 parent.appendChild(host);
 lastParentRef.current = parent;
-((relocated) ? (() => { onRelocatedRef.current?.(); })() : undefined);
+if ((relocated)) { onRelocatedRef.current?.(); }
 return () => {
-      ((host.parentNode === parent) ? (() => { parent.removeChild(host); })() : undefined);
+      if ((host.parentNode === parent)) { parent.removeChild(host); }
     };
-})();
-})();
+}
+}
 }, [active, embedded, fullscreen]);
   return [anchorRef, hostRef.current] as const;
 };

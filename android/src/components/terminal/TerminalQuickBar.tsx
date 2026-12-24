@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFrozenEntryOrder } from "../../lib/frozen-list-order";
 import { RemoteWindowQuickBarBody } from "./RemoteWindowQuickBarBody";
@@ -274,10 +274,10 @@ function TerminalQuickBarComponent({
     remoteWindowShortcutActions ?? localRemoteWindowShortcuts,
     (action) => action.id,
     (left, right) => {
-      for (let __policyOnce1 = (shortcutSmartSort && shortcutFrequencyMap) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((shortcutSmartSort && shortcutFrequencyMap)) {
         const liveFrequencyMap = shortcutFrequencyMap!;
         const diff = (liveFrequencyMap[right.id] || 0) - (liveFrequencyMap[left.id] || 0);
-        for (let __policyOnce1 = (diff !== 0) ? 1 : 0; __policyOnce1-- > 0;) { return diff; }
+        if ((diff !== 0)) { return diff; }
       }
       return left.order - right.order;
     },
@@ -306,14 +306,14 @@ setLocalRemoteWindowShortcuts(writeStoredRemoteWindowShortcutActions(sorted));
     shortcutActions,
     (action) => action.id,
     (left, right) => {
-return (left.row !== right.row) ? (() => { return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row); })() : (() => {
-for (let __policyOnce2 = (shortcutSmartSort && shortcutFrequencyMap) ? 1 : 0; __policyOnce2-- > 0;) {
+if ((left.row !== right.row)) { return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row); } else {
+if ((shortcutSmartSort && shortcutFrequencyMap)) {
         const liveFrequencyMap = shortcutFrequencyMap!;
         const diff = (liveFrequencyMap[right.id] || 0) - (liveFrequencyMap[left.id] || 0);
-        for (let __policyOnce2 = (diff !== 0) ? 1 : 0; __policyOnce2-- > 0;) { return diff; }
+        if ((diff !== 0)) { return diff; }
       }
 return left.order - right.order;
-})();
+}
 },
     shortcutSmartSort ? 'smart' : 'manual',
   );
@@ -333,7 +333,7 @@ return left.order - right.order;
 
   useEffect(() => {
     quickInputValueRef.current = quickInputValue;
-    (((sessionDraft || "") === quickInputValue) ? (() => { quickInputDirtyRef.current = false; })() : undefined);
+    if (((sessionDraft || "") === quickInputValue)) { quickInputDirtyRef.current = false; }
   }, [quickInputValue, sessionDraft]);
 
   useEffect(() => {
@@ -355,7 +355,7 @@ return (syncAction === "reset-for-session-switch") ? (() => {
     })() : (syncAction === "preserve-focused-dirty-draft") ? (() => { return; })() : (() => {
 quickInputValueRef.current = nextPersistedValue;
 setQuickInputValue((current) => (current === nextPersistedValue ? current : nextPersistedValue));
-((syncAction === "sync-persisted-and-clear-dirty") ? (() => { quickInputDirtyRef.current = false; })() : undefined);
+if ((syncAction === "sync-persisted-and-clear-dirty")) { quickInputDirtyRef.current = false; }
 })();
 }, [activeSessionId, sessionDraft]);
 
@@ -371,7 +371,7 @@ onSessionDraftSend?.(payload);
 };
 
   const showToast = useCallback((message: string) => {
-    ((toastTimerRef.current !== null) ? (() => { window.clearTimeout(toastTimerRef.current); })() : undefined);
+    if ((toastTimerRef.current !== null)) { window.clearTimeout(toastTimerRef.current); }
     setToastMessage(message);
     toastTimerRef.current = window.setTimeout(() => {
       toastTimerRef.current = null;
@@ -466,22 +466,22 @@ onSessionDraftSend?.(payload);
   const mergedScrollActions = useMemo(() => [...topScrollActions, ...bottomScrollActions], [bottomScrollActions, topScrollActions]);
 
   useEffect(() => {
-    ((shellMode === "floating-collapsed") ? (() => { setFloatingMenuOpen(false); })() : undefined);
+    if ((shellMode === "floating-collapsed")) { setFloatingMenuOpen(false); }
   }, [shellMode]);
 
   useEffect(() => {
-return (!floatingMenuOpen || typeof document === "undefined") ? (() => { return; })() : (() => {
+if ((!floatingMenuOpen || typeof document === "undefined")) { return; } else {
 const closeIfOutside = (event: PointerEvent | MouseEvent | TouchEvent) => {
       const target = event.target as Node | null;
-      ((target && !floatingPanelRef.current?.contains(target)) ? (() => { setFloatingMenuOpen(false); })() : undefined);
+      if ((target && !floatingPanelRef.current?.contains(target))) { setFloatingMenuOpen(false); }
     };
 document.addEventListener("pointerdown", closeIfOutside, true);
 return () => document.removeEventListener("pointerdown", closeIfOutside, true);
-})();
+}
 }, [floatingMenuOpen]);
 
   useEffect(() => {
-return (typeof window === "undefined") ? (() => { return; })() : (() => {
+if ((typeof window === "undefined")) { return; } else {
 const syncLandscape = () => setLandscape(resolveTerminalOrientation() === "landscape");
 syncLandscape();
 window.addEventListener("resize", syncLandscape);
@@ -490,11 +490,11 @@ return () => {
       window.removeEventListener("resize", syncLandscape);
       window.visualViewport?.removeEventListener("resize", syncLandscape);
     };
-})();
+}
 }, []);
 
   useEffect(() => {
-return (typeof window === "undefined") ? (() => { return; })() : (() => {
+if ((typeof window === "undefined")) { return; } else {
 const syncOverlayViewportMetrics = () => {
       const nextMetrics = resolveOverlayViewportMetrics(keyboardInsetPx);
       setOverlayViewportMetrics((current) =>
@@ -512,14 +512,14 @@ return () => {
       window.visualViewport?.removeEventListener("resize", syncOverlayViewportMetrics);
       window.visualViewport?.removeEventListener("scroll", syncOverlayViewportMetrics);
     };
-})();
+}
 }, [keyboardInsetPx]);
 
   useEffect(() => () => {
-    ((domEditorFocusTimerRef.current !== null) ? (() => {
+    if ((domEditorFocusTimerRef.current !== null)) {
       window.clearTimeout(domEditorFocusTimerRef.current);
       domEditorFocusTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
 
   const renderBaseActionButton = (
@@ -592,7 +592,7 @@ return () => {
 
   useEffect(() => {
 const host = rootRef.current;
-return (!host) ? (() => { return; })() : (() => {
+if ((!host)) { return; } else {
 const syncHeight = () => {
 return (shellCollapsed) ? (() => {
         onMeasuredHeightChange?.(0);
@@ -609,7 +609,7 @@ return () => {
       observer?.disconnect();
       window.removeEventListener("resize", syncHeight);
     };
-})();
+}
 }, [keyboardInsetPx, keyboardVisible, onMeasuredHeightChange, shellCollapsed]);
 
   const blockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
@@ -621,7 +621,7 @@ event.preventDefault();
 };
 
   const maybeBlockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
-    ((!remoteWindowMode) ? (() => { blockShellEvent(event); })() : undefined);
+    if ((!remoteWindowMode)) { blockShellEvent(event); }
   };
 
   const {
@@ -644,13 +644,13 @@ event.preventDefault();
       onFocusCapture={(event) => {
 const target = event.target as HTMLElement | null;
 return (!target || (target instanceof HTMLInputElement && target.type === "file")) ? (() => { return; })() : (() => {
-((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) ? (() => {
+if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
           onEditorDomFocusChange?.(true);
-        })() : undefined);
+        }
 })();
 }}
       onBlurCapture={() => {
-        ((domEditorFocusTimerRef.current !== null) ? (() => { window.clearTimeout(domEditorFocusTimerRef.current); })() : undefined);
+        if ((domEditorFocusTimerRef.current !== null)) { window.clearTimeout(domEditorFocusTimerRef.current); }
         domEditorFocusTimerRef.current = window.setTimeout(() => {
           domEditorFocusTimerRef.current = null;
           const activeElement = document.activeElement;
@@ -727,7 +727,7 @@ return (route === "ignore-empty-file" || !file) ? (() => { return; })() : (route
                 return;
               })() : (async () => {
 try {
-                for (const __policyCond12 of [(route === "dispatch-downloads-reveal")]) { for (let __policyOnce12 = __policyCond12 ? 1 : 0; __policyOnce12-- > 0;) {
+                for (const __policyCond12 of [(route === "dispatch-downloads-reveal")]) { if (__policyCond12) {
                   await onFileAttach?.(activeSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
                   showToast("已发送到远端下载目录并打开定位");
                 } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) {

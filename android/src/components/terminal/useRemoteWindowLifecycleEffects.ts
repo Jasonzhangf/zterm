@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { createDeadlineLeaseTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
@@ -155,34 +155,34 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   const wasBackgroundedForSuppressRef = useRef(false);
   const settledBackgroundStreamIdsRef = useRef<Set<string>>(new Set());
   const backgroundLeaseTableRef = useRef<ReturnType<typeof createDeadlineLeaseTable<'suppress-grace'>> | null>(null);
-  ((!backgroundLeaseTableRef.current) ? (() => {
+  if ((!backgroundLeaseTableRef.current)) {
     backgroundLeaseTableRef.current = createDeadlineLeaseTable([
       { key: 'suppress-grace', durationMs: 3_000, mode: 'sliding' },
     ]);
-  })() : undefined);
+  }
   useEffect(() => () => backgroundLeaseTableRef.current?.cancelAll(), []);
 
   const settleStreamLocalTeardown = useCallback((targetStreamId: string, failureError?: Error) => {
     const frozenCaptured = captureFrozenFrameNow?.() ?? false;
     settledBackgroundStreamIdsRef.current.add(targetStreamId);
-    ((activeStreamIdRef.current === targetStreamId) ? (() => { activeStreamIdRef.current = null; })() : undefined);
-    ((activeCanvasStreamIdRef.current === targetStreamId) ? (() => { activeCanvasStreamIdRef.current = null; })() : undefined);
-    ((activeFocusStreamIdRef.current === targetStreamId) ? (() => { activeFocusStreamIdRef.current = null; })() : undefined);
-    ((pendingFocusStreamIdRef.current === targetStreamId) ? (() => { pendingFocusStreamIdRef.current = null; })() : undefined);
+    if ((activeStreamIdRef.current === targetStreamId)) { activeStreamIdRef.current = null; }
+    if ((activeCanvasStreamIdRef.current === targetStreamId)) { activeCanvasStreamIdRef.current = null; }
+    if ((activeFocusStreamIdRef.current === targetStreamId)) { activeFocusStreamIdRef.current = null; }
+    if ((pendingFocusStreamIdRef.current === targetStreamId)) { pendingFocusStreamIdRef.current = null; }
     collectStreamStatsRef.current = null;
-    ((readMediaActivityRef) ? (() => { readMediaActivityRef.current = null; })() : undefined);
+    if ((readMediaActivityRef)) { readMediaActivityRef.current = null; }
     lastAutoResizedKeyRef.current = null;
     ephemeralRecoverySmoothRef.current = false;
     resetQualityApplyState();
     clearSurfacePointerState();
-    ((frozenCaptured) ? (() => { setReceiverMediaStream(null); })() : undefined);
+    if ((frozenCaptured)) { setReceiverMediaStream(null); }
     setOverviewMediaStream(null);
     setReceiverStartupTelemetry(null);
     setStreamCapability(null);
     setCanvasLayout(null);
-    ((failureError) ? (() => {
+    if ((failureError)) {
       setState((current) => failRemoteWindowStream(current, targetStreamId, failureError));
-    })() : undefined);
+    }
   }, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
@@ -205,22 +205,22 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   const settleStreamOnce = useCallback((sid: string | null | undefined, targetStreamId: string, failureError?: Error) => {
 return (settledBackgroundStreamIdsRef.current.has(targetStreamId)) ? (() => { return; })() : (() => {
 settledBackgroundStreamIdsRef.current.add(targetStreamId);
-((sid && stopStream) ? (() => { void Promise.resolve(stopStream(sid, targetStreamId)).catch(() => undefined); })() : undefined);
+if ((sid && stopStream)) { void Promise.resolve(stopStream(sid, targetStreamId)).catch(() => undefined); }
 settleStreamLocalTeardown(targetStreamId, failureError);
 })();
 }, [settleStreamLocalTeardown, stopStream]);
 
   useEffect(() => {
 const leases = backgroundLeaseTableRef.current!;
-return (appForegroundActive !== false) ? (() => {
-      ((wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) ? (() => {
+if ((appForegroundActive !== false)) {
+      if ((wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0)) {
         wasBackgroundedForSuppressRef.current = false;
         leases.arm('suppress-grace', 'foreground-return', () => {
           suppressBackgroundCloseUntilRef.current = 0;
         });
-      })() : undefined);
+      }
       return undefined;
-    })() : (() => {
+    } else {
 wasBackgroundedForSuppressRef.current = true;
 return (Date.now() < suppressBackgroundCloseUntilRef.current) ? (() => { return undefined; })() : (state.phase === 'targetLocked') ? (() => { return; })() : (state.phase === 'closed') ? (() => { return undefined; })() : (() => {
 lastReportedBodySuppressionRef.current = false;
@@ -228,7 +228,7 @@ onBodySubscriptionSuppressedChange?.(false);
 handleClose();
 return undefined;
 })();
-})();
+}
 }, [
     appForegroundActive,
     handleClose,
@@ -239,7 +239,7 @@ return undefined;
   ]);
 
   useEffect(() => {
-return (!streamInvalidation || state.phase !== 'targetLocked' || !currentLockedStreamId || currentLockedStreamId !== streamInvalidation.streamId) ? (() => { return; })() : (() => {
+if ((!streamInvalidation || state.phase !== 'targetLocked' || !currentLockedStreamId || currentLockedStreamId !== streamInvalidation.streamId)) { return; } else {
 const activeHandoff = activeHandoffRef.current;
 return ((activeHandoff && activeHandoff.previousStreamId === streamInvalidation.streamId)
       || (state.streamHandoff && state.streamHandoff.previousStreamId === streamInvalidation.streamId)) ? (() => {
@@ -255,7 +255,7 @@ settleStreamOnce(
       new Error(streamInvalidation.message || 'remote window stream is no longer active'),
     );
 })();
-})();
+}
 }, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
@@ -287,12 +287,12 @@ settleStreamOnce(
   useEffect(() => {
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
-    ((returning && state.phase === 'targetLocked') ? (() => { rearmBoundVideoPlayback(); })() : undefined);
+    if ((returning && state.phase === 'targetLocked')) { rearmBoundVideoPlayback(); }
   }, [visible, state.phase, rearmBoundVideoPlayback]);
 
   const streamDisconnectedForResize = state.phase !== 'targetLocked' || !state.streamStarted || state.streamStatus === 'error' || state.streamStatus === 'idle';
   useEffect(() => {
-    ((state.phase !== 'targetLocked' || !state.streamId) ? (() => { lastAutoResizedKeyRef.current = null; })() : undefined);
+    if ((state.phase !== 'targetLocked' || !state.streamId)) { lastAutoResizedKeyRef.current = null; }
   }, [lastAutoResizedKeyRef, state.phase, state.phase === 'targetLocked' ? state.streamId : null]);
 
   const aspectResizeKey = state.phase === 'targetLocked' && state.streamStarted && state.mode === 'fullscreen' && !streamDisconnectedForResize
@@ -313,11 +313,11 @@ return (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectRes
     })() : (() => {
 const previous = previousSurfaceRef.current;
 const surface = { key: aspectResizeKey, ...baseSurfaceSize };
-return (fullscreenDisplayMode === 'fit' && (previous?.key !== aspectResizeKey
-      || (previous.width === surface.width && previous.height === surface.height))) ? (() => {
+if ((fullscreenDisplayMode === 'fit' && (previous?.key !== aspectResizeKey
+      || (previous.width === surface.width && previous.height === surface.height)))) {
       previousSurfaceRef.current = surface;
       return undefined;
-    })() : (() => {
+    } else {
 const t = window.setTimeout(() => {
       previousSurfaceRef.current = surface;
       dispatchRemoteWindowAspectResize({
@@ -326,7 +326,7 @@ const t = window.setTimeout(() => {
       });
     }, 220);
 return () => window.clearTimeout(t);
-})();
+}
 })();
 }, [
     activeSessionId,
@@ -411,45 +411,45 @@ onInputContextChange?.(inputContext);
   }, [lastReportedBodySuppressionRef, lastReportedInputContextKeyRef, lastReportedQuickBarSuppressionRef]);
 
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+if ((typeof window === 'undefined')) { return undefined; } else {
 const resetPageScroll = () => {
-      ((window.scrollY > 0
+      if ((window.scrollY > 0
         || window.scrollX > 0
         || document.documentElement.scrollTop > 0
         || document.documentElement.scrollLeft > 0
         || document.body.scrollTop > 0
-        || document.body.scrollLeft > 0) ? (() => {
+        || document.body.scrollLeft > 0)) {
         window.scrollTo(0, 0);
         document.documentElement.scrollTop = 0;
         document.documentElement.scrollLeft = 0;
         document.body.scrollTop = 0;
         document.body.scrollLeft = 0;
-      })() : undefined);
+      }
     };
 resetPageScroll();
 const t1 = window.setTimeout(resetPageScroll, 120);
 const t2 = window.setTimeout(resetPageScroll, 320);
-((!imeOpenForAspectResize
+if ((!imeOpenForAspectResize
       && fullscreenViewportRef.current.scale <= 1.01
-      && (Math.abs(fullscreenViewportRef.current.panY) > 1 || Math.abs(fullscreenViewportRef.current.panX) > 1)) ? (() => {
+      && (Math.abs(fullscreenViewportRef.current.panY) > 1 || Math.abs(fullscreenViewportRef.current.panX) > 1))) {
       resetFullscreenViewport();
-    })() : undefined);
+    }
 return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-})();
+}
 }, [bottomInsetPx, fullscreenViewportRef, imeOpenForAspectResize, resetFullscreenViewport]);
 
   const handleCanvasProjectionError = useCallback((message: string) => {
 const streamId = activeStreamIdRef.current;
-return (!streamId) ? (() => { return; })() : (() => {
+if ((!streamId)) { return; } else {
 activeStreamIdRef.current = null;
 activeCanvasStreamIdRef.current = null;
 activeFocusStreamIdRef.current = null;
 pendingFocusStreamIdRef.current = null;
 collectStreamStatsRef.current = null;
-((readMediaActivityRef) ? (() => { readMediaActivityRef.current = null; })() : undefined);
+if ((readMediaActivityRef)) { readMediaActivityRef.current = null; }
 lastAutoResizedKeyRef.current = null;
 resetQualityApplyState();
 setReceiverMediaStream(null);
@@ -472,7 +472,7 @@ void Promise.resolve(stopStream(targetSessionId, streamId)).catch((error) => {
       ));
     });
 })();
-})();
+}
 }, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,

@@ -6,30 +6,24 @@
   "tsPolicyFiles": {},
   "hiddenBranchFiles": {
     "android/src/components/ambient/input-modality-runtime.ts": {
-      "total": 2,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 2,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/attachment-drawer-helpers.ts": {
-      "total": 6,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 6,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/draggable-bubble-shared.ts": {
-      "total": 22,
+      "total": 9,
       "hiddenId": 0,
-      "hiddenIife": 22,
+      "hiddenIife": 9,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/focus-canvas-gpu-renderer.ts": {
-      "total": 19,
-      "hiddenId": 0,
-      "hiddenIife": 19,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/remote-window-canvas-profile.ts": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
@@ -42,42 +36,18 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/remote-window-overlay-helpers.ts": {
-      "total": 3,
+      "total": 2,
       "hiddenId": 0,
-      "hiddenIife": 3,
+      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/remote-window-overlay-projection.ts": {
-      "total": 24,
-      "hiddenId": 0,
-      "hiddenIife": 15,
-      "conditionalLoop": 9
-    },
-    "android/src/components/terminal/remote-window-overlay-storage.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/resource-drawer-gesture-runtime.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/terminal-copy-gesture.ts": {
-      "total": 1,
+      "total": 10,
       "hiddenId": 0,
       "hiddenIife": 1,
-      "conditionalLoop": 0
+      "conditionalLoop": 9
     },
-    "android/src/components/terminal/terminal-view-helpers.ts": {
-      "total": 4,
-      "hiddenId": 0,
-      "hiddenIife": 4,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/transfer-sheet-layout.ts": {
+    "android/src/components/terminal/resource-drawer-gesture-runtime.ts": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
@@ -90,51 +60,51 @@
       "conditionalLoop": 4
     },
     "android/src/components/terminal/useQuickBarActionDispatcher.ts": {
-      "total": 27,
+      "total": 20,
       "hiddenId": 0,
-      "hiddenIife": 27,
+      "hiddenIife": 20,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useQuickBarClipboard.ts": {
-      "total": 13,
-      "hiddenId": 6,
+      "total": 4,
+      "hiddenId": 0,
       "hiddenIife": 4,
-      "conditionalLoop": 3
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/useQuickBarSwipeGesture.ts": {
-      "total": 16,
-      "hiddenId": 4,
-      "hiddenIife": 10,
-      "conditionalLoop": 2
+      "total": 5,
+      "hiddenId": 0,
+      "hiddenIife": 5,
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/useQuickBarTransferActions.ts": {
-      "total": 31,
-      "hiddenId": 11,
-      "hiddenIife": 16,
-      "conditionalLoop": 4
+      "total": 14,
+      "hiddenId": 5,
+      "hiddenIife": 8,
+      "conditionalLoop": 1
     },
     "android/src/components/terminal/useRemoteWindowAutoReconnect.ts": {
-      "total": 33,
+      "total": 9,
       "hiddenId": 0,
-      "hiddenIife": 33,
+      "hiddenIife": 9,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowBackNavigation.ts": {
-      "total": 31,
-      "hiddenId": 4,
-      "hiddenIife": 25,
-      "conditionalLoop": 2
+      "total": 11,
+      "hiddenId": 0,
+      "hiddenIife": 11,
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowCatalog.ts": {
-      "total": 16,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 16,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowCloseFlow.ts": {
-      "total": 7,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 7,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowCompositeCanvas.ts": {
@@ -150,70 +120,52 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowDisplayQualityControls.ts": {
-      "total": 2,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 2,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowFloatingGeometry.ts": {
-      "total": 24,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 24,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowFocusSwitch.ts": {
-      "total": 3,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 3,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowForegroundReentry.ts": {
+      "total": 1,
+      "hiddenId": 0,
+      "hiddenIife": 1,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/useRemoteWindowGamepad.ts": {
+      "total": 15,
+      "hiddenId": 4,
+      "hiddenIife": 9,
+      "conditionalLoop": 2
+    },
+    "android/src/components/terminal/useRemoteWindowHostAudio.ts": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "android/src/components/terminal/useRemoteWindowFrozenFrame.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/useRemoteWindowGamepad.ts": {
-      "total": 35,
-      "hiddenId": 6,
-      "hiddenIife": 26,
-      "conditionalLoop": 3
-    },
-    "android/src/components/terminal/useRemoteWindowHostAudio.ts": {
-      "total": 7,
-      "hiddenId": 0,
-      "hiddenIife": 7,
-      "conditionalLoop": 0
-    },
     "android/src/components/terminal/useRemoteWindowLifecycleEffects.ts": {
-      "total": 37,
+      "total": 17,
       "hiddenId": 0,
-      "hiddenIife": 37,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/useRemoteWindowLockedPortal.ts": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
+      "hiddenIife": 17,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowOverlayInput.ts": {
-      "total": 11,
+      "total": 10,
       "hiddenId": 6,
-      "hiddenIife": 2,
+      "hiddenIife": 1,
       "conditionalLoop": 3
-    },
-    "android/src/components/terminal/useRemoteWindowPipSync.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowPlayback.ts": {
       "total": 23,
@@ -222,10 +174,10 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowQuality.ts": {
-      "total": 56,
-      "hiddenId": 10,
-      "hiddenIife": 41,
-      "conditionalLoop": 5
+      "total": 19,
+      "hiddenId": 0,
+      "hiddenIife": 19,
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowScreenshot.ts": {
       "total": 1,
@@ -234,15 +186,15 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowSelectionAdmission.ts": {
-      "total": 20,
-      "hiddenId": 4,
-      "hiddenIife": 14,
-      "conditionalLoop": 2
+      "total": 9,
+      "hiddenId": 0,
+      "hiddenIife": 9,
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowStreamStarter.ts": {
-      "total": 39,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 39,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowSurfaceInput.ts": {
@@ -251,65 +203,59 @@
       "hiddenIife": 31,
       "conditionalLoop": 4
     },
-    "android/src/components/terminal/useRemoteWindowTouchMode.ts": {
-      "total": 4,
-      "hiddenId": 0,
-      "hiddenIife": 4,
-      "conditionalLoop": 0
-    },
     "android/src/components/terminal/useRemoteWindowViewport.ts": {
-      "total": 36,
+      "total": 11,
       "hiddenId": 0,
-      "hiddenIife": 36,
+      "hiddenIife": 11,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useStreamCornerDrag.ts": {
-      "total": 5,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 5,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useTerminalCopyLongPress.ts": {
-      "total": 12,
-      "hiddenId": 0,
-      "hiddenIife": 12,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/useTerminalDomInputBridge.ts": {
-      "total": 4,
-      "hiddenId": 0,
-      "hiddenIife": 4,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/useTerminalShortcutEditorController.ts": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/useTerminalViewportSyncEffects.ts": {
-      "total": 23,
-      "hiddenId": 0,
-      "hiddenIife": 23,
-      "conditionalLoop": 0
-    },
-    "android/src/components/tmux/tmux-session-picker-helpers.ts": {
       "total": 7,
       "hiddenId": 0,
       "hiddenIife": 7,
       "conditionalLoop": 0
     },
-    "android/src/components/tmux/tmux-session-picker-rows.ts": {
-      "total": 5,
+    "android/src/components/terminal/useTerminalDomInputBridge.ts": {
+      "total": 2,
       "hiddenId": 0,
-      "hiddenIife": 5,
+      "hiddenIife": 2,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/useTerminalShortcutEditorController.ts": {
+      "total": 4,
+      "hiddenId": 0,
+      "hiddenIife": 4,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/useTerminalViewportSyncEffects.ts": {
+      "total": 10,
+      "hiddenId": 0,
+      "hiddenIife": 10,
+      "conditionalLoop": 0
+    },
+    "android/src/components/tmux/tmux-session-picker-helpers.ts": {
+      "total": 3,
+      "hiddenId": 0,
+      "hiddenIife": 3,
+      "conditionalLoop": 0
+    },
+    "android/src/components/tmux/tmux-session-picker-rows.ts": {
+      "total": 2,
+      "hiddenId": 0,
+      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "android/src/components/useMirrorFixedZoomPan.ts": {
-      "total": 53,
-      "hiddenId": 8,
-      "hiddenIife": 41,
-      "conditionalLoop": 4
+      "total": 16,
+      "hiddenId": 0,
+      "hiddenIife": 16,
+      "conditionalLoop": 0
     },
     "android/src/contexts/session-buffer-planner-helpers.ts": {
       "total": 2,
@@ -492,64 +438,52 @@
       "conditionalLoop": 2
     },
     "android/src/hooks/session-open-action-chips.ts": {
-      "total": 47,
-      "hiddenId": 21,
-      "hiddenIife": 17,
-      "conditionalLoop": 9
+      "total": 10,
+      "hiddenId": 7,
+      "hiddenIife": 1,
+      "conditionalLoop": 2
     },
     "android/src/hooks/useAppPageState.ts": {
-      "total": 13,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 13,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/hooks/useAppUpdate.ts": {
-      "total": 16,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 16,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/hooks/useAttachmentNotifications.ts": {
-      "total": 11,
+      "total": 10,
       "hiddenId": 4,
-      "hiddenIife": 5,
-      "conditionalLoop": 2
-    },
-    "android/src/hooks/useConfigExport.ts": {
-      "total": 12,
-      "hiddenId": 4,
-      "hiddenIife": 6,
+      "hiddenIife": 4,
       "conditionalLoop": 2
     },
     "android/src/hooks/useOpenTabLifecycleEffects.ts": {
-      "total": 21,
-      "hiddenId": 2,
-      "hiddenIife": 18,
-      "conditionalLoop": 1
-    },
-    "android/src/hooks/useOpenTabRestoreRuntimeSync.ts": {
-      "total": 24,
-      "hiddenId": 8,
-      "hiddenIife": 12,
-      "conditionalLoop": 4
-    },
-    "android/src/hooks/useOpenTabRuntime.ts": {
-      "total": 23,
+      "total": 11,
       "hiddenId": 0,
-      "hiddenIife": 23,
+      "hiddenIife": 11,
       "conditionalLoop": 0
     },
-    "android/src/hooks/useQuickActionStorage.ts": {
-      "total": 1,
+    "android/src/hooks/useOpenTabRestoreRuntimeSync.ts": {
+      "total": 9,
       "hiddenId": 0,
-      "hiddenIife": 1,
+      "hiddenIife": 9,
+      "conditionalLoop": 0
+    },
+    "android/src/hooks/useOpenTabRuntime.ts": {
+      "total": 6,
+      "hiddenId": 0,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/hooks/useRelayDeviceStream.ts": {
-      "total": 17,
-      "hiddenId": 4,
-      "hiddenIife": 11,
-      "conditionalLoop": 2
+      "total": 5,
+      "hiddenId": 0,
+      "hiddenIife": 5,
+      "conditionalLoop": 0
     },
     "android/src/hooks/useRemoteWindowShortcutStorage.ts": {
       "total": 1,
@@ -558,21 +492,15 @@
       "conditionalLoop": 0
     },
     "android/src/hooks/useScreenOrientationLock.ts": {
-      "total": 11,
+      "total": 5,
       "hiddenId": 0,
-      "hiddenIife": 11,
-      "conditionalLoop": 0
-    },
-    "android/src/hooks/useSessionDraftStorage.ts": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
+      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "android/src/hooks/useSessionHistoryStorage.ts": {
-      "total": 23,
+      "total": 12,
       "hiddenId": 4,
-      "hiddenIife": 17,
+      "hiddenIife": 6,
       "conditionalLoop": 2
     },
     "android/src/hooks/useSessionOpenActions.ts": {
@@ -582,39 +510,21 @@
       "conditionalLoop": 2
     },
     "android/src/hooks/useSessionTransportSwitchActions.ts": {
-      "total": 9,
+      "total": 7,
       "hiddenId": 0,
-      "hiddenIife": 9,
-      "conditionalLoop": 0
-    },
-    "android/src/hooks/useShortcutActionStorage.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "android/src/hooks/useShortcutFrequencyStorage.ts": {
-      "total": 9,
-      "hiddenId": 0,
-      "hiddenIife": 9,
+      "hiddenIife": 7,
       "conditionalLoop": 0
     },
     "android/src/hooks/useTerminalShellActions.ts": {
-      "total": 6,
+      "total": 5,
       "hiddenId": 0,
-      "hiddenIife": 6,
+      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "android/src/hooks/useTerminalWorkspace.ts": {
       "total": 17,
       "hiddenId": 4,
       "hiddenIife": 11,
-      "conditionalLoop": 2
-    },
-    "android/src/hooks/useTraversalRelayAccount.ts": {
-      "total": 9,
-      "hiddenId": 4,
-      "hiddenIife": 3,
       "conditionalLoop": 2
     },
     "android/src/hooks/useTraversalRelayDaemonDevices.ts": {
@@ -629,12 +539,6 @@
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "android/src/hooks/useWorkspaceBook.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
     "android/src/hooks/useWorkspaceEditor.ts": {
       "total": 66,
       "hiddenId": 29,
@@ -642,10 +546,10 @@
       "conditionalLoop": 33
     },
     "android/src/hooks/useWorkspaceEditorBack.ts": {
-      "total": 13,
-      "hiddenId": 4,
-      "hiddenIife": 7,
-      "conditionalLoop": 2
+      "total": 3,
+      "hiddenId": 0,
+      "hiddenIife": 3,
+      "conditionalLoop": 0
     },
     "android/src/hooks/useZtermVerificationIntent.ts": {
       "total": 1,
@@ -1242,22 +1146,22 @@
       "conditionalLoop": 0
     },
     "android/src/lib/shell-skeleton/event-bus.ts": {
-      "total": 28,
-      "hiddenId": 4,
-      "hiddenIife": 22,
-      "conditionalLoop": 2
+      "total": 10,
+      "hiddenId": 0,
+      "hiddenIife": 10,
+      "conditionalLoop": 0
     },
     "android/src/lib/shell-skeleton/module-config.ts": {
-      "total": 35,
-      "hiddenId": 18,
-      "hiddenIife": 11,
-      "conditionalLoop": 6
+      "total": 18,
+      "hiddenId": 14,
+      "hiddenIife": 0,
+      "conditionalLoop": 4
     },
     "android/src/lib/shell-skeleton/operator-contract.ts": {
-      "total": 16,
-      "hiddenId": 2,
-      "hiddenIife": 13,
-      "conditionalLoop": 1
+      "total": 4,
+      "hiddenId": 0,
+      "hiddenIife": 4,
+      "conditionalLoop": 0
     },
     "android/src/lib/shell-skeleton/overlay-operator.ts": {
       "total": 3,
@@ -1266,15 +1170,15 @@
       "conditionalLoop": 0
     },
     "android/src/lib/shell-skeleton/viewport-profile.ts": {
-      "total": 6,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 6,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/lib/shell-skeleton/workspace-operator.ts": {
-      "total": 9,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 9,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/lib/terminal-buffer-debug.ts": {
@@ -1452,69 +1356,63 @@
       "conditionalLoop": 0
     },
     "android/src/pages/terminal-copy-selection.ts": {
-      "total": 6,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 6,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/pages/terminal-keyboard-lift.ts": {
-      "total": 20,
+      "total": 5,
       "hiddenId": 0,
-      "hiddenIife": 20,
+      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "android/src/pages/terminal-page-debug-helpers.ts": {
-      "total": 8,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 8,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/pages/terminal-page-helpers.ts": {
-      "total": 8,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
-    "android/src/pages/terminal-page-render-keys.ts": {
-      "total": 4,
-      "hiddenId": 0,
-      "hiddenIife": 4,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/pages/terminal-page-status-helpers.ts": {
-      "total": 4,
+      "total": 2,
       "hiddenId": 0,
-      "hiddenIife": 4,
+      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "android/src/pages/useAppDebugSnapshot.ts": {
-      "total": 4,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 4,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/pages/useAppUrlAndNotificationListeners.ts": {
-      "total": 17,
+      "total": 10,
       "hiddenId": 0,
-      "hiddenIife": 17,
+      "hiddenIife": 10,
       "conditionalLoop": 0
     },
     "android/src/pages/useConnectionsHostHealthProbe.ts": {
-      "total": 19,
-      "hiddenId": 6,
-      "hiddenIife": 10,
-      "conditionalLoop": 3
+      "total": 5,
+      "hiddenId": 0,
+      "hiddenIife": 5,
+      "conditionalLoop": 0
     },
     "android/src/pages/useTerminalConnectionBannerDomain.ts": {
-      "total": 12,
+      "total": 5,
       "hiddenId": 0,
-      "hiddenIife": 12,
+      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "android/src/pages/useTerminalFileAndResourceDomain.ts": {
-      "total": 7,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 7,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/pages/useTerminalKeyboardViewportDomain.ts": {
@@ -1524,51 +1422,39 @@
       "conditionalLoop": 1
     },
     "android/src/pages/useTerminalPageCopyRuntime.ts": {
-      "total": 15,
-      "hiddenId": 4,
-      "hiddenIife": 9,
-      "conditionalLoop": 2
-    },
-    "android/src/pages/useTerminalPageDebugSnapshot.ts": {
       "total": 1,
       "hiddenId": 0,
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/pages/useTerminalPagePaneAndDrawerActions.ts": {
-      "total": 17,
-      "hiddenId": 4,
-      "hiddenIife": 11,
-      "conditionalLoop": 2
-    },
-    "android/src/pages/useTerminalPageQuickBarNode.ts": {
-      "total": 1,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 1,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/pages/useTerminalRemoteScreenshotDomain.ts": {
-      "total": 10,
-      "hiddenId": 4,
-      "hiddenIife": 4,
-      "conditionalLoop": 2
-    },
-    "android/src/pages/useTerminalRemoteWindowDebug.ts": {
-      "total": 10,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 10,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
-    "android/src/pages/useTerminalRemoteWindowInputBridge.ts": {
-      "total": 18,
-      "hiddenId": 4,
-      "hiddenIife": 12,
-      "conditionalLoop": 2
-    },
-    "android/src/pages/workspace-stream-target.ts": {
+    "android/src/pages/useTerminalRemoteWindowDebug.ts": {
       "total": 5,
       "hiddenId": 0,
       "hiddenIife": 5,
+      "conditionalLoop": 0
+    },
+    "android/src/pages/useTerminalRemoteWindowInputBridge.ts": {
+      "total": 7,
+      "hiddenId": 0,
+      "hiddenIife": 7,
+      "conditionalLoop": 0
+    },
+    "android/src/pages/workspace-stream-target.ts": {
+      "total": 4,
+      "hiddenId": 0,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/plugins/AndroidConnectionServicePlugin.ts": {
@@ -1686,111 +1572,81 @@
       "conditionalLoop": 1
     },
     "android/src/components/TerminalView.tsx": {
-      "total": 31,
+      "total": 19,
       "hiddenId": 0,
-      "hiddenIife": 25,
+      "hiddenIife": 13,
       "conditionalLoop": 6
     },
-    "android/src/components/ambient/AmbientButton.tsx": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
-    "android/src/components/connection-form/ConnectionSection.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "android/src/components/hub/HubFloatingOrb.tsx": {
-      "total": 12,
-      "hiddenId": 4,
-      "hiddenIife": 6,
-      "conditionalLoop": 2
-    },
-    "android/src/components/settings/AppUpdateSection.tsx": {
-      "total": 1,
+      "total": 2,
       "hiddenId": 0,
-      "hiddenIife": 1,
+      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "android/src/components/settings/ConnectionConfigSection.tsx": {
-      "total": 9,
+      "total": 8,
       "hiddenId": 4,
-      "hiddenIife": 3,
+      "hiddenIife": 2,
       "conditionalLoop": 2
     },
     "android/src/components/settings/FileHubSettingsSection.tsx": {
-      "total": 14,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 14,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/AttachmentDrawer.tsx": {
-      "total": 34,
+      "total": 12,
       "hiddenId": 2,
-      "hiddenIife": 31,
+      "hiddenIife": 9,
       "conditionalLoop": 1
     },
     "android/src/components/terminal/FileTransferPreviewPanel.tsx": {
-      "total": 4,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 4,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/FileTransferSheet.tsx": {
-      "total": 48,
-      "hiddenId": 19,
-      "hiddenIife": 21,
-      "conditionalLoop": 8
+      "total": 31,
+      "hiddenId": 15,
+      "hiddenIife": 10,
+      "conditionalLoop": 6
     },
     "android/src/components/terminal/FloatingQuickMenuOverlay.tsx": {
-      "total": 15,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 15,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/QuickActionEditorOverlay.tsx": {
-      "total": 8,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 8,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/QuickBarActionButtons.tsx": {
-      "total": 23,
-      "hiddenId": 4,
-      "hiddenIife": 17,
-      "conditionalLoop": 2
+      "total": 11,
+      "hiddenId": 0,
+      "hiddenIife": 11,
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/QuickBarVirtualMicPttButton.tsx": {
-      "total": 4,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 4,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/RemoteDisplayAppMover.tsx": {
-      "total": 6,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 6,
+      "hiddenIife": 1,
       "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteScreenshotSheet.tsx": {
-      "total": 9,
-      "hiddenId": 0,
-      "hiddenIife": 9,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteTransferHubPanel.tsx": {
-      "total": 6,
-      "hiddenId": 4,
-      "hiddenIife": 0,
-      "conditionalLoop": 2
     },
     "android/src/components/terminal/RemoteWindowAppSwitch.tsx": {
-      "total": 9,
+      "total": 5,
       "hiddenId": 0,
-      "hiddenIife": 9,
+      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/RemoteWindowBottomDocks.tsx": {
@@ -1799,124 +1655,112 @@
       "hiddenIife": 46,
       "conditionalLoop": 2
     },
-    "android/src/components/terminal/RemoteWindowCompositeStrip.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "android/src/components/terminal/RemoteWindowDeck.tsx": {
-      "total": 13,
-      "hiddenId": 0,
-      "hiddenIife": 13,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowDesktopCandidateLayer.tsx": {
-      "total": 19,
-      "hiddenId": 0,
-      "hiddenIife": 19,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowEncoderEvictDialog.tsx": {
       "total": 4,
       "hiddenId": 0,
       "hiddenIife": 4,
       "conditionalLoop": 0
     },
-    "android/src/components/terminal/RemoteWindowFloatingEntryButtons.tsx": {
-      "total": 5,
+    "android/src/components/terminal/RemoteWindowDesktopCandidateLayer.tsx": {
+      "total": 8,
       "hiddenId": 0,
-      "hiddenIife": 5,
+      "hiddenIife": 8,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowEncoderEvictDialog.tsx": {
+      "total": 1,
+      "hiddenId": 0,
+      "hiddenIife": 1,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowFloatingEntryButtons.tsx": {
+      "total": 4,
+      "hiddenId": 0,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/RemoteWindowHostUnlockCard.tsx": {
-      "total": 9,
-      "hiddenId": 2,
-      "hiddenIife": 6,
-      "conditionalLoop": 1
-    },
-    "android/src/components/terminal/RemoteWindowImmersiveControls.tsx": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
-    "android/src/components/terminal/RemoteWindowLockedToolbar.tsx": {
-      "total": 19,
-      "hiddenId": 0,
-      "hiddenIife": 19,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowMorePanel.tsx": {
-      "total": 9,
-      "hiddenId": 0,
-      "hiddenIife": 9,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowNetworkHud.tsx": {
-      "total": 4,
-      "hiddenId": 0,
-      "hiddenIife": 4,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowOverlayController.tsx": {
-      "total": 46,
-      "hiddenId": 0,
-      "hiddenIife": 46,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowPcKeyboard.tsx": {
-      "total": 16,
-      "hiddenId": 0,
-      "hiddenIife": 16,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowQuickBarBody.tsx": {
-      "total": 33,
-      "hiddenId": 2,
-      "hiddenIife": 30,
-      "conditionalLoop": 1
-    },
-    "android/src/components/terminal/RemoteWindowRuntimeStatusOverlays.tsx": {
-      "total": 11,
-      "hiddenId": 0,
-      "hiddenIife": 11,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowShortcutEditorOverlay.tsx": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowSideGutterRails.tsx": {
-      "total": 26,
-      "hiddenId": 0,
-      "hiddenIife": 26,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/RemoteWindowTargetPicker.tsx": {
+    "android/src/components/terminal/RemoteWindowImmersiveControls.tsx": {
       "total": 1,
       "hiddenId": 0,
       "hiddenIife": 1,
       "conditionalLoop": 0
     },
-    "android/src/components/terminal/RemoteWindowVideoContent.tsx": {
+    "android/src/components/terminal/RemoteWindowLockedToolbar.tsx": {
       "total": 5,
       "hiddenId": 0,
       "hiddenIife": 5,
       "conditionalLoop": 0
     },
+    "android/src/components/terminal/RemoteWindowMorePanel.tsx": {
+      "total": 2,
+      "hiddenId": 0,
+      "hiddenIife": 2,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowNetworkHud.tsx": {
+      "total": 3,
+      "hiddenId": 0,
+      "hiddenIife": 3,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowOverlayController.tsx": {
+      "total": 20,
+      "hiddenId": 0,
+      "hiddenIife": 20,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowPcKeyboard.tsx": {
+      "total": 9,
+      "hiddenId": 0,
+      "hiddenIife": 9,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowQuickBarBody.tsx": {
+      "total": 8,
+      "hiddenId": 0,
+      "hiddenIife": 8,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowRuntimeStatusOverlays.tsx": {
+      "total": 2,
+      "hiddenId": 0,
+      "hiddenIife": 2,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowShortcutEditorOverlay.tsx": {
+      "total": 2,
+      "hiddenId": 0,
+      "hiddenIife": 2,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowSideGutterRails.tsx": {
+      "total": 5,
+      "hiddenId": 0,
+      "hiddenIife": 5,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/RemoteWindowVideoContent.tsx": {
+      "total": 3,
+      "hiddenId": 0,
+      "hiddenIife": 3,
+      "conditionalLoop": 0
+    },
     "android/src/components/terminal/RemoteWindowVirtualControlPickerModal.tsx": {
-      "total": 51,
-      "hiddenId": 20,
-      "hiddenIife": 24,
-      "conditionalLoop": 7
+      "total": 25,
+      "hiddenId": 10,
+      "hiddenIife": 13,
+      "conditionalLoop": 2
     },
     "android/src/components/terminal/RemoteWindowVirtualControlWidgets.tsx": {
-      "total": 51,
+      "total": 21,
       "hiddenId": 0,
-      "hiddenIife": 51,
+      "hiddenIife": 21,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx": {
@@ -1926,88 +1770,70 @@
       "conditionalLoop": 1
     },
     "android/src/components/terminal/RenameDialog.tsx": {
-      "total": 6,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 6,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/ResourceBottomSheet.tsx": {
-      "total": 11,
-      "hiddenId": 0,
-      "hiddenIife": 11,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/SessionScheduleSheet.tsx": {
-      "total": 13,
-      "hiddenId": 0,
-      "hiddenIife": 13,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/TerminalCornerActions.tsx": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/TerminalQuickBar.tsx": {
-      "total": 45,
-      "hiddenId": 15,
-      "hiddenIife": 24,
-      "conditionalLoop": 6
-    },
-    "android/src/components/terminal/TerminalShortcutEditorOverlay.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/TerminalTabSwipeSurface.tsx": {
-      "total": 8,
-      "hiddenId": 0,
-      "hiddenIife": 8,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/ViewportOverlayPortal.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/VisibleRow.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/WorkspaceControls.tsx": {
-      "total": 32,
-      "hiddenId": 2,
-      "hiddenIife": 29,
-      "conditionalLoop": 1
-    },
-    "android/src/components/terminal/ZtermDialog.tsx": {
-      "total": 18,
-      "hiddenId": 0,
-      "hiddenIife": 18,
-      "conditionalLoop": 0
-    },
-    "android/src/components/terminal/terminal-quickbar-helpers.tsx": {
       "total": 3,
       "hiddenId": 0,
       "hiddenIife": 3,
       "conditionalLoop": 0
     },
-    "android/src/components/tmux/TmuxPickerConfigShareSection.tsx": {
+    "android/src/components/terminal/SessionScheduleSheet.tsx": {
+      "total": 10,
+      "hiddenId": 0,
+      "hiddenIife": 10,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/TerminalCornerActions.tsx": {
+      "total": 3,
+      "hiddenId": 0,
+      "hiddenIife": 3,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/TerminalQuickBar.tsx": {
+      "total": 16,
+      "hiddenId": 5,
+      "hiddenIife": 10,
+      "conditionalLoop": 1
+    },
+    "android/src/components/terminal/TerminalTabSwipeSurface.tsx": {
+      "total": 4,
+      "hiddenId": 0,
+      "hiddenIife": 4,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/WorkspaceControls.tsx": {
       "total": 15,
       "hiddenId": 0,
       "hiddenIife": 15,
       "conditionalLoop": 0
     },
+    "android/src/components/terminal/ZtermDialog.tsx": {
+      "total": 8,
+      "hiddenId": 0,
+      "hiddenIife": 8,
+      "conditionalLoop": 0
+    },
+    "android/src/components/terminal/terminal-quickbar-helpers.tsx": {
+      "total": 2,
+      "hiddenId": 0,
+      "hiddenIife": 2,
+      "conditionalLoop": 0
+    },
+    "android/src/components/tmux/TmuxPickerConfigShareSection.tsx": {
+      "total": 8,
+      "hiddenId": 0,
+      "hiddenIife": 8,
+      "conditionalLoop": 0
+    },
     "android/src/components/tmux/TmuxSessionPickerSheet.tsx": {
-      "total": 22,
-      "hiddenId": 2,
-      "hiddenIife": 19,
-      "conditionalLoop": 1
+      "total": 16,
+      "hiddenId": 0,
+      "hiddenIife": 16,
+      "conditionalLoop": 0
     },
     "android/src/contexts/SessionContext.tsx": {
       "total": 6,
@@ -2016,10 +1842,10 @@
       "conditionalLoop": 1
     },
     "android/src/lib/shell-skeleton/UnifiedFourCornerShell.tsx": {
-      "total": 11,
-      "hiddenId": 2,
-      "hiddenIife": 8,
-      "conditionalLoop": 1
+      "total": 2,
+      "hiddenId": 0,
+      "hiddenIife": 2,
+      "conditionalLoop": 0
     },
     "android/src/main.tsx": {
       "total": 12,
@@ -2040,9 +1866,9 @@
       "conditionalLoop": 4
     },
     "android/src/pages/ConnectionPropertiesPage.tsx": {
-      "total": 19,
+      "total": 13,
       "hiddenId": 0,
-      "hiddenIife": 19,
+      "hiddenIife": 13,
       "conditionalLoop": 0
     },
     "android/src/pages/ConnectionsPage.tsx": {
@@ -2051,18 +1877,6 @@
       "hiddenIife": 31,
       "conditionalLoop": 13
     },
-    "android/src/pages/ConnectionsSavedServersSection.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "android/src/pages/ConnectionsWorkspacePickerSection.tsx": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
     "android/src/pages/FileHubDrawer.tsx": {
       "total": 41,
       "hiddenId": 5,
@@ -2070,45 +1884,45 @@
       "conditionalLoop": 1
     },
     "android/src/pages/FloatingLiveStreamMirror.tsx": {
-      "total": 14,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 14,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "android/src/pages/SettingsPage.tsx": {
-      "total": 18,
+      "total": 8,
       "hiddenId": 0,
-      "hiddenIife": 18,
+      "hiddenIife": 8,
       "conditionalLoop": 0
     },
     "android/src/pages/TerminalConnectionStatusStrip.tsx": {
-      "total": 17,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 17,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "android/src/pages/TerminalPage.tsx": {
-      "total": 16,
+      "total": 7,
       "hiddenId": 0,
-      "hiddenIife": 16,
+      "hiddenIife": 7,
       "conditionalLoop": 0
     },
     "android/src/pages/TerminalPageDebugOverlay.tsx": {
-      "total": 9,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 9,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "android/src/pages/TerminalPageStageShell.tsx": {
-      "total": 10,
+      "total": 5,
       "hiddenId": 0,
-      "hiddenIife": 10,
+      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "android/src/pages/TerminalWorkspaceStageProjection.tsx": {
-      "total": 34,
+      "total": 9,
       "hiddenId": 4,
-      "hiddenIife": 28,
+      "hiddenIife": 3,
       "conditionalLoop": 2
     },
     "android/src/pages/WorkspaceLayoutEditor.tsx": {
@@ -2118,30 +1932,24 @@
       "conditionalLoop": 0
     },
     "android/src/pages/WorkspaceLayoutLibrary.tsx": {
-      "total": 35,
-      "hiddenId": 8,
-      "hiddenIife": 23,
-      "conditionalLoop": 4
+      "total": 10,
+      "hiddenId": 0,
+      "hiddenIife": 10,
+      "conditionalLoop": 0
     },
     "android/src/pages/WorkspaceStreamPane.tsx": {
-      "total": 45,
+      "total": 15,
       "hiddenId": 2,
-      "hiddenIife": 42,
+      "hiddenIife": 12,
       "conditionalLoop": 1
     },
     "android/src/pages/WorkspaceTabStrip.tsx": {
-      "total": 5,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 5,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "android/src/pages/connections-page-helpers.tsx": {
-      "total": 2,
-      "hiddenId": 0,
-      "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "android/src/pages/terminal-page-shell-ui.tsx": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
@@ -2574,39 +2382,21 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/react/pane-profile.ts": {
-      "total": 6,
-      "hiddenId": 0,
-      "hiddenIife": 6,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/react/preview-rail-layout.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/react/shell-palette.ts": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/react/use-bridge-settings-storage.ts": {
-      "total": 8,
-      "hiddenId": 2,
-      "hiddenIife": 5,
-      "conditionalLoop": 1
-    },
-    "packages/shared/src/react/use-host-storage.ts": {
       "total": 3,
       "hiddenId": 0,
       "hiddenIife": 3,
       "conditionalLoop": 0
     },
+    "packages/shared/src/react/use-bridge-settings-storage.ts": {
+      "total": 1,
+      "hiddenId": 0,
+      "hiddenIife": 1,
+      "conditionalLoop": 0
+    },
     "packages/shared/src/react/use-permission-checklist.ts": {
-      "total": 14,
+      "total": 7,
       "hiddenId": 2,
-      "hiddenIife": 11,
+      "hiddenIife": 4,
       "conditionalLoop": 1
     },
     "packages/shared/src/remote-window/app-launch-shortcuts.ts": {
@@ -2868,15 +2658,15 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/react/pane-stage.tsx": {
-      "total": 7,
+      "total": 5,
       "hiddenId": 0,
-      "hiddenIife": 7,
+      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "packages/shared/src/react/pane-tabs.tsx": {
-      "total": 10,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 10,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "packages/shared/src/terminal/mac-terminal-view.tsx": {
@@ -2910,10 +2700,10 @@
       "conditionalLoop": 0
     },
     "mac/src/app/remote-window/MacNetworkDiagnostics.ts": {
-      "total": 30,
-      "hiddenId": 2,
-      "hiddenIife": 27,
-      "conditionalLoop": 1
+      "total": 4,
+      "hiddenId": 0,
+      "hiddenIife": 4,
+      "conditionalLoop": 0
     },
     "mac/src/app/remote-window/MacRemoteWindowClient.ts": {
       "total": 74,
@@ -2922,46 +2712,34 @@
       "conditionalLoop": 3
     },
     "mac/src/app/remote-window/MacVirtualMicController.ts": {
-      "total": 23,
-      "hiddenId": 8,
-      "hiddenIife": 11,
-      "conditionalLoop": 4
-    },
-    "mac/src/app/remote-window/mac-remote-app-mode-machine.ts": {
       "total": 4,
       "hiddenId": 0,
       "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "mac/src/app/remote-window/mac-remote-window-stage-helpers.ts": {
-      "total": 36,
-      "hiddenId": 13,
-      "hiddenIife": 17,
-      "conditionalLoop": 6
+      "total": 5,
+      "hiddenId": 0,
+      "hiddenIife": 5,
+      "conditionalLoop": 0
     },
     "mac/src/app/remote-window/panel-screenshot-app-regions.ts": {
-      "total": 31,
-      "hiddenId": 22,
-      "hiddenIife": 1,
-      "conditionalLoop": 8
-    },
-    "mac/src/app/remote-window/remote-operations.ts": {
-      "total": 4,
-      "hiddenId": 2,
-      "hiddenIife": 1,
-      "conditionalLoop": 1
+      "total": 27,
+      "hiddenId": 20,
+      "hiddenIife": 0,
+      "conditionalLoop": 7
     },
     "mac/src/app/remote-window/useMacRemoteAudio.ts": {
-      "total": 15,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 15,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "mac/src/app/remote-window/useMacRemoteClipboardSync.ts": {
-      "total": 32,
-      "hiddenId": 10,
-      "hiddenIife": 17,
-      "conditionalLoop": 5
+      "total": 8,
+      "hiddenId": 0,
+      "hiddenIife": 8,
+      "conditionalLoop": 0
     },
     "mac/src/app/remote-window/useMacRemoteWindowInputHandlers.ts": {
       "total": 30,
@@ -2970,15 +2748,15 @@
       "conditionalLoop": 3
     },
     "mac/src/app/remote-window/useMacRemoteWindowTelemetry.ts": {
-      "total": 10,
+      "total": 2,
       "hiddenId": 0,
-      "hiddenIife": 10,
+      "hiddenIife": 2,
       "conditionalLoop": 0
     },
     "mac/src/app/remote-window/usePanelDropAndPaste.ts": {
-      "total": 56,
+      "total": 31,
       "hiddenId": 10,
-      "hiddenIife": 41,
+      "hiddenIife": 16,
       "conditionalLoop": 5
     },
     "mac/src/app/runtime/MacRuntimeRegistry.ts": {
@@ -3006,40 +2784,34 @@
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/layout-profile-operator.ts": {
-      "total": 33,
+      "total": 8,
       "hiddenId": 4,
-      "hiddenIife": 27,
+      "hiddenIife": 2,
       "conditionalLoop": 2
     },
     "mac/src/app/workspace/layout-sync-operator.ts": {
+      "total": 3,
+      "hiddenId": 0,
+      "hiddenIife": 3,
+      "conditionalLoop": 0
+    },
+    "mac/src/app/workspace/mac-session-layout-persistence.ts": {
+      "total": 34,
+      "hiddenId": 17,
+      "hiddenIife": 10,
+      "conditionalLoop": 7
+    },
+    "mac/src/app/workspace/pane-dock-operator.ts": {
       "total": 11,
       "hiddenId": 0,
       "hiddenIife": 11,
       "conditionalLoop": 0
     },
-    "mac/src/app/workspace/mac-session-layout-persistence.ts": {
-      "total": 59,
-      "hiddenId": 21,
-      "hiddenIife": 29,
-      "conditionalLoop": 9
-    },
-    "mac/src/app/workspace/pane-dock-operator.ts": {
-      "total": 23,
-      "hiddenId": 2,
-      "hiddenIife": 20,
-      "conditionalLoop": 1
-    },
     "mac/src/app/workspace/shared-group-layout-memory.ts": {
-      "total": 46,
-      "hiddenId": 12,
-      "hiddenIife": 28,
-      "conditionalLoop": 6
-    },
-    "mac/src/app/workspace/window-instance-guard.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
+      "total": 21,
+      "hiddenId": 8,
+      "hiddenIife": 9,
+      "conditionalLoop": 4
     },
     "mac/src/app/workspace/workbench-model.ts": {
       "total": 47,
@@ -3048,16 +2820,16 @@
       "conditionalLoop": 5
     },
     "mac/src/app/workspace/workbench-profile.ts": {
-      "total": 13,
+      "total": 10,
       "hiddenId": 0,
-      "hiddenIife": 13,
+      "hiddenIife": 10,
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/workspace-store.ts": {
-      "total": 30,
-      "hiddenId": 2,
-      "hiddenIife": 27,
-      "conditionalLoop": 1
+      "total": 8,
+      "hiddenId": 0,
+      "hiddenIife": 8,
+      "conditionalLoop": 0
     },
     "mac/src/lib/bridge-transport-table.ts": {
       "total": 6,
@@ -3156,27 +2928,21 @@
       "conditionalLoop": 1
     },
     "mac/src/app/remote-window/MacFloatingQuickBar.tsx": {
-      "total": 21,
+      "total": 8,
       "hiddenId": 0,
-      "hiddenIife": 21,
+      "hiddenIife": 8,
       "conditionalLoop": 0
     },
     "mac/src/app/remote-window/MacRemoteRightUtilityRail.tsx": {
-      "total": 25,
+      "total": 16,
       "hiddenId": 0,
-      "hiddenIife": 14,
+      "hiddenIife": 5,
       "conditionalLoop": 11
     },
     "mac/src/app/remote-window/MacRemoteWindowControlCenter.tsx": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/remote-window/MacRemoteWindowNetStatsCard.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "mac/src/app/remote-window/MacRemoteWindowStage.tsx": {
@@ -3204,40 +2970,34 @@
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/MacNewTabHome.tsx": {
-      "total": 15,
-      "hiddenId": 2,
-      "hiddenIife": 12,
-      "conditionalLoop": 1
-    },
-    "mac/src/app/workspace/MacSettingsMenu.tsx": {
-      "total": 26,
-      "hiddenId": 4,
-      "hiddenIife": 20,
-      "conditionalLoop": 2
-    },
-    "mac/src/app/workspace/MacStartupRestoreModal.tsx": {
       "total": 2,
       "hiddenId": 0,
       "hiddenIife": 2,
       "conditionalLoop": 0
     },
+    "mac/src/app/workspace/MacSettingsMenu.tsx": {
+      "total": 5,
+      "hiddenId": 0,
+      "hiddenIife": 5,
+      "conditionalLoop": 0
+    },
     "mac/src/components/ClipboardDrawer.tsx": {
-      "total": 14,
-      "hiddenId": 2,
-      "hiddenIife": 11,
-      "conditionalLoop": 1
+      "total": 9,
+      "hiddenId": 0,
+      "hiddenIife": 9,
+      "conditionalLoop": 0
     },
     "mac/src/components/ConnectionLauncher.tsx": {
-      "total": 6,
+      "total": 3,
       "hiddenId": 0,
-      "hiddenIife": 6,
+      "hiddenIife": 3,
       "conditionalLoop": 0
     },
     "mac/src/components/FileHubDrawer.tsx": {
-      "total": 32,
-      "hiddenId": 8,
-      "hiddenIife": 20,
-      "conditionalLoop": 4
+      "total": 14,
+      "hiddenId": 0,
+      "hiddenIife": 14,
+      "conditionalLoop": 0
     },
     "mac/src/components/FileTransferSheet.tsx": {
       "total": 27,
@@ -3245,17 +3005,11 @@
       "hiddenIife": 15,
       "conditionalLoop": 3
     },
-    "mac/src/components/PanelDropOverlay.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
     "mac/src/components/UnifiedTransferHubDrawer.tsx": {
-      "total": 49,
-      "hiddenId": 14,
-      "hiddenIife": 28,
-      "conditionalLoop": 7
+      "total": 23,
+      "hiddenId": 8,
+      "hiddenIife": 11,
+      "conditionalLoop": 4
     },
     "mac/src/main.tsx": {
       "total": 1,

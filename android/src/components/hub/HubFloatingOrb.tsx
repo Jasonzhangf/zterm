@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef, useState } from 'react';
 import { getBrowserStorage } from '../../lib/browser-storage';
 
@@ -20,9 +20,9 @@ function readInitialPosition(): { left: number; top: number } {
   };
   try {
     const raw = getBrowserStorage()?.getItem(ORB_POS_STORAGE_KEY);
-    for (let __policyOnce1 = (!raw) ? 1 : 0; __policyOnce1-- > 0;) { return fallback; }
+    if ((!raw)) { return fallback; }
     const parsed = JSON.parse(raw!) as { left?: unknown; top?: unknown };
-    for (let __policyOnce2 = (typeof parsed.left === 'number' && typeof parsed.top === 'number') ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((typeof parsed.left === 'number' && typeof parsed.top === 'number')) {
       const liveLeft = parsed.left as number;
       const liveTop = parsed.top as number;
       return {
@@ -81,7 +81,7 @@ export function HubFloatingOrb({ onOpenHub, onDropFiles, badgeCount = 0 }: HubFl
 
   const moveDrag = (clientX: number, clientY: number) => {
 const drag = dragStateRef.current;
-return (!drag) ? (() => { return; })() : (() => {
+if ((!drag)) { return; } else {
 const dx = clientX - drag.startX;
 const dy = clientY - drag.startY;
 return (!drag.moved && Math.hypot(dx, dy) < 6) ? (() => { return; })() : (() => {
@@ -94,19 +94,19 @@ const next = {
     };
 setPos(next);
 })();
-})();
+}
 };
 
   const endDrag = () => {
     const drag = dragStateRef.current;
     dragStateRef.current = null;
-    ((drag?.moved) ? (() => {
+    if ((drag?.moved)) {
       suppressClickRef.current = true;
       persistPos(pos);
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 120);
-    })() : undefined);
+    }
   };
 
   return (
@@ -131,7 +131,7 @@ setPos(next);
       onDragOver={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        ((!dragHover) ? (() => { setDragHover(true); })() : undefined);
+        if ((!dragHover)) { setDragHover(true); }
       }}
       onDragLeave={(e) => {
         e.stopPropagation();
@@ -142,9 +142,9 @@ setPos(next);
         e.stopPropagation();
         setDragHover(false);
         const files = Array.from(e.dataTransfer?.files ?? []);
-        ((files.length > 0) ? (() => {
+        if ((files.length > 0)) {
           onDropFiles(files);
-        })() : undefined);
+        }
       }}
       onClick={() => {
 return (suppressClickRef.current) ? (() => { return; })() : (() => {

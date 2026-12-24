@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   createStorageSchemaTable,
   runFourLayerNetworkDiagnostics,
@@ -95,13 +95,13 @@ const MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE = createStorageSchemaTable({
       history: [] as MacConnectionHistoryEntry[],
     },
     parse: (raw) => {
-return (!raw) ? (() => { return { probes: [], history: [] }; })() : (() => {
+if ((!raw)) { return { probes: [], history: [] }; } else {
 const parsed = JSON.parse(raw) as Partial<MacClientDiagnosticsReport>;
 return {
         probes: Array.isArray(parsed.probes) ? parsed.probes : [],
         history: Array.isArray(parsed.history) ? parsed.history.slice(-MAX_HISTORY_ENTRIES) : [],
       };
-})();
+}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -160,29 +160,29 @@ function resolveMacDaemonCandidates(
   const candidates: Array<{ id: string; label: string; url: string }> = [];
   const seen = new Set<string>();
   const add = (id: string, label: string, rawHost: string | null | undefined, customPort?: number | null) => {
-return (!rawHost) ? (() => { return; })() : (() => {
+if ((!rawHost)) { return; } else {
 const url = buildHttpUrlForHostPort(rawHost, customPort ?? port);
 return (!url || seen.has(url)) ? (() => { return; })() : (() => {
 seen.add(url);
 candidates.push({ id, label, url });
 })();
-})();
+}
 };
 
   // 1. Prioritize the actual currently-connected remote IP (e.g. Tailscale 100.66.1.82)
-  ((activeRemoteIp && activeRemoteIp.trim()) ? (() => {
+  if ((activeRemoteIp && activeRemoteIp.trim())) {
     const tag = activePathLabel ? `当前通道 ${activePathLabel}` : '当前活跃通道';
     add('active', `Daemon (${tag})`, activeRemoteIp, port);
-  })() : undefined);
+  }
   // 2. Configured targetHost (e.g. LAN 192.168.0.3 or Tailscale preset)
-  ((bridgeSettings?.targetHost) ? (() => {
+  if ((bridgeSettings?.targetHost)) {
     add('configured', 'Daemon (配置直连)', bridgeSettings.targetHost, port);
-  })() : undefined);
+  }
   // 3. Any additional saved server presets matching the same host/daemon
   for (const server of bridgeSettings?.servers ?? []) {
-    ((server.targetHost) ? (() => {
+    if ((server.targetHost)) {
       add(`preset-${server.id}`, `Daemon (${server.name || server.targetHost})`, server.targetHost, server.targetPort ?? port);
-    })() : undefined);
+    }
   }
   return candidates;
 }
@@ -282,9 +282,9 @@ export async function runMacFourLayerDiagnostics(
       : null,
   });
   const legacyProbes = toMacProbeResults(report.checks);
-  ((legacyProbes.length > 0) ? (() => {
+  if ((legacyProbes.length > 0)) {
     macDiagnosticsStore.setProbes(legacyProbes, effectiveSettings);
-  })() : undefined);
+  }
   macDiagnosticsStore.setFourLayerReport(report);
   return report;
 }
@@ -383,7 +383,7 @@ class MacDiagnosticsStore {
   }
 
   async sendReportViaLiveTransport(report: FourLayerDiagnosticsReport): Promise<DiagnosticsUploadResult | null> {
-return (!this.liveTransportSender) ? (() => { return null; })() : (() => {
+if ((!this.liveTransportSender)) { return null; } else {
 const requestId = `diag-ws-${Date.now()}`;
 const sent = this.liveTransportSender({
       type: 'diagnostics-report-upload',
@@ -392,15 +392,15 @@ const sent = this.liveTransportSender({
         report,
       },
     });
-return (!sent) ? (() => { return null; })() : (() => {
+if ((!sent)) { return null; } else {
 return {
       ok: true,
       id: requestId,
       savedAt: new Date().toISOString(),
       serverUrl: 'relay-mux://diagnostics-report-upload',
     };
-})();
-})();
+}
+}
 }
 
   getBridgeSettings(): BridgeSettings | undefined {
@@ -417,7 +417,7 @@ return {
   }
 
   maybeRunInitialAutoProbe(settings?: BridgeSettings) {
-((settings) ? (() => { this.bridgeSettingsRef = settings; })() : undefined);
+if ((settings)) { this.bridgeSettingsRef = settings; }
 return (this.autoProbeStarted || typeof window === 'undefined') ? (() => { return; })() : (() => {
 this.autoProbeStarted = true;
 void runMacNetworkSelfTest(this.bridgeSettingsRef);
@@ -432,10 +432,10 @@ void runMacNetworkSelfTest(this.bridgeSettingsRef);
     phase?: string;
     activeTargetTitle?: string | null;
   }) {
-    ((entry.routePolicy) ? (() => { this.routePolicy = entry.routePolicy; })() : undefined);
-    ((entry.phase) ? (() => { this.phase = entry.phase; })() : undefined);
-    ((entry.streamId !== undefined) ? (() => { this.activeStreamId = entry.streamId; })() : undefined);
-    ((entry.activeTargetTitle !== undefined) ? (() => { this.activeTargetTitle = entry.activeTargetTitle; })() : undefined);
+    if ((entry.routePolicy)) { this.routePolicy = entry.routePolicy; }
+    if ((entry.phase)) { this.phase = entry.phase; }
+    if ((entry.streamId !== undefined)) { this.activeStreamId = entry.streamId; }
+    if ((entry.activeTargetTitle !== undefined)) { this.activeTargetTitle = entry.activeTargetTitle; }
     const now = Date.now();
     this.history = [
       ...this.history.slice(-(MAX_HISTORY_ENTRIES - 1)),
@@ -455,16 +455,16 @@ void runMacNetworkSelfTest(this.bridgeSettingsRef);
     stats: Omit<MacClientDiagnosticsStatsSnapshot, 'sampledAt'>,
     meta?: { routePolicy?: MacRemoteWindowRoutePolicy; phase?: string; streamId?: string | null; targetTitle?: string | null },
   ) {
-    ((meta?.routePolicy) ? (() => { this.routePolicy = meta.routePolicy; })() : undefined);
-    ((meta?.phase) ? (() => { this.phase = meta.phase; })() : undefined);
-    ((meta?.streamId !== undefined) ? (() => { this.activeStreamId = meta.streamId; })() : undefined);
-    ((meta?.targetTitle !== undefined) ? (() => { this.activeTargetTitle = meta.targetTitle; })() : undefined);
+    if ((meta?.routePolicy)) { this.routePolicy = meta.routePolicy; }
+    if ((meta?.phase)) { this.phase = meta.phase; }
+    if ((meta?.streamId !== undefined)) { this.activeStreamId = meta.streamId; }
+    if ((meta?.targetTitle !== undefined)) { this.activeTargetTitle = meta.targetTitle; }
     this.latestStats = { ...stats, sampledAt: Date.now() };
     this.scheduleFlush(false);
   }
 
   setProbes(probes: MacDiagnosticProbeResult[], settings?: BridgeSettings) {
-    ((settings) ? (() => { this.bridgeSettingsRef = settings; })() : undefined);
+    if ((settings)) { this.bridgeSettingsRef = settings; }
     this.probes = probes;
     this.scheduleFlush(true);
   }
@@ -514,7 +514,7 @@ void runMacNetworkSelfTest(this.bridgeSettingsRef);
   getReachabilityByHost(): Map<string, { ok: boolean; rttMs: number | null }> {
 const map = new Map<string, { ok: boolean; rttMs: number | null }>();
 const report = this.fourLayerReport;
-return (!report) ? (() => { return map; })() : (() => {
+if ((!report)) { return map; } else {
 const ageMs = Date.now() - Date.parse(report.generatedAt);
 for (const check of report.checks) {
       const hostMatch = check.detail.match(/\((?:[^·]*·\s*)?([0-9a-fA-F.:]+)\)/);
@@ -535,15 +535,15 @@ for (const check of report.checks) {
           candidateCheckOk: check.ok,
         },
       );
-      for (let __policyOnce15 = (cacheAction === 'skip-stale-report') ? 1 : 0; __policyOnce15-- > 0;) {
+      if ((cacheAction === 'skip-stale-report')) {
         return map;
       }
-      ((cacheAction === 'upsert-host-reachability' && host) ? (() => {
+      if ((cacheAction === 'upsert-host-reachability' && host)) {
         map.set(host, { ok: check.ok, rttMs: check.rttMs });
-      })() : undefined);
+      }
     }
 return map;
-})();
+}
 }
 
   getLastFourLayerTopology() {
@@ -569,19 +569,19 @@ const flushAction = MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS.run(
       },
     );
 return (flushAction === 'flush-now-and-clear-timer') ? (() => {
-      ((this.flushTimer) ? (() => {
+      if ((this.flushTimer)) {
         clearTimeout(this.flushTimer);
         this.flushTimer = null;
-      })() : undefined);
+      }
       this.flushNow();
       return;
     })() : (() => {
-((flushAction === 'arm-delayed-flush-timer') ? (() => {
+if ((flushAction === 'arm-delayed-flush-timer')) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         this.flushNow();
       }, 8000 - elapsed);
-    })() : undefined);
+    }
 })();
 }
 
@@ -596,9 +596,9 @@ return (flushAction === 'flush-now-and-clear-timer') ? (() => {
       const api = (window as unknown as {
         ztermMac?: { diagnostics?: { writeReport?: (data: unknown) => Promise<unknown> } };
       }).ztermMac?.diagnostics?.writeReport;
-      ((typeof api === 'function') ? (() => {
+      if ((typeof api === 'function')) {
         void api(report);
-      })() : undefined);
+      }
     } catch {
       // ignore IPC errors in unit tests
     }

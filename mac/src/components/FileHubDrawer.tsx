@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FILE_HUB_ROUTE_LABELS,
@@ -55,7 +55,7 @@ const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefi
 const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();
     for (const host of hosts) {
-      ((host.isStorageDevice && host.storageProfile) ? (() => {
+      if ((host.isStorageDevice && host.storageProfile)) {
         const deviceId = host.relayDeviceId ?? host.id;
         byId.set(deviceId, {
           deviceId,
@@ -67,7 +67,7 @@ const storageDevices = useMemo(() => {
           ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
           source: 'daemon-registered',
         });
-      })() : undefined);
+      }
     }
     for (const dev of hubConfig.registeredStorageDevices) {
       byId.set(dev.deviceId, dev);
@@ -98,9 +98,9 @@ const applyLoadedStorageState = useCallback(
         nextConfig.defaultStorageDeviceId
         ?? nextDevices[0]?.deviceId
         ?? '';
-      ((preferredId) ? (() => {
+      if ((preferredId)) {
         setSelectedStorageId((prev) => prev || preferredId);
-      })() : undefined);
+      }
     },
     [],
   );
@@ -118,13 +118,13 @@ try {
         hubApi.storageList ? hubApi.storageList().catch(() => null) : Promise.resolve(null),
         hubApi.configGet ? hubApi.configGet().catch(() => null) : Promise.resolve(null),
       ]);
-      for (let __policyOnce3 = (!listRes.ok) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((!listRes.ok)) {
         setErrorText(listRes.error ?? '读取中转站列表失败');
         return;
       }
       setItems((listRes.manifest?.items ?? []) as FileHubItem[]);
       let resolvedRootHint = listRes.rootDir ?? FILE_HUB_T2S_PHYSICAL_ROOT;
-      ((storageRes?.ok || configRes?.ok) ? (() => {
+      if ((storageRes?.ok || configRes?.ok)) {
         const parsedConfig = configRes?.ok && configRes.config
           ? parseAccountFileHubConfig(configRes.config)
           : parseAccountFileHubConfig({
@@ -139,10 +139,10 @@ try {
             ? configRes.storageDevices
             : parsedConfig.registeredStorageDevices;
         applyLoadedStorageState(parsedConfig, nextDevices);
-        ((!listRes.rootDir && parsedConfig.defaultStorageRoot) ? (() => {
+        if ((!listRes.rootDir && parsedConfig.defaultStorageRoot)) {
           resolvedRootHint = resolveFileHubShareDir(parsedConfig.defaultStorageRoot, parsedConfig.shareDirName);
-        })() : undefined);
-      })() : undefined);
+        }
+      }
       setBackendLabel(
         listRes.backend === 'local-mount'
           ? `本地挂载 (${listRes.rootDir ?? '~/Mounts/t2s-nvme11/zterm-hub'})`
@@ -185,7 +185,7 @@ try {
             message: messageText.trim() || undefined,
             agent: agentText.trim() || undefined,
           });
-          for (let __policyOnce5 = (!res.ok) ? 1 : 0; __policyOnce5-- > 0;) {
+          if ((!res.ok)) {
             setErrorText(res.error ?? `投放失败：${filePath}`);
             return;
           }
@@ -216,7 +216,7 @@ setErrorText(null);
 setStatusText(null);
 try {
       const res = await hubApi.get({ itemId });
-      for (let __policyOnce6 = (!res.ok) ? 1 : 0; __policyOnce6-- > 0;) {
+      if ((!res.ok)) {
         setErrorText(res.error ?? '拉取失败');
         return;
       }
@@ -234,7 +234,7 @@ setBusyId(itemId);
 setErrorText(null);
 try {
       const res = await hubApi.rm({ itemId });
-      for (let __policyOnce7 = (!res.ok) ? 1 : 0; __policyOnce7-- > 0;) {
+      if ((!res.ok)) {
         setErrorText(res.error ?? '移除失败');
         return;
       }
@@ -246,7 +246,7 @@ try {
     }
 })();
 };
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) { return null; } else {
 return (
     <div
       className="mac-modal-backdrop"
@@ -392,9 +392,9 @@ return (
             const droppedPaths = Array.from(e.dataTransfer.files)
               .map((f) => (f as File & { path?: string }).path)
               .filter((p): p is string => typeof p === 'string' && p.length > 0);
-            ((droppedPaths.length > 0) ? (() => {
+            if ((droppedPaths.length > 0)) {
               void putPaths(droppedPaths);
-            })() : undefined);
+            }
           }}
           style={{
             border: `1px dashed ${dragOver ? '#60a5fa' : 'rgba(255,255,255,0.25)'}`,
@@ -478,5 +478,5 @@ return (
       </div>
     </div>
   );
-})();
+}
 }

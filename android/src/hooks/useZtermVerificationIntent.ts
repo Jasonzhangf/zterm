@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect } from 'react';
 import {
   onZtermVerificationDownload,

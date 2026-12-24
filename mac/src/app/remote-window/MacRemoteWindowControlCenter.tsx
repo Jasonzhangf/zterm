@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useState, type CSSProperties } from 'react';
 import {
   ATLAS_BANDWIDTH_STRATEGY_RULES,

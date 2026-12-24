@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   isDesktopDisplayTarget,
   resolveAspectRect,
@@ -57,8 +57,8 @@ export function resolvePanelScreenshotAppRegions({
   frameSize: { width: number; height: number };
   fit: 'fill' | 'cover' | 'contain';
 }): ScreenshotAppRegion[] {
-return (isDesktopDisplayTarget(activeTarget) || videoBox.width < 1 || videoBox.height < 1
-    || frameSize.width < 1 || frameSize.height < 1) ? (() => { return []; })() : (() => {
+if ((isDesktopDisplayTarget(activeTarget) || videoBox.width < 1 || videoBox.height < 1
+    || frameSize.width < 1 || frameSize.height < 1)) { return []; } else {
 const fitted = fit === 'fill' ? null : resolveAspectRect(videoBox, frameSize, fit === 'cover' ? 'fill' : 'fit');
 const media = fitted ? { ...fitted, left: videoBox.left + fitted.left, top: videoBox.top + fitted.top } : videoBox;
 const result: ScreenshotAppRegion[] = [];
@@ -76,7 +76,7 @@ __policyT1: for (const target of targets) {
     const liveRegionRule = regionRule!;
     const liveSlot = slot!;
     let bounds: ScreenshotRect = media;
-    for (const __policyCond1 of [(liveRegionRule.id === 'tiledSlot' && liveSlot)]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+    for (const __policyCond1 of [(liveRegionRule.id === 'tiledSlot' && liveSlot)]) { if (__policyCond1) {
       bounds = {
         left: media.left + liveSlot.nx * media.width,
         top: media.top + liveSlot.ny * media.height,
@@ -105,5 +105,5 @@ __policyT1: for (const target of targets) {
     result.push({ id: target.streamTargetId, label, rect: liveRect });
   }
 return result;
-})();
+}
 }

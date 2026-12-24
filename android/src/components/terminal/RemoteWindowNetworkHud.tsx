@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useState } from 'react';
 import {
   readSharedNetworkHudOpen,
@@ -248,7 +248,7 @@ export function RemoteWindowNetworkHud({
                       data-testid={`remote-window-network-hud-isolation-${opt.id}`}
                       aria-pressed={active}
                       onClick={() => {
-                        ((!active) ? (() => { networkRouteControls.streamIsolation!.onToggle(); })() : undefined);
+                        if ((!active)) { networkRouteControls.streamIsolation!.onToggle(); }
                       }}
                       style={hudPillStyle(active)}
                     >

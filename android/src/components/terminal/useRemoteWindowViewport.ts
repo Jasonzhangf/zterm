@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { resolveGameModeCapturePolicy } from '@zterm/shared';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -120,9 +120,9 @@ export function useRemoteWindowViewport({
     || (typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive))
   );
   const imeLiftActive = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
-  ((!imeLiftActive && !pipActive && surfaceSize) ? (() => {
+  if ((!imeLiftActive && !pipActive && surfaceSize)) {
     lockedBaseSurfaceSizeRef.current = surfaceSize;
-  })() : undefined);
+  }
   const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
     ? lockedBaseSurfaceSizeRef.current
     : surfaceSize;
@@ -152,18 +152,18 @@ export function useRemoteWindowViewport({
 
   const readSurfaceSize = useCallback((): SurfaceSize | null => {
 const rect = videoSurfaceRef.current?.getBoundingClientRect();
-return (!rect || rect.width <= 0 || rect.height <= 0) ? (() => {
+if ((!rect || rect.width <= 0 || rect.height <= 0)) {
       return surfaceSize;
-    })() : (() => {
+    } else {
 return { width: rect.width, height: rect.height };
-})();
+}
 }, [surfaceSize, videoSurfaceRef]);
 
   const setFullscreenViewport = useCallback((
     next: FullscreenViewportState | ((current: FullscreenViewportState) => FullscreenViewportState),
   ) => {
     const measuredSurfaceSize = readSurfaceSize();
-    ((measuredSurfaceSize) ? (() => {
+    if ((measuredSurfaceSize)) {
       setSurfaceSize((current) => (
         current
         && current.width === measuredSurfaceSize.width
@@ -171,7 +171,7 @@ return { width: rect.width, height: rect.height };
           ? current
           : measuredSurfaceSize
       ));
-    })() : undefined);
+    }
     const raw = typeof next === 'function' ? next(fullscreenViewportRef.current) : next;
     const displaySourceSize = state.phase === 'targetLocked'
       ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
@@ -201,35 +201,35 @@ return { width: rect.width, height: rect.height };
         })();
     fullscreenViewportRef.current = clamped;
     pendingViewportRef.current = clamped;
-    ((pendingViewportFrameRef.current === null) ? (() => {
+    if ((pendingViewportFrameRef.current === null)) {
       pendingViewportFrameRef.current = window.requestAnimationFrame(() => {
         pendingViewportFrameRef.current = null;
         const pending = pendingViewportRef.current;
         pendingViewportRef.current = null;
-        ((pending) ? (() => {
+        if ((pending)) {
           setFullscreenViewportState(pending);
-        })() : undefined);
+        }
       });
-    })() : undefined);
+    }
   }, [bottomInsetPx, focusedWindowSlotRef, readSurfaceSize, receiverFrameSize, state, widthFit]);
 
   const commitFullscreenViewport = useCallback(() => {
-    ((pendingViewportFrameRef.current !== null) ? (() => {
+    if ((pendingViewportFrameRef.current !== null)) {
       window.cancelAnimationFrame(pendingViewportFrameRef.current);
       pendingViewportFrameRef.current = null;
-    })() : undefined);
+    }
     const pending = pendingViewportRef.current;
     pendingViewportRef.current = null;
-    ((pending) ? (() => {
+    if ((pending)) {
       setFullscreenViewportState(pending);
-    })() : undefined);
+    }
   }, []);
 
   const resetFullscreenViewport = useCallback(() => {
-    ((pendingViewportFrameRef.current !== null) ? (() => {
+    if ((pendingViewportFrameRef.current !== null)) {
       window.cancelAnimationFrame(pendingViewportFrameRef.current);
       pendingViewportFrameRef.current = null;
-    })() : undefined);
+    }
     pendingViewportRef.current = null;
     fullscreenViewportRef.current = initialFullscreenViewport;
     setFullscreenViewportState(initialFullscreenViewport);
@@ -287,9 +287,9 @@ return (!readSurfaceSize()) ? (() => {
       return;
     })() : (() => {
 setFullscreenViewport((current) => {
-return (current.scale > 1.01) ? (() => {
+if ((current.scale > 1.01)) {
         return { scale: 1, panX: 0, panY: 0 };
-      })() : (() => {
+      } else {
 const scale = Math.min(REMOTE_WINDOW_FULLSCREEN_MAX_SCALE, current.scale * 2);
 const ratio = scale / current.scale;
 return {
@@ -297,7 +297,7 @@ return {
         panX: clientX - (clientX - current.panX) * ratio,
         panY: clientY - (clientY - current.panY) * ratio,
       };
-})();
+}
 });
 commitFullscreenViewport();
 })();
@@ -327,7 +327,7 @@ commitFullscreenViewport();
   const beforeSplit = useRef<{ key: string; viewport: FullscreenViewportState } | null>(null);
 
   useLayoutEffect(() => {
-((beforeSplit.current?.key !== lockedStreamKey) ? (() => { beforeSplit.current = null; })() : undefined);
+if ((beforeSplit.current?.key !== lockedStreamKey)) { beforeSplit.current = null; }
 return (!lockedStreamKey || workspaceSplit === Boolean(beforeSplit.current)) ? (() => { return; })() : (() => {
 commitFullscreenViewport();
 const restored = beforeSplit.current?.viewport ?? initialFullscreenViewport;
@@ -339,18 +339,18 @@ lastAutoImePanRef.current = null;
 }, [commitFullscreenViewport, lockedStreamKey, workspaceSplit]);
 
   useLayoutEffect(() => {
-return (lockedPhase !== 'targetLocked') ? (() => {
+if ((lockedPhase !== 'targetLocked')) {
       setSurfaceSize(null);
       return;
-    })() : (() => {
+    } else {
 const surface = videoSurfaceRef.current;
-return (!surface) ? (() => {
+if ((!surface)) {
       return;
-    })() : (() => {
+    } else {
 const viewport = window.visualViewport;
 const update = (event = 'layout') => {
 const currentState = stateRef.current;
-return (currentState.phase !== 'targetLocked') ? (() => { return; })() : (() => {
+if ((currentState.phase !== 'targetLocked')) { return; } else {
 const rect = surface.getBoundingClientRect();
 const formatRect = (value: { left: number; top: number; width: number; height: number } | null) => (
         value ? `${Math.round(value.left)},${Math.round(value.top)} ${Math.round(value.width)}x${Math.round(value.height)}` : '-'
@@ -374,13 +374,13 @@ const next = { width: rect.width, height: rect.height };
 setSurfaceSize((current) => (
         current && current.width === next.width && current.height === next.height ? current : next
       ));
-((!imeLiftActive) ? (() => {
+if ((!imeLiftActive)) {
         lockedBaseSurfaceSizeRef.current = next;
         // The window is the orientation fact; a short surface caused by docks
         // or the keyboard is not a device rotation. ResizeObserver still owns
         // the actual surface dimensions used by the shared aspect operator.
         const { projection, policy } = resolveOrientationProjectionPolicy(effectiveWorkspaceQuad);
-        ((currentState.mode === 'fullscreen' && measuredOrientationRef.current !== projection) ? (() => {
+        if ((currentState.mode === 'fullscreen' && measuredOrientationRef.current !== projection)) {
           measuredOrientationRef.current = projection;
           const mode = policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode;
           setLandscapeFullscreen(policy.edgeToEdge);
@@ -388,16 +388,16 @@ setSurfaceSize((current) => (
           setVerticalAlign(policy.verticalAlign);
           fullscreenDisplayModeRef.current = mode;
           setFullscreenDisplayModeState(mode);
-          ((pendingViewportFrameRef.current !== null) ? (() => {
+          if ((pendingViewportFrameRef.current !== null)) {
             window.cancelAnimationFrame(pendingViewportFrameRef.current);
             pendingViewportFrameRef.current = null;
-          })() : undefined);
+          }
           pendingViewportRef.current = null;
           // Rotation changes the base fit rectangle. Keep the user's zoom;
           // the shared clamp below adjusts only the pan to the new bounds.
           lastAutoImePanRef.current = null;
-        })() : undefined);
-      })() : undefined);
+        }
+      }
 const effectiveBaseSurface = imeLiftActive && lockedBaseSurfaceSizeRef.current
         ? lockedBaseSurfaceSizeRef.current
         : next;
@@ -429,7 +429,7 @@ setFullscreenViewportState((prev) => (
           : clamped
       ));
 })();
-})();
+}
 };
 update('layout');
 let repaintFrame = 0;
@@ -447,7 +447,7 @@ observer?.observe(surface);
 const handleResize = () => scheduleStableUpdate('resize');
 const handleOrientationChange = () => scheduleStableUpdate('orientationchange');
 const handleVisibilityChange = () => {
-      ((!document.hidden) ? (() => { scheduleStableUpdate('visibilitychange'); })() : undefined);
+      if ((!document.hidden)) { scheduleStableUpdate('visibilitychange'); }
     };
 window.addEventListener('resize', handleResize);
 window.addEventListener('orientationchange', handleOrientationChange);
@@ -467,14 +467,14 @@ return () => {
       viewport?.removeEventListener('resize', handleResize);
       viewport?.removeEventListener('scroll', handleResize);
     };
-})();
-})();
+}
+}
 }, [effectiveWorkspaceQuad, floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspacePaneZoomed, sourceWidth, sourceHeight]);
 
   useEffect(() => () => {
-    ((pendingViewportFrameRef.current !== null) ? (() => {
+    if ((pendingViewportFrameRef.current !== null)) {
       window.cancelAnimationFrame(pendingViewportFrameRef.current);
-    })() : undefined);
+    }
     pendingViewportFrameRef.current = null;
     pendingViewportRef.current = null;
   }, []);
@@ -486,13 +486,13 @@ const reset = { scale: 1, panX: 0, panY: 0 };
 fullscreenViewportRef.current = reset;
 setFullscreenViewportState(reset);
 const rect = videoSurfaceRef.current?.getBoundingClientRect();
-((rect && rect.width > 0 && rect.height > 0) ? (() => {
+if ((rect && rect.width > 0 && rect.height > 0)) {
       setSurfaceSize((current) => (
         current && current.width === rect.width && current.height === rect.height
           ? current
           : { width: rect.width, height: rect.height }
       ));
-    })() : undefined);
+    }
 })();
 }, [lockedStreamKey, videoSurfaceRef]);
 
@@ -500,43 +500,43 @@ const rect = videoSurfaceRef.current?.getBoundingClientRect();
   useEffect(() => {
 return (state.phase !== 'targetLocked') ? (() => { return; })() : (() => {
 const rect = videoSurfaceRef.current?.getBoundingClientRect();
-((rect && rect.width > 0 && rect.height > 0) ? (() => {
+if ((rect && rect.width > 0 && rect.height > 0)) {
       setSurfaceSize((current) => (
         current && current.width === rect.width && current.height === rect.height
           ? current
           : { width: rect.width, height: rect.height }
       ));
-    })() : undefined);
+    }
 })();
 }, [fullscreenDisplayMode, lockedStreamStatus, receiverFrameSize, state.phase, videoSurfaceRef]);
 
   useLayoutEffect(() => {
 const dock = quickBarDockRef?.current;
-return (state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !dock) ? (() => {
+if ((state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !dock)) {
       setQuickBarHeightPx(0);
       return;
-    })() : (() => {
+    } else {
 const measure = () => {
       const next = Math.max(0, Math.round(dock.getBoundingClientRect().height));
       setQuickBarHeightPx((prev) => (prev === next ? prev : next));
     };
 measure();
-return (typeof ResizeObserver === 'function') ? (() => {
+if ((typeof ResizeObserver === 'function')) {
       const observer = new ResizeObserver(measure);
       observer.observe(dock);
       return () => observer.disconnect();
-    })() : (() => {
+    } else {
 return undefined;
-})();
-})();
+}
+}
 }, [quickBarDockRef, state.phase, state.phase === 'targetLocked' ? state.mode : null]);
 
   useEffect(() => {
 const effectiveSurfaceSize = baseSurfaceSize ?? surfaceSize;
-return (widthFit || state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !effectiveSurfaceSize) ? (() => {
+if ((widthFit || state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !effectiveSurfaceSize)) {
       lastAutoImePanRef.current = null;
       return;
-    })() : (() => {
+    } else {
 const safeBottomInsetPx = Math.max(0, Math.round(bottomInsetPx));
 const safeChromeInsetPx = Math.max(0, Math.min(safeBottomInsetPx, Math.round(bottomChromeInsetPx)));
 const keyboardLiftPx = safeBottomInsetPx > safeChromeInsetPx
@@ -548,7 +548,7 @@ const safeQuickBarHeightPx = Math.max(
       Math.round(extraBottomDockHeightPx),
     );
 const totalLiftPx = keyboardLiftPx + safeQuickBarHeightPx;
-return (totalLiftPx <= 0) ? (() => {
+if ((totalLiftPx <= 0)) {
       const prevAutoPan = lastAutoImePanRef.current;
       lastAutoImePanRef.current = null;
       const resetAction = decideViewportAutoPanReset({
@@ -577,14 +577,14 @@ return (totalLiftPx <= 0) ? (() => {
           lockFullscreenViewport: lockFullscreenViewportRef.current,
         }),
       );
-      ((restored.panX !== fullscreenViewportRef.current.panX
+      if ((restored.panX !== fullscreenViewportRef.current.panX
         || restored.panY !== fullscreenViewportRef.current.panY
-        || restored.scale !== fullscreenViewportRef.current.scale) ? (() => {
+        || restored.scale !== fullscreenViewportRef.current.scale)) {
         fullscreenViewportRef.current = restored;
         setFullscreenViewportState(restored);
-      })() : undefined);
+      }
       return;
-    })() : (() => {
+    } else {
 const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
       state.target,
       receiverFrameSize,
@@ -630,8 +630,8 @@ lastAutoImePanRef.current = { key: `${autoKey}|${verticalAlign}`, panY: clamped.
 fullscreenViewportRef.current = clamped;
 setFullscreenViewportState(clamped);
 })();
-})();
-})();
+}
+}
 }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, quickBarHeightPx, receiverFrameSize, state, surfaceSize, verticalAlign, widthFit]);
 
   const isAutoImePan = lastAutoImePanRef.current !== null

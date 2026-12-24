@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useState } from 'react';
 import {
   describeScheduleRule,
@@ -149,11 +149,11 @@ const startEditing = (job?: ScheduleJob) => {
     const nextDraft = job ? createDraftFromJob(job) : createDefaultDraft(sessionName, composerSeedText);
     setDraft(nextDraft);
     setEditingJobId(job?.id || null);
-    ((nextDraft.rule.kind === 'interval') ? (() => {
+    if ((nextDraft.rule.kind === 'interval')) {
       const normalized = resolveIntervalUnit(nextDraft.rule.intervalMs);
       setIntervalValue(normalized.value);
       setIntervalUnit(normalized.unit);
-    })() : undefined);
+    }
   };
 const submitDraft = () => {
 return (!draft.payload.text.trim()) ? (() => {
@@ -191,9 +191,9 @@ setEditingJobId(null);
 setDraft(createDefaultDraft(sessionName, composerSeedText));
 })();
 };
-return (!open) ? (() => {
+if ((!open)) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <div
       style={{
@@ -585,9 +585,9 @@ return (
                         key={label}
                         type="button"
                         onClick={() => setDraft((current) => {
-return (current.rule.kind !== 'alarm') ? (() => {
+if ((current.rule.kind !== 'alarm')) {
                             return current;
-                          })() : (() => {
+                          } else {
 const currentWeekdays = Array.isArray(current.rule.weekdays) ? current.rule.weekdays : [];
 const nextWeekdays = currentWeekdays.includes(index)
                             ? currentWeekdays.filter((day) => day !== index)
@@ -599,7 +599,7 @@ return {
                               weekdays: nextWeekdays,
                             },
                           };
-})();
+}
 })}
                         style={{
                           ...ghostButtonStyle,
@@ -669,7 +669,7 @@ return {
       </div>
     </div>
   );
-})();
+}
 }
 
 const fieldStyle = {

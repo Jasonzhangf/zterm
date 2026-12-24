@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   isScreenOrientationSupported,
@@ -63,10 +63,10 @@ export function useScreenOrientationLock(
   const defaultSetOrientationRef = useRef<
     ((orientation: LockedOrientation) => Promise<unknown>) | null
   >(null);
-  ((defaultSetOrientationRef.current === null) ? (() => {
+  if ((defaultSetOrientationRef.current === null)) {
     defaultSetOrientationRef.current = (orientation: LockedOrientation) =>
       ScreenOrientationPlugin.setOrientation({ orientation });
-  })() : undefined);
+  }
   const setOrientation =
     options?.setOrientation ?? defaultSetOrientationRef.current;
 
@@ -97,9 +97,9 @@ setShowSwitchButton(false);
 }, [setOrientation]);
 
   useEffect(() => {
-return (!supported) ? (() => {
+if ((!supported)) {
       return;
-    })() : (() => {
+    } else {
 void setOrientation('portrait');
 lockedOrientationRef.current = 'portrait';
 setLockedOrientation('portrait');
@@ -118,37 +118,37 @@ listener(event.gamma);
       });
 const removeListener = addListener((gamma) => {
 const pose = resolveOrientationFromGamma(gamma);
-return (pose === null) ? (() => {
+if ((pose === null)) {
         return;
-      })() : (() => {
-((lastPoseRef.current === pose) ? (() => {
+      } else {
+if ((lastPoseRef.current === pose)) {
         lastPoseCountRef.current += 1;
-      })() : (() => {
+      } else {
         lastPoseRef.current = pose;
         lastPoseCountRef.current = 1;
-      })());
-return (lastPoseCountRef.current < 2) ? (() => {
+      }
+if ((lastPoseCountRef.current < 2)) {
         return;
-      })() : (() => {
+      } else {
 const locked = lockedOrientationRef.current;
 return (locked === null) ? (() => {
         return;
       })() : (() => {
-((pose === locked) ? (() => {
+if ((pose === locked)) {
         pendingTargetRef.current = null;
         setPendingTarget(null);
         setShowSwitchButton(false);
-      })() : (() => {
+      } else {
         pendingTargetRef.current = pose;
         setPendingTarget(pose);
         setShowSwitchButton(true);
-      })());
+      }
 })();
-})();
-})();
+}
+}
 });
 return () => removeListener?.();
-})();
+}
 }, [supported, setOrientation, options?.addDeviceOrientationListener]);
 
   return {

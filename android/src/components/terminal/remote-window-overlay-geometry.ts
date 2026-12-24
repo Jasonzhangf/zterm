@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { CSSProperties } from 'react';
 import {
   createStorageSchemaTable,

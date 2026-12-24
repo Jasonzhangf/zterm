@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { MutableRefObject } from 'react';
 import { AmbientButton } from '../ambient';
 import {
@@ -99,9 +99,9 @@ return (disabled) ? (() => {
         })() : (triggerCopyModeFromPressStart(action)) ? (() => {
           return;
         })() : (action.id !== 'keyboard') ? (() => {
-return (!repeatable) ? (() => {
+if ((!repeatable)) {
             return;
-          })() : (() => {
+          } else {
 clearRepeatLongPressTimer();
 pressedRepeatableActionIdRef.current = action.id;
 repeatLongPressTimerRef.current = window.setTimeout(() => {
@@ -113,7 +113,7 @@ startRepeatingAction(action);
 })();
 }, REPEATABLE_ACTION_LONG_PRESS_MS);
 return;
-})();
+}
 })() : (() => {
 suppressKeyboardClickRef.current = true;
 onToggleKeyboard?.();
@@ -125,23 +125,23 @@ window.setTimeout(() => {
       onPointerUp={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        ((action.id === 'tmux-copy') ? (() => {
+        if ((action.id === 'tmux-copy')) {
           finishCopyModePress(action);
-        })() : undefined);
+        }
       }}
       onPointerCancel={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        ((action.id === 'tmux-copy') ? (() => {
+        if ((action.id === 'tmux-copy')) {
           tmuxCopyPressActiveRef.current = false;
-        })() : undefined);
+        }
       }}
       onPointerLeave={() => {
         clearRepeatLongPressTimer();
         pressedRepeatableActionIdRef.current = null;
-        ((action.id === 'tmux-copy') ? (() => {
+        if ((action.id === 'tmux-copy')) {
           tmuxCopyPressActiveRef.current = false;
-        })() : undefined);
+        }
       }}
       onTouchStart={(event) => {
 return (action.id !== 'tmux-copy') ? (() => {
@@ -164,9 +164,9 @@ finishCopyModePress(action);
 })();
 }}
       onTouchCancel={() => {
-        ((action.id === 'tmux-copy') ? (() => {
+        if ((action.id === 'tmux-copy')) {
           tmuxCopyPressActiveRef.current = false;
-        })() : undefined);
+        }
       }}
       onClick={(event) => {
 event.preventDefault();
@@ -186,14 +186,14 @@ return (disabled) ? (() => {
           tmuxCopySuppressClickRef.current = false;
           return;
         })() : (() => {
-for (let __policyOnce1 = (action.id === 'keyboard') ? 1 : 0; __policyOnce1-- > 0;) {
-          for (let __policyOnce5 = (suppressKeyboardClickRef.current) ? 1 : 0; __policyOnce5-- > 0;) {
+if ((action.id === 'keyboard')) {
+          if ((suppressKeyboardClickRef.current)) {
             return;
           }
         }
-((repeatingActionId) ? (() => {
+if ((repeatingActionId)) {
           stopRepeatingAction();
-        })() : undefined);
+        }
 triggerActionSequence(action);
 })();
 }}

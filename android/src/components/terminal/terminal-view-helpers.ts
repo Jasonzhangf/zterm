@@ -1,29 +1,29 @@
-// @policy-table
+// @policy-pep
 import { DEFAULT_ROWS } from '@zterm/shared';
 import type { SessionRenderBufferSnapshot } from '../../lib/types';
 
 export function terminalCellToText(
   cell: { char?: number; width?: number } | null | undefined,
 ) {
-return (!cell || cell.width === 0) ? (() => {
+if ((!cell || cell.width === 0)) {
     return '';
-  })() : (() => {
+  } else {
 const codePoint =
     typeof cell.char === 'number' && Number.isFinite(cell.char)
       ? cell.char
       : 32;
 return String.fromCodePoint(codePoint);
-})();
+}
 }
 
 export function terminalRowToText(
   row: Array<{ char?: number; width?: number }> | null | undefined,
 ) {
-return (!Array.isArray(row)) ? (() => {
+if ((!Array.isArray(row))) {
     return '';
-  })() : (() => {
+  } else {
 return row.map(terminalCellToText).join('').replace(/\s+$/u, '');
-})();
+}
 }
 
 export function terminalRowRenderSignature(
@@ -35,9 +35,9 @@ export function terminalRowRenderSignature(
     width?: number;
   }> | null | undefined,
 ) {
-return (!Array.isArray(row)) ? (() => {
+if ((!Array.isArray(row))) {
     return '';
-  })() : (() => {
+  } else {
 return row
     .map((cell) =>
       cell
@@ -45,7 +45,7 @@ return row
         : '32:256:256:0:1',
     )
     .join(';');
-})();
+}
 }
 
 export function isRowInCopySelection(
@@ -53,14 +53,14 @@ export function isRowInCopySelection(
   start: number | null | undefined,
   end: number | null | undefined,
 ) {
-return (start === null || start === undefined) ? (() => {
+if ((start === null || start === undefined)) {
     return false;
-  })() : (() => {
+  } else {
 const resolvedEnd = end === null || end === undefined ? start : end;
 const from = Math.min(start, resolvedEnd);
 const to = Math.max(start, resolvedEnd);
 return rowIndex >= from && rowIndex <= to;
-})();
+}
 }
 
 export const EMPTY_RENDER_BUFFER: SessionRenderBufferSnapshot = {

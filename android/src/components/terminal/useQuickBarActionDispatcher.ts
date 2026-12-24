@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { REPEATABLE_ACTION_REPEAT_MS } from './terminal-quickbar-helpers';
 
@@ -63,33 +63,33 @@ export function useQuickBarActionDispatcher({
   const pressedRepeatableActionIdRef = useRef<string | null>(null);
 
   const clearRepeatLongPressTimer = useCallback(() => {
-    ((repeatLongPressTimerRef.current !== null) ? (() => {
+    if ((repeatLongPressTimerRef.current !== null)) {
       window.clearTimeout(repeatLongPressTimerRef.current);
       repeatLongPressTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
 
   const stopRepeatingAction = useCallback(() => {
     clearRepeatLongPressTimer();
     pressedRepeatableActionIdRef.current = null;
-    ((repeatIntervalTimerRef.current !== null) ? (() => {
+    if ((repeatIntervalTimerRef.current !== null)) {
       window.clearInterval(repeatIntervalTimerRef.current);
       repeatIntervalTimerRef.current = null;
-    })() : undefined);
+    }
     setRepeatingActionId(null);
   }, [clearRepeatLongPressTimer]);
 
   const isRemoteWindowTerminalOnlyAction = useCallback(
     (actionId: string) => {
-return (!remoteWindowInputActive) ? (() => {
+if ((!remoteWindowInputActive)) {
         return false;
-      })() : (() => {
+      } else {
 return (
         actionId === 'tmux-copy' ||
         actionId === 'split-toggle' ||
         actionId.startsWith('split-count-')
       );
-})();
+}
 },
     [remoteWindowInputActive],
   );
@@ -115,21 +115,21 @@ return (isRemoteWindowTerminalOnlyAction(action.id)) ? (() => {
         return;
       })() : (action.id.startsWith('split-count-')) ? (() => {
         const count = Number.parseInt(action.id.slice('split-count-'.length), 10);
-        ((Number.isFinite(count)) ? (() => {
+        if ((Number.isFinite(count))) {
           onSetSplitCount?.(count);
-        })() : undefined);
+        }
         return;
       })() : (action.id === 'split-toggle') ? (() => {
         onToggleSplitLayout?.();
         return;
       })() : (action.id === 'virtual-mic') ? (() => {
-return (!virtualMicSupported) ? (() => {
+if ((!virtualMicSupported)) {
           showToast('当前连接的 daemon 未启用虚拟麦克风');
           return;
-        })() : (() => {
+        } else {
 onToggleVirtualMic?.();
 return;
-})();
+}
 })() : (action.id === 'remote-screenshot') ? (() => {
 return (!remoteScreenshotSupported) ? (() => {
           return;
@@ -206,9 +206,9 @@ return (isRemoteWindowTerminalOnlyAction(action.id)) ? (() => {
 tmuxCopyPressActiveRef.current = true;
 tmuxCopySuppressClickRef.current = true;
 suppressActionClickRef.current = action.id;
-((repeatingActionId) ? (() => {
+if ((repeatingActionId)) {
         stopRepeatingAction();
-      })() : undefined);
+      }
 triggerActionSequence(action);
 return true;
 })();
@@ -217,13 +217,13 @@ return true;
   );
 
   const finishCopyModePress = useCallback((action: QuickBarActionItem) => {
-return (action.id !== 'tmux-copy') ? (() => {
+if ((action.id !== 'tmux-copy')) {
       return false;
-    })() : (() => {
+    } else {
 tmuxCopyPressActiveRef.current = false;
 suppressActionClickRef.current = action.id;
 return true;
-})();
+}
 }, []);
 
   const startRepeatingAction = useCallback(

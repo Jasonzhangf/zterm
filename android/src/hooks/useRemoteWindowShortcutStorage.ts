@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useState } from 'react';
 import { createStorageSchemaTable, createTypedSignalChannel, type SyncedRemoteWindowShortcutItem } from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';

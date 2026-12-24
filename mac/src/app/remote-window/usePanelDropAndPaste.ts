@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   useCallback,
   useEffect,
@@ -46,16 +46,16 @@ export interface UsePanelDropAndPasteResult {
 
 function stripDataUrlPrefix(dataUrl: string): string {
 const commaIndex = dataUrl.indexOf(',');
-return (commaIndex < 0) ? (() => { return ''; })() : (() => {
+if ((commaIndex < 0)) { return ''; } else {
 const payload = dataUrl.slice(commaIndex + 1).trim();
 return payload;
-})();
+}
 }
 
 export async function readImageFileAsPngBase64(file: File | null | undefined): Promise<string> {
-return (!file || file.size <= 0) ? (() => {
+if ((!file || file.size <= 0)) {
     return '';
-  })() : (() => {
+  } else {
 return new Promise<string>((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -71,14 +71,14 @@ resolve(stripDataUrlPrefix(reader.result));
     };
     reader.readAsDataURL(file);
   });
-})();
+}
 }
 
 function hasMimeType(types: Iterable<string> | ArrayLike<string> | null | undefined, target: string): boolean {
-return (!types) ? (() => { return false; })() : (() => {
+if ((!types)) { return false; } else {
 const expected = target.toLowerCase();
 return Array.from(types).some((entry) => typeof entry === 'string' && entry.trim().toLowerCase() === expected);
-})();
+}
 }
 
 function isImageMime(mime: string | undefined): boolean {
@@ -92,11 +92,11 @@ return (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) 
     return false;
   })() : (() => {
 const tagName = target.tagName.toLowerCase();
-return (tagName === 'input' || tagName === 'textarea') ? (() => {
+if ((tagName === 'input' || tagName === 'textarea')) {
     return true;
-  })() : (() => {
+  } else {
 return Boolean(target.isContentEditable);
-})();
+}
 })();
 }
 
@@ -112,22 +112,22 @@ function findFilesByKind(
       for (let __policyOnce1 = (item.kind !== 'file') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
       const file = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
       for (let __policyOnce2 = (!file) ? 1 : 0; __policyOnce2-- > 0;) { continue __policyT1; }
-      ((isImageMime(file!.type || item.type)) ? (() => {
+      if ((isImageMime(file!.type || item.type))) {
         imageFile ??= file!;
-      })() : (() => {
+      } else {
         nonImageFile ??= file!;
-      })());
+      }
     }
   }
 
   for (let __policyOnce2 = ((!imageFile || !nonImageFile) && files && files.length > 0) ? 1 : 0; __policyOnce2-- > 0;) {
     __policyT2: for (const file of Array.from(files!)) {
       for (let __policyOnce4 = (!file) ? 1 : 0; __policyOnce4-- > 0;) { continue __policyT2; }
-      ((isImageMime(file.type)) ? (() => {
+      if ((isImageMime(file.type))) {
         imageFile ??= file;
-      })() : (() => {
+      } else {
         nonImageFile ??= file;
-      })());
+      }
     }
   }
 
@@ -156,15 +156,15 @@ export function usePanelDropAndPaste({
   }, []);
 
   useEffect(() => {
-    ((disabled) ? (() => {
+    if ((disabled)) {
       resetDragState();
-    })() : undefined);
+    }
   }, [disabled, resetDragState]);
 
   const onDragEnter = useCallback((event: ReactDragEvent<HTMLElement>) => {
-return (disabled) ? (() => { return; })() : (() => {
+if ((disabled)) { return; } else {
 const dataTransfer = event.dataTransfer;
-return (!dataTransfer) ? (() => { return; })() : (() => {
+if ((!dataTransfer)) { return; } else {
 const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
 return (action === 'paste-image' && !imageAllowed) ? (() => {
       return;
@@ -176,14 +176,14 @@ dragDepthRef.current += 1;
 setDragAction(action);
 setDragActive(true);
 })();
-})();
-})();
+}
+}
 }, [disabled, imageAllowed]);
 
   const onDragOver = useCallback((event: ReactDragEvent<HTMLElement>) => {
-return (disabled) ? (() => { return; })() : (() => {
+if ((disabled)) { return; } else {
 const dataTransfer = event.dataTransfer;
-return (!dataTransfer) ? (() => { return; })() : (() => {
+if ((!dataTransfer)) { return; } else {
 const action = classifyPanelDragTypes(dataTransfer.types, dataTransfer.items);
 return (action === 'paste-image' && !imageAllowed) ? (() => {
       return;
@@ -195,61 +195,61 @@ dataTransfer.dropEffect = 'copy';
 setDragAction((prev) => (prev === action ? prev : action));
 setDragActive((prev) => (prev ? prev : true));
 })();
-})();
-})();
+}
+}
 }, [disabled, imageAllowed]);
 
   const onDragLeave = useCallback((_event: ReactDragEvent<HTMLElement>) => {
 return (dragDepthRef.current <= 0) ? (() => { return; })() : (() => {
 dragDepthRef.current -= 1;
-((dragDepthRef.current === 0) ? (() => {
+if ((dragDepthRef.current === 0)) {
       setDragActive(false);
       setDragAction('ignore');
-    })() : undefined);
+    }
 })();
 }, []);
 
   const onDrop = useCallback((event: ReactDragEvent<HTMLElement>) => {
 resetDragState();
-return (disabled) ? (() => { return; })() : (() => {
+if ((disabled)) { return; } else {
 const dataTransfer = event.dataTransfer;
 return (!dataTransfer) ? (() => { return; })() : (hasMimeType(dataTransfer.types, ZTERM_PANE_TAB_MIME)) ? (() => {
       return;
     })() : (() => {
 const rawTransfer = dataTransfer.getData(ZTERM_TRANSFER_ITEM_MIME);
 const transferPayload = parseTransferDropPayload(rawTransfer);
-return (transferPayload) ? (() => {
-return (transferPayload.kind === 'image' && !imageAllowed) ? (() => {
+if ((transferPayload)) {
+if ((transferPayload.kind === 'image' && !imageAllowed)) {
         return;
-      })() : (() => {
+      } else {
 event.preventDefault();
 event.stopPropagation();
 onFocusTarget?.();
-((transferPayload.kind === 'text') ? (() => {
+if ((transferPayload.kind === 'text')) {
         void onDeliverText?.(transferPayload.text);
-      })() : (() => { ((transferPayload.kind === 'image') ? (() => {
+      } else { if ((transferPayload.kind === 'image')) {
         void onDeliverImage?.(transferPayload.imagePngBase64);
-      })() : (() => { ((transferPayload.kind === 'file') ? (() => {
+      } else { if ((transferPayload.kind === 'file')) {
         void onDeliverHubFile?.(transferPayload.itemId, transferPayload.fileName);
-      })() : undefined); })()); })());
+      } } }
 return;
-})();
-})() : (() => {
+}
+} else {
 const { imageFile, nonImageFile } = findFilesByKind(dataTransfer.items, dataTransfer.files);
 return (imageFile) ? (() => {
-return (!imageAllowed) ? (() => {
+if ((!imageAllowed)) {
         return;
-      })() : (() => {
+      } else {
 event.preventDefault();
 event.stopPropagation();
 onFocusTarget?.();
 void readImageFileAsPngBase64(imageFile).then((base64) => {
-        ((base64.length > 0) ? (() => {
+        if ((base64.length > 0)) {
           void onDeliverImage?.(base64);
-        })() : undefined);
+        }
       });
 return;
-})();
+}
 })() : (nonImageFile) ? (() => {
       event.preventDefault();
       event.stopPropagation();
@@ -258,16 +258,16 @@ return;
       return;
     })() : (() => {
 const plainText = dataTransfer.getData('text/plain');
-((plainText.length > 0) ? (() => {
+if ((plainText.length > 0)) {
       event.preventDefault();
       event.stopPropagation();
       onFocusTarget?.();
       void onDeliverText?.(plainText);
-    })() : undefined);
+    }
 })();
+}
 })();
-})();
-})();
+}
 }, [
     disabled,
     imageAllowed,
@@ -284,21 +284,21 @@ return (disabled || event.defaultPrevented) ? (() => { return; })() : (isLocalNo
       return;
     })() : (() => {
 const clipboardData = event.clipboardData;
-return (!clipboardData) ? (() => { return; })() : (() => {
+if ((!clipboardData)) { return; } else {
 const { imageFile, nonImageFile } = findFilesByKind(clipboardData.items, clipboardData.files);
 return (imageFile) ? (() => {
-return (!imageAllowed) ? (() => {
+if ((!imageAllowed)) {
         return;
-      })() : (() => {
+      } else {
 event.preventDefault();
 onFocusTarget?.();
 void readImageFileAsPngBase64(imageFile).then((base64) => {
-        ((base64.length > 0) ? (() => {
+        if ((base64.length > 0)) {
           void onDeliverImage?.(base64);
-        })() : undefined);
+        }
       });
 return;
-})();
+}
 })() : (nonImageFile) ? (() => {
       event.preventDefault();
       onFocusTarget?.();
@@ -306,13 +306,13 @@ return;
       return;
     })() : (() => {
 const plainText = clipboardData.getData('text/plain');
-((plainText.length > 0) ? (() => {
+if ((plainText.length > 0)) {
       event.preventDefault();
       onFocusTarget?.();
       void onDeliverText?.(plainText);
-    })() : undefined);
+    }
 })();
-})();
+}
 })();
 }, [disabled, imageAllowed, onDeliverExternalFile, onDeliverImage, onDeliverText, onFocusTarget]);
 

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { Host, SplitTreeNode } from '@zterm/shared';
 import type { WorkspaceProfile, WorkspaceProfileLayout } from '@zterm/shared/workspace/workspace-profile';
 import {
@@ -10,7 +10,7 @@ import {
 import type { MacPaneTreeNode, MacWorkspaceRecord } from './workspace-store';
 
 function saveLayout(node: MacPaneTreeNode): WorkspaceProfileLayout {
-return (node.type === 'leaf') ? (() => { return { type: 'pane', paneId: node.pane.id }; })() : (() => {
+if ((node.type === 'leaf')) { return { type: 'pane', paneId: node.pane.id }; } else {
 return {
     type: 'split',
     direction: node.direction,
@@ -18,7 +18,7 @@ return {
     first: saveLayout(node.first),
     second: saveLayout(node.second),
   };
-})();
+}
 }
 
 export function exportMacWorkbenchProfile(record: MacWorkspaceRecord, hosts: readonly Host[]): WorkspaceProfile {
@@ -68,11 +68,11 @@ export async function restoreMacWorkbenchProfile(
     activeTabId: pane.activeTabId,
     tabs: pane.tabs.map(({ id, title, target }): MacWorkbenchTab => {
 return (target.type === 'empty') ? (() => { return { id, title, kind: 'empty' }; })() : (target.type === 'local-tmux') ? (() => {
-return (!localSessions?.has(target.sessionName)) ? (() => {
+if ((!localSessions?.has(target.sessionName))) {
           throw new Error(`Local tmux session “${target.sessionName}” is unavailable.`);
-        })() : (() => {
+        } else {
 return { ...createLocalTmuxTab(target.sessionName), id, title };
-})();
+}
 })() : (() => {
 const host = hosts.find((candidate) => candidate.id === target.hostId);
 return (!host) ? (() => { throw new Error(`Add the saved host for “${title}” before restoring this workspace.`); })() : (target.type === 'remote-tui' && (target.backend === 'herdr' || host.terminalBackend === 'herdr' || host.terminalBackend === 'rex')) ? (() => {
@@ -89,9 +89,9 @@ return {
   }));
   const panesById = new Map(panes.map((pane) => [pane.id, pane]));
   const restoreLayout = (node: WorkspaceProfileLayout, path: string): SplitTreeNode<MacWorkbenchTab> => {
-return (node.type === 'pane') ? (() => {
+if ((node.type === 'pane')) {
       return { type: 'leaf', id: path, pane: panesById.get(node.paneId)! };
-    })() : (() => {
+    } else {
 return {
       type: 'split',
       id: path,
@@ -100,7 +100,7 @@ return {
       first: restoreLayout(node.first, `${path}-1`),
       second: restoreLayout(node.second, `${path}-2`),
     };
-})();
+}
 };
   return {
     workspace: { panes, activePaneId: profile.activePaneId },

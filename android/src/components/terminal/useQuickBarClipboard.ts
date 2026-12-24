@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useState } from "react";
 import {
   DeviceClipboardPlugin,
@@ -58,7 +58,7 @@ setClipboardHistory(readStoredClipboardHistory());
       setClipboardBusy(true);
       setClipboardError(null);
       const text = await readSystemClipboardText();
-      for (let __policyOnce1 = (text.length === 0) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((text.length === 0)) {
         setClipboardError("系统剪贴板当前为空");
         return;
       }
@@ -81,7 +81,7 @@ setClipboardHistory(readStoredClipboardHistory());
       setClipboardBusy(true);
       setClipboardError(null);
       const text = await readSystemClipboardText();
-      for (let __policyOnce2 = (text.length === 0) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((text.length === 0)) {
         setClipboardError("系统剪贴板当前为空");
         return;
       }
@@ -91,7 +91,7 @@ setClipboardHistory(readStoredClipboardHistory());
         return normalized;
       });
       const goalPastePlan = resolveGoalPastePlan(text);
-      for (let __policyOnce3 = (goalPastePlan) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((goalPastePlan)) {
         const livePlan = goalPastePlan!;
         onSendSequence?.(
           `${livePlan.typedPrefix}${livePlan.pastedText}${livePlan.submit}`,

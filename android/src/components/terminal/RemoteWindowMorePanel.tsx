@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useState, type ReactNode } from 'react';
 import type { RemoteWindowBrowserUserAgent, RemoteWindowVideoPreference } from '../../lib/types';
 import {
@@ -348,13 +348,13 @@ export function RemoteWindowMorePanel({
 return (!capInRange) ? (() => {
       return;
     })() : (() => {
-((dirty) ? (() => {
+if ((dirty)) {
       onQualityApply({
         preference: draftPreference,
         maxBitrateCapMbps: draftCapMbps,
         maxFrameRateFps: draftMaxFrameRateFps,
       });
-    })() : undefined);
+    }
 onDismiss();
 })();
 };
@@ -559,7 +559,7 @@ onDismiss();
             <div
               data-testid="remote-window-workspace-quick-actions"
               onClick={(event) => {
-                (((event.target as Element).closest('button')) ? (() => { onDismiss(); })() : undefined);
+                if (((event.target as Element).closest('button'))) { onDismiss(); }
               }}
               style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)' }}
             >
@@ -617,9 +617,9 @@ onDismiss();
               onChange={(event) => {
                 const nextPref = event.currentTarget.value as RemoteWindowVideoPreference;
                 setDraftPreference(nextPref);
-                ((capInRange) ? (() => {
+                if ((capInRange)) {
                   onQualityApply({ preference: nextPref, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: draftMaxFrameRateFps });
-                })() : undefined);
+                }
               }}
               style={styles.bitrateSelect}
             >
@@ -656,9 +656,9 @@ onDismiss();
                   onChange={(event) => {
                     const nextFps = Number(event.currentTarget.value) as RemoteWindowQualityMaxFrameRate;
                     setDraftMaxFrameRateFps(nextFps);
-                    ((capInRange) ? (() => {
+                    if ((capInRange)) {
                       onQualityApply({ preference: draftPreference, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: nextFps });
-                    })() : undefined);
+                    }
                   }}
                   style={{ ...styles.bitrateSelect, color: '#f3f6fb', background: '#182230' }}
                 >
@@ -688,9 +688,9 @@ return (!trimmed) ? (() => {
                     return;
                   })() : (() => {
 const parsed = Number(trimmed);
-((Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS) ? (() => {
+if ((Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS)) {
                     onQualityApply({ preference: draftPreference, maxBitrateCapMbps: parsed, maxFrameRateFps: draftMaxFrameRateFps });
-                  })() : undefined);
+                  }
 })();
 }}
                     style={{ width: 96, color: '#f3f6fb', background: '#182230' }}
@@ -891,7 +891,7 @@ const parsed = Number(trimmed);
                 onClick={() => {
                   const willShow = !virtualControlsState.visible;
                   remoteVirtualControlsCommandChannel.publish('toggle-visible');
-                  ((willShow) ? (() => { onDismiss(); })() : undefined);
+                  if ((willShow)) { onDismiss(); }
                 }}
                 style={virtualControlsState.visible ? styles.headerButtonActive : styles.headerButton}
               >
@@ -1302,7 +1302,7 @@ const parsed = Number(trimmed);
             <div
               data-testid="remote-window-workspace-system-actions"
               onClick={(event) => {
-                (((event.target as Element).closest('button')) ? (() => { onDismiss(); })() : undefined);
+                if (((event.target as Element).closest('button'))) { onDismiss(); }
               }}
               style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
             >

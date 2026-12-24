@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyPermissionCheckResults,
@@ -87,16 +87,16 @@ try {
       setHasChecked(true);
       const nextSummary = summarizePermissionChecklist(nextItems);
       const dismissedForCurrentInstall = dismissedCell.read() === currentVersion;
-      ((!autoOpenedOnceRef.current
+      if ((!autoOpenedOnceRef.current
         && shouldAutoOpenPermissionChecklist({
           enabled: adapter.enabled,
           hasChecked: true,
           allGranted: nextSummary.allGranted,
           dismissedForCurrentInstall,
-        })) ? (() => {
+        }))) {
         autoOpenedOnceRef.current = true;
         setIsOpen(true);
-      })() : undefined);
+      }
       return nextItems;
     } finally {
       setIsChecking(false);
@@ -166,24 +166,24 @@ void refresh();
 }, [adapter.enabled, refresh]);
 
   useEffect(() => {
-return (!adapter.enabled || !isOpen) ? (() => { return; })() : (() => {
+if ((!adapter.enabled || !isOpen)) { return; } else {
 const handleResume = () => {
       void refresh();
     };
 const handleVisibility = () => {
-      ((typeof document !== 'undefined' && document.visibilityState === 'visible') ? (() => {
+      if ((typeof document !== 'undefined' && document.visibilityState === 'visible')) {
         void refresh();
-      })() : undefined);
+      }
     };
-((typeof window !== 'undefined') ? (() => { window.addEventListener('focus', handleResume); })() : undefined);
-((typeof document !== 'undefined') ? (() => { document.addEventListener('visibilitychange', handleVisibility); })() : undefined);
+if ((typeof window !== 'undefined')) { window.addEventListener('focus', handleResume); }
+if ((typeof document !== 'undefined')) { document.addEventListener('visibilitychange', handleVisibility); }
 const unsubscribeAdapter = adapter.subscribeAppResume?.(handleResume);
 return () => {
-      ((typeof window !== 'undefined') ? (() => { window.removeEventListener('focus', handleResume); })() : undefined);
-      ((typeof document !== 'undefined') ? (() => { document.removeEventListener('visibilitychange', handleVisibility); })() : undefined);
+      if ((typeof window !== 'undefined')) { window.removeEventListener('focus', handleResume); }
+      if ((typeof document !== 'undefined')) { document.removeEventListener('visibilitychange', handleVisibility); }
       unsubscribeAdapter?.();
     };
-})();
+}
 }, [adapter, isOpen, refresh]);
 
   return {

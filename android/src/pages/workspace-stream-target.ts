@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
@@ -105,8 +105,7 @@ export function resolveWorkspaceStreamTarget(
   saved?: SavedApplication,
   reserved: ReadonlySet<string> = new Set(),
 ): RemoteWindowStreamTargetManifest | null {
-  return streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)
-    ? (() => {
+  if (streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)) {
       const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
       const templates = targets.filter(isWorkspaceVirtualDisplayTarget);
       return !size || templates.length !== 1 ? null : (() => {
@@ -138,8 +137,7 @@ export function resolveWorkspaceStreamTarget(
           return resized && template.streamTargetId === streamTargetId ? template : resized;
         })() : null;
       })();
-    })()
-    : (() => {
+    } else {
       const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
       const isDesktopRef = /^(?:app-window:0:display:|display:)/.test(streamTargetId);
       const identity = (t: RemoteWindowStreamTargetManifest) =>
@@ -177,7 +175,7 @@ export function resolveWorkspaceStreamTarget(
         : rule.action === 'rebind'
           ? canonicalCandidate
           : null;
-    })();
+    }
 }
 
 const DISPLAY_SIZE_MESSAGES = [

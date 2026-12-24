@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
@@ -387,8 +387,8 @@ function TerminalPageComponent({
       interactiveSessionId: interactiveSession?.id ?? null,
       activeSessionId: activeSession?.id ?? null,
     });
-    ((plan.nextSnapshot) ? (() => { restoredWorkspaceRef.current = plan.nextSnapshot; })() : undefined);
-    ((plan.switchSessionId) ? (() => { onSwitchSession(plan.switchSessionId); })() : undefined);
+    if ((plan.nextSnapshot)) { restoredWorkspaceRef.current = plan.nextSnapshot; }
+    if ((plan.switchSessionId)) { onSwitchSession(plan.switchSessionId); }
   }, [activePaneSessionId, activeSession?.id, interactiveSession, onSwitchSession, workspaceId, workspaceEditing]);
 
   const copyRuntime = useTerminalPageCopyRuntime({
@@ -497,21 +497,21 @@ function TerminalPageComponent({
   });
 
   useEffect(() => {
-return (!pendingPaneAttachIntent) ? (() => {
+if ((!pendingPaneAttachIntent)) {
       return;
-    })() : (() => {
+    } else {
 const decision = decideTerminalPaneAttach({
       intent: pendingPaneAttachIntent,
       appliedNonce: appliedPaneAttachIntentNonceRef.current,
       knownSessionIds: new Set(sessions.map((session) => session.id)),
       workspacePaneIds: workspace.panes.map((pane) => pane.id),
     });
-return (decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions') ? (() => {
+if ((decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions')) {
       return;
-    })() : (() => {
-((decision.markNonceApplied) ? (() => {
+    } else {
+if ((decision.markNonceApplied)) {
       appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
-    })() : undefined);
+    }
 return (decision.disposition === 'reject-invalid') ? (() => {
       console.error('[TerminalPage] Refused pane-attach intent without explicit sessionIds/paneId.', pendingPaneAttachIntent);
       onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
@@ -528,8 +528,8 @@ return (decision.disposition === 'reject-invalid') ? (() => {
 attachSessionsToPane(decision.normalizedSessionIds, decision.normalizedPaneId);
 onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
 })();
-})();
-})();
+}
+}
 }, [attachSessionsToPane, onPaneAttachIntentApplied, pendingPaneAttachIntent, sessions, workspace.panes]);
 
   useLayoutEffect(() => {
@@ -582,9 +582,9 @@ onLiveSessionIdsChange(livePaneSessionIds);
 
   const handleQuickBarOpenScheduleComposer = useCallback((text: string) => {
 const targetSessionId = terminalActionSessionId;
-return (!targetSessionId) ? (() => {
+if ((!targetSessionId)) {
       return;
-    })() : (() => {
+    } else {
 const targetSession = sessionsRef.current.find((session) => session.id === targetSessionId);
 return (!targetSession) ? (() => {
       return;
@@ -597,7 +597,7 @@ setScheduleComposerTarget({
       seedText: text,
     });
 })();
-})();
+}
 }, [onRequestScheduleList, terminalActionSessionId]);
 
   useEffect(() => {
@@ -629,22 +629,22 @@ setScheduleComposerTarget({
       allSessions: sessionsRef.current,
       activePaneSessionIds: splitActive ? getPaneSessionIds(activePaneIdRef.current) : [],
     });
-    ((route.action === 'switch-pane-tab' && route.targetSessionId) ? (() => {
+    if ((route.action === 'switch-pane-tab' && route.targetSessionId)) {
       const targetPane = splitActive ? findPaneForSession(route.targetSessionId) : null;
-      ((splitActive && targetPane) ? (() => {
+      if ((splitActive && targetPane)) {
         switchTabInPane(targetPane.id, `tab-${route.targetSessionId}`);
-      })() : undefined);
+      }
       onSwitchSession(route.targetSessionId);
-    })() : undefined);
+    }
   }, [findPaneForSession, getPaneSessionIds, onSwitchSession, switchTabInPane, workspaceLayout]);
 
   const onOpenConnections = useCallback(() => openConnections(), [openConnections]);
   const handleStreamExit = useCallback(() => openConnections('stream'), [openConnections]);
 
   const handleRemoteWindowOverlayOpenStateChange = useCallback((open: boolean) => {
-    ((open) ? (() => {
+    if ((open)) {
       hideTerminalInputForRemoteWindow();
-    })() : undefined);
+    }
   }, [hideTerminalInputForRemoteWindow]);
 
   const handleRemoteWindowBodySubscriptionSuppressedChange = useCallback((suppressed: boolean) => {

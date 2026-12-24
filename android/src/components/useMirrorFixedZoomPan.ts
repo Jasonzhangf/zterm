@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type TouchEvent } from 'react';
 import { TERMINAL_DRAWER_EDGE_SWIPE_START_PX } from '@zterm/shared';
 import {
@@ -188,13 +188,13 @@ return (!host) ? (() => {
       return;
     })() : (() => {
 const anchorRule = MIRROR_SCALE_ANCHOR_TRANSITION_TABLE.find((r) => r.when(clamped, previousScale));
-((anchorRule?.id === 'saveBeforeShrink') ? (() => {
+if ((anchorRule?.id === 'saveBeforeShrink')) {
       const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
       savedScrollTopRef.current = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
-    })() : undefined);
-((anchorRule?.id === 'restoreAfterUnshrink') ? (() => {
+    }
+if ((anchorRule?.id === 'restoreAfterUnshrink')) {
       restoreScrollTopRef.current = true;
-    })() : undefined);
+    }
 })();
 }, [options.hostRef]);
 
@@ -205,11 +205,11 @@ const rawNext = pinchRef.current
       ? pinchRef.current.startScale * ratio
       : current;
 const clamped = Math.min(MAX_SCALE, Math.max(minScale, rawNext));
-return (clamped >= 1 && current < 1) ? (() => {
+if ((clamped >= 1 && current < 1)) {
       return Math.min(1, current + 0.08);
-    })() : (() => {
+    } else {
 return clamped;
-})();
+}
 }, []);
 
   const scaleLayerRef = useCallback((node: HTMLDivElement | null) => {
@@ -218,9 +218,9 @@ return clamped;
 
   useLayoutEffect(() => {
 const host = options.hostRef?.current;
-return (!host) ? (() => {
+if ((!host)) {
       return;
-    })() : (() => {
+    } else {
 host.style.touchAction =
       options.widthMode === 'mirror-fixed' && !options.copyModeActive
         ? 'none'
@@ -242,52 +242,52 @@ const currentMaxScrollTop = Math.max(0, currentHost.scrollHeight - currentHost.c
 currentHost.scrollTop = Math.min(currentMaxScrollTop, Math.max(0, savedScrollTopRef.current));
 })();
 };
-      ((restoreScrollTopTimerRef.current !== null) ? (() => {
+      if ((restoreScrollTopTimerRef.current !== null)) {
         window.clearTimeout(restoreScrollTopTimerRef.current);
-      })() : undefined);
+      }
       restoreScrollTopTimerRef.current = window.setTimeout(restoreScrollTop, 0);
       return;
     })() : (() => {
-((visualScale < 1) ? (() => {
+if ((visualScale < 1)) {
       const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
       const clampedScrollTop = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
-      ((Math.abs(host.scrollTop - clampedScrollTop) > 1) ? (() => {
+      if ((Math.abs(host.scrollTop - clampedScrollTop) > 1)) {
         host.scrollTop = clampedScrollTop;
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 })();
-})();
+}
 }, [options.hostRef, visualScale]);
 
   useEffect(() => {
     minScaleRef.current = options.minScale ?? MIN_SCALE;
     const current = scaleRef.current;
     const clamped = Math.min(MAX_SCALE, Math.max(minScaleRef.current, current));
-    ((clamped !== current) ? (() => {
+    if ((clamped !== current)) {
       applyScale(clamped);
-    })() : undefined);
+    }
   }, [applyScale, options.minScale]);
 
   useEffect(() => {
-return (options.widthMode !== 'mirror-fixed') ? (() => {
+if ((options.widthMode !== 'mirror-fixed')) {
       restoredSessionRef.current = null;
       offsetRef.current = 0;
       setHorizontalOffsetPx(0);
       return;
-    })() : (() => {
+    } else {
 const sessionId = options.sessionId;
 return (!sessionId || maxOffsetRef.current <= 0) ? (() => {
       return;
     })() : (() => {
 const current = clampHorizontalOffset(offsetRef.current, maxOffsetRef.current);
-((current !== offsetRef.current) ? (() => {
+if ((current !== offsetRef.current)) {
       offsetRef.current = current;
       setHorizontalOffsetPx(current);
-      ((sessionId) ? (() => {
+      if ((sessionId)) {
         writeStoredHorizontalOffset(sessionId, current);
-      })() : undefined);
-    })() : undefined);
-((restoredSessionRef.current !== sessionId) ? (() => {
+      }
+    }
+if ((restoredSessionRef.current !== sessionId)) {
       restoredSessionRef.current = sessionId;
       const restored = clampHorizontalOffset(
         readStoredHorizontalOffset(sessionId),
@@ -295,16 +295,16 @@ const current = clampHorizontalOffset(offsetRef.current, maxOffsetRef.current);
       );
       offsetRef.current = restored;
       setHorizontalOffsetPx(restored);
-    })() : undefined);
+    }
 })();
-})();
+}
 }, [maxHorizontalOffsetPx, options.sessionId, options.widthMode]);
 
   useEffect(() => () => {
-    ((restoreScrollTopTimerRef.current !== null) ? (() => {
+    if ((restoreScrollTopTimerRef.current !== null)) {
       window.clearTimeout(restoreScrollTopTimerRef.current);
       restoreScrollTopTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
 
   const startTwoFingerWheel = useCallback(
@@ -385,14 +385,14 @@ const midYDelta = midY - wheel.lastClientY;
 const midYFromStart = midY - wheel.initialMidY;
 const spanDeltaFromStart = Math.abs(spanPx - wheel.initialSpanPx);
 wheel.lastClientY = midY;
-for (let __policyOnce3 = (wheel.mode === 'undecided') ? 1 : 0; __policyOnce3-- > 0;) {
+if ((wheel.mode === 'undecided')) {
         // The first meaningful midpoint displacement owns the gesture. A
         // natural span drift during a vertical two-finger scroll must not
         // steal it for pinch; pinch wins only while the midpoint is still.
         const lockRow = TWO_FINGER_LOCK_DECISION_TABLE.find((r) =>
           r.when(Math.abs(midYFromStart), spanDeltaFromStart, TWO_FINGER_SCROLL_LOCK_PX, TWO_FINGER_PINCH_LOCK_PX),
         );
-        for (let __policyOnce9 = (!lockRow) ? 1 : 0; __policyOnce9-- > 0;) {
+        if ((!lockRow)) {
           wheel.debug.lastReason = 'awaiting-gesture-lock';
           event.preventDefault();
           event.stopPropagation();
@@ -402,20 +402,20 @@ for (let __policyOnce3 = (wheel.mode === 'undecided') ? 1 : 0; __policyOnce3-- >
         wheel.mode = lockRow!.mode;
         wheel.debug.lastReason = `locked-${wheel.mode}`;
       }
-return (wheel.mode === 'pinch') ? (() => {
-        ((options.widthMode === 'mirror-fixed' && pinchRef.current) ? (() => {
+if ((wheel.mode === 'pinch')) {
+        if ((options.widthMode === 'mirror-fixed' && pinchRef.current)) {
           const ratio =
             pinchRef.current.startSpan > 0
               ? spanPx / pinchRef.current.startSpan
               : 1;
           applyScale(computeNextPinchScale(ratio));
-        })() : undefined);
+        }
         wheel.lastSpanPx = spanPx;
         event.preventDefault();
         event.stopPropagation();
         publishWheelDebug(wheel);
         return;
-      })() : (() => {
+      } else {
 const decision = decideTwoFingerWheel(
         {
           active: wheel.active,
@@ -455,7 +455,7 @@ event.preventDefault();
 event.stopPropagation();
 publishWheelDebug(wheel);
 })();
-})();
+}
 })();
 },
     [applyScale, computeNextPinchScale, options.onWheelStep, options.widthMode, publishWheelDebug],
@@ -470,23 +470,23 @@ return (event.touches.length === 2) ? (() => {
         publishWheelDebug(wheel);
         return;
       })() : (() => {
-((!wheel.active) ? (() => {
+if ((!wheel.active)) {
         wheel.debug.lastReason = 'end-inactive';
         pinchRef.current = null;
-        ((scaleRef.current < 1) ? (() => {
+        if ((scaleRef.current < 1)) {
           offsetRef.current = 0;
           setHorizontalOffsetPx(0);
-        })() : undefined);
+        }
         publishWheelDebug(wheel);
-      })() : (() => {
+      } else {
         wheel.debug.lastReason = 'ended';
         pinchRef.current = null;
-        ((scaleRef.current < 1) ? (() => {
+        if ((scaleRef.current < 1)) {
           offsetRef.current = 0;
           setHorizontalOffsetPx(0);
-        })() : undefined);
+        }
         publishWheelDebug(wheel);
-      })());
+      }
 wheelRef.current = createInitialWheelState({
         ...wheel.debug,
         endCalls: wheel.debug.endCalls,
@@ -526,9 +526,9 @@ panRef.current = {
         lastY: touches[0].clientY,
         startOffsetPx,
       };
-((active && (startOffsetPx > 0 || startX > drawerEdgeSwipeStartPx)) ? (() => {
+if ((active && (startOffsetPx > 0 || startX > drawerEdgeSwipeStartPx))) {
         event.stopPropagation();
-      })() : undefined);
+      }
 })();
 },
     [
@@ -551,14 +551,14 @@ return (touches.length === 2) ? (() => {
         return;
       })() : (() => {
 const pan = panRef.current;
-return (!pan.active) ? (() => {
+if ((!pan.active)) {
         return;
-      })() : (() => {
+      } else {
 const deltaX = touches[0].clientX - pan.startX;
 const deltaY = touches[0].clientY - pan.startY;
-for (let __policyOnce5 = (!pan.axis) ? 1 : 0; __policyOnce5-- > 0;) {
-        for (let __policyOnce14 = (Math.abs(deltaX) < 8 &&
-          Math.abs(deltaY) < 8) ? 1 : 0; __policyOnce14-- > 0;) {
+if ((!pan.axis)) {
+        if ((Math.abs(deltaX) < 8 &&
+          Math.abs(deltaY) < 8)) {
           return;
         }
         pan.axis = Math.abs(deltaX) > Math.abs(deltaY) ? 'horizontal' : 'vertical';
@@ -567,29 +567,29 @@ return (pan.axis !== 'horizontal') ? (() => {
         options.onVerticalScrollIntent?.();
         const deltaY = touches[0].clientY - pan.lastY;
         pan.lastY = touches[0].clientY;
-        ((deltaY !== 0) ? (() => {
+        if ((deltaY !== 0)) {
           const host = options.hostRef?.current;
-          ((host) ? (() => {
+          if ((host)) {
             host.scrollTop -= deltaY;
-          })() : undefined);
-        })() : undefined);
+          }
+        }
         event.preventDefault();
         event.stopPropagation();
         return;
       })() : (() => {
 const nextOffset = Math.max(0, pan.startOffsetPx - deltaX);
-((nextOffset !== offsetRef.current) ? (() => {
+if ((nextOffset !== offsetRef.current)) {
         offsetRef.current = nextOffset;
         setHorizontalOffsetPx(nextOffset);
-      })() : undefined);
-((pan.startOffsetPx > 0 ||
+      }
+if ((pan.startOffsetPx > 0 ||
         pan.startX > drawerEdgeSwipeStartPx ||
-        nextOffset !== pan.startOffsetPx) ? (() => {
+        nextOffset !== pan.startOffsetPx)) {
         event.preventDefault();
         event.stopPropagation();
-      })() : undefined);
+      }
 })();
-})();
+}
 })();
 },
     [
@@ -605,12 +605,12 @@ const nextOffset = Math.max(0, pan.startOffsetPx - deltaX);
     (event: TouchEvent<HTMLDivElement>) => {
       endTwoFingerWheel(event);
       const consumedHorizontal = panRef.current.axis === 'horizontal';
-      ((consumedHorizontal &&
+      if ((consumedHorizontal &&
         options.widthMode === 'mirror-fixed' &&
-        options.sessionId) ? (() => {
+        options.sessionId)) {
         writeStoredHorizontalOffset(options.sessionId, offsetRef.current);
         event.stopPropagation();
-      })() : undefined);
+      }
       pinchRef.current = null;
       panRef.current.active = false;
     },

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef, useState, type CSSProperties, type RefObject, type SyntheticEvent } from 'react';
 import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
@@ -83,16 +83,14 @@ const hasFrozenScene = Boolean(frozenFrameAvailable);
 const recovering = streamStatus !== 'streaming' || !canvasHasFrame || !streamStarted || !receiverAttached;
 const [graceElapsed, setGraceElapsed] = useState(false);
 useEffect(() => {
-  return (!recovering)
-    ? (() => {
+  if ((!recovering)) {
         setGraceElapsed(false);
         return undefined;
-      })()
-    : (() => {
+      } else {
         setGraceElapsed(false);
         const timer = window.setTimeout(() => setGraceElapsed(true), REMOTE_WINDOW_RECONNECT_COPY_DELAY_MS);
         return () => window.clearTimeout(timer);
-      })();
+      }
 }, [recovering, target.streamTargetId]);
 const reconnectCopy = decideRemoteWindowReconnectCopy({
   recovering,
@@ -292,7 +290,7 @@ return ((streamStarted && receiverAttached) || frozenFrameAvailable || reconnect
           onLoadedMetadata={() => onVideoLifecycle('loadedmetadata')}
           onLoadedData={() => onVideoLifecycle('loadeddata')}
           onCanPlay={() => onVideoLifecycle('canplay')}
-          onPause={() => { ((videoElementRef.current && !videoElementRef.current.ended) ? (() => { void videoElementRef.current.play().catch(() => undefined); })() : undefined); }}
+          onPause={() => { if ((videoElementRef.current && !videoElementRef.current.ended)) { void videoElementRef.current.play().catch(() => undefined); } }}
           style={{
             ...styles.videoElement,
             ...focusedVideoStyle,

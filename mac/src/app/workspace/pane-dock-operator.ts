@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { evalNetworkWasm, type EditableHost, type Host, type SplitTreeNode } from '@zterm/shared';
 import { resolveMacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
 import {
@@ -84,11 +84,11 @@ function detachTabFromSourcePane(
   allowCloseEmptyPane: boolean,
 ): MacWorkbenchState {
 const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
-return (!sourcePane) ? (() => { return state; })() : (() => {
+if ((!sourcePane)) { return state; } else {
 const remaining = sourcePane.tabs.filter((t) => t.id !== sourceTabId);
-return (remaining.length === 0 && allowCloseEmptyPane && state.workspace.panes.length > 1) ? (() => {
+if ((remaining.length === 0 && allowCloseEmptyPane && state.workspace.panes.length > 1)) {
     return closeWorkspacePane(state, sourcePaneId);
-  })() : (() => {
+  } else {
 const fallbackTab = remaining[0] ?? createEmptyTab();
 return {
     ...state,
@@ -101,8 +101,8 @@ return {
       ),
     },
   };
-})();
-})();
+}
+}
 }
 
 function appendStandaloneAppTab(
@@ -145,7 +145,7 @@ function activateExistingMatchingAppTab(
   const { appTabs } = ensureAppTabs(state);
   for (const appTab of appTabs) {
     const existing = appTab.workspace.panes.flatMap((p) => p.tabs).find(predicate);
-    for (let __policyOnce1 = (existing) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((existing)) {
       return activateTab(activateAppTab(state, appTab.id), existing!.id);
     }
   }
@@ -162,28 +162,28 @@ export function applyPaneDockDrop(
 const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
 const tab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
 return (!sourcePane || !tab) ? (() => { return state; })() : (sourcePaneId === targetPaneId && zone === 'center') ? (() => { return state; })() : (sourcePaneId === targetPaneId && sourcePane.tabs.length <= 1) ? (() => { return state; })() : (zone === 'center') ? (() => {
-return (tab.kind === 'empty') ? (() => {
-return (state.workspace.panes.length > 1 && sourcePane.tabs.length === 1) ? (() => {
+if ((tab.kind === 'empty')) {
+if ((state.workspace.panes.length > 1 && sourcePane.tabs.length === 1)) {
         const closed = closeWorkspacePane(state, sourcePaneId);
         return {
           ...closed,
           workspace: { ...closed.workspace, activePaneId: targetPaneId },
         };
-      })() : (() => {
+      } else {
 return state;
-})();
-})() : (() => {
+}
+} else {
 const moved = moveTabToPane(state, sourcePaneId, sourceTabId, targetPaneId);
 const updatedSource = moved.workspace.panes.find((p) => p.id === sourcePaneId);
-return (updatedSource
+if ((updatedSource
       && updatedSource.tabs.length === 1
       && updatedSource.tabs[0]?.kind === 'empty'
-      && moved.workspace.panes.length > 1) ? (() => {
+      && moved.workspace.panes.length > 1)) {
       return closeWorkspacePane(moved, sourcePaneId);
-    })() : (() => {
+    } else {
 return moved;
-})();
-})();
+}
+}
 })() : (() => {
 const next = detachTabFromSourcePane(state, sourcePaneId, sourceTabId, sourcePaneId !== targetPaneId);
 return splitPaneInDirection(next, targetPaneId, zone, tab, { allowExceedMaxPanes: true });
@@ -226,9 +226,9 @@ export function previewPaneDockLayout(
   zone: PaneDropZone,
 ): PaneLayoutRect[] | null {
 const next = applyPaneDockDrop(state, sourcePaneId, sourceTabId, targetPaneId, zone);
-return (next === state) ? (() => { return null; })() : (() => {
+if ((next === state)) { return null; } else {
 return computePaneLayoutRects(next, sourceTabId);
-})();
+}
 }
 
 export function promoteTabToAppTab(
@@ -238,10 +238,10 @@ export function promoteTabToAppTab(
 ): MacWorkbenchState {
 const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
 const tab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
-return (!sourcePane || !tab || tab.kind === 'empty') ? (() => { return state; })() : (() => {
+if ((!sourcePane || !tab || tab.kind === 'empty')) { return state; } else {
 const cleaned = detachTabFromSourcePane(state, sourcePaneId, sourceTabId, true);
 return appendStandaloneAppTab(cleaned, tab, tab.title || 'Panel', 'pane-promoted', 'app-tab');
-})();
+}
 }
 
 export function openRemoteStreamAsAppTab(
@@ -256,7 +256,7 @@ const tt = resolveTabTarget(t, hosts);
 return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
 })();
 });
-return (existingState) ? (() => { return existingState; })() : (() => {
+if ((existingState)) { return existingState; } else {
 const streamTab = createRemoteStreamTab(target, persistedHostId, { sourceKind: 'fullscreen' });
 return appendStandaloneAppTab(
     state,
@@ -265,7 +265,7 @@ return appendStandaloneAppTab(
     'pane-stream',
     'app-tab-stream',
   );
-})();
+}
 }
 
 /**
@@ -291,7 +291,7 @@ const tt = resolveTabTarget(t, hosts);
 return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
 })();
 });
-return (existingState) ? (() => { return existingState; })() : (() => {
+if ((existingState)) { return existingState; } else {
 const hostLabel = target.name || target.bridgeHost;
 const sourceKind = options.mode === 'desktop' ? 'fullscreen' : 'standalone';
 const tabTitle = options.mode === 'desktop'
@@ -311,5 +311,5 @@ const streamTab: MacWorkbenchTab = {
     ...(options.targetId ? { remoteStreamTargetId: options.targetId } : {}),
   };
 return appendStandaloneAppTab(state, streamTab, tabTitle, 'pane-stream', 'app-tab-stream');
-})();
+}
 }

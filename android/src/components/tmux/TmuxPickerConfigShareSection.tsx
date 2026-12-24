@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { buildConnectionConfigShareLink } from '@zterm/shared';
@@ -90,14 +90,14 @@ setShareCopyStatus('');
 
   useEffect(() => {
 return (shareableHosts.length === 0) ? (() => {
-      ((selectedShareHostId) ? (() => {
+      if ((selectedShareHostId)) {
         setSelectedShareHostId('');
-      })() : undefined);
+      }
       return;
     })() : (() => {
-((!selectedShareHostId || !shareableHosts.some((host) => host.id === selectedShareHostId)) ? (() => {
+if ((!selectedShareHostId || !shareableHosts.some((host) => host.id === selectedShareHostId))) {
       setSelectedShareHostId(shareableHosts[0]!.id);
-    })() : undefined);
+    }
 })();
 }, [selectedShareHostId, shareableHostIds, shareableHosts]);
 
@@ -105,11 +105,11 @@ return (shareableHosts.length === 0) ? (() => {
 let cancelled = false;
 setShareQrSvg('');
 setShareCopyStatus('');
-return (!selectedShareLink) ? (() => {
+if ((!selectedShareLink)) {
       return () => {
         cancelled = true;
       };
-    })() : (() => {
+    } else {
 QRCode.toString(selectedShareLink, {
       type: 'svg',
       margin: 1,
@@ -121,26 +121,26 @@ QRCode.toString(selectedShareLink, {
       },
     })
       .then((svg) => {
-        ((!cancelled) ? (() => {
+        if ((!cancelled)) {
           setShareQrSvg(svg);
-        })() : undefined);
+        }
       })
       .catch((error) => {
-        ((!cancelled) ? (() => {
+        if ((!cancelled)) {
           setShareCopyStatus(`二维码生成失败：${error instanceof Error ? error.message : String(error)}`);
-        })() : undefined);
+        }
       });
 return () => {
       cancelled = true;
     };
-})();
+}
 }, [selectedShareLink]);
 
   const handleImportConnectionLink = (input: string) => {
-return (!onImportConnectionLink) ? (() => {
+if ((!onImportConnectionLink)) {
       setConnectionImportStatus('当前版本未启用连接导入入口。');
       return;
-    })() : (() => {
+    } else {
 const result = onImportConnectionLink(input);
 return (!result.ok) ? (() => {
       setConnectionImportStatus(`导入失败：${result.error}`);
@@ -149,7 +149,7 @@ return (!result.ok) ? (() => {
 setConnectionImportInput('');
 setConnectionImportStatus(`已导入：${result.name}`);
 })();
-})();
+}
 };
 
   const handleCopyShareLink = async () => {
@@ -180,9 +180,9 @@ try {
     } catch (error) {
       setConnectionImportStatus(`扫码失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
-      ((qrScanInputRef.current) ? (() => {
+      if ((qrScanInputRef.current)) {
         qrScanInputRef.current.value = '';
-      })() : undefined);
+      }
     }
 })();
 };

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
@@ -58,7 +58,7 @@ return (
       catalogSyncError={catalogSyncError}
       onSelectTarget={(target) => {
         onDismiss();
-        ((siblings?.some((item) => item.streamTargetId === target.streamTargetId)) ? (() => { onSwitchFocus(target); })() : (() => { onSelectTarget(target); })());
+        if ((siblings?.some((item) => item.streamTargetId === target.streamTargetId))) { onSwitchFocus(target); } else { onSelectTarget(target); }
       }}
       onDismiss={onDismiss}
       onChangeHostOrTarget={onChangeHostOrTarget}
@@ -84,10 +84,10 @@ export function RemoteWindowAppSwitch({
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
   const clearLongPress = useCallback(() => {
-    ((longPressTimerRef.current !== null) ? (() => {
+    if ((longPressTimerRef.current !== null)) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
   useEffect(() => clearLongPress, [clearLongPress]);
 
@@ -101,7 +101,7 @@ export function RemoteWindowAppSwitch({
 
   const appGroups = sortRemoteWindowAppGroupsByFavorite(buildRemoteWindowAppTargetGroups(targets), favorites);
   const activeGroup = appGroups.findIndex((group) => group.targets.some((target) => target.streamTargetId === activeTargetId));
-  ((activeGroup > 0) ? (() => { appGroups.unshift(...appGroups.splice(activeGroup, 1)); })() : undefined);
+  if ((activeGroup > 0)) { appGroups.unshift(...appGroups.splice(activeGroup, 1)); }
   const itermTargets = targets.filter((target) => target.videoTarget.kind === 'iterm2-pane');
   const renderTarget = (target: RemoteWindowStreamTargetManifest, favoriteKey?: string) => {
     const active = target.streamTargetId === activeTargetId;
@@ -138,7 +138,7 @@ return (longPressTriggeredRef.current) ? (() => {
             longPressTriggeredRef.current = false;
             return;
           })() : (() => {
-((active) ? (() => { onDismiss(); })() : (() => { onSelectTarget(target); })());
+if ((active)) { onDismiss(); } else { onSelectTarget(target); }
 })();
 }}
         style={active ? styles.appSwitchTargetRowActive : styles.appSwitchTargetRow}

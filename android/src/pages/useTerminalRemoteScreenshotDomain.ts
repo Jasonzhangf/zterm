@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import {
@@ -120,9 +120,9 @@ try {
         },
       );
 
-      for (let __policyOnce1 = (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
+      if ((!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        )) ? 1 : 0; __policyOnce1-- > 0;) {
+        ))) {
         return;
       }
       setRemoteScreenshotPreview((current) =>
@@ -140,9 +140,9 @@ try {
         ),
       );
     } catch (error) {
-      for (let __policyOnce2 = (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
+      if ((!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(
           requestEpoch,
-        )) ? 1 : 0; __policyOnce2-- > 0;) {
+        ))) {
         return;
       }
       setRemoteScreenshotPreview((current) =>

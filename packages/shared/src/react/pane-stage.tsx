@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * 跨平台 PaneStage 容器。
  *
@@ -242,9 +242,9 @@ const previousUserSelect = document.body.style.userSelect;
 const previousCursor = document.body.style.cursor;
 document.body.style.userSelect = 'none';
 document.body.style.cursor = 'col-resize';
-((typeof event.currentTarget.setPointerCapture === 'function') ? (() => {
+if ((typeof event.currentTarget.setPointerCapture === 'function')) {
           event.currentTarget.setPointerCapture(event.pointerId);
-        })() : undefined);
+        }
 const move = (e: PointerEvent) => {
 return (!stageWidth) ? (() => {
             return;
@@ -314,9 +314,9 @@ return (splitTree || quadLayout) ? (() => {
     );
   })() : (!splitVisible) ? (() => {
 const first = slots[0];
-return (!first) ? (() => {
+if ((!first)) {
       return null;
-    })() : (() => {
+    } else {
 return (
       <main
         data-testid="pane-stage-single"
@@ -354,7 +354,7 @@ return (
         ) : null}
       </main>
     );
-})();
+}
 })() : (() => {
 const visibleSplitIds = new Set(slots.filter((slot) => !slot.detachedToFloating).map((slot) => slot.id));
 return (

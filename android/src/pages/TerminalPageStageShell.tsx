@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { PaneStage, type PanePlatform, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
 import { TerminalView } from "../components/TerminalView";
@@ -32,9 +32,9 @@ function ScaledTuiPreviewShell({
   );
 
   useLayoutEffect(() => {
-return (!scaled) ? (() => { return; })() : (() => {
+if ((!scaled)) { return; } else {
 const node = outerRef.current;
-return (!node) ? (() => { return; })() : (() => {
+if ((!node)) { return; } else {
 const measure = () => {
 const rect = node.getBoundingClientRect();
 return (rect.width <= 0 || rect.height <= 0) ? (() => { return; })() : (() => {
@@ -46,24 +46,24 @@ setThumbSize((prev) =>
 })();
 };
 measure();
-return (typeof ResizeObserver === "undefined") ? (() => { return; })() : (() => {
+if ((typeof ResizeObserver === "undefined")) { return; } else {
 const observer = new ResizeObserver(measure);
 observer.observe(node);
 return () => observer.disconnect();
-})();
-})();
-})();
+}
+}
+}
 }, [scaled]);
 
   useEffect(() => {
-return (!scaled || !sessionBufferStore) ? (() => { return; })() : (() => {
+if ((!scaled || !sessionBufferStore)) { return; } else {
 const syncCols = () => {
       const nextCols = sessionBufferStore.getSnapshot(sessionId)?.buffer.cols || 80;
       setBufferCols((prev) => (prev === nextCols ? prev : nextCols));
     };
 syncCols();
 return sessionBufferStore.subscribe(sessionId, syncCols);
-})();
+}
 }, [scaled, sessionBufferStore, sessionId]);
 
   const effectiveCols = Math.max(40, bufferCols || 80);
@@ -242,7 +242,7 @@ const TerminalStageShell = ReactMemo(
     const [splitMenuPaneId, setSplitMenuPaneId] = useState<string | null>(null);
     useEffect(() => { setSplitMenuPaneId(null); }, [activePaneId, zoomedPaneId]);
     useEffect(() => {
-return (!splitMenuPaneId) ? (() => { return; })() : (() => {
+if ((!splitMenuPaneId)) { return; } else {
 const dismiss = (event: KeyboardEvent) => {
 return (event.key !== 'Escape') ? (() => { return; })() : (() => {
 event.preventDefault();
@@ -252,7 +252,7 @@ setSplitMenuPaneId(null);
 };
 document.addEventListener('keydown', dismiss, true);
 return () => document.removeEventListener('keydown', dismiss, true);
-})();
+}
 }, [splitMenuPaneId]);
     const paneProfile = useMemo(
       () => resolveTerminalLayoutProfile({

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { MutableRefObject, PointerEventHandler, RefObject, TouchEventHandler } from 'react';
 import { AmbientButton } from '../ambient';
 import { styles } from './remote-window-overlay-styles';
@@ -54,9 +54,9 @@ export function RemoteWindowFloatingEntryButtons({
   onOpenBrowserEntry,
   onExplicitClose,
 }: RemoteWindowFloatingEntryButtonsProps) {
-return (embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen')) ? (() => {
+if ((embedded || (phase !== 'closed' && phase !== 'targetEnumerating' && phase !== 'pickerOpen'))) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <>
       <AmbientButton
@@ -130,7 +130,7 @@ onExplicitClose();
       ) : null}
     </>
   );
-})();
+}
 }
 
 export interface RemoteWindowConnectingOverlayProps {

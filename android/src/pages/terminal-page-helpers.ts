@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * TerminalPage 纯 helper 子模块（client.app_shell）。
  * 从 TerminalPage.tsx 拆出：drawer 状态归一、ui key 派生、session 分组投影；不含组件状态与 JSX。
@@ -22,9 +22,9 @@ export interface TerminalTabChromeItem {
 }
 
 export function terminalPageHeaderSessionUiKey(session: Session | null | undefined) {
-return (!session) ? (() => {
+if ((!session)) {
     return '';
-  })() : (() => {
+  } else {
 return [
     session.id,
     session.bridgeHost,
@@ -40,7 +40,7 @@ return [
     session.selectedIcePair?.remote?.address || '',
     String(session.selectedIcePair?.remote?.port || ''),
   ].join('::');
-})();
+}
 }
 
 export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
@@ -48,15 +48,15 @@ export function terminalPageHeaderSessionsUiKey(sessions: Session[]) {
 }
 
 export function terminalPageActiveRuntimeStatusKey(session: Session | null | undefined) {
-return (!session) ? (() => {
+if ((!session)) {
     return '';
-  })() : (() => {
+  } else {
 return [
     session.id,
     session.state,
     session.lastError || '',
   ].join('::');
-})();
+}
 }
 
 export function terminalPageRelayDevicesUiKey(relayDevices: readonly TraversalRelayDeviceSnapshot[] | undefined) {
@@ -93,11 +93,11 @@ export function resolveSessionInputEpoch(
   inputResetEpochBySession: Record<string, number> | undefined,
   sessionId: string | null | undefined,
 ) {
-return (!sessionId) ? (() => {
+if ((!sessionId)) {
     return -1;
-  })() : (() => {
+  } else {
 return inputResetEpochBySession?.[sessionId] || 0;
-})();
+}
 }
 
 export function toTerminalTabChromeItem(session: Session): TerminalTabChromeItem {
@@ -146,13 +146,13 @@ export function resolveTerminalSessionGroupActiveSessionProjection(options: {
   sessions: Session[];
   activeSessionId: string | null;
 }): { slots: TerminalSessionGroupSlotIds; focusSlot: TerminalSessionGroupSlotName } | null {
-return (!options.activeSessionId) ? (() => {
+if ((!options.activeSessionId)) {
     return null;
-  })() : (() => {
+  } else {
 const sessionIds = new Set(options.sessions.map((session) => session.id));
-return (!sessionIds.has(options.activeSessionId)) ? (() => {
+if ((!sessionIds.has(options.activeSessionId))) {
     return null;
-  })() : (() => {
+  } else {
 const normalizedSlots = resolveTerminalSessionGroupSlotIds({
     slots: options.slots,
     sessions: options.sessions,
@@ -174,6 +174,6 @@ return {
     focusSlot: 'center',
   };
 })();
-})();
-})();
+}
+}
 }

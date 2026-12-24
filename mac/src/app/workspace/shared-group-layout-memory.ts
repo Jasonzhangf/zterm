@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   createStorageSchemaTable,
   extractCanonicalAppName,
@@ -28,13 +28,13 @@ const MIN_RATIO = 0.15;
 const MAX_RATIO = 0.85;
 
 function clampRatio(value: number): number {
-return (!Number.isFinite(value)) ? (() => { return 0.5; })() : (() => {
+if ((!Number.isFinite(value))) { return 0.5; } else {
 return Math.max(MIN_RATIO, Math.min(MAX_RATIO, value));
-})();
+}
 }
 
 function parseLayoutNode(raw: unknown, depth = 0): MacSharedGroupLayoutNode | null {
-return (depth > 16 || !raw || typeof raw !== 'object') ? (() => { return null; })() : (() => {
+if ((depth > 16 || !raw || typeof raw !== 'object')) { return null; } else {
 const node = raw as Record<string, unknown>;
 return (node.type === 'leaf' && typeof node.appKey === 'string' && node.appKey.trim()) ? (() => {
     const appName = typeof node.appName === 'string' && node.appName.trim() ? node.appName.trim().toLowerCase() : undefined;
@@ -46,7 +46,7 @@ return (node.type === 'leaf' && typeof node.appKey === 'string' && node.appKey.t
   })() : (node.type === 'split' && (node.direction === 'row' || node.direction === 'column')) ? (() => {
 const first = parseLayoutNode(node.first, depth + 1);
 const second = parseLayoutNode(node.second, depth + 1);
-return (!first || !second) ? (() => { return null; })() : (() => {
+if ((!first || !second)) { return null; } else {
 return {
       type: 'split',
       direction: node.direction,
@@ -54,11 +54,11 @@ return {
       first,
       second,
     };
-})();
+}
 })() : (() => {
 return null;
 })();
-})();
+}
 }
 
 const SHARED_GROUP_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
@@ -67,9 +67,9 @@ const SHARED_GROUP_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_SHARED_GROUP_LAYOUTS_STORAGE_KEY,
     fallback: {} as Record<string, MacSharedGroupLayoutRecord>,
     parse: (raw): Record<string, MacSharedGroupLayoutRecord> => {
-return (!raw) ? (() => { return {}; })() : (() => {
+if ((!raw)) { return {}; } else {
 const parsed = JSON.parse(raw) as unknown;
-return (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) ? (() => { return {}; })() : (() => {
+if ((!parsed || typeof parsed !== 'object' || Array.isArray(parsed))) { return {}; } else {
 const out: Record<string, MacSharedGroupLayoutRecord> = {};
 __policyT1: for (const [hostKey, value] of Object.entries(parsed as Record<string, unknown>)) {
         for (let __policyOnce1 = (!value || typeof value !== 'object') ? 1 : 0; __policyOnce1-- > 0;) { continue __policyT1; }
@@ -83,8 +83,8 @@ __policyT1: for (const [hostKey, value] of Object.entries(parsed as Record<strin
         };
       }
 return out;
-})();
-})();
+}
+}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -124,11 +124,11 @@ export function resolveSharedGroupAppKeys(input: {
 }): string[] {
   const keys: string[] = [];
   const bundle = input.appBundleId?.trim().toLowerCase();
-  ((bundle) ? (() => { keys.push(`bundle:${bundle}`); })() : undefined);
+  if ((bundle)) { keys.push(`bundle:${bundle}`); }
   const canonical = extractCanonicalAppName(input.appName || input.title || '', input.appBundleId).trim().toLowerCase();
-  ((canonical) ? (() => { keys.push(`app:${canonical}`); })() : undefined);
+  if ((canonical)) { keys.push(`app:${canonical}`); }
   const tid = input.targetId?.trim();
-  ((tid) ? (() => { keys.push(`target:${tid}`); })() : undefined);
+  if ((tid)) { keys.push(`target:${tid}`); }
   return keys;
 }
 
@@ -149,7 +149,7 @@ function projectSplitTreeToGroup(
   node: SplitTreeNode<MacWorkbenchTab>,
   paneAppInfoMap: ReadonlyMap<string, { appKey: string; appName?: string }>,
 ): MacSharedGroupLayoutNode | null {
-return (node.type === 'leaf') ? (() => {
+if ((node.type === 'leaf')) {
     const info = paneAppInfoMap.get(node.pane.id);
     return info
       ? {
@@ -158,10 +158,10 @@ return (node.type === 'leaf') ? (() => {
           ...(info.appName ? { appName: info.appName } : {}),
         }
       : null;
-  })() : (() => {
+  } else {
 const first = projectSplitTreeToGroup(node.first, paneAppInfoMap);
 const second = projectSplitTreeToGroup(node.second, paneAppInfoMap);
-return (first && second) ? (() => {
+if ((first && second)) {
     return {
       type: 'split',
       direction: node.direction,
@@ -169,10 +169,10 @@ return (first && second) ? (() => {
       first,
       second,
     };
-  })() : (() => {
+  } else {
 return first ?? second;
-})();
-})();
+}
+}
 }
 
 export function extractSharedGroupLayoutRecord(
@@ -181,7 +181,7 @@ export function extractSharedGroupLayoutRecord(
   hostKey: string,
   nowMs = Date.now(),
 ): MacSharedGroupLayoutRecord | null {
-return (!state.paneTreeRoot || !hostKey.trim()) ? (() => { return null; })() : (() => {
+if ((!state.paneTreeRoot || !hostKey.trim())) { return null; } else {
 const paneAppInfoMap = new Map<string, { appKey: string; appName?: string }>();
 __policyT2: for (const pane of state.workspace.panes) {
     const groupTab = pane.tabs.find(
@@ -202,31 +202,31 @@ __policyT2: for (const pane of state.workspace.panes) {
       title: rawTitle,
     });
     const canonicalName = extractCanonicalAppName(rawName || rawTitle || '', rawBundle).trim().toLowerCase() || undefined;
-    ((appKey) ? (() => {
+    if ((appKey)) {
       paneAppInfoMap.set(pane.id, { appKey, ...(canonicalName ? { appName: canonicalName } : {}) });
-    })() : undefined);
+    }
   }
-return (paneAppInfoMap.size < 2) ? (() => { return null; })() : (() => {
+if ((paneAppInfoMap.size < 2)) { return null; } else {
 const tree = projectSplitTreeToGroup(state.paneTreeRoot, paneAppInfoMap);
-return (!tree || countLayoutLeaves(tree) < 2) ? (() => { return null; })() : (() => {
+if ((!tree || countLayoutLeaves(tree) < 2)) { return null; } else {
 return {
     hostKey: hostKey.trim(),
     updatedAt: nowMs,
     tree,
   };
-})();
-})();
-})();
+}
+}
+}
 }
 
 export function loadMacSharedGroupLayout(
   hostKey: string,
   storage?: Storage | null,
 ): MacSharedGroupLayoutRecord | null {
-return (!hostKey.trim()) ? (() => { return null; })() : (() => {
+if ((!hostKey.trim())) { return null; } else {
 const all = SHARED_GROUP_LAYOUT_STORAGE_TABLE.layouts.read(storage);
 return all[hostKey.trim()] ?? null;
-})();
+}
 }
 
 export function saveMacSharedGroupLayout(
@@ -251,36 +251,36 @@ export function buildTreeFromSavedSharedGroupLayout(
   candidates: readonly SharedGroupLeafCandidate[],
   createSplitId: () => string,
 ): SplitTreeNode<MacWorkbenchTab> | null {
-return (!record || candidates.length < 2) ? (() => { return null; })() : (() => {
+if ((!record || candidates.length < 2)) { return null; } else {
 const usedIndices = new Set<number>();
 const takeCandidateForLeaf = (leaf: { appKey: string; appName?: string }): SplitTreeNode<MacWorkbenchTab> | null => {
 const exactIndex = candidates.findIndex(
       (candidate, idx) => !usedIndices.has(idx) && candidate.keys.includes(leaf.appKey),
     );
-return (exactIndex >= 0) ? (() => {
+if ((exactIndex >= 0)) {
       usedIndices.add(exactIndex);
       return candidates[exactIndex]!.leaf;
-    })() : (() => {
-for (let __policyOnce1 = (leaf.appName) ? 1 : 0; __policyOnce1-- > 0;) {
+    } else {
+if ((leaf.appName)) {
       const appKeyFallback = `app:${leaf.appName!.toLowerCase()}`;
       const fallbackIndex = candidates.findIndex(
         (candidate, idx) => !usedIndices.has(idx) && candidate.keys.includes(appKeyFallback),
       );
-      for (let __policyOnce8 = (fallbackIndex >= 0) ? 1 : 0; __policyOnce8-- > 0;) {
+      if ((fallbackIndex >= 0)) {
         usedIndices.add(fallbackIndex);
         return candidates[fallbackIndex]!.leaf;
       }
     }
 return null;
-})();
+}
 };
 const materialize = (node: MacSharedGroupLayoutNode): SplitTreeNode<MacWorkbenchTab> | null => {
-return (node.type === 'leaf') ? (() => {
+if ((node.type === 'leaf')) {
       return takeCandidateForLeaf(node);
-    })() : (() => {
+    } else {
 const first = materialize(node.first);
 const second = materialize(node.second);
-return (first && second) ? (() => {
+if ((first && second)) {
       return {
         id: createSplitId(),
         type: 'split',
@@ -289,10 +289,10 @@ return (first && second) ? (() => {
         first,
         second,
       };
-    })() : (() => {
+    } else {
 return first ?? second;
-})();
-})();
+}
+}
 };
 let rebuilt = materialize(record.tree);
 return (!rebuilt) ? (() => { return null; })() : (usedIndices.size < 2 && candidates.length >= 2) ? (() => { return null; })() : (() => {
@@ -310,5 +310,5 @@ __policyT3: for (let i = 0; i < candidates.length; i += 1) {
   }
 return rebuilt;
 })();
-})();
+}
 }

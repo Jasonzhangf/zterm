@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
@@ -74,19 +74,19 @@ const DELIVERY_DISPATCH_TABLE: Readonly<
   Record<TransferHubDeliveryAction, (ctx: DeliveryDispatchContext) => boolean>
 > = Object.freeze({
   'paste-text-to-active-app': (ctx) => {
-return (ctx.payload.kind !== 'text' || !ctx.onDeliverText) ? (() => { return false; })() : (() => {
+if ((ctx.payload.kind !== 'text' || !ctx.onDeliverText)) { return false; } else {
 return ctx.onDeliverText(ctx.payload.text) !== false;
-})();
+}
 },
   'paste-image-to-active-app': (ctx) => {
-return (ctx.payload.kind !== 'image' || !ctx.onDeliverImage) ? (() => { return false; })() : (() => {
+if ((ctx.payload.kind !== 'image' || !ctx.onDeliverImage)) { return false; } else {
 return ctx.onDeliverImage(ctx.payload.imagePngBase64) !== false;
-})();
+}
 },
   'download-and-paste-path': (ctx) => {
-return (ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile) ? (() => { return false; })() : (() => {
+if ((ctx.payload.kind !== 'file' || !ctx.fileItem || !ctx.onDeliverFile)) { return false; } else {
 return ctx.onDeliverFile(ctx.fileItem) !== false;
-})();
+}
 },
 });
 
@@ -116,14 +116,14 @@ function mergeClipboardByKind(
     const existingTs = Number.isFinite(liveExisting.updatedAtMs) ? liveExisting.updatedAtMs : 0;
     const incomingTs = Number.isFinite(item.updatedAtMs) ? item.updatedAtMs : 0;
     const preferIncoming = incomingTs > existingTs || (incomingTs === existingTs && Boolean(item.shared) && !liveExisting.shared);
-    ((preferIncoming) ? (() => {
+    if ((preferIncoming)) {
       bySig.set(sig, {
         ...item,
         shared: Boolean(item.shared || liveExisting.shared),
       });
-    })() : (() => { ((item.shared && !liveExisting.shared) ? (() => {
+    } else { if ((item.shared && !liveExisting.shared)) {
       bySig.set(sig, { ...liveExisting, shared: true });
-    })() : undefined); })());
+    } }
   }
   return Array.from(bySig.values()).sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
 }
@@ -151,9 +151,9 @@ export function UnifiedTransferHubDrawer({
 }: UnifiedTransferHubDrawerProps) {
 const [activeTab, setActiveTab] = useState<TransferHubItemKind>(requestedTab?.tab ?? 'text');
 useEffect(() => {
-    ((requestedTab?.tab) ? (() => {
+    if ((requestedTab?.tab)) {
       setActiveTab(requestedTab.tab);
-    })() : undefined);
+    }
   }, [requestedTab?.seq, requestedTab?.tab]);
 const [localClipItems, setLocalClipItems] = useState<ClipboardHistoryItem[]>([]);
 const [sharedClipItems, setSharedClipItems] = useState<ClipboardHistoryItem[]>([]);
@@ -182,7 +182,7 @@ const clipboardHubApi = typeof window !== 'undefined' ? window.ztermMac?.clipboa
 const storageDevices = useMemo(() => {
     const byId = new Map<string, FileHubStorageDeviceOption>();
     for (const host of hosts) {
-      ((host.isStorageDevice && host.storageProfile) ? (() => {
+      if ((host.isStorageDevice && host.storageProfile)) {
         const deviceId = host.relayDeviceId ?? host.id;
         byId.set(deviceId, {
           deviceId,
@@ -194,7 +194,7 @@ const storageDevices = useMemo(() => {
           ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
           source: 'daemon-registered',
         });
-      })() : undefined);
+      }
     }
     for (const dev of hubConfig.registeredStorageDevices) {
       byId.set(dev.deviceId, dev);
@@ -246,11 +246,11 @@ try {
         fileHubApi?.configGet ? fileHubApi.configGet().catch(() => null) : Promise.resolve(null),
       ]);
 
-      ((clipRes?.ok) ? (() => {
+      if ((clipRes?.ok)) {
         setLocalClipItems((clipRes.localItems ?? []) as ClipboardHistoryItem[]);
         setSharedClipItems((clipRes.sharedItems ?? []) as ClipboardHistoryItem[]);
         setClipboardSyncedToStorage(Boolean((clipRes as { syncedToStorage?: boolean }).syncedToStorage));
-      })() : undefined);
+      }
 
       const parsedConfig = configRes?.ok && configRes.config
         ? parseAccountFileHubConfig(configRes.config)
@@ -272,16 +272,16 @@ try {
         activeStorage: activeStorageRef.current,
       });
 
-      ((fileRefreshRes.ok) ? (() => {
+      if ((fileRefreshRes.ok)) {
         setFileItems(fileRefreshRes.items);
-      })() : (() => {
-        ((fileRefreshRes.error) ? (() => {
+      } else {
+        if ((fileRefreshRes.error)) {
           setErrorText(fileRefreshRes.error ?? null);
-        })() : undefined);
-      })());
+        }
+      }
 
       const effectiveConfig = fileRefreshRes.relayConfig ?? parsedConfig;
-      ((storageRes?.ok || configRes?.ok || fileRefreshRes.relayConfig) ? (() => {
+      if ((storageRes?.ok || configRes?.ok || fileRefreshRes.relayConfig)) {
         const nextDevices = (storageRes?.ok && Array.isArray(storageRes.devices) && storageRes.devices.length > 0)
           ? storageRes.devices
           : (configRes?.ok && Array.isArray(configRes.storageDevices) && configRes.storageDevices.length > 0)
@@ -290,10 +290,10 @@ try {
         setHubConfig(effectiveConfig);
         setRemoteStorageDevices([...nextDevices]);
         const preferredId = effectiveConfig.defaultStorageDeviceId ?? nextDevices[0]?.deviceId ?? '';
-        ((preferredId) ? (() => {
+        if ((preferredId)) {
           setSelectedStorageId((prev) => prev || preferredId);
-        })() : undefined);
-      })() : undefined);
+        }
+      }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -308,12 +308,12 @@ void refreshAll();
 })();
 }, [open, refreshAll]);
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) { return; } else {
 const handleUpdated = () => {
       void refreshAll();
     };
 return transferHubUpdatedSignalChannel.subscribe(handleUpdated);
-})();
+}
 }, [open, refreshAll]);
 const uploadEntries = useCallback(
     async (entries: ReadonlyArray<{ filePath?: string; browserFile?: File }>) => {
@@ -335,7 +335,7 @@ try {
             filePath: entry.filePath,
             browserFile: entry.browserFile,
           });
-          for (let __policyOnce11 = (!res.ok) ? 1 : 0; __policyOnce11-- > 0;) {
+          if ((!res.ok)) {
             setErrorText(res.error ?? `上传失败：${res.fileName}`);
             return;
           }
@@ -378,7 +378,7 @@ try {
     activeStorage,
     item,
   });
-  for (let __policyOnce12 = (!res.ok) ? 1 : 0; __policyOnce12-- > 0;) {
+  if ((!res.ok)) {
     setErrorText(res.error ?? `下载失败：${item.fileName}`);
     return;
   }
@@ -408,7 +408,7 @@ try {
     activeStorage,
     item,
   });
-  for (let __policyOnce13 = (!res.ok) ? 1 : 0; __policyOnce13-- > 0;) {
+  if ((!res.ok)) {
     setErrorText(res.error ?? `移除失败：${item.fileName}`);
     return;
   }
@@ -427,10 +427,10 @@ return (!lastDownloadedPath || !fileHubApi?.revealPath) ? (() => { return; })() 
 })();
 };
 const handleDeliver = (payload: TransferHubDeliveryPayload, fileItem?: FileHubItem) => {
-return (!hasActiveTarget) ? (() => {
+if ((!hasActiveTarget)) {
       setErrorText('请先聚焦一个目标面板或远端应用。');
       return;
-    })() : (() => {
+    } else {
 const rule = resolveTransferHubDelivery(payload.kind);
 const dispatched = DELIVERY_DISPATCH_TABLE[rule.deliveryAction]({
       payload,
@@ -446,9 +446,9 @@ return (!dispatched) ? (() => {
 setErrorText(null);
 setStatusText(`已触发：${rule.actionLabel}${activeTargetTitle ? ` → ${activeTargetTitle}` : ''}`);
 })();
-})();
+}
 };
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) { return null; } else {
 return (
     <div
       data-testid="unified-transfer-hub-drawer"
@@ -628,9 +628,9 @@ return (
                     ? { filePath, browserFile: f }
                     : { browserFile: f };
                 });
-                ((droppedEntries.length > 0) ? (() => {
+                if ((droppedEntries.length > 0)) {
                   void uploadEntries(droppedEntries);
-                })() : undefined);
+                }
               }}
               style={{
                 border: `1px dashed ${dragOver ? '#60a5fa' : 'rgba(255,255,255,0.24)'}`,
@@ -653,9 +653,9 @@ return (
                       : { browserFile: f };
                   });
                   e.target.value = '';
-                  ((picked.length > 0) ? (() => {
+                  if ((picked.length > 0)) {
                     void uploadEntries(picked);
-                  })() : undefined);
+                  }
                 }}
               />
               <div style={{ fontSize: 11, opacity: 0.85, marginBottom: 6 }}>拖入文件上传到中转站（共享存储）</div>
@@ -874,5 +874,5 @@ return (
       </aside>
     </div>
   );
-})();
+}
 }

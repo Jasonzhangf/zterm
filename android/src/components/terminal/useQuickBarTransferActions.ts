@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useRef, useState, type ChangeEvent, type MutableRefObject, type RefObject } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
@@ -55,9 +55,9 @@ return (readableFiles.length === 0) ? (() => {
         return;
       })() : (async () => {
 const uploadFiles = readableFiles.slice(0, 9);
-((readableFiles.length > 9) ? (() => {
+if ((readableFiles.length > 9)) {
         showToast("一次最多发送 9 张图片");
-      })() : undefined);
+      }
 setImageUploadBatch({
         total: uploadFiles.length,
         completed: 0,
@@ -71,7 +71,7 @@ try {
             completed: index,
             activeFileName: file.name,
           });
-          for (const __policyCond2 of [(sendOptions?.clipboardOnly)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+          for (const __policyCond2 of [(sendOptions?.clipboardOnly)]) { if (__policyCond2) {
             await onImagePaste?.(targetSessionId, file, { clipboardOnly: true });
           } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
             await onImagePaste?.(targetSessionId, file);
@@ -131,23 +131,23 @@ try {
 
   const startImagePicker = useCallback((clipboardOnly: boolean) => {
 const input = imageInputRef.current;
-return (!input) ? (() => {
+if ((!input)) {
       return;
-    })() : (() => {
+    } else {
 clipboardImageModeRef.current = clipboardOnly;
 return (Capacitor.isNativePlatform() && isPickedImageUriReadSupported()) ? (() => {
-      ((keyboardVisible) ? (() => {
+      if ((keyboardVisible)) {
         void Keyboard.hide().catch(() => {});
-      })() : undefined);
+      }
       void (async () => {
         try {
           const selection = await pickPickedImage();
-          for (let __policyOnce4 = (!selection) ? 1 : 0; __policyOnce4-- > 0;) {
+          if ((!selection)) {
             return;
           }
           const liveSelection = selection!;
           const file = await readPickedImageFile(liveSelection);
-          for (let __policyOnce5 = (!file) ? 1 : 0; __policyOnce5-- > 0;) {
+          if ((!file)) {
             showToast("未读取到可发送的图片内容");
             return;
           }
@@ -164,19 +164,19 @@ return (Capacitor.isNativePlatform() && isPickedImageUriReadSupported()) ? (() =
     })() : (() => {
 const pickerInput = input as HTMLInputElement & { showPicker?: () => void };
 try {
-      ((typeof pickerInput.showPicker === "function") ? (() => {
+      if ((typeof pickerInput.showPicker === "function")) {
         pickerInput.showPicker();
-      })() : (() => {
+      } else {
         input.click();
-      })());
+      }
     } catch {
       input.click();
     }
-((Capacitor.isNativePlatform() && keyboardVisible) ? (() => {
+if ((Capacitor.isNativePlatform() && keyboardVisible)) {
       void Keyboard.hide().catch(() => {});
-    })() : undefined);
+    }
 })();
-})();
+}
 }, [imageInputRef, keyboardVisible, sendImageFiles, showToast]);
 
   const handleImagePickerButtonClick = useCallback(() => {
@@ -189,9 +189,9 @@ const clipboardOnly = clipboardImageModeRef.current;
 clipboardImageModeRef.current = false;
 const selectedFiles = Array.from(event.target.files || []);
 event.currentTarget.value = "";
-return (selectedFiles.length === 0) ? (() => {
+if ((selectedFiles.length === 0)) {
         return;
-      })() : (() => {
+      } else {
 const imageFiles = selectedFiles.filter((file) =>
         (file.type || "").startsWith("image/"),
       );
@@ -201,7 +201,7 @@ return (imageFiles.length === 0) ? (() => {
       })() : (() => {
 void sendImageFiles(imageFiles, clipboardOnly ? { clipboardOnly: true } : undefined);
 })();
-})();
+}
 },
     [sendImageFiles, showToast],
   );
@@ -214,17 +214,17 @@ return (!input) ? (() => {
     })() : (() => {
 const pickerInput = input as HTMLInputElement & { showPicker?: () => void };
 try {
-      ((typeof pickerInput.showPicker === "function") ? (() => {
+      if ((typeof pickerInput.showPicker === "function")) {
         pickerInput.showPicker();
-      })() : (() => {
+      } else {
         input.click();
-      })());
+      }
     } catch {
       input.click();
     }
-((Capacitor.isNativePlatform() && keyboardVisible) ? (() => {
+if ((Capacitor.isNativePlatform() && keyboardVisible)) {
       void Keyboard.hide().catch(() => {});
-    })() : undefined);
+    }
 })();
 }, [fileInputRef, keyboardVisible, pendingFileAttachModeRef]);
 

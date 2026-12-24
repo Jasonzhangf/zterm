@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, type MutableRefObject, type RefObject } from 'react';
 import { createTerminalDomInputController } from '@zterm/shared';
 import { normalizeTerminalCommittedText } from '../../lib/terminal-input-normalization';
@@ -49,17 +49,17 @@ input.style.left = domInputOffscreen ? '-9999px' : '50%';
 input.style.bottom = domInputOffscreen ? 'auto' : '12px';
 input.style.top = domInputOffscreen ? '0' : 'auto';
 input.style.transform = domInputOffscreen ? 'none' : 'translateX(-50%)';
-((!allowDomFocus) ? (() => {
+if ((!allowDomFocus)) {
       input.blur();
-    })() : undefined);
+    }
 })();
 }, [allowDomFocus, domInputOffscreen, inputRef]);
 
   useEffect(() => {
 const input = inputRef.current;
-return (!input || !allowDomFocus) ? (() => {
+if ((!input || !allowDomFocus)) {
       return;
-    })() : (() => {
+    } else {
 const domInputController = createTerminalDomInputController({
       input,
       sessionIdRef,
@@ -98,7 +98,7 @@ return () => {
       input.removeEventListener('change', domInputController.handleChange);
       input.removeEventListener('keydown', domInputController.handleKeyDown);
     };
-})();
+}
 }, [allowDomFocus, cursorKeysAppRef, focusTerminalRef, inputRef, onInputRef, sessionIdRef]);
 
   useEffect(() => {

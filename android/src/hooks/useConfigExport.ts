@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useState, useCallback } from 'react';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { getBrowserStorage } from '../lib/browser-storage';
@@ -27,9 +27,9 @@ async function ensureConfigExportDirectory() {
       recursive: true,
     });
   } catch (error) {
-    ((!(error instanceof Error) || error.message !== 'Directory exists') ? (() => {
+    if ((!(error instanceof Error) || error.message !== 'Directory exists')) {
       throw error;
-    })() : undefined);
+    }
   }
 }
 
@@ -46,7 +46,7 @@ export function useConfigExport() {
     setExporting(true);
     setLastError(null);
     try {
-      for (let __policyOnce1 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((isDagpipeNativeCapable())) {
         const exportGate = await runDagpipePhase6ConfigExport({
           execution_id: 'config-export',
           attempt_id: '1',
@@ -54,14 +54,14 @@ export function useConfigExport() {
             'arc.config_export_request': { configId: CONFIG_EXPORT_PATH },
           },
         });
-        ((!exportGate.ok) ? (() => {
+        if ((!exportGate.ok)) {
           throw new Error(`DAGpipe config export gate rejected: ${exportGate.error}`);
-        })() : undefined);
+        }
       }
       const storage = getBrowserStorage();
-      ((!storage) ? (() => {
+      if ((!storage)) {
         throw new Error('Storage not available');
-      })() : undefined);
+      }
       const payload = buildConfigExportPayload({
         storage,
         exportedAt: Date.now(),
@@ -89,7 +89,7 @@ export function useConfigExport() {
     setImporting(true);
     setLastError(null);
     try {
-      for (let __policyOnce2 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((isDagpipeNativeCapable())) {
         const importGate = await runDagpipePhase6ConfigImport({
           execution_id: 'config-import',
           attempt_id: '1',
@@ -97,14 +97,14 @@ export function useConfigExport() {
             'arc.config_import_request': { configId: CONFIG_EXPORT_PATH },
           },
         });
-        ((!importGate.ok) ? (() => {
+        if ((!importGate.ok)) {
           throw new Error(`DAGpipe config import gate rejected: ${importGate.error}`);
-        })() : undefined);
+        }
       }
       const storage = getBrowserStorage();
-      ((!storage) ? (() => {
+      if ((!storage)) {
         throw new Error('Storage not available');
-      })() : undefined);
+      }
       const result = await Filesystem.readFile({
         path: CONFIG_EXPORT_PATH,
         directory: CONFIG_EXPORT_DIRECTORY,
@@ -113,9 +113,9 @@ export function useConfigExport() {
       const json = typeof result.data === 'string' ? result.data : '';
       const payload: unknown = JSON.parse(json);
       const validated = validateConfigExportPayload(payload);
-      ((!validated) ? (() => {
+      if ((!validated)) {
         throw new Error('Invalid config file format');
-      })() : undefined);
+      }
       applyConfigImportPayload(storage, validated);
       return { ok: true, path: CONFIG_EXPORT_PATH } satisfies ConfigTransferResult;
     } catch (error) {

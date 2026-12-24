@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { RemoteStreamHistoryEntry } from '@zterm/shared';
 import { AmbientButton, AmbientInput, MinimalIcon } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
@@ -113,10 +113,10 @@ export function ConnectionsSavedServersSection({
 }: ConnectionsSavedServersSectionProps) {
   const activeLiveStreams = savedConnections.flatMap((host) => {
 const health = hostHealthByKey[host.id];
-return (!health?.activeStreams?.length) ? (() => { return []; })() : (() => {
+if ((!health?.activeStreams?.length)) { return []; } else {
 const label = resolvePreferredServerName(host, [...relayDevices]);
 return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
-})();
+}
 });
   const hasStreamPanel = activeLiveStreams.length > 0 || streamHistory.length > 0;
 

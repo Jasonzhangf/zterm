@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AmbientButton } from '../ambient';
 
@@ -35,7 +35,7 @@ export function TerminalCornerActions({
   const triggerRefs = useRef<Partial<Record<Corner, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
-return (!openCorner) ? (() => { return; })() : (() => {
+if ((!openCorner)) { return; } else {
 const dismiss = (event: KeyboardEvent) => {
 return (event.key !== 'Escape') ? (() => { return; })() : (() => {
 event.preventDefault();
@@ -46,11 +46,11 @@ triggerRefs.current[openCorner]?.focus();
 };
 document.addEventListener('keydown', dismiss, true);
 return () => document.removeEventListener('keydown', dismiss, true);
-})();
+}
 }, [openCorner]);
 
   useEffect(() => {
-return (!openCorner) ? (() => { return; })() : (() => {
+if ((!openCorner)) { return; } else {
 const dismissOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
 return (target?.closest('[data-terminal-corner-control="true"]')) ? (() => { return; })() : (() => {
@@ -59,7 +59,7 @@ setOpenCorner(null);
 };
 document.addEventListener('pointerdown', dismissOutside, true);
 return () => document.removeEventListener('pointerdown', dismissOutside, true);
-})();
+}
 }, [openCorner]);
 
   const actions: Record<Corner, MenuAction[]> = {

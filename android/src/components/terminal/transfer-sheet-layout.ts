@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 export type TransferSheetAvoidSide = "left" | "right" | null;
 
 export const transferSheetOverlayStyle = {
@@ -36,9 +36,9 @@ const baseStyle = mode === "browser"
       maxHeight: "88vh",
     }
     : transferSheetContainerStyle;
-return (!avoidSide) ? (() => {
+if ((!avoidSide)) {
     return baseStyle;
-  })() : (() => {
+  } else {
 return {
     ...baseStyle,
     width: "min(50vw, 560px)",
@@ -48,15 +48,15 @@ return {
     borderTopLeftRadius: "20px",
     borderTopRightRadius: "20px",
   };
-})();
+}
 }
 
 export function buildTransferSheetOverlayStyle(
   avoidSide: TransferSheetAvoidSide,
 ) {
-return (!avoidSide) ? (() => {
+if ((!avoidSide)) {
     return transferSheetOverlayStyle;
-  })() : (() => {
+  } else {
 return {
     ...transferSheetOverlayStyle,
     alignItems: "center",
@@ -64,5 +64,5 @@ return {
     padding: "12px",
     background: "var(--zterm-sheet-overlay)",
   };
-})();
+}
 }

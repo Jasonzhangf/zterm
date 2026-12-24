@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   encoderBudgetConflictSignalChannel,
   formatSupportedGroupMembers,
@@ -43,16 +43,16 @@ const [dismissedFailedStreamId, setDismissedFailedStreamId] = useState<string | 
 useEffect(() => {
     const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
 return (!detail || (!Array.isArray(detail.activeStreams) && !Array.isArray(detail.activeGroups))) ? (() => { return; })() : (() => {
-((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId)) ? (() => {
+if ((detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId))) {
         setConflict(detail as EncoderBudgetConflictDetail);
-      })() : undefined);
+      }
 })();
 });
     return () => {
       unsubscribe();
     };
   }, [failedStreamId, pendingStreamId]);
-return (!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId) ? (() => { return null; })() : (() => {
+if ((!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId)) { return null; } else {
 const activeGroups = orderSupportedGroupsForPrompt(conflict.activeGroups ?? []);
 const activeStreams = conflict.activeStreams ?? [];
 const heading = activeGroups.length > 0
@@ -113,11 +113,11 @@ return (
                   onClick={() => {
                     const retryStreamId = conflict.failedStreamId;
                     setDismissedFailedStreamId(retryStreamId);
-                    ((onAcceptSupportedGroup) ? (() => {
+                    if ((onAcceptSupportedGroup)) {
                       onAcceptSupportedGroup(retryStreamId, group);
-                    })() : (() => {
+                    } else {
                       onRetryAfterEvict(retryStreamId, '', group.suggested ? undefined : group.groupId);
-                    })());
+                    }
                   }}
                   style={{
                     width: '100%',
@@ -213,5 +213,5 @@ return (
       </div>
     </div>
   );
-})();
+}
 }

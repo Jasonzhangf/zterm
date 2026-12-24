@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import { useSession } from '../contexts/SessionContext';
 import { useZtermVerificationIntent } from '../hooks/useZtermVerificationIntent';
@@ -51,17 +51,17 @@ export function useTerminalFileAndResourceDomain({
     return subscribeTerminalUiIntent((intent) => {
 return (intent.kind === 'open-attachment-drawer') ? (() => {
         setAttachmentDrawerOpen(true);
-        ((intent.previewAttachmentId) ? (() => {
+        if ((intent.previewAttachmentId)) {
           setRequestedAttachmentPreview({
             attachmentId: intent.previewAttachmentId,
             nonce: Date.now(),
           });
-        })() : undefined);
+        }
         return;
       })() : (() => {
-((intent.kind === 'open-file-transfer') ? (() => {
+if ((intent.kind === 'open-file-transfer')) {
         handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
-      })() : undefined);
+      }
 })();
 });
   }, [handleQuickBarOpenFileTransfer]);
@@ -103,11 +103,11 @@ return onImagePaste?.(sessionId, file);
     file: File,
     options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
   ) => {
-return (options?.pasteTarget) ? (() => {
+if ((options?.pasteTarget)) {
       return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
-    })() : (() => {
+    } else {
 const context = remoteWindowInputContextRef.current;
-return (context) ? (() => {
+if ((context)) {
       return onFileAttach?.(sessionId, file, {
         pasteTarget: {
           kind: 'remote-window',
@@ -115,10 +115,10 @@ return (context) ? (() => {
           targetId: context.targetId ?? '',
         },
       });
-    })() : (() => {
+    } else {
 return onFileAttach?.(sessionId, file);
-})();
-})();
+}
+}
 }, [onFileAttach, remoteWindowInputContextRef]);
 
   const handleVerificationIntent = useCallback((target: { remotePath: string }) => {

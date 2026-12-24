@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   FILE_HUB_SHARE_DIR_NAME,
@@ -93,7 +93,7 @@ function InlineRenameEditor({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          ((e.key === 'Enter' && value.trim()) ? (() => { onCommit(); })() : undefined);
+          if ((e.key === 'Enter' && value.trim())) { onCommit(); }
         }}
         style={RENAME_INPUT_STYLE}
       />
@@ -211,7 +211,7 @@ const applyHubSnapshot = useCallback(
     (parsedConfig: AccountFileHubConfig, remoteDevices: readonly FileHubStorageDeviceOption[]) => {
       const byId = new Map<string, FileHubStorageDeviceOption>();
       for (const host of hosts) {
-        ((host.isStorageDevice && host.storageProfile) ? (() => {
+        if ((host.isStorageDevice && host.storageProfile)) {
           const deviceId = host.relayDeviceId ?? host.id;
           byId.set(deviceId, {
             deviceId,
@@ -223,7 +223,7 @@ const applyHubSnapshot = useCallback(
             ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
             source: 'daemon-registered',
           });
-        })() : undefined);
+        }
       }
       for (const dev of parsedConfig.registeredStorageDevices) byId.set(dev.deviceId, dev);
       for (const dev of remoteDevices) byId.set(dev.deviceId, dev);
@@ -235,24 +235,24 @@ const applyHubSnapshot = useCallback(
         ?? '';
       setHubSelectedDeviceId((prev) => (prev && list.some((d) => d.deviceId === prev) ? prev : preferred));
       const chosen = list.find((d) => d.deviceId === preferred) ?? list[0];
-      ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath) ? (() => {
+      if ((parsedConfig.defaultStorageRoot || chosen?.defaultRootPath)) {
         setHubRootDraft(parsedConfig.defaultStorageRoot || chosen?.defaultRootPath || FILE_HUB_T2S_PHYSICAL_ROOT);
-      })() : undefined);
-      ((parsedConfig.shareDirName || chosen?.shareDirName) ? (() => {
+      }
+      if ((parsedConfig.shareDirName || chosen?.shareDirName)) {
         setHubShareDirDraft(parsedConfig.shareDirName || chosen?.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-      })() : undefined);
-      ((parsedConfig.localMountRoot !== undefined) ? (() => {
+      }
+      if ((parsedConfig.localMountRoot !== undefined)) {
         setHubMountDraft(parsedConfig.localMountRoot);
-      })() : (() => { ((chosen?.localMountPath) ? (() => {
+      } else { if ((chosen?.localMountPath)) {
         setHubMountDraft(chosen.localMountPath);
-      })() : undefined); })());
+      } }
     },
     [hosts],
   );
 useEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) { return; } else {
 const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
-return (!hubApi) ? (() => { return; })() : (() => {
+if ((!hubApi)) { return; } else {
 let cancelled = false;
 void Promise.all([
       hubApi.storageList ? hubApi.storageList().catch(() => null) : Promise.resolve(null),
@@ -278,10 +278,10 @@ applyHubSnapshot(parsedConfig, devices);
 return () => {
       cancelled = true;
     };
-})();
-})();
+}
+}
 }, [open, applyHubSnapshot]);
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) { return null; } else {
 const syncView = MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS.run(MAC_SETTINGS_PROFILE_SYNC_VIEW_TABLE, {
     relayUsername,
     cloudLayoutCount: cloudLayouts.length,
@@ -406,7 +406,7 @@ return (
               value={profileNameDraft}
               onChange={(e) => setProfileNameDraft(e.target.value)}
               onKeyDown={(e) => {
-                ((e.key === 'Enter') ? (() => { handleSave(); })() : undefined);
+                if ((e.key === 'Enter')) { handleSave(); }
               }}
               style={{
                 flex: 1,
@@ -858,14 +858,14 @@ try {
                   shareDirName,
                   localMountRoot: hubMountDraft.trim() || undefined,
                 });
-                for (let __policyOnce7 = (!res.ok) ? 1 : 0; __policyOnce7-- > 0;) {
+                if ((!res.ok)) {
                   setHubErrorMsg(res.error ?? '保存默认存储配置失败');
                   return;
                 }
-                ((res.config) ? (() => {
+                if ((res.config)) {
                   const parsed = parseAccountFileHubConfig(res.config);
                   applyHubSnapshot(parsed, parsed.registeredStorageDevices);
-                })() : undefined);
+                }
                 setHubStatusMsg(
                   `已保存默认共享路径：${resolveFileHubShareDir(rootPath, shareDirName)}${res.syncedToRelay === false ? '（仅本地）' : '（已同步账号）'}`,
                 );
@@ -902,15 +902,15 @@ try {
                   label: chosenHost?.name,
                   setDefault: true,
                 });
-                for (let __policyOnce9 = (!res.ok) ? 1 : 0; __policyOnce9-- > 0;) {
+                if ((!res.ok)) {
                   setHubErrorMsg(res.error ?? '标注存储设备失败');
                   return;
                 }
-                ((res.config) ? (() => {
+                if ((res.config)) {
                   const parsed = parseAccountFileHubConfig(res.config);
                   applyHubSnapshot(parsed, parsed.registeredStorageDevices);
                   setHubSelectedDeviceId(parsed.defaultStorageDeviceId ?? device);
-                })() : undefined);
+                }
                 setHubRegisterOpen(false);
                 setHubStatusMsg(
                   `已标注存储设备并设为默认：${chosenHost?.name || device} (${resolveFileHubShareDir(rootPath, hubShareDirDraft.trim() || FILE_HUB_SHARE_DIR_NAME)})`,
@@ -935,9 +935,9 @@ try {
                       data-testid="mac-settings-file-hub-register-toggle"
                       onClick={() => {
                         setHubRegisterOpen((v) => !v);
-                        ((!hubRegisterHostId && registerableHosts[0]) ? (() => {
+                        if ((!hubRegisterHostId && registerableHosts[0])) {
                           setHubRegisterHostId(registerableHosts[0].id);
-                        })() : undefined);
+                        }
                       }}
                       style={{ minHeight: 24, fontSize: 11, padding: '0 8px' }}
                     >
@@ -983,11 +983,11 @@ try {
                         const nextId = e.target.value;
                         setHubSelectedDeviceId(nextId);
                         const matched = hubStorageDevices.find((d) => d.deviceId === nextId);
-                        ((matched) ? (() => {
+                        if ((matched)) {
                           setHubRootDraft(matched.defaultRootPath);
                           setHubShareDirDraft(matched.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-                          ((matched.localMountPath !== undefined) ? (() => { setHubMountDraft(matched.localMountPath); })() : undefined);
-                        })() : undefined);
+                          if ((matched.localMountPath !== undefined)) { setHubMountDraft(matched.localMountPath); }
+                        }
                       }}
                       style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.25)', background: 'transparent', color: 'inherit' }}
                     >
@@ -1109,5 +1109,5 @@ try {
       </div>
     </div>
   );
-})();
+}
 }

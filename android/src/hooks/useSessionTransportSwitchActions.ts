@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback } from 'react';
 import type { MutableRefObject } from 'react';
 import type { BridgeSettings } from '../lib/bridge-settings';
@@ -108,9 +108,9 @@ const matchedServer = servers.find((server) => (
 const bridgeHost = liveSession.bridgeHost?.trim() || matchedServer?.targetHost?.trim() || '';
 const bridgePort = liveSession.bridgePort || matchedServer?.targetPort || 0;
 const relayHostId = liveSession.daemonHostId?.trim() || matchedServer?.relayHostId?.trim() || '';
-return (!bridgeHost && !relayHostId) ? (() => {
+if ((!bridgeHost && !relayHostId)) {
       return null;
-    })() : (() => {
+    } else {
 return {
       isOpenTab: false,
       liveSession,
@@ -130,7 +130,7 @@ return {
         autoCommand: undefined,
       },
     };
-})();
+}
 })();
 }, [bridgeSettingsRef, openTabStateRef, sessionsRef]);
 
@@ -150,10 +150,10 @@ return {
       customName: tab.customName,
       ...(isOpenTab ? {} : { activate: false }),
     });
-    ((isOpenTab) ? (() => {
+    if ((isOpenTab)) {
       switchSession(sessionId);
       ensureTerminalPageVisible();
-    })() : undefined);
+    }
   }, [closeSession, createSession, ensureTerminalPageVisible, switchSession]);
 
   const handleForceRelaySession = useCallback((sessionId: string) => {

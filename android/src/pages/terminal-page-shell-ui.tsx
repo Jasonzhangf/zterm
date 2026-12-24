@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { memo as ReactMemo, type ComponentProps, type ReactNode } from "react";
 import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from "../lib/mobile-ui";
 import type { Session } from "../lib/types";
@@ -87,9 +87,9 @@ const networkBanner = !connectionIssueVisible
             actionLabel: onOpenSettings ? "网络诊断" : null,
           }
       : null;
-return (!networkBanner) ? (() => {
+if ((!networkBanner)) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <div
       data-testid="terminal-network-banner"
@@ -135,9 +135,9 @@ return (
           type="button"
           data-testid={isAuthFailure ? "terminal-network-banner-login" : "terminal-network-banner-diagnostics"}
           onClick={() => {
-            ((!isAuthFailure) ? (() => {
+            if ((!isAuthFailure)) {
               SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write("system");
-            })() : undefined);
+            }
             onOpenSettings();
           }}
           style={{
@@ -159,7 +159,7 @@ return (
       ) : null}
     </div>
   );
-})();
+}
 });
 
 const TerminalReconnectDialog = ReactMemo(function TerminalReconnectDialog({

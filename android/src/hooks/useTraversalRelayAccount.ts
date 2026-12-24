@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useState } from 'react';
 import type { TraversalRelayClientSettings } from '../lib/bridge-settings';
 import { isDagpipeNativeCapable, runDagpipePhase2Relay } from '../lib/dagpipe-native-client';
@@ -85,7 +85,7 @@ export function useTraversalRelayAccount(initialRelaySettings?: TraversalRelayCl
     setRelayStatus(mode === 'register' ? '注册中…' : mode === 'login' ? '登录中…' : '刷新中…');
     try {
       const storedAccount = readTraversalRelayAccountState();
-      for (let __policyOnce1 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((isDagpipeNativeCapable())) {
         const relayGate = await runDagpipePhase2Relay({
           execution_id: `relay-${mode}`,
           attempt_id: '1',
@@ -109,14 +109,14 @@ export function useTraversalRelayAccount(initialRelaySettings?: TraversalRelayCl
             },
           },
         });
-        ((!relayGate.ok) ? (() => {
+        if ((!relayGate.ok)) {
           throw new Error(`DAGpipe relay gate rejected: ${relayGate.error}`);
-        })() : undefined);
+        }
       }
-      for (let __policyOnce2 = (mode === 'register') ? 1 : 0; __policyOnce2-- > 0;) {
-        ((!draft.username.trim() || !draft.password.trim()) ? (() => {
+      if ((mode === 'register')) {
+        if ((!draft.username.trim() || !draft.password.trim())) {
           throw new Error('先填写用户名和密码');
-        })() : undefined);
+        }
         await traversalRelayRegister({
           relayBaseUrl: baseUrl,
           username: draft.username,
@@ -137,9 +137,9 @@ export function useTraversalRelayAccount(initialRelaySettings?: TraversalRelayCl
           });
 
       const nextRelaySettings = mode === 'refresh' ? relayResult!.relaySettings : nextAccount.relaySettings;
-      ((!nextRelaySettings) ? (() => {
+      if ((!nextRelaySettings)) {
         throw new Error('relay 控制面返回不完整，缺少 ws/control 信息');
-      })() : undefined);
+      }
 
       writeTraversalRelayAccountState(nextAccount);
       setAccount(nextAccount);

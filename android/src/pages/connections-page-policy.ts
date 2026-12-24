@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { decideWorkspaceExact, decideWorkspaceRange } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   isDesktopDisplayTarget,

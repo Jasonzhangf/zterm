@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { memo, useCallback, useRef, type ReactNode } from 'react';
 import { TERMINAL_DRAWER_EDGE_SWIPE_START_PX } from '@zterm/shared';
 import {
@@ -33,20 +33,20 @@ export const TerminalTabSwipeSurface = memo(function TerminalTabSwipeSurface({
 
   const swipeEnabled = active && enabled && Boolean(onSwipeTab);
   const isEdgeSwipeStart = (clientX: number) => {
-return (typeof window === 'undefined') ? (() => {
+if ((typeof window === 'undefined')) {
       return clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX;
-    })() : (() => {
+    } else {
 const viewportWidth = window.visualViewport?.width || window.innerWidth || 0;
-return (clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX) ? (() => {
+if ((clientX <= TERMINAL_DRAWER_EDGE_SWIPE_START_PX)) {
       return true;
-    })() : (() => {
+    } else {
 return (
       allowedStartEdge === 'both' &&
       viewportWidth > 0 &&
       clientX >= viewportWidth - TERMINAL_DRAWER_EDGE_SWIPE_START_PX
     );
-})();
-})();
+}
+}
 };
 
   return (
@@ -54,10 +54,10 @@ return (
       data-testid={`terminal-swipe-surface-${sessionId}`}
       data-swipe-enabled={swipeEnabled ? 'true' : 'false'}
       onTouchStart={(event) => {
-return (!swipeEnabled || event.touches.length !== 1) ? (() => {
+if ((!swipeEnabled || event.touches.length !== 1)) {
           resetGesture();
           return;
-        })() : (() => {
+        } else {
 const touch = event.touches[0];
 return (!isEdgeSwipeStart(touch.clientX)) ? (() => {
           resetGesture();
@@ -65,7 +65,7 @@ return (!isEdgeSwipeStart(touch.clientX)) ? (() => {
         })() : (() => {
 gestureRef.current = beginTerminalTabSwipeGesture(touch.clientX, touch.clientY);
 })();
-})();
+}
 }}
       onTouchMove={(event) => {
 return (!swipeEnabled || event.touches.length !== 1) ? (() => {
@@ -76,9 +76,9 @@ gestureRef.current = updateTerminalTabSwipeGesture(
           event.touches[0].clientX,
           event.touches[0].clientY,
         );
-((gestureRef.current.axis === 'horizontal') ? (() => {
+if ((gestureRef.current.axis === 'horizontal')) {
           event.preventDefault();
-        })() : undefined);
+        }
 })();
 }}
       onTouchEnd={() => {

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { decideWorkspaceStateFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
 
@@ -109,7 +109,7 @@ export function triggerAutoMobileBrowserUa(options: {
     && target
     && isRemoteWindowCdpBrowserTarget(target),
   );
-  canTrigger && lastStreamIdRef.current !== streamId ? (() => {
+  if (canTrigger && lastStreamIdRef.current !== streamId) {
     lastStreamIdRef.current = streamId!;
     setBrowserUserAgent('mobile');
     setBrowserUserAgentStatus('pending');
@@ -120,7 +120,7 @@ export function triggerAutoMobileBrowserUa(options: {
         setBrowserUserAgentStatus('rejected');
         setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
       });
-  })() : undefined;
+  }
 }
 
 export function formatInputRoute(target: RemoteWindowStreamTargetManifest) {

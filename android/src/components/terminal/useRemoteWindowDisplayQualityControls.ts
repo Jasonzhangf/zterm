@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   readAutoRemoteAudioEnabled,
@@ -108,12 +108,12 @@ setQualitySettings(readRemoteWindowVideoQualitySettings(target as RemoteWindowSt
   // Apply persists the desired truth and updates the single committed state in
   // one action. Drafts and Cancel never reach this entry point.
   const commitQualitySettings = useCallback((settings: RemoteWindowVideoQualitySettings) => {
-return (!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings)) ? (() => {
+if ((!writeRemoteWindowVideoQualitySettings(target as RemoteWindowStreamTargetManifest, settings))) {
       return false;
-    })() : (() => {
+    } else {
 setQualitySettings(settings);
 return true;
-})();
+}
 }, [target]);
 
   return {

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
@@ -164,10 +164,10 @@ return shareableHosts;
 return (host || shareScope !== 'single' || !selectedShareHostId) ? (() => {
       return;
     })() : (() => {
-((!shareableHosts.some((candidate) => candidate.id === selectedShareHostId)) ? (() => {
+if ((!shareableHosts.some((candidate) => candidate.id === selectedShareHostId))) {
       setSelectedShareHostId('');
       setShareScope('all');
-    })() : undefined);
+    }
 })();
 }, [host, selectedShareHostId, shareScope, shareableHosts]);
 
@@ -176,11 +176,11 @@ let cancelled = false;
 setShareQrSvg('');
 setShareState('idle');
 setShareError('');
-return (!shareLink) ? (() => {
+if ((!shareLink)) {
       return () => {
         cancelled = true;
       };
-    })() : (() => {
+    } else {
 QRCode.toString(shareLink, {
       type: 'svg',
       margin: 1,
@@ -192,20 +192,20 @@ QRCode.toString(shareLink, {
       },
     })
       .then((svg) => {
-        ((!cancelled) ? (() => {
+        if ((!cancelled)) {
           setShareQrSvg(svg);
-        })() : undefined);
+        }
       })
       .catch((error) => {
-        ((!cancelled) ? (() => {
+        if ((!cancelled)) {
           setShareState('error');
           setShareError(error instanceof Error ? error.message : String(error));
-        })() : undefined);
+        }
       });
 return () => {
       cancelled = true;
     };
-})();
+}
 }, [shareLink]);
 
   const applyDaemonSelection = (device: TraversalRelayDeviceSnapshot) => {
@@ -316,10 +316,10 @@ try {
 };
 
   const handleImportConnectionLink = () => {
-return (!onImportConnectionLink) ? (() => {
+if ((!onImportConnectionLink)) {
       setConnectionImportStatus('当前版本未启用连接导入入口。');
       return;
-    })() : (() => {
+    } else {
 const result = onImportConnectionLink(connectionImportInput);
 return (!result.ok) ? (() => {
       setConnectionImportStatus(`Import failed: ${result.error}`);
@@ -328,7 +328,7 @@ return (!result.ok) ? (() => {
 setConnectionImportInput('');
 setConnectionImportStatus(`Imported ${result.name}`);
 })();
-})();
+}
 };
 
   const handleDiscoverSessions = async () => {
@@ -372,9 +372,9 @@ try {
       ));
       setAvailableSessions(sessions);
       setSessionDiscoveryState('done');
-      ((!form.sessionName.trim() && sessions.length === 1) ? (() => {
+      if ((!form.sessionName.trim() && sessions.length === 1)) {
         setForm((current) => ({ ...current, sessionName: sessions[0] }));
-      })() : undefined);
+      }
     } catch (error) {
       setAvailableSessions([]);
       setSessionDiscoveryState('error');

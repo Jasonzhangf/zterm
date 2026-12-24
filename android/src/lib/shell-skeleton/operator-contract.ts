@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { DomainModuleId } from './module-config';
 
@@ -73,9 +73,9 @@ return this.onStart();
 }
 
   handleIntent(windowId: string, intent: TIntent): void | Promise<void> {
-return (this.disposed) ? (() => {
+if ((this.disposed)) {
       return;
-    })() : (() => {
+    } else {
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const intentType =
       intent && typeof intent === 'object' && 'type' in (intent as Record<string, unknown>)
@@ -91,16 +91,16 @@ this.eventBus?.publish(
       { source: this.operatorId },
     );
 return this.onIntent(normalizedWindowId, intent);
-})();
+}
 }
 
   getState(windowId: string): Readonly<TState> {
     const normalizedWindowId = this.normalizeWindowId(windowId);
     let current = this.windowStates.get(normalizedWindowId);
-    ((!current) ? (() => {
+    if ((!current)) {
       current = Object.freeze({ ...this.createInitialStateFn(normalizedWindowId) });
       this.windowStates.set(normalizedWindowId, current);
-    })() : undefined);
+    }
     return current;
   }
 
@@ -108,9 +108,9 @@ return this.onIntent(normalizedWindowId, intent);
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const currentState = this.getState(normalizedWindowId);
 const cached = this.projectionCache.get(normalizedWindowId);
-return (cached && cached.stateRef === currentState) ? (() => {
+if ((cached && cached.stateRef === currentState)) {
       return cached.projection;
-    })() : (() => {
+    } else {
 const projection = this.projectStateFn(normalizedWindowId, currentState);
 const frozenProjection =
       projection && typeof projection === 'object'
@@ -121,18 +121,18 @@ this.projectionCache.set(normalizedWindowId, {
       projection: frozenProjection,
     });
 return frozenProjection;
-})();
+}
 }
 
   subscribe(listener: () => void): () => void {
-return (this.disposed) ? (() => {
+if ((this.disposed)) {
       return () => {};
-    })() : (() => {
+    } else {
 this.listeners.add(listener);
 return () => {
       this.listeners.delete(listener);
     };
-})();
+}
 }
 
   dispose(reason: string): void {
@@ -155,15 +155,15 @@ try {
     windowId: string,
     updater: (prev: Readonly<TState>) => TState,
   ): Readonly<TState> {
-return (this.disposed) ? (() => {
+if ((this.disposed)) {
       return this.getState(windowId);
-    })() : (() => {
+    } else {
 const normalizedWindowId = this.normalizeWindowId(windowId);
 const prev = this.getState(normalizedWindowId);
 const candidate = updater(prev);
-return (Object.is(candidate, prev)) ? (() => {
+if ((Object.is(candidate, prev))) {
       return prev;
-    })() : (() => {
+    } else {
 const next = Object.freeze({ ...candidate });
 this.windowStates.set(normalizedWindowId, next);
 this.projectionCache.delete(normalizedWindowId);
@@ -181,8 +181,8 @@ for (const listener of Array.from(this.listeners)) {
       listener();
     }
 return next;
-})();
-})();
+}
+}
 }
 
   protected listWindowIds(): readonly string[] {
@@ -197,11 +197,11 @@ return next;
 
   private normalizeWindowId(windowId: string): string {
 const trimmed = windowId?.trim();
-return (!trimmed) ? (() => {
+if ((!trimmed)) {
       throw new Error(`[ModuleOperator:${this.operatorId}] windowId must be a non-empty string.`);
-    })() : (() => {
+    } else {
 return trimmed;
-})();
+}
 }
 }
 
@@ -229,11 +229,11 @@ this.registrationOrder.push(moduleId);
     moduleId: DomainModuleId,
   ): ModuleOperator<TState, TIntent, TProjection> {
 const operator = this.operators.get(moduleId);
-return (!operator) ? (() => {
+if ((!operator)) {
       throw new Error(`[OperatorRegistry] No operator registered for module "${moduleId}".`);
-    })() : (() => {
+    } else {
 return operator as ModuleOperator<TState, TIntent, TProjection>;
-})();
+}
 }
 
   hasOperator(moduleId: DomainModuleId): boolean {
@@ -247,7 +247,7 @@ return operator as ModuleOperator<TState, TIntent, TProjection>;
   async startAll(): Promise<void> {
     for (const moduleId of this.registrationOrder) {
       const operator = this.operators.get(moduleId);
-      for (let __policyOnce2 = (operator) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((operator)) {
         await operator!.start();
       }
     }
@@ -266,9 +266,9 @@ return operator as ModuleOperator<TState, TIntent, TProjection>;
     const reverseOrder = [...this.registrationOrder].reverse();
     for (const moduleId of reverseOrder) {
       const operator = this.operators.get(moduleId);
-      ((operator) ? (() => {
+      if ((operator)) {
         operator.dispose(reason);
-      })() : undefined);
+      }
     }
     this.operators.clear();
     this.registrationOrder.length = 0;

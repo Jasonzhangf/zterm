@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useState } from 'react';
 import { DEFAULT_BRIDGE_PORT } from '../../lib/mobile-config';
 import { useTraversalRelayAccount } from '../../hooks/useTraversalRelayAccount';
@@ -517,7 +517,7 @@ onRelaySettingsChange(result.relaySettings);
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {entries.map((entry) => {
-return (entry.kind === 'bridge-preset') ? (() => {
+if ((entry.kind === 'bridge-preset')) {
               const active = entry.active;
               return (
                 <AmbientButton
@@ -558,7 +558,7 @@ return (entry.kind === 'bridge-preset') ? (() => {
                   </span>
                 </AmbientButton>
               );
-            })() : (() => {
+            } else {
 const device = entry.device;
 return (
               <div
@@ -614,7 +614,7 @@ return (
                 </span>
               </div>
             );
-})();
+}
 })}
         </div>
       )}

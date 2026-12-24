@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MinimalIcon } from '../components/ambient';
 import {
@@ -60,13 +60,13 @@ type StreamBinding = Exclude<Extract<AndroidWorkspacePane['tabs'][number]['conte
 
 function resolveStreamBaseAppName(stream: StreamBinding): string {
 const owner = stream.ownerName?.trim();
-return (owner) ? (() => { return owner; })() : (() => {
+if ((owner)) { return owner; } else {
 const title = stream.title?.trim() ?? '';
 const firstSegment = title.split(' · ')[0]?.trim();
-return (firstSegment) ? (() => { return firstSegment; })() : (() => {
+if ((firstSegment)) { return firstSegment; } else {
 return title || stream.targetRef;
-})();
-})();
+}
+}
 }
 
 function resolvePreviewAppLabel(
@@ -77,11 +77,11 @@ const base = resolveStreamBaseAppName(stream);
 const title = stream.title?.trim() ?? '';
 const separatorIdx = title.indexOf(' · ');
 const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
-return ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) ? (() => {
+if (((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base)) {
     return `${base} · ${suffix}`;
-  })() : (() => {
+  } else {
 return base;
-})();
+}
 }
 
 type SharedRemoteWindowSlotProps = Omit<
@@ -268,9 +268,9 @@ export function useTerminalWorkspaceStageProjection({
       sessions,
     });
     onWorkspaceLayoutChange?.(plan.nextWorkspace);
-    ((plan.switchToTuiSessionId) ? (() => {
+    if ((plan.switchToTuiSessionId)) {
       onSwitchSession(plan.switchToTuiSessionId);
-    })() : undefined);
+    }
   };
 
   const menuActionBtnStyle = {
@@ -448,7 +448,7 @@ const actions = (
             )}
           </div>
         );
-return (session) ? (() => {
+if ((session)) {
           const label = session.customName || session.sessionName || session.connectionName || '终端';
           const promote = hasQuadOrTiled && !focused ? (
             <button
@@ -506,7 +506,7 @@ return (session) ? (() => {
             ) : undefined,
             actions: promote ? <>{actions}{promote}</> : actions,
           };
-        })() : (() => {
+        } else {
 const stream = binding && binding.kind !== 'tui' ? binding : null;
 const appLabel = stream ? resolvePreviewAppLabel(stream, siblingBaseCounts) : '空位';
 const streamHostKey = stream ? resolveCanonicalMachineGroupKey(stream.connectionRef, workspaceHosts) : '';
@@ -575,7 +575,7 @@ const renderActiveStreamRailPreview = stream && focused && !single
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 ref={(canvas) => {
                   const targetMap = group && previews ? previews : soloRailCanvasMap;
-                  ((canvas) ? (() => { targetMap.set(stream.targetRef, canvas); })() : (() => { targetMap.delete(stream.targetRef); })());
+                  if ((canvas)) { targetMap.set(stream.targetRef, canvas); } else { targetMap.delete(stream.targetRef); }
                 }}
               />
             )
@@ -601,8 +601,8 @@ return {
                 const paneKey = `${workspaceId}::${pane.id}`;
                 const unsubs = floatingPaneUnsubscribersRef.current;
                 const existing = unsubs.get(paneKey);
-                ((existing) ? (() => { existing(); unsubs.delete(paneKey); })() : undefined);
-                ((node) ? (() => {
+                if ((existing)) { existing(); unsubs.delete(paneKey); }
+                if ((node)) {
                   const unsub = registerFloatingLiveSurface(paneKey, {
                     getDrawable: () => {
                       const previewCanvas = preview && stream ? (previews?.get(stream.targetRef) ?? null) : null;
@@ -663,17 +663,17 @@ return {
                     getSessionContext: () => floatingPaneSessionCtxRef.current.get(paneKey) ?? null,
                   });
                   unsubs.set(paneKey, unsub);
-                })() : undefined);
+                }
               } : undefined}
               onPointerDown={(event) => {
-                (((quad && !focused) || (event.target instanceof Element && event.target.closest('button'))) ? (() => {
+                if (((quad && !focused) || (event.target instanceof Element && event.target.closest('button')))) {
                   event.stopPropagation();
-                })() : undefined);
+                }
               }}
               onPointerDownCapture={(event) => {
-                ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button'))) ? (() => {
+                if ((!quad && !focused && !(event.target instanceof Element && event.target.closest('button')))) {
                   setActivePane(pane.id);
-                })() : undefined);
+                }
               }}
             >
               {composition.error ? (
@@ -694,7 +694,7 @@ return {
                       data-preview-canvas="true"
                       ref={(canvas) => {
 return (!previews) ? (() => { return; })() : (() => {
-((canvas) ? (() => { previews.set(stream.targetRef, canvas); })() : (() => { previews.delete(stream.targetRef); })());
+if ((canvas)) { previews.set(stream.targetRef, canvas); } else { previews.delete(stream.targetRef); }
 })();
 }}
                     />
@@ -729,11 +729,11 @@ return (!previews) ? (() => { return; })() : (() => {
                     grouped
                       ? (active) =>
                           setSingleHosts((previous) => {
-return (previous.has(streamHostKey) === active) ? (() => { return previous; })() : (() => {
+if ((previous.has(streamHostKey) === active)) { return previous; } else {
 const next = new Set(previous);
-((active) ? (() => { next.add(streamHostKey); })() : (() => { next.delete(streamHostKey); })());
+if ((active)) { next.add(streamHostKey); } else { next.delete(streamHostKey); }
 return next;
-})();
+}
 })
                       : undefined
                   }
@@ -751,11 +751,11 @@ return next;
                   onAcceptSupportedGroup={
                     !workspaceCandidate && onWorkspaceLayoutChange
                       ? (acceptedGroup, catalogTargets) => {
-                          ((!acceptedGroup.suggested && acceptedGroup.groupId) ? (() => {
+                          if ((!acceptedGroup.suggested && acceptedGroup.groupId)) {
                             pendingJoinGroupByHostRef.current.set(streamHostKey, acceptedGroup.groupId);
-                          })() : (() => {
+                          } else {
                             pendingJoinGroupByHostRef.current.delete(streamHostKey);
-                          })());
+                          }
                           onWorkspaceLayoutChange(
                             replaceHostGroupInWorkspaceLayout(
                               workspace,
@@ -784,7 +784,7 @@ return next;
                   }
                   consumePendingJoinGroupId={() => {
                     const value = pendingJoinGroupByHostRef.current.get(streamHostKey);
-                    ((value) ? (() => { pendingJoinGroupByHostRef.current.delete(streamHostKey); })() : undefined);
+                    if ((value)) { pendingJoinGroupByHostRef.current.delete(streamHostKey); }
                     return value;
                   }}
                   atlasTargets={grouped ? group.members.map((item) => item.targetRef) : undefined}
@@ -823,14 +823,14 @@ const streamIsolation = canToggleSolo && onWorkspaceLayoutChange
                             onToggle: () => onWorkspaceLayoutChange(toggleSlotMergeIsolation(workspace, pane.id, isSoloStream)),
                           }
                         : undefined;
-return (!ctrl) ? (() => {
-return (!streamIsolation) ? (() => { return sharedRemoteWindowSlotProps.networkRouteControls; })() : (() => {
+if ((!ctrl)) {
+if ((!streamIsolation)) { return sharedRemoteWindowSlotProps.networkRouteControls; } else {
 return {
                           ...sharedRemoteWindowSlotProps.networkRouteControls,
                           streamIsolation,
                         };
-})();
-})() : (() => {
+}
+} else {
 return {
                         resolvedPath: ctrl.resolvedPath,
                         onUseAuto: onUseAutoSession ? () => onUseAutoSession(ctrl.id) : undefined,
@@ -838,7 +838,7 @@ return {
                         onUseWebSocket: onUseWebSocketSession ? () => onUseWebSocketSession(ctrl.id) : undefined,
                         ...(streamIsolation ? { streamIsolation } : {}),
                       };
-})();
+}
 })(),
                     workspaceFocused: focused,
                     workspacePreviewVisible: focused || !quad || pane.id === floatingPaneId || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
@@ -854,7 +854,7 @@ return {
                     workspaceAtlasSelect: grouped
                       ? (id: string) => {
                           const member = group.members.find((item) => item.targetRef === id);
-                          ((member) ? (() => { setActivePane(member.paneId); })() : undefined);
+                          if ((member)) { setActivePane(member.paneId); }
                         }
                       : undefined,
                     pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
@@ -867,16 +867,16 @@ return {
                       const rawH = (typeof target.sourcePixelHeight === 'number' && target.sourcePixelHeight > 0)
                         ? target.sourcePixelHeight
                         : target.videoTarget.windowBoundsTopLeftPx?.height ?? 0;
-                      ((rawW > 0 && rawH > 0) ? (() => {
+                      if ((rawW > 0 && rawH > 0)) {
                         const nextAspect = rawW / rawH;
                         setPaneAspects((prev) => {
 const existing = prev[stream.targetRef];
-return (existing !== undefined && Math.abs(existing - nextAspect) <= 0.03) ? (() => { return prev; })() : (() => {
+if ((existing !== undefined && Math.abs(existing - nextAspect) <= 0.03)) { return prev; } else {
 return { ...prev, [stream.targetRef]: nextAspect };
-})();
+}
 });
-                      })() : undefined);
-                      ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId)) ? (() => {
+                      }
+                      if ((workspaceId && (!grouped || stream.targetRef === target.streamTargetId))) {
                         onWorkspaceStreamPlaying?.(
                           workspaceId,
                           pane.id,
@@ -886,23 +886,21 @@ return { ...prev, [stream.targetRef]: nextAspect };
                           target.videoTarget.appBundleId,
                           target.videoTarget.ownerName,
                         );
-                      })() : undefined);
+                      }
                       onStreamPlaying?.(sessionId, target);
                     },
                     onExplicitClose: onWorkspaceExit,
                     onInputContextChange: (context) => {
                       const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
-                      ((paneKey && context)
-                        ? (() => {
+                      if ((paneKey && context)) {
                             floatingPaneSessionCtxRef.current.set(paneKey, {
                               sessionId: context.sessionId,
                               streamId: context.streamId,
                               targetId: context.targetId,
                               pasteShortcut: context.pasteShortcut,
                             });
-                          })()
-                        : undefined);
-                      ((focused) ? (() => { handleRemoteWindowInputContextChange(context); })() : undefined);
+                          }
+                      if ((focused)) { handleRemoteWindowInputContextChange(context); }
                     },
                     onStreamSessionContextChange: (context) => {
                       const paneKey = workspaceId ? `${workspaceId}::${pane.id}` : '';
@@ -911,18 +909,15 @@ return { ...prev, [stream.targetRef]: nextAspect };
                         : (!context)
                           ? (() => {
                               floatingPaneSessionCtxRef.current.delete(paneKey);
-                              ((grouped && group)
-                                ? (() => {
+                              if ((grouped && group)) {
                                     for (const member of group.members) {
                                       floatingPaneSessionCtxRef.current.delete(`${workspaceId}::${member.paneId}`);
                                     }
-                                  })()
-                                : undefined);
+                                  }
                             })()
                           : (() => {
                               floatingPaneSessionCtxRef.current.set(paneKey, context);
-                              ((grouped && group)
-                                ? (() => {
+                              if ((grouped && group)) {
                                     for (const member of group.members) {
                                       floatingPaneSessionCtxRef.current.set(`${workspaceId}::${member.paneId}`, {
                                         sessionId: context.sessionId,
@@ -931,8 +926,7 @@ return { ...prev, [stream.targetRef]: nextAspect };
                                         pasteShortcut: context.pasteShortcut,
                                       });
                                     }
-                                  })()
-                                : undefined);
+                                  }
                             })();
                     },
                     onPipSurfaceChange: focused ? reportStreamSurface : undefined,
@@ -971,7 +965,7 @@ return { ...prev, [stream.targetRef]: nextAspect };
             </div>
           ),
         };
-})();
+}
 });
 
   const onPreviewRailAdd = onAddWorkspaceContent

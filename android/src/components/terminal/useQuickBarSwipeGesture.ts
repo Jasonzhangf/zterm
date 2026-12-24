@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useRef, type RefObject, type TouchEvent } from "react";
 import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-guards";
 
@@ -54,13 +54,13 @@ export function useQuickBarSwipeGesture({
 
   const getQuickBarScrollTracks = useCallback(() => {
 const root = rootRef.current;
-return (!root) ? (() => {
+if ((!root)) {
       return [];
-    })() : (() => {
+    } else {
 return Array.from(
       root.querySelectorAll<HTMLElement>('[data-quickbar-scroll-track="true"]'),
     );
-})();
+}
 }, [rootRef]);
 
   const getQuickBarPrimaryScrollLeft = useCallback(() => {
@@ -108,16 +108,16 @@ quickBarPanRef.current = {
   const handleQuickBarRowsTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
 const pan = quickBarPanRef.current;
 const touch = event.touches[0];
-return (!pan.active || !touch || event.touches.length !== 1) ? (() => {
+if ((!pan.active || !touch || event.touches.length !== 1)) {
       return;
-    })() : (() => {
+    } else {
 pan.lastX = touch.clientX;
 pan.lastY = touch.clientY;
 const deltaX = touch.clientX - pan.startX;
 const deltaY = touch.clientY - pan.startY;
-for (let __policyOnce1 = (!pan.axis) ? 1 : 0; __policyOnce1-- > 0;) {
-      for (let __policyOnce1 = (Math.abs(deltaX) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX &&
-        Math.abs(deltaY) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX) ? 1 : 0; __policyOnce1-- > 0;) {
+if ((!pan.axis)) {
+      if ((Math.abs(deltaX) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX &&
+        Math.abs(deltaY) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX)) {
         return;
       }
       pan.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? "horizontal" : "vertical";
@@ -130,7 +130,7 @@ return (pan.axis !== "horizontal") ? (() => {
 event.preventDefault();
 setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
 })();
-})();
+}
 }, [setQuickBarScrollLeft]);
 
   const resetQuickBarRowsGesture = useCallback(() => {
@@ -141,13 +141,13 @@ setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
   const handleQuickBarRowsTouchEnd = useCallback(() => {
     const pan = quickBarPanRef.current;
     const deltaY = pan.lastY - pan.startY;
-    ((pan.active &&
+    if ((pan.active &&
       pan.axis === "vertical" &&
       collapseAvailable &&
       !collapsed &&
-      deltaY >= QUICKBAR_COLLAPSE_SWIPE_PX) ? (() => {
+      deltaY >= QUICKBAR_COLLAPSE_SWIPE_PX)) {
       onCollapsedChange?.(true);
-    })() : undefined);
+    }
     resetQuickBarRowsGesture();
   }, [
     collapseAvailable,
@@ -182,10 +182,10 @@ pan.lastX = touch.clientX;
 pan.lastY = touch.clientY;
 const deltaX = touch.clientX - pan.startX;
 const deltaY = touch.clientY - pan.startY;
-((Math.abs(deltaY) > Math.abs(deltaX) && deltaY < 0) ? (() => {
+if ((Math.abs(deltaY) > Math.abs(deltaX) && deltaY < 0)) {
       event.preventDefault();
       event.stopPropagation();
-    })() : undefined);
+    }
 })();
 }, []);
 
@@ -193,11 +193,11 @@ const deltaY = touch.clientY - pan.startY;
     const pan = collapsedRevealPanRef.current;
     const deltaX = pan.lastX - pan.startX;
     const deltaY = pan.lastY - pan.startY;
-    ((pan.active &&
+    if ((pan.active &&
       Math.abs(deltaY) > Math.abs(deltaX) &&
-      deltaY <= -QUICKBAR_COLLAPSE_SWIPE_PX) ? (() => {
+      deltaY <= -QUICKBAR_COLLAPSE_SWIPE_PX)) {
       onCollapsedChange?.(false);
-    })() : undefined);
+    }
     collapsedRevealPanRef.current.active = false;
   }, [onCollapsedChange]);
 

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import type { OpenTabRuntimeRefs } from './useOpenTabRuntime';
@@ -98,9 +98,9 @@ return (!value) ? (() => {
     })() : (() => {
 const normalized = value.replace(/\r?\n/g, '\r');
 const payload = /[\r\n]$/.test(normalized) ? normalized : `${normalized}\r`;
-((openTabStateRef.current.activeSessionId !== sessionId) ? (() => {
+if ((openTabStateRef.current.activeSessionId !== sessionId)) {
       handleSwitchSession(sessionId);
-    })() : undefined);
+    }
 handleTerminalInput(sessionId, payload);
 clearSessionDraft(sessionId);
 })();

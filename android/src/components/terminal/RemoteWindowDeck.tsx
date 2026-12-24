@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction, type SyntheticEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { WorkspaceDeckHost } from './WorkspaceControls';
@@ -25,18 +25,18 @@ export function useDeckWindows(
   const windows = useMemo(() => {
 const id = target && getRemoteWindowAppGroupId(target);
 const group = id && catalog && buildRemoteWindowAppTargetGroups(catalog).find(item => item.groupId === id);
-return (!target || !group || group.targets.length < 2) ? (() => { return []; })() : (() => {
+if ((!target || !group || group.targets.length < 2)) { return []; } else {
 const remaining = new Map(group.targets.map(item => [item.streamTargetId, item]));
-return (!remaining.has(target.streamTargetId)) ? (() => { return []; })() : (() => {
+if ((!remaining.has(target.streamTargetId))) { return []; } else {
 const ordered: Target[] = [];
 for (const old of previous.current) {
       const current = remaining.get(old.streamTargetId);
-      ((current) ? (() => { ordered.push(current); })() : undefined);
+      if ((current)) { ordered.push(current); }
       remaining.delete(old.streamTargetId);
     }
 return ordered.concat([...remaining.values()]);
-})();
-})();
+}
+}
 }, [catalog, target]);
   useLayoutEffect(() => { previous.current = windows; }, [windows]);
   useLayoutEffect(() => {
@@ -45,19 +45,19 @@ return (state.phase !== 'targetLocked' || !state.streamId || focus.focusStreamId
       return;
     })() : (focus.phase !== 'focus-committed') ? (() => { return; })() : (() => {
 const next = (workspaceAtlasTargets ?? state.targets).find(item => item.streamTargetId === focus.activeTargetId);
-return (!next) ? (() => { return; })() : (() => {
+if ((!next)) { return; } else {
 setFocusedWindowId(next.videoTarget.windowId);
 return (next.streamTargetId === state.target.streamTargetId) ? (() => { return; })() : (() => {
 setState(current => current.phase === 'targetLocked' && current.streamId === state.streamId
       ? { ...current, target: next } : current);
-((windows.length > 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) ? (() => {
+if ((windows.length > 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) {
       const index = windows.findIndex(item => item.streamTargetId === state.target.streamTargetId);
       const offset = (windows.indexOf(next) - index + windows.length) % windows.length;
       const transform = offset === 1 ? 'translateX(16px)' : offset === windows.length - 1 ? 'translateX(-16px)' : 'translateY(16px)';
       surface.current?.animate?.([{ transform, opacity: .6 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' });
-    })() : undefined);
+    }
 })();
-})();
+}
 })();
 }, [state, focus, windows, setState, surface, setFocusedWindowId, workspaceAtlasTargets]);
   return windows.length > 1 ? windows : undefined;
@@ -84,14 +84,14 @@ interface DeckProps {
 export function RemoteWindowDeck({ active, atlas, pending, siblings, select, thumbnails, bottom, concealed }: DeckProps) {
 const [open, setOpen] = useState(false);
 const host = useContext(WorkspaceDeckHost);
-return (atlas) ? (() => { return null; })() : (() => {
+if ((atlas)) { return null; } else {
 const windows = siblings ?? [active];
 const index = windows.findIndex(item => item.streamTargetId === active.streamTargetId);
 const app = formatRemoteWindowAppName(active);
 const title = active.videoTarget.title?.trim();
 const choose = (target: Target) => {
     setOpen(false);
-    ((pending !== undefined || target.streamTargetId !== active.streamTargetId) ? (() => { select(target); })() : undefined);
+    if ((pending !== undefined || target.streamTargetId !== active.streamTargetId)) { select(target); }
   };
 const showName = pending === undefined && !host;
 const showBar = showName || pending !== undefined || Boolean(siblings);
@@ -112,7 +112,7 @@ return (
     <div className="rw-deck" data-no-drag="true" aria-hidden={concealed}
       onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onPointerCancel={stop}
       onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onClick={stop} onDoubleClick={stop}
-      onWheel={stop} onKeyDown={event => { stop(event); ((event.key === 'Escape') ? (() => { setOpen(false); })() : undefined); }} onKeyUp={stop}>
+      onWheel={stop} onKeyDown={event => { stop(event); if ((event.key === 'Escape')) { setOpen(false); } }} onKeyUp={stop}>
       {bar && (host ? createPortal(bar, host) : bar)}
       {open && siblings && <div className="rw-deck-list">
         {windows.map((item, i) => <AmbientButton variant="quickbar" type="button" key={item.streamTargetId}
@@ -128,12 +128,12 @@ return (
           key={side + item.streamTargetId} data-testid={'remote-window-deck-' + side}
           title={item.videoTarget.title} onClick={() => choose(item)}>
           <canvas aria-hidden width={128} height={88} ref={node => {
-            ((node) ? (() => { thumbnails.current.set(windowId, node); })() : (() => { thumbnails.current.delete(windowId); })());
+            if ((node)) { thumbnails.current.set(windowId, node); } else { thumbnails.current.delete(windowId); }
           }} />
           <span>{i + 1} · {item.videoTarget.title || app}</span>
         </AmbientButton>;
       })}
     </div>
   );
-})();
+}
 }

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * TmuxSessionPickerSheet 纯 helper 子模块（client.connection_home）。
  * 从 TmuxSessionPickerSheet.tsx 拆出：刷新时间格式化 / relay target 判定 / 二维码解码。
@@ -7,23 +7,23 @@ import jsQR from 'jsqr';
 import type { BridgeTarget } from '../../lib/session-picker';
 
 export function formatRefreshAge(ts?: number | null) {
-return (!ts) ? (() => {
+if ((!ts)) {
     return '未刷新';
-  })() : (() => {
+  } else {
 const seconds = Math.max(0, Math.floor((Date.now() - ts) / 1000));
 return (seconds < 2) ? (() => { return '刚刚'; })() : (seconds < 60) ? (() => { return `${seconds}s ago`; })() : (() => {
 const minutes = Math.floor(seconds / 60);
 return `${minutes}m ago`;
 })();
-})();
+}
 }
 
 export function formatRefreshClock(ts?: number | null) {
-return (!ts) ? (() => {
+if ((!ts)) {
     return '--:--:--';
-  })() : (() => {
+  } else {
 return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
-})();
+}
 }
 
 export function getTargetRelayHostId(target: Pick<BridgeTarget, 'relayHostId' | 'daemonHostId'>) {
@@ -67,18 +67,18 @@ return (!width || !height) ? (() => {
 canvas.width = width;
 canvas.height = height;
 const context = canvas.getContext('2d');
-return (!context) ? (() => {
+if ((!context)) {
     throw new Error('当前 WebView 不支持二维码图片解析');
-  })() : (() => {
+  } else {
 context.drawImage(image, 0, 0, width, height);
 const imageData = context.getImageData(0, 0, width, height);
 const qr = jsQR(imageData.data, imageData.width, imageData.height);
-return (!qr?.data) ? (() => {
+if ((!qr?.data)) {
     throw new Error('没有在图片中识别到 zterm 配置二维码');
-  })() : (() => {
+  } else {
 return qr.data;
-})();
-})();
+}
+}
 })();
 }
 

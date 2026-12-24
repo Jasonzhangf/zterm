@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useLayoutEffect, useRef } from 'react';
 
 let editorBack: (() => void) | undefined;
@@ -13,18 +13,18 @@ export function registerWorkspacePickerBackHandler(handler: () => boolean): () =
 }
 
 export function dispatchWorkspaceEditorBack(): boolean {
-return (!editorBack) ? (() => { return false; })() : (() => {
+if ((!editorBack)) { return false; } else {
 editorBack();
 return true;
-})();
+}
 }
 
 // Harmony's WebView delivers Back via history. Only the editor owns an entry,
 // regardless of the number of changes to the draft or picker.
 function armHistory() {
-  ((!releasingHistory && editorBack && !history.state?.ztermWorkspaceEditor) ? (() => {
+  if ((!releasingHistory && editorBack && !history.state?.ztermWorkspaceEditor)) {
     history.pushState({ ztermWorkspaceEditor: true }, '');
-  })() : undefined);
+  }
 }
 
 function releaseHistory() {
@@ -42,11 +42,11 @@ export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: 
   const latest = useRef({ picking, onBack, allowEscape });
   useLayoutEffect(() => { latest.current = { picking, onBack, allowEscape }; });
   useLayoutEffect(() => {
-return (!open) ? (() => { return; })() : (() => {
+if ((!open)) { return; } else {
 editorBack = () => {
-      for (let __policyOnce1 = (latest.current.picking) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((latest.current.picking)) {
         for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) {
-          for (let __policyOnce2 = (pickerBackHandlers[index]!()) ? 1 : 0; __policyOnce2-- > 0;) { return; }
+          if ((pickerBackHandlers[index]!())) { return; }
         }
       }
       latest.current.onBack();
@@ -62,7 +62,7 @@ const escape = (event: KeyboardEvent) => {
 return (!latest.current.allowEscape || event.key !== 'Escape' || event.isComposing) ? (() => { return; })() : (() => {
 event.preventDefault();
 event.stopImmediatePropagation();
-((!event.repeat) ? (() => { dispatchWorkspaceEditorBack(); })() : undefined);
+if ((!event.repeat)) { dispatchWorkspaceEditorBack(); }
 })();
 };
 window.addEventListener('popstate', pop);
@@ -73,6 +73,6 @@ return () => {
       editorBack = undefined;
       queueMicrotask(releaseHistory);
     };
-})();
+}
 }, [open]);
 }

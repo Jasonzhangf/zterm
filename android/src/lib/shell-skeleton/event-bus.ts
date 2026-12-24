@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * Unified Shell Skeleton — Layer 2 Control-Plane Event Bus
  *
@@ -81,26 +81,26 @@ const DEFAULT_MAX_HISTORY = 128;
 const DEFAULT_MAX_ARRAY_LENGTH = 64;
 
 function isBinaryBufferPayload(value: unknown): boolean {
-for (let __policyOnce1 = (typeof ArrayBuffer !== 'undefined') ? 1 : 0; __policyOnce1-- > 0;) {
-    for (let __policyOnce1 = (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) ? 1 : 0; __policyOnce1-- > 0;) {
+if ((typeof ArrayBuffer !== 'undefined')) {
+    if ((value instanceof ArrayBuffer || ArrayBuffer.isView(value))) {
       return true;
     }
   }
-return (typeof Blob !== 'undefined' && value instanceof Blob) ? (() => {
+if ((typeof Blob !== 'undefined' && value instanceof Blob)) {
     return true;
-  })() : (() => {
+  } else {
 return false;
-})();
+}
 }
 
 function isMediaOrDomNode(value: unknown): boolean {
-return (!value || typeof value !== 'object') ? (() => {
+if ((!value || typeof value !== 'object')) {
     return false;
-  })() : (() => {
+  } else {
 const candidate = value as { nodeType?: unknown; tagName?: unknown };
-return (typeof candidate.nodeType === 'number' && typeof candidate.tagName === 'string') ? (() => {
+if ((typeof candidate.nodeType === 'number' && typeof candidate.tagName === 'string')) {
     return true;
-  })() : (() => {
+  } else {
 const ctorName = (value as { constructor?: { name?: string } }).constructor?.name;
 return (
     ctorName === 'MediaStream' ||
@@ -108,8 +108,8 @@ return (
     ctorName === 'HTMLVideoElement' ||
     ctorName === 'HTMLCanvasElement'
   );
-})();
-})();
+}
+}
 }
 
 /**
@@ -139,22 +139,22 @@ return (payload === null || payload === undefined) ? (() => {
       `[TypedEventBus] Payload nesting depth exceeded limit (6) on control topic "${topic}".`,
     );
   })() : (Array.isArray(payload)) ? (() => {
-return (payload.length > maxArrayLength) ? (() => {
+if ((payload.length > maxArrayLength)) {
       throw new RangeError(
         `[TypedEventBus] Rejected bulk array payload (length=${payload.length} > ${maxArrayLength}) on control topic "${topic}".`,
       );
-    })() : (() => {
+    } else {
 for (const item of payload) {
       assertControlPlanePayload(topic, item, maxArrayLength, depth + 1);
     }
 return;
-})();
+}
 })() : (() => {
-((typeof payload === 'object') ? (() => {
+if ((typeof payload === 'object')) {
     for (const value of Object.values(payload as Record<string, unknown>)) {
       assertControlPlanePayload(topic, value, maxArrayLength, depth + 1);
     }
-  })() : undefined);
+  }
 })();
 }
 
@@ -211,20 +211,20 @@ const envelope: ShellEventEnvelope<TTopic, TEventMap[TTopic]> = Object.freeze({
       payload: frozenPayload as Readonly<TEventMap[TTopic]>,
     });
 this.history.push(envelope as ShellEventEnvelope<string, unknown>);
-((this.history.length > this.maxHistorySize) ? (() => {
+if ((this.history.length > this.maxHistorySize)) {
       this.history.splice(0, this.history.length - this.maxHistorySize);
-    })() : undefined);
+    }
 const topicSet = this.topicListeners.get(topic);
-((topicSet && topicSet.size > 0) ? (() => {
+if ((topicSet && topicSet.size > 0)) {
       for (const listener of Array.from(topicSet)) {
         this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
       }
-    })() : undefined);
-((this.wildcardListeners.size > 0) ? (() => {
+    }
+if ((this.wildcardListeners.size > 0)) {
       for (const listener of Array.from(this.wildcardListeners)) {
         this.invokeSafely(listener, envelope as ShellEventEnvelope<string, unknown>);
       }
-    })() : undefined);
+    }
 return envelope;
 })();
 }
@@ -234,10 +234,10 @@ return envelope;
     listener: ShellEventSubscriber<TTopic, TEventMap[TTopic]>,
   ): () => void {
     let set = this.topicListeners.get(topic);
-    ((!set) ? (() => {
+    if ((!set)) {
       set = new Set();
       this.topicListeners.set(topic, set);
-    })() : undefined);
+    }
     const untypedListener = listener as ShellEventSubscriber<string, unknown>;
     set.add(untypedListener);
     return () => {
@@ -246,9 +246,9 @@ return (!current) ? (() => {
         return;
       })() : (() => {
 current.delete(untypedListener);
-((current.size === 0) ? (() => {
+if ((current.size === 0)) {
         this.topicListeners.delete(topic);
-      })() : undefined);
+      }
 })();
 };
   }
@@ -264,11 +264,11 @@ current.delete(untypedListener);
   }
 
   getBoundedHistory(topicFilter?: keyof TEventMap & string): readonly ShellEventEnvelope<string, unknown>[] {
-return (!topicFilter) ? (() => {
+if ((!topicFilter)) {
       return [...this.history];
-    })() : (() => {
+    } else {
 return this.history.filter((entry) => entry.topic === topicFilter);
-})();
+}
 }
 
   clear(): void {
@@ -284,9 +284,9 @@ return this.history.filter((entry) => entry.topic === topicFilter);
     try {
       listener(envelope);
     } catch (error) {
-      ((this.onSubscriberError) ? (() => {
+      if ((this.onSubscriberError)) {
         this.onSubscriberError(error, envelope);
-      })() : undefined);
+      }
     }
   }
 }

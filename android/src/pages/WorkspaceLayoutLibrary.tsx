@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -90,12 +90,12 @@ export function WorkspaceLayoutLibrary({
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
   const createClient = useCallback(() => {
-return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (() => { return null; })() : (() => {
+if ((!relayBaseUrl?.trim() || !relayAccessToken?.trim())) { return null; } else {
 return new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
     });
-})();
+}
 }, [relayBaseUrl, relayAccessToken]);
 
   function run(action: () => void) {
@@ -116,13 +116,13 @@ setSyncBusy(true);
 try {
       const list = await client.listLayouts();
       setCloudLayouts(list);
-      ((!quiet) ? (() => {
+      if ((!quiet)) {
         setSyncStatusMessage(`已同步云端布局列表（${list.length} 个）`);
-      })() : undefined);
+      }
     } catch (cause) {
-      ((!quiet) ? (() => {
+      if ((!quiet)) {
         setError(cause instanceof Error ? cause.message : String(cause));
-      })() : undefined);
+      }
     } finally {
       setSyncBusy(false);
     }
@@ -132,11 +132,11 @@ try {
   useEffect(() => { run(() => setNames(listWorkspaceLayouts())); }, []);
   useEffect(() => { setPending(null); }, [layout]);
   useEffect(() => {
-    ((relaySignedIn) ? (() => {
+    if ((relaySignedIn)) {
       void refreshCloud(true);
-    })() : (() => {
+    } else {
       setCloudLayouts([]);
-    })());
+    }
   }, [relaySignedIn, refreshCloud]);
 
   function save(key: string) {
@@ -185,7 +185,7 @@ try {
         { draft, binding, forceOverwrite },
       );
       setCloudLayouts(outcome.cloudLayouts);
-      for (let __policyOnce4 = (outcome.kind === 'conflict') ? 1 : 0; __policyOnce4-- > 0;) {
+      if ((outcome.kind === 'conflict')) {
         setSyncConflict({
           message: (outcome as Extract<typeof outcome, { kind: 'conflict' }>).message,
           confirmLabel: (outcome as Extract<typeof outcome, { kind: 'conflict' }>).actionLabel,
@@ -223,10 +223,10 @@ const matchedNameById = Object.entries(bindings).find(([, b]) => b.cloudId === c
 const existingName =
               (matchedNameById && loadWorkspaceLayout(matchedNameById) ? matchedNameById : undefined)
               ?? (loadWorkspaceLayout(cloud.name) ? cloud.name : undefined);
-return (!existingName) ? (() => { return null; })() : (() => {
+if ((!existingName)) { return null; } else {
 const localLayout = loadWorkspaceLayout(existingName);
 let localHash: string | undefined;
-((localLayout) ? (() => {
+if ((localLayout)) {
               try {
                 localHash = computeSyncedLayoutContentHash(
                   androidLayoutToSyncedDraft(existingName, localLayout, hosts),
@@ -234,13 +234,13 @@ let localHash: string | undefined;
               } catch {
                 localHash = undefined;
               }
-            })() : undefined);
+            }
 return { existingName, localHash, binding: bindings[existingName] };
-})();
+}
 },
         },
       );
-      for (let __policyOnce6 = (outcome.kind === 'conflict') ? 1 : 0; __policyOnce6-- > 0;) {
+      if ((outcome.kind === 'conflict')) {
         setSyncConflict({
           message: (outcome as Extract<typeof outcome, { kind: 'conflict' }>).message,
           confirmLabel: (outcome as Extract<typeof outcome, { kind: 'conflict' }>).actionLabel,
@@ -251,9 +251,9 @@ return { existingName, localHash, binding: bindings[existingName] };
       const readyOutcome = outcome as Exclude<typeof outcome, { kind: 'conflict' }>;
       const converted = syncedGroupToAndroidLayout(readyOutcome.cloud, hosts);
       saveWorkspaceLayout(readyOutcome.cloud.name, converted);
-      ((readyOutcome.existingName && readyOutcome.existingName !== readyOutcome.cloud.name) ? (() => {
+      if ((readyOutcome.existingName && readyOutcome.existingName !== readyOutcome.cloud.name)) {
         deleteWorkspaceLayout(readyOutcome.existingName);
-      })() : undefined);
+      }
       upsertWorkspaceLayoutSyncBinding(readyOutcome.cloud.name, readyOutcome.binding);
       setNames(listWorkspaceLayouts());
       onLoad(converted);
@@ -281,10 +281,10 @@ try {
       const boundName = Object.entries(readWorkspaceLayoutSyncBindings()).find(
         ([, b]) => b.cloudId === cloud.id,
       )?.[0];
-      ((boundName && loadWorkspaceLayout(boundName)) ? (() => {
-        ((boundName !== updated.name) ? (() => {
+      if ((boundName && loadWorkspaceLayout(boundName))) {
+        if ((boundName !== updated.name)) {
           renameWorkspaceLayout(boundName, updated.name);
-        })() : undefined);
+        }
         upsertWorkspaceLayoutSyncBinding(updated.name, {
           cloudId: updated.id,
           lastSyncedVersion: updated.version,
@@ -292,7 +292,7 @@ try {
           syncedAt: Date.now(),
         });
         setNames(listWorkspaceLayouts());
-      })() : undefined);
+      }
       setRenamingCloudId(null);
       setSyncStatusMessage(`已重命名云端布局为「${updated.name}」`);
     } catch (cause) {
@@ -315,7 +315,7 @@ try {
       );
       setCloudLayouts((prev) => prev.filter((item) => item.id !== cloud.id));
       for (const [localName, b] of Object.entries(readWorkspaceLayoutSyncBindings())) {
-        ((b.cloudId === cloud.id) ? (() => { deleteWorkspaceLayoutSyncBinding(localName); })() : undefined);
+        if ((b.cloudId === cloud.id)) { deleteWorkspaceLayoutSyncBinding(localName); }
       }
       setSyncStatusMessage(`已删除云端布局「${cloud.name}」`);
     } catch (cause) {
@@ -341,7 +341,7 @@ run(() => {
           const key = name.trim();
           const exists = listWorkspaceLayouts().includes(key);
           const plan = decideWorkspaceExact(SAVE_ROWS, { exists });
-          ((plan.action === 'confirm') ? (() => { setPending(key); })() : (() => { save(key); })());
+          if ((plan.action === 'confirm')) { setPending(key); } else { save(key); }
         });
 })();
 }}>
@@ -576,12 +576,12 @@ export function WorkspaceHomeCloudLayouts({
 
   const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
   const createClient = useCallback(() => {
-return (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) ? (() => { return null; })() : (() => {
+if ((!relayBaseUrl?.trim() || !relayAccessToken?.trim())) { return null; } else {
 return new RelayLayoutSyncClient({
       relayBaseUrl: relayBaseUrl.trim(),
       accessToken: relayAccessToken.trim(),
     });
-})();
+}
 }, [relayBaseUrl, relayAccessToken]);
 
   const refreshCloud = useCallback(async () => {
@@ -606,13 +606,13 @@ try {
 }, [createClient]);
 
   useEffect(() => {
-    ((relaySignedIn) ? (() => {
+    if ((relaySignedIn)) {
       void refreshCloud();
-    })() : (() => {
+    } else {
       setCloudLayouts([]);
       setError('');
       setLoading(false);
-    })());
+    }
   }, [relaySignedIn, refreshCloud]);
 
   const applyCloud = async (cloud: SyncedWindowGroup) => {
@@ -629,7 +629,7 @@ try {
           matchLocal: () => null,
         },
       );
-      for (let __policyOnce12 = (outcome.kind !== 'ready') ? 1 : 0; __policyOnce12-- > 0;) { return; }
+      if ((outcome.kind !== 'ready')) { return; }
       const readyOutcome = outcome as Extract<typeof outcome, { kind: 'ready' }>;
       const converted = syncedGroupToAndroidLayout(readyOutcome.cloud, hosts);
       saveWorkspaceLayout(readyOutcome.cloud.name, converted);
@@ -648,7 +648,7 @@ try {
     setError('');
     try {
       const next = loadWorkspaceLayout(key);
-      for (let __policyOnce13 = (!next) ? 1 : 0; __policyOnce13-- > 0;) {
+      if ((!next)) {
         setLocalNames(listWorkspaceLayouts());
         setError('此布局已不存在');
         return;

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * TerminalConnectionStatusStrip 子组件（client.app_shell，从 TerminalPage.tsx 拆出）。
  * 只消费 Session 投影与回调；不持有 session 生命周期 / 传输真相。
@@ -62,25 +62,25 @@ const stableStatusRef = useRef<'connected' | 'unstable' | 'error'>('unstable');
 const unstableSinceRef = useRef<number>(0);
 const debouncedStatusRef = useRef<string>('waiting');
 useEffect(() => {
-return (!session) ? (() => {
+if ((!session)) {
       return;
-    })() : (() => {
+    } else {
 const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
 return () => window.clearInterval(timer);
-})();
+}
 }, [session]);
 useEffect(() => () => {
-    ((renameLongPressTimerRef.current !== null) ? (() => {
+    if ((renameLongPressTimerRef.current !== null)) {
       window.clearTimeout(renameLongPressTimerRef.current);
-    })() : undefined);
+    }
   }, []);
 useEffect(() => {
     const markKeyboardFocusIntent = (event: KeyboardEvent) => {
-      ((event.key === 'Tab') ? (() => {
+      if ((event.key === 'Tab')) {
         keyboardFocusIntentRef.current = true;
-      })() : undefined);
+      }
     };
     const clearKeyboardFocusIntent = () => {
       keyboardFocusIntentRef.current = false;
@@ -93,9 +93,9 @@ useEffect(() => {
     };
   }, []);
 void tick;
-return (!session) ? (() => {
+if ((!session)) {
     return null;
-  })() : (() => {
+  } else {
 const metrics = getSessionDebugMetrics ? getSessionDebugMetrics(session.id) : null;
 const uplinkBps = metrics?.uplinkBps || 0;
 const downlinkBps = metrics?.downlinkBps || 0;
@@ -107,30 +107,30 @@ const isStableConnected = !isTerminalState
     && rawStatus !== 'connecting'
     && rawStatus !== 'reconnecting'
     && (!session.lastError || session.state === 'connected');
-((isStableConnected) ? (() => {
+if ((isStableConnected)) {
     stableStatusRef.current = 'connected';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
-  })() : (() => { ((isTerminalState && stableStatusRef.current !== 'connected') ? (() => {
+  } else { if ((isTerminalState && stableStatusRef.current !== 'connected')) {
     stableStatusRef.current = 'error';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
-  })() : (() => {
+  } else {
     // Transitional state (connecting/reconnecting/brief drop)
-    ((stableStatusRef.current === 'connected' && unstableSinceRef.current === 0) ? (() => {
+    if ((stableStatusRef.current === 'connected' && unstableSinceRef.current === 0)) {
       unstableSinceRef.current = now;
-    })() : undefined);
+    }
     const elapsedMs = now - unstableSinceRef.current;
-    ((elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected') ? (() => {
+    if ((elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected')) {
       // Still within 10s freeze grace window: keep status muted without flashing red
       debouncedStatusRef.current = 'waiting';
-    })() : (() => {
+    } else {
       debouncedStatusRef.current = rawStatus;
-      ((stableStatusRef.current === 'connected') ? (() => {
+      if ((stableStatusRef.current === 'connected')) {
         stableStatusRef.current = isTerminalState ? 'error' : 'unstable';
-      })() : undefined);
-    })());
-  })()); })());
+      }
+    }
+  } }
 const status = debouncedStatusRef.current as typeof rawStatus;
 const activityLabel = resolveConnectionActivityLabel(session, status);
 const statusTone = status === 'error' || status === 'closed'
@@ -241,9 +241,9 @@ setRouteMenuOpen((current) => !current);
 return (!onRenameRemoteSession || event.button !== 0) ? (() => {
             return;
           })() : (() => {
-((renameLongPressTimerRef.current !== null) ? (() => {
+if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
-          })() : undefined);
+          }
 renameLongPressTimerRef.current = window.setTimeout(() => {
             setRouteMenuOpen(false);
             setRenameErrorMessage(null);
@@ -253,22 +253,22 @@ renameLongPressTimerRef.current = window.setTimeout(() => {
 })();
 }}
         onPointerUp={() => {
-          ((renameLongPressTimerRef.current !== null) ? (() => {
+          if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          })() : undefined);
+          }
         }}
         onPointerCancel={() => {
-          ((renameLongPressTimerRef.current !== null) ? (() => {
+          if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          })() : undefined);
+          }
         }}
         onPointerLeave={() => {
-          ((renameLongPressTimerRef.current !== null) ? (() => {
+          if ((renameLongPressTimerRef.current !== null)) {
             window.clearTimeout(renameLongPressTimerRef.current);
             renameLongPressTimerRef.current = null;
-          })() : undefined);
+          }
         }}
         onContextMenu={(event) => event.preventDefault()}
         onClick={(event) => {
@@ -412,7 +412,7 @@ void Promise.resolve(onRenameRemoteSession(session.id, nextSessionName))
       />
     </>
   );
-})();
+}
 });
 
 export type TerminalConnectionStatusStripProps = ComponentProps<typeof TerminalConnectionStatusStrip>;

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
@@ -13,7 +13,7 @@ import { resolveUiSurfaceLayout } from '@zterm/shared';
 import { decideFourCornerToolSurface } from './four-corner-menu-policy';
 
 function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
-return (typeof window === 'undefined') ? (() => { return isAndroid ? 16 : 0; })() : (() => {
+if ((typeof window === 'undefined')) { return isAndroid ? 16 : 0; } else {
 const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
 const cssSafeTopRaw = typeof document !== 'undefined' && document.documentElement
     ? window.getComputedStyle(document.documentElement).getPropertyValue('--zterm-native-safe-top')
@@ -24,7 +24,7 @@ return Math.max(
     Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0,
     Number.isFinite(cssSafeTop) ? Math.round(cssSafeTop) : 0,
   );
-})();
+}
 }
 
 interface RemoteWindowMoreAnchor {
@@ -165,19 +165,19 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   const rootRef = useRef<HTMLDivElement | null>(null);
   const setRootRef = useCallback((node: HTMLDivElement | null) => {
     rootRef.current = node;
-    ((typeof ref === 'function') ? (() => {
+    if ((typeof ref === 'function')) {
       ref(node);
-    })() : (() => { ((ref) ? (() => {
+    } else { if ((ref)) {
       ref.current = node;
-    })() : undefined); })());
+    } }
   }, [ref]);
   const previewLongPressTimerRef = useRef<number | null>(null);
   const previewLongPressTriggeredRef = useRef(false);
   const clearPreviewLongPress = useCallback(() => {
-    ((previewLongPressTimerRef.current !== null) ? (() => {
+    if ((previewLongPressTimerRef.current !== null)) {
       window.clearTimeout(previewLongPressTimerRef.current);
       previewLongPressTimerRef.current = null;
-    })() : undefined);
+    }
   }, []);
   useEffect(() => clearPreviewLongPress, [clearPreviewLongPress]);
   const [openMenu, setOpenMenu] = useState<{ kind: 'quality' | 'display' | 'font-scale' | 'input'; top: number; left: number } | null>(null);
@@ -191,7 +191,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   }, []);
   const [nativeSafeTopPx, setNativeSafeTopPx] = useState<number>(() => readRemoteWindowSafeTopPx(isAndroidPlatform));
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => { return undefined; })() : (() => {
+if ((typeof window === 'undefined')) { return undefined; } else {
 const syncSafeTop = () => {
       setNativeSafeTopPx(readRemoteWindowSafeTopPx(isAndroidPlatform));
     };
@@ -204,19 +204,19 @@ return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-})();
+}
 }, [isAndroidPlatform]);
   const toggleAnchoredMenu = useCallback((kind: 'quality' | 'display' | 'font-scale' | 'input', target: HTMLElement) => {
     setOpenMenu((current) => {
-return (current?.kind === kind) ? (() => { return null; })() : (() => {
+if ((current?.kind === kind)) { return null; } else {
 const rect = target.getBoundingClientRect();
 const maxLeft = typeof window !== 'undefined' ? Math.max(8, window.innerWidth - 148) : rect.left;
 return { kind, top: Math.round(rect.bottom + 4), left: Math.max(8, Math.min(Math.round(rect.left), maxLeft)) };
-})();
+}
 });
   }, []);
   useEffect(() => {
-return (!openMenu) ? (() => { return; })() : (() => {
+if ((!openMenu)) { return; } else {
 const onPointerDown = (event: PointerEvent) => {
 const el = event.target as HTMLElement | null;
 return (el?.closest?.('[data-testid="remote-window-toolbar-dropdown"]')) ? (() => { return; })() : (() => {
@@ -225,7 +225,7 @@ setOpenMenu(null);
 };
 window.addEventListener('pointerdown', onPointerDown, true);
 return () => window.removeEventListener('pointerdown', onPointerDown, true);
-})();
+}
 }, [openMenu]);
   const [moreAnchor, setMoreAnchor] = useState<RemoteWindowMoreAnchor | null>(null);
   const measureMoreAnchor = useCallback(() => {
@@ -259,25 +259,25 @@ measureMoreAnchor();
 })();
 });
   useEffect(() => {
-return (!moreOpen && !appSwitchOpen) ? (() => {
+if ((!moreOpen && !appSwitchOpen)) {
       return;
-    })() : (() => {
+    } else {
 window.addEventListener('resize', measureMoreAnchor);
 window.addEventListener('scroll', measureMoreAnchor, true);
 return () => {
       window.removeEventListener('resize', measureMoreAnchor);
       window.removeEventListener('scroll', measureMoreAnchor, true);
     };
-})();
+}
 }, [appSwitchOpen, moreOpen, measureMoreAnchor]);
   const isCornerFullscreen = mode === 'fullscreen' && !passivePreview;
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => {
 const node = rootRef.current;
-return (!node || !isCornerFullscreen) ? (() => { return; })() : (() => {
+if ((!node || !isCornerFullscreen)) { return; } else {
 const measure = () => {
       const width = node.getBoundingClientRect().width;
-      ((width > 0) ? (() => { setCompact(width < 600); })() : undefined);
+      if ((width > 0)) { setCompact(width < 600); }
     };
 measure();
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
@@ -287,7 +287,7 @@ return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-})();
+}
 }, [isCornerFullscreen]);
   const toolsInSheet = isCornerFullscreen && compact;
   const iconCorners = inWorkspaceHeader || (toolsInSheet && Boolean(workspaceTabs));
@@ -386,7 +386,7 @@ onToggleWindowPreview();
           aria-label="选择画质优化方向"
           aria-expanded={openMenu?.kind === 'quality' ? 'true' : undefined}
           onClick={(e) => {
-            ((onSelectQualityDirection) ? (() => { toggleAnchoredMenu('quality', e.currentTarget); })() : (() => { onCycleQualityDirection?.(); })());
+            if ((onSelectQualityDirection)) { toggleAnchoredMenu('quality', e.currentTarget); } else { onCycleQualityDirection?.(); }
           }}
           style={bitrateTier === 'ultra-good' || bitrateTier === 'smooth' ? styles.headerModeButtonActive : styles.headerModeButton}
           title="选择优化方向：最高质量 / 自适应 / 最快速度"
@@ -416,7 +416,7 @@ onToggleWindowPreview();
           aria-label={fullscreenDisplayMode === 'fill' ? '选择画面显示模式（当前铺满）' : '选择画面显示模式（当前适应）'}
           aria-expanded={openMenu?.kind === 'display' ? 'true' : undefined}
           onClick={(e) => {
-            ((onSelectDisplayMode) ? (() => { toggleAnchoredMenu('display', e.currentTarget); })() : (() => { onToggleDisplayMode?.(); })());
+            if ((onSelectDisplayMode)) { toggleAnchoredMenu('display', e.currentTarget); } else { onToggleDisplayMode?.(); }
           }}
           style={fullscreenDisplayMode === 'fill' ? styles.headerModeButtonActive : styles.headerModeButton}
           title={foldRemoteWindowViewportSnapshot({
@@ -590,7 +590,7 @@ onToggleWindowPreview();
               aria-label={toolsHidden ? '展开顶部工具栏' : '收起顶部工具栏'}
               style={{ ...styles.headerIconButton, flexShrink: 0 }}
               onClick={() => {
-                ((moreOpen) ? (() => { onToggleMore(); })() : undefined);
+                if ((moreOpen)) { onToggleMore(); }
                 setToolsCollapsed(!toolsHidden);
               }}>{toolsHidden ? '‹' : '›'}</AmbientButton>
           ) : null}
@@ -612,7 +612,7 @@ onToggleWindowPreview();
                 aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
                 aria-expanded={openMenu?.kind === 'input' ? 'true' : undefined}
                 onClick={(e) => {
-                  ((onSelectInputMode) ? (() => { toggleAnchoredMenu('input', e.currentTarget); })() : (() => { onToggleInputMode(); })());
+                  if ((onSelectInputMode)) { toggleAnchoredMenu('input', e.currentTarget); } else { onToggleInputMode(); }
                 }}
                 style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}
                 title="选择输入模式：鼠标 / 触控"

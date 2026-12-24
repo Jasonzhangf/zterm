@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
 import { AmbientButton } from "../ambient";
@@ -33,27 +33,27 @@ const [virtualMicPttKey, setVirtualMicPttKey] = useState<VirtualMicPttKey>(
 const pttHoldActiveRef = useRef(false);
 useEffect(() => {
 const unsub = subscribeVirtualMicPttKey((next) => setVirtualMicPttKey(next));
-return (typeof window === "undefined") ? (() => { return unsub; })() : (() => {
+if ((typeof window === "undefined")) { return unsub; } else {
 const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
 window.addEventListener("storage", syncKey);
 return () => {
       unsub();
       window.removeEventListener("storage", syncKey);
     };
-})();
+}
 }, []);
 const selectedPttKeyMeta = useMemo(
     () => getVirtualMicPttKeyMeta(virtualMicPttKey),
     [virtualMicPttKey],
   );
-return (!active) ? (() => {
+if ((!active)) {
     return null;
-  })() : (() => {
+  } else {
 const releaseHold = () => {
-    ((pttHoldActiveRef.current) ? (() => {
+    if ((pttHoldActiveRef.current)) {
       pttHoldActiveRef.current = false;
       onStopPtt?.();
-    })() : undefined);
+    }
   };
 return (
     <div
@@ -114,5 +114,5 @@ onStartPtt?.(virtualMicPttKey);
       </AmbientButton>
     </div>
   );
-})();
+}
 }

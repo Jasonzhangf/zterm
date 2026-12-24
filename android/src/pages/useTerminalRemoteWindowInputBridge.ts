@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 import { readSystemClipboardText, writeSystemClipboardText } from '../components/terminal/useQuickBarClipboard';
 import type { RemoteWindowInputContext } from '../lib/plugin-remote-window/remote-window-contract';
@@ -49,9 +49,9 @@ export function useTerminalRemoteWindowInputBridge({
     source: Exclude<RemoteWindowInputDebugSource, 'overlay'>,
   ) => {
 const context = remoteWindowInputContextRef.current;
-return (!context) ? (() => {
+if ((!context)) {
       return false;
-    })() : (() => {
+    } else {
 runtimeDebug('desktop.remote_window_stream.input.route', {
       source,
       sessionId: context.sessionId,
@@ -63,9 +63,9 @@ runtimeDebug('desktop.remote_window_stream.input.route', {
       focusPolicy: context.focusPolicy,
       eventCount: events.length,
     });
-return (events.length === 0) ? (() => {
+if ((events.length === 0)) {
       return true;
-    })() : (() => {
+    } else {
 const recordDebug = (event: RemoteWindowInputEventPayload['event'], sent: boolean) => {
       recordRemoteWindowInputDebug({
         source,
@@ -76,12 +76,12 @@ const recordDebug = (event: RemoteWindowInputEventPayload['event'], sent: boolea
         event,
       });
     };
-return (!onSendRemoteWindowInput) ? (() => {
+if ((!onSendRemoteWindowInput)) {
       events.forEach((event) => {
         recordDebug(event, false);
       });
       return true;
-    })() : (() => {
+    } else {
 events.forEach((event) => {
       onSendRemoteWindowInput(context.sessionId, {
         streamId: context.streamId,
@@ -91,9 +91,9 @@ events.forEach((event) => {
       recordDebug(event, true);
     });
 return true;
-})();
-})();
-})();
+}
+}
+}
 }, [onSendRemoteWindowInput, recordRemoteWindowInputDebug, remoteWindowInputContextRef]);
 
   const clipboardRequest = useRef(0);
@@ -125,14 +125,14 @@ emitRemoteWindowInputEvents(buildRemoteWindowTextInputEvents(text), 'quickbar-se
 
   const handleQuickBarSendSequence = useCallback((sequence: string) => {
 const context = remoteWindowInputContextRef.current;
-for (let __policyOnce1 = (context && sequence === '\x16' && context.pasteShortcut === 'ctrl+v') ? 1 : 0; __policyOnce1-- > 0;) {
-      for (let __policyOnce1 = (emitRemoteWindowInputEvents(
+if ((context && sequence === '\x16' && context.pasteShortcut === 'ctrl+v')) {
+      if ((emitRemoteWindowInputEvents(
         [
           { kind: 'key', phase: 'down', key: 'v', code: 'KeyV', ctrlKey: true },
           { kind: 'key', phase: 'up', key: 'v', code: 'KeyV', ctrlKey: true },
         ],
         'quickbar-sequence',
-      )) ? 1 : 0; __policyOnce1-- > 0;) {
+      ))) {
         return;
       }
     }
@@ -143,9 +143,9 @@ return (emitRemoteWindowInputEvents(
       return;
     })() : (() => {
 onQuickActionInput?.(sequence, terminalActionSessionId || undefined);
-((terminalKeyboardRequested) ? (() => {
+if ((terminalKeyboardRequested)) {
       keepTerminalInputFocused();
-    })() : undefined);
+    }
 })();
 }, [
     emitRemoteWindowInputEvents,
@@ -179,9 +179,9 @@ return (emitRemoteWindowInputEvents(
       return;
     })() : (() => {
 onSessionDraftSend?.(value, terminalActionSessionId || undefined);
-((terminalKeyboardRequested) ? (() => {
+if ((terminalKeyboardRequested)) {
       keepTerminalInputFocused();
-    })() : undefined);
+    }
 })();
 }, [
     emitRemoteWindowInputEvents,

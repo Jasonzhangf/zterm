@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { resolveImageViewerTouchMove, resolveImageViewerTouchStart, type ImageViewerTouchSession } from '../../lib/image-viewer-touch-table';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { mobileTheme } from '../../lib/mobile-ui';
@@ -31,35 +31,35 @@ useEffect(() => {
   }, [state?.previewDataUrl]);
 const handlePinchStart = useCallback((e: React.TouchEvent) => {
     const nextSession = resolveImageViewerTouchStart(e.touches, scale, translate, scale > 1);
-    ((nextSession) ? (() => { lastTouchRef.current = nextSession; })() : undefined);
+    if ((nextSession)) { lastTouchRef.current = nextSession; }
   }, [scale, translate]);
 const handlePinchMove = useCallback((e: React.TouchEvent) => {
     const effect = resolveImageViewerTouchMove(lastTouchRef.current, e.touches, scale > 1);
-    ((effect.kind === 'zoom') ? (() => {
+    if ((effect.kind === 'zoom')) {
       const newScale = Math.max(1, Math.min(5, effect.rawScale));
       setScale(newScale);
-      ((newScale <= 1) ? (() => { setTranslate({ x: 0, y: 0 }); })() : undefined);
-    })() : undefined);
-    ((effect.kind === 'pan') ? (() => {
+      if ((newScale <= 1)) { setTranslate({ x: 0, y: 0 }); }
+    }
+    if ((effect.kind === 'pan')) {
       setTranslate(effect.nextPan);
-    })() : undefined);
+    }
   }, [scale]);
 const handlePinchEnd = useCallback(() => {
     lastTouchRef.current = null;
-    ((scale <= 1.05) ? (() => {
+    if ((scale <= 1.05)) {
       setScale(1);
       setTranslate({ x: 0, y: 0 });
-    })() : undefined);
+    }
   }, [scale]);
-return (!state) ? (() => {
+if ((!state)) {
     return null;
-  })() : (() => {
+  } else {
 const view = projectRemoteScreenshotSheetView(state);
 const copy = { title: view.title, detail: view.detail };
 const busy = view.busy;
 const steps = view.steps;
 const hasPreview = Boolean(state.previewDataUrl);
-return (zoomed && hasPreview) ? (() => {
+if ((zoomed && hasPreview)) {
     return (
       <div
         data-testid="remote-screenshot-zoomed"
@@ -78,12 +78,12 @@ return (zoomed && hasPreview) ? (() => {
         onTouchMove={handlePinchMove}
         onTouchEnd={handlePinchEnd}
         onDoubleClick={() => {
-          ((scale > 1) ? (() => {
+          if ((scale > 1)) {
             setScale(1);
             setTranslate({ x: 0, y: 0 });
-          })() : (() => {
+          } else {
             setScale(2.5);
-          })());
+          }
         }}
       >
         <img
@@ -126,7 +126,7 @@ return (zoomed && hasPreview) ? (() => {
         </AmbientButton>
       </div>
     );
-  })() : (() => {
+  } else {
 return (
     <div
       data-testid="remote-screenshot-sheet"
@@ -230,7 +230,7 @@ return (
               overflow: 'hidden',
               cursor: hasPreview ? 'zoom-in' : 'default',
             }}
-            onClick={() => { ((hasPreview) ? (() => { setZoomed(true); })() : undefined); }}
+            onClick={() => { if ((hasPreview)) { setZoomed(true); } }}
           >
             {state.previewDataUrl ? (
               <img
@@ -354,6 +354,6 @@ return (
       </style>
     </div>
   );
-})();
-})();
+}
+}
 }

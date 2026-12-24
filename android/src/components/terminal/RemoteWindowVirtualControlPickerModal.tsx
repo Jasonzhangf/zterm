@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   VIRTUAL_CONTROL_FULL_KEY_CATALOG,
@@ -89,7 +89,7 @@ export function RemoteWindowVirtualControlPickerModal({
   const savedShortcuts = useMemo(() => readStoredRemoteWindowShortcutActions(), []);
 
   useEffect(() => {
-return (!editingWidget) ? (() => {
+if ((!editingWidget)) {
       setBuilderMode('key');
       setCustomLabel('Ctrl+S');
       setLabelTouched(false);
@@ -100,7 +100,7 @@ return (!editingWidget) ? (() => {
       setTextBody('');
       setTextAutoEnter(true);
       return;
-    })() : (() => {
+    } else {
 setCustomLabel(editingWidget.label);
 setLabelTouched(true);
 return (editingWidget.textSequence) ? (() => {
@@ -134,7 +134,7 @@ setMods({
     });
 setKeyExpr(formatVirtualControlKeySpec({ key: spec.key, code: spec.code }));
 })();
-})();
+}
 }, [editingWidget]);
 
   const effectiveSingleSpec = useMemo(
@@ -144,13 +144,13 @@ setKeyExpr(formatVirtualControlKeySpec({ key: spec.key, code: spec.code }));
 
   useEffect(() => {
 return (labelTouched) ? (() => { return; })() : (() => {
-((builderMode === 'key' && effectiveSingleSpec) ? (() => {
+if ((builderMode === 'key' && effectiveSingleSpec)) {
       setCustomLabel(formatVirtualControlKeySpec(effectiveSingleSpec));
-    })() : (() => { ((builderMode === 'macro' && macroSteps.length > 0) ? (() => {
+    } else { if ((builderMode === 'macro' && macroSteps.length > 0)) {
       setCustomLabel(macroSteps.map((step) => formatVirtualControlKeySpec(step)).join('→').slice(0, 16));
-    })() : (() => { ((builderMode === 'text' && textBody.trim()) ? (() => {
+    } else { if ((builderMode === 'text' && textBody.trim())) {
       setCustomLabel(textBody.trim().slice(0, 16));
-    })() : undefined); })()); })());
+    } } }
 })();
 }, [builderMode, effectiveSingleSpec, labelTouched, macroSteps, textBody]);
 
@@ -171,21 +171,21 @@ return (standaloneMod) ? (() => {
         shiftKey: standaloneMod === 'shift',
         metaKey: standaloneMod === 'meta',
       });
-      ((displayExpr !== undefined) ? (() => { setKeyExpr(displayExpr); })() : undefined);
+      if ((displayExpr !== undefined)) { setKeyExpr(displayExpr); }
       return;
     })() : (() => {
 setBaseSpec({ key: spec.key, code: spec.code });
-((syncModifiers) ? (() => {
+if ((syncModifiers)) {
       setMods({
         ctrlKey: Boolean(spec.ctrlKey),
         altKey: Boolean(spec.altKey),
         shiftKey: Boolean(spec.shiftKey),
         metaKey: Boolean(spec.metaKey),
       });
-    })() : undefined);
-((displayExpr !== undefined) ? (() => {
+    }
+if ((displayExpr !== undefined)) {
       setKeyExpr(displayExpr);
-    })() : undefined);
+    }
 })();
 };
 
@@ -205,9 +205,9 @@ applyParsedSpec(parsed, hasExplicitChord || hasShiftedChar);
   const handleCaptureKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
 const hasAnyMod = event.ctrlKey || event.altKey || event.metaKey;
 const isSpecialNonPrintable = event.key.length > 1 && event.key !== 'Process' && event.key !== 'Unidentified';
-return (!hasAnyMod && !isSpecialNonPrintable) ? (() => {
+if ((!hasAnyMod && !isSpecialNonPrintable)) {
       return;
-    })() : (() => {
+    } else {
 const captured = parseVirtualControlKeyFromKeyboardEvent({
       key: event.key,
       code: event.code,
@@ -221,28 +221,28 @@ event.preventDefault();
 event.stopPropagation();
 applyParsedSpec(captured, true, formatVirtualControlKeySpec(captured));
 })();
-})();
+}
 };
 
   const handleSaveCustomWidget = () => {
 let nextState: VirtualControlsState | null = null;
-for (const __policyCond2 of [(builderMode === 'key')]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
-      for (let __policyOnce5 = (!effectiveSingleSpec) ? 1 : 0; __policyOnce5-- > 0;) { return; }
+for (const __policyCond2 of [(builderMode === 'key')]) { if (__policyCond2) {
+      if ((!effectiveSingleSpec)) { return; }
       const liveSingleSpec = effectiveSingleSpec!;
       const patch = { label: customLabel, keySpec: liveSingleSpec };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
-    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond2 of [(builderMode === 'macro')]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+    } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond2 of [(builderMode === 'macro')]) { if (__policyCond2) {
       const steps = macroSteps.length > 0 ? macroSteps : (effectiveSingleSpec ? [effectiveSingleSpec] : []);
-      for (let __policyOnce6 = (steps.length === 0) ? 1 : 0; __policyOnce6-- > 0;) { return; }
+      if ((steps.length === 0)) { return; }
       const patch = { label: customLabel, keySequence: steps };
       nextState = editingWidget
         ? updateCustomVirtualKeyWidget(state, editingWidget.id, patch)
         : addCustomVirtualKeyWidget(state, patch);
     } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
       const raw = textBody;
-      for (let __policyOnce7 = (!raw) ? 1 : 0; __policyOnce7-- > 0;) { return; }
+      if ((!raw)) { return; }
       const seq = textAutoEnter && !raw.endsWith('\r') && !raw.endsWith('\n') ? `${raw}\r` : raw;
       const patch = { label: customLabel, textSequence: seq };
       nextState = editingWidget
@@ -251,9 +251,9 @@ for (const __policyCond2 of [(builderMode === 'key')]) { for (let __policyOnce2 
     } } } }
 return (!nextState) ? (() => { return; })() : (() => {
 onUpdateState(nextState);
-((editingWidget) ? (() => {
+if ((editingWidget)) {
       onClose();
-    })() : undefined);
+    }
 })();
 };
 
@@ -301,7 +301,7 @@ onUpdateState(addCustomVirtualKeyWidget(state, patch));
         pointerEvents: 'auto',
       }}
       onClick={(e) => {
-        ((e.target === e.currentTarget) ? (() => { onClose(); })() : undefined);
+        if ((e.target === e.currentTarget)) { onClose(); }
       }}
     >
       <div
@@ -595,7 +595,7 @@ return (
             );
 })();
 });
-return (rows.length === 0) ? (() => { return null; })() : (() => {
+if ((rows.length === 0)) { return null; } else {
 return (
             <div key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 11, opacity: 0.68 }}>{group.title}</span>
@@ -632,7 +632,7 @@ return (
               </div>
             </div>
           );
-})();
+}
 })}
       </div>
     </div>

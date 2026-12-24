@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { resolveDefaultBrowserStorage, type Host } from '@zterm/shared';
 import { resolveMacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
@@ -95,10 +95,10 @@ export function collectActiveWindowTargetKeys(
   for (const appTab of appTabs) {
     for (const pane of appTab.workspace.panes) {
       for (const tab of pane.tabs) {
-        tab.kind === 'remote-stream' && !pausedTabIds.has(tab.id) ? (() => {
+        if (tab.kind === 'remote-stream' && !pausedTabIds.has(tab.id)) {
           const key = buildRemoteStreamInstanceTargetKey(tab, hosts);
           key ? keys.add(key) : undefined;
-        })() : undefined;
+        }
       }
     }
   }
@@ -116,10 +116,10 @@ export function collectPausedDuplicateStreamTabIds(
     for (const appTab of appTabs) {
       for (const pane of appTab.workspace.panes) {
         for (const tab of pane.tabs) {
-          tab.kind === 'remote-stream' ? (() => {
+          if (tab.kind === 'remote-stream') {
             const key = buildRemoteStreamInstanceTargetKey(tab, hosts);
             key && otherActiveTargets.has(key) ? paused.add(tab.id) : undefined;
-          })() : undefined;
+          }
         }
       }
     }
@@ -168,7 +168,7 @@ function writeRegistrySnapshot(
   storage: RegistryStorage | null | undefined,
   snapshot: ActiveWindowRegistrySnapshot,
 ) {
-  !storage ? undefined : (() => {
+  if (!(!storage)) {
     try {
       Object.keys(snapshot).length === 0
         ? storage.removeItem(MAC_ACTIVE_WINDOW_TARGETS_STORAGE_KEY)
@@ -176,7 +176,7 @@ function writeRegistrySnapshot(
     } catch {
       // Best-effort cross-window registry; ignore storage quota errors.
     }
-  })();
+  }
 }
 
 export function hasOtherLiveMacWindows(
@@ -223,8 +223,8 @@ export function unregisterActiveWindowTargets(
   nowMs = Date.now(),
 ): void {
   const snapshot = readRegistrySnapshot(storage, nowMs);
-  windowId in snapshot ? (() => {
+  if (windowId in snapshot) {
     delete snapshot[windowId];
     writeRegistrySnapshot(storage, snapshot);
-  })() : undefined;
+  }
 }

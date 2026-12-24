@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { decideWorkspaceFact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type { CSSProperties } from 'react';
 import { MinimalIcon } from '../components/ambient';

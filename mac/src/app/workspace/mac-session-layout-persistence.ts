@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { EditableHost, SplitTreeDirection, SplitTreeNode } from '@zterm/shared';
 import { resolveMacRemoteStreamSourceKind, type MacRemoteStreamSourceKind } from '../../operators/mac-source-policy';
 import type { MacAppTabContainer, MacWorkbenchTab } from './workbench-model';
@@ -107,7 +107,7 @@ return (!node) ? (() => { return undefined; })() : (node.type === 'leaf') ? (() 
   })() : (() => {
 const first = stripTreeToLayoutOnly(node.first);
 const second = stripTreeToLayoutOnly(node.second);
-return (!first || !second) ? (() => { return first ?? second; })() : (() => {
+if ((!first || !second)) { return first ?? second; } else {
 return {
     id: node.id,
     type: 'split',
@@ -116,7 +116,7 @@ return {
     first,
     second,
   };
-})();
+}
 })();
 }
 
@@ -126,7 +126,7 @@ function materializeTreeWithContent(
 ): SplitTreeNode<MacWorkbenchTab> | undefined {
 return (!node) ? (() => { return undefined; })() : (node.type === 'leaf') ? (() => {
 const pane = panesById.get(node.paneId);
-return (!pane) ? (() => { return undefined; })() : (() => {
+if ((!pane)) { return undefined; } else {
 return {
       id: node.id,
       type: 'leaf',
@@ -137,7 +137,7 @@ return {
         activeTabId: pane.activeTabId,
       },
     };
-})();
+}
 })() : (() => {
 const first = materializeTreeWithContent(node.first, panesById);
 const second = materializeTreeWithContent(node.second, panesById);
@@ -158,7 +158,7 @@ function serializeTabToBinding(
   tab: MacWorkbenchTab,
   resolvedGroupIdByTabId: ReadonlyMap<string, string>,
 ): MacPersistedPaneContentBinding {
-return (tab.kind !== 'remote-stream') ? (() => {
+if ((tab.kind !== 'remote-stream')) {
     return {
       id: tab.id,
       kind: tab.kind,
@@ -171,7 +171,7 @@ return (tab.kind !== 'remote-stream') ? (() => {
       ...(tab.webUrl ? { webUrl: tab.webUrl } : {}),
       ...(tab.preferredTargetKind ? { preferredTargetKind: tab.preferredTargetKind } : {}),
     };
-  })() : (() => {
+  } else {
 const sourceKind = resolveMacRemoteStreamSourceKind(tab);
 const isNonGroup = sourceKind !== 'group';
 const groupId = isNonGroup ? undefined : resolvedGroupIdByTabId.get(tab.id);
@@ -204,7 +204,7 @@ return {
     ...(selectedTargetIds ? { selectedTargetIds } : {}),
     ...(selectedApps ? { selectedApps } : {}),
   };
-})();
+}
 }
 
 export function serializeMacSessionTwoLayer(payload: {
@@ -231,12 +231,12 @@ export function serializeMacSessionTwoLayer(payload: {
           continue __policyT1;
         }
         const primaryTab = tab.remoteStreamSourceKey ? tabsById.get(tab.remoteStreamSourceKey) : undefined;
-        ((primaryTab && resolveMacRemoteStreamSourceKind(primaryTab) === 'group') ? (() => {
+        if ((primaryTab && resolveMacRemoteStreamSourceKind(primaryTab) === 'group')) {
           const gid = primaryTab.remoteStreamGroupId?.trim() || `group:${primaryTab.id}`;
           resolvedGroupIdByTabId.set(tab.id, gid);
-        })() : (() => {
+        } else {
           resolvedGroupIdByTabId.set(tab.id, `group:${tab.id}`);
-        })());
+        }
       }
     }
 
@@ -272,7 +272,7 @@ export function serializeMacSessionTwoLayer(payload: {
 }
 
 function hydrateBindingToTab(binding: MacPersistedPaneContentBinding): MacWorkbenchTab {
-return (binding.kind !== 'remote-stream') ? (() => {
+if ((binding.kind !== 'remote-stream')) {
     return {
       id: binding.id,
       kind: binding.kind,
@@ -285,7 +285,7 @@ return (binding.kind !== 'remote-stream') ? (() => {
       ...(binding.webUrl ? { webUrl: binding.webUrl } : {}),
       ...(binding.preferredTargetKind ? { preferredTargetKind: binding.preferredTargetKind } : {}),
     };
-  })() : (() => {
+  } else {
 const sourceKind = binding.sourceKind;
 const isNonGroup = sourceKind !== 'group';
 return {
@@ -314,7 +314,7 @@ return {
       ? { remoteStreamSelectedApps: binding.selectedApps.map((a) => ({ ...a })) }
       : {}),
   };
-})();
+}
 }
 
 function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
@@ -326,31 +326,31 @@ function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
       tab.remoteStreamSourceKey = undefined;
       tab.remoteStreamGroupId = undefined;
       tab.remoteStreamIsolation = 'standalone';
-      ((sourceKind === 'fullscreen') ? (() => {
+      if ((sourceKind === 'fullscreen')) {
         tab.remoteStreamMode = 'desktop';
         tab.remoteStreamSelectedTargetIds = undefined;
         tab.remoteStreamSelectedApps = undefined;
-      })() : (() => { ((sourceKind === 'browser') ? (() => {
+      } else { if ((sourceKind === 'browser')) {
         tab.remoteStreamSelectedTargetIds = undefined;
         tab.remoteStreamSelectedApps = undefined;
-      })() : (() => {
-        (((tab.remoteStreamSelectedTargetIds?.length ?? 0) !== 1) ? (() => {
+      } else {
+        if (((tab.remoteStreamSelectedTargetIds?.length ?? 0) !== 1)) {
           tab.remoteStreamSelectedTargetIds = undefined;
-        })() : undefined);
-        (((tab.remoteStreamSelectedApps?.length ?? 0) !== 1) ? (() => {
+        }
+        if (((tab.remoteStreamSelectedApps?.length ?? 0) !== 1)) {
           tab.remoteStreamSelectedApps = undefined;
-        })() : undefined);
-      })()); })());
+        }
+      } }
       continue __policyT2;
     }
     const groupId = tab.remoteStreamGroupId?.trim() || `group:${tab.id}`;
     const bucketKey = `${resolveGroupHostKey(tab)}::${groupId}`;
     const existing = groupBuckets.get(bucketKey);
-    ((existing) ? (() => {
+    if ((existing)) {
       existing.push(tab);
-    })() : (() => {
+    } else {
       groupBuckets.set(bucketKey, [tab]);
-    })());
+    }
   }
 
   for (const members of groupBuckets.values()) {
@@ -363,18 +363,18 @@ function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
     const appsById = new Map<string, MacRemoteStreamAppDescriptor>();
     for (const member of members) {
       for (const app of member.remoteStreamSelectedApps ?? []) {
-        ((app.targetId && !appsById.has(app.targetId)) ? (() => {
+        if ((app.targetId && !appsById.has(app.targetId))) {
           appsById.set(app.targetId, { ...app });
-        })() : undefined);
+        }
       }
-      ((member.remoteStreamTargetId && !appsById.has(member.remoteStreamTargetId)) ? (() => {
+      if ((member.remoteStreamTargetId && !appsById.has(member.remoteStreamTargetId))) {
         appsById.set(member.remoteStreamTargetId, {
           targetId: member.remoteStreamTargetId,
           ...(member.remoteStreamAppName ? { appName: member.remoteStreamAppName } : {}),
           ...(member.remoteStreamAppBundleId ? { appBundleId: member.remoteStreamAppBundleId } : {}),
           title: member.remoteStreamAppName || member.title,
         });
-      })() : undefined);
+      }
     }
     const unionApps = Array.from(appsById.values());
 
@@ -383,32 +383,32 @@ function relinkGroupedStreamTabs(tabs: MacWorkbenchTab[]): void {
       member.remoteStreamSourceKind = 'group';
       member.remoteStreamIsolation = 'merged';
       member.remoteStreamSlot = undefined;
-      ((idx === 0) ? (() => {
+      if ((idx === 0)) {
         member.remoteStreamSourceKey = undefined;
-        ((unionTargetIds.length > 0) ? (() => {
+        if ((unionTargetIds.length > 0)) {
           member.remoteStreamSelectedTargetIds = unionTargetIds;
-        })() : undefined);
-        ((unionApps.length > 0) ? (() => {
+        }
+        if ((unionApps.length > 0)) {
           member.remoteStreamSelectedApps = unionApps;
-        })() : undefined);
-      })() : (() => {
+        }
+      } else {
         member.remoteStreamSourceKey = controller.id;
         member.remoteStreamSelectedTargetIds = undefined;
         member.remoteStreamSelectedApps = undefined;
-      })());
+      }
     });
   }
 }
 
 export function isMacSessionTwoLayerV2(raw: unknown): raw is MacPersistedSessionTwoLayerV2 {
-return (!raw || typeof raw !== 'object') ? (() => { return false; })() : (() => {
+if ((!raw || typeof raw !== 'object')) { return false; } else {
 const candidate = raw as Partial<MacPersistedSessionTwoLayerV2>;
 return (
     candidate.version === 2
     && Boolean(candidate.layout && Array.isArray(candidate.layout.appTabs))
     && Boolean(candidate.content && typeof candidate.content === 'object')
   );
-})();
+}
 }
 
 /**
@@ -420,19 +420,19 @@ return (
 export function restoreMacSessionTwoLayer(
   raw: unknown,
 ): { appTabs: MacAppTabContainer[]; activeAppTabId?: string } | null {
-return (!raw || typeof raw !== 'object') ? (() => { return null; })() : (() => {
+if ((!raw || typeof raw !== 'object')) { return null; } else {
 let normalized!: MacPersistedSessionTwoLayerV2;
-for (const __policyCond3 of [(isMacSessionTwoLayerV2(raw))]) { for (let __policyOnce3 = __policyCond3 ? 1 : 0; __policyOnce3-- > 0;) {
+for (const __policyCond3 of [(isMacSessionTwoLayerV2(raw))]) { if (__policyCond3) {
     normalized = raw as MacPersistedSessionTwoLayerV2;
   } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) {
     const legacy = raw as Partial<MacLegacyAppTabsPayloadV1>;
-    for (let __policyOnce13 = (!Array.isArray(legacy.appTabs) || legacy.appTabs.length === 0) ? 1 : 0; __policyOnce13-- > 0;) { return null; }
+    if ((!Array.isArray(legacy.appTabs) || legacy.appTabs.length === 0)) { return null; }
     normalized = serializeMacSessionTwoLayer({
       appTabs: legacy.appTabs!,
       activeAppTabId: legacy.activeAppTabId,
     });
   } }
-return (normalized.layout.appTabs.length === 0) ? (() => { return null; })() : (() => {
+if ((normalized.layout.appTabs.length === 0)) { return null; } else {
 const restoredAppTabs: MacAppTabContainer[] = [];
 __policyT3: for (const layoutTab of normalized.layout.appTabs) {
     // Phase A: build pane containers from pure layout metadata.
@@ -480,13 +480,13 @@ __policyT3: for (const layoutTab of normalized.layout.appTabs) {
       ...(paneTreeRoot ? { paneTreeRoot } : {}),
     });
   }
-return (restoredAppTabs.length === 0) ? (() => { return null; })() : (() => {
+if ((restoredAppTabs.length === 0)) { return null; } else {
 const activeAppTabId = normalized.layout.activeAppTabId
     && restoredAppTabs.some((t) => t.id === normalized.layout.activeAppTabId)
     ? normalized.layout.activeAppTabId
     : restoredAppTabs[0]!.id;
 return { appTabs: restoredAppTabs, activeAppTabId };
-})();
-})();
-})();
+}
+}
+}
 }

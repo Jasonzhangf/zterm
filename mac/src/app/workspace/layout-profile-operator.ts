@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   createStorageSchemaTable,
   resolveDefaultBrowserStorage,
@@ -80,7 +80,7 @@ export const MAC_WORKSPACE_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
     key: MAC_APP_PREFERENCES_STORAGE_KEY,
     fallback: DEFAULT_MAC_APP_PREFERENCES,
     parse: (raw): MacAppPreferences => {
-return (!raw) ? (() => { return DEFAULT_MAC_APP_PREFERENCES; })() : (() => {
+if ((!raw)) { return DEFAULT_MAC_APP_PREFERENCES; } else {
 const parsed = JSON.parse(raw) as Partial<MacAppPreferences>;
 const mode = parsed.startupRestoreMode;
 const themeMode = parsed.themeMode;
@@ -93,7 +93,7 @@ return {
         defaultProfileId: typeof parsed.defaultProfileId === 'string' ? parsed.defaultProfileId : null,
         themeMode: themeMode === 'light' || themeMode === 'black' || themeMode === 'system' ? themeMode : 'system',
       };
-})();
+}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -102,15 +102,15 @@ return {
     key: MAC_LAYOUT_PROFILES_STORAGE_KEY,
     fallback: [] as MacLayoutProfile[],
     parse: (raw): MacLayoutProfile[] => {
-return (!raw) ? (() => { return []; })() : (() => {
+if ((!raw)) { return []; } else {
 const parsed = JSON.parse(raw) as unknown;
-return (!Array.isArray(parsed)) ? (() => { return []; })() : (() => {
+if ((!Array.isArray(parsed))) { return []; } else {
 return parsed.filter(
         (item): item is MacLayoutProfile =>
           Boolean(item && typeof item === 'object' && typeof (item as MacLayoutProfile).id === 'string' && Array.isArray((item as MacLayoutProfile).appTabs)),
       );
-})();
-})();
+}
+}
 },
     serialize: (value) => JSON.stringify(value),
   },
@@ -147,9 +147,9 @@ export function loadMacAppPreferences(storage?: StorageLike | null): MacAppPrefe
   const loaded = rawV2 === null && rawV1 !== null
     ? migrateLegacyMacAppPreferences(rawV1)
     : MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.appPreferences.read(storage);
-  ((rawV2 === null && rawV1 !== null && targetStorage) ? (() => {
+  if ((rawV2 === null && rawV1 !== null && targetStorage)) {
     saveMacAppPreferences(loaded, targetStorage);
-  })() : undefined);
+  }
   return { ...loaded, itemAutoRestore: { ...loaded.itemAutoRestore } };
 }
 
@@ -200,7 +200,7 @@ export function summarizeMacLayoutProfile(
     for (const pane of appTab.workspace.panes) {
       paneCount += 1;
       __policyT1: for (const tab of pane.tabs) {
-        ((tab.kind === 'remote-stream') ? (() => { streamCount += 1; })() : (() => { ((tab.kind === 'connection' || tab.kind === 'local-tmux') ? (() => { tuiCount += 1; })() : undefined); })());
+        if ((tab.kind === 'remote-stream')) { streamCount += 1; } else { if ((tab.kind === 'connection' || tab.kind === 'local-tmux')) { tuiCount += 1; } }
         for (let __policyOnce2 = (tab.kind === 'local-tmux') ? 1 : 0; __policyOnce2-- > 0;) {
           hostSet.add('本机');
           continue __policyT1;
@@ -210,16 +210,16 @@ export function summarizeMacLayoutProfile(
           ? hosts.find((h) => h.id === tab.persistedHostId)
           : undefined;
         const label = (matchedHost?.name || resolved?.name || resolved?.bridgeHost || '').trim();
-        ((label) ? (() => { hostSet.add(label); })() : undefined);
+        if ((label)) { hostSet.add(label); }
       }
     }
   }
   const hostLabels = Array.from(hostSet);
   const parts: string[] = [];
-  ((hostLabels.length > 0) ? (() => { parts.push(hostLabels.join(' + ')); })() : undefined);
-  ((paneCount > 0) ? (() => { parts.push(`${paneCount} 窗`); })() : undefined);
-  ((streamCount > 0) ? (() => { parts.push(`${streamCount} 串流`); })() : undefined);
-  ((tuiCount > 0) ? (() => { parts.push(`${tuiCount} TUI`); })() : undefined);
+  if ((hostLabels.length > 0)) { parts.push(hostLabels.join(' + ')); }
+  if ((paneCount > 0)) { parts.push(`${paneCount} 窗`); }
+  if ((streamCount > 0)) { parts.push(`${streamCount} 串流`); }
+  if ((tuiCount > 0)) { parts.push(`${tuiCount} TUI`); }
   return {
     hostLabels,
     paneCount,
@@ -278,19 +278,19 @@ export function renameMacLayoutProfile(
   rawName: string,
 ): { profiles: MacLayoutProfile[]; renamed: MacLayoutProfile } {
 const nextName = rawName.trim();
-return (!nextName) ? (() => {
+if ((!nextName)) {
     throw new Error('请输入有效的布局名称');
-  })() : (() => {
+  } else {
 const target = profiles.find((p) => p.id === profileId);
-return (!target) ? (() => {
+if ((!target)) {
     throw new Error('未找到需要重命名的布局');
-  })() : (() => {
+  } else {
 const duplicate = profiles.find(
     (p) => p.id !== profileId && p.name.trim().toLowerCase() === nextName.toLowerCase(),
   );
-return (duplicate) ? (() => {
+if ((duplicate)) {
     throw new Error(`已存在同名布局：${duplicate.name}`);
-  })() : (() => {
+  } else {
 const renamed: MacLayoutProfile = {
     ...target,
     name: nextName,
@@ -300,9 +300,9 @@ return {
     profiles: profiles.map((p) => (p.id === profileId ? renamed : p)),
     renamed,
   };
-})();
-})();
-})();
+}
+}
+}
 }
 
 export function updateMacLayoutProfilePresentation(
@@ -321,21 +321,21 @@ export function updateMacLayoutProfileSyncBinding(
   syncBinding: LocalSyncedLayoutBinding | undefined,
 ): MacLayoutProfile[] {
   return profiles.map((p) => {
-return (p.id !== profileId) ? (() => { return p; })() : (() => {
+if ((p.id !== profileId)) { return p; } else {
 const next: MacLayoutProfile = { ...p };
-((syncBinding) ? (() => { next.syncBinding = syncBinding; })() : (() => { delete next.syncBinding; })());
+if ((syncBinding)) { next.syncBinding = syncBinding; } else { delete next.syncBinding; }
 return next;
-})();
+}
 });
 }
 
 export function deleteMacLayoutProfile(profiles: MacLayoutProfile[], profileId: string): MacLayoutProfile[] {
 const remaining = profiles.filter((p) => p.id !== profileId);
-return (remaining.length > 0 && !remaining.some((p) => p.isDefault)) ? (() => {
+if ((remaining.length > 0 && !remaining.some((p) => p.isDefault))) {
     return remaining.map((p, idx) => (idx === 0 ? { ...p, isDefault: true } : p));
-  })() : (() => {
+  } else {
 return remaining;
-})();
+}
 }
 
 export function setDefaultMacLayoutProfile(profiles: MacLayoutProfile[], profileId: string): MacLayoutProfile[] {
@@ -355,7 +355,7 @@ function joinSplitNodes(
   direction: 'row' | 'column',
   keyPrefix: string,
 ): SplitTreeNode<MacWorkbenchTab> {
-return (nodes.length === 1) ? (() => { return nodes[0]!; })() : (() => {
+if ((nodes.length === 1)) { return nodes[0]!; } else {
 const [head, ...tail] = nodes;
 return {
     id: `${keyPrefix}-${direction}-${nodes.length}`,
@@ -365,7 +365,7 @@ return {
     first: head!,
     second: joinSplitNodes(tail, direction, keyPrefix),
   };
-})();
+}
 }
 
 export function arrangeMacAppTabForPresentation(
@@ -373,7 +373,7 @@ export function arrangeMacAppTabForPresentation(
   preference: DesktopPresentationArrangement,
 ): MacAppTab {
 const existingPanes = appTab.workspace.panes;
-return (!existingPanes.length) ? (() => { return appTab; })() : (() => {
+if ((!existingPanes.length)) { return appTab; } else {
 const expandedPanes: WorkspacePane<MacWorkbenchTab>[] =
     existingPanes.length === 1 && existingPanes[0]!.tabs.length > 1 && preference !== 'tabs'
       ? existingPanes[0]!.tabs.map((tab, idx) => ({
@@ -384,7 +384,7 @@ const expandedPanes: WorkspacePane<MacWorkbenchTab>[] =
         }))
       : existingPanes;
 const plan = planDesktopGroupArrangement(expandedPanes.length, preference);
-return (plan.arrangement === 'tabs') ? (() => {
+if ((plan.arrangement === 'tabs')) {
     const allTabs = expandedPanes.flatMap((pane) => pane.tabs);
     const activePane = expandedPanes.find((p) => p.id === appTab.workspace.activePaneId) ?? expandedPanes[0]!;
     const activeTabId = activePane.activeTabId || allTabs[0]?.id || '';
@@ -399,7 +399,7 @@ return (plan.arrangement === 'tabs') ? (() => {
       workspace: { panes: [mergedPane], activePaneId: mergedPane.id },
       paneTreeRoot: undefined,
     };
-  })() : (() => {
+  } else {
 const normalizedPanes = expandedPanes.map((pane) => ({
     ...pane,
     size: 1 / expandedPanes.length,
@@ -407,7 +407,7 @@ const normalizedPanes = expandedPanes.map((pane) => ({
 const activePaneId = normalizedPanes.some((p) => p.id === appTab.workspace.activePaneId)
     ? appTab.workspace.activePaneId
     : normalizedPanes[0]!.id;
-return (normalizedPanes.length === 1) ? (() => {
+if ((normalizedPanes.length === 1)) {
     return {
       ...appTab,
       workspace: { panes: normalizedPanes, activePaneId },
@@ -417,19 +417,19 @@ return (normalizedPanes.length === 1) ? (() => {
         pane: normalizedPanes[0]!,
       },
     };
-  })() : (() => {
+  } else {
 const leaves: SplitTreeNode<MacWorkbenchTab>[] = normalizedPanes.map((pane) => ({
     id: `leaf-${pane.id}`,
     type: 'leaf',
     pane,
   }));
-return (plan.arrangement === 'columns') ? (() => {
+if ((plan.arrangement === 'columns')) {
     return {
       ...appTab,
       workspace: { panes: normalizedPanes, activePaneId },
       paneTreeRoot: joinSplitNodes(leaves, 'row', appTab.id),
     };
-  })() : (() => {
+  } else {
 const rowNodes: SplitTreeNode<MacWorkbenchTab>[] = [];
 for (let r = 0; r < leaves.length; r += plan.cols) {
     const chunk = leaves.slice(r, r + plan.cols);
@@ -440,17 +440,17 @@ return {
     workspace: { panes: normalizedPanes, activePaneId },
     paneTreeRoot: joinSplitNodes(rowNodes, 'column', appTab.id),
   };
-})();
-})();
-})();
-})();
+}
+}
+}
+}
 }
 
 export function applyMacLayoutProfileToWorkbench(
   current: MacWorkbenchState,
   profile: MacLayoutProfile,
 ): MacWorkbenchState {
-return (!profile.appTabs.length) ? (() => { return current; })() : (() => {
+if ((!profile.appTabs.length)) { return current; } else {
 const arrangedAppTabs = profile.presentation
     ? profile.appTabs.map((tab) => arrangeMacAppTabForPresentation(tab, profile.presentation!))
     : profile.appTabs;
@@ -463,7 +463,7 @@ return {
     appTabs: arrangedAppTabs,
     activeAppTabId: activeAppTab.id,
   };
-})();
+}
 }
 
 export interface MacFloatingLayoutSnapshot {
@@ -544,11 +544,11 @@ export function shouldPromptStartupRestore(
 ): boolean {
 return (items.length === 0) ? (() => { return false; })() : (prefs.startupRestoreMode !== 'prompt') ? (() => { return false; })() : (() => {
 const sig = computeRestorableLayoutSignature(items);
-return (prefs.lastConfirmedLayoutSignature && prefs.lastConfirmedLayoutSignature === sig) ? (() => {
+if ((prefs.lastConfirmedLayoutSignature && prefs.lastConfirmedLayoutSignature === sig)) {
     return false;
-  })() : (() => {
+  } else {
 return true;
-})();
+}
 })();
 }
 
@@ -558,9 +558,9 @@ export function resolvePausedTabIds(
 ): Set<string> {
   const paused = new Set<string>();
   for (const item of items) {
-    ((!selectedTabIds.has(item.tabId)) ? (() => {
+    if ((!selectedTabIds.has(item.tabId))) {
       paused.add(item.tabId);
-    })() : undefined);
+    }
   }
   return paused;
 }

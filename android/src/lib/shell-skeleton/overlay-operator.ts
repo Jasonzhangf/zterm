@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { CornerSlotId } from './module-config';
 

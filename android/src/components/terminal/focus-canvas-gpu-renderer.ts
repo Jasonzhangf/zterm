@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   computeAtlasFocusUvCrop,
   resolveFocusCanvasBackend,
@@ -78,63 +78,63 @@ interface GlPipelineState {
 
 function compileShader(gl: WebGLContext, type: number, source: string): WebGLShader | null {
 const shader = gl.createShader(type);
-return (!shader) ? (() => { return null; })() : (() => {
+if ((!shader)) { return null; } else {
 gl.shaderSource(shader, source);
 gl.compileShader(shader);
-return (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) ? (() => {
+if ((!gl.getShaderParameter(shader, gl.COMPILE_STATUS))) {
     gl.deleteShader(shader);
     return null;
-  })() : (() => {
+  } else {
 return shader;
-})();
-})();
+}
+}
 }
 
 function initGlPipeline(gl: WebGLContext): GlPipelineState | null {
 const vertexShader = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER_SOURCE);
-return (!vertexShader) ? (() => { return null; })() : (() => {
+if ((!vertexShader)) { return null; } else {
 const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER_SOURCE);
-return (!fragmentShader) ? (() => {
+if ((!fragmentShader)) {
     gl.deleteShader(vertexShader);
     return null;
-  })() : (() => {
+  } else {
 const program = gl.createProgram();
-return (!program) ? (() => {
+if ((!program)) {
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
     return null;
-  })() : (() => {
+  } else {
 gl.attachShader(program, vertexShader);
 gl.attachShader(program, fragmentShader);
 gl.linkProgram(program);
-return (!gl.getProgramParameter(program, gl.LINK_STATUS)) ? (() => {
+if ((!gl.getProgramParameter(program, gl.LINK_STATUS))) {
     gl.deleteProgram(program);
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
     return null;
-  })() : (() => {
+  } else {
 const quadBuffer = gl.createBuffer();
 const texture = gl.createTexture();
-return (!quadBuffer || !texture) ? (() => {
-    ((quadBuffer) ? (() => { gl.deleteBuffer(quadBuffer); })() : undefined);
-    ((texture) ? (() => { gl.deleteTexture(texture); })() : undefined);
+if ((!quadBuffer || !texture)) {
+    if ((quadBuffer)) { gl.deleteBuffer(quadBuffer); }
+    if ((texture)) { gl.deleteTexture(texture); }
     gl.deleteProgram(program);
     gl.deleteShader(vertexShader);
     gl.deleteShader(fragmentShader);
     return null;
-  })() : (() => {
+  } else {
 gl.useProgram(program);
 const posLocation = gl.getAttribLocation(program, 'a_quadPos');
 gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
 gl.bufferData(gl.ARRAY_BUFFER, FULL_VIEWPORT_QUAD, gl.STATIC_DRAW);
-((posLocation >= 0) ? (() => {
+if ((posLocation >= 0)) {
     gl.enableVertexAttribArray(posLocation);
     gl.vertexAttribPointer(posLocation, 2, gl.FLOAT, false, 0, 0);
-  })() : undefined);
+  }
 const textureLocation = gl.getUniformLocation(program, 'u_texture');
-((textureLocation !== null) ? (() => {
+if ((textureLocation !== null)) {
     gl.uniform1i(textureLocation, 0);
-  })() : undefined);
+  }
 const uvRectLocation = gl.getUniformLocation(program, 'u_uvRect');
 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 gl.activeTexture(gl.TEXTURE0);
@@ -151,11 +151,11 @@ return {
     texture,
     uvRectLocation,
   };
-})();
-})();
-})();
-})();
-})();
+}
+}
+}
+}
+}
 }
 
 function releaseGlPipeline(gl: WebGLContext, pipeline: GlPipelineState): void {
@@ -198,13 +198,13 @@ const resolved = resolveFocusCanvasBackend({
     webgl1Available: Boolean(webgl1),
     contextLost: false,
   });
-return (resolved === '2d') ? (() => {
+if ((resolved === '2d')) {
     let ctx2d: CanvasRenderingContext2D | null = acquire2DContext(canvas);
     return {
       backend: ctx2d ? '2d' : 'none',
       isContextLost: () => false,
       draw(video, crop) {
-return (!ctx2d || canvas.width <= 0 || canvas.height <= 0) ? (() => { return false; })() : (() => {
+if ((!ctx2d || canvas.width <= 0 || canvas.height <= 0)) { return false; } else {
 ctx2d.drawImage(
           video,
           crop.cropX,
@@ -217,13 +217,13 @@ ctx2d.drawImage(
           canvas.height,
         );
 return true;
-})();
+}
 },
       dispose() {
         ctx2d = null;
       },
     };
-  })() : (() => {
+  } else {
 const gl: WebGLContext = (resolved === 'webgl2' ? webgl2 : webgl1)!;
 let pipeline: GlPipelineState | null = initGlPipeline(gl);
 let contextLost = false;
@@ -261,9 +261,9 @@ return {
     backend: pipeline ? resolved : 'none',
     isContextLost: () => contextLost,
     draw(video, crop) {
-return (disposed || contextLost || !pipeline || canvas.width <= 0 || canvas.height <= 0) ? (() => {
+if ((disposed || contextLost || !pipeline || canvas.width <= 0 || canvas.height <= 0)) {
         return false;
-      })() : (() => {
+      } else {
 const uv = computeAtlasFocusUvCrop({
         videoWidth: video.videoWidth,
         videoHeight: video.videoHeight,
@@ -272,35 +272,35 @@ const uv = computeAtlasFocusUvCrop({
         cropW: crop.cropW,
         cropH: crop.cropH,
       });
-((canvas.width !== lastViewportWidth || canvas.height !== lastViewportHeight) ? (() => {
+if ((canvas.width !== lastViewportWidth || canvas.height !== lastViewportHeight)) {
         gl.viewport(0, 0, canvas.width, canvas.height);
         lastViewportWidth = canvas.width;
         lastViewportHeight = canvas.height;
-      })() : undefined);
+      }
 gl.useProgram(pipeline.program);
 gl.activeTexture(gl.TEXTURE0);
 gl.bindTexture(gl.TEXTURE_2D, pipeline.texture);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-((pipeline.uvRectLocation !== null) ? (() => {
+if ((pipeline.uvRectLocation !== null)) {
         gl.uniform4f(pipeline.uvRectLocation, uv.u0, uv.v0, uv.u1, uv.v1);
-      })() : undefined);
+      }
 gl.drawArrays(gl.TRIANGLES, 0, 6);
 return true;
-})();
+}
 },
     dispose() {
 return (disposed) ? (() => { return; })() : (() => {
 disposed = true;
 canvas.removeEventListener('webglcontextlost', handleContextLost);
 canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-((pipeline && !contextLost) ? (() => {
+if ((pipeline && !contextLost)) {
         releaseGlPipeline(gl, pipeline);
-      })() : undefined);
+      }
 pipeline = null;
 lastViewportWidth = -1;
 lastViewportHeight = -1;
 })();
 },
   };
-})();
+}
 }

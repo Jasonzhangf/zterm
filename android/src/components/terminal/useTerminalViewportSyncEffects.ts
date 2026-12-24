@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useLayoutEffect } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
 import {
@@ -121,9 +121,9 @@ export function useTerminalViewportSyncEffects(
 
   useEffect(() => {
 const host = containerRef.current;
-return (!host || !copyModeActive) ? (() => {
+if ((!host || !copyModeActive)) {
       return;
-    })() : (() => {
+    } else {
 const suppressNativeMenu = (event: Event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -135,7 +135,7 @@ return () => {
       host.removeEventListener('contextmenu', suppressNativeMenu, options);
       host.removeEventListener('selectstart', suppressNativeMenu, options);
     };
-})();
+}
 }, [containerRef, copyModeActive]);
 
   useEffect(() => {
@@ -188,11 +188,11 @@ return (readingRealignAfterBufferShift.needsReadingRealign
       );
       return;
     })() : (() => {
-((!didFlush
+if ((!didFlush
       && refreshActive
       && !isReading()
       && !(widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)
-      && !hasTerminalFollowSettledFrame(readFollowScrollState())) ? (() => {
+      && !hasTerminalFollowSettledFrame(readFollowScrollState()))) {
       window.queueMicrotask(() => {
 return (!refreshActive
           || isReading()
@@ -210,7 +210,7 @@ applyTransition(
         );
 })();
 });
-    })() : undefined);
+    }
 })();
 }, [
     applyScrollState,
@@ -238,15 +238,15 @@ applyTransition(
   ]);
 
   useLayoutEffect(() => {
-return (!refreshActive
+if ((!refreshActive
       || isReading()
-      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1)) ? (() => {
+      || (widthModeRef.current === 'mirror-fixed' && mirrorFixedZoomPanRef.current.visualScale < 1))) {
       return;
-    })() : (() => {
+    } else {
 const host = containerRef.current;
-return (!host) ? (() => {
+if ((!host)) {
       return;
-    })() : (() => {
+    } else {
 const observedScrollTop = Math.max(0, host.scrollTop);
 const domBottomScrollTop = Math.max(
       0,
@@ -261,17 +261,17 @@ return (!overscrolledBlankFrame && !pendingViewportRealign) ? (() => {
     })() : (() => {
 syncScrollHostToRenderBottom(followVisualBottomIndex);
 })();
-})();
-})();
+}
+}
 });
 
   useEffect(() => {
 const previousScale = mirrorFixedZoomPanRef.current.previousVisualScaleRef.current;
 const nextScale = mirrorFixedVisualScale;
-return (widthMode === 'mirror-fixed' && previousScale < 1 && nextScale >= 1) ? (() => {
+if ((widthMode === 'mirror-fixed' && previousScale < 1 && nextScale >= 1)) {
       mirrorFixedZoomPanRef.current.previousVisualScaleRef.current = nextScale;
       return;
-    })() : (() => {
+    } else {
 mirrorFixedZoomPanRef.current.previousVisualScaleRef.current = nextScale;
 const previousMetrics = previousFollowViewportMetricsRef.current;
 previousFollowViewportMetricsRef.current = {
@@ -291,7 +291,7 @@ return (!refreshActive
     })() : (() => {
 syncFollowScrollToAnchor();
 })();
-})();
+}
 }, [
     layoutRowHeightPx,
     mirrorFixedVisualScale,
@@ -306,17 +306,17 @@ syncFollowScrollToAnchor();
 
   useEffect(() => {
 const host = containerRef.current;
-return (!host) ? (() => {
+if ((!host)) {
       return;
-    })() : (() => {
-((widthMode !== 'mirror-fixed'
-      || mirrorFixedZoomPanRef.current.visualScale >= 1) ? (() => {
+    } else {
+if ((widthMode !== 'mirror-fixed'
+      || mirrorFixedZoomPanRef.current.visualScale >= 1)) {
       runViewportRefreshRef.current();
-    })() : undefined);
+    }
 const scheduleResizeRefresh = () => {
-return (resizeRafTokenRef.current !== null || resizeThrottleTimerRef.current !== null) ? (() => {
+if ((resizeRafTokenRef.current !== null || resizeThrottleTimerRef.current !== null)) {
         return;
-      })() : (() => {
+      } else {
 const scheduleFrame = () => {
         resizeRafTokenRef.current = window.requestAnimationFrame(() => {
           resizeRafTokenRef.current = null;
@@ -332,7 +332,7 @@ return (splitVisible) ? (() => {
       })() : (() => {
 scheduleFrame();
 })();
-})();
+}
 };
 const observer = new ResizeObserver(() => {
       scheduleResizeRefresh();
@@ -340,16 +340,16 @@ const observer = new ResizeObserver(() => {
 observer.observe(host);
 return () => {
       observer.disconnect();
-      ((resizeThrottleTimerRef.current !== null) ? (() => {
+      if ((resizeThrottleTimerRef.current !== null)) {
         window.clearTimeout(resizeThrottleTimerRef.current);
         resizeThrottleTimerRef.current = null;
-      })() : undefined);
-      ((resizeRafTokenRef.current !== null) ? (() => {
+      }
+      if ((resizeRafTokenRef.current !== null)) {
         window.cancelAnimationFrame(resizeRafTokenRef.current);
         resizeRafTokenRef.current = null;
-      })() : undefined);
+      }
     };
-})();
+}
 }, [
     containerRef,
     mirrorFixedZoomPanRef,
@@ -368,9 +368,9 @@ return (!refreshActive) ? (() => {
     })() : (() => {
 renderGeometryRevisionRafRef.current = window.requestAnimationFrame(() => {
 renderGeometryRevisionRafRef.current = null;
-return (lastAppliedRenderGeometryRevisionKeyRef.current === renderGeometryRevisionKey) ? (() => {
+if ((lastAppliedRenderGeometryRevisionKeyRef.current === renderGeometryRevisionKey)) {
         return;
-      })() : (() => {
+      } else {
 lastAppliedRenderGeometryRevisionKeyRef.current = renderGeometryRevisionKey;
 return (!refreshActive || isReading()) ? (() => {
         return;
@@ -378,13 +378,13 @@ return (!refreshActive || isReading()) ? (() => {
 syncScrollHostToRenderBottom(followVisualBottomIndex);
 emitRenderDemandSignalsForCurrentFrame();
 })();
-})();
+}
 });
 return () => {
-      ((renderGeometryRevisionRafRef.current !== null) ? (() => {
+      if ((renderGeometryRevisionRafRef.current !== null)) {
         window.cancelAnimationFrame(renderGeometryRevisionRafRef.current);
         renderGeometryRevisionRafRef.current = null;
-      })() : undefined);
+      }
     };
 })();
 }, [
@@ -401,10 +401,10 @@ return () => {
   useEffect(
     () => () => {
       cancelPendingFollowScrollSync();
-      ((resizeCommitTimerRef.current) ? (() => {
+      if ((resizeCommitTimerRef.current)) {
         window.clearTimeout(resizeCommitTimerRef.current);
         resizeCommitTimerRef.current = null;
-      })() : undefined);
+      }
     },
     [cancelPendingFollowScrollSync, resizeCommitTimerRef],
   );

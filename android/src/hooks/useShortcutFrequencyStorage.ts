@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useRef } from 'react';
 import { createStorageSchemaTable } from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';
@@ -37,18 +37,18 @@ export const SHORTCUT_FREQUENCY_STORAGE_TABLE = createStorageSchemaTable({
     key: STORAGE_KEYS.SHORTCUT_FREQUENCY,
     fallback: null as StoredFrequency | null,
     parse: (raw): StoredFrequency | null => {
-return (!raw) ? (() => { return null; })() : (() => {
+if ((!raw)) { return null; } else {
 const now = Date.now();
 const parsed = JSON.parse(raw) as Partial<StoredFrequency>;
-return (!parsed || typeof parsed !== 'object') ? (() => { return null; })() : (() => {
+if ((!parsed || typeof parsed !== 'object')) { return null; } else {
 return {
         historical: typeof parsed.historical === 'object' && parsed.historical ? parsed.historical : {},
         recentWindowStart: typeof parsed.recentWindowStart === 'number' ? parsed.recentWindowStart : now,
         recent: typeof parsed.recent === 'object' && parsed.recent ? parsed.recent : {},
         lastDecayAt: typeof parsed.lastDecayAt === 'number' ? parsed.lastDecayAt : now,
       };
-})();
-})();
+}
+}
 },
     serialize: (data: StoredFrequency | null) => (data ? JSON.stringify(data) : null),
   },
@@ -59,25 +59,25 @@ function loadFromStorage(): StoredFrequency {
 }
 
 function rollFrequencyWindow(loaded: StoredFrequency, now: number): { next: StoredFrequency; changed: boolean } {
-return (now - loaded.recentWindowStart <= RECENT_WINDOW_MS) ? (() => {
+if ((now - loaded.recentWindowStart <= RECENT_WINDOW_MS)) {
     return { next: loaded, changed: false };
-  })() : (() => {
+  } else {
 let historical = loaded.historical;
 let lastDecayAt = loaded.lastDecayAt;
-((now - lastDecayAt > 24 * 60 * 60 * 1000) ? (() => {
+if ((now - lastDecayAt > 24 * 60 * 60 * 1000)) {
     const decayed: ShortcutFrequencyMap = {};
     for (const [k, v] of Object.entries(historical)) {
       const nv = v * HISTORICAL_DECAY;
-      ((nv > 0.1) ? (() => { decayed[k] = nv; })() : undefined);
+      if ((nv > 0.1)) { decayed[k] = nv; }
     }
     historical = decayed;
     lastDecayAt = now;
-  })() : undefined);
+  }
 return {
     next: { historical, recentWindowStart: now, recent: {}, lastDecayAt },
     changed: true,
   };
-})();
+}
 }
 
 export function computeShortcutScore(id: string, freq: StoredFrequency): number {
@@ -92,32 +92,32 @@ let totalHistorical = 0;
 for (const count of Object.values(freq.historical)) {
     totalHistorical += count || 0;
   }
-return (totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES) ? (() => {
+if ((totalHistorical < SHORTCUT_SMART_SORT_MIN_TOTAL_USES)) {
     return {};
-  })() : (() => {
+  } else {
 const result: ShortcutFrequencyMap = {};
 for (const [id, count] of Object.entries(freq.historical)) {
-    (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES) ? (() => {
+    if (((count || 0) >= SHORTCUT_SMART_SORT_MIN_ITEM_USES)) {
       result[id] = computeShortcutScore(id, freq);
-    })() : undefined);
+    }
   }
 return result;
-})();
+}
 }
 
 export function useShortcutFrequencyStorage() {
   const liveDataRef = useRef<StoredFrequency | null>(null);
   const startupMapRef = useRef<ShortcutFrequencyMap | null>(null);
 
-  ((liveDataRef.current === null) ? (() => {
+  if ((liveDataRef.current === null)) {
     const loaded = loadFromStorage();
     const { next, changed } = rollFrequencyWindow(loaded, Date.now());
-    ((changed) ? (() => {
+    if ((changed)) {
       SHORTCUT_FREQUENCY_STORAGE_TABLE.frequency.write(next);
-    })() : undefined);
+    }
     liveDataRef.current = next;
     startupMapRef.current = buildStartupShortcutFrequencyMap(next);
-  })() : undefined);
+  }
 
   const recordShortcutUse = useCallback((shortcutId: string) => {
     const prev = liveDataRef.current ?? loadFromStorage();

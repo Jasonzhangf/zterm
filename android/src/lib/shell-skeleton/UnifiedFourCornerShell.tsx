@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
@@ -95,14 +95,14 @@ const GRID_LAYOUT_LABELS: Record<ShellGridLayoutId, string> = {
 };
 
 function readWindowViewport(): { widthPx: number; heightPx: number } {
-return (typeof window === 'undefined') ? (() => {
+if ((typeof window === 'undefined')) {
     return { widthPx: 390, heightPx: 844 };
-  })() : (() => {
+  } else {
 return {
     widthPx: window.innerWidth || 390,
     heightPx: window.innerHeight || 844,
   };
-})();
+}
 }
 
 function cornerPosition(
@@ -173,25 +173,25 @@ return () => window.removeEventListener('resize', handleResize);
   }, [eventBus]);
 
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => { return; })() : (() => {
+if ((typeof window === 'undefined')) { return; } else {
 const onKeyDown = (event: KeyboardEvent) => {
-      for (let __policyOnce1 = (event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null)) {
         event.preventDefault();
         overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
       }
     };
 window.addEventListener('keydown', onKeyDown);
 return () => window.removeEventListener('keydown', onKeyDown);
-})();
+}
 }, [overlayOperator, workspaceOperator]);
 
   const moduleMap = useMemo(() => {
     const map = new Map<DomainModuleId, AnyShellModuleConfig>();
     for (const mod of modules) {
       const check = validateShellModuleConfig(mod);
-      ((check.valid) ? (() => {
+      if ((check.valid)) {
         map.set(mod.moduleId, mod);
-      })() : undefined);
+      }
     }
     return map;
   }, [modules]);
@@ -220,9 +220,9 @@ return () => window.removeEventListener('keydown', onKeyDown);
   const handleSwitchModule = useCallback(
     (moduleId: DomainModuleId) => {
       workspaceOperator.switchFocusedModule(moduleId);
-      ((moduleId === 'monitor') ? (() => {
+      if ((moduleId === 'monitor')) {
         setMonitorAlertCount(0);
-      })() : undefined);
+      }
       overlayOperator.dismiss('module-switch', focusedWindow.windowId);
     },
     [workspaceOperator, overlayOperator, focusedWindow.windowId],
@@ -296,7 +296,7 @@ const op =
             modCfg && operatorRegistry.hasOperator(modCfg.moduleId)
               ? operatorRegistry.getOperator(modCfg.moduleId)
               : undefined;
-return (!modCfg || !op) ? (() => { return null; })() : (() => {
+if ((!modCfg || !op)) { return null; } else {
 return (
             <ShellPaneStage
               key={win.windowId}
@@ -309,7 +309,7 @@ return (
               onFocus={handleFocusWindow}
             />
           );
-})();
+}
 })}
       </main>
 
@@ -317,7 +317,7 @@ return (
         ? ALL_CORNER_SLOTS.map((slot) => {
 const slotCfg = focusedConfig.corners[slot];
 const trigger = slotCfg.projectTrigger(focusedProjection);
-return (!trigger.visible) ? (() => { return null; })() : (() => {
+if ((!trigger.visible)) { return null; } else {
 const badgeCount =
           slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
             ? monitorAlertCount
@@ -346,7 +346,7 @@ return (
             ) : null}
           </button>
         );
-})();
+}
 })
         : null}
 

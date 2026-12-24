@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   extractCanonicalAppName,
   type Host,
@@ -47,13 +47,13 @@ return (tab.kind === 'empty') ? (() => { return null; })() : (tab.kind === 'remo
 const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
 const targetId = tab.remoteStreamTargetId?.trim() || '';
 const isDisplayTarget = resolveMacRemoteStreamSourceKind(tab) === 'fullscreen';
-return (isDisplayTarget) ? (() => {
+if ((isDisplayTarget)) {
       return {
         kind: 'display',
         displayName: rawTitle || '显示器',
         ...(targetId ? { targetId } : {}),
       };
-    })() : (() => {
+    } else {
 const splitParts = rawTitle.split(' · ');
 const appName = (
       tab.remoteStreamAppName?.trim()
@@ -71,7 +71,7 @@ return {
       ...(targetId ? { targetId } : {}),
       ...(mode ? { mode } : {}),
     };
-})();
+}
 })() : (() => {
 const sessionName = (tab.sessionName || tab.localSessionName || host?.sessionName || '').trim();
 return {
@@ -94,15 +94,15 @@ function materializeSyncedSplitTree(
   paneByItemId: ReadonlyMap<string, WorkspacePane<MacWorkbenchTab>>,
   keyPrefix: string,
 ): SplitTreeNode<MacWorkbenchTab> | null {
-return (node.type === 'leaf') ? (() => {
+if ((node.type === 'leaf')) {
 const pane = paneByItemId.get(node.itemId);
-return (!pane) ? (() => { return null; })() : (() => {
+if ((!pane)) { return null; } else {
 return { id: `leaf-${pane.id}`, type: 'leaf', pane };
-})();
-})() : (() => {
+}
+} else {
 const first = materializeSyncedSplitTree(node.first, paneByItemId, `${keyPrefix}l`);
 const second = materializeSyncedSplitTree(node.second, paneByItemId, `${keyPrefix}r`);
-return (!first || !second) ? (() => { return null; })() : (() => {
+if ((!first || !second)) { return null; } else {
 return {
     id: `${keyPrefix}-${node.direction}`,
     type: 'split',
@@ -111,17 +111,17 @@ return {
     first,
     second,
   };
-})();
-})();
+}
+}
 }
 
 export function macLayoutProfileToSyncedDraft(
   profile: MacLayoutProfile,
   hosts: readonly Host[],
 ): SyncedWindowGroupDraft {
-return (!profile.appTabs.length) ? (() => {
+if ((!profile.appTabs.length)) {
     throw new Error('当前布局为空，无法上传同步');
-  })() : (() => {
+  } else {
 const items: SyncedWindowItem[] = [];
 const windows: SyncedLayoutTabWindow[] = [];
 const seenItemIds = new Set<string>();
@@ -134,11 +134,11 @@ profile.appTabs.forEach((appTab) => {
   let windowActiveItemId: string | undefined;
   appTab.workspace.panes.forEach((pane) => {
     pane.tabs.forEach((tab) => {
-      (tab.kind === 'empty' || items.length >= SYNCED_LAYOUT_MAX_ITEMS) ? undefined : (() => {
+      if (!((tab.kind === 'empty' || items.length >= SYNCED_LAYOUT_MAX_ITEMS))) {
         const resolved = resolveTabTarget(tab, hosts as Host[]);
         const hostEntity = hosts.find((h) => h.id === tab.persistedHostId) ?? null;
         const target = tabToSyncedTarget(tab, hostEntity);
-        (!target) ? undefined : (() => {
+        if (!((!target))) {
           const baseId = (tab.id || `${appTab.id}-${pane.id}-${items.length + 1}`).trim();
           const id = seenItemIds.has(baseId) ? `${baseId}-${items.length + 1}` : baseId;
           seenItemIds.add(id);
@@ -151,14 +151,14 @@ profile.appTabs.forEach((appTab) => {
               });
           items.push({ id, host: hostRef, target: target! });
           windowItemIds.push(id);
-          ((pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId) ? (() => {
+          if ((pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId)) {
             windowActiveItemId = id;
-          })() : undefined);
-          ((appTab.id === activeAppTabId && pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId) ? (() => {
+          }
+          if ((appTab.id === activeAppTabId && pane.id === appTabActivePane?.id && tab.id === appTabActivePane?.activeTabId)) {
             primaryItemId = id;
-          })() : undefined);
-        })();
-      })();
+          }
+        }
+      }
     });
   });
   (windowItemIds.length > 0) ? windows.push({
@@ -169,17 +169,17 @@ profile.appTabs.forEach((appTab) => {
     ...(windowActiveItemId ? { activeItemId: windowActiveItemId } : {}),
   }) : undefined;
 });
-return (items.length === 0) ? (() => {
+if ((items.length === 0)) {
     throw new Error('当前布局没有可同步的连接或窗口');
-  })() : (() => {
+  } else {
 return {
     name: profile.name.trim(),
     primaryItemId: primaryItemId || items[0]!.id,
     items,
     windows,
   };
-})();
-})();
+}
+}
 }
 
 export function syncedGroupToMacLayoutProfile(
@@ -204,21 +204,21 @@ export function syncedGroupToMacLayoutProfile(
   } => {
     const windowGroupsByHostKey = new Map<string, SyncedWindowItem[]>();
     paneItems.forEach((item) => {
-      (item.target.kind !== 'window' || item.target.mode === 'fullscreen-app') ? undefined : (() => {
+      if (!((item.target.kind !== 'window' || item.target.mode === 'fullscreen-app'))) {
         const hostKey = syncedHostGroupKey(item.host);
-        (!hostKey) ? undefined : (() => {
+        if (!((!hostKey))) {
           const bucket = windowGroupsByHostKey.get(hostKey) ?? [];
           bucket.push(item);
           windowGroupsByHostKey.set(hostKey, bucket);
-        })();
-      })();
+        }
+      }
     });
     const primaryIdByHostKey = new Map<string, string>();
     windowGroupsByHostKey.forEach((bucket, hostKey) => {
-      (bucket.length < 2) ? undefined : (() => {
+      if (!((bucket.length < 2))) {
         const preferred = bucket.find((item) => item.id === preferredPrimaryItemId) ?? bucket[0]!;
         primaryIdByHostKey.set(hostKey, preferred.id);
-      })();
+      }
     });
 
     const paneByItemId = new Map<string, WorkspacePane<MacWorkbenchTab>>();

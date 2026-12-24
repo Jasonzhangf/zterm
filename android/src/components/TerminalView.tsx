@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   memo,
   useCallback,
@@ -464,9 +464,9 @@ onInputRef.current?.(sessionIdRef.current, sequence);
   const renderGeometryRevisionRafRef = useRef<number | null>(null);
 
   const focusTerminal = useCallback(() => {
-return (!allowDomFocus) ? (() => {
+if ((!allowDomFocus)) {
       return;
-    })() : (() => {
+    } else {
 const input = inputRef.current;
 return (!input) ? (() => {
       return;
@@ -477,7 +477,7 @@ input.focus({ preventScroll: true });
 const end = input.value.length;
 input.setSelectionRange(end, end);
 })();
-})();
+}
 }, [allowDomFocus]);
   const focusTerminalRef = useRef(focusTerminal);
   const cursorKeysAppRef = useRef(renderBuffer.cursorKeysApp);
@@ -629,12 +629,12 @@ const plan = resolveTerminalResizeCommitPlan({
         previousViewport,
         nextViewport,
       });
-return (plan.action === "skip") ? (() => {
+if ((plan.action === "skip")) {
         return;
-      })() : (() => {
-((resizeCommitTimerRef.current) ? (() => {
+      } else {
+if ((resizeCommitTimerRef.current)) {
         window.clearTimeout(resizeCommitTimerRef.current);
-      })() : undefined);
+      }
 return (plan.action === "store-only") ? (() => {
         lastViewportRef.current = plan.viewport;
         return;
@@ -645,7 +645,7 @@ resizeCommitTimerRef.current = window.setTimeout(() => {
         resizeCommitTimerRef.current = null;
       }, 60);
 })();
-})();
+}
 },
     [onResize, sessionId, widthMode],
   );
@@ -654,9 +654,9 @@ resizeCommitTimerRef.current = window.setTimeout(() => {
   // 只改 viewportRows，不改 tmux/daemon geometry——这是 renderer projection，
   // 不是 terminal resize。
   useLayoutEffect(() => {
-return (widthMode !== "mirror-fixed" || !refreshActive || !sessionId) ? (() => {
+if ((widthMode !== "mirror-fixed" || !refreshActive || !sessionId)) {
       return;
-    })() : (() => {
+    } else {
 const host = containerRef.current;
 return (!host || host.clientHeight <= 0) ? (() => {
       return;
@@ -673,7 +673,7 @@ setMeasuredViewportRows((current) =>
       current === nextRows ? current : nextRows,
     );
 })();
-})();
+}
 }, [
     rowHeight,
     resolvedRowHeight,
@@ -700,9 +700,9 @@ markFollowViewportRealignOnLayoutDrift(
     );
 commitMeasuredViewportState(nextViewport, nextClientHeight);
 const previousViewport = lastViewportRef.current;
-(((host.clientWidth || 0) >= 180) ? (() => {
+if (((host.clientWidth || 0) >= 180)) {
       emitWidthModeSignalIfNeeded(nextViewport);
-    })() : undefined);
+    }
 scheduleViewportResizeCommit(nextViewport, previousViewport);
 })();
 }, [
@@ -727,9 +727,9 @@ scheduleViewportResizeCommit(nextViewport, previousViewport);
         viewportEndIndex?: number;
       },
     ) => {
-return (!refreshActive || !sessionId || !onViewportChange) ? (() => {
+if ((!refreshActive || !sessionId || !onViewportChange)) {
         return;
-      })() : (() => {
+      } else {
 const demand = buildTerminalViewportDemandWithRepair({
         nextMode,
         nextRenderBottomIndex,
@@ -751,7 +751,7 @@ return (lastReportedViewportRef.current === key) ? (() => {
 lastReportedViewportRef.current = key;
 onViewportChange(sessionId, demand);
 })();
-})();
+}
 },
     [
       followDemandAnchorEndIndex,
@@ -878,11 +878,11 @@ onViewportChange(sessionId, demand);
         followVisualBottomIndex,
         resolveScrollTop: (nextRenderBottomIndex) => {
 const host = containerRef.current;
-return (!host) ? (() => {
+if ((!host)) {
             return resolveScrollTopForRenderBottomIndex(nextRenderBottomIndex);
-          })() : (() => {
+          } else {
 return resolveFollowScrollTarget(host, nextRenderBottomIndex);
-})();
+}
 },
       },
     );
@@ -910,19 +910,19 @@ return resolveFollowScrollTarget(host, nextRenderBottomIndex);
   );
 
   const syncFollowScrollToAnchor = useCallback(() => {
-return (!refreshActive || isReading()) ? (() => {
+if ((!refreshActive || isReading())) {
       return false;
-    })() : (() => {
+    } else {
 syncScrollHostToRenderBottom(followVisualBottomIndex);
 return true;
-})();
+}
 }, [followVisualBottomIndex, isReading, refreshActive, syncScrollHostToRenderBottom]);
 
   const handleFollowModeScrollGuards = useCallback(
     (host: HTMLDivElement) => {
 const state = readFollowScrollState();
 const reading = isReading();
-return (reading) ? (() => {
+if ((reading)) {
         return decideTerminalFollowScrollGuard({
           isReadingMode: true,
           hasRecentLayoutChange: false,
@@ -934,7 +934,7 @@ return (reading) ? (() => {
           consumeIgnoredProgrammaticScroll: () => false,
           isStillAtBottom: true,
         }).handled;
-      })() : (() => {
+      } else {
 const observedScrollTop = Math.max(0, host.scrollTop);
 const guardDecision = decideTerminalFollowScrollGuard({
         isReadingMode: false,
@@ -983,7 +983,7 @@ break __policyT1;
 }
 }
 return guardDecision.handled;
-})();
+}
 },
     [
       applyTransition,
@@ -1009,11 +1009,11 @@ return guardDecision.handled;
         immediateScrollSync?: boolean;
       },
     ) => {
-((options?.immediateScrollSync) ? (() => {
+if ((options?.immediateScrollSync)) {
         applyTransition(
           markTerminalFollowImmediateSyncRuntime(readFollowScrollState()),
         );
-      })() : undefined);
+      }
 return (options?.queueScrollSync === false) ? (() => {
         return;
       })() : (() => {
@@ -1175,9 +1175,9 @@ previousTermGridPaddingTopPxRef.current = null;
   ]);
 
   useLayoutEffect(() => {
-return (!consumeFollowResetTrigger()) ? (() => {
+if ((!consumeFollowResetTrigger())) {
       return;
-    })() : (() => {
+    } else {
 lastWidthModeSignalRef.current = null;
 runViewportRefreshRef.current();
 alignRenderBottomToFollow({
@@ -1192,7 +1192,7 @@ const rafId = window.requestAnimationFrame(() => {
       });
     });
 return () => window.cancelAnimationFrame(rafId);
-})();
+}
 }, [alignRenderBottomToFollow, consumeFollowResetTrigger]);
 
   useEffect(() => {
@@ -1296,9 +1296,9 @@ const clickAction = decideTerminalSurfaceClickDisposition({
           previewProjection,
           allowDomFocus,
         });
-return (clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId) ? (() => {
+if ((clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId)) {
           return;
-        })() : (() => {
+        } else {
 alignRenderBottomToFollow({
           resetReportedViewport: true,
           immediateScrollSync: true,
@@ -1309,7 +1309,7 @@ return (clickAction === "align-follow-and-focus-dom") ? (() => {
         })() : (() => {
 onActivateInput?.(sessionId);
 })();
-})();
+}
 }}
       onContextMenu={suppressNativeCopyMenu}
       onScroll={(event) => {

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Network } from '@capacitor/network';
@@ -81,9 +81,9 @@ return (appForegroundActive === false) ? (() => {
       return;
     })() : (() => {
 setActiveBodySubscriptionSuppressed(false);
-((clearedLiveSessionIdsRef.current && clearedLiveSessionIdsRef.current.length > 0) ? (() => {
+if ((clearedLiveSessionIdsRef.current && clearedLiveSessionIdsRef.current.length > 0)) {
       setLiveSessionIds(clearedLiveSessionIdsRef.current);
-    })() : undefined);
+    }
 clearedLiveSessionIdsRef.current = null;
 })();
 }, [appForegroundActive, setActiveBodySubscriptionSuppressed, setLiveSessionIds]);
@@ -160,7 +160,7 @@ try {
     } catch (error: unknown) {
       const snapshotError = projectNetworkIdentitySnapshotError(error);
       const reportTargetNetworkProbeError = callbacksRef.current.reportTargetNetworkProbeError;
-      for (let __policyOnce2 = (Boolean(reportTargetNetworkProbeError)) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((Boolean(reportTargetNetworkProbeError))) {
         reportTargetNetworkProbeError({
           type: 'TargetNetworkProbeError04NativeSnapshot',
           message: snapshotError.message,
@@ -172,7 +172,7 @@ try {
       });
       return;
     }
-((sample.fingerprintChanged) ? (() => {
+if ((sample.fingerprintChanged)) {
       callbacksRef.current.notifyTargetNetworkSignal({
         source: 'foreground-resume',
         networkGeneration: sample.generation,
@@ -182,12 +182,12 @@ try {
         source: 'foreground-resume',
         networkGeneration: sample.generation,
       });
-    })() : undefined);
+    }
 })();
 }, []);
   const maybeProjectForegroundResume = useCallback((reason: ForegroundResumeSignalReason) => {
 const now = Date.now();
-((callbacksRef.current.foregroundResamplesNetworkIdentity !== false) ? (() => {
+if ((callbacksRef.current.foregroundResamplesNetworkIdentity !== false)) {
       const runtime = callbacksRef.current.networkIdentity;
       callbacksRef.current.notifyTargetNetworkSignal({
         source: 'foreground-resume',
@@ -197,7 +197,7 @@ const now = Date.now();
         } : {}),
       });
       void refreshNetworkIdentityForForeground();
-    })() : undefined);
+    }
 const hasSessions = sessionsRef.current.length > 0;
 const hasActiveSession = Boolean(openTabStateRef.current.activeSessionId);
 const wasHiddenForDecision = (
@@ -247,7 +247,7 @@ void callbacksRef.current.auditOpenTabsAgainstRemoteSessions(reason).catch((erro
     return subscribeNativeNetworkChange(() => {
 return (dispatchingNativeNetworkChangeRef.current) ? (() => { return; })() : (typeof document !== 'undefined' && document.visibilityState === 'hidden') ? (() => { return; })() : (() => {
 const runtime = callbacksRef.current.networkIdentity;
-((runtime) ? (() => {
+if ((runtime)) {
         const sample = runtime.ingestNetworkStatus({ connected: true, connectionType: 'unknown' });
         callbacksRef.current.notifyTargetNetworkSignal({
           source: 'window-online',
@@ -256,7 +256,7 @@ const runtime = callbacksRef.current.networkIdentity;
           networkGeneration: sample.generation,
           fingerprintChanged: true,
         });
-      })() : (() => {
+      } else {
         callbacksRef.current.notifyTargetNetworkSignal({
           source: 'window-online',
           connected: true,
@@ -264,7 +264,7 @@ const runtime = callbacksRef.current.networkIdentity;
           networkGeneration: ++nativeNetworkGenerationRef.current,
           fingerprintChanged: true,
         });
-      })());
+      }
 runtimeDebug('app.native.network-change', {});
 void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
 })();
@@ -286,10 +286,10 @@ return (document.visibilityState === 'hidden') ? (() => {
         markHidden();
         return;
       })() : (() => {
-((document.visibilityState === 'visible' && foregroundRefreshRuntimeRef.current.wasHidden) ? (() => {
+if ((document.visibilityState === 'visible' && foregroundRefreshRuntimeRef.current.wasHidden)) {
         projectForegroundActive(true);
         maybeProjectForegroundResume('visibilitychange');
-      })() : undefined);
+      }
 })();
 };
 
@@ -340,14 +340,14 @@ callbacksRef.current.notifyTargetNetworkSignal({
         source: 'capacitor',
         ...(sample ? { networkGeneration: sample.generation, fingerprintChanged: sample.fingerprintChanged } : {}),
       });
-((status.connected && sample?.fingerprintChanged) ? (() => {
+if ((status.connected && sample?.fingerprintChanged)) {
         try {
           dispatchingNativeNetworkChangeRef.current = true;
           window.ZTermNativeLifecycle?.notifyNetworkChange?.();
         } finally {
           dispatchingNativeNetworkChangeRef.current = false;
         }
-      })() : undefined);
+      }
 })();
 });
 
@@ -410,11 +410,11 @@ runtimeDebug('app.session.status', {
           title: session.title,
         })),
       });
-((detail?.type === 'closed') ? (() => {
+if ((detail?.type === 'closed')) {
         void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('session-status-closed').catch((error) => {
           console.error('[App] Failed to audit remote session truth after session-status closed:', error);
         });
-      })() : undefined);
+      }
 })();
 });
   }, [sessionsRef]);

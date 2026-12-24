@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   RemoteWindowFrozenFrameBuffer,
@@ -182,12 +182,10 @@ export function useRemoteWindowFrozenFrame({
                         Date.now(),
                         activeCrop,
                       );
-                      ((ok)
-                        ? (() => {
+                      if ((ok)) {
                             setCapturedKey((prev) => (prev === targetKey ? prev : targetKey));
                             setPaintFailedKey((prev) => (prev === targetKey ? null : prev));
-                          })()
-                        : undefined);
+                          }
                       return ok;
                     })();
               })();
@@ -220,27 +218,25 @@ export function useRemoteWindowFrozenFrame({
   useEffect(() => {
     const enteringBackground = prevForegroundRef.current && appForegroundActive === false;
     prevForegroundRef.current = appForegroundActive;
-    ((enteringBackground) ? (() => { captureNow(); })() : undefined);
+    if ((enteringBackground)) { captureNow(); }
   }, [appForegroundActive, captureNow]);
 
   useEffect(() => {
     const leavingStreaming = prevStreamingRef.current && !streaming;
     prevStreamingRef.current = streaming;
-    ((leavingStreaming) ? (() => { captureNow(); })() : undefined);
+    if ((leavingStreaming)) { captureNow(); }
   }, [captureNow, streaming]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
-      ((typeof document !== 'undefined' && document.visibilityState === 'hidden')
-        ? (() => { captureNow(); })()
-        : undefined);
+      if ((typeof document !== 'undefined' && document.visibilityState === 'hidden')) { captureNow(); }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [captureNow]);
 
   useEffect(() => () => {
-    ((clearOnUnmount) ? (() => { buffer.clearAll(); })() : undefined);
+    if ((clearOnUnmount)) { buffer.clearAll(); }
   }, [buffer, clearOnUnmount]);
 
   return { buffer, available, captureNow };

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
@@ -432,7 +432,7 @@ function RailPopovers({
                   </div>
                   {MAC_RAIL_TOPOLOGY_SEGMENTS.map(({ seg, title }) => {
 const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
-return (segLinks.length === 0) ? (() => { return null; })() : (() => {
+if ((segLinks.length === 0)) { return null; } else {
 return (
                       <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
                         <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
@@ -449,7 +449,7 @@ return (
                         ))}
                       </div>
                     );
-})();
+}
 })}
                 </div>
               ) : null}
@@ -555,13 +555,13 @@ const dispatchRailAction = (actionId: MacRailActionId, event?: MouseEvent<HTMLBu
       actionId,
       hasAnchorRect: Boolean(event?.currentTarget),
     });
-    ((plan.shouldUpdateAnchor && event?.currentTarget) ? (() => {
+    if ((plan.shouldUpdateAnchor && event?.currentTarget)) {
       const rect = event.currentTarget.getBoundingClientRect();
       onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-    })() : undefined);
-    ((plan.shouldCloseRailPanel) ? (() => { closeRailPanel(); })() : undefined);
-    ((plan.shouldDismissOuterMenus) ? (() => { onDismissOuterMenus(); })() : undefined);
-    ((plan.togglePanel) ? (() => { toggleRailPanel(plan.togglePanel); })() : undefined);
+    }
+    if ((plan.shouldCloseRailPanel)) { closeRailPanel(); }
+    if ((plan.shouldDismissOuterMenus)) { onDismissOuterMenus(); }
+    if ((plan.togglePanel)) { toggleRailPanel(plan.togglePanel); }
     __policyT1: __policySw1: {
 const __policyDisc1 = (plan.actionId);
 let __policyActive1 = false;
@@ -587,11 +587,11 @@ break __policyT1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('transfer-hub');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
-((onOpenTransferHub) ? (() => {
+if ((onOpenTransferHub)) {
           onOpenTransferHub();
-        })() : (() => {
+        } else {
           onOpenFileTransfer();
-        })());
+        }
 break __policyT1;
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('keyboard-mode');
@@ -647,7 +647,7 @@ try {
 })();
 };
 useEffect(() => {
-return (railPanelMemory.activePanel === 'NONE') ? (() => { return undefined; })() : (() => {
+if ((railPanelMemory.activePanel === 'NONE')) { return undefined; } else {
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
 return (target?.closest?.('[data-mac-stage-popover-root="true"]')) ? (() => {
@@ -657,7 +657,7 @@ closeRailPanel();
 })();
 };
 const onKeyDown = (event: KeyboardEvent) => {
-      ((event.key === 'Escape') ? (() => { closeRailPanel(); })() : undefined);
+      if ((event.key === 'Escape')) { closeRailPanel(); }
     };
 window.addEventListener('pointerdown', onPointerDownOutside, true);
 window.addEventListener('keydown', onKeyDown, true);
@@ -665,7 +665,7 @@ return () => {
       window.removeEventListener('pointerdown', onPointerDownOutside, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-})();
+}
 }, [railPanelMemory.activePanel]);
 const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
 const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
@@ -710,7 +710,7 @@ const popovers = (
       onUploadLinkTest={() => void handleUploadLinkTest()}
     />
   );
-return (cornerLayout) ? (() => {
+if ((cornerLayout)) {
     const bottomLeftCorner = (
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
@@ -855,7 +855,7 @@ return (cornerLayout) ? (() => {
         {popovers}
       </aside>
     );
-  })() : (() => {
+  } else {
 return (
     <aside
       className="mac-remote-right-rail"
@@ -1013,5 +1013,5 @@ return (
       {popovers}
     </aside>
   );
-})();
+}
 }

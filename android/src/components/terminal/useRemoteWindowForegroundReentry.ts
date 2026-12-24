@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef } from 'react';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 
@@ -30,9 +30,9 @@ previousAppForegroundActiveRef.current = isForeground;
 return (!becameForeground || state.phase === 'closed' || state.phase === 'targetLocked') ? (() => {
       return;
     })() : (() => {
-((state.phase === 'targetEnumerating' || (state.phase === 'pickerOpen' && Boolean(state.errorMessage))) ? (() => {
+if ((state.phase === 'targetEnumerating' || (state.phase === 'pickerOpen' && Boolean(state.errorMessage)))) {
       onReopenPicker();
-    })() : undefined);
+    }
 })();
 }, [appForegroundActive, onReopenPicker, state]);
 }

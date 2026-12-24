@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   RemoteWindowInputEventPayload,
   Session,
@@ -148,9 +148,9 @@ export const REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE: {
     formatPoint: () => '-',
     incrementCounts: (counts, event) => {
       counts.key += 1;
-      ((event.text) ? (() => {
+      if ((event.text)) {
         counts.text += 1;
-      })() : undefined);
+      }
     },
   },
   'close-window': {
@@ -247,11 +247,11 @@ export function createRemoteWindowInputDebugSnapshot(): RemoteWindowInputDebugSn
 }
 
 export function abbreviateRemoteWindowDebugId(value?: string | null) {
-return (!value) ? (() => {
+if ((!value)) {
     return '-';
-  })() : (() => {
+  } else {
 return value.length <= 20 ? value : `${value.slice(0, 7)}...${value.slice(-8)}`;
-})();
+}
 }
 
 export function formatRemoteWindowInputDebugEvent(event: RemoteWindowDebugEventUnion) {
@@ -269,12 +269,12 @@ export function formatRemoteWindowInputDebugPoint(event: RemoteWindowDebugEventU
 }
 
 export function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-return (!lastAt) ? (() => {
+if ((!lastAt)) {
     return '-';
-  })() : (() => {
+  } else {
 const ageMs = Math.max(0, Date.now() - lastAt);
 return ageMs < 1000 ? `${Math.round(ageMs)}ms` : `${Math.round(ageMs / 1000)}s`;
-})();
+}
 }
 
 export function truncateRemoteWindowInputResult(value: string) {
@@ -325,9 +325,9 @@ const INACTIVE_DEBUG_CONTEXT_PROJECTION = Object.freeze({
 export function projectRemoteWindowInputDebugContext(
   context: RemoteWindowInputContextShape | null,
 ): Pick<RemoteWindowInputDebugSnapshotShape, 'contextActive' | 'contextLabel' | 'sessionId' | 'streamId' | 'targetId' | 'inputRoute' | 'focusPolicy'> {
-return (!context) ? (() => {
+if ((!context)) {
     return { ...INACTIVE_DEBUG_CONTEXT_PROJECTION };
-  })() : (() => {
+  } else {
 return {
     contextActive: true,
     contextLabel: `${context.targetKind}/${context.inputTargetKind}`,
@@ -337,7 +337,7 @@ return {
     inputRoute: context.inputRoute,
     focusPolicy: context.focusPolicy,
   };
-})();
+}
 }
 
 export { formatDebugRate, formatDebugHz, resolveDebugStatus };

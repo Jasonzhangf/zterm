@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { QuickAction } from "../../lib/types";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
@@ -73,12 +73,12 @@ return (!open) ? (() => {
 const baseDrafts = toDraftActions(sortedQuickActions);
 const mode = initialRequest?.mode ?? "list";
 const action = initialRequest?.action;
-((mode === "edit" && action) ? (() => {
+if ((mode === "edit" && action)) {
       setDraftActions(baseDrafts);
       setEditingId(action.id);
       setDraftLabel(action.label);
       setDraftTextInput(action.textInput);
-    })() : (() => { ((mode === "create") ? (() => {
+    } else { if ((mode === "create")) {
       const nextId = createDraftActionId();
       const nextActions: DraftQuickAction[] = [
         ...baseDrafts,
@@ -96,20 +96,20 @@ const action = initialRequest?.action;
       setEditingId(nextId);
       setDraftLabel("");
       setDraftTextInput("");
-    })() : (() => {
+    } else {
       setDraftActions(baseDrafts);
       setEditingId(null);
       setDraftLabel("");
       setDraftTextInput("");
-    })()); })());
+    } }
 })();
 }, [open, initialRequest]);
 
   const handleClose = useCallback(() => {
     const cleaned = cleanupEmptyDraftActions(draftActions);
-    ((cleaned.length !== draftActions.length) ? (() => {
+    if ((cleaned.length !== draftActions.length)) {
       persistDraftActions(cleaned);
-    })() : undefined);
+    }
     setEditingId(null);
     setDraftLabel("");
     setDraftTextInput("");
@@ -166,11 +166,11 @@ persistDraftActions(nextActions);
   const handleDeleteAction = useCallback(
     (actionId: string) => {
       persistDraftActions(draftActions.filter((item) => item.id !== actionId));
-      ((editingId === actionId) ? (() => {
+      if ((editingId === actionId)) {
         setEditingId(null);
         setDraftLabel("");
         setDraftTextInput("");
-      })() : undefined);
+      }
     },
     [draftActions, editingId, persistDraftActions],
   );
@@ -238,9 +238,9 @@ const {
     onQuickActionsChange,
     onClose,
   });
-return (!open) ? (() => {
+if ((!open)) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <div
       data-quickbar-allow-pointer="true"
@@ -518,5 +518,5 @@ return (
       </div>
     </div>
   );
-})();
+}
 }

@@ -1,17 +1,17 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef } from 'react';
 import { createStorageSchemaTable } from '@zterm/shared';
 import { STORAGE_KEYS, type SessionDraftMap } from '../lib/types';
 
 function normalizeDraftMap(input: unknown): SessionDraftMap {
-return (!input || typeof input !== 'object') ? (() => {
+if ((!input || typeof input !== 'object')) {
     return {};
-  })() : (() => {
+  } else {
 return Object.fromEntries(
     Object.entries(input as Record<string, unknown>)
       .filter(([key, value]) => key.trim().length > 0 && typeof value === 'string'),
   ) as SessionDraftMap;
-})();
+}
 }
 
 export const SESSION_DRAFT_STORAGE_TABLE = createStorageSchemaTable({
@@ -52,10 +52,10 @@ export function useSessionDraftStorage() {
     const next = Object.fromEntries(
       Object.entries(draftsRef.current).filter(([sessionId]) => valid.has(sessionId)),
     );
-    ((Object.keys(next).length !== Object.keys(draftsRef.current).length) ? (() => {
+    if ((Object.keys(next).length !== Object.keys(draftsRef.current).length)) {
       draftsRef.current = next;
       persist(next);
-    })() : undefined);
+    }
   }, [persist]);
 
   useEffect(() => {

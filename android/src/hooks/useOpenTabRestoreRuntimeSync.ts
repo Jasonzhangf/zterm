@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, type MutableRefObject } from 'react';
 import {
   buildOpenTabSessionCreateOptions,
@@ -82,23 +82,23 @@ export function useOpenTabRestoreRuntimeSync(options: UseOpenTabRestoreRuntimeSy
   } = options;
 
   useEffect(() => {
-return (!hostsLoaded) ? (() => {
+if ((!hostsLoaded)) {
       return;
-    })() : (() => {
+    } else {
 let cancelled = false;
 const run = async () => {
 let currentOpenTabState = openTabStateRef.current;
 let initialRemoteRestoreApplied = false;
-for (let __policyOnce1 = (!restoredTabsHandledRef.current && currentOpenTabState.tabs.length > 0) ? 1 : 0; __policyOnce1-- > 0;) {
+if ((!restoredTabsHandledRef.current && currentOpenTabState.tabs.length > 0)) {
         const initialRestorePlan = derivePersistedOpenTabRestorePlan(currentOpenTabState);
-        for (let __policyOnce1 = (initialRestorePlan.kind === 'restore') ? 1 : 0; __policyOnce1-- > 0;) {
+        if ((initialRestorePlan.kind === 'restore')) {
           const initialRestoreState = await resolveRemoteRestorableOpenTabState({
             tabs: initialRestorePlan.tabs,
             activeSessionId: initialRestorePlan.activeSessionId,
             bridgeSettings,
             hosts,
           });
-          for (let __policyOnce1 = (cancelled) ? 1 : 0; __policyOnce1-- > 0;) {
+          if ((cancelled)) {
             return;
           }
           currentOpenTabState = applyOpenTabState({
@@ -145,14 +145,14 @@ return (cancelled) ? (() => {
           });
           return;
         })() : (() => {
-((runtimeSyncDecision.kind === 'switch' && runtimeSyncDecision.activeSessionId) ? (() => {
+if ((runtimeSyncDecision.kind === 'switch' && runtimeSyncDecision.activeSessionId)) {
           applyOpenTabState({
             tabs: currentOpenTabState.tabs,
             activeSessionId: runtimeSyncDecision.activeSessionId,
           }, {
             switchRuntime: restoreSwitchReason,
           });
-        })() : undefined);
+        }
 return;
 })();
 })() : (async () => {
@@ -190,7 +190,7 @@ return (cancelled) ? (() => {
       })() : (async () => {
 const restoredRuntimeTabs: PersistedOpenTab[] = [];
 for (const tab of remoteRestoreState.tabs) {
-        for (let __policyOnce2 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce2-- > 0;) {
+        if ((isDagpipeNativeCapable())) {
           const shellGate = await runDagpipePhase5ShellLifecycle({
             execution_id: `cold-restore:${tab.sessionId}`,
             attempt_id: '1',
@@ -199,9 +199,9 @@ for (const tab of remoteRestoreState.tabs) {
               'arc.shell_state': { visible: true },
             },
           });
-          ((!shellGate.ok) ? (() => {
+          if ((!shellGate.ok)) {
             throw new Error(`DAGpipe shell lifecycle gate rejected: ${shellGate.error}`);
-          })() : undefined);
+          }
         }
         const createdSessionId = createSession(
           resolveHostForPersistedOpenTab({
@@ -255,7 +255,7 @@ void run().catch((error) => {
 return () => {
       cancelled = true;
     };
-})();
+}
 }, [
     bridgeSettings,
     hosts,

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 /**
  * 跨平台 pane 布局 profile 真源。
  *
@@ -478,17 +478,17 @@ export function resolvePaneProfile(input: PaneProfileInput): PaneProfile {
   const platformProfile = resolvePlatformProfile(input.platform, input.splitVisible, input.landscape ?? false);
 
   let mode: PaneProfileMode;
-  ((input.platform === 'desktop') ? (() => {
+  if ((input.platform === 'desktop')) {
     mode = input.splitVisible ? 'desktop-split' : 'desktop-single';
-  })() : (() => { ((input.platform === 'tablet') ? (() => {
+  } else { if ((input.platform === 'tablet')) {
     mode = input.landscape ? 'split-landscape' : 'split-default';
-  })() : (() => {
-    ((input.splitVisible) ? (() => {
+  } else {
+    if ((input.splitVisible)) {
       mode = input.landscape ? 'split-landscape' : 'split-default';
-    })() : (() => {
+    } else {
       mode = 'single-pane';
-    })());
-  })()); })());
+    }
+  } }
 
   return {
     mode,

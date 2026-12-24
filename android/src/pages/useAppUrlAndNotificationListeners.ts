@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -57,17 +57,17 @@ return (typeof url !== 'string' || !url.trim()) ? (() => {
           size,
         });
         setPendingVerificationSessionTarget((current) => {
-return (current?.remotePath === remoteCwd
+if ((current?.remotePath === remoteCwd
             && current.fileName === fileName
-            && current.size === size) ? (() => {
+            && current.size === size)) {
             return current;
-          })() : (() => {
+          } else {
 return {
             remotePath: remoteCwd,
             fileName: fileName || '',
             size,
           };
-})();
+}
 });
         return;
       })() : (() => {
@@ -129,30 +129,30 @@ listenerHandle = handle;
     void (typeof CapacitorApp.getLaunchUrl === 'function'
       ? CapacitorApp.getLaunchUrl()
       : Promise.resolve({ url: undefined })).then((launch) => {
-      ((!disposed && launch?.url) ? (() => {
+      if ((!disposed && launch?.url)) {
         handleAppUrl(launch.url);
-      })() : undefined);
+      }
     }).catch((error) => {
-      ((!disposed) ? (() => {
+      if ((!disposed)) {
         setAppDialog({
           tone: 'error',
           title: '读取启动入口失败',
           message: error instanceof Error ? error.message : String(error),
         });
-      })() : undefined);
+      }
     });
     return () => {
       disposed = true;
-      ((listenerHandle) ? (() => {
+      if ((listenerHandle)) {
         void listenerHandle.remove();
-      })() : undefined);
+      }
     };
   }, [handleImportConnectionShareLink, openSessionDeepLinkRef, setAppDialog, setPendingVerificationSessionTarget]);
 
   useEffect(() => {
-return (!Capacitor.isNativePlatform()) ? (() => {
+if ((!Capacitor.isNativePlatform())) {
       return;
-    })() : (() => {
+    } else {
 let handle: { remove: () => Promise<void> } | null = null;
 let disposed = false;
 void LocalNotifications.addListener('localNotificationActionPerformed', (data: { actionId: string; notification?: { title?: string | null; extra?: Record<string, unknown> | null } }) => {
@@ -170,11 +170,11 @@ return (isAttachmentNotification) ? (() => {
         });
         return;
       })() : (() => {
-((extra?.kind === 'session-stopped'
+if ((extra?.kind === 'session-stopped'
         && typeof extra.sessionName === 'string'
-        && extra.sessionName.trim()) ? (() => {
+        && extra.sessionName.trim())) {
         handleStoppedSessionNotificationRef.current?.(extra.sessionName.trim());
-      })() : undefined);
+      }
 })();
 }).then((listener) => {
 return (disposed) ? (() => {
@@ -186,10 +186,10 @@ handle = listener;
 });
 return () => {
       disposed = true;
-      ((handle) ? (() => {
+      if ((handle)) {
         void handle.remove();
-      })() : undefined);
+      }
     };
-})();
+}
 }, [handleStoppedSessionNotificationRef]);
 }

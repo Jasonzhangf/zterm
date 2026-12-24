@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 export type InputModality = 'keyboard' | 'pointer';
 
 const INPUT_MODALITY_ATTRIBUTE = 'data-zterm-input-modality';
@@ -10,9 +10,9 @@ export function createInputModalityRuntime(root: HTMLElement, target: EventTarge
   };
   const handlePointerDown = () => setModality('pointer');
   const handleKeyDown = (event: Event) => {
-    ((event instanceof KeyboardEvent && event.key === 'Tab') ? (() => {
+    if ((event instanceof KeyboardEvent && event.key === 'Tab')) {
       setModality('keyboard');
-    })() : undefined);
+    }
   };
 
   setModality('pointer');

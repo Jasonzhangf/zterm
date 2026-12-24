@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback } from 'react';
 import type { Host } from '../lib/types';
 import { buildBridgeTargetFromHost } from '../lib/session-picker';

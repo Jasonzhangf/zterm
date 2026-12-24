@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { memo as ReactMemo, useEffect, useState } from "react";
 import { formatDebugHz, formatDebugRate, resolveDebugStatus } from "./terminal-page-debug-helpers";
 import type { TerminalDebugOverlayProps } from "../lib/plugin-debug-console/debug-console-contract";
@@ -44,19 +44,19 @@ const TerminalDebugOverlay = ReactMemo(function TerminalDebugOverlay({
 }: TerminalDebugOverlayProps) {
 const [tick, setTick] = useState(0);
 useEffect(() => {
-return (!visible || !session) ? (() => {
+if ((!visible || !session)) {
       return;
-    })() : (() => {
+    } else {
 const timer = window.setInterval(() => {
       setTick((value) => value + 1);
     }, 500);
 return () => window.clearInterval(timer);
-})();
+}
 }, [session, visible]);
 void tick;
-return (!visible || !session) ? (() => {
+if ((!visible || !session)) {
     return null;
-  })() : (() => {
+  } else {
 const metrics = getSessionDebugMetrics
     ? getSessionDebugMetrics(session.id) || undefined
     : undefined;
@@ -303,7 +303,7 @@ onMove({ x: clampedX, y: clampedY });
       </div>
     </div>
   );
-})();
+}
 });
 
 function formatDebugBytes(bytes: number) {
@@ -318,16 +318,16 @@ return `${Math.round(safeValue)} B`;
 }
 
 function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-return (!lastAt) ? (() => {
+if ((!lastAt)) {
     return "-";
-  })() : (() => {
+  } else {
 const ageMs = Math.max(0, Date.now() - lastAt);
-return (ageMs < 1000) ? (() => {
+if ((ageMs < 1000)) {
     return `${Math.round(ageMs)}ms`;
-  })() : (() => {
+  } else {
 return `${Math.round(ageMs / 1000)}s`;
-})();
-})();
+}
+}
 }
 
 function formatRemoteWindowInputResultAge(lastAt: number | null) {
@@ -337,9 +337,9 @@ function formatRemoteWindowInputResultAge(lastAt: number | null) {
 function formatIceCandidateLabel(candidate?: Session['selectedIcePair'] extends infer T
   ? T extends { local?: infer C } ? C : never
   : never) {
-return (!candidate) ? (() => {
+if ((!candidate)) {
     return '-';
-  })() : (() => {
+  } else {
 const address = typeof candidate.address === 'string' && candidate.address.trim()
     ? candidate.address.trim()
     : '';
@@ -350,16 +350,16 @@ return [
     address ? `${address}${port}` : '',
     protocol,
   ].filter(Boolean).join(' ');
-})();
+}
 }
 
 function formatIcePairLabel(pair?: Session['selectedIcePair']) {
-return (!pair?.local && !pair?.remote) ? (() => {
+if ((!pair?.local && !pair?.remote)) {
     return '';
-  })() : (() => {
+  } else {
 const rtt = typeof pair.roundTripTimeMs === 'number' ? ` · ${pair.roundTripTimeMs}ms` : '';
 return `L ${formatIceCandidateLabel(pair.local)} / R ${formatIceCandidateLabel(pair.remote)}${rtt}`;
-})();
+}
 }
 
 export { TerminalDebugOverlay };

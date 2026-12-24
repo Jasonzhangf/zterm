@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { memo, type CSSProperties, type PointerEventHandler, type TouchEventHandler } from 'react';
 import {
   buildTerminalVisibleRowViewModel,
@@ -77,7 +77,7 @@ const lineNumberCell = viewModel.lineNumber ? (
       {viewModel.lineNumber.text}
     </span>
   ) : null;
-return (viewModel.kind === 'gap') ? (() => {
+if ((viewModel.kind === 'gap')) {
     return (
       <div
         data-terminal-row={viewModel.dataset.terminalRow}
@@ -108,7 +108,7 @@ return (viewModel.kind === 'gap') ? (() => {
         <span {...viewModel.gapFillProps} />
       </div>
     );
-  })() : (() => {
+  } else {
 return (
     <div
       data-terminal-row={viewModel.dataset.terminalRow}
@@ -150,7 +150,7 @@ return (
       </span>
     </div>
   );
-})();
+}
 }, (prev, next) => (
   prev.row === next.row
   && prev.rowHeight === next.rowHeight

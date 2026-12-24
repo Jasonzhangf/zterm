@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useMemo, useState } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 

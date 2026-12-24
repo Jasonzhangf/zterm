@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import type { DomainModuleId } from './module-config';
 import {
@@ -107,7 +107,7 @@ this.eventBus.publish(
     this.effectiveGridLayout = nextLayout;
     this.ensureFocusedWindowVisible();
     this.commit();
-    ((previousLayout !== nextLayout) ? (() => {
+    if ((previousLayout !== nextLayout)) {
       this.eventBus.publish(
         'shell/grid-layout-changed',
         {
@@ -117,7 +117,7 @@ this.eventBus.publish(
         },
         { source: 'operator.workspace' },
       );
-    })() : undefined);
+    }
   }
 
   focusWindow(windowId: string): void {
@@ -142,7 +142,7 @@ this.eventBus.publish(
 
   switchFocusedModule(moduleId: DomainModuleId): void {
 const currentIndex = this.windows.findIndex((w) => w.windowId === this.focusedWindowId);
-return (currentIndex < 0) ? (() => { return; })() : (() => {
+if ((currentIndex < 0)) { return; } else {
 const current = this.windows[currentIndex];
 return (current.moduleId === moduleId) ? (() => {
       return;
@@ -162,7 +162,7 @@ this.eventBus.publish(
       { source: 'operator.workspace' },
     );
 })();
-})();
+}
 }
 
   setThemeMode(themeMode: ShellThemeMode): void {
@@ -181,9 +181,9 @@ this.commit();
   private ensureFocusedWindowVisible(): void {
     const count = windowCountForLayout(this.effectiveGridLayout);
     const visibleIds = new Set(this.windows.slice(0, count).map((w) => w.windowId));
-    ((!visibleIds.has(this.focusedWindowId)) ? (() => {
+    if ((!visibleIds.has(this.focusedWindowId))) {
       this.focusedWindowId = this.windows[0]?.windowId ?? 'win-1';
-    })() : undefined);
+    }
   }
 
   private buildSnapshot(): WorkspaceSnapshot {

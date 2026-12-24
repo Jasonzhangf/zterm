@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { resolveTerminalViewportMetrics } from "../lib/terminal-viewport-metrics";
 
 const FOLDABLE_PORTRAIT_MIN_WIDTH_PX = 600;
@@ -8,9 +8,9 @@ const LANDSCAPE_BOTTOM_CHROME_LIFT_PX = 10;
 
 export function resolveLayoutViewportHeight() {
 const metrics = resolveTerminalViewportMetrics();
-return (typeof window === "undefined") ? (() => {
+if ((typeof window === "undefined")) {
     return metrics.layoutHeight;
-  })() : (() => {
+  } else {
 const currentClientHeight = Math.max(
     0,
     Math.round(window.document?.documentElement?.clientHeight || 0),
@@ -19,18 +19,18 @@ const currentVisualBottom = Math.max(
     0,
     Math.round((window.visualViewport?.height || 0) + (window.visualViewport?.offsetTop || 0)),
   );
-return (currentClientHeight <= 0 && currentVisualBottom <= 0) ? (() => {
+if ((currentClientHeight <= 0 && currentVisualBottom <= 0)) {
     return 0;
-  })() : (() => {
+  } else {
 return metrics.layoutHeight;
-})();
-})();
+}
+}
 }
 
 export function resolveCurrentLayoutViewportHeight() {
-return (typeof window === "undefined") ? (() => {
+if ((typeof window === "undefined")) {
     return 0;
-  })() : (() => {
+  } else {
 const visualViewport = window.visualViewport;
 const visualViewportBottom = Math.max(
     0,
@@ -46,7 +46,7 @@ return Math.max(
       ),
     ),
   );
-})();
+}
 }
 
 export function isKeyboardViewportAlreadyResized(
@@ -54,13 +54,13 @@ export function isKeyboardViewportAlreadyResized(
   stableLayoutViewportHeightOverride?: number,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
-return (safeReportedInset <= 0 || typeof window === "undefined") ? (() => {
+if ((safeReportedInset <= 0 || typeof window === "undefined")) {
     return false;
-  })() : (() => {
+  } else {
 const visualViewport = window.visualViewport;
-return (!visualViewport) ? (() => {
+if ((!visualViewport)) {
     return false;
-  })() : (() => {
+  } else {
 const stableLayoutViewportHeight = Math.max(
     0,
     Math.round(stableLayoutViewportHeightOverride ?? resolveLayoutViewportHeight()),
@@ -70,21 +70,21 @@ const visualViewportBottom = Math.max(
     0,
     Math.round((visualViewport.height || 0) + (visualViewport.offsetTop || 0)),
   );
-return (currentLayoutViewportHeight <= 0 || visualViewportBottom <= 0) ? (() => {
+if ((currentLayoutViewportHeight <= 0 || visualViewportBottom <= 0)) {
     return false;
-  })() : (() => {
+  } else {
 const viewportMatchesCurrentLayout =
     Math.abs(currentLayoutViewportHeight - visualViewportBottom) <= 2;
-return (!viewportMatchesCurrentLayout) ? (() => {
+if ((!viewportMatchesCurrentLayout)) {
     return false;
-  })() : (() => {
+  } else {
 const stableShowsResize =
     stableLayoutViewportHeight > currentLayoutViewportHeight + 24;
 return stableShowsResize;
-})();
-})();
-})();
-})();
+}
+}
+}
+}
 }
 
 export function resolveTerminalHeaderTopInsetPx(isAndroid: boolean) {
@@ -152,24 +152,24 @@ function normalizeReportedKeyboardInsetCssPx(
   layoutViewportHeight: number,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
-return (safeReportedInset <= 0 || typeof window === "undefined") ? (() => {
+if ((safeReportedInset <= 0 || typeof window === "undefined")) {
     return safeReportedInset;
-  })() : (() => {
+  } else {
 const devicePixelRatio = Math.max(1, Number(window.devicePixelRatio || 1));
-return (devicePixelRatio <= 1 || layoutViewportHeight <= 0) ? (() => {
+if ((devicePixelRatio <= 1 || layoutViewportHeight <= 0)) {
     return safeReportedInset;
-  })() : (() => {
+  } else {
 const cssInset = Math.max(0, Math.round(safeReportedInset / devicePixelRatio));
-return (cssInset <= 0) ? (() => {
+if ((cssInset <= 0)) {
     return safeReportedInset;
-  })() : (() => {
+  } else {
 const reportedRatio = safeReportedInset / layoutViewportHeight;
 const cssRatio = cssInset / layoutViewportHeight;
 const looksLikePhysicalPixels = reportedRatio > 0.55 && cssRatio >= 0.18 && cssRatio <= 0.55;
 return looksLikePhysicalPixels ? cssInset : safeReportedInset;
-})();
-})();
-})();
+}
+}
+}
 }
 
 export function resolveKeyboardLiftPx(
@@ -178,9 +178,9 @@ export function resolveKeyboardLiftPx(
   viewportAlreadyResized?: boolean,
 ) {
 const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
-return (safeReportedInset <= 0 || typeof window === "undefined") ? (() => {
+if ((safeReportedInset <= 0 || typeof window === "undefined")) {
     return 0;
-  })() : (() => {
+  } else {
 const resolvedLayoutViewportHeight = Math.max(
     0,
     Math.round(layoutViewportHeightOverride ?? resolveLayoutViewportHeight()),
@@ -208,27 +208,27 @@ const safeCappedInset = keyboardLiftCapPx > 0
     ? Math.min(normalizedReportedInset, keyboardLiftCapPx)
     : normalizedReportedInset;
 const visualViewport = window.visualViewport;
-return (!visualViewport) ? (() => {
+if ((!visualViewport)) {
     return safeCappedInset;
-  })() : (() => {
+  } else {
 const visualViewportHeight = Math.max(0, Math.round(visualViewport.height || 0));
 const visualViewportOffsetTop = Math.max(0, Math.round(visualViewport.offsetTop || 0));
 const visualViewportBottom = Math.max(0, visualViewportHeight + visualViewportOffsetTop);
-return (viewportAlreadyResized ?? isKeyboardViewportAlreadyResized(safeCappedInset, layoutViewportHeight)) ? (() => {
+if ((viewportAlreadyResized ?? isKeyboardViewportAlreadyResized(safeCappedInset, layoutViewportHeight))) {
     return 0;
-  })() : (() => {
+  } else {
 const occludedBottom = Math.max(0, layoutViewportHeight - visualViewportBottom);
-return (occludedBottom <= 0) ? (() => {
+if ((occludedBottom <= 0)) {
     return safeCappedInset;
-  })() : (() => {
+  } else {
 const tinyViewportRemainderThreshold = Math.max(24, Math.round(safeCappedInset * 0.2));
-return (occludedBottom <= tinyViewportRemainderThreshold) ? (() => {
+if ((occludedBottom <= tinyViewportRemainderThreshold)) {
     return safeCappedInset;
-  })() : (() => {
+  } else {
 return Math.min(safeCappedInset, occludedBottom);
-})();
-})();
-})();
-})();
-})();
+}
+}
+}
+}
+}
 }

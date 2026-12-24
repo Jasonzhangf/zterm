@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect } from 'react';
 import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
 import { compileDagpipeAllPhases, isDagpipeNativeCapable } from '../lib/dagpipe-native-client';
@@ -91,9 +91,9 @@ export function useAppDebugSnapshot({
   ]);
 
   useEffect(() => {
-return (!isDagpipeNativeCapable()) ? (() => {
+if ((!isDagpipeNativeCapable())) {
       return;
-    })() : (() => {
+    } else {
 let cancelled = false;
 void compileDagpipeAllPhases().then((result) => {
 return (cancelled) ? (() => {
@@ -117,6 +117,6 @@ console.error('[dagpipe] all-phase native compile failed', error);
 return () => {
       cancelled = true;
     };
-})();
+}
 }, []);
 }

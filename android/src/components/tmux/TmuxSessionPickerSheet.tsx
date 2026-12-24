@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useMemo, useState } from 'react';
 import {
   type BridgeServerPreset,
@@ -158,12 +158,12 @@ refreshRelayDevices();
 })();
 }, [initialSelectedSessions, initialTarget, open, refreshRelayDevices]);
 useEffect(() => {
-return (!open) ? (() => {
+if ((!open)) {
       return;
-    })() : (() => {
+    } else {
 const timer = window.setInterval(() => setClockTick((value) => value + 1), 1000);
 return () => window.clearInterval(timer);
-})();
+}
 }, [open]);
 useEffect(() => {
 return (!open) ? (() => {
@@ -313,7 +313,7 @@ try {
       await createTmuxSession(creationTarget, bridgeSettings, sessionName);
       setNewSessionName('');
       setActionErrorMessage('');
-      for (let __policyOnce1 = (createPlan.action === 'create-and-open-herdr') ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((createPlan.action === 'create-and-open-herdr')) {
         onOpenTmuxSession({ ...creationTarget, terminalBackend: undefined }, sessionName);
         return;
       }
@@ -423,9 +423,9 @@ const handle = window.setTimeout(() => {
 return () => window.clearTimeout(handle);
 })();
 }, [open, rendered]);
-return (!rendered) ? (() => {
+if ((!rendered)) {
     return null;
-  })() : (() => {
+  } else {
 return (
     <div
       data-tmux-picker-overlay
@@ -901,9 +901,9 @@ return (rowView.clickMode === 'switch-and-close-open-tab' && row.openTab) ? (() 
                       onClose();
                       return;
                     })() : (() => {
-((rowView.clickMode === 'toggle-remote-selection') ? (() => {
+if ((rowView.clickMode === 'toggle-remote-selection')) {
                       toggleSession(sessionName);
-                    })() : undefined);
+                    }
 })();
 }}
                   style={{
@@ -1175,5 +1175,5 @@ onOpenMultipleTmuxSessions(selectedTarget, actionableSelectedSessions);
       />
     </div>
   );
-})();
+}
 }
