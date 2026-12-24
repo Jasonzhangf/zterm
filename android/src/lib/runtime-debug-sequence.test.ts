@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries } from './runtime-debug-sequence';
+import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries } from '../../scripts/runtime-debug-sequence';
 
 describe('runtime debug sequence analyzer', () => {
   it('flags when a head/request reports stale local truth after the sparse buffer applied newer progress', () => {

@@ -2,7 +2,7 @@
 
 import { mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries } from '../src/lib/runtime-debug-sequence';
+import { detectRuntimeSequenceAnomalies, parseRuntimeSequenceEntries } from './runtime-debug-sequence';
 
 type CommandOptions = {
   host: string;

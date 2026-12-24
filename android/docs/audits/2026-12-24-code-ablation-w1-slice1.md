@@ -67,3 +67,9 @@ First physical-deletion slice toward the approved 50% production-code reduction 
 - 203 files, 1,556 closure-IIFE rewrites; hidden-branch debt ratcheted from 561 files / 9,324 tokens to 520 files / 7,533 tokens. Diff is line-neutral (+3,425 / -3,467, net -42 lines) because the wrapper braces were mostly inline; value is removing per-render closure allocations and restoring readable PEP flow on UI hot paths.
 - `android`/`mac`/`cli` `tsc --noEmit` clean; unit suites pass (shared 744, Mac 484, Android 4180 + 6 skipped); policy gate and `verify:ci` pass. No behavioral change or feature work.
 - Remaining hidden IIFE sites in runtime/policy libraries are intentionally left on `@policy-table` for W2/W3 table ownership decisions rather than being reclassified as PEP.
+
+## Slice 6 — Move dev-only runtime debug analyzer out of production root
+
+- Moved `android/src/lib/runtime-debug-sequence.ts` (156 lines) to `android/scripts/runtime-debug-sequence.ts`; it is imported only by `android/scripts/collect-runtime-audit.ts`, the APK smoke runtime verifier, and its own unit test — never by the app runtime.
+- Updated `android/docs/module-registry.json` owned path, script/test-support imports, and policy baseline.
+- Diff: 5 files, net production `src` reduction 156 lines; Android `tsc --noEmit`, module/import-graph truth tests (21), full feature-registry truth suite (110), policy gate pass.

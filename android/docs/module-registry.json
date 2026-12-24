@@ -2574,7 +2574,7 @@
         "test-support/android-apk-smoke-webview-leveldb-path.ts",
         "src/lib/client-debug-snapshot.ts",
         "src/lib/runtime-debug-http-exporter.ts",
-        "src/lib/runtime-debug-sequence.ts",
+        "scripts/runtime-debug-sequence.ts",
         "src/lib/runtime-debug.ts",
         "src/lib/session-debug-metrics-store.ts"
       ]
