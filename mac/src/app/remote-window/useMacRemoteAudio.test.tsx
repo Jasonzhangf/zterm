@@ -111,5 +111,29 @@ describe('useMacRemoteAudio', () => {
     expect(boundHandler).toBeNull();
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(sent.some((m) => m.type === 'remote-audio-stop')).toBe(true);
+
+    // Incoming remote-audio-state active=true while disabled immediately sends remote-audio-stop.
+    sent.length = 0;
+    act(() => {
+      serverListener?.({ type: 'remote-audio-state', payload: { active: true, sampleRate: 24000 } });
+    });
+    expect(sent.some((m) => m.type === 'remote-audio-stop')).toBe(true);
+
+    // Cross-window storage event enabling/disabling audio updates handler and sends start/stop.
+    sent.length = 0;
+    act(() => {
+      window.localStorage.setItem('zterm:auto-remote-audio:v1', 'true');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:auto-remote-audio:v1', newValue: 'true' }));
+    });
+    expect(boundHandler).not.toBeNull();
+    expect(sent.some((m) => m.type === 'remote-audio-start')).toBe(true);
+
+    sent.length = 0;
+    act(() => {
+      window.localStorage.setItem('zterm:auto-remote-audio:v1', 'false');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:auto-remote-audio:v1', newValue: 'false' }));
+    });
+    expect(boundHandler).toBeNull();
+    expect(sent.some((m) => m.type === 'remote-audio-stop')).toBe(true);
   });
 });

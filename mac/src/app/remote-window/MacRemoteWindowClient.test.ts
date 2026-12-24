@@ -1223,6 +1223,62 @@ describe('MacRemoteWindowClient', () => {
     }
   });
 
+  it('drops incoming zterm-audio binary frames when auto-remote-audio is disabled', async () => {
+    const { writeAutoRemoteAudioEnabled } = await import('@zterm/shared');
+    const audioChannel = {
+      label: 'zterm-audio',
+      readyState: 'open',
+      binaryType: 'blob' as BinaryType,
+      onmessage: null as ((ev: { data: unknown }) => void) | null,
+      send: vi.fn(),
+      close: vi.fn(),
+    };
+    const peer = {
+      connectionState: 'connected',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      ondatachannel: undefined as undefined | ((ev: { channel: typeof audioChannel }) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => { receive = fn; return () => {}; },
+    });
+    const receivedFrames: Array<ArrayBuffer | Uint8Array> = [];
+    try {
+      client.setAudioBinaryHandler((frame) => receivedFrames.push(frame));
+      const target = makeTarget('12', 'app-window');
+      client.startStream(target, { width: 900, height: 600 });
+      const streamId = client.getSnapshot().streamId;
+      receive({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.ondatachannel).toBeTypeOf('function'));
+      peer.ondatachannel!({ channel: audioChannel });
+
+      const frame = new ArrayBuffer(12);
+      new Uint8Array(frame).set([0x5a, 0x41, 0x55, 0x31], 0);
+      new DataView(frame).setUint32(4, 24000, true);
+
+      writeAutoRemoteAudioEnabled(false);
+      audioChannel.onmessage?.({ data: frame });
+      expect(receivedFrames).toHaveLength(0);
+
+      writeAutoRemoteAudioEnabled(true);
+      audioChannel.onmessage?.({ data: frame });
+      expect(receivedFrames).toHaveLength(1);
+    } finally {
+      writeAutoRemoteAudioEnabled(true);
+      client.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('prefers binary ZVM1 sender in MacVirtualMicController and falls back to JSON only when false', async () => {
     const { MacVirtualMicController } = await import('./MacVirtualMicController');
     const origNav = globalThis.navigator;

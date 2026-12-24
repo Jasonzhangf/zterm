@@ -2047,7 +2047,13 @@ async function runZtermHubCli(args: string[]): Promise<Record<string, unknown>> 
 app.whenReady().then(async () => {
   ((screenshotHelperOnlyMode) ? (() => {
     app.setName('ZTerm Screenshot Helper');
-  })() : undefined);
+  })() : (() => {
+    ((process.platform === 'darwin') ? (() => {
+      // Enable Chromium's macOS Accessibility tree so IMK/voice IMEs (e.g. Chatterfly)
+      // see the focused remote IME textarea via AXFocusedUIElement instead of -25212.
+      app.setAccessibilitySupportEnabled(true);
+    })() : undefined);
+  })());
   screenshotHelperServer = await startScreenshotHelperServer();
   ((screenshotHelperOnlyMode) ? (() => {
     persistScreenshotHelperRuntimeState(DEFAULT_REMOTE_SCREENSHOT_HELPER_SOCKET_PATH);

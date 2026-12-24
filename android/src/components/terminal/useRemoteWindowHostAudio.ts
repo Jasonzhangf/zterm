@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   RemoteAudioPlaybackController,
   readAutoRemoteAudioEnabled,
-  remoteAutoAudioSignalChannel,
   resolveRemoteAudioCommand,
+  subscribeAutoRemoteAudioEnabled,
 } from '@zterm/shared';
 
 export interface UseRemoteWindowHostAudioOptions {
@@ -31,7 +31,7 @@ export function useRemoteWindowHostAudio({
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
   const hostRemoteAudioActiveRef = useRef(false);
 
-  useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
+  useEffect(() => subscribeAutoRemoteAudioEnabled(setAutoRemoteAudio), []);
 
   useEffect(() => {
     const canStreamAudio = Boolean(activeStreamReady && inputAuthorized && activeSessionId && sendStageControl);
@@ -41,7 +41,12 @@ export function useRemoteWindowHostAudio({
       active: hostRemoteAudioActiveRef.current,
     });
     const win = window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController };
-    ((cmd === 'start' && activeSessionId && sendStageControl) ? (() => {
+    ((canStreamAudio && !autoRemoteAudio && activeSessionId && sendStageControl) ? (() => {
+      hostRemoteAudioActiveRef.current = false;
+      sendStageControl(activeSessionId, 'remote-audio-stop', {});
+      win.__ztermRemoteAudioPlayer?.dispose();
+      win.__ztermRemoteAudioPlayer = undefined;
+    })() : (cmd === 'start' && activeSessionId && sendStageControl) ? (() => {
       hostRemoteAudioActiveRef.current = true;
       ((!win.__ztermRemoteAudioPlayer) ? (() => {
         win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();

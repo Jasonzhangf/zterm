@@ -10,6 +10,7 @@ import {
   readAutoRemoteAudioEnabled,
   remoteAutoAudioSignalChannel,
   resolveRemoteAudioCommand,
+  subscribeAutoRemoteAudioEnabled,
   writeAutoRemoteAudioEnabled,
 } from './remote-audio-playback';
 import { attachRemoteAudioBinaryChannel } from './receiver-engine';
@@ -28,14 +29,18 @@ describe('remote-audio-playback & virtual-display-size', () => {
     expect(resolveRemoteAudioCommand({ streaming: true, desiredEnabled: false, active: false })).toBe('none');
   });
 
-  it('publishes auto-remote-audio setting updates over signal channel', () => {
+  it('publishes auto-remote-audio setting updates over signal channel and cross-window storage events', () => {
     const received: boolean[] = [];
-    const unsub = remoteAutoAudioSignalChannel.subscribe((next) => received.push(next));
+    const unsub = subscribeAutoRemoteAudioEnabled((next) => received.push(next));
     writeAutoRemoteAudioEnabled(true);
     expect(readAutoRemoteAudioEnabled()).toBe(true);
     writeAutoRemoteAudioEnabled(false);
     expect(readAutoRemoteAudioEnabled()).toBe(false);
-    expect(received).toEqual([true, false]);
+    window.localStorage.setItem('zterm:auto-remote-audio:v1', 'true');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:auto-remote-audio:v1', newValue: 'true' }));
+    window.localStorage.setItem('zterm:auto-remote-audio:v1', 'false');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'zterm:auto-remote-audio:v1', newValue: 'false' }));
+    expect(received).toEqual([true, false, true, false]);
     unsub();
   });
 
