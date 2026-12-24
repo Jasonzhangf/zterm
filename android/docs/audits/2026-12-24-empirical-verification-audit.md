@@ -19,6 +19,7 @@
 | Android L5 重写 | `terminal-real-device-evidence.ts` 改为启动隔离 `daemon-lite`（verify-zterm launch）+ `/v1/terminal/sessions` 创建专属 tmux session，强制重装 APK 并写入 bridge settings，自动走当前多主机/工作区 UI，tmux→device→DOM 与 device→tmux→DOM 双向断言，输出 `summary.json` + artifacts。`android-apk-smoke.ts` 改为参数规范化 wrapper 转发该脚本。 |
 | Mac packaged gate | `terminal-buffer-blackbox-gate.mjs`：兼容新 launcher 按钮、标准 tmux socket、CDP/waitForCdp 超时上调、截图超时降级并记录、TUI case 等待 `ZTERM_TUI_BOTTOM` 就绪、large-reading 记录 scroll 诊断（`large-reading-before-scroll.json`）、补 `exec tail -f /dev/null` 夹具收尾。 |
 | Windows | `win/scripts/verify-windows-package.mjs` 在打包校验成功后写入 `win/evidence/<UTC timestamp>/{verification,summary}.json`（`ok:true` + checks）；`win/evidence/README.md` 说明这是 packaged-release 完整性证据，source-to-DOM GUI 交互证明仍需 Windows runner。 |
+| CI 基线 | 为 CI / CLI Platform / nightly 的 `pnpm install` 统一预置 pinned AppSDK/DAGPipe SDK（`.github/actions/dagpipe-sdk`）并在安装后构建 `packages/runtime-contracts`，修复 `packages/shared prepare` 的 vendored SDK 缺失；移除 Android job 已退役的 `deps:check-wterm-published` 步骤，并修正 nightly client job 的 Rust `wasm32-unknown-unknown` target。 |
 
 ## 已取得的本地证据
 
@@ -29,7 +30,7 @@
 
 1. **Windows 真入口 L5 证据缺失**：`win/evidence` 尚无实际运行产生的 `summary.json`；`verify:l5 --platform all` 会在 Windows 检查返回 `missing-evidence`。现有脚本只证明打包产物完整性，不证明 Windows packaged GUI + daemon + DOM 交互闭环，需在 Windows 主机或 Windows runner 上补真入口脚本与证据。
 2. **Android 证据来自 emulator，不是物理真机**：`emulator-5554` 的 L5 证据已覆盖真实 APK 安装/启动/WebView UI/宿主 daemon/tmux 双向闭环，但项目 L5 红线的物理设备覆盖仍需在真机上补跑同一脚本。
-3. **CI / Nightly 未在真实 GitHub Actions 运行**：workflow 仅通过本地 YAML 解析与命令检查；首次远端运行后需观察 `empirical-nightly` 的 `daemon-empirical` / `client-empirical` 结果。
+3. **CI 基线仍有既有红色项**：Nightly 已在 GitHub Actions 手动触发验证通过（run `51585259324`，`Daemon empirical smoke` 与 `Client loopback and relay empirical gates` 均 success）；PR #869 的 Governance、Empirical、Shared、Rust、Android、Mac、Windows、linux/win CLI 检查通过，但 main 既有 `DAGpipe native and phase1 gates`（`cargo fmt --check` 9 个文件漂移）仍为红色，需后续单独治理。
 4. **`verify:local` 既有无关失败**：`test:repo-layout` 在本机工作区因已有多余目录 `v2`、`packages/stream-boundary` 失败（pre-existing，与本轮无关）。
 5. **证据目录未入库**：`android/evidence`、`mac/evidence` 按仓库约定保持 gitignored，门禁依赖本地/CI 重新产出的 fresh proof；CI 需由后续 job 或 artifact 恢复提供证据。
 
@@ -52,6 +53,9 @@ cd android && pnpm exec tsx scripts/android-apk-smoke.ts --serial=emulator-5554
 
 # Mac packaged L5（低负载主机）
 cd mac && node scripts/terminal-buffer-blackbox-gate.mjs --case=all --cleanup-sessions
+
+# 手动触发 nightly empirical workflow
+gh workflow run empirical-nightly.yml --ref main
 ```
 
 ## 后续建议（按优先级）
