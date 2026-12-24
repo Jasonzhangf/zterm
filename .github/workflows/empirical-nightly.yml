@@ -64,8 +64,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared package
-        run: pnpm --dir packages/shared run build
+      - name: Build runtime contracts and shared package
+        run: |
+          pnpm --dir packages/runtime-contracts run build
+          pnpm --dir packages/shared run build
 
       - name: Remote-window WebRTC loopback gate
         run: pnpm --dir android run test:remote-window-webrtc-loopback
