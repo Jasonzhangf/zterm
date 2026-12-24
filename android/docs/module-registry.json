@@ -2204,7 +2204,6 @@
         "packages/shared/src/connection/cli-slot-config.ts",
         "packages/shared/src/connection/traversal/",
         "src/lib/bridge-settings.ts",
-        "src/lib/bridge-url.ts",
         "src/lib/mobile-config.ts",
         "src/lib/network-target.ts",
         "src/lib/server-color.ts",
@@ -2259,7 +2258,7 @@
       "consumed_resources": [],
       "pending_resources": [],
       "public_interfaces": [
-        "src/vitest.setup.ts"
+        "test-support/vitest.setup.ts"
       ],
       "forbidden_resources": [
         "resource.tmux_session",
@@ -2276,7 +2275,7 @@
       ],
       "status": "active",
       "owned_paths": [
-        "src/vitest.setup.ts"
+        "test-support/vitest.setup.ts"
       ]
     },
     {

@@ -23,7 +23,7 @@ export default defineConfig({
       path.join(__dirname, "electron/**/*.test.{ts,tsx}"),
     ],
     environment: 'jsdom',
-    setupFiles: [path.join(__dirname, "src/test/setup.ts")],
+    setupFiles: [path.join(__dirname, "test-support/setup.ts")],
     globals: false,
     server: {
       deps: {

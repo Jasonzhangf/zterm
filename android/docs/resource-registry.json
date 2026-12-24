@@ -3611,7 +3611,7 @@
       "resource_type": "test_environment_truth",
       "identity": "Deterministic Vitest/jsdom browser Storage and environment bootstrap used by client tests",
       "owner_feature": "mainline_source.android",
-      "truth_store": "src/vitest.setup.ts",
+      "truth_store": "test-support/vitest.setup.ts",
       "allowed_operations": [
         "provide_memory_storage",
         "bootstrap_jsdom_test_environment"

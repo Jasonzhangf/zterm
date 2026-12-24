@@ -1547,12 +1547,6 @@
       "hiddenIife": 42,
       "conditionalLoop": 5
     },
-    "android/src/vitest.setup.ts": {
-      "total": 3,
-      "hiddenId": 0,
-      "hiddenIife": 3,
-      "conditionalLoop": 0
-    },
     "android/src/App.tsx": {
       "total": 54,
       "hiddenId": 12,
@@ -2877,12 +2871,6 @@
       "total": 1,
       "hiddenId": 0,
       "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "mac/src/test/setup.ts": {
-      "total": 4,
-      "hiddenId": 0,
-      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "mac/src/app/MacAppShell.tsx": {
