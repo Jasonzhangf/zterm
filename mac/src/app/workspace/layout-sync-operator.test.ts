@@ -4,7 +4,9 @@ import {
   type SyncedWindowGroup,
 } from '@zterm/shared/workspace/synced-layout';
 import {
+  createConnectionTab,
   createInitialWorkbenchState,
+  ensureAppTabs,
   openConnectionInWorkbench,
   splitActivePaneRight,
 } from '../workbench';
@@ -131,6 +133,78 @@ describe('Mac layout sync & presentation operators', () => {
       expect(profileWithTree.appTabs[0]!.paneTreeRoot.ratio).toBeCloseTo(0.35, 3);
     }
     expect(getMacProfileSyncStatus(profileWithTree, [STUDIO_HOST], [cloudGroup]).status).toBe('synced');
+  });
+
+  it('syncs all tabs, all TAB windows, floating role and multi-host sources without syncing geometry', () => {
+    const LAPTOP_HOST = {
+      ...STUDIO_HOST,
+      id: 'local-laptop-uuid',
+      daemonHostId: 'daemon-laptop-1',
+      relayDeviceId: 'dev-laptop-1',
+      name: 'Laptop',
+      bridgeHost: '100.77.0.20',
+    };
+    let wb = createInitialWorkbenchState();
+    wb = openConnectionInWorkbench(wb, STUDIO_HOST, { persistedHostId: STUDIO_HOST.id });
+    const inactiveTab = createConnectionTab(
+      { ...STUDIO_HOST, sessionName: 'logs' },
+      STUDIO_HOST.id,
+    );
+    const withTabs = ensureAppTabs(wb);
+    const modifiedAppTabs = withTabs.appTabs.map((appTab, index) => index !== 0 ? appTab : {
+      ...appTab,
+      title: 'Studio Main',
+      floating: true,
+      workspace: {
+        ...appTab.workspace,
+        panes: appTab.workspace.panes.map((pane, paneIndex) => paneIndex !== 0 ? pane : {
+          ...pane,
+          tabs: [...pane.tabs, inactiveTab],
+        }),
+      },
+    });
+    wb = {
+      ...wb,
+      ...withTabs,
+      appTabs: modifiedAppTabs,
+      workspace: modifiedAppTabs[0]!.workspace,
+      paneTreeRoot: modifiedAppTabs[0]!.paneTreeRoot,
+      activeAppTabId: modifiedAppTabs[0]!.id,
+    };
+    wb = openRemoteStreamAsAppTab(wb, LAPTOP_HOST, [STUDIO_HOST, LAPTOP_HOST], LAPTOP_HOST.id);
+    const { saved } = upsertMacLayoutProfile([], '多机浮窗布局', wb);
+
+    const draft = macLayoutProfileToSyncedDraft(saved, [STUDIO_HOST, LAPTOP_HOST]);
+    expect(draft.items).toHaveLength(3);
+    expect(draft.items.some((item) => item.host.daemonHostId === 'daemon-laptop-1' && item.target.kind === 'display')).toBe(true);
+    expect(draft.windows).toHaveLength(2);
+    expect(draft.windows![0]).toEqual(expect.objectContaining({
+      id: saved.appTabs[0]!.id,
+      floating: true,
+    }));
+    expect(saved.appTabs).toHaveLength(2);
+    expect(draft.windows![0]!.itemIds).toHaveLength(2);
+    expect(draft.windows![0]!.itemIds).toContain(inactiveTab.id);
+    expect(draft.windows![1]!.floating).toBeUndefined();
+    expect(draft.desktopSplitTree).toBeUndefined();
+    expect(JSON.stringify(draft)).not.toContain('split');
+    expect(JSON.stringify(draft)).not.toContain('ratio');
+
+    const cloudGroup: SyncedWindowGroup = {
+      schemaVersion: 2,
+      id: 'cloud-multi-host-float',
+      ...draft,
+      version: 1,
+      contentHash: computeSyncedLayoutContentHash(draft),
+      updatedAt: 9000,
+    };
+    const restored = syncedGroupToMacLayoutProfile(cloudGroup, [STUDIO_HOST, LAPTOP_HOST]);
+    expect(restored.appTabs).toHaveLength(2);
+    expect(restored.appTabs[0]!.floating).toBe(true);
+    expect(restored.appTabs[0]!.workspace.panes).toHaveLength(2);
+    expect(restored.appTabs[1]!.floating).toBeUndefined();
+    expect(restored.appTabs[1]!.workspace.panes).toHaveLength(1);
+    expect(restored.activeAppTabId).toBe(restored.appTabs[1]!.id);
   });
 
   it('renames local profiles while rejecting blank or duplicate names', () => {

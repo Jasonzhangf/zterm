@@ -1642,8 +1642,9 @@ existingLocal =
 return (!existingLocal) ? (() => { return null; })() : (() => {
 let localHash: string | undefined;
 try {
+              const localDraft = macLayoutProfileToSyncedDraft(existingLocal, hosts);
               localHash = computeSyncedLayoutContentHash(
-                macLayoutProfileToSyncedDraft(existingLocal, hosts),
+                cloud.schemaVersion === 1 ? { ...localDraft, windows: undefined } : localDraft,
               );
             } catch {
               localHash = undefined;

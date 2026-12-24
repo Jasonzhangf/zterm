@@ -189,4 +189,24 @@ describe('mac-session-layout-persistence (two-layer save/restore)', () => {
     expect(p2!.tabs[0]!.remoteStreamSourceKey).toBe('t1');
     expect(p2!.tabs[0]!.remoteStreamGroupId).toBe(p1!.tabs[0]!.remoteStreamGroupId);
   });
+
+  it('persists floating role in two-layer layout while keeping geometry out of cloud sync', () => {
+    const floatingTab: MacAppTabContainer = {
+      id: 'app-float',
+      title: '浮窗',
+      floating: true,
+      workspace: {
+        activePaneId: 'p-float',
+        panes: [{
+          id: 'p-float',
+          activeTabId: 't-float',
+          tabs: [makeStreamTab({ id: 't-float', remoteStreamSourceKind: 'standalone', remoteStreamTargetId: 'win-float' })],
+        }],
+      },
+    };
+    const saved = serializeMacSessionTwoLayer({ appTabs: [floatingTab], activeAppTabId: 'app-float' });
+    expect(saved.layout.appTabs[0]!.floating).toBe(true);
+    const restored = restoreMacSessionTwoLayer(saved);
+    expect(restored!.appTabs[0]!.floating).toBe(true);
+  });
 });

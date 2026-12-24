@@ -8,7 +8,9 @@ import { evalNetworkWasm } from '../remote-window/zterm-network-wasm';
 import type { PanePlatform } from '../react/pane-profile';
 import type { SplitTreeDirection, SplitTreeNode, SplitTreePane, SplitTreeTab } from './split-tree-workspace';
 
-export const SYNCED_LAYOUT_SCHEMA_VERSION = 1;
+export const SYNCED_LAYOUT_SCHEMA_VERSION = 2;
+export const SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION = 1;
+export type SyncedLayoutSchemaVersion = 1 | 2;
 export const SYNCED_LAYOUT_MAX_ITEMS = 16;
 export const SYNCED_LAYOUT_MAX_NAME_LENGTH = 80;
 export const SYNCED_LAYOUT_MAX_CLOUD_COUNT = 64;
@@ -82,15 +84,24 @@ export type SyncedSplitTreeNode =
       readonly second: SyncedSplitTreeNode;
     };
 
+export interface SyncedLayoutTabWindow {
+  id: string;
+  title?: string;
+  floating?: boolean;
+  itemIds: string[];
+  activeItemId?: string;
+}
+
 export interface SyncedWindowGroupDraft {
   name: string;
   primaryItemId: string;
   items: SyncedWindowItem[];
+  windows?: SyncedLayoutTabWindow[];
   desktopSplitTree?: SyncedSplitTreeNode;
 }
 
 export interface SyncedWindowGroup extends SyncedWindowGroupDraft {
-  schemaVersion: 1;
+  schemaVersion: SyncedLayoutSchemaVersion;
   id: string;
   version: number;
   contentHash: string;
@@ -321,6 +332,102 @@ export function parseSyncedWindowItem(value: unknown, field = 'item'): SyncedWin
   };
 }
 
+function parseSyncedLayoutTabWindow(
+  value: unknown,
+  validItemIds: ReadonlySet<string>,
+  field: string,
+): SyncedLayoutTabWindow {
+  const record = requireRecord(value, field);
+  assertAllowedKeys(record, ['id', 'title', 'floating', 'itemIds', 'activeItemId'], field);
+  const id = requireSafeString(record.id, `${field}.id`, 128, true);
+  const title = optionalSafeString(record.title, `${field}.title`, 512, true);
+  ((record.floating !== undefined && typeof record.floating !== 'boolean') ? (() => {
+    throw new LayoutSyncValidationError(`${field}.floating`, 'must be a boolean');
+  })() : undefined);
+  const rawItemIds = Array.isArray(record.itemIds)
+    ? (record.itemIds.length >= 1 && record.itemIds.length <= SYNCED_LAYOUT_MAX_ITEMS
+        ? record.itemIds
+        : (() => {
+            throw new LayoutSyncValidationError(
+              `${field}.itemIds`,
+              `must contain between 1 and ${SYNCED_LAYOUT_MAX_ITEMS} item ids`,
+            );
+          })())
+    : (() => {
+        throw new LayoutSyncValidationError(
+          `${field}.itemIds`,
+          `must contain between 1 and ${SYNCED_LAYOUT_MAX_ITEMS} item ids`,
+        );
+      })();
+  const localSeen = new Set<string>();
+  const itemIds = rawItemIds.map((rawItem, i) => {
+    const itemId = requireSafeString(rawItem, `${field}.itemIds[${i}]`, 128, true);
+    ((!validItemIds.has(itemId)) ? (() => {
+      throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'must reference an item in items');
+    })() : undefined);
+    (localSeen.has(itemId) ? (() => {
+      throw new LayoutSyncValidationError(`${field}.itemIds[${i}]`, 'duplicate item id');
+    })() : undefined);
+    localSeen.add(itemId);
+    return itemId;
+  });
+  const activeItemId = optionalSafeString(record.activeItemId, `${field}.activeItemId`, 128, true);
+  ((activeItemId !== undefined && !localSeen.has(activeItemId)) ? (() => {
+    throw new LayoutSyncValidationError(`${field}.activeItemId`, 'must be one of the window itemIds');
+  })() : undefined);
+  return {
+    id,
+    ...(title ? { title } : {}),
+    ...(record.floating === true ? { floating: true } : {}),
+    itemIds,
+    ...(activeItemId ? { activeItemId } : {}),
+  };
+}
+
+function parseSyncedLayoutTabWindows(
+  value: unknown,
+  validItemIds: ReadonlySet<string>,
+  field: string,
+): SyncedLayoutTabWindow[] | undefined {
+  return value === undefined ? undefined : (() => {
+    const rawWindows = Array.isArray(value)
+      ? (value.length >= 1 && value.length <= SYNCED_LAYOUT_MAX_ITEMS
+          ? value
+          : (() => {
+              throw new LayoutSyncValidationError(
+                field,
+                `must contain between 1 and ${SYNCED_LAYOUT_MAX_ITEMS} tab windows`,
+              );
+            })())
+      : (() => {
+          throw new LayoutSyncValidationError(
+            field,
+            `must contain between 1 and ${SYNCED_LAYOUT_MAX_ITEMS} tab windows`,
+          );
+        })();
+    const seenWindowIds = new Set<string>();
+    const assignedItemIds = new Set<string>();
+    const windows = rawWindows.map((rawWindow, i) => {
+      const parsed = parseSyncedLayoutTabWindow(rawWindow, validItemIds, `${field}[${i}]`);
+      (seenWindowIds.has(parsed.id) ? (() => {
+        throw new LayoutSyncValidationError(`${field}[${i}].id`, 'duplicate window id');
+      })() : undefined);
+      seenWindowIds.add(parsed.id);
+      parsed.itemIds.forEach((itemId) => {
+        (assignedItemIds.has(itemId) ? (() => {
+          throw new LayoutSyncValidationError(`${field}[${i}].itemIds`, `item ${itemId} is assigned to multiple windows`);
+        })() : undefined);
+        assignedItemIds.add(itemId);
+      });
+      return parsed;
+    });
+    ((assignedItemIds.size !== validItemIds.size) ? (() => {
+      throw new LayoutSyncValidationError(field, 'every item must belong to exactly one tab window');
+    })() : undefined);
+    return windows;
+  })();
+}
+
 function parseSyncedSplitTreeNode(
   value: unknown,
   validItemIds: ReadonlySet<string>,
@@ -366,7 +473,7 @@ export function parseSyncedWindowGroupDraft(
   field = 'layout',
 ): SyncedWindowGroupDraft {
 const record = requireRecord(value, field);
-assertAllowedKeys(record, ['name', 'primaryItemId', 'items', 'desktopSplitTree'], field);
+assertAllowedKeys(record, ['name', 'primaryItemId', 'items', 'windows', 'desktopSplitTree'], field);
 const name = normalizeSyncedLayoutName(record.name, `${field}.name`);
 return (!Array.isArray(record.items)) ? (() => {
     throw new LayoutSyncValidationError(`${field}.items`, 'must be an array');
@@ -393,6 +500,7 @@ return (!seenIds.has(primaryItemId)) ? (() => {
       'must match one item id in items',
     );
   })() : (() => {
+const windows = parseSyncedLayoutTabWindows(record.windows, seenIds, `${field}.windows`);
 const desktopSplitTree = record.desktopSplitTree !== undefined
     ? parseSyncedSplitTreeNode(record.desktopSplitTree, seenIds, `${field}.desktopSplitTree`)
     : undefined;
@@ -400,6 +508,7 @@ return {
     name,
     primaryItemId,
     items,
+    ...(windows ? { windows } : {}),
     ...(desktopSplitTree ? { desktopSplitTree } : {}),
   };
 })();
@@ -416,6 +525,7 @@ assertAllowedKeys(
       'name',
       'primaryItemId',
       'items',
+      'windows',
       'desktopSplitTree',
       'version',
       'contentHash',
@@ -424,10 +534,10 @@ assertAllowedKeys(
     ],
     field,
   );
-return (record.schemaVersion !== SYNCED_LAYOUT_SCHEMA_VERSION) ? (() => {
+return (record.schemaVersion !== SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION && record.schemaVersion !== SYNCED_LAYOUT_SCHEMA_VERSION) ? (() => {
     throw new LayoutSyncValidationError(
       `${field}.schemaVersion`,
-      `must be ${SYNCED_LAYOUT_SCHEMA_VERSION}`,
+      `must be ${SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION} or ${SYNCED_LAYOUT_SCHEMA_VERSION}`,
     );
   })() : (() => {
 const id = requireSafeString(record.id, `${field}.id`, 128, true);
@@ -436,6 +546,7 @@ const draft = parseSyncedWindowGroupDraft(
       name: record.name,
       primaryItemId: record.primaryItemId,
       items: record.items,
+      ...(record.windows !== undefined ? { windows: record.windows } : {}),
       ...(record.desktopSplitTree !== undefined ? { desktopSplitTree: record.desktopSplitTree } : {}),
     },
     field,
@@ -454,7 +565,7 @@ const updatedByDeviceId = optionalSafeString(
     true,
   );
 return {
-    schemaVersion: SYNCED_LAYOUT_SCHEMA_VERSION,
+    schemaVersion: record.schemaVersion,
     id,
     ...draft,
     version: record.version,
@@ -556,7 +667,7 @@ return {
 
 export function computeSyncedLayoutContentHash(draft: SyncedWindowGroupDraft): string {
   const canonical = {
-    schemaVersion: SYNCED_LAYOUT_SCHEMA_VERSION,
+    schemaVersion: SYNCED_LAYOUT_LEGACY_SCHEMA_VERSION,
     name: draft.name.trim(),
     primaryItemId: draft.primaryItemId,
     items: draft.items.map(item => ({
@@ -565,6 +676,15 @@ export function computeSyncedLayoutContentHash(draft: SyncedWindowGroupDraft): s
       target: canonicalTarget(item.target),
       widthMode: item.widthMode ?? null,
     })),
+    ...(draft.windows ? {
+      windows: draft.windows.map(win => ({
+        id: win.id,
+        title: win.title ?? null,
+        floating: win.floating ?? false,
+        itemIds: [...win.itemIds],
+        activeItemId: win.activeItemId ?? null,
+      })),
+    } : {}),
   };
   return sha256HexUtf8(JSON.stringify(canonical));
 }

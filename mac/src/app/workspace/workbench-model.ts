@@ -109,6 +109,7 @@ export interface MacAppTabContainer {
   id: string;
   title: string;
   customTitle?: boolean;
+  floating?: boolean;
   workspace: WorkspaceState<MacWorkbenchTab>;
   paneTreeRoot?: SplitTreeNode<MacWorkbenchTab>;
 }
