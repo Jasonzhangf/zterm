@@ -89,7 +89,7 @@ const MAC_QUICKBAR_CONFIG = {
     { id: 'bksp', label: 'Bksp', key: 'Backspace', code: 'Backspace' },
     { id: 'del', label: 'Del', key: 'Delete', code: 'Delete' },
   ] as MacQuickBarShortcut[],
-  comboShortcuts: [
+  ctrlShortcuts: [
     { id: 'ctrl-c', label: '^C', key: 'c', code: 'KeyC', ctrlKey: true },
     { id: 'ctrl-d', label: '^D', key: 'd', code: 'KeyD', ctrlKey: true },
     { id: 'ctrl-z', label: '^Z', key: 'z', code: 'KeyZ', ctrlKey: true },
@@ -97,6 +97,8 @@ const MAC_QUICKBAR_CONFIG = {
     { id: 'ctrl-a', label: '^A', key: 'a', code: 'KeyA', ctrlKey: true },
     { id: 'ctrl-e', label: '^E', key: 'e', code: 'KeyE', ctrlKey: true },
     { id: 'ctrl-r', label: '^R', key: 'r', code: 'KeyR', ctrlKey: true },
+  ] as MacQuickBarShortcut[],
+  cmdShortcuts: [
     { id: 'cmd-c', label: '⌘C', key: 'c', code: 'KeyC', metaKey: true },
     { id: 'cmd-v', label: '⌘V', key: 'v', code: 'KeyV', metaKey: true },
     { id: 'cmd-x', label: '⌘X', key: 'x', code: 'KeyX', metaKey: true },
@@ -198,11 +200,13 @@ const writeQuickBarCollapsed = (collapsed: boolean) => {
 };
 
 const btnStyle = {
-  fontSize: 11,
-  padding: '3px var(--mac-shortcut-inset, 8px)',
-  borderRadius: 7,
-  minWidth: 28,
-  height: 26,
+  fontSize: 13,
+  fontWeight: 500,
+  padding: '4px var(--mac-shortcut-inset, 10px)',
+  borderRadius: 8,
+  minWidth: 36,
+  minHeight: 30,
+  height: 30,
   flexShrink: 0,
   whiteSpace: 'nowrap' as const,
 };
@@ -346,15 +350,20 @@ onSendKey(sc.key, {
 })();
 }, [onSendKey, onSendText]);
 
-  const singleRowShortcuts = [
+  const navShortcuts = [
     ...MAC_QUICKBAR_CONFIG.singleShortcuts,
     ...customShortcuts.filter((sc) => MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc).rowBucket === 'single-row'),
   ];
-  const comboRowShortcuts = [
+  const phraseAndCustomShortcuts = [
     ...MAC_QUICKBAR_CONFIG.phraseShortcuts,
-    ...MAC_QUICKBAR_CONFIG.comboShortcuts,
     ...customShortcuts.filter((sc) => MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc).rowBucket === 'combo-row'),
   ];
+  const shortcutCategories = [
+    { id: 'nav', label: '导航与控制', items: navShortcuts },
+    { id: 'ctrl', label: '终端 Ctrl', items: MAC_QUICKBAR_CONFIG.ctrlShortcuts },
+    { id: 'cmd', label: '系统 ⌘', items: MAC_QUICKBAR_CONFIG.cmdShortcuts },
+    { id: 'phrase-custom', label: '短语与自定义', items: phraseAndCustomShortcuts },
+  ].filter((category) => category.items.length > 0);
 
   const handleDragPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
 return (e.button !== 0) ? (() => { return; })() : (() => {
@@ -542,189 +551,6 @@ return (decision.action === 'stop-repeat') ? (() => {
         />
       ) : null}
 
-      {editorOpen ? (
-        <div
-          data-testid="mac-quickbar-shortcut-editor"
-          onPointerDown={(e) => e.stopPropagation()}
-          style={{
-            position: 'absolute',
-            bottom: docked ? 'calc(100% + 6px)' : 92,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: 360,
-            maxWidth: 'calc(100% - 24px)',
-            background: 'var(--shell-panelSurface)',
-            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-            borderRadius: 12,
-            padding: 12,
-            zIndex: 1320,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
-            color: 'var(--shell-panelText)',
-            fontSize: 12,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong style={{ fontSize: 13 }}>自定义快捷键</strong>
-            <button type="button" className="mac-secondary-button" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => setEditorOpen(false)}>
-              关闭
-            </button>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input
-              type="text"
-              value={draftLabel}
-              onChange={(e) => setDraftLabel(e.target.value)}
-              placeholder="按钮名 (如 保存)"
-              style={{ flex: 1, minWidth: 0, padding: '4px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 12 }}
-            />
-            <input
-              type="text"
-              value={draftKey}
-              onChange={(e) => setDraftKey(e.target.value)}
-              placeholder="按键 (如 s / Enter)"
-              style={{ width: 110, padding: '4px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 12 }}
-            />
-          </div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {[
-              { label: '⌘', active: draftMeta, toggle: () => setDraftMeta((v) => !v) },
-              { label: '⌃', active: draftCtrl, toggle: () => setDraftCtrl((v) => !v) },
-              { label: '⌥', active: draftAlt, toggle: () => setDraftAlt((v) => !v) },
-              { label: '⇧', active: draftShift, toggle: () => setDraftShift((v) => !v) },
-            ].map((m) => (
-              <button
-                key={m.label}
-                type="button"
-                className="mac-secondary-button"
-                onClick={m.toggle}
-                style={{
-                  fontSize: 11,
-                  padding: '2px 8px',
-                  background: m.active ? 'var(--shell-panelActive)' : undefined,
-                  color: m.active ? 'var(--shell-panelActiveText)' : undefined,
-                  borderColor: m.active ? 'currentColor' : undefined,
-                }}
-              >
-                {m.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="mac-primary-button"
-              style={{ marginLeft: 'auto', fontSize: 11, padding: '3px 10px' }}
-              onClick={handleAddShortcut}
-            >
-              + 添加
-            </button>
-          </div>
-          {customShortcuts.length > 0 ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)' }}>
-              {customShortcuts.map((item) => (
-                <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', fontSize: 11 }}>
-                  <span>{item.label}</span>
-                  <button type="button" onClick={() => handleDeleteShortcut(item.id)} style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', padding: 0, fontSize: 12 }}>
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {clipboardDialogOpen ? (
-        <div
-          data-testid="mac-clipboard-history-dialog"
-          onPointerDown={(e) => e.stopPropagation()}
-          style={{
-            position: 'absolute',
-            bottom: docked ? 'calc(100% + 6px)' : 92,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: 460,
-            maxWidth: 'calc(100% - 24px)',
-            maxHeight: 340,
-            background: 'var(--shell-panelSurface)',
-            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-            borderRadius: 12,
-            padding: 12,
-            zIndex: 1300,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
-            color: 'var(--shell-panelText)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <strong style={{ fontSize: 13 }}>剪贴板共享对话（文字 · 链接 · 图片）</strong>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button type="button" className="mac-secondary-button" style={{ fontSize: 11, padding: '2px 8px' }} onClick={onSyncNow}>
-                立即同步
-              </button>
-              <button
-                type="button"
-                className="mac-secondary-button"
-                style={{ fontSize: 11, padding: '2px 8px' }}
-                onClick={() => setClipboardDialogOpen(false)}
-              >
-                关闭
-              </button>
-            </div>
-          </div>
-
-          <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
-            {clipboardHistory.length === 0 ? (
-              <div style={{ fontSize: 12, opacity: 0.7, padding: '16px 0', textAlign: 'center' }}>
-                暂无剪贴板记录，复制文字、链接或图片后会自动幂等同步
-              </div>
-            ) : (
-              clipboardHistory.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    background: 'var(--shell-panelBg)',
-                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 18%, transparent)',
-                    borderRadius: 8,
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, opacity: 0.7 }}>
-                    <span>{item.source === 'remote' ? '宿主机 → 本机' : '本机 → 宿主机'} · {item.kind}</span>
-                    <span>{new Date(item.createdAt).toLocaleTimeString()}</span>
-                  </div>
-                  {item.imagePngBase64 ? (
-                    <img
-                      src={`data:image/png;base64,${item.imagePngBase64}`}
-                      alt="clipboard"
-                      style={{ maxHeight: 110, maxWidth: '100%', objectFit: 'contain', borderRadius: 6, alignSelf: 'flex-start' }}
-                    />
-                  ) : (
-                    <div style={{ fontSize: 12, wordBreak: 'break-all', whiteSpace: 'pre-wrap', maxHeight: 72, overflow: 'hidden' }}>
-                      {item.text}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button type="button" className="mac-secondary-button" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => onCopyToLocal(item)}>
-                      复制到本机
-                    </button>
-                    <button type="button" className="mac-primary-button" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => onPasteToRemote(item)}>
-                      粘贴到远端
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      ) : null}
-
       <div
         className="mac-floating-quickbar"
         data-testid="mac-floating-quickbar"
@@ -739,8 +565,9 @@ return (decision.action === 'stop-repeat') ? (() => {
           position: 'relative',
           display: 'flex',
           flexDirection: 'column',
-          gap: 5,
-          padding: collapsed ? '2px 8px' : '5px 6px',
+          gap: 8,
+          padding: collapsed ? '4px 10px' : '8px 10px',
+          minHeight: collapsed ? 32 : undefined,
           background: 'var(--shell-panelSurface)',
           color: 'var(--shell-panelText)',
           border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
@@ -760,8 +587,9 @@ return (decision.action === 'stop-repeat') ? (() => {
           transform: `translate3d(calc(-50% + ${offset.x}px), ${offset.y}px, 0)`,
           display: 'flex',
           flexDirection: 'column',
-          gap: 5,
-          padding: collapsed ? '4px 10px' : '6px 8px',
+          gap: 10,
+          padding: collapsed ? '4px 12px' : '10px 12px',
+          minHeight: collapsed ? 32 : undefined,
           background: 'var(--shell-panelSurface)',
           color: 'var(--shell-panelText)',
           backdropFilter: 'blur(12px)',
@@ -769,10 +597,196 @@ return (decision.action === 'stop-repeat') ? (() => {
           borderRadius: collapsed ? 999 : 14,
           zIndex: 1250,
           boxShadow: '0 8px 28px color-mix(in srgb, var(--shell-panelText) 20%, transparent)',
+          width: collapsed ? 'auto' : 440,
           maxWidth: 'calc(100% - 24px)',
+          boxSizing: 'border-box',
           userSelect: 'none',
         }}
       >
+        {editorOpen ? (
+          <div
+            data-testid="mac-quickbar-shortcut-editor"
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: docked ? 'calc(100% + 8px)' : 'calc(100% + 10px)',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 380,
+              maxWidth: 'calc(100vw - 24px)',
+              background: 'var(--shell-panelSurface)',
+              border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+              borderRadius: 12,
+              padding: 12,
+              zIndex: 1320,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+              color: 'var(--shell-panelText)',
+              fontSize: 13,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 14 }}>自定义快捷键</strong>
+              <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={() => setEditorOpen(false)}>
+                关闭
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="text"
+                value={draftLabel}
+                onChange={(e) => setDraftLabel(e.target.value)}
+                placeholder="按钮名 (如 保存)"
+                style={{ flex: 1, minWidth: 0, padding: '5px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 13 }}
+              />
+              <input
+                type="text"
+                value={draftKey}
+                onChange={(e) => setDraftKey(e.target.value)}
+                placeholder="按键 (如 s / Enter)"
+                style={{ width: 124, padding: '5px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 13 }}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              {[
+                { label: '⌘', active: draftMeta, toggle: () => setDraftMeta((v) => !v) },
+                { label: '⌃', active: draftCtrl, toggle: () => setDraftCtrl((v) => !v) },
+                { label: '⌥', active: draftAlt, toggle: () => setDraftAlt((v) => !v) },
+                { label: '⇧', active: draftShift, toggle: () => setDraftShift((v) => !v) },
+              ].map((m) => (
+                <button
+                  key={m.label}
+                  type="button"
+                  className="mac-secondary-button"
+                  onClick={m.toggle}
+                  style={{
+                    fontSize: 13,
+                    padding: '3px 10px',
+                    minHeight: 28,
+                    background: m.active ? 'var(--shell-panelActive)' : undefined,
+                    color: m.active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: m.active ? 'currentColor' : undefined,
+                  }}
+                >
+                  {m.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="mac-primary-button"
+                style={{ marginLeft: 'auto', fontSize: 12, padding: '4px 12px', minHeight: 28 }}
+                onClick={handleAddShortcut}
+              >
+                + 添加
+              </button>
+            </div>
+            {customShortcuts.length > 0 ? (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)' }}>
+                {customShortcuts.map((item) => (
+                  <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', borderRadius: 6, background: 'var(--shell-panelBg)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', fontSize: 12 }}>
+                    <span>{item.label}</span>
+                    <button type="button" onClick={() => handleDeleteShortcut(item.id)} style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', padding: 0, fontSize: 13 }}>
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {clipboardDialogOpen ? (
+          <div
+            data-testid="mac-clipboard-history-dialog"
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              bottom: docked ? 'calc(100% + 8px)' : 'calc(100% + 10px)',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 460,
+              maxWidth: 'calc(100vw - 24px)',
+              maxHeight: 360,
+              background: 'var(--shell-panelSurface)',
+              border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+              borderRadius: 12,
+              padding: 12,
+              zIndex: 1300,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+              color: 'var(--shell-panelText)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <strong style={{ fontSize: 14 }}>剪贴板共享对话（文字 · 链接 · 图片）</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={onSyncNow}>
+                  立即同步
+                </button>
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }}
+                  onClick={() => setClipboardDialogOpen(false)}
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+              {clipboardHistory.length === 0 ? (
+                <div style={{ fontSize: 13, opacity: 0.75, padding: '16px 0', textAlign: 'center' }}>
+                  暂无剪贴板记录，复制文字、链接或图片后会自动幂等同步
+                </div>
+              ) : (
+                clipboardHistory.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      background: 'var(--shell-panelBg)',
+                      border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 18%, transparent)',
+                      borderRadius: 8,
+                      padding: 8,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, opacity: 0.75 }}>
+                      <span>{item.source === 'remote' ? '宿主机 → 本机' : '本机 → 宿主机'} · {item.kind}</span>
+                      <span>{new Date(item.createdAt).toLocaleTimeString()}</span>
+                    </div>
+                    {item.imagePngBase64 ? (
+                      <img
+                        src={`data:image/png;base64,${item.imagePngBase64}`}
+                        alt="clipboard"
+                        style={{ maxHeight: 110, maxWidth: '100%', objectFit: 'contain', borderRadius: 6, alignSelf: 'flex-start' }}
+                      />
+                    ) : (
+                      <div style={{ fontSize: 13, wordBreak: 'break-all', whiteSpace: 'pre-wrap', maxHeight: 72, overflow: 'hidden' }}>
+                        {item.text}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button type="button" className="mac-secondary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={() => onCopyToLocal(item)}>
+                        复制到本机
+                      </button>
+                      <button type="button" className="mac-primary-button" style={{ fontSize: 12, padding: '3px 10px', minHeight: 28 }} onClick={() => onPasteToRemote(item)}>
+                        粘贴到远端
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ) : null}
+
         {collapsed ? (
           <button
             type="button"
@@ -790,58 +804,92 @@ return (decision.action === 'stop-repeat') ? (() => {
               alignItems: 'center',
               gap: 6,
               cursor: docked ? 'pointer' : 'grab',
-              fontSize: 11,
+              fontSize: 13,
               fontWeight: 600,
               background: 'transparent',
               border: 'none',
               color: 'var(--shell-panelText)',
-              padding: '2px 4px',
+              padding: '4px 6px',
               whiteSpace: 'nowrap',
             }}
             title={docked ? '点击展开快捷键' : '拖拽移动位置，点击展开快捷键'}
           >
             {!docked ? <span data-testid="mac-quickbar-drag-handle" style={{ opacity: 0.65 }}>⠿</span> : null}
-            <MinimalIcon name="keyboard" size={13} />
+            <MinimalIcon name="keyboard" size={15} />
             <span>快捷键</span>
           </button>
         ) : (
-          <>
-            {/* Row 1: Fixed left actions + scrollable single-key shortcuts */}
-            <div data-testid="mac-quickbar-row-1" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <div
+            data-testid="mac-quickbar-scroll-body"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: docked ? 8 : 10,
+              maxHeight: docked ? 320 : 'min(430px, calc(100vh - 96px))',
+              overflowY: 'auto',
+            }}
+          >
+            {/* Header & Utility Actions */}
+            <div data-testid="mac-quickbar-row-1" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div
                 style={{
-                  flexShrink: 0,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 4,
-                  paddingRight: 6,
-                  borderRight: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
+                  justifyContent: 'space-between',
+                  gap: 8,
                 }}
               >
-                {!docked ? (
-                  <span
-                    data-testid="mac-quickbar-drag-handle"
-                    onPointerDown={handleDragPointerDown}
-                    onPointerMove={handleDragPointerMove}
-                    onPointerUp={handleDragPointerUp}
-                    title="拖拽移动快捷栏"
-                    style={{ cursor: 'grab', padding: '2px 4px', opacity: 0.7, fontSize: 12 }}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {!docked ? (
+                    <span
+                      data-testid="mac-quickbar-drag-handle"
+                      onPointerDown={handleDragPointerDown}
+                      onPointerMove={handleDragPointerMove}
+                      onPointerUp={handleDragPointerUp}
+                      title="拖拽移动快捷栏"
+                      style={{ cursor: 'grab', padding: '2px 4px', opacity: 0.7, fontSize: 14 }}
+                    >
+                      ⠿
+                    </span>
+                  ) : null}
+                  <MinimalIcon name="keyboard" size={15} />
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>快捷键</span>
+                </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-quickbar-add-shortcut"
+                    style={btnStyle}
+                    onClick={() => setEditorOpen((v) => !v)}
                   >
-                    ⠿
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid="mac-quickbar-collapse"
-                  aria-label="收起快捷键"
-                  aria-expanded="true"
-                  style={btnStyle}
-                  title="收起快捷栏"
-                  onClick={() => setCollapsedState(true)}
-                >
-                  − 收起
-                </button>
+                    + 快捷键
+                  </button>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-quickbar-collapse"
+                    aria-label="收起快捷键"
+                    aria-expanded="true"
+                    style={btnStyle}
+                    title="收起快捷栏"
+                    onClick={() => setCollapsedState(true)}
+                  >
+                    − 收起
+                  </button>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingBottom: 8,
+                  borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 22%, transparent)',
+                }}
+              >
                 {onPasteLocalClipboard ? (
                   <button
                     type="button"
@@ -853,44 +901,18 @@ return (decision.action === 'stop-repeat') ? (() => {
                     贴入
                   </button>
                 ) : null}
-                {onToggleMic ? <button
-                  type="button"
-                  className="mac-secondary-button"
-                  style={activeBtnStyle(micActive)}
-                  title="语音虚拟麦克风"
-                  onClick={onToggleMic}
-                >
-                  <MinimalIcon name="mic" size={13} />
-                  {resolveQuickBarMicBadge(micPending, micActive)}
-                </button> : null}
-              </div>
-              <div
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  overflowX: 'auto',
-                  scrollbarWidth: 'none',
-                }}
-              >
-                {singleRowShortcuts.map(renderShortcutBtn)}
-              </div>
-            </div>
-
-            {/* Row 2: Fixed left file/image/clipboard actions + scrollable combo shortcuts + add button */}
-            <div data-testid="mac-quickbar-row-2" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <div
-                style={{
-                  flexShrink: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  paddingRight: 6,
-                  borderRight: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
-                }}
-              >
+                {onToggleMic ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    style={activeBtnStyle(micActive)}
+                    title="语音虚拟麦克风"
+                    onClick={onToggleMic}
+                  >
+                    <MinimalIcon name="mic" size={14} />
+                    {resolveQuickBarMicBadge(micPending, micActive)}
+                  </button>
+                ) : null}
                 {onOpenWindowPicker ? (
                   <button
                     type="button"
@@ -927,7 +949,7 @@ return (decision.action === 'stop-repeat') ? (() => {
                     title="选择图片发送到远端并粘贴"
                     onClick={() => imageInputRef.current?.click()}
                   >
-                    <MinimalIcon name="image" size={13} /> 传图
+                    <MinimalIcon name="image" size={14} /> 传图
                   </button>
                 ) : null}
                 {onSendFileReveal ? (
@@ -951,7 +973,7 @@ return (decision.action === 'stop-repeat') ? (() => {
                     title="打开右侧双向文件浏览与传输 (FTP)"
                     onClick={onToggleFileTransfer}
                   >
-                    <MinimalIcon name="folder" size={13} /> 文件
+                    <MinimalIcon name="folder" size={14} /> 文件
                   </button>
                 ) : null}
                 <button
@@ -961,33 +983,37 @@ return (decision.action === 'stop-repeat') ? (() => {
                   style={activeBtnStyle(clipboardDialogOpen, true)}
                   onClick={() => setClipboardDialogOpen((v) => !v)}
                 >
-                  <MinimalIcon name="clipboard" size={13} /> {clipboardHistory.length}
-                </button>
-              </div>
-              <div
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  overflowX: 'auto',
-                  scrollbarWidth: 'none',
-                }}
-              >
-                {comboRowShortcuts.map(renderShortcutBtn)}
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  data-testid="mac-quickbar-add-shortcut"
-                  style={btnStyle}
-                  onClick={() => setEditorOpen((v) => !v)}
-                >
-                  + 快捷键
+                  <MinimalIcon name="clipboard" size={14} /> {clipboardHistory.length}
                 </button>
               </div>
             </div>
-          </>
+
+            {/* Categorized Multi-Row Shortcut Grid */}
+            <div data-testid="mac-quickbar-row-2" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {shortcutCategories.map((category) => (
+                <section
+                  key={category.id}
+                  data-testid={`mac-quickbar-category-${category.id}`}
+                  aria-label={category.label}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+                >
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: 'var(--shell-panelMuted)',
+                      letterSpacing: 0.3,
+                    }}
+                  >
+                    {category.label}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                    {category.items.map(renderShortcutBtn)}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </>

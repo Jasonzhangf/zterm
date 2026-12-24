@@ -360,7 +360,7 @@ it('settles pointer and wheel input on its originating host when switching A to 
   const inputToolbar = getByTestId('mac-floating-quickbar');
   expect(stageBody.contains(inputToolbar)).toBe(true);
   fireEvent.click(getByTestId('mac-quickbar-toggle'));
-  expect(Array.from(inputToolbar.querySelectorAll('[data-testid="mac-quickbar-row-1"] button')).some((button) => button.textContent?.trim() === 'Esc' && (button as HTMLButtonElement).disabled)).toBe(true);
+  expect(Array.from(inputToolbar.querySelectorAll('[data-testid="mac-quickbar-category-nav"] button')).some((button) => button.textContent?.trim() === 'Esc' && (button as HTMLButtonElement).disabled)).toBe(true);
 
   const surfaceA = await connect(a, target);
   const enterShortcut = Array.from(inputToolbar.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Enter')!;

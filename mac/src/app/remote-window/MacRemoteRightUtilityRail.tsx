@@ -142,7 +142,7 @@ const SIDEBAR_BTN_STYLE = {
 };
 
 const MENU_SECTION_HEADING_STYLE = {
-  fontSize: 11,
+  fontSize: 12,
   color: 'var(--shell-panelMuted)',
   fontWeight: 600,
   borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
@@ -215,8 +215,8 @@ function RailPopovers({
             boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
-          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600 }}>画质模式</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)', fontWeight: 600 }}>画质模式</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {(Object.keys(REMOTE_WINDOW_QUALITY_PRESETS) as RemoteWindowQualityPreset[]).map((presetKey) => (
               <button
                 key={presetKey}
@@ -224,14 +224,14 @@ function RailPopovers({
                 className="mac-secondary-button"
                 data-testid={`mac-rail-quality-option-${presetKey}`}
                 onClick={() => applyVideoInput({ kind: 'quality-preset', presetKey })}
-                style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6, ...activeOptionHighlight(qualityPreset === presetKey) }}
+                style={{ fontSize: 12, padding: '5px 9px', borderRadius: 6, ...activeOptionHighlight(qualityPreset === presetKey) }}
               >
                 {REMOTE_WINDOW_QUALITY_PRESETS[presetKey].label}
               </button>
             ))}
           </div>
           <div style={MENU_SECTION_HEADING_STYLE}>分辨率锁定</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {MAC_RAIL_RESOLUTION_OPTIONS.map(([mode, label]) => (
               <button
                 key={mode}
@@ -239,35 +239,35 @@ function RailPopovers({
                 className="mac-secondary-button"
                 data-testid={`mac-rail-resolution-option-${mode}`}
                 onClick={() => applyVideoInput({ kind: 'resolution-mode', resolutionMode: mode })}
-                style={{ fontSize: 11, padding: '3px 7px', borderRadius: 6, ...activeOptionHighlight(resolutionMode === mode) }}
+                style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, ...activeOptionHighlight(resolutionMode === mode) }}
               >
                 {label}
               </button>
             ))}
           </div>
           <div style={MENU_SECTION_HEADING_STYLE}>码率上限</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {MAC_RAIL_BITRATE_OPTIONS.map(([bps, label]) => (
               <button
                 key={bps}
                 type="button"
                 className="mac-secondary-button"
                 onClick={() => applyVideoInput({ kind: 'bitrate-cap', bps })}
-                style={{ fontSize: 11, padding: '3px 7px', borderRadius: 6, ...activeOptionHighlight((maxBitrateBps ?? 0) === bps) }}
+                style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, ...activeOptionHighlight((maxBitrateBps ?? 0) === bps) }}
               >
                 {label}
               </button>
             ))}
           </div>
           <div style={MENU_SECTION_HEADING_STYLE}>帧率 (FPS)</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
             {MAC_RAIL_FPS_OPTIONS.map((fps) => (
               <button
                 key={fps}
                 type="button"
                 className="mac-secondary-button"
                 onClick={() => applyVideoInput({ kind: 'frame-rate', fps })}
-                style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, ...activeOptionHighlight(maxFrameRateFps === fps) }}
+                style={{ fontSize: 12, padding: '4px 9px', borderRadius: 6, ...activeOptionHighlight(maxFrameRateFps === fps) }}
               >
                 {fps} fps
               </button>
@@ -279,7 +279,7 @@ function RailPopovers({
             className="mac-secondary-button"
             data-testid="mac-rail-game-mode-toggle"
             onClick={() => applyVideoInput({ kind: 'toggle-game-mode', currentGameMode: gameMode, qualityPreset })}
-            style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6, ...activeOptionHighlight(gameMode) }}
+            style={{ fontSize: 12, padding: '5px 9px', borderRadius: 6, ...activeOptionHighlight(gameMode) }}
           >
             {gameMode ? '已开启（自适应 ≤144Hz + 硬件键码 + 手柄）' : '开启游戏模式'}
           </button>
@@ -305,7 +305,7 @@ function RailPopovers({
             boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
-          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '2px 4px', fontWeight: 600 }}>网络模式切换</div>
+          <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)', padding: '2px 4px', fontWeight: 600 }}>网络模式切换</div>
           {MAC_RAIL_ROUTE_META_TABLE.map((meta) => (
             <button
               key={meta.policy}
@@ -318,8 +318,8 @@ function RailPopovers({
               }}
               style={{
                 textAlign: 'left',
-                fontSize: 11,
-                padding: '6px 8px',
+                fontSize: 12,
+                padding: '7px 10px',
                 borderRadius: 6,
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -327,7 +327,7 @@ function RailPopovers({
                 ...activeOptionHighlight(routePolicy === meta.policy),
               }}
             >
-              <MinimalIcon name={meta.iconName} size={13} />
+              <MinimalIcon name={meta.iconName} size={14} />
               <span>{meta.menuLabel}</span>
             </button>
           ))}
@@ -354,7 +354,7 @@ function RailPopovers({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <strong style={{ fontSize: 12, color: 'var(--shell-panelText)' }}>分层次链路测试</strong>
+            <strong style={{ fontSize: 13, color: 'var(--shell-panelText)' }}>分层次链路测试</strong>
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
@@ -362,7 +362,7 @@ function RailPopovers({
                 className="mac-secondary-button"
                 disabled={linkTestRunning}
                 onClick={onRunLinkTest}
-                style={{ fontSize: 11, padding: '3px 8px' }}
+                style={{ fontSize: 12, padding: '4px 10px' }}
               >
                 {linkTestRunning ? '测试中...' : '运行 4 层测试'}
               </button>
@@ -372,13 +372,13 @@ function RailPopovers({
                 className="mac-secondary-button"
                 disabled={!linkTestReport || linkTestUploading}
                 onClick={onUploadLinkTest}
-                style={{ fontSize: 11, padding: '3px 8px' }}
+                style={{ fontSize: 12, padding: '4px 10px' }}
               >
                 {linkTestUploading ? '发送中...' : '发送到服务器'}
               </button>
             </div>
           </div>
-          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+          <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
             1. DNS 解析 → 2. 服务器连接 → 3. 网络通道 → 4. 上层逻辑
           </div>
           {linkTestUploadResult ? (
@@ -694,9 +694,9 @@ const statusProjection = MAC_RAIL_STATUS_TONE_CHIPS.run(DEFAULT_MAC_RAIL_STATUS_
 const qualityLabel = REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].label.slice(0, 4);
 const popovers = (
     <RailPopovers
-      qualityMenuFrame={buildFrame(qualityMenuOpen, 248, 270)}
-      routeMenuFrame={buildFrame(routeMenuOpen, 204, 150)}
-      linkTestFrame={buildFrame(linkTestOpen, 380, 540)}
+      qualityMenuFrame={buildFrame(qualityMenuOpen, 268, 290)}
+      routeMenuFrame={buildFrame(routeMenuOpen, 224, 170)}
+      linkTestFrame={buildFrame(linkTestOpen, 400, 560)}
       qualityPreset={qualityPreset}
       resolutionMode={resolutionMode}
       maxBitrateBps={maxBitrateBps}
@@ -733,7 +733,7 @@ return (cornerLayout) ? (() => {
               title="实时网络状态与网卡切换"
               style={activeHighlight(netStatsOpen)}
             >
-              <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 999, background: statusProjection.rttColor }} />
+              <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: statusProjection.rttColor }} />
               <span>{statusProjection.rttLabel}</span>
             </button>
             <button
@@ -790,7 +790,7 @@ return (cornerLayout) ? (() => {
               title="语音虚拟麦克风"
               style={activeHighlight(micActive)}
             >
-              <MinimalIcon name="mic" size={12} />
+              <MinimalIcon name="mic" size={14} />
               {micActive ? <span>开</span> : null}
             </button>
             <button
@@ -800,7 +800,7 @@ return (cornerLayout) ? (() => {
               onClick={() => dispatchRailAction('transfer-hub')}
               title="打开中转站（全局剪贴板 / 图片 / 中转文件）"
             >
-              <MinimalIcon name="file-transfer" size={12} />
+              <MinimalIcon name="file-transfer" size={14} />
               <span>中转站</span>
             </button>
             {bottomRightExtra}
@@ -854,13 +854,13 @@ return (cornerLayout) ? (() => {
               aria-expanded={appsMenuOpen}
               onClick={(e) => dispatchRailAction('apps', e)}
               title="快速切换远端服务器、显示器或应用窗口"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: 210, ...activeHighlight(sourceProjection.active) }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, maxWidth: 240, ...activeHighlight(sourceProjection.active) }}
             >
-              <MinimalIcon name="display" size={13} />
+              <MinimalIcon name="display" size={15} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {sourceProjection.text}
               </span>
-              <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
+              <span aria-hidden="true" style={{ fontSize: 11, opacity: 0.75 }}>▾</span>
             </button>
           ) : null}
           {topLeftExtra}
@@ -878,8 +878,8 @@ return (cornerLayout) ? (() => {
               flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 6,
-              padding: '4px 8px',
+              gap: 8,
+              padding: '6px 10px',
               background: 'var(--shell-panelSurface)',
               borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
               boxSizing: 'border-box',
