@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
@@ -169,11 +169,11 @@ export function classifyMacStageActiveElement(
 ): MacStageActiveElementKind {
 return (!(el instanceof HTMLElement)) ? (() => { return 'other' as MacStageActiveElementKind; })() : (selfIme && el === selfIme) ? (() => { return 'self-ime' as MacStageActiveElementKind; })() : (el.dataset?.remoteImeInput === 'true') ? (() => { return 'other-remote-ime' as MacStageActiveElementKind; })() : (() => {
 const tag = el.tagName;
-return (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) ? (() => {
+if ((tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable)) {
     return 'local-editable' as MacStageActiveElementKind;
-  })() : (() => {
+  } else {
 return 'other' as MacStageActiveElementKind;
-})();
+}
 })();
 }
 
@@ -412,10 +412,10 @@ return (!isDesktopDisplayTarget(display)) ? (() => { return false; })() : (isVir
       return false;
     })() : (() => {
 const key = display.videoTarget.windowId || display.streamTargetId;
-return (seenDisplayKeys.has(key)) ? (() => { return false; })() : (() => {
+if ((seenDisplayKeys.has(key))) { return false; } else {
 seenDisplayKeys.add(key);
 return true;
-})();
+}
 })();
 });
 }
@@ -464,29 +464,29 @@ useEffect(() => {
         type?: string;
         payload?: { items?: unknown; ok?: boolean; fullscreen?: boolean; error?: string };
       };
-      ((typed.type === 'remote-window-shortcuts-state') ? (() => {
+      if ((typed.type === 'remote-window-shortcuts-state')) {
         const normalized = normalizeSyncedRemoteWindowShortcuts(typed.payload?.items);
-        ((normalized.length > 0) ? (() => {
+        if ((normalized.length > 0)) {
           setSyncedShortcuts(normalized);
-        })() : undefined);
-      })() : (() => { ((typed.type === 'remote-window-move-app-to-display-result') ? (() => {
+        }
+      } else { if ((typed.type === 'remote-window-move-app-to-display-result')) {
         const pending = displayMoverPendingRef.current;
         displayMoverPendingRef.current = null;
-        ((typed.payload?.ok) ? (() => {
+        if ((typed.payload?.ok)) {
           const full = typed.payload.fullscreen ?? pending?.fullscreen ?? false;
           const label = pending?.appName || 'App';
           setDisplayMoverFeedback(full ? `已移入并全屏：${label}` : `已移到此屏：${label}`);
-        })() : (() => {
+        } else {
           setDisplayMoverFeedback(typed.payload?.error?.trim() || '移入失败');
-        })());
-      })() : undefined); })());
+        }
+      } }
     });
-    ((open && transport) ? (() => {
+    if ((open && transport)) {
       transport.sendRawJson({
         type: 'remote-window-shortcuts-get-request',
         payload: { requestId: `mac-shortcuts-get-${Date.now()}` },
       });
-    })() : undefined);
+    }
     return () => {
       unsubShortcuts?.();
     };
@@ -528,7 +528,7 @@ useEffect(() => {
     const unsubscribe = subscribeSharedAppStreamModeState(adjustKey, setAppModeState);
     return () => {
       unsubscribe();
-      ((adjustKey === localViewScope) ? (() => { releaseSharedAppStreamModeState(adjustKey); })() : undefined);
+      if ((adjustKey === localViewScope)) { releaseSharedAppStreamModeState(adjustKey); }
     };
   }, [adjustKey, localViewScope]);
 const appsMenuOpen = appModeState.mode === 'AppPickerOpen';
@@ -571,13 +571,13 @@ useEffect(() => {
 const [displayMoverFeedback, setDisplayMoverFeedback] = useState('');
 const displayMoverPendingRef = useRef<{ appName: string; fullscreen: boolean } | null>(null);
 useEffect(() => {
-return (!displayMoverFeedback) ? (() => { return undefined; })() : (() => {
+if ((!displayMoverFeedback)) { return undefined; } else {
 const timer = window.setTimeout(() => {
       displayMoverPendingRef.current = null;
       setDisplayMoverFeedback('');
     }, displayMoverPendingRef.current ? 5000 : 2500);
 return () => window.clearTimeout(timer);
-})();
+}
 }, [displayMoverFeedback]);
 const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
 const [keyboardMode, setKeyboardMode] = useState<RemoteWindowKeyboardMode>(() =>
@@ -691,9 +691,9 @@ const {
     transport,
     hasClient: () => Boolean(clientRef.current),
     onClipboardSignatureUpdated: (sig, source) => {
-      ((source === 'remote' || (remoteCopyUnresolvedSigRef.current && sig !== remoteCopyUnresolvedSigRef.current)) ? (() => {
+      if ((source === 'remote' || (remoteCopyUnresolvedSigRef.current && sig !== remoteCopyUnresolvedSigRef.current))) {
         remoteCopyUnresolvedSigRef.current = null;
-      })() : undefined);
+      }
     },
   });
 const flashClipboardFeedback = (msg: string, ms = 2500) => {
@@ -718,27 +718,27 @@ const [hostPrivacyScreen, setHostPrivacyScreen] = useState<boolean>(true);
 const [hostMuteLocalAudio, setHostMuteLocalAudio] = useState<boolean>(true);
 useEffect(() => {
     const cs = snapshot.hostStreamControl?.currentState ?? hostEndpoint?.streamControl?.currentState;
-    ((cs && typeof cs.privacyScreen === 'boolean') ? (() => {
+    if ((cs && typeof cs.privacyScreen === 'boolean')) {
       setHostPrivacyScreen(cs.privacyScreen);
-    })() : undefined);
-    ((cs && typeof cs.muteLocalAudio === 'boolean') ? (() => {
+    }
+    if ((cs && typeof cs.muteLocalAudio === 'boolean')) {
       setHostMuteLocalAudio(cs.muteLocalAudio);
-    })() : undefined);
+    }
   }, [snapshot.hostStreamControl?.currentState, hostEndpoint?.streamControl?.currentState]);
 useEffect(() => {
-return (!transport?.onServerMessage) ? (() => { return undefined; })() : (() => {
+if ((!transport?.onServerMessage)) { return undefined; } else {
 return transport.onServerMessage((msg) => {
 const typed = msg as { type?: string; payload?: { privacyScreen?: boolean; muteLocalAudio?: boolean } };
 return (typed.type !== 'remote-window-host-privacy-state' || !typed.payload) ? (() => { return; })() : (() => {
-((typeof typed.payload.privacyScreen === 'boolean') ? (() => {
+if ((typeof typed.payload.privacyScreen === 'boolean')) {
         setHostPrivacyScreen(typed.payload.privacyScreen);
-      })() : undefined);
-((typeof typed.payload.muteLocalAudio === 'boolean') ? (() => {
+      }
+if ((typeof typed.payload.muteLocalAudio === 'boolean')) {
         setHostMuteLocalAudio(typed.payload.muteLocalAudio);
-      })() : undefined);
+      }
 })();
 });
-})();
+}
 }, [transport]);
 useEffect(() => {
 return (snapshot.phase === 'streaming') ? (() => {
@@ -776,8 +776,8 @@ const rw = (window as unknown as { ztermMac?: { remoteWindow?: {
       logInputDiag?: (entry: { src: string; phase?: string; code?: string; metaKey?: boolean; textLen?: number; action?: string; active?: boolean }) => void;
       onInterceptedKey?: (cb: (p: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => () => void;
     } } }).ztermMac?.remoteWindow;
-return (!open || !active || snapshot.phase !== 'streaming'
-      || inputLockedByMode || anyLocalOverlayOpen || localNonImeEditableFocused || !rw?.onInterceptedKey) ? (() => { return undefined; })() : (() => {
+if ((!open || !active || snapshot.phase !== 'streaming'
+      || inputLockedByMode || anyLocalOverlayOpen || localNonImeEditableFocused || !rw?.onInterceptedKey)) { return undefined; } else {
 const claimKey = `${persistKey ?? sourcePersistKey ?? localViewScope}`;
 activeShortcutClaimScopes.add(claimKey);
 rw.setShortcutCapture?.(true);
@@ -788,17 +788,17 @@ const isPriorityShortcut =
         && (p.metaKey || p.ctrlKey || p.altKey)
         && p.shiftKey
         && (p.code === 'KeyN' || p.key.toLowerCase() === 'n');
-return (isPriorityShortcut) ? (() => {
+if ((isPriorityShortcut)) {
         const rect = videoRef.current?.getBoundingClientRect();
         clientRef.current?.toggleEncoderNetworkPriority({
           width: Math.max(320, Math.round(rect?.width || window.innerWidth || 1280)),
           height: Math.max(240, Math.round(rect?.height || window.innerHeight || 720)),
         });
         return;
-      })() : (() => {
+      } else {
 const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
 const isCmdV = p.metaKey && !p.ctrlKey && !p.altKey && !p.shiftKey && (p.code === 'KeyV' || p.key.toLowerCase() === 'v');
-return (isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode) ? (() => {
+if ((isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode)) {
         suppressedCmdVUp = true;
         clientRef.current?.sendInput({
           kind: 'key',
@@ -811,7 +811,7 @@ return (isCmdV && p.phase === 'down' && p.clipboardText && hardwareKeycode) ? ((
         recordImeVerificationEchoRef.current(p.clipboardText);
         rw.logInputDiag?.({ src: 'intercepted-key', phase: p.phase, code: 'KeyV', metaKey: true, textLen: p.clipboardText.length, action: 'hw-paste', active });
         return;
-      })() : (() => {
+      } else {
 const clipSig = p.clipboardText ? buildClipboardTextSignature(p.clipboardText) : '';
 const unresolvedSig = remoteCopyUnresolvedSigRef.current;
 const isStaleAfterRemoteCopy = Boolean(
@@ -856,16 +856,16 @@ return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboard
           action: sent ? 'paste-remote' : 'paste-fallback-ime',
           active,
         });
-        ((!sent) ? (() => {
+        if ((!sent)) {
           sendImeTextRef.current(p.clipboardText!);
-        })() : undefined);
+        }
         recordImeVerificationEchoRef.current(p.clipboardText);
         return;
       })() : (keyAction === 'swallow-suppressed-cmd-v-up') ? (() => {
         suppressedCmdVUp = false;
         return;
       })() : (() => {
-((isCmdV) ? (() => {
+if ((isCmdV)) {
   rw.logInputDiag?.({
     src: 'intercepted-key',
     phase: p.phase,
@@ -875,13 +875,13 @@ return (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboard
     action: `${keyAction}:sync=${autoSyncClipboard ? 1 : 0}`,
     active,
   });
-})() : undefined);
+}
 clientRef.current?.sendInput({
         kind: 'key', phase: p.phase, key: p.key, code: p.code,
         metaKey: p.metaKey, ctrlKey: p.ctrlKey, altKey: p.altKey, shiftKey: p.shiftKey,
         ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
       }, 'reliable');
-((keyAction === 'forward-key-and-pull-clipboard') ? (() => {
+if ((keyAction === 'forward-key-and-pull-clipboard')) {
         remoteCopyUnresolvedSigRef.current = lastSyncedClipboardSigRef.current || '__empty__';
         window.setTimeout(() => {
           transport?.sendRawJson({
@@ -889,26 +889,26 @@ clientRef.current?.sendInput({
             payload: { requestId: `mac-clip-copy-${Date.now()}`, lastSignature: lastSyncedClipboardSigRef.current || undefined },
           });
         }, 250);
-      })() : undefined);
+      }
 })();
-})();
-})();
+}
+}
 });
 return () => {
       off();
       activeShortcutClaimScopes.delete(claimKey);
-      ((activeShortcutClaimScopes.size === 0) ? (() => {
+      if ((activeShortcutClaimScopes.size === 0)) {
         rw.setShortcutCapture?.(false);
-      })() : undefined);
+      }
     };
-})();
+}
 }, [active, anyLocalOverlayOpen, autoSyncClipboard, inputLockedByMode, localNonImeEditableFocused, localViewScope, open, persistKey, snapshot.phase, sourcePersistKey, transport]);
 useEffect(() => {
 return (!open || !transport) ? (() => {
-      ((!persistKey) ? (() => {
+      if ((!persistKey)) {
         clientRef.current?.dispose();
         micRef.current?.dispose();
-      })() : undefined);
+      }
       clientRef.current = null;
       micRef.current = null;
       return;
@@ -922,8 +922,8 @@ return (!open || !transport) ? (() => {
         unsubClient = null;
         unsubMic?.();
         unsubMic = null;
-        ((attachedClient && clientRef.current === attachedClient) ? (() => { clientRef.current = null; })() : undefined);
-        ((attachedMic && micRef.current === attachedMic) ? (() => { micRef.current = null; })() : undefined);
+        if ((attachedClient && clientRef.current === attachedClient)) { clientRef.current = null; }
+        if ((attachedMic && micRef.current === attachedMic)) { micRef.current = null; }
         attachedClient = null;
         attachedMic = null;
       };
@@ -944,9 +944,9 @@ unsubMic = sourceEntry.mic.subscribe(setMicSnapshot);
 };
       attach();
       const unsubCache = embeddedStreamCacheSignal.subscribe((changedScope) => {
-        ((changedScope === sourcePersistKey) ? (() => {
+        if ((changedScope === sourcePersistKey)) {
           attach();
-        })() : undefined);
+        }
       });
       return () => {
         unsubCache();
@@ -954,16 +954,16 @@ unsubMic = sourceEntry.mic.subscribe(setMicSnapshot);
       };
     })() : (() => {
 let cached = persistKey ? embeddedStreamCache.get(persistKey) : undefined;
-((cached && cached.transport !== transport) ? (() => {
+if ((cached && cached.transport !== transport)) {
       releaseMacRemoteStreamScope(persistKey!);
       cached = undefined;
-    })() : undefined);
+    }
 let client: MacRemoteWindowClient;
 let mic: MacVirtualMicController;
-((cached) ? (() => {
+if ((cached)) {
       client = cached.client;
       mic = cached.mic;
-    })() : (() => {
+    } else {
       const transportWithIce: MacRemoteWindowTransportPort = {
         sendRawJson: (msg) => transport.sendRawJson(msg),
         onServerMessage: transport.onServerMessage ? (h) => transport.onServerMessage!(h) : undefined,
@@ -975,7 +975,7 @@ let mic: MacVirtualMicController;
         getConnectedHostIp: () => hostEndpointRef.current?.bridgeHost ?? null,
         getHostCapabilities: () => hostEndpointRef.current?.hostCapabilities,
         reconnect: () => {
-          ((transport.reconnect) ? (() => { transport.reconnect(); })() : (() => { onReconnectTransportRef.current?.(); })());
+          if ((transport.reconnect)) { transport.reconnect(); } else { onReconnectTransportRef.current?.(); }
         },
       };
       client = new MacRemoteWindowClient(
@@ -1004,39 +1004,39 @@ let mic: MacVirtualMicController;
         transport,
         (pcm16, sampleRate) => client.sendVirtualMicPcm(pcm16, sampleRate),
       );
-      ((persistKey) ? (() => {
+      if ((persistKey)) {
         embeddedStreamCache.set(persistKey, { client, mic, transport });
         embeddedStreamCacheSignal.publish(persistKey);
-      })() : undefined);
-    })());
+      }
+    }
 clientRef.current = client;
 micRef.current = mic;
 const unsub = client.subscribe(setSnapshot);
 const unsubMic = mic.subscribe(setMicSnapshot);
 const livePhase = client.getSnapshot().phase;
-((!cached || livePhase === 'error' || (livePhase === 'idle' && !client.getSnapshot().activeTarget)) ? (() => {
+if ((!cached || livePhase === 'error' || (livePhase === 'idle' && !client.getSnapshot().activeTarget))) {
       client.startOrWaitForConnection();
-    })() : undefined);
+    }
 return () => {
       unsub();
       unsubMic();
-      ((clientRef.current === client) ? (() => {
+      if ((clientRef.current === client)) {
         clientRef.current = null;
-      })() : undefined);
-      ((micRef.current === mic) ? (() => {
+      }
+      if ((micRef.current === mic)) {
         micRef.current = null;
-      })() : undefined);
-      ((!persistKey) ? (() => {
+      }
+      if ((!persistKey)) {
         client.dispose();
         mic.dispose();
-      })() : undefined);
+      }
     };
 })();
 }, [embedded, open, persistKey, sourcePersistKey, transport]);
 const hostCapsSig = (hostEndpoint?.hostCapabilities ?? []).join('|');
 const hostStreamControlSig = `${hostEndpoint?.streamControl?.digest ?? ''}:${hostEndpoint?.streamControl?.revision ?? 0}`;
 useEffect(() => {
-    ((!sourcePersistKey) ? (() => {
+    if ((!sourcePersistKey)) {
       clientRef.current?.setStreamSourceKind(effectiveSourceKind);
       clientRef.current?.setHostCapabilities(hostEndpointRef.current?.hostCapabilities);
       clientRef.current?.setHostStreamControl(hostEndpointRef.current?.streamControl ?? null);
@@ -1057,7 +1057,7 @@ useEffect(() => {
           title: app.title,
         })),
       );
-    })() : undefined);
+    }
   }, [effectiveSourceKind, hostCapsSig, hostStreamControlSig, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
 const autoStartAttemptedKeyRef = useRef<string | null>(null);
 useEffect(() => {
@@ -1073,22 +1073,22 @@ return (!open || !transport || livePhase !== 'idle') ? (() => {
       return;
     })() : (snapshot.targets.length > 0) ? (() => { return; })() : (() => {
 const autoKey = `${persistKey ?? 'modal'}:${open}`;
-return (autoStartAttemptedKeyRef.current === autoKey) ? (() => {
+if ((autoStartAttemptedKeyRef.current === autoKey)) {
       return;
-    })() : (() => {
+    } else {
 autoStartAttemptedKeyRef.current = autoKey;
 const timer = window.setTimeout(() => {
       clientRef.current?.startOrWaitForConnection();
     }, 150);
 return () => window.clearTimeout(timer);
-})();
+}
 })();
 }, [open, persistKey, transport, snapshot.phase, snapshot.activeTarget, snapshot.targets.length]);
 useEffect(() => {
     const onFsChange = () => {
-      ((document.fullscreenElement !== stageRootRef.current) ? (() => {
+      if ((document.fullscreenElement !== stageRootRef.current)) {
         setScreenMode('normal');
-      })() : undefined);
+      }
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
@@ -1108,20 +1108,20 @@ dispatchSharedAppStreamModeAction(adjustKey, { type: 'SYNC_EXTERNAL_MODE', isApp
 }, [adjustKey, isAppMode, sourcePersistKey]);
 useEffect(() => {
 const el = surfaceRef.current;
-return (!open || !el || typeof ResizeObserver === 'undefined') ? (() => { return undefined; })() : (() => {
+if ((!open || !el || typeof ResizeObserver === 'undefined')) { return undefined; } else {
 const update = () => {
       const rect = el.getBoundingClientRect();
       const w = Math.round(rect.width);
       const h = Math.round(rect.height);
-      ((w > 0 && h > 0) ? (() => {
+      if ((w > 0 && h > 0)) {
         setSurfaceBounds((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
-      })() : undefined);
+      }
     };
 update();
 const ro = new ResizeObserver(update);
 ro.observe(el);
 return () => ro.disconnect();
-})();
+}
 }, [open]);
 const tiledSlots = snapshot.tiledLayout?.slots ?? [];
 const activeSameAppPid = snapshot.activeTarget?.videoTarget?.pid ?? 0;
@@ -1175,17 +1175,17 @@ const matchedActiveTargetSlot = hasLiveTiledLayout && !slotCrop && snapshot.sele
     : null;
 const rawSlotCrop: MacRemoteTiledSlotProp | null = matchedLiveSlotCrop ?? matchedActiveTargetSlot;
 useEffect(() => {
-    ((active && open && snapshot.phase === 'streaming') ? (() => {
+    if ((active && open && snapshot.phase === 'streaming')) {
       const kind = classifyMacStageActiveElement(document.activeElement, imeInputRef.current);
-      ((decideMacStageFocusClaim(active, kind).shouldClaimImeFocus) ? (() => {
+      if ((decideMacStageFocusClaim(active, kind).shouldClaimImeFocus)) {
         imeInputRef.current?.focus({ preventScroll: true });
-      })() : undefined);
-      ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) ? (() => {
+      }
+      if ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0)) {
         clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
-      })() : (() => {
+      } else {
         clientRef.current?.focusCurrentStream();
-      })());
-    })() : undefined);
+      }
+    }
   }, [active, open, rawSlotCrop?.targetId, rawSlotCrop?.pid, rawSlotCrop?.windowId, snapshot.phase]);
 const activeSlotCrop: MacRemoteTiledSlotProp | null =
     rawSlotCrop && (rawSlotCrop.nw < 0.995 || rawSlotCrop.nh < 0.995 || Boolean(matchedLiveSlotCrop))
@@ -1201,15 +1201,15 @@ const sameAppTiledSlotsRef = useRef(sameAppTiledSlots);
 sameAppTiledSlotsRef.current = sameAppTiledSlots;
 const [sameAppThumbs, setSameAppThumbs] = useState<Record<string, string>>({});
 useEffect(() => {
-return (!active || snapshot.phase !== 'streaming' || sameAppTiledSlotsRef.current.length < 2) ? (() => {
+if ((!active || snapshot.phase !== 'streaming' || sameAppTiledSlotsRef.current.length < 2)) {
       setSameAppThumbs((prev) => (Object.keys(prev).length === 0 ? prev : {}));
       return undefined;
-    })() : (() => {
+    } else {
 const canvas = document.createElement('canvas');
 canvas.width = 128;
 canvas.height = 80;
 const ctx = canvas.getContext('2d');
-return (!ctx) ? (() => { return undefined; })() : (() => {
+if ((!ctx)) { return undefined; } else {
 let cancelled = false;
 let captureGen = 0;
 let inFlight = false;
@@ -1232,9 +1232,9 @@ try {
 })();
 });
 const captureThumbs = () => {
-return (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) ? (() => {
+if ((cancelled || inFlight || (typeof document !== 'undefined' && document.hidden))) {
         return;
-      })() : (() => {
+      } else {
 const video = videoRef.current;
 const slots = sameAppTiledSlotsRef.current;
 return (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0 || slots.length < 2) ? (() => {
@@ -1272,24 +1272,24 @@ void (async () => {
             } catch {
             }
           }
-          for (let __policyOnce31 = (cancelled || gen !== captureGen) ? 1 : 0; __policyOnce31-- > 0;) {
+          if ((cancelled || gen !== captureGen)) {
             revokeUrls(nextUrls);
             return;
           }
-          ((nextUrls.length > 0) ? (() => {
+          if ((nextUrls.length > 0)) {
             const urlsToRevoke = prevUrls;
             prevUrls = nextUrls;
             setSameAppThumbs(next);
             revokeUrls(urlsToRevoke);
-          })() : undefined);
+          }
         } finally {
-          ((gen === captureGen) ? (() => {
+          if ((gen === captureGen)) {
             inFlight = false;
-          })() : undefined);
+          }
         }
       })();
 })();
-})();
+}
 };
 const initialTimer = window.setTimeout(captureThumbs, 600);
 return () => {
@@ -1299,8 +1299,8 @@ return () => {
       revokeUrls(prevUrls);
       prevUrls = [];
     };
-})();
-})();
+}
+}
 }, [active, snapshot.phase, sameAppTiledSlotsSig]);
 const rawViewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null
@@ -1328,11 +1328,11 @@ const macAtlasHolding = Boolean(
     }).action === 'hold-frozen-frame',
   );
 const lastCommittedCropRectRef = useRef(rawViewerCropRect);
-((!snapshot.tiledLayout) ? (() => {
+if ((!snapshot.tiledLayout)) {
     lastCommittedCropRectRef.current = rawViewerCropRect;
-  })() : (() => { ((!macAtlasHolding && rawViewerCropRect) ? (() => {
+  } else { if ((!macAtlasHolding && rawViewerCropRect)) {
     lastCommittedCropRectRef.current = rawViewerCropRect;
-  })() : undefined); })());
+  } }
 const macFrozenCanvasRef = useRef<HTMLCanvasElement | null>(null);
 const macCachedFrameRef = useRef<{ canvas: HTMLCanvasElement; width: number; height: number } | null>(null);
 const prevMacAtlasHoldingRef = useRef<boolean>(false);
@@ -1348,34 +1348,34 @@ return (!snapshot.tiledLayout) ? (() => {
 const video = videoRef.current;
 const target = macFrozenCanvasRef.current;
 const crop = lastCommittedCropRectRef.current ?? rawViewerCropRect;
-((video && crop && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) ? (() => {
+if ((video && crop && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0)) {
       const sx = Math.max(0, Math.round(crop.nx * video.videoWidth));
       const sy = Math.max(0, Math.round(crop.ny * video.videoHeight));
       const sw = Math.max(1, Math.round(crop.nw * video.videoWidth));
       const sh = Math.max(1, Math.round(crop.nh * video.videoHeight));
       const offscreen = macCachedFrameRef.current?.canvas ?? document.createElement('canvas');
-      ((offscreen.width !== sw) ? (() => { offscreen.width = sw; })() : undefined);
-      ((offscreen.height !== sh) ? (() => { offscreen.height = sh; })() : undefined);
+      if ((offscreen.width !== sw)) { offscreen.width = sw; }
+      if ((offscreen.height !== sh)) { offscreen.height = sh; }
       const offCtx = offscreen.getContext('2d');
-      ((offCtx) ? (() => {
+      if ((offCtx)) {
         try {
           offCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
           macCachedFrameRef.current = { canvas: offscreen, width: sw, height: sh };
         } catch {
           // Retain previous clean snapshot if transient draw fails.
         }
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 const cached = macCachedFrameRef.current;
-((target && cached) ? (() => {
-      ((target.width !== cached.width) ? (() => { target.width = cached.width; })() : undefined);
-      ((target.height !== cached.height) ? (() => { target.height = cached.height; })() : undefined);
+if ((target && cached)) {
+      if ((target.width !== cached.width)) { target.width = cached.width; }
+      if ((target.height !== cached.height)) { target.height = cached.height; }
       const ctx = target.getContext('2d');
-      ((ctx) ? (() => {
+      if ((ctx)) {
         ctx.clearRect(0, 0, target.width, target.height);
         ctx.drawImage(cached.canvas, 0, 0);
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 })();
 }, [macAtlasHolding, snapshot.tiledLayout]);
 const viewerCropRect = macAtlasHolding
@@ -1412,7 +1412,7 @@ const menuAnchorStyles = MAC_STAGE_MENU_ANCHOR_CHIPS.run(DEFAULT_MAC_STAGE_MENU_
   });
 const dedicatedAutoAppliedRef = useRef<string>('');
 useEffect(() => {
-return (!open || sourcePersistKey || !dedicatedStreamMode || snapshot.targets.length === 0) ? (() => { return; })() : (() => {
+if ((!open || sourcePersistKey || !dedicatedStreamMode || snapshot.targets.length === 0)) { return; } else {
 const key = `${dedicatedStreamMode}:${dedicatedTargetId ?? ''}`;
 return (dedicatedAutoAppliedRef.current === key) ? (() => { return; })() : (() => {
 const plan = resolveDedicatedStreamAutoStart({
@@ -1421,31 +1421,31 @@ const plan = resolveDedicatedStreamAutoStart({
       targets: snapshot.targets,
       activeTargetId: snapshot.activeTarget?.streamTargetId ?? null,
     });
-((plan) ? (() => {
+if ((plan)) {
       dedicatedAutoAppliedRef.current = key;
-      ((plan.shouldStartStream) ? (() => {
+      if ((plan.shouldStartStream)) {
         clientRef.current?.startStream(plan.target, getSurfaceSize(), {
           selectedTargets: [],
           fullscreenApp: plan.fullscreenApp,
         });
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 })();
-})();
+}
 }, [open, sourcePersistKey, dedicatedStreamMode, dedicatedTargetId, snapshot.targets, snapshot.activeTarget?.streamTargetId]);
 const lastTiledSigRef = useRef<string>('');
 useEffect(() => {
-return (sourcePersistKey
+if ((sourcePersistKey
       || isLayoutPreview
-      || !resolveMacStreamSourceBehavior(effectiveSourceKind).allowTiledFollowerSync) ? (() => {
+      || !resolveMacStreamSourceBehavior(effectiveSourceKind).allowTiledFollowerSync)) {
       return;
-    })() : (() => {
+    } else {
 const sig = enrichedTiledSlots.map((s) => `${s.targetId}:${s.nx.toFixed(3)},${s.ny.toFixed(3)},${s.nw.toFixed(3)},${s.nh.toFixed(3)}`).join('|');
 return (sig === lastTiledSigRef.current) ? (() => { return; })() : (() => {
 lastTiledSigRef.current = sig;
 onTiledSlotsChangeRef.current?.(enrichedTiledSlots);
 })();
-})();
+}
 }, [effectiveSourceKind, sourcePersistKey, isLayoutPreview, enrichedTiledSlots]);
 const onDetachPanelStandaloneAppRef = useRef(onDetachPanelStandaloneApp);
 onDetachPanelStandaloneAppRef.current = onDetachPanelStandaloneApp;
@@ -1465,13 +1465,13 @@ const hostVirtualDisplayPresets = resolvedHostControl.status === 'host-authorita
 const resolvePanelOwnTarget = (
     explicitTarget?: RemoteWindowStreamTargetManifest | null,
   ): RemoteWindowStreamTargetManifest | null => {
-return (explicitTarget) ? (() => { return explicitTarget!; })() : (() => {
-for (let __policyOnce8 = (slotCrop?.targetId) ? 1 : 0; __policyOnce8-- > 0;) {
+if ((explicitTarget)) { return explicitTarget!; } else {
+if ((slotCrop?.targetId)) {
       const crop = slotCrop!;
       const matched = snapshot.targets.find((t) => t.streamTargetId === crop.targetId)
         ?? snapshot.selectedTargets.find((t) => t.streamTargetId === crop.targetId);
-      for (let __policyOnce42 = (matched) ? 1 : 0; __policyOnce42-- > 0;) { return matched!; }
-      for (let __policyOnce43 = (snapshot.activeTarget) ? 1 : 0; __policyOnce43-- > 0;) {
+      if ((matched)) { return matched!; }
+      if ((snapshot.activeTarget)) {
         const active = snapshot.activeTarget!;
         return {
           ...active,
@@ -1486,7 +1486,7 @@ for (let __policyOnce8 = (slotCrop?.targetId) ? 1 : 0; __policyOnce8-- > 0;) {
       }
     }
 return snapshot.activeTarget ?? null;
-})();
+}
 };
 const detachOwnPanelFromGroup = (explicitTarget?: RemoteWindowStreamTargetManifest | null) => {
 const panelTarget = resolvePanelOwnTarget(explicitTarget);
@@ -1501,9 +1501,9 @@ const readSurfaceSize = () => {
 const remainingTargets = snapshot.selectedTargets.filter(
       (t) => t.streamTargetId !== panelTarget.streamTargetId,
     );
-((remainingTargets.length > 0) ? (() => {
+if ((remainingTargets.length > 0)) {
       clientRef.current?.selectStreamTargets(remainingTargets, readSurfaceSize());
-    })() : undefined);
+    }
 onDetachPanelStandaloneAppRef.current?.(panelTarget);
 })();
 };
@@ -1518,18 +1518,18 @@ const rejoinTargetToHostGroup = (target: RemoteWindowStreamTargetManifest) => {
     const existingAppGroup = snapshot.activeGroups.find((g) => g.kind === 'app-group') ?? null;
     const merged: RemoteWindowStreamTargetManifest[] = [];
     const seenIds = new Set<string>();
-    ((existingAppGroup) ? (() => {
+    if ((existingAppGroup)) {
       for (const member of existingAppGroup.members) {
         const matched = snapshot.targets.find((t) => t.streamTargetId === member.targetId);
-        ((matched && !seenIds.has(matched.streamTargetId)) ? (() => {
+        if ((matched && !seenIds.has(matched.streamTargetId))) {
           seenIds.add(matched.streamTargetId);
           merged.push(matched);
-        })() : undefined);
+        }
       }
-    })() : undefined);
-    ((!seenIds.has(target.streamTargetId)) ? (() => {
+    }
+    if ((!seenIds.has(target.streamTargetId))) {
       merged.push(target);
-    })() : undefined);
+    }
     const bounded = merged.slice(0, HOST_MAX_ATLAS_SLOTS);
     clientRef.current?.setStreamSourceKind('group');
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
@@ -1612,11 +1612,11 @@ clientRef.current?.startStream(sized, { width: w, height: h }, {
 }
         : undefined,
       editCurrentGroup: () => {
-        ((activeMatchedGroup) ? (() => {
+        if ((activeMatchedGroup)) {
           openGroupEditorRef.current(activeMatchedGroup);
-        })() : (() => {
+        } else {
           openAppPickerRef.current();
-        })());
+        }
       },
       qualityPreset: snapshot.qualityPreset,
       onChangeQualityPreset: (preset) => {
@@ -1684,11 +1684,11 @@ return (!merge && onDetachPanelStandaloneAppRef.current) ? (() => {
           clientRef.current?.selectStreamTargets(ordered, readSurfaceSize());
           return;
         })() : (() => {
-((merge) ? (() => {
+if ((merge)) {
           clientRef.current?.setStreamSourceKind('group');
-        })() : (() => {
+        } else {
           clientRef.current?.setStreamSourceKind(isDesktopDisplayTarget(target) ? 'fullscreen' : 'standalone');
-        })());
+        }
 onRemoteStreamTargetChangeRef.current?.(
           buildRemoteTargetChangeInfo(target, [target], merge ? 'merged' : 'standalone'),
         );
@@ -1696,14 +1696,14 @@ clientRef.current?.selectStreamTargets([target], readSurfaceSize());
 })();
 },
       joinGroup: (group, focusTargetId) => {
-        ((group.kind === 'display') ? (() => {
+        if ((group.kind === 'display')) {
           clientRef.current?.setStreamSourceKind('fullscreen');
           dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
           lastTiledSigRef.current = '';
-        })() : (() => {
+        } else {
           clientRef.current?.setStreamSourceKind('group');
           dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-        })());
+        }
         clientRef.current?.joinActiveGroup(group, focusTargetId ?? null, readSurfaceSize());
       },
       editGroup: (group) => {
@@ -1740,9 +1740,9 @@ const prev = getSharedAppStreamModeState(adjustKey);
 return (prev.mode !== 'AppPickerOpen') ? (() => { return; })() : (() => {
 const hadPreview = prev.previewSlots.length > 0;
 dispatchSharedAppStreamModeAction(adjustKey, { type: 'CANCEL_PICKER' });
-((hadPreview) ? (() => {
+if ((hadPreview)) {
       lastTiledSigRef.current = '';
-    })() : undefined);
+    }
 })();
 };
 const openAppPicker = () => {
@@ -1775,7 +1775,7 @@ const renderActiveGroupsSection = (
     testId: string,
   ) => {
 const liveGroups = groups.filter((group) => !group.suggested);
-return (liveGroups.length === 0) ? (() => { return null; })() : (() => {
+if ((liveGroups.length === 0)) { return null; } else {
 return (
       <div
         data-testid={testId}
@@ -1848,13 +1848,13 @@ return (
                   data-testid={`mac-join-group-${group.groupId}`}
                   style={{ fontSize: 10, padding: '3px 8px', flex: 1 }}
                   onClick={() => {
-                    ((isDisplayGroup) ? (() => {
+                    if ((isDisplayGroup)) {
                       dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
                       lastTiledSigRef.current = '';
                       onTiledSlotsChangeRef.current?.([]);
-                    })() : (() => {
+                    } else {
                       dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                    })());
+                    }
                     clientRef.current?.joinActiveGroup(group, null, getSurfaceSize());
                   }}
                 >
@@ -1877,7 +1877,7 @@ return (
         })}
       </div>
     );
-})();
+}
 };
 const activeCornerPlan = MAC_STAGE_FOUR_CORNER_CAPSULE_CHIPS.run(
     DEFAULT_MAC_STAGE_FOUR_CORNER_POLICY,
@@ -1906,14 +1906,14 @@ const toggleCornerMenu = (corner: MacStageCornerId) => {
       },
     );
     setActiveCornerMenu(plan.nextOpenCorner);
-    ((plan.dismissOuterPanels) ? (() => {
-      ((controlCenterOpen || netStatsOpen) ? (() => {
+    if ((plan.dismissOuterPanels)) {
+      if ((controlCenterOpen || netStatsOpen)) {
         setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-      })() : undefined);
-      ((appsMenuOpen) ? (() => { cancelAppPicker(); })() : undefined);
+      }
+      if ((appsMenuOpen)) { cancelAppPicker(); }
       setDisplayMoverOpen(false);
       setRailAnchorRect(null);
-    })() : undefined);
+    }
   };
 const openAppPickerRef = useRef(openAppPicker);
 openAppPickerRef.current = openAppPicker;
@@ -1946,30 +1946,30 @@ const {
 sendImeTextRef.current = sendImeText;
 recordImeVerificationEchoRef.current = recordImeVerificationEcho;
 useEffect(() => {
-return (!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen) ? (() => { return undefined; })() : (() => {
+if ((!controlCenterOpen && !netStatsOpen && !appsMenuOpen && !activeCornerMenu && !displayMoverOpen)) { return undefined; } else {
 const onPointerDownOutside = (event: PointerEvent) => {
 const target = event.target as HTMLElement | null;
 return (target?.closest?.('[data-mac-stage-popover-root="true"]')) ? (() => {
         return;
       })() : (() => {
-((controlCenterOpen || netStatsOpen) ? (() => {
+if ((controlCenterOpen || netStatsOpen)) {
         setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-      })() : undefined);
-((appsMenuOpen) ? (() => {
+      }
+if ((appsMenuOpen)) {
         cancelAppPicker();
-      })() : undefined);
-((activeCornerMenu) ? (() => {
+      }
+if ((activeCornerMenu)) {
         setActiveCornerMenu(null);
-      })() : undefined);
-((displayMoverOpen) ? (() => {
+      }
+if ((displayMoverOpen)) {
         setDisplayMoverOpen(false);
-      })() : undefined);
+      }
 setRailAnchorRect(null);
 })();
 };
 window.addEventListener('pointerdown', onPointerDownOutside, true);
 return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-})();
+}
 }, [activeCornerMenu, appsMenuOpen, controlCenterOpen, displayMoverOpen, netStatsOpen]);
 const activeDropTargetTitle = (
     slotCrop?.title
@@ -1979,19 +1979,19 @@ const activeDropTargetTitle = (
     || '当前 APP'
   );
 const focusActiveDropTarget = useCallback(() => {
-    ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) ? (() => {
+    if ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0)) {
       clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
-    })() : (() => {
+    } else {
       clientRef.current?.focusCurrentStream();
-    })());
+    }
   }, [rawSlotCrop]);
 const deliverTextToActiveTarget = useCallback((text: string) => {
-return (!text) ? (() => { return; })() : (() => {
+if ((!text)) { return; } else {
 focusActiveDropTarget();
-return (!transport) ? (() => {
+if ((!transport)) {
       sendImeText(text);
       return;
-    })() : (() => {
+    } else {
 const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
 lastSyncedClipboardSigRef.current = buildClipboardTextSignature(text);
 suppressRemotePullUntilRef.current = Date.now() + 4000;
@@ -2011,8 +2011,8 @@ return (!sent) ? (() => {
     })() : (() => {
 flashClipboardFeedback(`已贴入文字到 ${activeDropTargetTitle}`, 2000);
 })();
-})();
-})();
+}
+}
 }, [activeDropTargetTitle, focusActiveDropTarget, sendImeText, snapshot.activeTarget?.streamTargetId, snapshot.selectedTargets, snapshot.streamId, transport]);
 const deliverImageToActiveTarget = useCallback((base64: string) => {
 return (!base64) ? (() => { return; })() : (!transport) ? (() => {
@@ -2119,10 +2119,10 @@ const panelDnD = usePanelDropAndPaste({
 const onRegisterDeliveryHandlerRef = useRef(onRegisterDeliveryHandler);
 onRegisterDeliveryHandlerRef.current = onRegisterDeliveryHandler;
 useEffect(() => {
-return (!open || snapshot.phase !== 'streaming') ? (() => {
+if ((!open || snapshot.phase !== 'streaming')) {
       onRegisterDeliveryHandlerRef.current?.(null);
       return undefined;
-    })() : (() => {
+    } else {
 onRegisterDeliveryHandlerRef.current?.({
       targetTitle: activeDropTargetTitle,
       deliverText: deliverTextToActiveTarget,
@@ -2130,7 +2130,7 @@ onRegisterDeliveryHandlerRef.current?.({
       deliverFile: deliverHubFileToActiveTarget,
     });
 return undefined;
-})();
+}
 }, [activeDropTargetTitle, deliverHubFileToActiveTarget, deliverImageToActiveTarget, deliverTextToActiveTarget, open, snapshot.phase]);
 useEffect(() => () => {
     onRegisterDeliveryHandlerRef.current?.(null);
@@ -2152,36 +2152,36 @@ focusImeInput();
 })();
 };
     prevOverlayOpenRef.current = anyLocalOverlayOpen;
-    ((active && open && snapshot.phase === 'streaming' && !inputLockedByMode && !anyLocalOverlayOpen) ? (() => {
+    if ((active && open && snapshot.phase === 'streaming' && !inputLockedByMode && !anyLocalOverlayOpen)) {
       restoreImeFocusIfStageIdle();
-    })() : undefined);
+    }
     let rafId: number | null = null;
     const restoreAfterPointerUp = () => {
-      ((rafId !== null) ? (() => { window.cancelAnimationFrame(rafId); })() : undefined);
+      if ((rafId !== null)) { window.cancelAnimationFrame(rafId); }
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
         restoreImeFocusIfStageIdle();
       });
     };
     const handleVisibilityRestore = () => {
-      ((!document.hidden) ? (() => {
+      if ((!document.hidden)) {
         restoreImeFocusIfStageIdle();
-      })() : undefined);
+      }
     };
     window.addEventListener('focus', restoreImeFocusIfStageIdle);
     window.addEventListener('pointerup', restoreAfterPointerUp, true);
     document.addEventListener('visibilitychange', handleVisibilityRestore);
     return () => {
-      ((rafId !== null) ? (() => { window.cancelAnimationFrame(rafId); })() : undefined);
+      if ((rafId !== null)) { window.cancelAnimationFrame(rafId); }
       window.removeEventListener('focus', restoreImeFocusIfStageIdle);
       window.removeEventListener('pointerup', restoreAfterPointerUp, true);
       document.removeEventListener('visibilitychange', handleVisibilityRestore);
     };
   }, [active, anyLocalOverlayOpen, focusImeInput, inputLockedByMode, open, snapshot.phase]);
 useEffect(() => {
-return (!active || !open || snapshot.phase !== 'streaming' || inputLockedByMode || anyLocalOverlayOpen) ? (() => {
+if ((!active || !open || snapshot.phase !== 'streaming' || inputLockedByMode || anyLocalOverlayOpen)) {
       return undefined;
-    })() : (() => {
+    } else {
 const onStrandedKeyDown = (e: KeyboardEvent) => {
 const target = (e.target instanceof Element ? e.target : document.activeElement) as Element | null;
 return (target && surfaceRef.current?.contains(target)) ? (() => {
@@ -2201,9 +2201,9 @@ return (target && surfaceRef.current?.contains(target)) ? (() => {
       })() : (e.defaultPrevented) ? (() => {
         return;
       })() : (e.key === 'Escape') ? (() => {
-return (screenMode === 'immersive' || isLayoutPreview || isPanelAdjust || anyLocalOverlayOpen) ? (() => {
+if ((screenMode === 'immersive' || isLayoutPreview || isPanelAdjust || anyLocalOverlayOpen)) {
           return;
-        })() : (() => {
+        } else {
 e.preventDefault();
 focusImeInput();
 const hardwareKeycode = keyboardModeRef.current === 'hardware' || Boolean(snapshot.gameMode);
@@ -2219,7 +2219,7 @@ clientRef.current?.sendInput({
           ...(hardwareKeycode ? { hardwareKeycode: true } : {}),
         }, 'reliable');
 return;
-})();
+}
 })() : (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'q') ? (() => { return; })() : (snapshot.phase === 'streaming'
         && (e.metaKey || e.ctrlKey || e.altKey)
         && e.shiftKey
@@ -2260,7 +2260,7 @@ clientRef.current?.sendInput({
 };
 window.addEventListener('keydown', onStrandedKeyDown, true);
 return () => window.removeEventListener('keydown', onStrandedKeyDown, true);
-})();
+}
 }, [active, anyLocalOverlayOpen, focusImeInput, inputLockedByMode, isLayoutPreview, isPanelAdjust, open, screenMode, sendImeText, snapshot.gameMode, snapshot.phase]);
 const screenshotRegions = useRef<PanelScreenshotStream['getAppRegions']>(() => []);
 screenshotRegions.current = (pane) => {
@@ -2268,16 +2268,16 @@ const video = videoRef.current;
 const viewport = video?.parentElement;
 const surface = surfaceRef.current;
 const { activeTarget, phase, targets, selectedTargets, tiledLayout, atlasExpanding } = snapshot;
-return (phase !== 'streaming' || atlasExpanding || !activeTarget || !video || !viewport || !surface || video.readyState < 2) ? (() => { return []; })() : (() => {
+if ((phase !== 'streaming' || atlasExpanding || !activeTarget || !video || !viewport || !surface || video.readyState < 2)) { return []; } else {
 const relative = (box: DOMRect) => ({
       left: box.left - pane.left, top: box.top - pane.top, width: box.width, height: box.height,
     });
 const visibleStage = intersectScreenshotRects(relative(surface.getBoundingClientRect()), {
       left: 0, top: 0, width: pane.width, height: pane.height,
     });
-return (!visibleStage) ? (() => { return []; })() : (() => {
+if ((!visibleStage)) { return []; } else {
 const visibleBox = intersectScreenshotRects(visibleStage, relative(viewport.getBoundingClientRect()));
-return (!visibleBox) ? (() => { return []; })() : (() => {
+if ((!visibleBox)) { return []; } else {
 const knownTargets = new Map([...selectedTargets, activeTarget, ...targets].map((target) => [target.streamTargetId, target]));
 return resolvePanelScreenshotAppRegions({
       targets: [...knownTargets.values()],
@@ -2288,16 +2288,16 @@ return resolvePanelScreenshotAppRegions({
       frameSize: { width: video.videoWidth, height: video.videoHeight },
       fit: stageViewport.screenshotFit,
     });
-})();
-})();
-})();
+}
+}
+}
 };
 const lastRemoteTargetChangeSigRef = useRef<string>('');
 useEffect(() => {
-    ((!slotCrop) ? (() => {
+    if ((!slotCrop)) {
       onActiveTargetChangeRef.current?.(snapshot.activeTarget);
-    })() : undefined);
-    ((!sourcePersistKey && snapshot.activeTarget) ? (() => {
+    }
+    if ((!sourcePersistKey && snapshot.activeTarget)) {
       const behavior = resolveMacStreamSourceBehavior(effectiveSourceKind);
       const nextInfo = buildRemoteTargetChangeInfo(
         snapshot.activeTarget,
@@ -2314,17 +2314,17 @@ useEffect(() => {
         nextInfo.appBundleId ?? '',
         nextInfo.selectedTargetIds,
       ]);
-      ((nextSig !== lastRemoteTargetChangeSigRef.current) ? (() => {
+      if ((nextSig !== lastRemoteTargetChangeSigRef.current)) {
         lastRemoteTargetChangeSigRef.current = nextSig;
         onRemoteStreamTargetChangeRef.current?.(nextInfo);
-      })() : undefined);
-    })() : undefined);
+      }
+    }
     onStreamSnapshotRef.current?.({
       isDesktop: isDesktopDisplayTarget(snapshot.activeTarget),
       getAppRegions: (pane) => screenshotRegions.current(pane),
       openAppStreamPicker: () => openAppPickerRef.current(),
       syncImageToRemoteClipboard: (pngBase64: string) => {
-return (!transport || !pngBase64) ? (() => { return false; })() : (() => {
+if ((!transport || !pngBase64)) { return false; } else {
 const sig = buildClipboardImageSignature(pngBase64);
 lastSyncedClipboardSigRef.current = sig;
 suppressRemotePullUntilRef.current = Date.now() + 4000;
@@ -2332,7 +2332,7 @@ const ok = transport.sendRawJson({
           type: 'remote-clipboard-set',
           payload: { imagePngBase64: pngBase64 },
         });
-((ok) ? (() => {
+if ((ok)) {
           setClipboardHistory((prev) => [
             {
               id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2344,9 +2344,9 @@ const ok = transport.sendRawJson({
             },
             ...prev.filter((entry) => entry.signature !== sig),
           ].slice(0, 20));
-        })() : undefined);
+        }
 return ok;
-})();
+}
 },
     });
   }, [snapshot.activeTarget, snapshot.selectedTargets, snapshot.targets, effectiveSourceKind, transport]);
@@ -2355,10 +2355,10 @@ return (!preferBrowserTarget || autoPickedBrowserRef.current || snapshot.targets
       return;
     })() : (() => {
 const browserTarget = snapshot.targets.find((t) => isRemoteWindowBrowserTarget(t));
-((browserTarget && snapshot.activeTarget?.streamTargetId !== browserTarget.streamTargetId) ? (() => {
+if ((browserTarget && snapshot.activeTarget?.streamTargetId !== browserTarget.streamTargetId)) {
       autoPickedBrowserRef.current = true;
       clientRef.current?.startStream(browserTarget, getSurfaceSize());
-    })() : undefined);
+    }
 })();
 }, [preferBrowserTarget, snapshot.activeTarget?.streamTargetId, snapshot.targets]);
 useEffect(() => {
@@ -2371,16 +2371,16 @@ return (!open
       return;
     })() : (() => {
 lastAutoDesktopUaStreamIdRef.current = snapshot.streamId;
-((snapshot.activeTarget) ? (() => {
+if ((snapshot.activeTarget)) {
       clientRef.current?.setBrowserUserAgent(snapshot.activeTarget, 'desktop');
-    })() : undefined);
+    }
 })();
 }, [open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
 useEffect(() => {
 const surface = surfaceRef.current;
-return (!open || snapshot.phase !== 'streaming' || !surface || typeof ResizeObserver === 'undefined') ? (() => {
+if ((!open || snapshot.phase !== 'streaming' || !surface || typeof ResizeObserver === 'undefined')) {
       return;
-    })() : (() => {
+    } else {
 const syncSurfaceAndRemoteWindow = (w: number, h: number) => {
 return (w < 100 || h < 100) ? (() => { return; })() : (() => {
 clientRef.current?.updateVideoOptions({}, { width: w, height: h });
@@ -2392,23 +2392,23 @@ let timer: number | null = window.setTimeout(() => {
     }, 120);
 const ro = new ResizeObserver((entries) => {
 const entry = entries[0];
-return (!entry) ? (() => { return; })() : (() => {
+if ((!entry)) { return; } else {
 const w = Math.round(entry.contentRect.width);
 const h = Math.round(entry.contentRect.height);
 return (w < 100 || h < 100) ? (() => { return; })() : (() => {
-((timer !== null) ? (() => { window.clearTimeout(timer); })() : undefined);
+if ((timer !== null)) { window.clearTimeout(timer); }
 timer = window.setTimeout(() => {
         syncSurfaceAndRemoteWindow(w, h);
       }, 250);
 })();
-})();
+}
 });
 ro.observe(surface);
 return () => {
-      ((timer !== null) ? (() => { window.clearTimeout(timer); })() : undefined);
+      if ((timer !== null)) { window.clearTimeout(timer); }
       ro.disconnect();
     };
-})();
+}
 }, [autoResizeWindow, open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
 useEffect(() => {
 const video = videoRef.current;
@@ -2416,17 +2416,17 @@ return (!video) ? (() => {
       return;
     })() : (() => {
 const nextStream = snapshot.mediaStream ?? null;
-((video.srcObject !== nextStream) ? (() => {
+if ((video.srcObject !== nextStream)) {
       video.srcObject = nextStream;
-    })() : undefined);
-((video.videoWidth > 0 && video.videoHeight > 0) ? (() => {
+    }
+if ((video.videoWidth > 0 && video.videoHeight > 0)) {
       setVideoDims((prev) => (prev && prev.width === video.videoWidth && prev.height === video.videoHeight
         ? prev
         : { width: video.videoWidth, height: video.videoHeight }));
-    })() : undefined);
-((nextStream) ? (() => {
+    }
+if ((nextStream)) {
       void video.play().catch(() => {});
-    })() : undefined);
+    }
 })();
 }, [snapshot.mediaStream, Boolean(viewerCropRect), isLayoutPreview]);
 const onContentAspectRatioChangeRef = useRef(onContentAspectRatioChange);
@@ -2447,9 +2447,9 @@ return (!cb) ? (() => { return; })() : (slotCrop?.origWidth && slotCrop?.origHei
       return;
     })() : (() => {
 const targetBounds = snapshot.activeTarget?.videoTarget?.cropRectTopLeftPx ?? snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
-((targetBounds && targetBounds.width > 0 && targetBounds.height > 0) ? (() => {
+if ((targetBounds && targetBounds.width > 0 && targetBounds.height > 0)) {
       cb({ width: targetBounds.width, height: targetBounds.height, source: 'target' });
-    })() : undefined);
+    }
 })();
 }, [slotCrop, snapshot.activeTarget, videoDims]);
 const getSurfaceSize = () => {
@@ -2459,18 +2459,18 @@ const getSurfaceSize = () => {
       height: rect?.height && rect.height > 0 ? rect.height : 1080,
     };
   };
-return (!open) ? (() => {
+if ((!open)) {
     return null;
-  })() : (() => {
+  } else {
 const toggleFullscreen = useCallback(async () => {
 const el = stageRootRef.current;
 return (!el) ? (() => { return; })() : (async () => {
 setFullscreenError('');
 try {
-      for (const __policyCond12 of [(document.fullscreenElement === el)]) { for (let __policyOnce12 = __policyCond12 ? 1 : 0; __policyOnce12-- > 0;) {
+      for (const __policyCond12 of [(document.fullscreenElement === el)]) { if (__policyCond12) {
         await document.exitFullscreen?.();
         setScreenMode('normal');
-      } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) { for (const __policyCond74 of [(typeof el.requestFullscreen === 'function')]) { for (let __policyOnce74 = __policyCond74 ? 1 : 0; __policyOnce74-- > 0;) {
+      } for (let __policyElse12 = __policyCond12 ? 0 : 1; __policyElse12-- > 0;) { for (const __policyCond74 of [(typeof el.requestFullscreen === 'function')]) { if (__policyCond74) {
         await el.requestFullscreen();
         setScreenMode('fullscreen');
       } for (let __policyElse74 = __policyCond74 ? 0 : 1; __policyElse74-- > 0;) {
@@ -2494,7 +2494,7 @@ const renderQuickBar = () => (
             const macClip = (window as unknown as { ztermMac?: { clipboard?: { readText?: () => Promise<string> } } }).ztermMac?.clipboard;
             const read = macClip?.readText ? macClip.readText() : navigator.clipboard?.readText?.();
             void Promise.resolve(read).then((txt) => {
-              ((txt) ? (() => { sendImeText(txt); })() : undefined);
+              if ((txt)) { sendImeText(txt); }
             }).catch(() => {});
           }}
           onUploadImage={(file) => {
@@ -2518,9 +2518,9 @@ const sent = transport.sendRawJson({
                   imagePngBase64: base64,
                 },
               });
-((!sent) ? (() => {
+if ((!sent)) {
                 flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
-              })() : undefined);
+              }
 })();
 };
 reader.readAsDataURL(file);
@@ -2544,12 +2544,12 @@ void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl
           onSendText={(sequence) => {
             const hasEnter = sequence.endsWith('\r') || sequence.endsWith('\n');
             const body = sequence.replace(/[\r\n]+$/, '');
-            ((body) ? (() => {
+            if ((body)) {
               sendImeText(body);
-            })() : undefined);
-            ((hasEnter) ? (() => {
+            }
+            if ((hasEnter)) {
               window.setTimeout(() => clientRef.current?.sendKeyTap('Enter', { code: 'Enter' }), 40);
-            })() : undefined);
+            }
           }}
           syncedShortcuts={syncedShortcuts}
           onSyncShortcuts={(items) => {
@@ -2582,10 +2582,10 @@ void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl
             flashClipboardFeedback('已写入本机剪贴板', 2000);
           }}
           onPasteToRemote={(item) => {
-return (!transport) ? (() => {
+if ((!transport)) {
               flashClipboardFeedback('远端控制通道未连接，无法粘贴');
               return;
-            })() : (() => {
+            } else {
 const remotePayload = buildMacRemoteClipboardSetPayload(item);
 return (!remotePayload) ? (() => {
               flashClipboardFeedback('剪贴板条目为空，未发送粘贴');
@@ -2602,11 +2602,11 @@ const sent = transport.sendRawJson({
                 pasteShortcut: 'cmd+v',
               },
             });
-((!sent) ? (() => {
+if ((!sent)) {
               flashClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
-            })() : undefined);
+            }
 })();
-})();
+}
 }}
         />
 );
@@ -2651,11 +2651,11 @@ return (e.key !== 'Escape' || e.defaultPrevented) ? (() => { return; })() : (app
           e.stopPropagation();
           return;
         })() : (() => {
-((screenMode === 'immersive') ? (() => {
+if ((screenMode === 'immersive')) {
           setScreenMode('normal');
           e.preventDefault();
           e.stopPropagation();
-        })() : undefined);
+        }
 })();
 }}
       style={embedded && screenMode === 'normal'
@@ -2776,9 +2776,9 @@ return (e.key !== 'Escape' || e.defaultPrevented) ? (() => { return; })() : (app
                 onUpdateVideoOptions={(opts) => clientRef.current?.updateVideoOptions(opts, getSurfaceSize())}
                 onRoutePolicyChange={(nextPolicy) => {
                   clientRef.current?.updateVideoOptions({ routePolicy: nextPolicy }, getSurfaceSize());
-                  ((snapshot.activeTarget) ? (() => {
+                  if ((snapshot.activeTarget)) {
                     clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), railAnchorRect ? { takeover: true } : undefined);
-                  })() : undefined);
+                  }
                 }}
                 onToggleDisplayMode={() => setDisplayMode((m) => (m === 'fit' ? 'fill' : 'fit'))}
                 onToggleAutoResizeWindow={() => setAutoResizeWindow((v) => !v)}
@@ -2787,7 +2787,7 @@ return (e.key !== 'Escape' || e.defaultPrevented) ? (() => { return; })() : (app
                   const next = !autoVirtualMic;
                   setAutoVirtualMic(next);
                   writeAutoVirtualMicEnabled(next);
-                  ((next && snapshot.phase === 'streaming' && !micSnapshot.active) ? (() => { void micRef.current?.start(); })() : undefined);
+                  if ((next && snapshot.phase === 'streaming' && !micSnapshot.active)) { void micRef.current?.start(); }
                 }}
                 onToggleAutoRemoteAudio={() => {
                   const next = !autoRemoteAudio;
@@ -2816,9 +2816,9 @@ return (e.key !== 'Escape' || e.defaultPrevented) ? (() => { return; })() : (app
                   void clientRef.current?.requestStageFontScale(tier, tiers, atlasPrimarySecondaryScaling, atlasBandwidthStrategy)}
                 onStopStream={railAnchorRect ? undefined : () => clientRef.current?.stopStream()}
                 onStartStream={railAnchorRect ? undefined : () => {
-                  ((snapshot.activeTarget) ? (() => {
+                  if ((snapshot.activeTarget)) {
                     clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
-                  })() : undefined);
+                  }
                 }}
               />
             ) : null}
@@ -2926,7 +2926,7 @@ const virtualTemplate = snapshot.targets.find(
                   t.videoTarget.appBundleId === 'com.zterm.virtual-display'
                   || t.videoTarget.windowId?.startsWith('display:virtual:'),
               );
-return (!virtualTemplate) ? (() => { return null; })() : (() => {
+if ((!virtualTemplate)) { return null; } else {
 const appCandidates = snapshot.targets.filter(
                 (t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0,
               );
@@ -3096,7 +3096,7 @@ return (
                   ) : null}
                 </div>
               );
-})();
+}
 })()}
             {snapshot.targets
               .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
@@ -3314,10 +3314,10 @@ clientRef.current?.toggleAppFullscreenPreference(t, getSurfaceSize());
                   placeholder="应用名（如 Safari）"
                   onChange={(e) => setMacLaunchAppName(e.currentTarget.value)}
                   onKeyDown={(e) => {
-                    ((e.key === 'Enter' && macLaunchAppName.trim()) ? (() => {
+                    if ((e.key === 'Enter' && macLaunchAppName.trim())) {
                       triggerMacLaunchApp(macLaunchAppName);
                       setMacLaunchAppName('');
-                    })() : undefined);
+                    }
                   }}
                   style={{
                     flex: '1 1 110px',
@@ -3393,7 +3393,7 @@ const activeIds = appModeState.draftAppIds;
 const picked = activeIds
               .map((id) => snapshot.targets.find((t) => t.streamTargetId === id))
               .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t));
-return (picked.length === 0) ? (() => { return null; })() : (() => {
+if ((picked.length === 0)) { return null; } else {
 return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--shell-panelText)', cursor: 'pointer' }}>
@@ -3441,11 +3441,11 @@ return (!mergeAppsStream && picked.length > 1 && onOpenStandaloneAppPanels) ? ((
                         })));
                         return;
                       })() : (() => {
-((!mergeAppsStream && picked.length === 1) ? (() => {
+if ((!mergeAppsStream && picked.length === 1)) {
                         onRemoteStreamTargetChangeRef.current?.(
                           buildRemoteTargetChangeInfo(picked[0]!, [picked[0]!], 'standalone'),
                         );
-                      })() : undefined);
+                      }
 clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
 })();
 }}
@@ -3455,7 +3455,7 @@ clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
                 </div>
               </div>
             );
-})();
+}
 })()}
           <div style={{ fontSize: 10, color: '#64748b' }}>
             先勾选应用，可「预览布局并调 Panel」（鼠标不透传远端），调好后点「使能显示」即可。
@@ -3493,11 +3493,11 @@ clientRef.current?.selectStreamTargets(picked, getSurfaceSize());
         {...panelDnD.pasteHandler}
         onMouseDown={() => focusImeInput()}
         onPointerDown={(e) => {
-          ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) ? (() => {
+          if ((rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0)) {
             clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
-          })() : (() => {
+          } else {
             clientRef.current?.focusCurrentStream();
-          })());
+          }
           surfaceHandlers.onPointerDown?.(e);
         }}
       >
@@ -3895,9 +3895,9 @@ return (stopStatusText) ? (() => {
                     error=""
                     onStopStream={() => clientRef.current?.stopStream()}
                     onStartStream={() => {
-                      ((snapshot.activeTarget) ? (() => {
+                      if ((snapshot.activeTarget)) {
                         clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
-                      })() : undefined);
+                      }
                     }}
                   />
                   {onSwitchHost ? (
@@ -4621,12 +4621,12 @@ clientRef.current?.submitRemoteUnlock({
             },
             maxFrameRateFps: (rawValue) => {
               const val = Number(rawValue);
-              ((Number.isFinite(val) && val > 0) ? (() => {
+              if ((Number.isFinite(val) && val > 0)) {
                 clientRef.current?.updateVideoOptions(
                   { maxFrameRateFps: val as MacRemoteWindowFpsOption },
                   getSurfaceSize(),
                 );
-              })() : undefined);
+              }
             },
             resolutionMode: (rawValue) => {
               clientRef.current?.updateVideoOptions(
@@ -4663,9 +4663,9 @@ clientRef.current?.submitRemoteUnlock({
           };
           const readLiveFieldValue = (field: HostStreamControlField): string => {
 const reader = hostControlValueTable[field.key];
-return (reader) ? (() => { return reader(); })() : (() => {
+if ((reader)) { return reader(); } else {
 return field.currentValue === null || field.currentValue === undefined ? '' : String(field.currentValue);
-})();
+}
 };
           const cfgRect = activeCornerMenu === 'view' ? streamConfigBtnRef.current?.getBoundingClientRect() : null;
           const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
@@ -4766,11 +4766,11 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                         style={{ width: '100%', fontSize: 12, minHeight: 30 }}
                         onClick={() => {
                           setActiveCornerMenu(null);
-                          ((matchedActiveGroup) ? (() => {
+                          if ((matchedActiveGroup)) {
                             openGroupEditor(matchedActiveGroup);
-                          })() : (() => {
+                          } else {
                             openAppPicker();
-                          })());
+                          }
                         }}
                       >
                         编辑当前组合
@@ -4868,9 +4868,9 @@ return field.currentValue === null || field.currentValue === undefined ? '' : St
                     error={snapshot.error}
                     onStopStream={() => clientRef.current?.stopStream()}
                     onStartStream={() => {
-                      ((snapshot.activeTarget) ? (() => {
+                      if ((snapshot.activeTarget)) {
                         clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { retry: true, manualConnect: true });
-                      })() : undefined);
+                      }
                     }}
                   />
 
@@ -4922,7 +4922,7 @@ const membershipAction = resolveMacPanelGroupMembershipAction({
               hasRejoinHandler: Boolean(onRejoinPanelCombinedGroup),
             });
 const showMembershipBtn = membershipAction.mode !== 'none' && Boolean(snapshot.activeTarget);
-return (!showSameAppThumbs && !showMembershipBtn) ? (() => { return null; })() : (() => {
+if ((!showSameAppThumbs && !showMembershipBtn)) { return null; } else {
 return (
               <div
                 data-testid={showSameAppThumbs ? 'mac-same-app-window-thumbs' : 'mac-pane-detach-capsule'}
@@ -4952,9 +4952,9 @@ return (
                               title: slot.title || `窗口 ${idx + 1}`,
                             },
                           } : null);
-                        ((matched) ? (() => {
+                        if ((matched)) {
                           clientRef.current?.startStream(matched, getSurfaceSize(), { manualConnect: true });
-                        })() : undefined);
+                        }
                       }}
                       style={{
                         background: isSelected ? 'var(--shell-panelActive)' : undefined,
@@ -4999,9 +4999,9 @@ return (
                     title={membershipAction.tooltip}
                     onClick={(e) => {
                       e.stopPropagation();
-                      ((snapshot.activeTarget) ? (() => {
+                      if ((snapshot.activeTarget)) {
                         rejoinTargetToHostGroup(snapshot.activeTarget);
-                      })() : undefined);
+                      }
                     }}
                   >
                     {membershipAction.label}
@@ -5009,7 +5009,7 @@ return (
                 ) : null}
               </div>
             );
-})();
+}
 })()}
           bottomRightExtra={(() => {
             const moverMode = resolveDisplayAppMoverMode(snapshot.activeTarget);
@@ -5018,13 +5018,13 @@ return (
             const handleMove = (appTarget: RemoteWindowStreamTargetManifest, fullscreen: boolean) => {
               const sent = clientRef.current?.moveAppToDisplay(appTarget, fullscreen) ?? false;
               const appName = appTarget.videoTarget.ownerName || appTarget.videoTarget.title || 'App';
-              ((!sent) ? (() => {
+              if ((!sent)) {
                 displayMoverPendingRef.current = null;
                 setDisplayMoverFeedback('移入失败：控制通道未就绪');
-              })() : (() => {
+              } else {
                 displayMoverPendingRef.current = { appName, fullscreen };
                 setDisplayMoverFeedback(`正在移入：${appName}...`);
-              })());
+              }
               setDisplayMoverOpen(false);
             };
             const inputRect = activeCornerMenu === 'input' ? inputCornerBtnRef.current?.getBoundingClientRect() : null;
@@ -5073,7 +5073,7 @@ return (
                       setActiveCornerMenu(null);
                       setDisplayMoverOpen((prev) => {
                         const next = !prev;
-                        ((next) ? (() => { clientRef.current?.requestTargets(); })() : undefined);
+                        if ((next)) { clientRef.current?.requestTargets(); }
                         return next;
                       });
                     }}
@@ -5261,13 +5261,13 @@ return (
           onOpenFileTransfer={() => setFileTransferOpen((value) => !value)}
           onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
           onToggleAppsMenu={() => {
-            ((appsMenuOpen) ? (() => {
+            if ((appsMenuOpen)) {
               setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
               cancelAppPicker();
-            })() : (() => {
+            } else {
               setActiveCornerMenu(null);
               openAppPicker();
-            })());
+            }
           }}
           onToggleMic={() => void micRef.current?.toggle()}
           onToggleNetStats={() => {
@@ -5289,12 +5289,12 @@ return (
             clientRef.current?.updateVideoOptions(options, getSurfaceSize());
           }}
           onSelectRoutePolicy={(policy) => {
-            ((snapshot.routePolicy !== policy) ? (() => {
+            if ((snapshot.routePolicy !== policy)) {
               clientRef.current?.updateVideoOptions({ routePolicy: policy }, getSurfaceSize());
-              ((snapshot.activeTarget) ? (() => {
+              if ((snapshot.activeTarget)) {
                 clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { takeover: true });
-              })() : undefined);
-            })() : undefined);
+              }
+            }
           }}
         />
         ) : null}
@@ -5315,5 +5315,5 @@ return (
       </div>
     </div>
   );
-})();
+}
 }

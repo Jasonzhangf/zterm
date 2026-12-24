@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { BrowserWindow } from 'electron';
 import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
@@ -117,21 +117,21 @@ function rowsEqual(
   left: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
   right: Array<{ char: number; fg: number; bg: number; flags: number; width: number }>,
 ) {
-return (left.length !== right.length) ? (() => {
+if ((left.length !== right.length)) {
     return false;
-  })() : (() => {
+  } else {
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    for (let __policyOnce1 = (!a || !b) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((!a || !b)) {
       return false;
     }
-    for (let __policyOnce2 = (a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width) ? 1 : 0; __policyOnce2-- > 0;) {
+    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) {
       return false;
     }
   }
 return true;
-})();
+}
 }
 
 function fingerprintCapture(snapshot: LocalTmuxCapturePayload) {
@@ -278,10 +278,10 @@ function applyAnsiSgr(style: AnsiStyleState, rawParams: string) {
         index += 2;
         continue __policyT1;
       }
-      ((mode === 2 && Number.isFinite(params[index + 2]) && Number.isFinite(params[index + 3]) && Number.isFinite(params[index + 4])) ? (() => {
+      if ((mode === 2 && Number.isFinite(params[index + 2]) && Number.isFinite(params[index + 3]) && Number.isFinite(params[index + 4]))) {
         style[target] = encodePackedTruecolorColor(params[index + 2]!, params[index + 3]!, params[index + 4]!);
         index += 4;
-      })() : undefined);
+      }
     }
   }
 }
@@ -342,48 +342,48 @@ function wrapAnsiLineToCellSegments(line: string, cols: number, cursorCol?: numb
     const char = String.fromCodePoint(codePoint!);
     const charWidth = isWideCodePoint(codePoint!) ? 2 : 1;
 
-    ((currentWidth > 0 && currentWidth + charWidth > safeCols) ? (() => {
+    if ((currentWidth > 0 && currentWidth + charWidth > safeCols)) {
       flush();
-    })() : undefined);
+    }
 
-    ((cursorCol !== undefined && cursorSegmentIndex === undefined && cursorCol < consumedWidth + charWidth) ? (() => {
+    if ((cursorCol !== undefined && cursorSegmentIndex === undefined && cursorCol < consumedWidth + charWidth)) {
       cursorSegmentIndex = segments.length;
       cursorSegmentCol = currentWidth;
-    })() : undefined);
+    }
 
     const fitsWide = charWidth === 2 && currentWidth <= safeCols - 2;
     const fitsNarrow = !fitsWide && charWidth === 1 && currentWidth < safeCols;
-    ((fitsWide) ? (() => {
+    if ((fitsWide)) {
       current.push(cloneAnsiCell(codePoint!, 2, style));
       current.push(cloneAnsiCell(32, 0, style));
       currentWidth += 2;
       consumedWidth += 2;
-    })() : undefined);
-    ((fitsNarrow) ? (() => {
+    }
+    if ((fitsNarrow)) {
       current.push(cloneAnsiCell(codePoint!, 1, style));
       currentWidth += 1;
       consumedWidth += 1;
-    })() : undefined);
+    }
 
-    ((currentWidth >= safeCols) ? (() => {
+    if ((currentWidth >= safeCols)) {
       flush();
-    })() : undefined);
+    }
     index += char.length;
   }
 
-  ((cursorCol !== undefined && cursorSegmentIndex === undefined) ? (() => {
+  if ((cursorCol !== undefined && cursorSegmentIndex === undefined)) {
     cursorSegmentIndex = segments.length;
     cursorSegmentCol = Math.max(0, Math.min(safeCols - 1, currentWidth));
-  })() : undefined);
+  }
 
-  ((current.length > 0 || segments.length === 0) ? (() => {
+  if ((current.length > 0 || segments.length === 0)) {
     flush();
-  })() : undefined);
+  }
 
-  ((cursorCol !== undefined && cursorSegmentIndex === undefined) ? (() => {
+  if ((cursorCol !== undefined && cursorSegmentIndex === undefined)) {
     cursorSegmentIndex = Math.max(0, segments.length - 1);
     cursorSegmentCol = 0;
-  })() : undefined);
+  }
 
   return { segments, cursorSegmentIndex, cursorSegmentCol };
 }
@@ -394,9 +394,9 @@ function resolveTmuxSocketArgs(): string[] {
   // electron/standard-tmux-socket.ts) and falls back to the tmux CLI default
   // when no standard server socket exists.
   let hasStandardSocket = false;
-  (((process.platform === 'darwin' || process.platform === 'linux')
+  if (((process.platform === 'darwin' || process.platform === 'linux')
     && process.getuid
-    && process.env.HOME) ? (() => {
+    && process.env.HOME)) {
     try {
       hasStandardSocket = statSync(
         resolveStandardTmuxSocketPath(process.env.HOME, process.getuid()),
@@ -404,7 +404,7 @@ function resolveTmuxSocketArgs(): string[] {
     } catch {
       hasStandardSocket = false;
     }
-  })() : undefined);
+  }
   return resolveStandardTmuxSocketArgs({
     platform: process.platform,
     homeDir: process.env.HOME,
@@ -474,24 +474,24 @@ async function readSessionCapture(sessionName: string, requestedCols: number, re
   let cursorWrappedIndex = 0;
   let cursorWrappedCol = Math.max(0, Math.min(cols - 1, cursorCol));
 
-  ((capturedLines.length === 0) ? (() => {
+  if ((capturedLines.length === 0)) {
     wrappedLines.push(padCells([], cols));
-  })() : (() => {
+  } else {
     capturedLines.forEach((line, index) => {
       const wrapped = wrapAnsiLineToCellSegments(
         line,
         cols,
         index === visibleLineStart + Math.min(Math.max(cursorRow, 0), Math.max(0, paneRows - 1)) ? cursorCol : undefined,
       );
-      ((index === visibleLineStart + Math.min(Math.max(cursorRow, 0), Math.max(0, paneRows - 1))
+      if ((index === visibleLineStart + Math.min(Math.max(cursorRow, 0), Math.max(0, paneRows - 1))
         && wrapped.cursorSegmentIndex !== undefined
-        && wrapped.cursorSegmentCol !== undefined) ? (() => {
+        && wrapped.cursorSegmentCol !== undefined)) {
         cursorWrappedIndex = wrappedLines.length + wrapped.cursorSegmentIndex;
         cursorWrappedCol = wrapped.cursorSegmentCol;
-      })() : undefined);
+      }
       wrappedLines.push(...wrapped.segments);
     });
-  })());
+  }
 
   const totalLines = Math.max(rows, wrappedLines.length);
   const viewportTextLines = wrappedLines.slice(-rows);
@@ -524,11 +524,11 @@ return (next.startsWith('\x1b[A')) ? (() => { return { consumed: 3, key: 'Up' };
 const char = input[index];
 return (char === '\r' || char === '\n') ? (() => { return { consumed: 1, key: 'Enter' }; })() : (char === '\t') ? (() => { return { consumed: 1, key: 'Tab' }; })() : (char === '\x7f') ? (() => { return { consumed: 1, key: 'BSpace' }; })() : (char === '\x1b') ? (() => { return { consumed: 1, key: 'Escape' }; })() : (() => {
 const code = char.charCodeAt(0);
-return (code >= 1 && code <= 26) ? (() => {
+if ((code >= 1 && code <= 26)) {
     return { consumed: 1, key: `C-${String.fromCharCode(code + 96)}` };
-  })() : (() => {
+  } else {
 return null;
-})();
+}
 })();
 })();
 }
@@ -581,16 +581,16 @@ function normalizeMissingRanges(
   startIndex: number,
   endIndex: number,
 ) {
-return (!Array.isArray(missingRanges) || endIndex <= startIndex) ? (() => {
+if ((!Array.isArray(missingRanges) || endIndex <= startIndex)) {
     return [] as Array<{ startIndex: number; endIndex: number }>;
-  })() : (() => {
+  } else {
 return missingRanges
     .map((range) => ({
       startIndex: Math.max(startIndex, Math.min(endIndex, Math.floor(range?.startIndex || 0))),
       endIndex: Math.max(startIndex, Math.min(endIndex, Math.floor(range?.endIndex || 0))),
     }))
     .filter((range) => range.endIndex > range.startIndex);
-})();
+}
 }
 
 function buildRequestedBufferPayload(
@@ -605,9 +605,9 @@ const requestedEndIndex = Math.max(
     requestedStartIndex,
     Math.min(payload.endIndex, Math.floor(request.requestEndIndex || requestedStartIndex)),
   );
-return (requestedEndIndex <= requestedStartIndex) ? (() => {
+if ((requestedEndIndex <= requestedStartIndex)) {
     return null;
-  })() : (() => {
+  } else {
 const ranges = normalizeMissingRanges(request.missingRanges, requestedStartIndex, requestedEndIndex);
 const responseRanges = ranges.length > 0
     ? ranges
@@ -618,7 +618,7 @@ return {
     endIndex: requestedEndIndex,
     lines: responseRanges.flatMap((range) => slicePayloadLines(payload, range.startIndex, range.endIndex)),
   };
-})();
+}
 }
 
 async function sendInputToSession(sessionName: string, input: string) {
@@ -669,10 +669,10 @@ export class LocalTmuxManager {
   }
 
   private clearClientTimer(client: LocalTmuxClient) {
-    ((client.timer) ? (() => {
+    if ((client.timer)) {
       clearTimeout(client.timer);
       client.timer = null;
-    })() : undefined);
+    }
   }
 
   private scheduleRefresh(client: LocalTmuxClient) {
@@ -697,20 +697,20 @@ return (client.disposed) ? (() => {
 client.refreshInFlight = true;
 try {
       const { title, snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
-      for (let __policyOnce26 = (client.disposed) ? 1 : 0; __policyOnce26-- > 0;) {
+      if ((client.disposed)) {
         return;
       }
       const captureFingerprint = fingerprintCapture(snapshot);
 
-      ((title !== client.lastTitle) ? (() => {
+      if ((title !== client.lastTitle)) {
         client.lastTitle = title;
         this.emit(client.clientId, { type: 'title', payload: title });
-      })() : undefined);
+      }
 
-      ((captureFingerprint !== client.lastCaptureFingerprint) ? (() => {
+      if ((captureFingerprint !== client.lastCaptureFingerprint)) {
         client.lastCaptureFingerprint = captureFingerprint;
         client.revision += 1;
-      })() : undefined);
+      }
 
       const headPayload = buildBufferHeadPayload(
         client.sessionName,
@@ -718,19 +718,19 @@ try {
         captureToBufferPayload(snapshot, client.revision),
       );
       const previousHead = client.lastHeadPayload;
-      ((!previousHead
+      if ((!previousHead
         || previousHead.revision !== headPayload.revision
         || previousHead.latestEndIndex !== headPayload.latestEndIndex
         || previousHead.availableStartIndex !== headPayload.availableStartIndex
-        || previousHead.availableEndIndex !== headPayload.availableEndIndex) ? (() => {
+        || previousHead.availableEndIndex !== headPayload.availableEndIndex)) {
         client.lastHeadPayload = headPayload;
         this.emit(client.clientId, {
           type: 'buffer-head',
           payload: headPayload,
         });
-      })() : undefined);
+      }
     } catch (error) {
-      ((!client.disposed) ? (() => {
+      if ((!client.disposed)) {
         this.emit(client.clientId, {
           type: 'error',
           payload: {
@@ -738,13 +738,13 @@ try {
             code: 'local_tmux_refresh_failed',
           },
         });
-      })() : undefined);
+      }
     } finally {
       client.refreshInFlight = false;
-      for (let __policyOnce31 = (client.disposed) ? 1 : 0; __policyOnce31-- > 0;) {
+      if ((client.disposed)) {
         return;
       }
-      for (let __policyOnce32 = (client.refreshQueued) ? 1 : 0; __policyOnce32-- > 0;) {
+      if ((client.refreshQueued)) {
         client.refreshQueued = false;
         void this.refreshClient(client);
         return;
@@ -759,14 +759,14 @@ try {
     // Disconnect any other client bound to the same session so the manager never
     // emits stale events from a previous clientId at the same time.
     for (const [existingId, existing] of this.clients) {
-      for (let __policyOnce33 = (existing.sessionName === sessionName) ? 1 : 0; __policyOnce33-- > 0;) {
+      if ((existing.sessionName === sessionName)) {
         await this.disconnect(existingId);
       }
     }
 
     const available = await this.listSessions();
-    for (let __policyOnce4 = (!available.includes(sessionName)) ? 1 : 0; __policyOnce4-- > 0;) {
-      for (const __policyCond34 of [(sessionName.startsWith('zterm-local-'))]) { for (let __policyOnce34 = __policyCond34 ? 1 : 0; __policyOnce34-- > 0;) {
+    if ((!available.includes(sessionName))) {
+      for (const __policyCond34 of [(sessionName.startsWith('zterm-local-'))]) { if (__policyCond34) {
         await runTmux(['new-session', '-d', '-s', sessionName]);
       } for (let __policyElse34 = __policyCond34 ? 0 : 1; __policyElse34-- > 0;) {
         throw new Error(`Local tmux session not found: ${sessionName}`);
@@ -839,7 +839,7 @@ return (!client || client.activityMode === mode) ? (() => {
 client.activityMode = mode;
 client.refreshQueued = false;
 this.scheduleRefresh(client);
-for (let __policyOnce35 = (mode === 'active') ? 1 : 0; __policyOnce35-- > 0;) {
+if ((mode === 'active')) {
       await this.refreshClient(client);
     }
 })();
@@ -863,10 +863,10 @@ return (!client) ? (() => {
     })() : (async () => {
 const { snapshot } = await readSessionCapture(client.sessionName, client.cols, client.rows, { visibleOnly: false });
 const captureFingerprint = fingerprintCapture(snapshot);
-((captureFingerprint !== client.lastCaptureFingerprint) ? (() => {
+if ((captureFingerprint !== client.lastCaptureFingerprint)) {
       client.lastCaptureFingerprint = captureFingerprint;
       client.revision += 1;
-    })() : undefined);
+    }
 const payload = captureToBufferPayload(snapshot, client.revision);
 const headPayload = buildBufferHeadPayload(client.sessionName, client.revision, payload);
 client.lastHeadPayload = headPayload;

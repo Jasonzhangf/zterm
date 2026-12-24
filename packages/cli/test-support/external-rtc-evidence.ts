@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 export interface ExternalRtcRouteDiagnostics {
   stage: string;
   resolvedPath?: string;
@@ -30,14 +30,14 @@ return (!diagnostics) ? (() => {
     throw new Error('external RTC receipt consumer requires resolved relay transport turn');
   })() : (() => {
 const selected = diagnostics.selectedIcePair;
-return (!selected) ? (() => {
+if ((!selected)) {
     throw new Error('external RTC receipt consumer requires selected ICE pair');
-  })() : (() => {
+  } else {
 const localCandidateType = selected.local?.candidateType ?? null;
 const remoteCandidateType = selected.remote?.candidateType ?? null;
-return (localCandidateType !== 'relay' || remoteCandidateType !== 'relay') ? (() => {
+if ((localCandidateType !== 'relay' || remoteCandidateType !== 'relay')) {
     throw new Error('external RTC receipt consumer requires both ICE candidates relay');
-  })() : (() => {
+  } else {
 return {
     stage: diagnostics.stage,
     path: diagnostics.resolvedPath,
@@ -45,7 +45,7 @@ return {
     localCandidateType,
     remoteCandidateType,
   };
-})();
-})();
+}
+}
 })();
 }

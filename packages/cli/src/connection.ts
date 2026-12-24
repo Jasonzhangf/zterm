@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type {
   AttemptFailure,
   AttemptId,
@@ -136,12 +136,12 @@ export class SessionConnection {
 
   constructor(private readonly options: SessionConnectionOptions) {
     this.clientInstanceId = asNonEmptyString(options.clientInstanceId);
-    ((!this.clientInstanceId) ? (() => {
+    if ((!this.clientInstanceId)) {
       throw new SessionConnectionError('clientInstanceId is required', {
         stage: 'socket-connect',
         code: 'invalid_context',
       });
-    })() : undefined);
+    }
     this.context = buildSessionConnectionRouteContext(
       options.account,
       options.server,
@@ -426,7 +426,7 @@ try {
       this.sendFrame(frame);
     } catch (error) {
       const pending = this.pendingChannelOpens.get(channelId);
-      ((pending) ? (() => {
+      if ((pending)) {
         this.cleanupPendingChannelOpen(channelId, pending);
         pending.reject(new SessionConnectionError('channel open send failed', {
           stage: 'channel-open',
@@ -434,7 +434,7 @@ try {
           channelId,
           cause: error,
         }));
-      })() : undefined);
+      }
     }
 return await channelPromise;
 })();
@@ -476,14 +476,14 @@ this.terminalError = closedError;
 this.rejectReady(closedError);
 const socket = this.socket;
 this.socket = null;
-((socket) ? (() => {
+if ((socket)) {
       socket.onclose = null;
       try {
         socket.close(1000, closeReason);
       } catch {
         // The socket may already be closed.
       }
-    })() : undefined);
+    }
 this.setState('closed');
 this.emit({ type: 'closed', reason: closeReason });
 this.eventListeners.clear();
@@ -542,16 +542,16 @@ handler(event);
 }
 
   private handleAttemptBegin(attemptId: AttemptId) {
-return (this.readyCommitted) ? (() => {
+if ((this.readyCommitted)) {
       return;
-    })() : (() => {
+    } else {
 this.clearHandshakeTimer();
 this.currentAttemptId = attemptId;
 this.setState('mux-hello');
 const socket = this.socket;
-return (!socket) ? (() => {
+if ((!socket)) {
       return;
-    })() : (() => {
+    } else {
 let sent = false;
 this.helloSendInFlight = true;
 try {
@@ -591,16 +591,16 @@ socket.failAttempt(attemptId, {
 })();
 }, this.handshakeTimeoutMs);
 })();
-})();
-})();
+}
+}
 }
 
   private handleAttemptInvalidated(
     event: Extract<InitialAttemptEvent, { type: 'invalidated' }>,
   ) {
-return (event.attemptId !== this.currentAttemptId) ? (() => {
+if ((event.attemptId !== this.currentAttemptId)) {
       return;
-    })() : (() => {
+    } else {
 const wasReady = this.readyCommitted;
 this.clearHandshakeTimer();
 this.currentAttemptId = null;
@@ -615,7 +615,7 @@ return (TERMINAL_CONNECTION_STATE_SET.has(this._state)) ? (() => {
     })() : (() => {
 this.setState('socket-connecting');
 })();
-})();
+}
 }
 
   private handleAttemptMessage(attemptId: AttemptId, data: string | ArrayBuffer) {
@@ -718,9 +718,9 @@ return (admission === 'fail-unexpected-mux-ready') ? (() => {
       return;
     })() : (() => {
 const socket = this.socket;
-return (!socket) ? (() => {
+if ((!socket)) {
       return;
-    })() : (() => {
+    } else {
 let confirmed = false;
 try {
       confirmed = socket.confirmAttempt(attemptId);
@@ -738,13 +738,13 @@ return (!confirmed || attemptId !== this.currentAttemptId || this.readyCommitted
 this.clearHandshakeTimer();
 this.readyCommitted = true;
 this.setState('ready');
-((frame.payload.capabilities.bulkChannel) ? (() => {
+if ((frame.payload.capabilities.bulkChannel)) {
       try {
         socket.enableBulkChannel?.();
       } catch (error) {
         console.warn('[SessionConnection] failed to enable zterm-bulk lane:', error);
       }
-    })() : undefined);
+    }
 this.resolveReady();
 this.emit({
       type: 'ready',
@@ -752,7 +752,7 @@ this.emit({
       capabilities: frame.payload.capabilities,
     });
 })();
-})();
+}
 })();
 }
 
@@ -777,21 +777,21 @@ let __policyActive1 = false;
 __policyActive1 = __policyActive1 || __policyDisc1 === ('reject-server-error');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 {
-          ((message.type === 'error') ? (() => {
+          if ((message.type === 'error')) {
             livePending.reject(new SessionConnectionError(
               message.payload.message || 'target request failed',
               { stage: livePending.stage, code: 'server_error', requestId },
             ));
-          })() : undefined);
+          }
           break __policyT1;
         }
 }
 __policyActive1 = __policyActive1 || __policyDisc1 === ('resolve-catalog-sessions');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 {
-          ((message.type === 'sessions') ? (() => {
+          if ((message.type === 'sessions')) {
             livePending.resolve(message.payload);
-          })() : undefined);
+          }
           break __policyT1;
         }
 }
@@ -808,9 +808,9 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 __policyActive1 = __policyActive1 || __policyDisc1 === ('resolve-snapshot-result');
 for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 {
-          ((message.type === 'terminal-snapshot-result') ? (() => {
+          if ((message.type === 'terminal-snapshot-result')) {
             livePending.resolve(message.payload);
-          })() : undefined);
+          }
           break __policyT1;
         }
 }
@@ -890,13 +890,13 @@ this.emit({
       channelId,
       message: frame.payload.message,
     });
-((frame.payload.message.type === 'input-ack') ? (() => {
+if ((frame.payload.message.type === 'input-ack')) {
       this.emit({
         type: 'input-ack',
         channelId,
         payload: frame.payload.message.payload,
       });
-    })() : undefined);
+    }
 })();
 }
 
@@ -915,9 +915,9 @@ return (pending) ? (() => {
       }));
       return;
     })() : (() => {
-((this.channelMap.has(channelId)) ? (() => {
+if ((this.channelMap.has(channelId))) {
       this.removeChannel(channelId, frame.payload.reason, frame.payload.code);
-    })() : undefined);
+    }
 })();
 }
 
@@ -938,14 +938,14 @@ let __policyActive2 = false;
 __policyActive2 = __policyActive2 || __policyDisc2 === ('reject-pending-channel-open');
 for (let __policyRun2 = __policyActive2 ? 1 : 0; __policyRun2-- > 0;) {
 {
-        ((channelId && pending) ? (() => {
+        if ((channelId && pending)) {
           this.cleanupPendingChannelOpen(channelId, pending);
           pending.reject(new SessionConnectionError(frame.payload.message, {
             stage: 'channel-open',
             code: 'server_error',
             channelId,
           }));
-        })() : undefined);
+        }
         return;
       }
 }
@@ -1242,9 +1242,9 @@ signal.addEventListener('abort', abortListener, { once: true });
 }
 
   private detachAbort(signal: AbortSignal | undefined, listener: (() => void) | undefined) {
-    ((signal && listener) ? (() => {
+    if ((signal && listener)) {
       signal.removeEventListener('abort', listener);
-    })() : undefined);
+    }
   }
 
   private attemptFailureError(failure: AttemptFailure) {
@@ -1297,18 +1297,18 @@ for (const channelId of [...this.channelMap.keys()]) {
     }
 this.rejectReady(error);
 this.emit({ type: 'error', error });
-((closeSocket) ? (() => {
+if ((closeSocket)) {
       const socket = this.socket;
       this.socket = null;
-      ((socket) ? (() => {
+      if ((socket)) {
         socket.onclose = null;
-      })() : undefined);
+      }
       try {
         socket?.close(1000, error.code);
       } catch {
         // Preserve the first protocol or transport error.
       }
-    })() : undefined);
+    }
 })();
 }
 

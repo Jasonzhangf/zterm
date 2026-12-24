@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CLIPBOARD_FILTER_LABELS,
@@ -69,7 +69,7 @@ const storage = getBrowserStorage();
 return (!storage) ? (() => { return []; })() : (() => {
 try {
     const raw = storage.getItem(key);
-    for (let __policyOnce1 = (!raw) ? 1 : 0; __policyOnce1-- > 0;) { return []; }
+    if ((!raw)) { return []; }
     const parsed = JSON.parse(raw!);
     return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
@@ -118,13 +118,13 @@ const captureLocalClipboard = useCallback(async () => {
     try {
       setErrorText(null);
       let text = '';
-      for (const __policyCond1 of [(isNativeClipboardSupported())]) { for (let __policyOnce1 = __policyCond1 ? 1 : 0; __policyOnce1-- > 0;) {
+      for (const __policyCond1 of [(isNativeClipboardSupported())]) { if (__policyCond1) {
         const res = await DeviceClipboardPlugin.readText();
         text = res.value ?? '';
-      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { for (let __policyOnce2 = (typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function') ? 1 : 0; __policyOnce2-- > 0;) {
+      } for (let __policyElse1 = __policyCond1 ? 0 : 1; __policyElse1-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function')) {
         text = await navigator.clipboard!.readText!().catch(() => '');
       } } }
-      for (let __policyOnce3 = (!text) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((!text)) {
         setStatusText('本机剪贴板暂无文本内容');
         return;
       }
@@ -137,10 +137,10 @@ const captureLocalClipboard = useCallback(async () => {
       });
       setLocalItems(next);
       setStatusText('已读取本机剪贴板并加入历史栈');
-      for (let __policyOnce4 = (syncDecision.action === 'ignore-hub-echo') ? 1 : 0; __policyOnce4-- > 0;) {
+      if ((syncDecision.action === 'ignore-hub-echo')) {
         return;
       }
-      ((hubHost && syncDecision.action === 'publish-to-hub') ? (() => {
+      if ((hubHost && syncDecision.action === 'publish-to-hub')) {
         void publishClipboardHubItem(hubHost, {
           kind: 'text',
           text,
@@ -148,15 +148,15 @@ const captureLocalClipboard = useCallback(async () => {
           contentHash: syncDecision.contentHash,
         })
           .then((remoteItems) => {
-            ((remoteItems.length > 0) ? (() => {
+            if ((remoteItems.length > 0)) {
               setSharedItems(remoteItems);
               writeStoredList(SHARED_CLIPBOARD_KEY, remoteItems);
-            })() : undefined);
+            }
           })
           .catch(() => {
             // keep local item even if remote push fails
           });
-      })() : undefined);
+      }
     } catch (error) {
       setErrorText(error instanceof Error ? error.message : '读取本机剪贴板失败');
     }
@@ -182,34 +182,34 @@ try {
       let merged: ClipboardHistoryItem[] = [];
       let anySuccess = false;
       for (const res of results) {
-        ((res.status === 'fulfilled') ? (() => {
+        if ((res.status === 'fulfilled')) {
           anySuccess = true;
           for (const item of res.value) {
             merged = [...upsertClipboardHistoryEntry(merged, item)];
           }
-        })() : undefined);
+        }
       }
-      ((anySuccess) ? (() => {
+      if ((anySuccess)) {
         merged.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
         setSharedItems(merged);
         writeStoredList(SHARED_CLIPBOARD_KEY, merged);
-      })() : undefined);
+      }
     } catch {
       // retain cached shared items if hub nodes are temporarily unreachable
     }
 })();
 }, [candidateHosts]);
 useEffect(() => {
-return (!open) ? (() => { return undefined; })() : (() => {
+if ((!open)) { return undefined; } else {
 setLocalItems(readLocalClipboardStack());
 void refreshSharedClipboard();
-return (candidateHosts.length === 0) ? (() => { return undefined; })() : (() => {
+if ((candidateHosts.length === 0)) { return undefined; } else {
 const timer = window.setInterval(() => {
       void refreshSharedClipboard();
     }, 3000);
 return () => window.clearInterval(timer);
-})();
-})();
+}
+}
 }, [open, candidateHosts.length, refreshSharedClipboard]);
 const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
@@ -267,7 +267,7 @@ const handleShareItem = (item: ClipboardHistoryItem) => {
     })];
     setSharedItems(next);
     writeStoredList(SHARED_CLIPBOARD_KEY, next);
-    ((hubHost) ? (() => {
+    if ((hubHost)) {
       void publishClipboardHubItem(hubHost, {
         kind: item.kind,
         text: item.text,
@@ -276,15 +276,15 @@ const handleShareItem = (item: ClipboardHistoryItem) => {
         contentHash,
       })
         .then((remoteItems) => {
-          ((remoteItems.length > 0) ? (() => {
+          if ((remoteItems.length > 0)) {
             setSharedItems(remoteItems);
             writeStoredList(SHARED_CLIPBOARD_KEY, remoteItems);
-          })() : undefined);
+          }
         })
         .catch(() => {
           // keep local shared cache
         });
-    })() : undefined);
+    }
     setStatusText('已加入远程共享剪贴板');
   };
 const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
@@ -292,11 +292,11 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
     recordAppliedFromHubHash(hash);
     try {
       setErrorText(null);
-      for (let __policyOnce1 = (item.kind === 'text' && item.text !== undefined) ? 1 : 0; __policyOnce1-- > 0;) {
+      if ((item.kind === 'text' && item.text !== undefined)) {
         const liveText = item.text!;
-        for (const __policyCond4 of [(isNativeClipboardSupported())]) { for (let __policyOnce4 = __policyCond4 ? 1 : 0; __policyOnce4-- > 0;) {
+        for (const __policyCond4 of [(isNativeClipboardSupported())]) { if (__policyCond4) {
           await DeviceClipboardPlugin.writeText({ value: liveText });
-        } for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) { for (let __policyOnce11 = (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') ? 1 : 0; __policyOnce11-- > 0;) {
+        } for (let __policyElse4 = __policyCond4 ? 0 : 1; __policyElse4-- > 0;) { if ((typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function')) {
           await navigator.clipboard!.writeText!(liveText);
         } } }
         setLocalItems(
@@ -310,7 +310,7 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
         setStatusText('已拷贝文本到系统剪贴板（幂等）');
         return;
       }
-      for (let __policyOnce12 = (item.kind === 'image' && item.imagePngBase64 && typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined') ? 1 : 0; __policyOnce12-- > 0;) {
+      if ((item.kind === 'image' && item.imagePngBase64 && typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')) {
         const liveImage = item.imagePngBase64!;
         const binary = atob(liveImage);
         const bytes = new Uint8Array(binary.length);
@@ -335,7 +335,7 @@ const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
       setErrorText(error instanceof Error ? error.message : '写入系统剪贴板失败');
     }
   };
-return (!open) ? (() => { return null; })() : (() => {
+if ((!open)) { return null; } else {
 const headerBtnStyle = { padding: '6px 10px', borderRadius: 10, fontSize: 12 } as const;
 const panelBody = (
       <div
@@ -638,7 +638,7 @@ const panelBody = (
         )}
       </div>
   );
-return (embedded) ? (() => { return panelBody; })() : (() => {
+if ((embedded)) { return panelBody; } else {
 return (
     <div
       data-testid="android-clipboard-hub-drawer"
@@ -658,6 +658,6 @@ return (
       {panelBody}
     </div>
   );
-})();
-})();
+}
+}
 }

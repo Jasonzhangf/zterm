@@ -1,4 +1,4 @@
-import { buildTerminalMuxReady, buildTerminalMuxServerChannelMessage, buildTerminalMuxServerTargetMessage } from '../../packages/shared/src/connection/testing/mux-frames';
+import { buildTerminalMuxReady, buildTerminalMuxServerChannelMessage, buildTerminalMuxServerTargetMessage } from '../../packages/packages/shared/test-support/mux-frames';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyBufferSyncToSessionBuffer, createSessionBufferState } from '@zterm/shared';
 import {

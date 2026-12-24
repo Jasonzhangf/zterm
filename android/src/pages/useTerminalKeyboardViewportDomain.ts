@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Keyboard } from '@capacitor/keyboard';
 import { Capacitor } from '@capacitor/core';
@@ -50,13 +50,13 @@ function logAsyncCleanupFailure(scope: string, error: unknown) {
 }
 
 function querySessionInput(sessionId: string | null | undefined) {
-return (!sessionId || typeof document === 'undefined') ? (() => {
+if ((!sessionId || typeof document === 'undefined')) {
     return null;
-  })() : (() => {
+  } else {
 return document.querySelector(
     `textarea[data-wterm-input="true"][data-terminal-input-session-id="${sessionId}"]`,
   ) as HTMLTextAreaElement | null;
-})();
+}
 }
 
 export interface TerminalKeyboardViewportBridge {
@@ -114,12 +114,12 @@ return (!isAndroid) ? (() => {
       return;
     })() : (() => {
 const layoutHeight = resolveLayoutViewportHeight();
-((layoutHeight > 0) ? (() => {
+if ((layoutHeight > 0)) {
       stableLayoutViewportHeightRef.current = Math.max(
         stableLayoutViewportHeightRef.current,
         layoutHeight,
       );
-    })() : undefined);
+    }
 })();
 }, [isAndroid]);
 
@@ -145,9 +145,9 @@ const layoutHeight = resolveLayoutViewportHeight();
   const shellHeight = shellHeightPlan.shellHeight;
 
   useEffect(() => {
-    ((shellHeightPlan.syncStableHeight) ? (() => {
+    if ((shellHeightPlan.syncStableHeight)) {
       stableLayoutViewportHeightRef.current = rawShellHeight;
-    })() : undefined);
+    }
   }, [rawShellHeight, shellHeightPlan.syncStableHeight]);
 
   const updateTerminalKeyboardRequested = useCallback((next: boolean) => {
@@ -194,9 +194,9 @@ viewportMetricsFrameRef.current = window.requestAnimationFrame(() => {
 }, [updateViewportMetrics]);
 
   useEffect(() => {
-return (typeof window === 'undefined') ? (() => {
+if ((typeof window === 'undefined')) {
       return;
-    })() : (() => {
+    } else {
 const visualViewport = window.visualViewport;
 const handleOrientationChange = () => {
       scheduleViewportMetricsSync();
@@ -207,23 +207,23 @@ window.addEventListener('resize', scheduleViewportMetricsSync);
 window.addEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
 window.addEventListener('orientationchange', handleOrientationChange);
 visualViewport?.addEventListener('resize', scheduleViewportMetricsSync);
-((!isAndroid) ? (() => {
+if ((!isAndroid)) {
       visualViewport?.addEventListener('scroll', scheduleViewportMetricsSync);
-    })() : undefined);
+    }
 return () => {
       window.removeEventListener('resize', scheduleViewportMetricsSync);
       window.removeEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
       window.removeEventListener('orientationchange', handleOrientationChange);
       visualViewport?.removeEventListener('resize', scheduleViewportMetricsSync);
-      ((!isAndroid) ? (() => {
+      if ((!isAndroid)) {
         visualViewport?.removeEventListener('scroll', scheduleViewportMetricsSync);
-      })() : undefined);
-      ((viewportMetricsFrameRef.current !== null) ? (() => {
+      }
+      if ((viewportMetricsFrameRef.current !== null)) {
         window.cancelAnimationFrame(viewportMetricsFrameRef.current);
         viewportMetricsFrameRef.current = null;
-      })() : undefined);
+      }
     };
-})();
+}
 }, [isAndroid, scheduleViewportMetricsSync, updateViewportMetrics]);
 
   const focusTerminalInput = useCallback(() => {
@@ -282,11 +282,11 @@ terminalFocusRetryTimeoutsRef.current = [];
       terminalFocusRetryTimeoutsRef.current = delaysMs.map((delayMs) =>
         window.setTimeout(() => {
           focusTerminalInput();
-          ((includeKeyboardShow) ? (() => {
+          if ((includeKeyboardShow)) {
             void Keyboard.show().catch((error) => {
               logAsyncCleanupFailure(`Keyboard.show retry(${delayMs}ms)`, error);
             });
-          })() : undefined);
+          }
         }, delayMs),
       );
     },
@@ -311,9 +311,9 @@ void ImeAnchor.setEditorActive({ active }).catch((error) => {
 
   const requestAndroidImeFocus = useCallback(
     (options?: { force?: boolean; delayMs?: number }) => {
-return (!isAndroid || quickBarEditorFocusedRef.current) ? (() => {
+if ((!isAndroid || quickBarEditorFocusedRef.current)) {
         return;
-      })() : (() => {
+      } else {
 captureStableLayoutViewportHeight();
 const routeKey = bridgeRef.current.terminalActionSessionId || '__no-session__';
 return (!options?.force && androidImeFocusRouteKeyRef.current === routeKey) ? (() => {
@@ -327,19 +327,19 @@ pendingAndroidImeFocusTimerRef.current = null;
 return (quickBarEditorFocusedRef.current) ? (() => {
           return;
         })() : (() => {
-((typeof document !== 'undefined') ? (() => {
+if ((typeof document !== 'undefined')) {
           const activeElement = document.activeElement;
-          ((activeElement instanceof HTMLElement) ? (() => {
+          if ((activeElement instanceof HTMLElement)) {
             activeElement.blur();
-          })() : undefined);
-        })() : undefined);
+          }
+        }
 void ImeAnchor.show().catch((error) => {
           console.warn('[TerminalPage] ImeAnchor.show() failed:', error);
         });
 })();
 }, delayMs);
 })();
-})();
+}
 },
     [bridgeRef, captureStableLayoutViewportHeight, clearPendingAndroidImeFocus, isAndroid],
   );
@@ -362,7 +362,7 @@ scheduleTerminalFocusRetries();
 
   const handleToggleKeyboard = useCallback(async () => {
 let androidKeyboardVisible = androidImeVisibleRef.current;
-for (let __policyOnce2 = (isAndroid) ? 1 : 0; __policyOnce2-- > 0;) {
+if ((isAndroid)) {
       try {
         const state = await ImeAnchor.getState();
         androidKeyboardVisible = Boolean(
@@ -372,9 +372,9 @@ for (let __policyOnce2 = (isAndroid) ? 1 : 0; __policyOnce2-- > 0;) {
         const stateKeyboardHeight = Number(
           (state as { keyboardHeight?: unknown }).keyboardHeight || 0,
         );
-        ((Number.isFinite(stateKeyboardHeight)) ? (() => {
+        if ((Number.isFinite(stateKeyboardHeight))) {
           updateKeyboardInset(stateKeyboardHeight);
-        })() : undefined);
+        }
       } catch (error) {
         console.warn('[TerminalPage] ImeAnchor.getState() failed:', error);
       }
@@ -388,24 +388,24 @@ const togglePlan = decideTerminalKeyboardToggle(TERMINAL_KEYBOARD_TOGGLE_TABLE,
         quickBarEditorFocused,
       },
     );
-((togglePlan.blurQuickBarFirst && typeof document !== 'undefined') ? (() => {
+if ((togglePlan.blurQuickBarFirst && typeof document !== 'undefined')) {
       const activeElement = document.activeElement;
-      ((activeElement instanceof HTMLElement) ? (() => {
+      if ((activeElement instanceof HTMLElement)) {
         activeElement.blur();
-      })() : undefined);
+      }
       quickBarEditorFocusedRef.current = false;
       setQuickBarEditorFocused(false);
-      ((togglePlan.clearAndroidEditorActive) ? (() => {
+      if ((togglePlan.clearAndroidEditorActive)) {
         setAndroidEditorActive(false);
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 updateTerminalKeyboardRequested(togglePlan.nextRequested);
 return (togglePlan.action === 'hide-android-ime'
       || togglePlan.action === 'hide-native-keyboard') ? (async () => {
       clearPendingAndroidImeFocus();
       clearTerminalFocusRetries();
       androidImeFocusRouteKeyRef.current = null;
-      for (const __policyCond11 of [(togglePlan.action === 'hide-android-ime')]) { for (let __policyOnce11 = __policyCond11 ? 1 : 0; __policyOnce11-- > 0;) {
+      for (const __policyCond11 of [(togglePlan.action === 'hide-android-ime')]) { if (__policyCond11) {
         try {
           await ImeAnchor.hide();
           updateAndroidImeVisible(false);
@@ -463,18 +463,18 @@ const action = decideRemoteWindowKeyboardRequest({
       isAndroid,
       hasHarmonyRemoteIme,
     });
-return (action === 'noop') ? (() => { return; })() : (() => {
-((quickBarEditorFocusedRef.current && typeof document !== 'undefined') ? (() => {
+if ((action === 'noop')) { return; } else {
+if ((quickBarEditorFocusedRef.current && typeof document !== 'undefined')) {
       const activeElement = document.activeElement;
-      ((activeElement instanceof HTMLElement) ? (() => {
+      if ((activeElement instanceof HTMLElement)) {
         activeElement.blur();
-      })() : undefined);
+      }
       quickBarEditorFocusedRef.current = false;
       setQuickBarEditorFocused(false);
-      ((isAndroid) ? (() => {
+      if ((isAndroid)) {
         setAndroidEditorActive(false);
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 updateTerminalKeyboardRequested(true);
 return (action === 'android-ime-anchor') ? (() => {
       requestAndroidImeFocus({ force: true, delayMs: 48 });
@@ -484,9 +484,9 @@ return (action === 'android-ime-anchor') ? (() => {
       // ArkWeb would steal/detach IMF from KeyboardBridge.showRemoteIme() and swallow direct-IME input.
       clearTerminalFocusRetries();
       const input = querySessionInput(bridgeRef.current.terminalActionSessionId);
-      ((input && typeof document !== 'undefined' && document.activeElement === input) ? (() => {
+      if ((input && typeof document !== 'undefined' && document.activeElement === input)) {
         input.blur();
-      })() : undefined);
+      }
       return;
     })() : (() => {
 focusTerminalInput();
@@ -497,7 +497,7 @@ try {
     }
 scheduleTerminalFocusRetries({ delaysMs: [32, 120], includeKeyboardShow: true });
 })();
-})();
+}
 }, [
     bridgeRef,
     clearTerminalFocusRetries,
@@ -510,17 +510,17 @@ scheduleTerminalFocusRetries({ delaysMs: [32, 120], includeKeyboardShow: true })
   ]);
 
   const hideTerminalInputForRemoteWindow = useCallback(() => {
-((quickBarEditorFocusedRef.current && typeof document !== 'undefined') ? (() => {
+if ((quickBarEditorFocusedRef.current && typeof document !== 'undefined')) {
       const activeElement = document.activeElement;
-      ((activeElement instanceof HTMLElement) ? (() => {
+      if ((activeElement instanceof HTMLElement)) {
         activeElement.blur();
-      })() : undefined);
+      }
       quickBarEditorFocusedRef.current = false;
       setQuickBarEditorFocused(false);
-      ((isAndroid) ? (() => {
+      if ((isAndroid)) {
         setAndroidEditorActive(false);
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 updateTerminalKeyboardRequested(false);
 clearPendingAndroidImeFocus();
 clearTerminalFocusRetries();
@@ -566,10 +566,10 @@ void Keyboard.hide()
 quickBarEditorFocusedRef.current = active;
 setQuickBarEditorFocused(active);
 setAndroidEditorActive(active);
-((active) ? (() => {
+if ((active)) {
         clearTerminalFocusRetries();
         androidImeFocusRouteKeyRef.current = null;
-      })() : undefined);
+      }
 return (active || !isAndroid) ? (() => {
         return;
       })() : (() => {
@@ -600,9 +600,9 @@ input?.blur();
   );
 
   useEffect(() => {
-return (!isAndroid) ? (() => {
+if ((!isAndroid)) {
       return;
-    })() : (() => {
+    } else {
 let disposed = false;
 let inputListener: { remove: () => Promise<void> } | null = null;
 let backspaceListener: { remove: () => Promise<void> } | null = null;
@@ -671,9 +671,9 @@ const dispatched = bridgeRef.current.emitRemoteWindowInputEvents(
             buildRemoteWindowTextInputEvents(rawText),
             'ime-input',
           );
-return (dispatched) ? (() => {
+if ((dispatched)) {
             return;
-          })() : (() => {
+          } else {
 const text = normalizeTerminalCommittedText(rawText);
 return (!text) ? (() => {
             return;
@@ -699,9 +699,9 @@ emitToActiveSession(text, 'ime-input', {
 })();
 });
 })();
-})();
+}
 });
-        for (let __policyOnce18 = (disposed) ? 1 : 0; __policyOnce18-- > 0;) {
+        if ((disposed)) {
           void inputListener.remove().catch((error) => {
             logAsyncCleanupFailure('ImeAnchor input listener remove after dispose', error);
           });
@@ -719,7 +719,7 @@ return (bridgeRef.current.emitRemoteWindowInputEvents(
 emitToActiveSession('\x7f'.repeat(count), 'ime-backspace');
 })();
 });
-        for (let __policyOnce19 = (disposed) ? 1 : 0; __policyOnce19-- > 0;) {
+        if ((disposed)) {
           void backspaceListener.remove().catch((error) => {
             logAsyncCleanupFailure('ImeAnchor backspace listener remove after dispose', error);
           });
@@ -734,7 +734,7 @@ const sessionEligible =
             !disposed && Boolean(sessionId) && !quickBarEditorFocusedRef.current;
 let ctrlChord: string | null = null;
 let keyboardInput: string | null = null;
-((sessionEligible && !hasRemoteWindowContext && !event.metaKey) ? (() => {
+if ((sessionEligible && !hasRemoteWindowContext && !event.metaKey)) {
             const keyboardEvent = new KeyboardEvent('keydown', {
               key: event.key || '',
               code: event.code || '',
@@ -746,7 +746,7 @@ let keyboardInput: string | null = null;
               cancelable: true,
             });
             ctrlChord = resolveTerminalCtrlChord(keyboardEvent);
-            ((!ctrlChord && sessionId) ? (() => {
+            if ((!ctrlChord && sessionId)) {
               const cursorKeysApp = Boolean(
                 bridge.sessionBufferStore?.getSnapshot(sessionId).buffer.cursorKeysApp,
               );
@@ -754,8 +754,8 @@ let keyboardInput: string | null = null;
                 keyboardEvent,
                 cursorKeysApp,
               );
-            })() : undefined);
-          })() : undefined);
+            }
+          }
 const routeAction = decideTerminalImeKeyRoute(TERMINAL_IME_KEY_ROUTE_TABLE,
             {
               disposed,
@@ -784,12 +784,12 @@ return (routeAction === 'forward-remote-window-key') ? (() => {
             emitToActiveSession(ctrlChord, 'ime-key');
             return;
           })() : (() => {
-((routeAction === 'emit-terminal-key' && keyboardInput) ? (() => {
+if ((routeAction === 'emit-terminal-key' && keyboardInput)) {
             emitToActiveSession(keyboardInput, 'ime-key');
-          })() : undefined);
+          }
 })();
 });
-        for (let __policyOnce22 = (disposed) ? 1 : 0; __policyOnce22-- > 0;) {
+        if ((disposed)) {
           void keyListener.remove().catch((error) => {
             logAsyncCleanupFailure('ImeAnchor key listener remove after dispose', error);
           });
@@ -799,34 +799,34 @@ return (routeAction === 'forward-remote-window-key') ? (() => {
         keyboardStateListener = await ImeAnchor.addListener('keyboardState', (event) => {
           const visible = Boolean(event.visible);
           const height = Math.max(0, Math.round(event.height || 0));
-          ((visible && isAndroid) ? (() => {
+          if ((visible && isAndroid)) {
             captureStableLayoutViewportHeight();
-          })() : undefined);
+          }
           updateKeyboardInset(height);
           updateAndroidImeVisible(visible);
-          ((visible &&
+          if ((visible &&
             isAndroid &&
             terminalKeyboardRequestedRef.current &&
-            !quickBarEditorFocusedRef.current) ? (() => {
+            !quickBarEditorFocusedRef.current)) {
             alignActiveTerminalToFollowForInputRef.current();
-          })() : undefined);
-          ((!quickBarEditorFocusedRef.current) ? (() => {
+          }
+          if ((!quickBarEditorFocusedRef.current)) {
             updateTerminalKeyboardRequested(visible);
-          })() : undefined);
-          ((!visible && isAndroid) ? (() => {
+          }
+          if ((!visible && isAndroid)) {
             window.setTimeout(() => {
               captureStableLayoutViewportHeight();
             }, 0);
-          })() : undefined);
+          }
         });
-        for (let __policyOnce27 = (disposed) ? 1 : 0; __policyOnce27-- > 0;) {
+        if ((disposed)) {
           void keyboardStateListener.remove().catch((error) => {
             logAsyncCleanupFailure('ImeAnchor keyboardState listener remove after dispose', error);
           });
           keyboardStateListener = null;
           return;
         }
-        for (let __policyOnce7 = (isDebugInputSupported()) ? 1 : 0; __policyOnce7-- > 0;) {
+        if ((isDebugInputSupported())) {
           debugInputListener = await DebugInput.addListener('debug-input', (event) => {
 const payload = `${event.text || ''}${event.newline || ''}`;
 return (bridgeRef.current.emitRemoteWindowInputEvents(
@@ -840,12 +840,12 @@ return (bridgeRef.current.emitRemoteWindowInputEvents(
 emitToActiveSession(payload, 'debug-input');
 })();
 });
-          ((disposed) ? (() => {
+          if ((disposed)) {
             void debugInputListener.remove().catch((error) => {
               logAsyncCleanupFailure('DebugInput listener remove after dispose', error);
             });
             debugInputListener = null;
-          })() : undefined);
+          }
         }
       } catch (error) {
         console.warn('[TerminalPage] Failed to attach ImeAnchor listeners:', error);
@@ -854,33 +854,33 @@ emitToActiveSession(payload, 'debug-input');
 void attachListeners();
 return () => {
       disposed = true;
-      ((inputListener) ? (() => {
+      if ((inputListener)) {
         void inputListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor input listener remove', error);
         });
-      })() : undefined);
-      ((backspaceListener) ? (() => {
+      }
+      if ((backspaceListener)) {
         void backspaceListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor backspace listener remove', error);
         });
-      })() : undefined);
-      ((keyListener) ? (() => {
+      }
+      if ((keyListener)) {
         void keyListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor key listener remove', error);
         });
-      })() : undefined);
-      ((keyboardStateListener) ? (() => {
+      }
+      if ((keyboardStateListener)) {
         void keyboardStateListener.remove().catch((error) => {
           logAsyncCleanupFailure('ImeAnchor keyboardState listener remove', error);
         });
-      })() : undefined);
-      ((debugInputListener) ? (() => {
+      }
+      if ((debugInputListener)) {
         void debugInputListener.remove().catch((error) => {
           logAsyncCleanupFailure('DebugInput listener remove', error);
         });
-      })() : undefined);
+      }
     };
-})();
+}
 }, [
     bridgeRef,
     captureStableLayoutViewportHeight,
@@ -919,43 +919,43 @@ void ImeAnchor.blur().catch((error) => {
 let disposed = false;
 let hideTimer: number | null = null;
 const cancelPendingHide = () => {
-      ((hideTimer !== null) ? (() => {
+      if ((hideTimer !== null)) {
         window.clearTimeout(hideTimer);
         hideTimer = null;
-      })() : undefined);
+      }
     };
-return (!Capacitor.isNativePlatform()) ? (() => {
+if ((!Capacitor.isNativePlatform())) {
       return;
-    })() : (() => {
+    } else {
 const showListenerPromise = Keyboard.addListener('keyboardDidShow', (info) => {
-      ((!disposed) ? (() => {
+      if ((!disposed)) {
         cancelPendingHide();
         updateKeyboardInset(info.keyboardHeight || 0);
-        ((isAndroid) ? (() => {
+        if ((isAndroid)) {
           updateAndroidImeVisible(true);
-        })() : undefined);
-        ((isAndroid && !quickBarEditorFocusedRef.current) ? (() => {
+        }
+        if ((isAndroid && !quickBarEditorFocusedRef.current)) {
           updateTerminalKeyboardRequested(true);
-        })() : undefined);
-      })() : undefined);
+        }
+      }
     });
 const hideListenerPromise = Keyboard.addListener('keyboardDidHide', () => {
-      ((!disposed) ? (() => {
-        ((isAndroid) ? (() => {
+      if ((!disposed)) {
+        if ((isAndroid)) {
           cancelPendingHide();
           hideTimer = window.setTimeout(() => {
             hideTimer = null;
-            ((!disposed) ? (() => {
+            if ((!disposed)) {
               updateTerminalKeyboardRequested(false);
               updateAndroidImeVisible(false);
               updateKeyboardInset(0);
-            })() : undefined);
+            }
           }, 400);
-        })() : (() => {
+        } else {
           updateTerminalKeyboardRequested(false);
           updateKeyboardInset(0);
-        })());
-      })() : undefined);
+        }
+      }
     });
 return () => {
       disposed = true;
@@ -971,7 +971,7 @@ return () => {
           logAsyncCleanupFailure('keyboardDidHide listener remove', error);
         });
     };
-})();
+}
 }, [
     isAndroid,
     updateAndroidImeVisible,
@@ -980,15 +980,15 @@ return () => {
   ]);
 
   useEffect(() => {
-return (typeof navigator === 'undefined') ? (() => {
+if ((typeof navigator === 'undefined')) {
       return;
-    })() : (() => {
+    } else {
 const virtualKeyboard = (
       navigator as Navigator & { virtualKeyboard?: VirtualKeyboardApi }
     ).virtualKeyboard;
-return (!virtualKeyboard) ? (() => {
+if ((!virtualKeyboard)) {
       return;
-    })() : (() => {
+    } else {
 virtualKeyboard.overlaysContent = true;
 const syncKeyboardInset = () => {
       const nextInset = Math.max(
@@ -1002,8 +1002,8 @@ virtualKeyboard.addEventListener('geometrychange', syncKeyboardInset);
 return () => {
       virtualKeyboard.removeEventListener('geometrychange', syncKeyboardInset);
     };
-})();
-})();
+}
+}
 }, [updateKeyboardInset]);
 
   return {

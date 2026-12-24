@@ -8,7 +8,7 @@ import {
   type CompositeChip,
 } from './chips';
 import {
-  decideRow,
+  lookupRow,
   getTableEngineWasmInstantiationCount,
 } from './table-engine';
 import { SHARED_ONTOLOGY_OBJECTS, SHARED_ONTOLOGY_RELATIONS } from '../config/ontology';
@@ -70,26 +70,26 @@ describe('@zterm/shared CompositeChip compiler, table-engine WASM lifecycle & On
 
   it('preserves WASM binding across ordinary JS guard errors and resets only on WebAssembly.RuntimeError', () => {
     const rows = Object.freeze([{ id: 'a' }, { id: 'b' }]);
-    expect(decideRow(rows, (r) => r.id === 'a')).toEqual({ id: 'a' });
+    expect(lookupRow(rows, (r) => r.id === 'a')).toEqual({ id: 'a' });
     const baselineInstantiations = getTableEngineWasmInstantiationCount();
     expect(baselineInstantiations).toBeGreaterThanOrEqual(1);
 
     expect(() =>
-      decideRow(rows, () => {
+      lookupRow(rows, () => {
         throw new Error('ORDINARY_JS_GUARD_ERROR');
       }),
     ).toThrow('ORDINARY_JS_GUARD_ERROR');
 
-    expect(decideRow(rows, (r) => r.id === 'b')).toEqual({ id: 'b' });
+    expect(lookupRow(rows, (r) => r.id === 'b')).toEqual({ id: 'b' });
     expect(getTableEngineWasmInstantiationCount()).toBe(baselineInstantiations);
 
     expect(() =>
-      decideRow(rows, () => {
+      lookupRow(rows, () => {
         throw new WebAssembly.RuntimeError('SIMULATED_WASM_TRAP');
       }),
     ).toThrow(WebAssembly.RuntimeError);
 
-    expect(decideRow(rows, (r) => r.id === 'a')).toEqual({ id: 'a' });
+    expect(lookupRow(rows, (r) => r.id === 'a')).toEqual({ id: 'a' });
     expect(getTableEngineWasmInstantiationCount()).toBe(baselineInstantiations + 1);
   });
 });

@@ -4,8 +4,8 @@ import type {
   TerminalMuxErrorCode,
   TerminalMuxServerFrame,
   TerminalMuxTargetServerMessage,
-} from '../protocol';
-import { TERMINAL_MUX_BULK_CHANNEL_LABEL, TERMINAL_MUX_PROTOCOL_VERSION } from '../protocol';
+} from '../src/connection/protocol';
+import { TERMINAL_MUX_BULK_CHANNEL_LABEL, TERMINAL_MUX_PROTOCOL_VERSION } from '../src/connection/protocol';
 
 function nonEmptyString(value: unknown): string | undefined {
   const text = typeof value === 'string' ? value.trim() : '';

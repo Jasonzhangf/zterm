@@ -19,20 +19,6 @@ export type AtlasViewState =
   | 'AwaitingSlotSwap'
   | 'FullAtlasGridView';
 
-export interface AtlasRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface AtlasNormCropRect {
-  nx: number;
-  ny: number;
-  nw: number;
-  nh: number;
-}
-
 export interface AtlasViewMemory {
   state: AtlasViewState;
   layoutRev: number;
@@ -59,66 +45,6 @@ export type AtlasViewAction =
   | { kind: 'hold-primary-frame'; nextLayoutRev: number }
   | { kind: 'commit-layout-crop'; layoutRev: number; targetId: string | null }
   | { kind: 'clear-crop-grid' };
-
-export interface NearSquareGridSpec {
-  readonly count: number;
-  readonly cols: number;
-  readonly rows: number;
-}
-
-/**
- * Declarative near-square grid packing table for 1-6 windows (10:12 cell aspect).
- * Minimizes total bounding-box area and deviation from 1:1 square.
- */
-export const MULTI_WINDOW_SQUARE_PACK_TABLE: readonly NearSquareGridSpec[] = [
-  { count: 1, cols: 1, rows: 1 },
-  { count: 2, cols: 2, rows: 1 },
-  { count: 3, cols: 2, rows: 2 },
-  { count: 4, cols: 2, rows: 2 },
-  { count: 5, cols: 3, rows: 2 },
-  { count: 6, cols: 3, rows: 2 },
-] as const;
-
-export function resolveNearSquareGrid(
-  windowCount: number,
-  cellW = 10,
-  cellH = 12,
-): { cols: number; rows: number } {
-  const n = Math.max(1, Math.floor(windowCount));
-  const tableHit = MULTI_WINDOW_SQUARE_PACK_TABLE.find((entry) => entry.count === n);
-  return tableHit && Math.abs(cellW / Math.max(1, cellH) - 10 / 12) < 0.05
-    ? { cols: tableHit.cols, rows: tableHit.rows }
-    : (() => {
-      const safeW = Math.max(1, cellW);
-      const safeH = Math.max(1, cellH);
-      let bestCols = 1;
-      let bestRows = n;
-      let bestScore = Number.POSITIVE_INFINITY;
-      for (let cols = 1; cols <= n; cols += 1) {
-        const rows = Math.ceil(n / cols);
-        const totalW = cols * safeW;
-        const totalH = rows * safeH;
-        const area = totalW * totalH;
-        const aspectPenalty = 1 + 0.35 * Math.abs(Math.log(totalW / totalH));
-        const score = area * aspectPenalty;
-        score < bestScore
-          ? (() => {
-            bestScore = score;
-            bestCols = cols;
-            bestRows = rows;
-          })()
-          : undefined;
-      }
-      return { cols: bestCols, rows: bestRows };
-    })();
-}
-
-export function isTargetInAtlasLayout(
-  layout: RemoteWindowTiledLayout | null | undefined,
-  targetId: string | null | undefined,
-): boolean {
-  return !layout || !targetId ? false : layout.slots.some((s) => s.targetId === targetId);
-}
 
 /**
  * True only when the target slot is significantly smaller than the largest slot
@@ -404,30 +330,6 @@ export function applyAtlasViewSwitchEvent(
   return res.refusedReason
     ? { memory, actions: [], refusedReason: res.refusedReason }
     : { memory: res.memory, actions: res.actions };
-}
-
-/**
- * Table 4 inverse input projection:
- * Maps client normalized pointer (u, v) in [0,1]^2 on the displayed cropped viewport
- * -> normalized atlas coordinate (ax, ay)
- * -> host screen coordinate (sx, sy).
- */
-export function projectAtlasInputPoint(params: {
-  u: number;
-  v: number;
-  crop: AtlasNormCropRect | null;
-  atlasBounds: AtlasRect;
-}): { ax: number; ay: number; sx: number; sy: number } {
-  const u = Math.max(0, Math.min(1, params.u));
-  const v = Math.max(0, Math.min(1, params.v));
-  const ax = params.crop ? params.crop.nx + u * params.crop.nw : u;
-  const ay = params.crop ? params.crop.ny + v * params.crop.nh : v;
-  return {
-    ax,
-    ay,
-    sx: params.atlasBounds.x + ax * params.atlasBounds.w,
-    sy: params.atlasBounds.y + ay * params.atlasBounds.h,
-  };
 }
 
 /**

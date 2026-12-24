@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useRef, type RefObject } from 'react';
 import {
   ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS,
@@ -15,7 +15,7 @@ import {
 
 function publishSourceAspect(canvas: HTMLCanvasElement, width: number, height: number) {
   const aspect = String(width / height);
-  ((canvas.dataset.paneSourceAspect !== aspect) ? (() => { canvas.dataset.paneSourceAspect = aspect; })() : undefined);
+  if ((canvas.dataset.paneSourceAspect !== aspect)) { canvas.dataset.paneSourceAspect = aspect; }
 }
 
 export interface RemoteWindowCompositeCanvasSlot {
@@ -55,11 +55,11 @@ export interface UseRemoteWindowCompositeCanvasOptions {
 }
 
 function buildLayoutGeometrySignature(layout: RemoteWindowCompositeCanvasLayout | null): string {
-return (!layout) ? (() => { return ''; })() : (() => {
+if ((!layout)) { return ''; } else {
 return `${layout.canvasWidth}x${layout.canvasHeight}|g${layout.layoutGeneration ?? 0}|${layout.windows
     .map((w) => `${w.windowId}:${w.offsetX},${w.offsetY},${w.width},${w.height}`)
     .join(';')}`;
-})();
+}
 }
 
 export function useRemoteWindowCompositeCanvas({
@@ -95,16 +95,16 @@ export function useRemoteWindowCompositeCanvas({
   const pendingLayoutTimerRef = useRef<number | null>(null);
   const holdingRef = useRef(false);
   const emitHoldState = (nextHolding: boolean) => {
-    ((holdingRef.current !== nextHolding) ? (() => {
+    if ((holdingRef.current !== nextHolding)) {
       holdingRef.current = nextHolding;
       onHoldStateChangeRef.current?.(nextHolding);
-    })() : undefined);
+    }
   };
   const clearPendingLayoutTimer = () => {
-    ((pendingLayoutTimerRef.current !== null) ? (() => {
+    if ((pendingLayoutTimerRef.current !== null)) {
       window.clearTimeout(pendingLayoutTimerRef.current);
       pendingLayoutTimerRef.current = null;
-    })() : undefined);
+    }
   };
   const layoutGeometrySig = buildLayoutGeometrySignature(layout);
 
@@ -120,7 +120,7 @@ return (!layoutGeometrySig) ? (() => {
     })() : (() => {
 const prevSig = prevLayoutGeometrySigRef.current;
 prevLayoutGeometrySigRef.current = layoutGeometrySig;
-((prevSig !== null && prevSig !== layoutGeometrySig && layout?.atlasBoundsKnown) ? (() => {
+if ((prevSig !== null && prevSig !== layoutGeometrySig && layout?.atlasBoundsKnown)) {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       pendingLayoutBaselineFrameRef.current = latestObservedPresentedFramesRef.current ?? -1;
       pendingLayoutArmedAtRef.current = now;
@@ -130,7 +130,7 @@ prevLayoutGeometrySigRef.current = layoutGeometrySig;
         redrawDecodedFrame.current?.();
       }, ATLAS_FRAME_COMMIT_GATE_SAFETY_TIMEOUT_MS);
       emitHoldState(true);
-    })() : undefined);
+    }
 })();
 }, [layoutGeometrySig, layout?.atlasBoundsKnown]);
 
@@ -148,22 +148,22 @@ prevLayoutGeometrySigRef.current = layoutGeometrySig;
   }, [receiverMediaStream]);
 
   useEffect(() => {
-return (!workspaceAtlasPreviews || !layout?.windows.length) ? (() => { return; })() : (() => {
+if ((!workspaceAtlasPreviews || !layout?.windows.length)) { return; } else {
 const sizeCache = thumbnailSizesRef.current;
 const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
       const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
       const height = rect && rect.height > 0 ? rect.height : node.clientHeight;
-      ((width > 0 && height > 0) ? (() => {
+      if ((width > 0 && height > 0)) {
         sizeCache.set(node, { width, height });
-      })() : undefined);
+      }
     };
-return (typeof ResizeObserver !== 'function') ? (() => {
+if ((typeof ResizeObserver !== 'function')) {
       for (const slot of layout.windows) {
         const node = workspaceAtlasPreviews.get(slot.windowId);
-        ((node) ? (() => { cacheNodeSize(node); })() : undefined);
+        if ((node)) { cacheNodeSize(node); }
       }
       return;
-    })() : (() => {
+    } else {
 const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const target = entry.target as HTMLCanvasElement;
@@ -173,20 +173,20 @@ const observer = new ResizeObserver((entries) => {
     });
 for (const slot of layout.windows) {
       const node = workspaceAtlasPreviews.get(slot.windowId);
-      ((node) ? (() => {
+      if ((node)) {
         cacheNodeSize(node);
         observer.observe(node);
-      })() : undefined);
+      }
     }
 return () => observer.disconnect();
-})();
-})();
+}
+}
 }, [workspaceAtlasPreviews, layout?.windows]);
 
   useEffect(() => {
-return (!receiverMediaStream || !focusDisplayCanvasRef || !subscribeDecodedFrame) ? (() => {
+if ((!receiverMediaStream || !focusDisplayCanvasRef || !subscribeDecodedFrame)) {
       return;
-    })() : (() => {
+    } else {
 let cancelled = false;
 let lastPresentedFrames: number | null = null;
 let lastThumbnailDrawAt = 0;
@@ -197,10 +197,10 @@ let cachedCanvas: HTMLCanvasElement | null = null;
 let focusRenderer: FocusCanvasGpuRenderer | null = null;
 let contextLostTimer: number | null = null;
 const clearContextLostTimer = () => {
-  ((contextLostTimer !== null) ? (() => {
+  if ((contextLostTimer !== null)) {
     window.clearTimeout(contextLostTimer);
     contextLostTimer = null;
-  })() : undefined);
+  }
 };
 const thumbnailContexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
 const sizeCache = thumbnailSizesRef.current;
@@ -209,25 +209,25 @@ return (cancelled) ? (() => {
         return;
       })() : (frame.lane !== 'focus') ? (() => { return; })() : (() => {
 const video = videoElementRef.current;
-return (!video || frame.video !== video || video.srcObject !== receiverMediaStream) ? (() => { return; })() : (() => {
+if ((!video || frame.video !== video || video.srcObject !== receiverMediaStream)) { return; } else {
 const presentedFrames = Number.isFinite(frame.presentedFrames)
         ? Number(frame.presentedFrames)
         : null;
-((presentedFrames !== null) ? (() => {
+if ((presentedFrames !== null)) {
         latestObservedPresentedFramesRef.current = presentedFrames;
-      })() : undefined);
-return (presentedFrames !== null && presentedFrames === lastPresentedFrames) ? (() => {
+      }
+if ((presentedFrames !== null && presentedFrames === lastPresentedFrames)) {
         return;
-      })() : (() => {
+      } else {
 const canvas = focusDisplayCanvasRef.current;
-return (!canvas || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) ? (() => {
+if ((!canvas || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0)) {
         return;
-      })() : (() => {
+      } else {
 const projection = focusProjectionRef.current;
 const cropLayout = projection.layout;
 const cropWindow = projection.focusedWindow;
 const cropFocus = Boolean(cropLayout && cropWindow && !projection.overviewMediaStream);
-return (!cropFocus || !cropLayout || !cropWindow) ? (() => { return; })() : (() => {
+if ((!cropFocus || !cropLayout || !cropWindow)) { return; } else {
 const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
 const baselineFrame = pendingLayoutBaselineFrameRef.current;
 const awaitingFreshFrame = baselineFrame !== null;
@@ -245,10 +245,10 @@ const gate = decideAtlasFrameCommitGate({
         hasFreshFrame,
         freshFrameTimedOut,
       });
-return (gate.action === 'hold-frozen-frame') ? (() => {
+if ((gate.action === 'hold-frozen-frame')) {
         emitHoldState(true);
         return;
-      })() : (() => {
+      } else {
 pendingLayoutBaselineFrameRef.current = null;
 pendingLayoutArmedAtRef.current = 0;
 clearPendingLayoutTimer();
@@ -264,9 +264,9 @@ const { width: targetW, height: targetH } = resolveRemoteWindowCanvasPixelSize(
         projection.pipActive,
         preserveSourceResolution,
       );
-((canvas.width !== targetW) ? (() => { canvas.width = targetW; })() : undefined);
-((canvas.height !== targetH) ? (() => { canvas.height = targetH; })() : undefined);
-((cachedCanvas !== canvas) ? (() => {
+if ((canvas.width !== targetW)) { canvas.width = targetW; }
+if ((canvas.height !== targetH)) { canvas.height = targetH; }
+if ((cachedCanvas !== canvas)) {
         focusRenderer?.dispose();
         cachedCanvas = canvas;
         focusRenderer = createFocusCanvasGpuRenderer(canvas, {
@@ -274,18 +274,18 @@ const { width: targetW, height: targetH } = resolveRemoteWindowCanvasPixelSize(
             clearContextLostTimer();
             contextLostTimer = window.setTimeout(() => {
               contextLostTimer = null;
-              ((!cancelled && focusRenderer?.isContextLost()) ? (() => {
+              if ((!cancelled && focusRenderer?.isContextLost())) {
                 onProjectionError?.('remote window focus canvas WebGL context stayed lost after resume');
-              })() : undefined);
+              }
             }, 1500);
           },
           onContextRestored: () => {
             clearContextLostTimer();
             lastPresentedFrames = null;
-            ((!cancelled) ? (() => { redrawDecodedFrame.current?.(); })() : undefined);
+            if ((!cancelled)) { redrawDecodedFrame.current?.(); }
           },
         });
-      })() : undefined);
+      }
 return (!focusRenderer || focusRenderer.backend === 'none') ? (() => {
         onProjectionError?.('remote window focus canvas context is unavailable');
         return;
@@ -316,18 +316,18 @@ try {
             || (now - lastThumbnailDrawAt) >= THUMBNAIL_STEP_INTERVAL_MS;
           const drawSingleThumbnail = (windowSlot: RemoteWindowCompositeCanvasSlot, thumbnail: HTMLCanvasElement): boolean => {
 let thumbCtx = thumbnailContexts.get(thumbnail) ?? null;
-((!thumbCtx) ? (() => {
+if ((!thumbCtx)) {
               thumbCtx = thumbnail.getContext('2d', { alpha: false }) ?? thumbnail.getContext('2d');
-              ((thumbCtx) ? (() => { thumbnailContexts.set(thumbnail, thumbCtx); })() : undefined);
-            })() : undefined);
+              if ((thumbCtx)) { thumbnailContexts.set(thumbnail, thumbCtx); }
+            }
 return (!thumbCtx) ? (() => { return false; })() : (workspaceAtlasPreviews) ? (() => {
 let cachedSize = sizeCache.get(thumbnail);
-((thumbnail.clientWidth > 0
+if ((thumbnail.clientWidth > 0
   && thumbnail.clientHeight > 0
-  && (!cachedSize || cachedSize.width !== thumbnail.clientWidth || cachedSize.height !== thumbnail.clientHeight)) ? (() => {
+  && (!cachedSize || cachedSize.width !== thumbnail.clientWidth || cachedSize.height !== thumbnail.clientHeight))) {
                 cachedSize = { width: thumbnail.clientWidth, height: thumbnail.clientHeight };
                 sizeCache.set(thumbnail, cachedSize);
-              })() : undefined);
+              }
 const plan = computeThumbnailCanvasDrawRect({
                 videoWidth: video.videoWidth,
                 videoHeight: video.videoHeight,
@@ -342,13 +342,13 @@ const plan = computeThumbnailCanvasDrawRect({
                 devicePixelRatio: window.devicePixelRatio || 1,
                 isAtlas: true,
               });
-return (plan.action !== 'draw-contain-cleared') ? (() => { return false; })() : (() => {
-((thumbnail.width !== plan.canvasWidth) ? (() => { thumbnail.width = plan.canvasWidth; })() : undefined);
-((thumbnail.height !== plan.canvasHeight) ? (() => { thumbnail.height = plan.canvasHeight; })() : undefined);
-((typeof thumbCtx.fillRect === 'function') ? (() => {
+if ((plan.action !== 'draw-contain-cleared')) { return false; } else {
+if ((thumbnail.width !== plan.canvasWidth)) { thumbnail.width = plan.canvasWidth; }
+if ((thumbnail.height !== plan.canvasHeight)) { thumbnail.height = plan.canvasHeight; }
+if ((typeof thumbCtx.fillRect === 'function')) {
                 thumbCtx.fillStyle = '#0b0f17';
                 thumbCtx.fillRect(0, 0, thumbnail.width, thumbnail.height);
-              })() : undefined);
+              }
 thumbCtx.drawImage(
                 video,
                 plan.sx,
@@ -366,18 +366,16 @@ publishSourceAspect(
   windowSlot.width > 0 && windowSlot.height > 0 ? Math.max(1, Math.round(windowSlot.height * scaleY)) : plan.sh,
 );
 const contentRect = `${plan.dx},${plan.dy},${plan.dw},${plan.dh}`;
-((thumbnail.dataset.paneContentRect !== contentRect)
-  ? (() => { thumbnail.dataset.paneContentRect = contentRect; })()
-  : undefined);
-((!thumbnail.hasAttribute('data-preview-ready')) ? (() => { thumbnail.setAttribute('data-preview-ready', ''); })() : undefined);
+if ((thumbnail.dataset.paneContentRect !== contentRect)) { thumbnail.dataset.paneContentRect = contentRect; }
+if ((!thumbnail.hasAttribute('data-preview-ready'))) { thumbnail.setAttribute('data-preview-ready', ''); }
 return true;
-})();
+}
 })() : (() => {
 const slotSourceW = windowSlot.width * scaleX;
 const slotSourceH = windowSlot.height * scaleY;
-return (thumbnail.width <= 0 || thumbnail.height <= 0) ? (() => {
+if ((thumbnail.width <= 0 || thumbnail.height <= 0)) {
               return false;
-            })() : (() => {
+            } else {
 thumbCtx.clearRect(0, 0, thumbnail.width, thumbnail.height);
 const fitScale = Math.min(thumbnail.width / Math.max(1, slotSourceW), thumbnail.height / Math.max(1, slotSourceH));
 const drawW = slotSourceW * fitScale;
@@ -394,7 +392,7 @@ thumbCtx.drawImage(
               drawH,
             );
 return true;
-})();
+}
 })();
 };
           const windowCount = cropLayout.windows.length;
@@ -411,36 +409,36 @@ return true;
               : thumbnailCanvasRefs.current.get(windowSlot.windowId) ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
             for (let __policyOnce18 = (!thumbnail) ? 1 : 0; __policyOnce18-- > 0;) { continue __policyT1; }
             const liveThumbnail = thumbnail!;
-            ((!liveThumbnail.hasAttribute('data-preview-ready')) ? (() => {
-              ((drawSingleThumbnail(windowSlot, liveThumbnail)) ? (() => {
+            if ((!liveThumbnail.hasAttribute('data-preview-ready'))) {
+              if ((drawSingleThumbnail(windowSlot, liveThumbnail))) {
                 drewAnyThumbnail = true;
-              })() : undefined);
-            })() : (() => {
+              }
+            } else {
               readyEntries.push({ index: i, slot: windowSlot, thumbnail: liveThumbnail });
-            })());
+            }
           }
-          ((readyEntries.length > 0 && canStepReadyThumbnail) ? (() => {
-            ((presentedFrames === null || focusChanged) ? (() => {
+          if ((readyEntries.length > 0 && canStepReadyThumbnail)) {
+            if ((presentedFrames === null || focusChanged)) {
               for (const entry of readyEntries) {
-                ((drawSingleThumbnail(entry.slot, entry.thumbnail)) ? (() => {
+                if ((drawSingleThumbnail(entry.slot, entry.thumbnail))) {
                   drewAnyThumbnail = true;
                   drewReadyThumbnail = true;
-                })() : undefined);
+                }
               }
-            })() : (() => {
+            } else {
               const startIdx = nextThumbnailIndex % windowCount;
               const picked = readyEntries.find((e) => e.index >= startIdx) ?? readyEntries[0];
-              ((drawSingleThumbnail(picked.slot, picked.thumbnail)) ? (() => {
+              if ((drawSingleThumbnail(picked.slot, picked.thumbnail))) {
                 nextThumbnailIndex = (picked.index + 1) % windowCount;
                 drewAnyThumbnail = true;
                 drewReadyThumbnail = true;
-              })() : undefined);
-            })());
-          })() : undefined);
-          ((drewAnyThumbnail || drewReadyThumbnail) ? (() => {
+              }
+            }
+          }
+          if ((drewAnyThumbnail || drewReadyThumbnail)) {
             lastThumbnailDrawAt = now;
             lastThumbnailFocusKey = focusKey;
-          })() : undefined);
+          }
         }
         lastPresentedFrames = presentedFrames;
       } catch (error) {
@@ -448,11 +446,11 @@ return true;
         return;
       }
 })();
-})();
-})();
-})();
-})();
-})();
+}
+}
+}
+}
+}
 })();
 };
 const unsubscribe = subscribeDecodedFrame(drawFocus);
@@ -463,16 +461,16 @@ const unsubscribeResume = subscribeNativeForegroundResume(() => {
         const activeWindows = focusProjectionRef.current.layout?.windows ?? [];
         for (const slot of activeWindows) {
           const preview = workspaceAtlasPreviews?.get(slot.windowId);
-          ((preview?.hasAttribute?.('data-preview-ready')) ? (() => {
+          if ((preview?.hasAttribute?.('data-preview-ready'))) {
             preview.removeAttribute('data-preview-ready');
-          })() : undefined);
+          }
         }
         redrawDecodedFrame.current?.();
       })());
     });
 redrawDecodedFrame.current = () => {
       const video = videoElementRef.current;
-      ((video) ? (() => { drawFocus({ video, lane: 'focus' }); })() : undefined);
+      if ((video)) { drawFocus({ video, lane: 'focus' }); }
     };
 return () => {
       redrawDecodedFrame.current = null;
@@ -484,19 +482,19 @@ return () => {
       unsubscribeResume();
       unsubscribe();
     };
-})();
+}
 }, [focusDisplayCanvasRef, onProjectionError, preserveSourceResolution, receiverMediaStream, subscribeDecodedFrame, videoElementRef, workspaceAtlasPreviews]);
 
   // Preview refs may be attached by siblings after the main canvas layout effect,
   // or switchPending/focus/geometry may change independently of decoded video frames.
   useEffect(() => {
-    ((workspaceAtlasPreviews
+    if ((workspaceAtlasPreviews
       && focusedWindow
       && hasPaintedFocusFrameRef.current
       && !switchPending
-      && pendingLayoutBaselineFrameRef.current === null) ? (() => {
+      && pendingLayoutBaselineFrameRef.current === null)) {
       redrawDecodedFrame.current?.();
-    })() : undefined);
+    }
   }, [
     workspaceAtlasPreviews,
     switchPending,
@@ -510,9 +508,9 @@ return () => {
   ]);
 
   useEffect(() => {
-return (!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame) ? (() => {
+if ((!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame)) {
       return;
-    })() : (() => {
+    } else {
 let cancelled = false;
 let lastPresentedFrames: number | null = null;
 let overviewContext: CanvasRenderingContext2D | null = null;
@@ -523,7 +521,7 @@ return (cancelled) ? (() => {
         return;
       })() : (frame.lane !== 'overview') ? (() => { return; })() : (() => {
 const video = overviewVideoElementRef.current;
-return (!video || frame.video !== video || video.srcObject !== overviewMediaStream) ? (() => { return; })() : (() => {
+if ((!video || frame.video !== video || video.srcObject !== overviewMediaStream)) { return; } else {
 const presentedFrames = Number.isFinite(frame.presentedFrames)
         ? Number(frame.presentedFrames)
         : null;
@@ -534,16 +532,16 @@ return (presentedFrames !== null && presentedFrames === lastPresentedFrames) ? (
       })() : (() => {
 try {
         const overview = overviewCanvasRef.current;
-        for (let __policyOnce6 = (overview) ? 1 : 0; __policyOnce6-- > 0;) {
-          ((overviewContextCanvas !== overview) ? (() => {
+        if ((overview)) {
+          if ((overviewContextCanvas !== overview)) {
             overviewContextCanvas = overview;
             overviewContext = overview!.getContext('2d');
-          })() : undefined);
-          for (let __policyOnce26 = (!overviewContext) ? 1 : 0; __policyOnce26-- > 0;) {
+          }
+          if ((!overviewContext)) {
             onProjectionError?.('remote window overview canvas 2D context is unavailable');
             return;
           }
-          ((overview!.width > 0 && overview!.height > 0) ? (() => {
+          if ((overview!.width > 0 && overview!.height > 0)) {
             overviewContext!.clearRect(0, 0, overview!.width, overview!.height);
             const source = focusedWindow && overviewCropVisible
               ? focusedWindow
@@ -559,7 +557,7 @@ try {
               overview!.width,
               overview!.height,
             );
-          })() : undefined);
+          }
         }
         __policyT2: for (const windowSlot of layout.windows) {
           const thumbnail = thumbnailCanvasRefs.current.get(windowSlot.windowId);
@@ -568,7 +566,7 @@ try {
           }
           const liveThumbnail = thumbnail!;
           const context = thumbnailContexts.get(liveThumbnail) ?? liveThumbnail.getContext('2d');
-          for (let __policyOnce29 = (!context) ? 1 : 0; __policyOnce29-- > 0;) {
+          if ((!context)) {
             onProjectionError?.('remote window thumbnail canvas 2D context is unavailable');
             return;
           }
@@ -599,7 +597,7 @@ try {
       }
 lastPresentedFrames = presentedFrames;
 })();
-})();
+}
 })();
 };
 const unsubscribe = subscribeDecodedFrame(draw);
@@ -607,14 +605,14 @@ return () => {
       cancelled = true;
       unsubscribe();
       const overview = overviewCanvasRef.current;
-      ((overview) ? (() => {
+      if ((overview)) {
         overview.width = 0;
         overview.height = 0;
-      })() : undefined);
+      }
       overviewContext = null;
       overviewContextCanvas = null;
     };
-})();
+}
 }, [
     focusedWindow,
     layout,

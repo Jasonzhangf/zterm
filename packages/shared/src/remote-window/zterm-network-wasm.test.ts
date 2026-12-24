@@ -1,19 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyBitrateToResolution,
   applyNetworkRouteEvent,
   createClientLinkTelemetryState,
   createInitialNetworkRouteMemory,
-  createRemoteWindowAbrState,
   evaluateClientLinkTelemetry,
   evaluateMediaStallRecovery,
   getLockedNetworkPolicyInfo,
   getNetworkChipsWasmDiagnostics,
   rankTraversalCandidates,
-  resolveAutoRouteRecommendation,
   resolveClientCodecNegotiation,
   selectBestRouteCandidate,
-  stepRemoteWindowAbr,
 } from '../index';
 
 describe('zterm-network synchronous zero-import WASM runtime', () => {
@@ -61,17 +57,6 @@ describe('zterm-network synchronous zero-import WASM runtime', () => {
     delta += 1;
     expect(getNetworkChipsWasmDiagnostics().callCount).toBe(before + delta);
 
-    stepRemoteWindowAbr(createRemoteWindowAbrState(4_000_000), {
-      packetLossPct: 0,
-      rttMs: 20,
-      targetBitrateBps: 4_000_000,
-      targetFps: 30,
-      baseGopSec: 6,
-      userLockedGop: false,
-    });
-    delta += 1;
-    expect(getNetworkChipsWasmDiagnostics().callCount).toBe(before + delta);
-
     evaluateClientLinkTelemetry(createClientLinkTelemetryState(), {
       downlinkBps: 2_000_000,
       packetLossPct: 0,
@@ -86,21 +71,5 @@ describe('zterm-network synchronous zero-import WASM runtime', () => {
     delta += 1;
     expect(getNetworkChipsWasmDiagnostics().callCount).toBe(before + delta);
 
-    applyBitrateToResolution(1920, 1080, 1_000_000, 'smooth', { atFinalStage: true, currentScale: 1.0 });
-    delta += 1;
-    expect(getNetworkChipsWasmDiagnostics().callCount).toBe(before + delta);
-
-    resolveAutoRouteRecommendation({
-      routePolicy: 'auto',
-      lossAttribution: 'healthy',
-      rttMs: 20,
-      baselineRttMs: 20,
-      pathLabel: 'lan',
-      routeDegradedStreak: 0,
-      alreadyOverridden: false,
-      probes: [],
-    });
-    delta += 1;
-    expect(getNetworkChipsWasmDiagnostics().callCount).toBe(before + delta);
   });
 });

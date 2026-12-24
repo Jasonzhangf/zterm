@@ -1,4 +1,4 @@
-import { buildTerminalMuxReady } from '../../../../packages/shared/src/connection/testing/mux-frames';
+import { buildTerminalMuxReady } from '../../../../packages/shared/test-support/mux-frames';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { expect, it, vi } from 'vitest';

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES, FILE_TRANSFER_WIRE_FRAME_MAX_CHARS } from "@zterm/shared/protocol";
 import type { FileTransferSessionRuntime } from "../../lib/file-transfer-session-runtime";
@@ -46,15 +46,15 @@ export interface LocalPreviewEntry {
 async function resolveExistingLocalEditCopy(targetPath: string) {
   try {
     const stat = await StoragePermissionPlugin.stat({ path: targetPath });
-    for (let __policyOnce1 = (!fileUriMatchesPath(stat.uri, targetPath)) ? 1 : 0; __policyOnce1-- > 0;) {
+    if ((!fileUriMatchesPath(stat.uri, targetPath))) {
       return { exists: false as const };
     }
-    ((stat.type !== "file") ? (() => {
+    if ((stat.type !== "file")) {
       throw new Error("local edit copy path exists but is not the expected file");
-    })() : undefined);
+    }
     return { exists: true as const, stat };
   } catch (error) {
-    for (let __policyOnce3 = (isNativePathNotFound(error)) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((isNativePathNotFound(error))) {
       return { exists: false as const };
     }
     throw error;
@@ -155,11 +155,11 @@ setPreviewSaving(false);
 
   const previewRemoteTextFile = useCallback(
     (entry: FileEntry) => {
-return (entry.type !== "file" ||
+if ((entry.type !== "file" ||
         !isTextPreviewFileName(entry.name) ||
-        entry.size > REMOTE_TEXT_EDIT_MAX_BYTES) ? (() => {
+        entry.size > REMOTE_TEXT_EDIT_MAX_BYTES)) {
         return false;
-      })() : (() => {
+      } else {
 const request = fileTransferRuntimeRef.current.startPreview(
         { name: entry.name, size: entry.size },
         remotePath,
@@ -178,7 +178,7 @@ setExternalEditCopy(null);
 forceRuntimeTick();
 sendJsonRef.current?.(request.message);
 return true;
-})();
+}
 },
     [
       daemonFileScopeId,
@@ -220,14 +220,14 @@ return (entry.type !== "file" || !isTextPreviewFileName(entry.name)) ? (() => {
       })() : (async () => {
 try {
         const permissionGranted = await checkLocalStoragePermission();
-        for (let __policyOnce4 = (!permissionGranted) ? 1 : 0; __policyOnce4-- > 0;) {
+        if ((!permissionGranted)) {
           return true;
         }
         const sourcePath = joinLocalDisplayPath(localPath, entry.name);
         const sourceStat = await StoragePermissionPlugin.stat({ path: sourcePath });
-        ((sourceStat.type !== "file") ? (() => {
+        if ((sourceStat.type !== "file")) {
           throw new Error("local preview source is not a file");
-        })() : undefined);
+        }
         const sourceSize = Math.max(0, sourceStat.size);
         const maxPreviewBytes = Math.min(
           sourceSize,
@@ -267,9 +267,9 @@ try {
             break __policyT1;
           }
         }
-        ((reachedEof) ? (() => {
+        if ((reachedEof)) {
           text += decoder.decode();
-        })() : undefined);
+        }
         const truncated =
           sourceSize > LOCAL_MARKDOWN_PREVIEW_MAX_BYTES ||
           observedBytes < maxPreviewBytes ||
@@ -322,9 +322,9 @@ let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null 
 let endSent = false;
 try {
         const targetDir = remotePath.trim();
-        ((!targetDir) ? (() => {
+        if ((!targetDir)) {
           throw new Error("remote path unavailable");
-        })() : undefined);
+        }
         setPreviewSaveStatus(options.savingStatus);
         uploadRequest = fileTransferRuntimeRef.current.startUpload(
           { name: options.fileName, size: options.totalBytes },
@@ -361,15 +361,15 @@ sendUploadMessage(chunkMessage);
         requestRemoteList(remotePath);
         return true;
       } catch (error) {
-        ((uploadRequest) ? (() => {
-          ((!endSent) ? (() => {
+        if ((uploadRequest)) {
+          if ((!endSent)) {
             sendUploadMessage(uploadRequest.endMessage);
-          })() : undefined);
+          }
           fileTransferRuntimeRef.current.markTransferError(
             uploadRequest.requestId,
             error instanceof Error ? error.message : String(error),
           );
-        })() : undefined);
+        }
         setPreviewSaveStatus(
           `保存失败：${error instanceof Error ? error.message : String(error)}`,
         );
@@ -431,7 +431,7 @@ return (!fileName) ? (() => {
     })() : (async () => {
 try {
       const permissionGranted = await ensureLocalStoragePermission(true);
-      for (let __policyOnce11 = (!permissionGranted) ? 1 : 0; __policyOnce11-- > 0;) {
+      if ((!permissionGranted)) {
         setPreviewSaveStatus("本地打开失败：未获得本地存储权限。");
         return;
       }
@@ -460,14 +460,14 @@ try {
             copyState.size !== existingCopy.stat.size ||
             copyState.modified !== existingCopy.stat.modified)),
       );
-      ((existingCopy?.exists && !copyState) ? (() => {
+      if ((existingCopy?.exists && !copyState)) {
         throw new Error(
           "本地编辑副本状态未知，已停止覆盖；请手动同步或删除该副本后重试。",
         );
-      })() : undefined);
-      for (const __policyCond2 of [(shouldReuseExistingCopy)]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
+      }
+      for (const __policyCond2 of [(shouldReuseExistingCopy)]) { if (__policyCond2) {
         // Preserve unsynced external-editor changes; this path only reopens the existing copy.
-      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond13 of [(previewSource?.kind === "local" && previewSource.truncated)]) { for (let __policyOnce13 = __policyCond13 ? 1 : 0; __policyOnce13-- > 0;) {
+      } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) { for (const __policyCond13 of [(previewSource?.kind === "local" && previewSource.truncated)]) { if (__policyCond13) {
         const livePreviewSource = previewSource as Extract<NonNullable<typeof previewSource>, { kind: "local" }>;
         await StoragePermissionPlugin.copyFile({
           sourcePath: livePreviewSource.sourcePath,
@@ -500,7 +500,7 @@ try {
           ? "已重新打开本地副本，编辑后点“同步本地副本”"
           : "已写入本地副本，编辑后点“同步本地副本”",
       );
-      for (let __policyOnce14 = (!browserMode) ? 1 : 0; __policyOnce14-- > 0;) {
+      if ((!browserMode)) {
         await loadLocalDir(localPath, { requestPermission: false });
       }
     } catch (error) {
@@ -533,7 +533,7 @@ return (!fileName || !localCopy || localCopy.fileName !== fileName || previewSav
 setPreviewSaving(true);
 try {
       const permissionGranted = await ensureLocalStoragePermission(true);
-      for (let __policyOnce15 = (!permissionGranted) ? 1 : 0; __policyOnce15-- > 0;) {
+      if ((!permissionGranted)) {
         setPreviewSaveStatus("同步失败：未获得本地存储权限。");
         return;
       }
@@ -574,15 +574,15 @@ return typeof readResult.data === "string" ? readResult.data : "";
 })();
 },
       });
-      for (let __policyOnce3 = (uploaded) ? 1 : 0; __policyOnce3-- > 0;) {
+      if ((uploaded)) {
         const sourceKind = previewSource?.kind || "remote";
         const sourceIdentity =
           previewSource?.sourceIdentity ||
           joinRemoteCopyIdentity(daemonFileScopeId, remotePath || localPath, fileName);
         const sourceStat = await StoragePermissionPlugin.stat({ path: localCopy.path });
-        ((sourceStat.type !== "file") ? (() => {
+        if ((sourceStat.type !== "file")) {
           throw new Error("local edit copy path is no longer a file after sync");
-        })() : undefined);
+        }
         writeLocalEditCopyState(sourceKind, sourceIdentity, {
           state: "synced",
           path: localCopy.path,
@@ -594,17 +594,17 @@ return typeof readResult.data === "string" ? readResult.data : "";
       try {
         await StoragePermissionPlugin.deleteFile({ path: snapshot.path });
       } catch (cleanupError) {
-        ((uploaded) ? (() => {
+        if ((uploaded)) {
           setPreviewSaveStatus(
             `本地副本已同步到远端；临时快照清理失败：${
               cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
             }`,
           );
-        })() : (() => {
+        } else {
           throw cleanupError;
-        })());
+        }
       }
-      for (let __policyOnce18 = (!browserMode) ? 1 : 0; __policyOnce18-- > 0;) {
+      if ((!browserMode)) {
         await loadLocalDir(localPath, { requestPermission: false });
       }
     } catch (error) {

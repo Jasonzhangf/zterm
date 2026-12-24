@@ -18,19 +18,9 @@ interface ClientCodecNegotiationOutput {
 }
 import { evalNetworkWasm } from './zterm-network-wasm';
 
-export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 45, 60, 75, 90, 120, 144] as const;
-export const GAME_MODE_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 45, 60, 75, 90, 120, 144] as const;
-export const REMOTE_WINDOW_ABR_GOP_LADDER = [6, 10, 15, 20] as const;
-export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
-export type RemoteWindowAbrPreference = 'smooth' | 'balanced' | 'quality';
 
 export type RemoteWindowResolutionMode = 'native' | '2160p' | '1080p' | '720p' | 'half';
 
-export const RESOLUTION_MODE_SHORT_EDGE_TABLE = Object.freeze({
-  '2160p': 2160,
-  '1080p': 1080,
-  '720p': 720,
-} as const);
 
 export function resolveRemoteWindowResolutionDimensions(
   source: { width: number; height: number },
@@ -77,115 +67,7 @@ export function decideRemoteWindowProfileApplyAction(
   >('abr_profile_apply_action', { prev, next });
 }
 
-/**
- * Lock WebRTC RTCRtpSender degradationPreference to `maintain-resolution` so
- * normal bandwidth fluctuations adapt FPS/bitrate instead of silently shrinking
- * the user's selected capture resolution.
- */
-export async function applyRemoteWindowSenderDegradationPreference(
-  sender: RTCRtpSender | null | undefined,
-  preference: 'maintain-resolution' | 'maintain-framerate' | 'balanced' = 'maintain-resolution',
-): Promise<boolean> {
-return (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') ? (() => {
-    return false;
-  })() : (async () => {
-try {
-    const params = sender.getParameters() as RTCRtpSendParameters & {
-      degradationPreference?: 'maintain-resolution' | 'maintain-framerate' | 'balanced';
-    };
-    for (let __policyOnce1 = (params.degradationPreference === preference) ? 1 : 0; __policyOnce1-- > 0;) {
-      return true;
-    }
-    params.degradationPreference = preference;
-    await sender.setParameters(params);
-    return true;
-  } catch {
-    return false;
-  }
-})();
-}
 
-export function applyBitrateToResolution(
-  baseWidth: number,
-  baseHeight: number,
-  bitrateBps: number,
-  preference: RemoteWindowAbrPreference = 'balanced',
-  options?: { atFinalStage?: boolean; currentScale?: number },
-): { width: number; height: number; scale: number } {
-  return evalNetworkWasm<
-    {
-      baseWidth: number;
-      baseHeight: number;
-      bitrateBps: number;
-      preference: RemoteWindowAbrPreference;
-      atFinalStage?: boolean;
-      currentScale?: number;
-    },
-    { width: number; height: number; scale: number }
-  >('abr_apply_bitrate_to_resolution', {
-    baseWidth,
-    baseHeight,
-    bitrateBps,
-    preference,
-    atFinalStage: options?.atFinalStage,
-    currentScale: options?.currentScale,
-  });
-}
-
-export function resolveAutoRouteRecommendation(params: {
-  routePolicy: string;
-  lossAttribution: RemoteWindowLossAttribution;
-  rttMs: number | null;
-  baselineRttMs: number | null;
-  pathLabel: string | null;
-  routeDegradedStreak: number;
-  alreadyOverridden: boolean;
-  probes: ReadonlyArray<{ id: string; ok: boolean; rttMs: number | null }>;
-}): { switchTo: 'relay-only' | null; reason: string | null } {
-  const relayProbe = params.probes.find((p) => p.id === 'webrtc-turn-relay');
-  return evalNetworkWasm<
-    {
-      routePolicy: string;
-      alreadyOverridden: boolean;
-      isRelayPath: boolean;
-      lossAttribution: RemoteWindowLossAttribution;
-      rttMs: number | null;
-      baselineRttMs: number | null;
-      routeDegradedStreak: number;
-      hasHealthyRelayProbe: boolean;
-      relayProbeRttMs: number | null;
-    },
-    { switchTo: 'relay-only' | null; reason: string | null }
-  >('abr_resolve_auto_route', {
-    routePolicy: params.routePolicy,
-    alreadyOverridden: params.alreadyOverridden,
-    isRelayPath: Boolean(params.pathLabel?.toLowerCase().includes('relay')),
-    lossAttribution: params.lossAttribution,
-    rttMs: params.rttMs,
-    baselineRttMs: params.baselineRttMs,
-    routeDegradedStreak: params.routeDegradedStreak,
-    hasHealthyRelayProbe: Boolean(relayProbe?.ok),
-    relayProbeRttMs: relayProbe?.ok ? relayProbe.rttMs : null,
-  });
-}
-
-export function resolveSlowStartBitrateBps(
-  targetBitrateBps: number,
-  options?: { userLockedBitrate?: boolean; bypassSlowStart?: boolean },
-): number {
-  return evalNetworkWasm<
-    { targetBitrateBps: number; userLockedBitrate: boolean; bypassSlowStart: boolean },
-    number
-  >('abr_slow_start_bitrate', {
-    targetBitrateBps: Number.isFinite(targetBitrateBps) ? targetBitrateBps : 0,
-    userLockedBitrate: Boolean(options?.userLockedBitrate),
-    bypassSlowStart: Boolean(options?.bypassSlowStart),
-  });
-}
-
-export const REMOTE_WINDOW_RTT_SPIKE_DELTA_MS = 120;
-export const REMOTE_WINDOW_RTT_SPIKE_MIN_MS = 180;
-export const REMOTE_WINDOW_RTT_HEALTHY_DELTA_MS = 80;
 
 export type RemoteWindowPreferredCodec = 'auto' | 'h265' | 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1';
 
@@ -206,33 +88,6 @@ export function updateBaselineRttMs(
   });
 }
 
-export function isBaselineRelativeRttSpike(
-  rttMs: number | null | undefined,
-  baselineRttMs: number | null | undefined,
-): boolean {
-  return evalNetworkWasm<{ rttMs: number | null; baselineRttMs: number | null }, boolean>(
-    'abr_baseline_rtt_spike',
-    {
-      rttMs: typeof rttMs === 'number' && Number.isFinite(rttMs) ? rttMs : null,
-      baselineRttMs:
-        typeof baselineRttMs === 'number' && Number.isFinite(baselineRttMs) ? baselineRttMs : null,
-    },
-  );
-}
-
-export function isBaselineRelativeRttHealthy(
-  rttMs: number | null | undefined,
-  baselineRttMs: number | null | undefined,
-): boolean {
-  return evalNetworkWasm<{ rttMs: number | null; baselineRttMs: number | null }, boolean>(
-    'abr_baseline_rtt_healthy',
-    {
-      rttMs: typeof rttMs === 'number' && Number.isFinite(rttMs) ? rttMs : null,
-      baselineRttMs:
-        typeof baselineRttMs === 'number' && Number.isFinite(baselineRttMs) ? baselineRttMs : null,
-    },
-  );
-}
 
 export const PREFERRED_VIDEO_CODEC_ORDER_TABLE: Readonly<Record<string, readonly string[]>> = Object.freeze({
   h265: Object.freeze(['H265', 'HEVC', 'H264', 'VP8']),
@@ -280,13 +135,6 @@ export function resolveClientCodecNegotiation(
   });
 }
 
-export function resolveRuntimePreferredVideoCodec(
-  pref: RemoteWindowPreferredCodec | string | null | undefined,
-  receiverCodecs?: ReadonlyArray<{ mimeType?: string | null }> | null,
-  hostCapabilities?: readonly string[] | null,
-): 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1' {
-  return resolveClientCodecNegotiation(pref, receiverCodecs, hostCapabilities).preferredCodec;
-}
 
 export function applyPreferredVideoCodecOrder(
   peerConnection: RTCPeerConnection,
@@ -404,97 +252,7 @@ export function createRemoteWindowAbrState(
   };
 }
 
-export interface RemoteWindowAbrStepInput {
-  packetLossPct: number;
-  rttMs: number | null;
-  targetBitrateBps: number;
-  targetFps: number;
-  baseGopSec: number;
-  userLockedGop: boolean;
-  preference?: RemoteWindowAbrPreference;
-  gameMode?: boolean;
-  maxCeilingBitrateBps?: number;
-  maxCeilingFps?: number;
-  receivedBitrateBps?: number | null;
-  freezeDelta?: number;
-  pliDelta?: number;
-  decoderStalled?: boolean;
-  decodedFps?: number | null;
-}
 
-export interface RemoteWindowAbrStepResult {
-  state: RemoteWindowAbrState;
-  action: 'none' | 'congestion' | 'recover-or-gop';
-  nextBitrateBps: number;
-  nextFps: number;
-  nextGopSec: number;
-  lossAttribution: RemoteWindowLossAttribution;
-  diagnosis: string;
-  historyKind?: 'congestion' | 'mode';
-  historyMessage?: string;
-}
-
-export function classifyLossAttribution(params: {
-  currentBitrateBps: number;
-  estimatedCeilingBps: number | null;
-  ewmaLossPct: number;
-  clampedLoss: number;
-  rttMs: number | null;
-  baselineRttMs: number | null;
-  rttCongested: boolean;
-  congested: boolean;
-  playbackStalled?: boolean;
-}): { attribution: RemoteWindowLossAttribution; diagnosis: string } {
-  return evalNetworkWasm<
-    typeof params,
-    { attribution: RemoteWindowLossAttribution; diagnosis: string }
-  >('abr_classify_loss_attribution', params);
-}
-
-export function stepRemoteWindowAbr(
-  prev: RemoteWindowAbrState,
-  input: RemoteWindowAbrStepInput,
-): RemoteWindowAbrStepResult {
-  const normalizedInput: RemoteWindowAbrStepInput = {
-    packetLossPct:
-      typeof input.packetLossPct === 'number' && Number.isFinite(input.packetLossPct)
-        ? input.packetLossPct
-        : 0,
-    rttMs: typeof input.rttMs === 'number' && Number.isFinite(input.rttMs) ? input.rttMs : null,
-    targetBitrateBps:
-      typeof input.targetBitrateBps === 'number' && Number.isFinite(input.targetBitrateBps)
-        ? input.targetBitrateBps
-        : 4_000_000,
-    targetFps:
-      typeof input.targetFps === 'number' && Number.isFinite(input.targetFps)
-        ? Math.round(input.targetFps)
-        : 30,
-    baseGopSec:
-      typeof input.baseGopSec === 'number' && Number.isFinite(input.baseGopSec)
-        ? Math.round(input.baseGopSec)
-        : 6,
-    userLockedGop: Boolean(input.userLockedGop),
-    preference: input.preference,
-    gameMode: input.gameMode,
-    maxCeilingBitrateBps: input.maxCeilingBitrateBps,
-    maxCeilingFps: input.maxCeilingFps,
-    receivedBitrateBps:
-      typeof input.receivedBitrateBps === 'number' && Number.isFinite(input.receivedBitrateBps)
-        ? input.receivedBitrateBps
-        : null,
-    freezeDelta: input.freezeDelta,
-    pliDelta: input.pliDelta,
-    decoderStalled: input.decoderStalled,
-    decodedFps:
-      typeof input.decodedFps === 'number' && Number.isFinite(input.decodedFps)
-        ? input.decodedFps
-        : null,
-  };
-  return evalNetworkWasm<
-    { prev: RemoteWindowAbrState; input: RemoteWindowAbrStepInput },
-    RemoteWindowAbrStepResult
-  >('abr_step', { prev, input: normalizedInput });
-}
 
 export type RemoteWindowAbrPathKind = 'lan' | 'p2p' | 'relay' | 'unknown';
 

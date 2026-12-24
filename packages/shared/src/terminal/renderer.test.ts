@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { getTerminalThemePreset } from './theme';
 import {
   alignTerminalRenderBottomToFollow,
@@ -9,12 +9,8 @@ import {
   buildTerminalViewportDemand,
   buildTerminalViewportDemandWithRepair,
   buildTerminalViewportDemandKey,
-  clearTerminalRecentViewportLayoutChange,
   computeFollowRealignAfterBufferShift,
-  flushTerminalFollowScrollSync,
-  markTerminalFollowViewportRealignOnLayoutDrift,
   reconcileTerminalViewportAfterBufferShift,
-  queueTerminalFollowScrollSync,
   resolveScrollTopForRenderBottomIndex,
   resolveTerminalResizeCommitPlan,
   resolveTerminalWidthModeSignal,
@@ -229,91 +225,6 @@ describe('shared terminal renderer pure helpers', () => {
       viewportRows: 24,
       missingRanges: [{ startIndex: 150, endIndex: 155 }],
     });
-  });
-
-  it('queues follow scroll sync as pure pending timer state', () => {
-    vi.useFakeTimers();
-    try {
-      const pendingFollowRenderBottomIndexRef = { current: null as number | null };
-      const lastQueuedFollowRenderBottomIndexRef = { current: null as number | null };
-      const pendingFollowScrollSyncRef = { current: false };
-      const followScrollSyncTimerRef = { current: null as number | null };
-      const flushed: number[] = [];
-
-      queueTerminalFollowScrollSync({
-        nextRenderBottomIndex: 139.7,
-        minimumRenderBottomIndex: 110,
-        pendingFollowRenderBottomIndexRef,
-        lastQueuedFollowRenderBottomIndexRef,
-        pendingFollowScrollSyncRef,
-        followScrollSyncTimerRef,
-        guardPendingFollowDrift: true,
-        flushPendingRenderBottomIndex: () => {
-          flushed.push(pendingFollowRenderBottomIndexRef.current ?? -1);
-        },
-      });
-
-      expect(pendingFollowRenderBottomIndexRef.current).toBe(139);
-      expect(lastQueuedFollowRenderBottomIndexRef.current).toBe(139);
-      expect(pendingFollowScrollSyncRef.current).toBe(true);
-      expect(followScrollSyncTimerRef.current).not.toBeNull();
-
-      vi.runAllTimers();
-      expect(flushed).toEqual([139]);
-      expect(followScrollSyncTimerRef.current).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('flushes follow scroll sync only when active and not reading', () => {
-    const pendingFollowRenderBottomIndexRef = { current: 135 as number | null };
-    const pendingImmediateFollowScrollSyncRef = { current: false };
-    const followScrollSyncTimerRef = { current: null as number | null };
-    const synced: number[] = [];
-
-    const didFlush = flushTerminalFollowScrollSync({
-      refreshActive: true,
-      readingMode: false,
-      pendingFollowRenderBottomIndexRef,
-      pendingImmediateFollowScrollSyncRef,
-      followScrollSyncTimerRef,
-      followVisualBottomIndex: 140,
-      syncScrollHostToRenderBottom: (next) => synced.push(next),
-    });
-
-    expect(didFlush).toBe(true);
-    expect(synced).toEqual([135]);
-    expect(pendingFollowRenderBottomIndexRef.current).toBeNull();
-  });
-
-  it('marks viewport relayout drift as pending follow realign', () => {
-    vi.useFakeTimers();
-    try {
-      const pendingFollowViewportRealignRef = { current: false };
-      const recentViewportLayoutChangeRef = { current: false };
-      const recentViewportLayoutChangeTimerRef = { current: null as number | null };
-
-      markTerminalFollowViewportRealignOnLayoutDrift({
-        readingMode: false,
-        viewportLayoutChanged: true,
-        pendingFollowViewportRealignRef,
-        viewportClientHeightPx: 240,
-        recentViewportLayoutChangeRef,
-        recentViewportLayoutChangeTimerRef,
-      });
-
-      expect(pendingFollowViewportRealignRef.current).toBe(true);
-      expect(recentViewportLayoutChangeRef.current).toBe(true);
-      clearTerminalRecentViewportLayoutChange({
-        recentViewportLayoutChangeRef,
-        recentViewportLayoutChangeTimerRef,
-      });
-      expect(recentViewportLayoutChangeRef.current).toBe(false);
-      expect(recentViewportLayoutChangeTimerRef.current).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('aligns follow render bottom via injected follow orchestration hooks', () => {

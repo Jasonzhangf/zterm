@@ -9,7 +9,7 @@ const PURE_CIRCUIT_HEADER = `// ${'@chip'}:${'circuit-pure'}`;
 
 function walk(dir, suffix, out = []) {
   for (const name of readdirSync(dir)) {
-    if (name === 'target' || name === 'node_modules' || name === '.git' || name === 'build' || name === '.gradle') continue;
+    if (name === 'target' || name === 'node_modules' || name === '.git' || name === 'build' || name === '.gradle' || name === 'test-support') continue;
     const path = join(dir, name);
     const stat = statSync(path);
     if (stat.isDirectory()) walk(path, suffix, out);

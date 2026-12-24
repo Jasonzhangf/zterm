@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useEffect, useId, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { transferHubUpdatedSignalChannel } from '@zterm/shared';
 import {
@@ -86,14 +86,14 @@ const dx = point.x - origin.x;
 const dy = point.y - origin.y;
 const maxX = bounds.left + bounds.width;
 const maxY = bounds.top + bounds.height;
-return (!handle) ? (() => {
+if ((!handle)) {
     return {
       left: clampScalar(initial.left + dx, bounds.left, maxX - initial.width),
       top: clampScalar(initial.top + dy, bounds.top, maxY - initial.height),
       width: initial.width,
       height: initial.height,
     };
-  })() : (() => {
+  } else {
 const right = initial.left + initial.width;
 const bottom = initial.top + initial.height;
 const left = handle.x < 0 ? clampScalar(initial.left + dx, bounds.left, right - MIN_EDGE) : initial.left;
@@ -104,7 +104,7 @@ return {
     width: (handle.x > 0 ? clampScalar(right + dx, left + MIN_EDGE, maxX) : right) - left,
     height: (handle.y > 0 ? clampScalar(bottom + dy, top + MIN_EDGE, maxY) : bottom) - top,
   };
-})();
+}
 }
 
 function buildAnnotationFromDrag(
@@ -116,11 +116,11 @@ function buildAnnotationFromDrag(
 const end = clampPointToRect(point, bounds);
 return (drag.kind === 'arrow') ? (() => {
 const start = clampPointToRect(drag.origin, bounds);
-return (Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE) ? (() => { return null; })() : (() => {
+if ((Math.hypot(end.x - start.x, end.y - start.y) < MIN_EDGE)) { return null; } else {
 return { id, kind: 'arrow', start, end, color: DEFAULT_ARROW_COLOR, strokeWidth: 3.5 };
-})();
+}
 })() : (drag.kind === 'redact-brush') ? (() => {
-return (drag.points.length === 0) ? (() => { return null; })() : (() => {
+if ((drag.points.length === 0)) { return null; } else {
 return {
       id,
       kind: 'redact-brush',
@@ -128,7 +128,7 @@ return {
       radius: DEFAULT_BRUSH_RADIUS,
       color: DEFAULT_BRUSH_COLOR,
     };
-})();
+}
 })() : (() => {
 const rect = normalizeRectBetween(drag.origin, end, bounds);
 return (rect.width < MIN_EDGE || rect.height < MIN_EDGE) ? (() => { return null; })() : (drag.kind === 'redact-block') ? (() => {
@@ -166,7 +166,7 @@ return (annotation.kind === 'arrow') ? (() => {
     );
   })() : (annotation.kind === 'redact-brush') ? (() => {
 const r = annotation.radius ?? DEFAULT_BRUSH_RADIUS;
-return (annotation.points.length === 1) ? (() => {
+if ((annotation.points.length === 1)) {
       const pt = annotation.points[0]!;
       return (
         <circle
@@ -180,7 +180,7 @@ return (annotation.points.length === 1) ? (() => {
           opacity={0.94}
         />
       );
-    })() : (() => {
+    } else {
 const pts = annotation.points.map((p) => `${p.x},${p.y}`).join(' ');
 return (
       <g key={annotation.id} className="mac-shot-annot mac-shot-annot-brush" data-kind="redact-brush">
@@ -204,7 +204,7 @@ return (
         />
       </g>
     );
-})();
+}
 })() : (annotation.kind === 'redact-block') ? (() => {
     return (
       <rect
@@ -278,11 +278,11 @@ export function MacPanelScreenshot({
 
   function transition(type: Action): boolean {
 const next = runPanelScreenshotTransitionChip(phaseRef.current, type);
-return (next === null) ? (() => { return false; })() : (() => {
+if ((next === null)) { return false; } else {
 phaseRef.current = next;
 setPhase(next);
 return true;
-})();
+}
 }
 
   function resetEditorState() {
@@ -297,10 +297,10 @@ return true;
   }
 
   function cancel() {
-    ((transition('cancel')) ? (() => {
+    if ((transition('cancel'))) {
       resetEditorState();
       setMessage('');
-    })() : undefined);
+    }
   }
 
   function undoLastAnnotation() {
@@ -308,14 +308,14 @@ return true;
   }
 
   useEffect(() => {
-    ((phase === 'apps' || phase === 'edit') ? (() => { layer.current?.focus(); })() : undefined);
+    if ((phase === 'apps' || phase === 'edit')) { layer.current?.focus(); }
   }, [phase]);
 
   function surfaceBounds(): ScreenshotRect | null {
 const rect = surface.current?.getBoundingClientRect();
-return (!rect || rect.width < 1 || rect.height < 1) ? (() => { return null; })() : (() => {
+if ((!rect || rect.width < 1 || rect.height < 1)) { return null; } else {
 return { left: 0, top: 0, width: rect.width, height: rect.height };
-})();
+}
 }
 
   function startContainerCapture() {
@@ -324,7 +324,7 @@ return (!bounds) ? (() => {
       setMessage('当前面板尺寸不可用，无法截屏。');
       return;
     })() : (() => {
-((transition('edit')) ? (() => {
+if ((transition('edit'))) {
       setSavedImage(null);
       setMessage('');
       setApp(null);
@@ -334,7 +334,7 @@ return (!bounds) ? (() => {
       setDraftAnnotation(null);
       setActiveTool('crop');
       setSelection(bounds);
-    })() : undefined);
+    }
 })();
 }
 
@@ -354,25 +354,25 @@ setMessage('');
   function pickApp(id: string) {
 const bounds = surfaceBounds();
 const match = appRegions().find((entry) => entry.id === id);
-return (!match || !bounds) ? (() => {
+if ((!match || !bounds)) {
       setMessage('该窗口已离开当前画面，请重新选择。');
       return;
-    })() : (() => {
+    } else {
 const clamped = clampRectToBounds(match.rect, bounds);
 return (clamped.width < 1 || clamped.height < 1) ? (() => {
       setMessage('该窗口已离开当前面板，请重新选择。');
       return;
     })() : (() => {
-((transition('select')) ? (() => {
+if ((transition('select'))) {
       setMessage('');
       setApp({ ...match, rect: clamped });
       setAnnotations([]);
       setDraftAnnotation(null);
       setActiveTool('crop');
       setSelection(clamped);
-    })() : undefined);
+    }
 })();
-})();
+}
 }
 
   function localPoint(event: { clientX: number; clientY: number }): ScreenshotPoint {
@@ -381,7 +381,7 @@ return (clamped.width < 1 || clamped.height < 1) ? (() => {
   }
 
   function beginDrag(event: PointerEvent, handle?: Handle) {
-return (event.button !== 0 || drag.current || !selection || phase !== 'edit') ? (() => { return; })() : (() => {
+if ((event.button !== 0 || drag.current || !selection || phase !== 'edit')) { return; } else {
 const rawOrigin = localPoint(event);
 event.stopPropagation();
 event.preventDefault();
@@ -406,27 +406,27 @@ const nextDrag: AnnotationDrag = {
 drag.current = nextDrag;
 setDraftAnnotation(buildAnnotationFromDrag(nextDrag, origin, selection, 'draft'));
 })();
-})();
+}
 }
 
   function updateDrag(event: PointerEvent, done: boolean) {
 const current = drag.current;
-return (!current || current.id !== event.pointerId) ? (() => { return; })() : (() => {
+if ((!current || current.id !== event.pointerId)) { return; } else {
 const containerBounds = surfaceBounds();
 return (!containerBounds) ? (() => { return; })() : (current.kind === 'crop') ? (() => {
       const bounds = app ? clampRectToBounds(app.rect, containerBounds) : containerBounds;
       setSelection(transformCropSelection(current, localPoint(event), bounds));
-      ((done) ? (() => { drag.current = null; })() : undefined);
+      if ((done)) { drag.current = null; }
       return;
     })() : (() => {
 const annotationBounds = selection ? clampRectToBounds(selection, containerBounds) : containerBounds;
 const clampedPt = clampPointToRect(localPoint(event), annotationBounds);
-((current.kind === 'redact-brush') ? (() => {
+if ((current.kind === 'redact-brush')) {
       const last = current.points[current.points.length - 1];
-      ((!last || Math.hypot(clampedPt.x - last.x, clampedPt.y - last.y) >= 1) ? (() => {
+      if ((!last || Math.hypot(clampedPt.x - last.x, clampedPt.y - last.y) >= 1)) {
         current.points.push(clampedPt);
-      })() : undefined);
-    })() : undefined);
+      }
+    }
 return (!done) ? (() => {
       setDraftAnnotation(buildAnnotationFromDrag(current, clampedPt, annotationBounds, 'draft'));
       return;
@@ -435,12 +435,12 @@ drag.current = null;
 setDraftAnnotation(null);
 seqRef.current += 1;
 const finalized = buildAnnotationFromDrag(current, clampedPt, annotationBounds, `ann-${seqRef.current}`);
-((finalized) ? (() => {
+if ((finalized)) {
       setAnnotations((previous) => [...previous, finalized]);
-    })() : undefined);
+    }
 })();
 })();
-})();
+}
 }
 
   async function confirm() {
@@ -454,23 +454,23 @@ let finalPngBase64: string;
 try {
       // Hide toolbar/handles and let the browser paint cleanly before Electron captures the container.
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      for (let __policyOnce8 = (!alive.current) ? 1 : 0; __policyOnce8-- > 0;) { return; }
+      if ((!alive.current)) { return; }
 
       const box = surface.current?.getBoundingClientRect();
-      ((!box || box.width < 1 || box.height < 1) ? (() => {
+      if ((!box || box.width < 1 || box.height < 1)) {
         throw new Error('面板尺寸无效，请重试。');
-      })() : undefined);
+      }
       const containerBounds: ScreenshotRect = { left: 0, top: 0, width: box.width, height: box.height };
-      ((app) ? (() => {
+      if ((app)) {
         const current = appRegions().find((entry) => entry.id === app.id);
         const currentClamped = current ? clampRectToBounds(current.rect, containerBounds) : null;
-        ((!currentClamped || (['left', 'top', 'width', 'height'] as const).some((key) =>
-          Math.abs(currentClamped[key] - app.rect[key]) > 1)) ? (() => {
+        if ((!currentClamped || (['left', 'top', 'width', 'height'] as const).some((key) =>
+          Math.abs(currentClamped[key] - app.rect[key]) > 1))) {
           throw new Error('APP 窗口的位置已变化，请取消后重新选择。');
-        })() : undefined);
-      })() : undefined);
+        }
+      }
       const cropRect = intersectScreenshotRects(selection, containerBounds);
-      ((!cropRect) ? (() => { throw new Error('选框已离开面板，请重新框选。'); })() : undefined);
+      if ((!cropRect)) { throw new Error('选框已离开面板，请重新框选。'); }
 
       const result = await api.captureRect({
         x: box.left,
@@ -478,8 +478,8 @@ try {
         width: box.width,
         height: box.height,
       });
-      for (let __policyOnce12 = (!alive.current) ? 1 : 0; __policyOnce12-- > 0;) { return; }
-      ((!result.ok || !result.pngBase64) ? (() => { throw new Error(result.error || '未取得截图'); })() : undefined);
+      if ((!alive.current)) { return; }
+      if ((!result.ok || !result.pngBase64)) { throw new Error(result.error || '未取得截图'); }
 
       finalPngBase64 = await compositeScreenshotAnnotations(
         result.pngBase64,
@@ -487,9 +487,9 @@ try {
         cropRect,
         annotations,
       );
-      for (let __policyOnce14 = (!alive.current) ? 1 : 0; __policyOnce14-- > 0;) { return; }
+      if ((!alive.current)) { return; }
     } catch (error) {
-      for (let __policyOnce15 = (!alive.current) ? 1 : 0; __policyOnce15-- > 0;) { return; }
+      if ((!alive.current)) { return; }
       transition('failed');
       setMessage(`截屏失败：${error instanceof Error ? error.message : String(error)}`);
       return;
@@ -499,10 +499,10 @@ const macClip = (window.ztermMac as {
       clipboard?: { writeImagePngBase64?: (base64: string) => Promise<void> };
     } | undefined)?.clipboard;
 try {
-      for (const __policyCond3 of [(macClip?.writeImagePngBase64)]) { for (let __policyOnce3 = __policyCond3 ? 1 : 0; __policyOnce3-- > 0;) {
+      for (const __policyCond3 of [(macClip?.writeImagePngBase64)]) { if (__policyCond3) {
         await macClip!.writeImagePngBase64!(finalPngBase64);
         localCopied = true;
-      } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) { for (const __policyCond16 of [(typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')]) { for (let __policyOnce16 = __policyCond16 ? 1 : 0; __policyOnce16-- > 0;) {
+      } for (let __policyElse3 = __policyCond3 ? 0 : 1; __policyElse3-- > 0;) { for (const __policyCond16 of [(typeof navigator !== 'undefined' && typeof navigator.clipboard?.write === 'function' && typeof ClipboardItem !== 'undefined')]) { if (__policyCond16) {
         const binary = atob(finalPngBase64);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -516,30 +516,30 @@ try {
     }
 let hubStatus: ScreenshotHubPushStatus = 'unavailable';
 const shareFn = window.ztermMac?.clipboardHub?.share;
-for (let __policyOnce4 = (typeof shareFn === 'function') ? 1 : 0; __policyOnce4-- > 0;) {
+if ((typeof shareFn === 'function')) {
       try {
         const sharedItem = buildSharedScreenshotItem(finalPngBase64, {
           label: app ? app.label : '面板截图',
         });
         const shareRes = await shareFn!(sharedItem);
-        ((shareRes?.ok) ? (() => {
+        if ((shareRes?.ok)) {
           hubStatus = 'shared';
           transferHubUpdatedSignalChannel.publish();
-        })() : (() => {
+        } else {
           hubStatus = 'failed';
-        })());
+        }
       } catch {
         hubStatus = 'failed';
       }
     }
 let remoteStatus: ScreenshotRemoteSyncStatus = 'none';
-((stream) ? (() => {
+if ((stream)) {
       try {
         remoteStatus = stream.syncImageToRemoteClipboard(finalPngBase64) ? 'synced' : 'none';
       } catch {
         remoteStatus = 'failed';
       }
-    })() : undefined);
+    }
 return (!alive.current) ? (() => { return; })() : (async () => {
 setSavedImage(finalPngBase64);
 resetEditorState();
@@ -556,14 +556,14 @@ return (!api) ? (() => { return; })() : (async () => {
 setSaving(true);
 try {
       const result = await api.saveToDownloads(savedImage);
-      ((!result.ok) ? (() => { throw new Error(result.error || '未取得保存路径'); })() : undefined);
-      for (let __policyOnce20 = (!alive.current) ? 1 : 0; __policyOnce20-- > 0;) { return; }
+      if ((!result.ok)) { throw new Error(result.error || '未取得保存路径'); }
+      if ((!alive.current)) { return; }
       setSavedImage(null);
       setMessage(`已保存到 ${result.filePath || 'Downloads/ZTerm'}`);
     } catch (error) {
-      ((alive.current) ? (() => { setMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`); })() : undefined);
+      if ((alive.current)) { setMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`); }
     } finally {
-      ((alive.current) ? (() => { setSaving(false); })() : undefined);
+      if ((alive.current)) { setSaving(false); }
     }
 })();
 })();
@@ -646,18 +646,18 @@ event.stopPropagation();
 return (!picking) ? (() => { return; })() : (() => {
 const { x, y } = localPoint(event);
 const matches = appRegions().filter(({ rect }) => contains(rect, x, y));
-((matches.length === 1) ? (() => { pickApp(matches[0]!.id); })() : (() => { setMessage(matches.length > 1 ? '此处有多个窗口，请从列表选择。' : '此处没有可截取的 APP 窗口。'); })());
+if ((matches.length === 1)) { pickApp(matches[0]!.id); } else { setMessage(matches.length > 1 ? '此处有多个窗口，请从列表选择。' : '此处没有可截取的 APP 窗口。'); }
 })();
 }}
           onKeyDown={(event) => {
 event.stopPropagation();
-((event.key === 'Escape') ? (() => { cancel(); })() : undefined);
+if ((event.key === 'Escape')) { cancel(); }
 return ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && editing) ? (() => {
               event.preventDefault();
               undoLastAnnotation();
               return;
             })() : (() => {
-((event.key === 'Enter' && event.target === event.currentTarget && editing) ? (() => { void confirm(); })() : undefined);
+if ((event.key === 'Enter' && event.target === event.currentTarget && editing)) { void confirm(); }
 })();
 }}
         >

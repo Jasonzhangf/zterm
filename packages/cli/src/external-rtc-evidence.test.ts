@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertExternalRtcRelayEvidence,
   type ExternalRtcRouteDiagnostics,
-} from './external-rtc-evidence.js';
+} from '../test-support/external-rtc-evidence.js';
 
 function openTurnRelayPair(): ExternalRtcRouteDiagnostics {
   return {

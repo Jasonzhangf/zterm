@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { evaluateFrameDispatchTable, type FrameDispatchRow } from '@zterm/shared';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
 import { existsSync, mkdirSync, readFileSync } from 'fs';
@@ -216,17 +216,17 @@ function addLivePresence(map: Map<string, Set<string>>, connectionId: string, us
 function removeLivePresence(map: Map<string, Set<string>>, connectionId: string, userId: string, deviceId: string) {
 const key = deviceKey(userId, deviceId);
 const current = map.get(key);
-return (!current) ? (() => {
+if ((!current)) {
     return false;
-  })() : (() => {
+  } else {
 current.delete(connectionId);
-return (current.size === 0) ? (() => {
+if ((current.size === 0)) {
     map.delete(key);
     return false;
-  })() : (() => {
+  } else {
 return true;
-})();
-})();
+}
+}
 }
 
 function buildHealthSnapshot(request: IncomingMessage) {
@@ -258,32 +258,32 @@ function buildHealthSnapshot(request: IncomingMessage) {
 
 function resolveUpdateFilePath(pathname: string) {
 const updatesPrefix = routePath('/updates/');
-return (!pathname.startsWith(updatesPrefix)) ? (() => {
+if ((!pathname.startsWith(updatesPrefix))) {
     return null;
-  })() : (() => {
+  } else {
 const relativePath = pathname.slice(updatesPrefix.length);
 const safeName = basename(relativePath);
 const updatesRoot = resolve(UPDATES_DIR);
 const absolutePath = resolve(updatesRoot, safeName);
-return (absolutePath !== updatesRoot && !absolutePath.startsWith(`${updatesRoot}/`)) ? (() => {
+if ((absolutePath !== updatesRoot && !absolutePath.startsWith(`${updatesRoot}/`))) {
     return null;
-  })() : (() => {
+  } else {
 return absolutePath;
-})();
-})();
+}
+}
 }
 
 function buildHealthTurnSnapshot() {
-return (!TURN_CONFIG) ? (() => {
+if ((!TURN_CONFIG)) {
     return null;
-  })() : (() => {
+  } else {
 return {
     configured: true,
     url: TURN_CONFIG.url,
     username: TURN_CONFIG.username ? 'configured' : '',
     credential: TURN_CONFIG.credential ? 'configured' : '',
   };
-})();
+}
 }
 
 function buildAuthPayload(
@@ -332,16 +332,16 @@ function broadcastDevices(userId: string) {
 
 function authenticateBearerRequest(request: IncomingMessage): TraversalRelayPublicUser {
 const accessToken = extractBearerAccessToken(request);
-return (!accessToken) ? (() => {
+if ((!accessToken)) {
     throw new ApiRouteError(401, 'auth_invalid', 'bearer authentication is required');
-  })() : (() => {
+  } else {
 const user = store.authenticate(accessToken);
-return (!user) ? (() => {
+if ((!user)) {
     throw new ApiRouteError(401, 'auth_invalid', 'invalid access token');
-  })() : (() => {
+  } else {
 return user;
-})();
-})();
+}
+}
 }
 
 function decodeLayoutIdFromPathTail(pathTail: string): string {
@@ -357,11 +357,11 @@ try {
 }
 
 function parsePositiveExpectedVersion(value: unknown, errorMessage: string): number {
-return (typeof value !== 'number' || !Number.isInteger(value) || value < 1) ? (() => {
+if ((typeof value !== 'number' || !Number.isInteger(value) || value < 1)) {
     throw new ApiRouteError(400, 'invalid_layout_sync', errorMessage);
-  })() : (() => {
+  } else {
 return value;
-})();
+}
 }
 
 function isTrackedSocketPresent(socket: WebSocket): boolean {
@@ -374,7 +374,7 @@ function isDevicePhysicallyConnected(userId: string, deviceId: string, daemonHos
   ];
   return hostPools.some((pool) => {
     for (const entry of pool) {
-      for (let __policyOnce2 = (entry.userId === userId && (entry.deviceId === deviceId || (entry.hostId !== undefined && entry.hostId === daemonHostId)) && isTrackedSocketPresent(entry.socket)) ? 1 : 0; __policyOnce2-- > 0;) {
+      if ((entry.userId === userId && (entry.deviceId === deviceId || (entry.hostId !== undefined && entry.hostId === daemonHostId)) && isTrackedSocketPresent(entry.socket))) {
         return true;
       }
     }
@@ -409,9 +409,9 @@ let activeRelayProbeCount = 0;
 
 function clampProbeInt(raw: string | null, fallback: number, min: number, max: number): number {
 const n = raw ? Number.parseInt(raw, 10) : Number.NaN;
-return (!Number.isFinite(n)) ? (() => { return fallback; })() : (() => {
+if ((!Number.isFinite(n))) { return fallback; } else {
 return Math.max(min, Math.min(max, n));
-})();
+}
 }
 
 function hashProbeId(probeId: string): number {
@@ -467,7 +467,7 @@ try {
       const nowNs = process.hrtime.bigint();
       const targetNs = startNs + BigInt(Math.round(seq * intervalMs * 1_000_000));
       const waitMs = Number(targetNs - nowNs) / 1_000_000;
-      for (let __policyOnce4 = (waitMs >= 1) ? 1 : 0; __policyOnce4-- > 0;) {
+      if ((waitMs >= 1)) {
         await new Promise((r) => setTimeout(r, Math.floor(waitMs)));
       }
       for (let __policyOnce5 = (aborted || response.destroyed) ? 1 : 0; __policyOnce5-- > 0;) { break __policyT2; }
@@ -475,7 +475,7 @@ try {
       const frame = buildZprbFrame(probeHash, seq, sentUs, packetBytes);
       response.write(frame);
     }
-    ((!response.destroyed) ? (() => { response.end(); })() : undefined);
+    if ((!response.destroyed)) { response.end(); }
   } finally {
     activeRelayProbeCount = Math.max(0, activeRelayProbeCount - 1);
   }
@@ -496,10 +496,10 @@ try {
       request.on('data', (chunk: Buffer) => {
         totalBytes += chunk.length;
         chunks += 1;
-        ((totalBytes > RELAY_PROBE_MAX_BYTES) ? (() => {
+        if ((totalBytes > RELAY_PROBE_MAX_BYTES)) {
           request.destroy();
           resolveDone();
-        })() : undefined);
+        }
       });
       request.on('end', () => resolveDone());
       request.on('error', (err) => rejectDone(err));
@@ -595,11 +595,11 @@ try {
       try {
         const body = await readJsonBody<{ refreshToken?: string }>(request).catch(() => ({} as { refreshToken?: string }));
         const rawToken = asString(body.refreshToken) || extractBearerAccessToken(request);
-        ((!rawToken) ? (() => { throw new ApiRouteError(401, 'auth_invalid', 'refreshToken is required'); })() : undefined);
+        if ((!rawToken)) { throw new ApiRouteError(401, 'auth_invalid', 'refreshToken is required'); }
         const refreshed = store.refreshToken(rawToken);
         serveJson(response, buildAuthPayload(request, refreshed.user, refreshed.token, refreshed.refreshToken, refreshed.expiresAt));
       } catch (error) {
-        ((error instanceof ApiRouteError) ? (() => { handleApiRouteError(response, error); })() : (() => { serveJson(response, { ok: false, code: 'auth_invalid', message: error instanceof Error ? error.message : String(error) }, 401); })());
+        if ((error instanceof ApiRouteError)) { handleApiRouteError(response, error); } else { serveJson(response, { ok: false, code: 'auth_invalid', message: error instanceof Error ? error.message : String(error) }, 401); }
       }
     },
   },
@@ -822,9 +822,9 @@ sendSlotConfigSuccess(response, user, slotConfigStore.replaceSlot(user.id, slot,
     handle: ({ response, user, body }) => {
       try {
         const result = networkPolicyStore.write(user.id, body);
-        ((result.applied) ? (() => {
+        if ((result.applied)) {
           broadcastGlobalNetworkPolicy(user.id, result.policy);
-        })() : undefined);
+        }
         serveJson(response, { ok: true, applied: result.applied, policy: result.policy });
       } catch (error) {
         throw new ApiRouteError(
@@ -844,10 +844,10 @@ sendSlotConfigSuccess(response, user, slotConfigStore.replaceSlot(user.id, slot,
         user.id, deviceIds,
         (deviceId, daemonHostId) => isDevicePhysicallyConnected(user.id, deviceId, daemonHostId),
       );
-      ((result.removedDeviceIds.length > 0) ? (() => {
+      if ((result.removedDeviceIds.length > 0)) {
         try { broadcastDevices(user.id); }
         catch (error) { console.warn('device cleanup committed but directory notification failed', error); }
-      })() : undefined);
+      }
       serveJson(response, { ok: true, user: { id: user.id }, removedDeviceIds: result.removedDeviceIds, absentDeviceIds: result.absentDeviceIds });
     },
   },
@@ -919,9 +919,9 @@ return (!row.methods.includes(method)) ? (() => { return null; })() : (row.exact
   })() : (row.prefixPath) ? (() => {
 const prefix = routePath(row.prefixPath);
 return (!pathname.startsWith(prefix)) ? (() => { return null; })() : (row.suffixPath) ? (() => {
-return (!pathname.endsWith(row.suffixPath)) ? (() => { return null; })() : (() => {
+if ((!pathname.endsWith(row.suffixPath))) { return null; } else {
 return pathname.slice(prefix.length, -row.suffixPath.length);
-})();
+}
 })() : (() => {
 return pathname.slice(prefix.length);
 })();
@@ -994,7 +994,7 @@ for (let __policyRun1 = __policyActive1 ? 1 : 0; __policyRun1-- > 0;) {
 {
       const accessToken = extractAccessToken(request, url);
       const user = accessToken ? store.authenticate(accessToken) : null;
-      for (let __policyOnce14 = (!user) ? 1 : 0; __policyOnce14-- > 0;) {
+      if ((!user)) {
         serveJson(response, { ok: false, message: 'unauthorized' }, 401);
         return;
       }
@@ -1077,26 +1077,26 @@ return (!target) ? (() => {
     return;
   })() : (() => {
 clients.delete(peerId);
-((idleEntry) ? (() => {
+if ((idleEntry)) {
     idleClients.delete(idleEntry[0]);
-  })() : undefined);
-((target.idleTimer) ? (() => {
+  }
+if ((target.idleTimer)) {
     clearTimeout(target.idleTimer);
     target.idleTimer = null;
-  })() : undefined);
-((options?.notifyHost) ? (() => {
+  }
+if ((options?.notifyHost)) {
     const host = hosts.get(hostKey(target.userId, target.hostId));
-    ((host) ? (() => {
+    if ((host)) {
       sendHostEnvelope(host.socket, {
         type: 'relay-peer-close',
         peerId: target.peerId,
         reason,
       });
-    })() : undefined);
-  })() : undefined);
-((target.socket.readyState < WebSocket.CLOSING) ? (() => {
+    }
+  }
+if ((target.socket.readyState < WebSocket.CLOSING)) {
     target.socket.close(1013, reason.slice(0, 120));
-  })() : undefined);
+  }
 })();
 }
 
@@ -1109,16 +1109,16 @@ idleClients.delete(leaseKey);
 clients.delete(client.peerId);
 client.idleTimer = null;
 const host = hosts.get(hostKey(client.userId, client.hostId));
-((host) ? (() => {
+if ((host)) {
     sendHostEnvelope(host.socket, {
       type: 'relay-peer-close',
       peerId: client.peerId,
       reason,
     });
-  })() : undefined);
-((client.socket.readyState < WebSocket.CLOSING) ? (() => {
+  }
+if ((client.socket.readyState < WebSocket.CLOSING)) {
     client.socket.close(1013, reason.slice(0, 120));
-  })() : undefined);
+  }
 })();
 }
 
@@ -1129,9 +1129,9 @@ return (!leaseKey) ? (() => {
     return;
   })() : (() => {
 clients.delete(client.peerId);
-((client.idleTimer) ? (() => {
+if ((client.idleTimer)) {
     clearTimeout(client.idleTimer);
-  })() : undefined);
+  }
 client.idleSince = Date.now();
 client.lastIdleReason = reason;
 idleClients.set(leaseKey, client);
@@ -1148,17 +1148,17 @@ function resumeIdleClientPeer(options: {
   socket: WebSocket;
 }) {
 const leaseKey = clientPeerLeaseKey(options.userId, options.hostId, options.deviceId);
-return (!leaseKey) ? (() => {
+if ((!leaseKey)) {
     return null;
-  })() : (() => {
+  } else {
 const existing = idleClients.get(leaseKey) || null;
-return (!existing) ? (() => {
+if ((!existing)) {
     return null;
-  })() : (() => {
+  } else {
 idleClients.delete(leaseKey);
-((existing.idleTimer) ? (() => {
+if ((existing.idleTimer)) {
     clearTimeout(existing.idleTimer);
-  })() : undefined);
+  }
 existing.socket = options.socket;
 existing.username = options.username;
 existing.idleTimer = null;
@@ -1166,21 +1166,21 @@ existing.idleSince = null;
 existing.lastIdleReason = null;
 clients.set(existing.peerId, existing);
 return existing;
-})();
-})();
+}
+}
 }
 
 function findActiveClientPeerByLeaseKey(leaseKey: string | null) {
-return (!leaseKey) ? (() => {
+if ((!leaseKey)) {
     return null;
-  })() : (() => {
+  } else {
 for (const client of clients.values()) {
-    for (let __policyOnce23 = (clientPeerLeaseKey(client.userId, client.hostId, client.deviceId) === leaseKey) ? 1 : 0; __policyOnce23-- > 0;) {
+    if ((clientPeerLeaseKey(client.userId, client.hostId, client.deviceId) === leaseKey)) {
       return client;
     }
   }
 return null;
-})();
+}
 }
 
 function bindClientPeerSocket(client: RelayClientConnection, socket: WebSocket, username: string) {
@@ -1189,14 +1189,14 @@ function bindClientPeerSocket(client: RelayClientConnection, socket: WebSocket, 
   client.username = username;
   client.idleSince = null;
   client.lastIdleReason = null;
-  ((client.idleTimer) ? (() => {
+  if ((client.idleTimer)) {
     clearTimeout(client.idleTimer);
     client.idleTimer = null;
-  })() : undefined);
+  }
   clients.set(client.peerId, client);
-  ((previousSocket !== socket && previousSocket.readyState < WebSocket.CLOSING) ? (() => {
+  if ((previousSocket !== socket && previousSocket.readyState < WebSocket.CLOSING)) {
     previousSocket.close(1000, 'relay client socket replaced');
-  })() : undefined);
+  }
 }
 
 function clearIdleClientPeersForHost(userId: string, hostId: string, reason: string) {
@@ -1205,33 +1205,33 @@ function clearIdleClientPeersForHost(userId: string, hostId: string, reason: str
       continue __policyT5;
     }
     idleClients.delete(leaseKey);
-    ((client.idleTimer) ? (() => {
+    if ((client.idleTimer)) {
       clearTimeout(client.idleTimer);
       client.idleTimer = null;
-    })() : undefined);
-    ((client.socket.readyState < WebSocket.CLOSING) ? (() => {
+    }
+    if ((client.socket.readyState < WebSocket.CLOSING)) {
       client.socket.close(1013, reason.slice(0, 120));
-    })() : undefined);
+    }
   }
 }
 
 function broadcastGlobalNetworkPolicy(userId: string, policy: GlobalNetworkPriorityPolicy) {
   const payload = policy as unknown as Record<string, unknown>;
   for (const host of hosts.values()) {
-    ((host.userId === userId) ? (() => {
+    if ((host.userId === userId)) {
       sendHostEnvelope(host.socket, {
         type: 'global-network-policy-update',
         payload,
       });
-    })() : undefined);
+    }
   }
   for (const stream of deviceStreams.values()) {
-    ((stream.userId === userId) ? (() => {
+    if ((stream.userId === userId)) {
       sendDeviceEnvelope(stream.socket, {
         type: 'global-network-policy-update',
         payload,
       });
-    })() : undefined);
+    }
   }
 }
 
@@ -1256,9 +1256,9 @@ closeHostPeers(host.userId, host.hostId, reason);
 
 function closeHostPeers(userId: string, hostId: string, reason: string) {
   for (const client of [...clients.values()]) {
-    ((client.userId === userId && client.hostId === hostId) ? (() => {
+    if ((client.userId === userId && client.hostId === hostId)) {
       closeClientPeer(client.peerId, reason);
-    })() : undefined);
+    }
   }
   clearIdleClientPeersForHost(userId, hostId, reason);
 }
@@ -1299,13 +1299,13 @@ const host: RelayHostConnection = {
     daemonVersion,
   };
 hosts.set(key, host);
-((admitAction === 'replace-existing-host-and-register' && replacedHost) ? (() => {
+if ((admitAction === 'replace-existing-host-and-register' && replacedHost)) {
     removeLivePresence(liveDaemonDevices, key, replacedHost.userId, replacedHost.deviceId);
     closeHostPeers(replacedHost.userId, replacedHost.hostId, 'host relay replaced');
-    ((replacedHost.socket.readyState < WebSocket.CLOSING) ? (() => {
+    if ((replacedHost.socket.readyState < WebSocket.CLOSING)) {
       replacedHost.socket.close(1012, 'host relay replaced');
-    })() : undefined);
-  })() : undefined);
+    }
+  }
 addLivePresence(liveDaemonDevices, key, user.id, deviceId);
 store.setDaemonConnected({
     userId: user.id,
@@ -1320,15 +1320,15 @@ store.setDaemonConnected({
 broadcastDevices(user.id);
 sendHostEnvelope(ws, { type: 'relay-ready', hostId });
 const currentNetworkPolicy = networkPolicyStore.read(user.id);
-((currentNetworkPolicy) ? (() => {
+if ((currentNetworkPolicy)) {
     sendHostEnvelope(ws, {
       type: 'global-network-policy-update',
       payload: currentNetworkPolicy as unknown as Record<string, unknown>,
     });
-  })() : undefined);
+  }
 ws.on('message', (raw) => {
     try {
-      for (let __policyOnce34 = (hosts.get(key) !== host) ? 1 : 0; __policyOnce34-- > 0;) {
+      if ((hosts.get(key) !== host)) {
         RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(RELAY_HOST_ENVELOPE_ROUTE_TABLE, {
           isCurrentHostSocket: false,
           envelopeType: '',
@@ -1350,7 +1350,7 @@ ws.on('message', (raw) => {
         hasSignalMessage: Boolean(envelope.message),
       });
 
-      for (let __policyOnce35 = (routeAction === 'apply-directory-update' && envelope.type === 'directory-update') ? 1 : 0; __policyOnce35-- > 0;) {
+      if ((routeAction === 'apply-directory-update' && envelope.type === 'directory-update')) {
         validateRelayDirectoryUpdatePayload(envelope.directory);
         store.publishDaemonDirectory({
           userId: user.id,
@@ -1368,13 +1368,13 @@ ws.on('message', (raw) => {
         broadcastDevices(user.id);
         return;
       }
-      for (let __policyOnce36 = (routeAction === 'close-target-peer') ? 1 : 0; __policyOnce36-- > 0;) {
+      if ((routeAction === 'close-target-peer')) {
         closeClientPeer(envelope.peerId!, envelope.reason || 'host closed relay peer');
         return;
       }
-      for (let __policyOnce37 = (routeAction !== 'forward-signal-to-open-peer'
+      if ((routeAction !== 'forward-signal-to-open-peer'
         || envelope.type !== 'relay-signal'
-        || !envelope.message) ? 1 : 0; __policyOnce37-- > 0;) {
+        || !envelope.message)) {
         return;
       }
       targetClient!.socket.send(JSON.stringify(envelope.message));
@@ -1450,23 +1450,23 @@ ws.on('message', (raw) => {
         messageType: message.type,
         isHostSocketOpen: host.socket.readyState === WebSocket.OPEN,
       });
-      ((forwardPlan.forwardToHost) ? (() => {
+      if ((forwardPlan.forwardToHost)) {
         sendHostEnvelope(host.socket, {
           type: 'relay-signal',
           peerId: client.peerId,
           message,
         });
-      })() : undefined);
-      ((forwardPlan.closePeerAfterForward) ? (() => {
+      }
+      if ((forwardPlan.closePeerAfterForward)) {
         closeClientPeer(client.peerId, 'client explicit rtc close');
-      })() : undefined);
+      }
     } catch (error) {
-      ((ws.readyState === WebSocket.OPEN) ? (() => {
+      if ((ws.readyState === WebSocket.OPEN)) {
         ws.send(JSON.stringify({
           type: 'rtc-error',
           payload: { message: error instanceof Error ? error.message : String(error) },
         }));
-      })() : undefined);
+      }
     }
   });
 ws.on('close', () => {
@@ -1510,7 +1510,7 @@ const connection: DeviceStreamConnection = {
     appVersion,
   };
 deviceStreams.set(connectionId, connection);
-((deviceId) ? (() => {
+if ((deviceId)) {
     addLivePresence(liveClientDevices, connectionId, user.id, deviceId);
     store.setClientConnected({
       userId: user.id,
@@ -1520,7 +1520,7 @@ deviceStreams.set(connectionId, connection);
       appVersion,
       connected: true,
     });
-  })() : undefined);
+  }
 broadcastDevices(user.id);
 sendDeviceEnvelope(ws, {
     type: 'devices-snapshot',
@@ -1531,22 +1531,22 @@ sendDeviceEnvelope(ws, {
     payload: { directory: store.getAccountDirectory(user.id) },
   });
 const initialNetworkPolicy = networkPolicyStore.read(user.id);
-((initialNetworkPolicy) ? (() => {
+if ((initialNetworkPolicy)) {
     sendDeviceEnvelope(ws, {
       type: 'global-network-policy-update',
       payload: initialNetworkPolicy as unknown as Record<string, unknown>,
     });
-  })() : undefined);
+  }
 const sendDeviceSnapshots = () => {
     sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
     sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
     const latestNetworkPolicy = networkPolicyStore.read(user.id);
-    ((latestNetworkPolicy) ? (() => {
+    if ((latestNetworkPolicy)) {
       sendDeviceEnvelope(ws, {
         type: 'global-network-policy-update',
         payload: latestNetworkPolicy as unknown as Record<string, unknown>,
       });
-    })() : undefined);
+    }
   };
 const evaluateDeviceFrame = (
     frameType: DevicePresenceInputEnvelope['type'],
@@ -1572,12 +1572,12 @@ return (decision.action === 'update-presence-and-broadcast') ? (() => {
           });
           broadcastDevices(user.id);
           const reqNetworkPolicy = networkPolicyStore.read(user.id);
-          ((reqNetworkPolicy) ? (() => {
+          if ((reqNetworkPolicy)) {
             sendDeviceEnvelope(ws, {
               type: 'global-network-policy-update',
               payload: reqNetworkPolicy as unknown as Record<string, unknown>,
             });
-          })() : undefined);
+          }
           return;
         })() : (() => {
 sendDeviceSnapshots();
@@ -1591,10 +1591,10 @@ const decision = evaluateDeviceFrame('device-meta', asString(message.payload?.de
 return (decision.action === 'reject-missing-device-id') ? (() => {
           throw new Error('deviceId is required for device-meta');
         })() : (() => {
-((decision.shouldBindConnectionDeviceId) ? (() => {
+if ((decision.shouldBindConnectionDeviceId)) {
           connection.deviceId = decision.effectiveDeviceId;
           addLivePresence(liveClientDevices, connection.id, user.id, decision.effectiveDeviceId);
-        })() : undefined);
+        }
 connection.deviceName = asString(message.payload?.deviceName) || connection.deviceName;
 connection.platform = asString(message.payload?.platform) || connection.platform;
 connection.appVersion = asString(message.payload?.appVersion) || connection.appVersion;
@@ -1659,7 +1659,7 @@ ws.on('message', (raw) => {
   });
 const finalize = () => {
     deviceStreams.delete(connectionId);
-    ((connection.deviceId) ? (() => {
+    if ((connection.deviceId)) {
       const stillConnected = removeLivePresence(liveClientDevices, connectionId, user.id, connection.deviceId);
       store.setClientConnected({
         userId: user.id,
@@ -1669,7 +1669,7 @@ const finalize = () => {
         appVersion: connection.appVersion,
         connected: stillConnected,
       });
-    })() : undefined);
+    }
     broadcastDevices(user.id);
   };
 ws.on('close', finalize);

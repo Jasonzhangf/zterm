@@ -4,9 +4,7 @@ import {
   createInitialAtlasViewMemory,
   decideAtlasFrameCommitGate,
   isAtlasSlotQuarterScaled,
-  projectAtlasInputPoint,
   projectTiledLayoutToCanvasLayout,
-  resolveNearSquareGrid,
 } from './atlas-view-switch-fsm';
 import type { RemoteWindowTiledLayout } from '../connection/remote-window-protocol';
 
@@ -34,15 +32,6 @@ describe('atlas-view-switch-fsm & near-square packing', () => {
     const stopped = applyAtlasViewSwitchEvent(createInitialAtlasViewMemory(), { type: 'STREAM_STOPPED' });
     expect(stopped.memory.state).toBe('Unbound');
     expect(stopped.actions).toEqual([]);
-  });
-
-  it('selects near-square compact grids for 1-6 windows', () => {
-    expect(resolveNearSquareGrid(1)).toEqual({ cols: 1, rows: 1 });
-    expect(resolveNearSquareGrid(2)).toEqual({ cols: 2, rows: 1 });
-    expect(resolveNearSquareGrid(3)).toEqual({ cols: 2, rows: 2 });
-    expect(resolveNearSquareGrid(4)).toEqual({ cols: 2, rows: 2 });
-    expect(resolveNearSquareGrid(5)).toEqual({ cols: 3, rows: 2 });
-    expect(resolveNearSquareGrid(6)).toEqual({ cols: 3, rows: 2 });
   });
 
   it('performs 0ms local crop switch when target is already in atlasLayout', () => {
@@ -103,19 +92,6 @@ describe('atlas-view-switch-fsm & near-square packing', () => {
     expect(committed.actions).toEqual([
       { kind: 'commit-layout-crop', layoutRev: 2, targetId: 'app-window:3:30' },
     ]);
-  });
-
-  it('projects cropped viewport input coordinates accurately back to host screen coordinates', () => {
-    const pt = projectAtlasInputPoint({
-      u: 0.5,
-      v: 0.5,
-      crop: { nx: 0.5, ny: 0, nw: 0.5, nh: 1 },
-      atlasBounds: { x: 100, y: 40, w: 2000, h: 1200 },
-    });
-    expect(pt.ax).toBeCloseTo(0.75);
-    expect(pt.ay).toBeCloseTo(0.5);
-    expect(pt.sx).toBeCloseTo(1600);
-    expect(pt.sy).toBeCloseTo(640);
   });
 
   it('accepts ATLAS_LAYOUT_COMMITTED from Unbound and emits commit-layout-crop', () => {

@@ -5,7 +5,7 @@ import { WebSocketServer, type RawData, type WebSocket as ServerWebSocket } from
 import {
   isTerminalMuxClientFrame,
 } from '@zterm/shared/protocol';
-import { buildTerminalMuxError, buildTerminalMuxReady, buildTerminalMuxServerTargetMessage } from '../../../packages/shared/src/connection/testing/mux-frames';
+import { buildTerminalMuxError, buildTerminalMuxReady, buildTerminalMuxServerTargetMessage } from '../../../packages/shared/test-support/mux-frames';
 import type { BridgeSettings } from './bridge-settings';
 import { resetTmuxSessionTransportPoolForTests } from './tmux-sessions';
 

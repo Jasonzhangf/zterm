@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { decideWorkspaceExact } from '@zterm/shared/workspace/workspace-policy-wasm';
 import type {
@@ -177,18 +177,18 @@ return commitDecodedFrame({
   const updateVisibility = useCallback((visible: boolean) => {
     videoHasPlayedRef.current = visible;
     setVideoHasPlayed(visible);
-    ((!visible) ? (() => {
+    if ((!visible)) {
       hasDecodedFrameRef.current = false;
       setHasDecodedFrame(false);
-    })() : undefined);
+    }
   }, []);
 
   const publishDebugSnapshot = useCallback((lastEvent: string, options?: { visible?: boolean; error?: string }) => {
     const video = videoElementRef.current;
     const stats = playbackStatsRef.current;
-    ((options?.error) ? (() => {
+    if ((options?.error)) {
       stats.lastError = options.error;
-    })() : undefined);
+    }
     const snapshot: RemoteWindowVideoDebugSnapshot = {
       attached: Boolean(video && receiverMediaStream && video.srcObject === receiverMediaStream),
       visible: options?.visible ?? videoHasPlayedRef.current,
@@ -248,9 +248,9 @@ publishDebugSnapshot(lastEvent, { visible: true });
   ) => {
     const scheduled = ref.current;
     ref.current = null;
-    ((scheduled) ? (() => {
+    if ((scheduled)) {
       scheduled.video.cancelVideoFrameCallback?.(scheduled.callbackId);
-    })() : undefined);
+    }
   }, []);
 
   const cancelPlaybackFrameCallback = useCallback(() => {
@@ -266,30 +266,30 @@ publishDebugSnapshot(lastEvent, { visible: true });
     boundTrack: MediaStreamTrack | null = null,
   ) => {
 const videoElement = videoElementRef.current;
-return (!videoElement) ? (() => {
+if ((!videoElement)) {
       publishDebugSnapshot('play-missing-video');
       return;
-    })() : (() => {
+    } else {
 const video = videoElement;
 video.autoplay = true;
 video.muted = true;
 video.defaultMuted = true;
 video.playsInline = true;
 video.controls = false;
-((video.srcObject !== stream) ? (() => {
+if ((video.srcObject !== stream)) {
       video.srcObject = stream;
-    })() : undefined);
+    }
 const track = boundTrack ?? (typeof stream.getVideoTracks === 'function'
       ? stream.getVideoTracks()[0] || null
       : null);
 const requestFrame = (video as HTMLVideoElement & {
       requestVideoFrameCallback?: (callback: (now: number, metadata: unknown) => void) => number;
       }).requestVideoFrameCallback;
-return (receiverPlaybackBinding && typeof requestFrame !== 'function') ? (() => {
+if ((receiverPlaybackBinding && typeof requestFrame !== 'function')) {
       onProjectionError?.('remote window decoded-frame callback is unavailable');
       return;
-    })() : (() => {
-((typeof requestFrame === 'function' && !frameCallbackRef.current) ? (() => {
+    } else {
+if ((typeof requestFrame === 'function' && !frameCallbackRef.current)) {
       let lastFrameWidth = 0;
       let lastFrameHeight = 0;
       function scheduleNextFrame() {
@@ -297,88 +297,88 @@ return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })()
 const nextRequestFrame = (video as HTMLVideoElement & {
           requestVideoFrameCallback?: (callback: (now: number, metadata: unknown) => void) => number;
         }).requestVideoFrameCallback;
-((typeof nextRequestFrame === 'function') ? (() => {
+if ((typeof nextRequestFrame === 'function')) {
           frameCallbackRef.current = {
             video,
             callbackId: nextRequestFrame.call(video, onVideoFrame),
           };
-        })() : (() => {
+        } else {
           frameCallbackRef.current = null;
-        })());
+        }
 })();
 }
       function onVideoFrame(_now: number, metadata: unknown) {
-return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
-((frameCallbackRef.current?.video === video) ? (() => {
+if ((!isCurrentPlayback(video, stream, track, epoch))) { return; } else {
+if ((frameCallbackRef.current?.video === video)) {
           frameCallbackRef.current = null;
-        })() : undefined);
+        }
 const width = video.videoWidth;
 const height = video.videoHeight;
 const decodedFrameValid = video.readyState >= 2 && width > 0 && height > 0;
-return (decodedFrameValid && !acceptFrame('focus', receiverPlaybackBinding, stream, track, width, height)) ? (() => {
-          ((hasDecodedFrameRef.current || videoHasPlayedRef.current) ? (() => { updateVisibility(false); })() : undefined);
+if ((decodedFrameValid && !acceptFrame('focus', receiverPlaybackBinding, stream, track, width, height))) {
+          if ((hasDecodedFrameRef.current || videoHasPlayedRef.current)) { updateVisibility(false); }
           scheduleNextFrame();
           return;
-        })() : (() => {
-(((decodedFrameValid || (!receiverPlaybackBinding && !commitDecodedFrame && width > 0 && height > 0))
-          && (width !== lastFrameWidth || height !== lastFrameHeight)) ? (() => {
+        } else {
+if (((decodedFrameValid || (!receiverPlaybackBinding && !commitDecodedFrame && width > 0 && height > 0))
+          && (width !== lastFrameWidth || height !== lastFrameHeight))) {
           lastFrameWidth = width;
           lastFrameHeight = height;
           onDecodedFrameSize?.({ width, height });
-        })() : undefined);
-for (let __policyOnce1 = (decodedFrameValid) ? 1 : 0; __policyOnce1-- > 0;) {
+        }
+if ((decodedFrameValid)) {
           const presentedFrames = typeof metadata === 'object' && metadata !== null
             && 'presentedFrames' in metadata && typeof metadata.presentedFrames === 'number'
             ? metadata.presentedFrames
             : undefined;
           decodedFrameSubscribersRef.current.forEach((subscriber) => subscriber({ video, lane: 'focus', presentedFrames }));
-          for (let __policyOnce9 = (!isCurrentPlayback(video, stream, track, epoch)) ? 1 : 0; __policyOnce9-- > 0;) { return; }
+          if ((!isCurrentPlayback(video, stream, track, epoch))) { return; }
           const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const fpsState = renderedFrameWindowRef.current;
-          ((presentedFrames === undefined || presentedFrames !== fpsState.lastPresentedFrames) ? (() => {
+          if ((presentedFrames === undefined || presentedFrames !== fpsState.lastPresentedFrames)) {
             fpsState.lastPresentedFrames = presentedFrames ?? fpsState.lastPresentedFrames;
             fpsState.timestamps.push(nowMs);
             const cutoff = nowMs - 1000;
             while (fpsState.timestamps.length > 0 && fpsState.timestamps[0] < cutoff) {
               fpsState.timestamps.shift();
             }
-            ((nowMs - fpsState.lastPublishAt >= 500 && fpsState.timestamps.length >= 2) ? (() => {
+            if ((nowMs - fpsState.lastPublishAt >= 500 && fpsState.timestamps.length >= 2)) {
               const spanMs = Math.max(1, nowMs - fpsState.timestamps[0]);
               const measuredFps = Math.round(((fpsState.timestamps.length - 1) * 1000) / spanMs);
               fpsState.lastPublishAt = nowMs;
               setRenderedFps((prev) => (prev === measuredFps ? prev : measuredFps));
-            })() : undefined);
-          })() : undefined);
+            }
+          }
           playbackStatsRef.current.framesReceived += 1;
-          ((playbackStatsRef.current.decodedFirstFrameAt === null) ? (() => {
+          if ((playbackStatsRef.current.decodedFirstFrameAt === null)) {
             playbackStatsRef.current.decodedFirstFrameAt = Date.now();
             // First real decoded frame is the only truth for the streaming
             // stage. Capture-started proves data left the Mac; this proves a
             // frame reached the screen surface.
             const decodedStreamId = receiverPlaybackBinding?.streamId ?? streamId;
-            ((decodedStreamId) ? (() => { onFirstDecodedFrame?.({ streamId: decodedStreamId, width, height }); })() : undefined);
-          })() : undefined);
-          ((!hasDecodedFrameRef.current) ? (() => {
+            if ((decodedStreamId)) { onFirstDecodedFrame?.({ streamId: decodedStreamId, width, height }); }
+          }
+          if ((!hasDecodedFrameRef.current)) {
             hasDecodedFrameRef.current = true;
             setHasDecodedFrame(true);
-          })() : undefined);
-          ((!videoHasPlayedRef.current) ? (() => { reveal(video, stream, track, epoch, 'frame'); })() : undefined);
+          }
+          if ((!videoHasPlayedRef.current)) { reveal(video, stream, track, epoch, 'frame'); }
           const received = playbackStatsRef.current.framesReceived;
-          ((received === 1 || received % 60 === 0) ? (() => {
+          if ((received === 1 || received % 60 === 0)) {
             publishDebugSnapshot('frame-callback');
-          })() : undefined);
+          }
         }
 return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
 scheduleNextFrame();
 })();
-})();
-})();
+}
+}
 }
       frameCallbackRef.current = {
         video,
         callbackId: requestFrame.call(video, onVideoFrame),
       };
-    })() : undefined);
+    }
 playbackStatsRef.current.playAttempts += 1;
 publishDebugSnapshot('play-request');
 const playResult = typeof video.play === 'function' ? video.play() : null;
@@ -387,7 +387,7 @@ return (playResult && typeof playResult.then === 'function') ? (() => {
 return (!isCurrentPlayback(video, stream, track, epoch)) ? (() => { return; })() : (() => {
 playbackStatsRef.current.playAccepted += 1;
 playbackStatsRef.current.playingAt ??= Date.now();
-((!receiverPlaybackBinding && !commitDecodedFrame) ? (() => { reveal(video, stream, track, epoch, 'play-resolved'); })() : undefined);
+if ((!receiverPlaybackBinding && !commitDecodedFrame)) { reveal(video, stream, track, epoch, 'play-resolved'); }
 publishDebugSnapshot('play-resolved');
 })();
 }).catch((error) => {
@@ -402,8 +402,8 @@ publishDebugSnapshot('play-rejected', {
     })() : (() => {
 publishDebugSnapshot('play-sync-pending');
 })();
-})();
-})();
+}
+}
 }, [
     acceptFrame,
     updateVisibility,
@@ -431,9 +431,9 @@ requestPlayback(binding.stream, binding.epoch, binding.track);
 
   const requestOverviewPlayback = useCallback(() => {
 const overviewVideo = overviewVideoElementRef.current;
-return (!overviewVideo || !overviewMediaStream) ? (() => {
+if ((!overviewVideo || !overviewMediaStream)) {
       return;
-    })() : (() => {
+    } else {
 const epoch = ++overviewEpochRef.current;
 cancelOverviewFrameCallback();
 const track = overviewMediaStream.getVideoTracks?.()[0] || null;
@@ -447,9 +447,9 @@ overviewVideo.muted = true;
 overviewVideo.defaultMuted = true;
 overviewVideo.playsInline = true;
 overviewVideo.controls = false;
-((overviewVideo.srcObject !== overviewMediaStream) ? (() => {
+if ((overviewVideo.srcObject !== overviewMediaStream)) {
       overviewVideo.srcObject = overviewMediaStream;
-    })() : undefined);
+    }
 const isCurrentOverviewPlayback = () => {
       const binding = overviewPlaybackBindingRef.current;
       return overviewEpochRef.current === epoch
@@ -467,14 +467,14 @@ return (typeof requestFrame !== 'function') ? (() => {
       return;
     })() : (() => {
 const onOverviewFrame = (_now: number, metadata: unknown) => {
-return (!isCurrentOverviewPlayback()) ? (() => { return; })() : (() => {
-((overviewFrameCallbackRef.current?.video === overviewVideo) ? (() => {
+if ((!isCurrentOverviewPlayback())) { return; } else {
+if ((overviewFrameCallbackRef.current?.video === overviewVideo)) {
         overviewFrameCallbackRef.current = null;
-      })() : undefined);
+      }
 const width = overviewVideo.videoWidth;
 const height = overviewVideo.videoHeight;
-((overviewVideo.readyState >= 2 && width > 0 && height > 0
-        && acceptFrame('overview', overviewPlaybackBinding, overviewMediaStream, track, width, height)) ? (() => {
+if ((overviewVideo.readyState >= 2 && width > 0 && height > 0
+        && acceptFrame('overview', overviewPlaybackBinding, overviewMediaStream, track, width, height))) {
         const presentedFrames = typeof metadata === 'object' && metadata !== null
           && 'presentedFrames' in metadata && typeof metadata.presentedFrames === 'number'
           ? metadata.presentedFrames
@@ -484,26 +484,26 @@ const height = overviewVideo.videoHeight;
           lane: 'overview',
           presentedFrames,
         }));
-      })() : undefined);
+      }
 return (!isCurrentOverviewPlayback()) ? (() => { return; })() : (() => {
 const nextRequestFrame = (overviewVideo as HTMLVideoElement & {
         requestVideoFrameCallback?: (callback: (now: number, metadata: unknown) => void) => number;
       }).requestVideoFrameCallback;
-((typeof nextRequestFrame === 'function') ? (() => {
+if ((typeof nextRequestFrame === 'function')) {
         overviewFrameCallbackRef.current = {
           video: overviewVideo,
           callbackId: nextRequestFrame.call(overviewVideo, onOverviewFrame),
         };
-      })() : undefined);
+      }
 })();
-})();
+}
 };
 overviewFrameCallbackRef.current = {
       video: overviewVideo,
       callbackId: requestFrame.call(overviewVideo, onOverviewFrame),
     };
 const playResult = typeof overviewVideo.play === 'function' ? overviewVideo.play() : null;
-((playResult && typeof playResult.catch === 'function') ? (() => {
+if ((playResult && typeof playResult.catch === 'function')) {
       playResult.catch((error) => {
 return (!isCurrentOverviewPlayback()) ? (() => { return; })() : (() => {
 onProjectionError?.(
@@ -511,9 +511,9 @@ onProjectionError?.(
         );
 })();
 });
-    })() : undefined);
+    }
 })();
-})();
+}
 }, [
     acceptFrame,
     cancelOverviewFrameCallback,
@@ -555,14 +555,14 @@ requestOverviewPlayback();
     updateVisibility(visible);
     // The retained image can be visible even after invalidatePlayback cancelled
     // its frame callback. Restore observation for the new playback epoch.
-    ((receiverMediaStream) ? (() => {
+    if ((receiverMediaStream)) {
       resumeHealth.current = document.visibilityState === 'hidden'
         ? null : observePlayback(playbackStatsRef.current.framesReceived, false);
       requestPlayback(receiverMediaStream, epoch);
-    })() : undefined);
-    ((overviewMediaStream) ? (() => {
+    }
+    if ((overviewMediaStream)) {
       requestOverviewPlayback();
-    })() : undefined);
+    }
   }, [
     overviewMediaStream,
     receiverMediaStream,
@@ -581,9 +581,9 @@ requestOverviewPlayback();
 
   useEffect(() => {
 const video = videoElementRef.current;
-return (!video) ? (() => {
+if ((!video)) {
       return;
-    })() : (() => {
+    } else {
 const epoch = ++playbackEpochRef.current;
 cancelPlaybackFrameCallback();
 updateVisibility(false);
@@ -599,13 +599,13 @@ playbackStatsRef.current = {
       decodedFirstFrameAt: null,
       playingAt: null,
     };
-return (!receiverMediaStream) ? (() => {
+if ((!receiverMediaStream)) {
       playbackBindingRef.current = null;
-      ((video.srcObject !== null) ? (() => {
+      if ((video.srcObject !== null)) {
         video.srcObject = null;
-      })() : undefined);
+      }
       return;
-    })() : (() => {
+    } else {
 const track = receiverMediaStream.getVideoTracks?.()[0] || null;
 playbackBindingRef.current = {
       epoch,
@@ -622,40 +622,40 @@ resumeRearmTimerRef.current = window.setTimeout(() => {
         resumeRearmTimerRef.current = null;
         wasVisible = true;
         const status = streamStatusRef.current;
-        (((status === 'streaming' || status === 'awaiting-first-data' || status === 'awaiting-first-frame')
-          && playbackBindingRef.current?.stream === receiverMediaStream) ? (() => {
+        if (((status === 'streaming' || status === 'awaiting-first-data' || status === 'awaiting-first-frame')
+          && playbackBindingRef.current?.stream === receiverMediaStream)) {
           const currentHealth = resumeHealth.current;
-          ((preserveBaseline
+          if ((preserveBaseline
             && currentHealth
             && currentHealth.baselineFrames === playbackStatsRef.current.framesReceived
-            && currentHealth.previousActivity !== null) ? (() => {
+            && currentHealth.previousActivity !== null)) {
             currentHealth.resumed = true;
-          })() : (() => {
+          } else {
             resumeHealth.current = observePlayback(playbackStatsRef.current.framesReceived, true);
-          })());
+          }
           rearmBoundPlayback();
-          ((immediateHealthTimerRef.current !== null) ? (() => {
+          if ((immediateHealthTimerRef.current !== null)) {
             window.clearTimeout(immediateHealthTimerRef.current);
-          })() : undefined);
+          }
           immediateHealthTimerRef.current = window.setTimeout(() => {
             immediateHealthTimerRef.current = null;
             sampleMediaHealthRef.current?.();
           }, 150);
-        })() : undefined);
+        }
       }, 0);
 })();
 };
 const onVisibilityChange = () => {
 return (document.visibilityState === 'hidden') ? (() => {
         wasVisible = false;
-        ((resumeRearmTimerRef.current !== null) ? (() => { window.clearTimeout(resumeRearmTimerRef.current); })() : undefined);
+        if ((resumeRearmTimerRef.current !== null)) { window.clearTimeout(resumeRearmTimerRef.current); }
         resumeRearmTimerRef.current = null;
-        ((immediateHealthTimerRef.current !== null) ? (() => { window.clearTimeout(immediateHealthTimerRef.current); })() : undefined);
+        if ((immediateHealthTimerRef.current !== null)) { window.clearTimeout(immediateHealthTimerRef.current); }
         immediateHealthTimerRef.current = null;
         resumeHealth.current = null;
         return;
       })() : (() => {
-((!wasVisible) ? (() => { scheduleRearm(); })() : undefined);
+if ((!wasVisible)) { scheduleRearm(); }
 })();
 };
 const onPageShow = () => scheduleRearm();
@@ -666,16 +666,16 @@ window.addEventListener('focus', onFocus);
 const unsubscribeNativeResume = subscribeNativeForegroundResume(() => scheduleRearm(true, false));
 const unsubscribeNativeNetwork = subscribeNativeNetworkChange(() => scheduleRearm(true, true));
 const pollTimer = window.setInterval(() => {
-      ((videoElementRef.current?.srcObject === receiverMediaStream) ? (() => {
+      if ((videoElementRef.current?.srcObject === receiverMediaStream)) {
         publishDebugSnapshot('play-poll');
-      })() : undefined);
+      }
     }, 350);
 const stopTimer = window.setTimeout(() => window.clearInterval(pollTimer), 5000);
 return () => {
-      ((playbackEpochRef.current === epoch) ? (() => {
+      if ((playbackEpochRef.current === epoch)) {
         playbackEpochRef.current += 1;
         playbackBindingRef.current = null;
-      })() : undefined);
+      }
       cancelPlaybackFrameCallback();
       unsubscribeNativeResume();
       unsubscribeNativeNetwork();
@@ -683,22 +683,22 @@ return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('focus', onFocus);
-      ((resumeRearmTimerRef.current !== null) ? (() => {
+      if ((resumeRearmTimerRef.current !== null)) {
         window.clearTimeout(resumeRearmTimerRef.current);
         resumeRearmTimerRef.current = null;
-      })() : undefined);
-      ((immediateHealthTimerRef.current !== null) ? (() => {
+      }
+      if ((immediateHealthTimerRef.current !== null)) {
         window.clearTimeout(immediateHealthTimerRef.current);
         immediateHealthTimerRef.current = null;
-      })() : undefined);
+      }
       window.clearInterval(pollTimer);
       window.clearTimeout(stopTimer);
       // Do NOT clear video.srcObject during transient swap/recovery cleanup so the
       // visible <video> element stays frozen on the last decoded frame until replaced
       // or explicitly cleared when receiverMediaStream becomes null.
     };
-})();
-})();
+}
+}
 }, [cancelPlaybackFrameCallback, publishDebugSnapshot, receiverMediaStream, rearmBoundPlayback, requestPlayback, updateVisibility, videoElementRef]);
 
   // Self-heal if <video> mounts or remounts on a later commit after receiverMediaStream was already set
@@ -725,25 +725,25 @@ requestPlayback(receiverMediaStream, epoch, track);
 
   useEffect(() => {
 const overviewVideo = overviewVideoElementRef.current;
-return (!overviewMediaStream) ? (() => {
+if ((!overviewMediaStream)) {
       overviewEpochRef.current += 1;
       overviewPlaybackBindingRef.current = null;
       cancelOverviewFrameCallback();
-      ((overviewVideo && overviewVideo.srcObject !== null) ? (() => {
+      if ((overviewVideo && overviewVideo.srcObject !== null)) {
         overviewVideo.srcObject = null;
-      })() : undefined);
+      }
       return;
-    })() : (() => {
+    } else {
 requestOverviewPlayback();
 return () => {
       overviewEpochRef.current += 1;
       overviewPlaybackBindingRef.current = null;
       cancelOverviewFrameCallback();
-      ((overviewVideo && overviewVideo.srcObject === overviewMediaStream) ? (() => {
+      if ((overviewVideo && overviewVideo.srcObject === overviewMediaStream)) {
         overviewVideo.srcObject = null;
-      })() : undefined);
+      }
     };
-})();
+}
 }, [
     cancelOverviewFrameCallback,
     overviewMediaStream,
@@ -759,9 +759,9 @@ return () => {
 const waitingOrStreaming = streamStatus === 'streaming'
       || streamStatus === 'awaiting-first-data'
       || streamStatus === 'awaiting-first-frame';
-return (!waitingOrStreaming || !receiverMediaStream) ? (() => {
+if ((!waitingOrStreaming || !receiverMediaStream)) {
       return;
-    })() : (() => {
+    } else {
 const track = receiverMediaStream.getVideoTracks?.()[0];
 const onEnded = () => {
 return (playbackBindingRef.current?.stream !== receiverMediaStream
@@ -774,9 +774,9 @@ onProjectionError?.('remote window video track ended');
 track?.addEventListener?.('ended', onEnded);
 const runHealthSample = () => {
 const video = videoElementRef.current;
-((video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function') ? (() => {
+if ((video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function')) {
         void Promise.resolve(video.play()).catch(() => undefined);
-      })() : undefined);
+      }
 const next: RemoteWindowLiveDiagnostics = {
         sampledAt: Date.now(),
         currentTime: video?.currentTime ?? -1,
@@ -796,24 +796,24 @@ return (!health || playbackBindingRef.current?.stream !== receiverMediaStream) ?
         resumeHealth.current = observePlayback(next.framesReceived, false);
         return;
       })() : (() => {
-((video?.error || track?.readyState === 'ended') ? (() => { resumeHealth.current = null; })() : undefined);
-((track?.readyState === 'ended') ? (() => { onEnded(); })() : (() => { ((video?.error) ? (() => { onProjectionError?.(`remote window video element failed: ${video.error.message || video.error.code}`); })() : (() => { ((next.framesReceived !== health.baselineFrames) ? (() => {
+if ((video?.error || track?.readyState === 'ended')) { resumeHealth.current = null; }
+if ((track?.readyState === 'ended')) { onEnded(); } else { if ((video?.error)) { onProjectionError?.(`remote window video element failed: ${video.error.message || video.error.code}`); } else { if ((next.framesReceived !== health.baselineFrames)) {
         // Successful presentation is stronger evidence than asynchronous stats.
-        ((health.resumed) ? (() => { markForegroundResumeFirstFrame(); })() : undefined);
+        if ((health.resumed)) { markForegroundResumeFirstFrame(); }
         resumeHealth.current = observePlayback(next.framesReceived, false);
-      })() : (() => { ((health.readingActivity && Date.now() - health.readingActivity >= 1200) ? (() => {
+      } else { if ((health.readingActivity && Date.now() - health.readingActivity >= 1200)) {
         // Retire the observation, not the receiver. Late samples cannot act
         // on the replacement observer, even when the track is unchanged.
         resumeHealth.current = observePlayback(next.framesReceived, health.resumed);
         publishDebugSnapshot('foreground-media-health-sample-timeout');
-      })() : (() => { ((!health.readingActivity) ? (() => {
+      } else { if ((!health.readingActivity)) {
         const readActivity = readMediaActivityRef?.current;
-        ((readActivity) ? (() => {
+        if ((readActivity)) {
           health.readingActivity = Date.now();
           void readActivity().then((sample) => {
-return (resumeHealth.current !== health || playbackBindingRef.current?.stream !== receiverMediaStream
-              || playbackStatsRef.current.framesReceived !== health.baselineFrames) ? (() => { return; })() : (() => {
-((health.resumed) ? (() => {
+if ((resumeHealth.current !== health || playbackBindingRef.current?.stream !== receiverMediaStream
+              || playbackStatsRef.current.framesReceived !== health.baselineFrames)) { return; } else {
+if ((health.resumed)) {
               markForegroundResumeMediaState({
                 pcState: sample?.peerConnectionState,
                 iceState: sample?.iceConnectionState,
@@ -821,7 +821,7 @@ return (resumeHealth.current !== health || playbackBindingRef.current?.stream !=
                 trackState: track?.readyState ?? 'none',
                 trackMuted: track?.muted ?? false,
               });
-            })() : undefined);
+            }
 const previous = health.previousActivity;
 const currentSample = sample && sample.streamId === streamId && sample.lane === 'focus'
               && (!receiverPlaybackBinding || sample.mediaEpoch === receiverPlaybackBinding.mediaEpoch)
@@ -840,14 +840,14 @@ const sent = sample?.framesSent !== undefined && previous?.framesSent !== undefi
 const unchanged = sameIdentity && sample.bytesReceived !== null && sample.bytesReceived === previous.bytesReceived;
 const advanced = rtcp && packets > priorPackets;
 const peerDead = Boolean(currentSample && (sample.peerDisconnected || sample.peerChannelClosed));
-for (let __policyOnce2 = (isCandidate
+if ((isCandidate
               && !hasDecodedFrameRef.current
               && !peerDead
               && video
               && video.readyState >= 2
               && video.videoWidth > 0
               && video.videoHeight > 0
-              && (decoded || (sample?.framesDecoded ?? 0) > 0)) ? 1 : 0; __policyOnce2-- > 0;) {
+              && (decoded || (sample?.framesDecoded ?? 0) > 0))) {
               const accepted = acceptFrame(
                 'focus',
                 receiverPlaybackBinding,
@@ -856,15 +856,15 @@ for (let __policyOnce2 = (isCandidate
                 video!.videoWidth,
                 video!.videoHeight,
               );
-              for (let __policyOnce2 = (accepted) ? 1 : 0; __policyOnce2-- > 0;) {
+              if ((accepted)) {
                 playbackStatsRef.current.framesReceived += 1;
-                ((playbackStatsRef.current.decodedFirstFrameAt === null) ? (() => {
+                if ((playbackStatsRef.current.decodedFirstFrameAt === null)) {
                   playbackStatsRef.current.decodedFirstFrameAt = Date.now();
                   const decodedStreamId = receiverPlaybackBinding?.streamId ?? streamId;
-                  ((decodedStreamId) ? (() => {
+                  if ((decodedStreamId)) {
                     onFirstDecodedFrame?.({ streamId: decodedStreamId, width: video!.videoWidth, height: video!.videoHeight });
-                  })() : undefined);
-                })() : undefined);
+                  }
+                }
                 hasDecodedFrameRef.current = true;
                 setHasDecodedFrame(true);
                 resumeHealth.current = observePlayback(playbackStatsRef.current.framesReceived, false);
@@ -902,13 +902,13 @@ health.readingActivity = 0;
 return (health.fault === 'legacy' && unchanged && rtcp && packets === priorPackets && !decoded) ? (() => { return; })() : (() => {
 health.stalled = action === 'hold' ? 0 : action === health.fault ? health.stalled + 1 : 1;
 health.fault = action;
-((plan.probe !== null && health.stalled >= plan.probe) ? (() => {
-              ((!health.keyframeRequested && sample?.requestKeyframe) ? (() => {
+if ((plan.probe !== null && health.stalled >= plan.probe)) {
+              if ((!health.keyframeRequested && sample?.requestKeyframe)) {
                 health.keyframeRequested = sample.requestKeyframe() !== false;
-              })() : undefined);
-              ((plan.rearm && health.stalled === plan.probe) ? (() => { rearmBoundPlayback(); })() : undefined);
-            })() : undefined);
-((plan.restart !== null && health.stalled >= plan.restart) ? (() => {
+              }
+              if ((plan.rearm && health.stalled === plan.probe)) { rearmBoundPlayback(); }
+            }
+if ((plan.restart !== null && health.stalled >= plan.restart)) {
               resumeHealth.current = null;
               markForegroundResumeWebRtcStart(input);
               onProjectionError?.(
@@ -930,33 +930,33 @@ health.fault = action;
                         ? 'remote window video receive stopped after foreground resume'
                         : 'remote window video receive stalled while sender advanced',
               );
-            })() : undefined);
+            }
 })();
-})();
+}
 }).catch((error) => {
-            ((resumeHealth.current === health) ? (() => {
+            if ((resumeHealth.current === health)) {
               health.readingActivity = 0;
               health.previousActivity = null;
               health.stalled = 0;
               publishDebugSnapshot('foreground-media-health-sample-failed', {
                 error: error instanceof Error ? error.message : String(error),
               });
-            })() : undefined);
+            }
           });
-        })() : undefined);
-      })() : undefined); })()); })()); })()); })());
+        }
+      } } } } }
 })();
 };
 sampleMediaHealthRef.current = runHealthSample;
 const timer = window.setInterval(runHealthSample, 1000);
 return () => {
-      ((sampleMediaHealthRef.current === runHealthSample) ? (() => {
+      if ((sampleMediaHealthRef.current === runHealthSample)) {
         sampleMediaHealthRef.current = null;
-      })() : undefined);
+      }
       track?.removeEventListener?.('ended', onEnded);
       window.clearInterval(timer);
     };
-})();
+}
 }, [acceptFrame, isCandidate, onFirstDecodedFrame, onProjectionError, publishDebugSnapshot, readMediaActivityRef, rearmBoundPlayback, receiverMediaStream, receiverPlaybackBinding, streamId, streamStatus, videoElementRef, videoPaused]);
 
   const subscribeDecodedFrame = useCallback((callback: (frame: RemoteWindowDecodedFrame) => void) => {

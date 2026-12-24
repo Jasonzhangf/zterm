@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isTerminalMuxClientFrame,
 } from '@zterm/shared/protocol';
-import { buildTerminalMuxError, buildTerminalMuxReady, buildTerminalMuxServerTargetMessage } from '../../../packages/shared/src/connection/testing/mux-frames';
+import { buildTerminalMuxError, buildTerminalMuxReady, buildTerminalMuxServerTargetMessage } from '../../../packages/shared/test-support/mux-frames';
 import type { BridgeSettings } from './bridge-settings';
 
 const traversalHarness = vi.hoisted(() => {

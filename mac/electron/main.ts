@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -89,14 +89,14 @@ const screenshotHelperOnlyMode = process.argv.includes('--screenshot-helper');
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 // Gate experimental Chromium 126 H.265 WebRTC flags behind explicit opt-in so H.264/Windows
 // and legacy H.265 negotiation stay rock-solid by default.
-((process.env.ZTERM_ENABLE_EXPERIMENTAL_H265 === '1') ? (() => {
+if ((process.env.ZTERM_ENABLE_EXPERIMENTAL_H265 === '1')) {
   app.commandLine.appendSwitch('enable-features', 'WebRtcAllowH265Receive,WebRtcAllowH265Send,PlatformHEVCDecoderSupport');
-})() : undefined);
+}
 const remoteDebugArg = process.argv.find((arg) => arg.startsWith('--remote-debugging-port='));
-((remoteDebugArg) ? (() => {
+if ((remoteDebugArg)) {
   const port = remoteDebugArg.split('=')[1];
-  ((port) ? (() => { app.commandLine.appendSwitch('remote-debugging-port', port); })() : undefined);
-})() : undefined);
+  if ((port)) { app.commandLine.appendSwitch('remote-debugging-port', port); }
+}
 let screenshotHelperServer: ScreenshotHelperServerController | null = null;
 let screenshotHelperWindow: BrowserWindow | null = null;
 let macWindowManager: MacWindowManager | null = null;
@@ -114,17 +114,17 @@ const MAC_INPUT_DIAG_MAX_BYTES = 64 * 1024;
 function writeMacInputDiag(entry: Record<string, unknown>): void {
   try {
     const dir = path.dirname(MAC_INPUT_DIAG_LOG_PATH);
-    ((!existsSync(dir)) ? (() => {
+    if ((!existsSync(dir))) {
       mkdirSync(dir, { recursive: true });
-    })() : undefined);
+    }
     const shouldReset = existsSync(MAC_INPUT_DIAG_LOG_PATH)
       && statSync(MAC_INPUT_DIAG_LOG_PATH).size > MAC_INPUT_DIAG_MAX_BYTES;
     const line = `${JSON.stringify({ ts: new Date().toISOString(), ...entry })}\n`;
-    ((shouldReset) ? (() => {
+    if ((shouldReset)) {
       writeFileSync(MAC_INPUT_DIAG_LOG_PATH, line, 'utf8');
-    })() : (() => {
+    } else {
       appendFileSync(MAC_INPUT_DIAG_LOG_PATH, line, 'utf8');
-    })());
+    }
   } catch {
     // best-effort bounded diagnostic log
   }
@@ -148,17 +148,17 @@ function installHelperOnlyAppMenu() {
     },
   ]);
   Menu.setApplicationMenu(menu);
-  ((process.platform === 'darwin') ? (() => {
+  if ((process.platform === 'darwin')) {
     app.dock?.setMenu(menu);
-  })() : undefined);
+  }
 }
 
 function createScreenshotHelperWindow() {
-return (screenshotHelperWindow && !screenshotHelperWindow.isDestroyed()) ? (() => {
+if ((screenshotHelperWindow && !screenshotHelperWindow.isDestroyed())) {
     screenshotHelperWindow.show();
     screenshotHelperWindow.focus();
     return screenshotHelperWindow;
-  })() : (() => {
+  } else {
 const helperWindow = new BrowserWindow({
     width: 420,
     height: 180,
@@ -189,7 +189,7 @@ const helperHtml = `
 void helperWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(helperHtml)}`);
 screenshotHelperWindow = helperWindow;
 return helperWindow;
-})();
+}
 }
 
 function installMainAppMenu(manager: MacWindowManager) {
@@ -198,7 +198,7 @@ function installMainAppMenu(manager: MacWindowManager) {
     newWindow: () => manager.createWindow(),
     onShortcut: (spec) => {
 const focused = BrowserWindow.getFocusedWindow();
-return (!focused || focused.isDestroyed()) ? (() => { return; })() : (() => {
+if ((!focused || focused.isDestroyed())) { return; } else {
 const contents = focused.webContents;
 return (capturedShortcutWebContents.has(contents.id)) ? (() => {
         const metaKey = Boolean(spec.metaKey);
@@ -220,7 +220,7 @@ return (capturedShortcutWebContents.has(contents.id)) ? (() => {
           altKey: false,
           shiftKey,
         };
-        ((spec.code === 'KeyV') ? (() => {
+        if ((spec.code === 'KeyV')) {
           writeMacInputDiag({
             src: 'menu-shortcut',
             phase: 'down',
@@ -229,31 +229,31 @@ return (capturedShortcutWebContents.has(contents.id)) ? (() => {
             textLen: clipboardText ? clipboardText.length : 0,
             winId: focused.webContents.id,
           });
-        })() : undefined);
+        }
         contents.send('zterm:remote-window:intercepted-key', {
           phase: 'down',
           ...base,
           ...(clipboardText ? { clipboardText } : {}),
         });
         setTimeout(() => {
-          ((!contents.isDestroyed()) ? (() => {
+          if ((!contents.isDestroyed())) {
             contents.send('zterm:remote-window:intercepted-key', {
               phase: 'up',
               ...base,
             });
-          })() : undefined);
+          }
         }, 15);
         return;
       })() : (() => {
-((spec.localAction) ? (() => {
+if ((spec.localAction)) {
         contents[spec.localAction]();
-      })() : undefined);
+      }
 })();
-})();
+}
 },
   }));
   Menu.setApplicationMenu(menu);
-  ((process.platform === 'darwin') ? (() => {
+  if ((process.platform === 'darwin')) {
     app.dock?.setMenu(Menu.buildFromTemplate([
       {
         label: '新建独立窗口',
@@ -277,7 +277,7 @@ return (capturedShortcutWebContents.has(contents.id)) ? (() => {
         },
       },
     ]));
-  })() : undefined);
+  }
 }
 
 function listLocalMacDisplays() {
@@ -393,17 +393,17 @@ function createRestorePillBrowserWindow(options: {
   });
   pill.setAlwaysOnTop(true, 'floating');
   pill.webContents.on('will-navigate', (event, url) => {
-    ((url.startsWith('zterm-pill://restore')) ? (() => {
+    if ((url.startsWith('zterm-pill://restore'))) {
       event.preventDefault();
       options.onRestore();
-    })() : undefined);
+    }
   });
   const safeLabel = escapeHtmlText(options.displayLabel || '当前屏幕');
   const html = `<!doctype html><html><body style="margin:0;background:#0f172a;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;overflow:hidden;"><button type="button" onclick="window.location.href='zterm-pill://restore'" style="width:100%;height:100%;border:1px solid rgba(56,189,248,0.55);border-radius:10px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#f8fafc;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;padding:0 12px;"><span>${safeLabel}</span><span style="color:#38bdf8;">点击展开</span></button></body></html>`;
   void pill.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   return {
     close: () => {
-      ((!pill.isDestroyed()) ? (() => { pill.close(); })() : undefined);
+      if ((!pill.isDestroyed())) { pill.close(); }
     },
     isDestroyed: () => pill.isDestroyed(),
   };
@@ -414,33 +414,33 @@ function handleWindowDisplayActionFromIpc(
   action: MacWindowActionName | 'get-state',
   floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
 ) {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
     return { ok: false, error: 'Window manager unavailable' };
-  })() : (() => {
+  } else {
 const win = BrowserWindow.fromWebContents(sender);
 const windowId = macWindowManager.getWindowIdForWebContents(sender);
-return (!win || win.isDestroyed() || !windowId) ? (() => {
+if ((!win || win.isDestroyed() || !windowId)) {
     return { ok: false, error: 'Window unavailable' };
-  })() : (() => {
+  } else {
 const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
 const ctx = resolveDisplayContextForWindow(win, record);
-return (action === 'get-state') ? (() => {
+if ((action === 'get-state')) {
     return { ok: true, state: macWindowManager.getWindowDisplayState(windowId, ctx) };
-  })() : (() => {
+  } else {
 const state = macWindowManager.applyWindowDisplayAction(windowId, action, ctx, floatingOptions);
 return state ? { ok: true, state } : { ok: false, error: 'Window action failed' };
-})();
-})();
-})();
+}
+}
+}
 }
 
 function broadcastLocalDisplaysChanged() {
 return (screenshotHelperOnlyMode) ? (() => { return; })() : (() => {
 const displays = listLocalMacDisplays();
 for (const win of BrowserWindow.getAllWindows()) {
-    ((!win.isDestroyed()) ? (() => {
+    if ((!win.isDestroyed())) {
       win.webContents.send('zterm:displays:changed', displays);
-    })() : undefined);
+    }
   }
 macWindowManager?.broadcastDisplayState();
 })();
@@ -458,7 +458,7 @@ function resolveHotkeyTapBinary(): string | null {
     path.resolve(__dirname, '../../rust/target/release/zterm-hotkey-tap'),
   ];
   for (const candidate of candidates) {
-    for (let __policyOnce10 = (existsSync(candidate)) ? 1 : 0; __policyOnce10-- > 0;) { return candidate; }
+    if ((existsSync(candidate))) { return candidate; }
   }
   return null;
 }
@@ -472,29 +472,29 @@ function readClipboardTextForCmdV(input: {
   code?: string;
   key?: string;
 }): string | undefined {
-return (!input.isKeyDown
+if ((!input.isKeyDown
     || !input.metaKey
     || input.ctrlKey
     || input.altKey
     || input.shiftKey
-    || (input.code !== 'KeyV' && (input.key || '').toLowerCase() !== 'v')) ? (() => {
+    || (input.code !== 'KeyV' && (input.key || '').toLowerCase() !== 'v'))) {
     return undefined;
-  })() : (() => {
+  } else {
 try {
     const formats = clipboard.availableFormats();
-    for (let __policyOnce3 = (!formats.some((f) => f.startsWith('image/'))) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((!formats.some((f) => f.startsWith('image/')))) {
       const text = clipboard.readText();
-      for (let __policyOnce11 = (text) ? 1 : 0; __policyOnce11-- > 0;) { return text; }
+      if ((text)) { return text; }
     }
   } catch {
     // ignore clipboard read errors
   }
 return undefined;
-})();
+}
 }
 
 function ensureHotkeyTapStarted(): void {
-return (process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable) ? (() => { return; })() : (() => {
+if ((process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable)) { return; } else {
 const bin = resolveHotkeyTapBinary();
 return (!bin) ? (() => {
     hotkeyTapUnavailable = true;
@@ -524,12 +524,12 @@ child.stdout?.on('data', (chunk: string) => {
           altKey?: boolean;
           shiftKey?: boolean;
         };
-        ((msg.type === 'status') ? (() => {
+        if ((msg.type === 'status')) {
           writeMacInputDiag({ src: 'hotkey-tap', phase: 'status', action: msg.ok ? 'ok' : 'unavailable' });
-        })() : undefined);
-        ((msg.type === 'status' && msg.ok === false) ? (() => {
+        }
+        if ((msg.type === 'status' && msg.ok === false)) {
           hotkeyTapUnavailable = true;
-        })() : (() => { ((msg.type === 'key' && msg.phase && msg.code) ? (() => {
+        } else { if ((msg.type === 'key' && msg.phase && msg.code)) {
           const focused = BrowserWindow.getFocusedWindow();
           const focusedCaptured = Boolean(focused && !focused.isDestroyed() && capturedShortcutWebContents.has(focused.webContents.id));
           const recentBlur = lastCapturedBlur;
@@ -551,7 +551,7 @@ child.stdout?.on('data', (chunk: string) => {
             : targetAction === 'recent-blurred-captured-window'
               ? blurredWin
               : null;
-          ((msg.code === 'KeyV') ? (() => {
+          if ((msg.code === 'KeyV')) {
             writeMacInputDiag({
               src: 'hotkey-tap',
               phase: msg.phase,
@@ -560,8 +560,8 @@ child.stdout?.on('data', (chunk: string) => {
               action: targetAction,
               winId: targetWin?.webContents.id ?? null,
             });
-          })() : undefined);
-          ((targetWin && !targetWin.isDestroyed()) ? (() => {
+          }
+          if ((targetWin && !targetWin.isDestroyed())) {
             const metaKey = Boolean(msg.metaKey);
             const ctrlKey = Boolean(msg.ctrlKey);
             const altKey = Boolean(msg.altKey);
@@ -585,29 +585,29 @@ child.stdout?.on('data', (chunk: string) => {
               shiftKey,
               ...(clipboardText ? { clipboardText } : {}),
             });
-          })() : undefined);
-        })() : undefined); })());
+          }
+        } }
       } catch {
         // ignore malformed tap line
       }
     }
   });
 child.on('exit', () => {
-    ((hotkeyTapChild === child) ? (() => {
+    if ((hotkeyTapChild === child)) {
       hotkeyTapChild = null;
       hotkeyTapEnabled = false;
-    })() : undefined);
+    }
   });
 })();
-})();
+}
 }
 
 function syncHotkeyTapState(): void {
 const focused = BrowserWindow.getFocusedWindow();
 const shouldEnable = Boolean(focused && capturedShortcutWebContents.has(focused.webContents.id));
-((shouldEnable) ? (() => {
+if ((shouldEnable)) {
     ensureHotkeyTapStarted();
-  })() : undefined);
+  }
 return (!hotkeyTapChild?.stdin?.writable) ? (() => { return; })() : (shouldEnable === hotkeyTapEnabled) ? (() => { return; })() : (() => {
 hotkeyTapEnabled = shouldEnable;
 hotkeyTapChild.stdin.write(shouldEnable ? 'enable\n' : 'disable\n');
@@ -625,10 +625,10 @@ const interceptedAutoReleaseTimers = new Map<string, NodeJS.Timeout>();
 
 function clearInterceptedAutoRelease(contentsId?: number) {
   for (const [key, timer] of interceptedAutoReleaseTimers.entries()) {
-    ((contentsId === undefined || key.startsWith(`${contentsId}:`)) ? (() => {
+    if ((contentsId === undefined || key.startsWith(`${contentsId}:`))) {
       clearTimeout(timer);
       interceptedAutoReleaseTimers.delete(key);
-    })() : undefined);
+    }
   }
 }
 
@@ -640,17 +640,17 @@ function restartHotkeyTapAfterWake(): void {
   hotkeyTapChild = null;
   hotkeyTapEnabled = false;
   hotkeyTapUnavailable = false;
-  ((prev) ? (() => {
+  if ((prev)) {
     try {
       prev.stdin?.write('quit\n');
       prev.kill();
     } catch {
       // ignore stale tap cleanup errors
     }
-  })() : undefined);
-  ((hotkeyTapWakeTimer) ? (() => {
+  }
+  if ((hotkeyTapWakeTimer)) {
     clearTimeout(hotkeyTapWakeTimer);
-  })() : undefined);
+  }
   hotkeyTapWakeTimer = setTimeout(() => {
     hotkeyTapWakeTimer = null;
     syncHotkeyTapState();
@@ -667,9 +667,9 @@ app.on('browser-window-focus', (_event, win) => {
   syncHotkeyTapState();
 });
 app.on('browser-window-blur', (_event, win) => {
-  ((win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id)) ? (() => {
+  if ((win && !win.isDestroyed() && capturedShortcutWebContents.has(win.webContents.id))) {
     lastCapturedBlur = { webContentsId: win.webContents.id, atMs: Date.now() };
-  })() : undefined);
+  }
   writeMacInputDiag({
     src: 'browser-window-blur',
     winId: win && !win.isDestroyed() ? win.webContents.id : null,
@@ -693,20 +693,20 @@ const keyToken = input.code || input.key;
 const timerKey = `${contents.id}:${keyToken}`;
 const hasModifier = Boolean(input.meta || input.control || input.alt);
 let downSet = interceptedDownCodes.get(contents.id);
-for (const __policyCond2 of [(input.type === 'keyDown')]) { for (let __policyOnce2 = __policyCond2 ? 1 : 0; __policyOnce2-- > 0;) {
-      for (let __policyOnce17 = (!hasModifier) ? 1 : 0; __policyOnce17-- > 0;) { return; }
+for (const __policyCond2 of [(input.type === 'keyDown')]) { if (__policyCond2) {
+      if ((!hasModifier)) { return; }
       const isLocalQuit = Boolean(input.meta && !input.control && !input.alt && !input.shift && (input.code === 'KeyQ' || input.key.toLowerCase() === 'q'));
       const isForceQuitDialog = Boolean(input.meta && input.alt && input.code === 'Escape');
       const isInputSourceSwitch = Boolean(input.control && !input.meta && !input.alt && !input.shift && (input.code === 'Space' || input.key === ' '));
-      for (let __policyOnce18 = (isLocalQuit || isForceQuitDialog || isInputSourceSwitch) ? 1 : 0; __policyOnce18-- > 0;) { return; }
-      ((!downSet) ? (() => {
+      if ((isLocalQuit || isForceQuitDialog || isInputSourceSwitch)) { return; }
+      if ((!downSet)) {
         downSet = new Set<string>();
         interceptedDownCodes.set(contents.id, downSet);
-      })() : undefined);
+      }
       downSet.add(keyToken);
       const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
-      ((prevTimer) ? (() => { clearTimeout(prevTimer); })() : undefined);
-      ((input.meta) ? (() => {
+      if ((prevTimer)) { clearTimeout(prevTimer); }
+      if ((input.meta)) {
         const payload = {
           phase: 'up' as const,
           key: input.key,
@@ -720,20 +720,20 @@ for (const __policyCond2 of [(input.type === 'keyDown')]) { for (let __policyOnc
           timerKey,
           setTimeout(() => {
             interceptedAutoReleaseTimers.delete(timerKey);
-            ((downSet?.delete(keyToken) && !contents.isDestroyed()) ? (() => {
+            if ((downSet?.delete(keyToken) && !contents.isDestroyed())) {
               contents.send('zterm:remote-window:intercepted-key', payload);
-            })() : undefined);
+            }
           }, 90),
         );
-      })() : undefined);
+      }
     } for (let __policyElse2 = __policyCond2 ? 0 : 1; __policyElse2-- > 0;) {
       const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
-      ((prevTimer) ? (() => {
+      if ((prevTimer)) {
         clearTimeout(prevTimer);
         interceptedAutoReleaseTimers.delete(timerKey);
-      })() : undefined);
+      }
       const wasIntercepted = Boolean(downSet?.delete(keyToken));
-      for (let __policyOnce23 = (!hasModifier && !wasIntercepted) ? 1 : 0; __policyOnce23-- > 0;) { return; }
+      if ((!hasModifier && !wasIntercepted)) { return; }
     } }
 event.preventDefault();
 const clipboardText = readClipboardTextForCmdV({
@@ -745,7 +745,7 @@ const clipboardText = readClipboardTextForCmdV({
       code: input.code,
       key: input.key,
     });
-((input.code === 'KeyV') ? (() => {
+if ((input.code === 'KeyV')) {
   writeMacInputDiag({
     src: 'before-input',
     phase: input.type === 'keyDown' ? 'down' : 'up',
@@ -755,7 +755,7 @@ const clipboardText = readClipboardTextForCmdV({
     textLen: clipboardText ? clipboardText.length : 0,
     winId: contents.id,
   });
-})() : undefined);
+}
 contents.send('zterm:remote-window:intercepted-key', {
       phase: input.type === 'keyDown' ? 'down' : 'up',
       key: input.key,
@@ -773,55 +773,55 @@ contents.send('zterm:remote-window:intercepted-key', {
 let cachedClipboardImage: { fingerprint: string; base64: string } | null = null;
 function computeFastBufFingerprint(buf: Buffer): string {
 const len = buf.length;
-return (len === 0) ? (() => { return ''; })() : (() => {
+if ((len === 0)) { return ''; } else {
 const head = buf.subarray(0, Math.min(64, len)).toString('hex');
 const midStart = Math.max(0, Math.floor(len / 2) - 32);
 const mid = buf.subarray(midStart, Math.min(len, midStart + 64)).toString('hex');
 const tail = buf.subarray(Math.max(0, len - 64), len).toString('hex');
 return `${len}:${head}:${mid}:${tail}`;
-})();
+}
 }
 
 function readMacClipboardPngBase64(): string | null {
 const formats = clipboard.availableFormats();
-return (!formats.some((f) => f.startsWith('image/'))) ? (() => {
+if ((!formats.some((f) => f.startsWith('image/')))) {
     cachedClipboardImage = null;
     return null;
-  })() : (() => {
+  } else {
 const rawPng = clipboard.readBuffer('public.png');
-return (rawPng && rawPng.length > 0) ? (() => {
+if ((rawPng && rawPng.length > 0)) {
 const fp = `png:${computeFastBufFingerprint(rawPng)}`;
-return (cachedClipboardImage?.fingerprint === fp) ? (() => { return cachedClipboardImage.base64; })() : (() => {
+if ((cachedClipboardImage?.fingerprint === fp)) { return cachedClipboardImage.base64; } else {
 const base64 = rawPng.toString('base64');
 cachedClipboardImage = { fingerprint: fp, base64 };
 return base64;
-})();
-})() : (() => {
+}
+} else {
 const rawTiff = clipboard.readBuffer('public.tiff');
-return (rawTiff && rawTiff.length > 0) ? (() => {
+if ((rawTiff && rawTiff.length > 0)) {
 const fp = `tiff:${computeFastBufFingerprint(rawTiff)}`;
-return (cachedClipboardImage?.fingerprint === fp) ? (() => { return cachedClipboardImage.base64; })() : (() => {
+if ((cachedClipboardImage?.fingerprint === fp)) { return cachedClipboardImage.base64; } else {
 const img = clipboard.readImage();
-return (!img || img.isEmpty()) ? (() => { return null; })() : (() => {
+if ((!img || img.isEmpty())) { return null; } else {
 const base64 = img.toPNG().toString('base64');
 cachedClipboardImage = { fingerprint: fp, base64 };
 return base64;
-})();
-})();
-})() : (() => {
+}
+}
+} else {
 const img = clipboard.readImage();
-return (!img || img.isEmpty()) ? (() => { return null; })() : (() => {
+if ((!img || img.isEmpty())) { return null; } else {
 const sz = img.getSize();
 const fp = `img:${sz.width}x${sz.height}:${formats.join(',')}`;
-return (cachedClipboardImage?.fingerprint === fp) ? (() => { return cachedClipboardImage.base64; })() : (() => {
+if ((cachedClipboardImage?.fingerprint === fp)) { return cachedClipboardImage.base64; } else {
 const base64 = img.toPNG().toString('base64');
 cachedClipboardImage = { fingerprint: fp, base64 };
 return base64;
-})();
-})();
-})();
-})();
-})();
+}
+}
+}
+}
+}
 }
 
 const MAC_DESKTOP_GATEWAY_COMMAND_TABLE: readonly DesktopGatewayCommandRow[] = [
@@ -870,14 +870,14 @@ return { path: result.path, entries: result.entries };
   {
     command: 'desktop.createWindow',
     handler: () => {
-return (screenshotHelperOnlyMode) ? (() => {
+if ((screenshotHelperOnlyMode)) {
         throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'Window creation is unavailable in screenshot-helper mode');
-      })() : (() => {
+      } else {
 const created = macWindowManager?.createWindow();
-return (!created) ? (() => { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized'); })() : (() => {
+if ((!created)) { throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized'); } else {
 return { windowId: created.windowId };
-})();
-})();
+}
+}
 },
   },
   {
@@ -913,11 +913,11 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
     channel: 'zterm:local-tmux:force-close-for-smoke',
     schema: { clientId: 'nonEmptyString' },
     handler: (_event, payload: { clientId: string }) => {
-return (!alphaSmokeMode) ? (() => {
+if ((!alphaSmokeMode)) {
         throw new Error('Local tmux smoke force-close is unavailable outside alpha smoke mode');
-      })() : (() => {
+      } else {
 return localTmuxManager.forceCloseForSmoke(payload.clientId);
-})();
+}
 },
   },
   {
@@ -951,28 +951,28 @@ return localTmuxManager.forceCloseForSmoke(payload.clientId);
   {
     channel: 'zterm:window:create',
     handler: () => {
-return (screenshotHelperOnlyMode) ? (() => {
+if ((screenshotHelperOnlyMode)) {
         return { ok: false, error: 'Window creation is unavailable in screenshot-helper mode' };
-      })() : (() => {
+      } else {
 const created = macWindowManager?.createWindow();
 return created
         ? { ok: true, windowId: created.windowId }
         : { ok: false, error: 'MacWindowManager is not initialized' };
-})();
+}
 },
   },
   {
     channel: 'zterm:window:create-on-display',
     schema: { displayId: 'positiveInt' },
     handler: (_event, payload: { displayId: number; layoutPreset?: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, error: 'Window creation is unavailable' };
-      })() : (() => {
+      } else {
 const disp = screen.getAllDisplays().find((d) => d.id === Number(payload.displayId));
 const info = listLocalMacDisplays().find((d) => d.displayId === Number(payload.displayId));
-return (!disp || !info) ? (() => {
+if ((!disp || !info)) {
         return { ok: false, error: 'Target display not found' };
-      })() : (() => {
+      } else {
 const created = macWindowManager.createWindowOnDisplay({
         displayId: disp.id,
         bounds: { ...disp.workArea },
@@ -982,8 +982,8 @@ const created = macWindowManager.createWindowOnDisplay({
           : info.recommendedLayout,
       });
 return { ok: true, windowId: created.windowId, displays: listLocalMacDisplays() };
-})();
-})();
+}
+}
 },
   },
   {
@@ -994,9 +994,9 @@ return { ok: true, windowId: created.windowId, displays: listLocalMacDisplays() 
     channel: 'zterm:displays:project',
     schema: { targets: 'object' },
     handler: (_event, payload: { targets: Array<{ displayId: number; layoutPreset?: string }> }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, error: 'Display projection is unavailable' };
-      })() : (() => {
+      } else {
 const rawTargets = Array.isArray(payload?.targets) ? payload.targets : [];
 const liveDisplays = new Map(screen.getAllDisplays().map((d) => [d.id, d]));
 const displayInfos = new Map(listLocalMacDisplays().map((d) => [d.displayId, d]));
@@ -1004,7 +1004,7 @@ const requests = rawTargets
         .map((t) => {
 const disp = liveDisplays.get(Number(t?.displayId));
 const info = displayInfos.get(Number(t?.displayId));
-return (!disp || !info) ? (() => { return null; })() : (() => {
+if ((!disp || !info)) { return null; } else {
 return {
             displayId: disp.id,
             bounds: { ...disp.workArea },
@@ -1014,38 +1014,38 @@ return {
               : info.recommendedLayout,
             windowId: info.projectedWindowId,
           };
-})();
+}
 })
         .filter((item): item is NonNullable<typeof item> => item !== null);
 const projected = macWindowManager.projectDisplays(requests);
 return { ok: true, projected, displays: listLocalMacDisplays() };
-})();
+}
 },
   },
   {
     channel: 'zterm:displays:close',
     schema: { displayId: 'positiveInt' },
     handler: (_event, payload: { displayId: number }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, error: 'Display projection is unavailable' };
-      })() : (() => {
+      } else {
 const closed = macWindowManager.closeProjectedDisplay(payload.displayId);
 return { ok: true, closed, displays: listLocalMacDisplays() };
-})();
+}
 },
   },
   {
     channel: 'zterm:window:list-instances',
     handler: () => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, instances: [] };
-      })() : (() => {
+      } else {
 return {
         ok: true,
         instances: macWindowManager.listWindowInstances(),
         displays: listLocalMacDisplays(),
       };
-})();
+}
 },
   },
   {
@@ -1069,9 +1069,9 @@ return {
         activeAppTabTitle?: string;
       },
     ) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, instances: [] };
-      })() : (() => {
+      } else {
 const senderWindowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? payload.windowId;
 const instances = macWindowManager.reportWindowSummary(senderWindowId, {
         panes: Array.isArray(payload.panes) ? payload.panes : [],
@@ -1083,31 +1083,31 @@ const instances = macWindowManager.reportWindowSummary(senderWindowId, {
           : {}),
       });
 return { ok: true, instances };
-})();
+}
 },
   },
   {
     channel: 'zterm:window:highlight',
     schema: { windowId: 'nonEmptyString' },
     handler: (_event, payload: { windowId: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, error: 'Window highlight is unavailable' };
-      })() : (() => {
+      } else {
 const highlighted = macWindowManager.highlightWindow(payload.windowId);
 return { ok: highlighted, instances: macWindowManager.listWindowInstances() };
-})();
+}
 },
   },
   {
     channel: 'zterm:window:apply-layout-preset',
     schema: { windowId: 'nonEmptyString', layoutPreset: 'nonEmptyString' },
     handler: (_event, payload: { windowId: string; layoutPreset: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, error: 'Window layout switching is unavailable' };
-      })() : (() => {
+      } else {
 const applied = macWindowManager.applyWindowLayoutPreset(payload.windowId, payload.layoutPreset.trim());
 return { ok: applied, instances: macWindowManager.listWindowInstances() };
-})();
+}
 },
   },
   {
@@ -1152,29 +1152,29 @@ return { ok: applied, instances: macWindowManager.listWindowInstances() };
   {
     channel: 'zterm:window:set-floating-aspect',
     handler: (event, payload?: { aspectRatio?: number; chromeHeight?: number }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, error: 'Window manager unavailable' };
-      })() : (() => {
+      } else {
 const win = BrowserWindow.fromWebContents(event.sender);
 const windowId = macWindowManager.getWindowIdForWebContents(event.sender);
-return (!win || win.isDestroyed() || !windowId) ? (() => {
+if ((!win || win.isDestroyed() || !windowId)) {
         return { ok: false, error: 'Window unavailable' };
-      })() : (() => {
+      } else {
 const record = macWindowManager.getWindowRecord(windowId) ?? undefined;
 const ctx = resolveDisplayContextForWindow(win, record);
 const aspectRatio = Number(payload?.aspectRatio);
-return (!Number.isFinite(aspectRatio) || aspectRatio <= 0) ? (() => {
+if ((!Number.isFinite(aspectRatio) || aspectRatio <= 0)) {
         return { ok: false, error: 'Invalid aspect ratio' };
-      })() : (() => {
+      } else {
 const state = macWindowManager.setFloatingAspectRatio(windowId, {
         aspectRatio,
         chromeHeight: typeof payload?.chromeHeight === 'number' ? payload.chromeHeight : undefined,
         displayContext: ctx,
       });
 return state ? { ok: true, state } : { ok: false, error: 'Window is not floating' };
-})();
-})();
-})();
+}
+}
+}
 },
   },
   {
@@ -1230,9 +1230,9 @@ return state ? { ok: true, state } : { ok: false, error: 'Window is not floating
         layout?: unknown;
       },
     ) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, error: 'Window manager unavailable' };
-      })() : (() => {
+      } else {
 const sourceWin = BrowserWindow.fromWebContents(event.sender);
 const sourceWindowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? undefined;
 const record = sourceWindowId ? (macWindowManager.getWindowRecord(sourceWindowId) ?? undefined) : undefined;
@@ -1256,22 +1256,22 @@ const created = macWindowManager.createFloatingWindow({
         displayContext: ctx,
       });
 return { ok: true, windowId: created.windowId };
-})();
+}
 },
   },
   {
     channel: 'zterm:window:get-floating-payload',
     handler: (event, payload?: { windowId?: string }) => {
-return (screenshotHelperOnlyMode || !macWindowManager) ? (() => {
+if ((screenshotHelperOnlyMode || !macWindowManager)) {
         return { ok: false, payload: null };
-      })() : (() => {
+      } else {
 const windowId = macWindowManager.getWindowIdForWebContents(event.sender) ?? payload?.windowId;
-return (!windowId) ? (() => {
+if ((!windowId)) {
         return { ok: false, payload: null };
-      })() : (() => {
+      } else {
 return { ok: true, payload: macWindowManager.getFloatingPayload(windowId) };
-})();
-})();
+}
+}
 },
   },
   {
@@ -1286,9 +1286,9 @@ return { ok: true, payload: macWindowManager.getFloatingPayload(windowId) };
     channel: 'zterm:clipboard:write-text',
     invalidates: CLIPBOARD_READ_CHANNELS,
     handler: (_event, text: string) => {
-      ((typeof text === 'string') ? (() => {
+      if ((typeof text === 'string')) {
         clipboard.writeText(text);
-      })() : undefined);
+      }
     },
   },
   {
@@ -1299,22 +1299,22 @@ return { ok: true, payload: macWindowManager.getFloatingPayload(windowId) };
     channel: 'zterm:clipboard:write-image-png',
     invalidates: CLIPBOARD_READ_CHANNELS,
     handler: (_event, base64: string) => {
-      ((typeof base64 === 'string' && base64.length > 0) ? (() => {
+      if ((typeof base64 === 'string' && base64.length > 0)) {
         const img = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
-        ((!img.isEmpty()) ? (() => {
+        if ((!img.isEmpty())) {
           clipboard.writeImage(img);
-        })() : undefined);
-      })() : undefined);
+        }
+      }
     },
   },
   {
     channel: 'zterm:media:ask-microphone',
     handler: async () => {
-return (process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function') ? (() => {
+if ((process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function')) {
         return systemPreferences.askForMediaAccess('microphone');
-      })() : (() => {
+      } else {
 return true;
-})();
+}
 },
   },
   {
@@ -1348,9 +1348,9 @@ return true;
     schema: { packageUrl: 'nonEmptyString' },
     handler: (event, payload: { packageUrl: string }) =>
       installMacUpdate(payload.packageUrl, (progress) => {
-        ((!event.sender.isDestroyed()) ? (() => {
+        if ((!event.sender.isDestroyed())) {
           event.sender.send('zterm:app-update:progress', progress);
-        })() : undefined);
+        }
       }),
   },
   {
@@ -1392,9 +1392,9 @@ return {
     channel: 'zterm:panel:save-screenshot',
     handler: async (_event, payload: { pngBase64: string; fileName?: string }) => {
 const raw = typeof payload?.pngBase64 === 'string' ? payload.pngBase64.trim() : '';
-return (!raw) ? (() => {
+if ((!raw)) {
         return { ok: false, error: 'Empty screenshot data' };
-      })() : (() => {
+      } else {
 const ztermDownloadDir = path.join(resolveDefaultMacDownloadDir(), 'ZTerm');
 mkdirSync(ztermDownloadDir, { recursive: true });
 const safeName = (payload.fileName && /^[a-zA-Z0-9._-]+$/.test(payload.fileName))
@@ -1403,7 +1403,7 @@ const safeName = (payload.fileName && /^[a-zA-Z0-9._-]+$/.test(payload.fileName)
 const filePath = path.join(ztermDownloadDir, safeName);
 writeFileSync(filePath, Buffer.from(raw, 'base64'));
 return { ok: true, filePath };
-})();
+}
 },
   },
   {
@@ -1415,7 +1415,7 @@ return { ok: true, filePath };
         const targetPath = path.join(ztermDir, 'mac-client-diagnostics.json');
         const tmpPath = `${targetPath}.tmp`;
         const raw = JSON.stringify(payload, null, 2);
-        for (let __policyOnce27 = (raw.length > 512 * 1024) ? 1 : 0; __policyOnce27-- > 0;) {
+        if ((raw.length > 512 * 1024)) {
           return { ok: false, error: 'diagnostics payload too large' };
         }
         writeFileSync(tmpPath, `${raw}\n`, 'utf8');
@@ -1456,7 +1456,7 @@ return { ok: true, filePath };
           title: '选择要投放到中转站的文件',
           properties: ['openFile', 'multiSelections'],
         });
-        for (let __policyOnce30 = (result.canceled || result.filePaths.length === 0) ? 1 : 0; __policyOnce30-- > 0;) {
+        if ((result.canceled || result.filePaths.length === 0)) {
           return { ok: false, canceled: true, paths: [] };
         }
         return { ok: true, paths: result.filePaths };
@@ -1483,21 +1483,21 @@ return { ok: true, filePath };
       },
     ) => {
       const args = ['put', payload.filePath];
-      ((payload.targets && payload.targets.length > 0) ? (() => {
+      if ((payload.targets && payload.targets.length > 0)) {
         args.push('--to', payload.targets.join(','));
-      })() : undefined);
-      ((payload.route) ? (() => {
+      }
+      if ((payload.route)) {
         args.push('--route', payload.route);
-      })() : undefined);
-      ((payload.device?.trim()) ? (() => {
+      }
+      if ((payload.device?.trim())) {
         args.push('--device', payload.device.trim());
-      })() : undefined);
-      ((payload.message?.trim()) ? (() => {
+      }
+      if ((payload.message?.trim())) {
         args.push('--message', payload.message.trim());
-      })() : undefined);
-      ((payload.agent?.trim()) ? (() => {
+      }
+      if ((payload.agent?.trim())) {
         args.push('--agent', payload.agent.trim());
-      })() : undefined);
+      }
       return runZtermHubCli(args);
     },
   },
@@ -1505,9 +1505,9 @@ return { ok: true, filePath };
     channel: 'zterm:file-hub:get',
     handler: async (_event, payload: { itemId: string; outDir?: string }) => {
       const args = ['get', payload.itemId];
-      ((payload.outDir?.trim()) ? (() => {
+      if ((payload.outDir?.trim())) {
         args.push('--out', payload.outDir.trim());
-      })() : undefined);
+      }
       return runZtermHubCli(args);
     },
   },
@@ -1523,7 +1523,7 @@ try {
         const cacheDir = path.join(app.getPath('userData'), 'transfer-hub-cache', safeId);
         mkdirSync(cacheDir, { recursive: true });
         const cliRes = await runZtermHubCli(['get', itemId, '--out', cacheDir]);
-        for (let __policyOnce37 = (!cliRes.ok) ? 1 : 0; __policyOnce37-- > 0;) {
+        if ((!cliRes.ok)) {
           return {
             ok: false,
             fileName: payload.fileName ?? '',
@@ -1533,7 +1533,7 @@ try {
           };
         }
         const resolvedPath = resolveFetchedHubFilePath(cliRes.localPath, cacheDir, payload.fileName);
-        for (let __policyOnce38 = (!resolvedPath || !existsSync(resolvedPath)) ? 1 : 0; __policyOnce38-- > 0;) {
+        if ((!resolvedPath || !existsSync(resolvedPath))) {
           return {
             ok: false,
             fileName: payload.fileName ?? '',
@@ -1544,7 +1544,7 @@ try {
         }
         const liveResolvedPath = resolvedPath!;
         const stats = statSync(liveResolvedPath);
-        for (let __policyOnce39 = (stats.size > FETCH_FOR_DELIVERY_MAX_BYTES) ? 1 : 0; __policyOnce39-- > 0;) {
+        if ((stats.size > FETCH_FOR_DELIVERY_MAX_BYTES)) {
           return {
             ok: false,
             fileName: payload.fileName ?? path.basename(liveResolvedPath),
@@ -1608,21 +1608,21 @@ try {
       },
     ) => {
       const args = ['storage', 'register', payload.device.trim(), '--root', payload.rootPath.trim()];
-      ((payload.storageKind) ? (() => {
+      if ((payload.storageKind)) {
         args.push('--kind', payload.storageKind);
-      })() : undefined);
-      ((payload.shareDirName?.trim()) ? (() => {
+      }
+      if ((payload.shareDirName?.trim())) {
         args.push('--share-dir', payload.shareDirName.trim());
-      })() : undefined);
-      ((payload.localMountPath?.trim()) ? (() => {
+      }
+      if ((payload.localMountPath?.trim())) {
         args.push('--mount', payload.localMountPath.trim());
-      })() : undefined);
-      ((payload.label?.trim()) ? (() => {
+      }
+      if ((payload.label?.trim())) {
         args.push('--label', payload.label.trim());
-      })() : undefined);
-      ((payload.setDefault) ? (() => {
+      }
+      if ((payload.setDefault)) {
         args.push('--default');
-      })() : undefined);
+      }
       return runZtermHubCli(args);
     },
   },
@@ -1642,18 +1642,18 @@ try {
       },
     ) => {
       const args = ['config', 'set'];
-      ((payload.deviceId?.trim()) ? (() => {
+      if ((payload.deviceId?.trim())) {
         args.push('--device', payload.deviceId.trim());
-      })() : undefined);
-      ((payload.rootPath?.trim()) ? (() => {
+      }
+      if ((payload.rootPath?.trim())) {
         args.push('--root', payload.rootPath.trim());
-      })() : undefined);
-      ((payload.shareDirName?.trim()) ? (() => {
+      }
+      if ((payload.shareDirName?.trim())) {
         args.push('--share-dir', payload.shareDirName.trim());
-      })() : undefined);
-      ((payload.localMountRoot?.trim()) ? (() => {
+      }
+      if ((payload.localMountRoot?.trim())) {
         args.push('--mount', payload.localMountRoot.trim());
-      })() : undefined);
+      }
       return runZtermHubCli(args);
     },
   },
@@ -1702,7 +1702,7 @@ try {
       let mergedResult = nextLocal;
       let storageError: string | undefined;
       const storagePaths = resolveGlobalClipboardStoragePaths();
-      ((storagePaths) ? (() => {
+      if ((storagePaths)) {
         try {
           mkdirSync(storagePaths.shareDir, { recursive: true });
           const existingStorage = readStorageGlobalClipboardEntries(storagePaths);
@@ -1725,7 +1725,7 @@ try {
         } catch (err) {
           storageError = err instanceof Error ? err.message : String(err);
         }
-      })() : undefined);
+      }
       return {
         ok: true,
         sharedItems: mergedResult,
@@ -1808,12 +1808,12 @@ function inferMimeTypeFromFileName(fileName: string): string {
 }
 
 function resolveFetchedHubFilePath(cliLocalPath: unknown, cacheDir: string, preferredName?: string): string | null {
-return (typeof cliLocalPath === 'string' && cliLocalPath.trim() && existsSync(cliLocalPath.trim())) ? (() => {
+if ((typeof cliLocalPath === 'string' && cliLocalPath.trim() && existsSync(cliLocalPath.trim()))) {
     return cliLocalPath.trim();
-  })() : (() => {
-for (let __policyOnce7 = (preferredName?.trim()) ? 1 : 0; __policyOnce7-- > 0;) {
+  } else {
+if ((preferredName?.trim())) {
     const candidate = path.join(cacheDir, path.basename(preferredName!.trim()));
-    for (let __policyOnce50 = (existsSync(candidate)) ? 1 : 0; __policyOnce50-- > 0;) {
+    if ((existsSync(candidate))) {
       return candidate;
     }
   }
@@ -1827,7 +1827,7 @@ const entries = readdirSync(cacheDir)
       }
     });
 return entries[0] ?? null;
-})();
+}
 }
 
 function localClipboardHistoryPath(): string {
@@ -1843,14 +1843,14 @@ function quickPhrasesPath(): string {
 }
 
 function normalizeShareDirSegment(raw: unknown): string {
-return (typeof raw !== 'string') ? (() => { return 'share'; })() : (() => {
+if ((typeof raw !== 'string')) { return 'share'; } else {
 const cleaned = raw.trim().replace(/^[/\\]+|[/\\]+$/g, '');
-return (!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('/') || cleaned.includes('\\')) ? (() => {
+if ((!cleaned || cleaned === '.' || cleaned === '..' || cleaned.includes('/') || cleaned.includes('\\'))) {
     return 'share';
-  })() : (() => {
+  } else {
 return cleaned;
-})();
-})();
+}
+}
 }
 
 function expandHomePath(candidate: string): string {
@@ -1862,7 +1862,7 @@ return candidate;
 function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: string } | null {
   try {
     const configPath = path.join(homedir(), '.zterm', 'file-hub-config.json');
-    for (let __policyOnce3 = (existsSync(configPath)) ? 1 : 0; __policyOnce3-- > 0;) {
+    if ((existsSync(configPath))) {
       const raw = JSON.parse(readFileSync(configPath, 'utf8')) as {
         localMountRoot?: unknown;
         shareDirName?: unknown;
@@ -1890,9 +1890,9 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
             : typeof firstDeviceWithMount?.localMountPath === 'string' && firstDeviceWithMount.localMountPath.trim()
               ? firstDeviceWithMount.localMountPath.trim()
               : '';
-      for (let __policyOnce8 = (candidate) ? 1 : 0; __policyOnce8-- > 0;) {
+      if ((candidate)) {
         const expanded = expandHomePath(candidate);
-        for (let __policyOnce51 = (existsSync(expanded)) ? 1 : 0; __policyOnce51-- > 0;) {
+        if ((existsSync(expanded))) {
           return {
             mountRoot: expanded,
             shareDirName: normalizeShareDirSegment(raw.shareDirName ?? defaultDevice?.shareDirName ?? firstDeviceWithMount?.shareDirName),
@@ -1901,7 +1901,7 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
       }
     }
     const t2sMountBase = path.join(homedir(), 'Mounts', 't2s-nvme11');
-    for (let __policyOnce52 = (existsSync(t2sMountBase)) ? 1 : 0; __policyOnce52-- > 0;) {
+    if ((existsSync(t2sMountBase))) {
       return {
         mountRoot: path.join(t2sMountBase, 'zterm-hub'),
         shareDirName: 'share',
@@ -1915,7 +1915,7 @@ function resolveConfiguredStorageMount(): { mountRoot: string; shareDirName: str
 
 function resolveGlobalClipboardStoragePaths(): GlobalClipboardStoragePaths | null {
 const configured = resolveConfiguredStorageMount();
-return (!configured) ? (() => { return null; })() : (() => {
+if ((!configured)) { return null; } else {
 const baseName = path.basename(configured.mountRoot);
 const shareDir = baseName === configured.shareDirName
     ? configured.mountRoot
@@ -1927,20 +1927,20 @@ return {
     assetsDir: path.join(shareDir, GLOBAL_CLIPBOARD_ASSETS_DIR),
     legacyPath: existsSync(legacyPath) ? legacyPath : undefined,
   };
-})();
+}
 }
 
 function persistGlobalClipboardAssetIfNeeded(
   item: GlobalClipboardRecord,
   storagePaths: GlobalClipboardStoragePaths,
 ): GlobalClipboardRecord {
-return (item.kind !== 'image' || !item.imagePngBase64) ? (() => {
+if ((item.kind !== 'image' || !item.imagePngBase64)) {
     return item;
-  })() : (() => {
+  } else {
 const pngBuffer = Buffer.from(item.imagePngBase64, 'base64');
-return (pngBuffer.byteLength <= GLOBAL_CLIPBOARD_INLINE_IMAGE_MAX_BYTES) ? (() => {
+if ((pngBuffer.byteLength <= GLOBAL_CLIPBOARD_INLINE_IMAGE_MAX_BYTES)) {
     return item;
-  })() : (() => {
+  } else {
 mkdirSync(storagePaths.assetsDir, { recursive: true });
 const safeId = item.entryId.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'img';
 const fileName = `${safeId}.png`;
@@ -1953,18 +1953,18 @@ return {
     ...rest,
     assetRelPath: path.posix.join(GLOBAL_CLIPBOARD_ASSETS_DIR, fileName),
   };
-})();
-})();
+}
+}
 }
 
 function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStoragePaths): GlobalClipboardRecord[] {
   const rawItems = readJsonArrayFile<GlobalClipboardRecord>(storagePaths.filePath);
   return rawItems.map((entry) => {
-    for (let __policyOnce4 = (entry.kind === 'image' && !entry.imagePngBase64 && entry.assetRelPath) ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((entry.kind === 'image' && !entry.imagePngBase64 && entry.assetRelPath)) {
       const normalizedRel = entry.assetRelPath!.replace(/^[/\\]+/, '');
-      for (let __policyOnce9 = (!normalizedRel.includes('..')) ? 1 : 0; __policyOnce9-- > 0;) {
+      if ((!normalizedRel.includes('..'))) {
         const assetPath = path.join(storagePaths.shareDir, normalizedRel);
-        for (let __policyOnce53 = (existsSync(assetPath)) ? 1 : 0; __policyOnce53-- > 0;) {
+        if ((existsSync(assetPath))) {
           try {
             return {
               ...entry,
@@ -1981,11 +1981,11 @@ function readStorageGlobalClipboardEntries(storagePaths: GlobalClipboardStorageP
 }
 
 function clipboardRecordSignature(item: GlobalClipboardRecord): string {
-return (item.contentHash && item.contentHash.trim()) ? (() => {
+if ((item.contentHash && item.contentHash.trim())) {
     return item.contentHash.trim();
-  })() : (() => {
+  } else {
 return computeClipboardContentHash(item.kind, item.text, item.imagePngBase64) || item.entryId;
-})();
+}
 }
 
 function mergeGlobalClipboardRecords(
@@ -2006,12 +2006,12 @@ function mergeGlobalClipboardRecords(
     const incomingTs = Number.isFinite(item.updatedAtMs) ? item.updatedAtMs : 0;
     const incomingHasData = item.kind === 'image' ? Boolean(item.imagePngBase64) : Boolean(item.text);
     const existingHasData = liveExisting.kind === 'image' ? Boolean(liveExisting.imagePngBase64) : Boolean(liveExisting.text);
-    ((incomingTs > existingTs || (incomingTs === existingTs && incomingHasData && !existingHasData)) ? (() => {
+    if ((incomingTs > existingTs || (incomingTs === existingTs && incomingHasData && !existingHasData))) {
       bySig.set(sig, {
         ...item,
         ...(item.imagePngBase64 || !liveExisting.imagePngBase64 ? {} : { imagePngBase64: liveExisting.imagePngBase64 }),
       });
-    })() : undefined);
+    }
   }
   return Array.from(bySig.values())
     .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0))
@@ -2020,7 +2020,7 @@ function mergeGlobalClipboardRecords(
 
 function readJsonArrayFile<T>(filePath: string): T[] {
   try {
-    for (let __policyOnce57 = (!existsSync(filePath)) ? 1 : 0; __policyOnce57-- > 0;) { return []; }
+    if ((!existsSync(filePath))) { return []; }
     const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
     return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
@@ -2040,10 +2040,10 @@ let lastCapturedClipboardSignature = '';
 function captureCurrentClipboardEntry(): void {
   try {
     const img = clipboard.readImage();
-    for (let __policyOnce10 = (!img.isEmpty()) ? 1 : 0; __policyOnce10-- > 0;) {
+    if ((!img.isEmpty())) {
       const pngBase64 = img.toPNG().toString('base64');
       const sig = `img:${pngBase64.length}:${pngBase64.slice(0, 64)}`;
-      for (let __policyOnce58 = (sig === lastCapturedClipboardSignature) ? 1 : 0; __policyOnce58-- > 0;) { return; }
+      if ((sig === lastCapturedClipboardSignature)) { return; }
       lastCapturedClipboardSignature = sig;
       const nowMs = Date.now();
       const existing = readJsonArrayFile<ClipboardHistoryItem>(localClipboardHistoryPath());
@@ -2060,9 +2060,9 @@ function captureCurrentClipboardEntry(): void {
     }
 
     const text = clipboard.readText();
-    for (let __policyOnce59 = (!text) ? 1 : 0; __policyOnce59-- > 0;) { return; }
+    if ((!text)) { return; }
     const sig = `txt:${text.length}:${text}`;
-    for (let __policyOnce60 = (sig === lastCapturedClipboardSignature) ? 1 : 0; __policyOnce60-- > 0;) { return; }
+    if ((sig === lastCapturedClipboardSignature)) { return; }
     lastCapturedClipboardSignature = sig;
     const nowMs = Date.now();
     const existing = readJsonArrayFile<ClipboardHistoryItem>(localClipboardHistoryPath());
@@ -2087,7 +2087,7 @@ const execFileAsync = promisify(execFile);
 function resolveZtermCliBinary(): string {
   const candidates = ['/opt/homebrew/bin/zterm', '/usr/local/bin/zterm', 'zterm'];
   for (const candidate of candidates) {
-    for (let __policyOnce61 = (candidate === 'zterm' || existsSync(candidate)) ? 1 : 0; __policyOnce61-- > 0;) {
+    if ((candidate === 'zterm' || existsSync(candidate))) {
       return candidate;
     }
   }
@@ -2113,22 +2113,22 @@ async function runZtermHubCli(args: string[]): Promise<Record<string, unknown>> 
 }
 
 app.whenReady().then(async () => {
-  ((screenshotHelperOnlyMode) ? (() => {
+  if ((screenshotHelperOnlyMode)) {
     app.setName('ZTerm Screenshot Helper');
-  })() : (() => {
-    ((process.platform === 'darwin') ? (() => {
+  } else {
+    if ((process.platform === 'darwin')) {
       // Enable Chromium's macOS Accessibility tree so IMK/voice IMEs (e.g. Chatterfly)
       // see the focused remote IME textarea via AXFocusedUIElement instead of -25212.
       app.setAccessibilitySupportEnabled(true);
-    })() : undefined);
-  })());
+    }
+  }
   screenshotHelperServer = await startScreenshotHelperServer();
-  ((screenshotHelperOnlyMode) ? (() => {
+  if ((screenshotHelperOnlyMode)) {
     persistScreenshotHelperRuntimeState(DEFAULT_REMOTE_SCREENSHOT_HELPER_SOCKET_PATH);
     installHelperOnlyAppMenu();
     createScreenshotHelperWindow();
     app.focus({ steal: true });
-  })() : (() => {
+  } else {
     macWindowManager = createMacWindowManager({
       createBrowserWindow: (options) => new BrowserWindow(options),
       preloadPath: path.join(__dirname, 'preload.cjs'),
@@ -2140,21 +2140,21 @@ app.whenReady().then(async () => {
       resolveDisplayContextForWindow,
     });
     installMainAppMenu(macWindowManager);
-  })());
+  }
 
   ipcMain.on('zterm:remote-window:capture-shortcuts', (event, active: boolean) => {
-    ((active) ? (() => {
+    if ((active)) {
       capturedShortcutWebContents.add(event.sender.id);
-    })() : (() => {
+    } else {
       capturedShortcutWebContents.delete(event.sender.id);
       interceptedDownCodes.delete(event.sender.id);
-    })());
+    }
     writeMacInputDiag({ src: 'capture-shortcuts', active: Boolean(active), captured: capturedShortcutWebContents.has(event.sender.id), winId: event.sender.id });
     syncHotkeyTapState();
   });
 
   ipcMain.on('zterm:remote-window:input-diag', (event, entry: Record<string, unknown>) => {
-    ((entry && typeof entry === 'object') ? (() => {
+    if ((entry && typeof entry === 'object')) {
       writeMacInputDiag({
         src: typeof entry.src === 'string' ? entry.src : 'renderer',
         phase: typeof entry.phase === 'string' ? entry.phase : undefined,
@@ -2168,7 +2168,7 @@ app.whenReady().then(async () => {
         captured: capturedShortcutWebContents.has(event.sender.id),
         winId: event.sender.id,
       });
-    })() : undefined);
+    }
   });
 
   registerDesktopGatewayCommandTable(
@@ -2192,13 +2192,13 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', () => restartHotkeyTapAfterWake());
   powerMonitor.on('unlock-screen', () => restartHotkeyTapAfterWake());
 
-  ((!screenshotHelperOnlyMode) ? (() => {
+  if ((!screenshotHelperOnlyMode)) {
     writeMacInputDiag({ src: 'app-ready', action: 'ax-enabled' });
     macWindowManager?.restoreWindows();
     screen.on('display-added', broadcastLocalDisplaysChanged);
     screen.on('display-removed', broadcastLocalDisplaysChanged);
     screen.on('display-metrics-changed', broadcastLocalDisplaysChanged);
-  })() : undefined);
+  }
 
   app.on('activate', () => {
 return (screenshotHelperOnlyMode) ? (() => {
@@ -2212,17 +2212,17 @@ macWindowManager?.restoreOrCreateWindow();
 
 app.on('window-all-closed', () => {
   void localTmuxManager.dispose();
-  ((!screenshotHelperOnlyMode) ? (() => {
+  if ((!screenshotHelperOnlyMode)) {
     app.quit();
-  })() : undefined);
+  }
 });
 
 app.on('before-quit', () => {
-  ((clipboardPollTimer) ? (() => {
+  if ((clipboardPollTimer)) {
     clearInterval(clipboardPollTimer);
     clipboardPollTimer = null;
-  })() : undefined);
-  ((hotkeyTapChild) ? (() => {
+  }
+  if ((hotkeyTapChild)) {
     try {
       hotkeyTapChild.stdin?.write('quit\n');
       hotkeyTapChild.kill();
@@ -2230,14 +2230,14 @@ app.on('before-quit', () => {
       // ignore
     }
     hotkeyTapChild = null;
-  })() : undefined);
+  }
   macWindowManager?.prepareForQuit();
   void localTmuxManager.dispose();
-  ((screenshotHelperOnlyMode) ? (() => {
+  if ((screenshotHelperOnlyMode)) {
     cleanupScreenshotHelperRuntimeState();
-  })() : undefined);
-  ((screenshotHelperServer) ? (() => {
+  }
+  if ((screenshotHelperServer)) {
     void screenshotHelperServer.close();
     screenshotHelperServer = null;
-  })() : undefined);
+  }
 });

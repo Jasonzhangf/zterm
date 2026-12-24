@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions, Rectangle } from 'electron';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -285,18 +285,18 @@ export function appendWindowIdToRendererUrl(
 ) {
   const url = new URL(devServerUrl);
   url.searchParams.set('windowId', windowId);
-  ((typeof extra?.displayId === 'number') ? (() => {
+  if ((typeof extra?.displayId === 'number')) {
     url.searchParams.set('displayId', String(extra.displayId));
-  })() : undefined);
-  ((extra?.layoutPreset) ? (() => {
+  }
+  if ((extra?.layoutPreset)) {
     url.searchParams.set('layout', extra.layoutPreset);
-  })() : undefined);
-  ((extra?.floating) ? (() => {
+  }
+  if ((extra?.floating)) {
     url.searchParams.set('floating', '1');
-  })() : undefined);
-  ((typeof extra?.aspectRatio === 'number' && Number.isFinite(extra.aspectRatio) && extra.aspectRatio > 0) ? (() => {
+  }
+  if ((typeof extra?.aspectRatio === 'number' && Number.isFinite(extra.aspectRatio) && extra.aspectRatio > 0)) {
     url.searchParams.set('aspect', String(Number(extra.aspectRatio.toFixed(4))));
-  })() : undefined);
+  }
   return url.toString();
 }
 
@@ -374,15 +374,15 @@ export function createMacWindowMenuTemplate(actions: {
   onShortcut?(spec: MacMenuShortcutSpec): void;
 }): MenuItemConstructorOptions[] {
   const editSubmenu: MenuItemConstructorOptions[] = MAC_EDIT_MENU_SHORTCUT_TABLE.map((entry) => {
-return (!actions.onShortcut && entry.spec.localAction) ? (() => {
+if ((!actions.onShortcut && entry.spec.localAction)) {
       return { role: entry.spec.localAction };
-    })() : (() => {
+    } else {
 return {
       label: entry.label,
       accelerator: entry.accelerator,
       click: () => actions.onShortcut?.(entry.spec),
     };
-})();
+}
 });
 
   return [
@@ -433,19 +433,19 @@ export function createMemoryMacWindowRecordStore(initial: MacWindowRecord[] = []
 export function createFileMacWindowRecordStore(filePath: string): MacWindowRecordStore {
   return {
     load() {
-return (!fs.existsSync(filePath)) ? (() => {
+if ((!fs.existsSync(filePath))) {
         return [];
-      })() : (() => {
+      } else {
 const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as MacWindowRecord[];
-return (!Array.isArray(parsed)) ? (() => {
+if ((!Array.isArray(parsed))) {
         throw new Error('Invalid Mac window records: expected array');
-      })() : (() => {
+      } else {
 return parsed.map((record) => ({
         ...record,
         bounds: record.bounds ? { ...record.bounds } : undefined,
       }));
-})();
-})();
+}
+}
 },
     save(records: MacWindowRecord[]) {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -523,10 +523,10 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
 
   function clearGeometryPersistTimer(windowId: string) {
     const timer = geometryPersistTimers.get(windowId);
-    ((timer !== undefined) ? (() => {
+    if ((timer !== undefined)) {
       clearTimeout(timer);
       geometryPersistTimers.delete(windowId);
-    })() : undefined);
+    }
   }
 
   function buildWindowInstances(): MacWindowInstanceSummary[] {
@@ -562,9 +562,9 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
   function broadcastWindowInstances() {
     const instances = buildWindowInstances();
     for (const win of windows.values()) {
-      ((!win.isDestroyed()) ? (() => {
+      if ((!win.isDestroyed())) {
         win.webContents.send?.('zterm:window:instances-changed', instances);
-      })() : undefined);
+      }
     }
   }
 
@@ -572,18 +572,18 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
 const pill = restorePills.get(windowId);
 return (!pill) ? (() => { return; })() : (() => {
 restorePills.delete(windowId);
-((!pill.isDestroyed()) ? (() => {
+if ((!pill.isDestroyed())) {
       pill.close();
-    })() : undefined);
+    }
 })();
 }
 
   function isWindowFullScreen(windowId: string, win?: MacManagedWindow): boolean {
-return (win && typeof win.isFullScreen === 'function') ? (() => {
+if ((win && typeof win.isFullScreen === 'function')) {
       return Boolean(win.isFullScreen()) || fullScreenWindowIds.has(windowId);
-    })() : (() => {
+    } else {
 return fullScreenWindowIds.has(windowId);
-})();
+}
 }
 
   function getWindowDisplayState(
@@ -639,15 +639,15 @@ return fullScreenWindowIds.has(windowId);
         };
       })();
     const state = getWindowDisplayState(windowId, resolvedMeta);
-    ((!win.isDestroyed()) ? (() => {
+    if ((!win.isDestroyed())) {
       win.webContents.send?.('zterm:window:display-state', state);
-    })() : undefined);
+    }
     return state;
   }
 
   function getWindowIdForWebContents(webContents: unknown): string | null {
     for (const [windowId, win] of windows.entries()) {
-      for (let __policyOnce9 = (!win.isDestroyed() && win.webContents === webContents) ? 1 : 0; __policyOnce9-- > 0;) {
+      if ((!win.isDestroyed() && win.webContents === webContents)) {
         return windowId;
       }
     }
@@ -661,9 +661,9 @@ return fullScreenWindowIds.has(windowId);
     floatingOptions?: { aspectRatio?: number; chromeHeight?: number },
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
+if ((!win || win.isDestroyed())) {
       return null;
-    })() : (() => {
+    } else {
 const currentlyCollapsed = collapsedWindowIds.has(windowId);
 const currentlyFullScreen = isWindowFullScreen(windowId, win);
 const currentlyFloating = floatingWindowStates.has(windowId);
@@ -688,13 +688,13 @@ const plan = decideWorkspaceExact(MAIN_WINDOW_ACTION_TRANSITIONS, {
     });
 return (canonicalAction === 'enter-floating') ? (() => {
       destroyRestorePill(windowId);
-      ((currentlyFullScreen) ? (() => {
+      if ((currentlyFullScreen)) {
         fullScreenWindowIds.delete(windowId);
         win.setFullScreen?.(false);
-      })() : undefined);
-      ((win.isMinimized?.()) ? (() => {
+      }
+      if ((win.isMinimized?.())) {
         win.restore?.();
-      })() : undefined);
+      }
       const existingFloat = floatingWindowStates.get(windowId);
       const restoreBounds = existingFloat?.restoreBounds ?? (!currentlyCollapsed ? win.getBounds() : undefined);
       const ratio = clampFloatingAspectRatio(
@@ -719,7 +719,7 @@ return (canonicalAction === 'enter-floating') ? (() => {
       win.setResizable?.(true);
       win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
       const nextAlwaysOnTop = existingFloat ? existingFloat.alwaysOnTop : pinnedWindowIds.has(windowId) || true;
-      ((nextAlwaysOnTop) ? (() => { pinnedWindowIds.add(windowId); })() : (() => { pinnedWindowIds.delete(windowId); })());
+      if ((nextAlwaysOnTop)) { pinnedWindowIds.add(windowId); } else { pinnedWindowIds.delete(windowId); }
       applyWindowAlwaysOnTop(win, nextAlwaysOnTop);
       win.setBounds?.(floatBounds);
       win.setAspectRatio?.(0);
@@ -771,17 +771,17 @@ return (canonicalAction === 'enter-floating') ? (() => {
       return nextState;
     })() : (plan.nextCollapsed) ? (() => {
       destroyRestorePill(windowId);
-      ((currentlyFloating) ? (() => {
+      if ((currentlyFloating)) {
         floatingWindowStates.delete(windowId);
         win.setAspectRatio?.(0);
-      })() : undefined);
-      ((currentlyFullScreen) ? (() => {
+      }
+      if ((currentlyFullScreen)) {
         fullScreenWindowIds.delete(windowId);
         win.setFullScreen?.(false);
-      })() : undefined);
-      ((win.isMinimized?.()) ? (() => {
+      }
+      if ((win.isMinimized?.())) {
         win.restore?.();
-      })() : undefined);
+      }
       win.unmaximize?.();
       win.setMinimumSize?.(180, 40);
       win.setResizable?.(false);
@@ -796,20 +796,20 @@ return (canonicalAction === 'enter-floating') ? (() => {
       broadcastWindowInstances();
       return nextState;
     })() : (() => {
-((plan.fitToDisplay) ? (() => {
+if ((plan.fitToDisplay)) {
       destroyRestorePill(windowId);
-      ((currentlyFloating) ? (() => {
+      if ((currentlyFloating)) {
         floatingWindowStates.delete(windowId);
         win.setAspectRatio?.(0);
         win.setVisibleOnAllWorkspaces?.(false);
-      })() : undefined);
-      ((win.isMinimized?.()) ? (() => {
+      }
+      if ((win.isMinimized?.())) {
         win.restore?.();
-      })() : undefined);
-      ((currentlyFullScreen && !plan.nextFullScreen) ? (() => {
+      }
+      if ((currentlyFullScreen && !plan.nextFullScreen)) {
         fullScreenWindowIds.delete(windowId);
         win.setFullScreen?.(false);
-      })() : undefined);
+      }
       collapsedWindowIds.delete(windowId);
       win.setAlwaysOnTop?.(false, 'normal');
       win.setResizable?.(true);
@@ -826,17 +826,17 @@ return (canonicalAction === 'enter-floating') ? (() => {
         ...(typeof displayContext.displayId === 'number' ? { displayId: displayContext.displayId } : {}),
         lastFocusedAt: now(),
       });
-    })() : undefined);
-((plan.nextFullScreen && !currentlyFullScreen) ? (() => {
+    }
+if ((plan.nextFullScreen && !currentlyFullScreen)) {
       destroyRestorePill(windowId);
-      ((currentlyFloating) ? (() => {
+      if ((currentlyFloating)) {
         floatingWindowStates.delete(windowId);
         win.setAspectRatio?.(0);
         win.setVisibleOnAllWorkspaces?.(false);
-      })() : undefined);
-      ((win.isMinimized?.()) ? (() => {
+      }
+      if ((win.isMinimized?.())) {
         win.restore?.();
-      })() : undefined);
+      }
       collapsedWindowIds.delete(windowId);
       win.setAlwaysOnTop?.(false, 'normal');
       win.setResizable?.(true);
@@ -845,10 +845,10 @@ return (canonicalAction === 'enter-floating') ? (() => {
       win.setFullScreen?.(true);
       win.show();
       win.focus();
-    })() : (() => { ((!plan.nextFullScreen && currentlyFullScreen) ? (() => {
+    } else { if ((!plan.nextFullScreen && currentlyFullScreen)) {
       fullScreenWindowIds.delete(windowId);
       win.setFullScreen?.(false);
-    })() : undefined); })());
+    } }
 const actionFloatingState = floatingWindowStates.get(windowId);
 updateRecord(windowId, {
   collapsed: collapsedWindowIds.has(windowId),
@@ -863,7 +863,7 @@ broadcastWindowInstances();
 return nextState;
 })();
 })();
-})();
+}
 }
 
   function persistRecords() {
@@ -957,10 +957,10 @@ void window.loadFile(target.filePath!, { query: target.query });
       },
     });
     windows.set(windowId, window);
-    ((isFloating && floatingRatio) ? (() => {
+    if ((isFloating && floatingRatio)) {
       const restoredAlwaysOnTop = restoredRecord?.alwaysOnTop ?? true;
       const restoredOrb = Boolean(restoredRecord?.floatingOrb);
-      ((restoredAlwaysOnTop) ? (() => { pinnedWindowIds.add(windowId); })() : undefined);
+      if ((restoredAlwaysOnTop)) { pinnedWindowIds.add(windowId); }
       floatingWindowStates.set(windowId, {
         aspectRatio: floatingRatio,
         chromeHeight: floatingChromeHeight,
@@ -968,7 +968,7 @@ void window.loadFile(target.filePath!, { query: target.query });
         floatingOrb: restoredOrb,
         ...(restoredOrb && explicitBounds ? { orbSavedBounds: { ...explicitBounds } } : {}),
       });
-    })() : undefined);
+    }
     records.set(windowId, {
       windowId,
       title: restoredRecord?.title || 'ZTerm',
@@ -980,7 +980,7 @@ void window.loadFile(target.filePath!, { query: target.query });
     persistRecords();
 
     window.once('ready-to-show', () => {
-      ((restoredRecord?.collapsed) ? (() => {
+      if ((restoredRecord?.collapsed)) {
         const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
           displayId: null,
           displayLabel: '当前屏幕',
@@ -996,15 +996,15 @@ void window.loadFile(target.filePath!, { query: target.query });
         window.show();
         window.focus();
         updateRecord(windowId, { collapsed: true, fullScreen: false, lastFocusedAt: now() });
-      })() : (() => {
-        ((restoredRecord?.fullScreen) ? (() => {
+      } else {
+        if ((restoredRecord?.fullScreen)) {
           fullScreenWindowIds.add(windowId);
           window.setFullScreen?.(true);
           window.show();
           window.focus();
           updateRecord(windowId, { collapsed: false, fullScreen: true, lastFocusedAt: now() });
-        })() : (() => {
-          ((isFloating && restoredRecord?.floatingOrb && explicitBounds) ? (() => {
+        } else {
+          if ((isFloating && restoredRecord?.floatingOrb && explicitBounds)) {
             const ctx = options.resolveDisplayContextForWindow?.(window, records.get(windowId)) ?? {
               displayId: null,
               displayLabel: '当前屏幕',
@@ -1018,19 +1018,19 @@ void window.loadFile(target.filePath!, { query: target.query });
             window.show();
             window.focus();
             updateRecord(windowId, { collapsed: false, fullScreen: false, floatingOrb: true, lastFocusedAt: now() });
-          })() : (() => {
-            ((explicitBounds && window.setBounds) ? (() => {
+          } else {
+            if ((explicitBounds && window.setBounds)) {
               window.setBounds(explicitBounds);
-            })() : (() => { ((!isFloating) ? (() => {
+            } else { if ((!isFloating)) {
               window.maximize();
-            })() : undefined); })());
-            ((isFloating && floatingRatio) ? (() => {
-              ((floatingMin) ? (() => {
+            } }
+            if ((isFloating && floatingRatio)) {
+              if ((floatingMin)) {
                 window.setMinimumSize?.(floatingMin.minWidth, floatingMin.minHeight);
-              })() : undefined);
+              }
               applyWindowAlwaysOnTop(window, pinnedWindowIds.has(windowId));
               window.setAspectRatio?.(0);
-            })() : undefined);
+            }
             window.show();
             window.focus();
             updateRecord(windowId, {
@@ -1040,12 +1040,12 @@ void window.loadFile(target.filePath!, { query: target.query });
               floatingOrb: false,
               lastFocusedAt: now(),
             });
-            ((isFloating) ? (() => {
+            if ((isFloating)) {
               emitWindowDisplayState(windowId, window);
-            })() : undefined);
-          })());
-        })());
-      })());
+            }
+          }
+        }
+      }
     });
     window.on('focus', () => {
 lastFocusedWindowId = windowId;
@@ -1127,10 +1127,10 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       ...(preserveStableBounds ? {} : { bounds: nextBounds }),
       ...(typeof ctx?.displayId === 'number' ? { displayId: ctx.displayId } : {}),
     });
-    ((ctx) ? (() => {
+    if ((ctx)) {
       emitWindowDisplayState(windowId, window, ctx);
       broadcastWindowInstances();
-    })() : undefined);
+    }
   })());
 }, 250));
 })();
@@ -1148,15 +1148,15 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
       floatingPayloads.delete(windowId);
       windowSummaries.delete(windowId);
       windows.delete(windowId);
-      ((lastFocusedWindowId === windowId) ? (() => {
+      if ((lastFocusedWindowId === windowId)) {
         lastFocusedWindowId = null;
-      })() : undefined);
-      ((!preserveRecordsOnClose && windows.size > 0) ? (() => {
+      }
+      if ((!preserveRecordsOnClose && windows.size > 0)) {
         records.delete(windowId);
         persistRecords();
-      })() : (() => {
+      } else {
         persistRecords();
-      })());
+      }
       broadcastWindowInstances();
     });
 
@@ -1231,9 +1231,9 @@ geometryPersistTimers.set(windowId, setTimeout(() => {
   ): MacWindowDisplayState | null {
 const win = windows.get(windowId);
 const existing = floatingWindowStates.get(windowId);
-return (!win || win.isDestroyed() || !existing) ? (() => {
+if ((!win || win.isDestroyed() || !existing)) {
       return null;
-    })() : (() => {
+    } else {
 const nextRatio = clampFloatingAspectRatio(opts.aspectRatio);
 const nextChrome = Math.max(0, Math.round(opts.chromeHeight ?? existing.chromeHeight));
 const ratioChanged = Math.abs(nextRatio - existing.aspectRatio) > FLOATING_ASPECT_UPDATE_DEADBAND;
@@ -1273,7 +1273,7 @@ const state = emitWindowDisplayState(windowId, win, opts.displayContext);
 broadcastWindowInstances();
 return state;
 })();
-})();
+}
 }
 
   function setFloatingAlwaysOnTop(
@@ -1287,11 +1287,11 @@ return state;
     const existing = floatingWindowStates.get(windowId);
     return (!win || win.isDestroyed()) ? null : (() => {
       const nextPinned = Boolean(opts.alwaysOnTop);
-      ((nextPinned) ? (() => { pinnedWindowIds.add(windowId); })() : (() => { pinnedWindowIds.delete(windowId); })());
-      ((existing) ? (() => {
+      if ((nextPinned)) { pinnedWindowIds.add(windowId); } else { pinnedWindowIds.delete(windowId); }
+      if ((existing)) {
         floatingWindowStates.set(windowId, { ...existing, alwaysOnTop: nextPinned });
-      })() : undefined);
-      ((!existing?.floatingOrb && !orbWindowStates.has(windowId)) ? (() => { applyWindowAlwaysOnTop(win, nextPinned); })() : undefined);
+      }
+      if ((!existing?.floatingOrb && !orbWindowStates.has(windowId))) { applyWindowAlwaysOnTop(win, nextPinned); }
       updateRecord(windowId, { alwaysOnTop: nextPinned });
       const state = emitWindowDisplayState(windowId, win, opts.displayContext);
       broadcastWindowInstances();
@@ -1311,27 +1311,27 @@ return state;
     return (!win || win.isDestroyed()) ? null : (opts.orb) ? (() => {
       return (orbWindowStates.has(windowId) || Boolean(existing?.floatingOrb)) ? getWindowDisplayState(windowId, opts.displayContext) : (() => {
         const wasCollapsed = collapsedWindowIds.has(windowId);
-        ((wasCollapsed) ? (() => {
+        if ((wasCollapsed)) {
           destroyRestorePill(windowId);
           collapsedWindowIds.delete(windowId);
-        })() : undefined);
+        }
         const wasFullScreen = isWindowFullScreen(windowId, win);
-        ((wasFullScreen) ? (() => {
+        if ((wasFullScreen)) {
           fullScreenWindowIds.delete(windowId);
           win.setFullScreen?.(false);
-        })() : undefined);
+        }
         const savedBounds = wasCollapsed
           ? { ...(records.get(windowId)?.bounds ?? win.getBounds()) }
           : { ...win.getBounds() };
         const orbBounds = computeFloatingOrbBounds(savedBounds, opts.displayContext.workArea);
         orbWindowStates.set(windowId, { savedBounds, wasFullScreen });
-        ((existing) ? (() => {
+        if ((existing)) {
           floatingWindowStates.set(windowId, {
             ...existing,
             floatingOrb: true,
             orbSavedBounds: savedBounds,
           });
-        })() : undefined);
+        }
         win.setAspectRatio?.(0);
         win.setMinimumSize?.(56, 56);
         win.setResizable?.(false);
@@ -1360,13 +1360,13 @@ return state;
             ? { ...existing.orbSavedBounds }
             : fallbackBounds;
         orbWindowStates.delete(windowId);
-        ((existing) ? (() => {
+        if ((existing)) {
           floatingWindowStates.set(windowId, {
             ...existing,
             floatingOrb: false,
             orbSavedBounds: undefined,
           });
-        })() : undefined);
+        }
         win.setResizable?.(true);
         win.setMinimumSize?.(minSize.minWidth, minSize.minHeight);
         applyWindowAlwaysOnTop(win, pinnedWindowIds.has(windowId));
@@ -1374,10 +1374,10 @@ return state;
         win.setBounds?.(restoredBounds);
         win.show();
         win.focus();
-        ((orbState?.wasFullScreen) ? (() => {
+        if ((orbState?.wasFullScreen)) {
           fullScreenWindowIds.add(windowId);
           win.setFullScreen?.(true);
-        })() : undefined);
+        }
         updateRecord(windowId, {
           bounds: restoredBounds,
           floatingOrb: false,
@@ -1410,9 +1410,9 @@ return state;
 
   function broadcastDisplayState() {
     for (const [winId, win] of windows.entries()) {
-      ((!win.isDestroyed()) ? (() => {
+      if ((!win.isDestroyed())) {
         emitWindowDisplayState(winId, win);
-      })() : undefined);
+      }
     }
   }
 
@@ -1420,9 +1420,9 @@ return state;
     const map: Record<number, string> = {};
     for (const [winId, rec] of records.entries()) {
       const liveWin = windows.get(winId);
-      ((typeof rec.displayId === 'number' && liveWin && !liveWin.isDestroyed()) ? (() => {
+      if ((typeof rec.displayId === 'number' && liveWin && !liveWin.isDestroyed())) {
         map[rec.displayId] = winId;
-      })() : undefined);
+      }
     }
     return map;
   }
@@ -1438,9 +1438,9 @@ return state;
       for (let __policyOnce5 = (live && !live.isDestroyed()) ? 1 : 0; __policyOnce5-- > 0;) {
         const liveWindow = live!;
         destroyRestorePill(preferredId);
-        ((liveWindow.isMinimized?.()) ? (() => {
+        if ((liveWindow.isMinimized?.())) {
           liveWindow.restore?.();
-        })() : undefined);
+        }
         collapsedWindowIds.delete(preferredId);
         liveWindow.setAlwaysOnTop?.(false, 'normal');
         liveWindow.setResizable?.(true);
@@ -1479,18 +1479,18 @@ return state;
 
   function closeProjectedDisplay(displayId: number): boolean {
 const match = Array.from(records.values()).find((rec) => rec.displayId === displayId);
-return (!match) ? (() => { return false; })() : (() => {
+if ((!match)) { return false; } else {
 const win = windows.get(match.windowId);
-return (!win || win.isDestroyed()) ? (() => {
+if ((!win || win.isDestroyed())) {
       windows.delete(match.windowId);
       records.delete(match.windowId);
       persistRecords();
       return false;
-    })() : (() => {
+    } else {
 win.close?.();
 return true;
-})();
-})();
+}
+}
 }
 
   function focusLastFocusedWindow() {
@@ -1518,16 +1518,16 @@ return true;
     windowId: string,
     summary: { panes: MacWindowPaneSummary[]; layoutPreset?: string; activeAppTabTitle?: string },
   ): MacWindowInstanceSummary[] {
-return (!windows.has(windowId)) ? (() => {
+if ((!windows.has(windowId))) {
       return buildWindowInstances();
-    })() : (() => {
+    } else {
 windowSummaries.set(windowId, summary);
-((summary.layoutPreset && records.has(windowId)) ? (() => {
+if ((summary.layoutPreset && records.has(windowId))) {
       updateRecord(windowId, { layoutPreset: summary.layoutPreset });
-    })() : undefined);
+    }
 broadcastWindowInstances();
 return buildWindowInstances();
-})();
+}
 }
 
   function listWindowInstances(): MacWindowInstanceSummary[] {
@@ -1536,26 +1536,26 @@ return buildWindowInstances();
 
   function highlightWindow(windowId: string): boolean {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
+if ((!win || win.isDestroyed())) {
       return false;
-    })() : (() => {
-((orbWindowStates.has(windowId) || floatingWindowStates.get(windowId)?.floatingOrb) ? (() => {
+    } else {
+if ((orbWindowStates.has(windowId) || floatingWindowStates.get(windowId)?.floatingOrb)) {
       const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId)) ?? {
         displayId: null,
         displayLabel: '当前屏幕',
         workArea: { x: 0, y: 0, width: 1440, height: 900 },
       };
       setFloatingOrb(windowId, { orb: false, displayContext: ctx });
-    })() : undefined);
-((collapsedWindowIds.has(windowId)) ? (() => {
+    }
+if ((collapsedWindowIds.has(windowId))) {
       const ctx = options.resolveDisplayContextForWindow?.(win, records.get(windowId));
-      ((ctx) ? (() => {
+      if ((ctx)) {
         applyWindowDisplayAction(windowId, 'expand', ctx);
-      })() : undefined);
-    })() : undefined);
-((win.isMinimized?.()) ? (() => {
+      }
+    }
+if ((win.isMinimized?.())) {
       win.restore?.();
-    })() : undefined);
+    }
 lastFocusedWindowId = windowId;
 win.show();
 win.focus();
@@ -1563,23 +1563,23 @@ updateRecord(windowId, { lastFocusedAt: now() });
 win.webContents.send?.('zterm:window:highlight-flash', { windowId, at: now() });
 broadcastWindowInstances();
 return true;
-})();
+}
 }
 
   function applyWindowLayoutPreset(windowId: string, layoutPreset: string): boolean {
 const win = windows.get(windowId);
-return (!win || win.isDestroyed()) ? (() => {
+if ((!win || win.isDestroyed())) {
       return false;
-    })() : (() => {
+    } else {
 const existingSummary = windowSummaries.get(windowId);
-((existingSummary) ? (() => {
+if ((existingSummary)) {
       windowSummaries.set(windowId, { ...existingSummary, layoutPreset });
-    })() : undefined);
+    }
 updateRecord(windowId, { layoutPreset });
 win.webContents.send?.('zterm:window:apply-layout-preset', { windowId, layoutPreset });
 broadcastWindowInstances();
 return true;
-})();
+}
 }
 
   return {
@@ -1603,13 +1603,13 @@ return true;
     applyWindowLayoutPreset,
     restoreWindows() {
 const storedRecords = options.recordStore?.load() ?? [];
-return (storedRecords.length === 0) ? (() => {
+if ((storedRecords.length === 0)) {
         return [createWindow()];
-      })() : (() => {
+      } else {
 return [...storedRecords]
           .sort((left, right) => (left.lastFocusedAt ?? 0) - (right.lastFocusedAt ?? 0) || left.windowId.localeCompare(right.windowId))
           .map((record) => createWindowWithRecord(record));
-})();
+}
 },
     restoreOrCreateWindow() {
       return focusLastFocusedWindow() ?? createWindow();

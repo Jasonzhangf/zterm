@@ -72,10 +72,6 @@ export interface PostSwitchGuardState {
   postDegradedSamples: number;
 }
 
-export type PostSwitchVerdict =
-  | { verdict: 'observing'; guard: PostSwitchGuardState }
-  | { verdict: 'confirmed' }
-  | { verdict: 'rollback'; rollbackToPathId: string; reason: string };
 
 type WasmSelectionResult = Omit<MultiPathSelectionResult, 'bestHealth'>;
 
@@ -86,12 +82,6 @@ export function createInitialPathHealth(candidate: MachinePathCandidate): Machin
   );
 }
 
-export function isPathDueForProbe(health: MachinePathHealth, nowMs: number, force = false): boolean {
-  return evalNetworkWasm<{ health: MachinePathHealth; nowMs: number; force: boolean }, boolean>(
-    'prober_is_due',
-    { health, nowMs, force },
-  );
-}
 
 export function recordMultiPathProbeResult(
   prev: MachinePathHealth,
@@ -137,23 +127,6 @@ export function applyPostSwitchRollbackPenalty(
   );
 }
 
-export function computeHistoricalSuccessRate(health: MachinePathHealth): number {
-  return evalNetworkWasm<MachinePathHealth, number>('prober_historical_success_rate', health);
-}
-
-/**
- * Composite real quality score (0..100+):
- * static preference + measured bandwidth + EWMA RTT + rolling historical reliability - loss penalty.
- */
-export function computePathQualityScore(
-  health: MachinePathHealth,
-  policy: MultiPathSwitchPolicy = 'direct-preferred',
-): number {
-  return evalNetworkWasm<{ health: MachinePathHealth; policy: MultiPathSwitchPolicy }, number>(
-    'prober_quality_score',
-    { health, policy },
-  );
-}
 
 export function selectBestHealthyPath(
   table: ReadonlyArray<MachinePathHealth>,
@@ -171,31 +144,6 @@ export function selectBestHealthyPath(
   return { ...result, bestHealth };
 }
 
-export function createPostSwitchGuard(options: {
-  previousPathId: string;
-  previousScore: number;
-  previousLossPct: number;
-  newPathId: string;
-  nowMs: number;
-}): PostSwitchGuardState {
-  return evalNetworkWasm<typeof options, PostSwitchGuardState>('prober_create_guard', options);
-}
-
-/**
- * Post-switch verification: if the newly selected path turns out worse than the
- * previous path (unhealthy, significantly higher loss, or much lower quality score),
- * immediately recommend rolling back to the previous path.
- */
-export function evaluatePostSwitchHealth(
-  guard: PostSwitchGuardState,
-  newHealth: MachinePathHealth,
-  policy: MultiPathSwitchPolicy = 'direct-preferred',
-): PostSwitchVerdict {
-  return evalNetworkWasm<
-    { guard: PostSwitchGuardState; newHealth: MachinePathHealth; policy: MultiPathSwitchPolicy },
-    PostSwitchVerdict
-  >('prober_evaluate_post_switch', { guard, newHealth, policy });
-}
 
 export function createMultiPathBackgroundProber(options: {
   candidates: MachinePathCandidate[];

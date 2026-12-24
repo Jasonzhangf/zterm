@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import {
   normalizeWireLines,
 } from '../lib/terminal-buffer';
@@ -108,7 +108,7 @@ return (preflight.action === 'noop-no-pending-repair' || !resource || !errorTrut
     return false;
   })() : (() => {
 const repairRevision = preflight.repairRevision;
-return (preflight.action === 'mark-already-dispatched') ? (() => {
+if ((preflight.action === 'mark-already-dispatched')) {
     options.frameAssemblyStore.set(options.sessionId, {
       ...resource,
       error: {
@@ -127,14 +127,14 @@ return (preflight.action === 'mark-already-dispatched') ? (() => {
       repairRange: errorTruth.repair.range,
     });
     return false;
-  })() : (() => {
+  } else {
 const { startIndex, endIndex } = errorTruth.repair.range;
-((errorTruth.revision === null) ? (() => {
+if ((errorTruth.revision === null)) {
     options.frameAssemblyStore.set(options.sessionId, {
       ...resource,
       error: { ...errorTruth, revision: repairRevision },
     });
-  })() : undefined);
+  }
 options.tailRefreshStore.clearSyncRequest(options.sessionId, 'tail-refresh');
 const dispatched = options.requestSessionBufferSync(options.sessionId, {
     reason: `buffer-sync-frame-${errorTruth.error}`,
@@ -149,7 +149,7 @@ const dispatched = options.requestSessionBufferSync(options.sessionId, {
       requestEndIndex: endIndex,
     },
   });
-return (!dispatched) ? (() => {
+if ((!dispatched)) {
     options.runtimeDebug('session.buffer.frame.repair-pending', {
       sessionId: options.sessionId,
       revision: repairRevision,
@@ -157,7 +157,7 @@ return (!dispatched) ? (() => {
       repairRange: errorTruth.repair.range,
     });
     return false;
-  })() : (() => {
+  } else {
 options.frameAssemblyStore.set(options.sessionId, {
     ...(options.frameAssemblyStore.get(options.sessionId) || resource),
     error: {
@@ -180,8 +180,8 @@ options.runtimeDebug('session.buffer.frame.repair-dispatched', {
     repairRange: errorTruth.repair.range,
   });
 return true;
-})();
-})();
+}
+}
 })();
 }
 
@@ -255,7 +255,7 @@ options.runtimeDebug('session.buffer.frame.rejected', {
     errorTruth,
     incoming: options.incomingSummary ?? null,
   });
-((repair.status === 'pending') ? (() => {
+if ((repair.status === 'pending')) {
     dispatchPendingBufferFrameRepair({
       sessionId: options.sessionId,
       frameAssemblyStore: options.frameAssemblyStore,
@@ -264,7 +264,7 @@ options.runtimeDebug('session.buffer.frame.rejected', {
       requestSessionBufferSync: options.requestSessionBufferSync,
       runtimeDebug: options.runtimeDebug,
     });
-  })() : undefined);
+  }
 })();
 }
 
@@ -283,9 +283,9 @@ const expiredFrame = expireBufferSyncFrameAssembly(
     pendingBodyFirstFrame,
     options.receivedAt,
   );
-return (!currentResource || expiredFrame?.kind !== 'rejected') ? (() => {
+if ((!currentResource || expiredFrame?.kind !== 'rejected')) {
     return false;
-  })() : (() => {
+  } else {
 const { pendingBodyFirstFrame: _stagedBodyFirstFrame, ...retainedResource } = currentResource;
 options.frameAssemblyStore.set(options.sessionId, retainedResource);
 projectRejectedBufferFrameRuntime({
@@ -300,7 +300,7 @@ projectRejectedBufferFrameRuntime({
     preservePending: true,
   });
 return true;
-})();
+}
 }
 
 export function settleBufferFrameResourceAfterResolvedPayload(options: {
@@ -338,9 +338,9 @@ export function isSparsePayloadWindow(payload: TerminalBufferPayload) {
 const startIndex = Math.max(0, Math.floor(payload.startIndex || 0));
 const endIndex = Math.max(startIndex, Math.floor(payload.endIndex || startIndex));
 const windowSize = Math.max(0, endIndex - startIndex);
-return (windowSize === 0) ? (() => {
+if ((windowSize === 0)) {
     return false;
-  })() : (() => {
+  } else {
 const uniqueLineIndexes = new Set<number>();
 __policyT1: for (const line of payload.lines || []) {
     const index = getWireLineIndex(line);
@@ -350,30 +350,30 @@ __policyT1: for (const line of payload.lines || []) {
     uniqueLineIndexes.add(index!);
   }
 return uniqueLineIndexes.size < windowSize;
-})();
+}
 }
 
 export function terminalRowsEqual(left: TerminalCell[], right: TerminalCell[]) {
-return (left.length !== right.length) ? (() => {
+if ((left.length !== right.length)) {
     return false;
-  })() : (() => {
+  } else {
 for (let index = 0; index < left.length; index += 1) {
     const a = left[index];
     const b = right[index];
-    for (let __policyOnce4 = (!a || !b) ? 1 : 0; __policyOnce4-- > 0;) {
+    if ((!a || !b)) {
       return false;
     }
-    for (let __policyOnce5 = (a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width) ? 1 : 0; __policyOnce5-- > 0;) {
+    if ((a.char !== b.char || a.fg !== b.fg || a.bg !== b.bg || a.flags !== b.flags || a.width !== b.width)) {
       return false;
     }
   }
 return true;
-})();
+}
 }
 
 export function localIndexIsGap(buffer: SessionBufferState, absoluteIndex: number) {
   for (const range of buffer.gapRanges || []) {
-    for (let __policyOnce6 = (absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex) ? 1 : 0; __policyOnce6-- > 0;) {
+    if ((absoluteIndex >= range.startIndex && absoluteIndex < range.endIndex)) {
       return true;
     }
   }
@@ -397,17 +397,17 @@ __policyT2: for (const line of normalizeWireLines(options.payload.lines || [], o
       continue __policyT2;
     }
     const localRow = options.localBuffer.lines[line.index - options.localBuffer.startIndex];
-    ((localRow && !terminalRowsEqual(localRow, line.cells)) ? (() => {
+    if ((localRow && !terminalRowsEqual(localRow, line.cells))) {
       conflictCount += 1;
-      ((firstConflictIndex === null) ? (() => {
+      if ((firstConflictIndex === null)) {
         firstConflictIndex = line.index;
-      })() : undefined);
+      }
       lastConflictIndex = line.index;
-    })() : undefined);
+    }
   }
-return (conflictCount === 0) ? (() => {
+if ((conflictCount === 0)) {
     return null;
-  })() : (() => {
+  } else {
 return {
     conflictCount,
     firstConflictIndex,
@@ -415,7 +415,7 @@ return {
     incomingStartIndex: startIndex,
     incomingEndIndex: endIndex,
   };
-})();
+}
 }
 
 export function resolvePendingSameRevisionRefreshPurpose(options: {
@@ -428,9 +428,9 @@ export function resolvePendingSameRevisionRefreshPurpose(options: {
   };
 }): SessionPullPurpose | null {
 const tailRefreshStore = options.refs.tailRefreshStoreRef?.current;
-return (!tailRefreshStore) ? (() => {
+if ((!tailRefreshStore)) {
     return null;
-  })() : (() => {
+  } else {
 const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
 const incomingStartIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
 const incomingEndIndex = Math.max(incomingStartIndex, Math.floor(options.payload.endIndex || incomingStartIndex));
@@ -450,14 +450,14 @@ __policyT3: for (const purpose of ['tail-refresh', 'reading-repair'] as const) {
     const pendingStart = Math.max(0, Math.floor(livePending.requestStartIndex || 0));
     const pendingEnd = Math.max(pendingStart, Math.floor(livePending.requestEndIndex || pendingStart));
     const isWithinPendingWindow = effectiveStartIndex >= pendingStart && effectiveEndIndex <= pendingEnd;
-    for (let __policyOnce11 = (isWithinPendingWindow
+    if ((isWithinPendingWindow
       && Math.max(0, Math.floor(livePending.targetHeadRevision || 0)) === incomingRevision
-      && Math.max(0, Math.floor(livePending.knownRevision || 0)) === localRevision) ? 1 : 0; __policyOnce11-- > 0;) {
+      && Math.max(0, Math.floor(livePending.knownRevision || 0)) === localRevision)) {
       return purpose;
     }
   }
 return null;
-})();
+}
 }
 
 export function resolvePostApplyVisibleRange(options: {
@@ -547,15 +547,15 @@ export function resolveVisibleNonGapRepairRequestAfterSparseAdvance(options: {
   visibleRange: TerminalVisibleRange | null;
 }) {
 const visibleRange = options.visibleRange;
-return (!visibleRange) ? (() => {
+if ((!visibleRange)) {
     return null;
-  })() : (() => {
+  } else {
 const previousRevision = Math.max(0, Math.floor(options.previousBuffer.revision || 0));
 const nextRevision = Math.max(0, Math.floor(options.nextBuffer.revision || 0));
 const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
-return (incomingRevision <= previousRevision || nextRevision <= previousRevision) ? (() => {
+if ((incomingRevision <= previousRevision || nextRevision <= previousRevision)) {
     return null;
-  })() : (() => {
+  } else {
 const previousTailEndIndex = Math.max(
     0,
     Math.floor(options.previousBuffer.bufferTailEndIndex || options.previousBuffer.endIndex || 0),
@@ -564,9 +564,9 @@ const nextTailEndIndex = Math.max(
     0,
     Math.floor(options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || 0),
   );
-return (nextTailEndIndex !== previousTailEndIndex) ? (() => {
+if ((nextTailEndIndex !== previousTailEndIndex)) {
     return null;
-  })() : (() => {
+  } else {
 const visibleEndIndex = Math.max(0, Math.floor(visibleRange.endIndex || 0));
 const viewportRows = Math.max(1, Math.floor(visibleRange.viewportRows || options.nextBuffer.rows || 1));
 const visibleStartIndex = Math.max(
@@ -576,9 +576,9 @@ const visibleStartIndex = Math.max(
       Math.max(0, visibleEndIndex - viewportRows),
     ),
   );
-return (visibleEndIndex <= visibleStartIndex || visibleEndIndex < nextTailEndIndex - 1) ? (() => {
+if ((visibleEndIndex <= visibleStartIndex || visibleEndIndex < nextTailEndIndex - 1)) {
     return null;
-  })() : (() => {
+  } else {
 const availableStartIndex = Number.isFinite(options.payload.availableStartIndex)
     ? Math.max(0, Math.floor(options.payload.availableStartIndex || 0))
     : Math.max(0, Math.floor(options.nextBuffer.bufferHeadStartIndex || options.nextBuffer.startIndex || 0));
@@ -587,18 +587,18 @@ const availableEndIndex = Number.isFinite(options.payload.availableEndIndex)
     : Math.max(availableStartIndex, Math.floor(options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || availableStartIndex));
 const requestStartIndex = Math.max(availableStartIndex, visibleStartIndex);
 const requestEndIndex = Math.min(availableEndIndex, visibleEndIndex);
-return (requestEndIndex <= requestStartIndex) ? (() => {
+if ((requestEndIndex <= requestStartIndex)) {
     return null;
-  })() : (() => {
+  } else {
 const coveredLineIndexes = new Set<number>();
 for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
-    ((index !== null && index >= requestStartIndex && index < requestEndIndex) ? (() => {
+    if ((index !== null && index >= requestStartIndex && index < requestEndIndex)) {
       coveredLineIndexes.add(index);
-    })() : undefined);
+    }
   }
 for (let index = requestStartIndex; index < requestEndIndex; index += 1) {
-    for (let __policyOnce13 = (!coveredLineIndexes.has(index)) ? 1 : 0; __policyOnce13-- > 0;) {
+    if ((!coveredLineIndexes.has(index))) {
       return {
         requestStartIndex,
         requestEndIndex,
@@ -606,11 +606,11 @@ for (let index = requestStartIndex; index < requestEndIndex; index += 1) {
     }
   }
 return null;
-})();
-})();
-})();
-})();
-})();
+}
+}
+}
+}
+}
 }
 
 export const VISIBLE_NON_GAP_REPAIR_STALE_MS = 2000;
@@ -649,9 +649,9 @@ const payloadRevision = Math.max(0, Math.floor(options.payload.revision || 0));
 const coveredLineIndexes = new Set<number>();
 for (const line of options.payload.lines || []) {
     const index = getWireLineIndex(line);
-    ((index !== null) ? (() => {
+    if ((index !== null)) {
       coveredLineIndexes.add(index);
-    })() : undefined);
+    }
   }
 __policyT4: for (const entry of options.tailRefreshStore.listVisibleNonGapRepairs(options.sessionId)) {
     for (let __policyOnce15 = (!canFulfillVisibleNonGapRepair(entry)) ? 1 : 0; __policyOnce15-- > 0;) {
@@ -691,7 +691,7 @@ for (let __policyOnce2 = (visibleEndIndex > visibleStartIndex) ? 1 : 0; __policy
         break __policyT6;
       }
     }
-    ((visibleWindowCovered) ? (() => {
+    if ((visibleWindowCovered)) {
       options.tailRefreshStore.markVisibleNonGapRepairFulfilled(options.sessionId, {
         requestStartIndex: visibleStartIndex,
         requestEndIndex: visibleEndIndex,
@@ -701,7 +701,7 @@ for (let __policyOnce2 = (visibleEndIndex > visibleStartIndex) ? 1 : 0; __policy
         ),
         targetRevision: payloadRevision,
       });
-    })() : undefined);
+    }
   }
 })();
 }
@@ -726,20 +726,20 @@ const visibleNonGapRepairRequest = resolveVisibleNonGapRepairRequestAfterSparseA
     nextBuffer: options.nextBuffer,
     visibleRange: options.visibleRange,
   });
-return (!visibleNonGapRepairRequest) ? (() => {
+if ((!visibleNonGapRepairRequest)) {
     return false;
-  })() : (() => {
+  } else {
 const repairRange = {
     startIndex: visibleNonGapRepairRequest.requestStartIndex,
     endIndex: visibleNonGapRepairRequest.requestEndIndex,
   };
-return (shouldSuppressRecentVisibleNonGapRepair({
+if ((shouldSuppressRecentVisibleNonGapRepair({
     sessionId: options.sessionId,
     requestStartIndex: repairRange.startIndex,
     requestEndIndex: repairRange.endIndex,
     tailEndIndex: options.nextBuffer.bufferTailEndIndex,
     tailRefreshStore: options.tailRefreshStore,
-  })) ? (() => {
+  }))) {
     options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-suppressed', {
       sessionId: options.sessionId,
       activeSessionId: options.activeSessionId,
@@ -751,7 +751,7 @@ return (shouldSuppressRecentVisibleNonGapRepair({
       staleMs: VISIBLE_NON_GAP_REPAIR_STALE_MS,
     });
     return true;
-  })() : (() => {
+  } else {
 options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-request', {
     sessionId: options.sessionId,
     activeSessionId: options.activeSessionId,
@@ -779,15 +779,15 @@ const ledgerKey = {
     tailEndIndex: options.nextBuffer.bufferTailEndIndex,
     targetRevision: options.nextBuffer.revision,
   };
-((requested) ? (() => {
+if ((requested)) {
     options.tailRefreshStore.recordVisibleNonGapRepairRequest(options.sessionId, {
       requestedAt: Date.now(),
       ...ledgerKey,
     });
-  })() : (() => { ((!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey)) ? (() => {
+  } else { if ((!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey))) {
     options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
-  })() : undefined); })());
+  } }
 return true;
-})();
-})();
+}
+}
 }

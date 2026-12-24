@@ -84,10 +84,10 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useFileTransferPreviewDomain.ts": {
-      "total": 69,
-      "hiddenId": 34,
-      "hiddenIife": 21,
-      "conditionalLoop": 14
+      "total": 29,
+      "hiddenId": 14,
+      "hiddenIife": 11,
+      "conditionalLoop": 4
     },
     "android/src/components/terminal/useQuickBarActionDispatcher.ts": {
       "total": 27,
@@ -138,15 +138,15 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowCompositeCanvas.ts": {
-      "total": 77,
-      "hiddenId": 12,
-      "hiddenIife": 59,
-      "conditionalLoop": 6
+      "total": 20,
+      "hiddenId": 6,
+      "hiddenIife": 11,
+      "conditionalLoop": 3
     },
     "android/src/components/terminal/useRemoteWindowControlMessages.ts": {
-      "total": 60,
+      "total": 23,
       "hiddenId": 0,
-      "hiddenIife": 60,
+      "hiddenIife": 23,
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowDisplayQualityControls.ts": {
@@ -216,10 +216,10 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowPlayback.ts": {
-      "total": 101,
-      "hiddenId": 8,
-      "hiddenIife": 89,
-      "conditionalLoop": 4
+      "total": 23,
+      "hiddenId": 0,
+      "hiddenIife": 23,
+      "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowQuality.ts": {
       "total": 56,
@@ -246,10 +246,10 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/useRemoteWindowSurfaceInput.ts": {
-      "total": 143,
-      "hiddenId": 35,
-      "hiddenIife": 89,
-      "conditionalLoop": 19
+      "total": 40,
+      "hiddenId": 5,
+      "hiddenIife": 31,
+      "conditionalLoop": 4
     },
     "android/src/components/terminal/useRemoteWindowTouchMode.ts": {
       "total": 4,
@@ -324,10 +324,10 @@
       "conditionalLoop": 0
     },
     "android/src/contexts/session-context-buffer-helpers.ts": {
-      "total": 81,
-      "hiddenId": 32,
-      "hiddenIife": 33,
-      "conditionalLoop": 16
+      "total": 43,
+      "hiddenId": 22,
+      "hiddenIife": 10,
+      "conditionalLoop": 11
     },
     "android/src/contexts/session-context-buffer-runtime.ts": {
       "total": 53,
@@ -450,10 +450,10 @@
       "conditionalLoop": 0
     },
     "android/src/contexts/session-context-transfer-runtime.ts": {
-      "total": 127,
-      "hiddenId": 42,
-      "hiddenIife": 64,
-      "conditionalLoop": 21
+      "total": 44,
+      "hiddenId": 8,
+      "hiddenIife": 32,
+      "conditionalLoop": 4
     },
     "android/src/contexts/session-context-transport-lifecycle-runtime.ts": {
       "total": 2,
@@ -534,9 +534,9 @@
       "conditionalLoop": 4
     },
     "android/src/hooks/useOpenTabRuntime.ts": {
-      "total": 25,
+      "total": 23,
       "hiddenId": 0,
-      "hiddenIife": 25,
+      "hiddenIife": 23,
       "conditionalLoop": 0
     },
     "android/src/hooks/useQuickActionStorage.ts": {
@@ -576,10 +576,10 @@
       "conditionalLoop": 2
     },
     "android/src/hooks/useSessionOpenActions.ts": {
-      "total": 79,
-      "hiddenId": 34,
-      "hiddenIife": 31,
-      "conditionalLoop": 14
+      "total": 27,
+      "hiddenId": 10,
+      "hiddenIife": 15,
+      "conditionalLoop": 2
     },
     "android/src/hooks/useSessionTransportSwitchActions.ts": {
       "total": 9,
@@ -606,10 +606,10 @@
       "conditionalLoop": 0
     },
     "android/src/hooks/useTerminalWorkspace.ts": {
-      "total": 66,
-      "hiddenId": 10,
-      "hiddenIife": 51,
-      "conditionalLoop": 5
+      "total": 17,
+      "hiddenId": 4,
+      "hiddenIife": 11,
+      "conditionalLoop": 2
     },
     "android/src/hooks/useTraversalRelayAccount.ts": {
       "total": 9,
@@ -636,10 +636,10 @@
       "conditionalLoop": 0
     },
     "android/src/hooks/useWorkspaceEditor.ts": {
-      "total": 99,
-      "hiddenId": 39,
-      "hiddenIife": 22,
-      "conditionalLoop": 38
+      "total": 66,
+      "hiddenId": 29,
+      "hiddenIife": 4,
+      "conditionalLoop": 33
     },
     "android/src/hooks/useWorkspaceEditorBack.ts": {
       "total": 13,
@@ -702,10 +702,10 @@
       "conditionalLoop": 0
     },
     "android/src/lib/android-connection-service-socket.ts": {
-      "total": 84,
-      "hiddenId": 17,
-      "hiddenIife": 60,
-      "conditionalLoop": 7
+      "total": 46,
+      "hiddenId": 9,
+      "hiddenIife": 34,
+      "conditionalLoop": 3
     },
     "android/src/lib/android-notification-deep-link.ts": {
       "total": 4,
@@ -1080,10 +1080,10 @@
       "conditionalLoop": 1
     },
     "android/src/lib/remote-window-overlay-runtime.ts": {
-      "total": 71,
-      "hiddenId": 6,
-      "hiddenIife": 62,
-      "conditionalLoop": 3
+      "total": 25,
+      "hiddenId": 0,
+      "hiddenIife": 25,
+      "conditionalLoop": 0
     },
     "android/src/lib/remote-window-quality-controller.ts": {
       "total": 5,
@@ -1092,10 +1092,10 @@
       "conditionalLoop": 0
     },
     "android/src/lib/remote-window-receiver-runtime.ts": {
-      "total": 163,
-      "hiddenId": 48,
-      "hiddenIife": 94,
-      "conditionalLoop": 21
+      "total": 77,
+      "hiddenId": 34,
+      "hiddenIife": 29,
+      "conditionalLoop": 14
     },
     "android/src/lib/remote-window-shortcut-actions.ts": {
       "total": 30,
@@ -1392,10 +1392,10 @@
       "conditionalLoop": 2
     },
     "android/src/lib/traversal-relay-client.ts": {
-      "total": 67,
-      "hiddenId": 18,
-      "hiddenIife": 40,
-      "conditionalLoop": 9
+      "total": 15,
+      "hiddenId": 0,
+      "hiddenIife": 15,
+      "conditionalLoop": 0
     },
     "android/src/lib/traversal-relay-devices.ts": {
       "total": 15,
@@ -1440,10 +1440,10 @@
       "conditionalLoop": 2
     },
     "android/src/lib/workspace-persistence.ts": {
-      "total": 86,
-      "hiddenId": 6,
-      "hiddenIife": 73,
-      "conditionalLoop": 7
+      "total": 31,
+      "hiddenId": 4,
+      "hiddenIife": 21,
+      "conditionalLoop": 6
     },
     "android/src/lib/workspace-split-tree.ts": {
       "total": 6,
@@ -1548,10 +1548,10 @@
       "conditionalLoop": 0
     },
     "android/src/pages/useTerminalKeyboardViewportDomain.ts": {
-      "total": 103,
-      "hiddenId": 19,
-      "hiddenIife": 76,
-      "conditionalLoop": 8
+      "total": 33,
+      "hiddenId": 5,
+      "hiddenIife": 27,
+      "conditionalLoop": 1
     },
     "android/src/pages/useTerminalPageCopyRuntime.ts": {
       "total": 15,
@@ -1680,10 +1680,10 @@
       "conditionalLoop": 0
     },
     "android/src/traversal-relay/server.ts": {
-      "total": 129,
-      "hiddenId": 30,
-      "hiddenIife": 78,
-      "conditionalLoop": 21
+      "total": 58,
+      "hiddenId": 14,
+      "hiddenIife": 31,
+      "conditionalLoop": 13
     },
     "android/src/traversal-relay/slot-config-store.ts": {
       "total": 18,
@@ -1704,10 +1704,10 @@
       "conditionalLoop": 0
     },
     "android/src/App.tsx": {
-      "total": 122,
-      "hiddenId": 14,
-      "hiddenIife": 98,
-      "conditionalLoop": 10
+      "total": 54,
+      "hiddenId": 12,
+      "hiddenIife": 33,
+      "conditionalLoop": 9
     },
     "android/src/ModularShellHost.tsx": {
       "total": 5,
@@ -1824,10 +1824,10 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/RemoteWindowBottomDocks.tsx": {
-      "total": 210,
-      "hiddenId": 32,
-      "hiddenIife": 165,
-      "conditionalLoop": 13
+      "total": 58,
+      "hiddenId": 10,
+      "hiddenIife": 46,
+      "conditionalLoop": 2
     },
     "android/src/components/terminal/RemoteWindowCompositeStrip.tsx": {
       "total": 1,
@@ -1950,10 +1950,10 @@
       "conditionalLoop": 0
     },
     "android/src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx": {
-      "total": 111,
-      "hiddenId": 14,
-      "hiddenIife": 90,
-      "conditionalLoop": 7
+      "total": 32,
+      "hiddenId": 2,
+      "hiddenIife": 29,
+      "conditionalLoop": 1
     },
     "android/src/components/terminal/RenameDialog.tsx": {
       "total": 6,
@@ -2064,10 +2064,10 @@
       "conditionalLoop": 0
     },
     "android/src/pages/ClipboardHubDrawer.tsx": {
-      "total": 60,
-      "hiddenId": 32,
-      "hiddenIife": 15,
-      "conditionalLoop": 13
+      "total": 23,
+      "hiddenId": 14,
+      "hiddenIife": 5,
+      "conditionalLoop": 4
     },
     "android/src/pages/ConnectionPropertiesPage.tsx": {
       "total": 19,
@@ -2076,10 +2076,10 @@
       "conditionalLoop": 0
     },
     "android/src/pages/ConnectionsPage.tsx": {
-      "total": 142,
-      "hiddenId": 36,
-      "hiddenIife": 83,
-      "conditionalLoop": 23
+      "total": 60,
+      "hiddenId": 16,
+      "hiddenIife": 31,
+      "conditionalLoop": 13
     },
     "android/src/pages/ConnectionsSavedServersSection.tsx": {
       "total": 1,
@@ -2094,10 +2094,10 @@
       "conditionalLoop": 0
     },
     "android/src/pages/FileHubDrawer.tsx": {
-      "total": 95,
-      "hiddenId": 23,
-      "hiddenIife": 62,
-      "conditionalLoop": 10
+      "total": 41,
+      "hiddenId": 5,
+      "hiddenIife": 35,
+      "conditionalLoop": 1
     },
     "android/src/pages/FloatingLiveStreamMirror.tsx": {
       "total": 14,
@@ -2226,10 +2226,10 @@
       "conditionalLoop": 0
     },
     "packages/cli/src/commands/remote-ops.ts": {
-      "total": 162,
-      "hiddenId": 102,
-      "hiddenIife": 24,
-      "conditionalLoop": 36
+      "total": 73,
+      "hiddenId": 50,
+      "hiddenIife": 13,
+      "conditionalLoop": 10
     },
     "packages/cli/src/connection-route.ts": {
       "total": 5,
@@ -2238,9 +2238,9 @@
       "conditionalLoop": 0
     },
     "packages/cli/src/connection.ts": {
-      "total": 74,
+      "total": 57,
       "hiddenId": 2,
-      "hiddenIife": 63,
+      "hiddenIife": 46,
       "conditionalLoop": 9
     },
     "packages/cli/src/daemon-management.ts": {
@@ -2286,10 +2286,10 @@
       "conditionalLoop": 2
     },
     "packages/cli/src/mirror-consumer.ts": {
-      "total": 63,
-      "hiddenId": 4,
-      "hiddenIife": 57,
-      "conditionalLoop": 2
+      "total": 26,
+      "hiddenId": 0,
+      "hiddenIife": 26,
+      "conditionalLoop": 0
     },
     "packages/cli/src/node-websocket.ts": {
       "total": 5,
@@ -2340,10 +2340,10 @@
       "conditionalLoop": 0
     },
     "packages/cli/src/terminal-session.ts": {
-      "total": 69,
-      "hiddenId": 8,
-      "hiddenIife": 57,
-      "conditionalLoop": 4
+      "total": 32,
+      "hiddenId": 0,
+      "hiddenIife": 32,
+      "conditionalLoop": 0
     },
     "packages/desktop-gateway/src/desktop-gateway-handler.ts": {
       "total": 1,
@@ -2532,10 +2532,10 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/diagnostics/network-diagnostics.ts": {
-      "total": 148,
-      "hiddenId": 85,
-      "hiddenIife": 31,
-      "conditionalLoop": 32
+      "total": 74,
+      "hiddenId": 51,
+      "hiddenIife": 8,
+      "conditionalLoop": 15
     },
     "packages/shared/src/domain/permission-checklist.ts": {
       "total": 3,
@@ -2580,9 +2580,9 @@
       "conditionalLoop": 8
     },
     "packages/shared/src/fsm/table-engine.ts": {
-      "total": 11,
+      "total": 4,
       "hiddenId": 0,
-      "hiddenIife": 11,
+      "hiddenIife": 4,
       "conditionalLoop": 0
     },
     "packages/shared/src/layout/profile.ts": {
@@ -2652,9 +2652,9 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/remote-window/atlas-view-switch-fsm.ts": {
-      "total": 2,
+      "total": 1,
       "hiddenId": 0,
-      "hiddenIife": 2,
+      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "packages/shared/src/remote-window/game-mode-policy.ts": {
@@ -2700,10 +2700,10 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/remote-window/remote-window-abr.ts": {
-      "total": 17,
-      "hiddenId": 10,
-      "hiddenIife": 2,
-      "conditionalLoop": 5
+      "total": 13,
+      "hiddenId": 8,
+      "hiddenIife": 1,
+      "conditionalLoop": 4
     },
     "packages/shared/src/remote-window/remote-window-browser.ts": {
       "total": 8,
@@ -2832,9 +2832,9 @@
       "conditionalLoop": 1
     },
     "packages/shared/src/terminal/renderer/follow.ts": {
-      "total": 24,
+      "total": 6,
       "hiddenId": 0,
-      "hiddenIife": 24,
+      "hiddenIife": 6,
       "conditionalLoop": 0
     },
     "packages/shared/src/terminal/renderer/row.ts": {
@@ -2898,9 +2898,9 @@
       "conditionalLoop": 0
     },
     "packages/shared/src/react/pane-stage-tree.tsx": {
-      "total": 75,
+      "total": 30,
       "hiddenId": 0,
-      "hiddenIife": 75,
+      "hiddenIife": 30,
       "conditionalLoop": 0
     },
     "packages/shared/src/react/pane-stage.tsx": {
@@ -2925,12 +2925,6 @@
       "total": 1,
       "hiddenId": 0,
       "hiddenIife": 1,
-      "conditionalLoop": 0
-    },
-    "packages/shared/src/workspace/terminal-tab-wizard.tsx": {
-      "total": 5,
-      "hiddenId": 0,
-      "hiddenIife": 5,
       "conditionalLoop": 0
     },
     "mac/src/app/operators/mac-host-visibility-policy.ts": {
@@ -2958,10 +2952,10 @@
       "conditionalLoop": 1
     },
     "mac/src/app/remote-window/MacRemoteWindowClient.ts": {
-      "total": 254,
-      "hiddenId": 37,
-      "hiddenIife": 200,
-      "conditionalLoop": 17
+      "total": 74,
+      "hiddenId": 9,
+      "hiddenIife": 62,
+      "conditionalLoop": 3
     },
     "mac/src/app/remote-window/MacVirtualMicController.ts": {
       "total": 23,
@@ -3006,10 +3000,10 @@
       "conditionalLoop": 5
     },
     "mac/src/app/remote-window/useMacRemoteWindowInputHandlers.ts": {
-      "total": 80,
-      "hiddenId": 12,
-      "hiddenIife": 62,
-      "conditionalLoop": 6
+      "total": 30,
+      "hiddenId": 6,
+      "hiddenIife": 21,
+      "conditionalLoop": 3
     },
     "mac/src/app/remote-window/useMacRemoteWindowTelemetry.ts": {
       "total": 10,
@@ -3084,10 +3078,10 @@
       "conditionalLoop": 0
     },
     "mac/src/app/workspace/workbench-model.ts": {
-      "total": 132,
-      "hiddenId": 28,
-      "hiddenIife": 90,
-      "conditionalLoop": 14
+      "total": 49,
+      "hiddenId": 10,
+      "hiddenIife": 34,
+      "conditionalLoop": 5
     },
     "mac/src/app/workspace/workbench-profile.ts": {
       "total": 13,
@@ -3162,10 +3156,10 @@
       "conditionalLoop": 0
     },
     "mac/src/app/MacAppShell.tsx": {
-      "total": 210,
-      "hiddenId": 21,
-      "hiddenIife": 180,
-      "conditionalLoop": 9
+      "total": 70,
+      "hiddenId": 9,
+      "hiddenIife": 58,
+      "conditionalLoop": 3
     },
     "mac/src/app/MacDesktopApp.tsx": {
       "total": 1,
@@ -3180,16 +3174,16 @@
       "conditionalLoop": 1
     },
     "mac/src/app/MacPanelScreenshot.tsx": {
-      "total": 88,
-      "hiddenId": 26,
-      "hiddenIife": 52,
-      "conditionalLoop": 10
+      "total": 34,
+      "hiddenId": 10,
+      "hiddenIife": 22,
+      "conditionalLoop": 2
     },
     "mac/src/app/MacTerminalPane.tsx": {
-      "total": 115,
-      "hiddenId": 24,
-      "hiddenIife": 79,
-      "conditionalLoop": 12
+      "total": 43,
+      "hiddenId": 6,
+      "hiddenIife": 34,
+      "conditionalLoop": 3
     },
     "mac/src/app/file-browser/MacFileBrowserPanel.tsx": {
       "total": 24,
@@ -3222,10 +3216,10 @@
       "conditionalLoop": 0
     },
     "mac/src/app/remote-window/MacRemoteWindowStage.tsx": {
-      "total": 273,
-      "hiddenId": 28,
-      "hiddenIife": 234,
-      "conditionalLoop": 11
+      "total": 118,
+      "hiddenId": 16,
+      "hiddenIife": 97,
+      "conditionalLoop": 5
     },
     "mac/src/app/server-directory/MacRelayLoginModal.tsx": {
       "total": 4,
@@ -3237,12 +3231,6 @@
       "total": 12,
       "hiddenId": 0,
       "hiddenIife": 12,
-      "conditionalLoop": 0
-    },
-    "mac/src/app/window/MacDisplayProjectionPopover.tsx": {
-      "total": 1,
-      "hiddenId": 0,
-      "hiddenIife": 1,
       "conditionalLoop": 0
     },
     "mac/src/app/window/MacLocalConnectionHubPopover.tsx": {
@@ -3288,10 +3276,10 @@
       "conditionalLoop": 4
     },
     "mac/src/components/FileTransferSheet.tsx": {
-      "total": 66,
-      "hiddenId": 21,
-      "hiddenIife": 36,
-      "conditionalLoop": 9
+      "total": 27,
+      "hiddenId": 9,
+      "hiddenIife": 15,
+      "conditionalLoop": 3
     },
     "mac/src/components/PanelDropOverlay.tsx": {
       "total": 1,
@@ -3330,22 +3318,22 @@
       "conditionalLoop": 5
     },
     "mac/electron/local-tmux.ts": {
-      "total": 113,
-      "hiddenId": 49,
-      "hiddenIife": 41,
-      "conditionalLoop": 23
+      "total": 64,
+      "hiddenId": 31,
+      "hiddenIife": 19,
+      "conditionalLoop": 14
     },
     "mac/electron/mac-updater.ts": {
-      "total": 65,
-      "hiddenId": 27,
-      "hiddenIife": 26,
-      "conditionalLoop": 12
+      "total": 15,
+      "hiddenId": 7,
+      "hiddenIife": 6,
+      "conditionalLoop": 2
     },
     "mac/electron/main.ts": {
-      "total": 229,
-      "hiddenId": 71,
-      "hiddenIife": 124,
-      "conditionalLoop": 34
+      "total": 43,
+      "hiddenId": 17,
+      "hiddenIife": 19,
+      "conditionalLoop": 7
     },
     "mac/electron/permissions.ts": {
       "total": 23,
@@ -3366,10 +3354,10 @@
       "conditionalLoop": 0
     },
     "mac/electron/window-manager.ts": {
-      "total": 95,
-      "hiddenId": 8,
-      "hiddenIife": 83,
-      "conditionalLoop": 4
+      "total": 28,
+      "hiddenId": 6,
+      "hiddenIife": 19,
+      "conditionalLoop": 3
     },
     "win/src/windows-profile-store.ts": {
       "total": 5,

@@ -1,4 +1,4 @@
-// @policy-table
+// @policy-pep
 import { decideWorkspaceOrdered } from '@zterm/shared/workspace/workspace-policy-wasm';
 import {
   DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE,
@@ -55,9 +55,9 @@ function createImageUploadAckRuntime(
   subscribe?: (handler: (message: FileTransferMessage) => void) => () => void,
   requestId?: string,
 ) {
-return (!subscribe) ? (() => {
+if ((!subscribe)) {
     throw new Error('image upload progress subscription is required');
-  })() : (() => {
+  } else {
 let acknowledgedChunks = 0;
 let complete = false;
 let error: string | null = null;
@@ -73,7 +73,7 @@ function settleWaiter(
   ) {
 return (!waiters.delete(waiter)) ? (() => { return; })() : (() => {
 clearTimeout(waiter.timer);
-((failure) ? (() => { waiter.reject(failure); })() : (() => { waiter.resolve(); })());
+if ((failure)) { waiter.reject(failure); } else { waiter.resolve(); }
 })();
 }
 const unsubscribe = subscribe((message) => {
@@ -82,7 +82,7 @@ return (!('requestId' in message.payload) || message.payload.requestId !== reque
     })() : (message.type === 'file-upload-progress') ? (() => {
       acknowledgedChunks = Math.max(acknowledgedChunks, message.payload.chunkIndex);
       for (const waiter of Array.from(waiters)) {
-        ((acknowledgedChunks >= waiter.minimumChunks) ? (() => { settleWaiter(waiter); })() : undefined);
+        if ((acknowledgedChunks >= waiter.minimumChunks)) { settleWaiter(waiter); }
       }
       return;
     })() : (message.type === 'file-upload-complete') ? (() => {
@@ -90,11 +90,11 @@ return (!('requestId' in message.payload) || message.payload.requestId !== reque
       for (const waiter of Array.from(waiters)) settleWaiter(waiter);
       return;
     })() : (() => {
-((message.type === 'file-upload-error') ? (() => {
+if ((message.type === 'file-upload-error')) {
       error = message.payload.error;
       const failure = new Error(message.payload.error);
       for (const waiter of Array.from(waiters)) settleWaiter(waiter, failure);
-    })() : undefined);
+    }
 })();
 });
 return {
@@ -125,7 +125,7 @@ return new Promise<void>((resolve, reject) => {
       for (const waiter of Array.from(waiters)) settleWaiter(waiter, new Error('image upload disposed'));
     },
   };
-})();
+}
 }
 
 function encodeBytesToBase64(bytes: Uint8Array): string {
@@ -190,14 +190,14 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
 
   function rejectPending(sessionId: string, message: string) {
 const pending = pendingBySession.get(sessionId);
-return (!pending) ? (() => {
+if ((!pending)) {
       return false;
-    })() : (() => {
+    } else {
 clearTimeout(pending.timer);
 pending.reject(new Error(message));
 pendingBySession.delete(sessionId);
 return true;
-})();
+}
 }
 
   return {
@@ -217,11 +217,11 @@ const pending = {
 return (settled) ? (() => { return; })() : (() => {
 settled = true;
 failure = error;
-((timer) ? (() => {
+if ((timer)) {
             clearTimeout(timer);
             timer = null;
-          })() : undefined);
-((error) ? (() => { reject(error); })() : (() => { resolve(); })());
+          }
+if ((error)) { reject(error); } else { resolve(); }
 })();
 },
       };
@@ -242,7 +242,7 @@ timer = setTimeout(() => {
 })();
 },
         dispose() {
-          ((!settled && pending.pasteSent) ? (() => { uncertainTargets.add(ws); })() : undefined);
+          if ((!settled && pending.pasteSent)) { uncertainTargets.add(ws); }
           pending.settle(new Error('image paste disposed'));
           targetPending.delete(ws);
         },
@@ -268,11 +268,11 @@ timer = setTimeout(() => {
           errorMessage: payload && 'message' in payload && typeof payload.message === 'string' ? payload.message : undefined,
         },
       );
-      ((receiptPlan.action === 'settle-paste-succeeded' && pending) ? (() => {
+      if ((receiptPlan.action === 'settle-paste-succeeded' && pending)) {
         pending.settle();
-      })() : (() => { ((receiptPlan.action === 'settle-paste-failed' && pending) ? (() => {
+      } else { if ((receiptPlan.action === 'settle-paste-failed' && pending)) {
         pending.settle(new Error(receiptPlan.resolvedErrorMessage));
-      })() : undefined); })());
+      } }
       return receiptPlan.handled;
     },
     wait(sessionId, timeoutMs = 30_000) {
@@ -322,14 +322,14 @@ reject(error);
     },
     resolve(sessionId) {
 const pending = pendingBySession.get(sessionId);
-return (!pending) ? (() => {
+if ((!pending)) {
         return false;
-      })() : (() => {
+      } else {
 clearTimeout(pending.timer);
 pending.resolve();
 pendingBySession.delete(sessionId);
 return true;
-})();
+}
 },
     reject: rejectPending,
     dispose() {
@@ -457,12 +457,12 @@ return (!session) ? (() => {
   })() : (async () => {
 const startedAt = Date.now();
 const initialResource = options.daemonConnection.readSessionResource(sessionId) || null;
-for (let __policyOnce2 = (initialResource?.terminalSocket?.readyState === WebSocket.CONNECTING) ? 1 : 0; __policyOnce2-- > 0;) {
+if ((initialResource?.terminalSocket?.readyState === WebSocket.CONNECTING)) {
     const resumeGraceDeadline = startedAt + Math.min(1200, options.timeoutMs);
     while (Date.now() < resumeGraceDeadline) {
       await new Promise((resolve) => window.setTimeout(resolve, 100));
       const resumed = readSocket();
-      for (let __policyOnce8 = (resumed) ? 1 : 0; __policyOnce8-- > 0;) { return resumed!; }
+      if ((resumed)) { return resumed!; }
     }
   }
 const resource = options.daemonConnection.readSessionResource(sessionId) || null;
@@ -475,15 +475,15 @@ const recoveryPlan = SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS.run(
       hasRequestReconnect: Boolean(options.requestReconnect),
     },
   );
-((recoveryPlan.action === 'request-channel-reopen-and-poll') ? (() => {
+if ((recoveryPlan.action === 'request-channel-reopen-and-poll')) {
     options.requestReopen?.(sessionId, recoveryPlan.reasonMessage || 'transfer terminal channel unavailable');
-  })() : (() => { ((recoveryPlan.action === 'request-transport-reconnect-and-poll') ? (() => {
+  } else { if ((recoveryPlan.action === 'request-transport-reconnect-and-poll')) {
     options.requestReconnect?.(sessionId, recoveryPlan.reasonMessage || 'transfer transport unavailable');
-  })() : undefined); })());
+  } }
 while (Date.now() - startedAt < options.timeoutMs) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
     const socket = readSocket();
-    for (let __policyOnce10 = (socket) ? 1 : 0; __policyOnce10-- > 0;) { return socket!; }
+    if ((socket)) { return socket!; }
   }
 throw new Error('Transfer transport did not recover before timeout');
 })();
@@ -517,15 +517,15 @@ function resolveHttpTransferTimeoutMs(facts: { isInitialAttempt: boolean; isFina
 }
 
 function isDirectTcpTransferPath(resolvedPath: Session['resolvedPath'] | undefined): boolean {
-return (!resolvedPath) ? (() => { return true; })() : (() => {
+if ((!resolvedPath)) { return true; } else {
 return resolvedPath === 'lan' || resolvedPath === 'ipv4' || resolvedPath === 'ipv6' || resolvedPath === 'tailscale';
-})();
+}
 }
 
 function resolveDirectHttpTransferOrigin(session: Session | null | undefined): string | null {
-return (!session || typeof fetch !== 'function' || !isDirectTcpTransferPath(session.resolvedPath)) ? (() => {
+if ((!session || typeof fetch !== 'function' || !isDirectTcpTransferPath(session.resolvedPath))) {
     return null;
-  })() : (() => {
+  } else {
 const endpoint = session.resolvedEndpoint?.trim();
 return (endpoint && /^(\[[^\]]+\]|[^:\s]+):\d{1,5}$/.test(endpoint)) ? (() => {
     return `http://${endpoint}`;
@@ -537,7 +537,7 @@ const host = session.bridgeHost.includes(':') && !session.bridgeHost.startsWith(
     : session.bridgeHost;
 return `http://${host}:${session.bridgePort}`;
 })();
-})();
+}
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -562,11 +562,11 @@ async function queryHttpUploadReceivedBytes(
   try {
     const statusUrl = new URL('/api/v1/remote-transfer/status', baseOrigin);
     statusUrl.searchParams.set('uploadId', uploadId);
-    ((authToken) ? (() => {
+    if ((authToken)) {
       statusUrl.searchParams.set('token', authToken);
-    })() : undefined);
+    }
     const resp = await fetchWithTimeout(statusUrl.toString(), { method: 'GET' }, HTTP_STATUS_QUERY_TIMEOUT_MS);
-    for (let __policyOnce12 = (!resp.ok) ? 1 : 0; __policyOnce12-- > 0;) { return null; }
+    if ((!resp.ok)) { return null; }
     const body = await resp.json() as { receivedBytes?: number };
     return typeof body.receivedBytes === 'number' && Number.isFinite(body.receivedBytes) && body.receivedBytes >= 0
       ? body.receivedBytes
@@ -611,26 +611,26 @@ const buildUrl = (offset?: number, isFinal?: boolean) => {
     url.searchParams.set('mimeType', file.type || 'application/octet-stream');
     url.searchParams.set('uploadId', uploadId);
     url.searchParams.set('totalBytes', String(totalBytes));
-    ((session.sessionName) ? (() => {
+    if ((session.sessionName)) {
       url.searchParams.set('sessionName', session.sessionName);
-    })() : undefined);
-    ((targetDir) ? (() => {
+    }
+    if ((targetDir)) {
       url.searchParams.set('targetDir', targetDir);
-    })() : undefined);
-    ((session.authToken) ? (() => {
+    }
+    if ((session.authToken)) {
       url.searchParams.set('token', session.authToken);
-    })() : undefined);
-    ((typeof offset === 'number') ? (() => {
+    }
+    if ((typeof offset === 'number')) {
       url.searchParams.set('offset', String(offset));
-    })() : undefined);
-    ((typeof isFinal === 'boolean') ? (() => {
+    }
+    if ((typeof isFinal === 'boolean')) {
       url.searchParams.set('final', isFinal ? '1' : '0');
-    })() : undefined);
-    ((pasteTarget?.kind === 'remote-window') ? (() => {
+    }
+    if ((pasteTarget?.kind === 'remote-window')) {
       url.searchParams.set('streamId', pasteTarget.streamId ?? '');
       url.searchParams.set('targetId', pasteTarget.targetId ?? '');
-      (('pasteShortcut' in pasteTarget && pasteTarget.pasteShortcut) ? (() => { url.searchParams.set('pasteShortcut', pasteTarget.pasteShortcut); })() : undefined);
-    })() : undefined);
+      if (('pasteShortcut' in pasteTarget && pasteTarget.pasteShortcut)) { url.searchParams.set('pasteShortcut', pasteTarget.pasteShortcut); }
+    }
     return url.toString();
   };
 let offset = 0;
@@ -658,21 +658,21 @@ __policyT1: while (true) {
       // Probe daemon-persisted partial bytes before falling back: large chunks over 5G/VPN
       // often persist partial bytes before aborting, so resuming from persisted offset avoids slow WS fallback.
       const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
-      for (let __policyOnce19 = (offset === 0 && retries === 0 && (persisted === null || persisted === 0)) ? 1 : 0; __policyOnce19-- > 0;) {
+      if ((offset === 0 && retries === 0 && (persisted === null || persisted === 0))) {
         return false;
       }
       retries += 1;
-      for (let __policyOnce20 = (retries > HTTP_RESUMABLE_MAX_RETRIES) ? 1 : 0; __policyOnce20-- > 0;) {
+      if ((retries > HTTP_RESUMABLE_MAX_RETRIES)) {
         return false;
       }
-      for (let __policyOnce21 = (persisted === null && offset === 0) ? 1 : 0; __policyOnce21-- > 0;) {
+      if ((persisted === null && offset === 0)) {
         return false;
       }
       useChunked = true;
       await new Promise((resolve) => window.setTimeout(resolve, Math.min(250 * retries, 1500)));
-      ((persisted !== null && persisted <= totalBytes) ? (() => {
+      if ((persisted !== null && persisted <= totalBytes)) {
         offset = persisted!;
-      })() : undefined);
+      }
       continue __policyT1;
     }
 
@@ -687,7 +687,7 @@ __policyT1: while (true) {
       },
     );
 
-    for (let __policyOnce5 = (stepAction === 'verify-final-receipt') ? 1 : 0; __policyOnce5-- > 0;) {
+    if ((stepAction === 'verify-final-receipt')) {
       const receipt = await response.json() as {
         ok?: boolean;
         complete?: boolean;
@@ -695,11 +695,11 @@ __policyT1: while (true) {
         bytes?: number;
         filePath?: string;
       };
-      ((receipt?.ok !== true || receipt.complete !== true
+      if ((receipt?.ok !== true || receipt.complete !== true
         || receipt.uploadId !== uploadId || receipt.bytes !== totalBytes
-        || typeof receipt.filePath !== 'string' || !receipt.filePath.trim()) ? (() => {
+        || typeof receipt.filePath !== 'string' || !receipt.filePath.trim())) {
         throw new Error('HTTP transfer returned an invalid completion receipt');
-      })() : undefined);
+      }
       return true;
     }
     for (let __policyOnce24 = (stepAction === 'advance-next-chunk') ? 1 : 0; __policyOnce24-- > 0;) {
@@ -707,7 +707,7 @@ __policyT1: while (true) {
       retries = 0;
       continue __policyT1;
     }
-    for (let __policyOnce25 = (stepAction === 'fallback-ws-unsupported-daemon') ? 1 : 0; __policyOnce25-- > 0;) {
+    if ((stepAction === 'fallback-ws-unsupported-daemon')) {
       return false;
     }
     for (let __policyOnce6 = (stepAction === 'resync-offset-and-retry') ? 1 : 0; __policyOnce6-- > 0;) {
@@ -732,7 +732,7 @@ __policyT1: while (true) {
     let errorMessage = `HTTP transfer failed (${response.status})`;
     try {
       const errBody = await response.json() as { message?: string };
-      ((errBody?.message) ? (() => { errorMessage = errBody.message; })() : undefined);
+      if ((errBody?.message)) { errorMessage = errBody.message; }
     } catch {
       // ignore JSON parse failure
     }
@@ -745,14 +745,14 @@ async function normalizePasteImageFileToPng(file: File): Promise<File> {
 return (!file || file.size === 0) ? (() => { return file; })() : (async () => {
 const lowerName = (file.name || '').toLowerCase();
 const isPngDeclared = file.type === 'image/png' || lowerName.endsWith('.png');
-for (let __policyOnce7 = (isPngDeclared && typeof file.slice === 'function') ? 1 : 0; __policyOnce7-- > 0;) {
+if ((isPngDeclared && typeof file.slice === 'function')) {
     try {
       const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-      for (let __policyOnce29 = (header.length >= 8
+      if ((header.length >= 8
         && header[0] === 0x89
         && header[1] === 0x50
         && header[2] === 0x4e
-        && header[3] === 0x47) ? 1 : 0; __policyOnce29-- > 0;) {
+        && header[3] === 0x47)) {
         return file;
       }
     } catch {
@@ -768,7 +768,7 @@ try {
     canvas.width = Math.max(1, bitmap.width);
     canvas.height = Math.max(1, bitmap.height);
     const ctx = canvas.getContext('2d');
-    for (let __policyOnce30 = (!ctx) ? 1 : 0; __policyOnce30-- > 0;) {
+    if ((!ctx)) {
       bitmap.close?.();
       return file;
     }
@@ -777,7 +777,7 @@ try {
     const pngBlob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((blob) => resolve(blob), 'image/png');
     });
-    for (let __policyOnce31 = (!pngBlob || pngBlob.size === 0) ? 1 : 0; __policyOnce31-- > 0;) { return file; }
+    if ((!pngBlob || pngBlob.size === 0)) { return file; }
     const baseName = (file.name || 'image').replace(/\.[^.]+$/, '') || 'image';
     return new File([pngBlob!], `${baseName}.png`, { type: 'image/png' });
   } catch {
@@ -818,7 +818,7 @@ return (lanePlan.action === 'reject-no-session'
 const { targetSessionId } = lanePlan;
 const targetSession = preTargetSession;
 const normalizedFile = await normalizePasteImageFileToPng(options.file);
-for (let __policyOnce8 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce8-- > 0;) {
+if ((isDagpipeNativeCapable())) {
     const uploadGate = await runDagpipePhase3Upload({
       execution_id: 'client-image-paste-upload',
       attempt_id: '1',
@@ -827,9 +827,9 @@ for (let __policyOnce8 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce8-- > 0
         'arc.transfer_policy': { allowUpload: true },
       },
     });
-    ((!uploadGate.ok) ? (() => {
+    if ((!uploadGate.ok)) {
       throw new Error(`DAGpipe image paste upload gate rejected: ${uploadGate.error}`);
-    })() : undefined);
+    }
   }
 return (await tryDirectHttpRemoteTransfer({
     session: targetSession,
@@ -859,12 +859,12 @@ const targetPaste = targetSocket ? options.imagePasteWaiterRuntime.beginTarget(
     targetSocket, requestId, options.imagePasteResultTimeoutMs ?? 30_000,
   ) : null;
 const readSocket = async () => {
-return (!targetSocket) ? (() => { return options.ensureSessionReadyForPaste(targetSessionId); })() : (() => {
+if ((!targetSocket)) { return options.ensureSessionReadyForPaste(targetSessionId); } else {
 targetPaste!.assertActive();
-return (options.readTargetSocket!(targetSessionId) !== targetSocket) ? (() => { throw new Error('Image paste target connection changed'); })() : (() => {
+if ((options.readTargetSocket!(targetSessionId) !== targetSocket)) { throw new Error('Image paste target connection changed'); } else {
 return targetSocket;
-})();
-})();
+}
+}
 };
 const send = (ws: BridgeTransportSocket, message: TerminalMuxTargetClientMessage) => {
     targetPaste?.assertActive();
@@ -893,11 +893,11 @@ try {
       totalChunks,
       readChunk: (chunkIndex) => {
 const offset = chunkIndex * FILE_TRANSFER_WIRE_CHUNK_BYTES;
-return (preloadedBytes) ? (() => {
+if ((preloadedBytes)) {
           return Promise.resolve(encodeBytesToBase64(preloadedBytes.subarray(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)));
-        })() : (() => {
+        } else {
 return readFileChunkBase64(normalizedFile, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES);
-})();
+}
 },
       sendChunk: async (chunkIndex, dataBase64) => {
         ws = await readSocket();
@@ -970,7 +970,7 @@ return uploadAcks.getAcknowledgedChunks();
       type: 'file-upload-end',
       payload: { requestId },
     });
-    for (let __policyOnce33 = (targetPaste) ? 1 : 0; __policyOnce33-- > 0;) { await Promise.race([uploadAcks.waitForComplete(45_000), targetPaste!.result]); }
+    if ((targetPaste)) { await Promise.race([uploadAcks.waitForComplete(45_000), targetPaste!.result]); }
     ws = await readSocket();
     // Register before sending: the daemon may answer synchronously.
     const pasteResult = targetPaste?.result ?? options.imagePasteWaiterRuntime.wait(
@@ -1011,7 +1011,7 @@ return (await tryDirectHttpRemoteTransfer({
   })) ? (() => {
     return;
   })() : (async () => {
-for (let __policyOnce9 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce9-- > 0;) {
+if ((isDagpipeNativeCapable())) {
     const attachmentUuid = typeof globalThis.crypto?.randomUUID === 'function'
       ? globalThis.crypto.randomUUID()
       : `${Date.now().toString(16).padStart(8, '0').slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
@@ -1026,9 +1026,9 @@ for (let __policyOnce9 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce9-- > 0
         'arc.attachment_policy': { allowDelivery: true },
       },
     });
-    ((!attachmentGate.ok) ? (() => {
+    if ((!attachmentGate.ok)) {
       throw new Error(`DAGpipe file attach gate rejected: ${attachmentGate.error}`);
-    })() : undefined);
+    }
   }
 const ws = await options.ensureSessionReadyForPaste(targetSessionId);
 const fileBuffer = await options.file.arrayBuffer();
@@ -1059,7 +1059,7 @@ const targetSessionId = options.sessionId.trim();
 return (!targetSessionId) ? (() => {
     throw new Error('No target session for remote screenshot');
   })() : (async () => {
-for (let __policyOnce10 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce10-- > 0;) {
+if ((isDagpipeNativeCapable())) {
     const screenshotGate = await runDagpipePhase3Screenshot({
       execution_id: 'client-remote-screenshot',
       attempt_id: '1',
@@ -1068,9 +1068,9 @@ for (let __policyOnce10 = (isDagpipeNativeCapable()) ? 1 : 0; __policyOnce10-- >
         'arc.screenshot_permission': { allowScreenshot: true },
       },
     });
-    ((!screenshotGate.ok) ? (() => {
+    if ((!screenshotGate.ok)) {
       throw new Error(`DAGpipe remote screenshot gate rejected: ${screenshotGate.error}`);
-    })() : undefined);
+    }
   }
 const ws = await options.ensureSessionReadyForPaste(targetSessionId);
 return options.remoteScreenshotRuntime.request(targetSessionId, {

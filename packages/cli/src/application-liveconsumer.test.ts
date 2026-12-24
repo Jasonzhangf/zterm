@@ -7,7 +7,7 @@ import {
 } from './account-client.js';
 import type { createApplicationConnection } from './application-connection.js';
 import { SessionConnectionError } from './connection.js';
-import { assertExternalRtcRelayEvidence } from './external-rtc-evidence.js';
+import { assertExternalRtcRelayEvidence } from '../test-support/external-rtc-evidence.js';
 import type {
   RelayAccountDirectory,
   RelayEndpointCandidate,
