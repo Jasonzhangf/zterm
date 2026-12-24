@@ -2075,10 +2075,6 @@ const resolveCatalogGroupTargets = (
           }
           return matched;
         };
-const liveServerGroup = !streamId
-          ? activeGroups.find((g) => g.kind === 'app-group' && !g.suggested && g.members.length >= 2)
-          : undefined;
-const liveServerGroupTargets = liveServerGroup ? resolveCatalogGroupTargets(liveServerGroup) : [];
 const preferredSelected: RemoteWindowStreamTargetManifest[] = [];
 ((!streamId && this.preferredSelectedApps.length >= 2) ? (() => {
           const reserved = new Set<string>();
@@ -2097,6 +2093,42 @@ const preferredSelected: RemoteWindowStreamTargetManifest[] = [];
             })() : undefined);
           }
         })() : undefined); })());
+const expectedSavedGroupCount = Math.max(this.preferredSelectedApps.length, this.preferredSelectedTargetIds.length);
+const savedGroupIds = new Set(preferredSelected.map((t) => t.streamTargetId));
+const liveServerGroupCandidates = (!streamId
+          ? activeGroups.filter((g) => g.kind === 'app-group' && !g.suggested && g.members.length >= 2)
+          : []).map((group) => ({ group, targets: resolveCatalogGroupTargets(group) }));
+const liveServerGroupMatchRules: readonly {
+          readonly savedExact: boolean | undefined;
+          readonly hasPreferredTarget: boolean | undefined;
+          readonly includesPreferredTarget: boolean | undefined;
+          readonly match: boolean;
+        }[] = [
+          { savedExact: true, hasPreferredTarget: undefined, includesPreferredTarget: undefined, match: true },
+          { savedExact: false, hasPreferredTarget: true, includesPreferredTarget: true, match: true },
+          { savedExact: false, hasPreferredTarget: true, includesPreferredTarget: false, match: false },
+          { savedExact: false, hasPreferredTarget: false, includesPreferredTarget: undefined, match: true },
+        ];
+const preferredAppTargetMatch = this.preferredApp
+          ? resolveCanonicalAppTarget({ saved: this.preferredApp, targets })
+          : null;
+const preferredIdentityId = this.preferredTargetId ?? preferredAppTargetMatch?.streamTargetId;
+const liveServerGroupEntry = liveServerGroupCandidates.find(({ targets: memberTargets }) => {
+          const memberIds = memberTargets.map((t) => t.streamTargetId);
+          const savedExact = expectedSavedGroupCount >= 2
+            && preferredSelected.length === expectedSavedGroupCount
+            && memberIds.length === savedGroupIds.size
+            && memberIds.every((id) => savedGroupIds.has(id));
+          const hasPreferredTarget = Boolean(preferredIdentityId);
+          const includesPreferredTarget = Boolean(preferredIdentityId && memberIds.includes(preferredIdentityId));
+          return decideWorkspaceExact(liveServerGroupMatchRules, {
+            savedExact,
+            hasPreferredTarget,
+            includesPreferredTarget,
+          }).match && memberIds.length >= 2;
+        });
+const liveServerGroup = liveServerGroupEntry?.group;
+const liveServerGroupTargets = liveServerGroupEntry?.targets ?? [];
 const preferredIsVirtualDisplay = isVirtualDisplayTargetId(this.preferredTargetId)
           || this.preferredApp?.appBundleId === VIRTUAL_DISPLAY_BUNDLE_ID;
 const preferredIsDisplay = Boolean(
@@ -2126,7 +2158,7 @@ const initialGroupSourceRules: readonly {
           { liveGroupReady: false, localMultiReady: false, source: 'none' },
         ];
 const initialGroupSource = decideWorkspaceExact(initialGroupSourceRules, {
-          liveGroupReady: allowGroupRestore && !hasExplicitSingleTarget && liveServerGroupTargets.length >= 2 && (allowGroupRestore || hasLocalMultiPreference),
+          liveGroupReady: allowGroupRestore && !hasExplicitSingleTarget && !hasLocalMultiPreference && liveServerGroupTargets.length >= 2 && (allowGroupRestore || hasLocalMultiPreference),
           localMultiReady: allowGroupRestore && preferredSelected.length >= 2,
         }).source;
 const chosenGroupTargets = initialGroupSource === 'live-server-group'

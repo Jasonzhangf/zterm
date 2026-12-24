@@ -1807,6 +1807,75 @@ describe('MacRemoteWindowClient', () => {
     }
   });
 
+  it('rebuilds a saved multi-app atlas instead of joining any live app group on restore', async () => {
+    const chrome = makeTarget('app-window:10:101', 'app-window');
+    chrome.videoTarget.pid = 10;
+    chrome.videoTarget.ownerName = 'Google Chrome';
+    chrome.videoTarget.appBundleId = 'com.google.Chrome';
+    chrome.videoTarget.title = 'HumanAgent V2';
+    const antigravity = makeTarget('app-window:20:202', 'app-window');
+    antigravity.videoTarget.pid = 20;
+    antigravity.videoTarget.ownerName = 'Antigravity';
+    antigravity.videoTarget.appBundleId = 'com.google.antigravity';
+    antigravity.videoTarget.title = 'Agent core';
+    const iterm = makeTarget('app-window:30:303', 'app-window');
+    iterm.videoTarget.pid = 30;
+    iterm.videoTarget.ownerName = 'iTerm';
+    iterm.videoTarget.appBundleId = 'com.googlecode.iterm2';
+    iterm.videoTarget.title = 'Default';
+    const matchingLiveGroup = {
+      groupId: 'app-group:-11:matching:0',
+      kind: 'app-group',
+      suggested: false,
+      members: [
+        { targetId: chrome.streamTargetId, pid: 10, windowId: 'app-window:10:101', title: 'Google Chrome' },
+        { targetId: antigravity.streamTargetId, pid: 20, windowId: 'app-window:20:202', title: 'Antigravity' },
+      ],
+    };
+    const unrelatedLiveGroup = {
+      groupId: 'app-group:-11:unrelated:0',
+      kind: 'app-group',
+      suggested: false,
+      members: [
+        { targetId: antigravity.streamTargetId, pid: 20, windowId: 'app-window:20:202', title: 'Antigravity' },
+        { targetId: iterm.streamTargetId, pid: 30, windowId: 'app-window:30:303', title: 'iTerm' },
+      ],
+    };
+    const sent: Array<Record<string, any>> = [];
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const client = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      true,
+      'restored-multi-never-joins-unrelated',
+      chrome.streamTargetId,
+      [chrome.streamTargetId, antigravity.streamTargetId],
+      undefined,
+      [
+        { targetRef: chrome.streamTargetId, appName: 'Google Chrome', appBundleId: 'com.google.Chrome' },
+        { targetRef: antigravity.streamTargetId, appName: 'Antigravity', appBundleId: 'com.google.antigravity' },
+      ],
+      'group',
+      ['codec:h264'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [chrome, antigravity, iterm], activeGroups: [matchingLiveGroup, unrelatedLiveGroup] },
+      } as unknown as BridgeServerMessage);
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg).toBeTruthy();
+      expect(startMsg?.payload?.joinGroupId).toBeUndefined();
+      expect(startMsg?.payload?.target?.streamTargetId).toBe(chrome.streamTargetId);
+      expect((startMsg?.payload?.selectedTargets ?? []).map((t: any) => t.streamTargetId))
+        .toEqual([chrome.streamTargetId, antigravity.streamTargetId]);
+    } finally {
+      client.dispose();
+    }
+  });
+
   it('restores sized virtual display from template without falling back to physical main display', async () => {
     const mainDisplay = makeTarget('app-window:0:display:1', 'desktop');
     mainDisplay.videoTarget.windowId = 'display:1';

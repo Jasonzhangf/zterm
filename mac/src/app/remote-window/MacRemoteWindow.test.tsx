@@ -1210,6 +1210,92 @@ it('never auto-joins a live app group for a restored fullscreen display tab and 
   }
 });
 
+it('persists fullscreen desktop source when switching a restored app-group tab to a display', async () => {
+  stubMacStreamPlayback();
+  const h = harness();
+  const displayTarget: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:0:display:4',
+    videoTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4', title: 'Main Display (3840×2160)' },
+    inputTarget: { kind: 'desktop-display', pid: 0, windowId: 'display:4' },
+    focusPolicy: 'none',
+    inputRoute: 'cg-event',
+    capture: { source: 'ScreenCaptureKit', width: 3840, height: 2160, frameRate: 60 },
+  };
+  const appA: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:10:101',
+    videoTarget: { kind: 'app-window', pid: 10, windowId: '101', ownerName: 'Google Chrome', appBundleId: 'com.google.Chrome', title: 'Chrome' },
+    inputTarget: { kind: 'app-window', pid: 10, windowId: '101' },
+    focusPolicy: 'activate-app',
+    inputRoute: 'accessibility',
+    capture: { source: 'ScreenCaptureKit', width: 900, height: 1000, frameRate: 30 },
+    workspaceAtlas: true,
+    workspaceAtlasSlots: true,
+  };
+  const appB: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:20:202',
+    videoTarget: { kind: 'app-window', pid: 20, windowId: '202', ownerName: 'Antigravity', appBundleId: 'com.google.antigravity', title: 'Antigravity' },
+    inputTarget: { kind: 'app-window', pid: 20, windowId: '202' },
+    focusPolicy: 'activate-app',
+    inputRoute: 'accessibility',
+    capture: { source: 'ScreenCaptureKit', width: 900, height: 1000, frameRate: 30 },
+    workspaceAtlas: true,
+    workspaceAtlasSlots: true,
+  };
+  const activeGroups: RemoteWindowActiveEncoderGroup[] = [
+    {
+      groupId: 'app-group:-11:999:0',
+      kind: 'app-group',
+      title: 'Saved Group',
+      subscriberCount: 1,
+      streamIds: ['live-group-stream'],
+      width: 1800,
+      height: 1000,
+      fps: 30,
+      bitrateBps: 8_000_000,
+      members: [
+        { targetId: appA.streamTargetId, pid: 10, windowId: '101', title: 'Chrome' },
+        { targetId: appB.streamTargetId, pid: 20, windowId: '202', title: 'Antigravity' },
+      ],
+    },
+  ];
+  let menuState: MacPanelTargetMenuState | null = null;
+  const onTargetChange = vi.fn();
+  try {
+    render(
+      <MacRemoteWindowStage
+        open
+        embedded
+        persistKey="group-to-fullscreen-persist"
+        streamSourceKind="group"
+        dedicatedTargetId={appA.streamTargetId}
+        preferredSelectedTargetIds={[appA.streamTargetId, appB.streamTargetId]}
+        transport={h.transport}
+        onPanelTargetMenuStateChange={(s) => { menuState = s; }}
+        onRemoteStreamTargetChange={onTargetChange}
+        onClose={() => {}}
+      />,
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    h.emit({ type: 'remote-window-targets-response', payload: { targets: [displayTarget, appA, appB], activeGroups } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    const groupStart = h.frames('remote-window-stream-start-v2-request').at(-1);
+    expect(groupStart?.payload.joinGroupId).toBeUndefined();
+    expect((groupStart?.payload.selectedTargets ?? []).map((t: any) => t.streamTargetId))
+      .toEqual([appA.streamTargetId, appB.streamTargetId]);
+    onTargetChange.mockClear();
+    act(() => { menuState?.selectDisplay(displayTarget); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(onTargetChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      targetId: displayTarget.streamTargetId,
+      sourceKind: 'fullscreen',
+      mode: 'desktop',
+      isolation: 'standalone',
+    }));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('global network priority segmented switch stays synced between top-right capsule and network stats popover', async () => {
   const h = harness();
   const { getByTestId } = render(
